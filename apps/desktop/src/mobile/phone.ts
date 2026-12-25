@@ -8,6 +8,7 @@ import { lstat, opendir, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, Problem } from '../ai/git';
 import type { Bots } from '../ai/bots';
+import type { RoomView } from '../ai/bot-types';
 import { commitDetails, commitDiff, history } from '../ai/history';
 import { openDiff } from '../ai/patch';
 import { commit, listFiles, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
@@ -223,19 +224,29 @@ export async function phoneCommitDiff(root: string, hash: string, path: string) 
 // VI: mật; mỗi file sau đó được mở bằng phoneRead, nên tab giữ đúng quy tắc thư mục gốc và bí mật của điện thoại.
 export const homeFiles = async (home: string) => (await listFiles(home)).filter((file) => !isSecret(file));
 
-// The home a Files request may use: only the home of the bot the window is showing, as the main process recorded
-// it by bot id, and only when the request names that same bot ("bot::<folder>"). The folder in the request is only
-// compared, never used as a path, so a page showing bot A cannot list or read bot B's home.
-// VI: Thư mục nhà mà một yêu cầu Files được dùng: chỉ nhà của bot cửa sổ đang hiện, do tiến trình chính ghi theo id
+// The home a Files request may use: only the home of a bot open in the window, as the main process recorded
+// them by bot id, and only when the request names that same bot ("bot::<folder>"). The folder in the request is only
+// compared, never used as a path, so a window with bot A open cannot list or read bot B's home.
+// VI: Thư mục nhà mà một yêu cầu Files được dùng: chỉ nhà của bot đang mở trong cửa sổ, do tiến trình chính ghi theo id
 // VI: bot, và chỉ khi yêu cầu nêu đúng bot đó ("bot::<thư mục>"). Thư mục trong yêu cầu chỉ để so, không bao giờ
-// VI: dùng làm đường dẫn, nên trang đang hiện bot A không liệt kê hay đọc được nhà của bot B.
-export function viewedBotHome(bots: { id: string; folder: string; home: string }[], viewing: string | undefined, id: string) {
-   const bot = bots.find((one) => one.id === viewing);
-   if (!bot || `bot::${bot.folder}` !== id) {
+// VI: dùng làm đường dẫn, nên cửa sổ đang mở bot A không liệt kê hay đọc được nhà của bot B.
+export function viewedBotHome(bots: { id: string; folder: string; home: string }[], viewing: string[], id: string) {
+   const bot = bots.find((one) => viewing.includes(one.id) && `bot::${one.folder}` === id);
+   if (!bot) {
       throw new Problem('Chỉ xem được file của bot đang mở.', "Only the files of the bot you have open can be shown.");
    }
    return bot.home;
 }
+
+// The phone's rooms list open conversations only, since it has no history of closed ones. A room with none open keeps its
+// latest, so it can still be read; writing there opens it again (daemon.ts, `rooms.post`).
+// VI: Phòng trên điện thoại chỉ liệt kê cuộc đang mở, vì điện thoại không có lịch sử các cuộc đã đóng. Phòng không còn cuộc nào
+// VI: đang mở thì giữ cuộc mới nhất để vẫn đọc được; viết vào đó thì mở lại nó (daemon.ts, `rooms.post`).
+export const phoneRooms = (rooms: RoomView[]) =>
+   rooms.map((room) => {
+      const open = room.talks.filter(({ ended }) => !ended);
+      return { ...room, talks: open.length ? open : room.talks.toSorted((one, other) => other.at - one.at).slice(0, 1) };
+   });
 
 // A new chat of a bot, opened on the computer with the bot's agent, model and effort before the phone opens it.
 // VI: Chat mới của bot, được mở trên máy với agent, model và effort của bot trước khi điện thoại mở nó.

@@ -87,8 +87,8 @@ export function BotsSettingsPage() {
                      data-bot-entry={bot.name}
                      disabled={!settings.enabled}
                      onClick={() => {
-                        showBot(bot.id);
-                        useApp.setState({ botHomeOpen: true, botSettings: true });
+                        useApp.setState({ botSettings: bot.id });
+                        showBot(bot.id, undefined, true);
                      }}
                      className={cn(ROW, 'w-full text-left hover:bg-foreground/4 disabled:opacity-50')}
                   >

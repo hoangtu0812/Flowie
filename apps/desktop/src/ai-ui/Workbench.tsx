@@ -18,7 +18,7 @@ import type { OpensIn } from '../ai/agent-settings';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { markTabRead, useInbox } from './inbox';
 import { isCustom } from '../ai/custom-agent';
-import type { AgentId, LayoutNode, Tab, TabGroup } from '../ai/types';
+import { DESK, type AgentId, type LayoutNode, type Tab, type TabGroup } from '../ai/types';
 import { FindBox } from './Find';
 import { isDirty, useEdits } from './edits';
 import { Panes, PaneSlot } from './Panes';
@@ -137,7 +137,7 @@ function GroupPanel({ worktreeId, groupId }: { worktreeId: string; groupId: stri
    const tabs = useApp((state) => state.tabsByWorktree[worktreeId]) ?? NO_TABS;
    const focused = useApp((state) => state.activeGroupIdByWorktree[worktreeId] === groupId);
    const groupCount = useApp((state) => state.groupsByWorktree[worktreeId]?.length ?? 1);
-   const canReopen = useApp((state) => state.closedTabs.some(({ worktreeId: id }) => worktreeById(id)));
+   const canReopen = useApp((state) => state.closedTabs.some(({ worktreeId: id }) => (id === DESK ? state.developer : worktreeById(id))));
    const finding = useApp((state) => !!group?.activeTabId && state.finding?.tabId === group.activeTabId);
    const [menu, setMenu] = useState<'new' | 'pane' | null>(null);
    if (!group) return null;

@@ -21,6 +21,12 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop: a group chat now shows what a bot is doing. While it works you see its running steps, the time and its answer as it is written, as in the bot's own chat; once it is done, the steps fold into one "Worked for" line above its post that opens again, also in a conversation reopened from the history and after a restart. A bot's page says in which room it is at work, and a click goes to that part of the room. Posts from before this version have no such line. Needs Flowie's background sessions to have restarted after the update (DTD-2050) (#587)
+  VI: Flowie Desktop: group chat nay cho thấy bot đang làm gì. Khi bot đang làm, bạn thấy các bước đang chạy, thời gian và câu trả lời đang được viết, như trong chat riêng của bot; khi xong, các bước gấp thành một dòng "Worked for" phía trên bài của nó và mở lại được, kể cả trong cuộc trò chuyện mở lại từ lịch sử và sau khi khởi động lại. Trang của bot cho biết nó đang làm trong phòng nào, bấm vào là tới đúng chỗ đó trong phòng. Bài đăng từ trước phiên bản này không có dòng này. Cần các phiên chạy nền của Flowie khởi động lại sau khi cập nhật (DTD-2050)
+- Flowie Desktop, Developer mode: a new agent tile opens with the agent's name over a drifting landscape of dots and its message box in the middle; your first message sends the box to the bottom. The row under the box shows the model, permission mode, folder and how much of your 5-hour and 7-day plan is used. Tiles you are not in step back and fold their box to one line without losing what you typed, and the one in front has a light along its top. An agent can also run in your home folder on the *Shared desk*. With reduced motion on, nothing moves. (DTD-2062) (#592)
+  VI: Flowie Desktop, Developer mode: ô agent mới mở đầu bằng tên agent trên phong cảnh chấm trôi chậm, ô nhập nằm giữa; gửi tin đầu tiên thì ô nhập trượt xuống đáy. Hàng dưới ô nhập cho biết model, chế độ quyền, thư mục và mức đã dùng của gói trong 5 giờ và 7 ngày. Ô bạn không dùng sẽ lùi lại và thu ô nhập còn một dòng mà vẫn giữ chữ đang gõ, còn ô đang chọn có vệt sáng ở mép trên. Agent cũng chạy được trong thư mục nhà ở *Bàn chung*. Khi hệ điều hành bật giảm chuyển động thì không gì di chuyển.
+- Flowie Desktop, Developer mode: with nothing open it now asks what to open, and you can split at once without choosing a project first. The new *Shared desk* tab holds tiles of no project, and its terminal starts in your home folder; something of a project asks which one. Bots and group chats are tiles too: split, zoom, close, and drag any tile by its bar to swap it or put it on a side of another, with chats, terminals and half-typed messages kept (`Ctrl Alt Shift` and an arrow does the same). (DTD-2052) (#591)
+  VI: Flowie Desktop, Developer mode: khi chưa mở gì, app hỏi bạn muốn mở gì và chia ô được ngay, không cần chọn dự án trước. Tab mới *Bàn chung* giữ các ô không thuộc dự án nào, terminal ở đó mở tại thư mục nhà; thứ thuộc dự án thì hỏi dự án nào. Bot và group chat cũng là ô: chia, phóng to, đóng, và kéo thanh tên của ô để đổi chỗ hoặc đặt cạnh ô khác, giữ nguyên chat, terminal và chữ đang gõ dở (`Ctrl Alt Shift` cùng mũi tên cũng làm được).
 - Flowie AI 0.12.0 on the phone has group chats: read what each bot answered, post to the group or to one bot with "@", see who is working, allow or deny a request in place, stop everything a message started, and open or start another conversation. Groups are still created on the computer. Needs Flowie Desktop 0.36.0. (DTD-2057) (#590)
   VI: Flowie AI 0.12.0 trên điện thoại có group chat: đọc từng bot trả lời gì, nhắn cả nhóm hoặc gọi đúng một bot bằng "@", xem ai đang làm, cho phép hoặc từ chối ngay tại chỗ, dừng mọi việc một tin nhắn đã khởi động, và mở hay tạo cuộc trò chuyện khác. Nhóm vẫn tạo trên máy tính. Cần Flowie Desktop 0.36.0.
 - Git is one tap away on the phone: a button at the top of each chat and terminal of a worktree opens its changes and, new, the branch's commits with the files each one changed. Files that may hold secrets are only counted. Needs Flowie Desktop 0.36.0. (DTD-2057) (#590)
@@ -28,13 +34,21 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop, Developer mode no longer opens six tiles by itself; choose *Full set of 6* in the menu of a project's empty desk, or 2, 4 or 6 empty tiles to fill. On a page without tiles, such as Settings, the tile buttons say why they are off. (DTD-2052) (#591)
+  VI: Flowie Desktop, Developer mode không còn tự mở sáu ô; hãy chọn *Đủ bộ 6 ô* trong menu ở bàn trống của một dự án, hoặc 2, 4, 6 ô trống để tự điền. Ở trang không có ô, như Cài đặt, các nút của ô cho biết vì sao chúng bị tắt.
 - Tapping a bot on the phone opens its chat; its items, automations and settings are behind the button at the top of that chat. (DTD-2057) (#590)
   VI: Bấm vào một bot trên điện thoại sẽ mở chat của bot; hạng mục, tự động hoá và cài đặt nằm ở nút trên đầu chat đó.
 
 ### Fixed
 
+- On Windows, the minimise, maximise and close buttons of Flowie Desktop match the app's title bar in every theme, in light and dark and in Developer mode, instead of showing as a block of the system's colour (DTD-2051) (#585)
+  VI: Trên Windows, các nút thu nhỏ, phóng to và đóng của Flowie Desktop khớp với thanh tiêu đề của app ở mọi theme, cả sáng, tối và Developer mode, không còn là một khối màu của hệ thống (DTD-2051)
+- Flowie Desktop: closing a group chat conversation no longer makes its messages unreachable. A history button next to "+" lists the closed conversations; a click opens one again with its posts and the bots' sessions, and each can be deleted for good after a confirmation, with the mouse or the keyboard. The room's line in the sidebar keeps showing its latest post. Conversations closed before this update are listed too. Needs Flowie's background sessions to have restarted after the update (DTD-2047) (#586)
+  VI: Flowie Desktop: đóng một cuộc trò chuyện trong group chat không còn làm mất đường tới tin nhắn của nó. Nút lịch sử cạnh "+" liệt kê các cuộc đã đóng; bấm vào là mở lại cùng các bài và phiên của bot, và có thể xoá hẳn từng cuộc sau khi xác nhận, bằng chuột hoặc bàn phím. Dòng của phòng ở sidebar vẫn hiện bài mới nhất. Các cuộc đã đóng trước bản cập nhật này cũng được liệt kê. Cần các phiên chạy nền của Flowie khởi động lại sau khi cập nhật (DTD-2047)
 - Flowie Desktop for macOS: the first letters typed as *Create worktree* or the command palette opens are no longer lost. (DTD-2053) (#589)
   VI: Flowie Desktop cho macOS: chữ gõ ngay lúc *Create worktree* hoặc bảng lệnh vừa mở không còn bị mất chữ đầu.
+- Flowie Desktop's release checks on macOS no longer fail at random in the themes and browser tests. (DTD-2062) (#593)
+  VI: Bài kiểm tra trước khi phát hành Flowie Desktop trên macOS không còn hỏng ngẫu nhiên ở test theme và trình duyệt.
 
 ## [0.32.0] — 2026-12-25 01:45 +07
 

@@ -43,7 +43,7 @@ import { Ptys } from './ai/pty';
 import type { Sessions } from './ai/processes';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
-import type { AgentId, ChatState, Settings, Tab } from './ai/types';
+import { DESK, inWorktree, type AgentId, type ChatState, type Settings, type Tab } from './ai/types';
 import type {
    HomeView,
    NeedItem,
@@ -59,7 +59,7 @@ import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation, phoneStage } from './mobile/phone';
+import { phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneNewChat, phoneRead, phoneRooms, phoneSetAutomation, phoneStage } from './mobile/phone';
 import { Bots, readsGuide, unwrapped } from './ai/bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
@@ -390,12 +390,12 @@ function serve(home: string, appKey: string, pipe: string) {
          return { allow, noMcp: worker?.noMcp === true, worker: !!worker, ...bots?.rulesOf(state) };
       },
       // The task a new chat's first message names, or else its worktree's branch; the app answers what it can
-      // read of it, nothing while it has no connection to Flowie, and a bot's chats get none (DTD-1823).
+      // read of it, nothing while it has no connection to Flowie, and a bot's chats or the shared desk's get none (DTD-1823).
       // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app trả lời phần nó
-      // VI: đọc được, không có gì khi chưa kết nối Flowie, và chat của bot không có (DTD-1823).
+      // VI: đọc được, không có gì khi chưa kết nối Flowie, và chat của bot hay ở Bàn chung không có (DTD-1823).
       async ({ worktreeId }, text) => {
          const cwd = folders.get(worktreeId);
-         if (!cwd || worktreeId.startsWith('bot::')) return undefined;
+         if (!cwd || !inWorktree(worktreeId)) return undefined;
          const id = taskIdIn(text) ?? taskIdOfBranch((await git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD').catch(() => '')).trim());
          if (!id) return undefined;
          const facts = (await ask('task.read', [id]).catch(() => undefined)) as TaskFacts | undefined;
@@ -556,6 +556,7 @@ function serve(home: string, appKey: string, pipe: string) {
          orchestration.moveHome(chatId, bot.homeChatId);
          bots.closeChat(botId, chatId);
       },
+      reopenChat: (botId, chatId, used) => (!used || chats.kept(chatId)) && bots.reopenChat(botId, chatId),
       open: (chatId) => bots.openFor(chatId),
       notify: (chatId, card, text, attachments) => chats.notify(chatId, card, text, undefined, [], attachments),
       stop: (chatId) => chats.stop(chatId),
@@ -871,11 +872,14 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       'rooms.list': () => rooms.list(),
       'rooms.posts': (roomId, talkId) => rooms.posts(roomId, talkId),
+      'rooms.steps': (roomId, talkId, postId) => rooms.steps(roomId, talkId, postId),
       'rooms.create': (options) => rooms.create(options),
       'rooms.update': (roomId, change) => rooms.update(roomId, change),
       'rooms.remove': (roomId) => rooms.remove(roomId),
       'rooms.newTalk': (roomId) => rooms.newTalk(roomId),
       'rooms.closeTalk': (roomId, talkId) => rooms.closeTalk(roomId, talkId),
+      'rooms.reopenTalk': (roomId, talkId) => rooms.reopenTalk(roomId, talkId),
+      'rooms.removeTalk': (roomId, talkId) => rooms.removeTalk(roomId, talkId),
       'rooms.post': (roomId, talkId, text, attachments) => rooms.post(roomId, talkId, text, Array.isArray(attachments) ? attachments : []),
       'rooms.stop': (roomId, talkId, root) => rooms.stop(roomId, talkId, root),
       'bots.newChat': (botId, title) => bots.newChat(String(botId), 'chat', String(title ?? 'Chat')),
@@ -995,9 +999,10 @@ function serve(home: string, appKey: string, pipe: string) {
       });
    };
 
-   // The name a phone shows for a chat's place: a worktree's folder, or a bot's name.
-   // VI: Tên điện thoại hiện cho nơi của chat: thư mục worktree, hoặc tên bot.
+   // The name a phone shows for a chat's place: a worktree's folder, a bot's name, or the home folder for the shared desk.
+   // VI: Tên điện thoại hiện cho nơi của chat: thư mục worktree, tên bot, hoặc thư mục nhà với Bàn chung.
    const placeOf = (worktreeId: string) => {
+      if (worktreeId === DESK) return '~';
       if (worktreeId.startsWith('bot::')) {
          return bots.list().find(({ folder }) => `bot::${folder}` === worktreeId)?.name ?? 'Bot';
       }
@@ -1175,7 +1180,7 @@ function serve(home: string, appKey: string, pipe: string) {
                return [chatId, { coordinator: coordinatorName, chatId: from?.chatId, worktreeId: from?.worktreeId, ...(waits.length ? { waitsFor: waits } : {}) }];
             })
          ),
-         rooms: botsSettings().enabled ? rooms.list() : [],
+         rooms: botsSettings().enabled ? phoneRooms(rooms.list()) : [],
          host: hostname(),
          worktrees,
          needs: needs(),
@@ -1453,7 +1458,12 @@ function serve(home: string, appKey: string, pipe: string) {
          // A phone's post is words only: a file named by a phone would be read from this computer's disk.
          // VI: Bài của điện thoại chỉ có chữ: file do điện thoại nêu tên sẽ bị đọc từ đĩa của máy tính này.
          if (method === 'rooms.posts') return rooms.posts(args[0], args[1]).map((post) => withoutPaths(post));
-         if (method === 'rooms.post') return rooms.post(args[0], args[1], args[2]);
+         if (method === 'rooms.post') {
+            // A closed conversation is on the phone only when none is open (phoneRooms); writing in it opens it again, as on Desktop.
+            // VI: Cuộc đã đóng chỉ có trên điện thoại khi không cuộc nào đang mở (phoneRooms); viết vào đó thì mở lại, như trên Desktop.
+            rooms.reopenTalk(args[0], args[1]);
+            return rooms.post(args[0], args[1], args[2]);
+         }
          if (method === 'mobile.newChat') return phoneNewChat(bots, args[0]);
          if (method === 'mobile.createAutomation') return phoneCreateAutomation(bots, args[0], args[1]);
          if (method === 'mobile.setAutomation') return phoneSetAutomation(bots, args[0], args[1]);
@@ -1462,7 +1472,10 @@ function serve(home: string, appKey: string, pipe: string) {
             const [chatId, worktreeId, agent] = args as [string, string, AgentId];
             notRemoving(worktreeId);
             // A bot's chat runs in the bot's home, which the daemon knows. VI: Chat của bot chạy trong nhà của bot, daemon biết chỗ đó.
-            if (!worktreeId.startsWith('bot::') || !bots.folderOf(worktreeId)) {
+            // One on the shared desk was opened by the app, which named the home folder; a phone starts none there.
+            // VI: Chat ở Bàn chung do app mở và đã nêu thư mục nhà; điện thoại không mở được chat mới ở đó.
+            const onDesk = worktreeId === DESK && chats.stateOf(chatId)?.worktreeId === DESK;
+            if (!onDesk && (!worktreeId.startsWith('bot::') || !bots.folderOf(worktreeId))) {
                folders.set(worktreeId, worktreePath(worktreeId));
             }
             return withoutPaths(openTab(chatId, worktreeId, agent));

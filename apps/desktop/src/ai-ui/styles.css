@@ -507,8 +507,12 @@
    border-end-start-radius: inherit;
    border-end-end-radius: inherit;
 }
-.tile [data-pane]:has(.xterm) {
+/* A bot's tile has terminals of its own, each a pane inside. VI: Ô của bot có terminal riêng, mỗi cái là một pane bên trong. */
+.tile [data-pane]:not([data-page]):has(.xterm) {
    padding: 16px 18px 12px;
+}
+.tile [data-floating] {
+   border-end-end-radius: 12px;
 }
 .tile [data-tile-icon] {
    width: 17px;
@@ -517,6 +521,30 @@
 }
 .tile [data-tile-name] {
    font: 500 14px var(--ui-font);
+}
+/* The menu of an empty tile fits itself to the tile, both ways: a small one keeps the names only.
+   VI: Menu của ô trống tự vừa với ô theo cả hai chiều: ô nhỏ thì chỉ giữ tên. */
+.menu {
+   container-type: size;
+}
+@container (max-height: 430px) or (max-width: 420px) {
+   [data-block] small {
+      display: none;
+   }
+}
+/* A tile is taken by its bar, and nothing is selected on the way. VI: Cầm ô bằng thanh của nó, và không có gì bị bôi chọn khi kéo. */
+.tile [data-tile-bar],
+.tile [data-tile-grip] {
+   cursor: grab;
+   touch-action: none;
+}
+.moving,
+.moving * {
+   cursor: grabbing !important;
+   user-select: none !important;
+}
+.tile[data-held] {
+   opacity: 0.45;
 }
 /* What a tile's bar offers beyond the mockup's icons comes out when the tile is pointed at or reached with the keyboard.
    VI: Những gì thanh của ô có thêm ngoài các icon của mockup hiện ra khi trỏ vào ô hoặc tới bằng bàn phím. */
@@ -539,12 +567,108 @@
 .tile-ring {
    z-index: 5;
    border-radius: 12px;
-   box-shadow: inset 0 0 0 1px var(--hot), 0 0 0 3px color-mix(in srgb, var(--hot) 20%, transparent);
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hot) 45%, transparent);
+   overflow: hidden;
    transition-duration: 480ms;
    transition-property: transform, width, height;
 }
 .tile-ring[data-dragging] {
    transition: none;
+}
+/* The light along the top of the tile in front, and its glow. VI: Vệt sáng dọc mép trên của ô đang ở trước, và quầng sáng của nó. */
+.tile-ring::before {
+   content: '';
+   position: absolute;
+   inset: 0 0 auto;
+   height: 14px;
+   border-top: 2px solid var(--hot);
+   background: linear-gradient(color-mix(in srgb, var(--hot) 22%, transparent), transparent);
+}
+.tile {
+   container: tile / size;
+}
+/* The other tiles step back a little; one that waits for an answer does not. VI: Các ô khác lùi lại một chút; ô đang chờ trả lời thì không. */
+.tile::after {
+   content: '';
+   position: absolute;
+   inset: 0;
+   z-index: 3;
+   border-radius: inherit;
+   background: var(--shell-frame);
+   opacity: 0;
+   pointer-events: none;
+   transition: opacity 240ms;
+}
+.tile:not([data-front], [data-ask], :focus-within)::after {
+   opacity: 0.26;
+}
+.opening {
+   transition-property: opacity;
+}
+.landscape {
+   /* Clear behind the name, so it reads. VI: Trống ở phía sau tên để đọc được. */
+   mask: linear-gradient(90deg, transparent, #000 8% 92%, transparent), linear-gradient(#000 65%, transparent), radial-gradient(var(--clear, 200px 44px at 50% 60px), transparent 55%, #000);
+   mask-composite: intersect;
+}
+/* A lower tile has less room above its box: all of it shrinks, and then goes, so nothing covers the bar or the tile above.
+   VI: Ô thấp có ít chỗ phía trên ô nhập hơn: mọi thứ thu nhỏ rồi ẩn đi, để không che thanh của ô hay ô phía trên. */
+@container tile (height < 430px) {
+   .opening-name {
+      bottom: 34px;
+      font-size: 26px;
+   }
+   .landscape {
+      --clear: 130px 36px at 50% 116px;
+      clip-path: inset(55px 0 0);
+   }
+}
+@container tile (height < 310px) {
+   .opening-name {
+      display: none;
+   }
+   .landscape {
+      clip-path: inset(115px 0 0);
+   }
+}
+@container tile (height < 250px) {
+   .landscape {
+      display: none;
+   }
+   .is-opening .composer:not(.composer-folded) {
+      padding: 8px 12px 6px;
+   }
+   .is-opening textarea {
+      overflow-x: hidden;
+   }
+   .is-opening textarea::placeholder {
+      white-space: nowrap;
+   }
+}
+/* The message box of a tile that has not started: over the landscape, with a faint colour of its own.
+   VI: Ô nhập của ô chưa bắt đầu: nằm trên phong cảnh, có chút màu riêng. */
+.is-opening .composer {
+   border-radius: 20px;
+   padding: 14px 16px 10px;
+   background: radial-gradient(60% 120% at 45% 60%, color-mix(in srgb, var(--hot) 9%, transparent), transparent) color-mix(in srgb, var(--foreground) 2%, var(--background));
+   box-shadow: 0 10px 28px -12px color-mix(in srgb, #000 28%, transparent);
+}
+/* One line, with Send or Stop still at hand. VI: Một dòng, vẫn còn nút Gửi hoặc Dừng. */
+.composer-folded.composer {
+   border-radius: 20px;
+   padding: 7px 44px 7px 16px;
+}
+.composer-folded textarea {
+   min-height: 24px;
+   overflow: hidden;
+   white-space: nowrap;
+}
+.composer-folded [data-composer-tools] {
+   position: absolute;
+   inset: 0 4px 0 auto;
+   padding: 0;
+}
+.composer-folded [data-composer-tools] > :not(:last-child) {
+   display: none;
 }
 @property --orbit {
    syntax: '<angle>';

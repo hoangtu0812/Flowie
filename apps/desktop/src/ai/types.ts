@@ -112,8 +112,15 @@ export type LayoutNode =
         ratio?: number;
      };
 
-export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'board' | 'browser';
-// The tabs opened by what they show; a Board tab's `path` is its bot's id, a Browser tab's its address. VI: Các tab mở theo nội dung; `path` của tab Board là id của bot, của tab Trình duyệt là địa chỉ.
+export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'board' | 'browser' | 'bot' | 'room';
+// The desk of Developer mode that belongs to no project (DTD-2052): it stands where a worktree id does, so its tabs, groups
+// and tiles are kept like a worktree's. Its terminals start in the home folder.
+// VI: Bàn của Developer mode không thuộc dự án nào (DTD-2052): đứng ở chỗ của mã worktree, nên tab, nhóm và ô của nó được giữ
+// VI: như của một worktree. Terminal ở đây mở tại thư mục nhà.
+export const DESK = 'desk';
+// Whether an id names a project's worktree, not the shared desk or a bot's home. VI: Mã này có phải worktree của một dự án không, thay vì Bàn chung hay nhà của bot.
+export const inWorktree = (id: string) => id !== DESK && !id.startsWith('bot::');
+// The tabs opened by what they show; the `path` of a Board, a bot or a group chat tab is its id, a Browser tab's its address. VI: Các tab mở theo nội dung; `path` của tab Board, bot hay group chat là id của nó, của tab Trình duyệt là địa chỉ.
 export type OpenedContent = Exclude<TabContent, 'terminal' | 'agent-session'>;
 
 export type Tab = {
@@ -136,6 +143,10 @@ export type Tab = {
    // An agent-session tab: its chat, whose id is also the agent's own session id.
    // VI: Tab agent-session: cuộc chat của nó, id cũng là id phiên của chính agent.
    chatId?: string;
+   // A bot or group chat tab: the chat or conversation open in it, and whether its column shows.
+   // VI: Tab bot hoặc group chat: chat hay cuộc trò chuyện đang mở trong đó, và cột của nó có đang hiện không.
+   shown?: string;
+   column?: boolean;
    createdAt: number;
 };
 

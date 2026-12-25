@@ -49,7 +49,7 @@ import { Markdown, OpenFile } from './chat/Markdown';
 import { api } from './api';
 import { partitionBotItems, projectMonogram, questionsOf, repoLabel, shortSchedule, waitingOn } from './bot-items';
 import { botMood } from './bot-mood';
-import { refreshBots, showItem, useBots } from './bot-store';
+import { leavePage, refreshBots, showItem, useBots } from './bot-store';
 import { chatGroups, givenWorkers, itemTimeline, ranFor, waitsFor, type ItemEntry } from './bot-workers';
 import { took } from './chat/activity';
 import { OfferRow } from './OfferCard';
@@ -127,12 +127,12 @@ export function BotHome({
       if (opening?.botId !== bot.id) return;
       setTab('home');
       setDetail(opening.number);
-      useApp.setState({ botItem: undefined, botSettings: false });
+      useApp.setState({ botItem: undefined, botSettings: undefined });
    }, [opening, bot.id]);
    // The bot's Settings, shown in the Home tab in place of the list. VI: Settings của bot, hiện trong tab Home thay cho danh sách.
-   const settings = useApp((state) => state.botSettings);
-   const setSettings = (botSettings: boolean) => useApp.setState({ botSettings });
-   useEffect(() => () => useApp.setState({ botSettings: false }), []);
+   const settings = useApp((state) => state.botSettings === bot.id);
+   const setSettings = (on: boolean) => useApp.setState({ botSettings: on ? bot.id : undefined });
+   useEffect(() => () => useApp.setState((state) => (state.botSettings === bot.id ? { botSettings: undefined } : {})), []);
    const shownItem = bot.items.find(({ number }) => number === detail);
    const { needsYou, open, closed } = partitionBotItems(bot.items);
    const waiting = needsYou.map(({ number }) => number).join();
@@ -274,7 +274,7 @@ export function BotHome({
                                  setMenu(false);
                                  if (!confirm(say({ vi: `Gỡ ${bot.name} khỏi Flowie? Thư mục vẫn được giữ.`, en: `Remove ${bot.name} from Flowie? Its folder is kept.` }))) return;
                                  void api.bots.remove(bot.id).then(() => {
-                                    useApp.setState({ view: 'workspace', botId: undefined });
+                                    leavePage('bot', bot.id);
                                     refreshBots();
                                  }, showProblem);
                               }}

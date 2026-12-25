@@ -41,10 +41,10 @@ async function launch() {
    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setSize(1280, 800));
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
-   await app.evaluate(({ webContents }) => {
-      const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
-      view.send('app:theme', { scheme: 'dark', lang: 'en' });
-   });
+   // Dark as the system would say it: a message of our own is undone when the app then sends the system's light.
+   // VI: Tối như hệ thống báo: tin do test tự gửi sẽ mất tác dụng khi app gửi chế độ sáng của hệ thống sau đó.
+   await app.evaluate(({ nativeTheme }) => void (nativeTheme.themeSource = 'dark'));
+   await until('the dark pane', async () => (await painted()).dark);
 }
 
 async function quit() {

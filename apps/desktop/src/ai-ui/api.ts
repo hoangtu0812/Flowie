@@ -142,7 +142,7 @@ export const api = {
       list: () => call<BotView[]>('bots:call', 'bots.list'),
       // The bot this window shows, or none; its Files tab may read only that bot's home.
       // VI: Bot cửa sổ này đang hiện, hoặc không; tab Files chỉ được đọc nhà của bot đó.
-      viewing: (botId?: string) => call<void>('bots:viewing', botId),
+      viewing: (botIds: string[]) => call<void>('bots:viewing', botIds),
       // Answers carry the version (askedAt) of the questions shown, so a late or repeated send is refused.
       // VI: Câu trả lời mang phiên bản (askedAt) của bộ câu đã hiện, để lần gửi trễ hay lặp bị từ chối.
       answerQuestions: (botId: string, number: number, answers: ({ answer: string } | { skip: true })[], version: number) =>
@@ -191,11 +191,14 @@ export const api = {
    rooms: {
       list: () => call<RoomView[]>('bots:call', 'rooms.list'),
       posts: (roomId: string, talkId: string) => call<RoomPost[]>('bots:call', 'rooms.posts', roomId, talkId),
+      steps: (roomId: string, talkId: string, postId: string) => call<ChatRecord[]>('bots:call', 'rooms.steps', roomId, talkId, postId),
       create: (options: { name: string; members: string[]; answers: RoomAnswers; one?: string }) => call<Room>('bots:call', 'rooms.create', options),
       update: (roomId: string, change: { name?: string; members?: string[]; answers?: RoomAnswers; one?: string }) => call<Room>('bots:call', 'rooms.update', roomId, change),
       remove: (roomId: string) => call<void>('bots:call', 'rooms.remove', roomId),
       newTalk: (roomId: string) => call<{ id: string }>('bots:call', 'rooms.newTalk', roomId),
       closeTalk: (roomId: string, talkId: string) => call<void>('bots:call', 'rooms.closeTalk', roomId, talkId),
+      reopenTalk: (roomId: string, talkId: string) => call<void>('bots:call', 'rooms.reopenTalk', roomId, talkId),
+      removeTalk: (roomId: string, talkId: string) => call<void>('bots:call', 'rooms.removeTalk', roomId, talkId),
       stop: (roomId: string, talkId: string, root: string) => call<void>('bots:call', 'rooms.stop', roomId, talkId, root),
       post: (roomId: string, talkId: string, text: string, attachments: ChatAttachment[]) => call<RoomPost>('rooms:post', roomId, talkId, text, attachments),
    },
@@ -360,6 +363,8 @@ export const api = {
       // The app menu, from the title bar. VI: Menu của app, từ thanh tiêu đề.
       menu: (x: number, y: number) => ipcRenderer.send('app:menu', x, y),
       terminalHasKeys: (value: boolean) => ipcRenderer.send('app:terminal-has-keys', value),
+      // The colour of the window buttons' symbols (Windows). VI: Màu biểu tượng của các nút cửa sổ (Windows).
+      captionColour: (colour: string) => ipcRenderer.send('app:caption', colour),
       openLink: (url: string) => ipcRenderer.send('app:open-link', url),
       // A Mermaid diagram as an SVG, undefined when it cannot be drawn. VI: Sơ đồ Mermaid dạng SVG, undefined khi không vẽ được.
       diagram: (code: string, dark: boolean) =>

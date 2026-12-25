@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { RemoveCheck } from '../ai/types';
+import { DESK, type RemoveCheck } from '../ai/types';
 import { ActivityPage, openNextWaiting } from './Activity';
 import { answerFront, ReplyCard } from './ReplyCard';
 import { api } from './api';
@@ -103,7 +103,7 @@ function useDrawers(slim: boolean, rightFloats: boolean) {
       }
       // With nothing chosen yet the sidebar is what to look at. VI: Chưa chọn gì thì sidebar là thứ cần xem.
       if (!before.slim) {
-         return useApp.setState(({ view, activeWorktreeId }) => ({ sidebarOpen: view === 'workspace' && !activeWorktreeId, rightOpen: false, botHomeOpen: false }));
+         return useApp.setState(({ view, activeWorktreeId, developer }) => ({ sidebarOpen: view === 'workspace' && !activeWorktreeId && !developer, rightOpen: false, botHomeOpen: false }));
       }
       if (picked !== before.picked && open.sidebarOpen && before.open.sidebarOpen) return useApp.setState({ sidebarOpen: false });
       // The one just opened stays. VI: Cái vừa mở thì ở lại.
@@ -157,14 +157,20 @@ export function App() {
       useShallow((state) => Object.keys(state.layoutByWorktree).filter((id) => !id.startsWith('bot::')))
    );
    const loaded = useApp((state) => state.loaded);
+   const theme = useApp((state) => state.theme);
+   const dark = useApp((state) => state.dark);
+   // Every change of theme, light or dark and Developer mode, read after the classes are on the page.
+   // VI: Mỗi lần đổi theme, sáng/tối hay Developer mode, đọc sau khi các class đã nằm trên trang.
+   const shell = useRef<HTMLDivElement>(null);
+   useEffect(() => api.app.captionColour(getComputedStyle(shell.current!).color), [developer, dark, theme]);
    const update = useApp((state) => state.update);
    const listings = useApp((state) => state.listings);
 
    useEffect(() => {
       const keys = (event: KeyboardEvent) => {
          if (useApp.getState().developer && !document.querySelector('[role=dialog]')) {
-            // The arrows with both keys go to the tile on that side; "/" changes what the tile in front shows.
-            // VI: Mũi tên cùng cả hai phím đi tới ô ở phía đó; "/" đổi nội dung ô đang ở trước.
+            // The arrows with both keys go to the tile on that side, with Shift too they change places with it; "/" changes what the tile in front shows.
+            // VI: Mũi tên cùng cả hai phím đi tới ô ở phía đó, thêm Shift thì đổi chỗ với nó; "/" đổi nội dung ô đang ở trước.
             const typing = event.target instanceof Element && !!event.target.closest('input, textarea, [contenteditable=true], .xterm');
             const both = event.altKey && (MAC ? event.metaKey : event.ctrlKey);
             if (both && !event.getModifierState('AltGraph') && openByKey(event.code)) {
@@ -175,7 +181,7 @@ export function App() {
             if ((both && event.key.startsWith('Arrow')) || slash) {
                event.preventDefault();
                event.stopPropagation();
-               return slash ? useApp.setState({ palette: 'tile' }) : moveFocus(event.key);
+               return slash ? useApp.setState({ palette: 'tile' }) : moveFocus(event.key, event.shiftKey);
             }
          }
          const shortcut = shortcutOf(event, event.target instanceof Element && !!event.target.closest('.xterm'));
@@ -190,9 +196,10 @@ export function App() {
    }, []);
 
    const worktree = worktreeById(active);
-   const showWork = view === 'workspace' && worktree;
+   // Developer mode has a desk even with no worktree chosen. VI: Developer mode có bàn cả khi chưa chọn worktree nào.
+   const showWork = view === 'workspace' && (worktree || developer);
    return (
-      <div className={cn('flex h-full flex-col', developer && 'dev')}>
+      <div ref={shell} className={cn('flex h-full flex-col', developer && 'dev')}>
          {developer ? <DevBar /> : <TitleBar />}
          <div className="relative flex min-h-0 flex-1">
             {!developer && <Rail />}
@@ -231,7 +238,7 @@ export function App() {
                {/* Every opened worktree stays mounted, so its terminals keep running and drawing.
                VI: Mọi worktree đã mở vẫn được gắn, nên terminal của nó vẫn chạy và vẫn vẽ. */}
                {opened.map((id) => (
-                  <Workbench key={id} worktreeId={id} visible={!!showWork && id === active} />
+                  <Workbench key={id} worktreeId={id} visible={!!showWork && id === (worktree?.id ?? DESK)} />
                ))}
                {view === 'settings' && <SettingsPage />}
                {view === 'activity' && <ActivityPage />}
@@ -239,9 +246,9 @@ export function App() {
                {view === 'bot' && <BotPage />}
                {view === 'room' && <RoomPage />}
                {view === 'automations' && <AutomationsPage />}
-               {view === 'workspace' && !worktree && loaded && <Landing empty={!listings.length} />}
+               {!showWork && view === 'workspace' && loaded && <Landing empty={!listings.length} />}
             </main>
-            {showWork && rightOpen && <RightSidebar worktreeId={worktree.id} floating={rightFloats} />}
+            {showWork && worktree && rightOpen && <RightSidebar worktreeId={worktree.id} floating={rightFloats} />}
          </div>
          {(!developer || update.ready || update.available) && <StatusBar />}
          <CreateWorktree />

@@ -6,7 +6,7 @@
 // VI: trang, có hiệu lực tới tin nhắn kế tiếp của người dùng. Tiến trình chính xem lại địa chỉ của trang trước mỗi bước.
 import { Problem } from './git';
 import { hostOf, localOrigin, webAddress, type BrowserAccess } from './local-page';
-import type { ChatAnswer } from './types';
+import { inWorktree, type ChatAnswer } from './types';
 
 type Host = {
    placeOf: (chatId: string) => { worktreeId: string; agent: string } | undefined;
@@ -41,7 +41,7 @@ export class BrowserGate {
       const kind = command.replace(/^browser\./, '');
       if (!STEPS.has(kind)) throw new Problem('Lệnh không hợp lệ.', `Unknown command: ${command}`);
       const place = chatId ? this.host.placeOf(chatId) : undefined;
-      if (!chatId || !place || place.worktreeId.startsWith('bot::')) {
+      if (!chatId || !place || !inWorktree(place.worktreeId)) {
          throw new Problem(
             'Tab trình duyệt chỉ dùng được từ chat của một worktree trong Flowie.',
             "The browser tab works only from a worktree's chat in Flowie."

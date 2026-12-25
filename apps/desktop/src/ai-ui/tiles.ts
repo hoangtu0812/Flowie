@@ -39,6 +39,35 @@ export function withRatio(node: LayoutNode, path: string, ratio: number, at = ''
    return { ...node, first: withRatio(node.first, path, ratio, `${at}0`), second: withRatio(node.second, path, ratio, `${at}1`) };
 }
 
+// Puts tile `id` where it was dropped on tile `to`: the middle changes the two over, an edge puts it on that side of `to`.
+// VI: Đặt ô `id` vào chỗ được thả trên ô `to`: giữa ô thì đổi chỗ hai ô, cạnh nào thì nằm ở phía đó của `to`.
+export type Side = 'middle' | 'left' | 'right' | 'top' | 'bottom';
+export function moveLeaf(tiles: Tiles, id: string, to: string, side: Side): Tiles {
+   const ids = leaves(tiles.root);
+   if (id === to || !ids.includes(id) || !ids.includes(to)) return tiles;
+   if (side === 'middle') {
+      const swap = (node: LayoutNode): LayoutNode =>
+         node.type === 'leaf' ? (node.id === id ? leaf(to) : node.id === to ? leaf(id) : node) : { ...node, first: swap(node.first), second: swap(node.second) };
+      return { ...tiles, root: swap(tiles.root), active: id };
+   }
+   const [first, second] = side === 'left' || side === 'top' ? [id, to] : [to, id];
+   const pair: LayoutNode = { type: 'split', direction: side === 'left' || side === 'right' ? 'horizontal' : 'vertical', first: leaf(first), second: leaf(second), ratio: 0.5 };
+   return { ...tiles, root: replaceLeaf(dropLeaf(tiles.root, id)!, to, pair), active: id };
+}
+
+// Where a point falls on a tile, and the part of it a tile dropped there would take: the outer quarter of each side is that side.
+// VI: Một điểm rơi vào đâu trên ô, và phần mà ô thả ở đó sẽ chiếm: một phần tư ngoài cùng của mỗi phía là phía đó.
+export function dropAt({ left, top, width, height }: Rect, x: number, y: number): { side: Side; part: Rect } {
+   const [across, down] = [(x - left) / width, (y - top) / height];
+   const near = Math.min(across, 1 - across, down, 1 - down);
+   const [halfWidth, halfHeight] = [width / 2, height / 2];
+   if (near > 0.25) return { side: 'middle', part: { left, top, width, height } };
+   if (near === across) return { side: 'left', part: { left, top, width: halfWidth, height } };
+   if (near === 1 - across) return { side: 'right', part: { left: left + halfWidth, top, width: halfWidth, height } };
+   if (near === down) return { side: 'top', part: { left, top, width, height: halfHeight } };
+   return { side: 'bottom', part: { left, top: top + halfHeight, width, height: halfHeight } };
+}
+
 // Where each tile and each seam between tiles goes. VI: Vị trí của từng ô và từng đường ranh giữa các ô.
 export type Seam = { path: string; direction: Direction; around: Rect; at: Rect };
 export function placed(node: LayoutNode, box: Rect, path = ''): { tiles: Map<string, Rect>; seams: Seam[] } {

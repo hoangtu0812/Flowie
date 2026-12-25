@@ -1,0 +1,93 @@
+// What an agent's tile shows before its first message (DTD-2062), after Tern: the agent's name in large type over a landscape of
+// dots that drifts by. The landscape is Flowie's own drawing, made here from two mountain lines; there is no picture file.
+// VI: Ô của agent hiện gì trước tin nhắn đầu tiên (DTD-2062), theo Tern: tên agent cỡ lớn trên một phong cảnh bằng chấm trôi chậm.
+// VI: Phong cảnh do Flowie tự vẽ, tạo ngay ở đây từ hai đường núi; không có file ảnh nào.
+import { useEffect, useRef, useState } from 'react';
+import type { AgentId } from '../../ai/types';
+import { still } from '../motion';
+import { AGENT_NAMES, useApp } from '../store';
+import { AgentLogo, cn } from '../ui';
+
+const CELL = 7;
+const DOT = 1.7;
+const HEIGHT = 266;
+const FADE_MS = 450;
+// Steps, not frames: the lines snap to the dots, so drawing more often would change nothing. VI: Vẽ theo nhịp, không theo khung hình: đường núi bám theo lưới chấm nên vẽ dày hơn cũng không khác gì.
+const STEP_MS = 125;
+
+// How high each line stands at a column, in rows from the top; the first is the one behind. VI: Mỗi đường cao tới đâu ở một cột, tính bằng hàng từ trên xuống; đường đầu nằm phía sau.
+const peak = (at: number) => 1 - Math.abs(Math.sin(at));
+const LINES = [
+   (x: number, time: number) => 23 - 17 * peak(x * 0.029 + time * 0.03 + 0.8) - 5 * peak(x * 0.071 + time * 0.03 + 1.3),
+   (x: number, time: number) => 27 - 10 * peak(x * 0.037 + time * 0.07 + 2.1) - 2 * Math.sin(x * 0.11 + time * 0.07),
+];
+
+function draw(canvas: HTMLCanvasElement, time: number) {
+   const width = canvas.clientWidth;
+   const scale = devicePixelRatio;
+   if (canvas.width !== Math.round(width * scale)) {
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(HEIGHT * scale);
+   }
+   const ink = canvas.getContext('2d')!;
+   ink.setTransform(scale, 0, 0, scale, 0, 0);
+   ink.clearRect(0, 0, width, HEIGHT);
+   ink.fillStyle = getComputedStyle(canvas).color;
+   const rows = Math.floor(HEIGHT / CELL);
+   for (let x = 0; x * CELL < width; x++) {
+      const [behind, before] = LINES.map((line) => Math.round(line(x, time)));
+      for (let y = 0; y < rows; y++) {
+         const front = y >= before!;
+         const depth = y - (front ? before! : behind!);
+         if (depth < 0) continue;
+         // Two full rows make the line itself; under it only every few dots. VI: Hai hàng kín là chính đường núi; bên dưới chỉ còn vài chấm thưa.
+         const gap = front ? 2 : 3;
+         if (depth > 1 && (x % gap || depth % gap)) continue;
+         ink.globalAlpha = depth > 1 ? 0.5 : front ? 0.95 : 0.7;
+         ink.fillRect(x * CELL, y * CELL, DOT, DOT);
+      }
+   }
+}
+
+function Landscape({ visible }: { visible: boolean }) {
+   const canvas = useRef<HTMLCanvasElement>(null);
+   const dark = useApp((state) => state.dark);
+   // Drawn only while it is in sight, and one still picture when the system asks for less motion.
+   // VI: Chỉ vẽ khi đang nhìn thấy, và chỉ một hình đứng yên khi hệ thống yêu cầu giảm chuyển động.
+   useEffect(() => {
+      if (!visible) return;
+      const step = () => !document.hidden && canvas.current!.clientWidth && draw(canvas.current!, still() ? 0 : performance.now() / 1000);
+      const observer = new ResizeObserver(step);
+      observer.observe(canvas.current!);
+      const timer = still() ? undefined : setInterval(step, STEP_MS);
+      return () => {
+         observer.disconnect();
+         clearInterval(timer);
+      };
+   }, [visible, dark]);
+   return <canvas ref={canvas} data-landscape className="landscape absolute inset-x-0 -bottom-24 w-full text-muted-foreground" style={{ height: HEIGHT }} />;
+}
+
+// Stands on the message box; once the first message is sent it fades and is gone. VI: Đứng trên ô nhập; gửi tin đầu tiên xong thì mờ dần rồi biến mất.
+export function Opening({ agent, on, visible }: { agent: AgentId; on: boolean; visible: boolean }) {
+   const version = useApp((state) => state.agents.find(({ id }) => id === agent)?.version);
+   const [there, setThere] = useState(on);
+   useEffect(() => {
+      if (on) return setThere(true);
+      const timer = setTimeout(() => setThere(false), FADE_MS);
+      return () => clearTimeout(timer);
+   }, [on]);
+   if (!on && !there) return null;
+   return (
+      <div data-opening={on || undefined} aria-hidden={!on || undefined} className={cn('opening pointer-events-none relative h-0 shrink-0', !on && 'opacity-0')} style={{ transitionDuration: `${FADE_MS}ms` }}>
+         <Landscape visible={visible} />
+         <div className="opening-name absolute inset-x-0 bottom-[88px] flex items-center justify-center gap-[0.45em] px-5 text-[clamp(22px,7.5cqw,44px)] leading-none">
+            <AgentLogo agent={agent} className="size-[1em]!" />
+            <div data-opening-name className="min-w-0">
+               <div className="truncate pb-[0.08em] font-semibold tracking-[-0.045em] text-foreground">{AGENT_NAMES[agent]}</div>
+               {version && <div className="text-[13px] leading-tight text-muted-foreground">{version}</div>}
+            </div>
+         </div>
+      </div>
+   );
+}

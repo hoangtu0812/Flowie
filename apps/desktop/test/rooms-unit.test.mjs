@@ -3,7 +3,7 @@
 // VI: Group chat không cần app (DTD-1874): Rooms và Orchestration thật chạy trên chat giả. Tạo phòng, định tuyến `@`, giới hạn
 // VI: chuyển việc, Stop, rời phòng, worker sau khi cuộc trò chuyện đóng, và daemon khởi động lại.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +18,7 @@ before(async () => {
    folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-rooms-unit-')));
    const outfile = join(folder, 'rooms.mjs');
    await build({
-      stdin: { contents: "export * from './src/ai/rooms'; export { Orchestration } from './src/ai/orchestration';", resolveDir: process.cwd(), loader: 'ts' },
+      stdin: { contents: "export * from './src/ai/rooms'; export * from './src/ai/turn'; export { Orchestration } from './src/ai/orchestration';", resolveDir: process.cwd(), loader: 'ts' },
       bundle: true,
       format: 'esm',
       platform: 'node',
@@ -58,7 +58,7 @@ function daemon(store) {
       rooms.chatChanged(chatId, { status });
       run.chatChanged(chatId, { status });
    };
-   const open = (chatId) => void (chats.has(chatId) || chats.set(chatId, { status: 'idle', records: [], queue: [] }));
+   const open = (chatId) => void (chats.has(chatId) || chats.set(chatId, { status: 'idle', records: [...(store.journals?.get(chatId) ?? [])], queue: [] }));
    const deliver = (chatId, { card, text, done }) => {
       record(chatId, card);
       said.push({ chatId, text });
@@ -83,7 +83,10 @@ function daemon(store) {
       for (const { done } of chat.queue.splice(0)) done?.(false);
       if (chat.status === 'working') finish(chatId, { isError: true, error: 'Interrupted by the user.' });
    };
+   // What a closed chat leaves is its journal, as on disk (chat.ts `recordsOf`). VI: Chat đã đóng để lại journal, như trên đĩa (`recordsOf` trong chat.ts).
+   const journals = (store.journals ??= new Map());
    const closeChat = (chatId) => {
+      if (chats.has(chatId)) journals.set(chatId, chats.get(chatId).records);
       chats.delete(chatId);
       run.chatClosed(chatId);
    };
@@ -124,11 +127,18 @@ function daemon(store) {
          bot.chats.find((one) => one.chatId === chatId).ended = true;
          closeChat(chatId);
       },
+      // `store.lost` names sessions that are no longer saved. VI: `store.lost` là các phiên không còn được lưu.
+      reopenChat: (botId, chatId, used) => {
+         const chat = bots().find(({ id }) => id === botId).chats.find((one) => one.chatId === chatId);
+         if (!chat || (used && store.lost?.has(chatId))) return false;
+         delete chat.ended;
+         return true;
+      },
       open: openBot,
       notify: (chatId, card, text) => notify(chatId, card, text),
       stop,
       stateOf: (chatId) => chats.get(chatId),
-      recordsOf: (chatId) => chats.get(chatId)?.records ?? [],
+      recordsOf: (chatId) => chats.get(chatId)?.records ?? journals.get(chatId) ?? [],
       rootOf: (chatId) => run.chainOf(chatId)?.root,
       stopChain: (root) => run.stopChain(root),
       changed() {},
@@ -143,12 +153,17 @@ function daemon(store) {
       said,
       stopped,
       // The bot's turn in a chat ends with these last words. VI: Lượt của bot trong một chat kết thúc với những lời cuối này.
-      reply: async (chatId, text) => {
+      reply: async (chatId, text, ...steps) => {
+         for (const step of steps) record(chatId, { kind: 'tool', id: step, name: 'Bash', input: { command: step }, done: true });
          record(chatId, { kind: 'text', id: Math.random().toString(), text, done: true });
          finish(chatId, {});
          await settle();
       },
-      fail: async (chatId, error) => (finish(chatId, { isError: true, error }), settle()),
+      fail: async (chatId, error, ...said) => {
+         for (const text of said) record(chatId, { kind: 'text', id: text, text, done: true });
+         finish(chatId, { isError: true, error });
+         await settle();
+      },
       heard: (chatId) => said.filter((one) => one.chatId === chatId).map(({ text }) => text),
    };
 }
@@ -438,4 +453,165 @@ test('a stopped post that still waited for a bot at work never reaches it', asyn
    await one.reply(one.chat('Nunu'), 'First done.');
    assert.equal(one.said.length, 1);
    assert.deepEqual(one.posts(), ['owner: @Nunu first', 'owner: @Nunu second', 'Nunu: First done.']);
+});
+
+test('a closed conversation keeps its posts, survives a restart, and reopens in the same sessions', async () => {
+   const one = await room(['Nunu', 'Ben']);
+   await one.post('Plan the release');
+   await one.reply(one.chat('Nunu'), 'Tuesday.');
+   const chats = { ...one.talk.chats };
+   one.rooms.closeTalk(one.id, one.talk.id);
+   const [listed, ...more] = one.rooms.list()[0].talks;
+   assert.deepEqual([more.length, listed.ended, listed.title, listed.last.name, listed.last.text], [0, true, 'Plan the release', 'Nunu', 'Tuesday.'], 'no empty conversation is added');
+   assert.deepEqual(one.posts(), ['owner: Plan the release', 'Nunu: Tuesday.']);
+   assert.throws(() => one.rooms.post(one.id, one.talk.id, 'late'), /closed/);
+   one.rooms.flush();
+
+   const two = daemon(one.store);
+   assert.equal(two.rooms.list()[0].talks[0].ended, true);
+   two.rooms.reopenTalk(one.id, one.talk.id);
+   const [open] = two.rooms.list()[0].talks;
+   assert.deepEqual([open.ended, open.chats], [undefined, chats]);
+   assert.equal(two.rooms.posts(one.id, one.talk.id).length, 2);
+   two.rooms.post(one.id, one.talk.id, 'Go on');
+   await settle();
+   assert.match(two.heard(chats.nunu)[0], /What your owner wrote:\nGo on$/);
+   assert.doesNotMatch(two.heard(chats.nunu)[0], /Plan the release/, 'the old session already read it');
+});
+
+test('a member whose session is gone, or who joined while it was closed, starts a new one; who left gets none', async () => {
+   const one = await room(['Nunu', 'Mimi', 'Ben']);
+   await one.post('Plan the release');
+   await one.reply(one.chat('Nunu'), 'Tuesday.');
+   const old = { ...one.talk.chats };
+   one.rooms.closeTalk(one.id, one.talk.id);
+   one.rooms.update(one.id, { members: ['nunu', 'ben', 'outsider'] });
+   one.store.lost = new Set([old.nunu]);
+   one.rooms.reopenTalk(one.id, one.talk.id);
+   const { chats } = one.rooms.list()[0].talks[0];
+   assert.deepEqual(Object.keys(chats).sort(), ['ben', 'nunu', 'outsider']);
+   assert.notEqual(chats.nunu, old.nunu);
+   assert.equal(chats.ben, old.ben);
+   await one.post('Go on');
+   assert.match(one.heard(chats.nunu)[0], /<<< Your owner\nPlan the release\n>>>[\s\S]*<<< Nunu\nTuesday\./);
+});
+
+test('an old file shows its closed conversations with posts, and not the empty ones', async () => {
+   const one = await room(['Nunu', 'Ben']);
+   const posts = (count) => Array.from({ length: count }, (_, at) => ({ id: `${count}-${at}`, root: `${count}-${at}`, at: count * 100 + at, text: `post ${at}` }));
+   const talk = (id, count) => ({ id, title: id, createdAt: 1, ended: true, chats: {}, read: {}, open: [], posts: posts(count) });
+   const open = { id: 'fresh', title: '', createdAt: 9999, chats: {}, read: {}, open: [], posts: [] };
+   writeFileSync(one.store.rooms, JSON.stringify({ rooms: [{ id: 'old', name: 'Old', members: ['nunu', 'ben'], answers: 'mentioned', createdAt: 1, talks: [talk('long', 21), talk('empty', 0), talk('short', 2), talk('void', 0), open] }] }));
+   const two = daemon(one.store);
+   assert.deepEqual(two.rooms.list()[0].talks.map(({ id, ended }) => [id, !!ended]), [['long', true], ['short', true], ['fresh', false]]);
+   assert.equal(two.rooms.posts('old', 'long').length, 21);
+   two.rooms.closeTalk('old', 'fresh');
+   assert.equal(two.rooms.list()[0].talks.length, 2);
+   two.rooms.reopenTalk('old', 'long');
+   assert.equal(two.rooms.posts('old', 'long').length, 21);
+});
+
+test('only a closed conversation can be deleted, from the list and the file, and the others stay', async () => {
+   const one = await room(['Nunu', 'Ben']);
+   await one.post('First');
+   assert.throws(() => one.rooms.removeTalk(one.id, one.talk.id), /Close the conversation/);
+   const { id: other } = one.rooms.newTalk(one.id);
+   one.rooms.post(one.id, other, 'Second');
+   await settle();
+   one.rooms.closeTalk(one.id, one.talk.id);
+   one.rooms.removeTalk(one.id, one.talk.id);
+   assert.deepEqual(one.rooms.list()[0].talks.map(({ id }) => id), [other]);
+   assert.deepEqual(JSON.parse(readFileSync(one.store.rooms, 'utf8')).rooms[0].talks.map(({ id }) => id), [other]);
+   assert.throws(() => one.rooms.reopenTalk(one.id, one.talk.id), /no such conversation/);
+   one.rooms.closeTalk(one.id, other);
+   one.rooms.removeTalk(one.id, other);
+   assert.equal(one.rooms.list()[0].talks.length, 1, 'a room with nothing left gets a new conversation');
+});
+
+// The ids of the steps a post shows, by the post's words. VI: Id các bước mà một bài hiện, theo lời của bài.
+const stepsOf = (rooms, one, text) => {
+   const post = rooms.posts(one.id, one.talk.id).find((each) => each.text === text || each.error === text);
+   return lib.workOf(rooms.steps(one.id, one.talk.id, post.id), !!post.error).map(({ id }) => id);
+};
+
+test("a bot's post names its turn, and gives exactly that turn's steps, without the post's own words", async () => {
+   const one = await room(['Nunu', 'Ben']);
+   const chat = one.chat('Nunu');
+   for (const [text, ...steps] of [['First.', 'a', 'b'], ['No steps.'], ['Third.', 'c']]) {
+      await one.post(`@Nunu ${text}`);
+      await one.reply(chat, text, ...steps);
+   }
+   const [first, plain, third] = one.rooms.posts(one.id, one.talk.id).filter(({ botId }) => botId);
+   const turns = one.chats.get(chat).records.filter(({ kind }) => kind === 'turn');
+   assert.deepEqual([first, plain, third].map(({ chatId, turn, ms }) => [chatId, turn, ms]), [[chat, turns[0].id, 1], [chat, turns[1].id, undefined], [chat, turns[2].id, 1]]);
+   assert.deepEqual(one.rooms.steps(one.id, one.talk.id, first.id).map(({ kind, id, text }) => (kind === 'tool' ? id : text)), ['a', 'b', 'First.']);
+   assert.deepEqual([stepsOf(one.rooms, one, 'First.'), stepsOf(one.rooms, one, 'No steps.'), stepsOf(one.rooms, one, 'Third.')], [['a', 'b'], [], ['c']]);
+
+   await one.post('@Nunu again');
+   await one.fail(chat, 'Usage limit reached', 'Half an answer');
+   const failed = one.rooms.posts(one.id, one.talk.id).at(-1);
+   assert.deepEqual([failed.chatId, failed.ms], [chat, 1]);
+   assert.deepEqual(stepsOf(one.rooms, one, 'Usage limit reached'), ['Half an answer'], 'the post of a failed turn holds the error only');
+});
+
+test('the steps are read again after closing, reopening and a restart, and no chat is opened for it', async () => {
+   const one = await room(['Nunu', 'Ben']);
+   await one.post('Go');
+   await one.reply(one.chat('Nunu'), 'Done.', 'a');
+   one.rooms.closeTalk(one.id, one.talk.id);
+   assert.deepEqual(stepsOf(one.rooms, one, 'Done.'), ['a']);
+   one.rooms.flush();
+   const two = daemon(one.store);
+   assert.deepEqual(stepsOf(two.rooms, one, 'Done.'), ['a']);
+   assert.equal(two.chats.has(one.chat('Nunu')), false);
+   assert.equal(two.rooms.list()[0].talks[0].ended, true);
+   two.rooms.reopenTalk(one.id, one.talk.id);
+   assert.deepEqual(stepsOf(two.rooms, one, 'Done.'), ['a']);
+   assert.equal(two.chats.has(one.chat('Nunu')), false);
+});
+
+test("a member's new session has its own steps, and its old post still gives the old ones", async () => {
+   const one = await room(['Nunu', 'Ben']);
+   const old = one.chat('Nunu');
+   await one.post('Go');
+   await one.reply(old, 'Old.', 'a');
+   one.rooms.closeTalk(one.id, one.talk.id);
+   one.store.lost = new Set([old]);
+   one.rooms.reopenTalk(one.id, one.talk.id);
+   assert.notEqual(one.chat('Nunu'), old);
+   await one.post('Go on');
+   await one.reply(one.chat('Nunu'), 'New.', 'b');
+   assert.deepEqual([stepsOf(one.rooms, one, 'Old.'), stepsOf(one.rooms, one, 'New.')], [['a'], ['b']]);
+});
+
+test('steps no longer kept and a post from before give nothing; a wrong id is refused', async () => {
+   const one = await room(['Nunu', 'Ben']);
+   const root = await one.post('Go');
+   await one.reply(one.chat('Nunu'), 'Done.', 'a');
+   const post = one.rooms.posts(one.id, one.talk.id).at(-1);
+   // The chat keeps its last records only. VI: Chat chỉ giữ các bản ghi cuối.
+   one.chats.get(one.chat('Nunu')).records.splice(0);
+   assert.deepEqual(one.rooms.steps(one.id, one.talk.id, post.id), []);
+   one.chats.delete(one.chat('Nunu'));
+   assert.deepEqual(one.rooms.steps(one.id, one.talk.id, post.id), [], 'no journal');
+   delete post.turn;
+   delete post.chatId;
+   assert.deepEqual(one.rooms.steps(one.id, one.talk.id, post.id), [], 'an old post');
+   assert.deepEqual(one.rooms.steps(one.id, one.talk.id, root), [], "the owner's own post");
+   assert.throws(() => one.rooms.steps(one.id, one.talk.id, 'nope'), /no such post/);
+   assert.throws(() => one.rooms.steps(one.id, 'nope', post.id), /no such conversation/);
+   assert.throws(() => one.rooms.steps('nope', one.talk.id, post.id), /no such room/);
+});
+
+test('what a room shows of a turn: not what a cut-off turn left, a lone [quiet], a waiting question or an empty thought', () => {
+   const say = (text) => ({ kind: 'text', id: text, text });
+   const tool = (id) => ({ kind: 'tool', id });
+   const given = (id) => ({ kind: 'bot', id, event: 'room' });
+   const ids = (records) => records.map(({ id }) => id);
+   const records = [given('1'), tool('a'), { kind: 'turn', id: 't1' }, given('2'), tool('cut off'), given('3'), tool('b'), say('End.'), { kind: 'turn', id: 't3' }, given('4'), tool('now')];
+   assert.deepEqual([ids(lib.turnOf(records, 't1')), ids(lib.turnOf(records, 't3')), ids(lib.turnOf(records)), lib.turnOf(records, 'gone')], [['a'], ['b', 'End.'], ['now'], []]);
+   assert.deepEqual(ids(lib.workOf([say('[qui'), { kind: 'approval', id: 'p', state: 'pending' }, { kind: 'approval', id: 'ok', state: 'allowed' }, { kind: 'thinking', id: 'empty', text: '' }, say('[quiet]'), say('Hi [quiet]')], true)), ['ok', 'Hi [quiet]']);
+   const cards = [{ kind: 'orchestration', id: 'u', event: 'update' }, { kind: 'notice', id: 'n' }];
+   assert.equal(lib.hasSteps(cards), false, 'as in its own chat, cards alone are not folded');
+   assert.equal(lib.hasSteps([...cards, tool('a')]), true);
 });
