@@ -9,7 +9,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { APP, openWorkspaceApp, setMode } from './workspace-app.mjs';
 import { until } from './wait.mjs';
 
 const chatId = '20000000-0000-4000-8000-000000000001';
@@ -145,7 +145,7 @@ test('the person sees the page, who may use it, and an agent at work; Stop ends 
    await may('allowed');
    assert.equal(await guest('window.loads'), 1);
    await until('the page to be in sight', () => page().evaluate((one) => one.dataset.seen === 'true' && one.getBoundingClientRect().width > 300));
-   const mode = (name) => pane.locator('[data-mode]').getByRole('button', { name, exact: true }).click();
+   const mode = (name) => setMode(pane, name);
    await guest('window.loads = 7');
    await mode('Developer');
    await until('the page over its tile', () => page().evaluate((one) => {

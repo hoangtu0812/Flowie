@@ -252,9 +252,11 @@
    background-color: transparent !important;
 }
 
-/* The title bar drags the window; what can be pressed in it cannot. VI: Thanh tiêu đề kéo được cửa sổ; thứ bấm được thì không. */
+/* The title bar drags the window; what can be pressed in it, or lies over it, cannot. VI: Thanh tiêu đề kéo được cửa sổ; thứ bấm được trong đó, hoặc nằm đè lên nó, thì không. */
 [data-title-bar] button,
-[data-title-bar] input {
+[data-title-bar] input,
+.pop-in,
+[data-overview] {
    -webkit-app-region: no-drag;
 }
 
@@ -499,11 +501,6 @@
 .tile[data-front] {
    z-index: 1;
 }
-/* A menu that reaches past the tile's top lies over the light there (`.tile-ring`). VI: Menu vượt quá mép trên của ô thì nằm trên vệt sáng ở đó (`.tile-ring`). */
-.tile[data-front]:has(.pop-in) {
-   z-index: 6;
-}
-/* Not clipped, so a pane's menus can reach past a small tile. VI: Không cắt, để menu của pane vượt ra ngoài được khi ô nhỏ. */
 .tile [data-pane] {
    border-radius: 12px;
 }
@@ -563,6 +560,26 @@
    max-width: none;
    overflow: visible;
    opacity: 1;
+}
+/* A narrow tile keeps what closes and moves it: the chat's own buttons go first, then its state while the tile is pointed at.
+   VI: Ô hẹp giữ lại các nút đóng và dời ô: các nút riêng của chat biến mất trước, rồi tới trạng thái của nó khi trỏ vào ô. */
+@container tile (width < 440px) {
+   [data-chat-toolbar] .tile-more {
+      display: none !important;
+   }
+}
+@container tile (width < 360px) {
+   .tile [data-tile-bar] {
+      gap: 2px;
+      padding-inline: 10px 4px;
+   }
+   .tile [data-tile-bar] > :is(:first-child, strong) {
+      margin-inline-end: 6px;
+   }
+   [data-tile-bar] [data-chat-toolbar],
+   .tile:is(:hover, :has(.tile-more:focus-within)) [data-tile-bar] :is([data-chat-status], [data-tile-name]) {
+      display: none;
+   }
 }
 .spring,
 .tile-ring {
@@ -742,6 +759,24 @@
       transform: scale(0.75);
    }
 }
+/* A bot in front is marked as every other line of the list. VI: Bot đang ở trước được đánh dấu như mọi dòng khác của danh sách. */
+[data-desk-list] .shadow-lift {
+   background: color-mix(in srgb, var(--foreground) 9%, transparent);
+   box-shadow: none;
+}
+/* A line of the list that has just come makes its own room, so the ones below glide down instead of jumping.
+   VI: Dòng mới có của danh sách tự mở chỗ cho mình, nên các dòng bên dưới trượt xuống thay vì nhảy. */
+@media (prefers-reduced-motion: no-preference) {
+   .list-row {
+      animation: list-row 260ms var(--ease-out);
+   }
+}
+@keyframes list-row {
+   from {
+      height: 0;
+      opacity: 0;
+   }
+}
 /* Over every desk, which stays where it is behind. VI: Phủ lên mọi bàn, còn các bàn vẫn ở nguyên phía sau. */
 .overview {
    background: color-mix(in srgb, var(--shell-frame) 88%, transparent);
@@ -801,6 +836,10 @@
    box-shadow: 0 0 12px color-mix(in srgb, var(--hot) 45%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {
+   /* Every spinner and pulse; the mark itself still says that something runs. VI: Mọi vòng xoay và nhấp nháy; bản thân dấu vẫn cho biết có việc đang chạy. */
+   [class*='animate-'] {
+      animation: none !important;
+   }
    .dev [data-ask]::after,
    .beat {
       animation: none;

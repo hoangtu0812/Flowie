@@ -9,7 +9,7 @@ import type { Tab, TabContent } from '../ai/types';
 import { closeTile, focusTile, shelveTile, zoomTile } from './developer';
 import { MAC } from './keys';
 import { glide } from './motion';
-import { useApp, useSay } from './store';
+import { renameTab, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
 import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
@@ -26,6 +26,30 @@ export function useTabTitle(tab: Tab) {
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
    const named = useApp((state) => agentsOf(state.settings).nameTabs);
    return tab.customLabel || (named && status && cleanTitle(status.title)) || tab.label;
+}
+
+// The box a tab's name turns into: Enter or leaving it keeps the name, Escape does not. VI: Ô nhập thay cho tên tab: Enter hoặc rời ô thì giữ tên mới, Escape thì không.
+export function RenameBox({ tab, onDone, className }: { tab: Tab; onDone: () => void; className?: string }) {
+   const say = useSay();
+   const dropped = useRef(false);
+   return (
+      <input
+         autoFocus
+         defaultValue={useTabTitle(tab)}
+         aria-label={say({ vi: 'Tên tab', en: 'Tab name' })}
+         onFocus={(event) => event.target.select()}
+         onClick={(event) => event.stopPropagation()}
+         onBlur={(event) => {
+            if (!dropped.current) renameTab(tab, event.target.value);
+            onDone();
+         }}
+         onKeyDown={(event) => {
+            if (event.key === 'Escape') dropped.current = true;
+            if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur();
+         }}
+         className={cn('min-w-0 flex-1 rounded border border-border bg-background px-1 text-[13px] text-foreground outline-none', className)}
+      />
+   );
 }
 
 // The tab whose tile a pane is drawn in; none in Workspace. VI: Tab có ô mà pane đang được vẽ trong đó; ở Workspace thì không có.

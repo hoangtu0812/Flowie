@@ -6,10 +6,11 @@
 // VI: 4d 6h" (cửa sổ 5 giờ và tuần, kèm lúc làm mới), rồi nút làm mới. Cửa sổ đã chạm giới hạn ghi "Hit limit ·
 // VI: resets …". Bấm một agent thì mở một bảng gồm cửa sổ, gói và lúc đọc số liệu của mọi agent. Không chỗ nào
 // VI: bung hộp báo lỗi.
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, X } from 'lucide-react';
 import { useState } from 'react';
 import type { ProviderUsage, UsageWindow } from '../ai/types';
 import { api } from './api';
+import { useBots } from './bot-store';
 import { AGENT_NAMES, useApp, useSay } from './store';
 import { AgentLogo, cn, Popover } from './ui';
 
@@ -54,7 +55,9 @@ export function summary(usage: ProviderUsage, left: boolean, now = Date.now()) {
 export type Room = 0 | 1 | 2;
 const sessionOf = (one: ProviderUsage) => one.windows.find(({ key }) => key === 'session') ?? one.windows[0];
 
-export function UsageBar({ room = 0 }: { room?: Room }) {
+// `top` is Developer mode's top bar: the panel opens downwards from its right end and holds the refresh button.
+// VI: `top` là thanh trên của Developer mode: bảng mở xuống từ mép phải và giữ nút làm mới.
+export function UsageBar({ room = 0, top }: { room?: Room; top?: boolean }) {
    const say = useSay();
    const usage = useApp((state) => state.usage);
    const left = useApp((state) => state.settings?.usage?.show === 'left');
@@ -73,7 +76,7 @@ export function UsageBar({ room = 0 }: { room?: Room }) {
    const shownAgents = room === 2 ? most.slice(0, 1) : usage;
    const read = Math.max(...usage.map(({ checkedAt }) => checkedAt));
    return (
-      <span className="relative flex shrink-0 items-center gap-3 whitespace-nowrap" data-usage>
+      <span className="relative flex shrink-0 flex-wrap items-center gap-x-3 whitespace-nowrap" data-usage>
          {shownAgents.map((one) => {
             const session = sessionOf(one);
             const stale = one.checkedAt > 0 && Date.now() - one.checkedAt > STALE;
@@ -109,16 +112,18 @@ export function UsageBar({ room = 0 }: { room?: Room }) {
                +{usage.length - shownAgents.length}
             </button>
          )}
-         <button
-            type="button"
-            aria-label={say({ vi: 'Làm mới usage', en: 'Refresh usage' })}
-            title={say({ vi: 'Làm mới usage', en: 'Refresh usage' })}
-            disabled={busy}
-            onClick={refresh}
-            className="inline-flex size-[18px] items-center justify-center rounded hover:bg-foreground/8"
-         >
-            <RefreshCw className={cn('size-3', busy && 'animate-spin')} />
-         </button>
+         {!top && (
+            <button
+               type="button"
+               aria-label={say({ vi: 'Làm mới usage', en: 'Refresh usage' })}
+               title={say({ vi: 'Làm mới usage', en: 'Refresh usage' })}
+               disabled={busy}
+               onClick={refresh}
+               className="inline-flex size-[18px] items-center justify-center rounded hover:bg-foreground/8"
+            >
+               <RefreshCw className={cn('size-3', busy && 'animate-spin')} />
+            </button>
+         )}
          {/* Every agent in one panel, as prototype v3's Usage popover. It opens upwards from the status bar; with
              three agents it is taller than a short window, so it stops below the window's top and scrolls.
              VI: Mọi agent trong một bảng, như popover Usage của prototype v3. Bảng mở lên trên từ thanh trạng thái;
@@ -126,7 +131,7 @@ export function UsageBar({ room = 0 }: { room?: Room }) {
          <Popover
             open={open}
             onClose={() => setOpen(false)}
-            className="bottom-6 left-0 whitespace-normal max-h-[calc(100vh-3rem)] w-80 overflow-y-auto"
+            className={cn('max-h-[calc(100vh-3.5rem)] w-80 overflow-y-auto whitespace-normal', top ? 'top-8 right-0' : 'bottom-6 left-0')}
          >
             <div className="flex flex-col gap-1 p-1" data-usage-panel>
                <div className="flex items-center gap-2 px-2 pt-1 text-[13px]">
@@ -225,5 +230,86 @@ function Details({ usage, left }: { usage: ProviderUsage; left: boolean }) {
             </span>
          )}
       </div>
+   );
+}
+
+// The sessions running: each terminal, and each chat that is working or waiting, bots' chats included; they go on after the app
+// closes. `needs` is what waits on the person, bots' items included, as Activity counts it.
+// VI: Số phiên đang chạy: mỗi terminal, và mỗi chat đang làm hay đang chờ, gồm cả chat của bot; chúng vẫn chạy sau khi đóng app.
+// VI: `needs` là số việc cần người dùng, tính cả item của bot, đúng như Activity đếm.
+export function useSessions() {
+   const statuses = useApp((state) => state.agentStatus);
+   const terminals = useApp((state) => Object.keys(state.ptyIdByTabId).length);
+   // The tabs come whole and the chat ids are worked out here, so the selector stays stable.
+   // VI: Lấy nguyên danh sách tab rồi tính id chat ở đây, để selector giữ ổn định.
+   const tabs = useApp((state) => state.tabsByWorktree);
+   const chats = new Set(Object.values(tabs).flat().filter(({ contentType }) => contentType === 'agent-session').map(({ id }) => id));
+   const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
+   const all = Object.values(statuses);
+   const busy = all.filter(({ tabId, state }) => (chats.has(tabId) || tabId.startsWith('bot-tab-')) && (state === 'working' || state === 'blocked')).length;
+   return { sessions: terminals + busy, needs: all.filter(({ state }) => state === 'blocked' || state === 'waiting').length + botNeeds };
+}
+export const sessionsText = (sessions: number) => ({ vi: `${sessions} phiên chạy · vẫn chạy khi đóng app`, en: `${sessions} running · keeps running when the app closes` });
+
+// A new Flowie downloading, then the restart that installs it; the taskbar button shows the download too. `short` for a bar with
+// little room, `bare` for one without any: its mark only.
+// VI: Bản Flowie mới đang tải, rồi nút khởi động lại để cài; nút taskbar cũng hiện tiến trình tải. `short` cho thanh ít chỗ, `bare` cho thanh hết chỗ: chỉ còn dấu.
+export function UpdatePill({ short, bare }: { short?: boolean; bare?: boolean }) {
+   const say = useSay();
+   const update = useApp((state) => state.update);
+   const waiting = { vi: `Cập nhật khi agent xong · còn ${update.waits}`, en: `Updates when agents finish · ${update.waits} left` };
+   const pill = cn('flex items-center gap-1.5 rounded-full bg-primary px-2 text-primary-foreground hover:bg-primary/90', short ? 'h-7 px-3' : 'h-[18px]');
+   return update.waits !== undefined ? (
+      <span className={cn('flex items-center gap-1.5 rounded-full bg-foreground/10 pr-0.5 pl-2 text-foreground', short ? 'h-7 pr-1.5' : 'h-[18px]')} title={say(waiting)} data-update-waits={update.waits}>
+         <RefreshCw className="size-3" />
+         {short ? say({ vi: `Chờ ${update.waits} agent`, en: `Waits for ${update.waits}` }) : say(waiting)}
+         <button
+            type="button"
+            aria-label={say({ vi: 'Không cập nhật lúc này', en: 'Do not update now' })}
+            title={say({ vi: 'Không cập nhật lúc này', en: 'Do not update now' })}
+            onClick={api.app.keepRunning}
+            className="grid size-4 place-items-center rounded-full hover:bg-foreground/15"
+         >
+            <X className="size-3" />
+         </button>
+      </span>
+   ) : update.ready ? (
+      <button
+         type="button"
+         onClick={api.app.restartToUpdate}
+         title={`Flowie ${update.version}`}
+         aria-label={say({ vi: 'Khởi động lại để cập nhật', en: 'Restart to update' })}
+         className={pill}
+      >
+         <RefreshCw className="size-3" />
+         {!bare && say({ vi: 'Khởi động lại để cập nhật', en: 'Restart to update' })}
+      </button>
+   ) : update.available ? (
+      // Check mode found a version and waits to be asked. VI: Chế độ Check tìm thấy bản mới và chờ được yêu cầu.
+      <button
+         type="button"
+         onClick={api.app.downloadUpdate}
+         aria-label={say({ vi: `Tải Flowie ${update.version}`, en: `Download Flowie ${update.version}` })}
+         className={pill}
+      >
+         <RefreshCw className="size-3" />
+         {!bare && say({ vi: `Tải Flowie ${update.version}`, en: `Download Flowie ${update.version}` })}
+      </button>
+   ) : (
+      update.percent !== undefined && (
+         <span className="flex items-center gap-1.5" title={say({ vi: `Đang tải Flowie ${update.version ?? ''}`, en: `Downloading Flowie ${update.version ?? ''}` })} data-update-percent={update.percent}>
+            {short ? <span className="tabular-nums">{update.percent}%</span> : say({
+               vi: `Đang tải Flowie ${update.version ?? ''} · ${update.percent}%`,
+               en: `Downloading Flowie ${update.version ?? ''} · ${update.percent}%`,
+            })}
+            <span
+               role="progressbar"
+               aria-valuenow={update.percent}
+               className="h-1 w-16 overflow-hidden rounded-full bg-foreground/10"
+            >
+               <span className="block h-full bg-primary" style={{ width: `${update.percent}%` }} />
+            </span>
+         </span>
+      )
    );
 }

@@ -1,0 +1,400 @@
+// The frame a person meets first, in the real app (DTD-2109): tiles without a project, the list on the left with what is open,
+// pinned or as a drawer, the right column, the plan usage and running sessions in the top bar, and what 0.38.0 saved.
+// VI: Khung mà người dùng gặp đầu tiên, trong app thật (DTD-2109): các ô mà không cần dự án, danh sách bên trái với những gì đang mở,
+// VI: được ghim hoặc là ngăn kéo, cột phải, mức dùng gói và số phiên đang chạy ở thanh trên, và những gì bản 0.38.0 đã lưu.
+import assert from 'node:assert/strict';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { until } from './wait.mjs';
+
+const KEY = process.platform === 'darwin' ? 'Meta' : 'Control';
+const chatId = '40000000-0000-4000-8000-000000000001';
+let work, bin, env;
+const pane = () => work.pane;
+const list = () => pane().locator('[data-desk-list]');
+const row = (name) => list().locator('[data-tab-row]', { hasText: name });
+const tiles = () => pane().locator('[data-tile]:visible');
+const right = () => pane().locator('[data-right-sidebar]');
+const button = (name) => pane().locator('[data-dev-bar]').getByRole('button', { name });
+const saved = (value) => pane().evaluate((value) => (value === undefined ? JSON.parse(localStorage.getItem('flowie.developer')) : value === null ? localStorage.removeItem('flowie.developer') : localStorage.setItem('flowie.developer', JSON.stringify(value))), value);
+const settled = () => pane().evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect.getTiming().iterations === 1).map((one) => one.finished.catch(() => {}))).then(() => {}));
+const send = (channel, value) => work.app.evaluate(({ webContents }, [channel, value]) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send(channel, value), [channel, value]);
+const resize = async (width, height = 800) => {
+   await work.app.evaluate(({ BaseWindow }, [width, height]) => {
+      const [window] = BaseWindow.getAllWindows();
+      window.setMinimumSize(320, 320);
+      window.setContentSize(width, height);
+   }, [width, height]);
+   await until(`a window ${width} wide`, async () => Math.abs((await pane().evaluate(() => innerWidth)) - width) < 3);
+};
+const shot = async (name) => {
+   if (!process.env.FLOWIE_SHOTS) return;
+   await settled();
+   await work.shot(`list-${name}-light`);
+   await work.theme('dark');
+   await pane().waitForTimeout(500);
+   await work.shot(`list-${name}-dark`);
+   await work.theme('light');
+   await pane().waitForTimeout(200);
+};
+const make = async (repository, git) => {
+   await writeFile(join(repository, 'readme.md'), '# Read me\n');
+   git('add', '-A');
+   git('commit', '-q', '-m', 'first version');
+   for (const name of ['docs', 'perf', 'spike']) git('worktree', 'add', '-q', '-b', name, join(repository, '..', name));
+};
+const front = () => pane().locator('[data-tile][data-front]:visible');
+const boxOf = (locator) => locator.boundingBox();
+const usage = (percent) => ({ agent: 'claude', plan: 'Max', checkedAt: Date.now(), windows: [{ key: 'session', label: '5h', usedPercent: percent, resetsAt: Date.now() + 3_600_000 }] });
+
+before(async () => {
+   bin = await mkdtemp(join(tmpdir(), 'flowie-list-'));
+   const fake = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
+   if (process.platform === 'win32') await writeFile(join(bin, 'claude.cmd'), `@node "${fake}" %*\r\n`);
+   else {
+      await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec node "${fake}" "$@"\n`);
+      await chmod(join(bin, 'claude'), 0o755);
+   }
+   // Nothing chosen, as on a new computer. VI: Chưa chọn gì, như trên máy mới.
+   env = { FLOWIE_LAYOUT: '', FLOWIE_CLAUDE_PATH: fake, PATH: `${bin}${delimiter}${process.env.PATH}` };
+});
+after(() => rm(bin, { recursive: true, force: true }));
+
+test('a new person meets the tiles, and opens a terminal without a project', async () => {
+   // No repository, tab or mode; the plan usage of whoever runs the test stays out of it. VI: Không repository, tab hay chế độ nào; mức dùng gói của người chạy test không lọt vào.
+   work = await openWorkspaceApp({ make, env, seed: (profile) => writeFile(join(profile, 'ai-workspace.json'), JSON.stringify({ schemaVersion: 1, settings: { usage: { claude: false, codex: false, antigravity: false, show: 'used' } } })) });
+   try {
+      pane().setDefaultTimeout(15_000);
+      await list().waitFor();
+      assert.equal(await pane().locator('[data-dev-bar]').count(), 1, 'the tiles are what opens');
+      assert.equal(await pane().locator('[data-rail]').count(), 0);
+      assert.equal(await list().locator('[data-worktree-row], [data-card]').count(), 0, 'no worktree to understand first');
+      await shot('new');
+      await list().getByRole('button', { name: 'Open something at Shared desk' }).click({ force: true });
+      const launcher = pane().getByRole('dialog');
+      await launcher.waitFor();
+      await pane().keyboard.type('New terminal');
+      await pane().keyboard.press('Enter');
+      await pane().locator('[data-tile][data-tab-kind="terminal"]:visible').waitFor();
+      await until('its line in the list', async () => (await list().locator('[data-tab-row]').count()) === 1);
+      await until('one session running', async () => (await pane().locator('[data-sessions]').getAttribute('data-sessions')) === '1');
+      await shot('first-terminal');
+      await list().getByRole('button', { name: 'Open something at Shared desk' }).click({ force: true });
+      await launcher.waitFor();
+      await launcher.locator('[data-card^="agent:"]').click();
+      await launcher.getByRole('option', { name: 'Home folder' }).click();
+      await front().locator('[data-chat-input]').waitFor();
+      await until('the keys in its message box', () => front().locator('[data-chat-input]').evaluate((one) => one === document.activeElement));
+   } finally {
+      await work.end();
+   }
+});
+
+test('the list, the columns and the top bar', async (t) => {
+   work = await openWorkspaceApp({
+      make,
+      env,
+      settings: { defaultAgent: 'claude', usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
+      tabs: [
+         { contentType: 'terminal', label: 'Server' },
+         { contentType: 'agent-session', chatId, launchAgent: 'claude', label: 'Weekly report' },
+         { contentType: 'git', label: 'Git' },
+      ],
+      seed: async (profile) => {
+         const folder = join(profile, 'ann');
+         const home = '40000000-0000-4000-8000-000000000002';
+         await mkdir(folder);
+         await writeFile(join(profile, 'bots.json'), JSON.stringify({
+            bots: [{ id: 'ann', name: 'Ann', folder, agent: 'claude', active: false, homeChatId: home, chats: [{ chatId: home, title: 'Home', kind: 'home', createdAt: Date.now() }], createdAt: 1, homeTurns: 0, itemsStaleDays: 7, look: { on: false, every: '4h', weekdaysOnly: false, focus: '', failures: 0 }, tidy: { on: false, at: '02:00', failures: 0 } }],
+            items: [], rooms: [],
+         }));
+      },
+   });
+   try {
+      pane().setDefaultTimeout(15_000);
+      await list().waitFor();
+      await until('three tiles', async () => (await tiles().count()) === 3);
+      // The bots are read after the desks. VI: Các bot được đọc sau các bàn.
+      await list().getByRole('button', { name: /Ann/ }).first().waitFor();
+
+      await t.test('what is open, in the approved order; a click brings its tile to the front', async () => {
+         const text = await list().innerText();
+         const order = ['Ann', 'Shared desk', 'Checkout', 'Weekly report', 'Projects'].map((one) => text.indexOf(one));
+         assert.ok(order.every((at, index) => at >= 0 && (!index || at > order[index - 1])), `out of order: ${text}`);
+         await row('Weekly report').click();
+         await until('the chat in front', async () => (await pane().locator('[data-tile][data-front]:visible').getAttribute('data-tab-kind')) === 'agent-session');
+         assert.equal(await row('Weekly report').getAttribute('data-row-on'), 'true');
+         assert.equal(await tiles().count(), 3, 'a tile in sight stays where it is');
+         await shot('pinned');
+      });
+
+      await t.test('a tab is renamed in the list', async () => {
+         await row('Weekly report').getByRole('button').first().dblclick();
+         await list().getByRole('textbox', { name: 'Tab name' }).fill('Monthly report');
+         await pane().keyboard.press('Enter');
+         await row('Monthly report').waitFor();
+         await row('Monthly report').getByRole('button').first().press('F2');
+         await list().getByRole('textbox', { name: 'Tab name' }).fill('Dropped');
+         await pane().keyboard.press('Escape');
+         await row('Monthly report').waitFor();
+      });
+
+      await t.test('each menu of the list opens whole, and a press on its item reaches that item', async () => {
+         const menu = pane().locator('.pop-in');
+         // Pressed where the item is seen, by the mouse and not by the locator, which would scroll to it first.
+         // VI: Bấm vào đúng chỗ nhìn thấy mục đó, bằng chuột chứ không bằng locator, vì locator sẽ cuộn tới nó trước.
+         const pressItem = async (name) => {
+            await settled();
+            const [box, window] = [await boxOf(menu), await pane().evaluate(() => ({ width: innerWidth, height: innerHeight }))];
+            assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= window.width && box.y + box.height <= window.height, `the menu with ${name} is inside the window`);
+            const item = await boxOf(menu.locator('button', { hasText: name }).first());
+            await pane().mouse.click(item.x + item.width / 2, item.y + item.height / 2);
+         };
+         await list().getByRole('button', { name: 'New bot or group' }).click();
+         await pressItem('New group chat');
+         await pane().getByRole('dialog').waitFor();
+         await pane().keyboard.press('Escape');
+         await pane().getByRole('dialog').waitFor({ state: 'detached' });
+
+         await list().getByRole('button', { name: 'Display options' }).click();
+         await pressItem('By name');
+         await menu.getByRole('button', { name: 'By name ✓' }).waitFor();
+         assert.equal(await menu.evaluate((one) => getComputedStyle(one).webkitAppRegion), 'no-drag', 'a press where a menu lies over the title bar reaches the menu');
+         await pane().keyboard.press('Tab');
+         await pane().keyboard.press('Escape');
+         assert.equal(await pane().evaluate(() => document.activeElement.getAttribute('aria-label')), 'Display options', 'the keys are back on its button');
+
+         await list().getByText(/discovered worktrees/).click();
+         const docs = list().locator('[data-worktree-row]', { hasText: 'docs' });
+         await docs.hover();
+         await docs.getByRole('button', { name: 'Worktree actions' }).click();
+         await pressItem('New child worktree…');
+         await pane().getByRole('dialog').getByText('Child worktree of docs').waitFor();
+         await pane().keyboard.press('Escape');
+         await pane().getByRole('dialog').waitFor({ state: 'detached' });
+
+         await list().getByRole('button', { name: 'Settings' }).click();
+         await pressItem(/^Settings/);
+         await list().waitFor({ state: 'hidden' });
+         await pane().locator('[data-worktree-tab]').click();
+         await list().waitFor();
+      });
+
+      await t.test('an agent that waits is on top of the list, and answers to a click', async () => {
+         await row('Server').getByRole('button').first().click();
+         const box = pane().locator('[data-tile][data-tab-kind="agent-session"]:visible').locator('textarea, [contenteditable="true"]').first();
+         await box.click();
+         await pane().keyboard.type('please write the notes');
+         const git = await boxOf(row('Git'));
+         await pane().mouse.move(git.x + 60, git.y + 10);
+         await pane().keyboard.press('Enter');
+         await pane().locator('[data-bell-count]').waitFor();
+         await settled();
+         assert.equal((await boxOf(row('Git'))).y, git.y, 'nothing moves under the pointer');
+         await pane().mouse.move(900, 300);
+         await list().locator('[data-needs]').first().waitFor();
+         await settled();
+         assert.ok((await boxOf(row('Git'))).y > git.y, 'what needs the person has its own place above');
+         const chat = pane().locator('[data-tile][data-tab-kind="agent-session"]:visible');
+         const [tile, composer] = [await boxOf(chat), await boxOf(chat.locator('.composer'))];
+         assert.ok(composer.y + composer.height <= tile.y + tile.height, 'the request and the message box fit the tile');
+         await chat.hover({ position: { x: 60, y: 20 } });
+         const close = await boxOf(chat.getByRole('button', { name: 'Close tile' }));
+         assert.ok(close.x + close.width <= tile.x + tile.width, 'its buttons too');
+         assert.match(await list().innerText(), /^Needs you\s+Monthly report\s+to approve/, 'before everything else, under its own name');
+         assert.equal(await pane().locator('[data-bell-count]').innerText(), '1');
+         await shot('needs-you');
+      });
+
+      await t.test('the usage and the sessions stand in the top bar, and nothing moves when they change', async () => {
+         assert.equal(await pane().locator('[data-status-bar]').count(), 0);
+         await send('ai:usage', [usage(42)]);
+         await pane().locator('[data-dev-bar] [data-usage-agent="claude"]').waitFor();
+         const bell = () => button(/Next agent waiting/).boundingBox();
+         const before = await bell();
+         await send('ai:usage', [usage(100)]);
+         await until('the new number', async () => /100%/.test(await pane().locator('[data-dev-bar] [data-usage]').innerText()));
+         assert.equal((await bell()).x, before.x);
+         await pane().locator('[data-usage-agent="claude"]').first().click();
+         const panel = await pane().locator('[data-usage-panel]').boundingBox();
+         assert.ok(panel.y > 0 && panel.x + panel.width <= 1280, 'the panel is inside the window');
+         await shot('usage');
+         await pane().keyboard.press('Escape');
+         await pane().locator('[data-usage-panel]').waitFor({ state: 'hidden' });
+         await pane().locator('[data-sessions]').click();
+         await pane().locator('[data-tile][data-tab-kind="processes"]:visible').waitFor();
+      });
+
+      await t.test('the right column is pinned beside the tiles, or floats over them', async () => {
+         const middle = async () => (await pane().locator('main').boundingBox()).width;
+         const wide = await middle();
+         await button(/Files, search, Git/).click();
+         await right().waitFor();
+         assert.equal(await right().getAttribute('data-right-sidebar'), 'floating');
+         assert.equal(await middle(), wide);
+         await resize(1600);
+         const wider = await middle();
+         await right().getByRole('button', { name: 'Pin beside the tiles' }).click();
+         await until('the column beside the tiles', async () => (await right().getAttribute('data-right-sidebar')) !== 'floating');
+         assert.ok((await middle()) < wider - 300, 'the tiles make room');
+         await shot('both-columns');
+      });
+
+      await t.test('an open list and column are there again after a restart, with the same sessions', async () => {
+         const sessions = Number(await pane().locator('[data-sessions]').getAttribute('data-sessions'));
+         assert.ok(sessions >= 1);
+         await work.reopen();
+         pane().setDefaultTimeout(15_000);
+         await list().waitFor();
+         await until('every tab still open', async () => (await list().locator('[data-tab-row]').count()) === 4);
+         await until('the sessions still running', async () => Number(await pane().locator('[data-sessions]').getAttribute('data-sessions')) >= 1);
+         assert.deepEqual((await saved()).columns.right, { pinned: true, open: true });
+         await resize(1600);
+         await right().waitFor();
+         await pane().keyboard.press(`${KEY}+l`);
+         await right().waitFor({ state: 'detached' });
+      });
+
+      await t.test('unpinned, the list is a drawer that closes after a choice; pinned, it stays', async () => {
+         await list().getByRole('button', { name: 'Unpin, show only when opened' }).click();
+         assert.equal(await pane().locator('[data-drawer]').count(), 1);
+         await shot('drawer');
+         await row('Git').getByRole('button').first().click();
+         await list().waitFor({ state: 'detached' });
+         // Over the tiles it takes the keys, Escape gives them back, and a double click still renames.
+         // VI: Khi nổi trên các ô, nó nhận bàn phím, Escape trả lại, và bấm đúp vẫn đổi được tên.
+         await button(/^List:/).click();
+         await until('the keys in the list', () => list().evaluate((one) => one.contains(document.activeElement)));
+         await pane().keyboard.press('Escape');
+         await list().waitFor({ state: 'detached' });
+         await button(/^List:/).click();
+         await row('Server').getByRole('button').first().dblclick();
+         await list().getByRole('textbox', { name: 'Tab name' }).fill('Main server');
+         await pane().keyboard.press('Enter');
+         await row('Main server').waitFor();
+         await list().getByRole('button', { name: 'Pin beside the tiles' }).click();
+         await row('Git').getByRole('button').first().click();
+         assert.equal(await list().count(), 1);
+         await list().getByRole('button', { name: /Ann/ }).first().click();
+         await pane().locator('[data-tile][data-tab-kind="bot"]:visible').getByRole('textbox').first().waitFor();
+         assert.equal(await list().count(), 1, 'a bot opens beside a pinned list');
+         await shot('bot');
+      });
+
+      await t.test('what is typed goes to the chat just picked in the floating list, by mouse or by Enter', async () => {
+         await list().getByRole('button', { name: 'Unpin, show only when opened' }).click();
+         const box = (name) => pane().locator(`[data-tile="${ids[name]}"] .composer textarea`);
+         const ids = {};
+         for (const name of ['Monthly report', 'Ann']) {
+            if (!(await list().count())) await button(/^List:/).click();
+            await (name === 'Ann' ? list().getByRole('button', { name: /Ann/ }).first() : row(name).getByRole('button').first()).click();
+            await until(`${name} has the keys`, () => pane().evaluate(() => !!document.activeElement.closest('.composer')));
+            ids[name] = await pane().evaluate(() => document.activeElement.closest('[data-tile]').dataset.tile);
+            await list().waitFor({ state: 'detached' });
+         }
+         assert.notEqual(ids.Ann, ids['Monthly report']);
+         const values = async () => [await box('Ann').inputValue(), await box('Monthly report').inputValue()];
+         // From Ann's box, the other chat by mouse; typed at once, while the list still waits for a second press.
+         // VI: Từ ô của Ann, chọn chat kia bằng chuột; gõ ngay, khi danh sách còn chờ cú bấm thứ hai.
+         await box('Ann').click();
+         await pane().keyboard.press(`${KEY}+b`);
+         await row('Monthly report').getByRole('button').first().click();
+         await pane().keyboard.type('by mouse');
+         assert.deepEqual(await values(), ['', 'by mouse']);
+         await list().waitFor({ state: 'detached' });
+         await pane().keyboard.type('!');
+         assert.deepEqual(await values(), ['', 'by mouse!'], 'also once the list is gone');
+         // Back by Enter, with the list opened from its button. VI: Trở lại bằng Enter, danh sách mở từ nút của nó.
+         await button(/^List:/).click();
+         await list().getByRole('button', { name: /Ann/ }).first().focus();
+         await pane().keyboard.press('Enter');
+         await until('the list closed', async () => (await list().count()) === 0);
+         await pane().keyboard.type('by Enter');
+         assert.deepEqual(await values(), ['by Enter', 'by mouse!']);
+         // Something without a message box leaves the chat alone. VI: Thứ không có ô nhắn thì không đụng tới chat.
+         await pane().keyboard.press(`${KEY}+b`);
+         await row('Git').getByRole('button').first().click();
+         await list().waitFor({ state: 'detached' });
+         await pane().keyboard.type('nowhere');
+         assert.deepEqual(await values(), ['by Enter', 'by mouse!']);
+         // Closed without a choice, the keys go back. VI: Đóng mà không chọn thì bàn phím trở lại chỗ cũ.
+         await box('Ann').click();
+         for (const leave of [() => pane().keyboard.press('Escape'), () => pane().mouse.click(900, 400), () => pane().keyboard.press(`${KEY}+b`)]) {
+            await pane().keyboard.press(`${KEY}+b`);
+            await until('the keys in the list', () => list().evaluate((one) => one.contains(document.activeElement)));
+            await leave();
+            await list().waitFor({ state: 'detached' });
+            await pane().keyboard.type('.');
+         }
+         assert.deepEqual(await values(), ['by Enter...', 'by mouse!']);
+         for (const name of ['Ann', 'Monthly report']) await box(name).fill('');
+         await button(/^List:/).click();
+         await list().getByRole('button', { name: 'Pin beside the tiles' }).click();
+      });
+
+      await t.test('a narrow window folds the list away, and it comes back', async () => {
+         await resize(600);
+         await until('no list', async () => (await list().count()) === 0);
+         await shot('narrow');
+         await button(/^List:/).click();
+         await list().waitFor();
+         assert.equal(await pane().locator('[data-drawer]').count(), 1);
+         await shot('narrow-list');
+         await resize(1280);
+         await until('the list beside the tiles', async () => (await list().count()) === 1 && (await pane().locator('[data-drawer]').count()) === 0);
+      });
+
+      await t.test('with too little room for three tiles beside it the list steps aside, and the top bar keeps what fits', async () => {
+         await send('ai:usage', [usage(42)]);
+         for (const [width, beside] of [[1100, false], [900, false], [700, false], [1280, true]]) {
+            await resize(width);
+            await until(`${width}: the list ${beside ? 'beside the tiles' : 'away'}`, async () => (await list().count()) === Number(beside));
+            await settled();
+            if (width >= 900) assert.ok((await tiles().count()) > 1, `${width}: the tiles are still there`);
+            const last = await boxOf(button(/Files, search, Git/));
+            assert.ok(last.x + last.width <= width - (process.platform === 'darwin' ? 0 : 146), `${width}: no button under the window's own`);
+            assert.ok((await boxOf(pane().getByRole('tablist', { name: 'Desks' }))).width >= 96, `${width}: the desks can be read`);
+         }
+      });
+
+      await t.test('the usual way to open an agent is first, the other comes out when it is typed', async () => {
+         await button('Open a block').click();
+         await pane().keyboard.type('claude');
+         await pane().locator('[role="option"][aria-selected="true"][aria-label="New Claude Code agent"]').waitFor();
+         await pane().keyboard.press('Escape');
+         await pane().getByRole('dialog').waitFor({ state: 'detached' });
+         await button('Open a block').click();
+         await pane().keyboard.type('claude code in a terminal');
+         await until('the entry', async () => /Claude Code in a terminal/i.test(await pane().getByRole('dialog').innerText()));
+         await pane().keyboard.press('Escape');
+      });
+   } finally {
+      await work.end();
+   }
+});
+
+test('what 0.38.0 saved keeps every tab, and the mode of whoever chose one', async () => {
+   work = await openWorkspaceApp({ make, env, tabs: [{ contentType: 'terminal', label: 'One' }, { contentType: 'git', label: 'Two' }, { contentType: 'processes', label: 'Three' }] });
+   try {
+      const { worktreeId } = work;
+      const tiled = { [worktreeId]: { root: { type: 'leaf', id: 'tab-0' }, active: 'tab-0' } };
+      for (const [name, value, developer] of [
+         ['never left Workspace', null, true],
+         ['never left it, and removed a worktree', { developer: false, tiles: {} }, true],
+         ['went back to Workspace', { developer: false, tiles: tiled }, false],
+         ['was in Developer mode', { developer: true, tiles: tiled }, true],
+         ['chose Workspace in this version', { developer: false, tiles: {}, chosen: true }, false],
+      ]) {
+         await saved(value);
+         await work.reopen();
+         await until(`${name}: ${developer ? 'the tiles' : 'Workspace'}`, async () => (await pane().locator('[data-dev-bar]').count()) === Number(developer));
+         const tabs = developer ? list().locator('[data-tab-row]') : pane().locator('[role=tab], [data-tab-kind]');
+         await until(`${name}: the three tabs`, async () => (developer ? (await tabs.count()) === 3 : (await tabs.count()) >= 3));
+      }
+   } finally {
+      await work.end();
+   }
+});

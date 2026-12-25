@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { APP, openWorkspaceApp, setMode } from './workspace-app.mjs';
 import { until } from './wait.mjs';
 
 const skip = process.platform === 'darwin';
@@ -61,9 +61,9 @@ test('the buttons follow light and dark, a theme and Developer mode', { skip }, 
    await follows('rgb(27, 28, 32)');
    await scheme('dark');
    await follows('rgb(237, 237, 237)');
-   await pane.locator('[data-mode]').getByRole('button', { name: 'Developer', exact: true }).click();
+   await setMode(pane, 'Developer');
    await follows('rgb(237, 237, 237)');
-   await pane.locator('[data-mode]').getByRole('button', { name: 'Workspace', exact: true }).click();
+   await setMode(pane, 'Workspace');
    await follows('rgb(237, 237, 237)');
 });
 
