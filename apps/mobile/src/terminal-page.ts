@@ -37,6 +37,17 @@ const term = new Terminal({ fontSize: ${fontSize}, lineHeight: 1.15, fontFamily:
 const box = document.getElementById('t');
 const layer = document.createElement('div');
 layer.className = 'layer';
+// The two handles of a selection are moved, never made anew: a finger's events go on to the element it came down on, and are lost
+// once that is taken off the page.
+// VI: Hai tay cầm của vùng chọn chỉ được dời đi, không tạo lại: sự kiện của một ngón tay luôn tới phần tử nó đã chạm xuống, và mất
+// VI: hẳn khi phần tử đó bị gỡ khỏi trang.
+const handles = ['start', 'end'].map((end) => {
+  const handle = layer.appendChild(document.createElement('div'));
+  handle.className = 'end';
+  handle.dataset.end = end;
+  handle.hidden = true;
+  return handle;
+});
 const cell = () => {
   const size = term._core && term._core._renderService && term._core._renderService.dimensions.css.cell;
   return size && size.width ? size : { width: 6.6, height: 13 };
@@ -65,11 +76,13 @@ window.look = (background, foreground, fontSize, link, done, failed) => {
   setTimeout(fit, 50);
 };
 
-// Puts a line at the top of the view, or the end when it is past that. Through the buffer: xterm's own scrollLines counts from its
+// Puts a line at the top of the view, or the end when it is past that; a throw that still goes on ends there. Through the buffer: xterm's own scrollLines counts from its
 // scroll bar, which is wrong after a resize, as when the keyboard opens.
-// VI: Đưa một dòng lên đầu khung nhìn, hoặc về cuối nếu dòng đó nằm quá cuối. Đi qua buffer: scrollLines của chính xterm tính từ
+// VI: Đưa một dòng lên đầu khung nhìn, hoặc về cuối nếu dòng đó nằm quá cuối; cú hất còn đang trôi thì dừng ở đó. Đi qua buffer: scrollLines của chính xterm tính từ
 // VI: thanh cuộn, vốn sai sau khi đổi cỡ, như lúc bàn phím mở.
 window.goTo = (y = Infinity) => {
+  cancelAnimationFrame(coasting);
+  coasting = 0;
   const { viewportY, baseY } = term.buffer.active;
   term._core._bufferService.scrollLines(clamp(y, baseY) - viewportY);
   term.refresh(0, term.rows - 1);
@@ -150,7 +163,7 @@ function paint(y, index, length, name) {
 }
 let told = '';
 function draw() {
-  layer.textContent = '';
+  for (const part of layer.querySelectorAll(':not(.end)')) part.remove();
   const { viewportY, length } = term.buffer.active;
   for (let y = viewportY; y < viewportY + term.rows && y < length; ) {
     const line = logical(y);
@@ -165,24 +178,19 @@ function draw() {
   }
   // A selection scrolled out of sight takes its menu along. VI: Chỗ chọn bị cuộn khuất thì menu của nó cũng ẩn theo.
   const range = term.getSelectionPosition(), chosen = range && range.end.y >= viewportY && range.start.y < viewportY + term.rows ? range : undefined;
-  let top = 0, bottom = 0;
-  if (chosen) {
-    const { width, height } = cell();
-    top = (chosen.start.y - viewportY) * height;
-    bottom = (chosen.end.y - viewportY + 1) * height;
-    for (const [end, spot] of [['start', chosen.start], ['end', chosen.end]]) {
-      const row = spot.y - viewportY;
-      if (row < 0 || row >= term.rows) continue;
-      const handle = layer.appendChild(document.createElement('div'));
-      // The start's handle stands above its line and the end's hangs below, so neither covers what is selected; on the
-      // first row there is no room above. VI: Tay cầm đầu đứng trên dòng, tay cầm cuối treo dưới, để không che phần đang
-      // VI: chọn; ở hàng đầu thì phía trên không còn chỗ.
-      const above = end === 'start' && row > 0;
-      handle.className = above ? 'end above' : 'end';
-      handle.dataset.end = end;
-      handle.dataset.lift = above ? 1 : -1;
-      handle.style.cssText = 'left:' + spot.x * width + 'px;top:' + (above ? row * height - 32 : (row + 1) * height) + 'px';
-    }
+  const { width, height } = cell();
+  const top = chosen ? (chosen.start.y - viewportY) * height : 0, bottom = chosen ? (chosen.end.y - viewportY + 1) * height : 0;
+  for (const handle of handles) {
+    const { end } = handle.dataset, spot = chosen?.[end], row = spot ? spot.y - viewportY : -1;
+    handle.hidden = row < 0 || row >= term.rows;
+    if (handle.hidden) continue;
+    // The start's handle stands above its line and the end's hangs below, so neither covers what is selected; on the
+    // first row there is no room above. VI: Tay cầm đầu đứng trên dòng, tay cầm cuối treo dưới, để không che phần đang
+    // VI: chọn; ở hàng đầu thì phía trên không còn chỗ.
+    const above = end === 'start' && row > 0;
+    handle.className = above ? 'end above' : 'end';
+    handle.dataset.lift = above ? 1 : -1;
+    handle.style.cssText = 'left:' + spot.x * width + 'px;top:' + (above ? row * height - 32 : (row + 1) * height) + 'px';
   }
   // The app draws the menu, so it is told where the selection is when that moves. VI: App vẽ menu, nên được báo chỗ chọn khi nó dời đi.
   const state = JSON.stringify(chosen ? { type: 'selection', on: true, top: top + 6, bottom: bottom + 6 } : { type: 'selection', on: false });
@@ -299,7 +307,8 @@ function coast(speed) {
     const passed = now - last;
     last = now;
     speed *= 0.998 ** passed;
-    coasting = scroll(speed * passed) && Math.abs(speed) > 0.03 ? requestAnimationFrame(step) : 0;
+    // A program that took the screen meanwhile gets none of it. VI: Chương trình vừa chiếm màn hình thì không nhận phần còn lại của cú hất.
+    coasting = hasLines() && scroll(speed * passed) && Math.abs(speed) > 0.03 ? requestAnimationFrame(step) : 0;
   };
   coasting = requestAnimationFrame(step);
 }
@@ -309,14 +318,19 @@ let start, timer, held = false, dragged, lifted, apart;
 const far = (touches) => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
 const keep = (event) => { event.preventDefault(); event.stopPropagation(); };
 const on = (name, run) => box.addEventListener(name, run, { capture: true, passive: false });
-on('touchstart', (event) => {
+// Every finger that comes down starts from nothing, whatever became of the last one. VI: Mỗi ngón đặt xuống đều bắt đầu lại từ đầu, dù lần trước kết thúc thế nào.
+const forget = () => {
   clearTimeout(timer);
-  scrolling = undefined;
+  start = scrolling = dragged = apart = undefined;
+  held = false;
+};
+on('touchstart', (event) => {
+  forget();
   // A touch on text that still moves only stops it. VI: Chạm khi chữ còn đang trôi thì chỉ làm nó dừng.
   const isStop = !!coasting;
   cancelAnimationFrame(coasting);
   coasting = 0;
-  if (event.touches.length > 1) { start = undefined; apart = far(event.touches); return keep(event); }
+  if (event.touches.length > 1) { apart = far(event.touches); return keep(event); }
   const end = event.target.dataset.end, chosen = term.getSelectionPosition();
   if (end && chosen) {
     // The other end stays. The end of a selection is one past its last character. VI: Đầu kia đứng yên. Điểm cuối là sau ký tự cuối một ô.
@@ -324,7 +338,6 @@ on('touchstart', (event) => {
     lifted = Number(event.target.dataset.lift);
     return keep(event);
   }
-  held = false;
   start = { x: event.touches[0].clientX, y: event.touches[0].clientY, isStop };
   timer = setTimeout(() => { held = true; word(spot(start.x, start.y)); }, 450);
 });
@@ -351,24 +364,21 @@ on('touchmove', (event) => {
   keep(event);
 });
 const lift = (event) => {
-  clearTimeout(timer);
-  if (apart || dragged || held) {
-    if (event.touches.length < 2) apart = undefined;
-    dragged = undefined;
-    held = false;
-    start = undefined;
-    return keep(event);
-  }
-  if (scrolling) {
-    const { at, speed } = scrolling;
-    scrolling = undefined;
+  const tap = start, thrown = scrolling, taken = apart || dragged || held;
+  forget();
+  // Two of three fingers may still be down, and not the two of before. VI: Có thể vẫn còn hai trong ba ngón, và không phải hai ngón lúc trước.
+  if (event.touches.length > 1) apart = far(event.touches);
+  if (taken) return keep(event);
+  if (thrown) {
+    const { at, speed } = thrown;
     // Held still before it lifts, the finger throws nothing. VI: Ngón tay dừng lại trước khi nhấc thì không hất gì.
-    if (event.type === 'touchend' && hasLines() && event.timeStamp - at < 60 && Math.abs(speed) > 0.2) coast(speed);
+    if (event.type === 'touchend' && event.timeStamp - at < 60 && Math.abs(speed) > 0.2) coast(speed);
     return keep(event);
   }
-  if (!start || start.isStop || event.type === 'touchcancel') return;
-  const place = spot(start.x, start.y);
-  start = undefined;
+  if (!tap || event.type === 'touchcancel') return;
+  // Not kept, it would be a click, and xterm would open the keyboard. VI: Không giữ lại thì nó thành một cú click, và xterm sẽ mở bàn phím.
+  if (tap.isStop) return keep(event);
+  const place = spot(tap.x, tap.y);
   if (term.hasSelection()) { term.clearSelection(); return keep(event); }
   const found = linkAt(place);
   if (found) { keep(event); say({ type: 'link', data: found }); }

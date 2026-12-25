@@ -115,6 +115,97 @@ test('a finger scrolls the output, thrown it goes on, sideways it does not', asy
    }
 });
 
+// Real touches, which the browser aims, turns into clicks and loses as it does on a phone; each is a list of the fingers that are down.
+// VI: Chạm thật, được trình duyệt chọn đích, đổi thành click và làm mất đúng như trên điện thoại; mỗi lần là danh sách các ngón đang chạm.
+const fingers = async (steps, pause = 16) => {
+   const session = await screen.context().newCDPSession(screen);
+   let before = 0;
+   for (const points of steps) {
+      const type = points.length > before ? 'touchStart' : points.length < before ? 'touchEnd' : 'touchMove';
+      before = points.length;
+      await session.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+      await new Promise((done) => setTimeout(done, pause));
+   }
+   await session.detach();
+};
+const typing = () => screen.evaluate(() => document.activeElement.className.includes('textarea'));
+const chosen = () => screen.evaluate(() => { const at = term.getSelectionPosition(); return at && [at.start.x, at.start.y - term.buffer.active.viewportY, at.end.x, at.end.y - term.buffer.active.viewportY]; });
+// The middle of a character on the screen. VI: Giữa một ký tự trên màn hình.
+const middle = (x, y) => screen.evaluate(([column, row]) => { const { left, top } = document.querySelector('.xterm-screen').getBoundingClientRect(), { width, height } = cell(); return [left + (column + 0.5) * width, top + (row + 0.5) * height]; }, [x, y]);
+const grip = (end) => screen.evaluate((name) => { const { left, top } = document.querySelector(`[data-end=${name}]`).getBoundingClientRect(); return [left + 16, top + 16]; }, end);
+const between = ([x, y], [toX, toY], steps = 8) => Array.from({ length: steps + 1 }, (_, step) => [[x + ((toX - x) * step) / steps, y + ((toY - y) * step) / steps]]);
+
+test('a touch that stops a throw does not open the keyboard, a tap does', async () => {
+   await write('\x1bc' + Array.from({ length: 400 }, (_, index) => `some words on line ${index}`).join('\r\n'), true);
+   await until('the end', async () => (await at())[0] > 300);
+   await screen.evaluate(() => document.activeElement.blur());
+   await fingers([...between([200, 150], [200, 450]), []], 8);
+   assert.ok(await screen.evaluate(() => coasting), 'it is thrown');
+   await fingers([[[200, 200]], []]);
+   assert.equal(await screen.evaluate(() => coasting), 0);
+   assert.equal(await typing(), false);
+   await fingers([...between([200, 150], [200, 450]), []], 8);
+   await screen.evaluate(() => window.goTo());
+   await new Promise((done) => setTimeout(done, 100));
+   assert.equal(...(await at()), 'what is typed meanwhile keeps the end in view');
+   await fingers([[[200, 200]], []]);
+   assert.equal(await typing(), true);
+   await screen.evaluate(() => document.activeElement.blur());
+});
+
+test('a handle follows the finger to where it lifts, past the other one and off the text', async () => {
+   await screen.evaluate(([x, y]) => word(spot(x, y)), await middle(6, 10));
+   assert.deepEqual(await chosen(), [5, 10, 10, 10]);
+   const drop = async (end, x, y) => { const [toX, toY] = await middle(x, y); const lift = await screen.evaluate((name) => Number(document.querySelector(`[data-end=${name}]`).dataset.lift) * cell().height, end); await fingers([...between(await grip(end), [toX, toY - lift]), []]); };
+   await drop('end', 13, 14);
+   assert.deepEqual(await chosen(), [5, 10, 14, 14]);
+   await drop('start', 2, 7);
+   assert.deepEqual(await chosen(), [2, 7, 14, 14]);
+   await drop('start', 3, 17);
+   assert.deepEqual(await chosen(), [13, 14, 4, 17]);
+   await fingers([...between(await grip('end'), [419, 1]), []]);
+   assert.equal((await chosen())[3], 14, 'off the text it stays with the last line reached');
+   // The next touches are touches again. VI: Các lần chạm sau lại là chạm thường.
+   await screen.evaluate(() => window.goTo(200));
+   const kept = await screen.evaluate(() => term.getSelection());
+   await fingers([...between([200, 450], [200, 350]), ...Array(6).fill([[200, 350]]), []]);
+   assert.ok((await at())[0] > 200, 'a finger scrolls');
+   assert.equal(await screen.evaluate(() => term.getSelection()), kept);
+   await fingers([[[200, 200]], []]);
+   assert.equal(await chosen(), undefined, 'and a tap lets the selection go');
+   assert.equal(await typing(), false);
+});
+
+test('a second finger, a cancelled touch and a lost end leave nothing behind', async () => {
+   const idle = () => screen.evaluate(() => [start, scrolling, dragged, apart, held].every((one) => !one));
+   const sizes = () => screen.evaluate(() => window.said.splice(0).filter(({ type }) => type === 'size').map(({ by }) => by));
+   await sizes();
+   await screen.evaluate(([x, y]) => word(spot(x, y)), await middle(6, 10));
+   const [x, y] = await grip('end');
+   await fingers([[[x, y]], [[x + 20, y]], [[x + 20, y], [300, 400]], [[x + 20, y]], [[x + 60, y + 60]], []]);
+   assert.ok(await idle(), 'after a second finger on a handle');
+   await fingers([[[150, 200]], [[150, 200], [250, 200]], [[100, 200], [300, 200]], []]);
+   assert.deepEqual(await sizes(), [1], 'a pinch is one size');
+   assert.ok(await idle(), 'after a pinch');
+   // The first of three fingers lifts, so the two that stay are farther apart than the two of before.
+   // VI: Ngón đầu trong ba ngón nhấc lên, nên hai ngón còn lại cách nhau xa hơn hai ngón trước đó.
+   await screen.evaluate(async () => {
+      const target = document.querySelector('.xterm-screen'), all = [[100, 200], [150, 200], [380, 200]].map(([clientX, clientY], identifier) => new Touch({ identifier, target, clientX, clientY }));
+      const send = (type, touches) => target.dispatchEvent(new TouchEvent(type, { touches, changedTouches: all.slice(0, 1), bubbles: true, cancelable: true }));
+      send('touchstart', all.slice(0, 1)); send('touchstart', all.slice(0, 2)); send('touchstart', all);
+      send('touchend', all.slice(1)); send('touchmove', all.slice(1));
+      send('touchcancel', []);
+   });
+   assert.deepEqual(await sizes(), [], 'a finger that lifts is not a pinch');
+   assert.ok(await idle(), 'after a cancelled one');
+   // An end that never came, as when the app takes the touch over. VI: Sự kiện nhấc tay không bao giờ tới, như khi app giành lấy cú chạm.
+   await screen.evaluate(() => { dragged = { x: 0, y: 0 }; held = true; term.clearSelection(); });
+   const [from] = await at();
+   await fingers([...between([200, 200], [200, 300]), [[200, 300]], []]);
+   assert.ok((await at())[0] < from, 'the next finger scrolls');
+   assert.equal(await chosen(), undefined);
+});
+
 test('a full-screen program gets arrows or the wheel it asked for', async () => {
    await write('\x1b[?1049h');
    await inputs();
