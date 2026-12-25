@@ -137,7 +137,7 @@ export function OpenSheet() {
             )
          ) : step === 'room' ? (
             rooms.length ? (
-               rooms.map((room) => <SheetRow key={room.id} icon={<Icon name="Bot" color={colors.text} />} label={room.name} about={many(room.members.length, 'bot')} onPress={() => go(() => void startTalk(hostId, room.id))} />)
+               rooms.map((room) => <SheetRow key={room.id} icon={<Icon name="MessagesSquare" color={colors.text} />} label={room.name} about={many(room.members.length, 'bot')} onPress={() => go(() => void startTalk(hostId, room.id))} />)
             ) : (
                about(view && !view.rooms ? t('Update Flowie Desktop on your computer to use group chats here.') : t('Create a group chat in AI Workspace on your computer to talk to several bots at once.'))
             )
