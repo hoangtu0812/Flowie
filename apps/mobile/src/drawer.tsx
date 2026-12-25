@@ -9,7 +9,7 @@ import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { FileRow, useFound } from './files';
 import { NeedRow } from './needs';
 import { glide } from './overlay';
-import { drawerSections, filePlace, foundRows, groupOf, isRowOf, lastWords, matches, type DrawerRow, type DrawerSection } from './places';
+import { drawerSections, filePlace, foundRows, groupOf, isRowOf, lastWords, matches, type DrawerRow, type DrawerSection, placeName } from './places';
 import { needKey, type HomeView } from './protocol';
 import { askAll, askClose, closeTab, dismissUpdate, endTab, hostName, hostOf, loadActivity, loadUsage, navigate, openNew, refresh, reload, show, showHost, toast, useNeeds, useStore, useWide, type Closing } from './store';
 import { TabLine } from './tab-line';
@@ -136,12 +136,17 @@ export function CloseSheet() {
    const { colors } = useColors();
    const closing = useStore((state) => state.closing);
    const host = useStore((state) => state.hosts.find(({ id }) => id === closing?.hostId));
+   const tree = useStore((state) => state.homes[closing?.hostId ?? '']?.worktrees.find(({ id }) => id === closing?.tree));
+   const last = useStore((state) => state.activity[closing?.hostId ?? '']?.earlier.find(({ chatId }) => chatId === closing?.tab.chatId))?.text;
    return (
       <Sheet title={closing?.tab.kind === 'terminal' ? t('Close this terminal?') : t('Close this chat?')} open={!!closing} close={() => askClose()}>
          <View style={{ gap: 12, paddingHorizontal: 16 }}>
             <View style={{ backgroundColor: colors.subtle, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 }}>
-               <Text numberOfLines={2} style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
+               <Text numberOfLines={2} style={{ color: colors.text, fontSize: 15, lineHeight: 20, fontWeight: '600' }}>
                   {closing?.title}
+               </Text>
+               <Text numberOfLines={2} style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>
+                  {[tree && placeName(tree), last].filter(Boolean).join(' · ')}
                </Text>
             </View>
             <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 21 }}>
@@ -254,7 +259,6 @@ export function Drawer() {
    const sections = useMemo(() => (view ? drawerSections(hostId, view, lastWords(earlier)) : []), [hostId, view, earlier]);
    const works = sections.some(({ rows }) => rows.some(({ state }) => groupOf(state) === 'working'));
    useSteps(hostId, open && works);
-   if (!host) return null;
    const actions: Action[] = [
       ...(needs.length ? [{ icon: 'Bell' as const, label: t('Needs you'), about: t('Answer what waits for you'), run: askAll }] : []),
       { icon: 'Plus', label: t('Open new'), about: t('Agent, terminal, bot or group chat'), run: () => openNew() },
@@ -280,6 +284,17 @@ export function Drawer() {
       endSearch();
       run();
    };
+   // Opened, it shows the tab on screen, however long the list is. VI: Khi mở ra, ngăn kéo hiện đúng tab đang xem, dù danh sách dài.
+   const list = useRef<FlatList<Item>>(null);
+   // The list may have become shorter by a second try. VI: Tới lần thử lại, danh sách có thể đã ngắn đi.
+   const count = useRef(0);
+   count.current = items.length;
+   const goTo = (index: number) => index < count.current && list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+   useEffect(() => {
+      const index = open ? items.findIndex((item) => item.kind === 'row' && isRowOf(item.row, root, view)) : -1;
+      if (index >= 0) goTo(index);
+   }, [open]);
+   if (!host) return null;
    return (
       <KeyboardAvoidingView enabled={Platform.OS === 'android'} behavior="padding" style={{ flex: 1, paddingTop: insets.top + 4, paddingLeft: insets.left, backgroundColor: colors.bg }}>
          <Pressable
@@ -310,8 +325,13 @@ export function Drawer() {
             <SearchField label={t('Search tabs, files, actions')} value={query} change={setQuery} />
          </View>
          <FlatList
+            ref={list}
             style={{ flex: 1 }}
             data={items}
+            onScrollToIndexFailed={({ index, averageItemLength }) => {
+               list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+               setTimeout(() => goTo(index), 50);
+            }}
             refreshControl={pull}
             keyboardShouldPersistTaps="handled"
             onScrollBeginDrag={() => opened?.()}
@@ -333,6 +353,11 @@ export function Drawer() {
                      </View>
                   )}
                </>
+            }
+            ListFooterComponent={
+               view && !words && !!items.length && !view.bots.length && !view.rooms?.length ? (
+                  <Text style={{ padding: 16, fontSize: 14, lineHeight: 20, color: colors.muted }}>{t('Bots and group chats you create in AI Workspace on your computer show here too.')}</Text>
+               ) : undefined
             }
             ListEmptyComponent={
                words ? files || !place ? <Text style={{ padding: 16, fontSize: 15, color: colors.muted }}>{t('Nothing found')}</Text> : <Skeleton rows={2} /> : view ? <Empty title={t('No sessions yet')}>{t('Open a worktree or create a bot in AI Workspace on your computer.')}</Empty> : status === 'online' || status === 'connecting' ? <Skeleton /> : undefined

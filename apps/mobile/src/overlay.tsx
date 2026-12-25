@@ -13,10 +13,29 @@ import { useColors } from './theme';
 import { t } from './words';
 
 const EASE = Easing.bezier(0.16, 1, 0.3, 1);
-export function glide(value: Animated.Value, toValue: number, done?: () => void, duration = 300) {
+// With `speed`, in the value's own units a second, it goes on as fast as the finger that let it go.
+// VI: Có `speed`, theo đơn vị của giá trị mỗi giây, thì nó đi tiếp nhanh như ngón tay vừa thả.
+export function glide(value: Animated.Value, toValue: number, done?: () => void, duration = 300, speed?: number) {
+   if (speed !== undefined && mayMove()) {
+      return Animated.spring(value, { toValue, velocity: speed, stiffness: 220, damping: 30, mass: 1, overshootClamping: true, restDisplacementThreshold: 0.001, restSpeedThreshold: 0.01, useNativeDriver: true, isInteraction: false }).start(
+         ({ finished }) => finished && done?.()
+      );
+   }
    Animated.timing(value, { toValue, duration: mayMove() ? duration : 0, easing: EASE, useNativeDriver: true, isInteraction: false }).start(
       ({ finished }) => finished && done?.()
    );
+}
+
+// Touches on a panel also reach the screen it was opened from, which must not slide meanwhile.
+// VI: Chạm trên một bảng cũng tới màn đã mở nó, và màn đó không được trượt trong lúc ấy.
+let panels = 0;
+export const panelOpen = () => panels > 0;
+export function usePanel(open: boolean) {
+   useEffect(() => {
+      if (!open) return;
+      panels += 1;
+      return () => void (panels -= 1);
+   }, [open]);
 }
 
 // A panel that is `long` fills TALL of the screen and opens lowered, with LOW of the screen in view; the finger, or `turn`,
@@ -48,6 +67,7 @@ export function Overlay({
    const [at] = useState(() => new Animated.Value(1));
    const [shown, setShown] = useState(open);
    if (open && !shown) setShown(true);
+   usePanel(shown);
    const kept = useRef(children);
    if (open) kept.current = children;
    const [tall, setTall] = useState(false);
@@ -98,12 +118,15 @@ export function Overlay({
                {kept.current({ grip: pan.panHandlers, hidden: Math.round(place * size), turn: long ? () => setTall(!tall) : undefined, tall })}
             </Animated.View>
          </KeyboardAvoidingView>
+         <Toast />
       </Modal>
    );
 }
 
-// The short message `toast()` shows, over everything but an open panel; a tap or a few seconds end it.
-// VI: Dòng ngắn do `toast()` hiện, nằm trên mọi thứ trừ bảng đang mở; chạm vào hoặc sau vài giây thì mất.
+// The short message `toast()` shows, over everything, also drawn in an open panel, which is a window above the app's; a tap or a
+// few seconds end it.
+// VI: Dòng ngắn do `toast()` hiện, nằm trên mọi thứ, và được vẽ cả trong bảng đang mở, vì bảng là một cửa sổ nằm trên cửa sổ của app;
+// VI: chạm vào hoặc sau vài giây thì mất.
 export function Toast() {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();

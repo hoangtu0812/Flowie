@@ -230,31 +230,27 @@ export function Composer({
       >
          {above}
          {images}
-         <TextInput
-            ref={box}
-            accessibilityLabel={t('Message')}
-            multiline
-            value={value}
-            onChangeText={onChange}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            onSelectionChange={caret && ((event) => caret(event.nativeEvent.selection.end))}
-            selection={moveCaret === undefined ? undefined : { start: moveCaret, end: moveCaret }}
-            placeholder={guess ?? placeholder}
-            placeholderTextColor={colors.muted}
-            style={{
-               minHeight: 44,
-               maxHeight: open ? 140 : 44,
-               marginLeft: side(attach ? 1 : 0),
-               marginRight: side(guess ? 2 : 1),
-               marginBottom: open ? 46 : 0,
-               paddingVertical: 10,
-               paddingHorizontal: 4,
-               fontSize: 16,
-               lineHeight: 22,
-               color: colors.text,
-            }}
-         />
+         <View style={{ marginLeft: side(attach ? 1 : 0), marginRight: side(guess ? 2 : 1), marginBottom: open ? 46 : 0 }}>
+            <TextInput
+               ref={box}
+               accessibilityLabel={t('Message')}
+               accessibilityHint={guess ?? placeholder}
+               multiline
+               value={value}
+               onChangeText={onChange}
+               onFocus={() => setFocused(true)}
+               onBlur={() => setFocused(false)}
+               onSelectionChange={caret && ((event) => caret(event.nativeEvent.selection.end))}
+               selection={moveCaret === undefined ? undefined : { start: moveCaret, end: moveCaret }}
+               style={{ minHeight: 44, maxHeight: 140, paddingVertical: 10, paddingHorizontal: 4, fontSize: 16, lineHeight: 22, color: colors.text }}
+            />
+            {/* The box's own placeholder breaks into a second line that is cut in half when the text is large. VI: Placeholder của chính ô nhập xuống dòng thứ hai và bị cắt đôi khi chữ to. */}
+            {!value && (
+               <Text accessible={false} importantForAccessibility="no" pointerEvents="none" numberOfLines={1} style={{ position: 'absolute', left: 4, right: 4, top: 10, fontSize: 16, lineHeight: 22, color: colors.muted }}>
+                  {guess ?? placeholder}
+               </Text>
+            )}
+         </View>
          <View pointerEvents="box-none" style={{ position: 'absolute', left: 4, right: 4, bottom: 4, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             {attach && <IconButton name="Plus" label={t('Add images or a saved message')} onPress={attach} />}
             <View pointerEvents="box-none" style={{ flex: 1 }}>

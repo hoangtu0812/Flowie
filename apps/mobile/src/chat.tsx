@@ -522,7 +522,14 @@ export function Chat({
    // VI: Phím Enter có thể tới hai lần trước lần vẽ sau; lần thứ hai không được trả lời lại.
    const answering = useRef(false);
    const [picked, setPicked] = useState<{ [question: string]: string[] }>({});
-   const online = useStore((now) => now.status[hostId] === 'online');
+   const status = useStore((now) => now.status[hostId]);
+   const online = status === 'online';
+   // The computer could not be reached since the last time it was; each new try reads "connecting" again.
+   // VI: Không tới được máy tính từ lần kết nối gần nhất; mỗi lần thử lại đều ghi "connecting".
+   const [cut, setCut] = useState(false);
+   useEffect(() => {
+      if (online || status === 'offline' || status === 'refused') setCut(!online);
+   }, [status]);
    const list = useRef<FlatList<Row>>(null);
    const follow = useRef(true);
    const place = useRef({ y: 0, view: 0, content: 0 });
@@ -813,6 +820,8 @@ export function Chat({
                      </Empty>
                   ) : pending ? undefined : state ? (
                      <Empty title={bot ? t('Ask {0} anything', bot.name) : t('Start a conversation')}>{t('Type a message below.')}</Empty>
+                  ) : cut ? (
+                     <Empty title={t('Not connected')}>{t('This chat shows here once the computer can be reached.')}</Empty>
                   ) : (
                      <Skeleton rows={3} />
                   )

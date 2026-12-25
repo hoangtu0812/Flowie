@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): ngăn kéo liệt kê gì,
 // các màn tên gì và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, chatPlace, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, drawerSections, ranFor, routeName, tabOf, mentionAt, newestTalk, roomOf, roomText, settle, sharedImages, filePlace, foundRows, isRowOf, matches, treeLines, underRoot } from '../src/places.ts';
+import { askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, chatPlace, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, drawerSections, ranFor, routeName, tabOf, mentionAt, newestTalk, roomOf, roomText, settle, sharedImages, filePlace, foundRows, isRowOf, matches, treeLines, underRoot, isThere, tabName } from '../src/places.ts';
 
 const bots = [{ id: 'b1', folder: 'nunu', homeChatId: 'home' }];
 assert.deepEqual(chatPlace(bots, 'bot::nunu'), { botId: 'b1' });
@@ -46,6 +46,17 @@ assert.deepEqual(routeName(session('r::a', 'new')), { title: 'Chat', place: '' }
 assert.deepEqual(routeName({ name: 'terminal', hostId: 'h', ptyId: 'new', title: 'Flowie · main' }, view), { title: 'Terminal', place: 'Flowie · main' });
 assert.equal(tabOf({ name: 'terminal', hostId: 'h', ptyId: 'p1', title: '' }, view).tab.id, '2');
 assert.equal(tabOf({ name: 'bot', hostId: 'h', botId: 'b1' }, view), undefined);
+
+// Tabs of one place that would read the same are numbered, and an ended one does not count.
+// VI: Các tab cùng một nơi mà đọc giống nhau thì được đánh số, và tab đã kết thúc không được tính.
+const twins = { tabs: ['a', undefined, 'b', 'c'].map((ptyId, id) => ({ id: String(id), kind: 'terminal', ptyId, label: '', status: 'running' })) };
+assert.deepEqual([0, 2, 3].map((at) => tabName(twins, twins.tabs[at])), ['Terminal', 'Terminal 2', 'Terminal 3']);
+
+// What the phone remembered is still on the computer or not. VI: Thứ điện thoại đã nhớ có còn trên máy tính hay không.
+const there = (route) => isThere({ hostId: 'h', ...route }, view);
+assert.deepEqual([session('r::a', 'c1'), session('bot::nunu', 'own'), { name: 'terminal', ptyId: 'p1' }, { name: 'bot', botId: 'b1' }, { name: 'room', roomId: 'g' }, { name: 'changes', worktreeId: 'r::a' }, { name: 'files', worktreeId: 'bot::nunu' }, { name: 'start' }].map(there), Array(8).fill(true));
+assert.deepEqual([session('r::a', 'gone'), session('bot::nunu', 'gone'), { name: 'terminal', ptyId: 'gone' }, { name: 'bot', botId: 'gone' }, { name: 'room', roomId: 'gone' }, { name: 'files', worktreeId: 'gone' }].map(there), Array(6).fill(false));
+assert.deepEqual(drawn.flatMap(({ rows }) => rows).filter((row) => isRowOf(row, session('bot::nunu', 'own'), view)).map(({ title }) => title), ['Own']);
 assert.deepEqual([14_900, 240_000, 3_780_000, -5].map(ranFor), ['14s', '4m', '1h 3m', '0s']);
 
 // @ and / as Desktop's composer reads them. VI: @ và / như ô nhập của Desktop đọc.
