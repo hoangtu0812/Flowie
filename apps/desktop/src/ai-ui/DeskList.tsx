@@ -65,15 +65,17 @@ export function DeskList({ floating }: { floating: boolean }) {
       addEventListener('pointerover', over);
       return () => removeEventListener('pointerover', over);
    }, []);
-   // Over the tiles it takes the keys, on the row in front, and gives them back when it goes; Escape closes it.
-   // VI: Khi nổi trên các ô, nó nhận bàn phím, ở dòng đang ở trước, và trả lại khi đóng; Escape thì đóng nó.
+   // Over the tiles it takes the keys, on the row in front. Closed without a choice (Escape, its button, a press beside it) it
+   // gives them back; after a choice they are already with what was picked (`closeDrawer`).
+   // VI: Khi nổi trên các ô, nó nhận bàn phím, ở dòng đang ở trước. Đóng mà không chọn gì (Escape, nút của nó, bấm ra ngoài) thì nó
+   // VI: trả lại; đã chọn thì bàn phím đang ở thứ vừa chọn (`closeDrawer`).
    useLayoutEffect(() => {
       if (!floating) return;
       const aside = box.current!;
       const before = document.activeElement as HTMLElement | null;
       if (!aside.contains(before)) (aside.querySelector<HTMLElement>('[data-row-on] button') ?? aside.querySelector<HTMLElement>('[aria-current]') ?? aside.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
       const escape = ({ key, target }: KeyboardEvent) => {
-         if (key === 'Escape' && !(target instanceof HTMLInputElement) && (target === document.body || aside.contains(target as Node))) closeDrawer();
+         if (key === 'Escape' && !(target instanceof HTMLInputElement) && (target === document.body || aside.contains(target as Node))) useApp.setState({ sidebarOpen: false });
       };
       addEventListener('keydown', escape);
       return () => {

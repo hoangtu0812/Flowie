@@ -188,6 +188,8 @@ export function App() {
                <div
                   data-drawer={floating || undefined}
                   className={view === 'settings' ? 'hidden' : floating ? 'absolute inset-0 -top-px z-40 flex bg-foreground/20' : 'contents'}
+                  // The press leaves the keys in the list, which gives them back as it closes. VI: Cú nhấn để bàn phím ở lại danh sách, danh sách trả lại khi đóng.
+                  onMouseDown={(event) => event.target === event.currentTarget && event.preventDefault()}
                   onClick={(event) => floating && event.target === event.currentTarget && useApp.setState({ sidebarOpen: false })}
                >
                   <DeskList floating={floating} />

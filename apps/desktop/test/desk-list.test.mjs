@@ -117,6 +117,8 @@ test('the list, the columns and the top bar', async (t) => {
       pane().setDefaultTimeout(15_000);
       await list().waitFor();
       await until('three tiles', async () => (await tiles().count()) === 3);
+      // The bots are read after the desks. VI: Các bot được đọc sau các bàn.
+      await list().getByRole('button', { name: /Ann/ }).first().waitFor();
 
       await t.test('what is open, in the approved order; a click brings its tile to the front', async () => {
          const text = await list().innerText();
@@ -160,7 +162,10 @@ test('the list, the columns and the top bar', async (t) => {
          await list().getByRole('button', { name: 'Display options' }).click();
          await pressItem('By name');
          await menu.getByRole('button', { name: 'By name ✓' }).waitFor();
+         assert.equal(await menu.evaluate((one) => getComputedStyle(one).webkitAppRegion), 'no-drag', 'a press where a menu lies over the title bar reaches the menu');
+         await pane().keyboard.press('Tab');
          await pane().keyboard.press('Escape');
+         assert.equal(await pane().evaluate(() => document.activeElement.getAttribute('aria-label')), 'Display options', 'the keys are back on its button');
 
          await list().getByText(/discovered worktrees/).click();
          const docs = list().locator('[data-worktree-row]', { hasText: 'docs' });
@@ -277,6 +282,57 @@ test('the list, the columns and the top bar', async (t) => {
          await pane().locator('[data-tile][data-tab-kind="bot"]:visible').getByRole('textbox').first().waitFor();
          assert.equal(await list().count(), 1, 'a bot opens beside a pinned list');
          await shot('bot');
+      });
+
+      await t.test('what is typed goes to the chat just picked in the floating list, by mouse or by Enter', async () => {
+         await list().getByRole('button', { name: 'Unpin, show only when opened' }).click();
+         const box = (name) => pane().locator(`[data-tile="${ids[name]}"] .composer textarea`);
+         const ids = {};
+         for (const name of ['Monthly report', 'Ann']) {
+            if (!(await list().count())) await button(/^List:/).click();
+            await (name === 'Ann' ? list().getByRole('button', { name: /Ann/ }).first() : row(name).getByRole('button').first()).click();
+            await until(`${name} has the keys`, () => pane().evaluate(() => !!document.activeElement.closest('.composer')));
+            ids[name] = await pane().evaluate(() => document.activeElement.closest('[data-tile]').dataset.tile);
+            await list().waitFor({ state: 'detached' });
+         }
+         assert.notEqual(ids.Ann, ids['Monthly report']);
+         const values = async () => [await box('Ann').inputValue(), await box('Monthly report').inputValue()];
+         // From Ann's box, the other chat by mouse; typed at once, while the list still waits for a second press.
+         // VI: Từ ô của Ann, chọn chat kia bằng chuột; gõ ngay, khi danh sách còn chờ cú bấm thứ hai.
+         await box('Ann').click();
+         await pane().keyboard.press(`${KEY}+b`);
+         await row('Monthly report').getByRole('button').first().click();
+         await pane().keyboard.type('by mouse');
+         assert.deepEqual(await values(), ['', 'by mouse']);
+         await list().waitFor({ state: 'detached' });
+         await pane().keyboard.type('!');
+         assert.deepEqual(await values(), ['', 'by mouse!'], 'also once the list is gone');
+         // Back by Enter, with the list opened from its button. VI: Trở lại bằng Enter, danh sách mở từ nút của nó.
+         await button(/^List:/).click();
+         await list().getByRole('button', { name: /Ann/ }).first().focus();
+         await pane().keyboard.press('Enter');
+         await until('the list closed', async () => (await list().count()) === 0);
+         await pane().keyboard.type('by Enter');
+         assert.deepEqual(await values(), ['by Enter', 'by mouse!']);
+         // Something without a message box leaves the chat alone. VI: Thứ không có ô nhắn thì không đụng tới chat.
+         await pane().keyboard.press(`${KEY}+b`);
+         await row('Git').getByRole('button').first().click();
+         await list().waitFor({ state: 'detached' });
+         await pane().keyboard.type('nowhere');
+         assert.deepEqual(await values(), ['by Enter', 'by mouse!']);
+         // Closed without a choice, the keys go back. VI: Đóng mà không chọn thì bàn phím trở lại chỗ cũ.
+         await box('Ann').click();
+         for (const leave of [() => pane().keyboard.press('Escape'), () => pane().mouse.click(900, 400), () => pane().keyboard.press(`${KEY}+b`)]) {
+            await pane().keyboard.press(`${KEY}+b`);
+            await until('the keys in the list', () => list().evaluate((one) => one.contains(document.activeElement)));
+            await leave();
+            await list().waitFor({ state: 'detached' });
+            await pane().keyboard.type('.');
+         }
+         assert.deepEqual(await values(), ['by Enter...', 'by mouse!']);
+         for (const name of ['Ann', 'Monthly report']) await box(name).fill('');
+         await button(/^List:/).click();
+         await list().getByRole('button', { name: 'Pin beside the tiles' }).click();
       });
 
       await t.test('a narrow window folds the list away, and it comes back', async () => {

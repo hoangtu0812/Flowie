@@ -117,9 +117,11 @@ export function StatusGlyph({ state }: { state?: AgentState | 'inactive' }) {
 }
 
 // A popover that closes on a click elsewhere or Escape. `anchor` is what opens it: a press there is not a click
-// elsewhere, so the opener's own click can close it again, and Escape gives the focus back to the opener's button.
+// elsewhere, so the opener's own click can close it again, and Escape gives the focus back to the opener's button. Without `anchor` that
+// is the button beside the popover, and only when the focus was inside.
 // VI: Popover đóng khi bấm chỗ khác hoặc Escape. `anchor` là thứ mở nó: bấm vào đó không tính là bấm chỗ khác, để
-// VI: chính cú bấm của nút mở đóng lại được, và Escape trả focus về nút của nó.
+// VI: chính cú bấm của nút mở đóng lại được, và Escape trả focus về nút của nó. Không có `anchor` thì đó là nút nằm cạnh popover, và
+// VI: chỉ khi focus đang ở bên trong.
 // Between a popover and the edge of the window. VI: Khoảng cách giữa popover và mép cửa sổ.
 const GAP = 8;
 export function Popover({
@@ -147,8 +149,9 @@ export function Popover({
       const escape = (event: KeyboardEvent) => {
          if (event.key !== 'Escape') return;
          event.stopImmediatePropagation();
+         const from = anchor?.current ?? (box.current?.contains(document.activeElement) ? box.current.parentElement : null);
          onClose();
-         anchor?.current?.querySelector('button')?.focus();
+         from?.querySelector('button')?.focus();
       };
       // Listened to from the moment the popover is open: the press that opened it is already over (popovers open on
       // click or key), and waiting a turn let a quick press elsewhere slip by and leave the popover open. A pointer
