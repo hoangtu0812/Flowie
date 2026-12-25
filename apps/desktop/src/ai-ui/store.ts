@@ -332,10 +332,34 @@ export const togglePin = (side: Side) => set(({ columns }) => ({ columns: { ...c
 // VI: bấm đúp, cú đó đổi tên tab và giữ ngăn kéo mở (`keepDrawer`).
 let closing: ReturnType<typeof setTimeout> | undefined;
 export const keepDrawer = () => clearTimeout(closing);
+// The keys leave the list as soon as something in it is picked, and go to what was picked: the message box of a chat or group,
+// or a terminal. Any other tile takes none, so nothing typed can reach the chat that was in front before. A tile of another desk
+// may still have to be drawn, so its box is looked for during a second, unless something else takes the keys first.
+// VI: Bàn phím rời danh sách ngay khi chọn một thứ trong đó, và sang thứ vừa chọn: ô nhắn của chat hay group, hoặc terminal. Ô loại
+// VI: khác thì không nhận phím, nên chữ gõ ra không thể rơi vào chat ở trước lúc nãy. Ô của bàn khác có thể còn phải vẽ, nên tìm ô
+// VI: nhập của nó trong một giây, trừ khi thứ khác nhận bàn phím trước.
+function keysToPicked() {
+   const had = document.activeElement as HTMLElement | null;
+   if (!had?.closest('[data-desk-list]')) return;
+   had.blur();
+   const last = performance.now() + 1000;
+   const look = () => {
+      if (document.activeElement !== document.body) return;
+      const front = get().tiles[placeOf(get())!]?.active;
+      const box = [...document.querySelectorAll<HTMLElement>(`[data-tile="${front}"] :is(.composer textarea, [data-room-box], .xterm-helper-textarea)`)].find((one) => one.checkVisibility());
+      if (box) box.focus({ preventScroll: true });
+      else if (performance.now() < last) requestAnimationFrame(look);
+   };
+   // After the click is done with, when what it picked is in front. VI: Sau khi xử lý xong cú bấm, lúc thứ được chọn đã ở trước.
+   queueMicrotask(look);
+}
 export function closeDrawer(soon = false) {
    clearTimeout(closing);
+   if (!leftFloats(get())) return;
+   keysToPicked();
    const close = () => leftFloats(get()) && set({ sidebarOpen: false });
-   if (soon) closing = setTimeout(close, 300);
+   // As long as Windows waits for the second press. VI: Bằng thời gian Windows chờ cú bấm thứ hai.
+   if (soon) closing = setTimeout(close, 500);
    else close();
 }
 

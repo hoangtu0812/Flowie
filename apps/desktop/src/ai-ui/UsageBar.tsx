@@ -76,7 +76,7 @@ export function UsageBar({ room = 0, top }: { room?: Room; top?: boolean }) {
    const shownAgents = room === 2 ? most.slice(0, 1) : usage;
    const read = Math.max(...usage.map(({ checkedAt }) => checkedAt));
    return (
-      <span className="relative flex shrink-0 items-center gap-3 whitespace-nowrap" data-usage>
+      <span className="relative flex shrink-0 flex-wrap items-center gap-x-3 whitespace-nowrap" data-usage>
          {shownAgents.map((one) => {
             const session = sessionOf(one);
             const stale = one.checkedAt > 0 && Date.now() - one.checkedAt > STALE;

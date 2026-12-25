@@ -222,6 +222,8 @@ export function App() {
                   className={
                      view === 'settings' ? 'hidden' : floating ? cn('absolute inset-0 z-40 flex bg-foreground/20', developer ? '-top-px' : 'left-11') : 'contents'
                   }
+                  // The press leaves the keys in the list, which gives them back as it closes. VI: Cú nhấn để bàn phím ở lại danh sách, danh sách trả lại khi đóng.
+                  onMouseDown={(event) => event.target === event.currentTarget && event.preventDefault()}
                   onClick={(event) => floating && event.target === event.currentTarget && useApp.setState({ sidebarOpen: false })}
                >
                   {developer ? (
