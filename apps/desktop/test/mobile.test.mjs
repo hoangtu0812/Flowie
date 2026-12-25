@@ -413,6 +413,7 @@ test('the phone reads a group chat, posts in it, hears once when every bot is do
    assert.deepEqual((await paired.call('rooms.posts', id, talk)).find((one) => one.id === long.id).stopped, [bots.Nunu.id]);
    const { id: second } = await paired.call('rooms.newTalk', id);
    assert.ok(second);
+   assert.equal((await room()).talks.length, 2);
    // A closed conversation is off the phone while another is open; once none is, the latest stays and a post opens it again.
    // VI: Cuộc đã đóng không còn trên điện thoại khi còn cuộc khác đang mở; khi không còn cuộc nào thì cuộc mới nhất vẫn ở đó và bài mới mở lại nó.
    const talksOf = async () => (await room()).talks.map((one) => one.id);
@@ -423,7 +424,6 @@ test('the phone reads a group chat, posts in it, hears once when every bot is do
    assert.ok((await room()).talks[0].ended);
    await paired.call('rooms.post', id, talk, 'back again');
    assert.equal((await room()).talks[0].ended, undefined);
-   assert.equal((await room()).talks.length, 2);
    await assert.rejects(paired.call('rooms.remove', id), /Not allowed/);
    // Files of a post posted on the computer reach the phone without their path. VI: File của bài đăng trên máy tính tới điện thoại mà không kèm đường dẫn.
    await daemonCall('rooms.post', id, talk, 'see the file', [{ path: join(home, 'fake.log'), name: 'fake.log', mime: 'text/plain', size: 1 }]);

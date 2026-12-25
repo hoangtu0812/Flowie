@@ -157,6 +157,12 @@ export function App() {
       useShallow((state) => Object.keys(state.layoutByWorktree).filter((id) => !id.startsWith('bot::')))
    );
    const loaded = useApp((state) => state.loaded);
+   const theme = useApp((state) => state.theme);
+   const dark = useApp((state) => state.dark);
+   // Every change of theme, light or dark and Developer mode, read after the classes are on the page.
+   // VI: Mỗi lần đổi theme, sáng/tối hay Developer mode, đọc sau khi các class đã nằm trên trang.
+   const shell = useRef<HTMLDivElement>(null);
+   useEffect(() => api.app.captionColour(getComputedStyle(shell.current!).color), [developer, dark, theme]);
    const update = useApp((state) => state.update);
    const listings = useApp((state) => state.listings);
 
@@ -193,7 +199,7 @@ export function App() {
    // Developer mode has a desk even with no worktree chosen. VI: Developer mode có bàn cả khi chưa chọn worktree nào.
    const showWork = view === 'workspace' && (worktree || developer);
    return (
-      <div className={cn('flex h-full flex-col', developer && 'dev')}>
+      <div ref={shell} className={cn('flex h-full flex-col', developer && 'dev')}>
          {developer ? <DevBar /> : <TitleBar />}
          <div className="relative flex min-h-0 flex-1">
             {!developer && <Rail />}

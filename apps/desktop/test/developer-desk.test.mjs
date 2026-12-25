@@ -231,6 +231,22 @@ test('a page without tiles says why the tile buttons are off', async () => {
    await closeOne(front());
 });
 
+test('a conversation closed in a group chat’s tile opens again from its history, in the same tile', async () => {
+   const room = tile('room');
+   await room.locator('[data-room-box]').fill('kept for later');
+   await pane.keyboard.press('Enter');
+   await room.locator('[data-room-posts]').getByText('kept for later').first().waitFor();
+   await room.locator('[data-room-tab]').first().hover();
+   await room.getByRole('button', { name: 'Close conversation' }).first().click();
+   await room.locator('[data-room-none]').waitFor();
+   await room.getByRole('button', { name: 'History', exact: true }).first().click();
+   await shot('room-history');
+   await pane.locator('[data-room-closed]').getByText('kept for later').first().click();
+   await room.locator('[data-room-posts]').getByText('kept for later').first().waitFor();
+   assert.equal(await tile('room').count(), 1);
+   await room.locator('[data-room-box]').fill('to all of you');
+});
+
 test('the tile in front is a page in Workspace, and all is there after a restart', async () => {
    await tile('room').locator('[data-room-box]').click();
    await mode('Workspace');
