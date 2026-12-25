@@ -164,6 +164,9 @@ const keepDrafts = () => {
    keeping = setTimeout(saveDrafts, 500);
 };
 AppState.addEventListener('change', (now) => now !== 'active' && keeping && saveDrafts());
+// Back in front, each computer is asked for its news, which also finds a connection that died meanwhile.
+// VI: Khi app trở lại, từng máy được hỏi tin mới, nhờ đó cũng phát hiện kết nối đã chết trong lúc ấy.
+AppState.addEventListener('change', (now) => now === 'active' && state.hosts.forEach(({ id }) => state.status[id] === 'online' && refresh(id, 0)));
 
 // ---- Screens. VI: Màn hình.
 

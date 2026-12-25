@@ -228,7 +228,10 @@ export function Drawer() {
    });
    // Opened, it shows the tab on screen, however long the list is. VI: Khi mở ra, ngăn kéo hiện đúng tab đang xem, dù danh sách dài.
    const list = useRef<FlatList<Item>>(null);
-   const goTo = (index: number) => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+   // The list may have become shorter by a second try. VI: Tới lần thử lại, danh sách có thể đã ngắn đi.
+   const count = useRef(0);
+   count.current = items.length;
+   const goTo = (index: number) => index < count.current && list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
    useEffect(() => {
       const index = open ? items.findIndex((item) => item.kind === 'row' && isRowOf(item.row, root, view)) : -1;
       if (index >= 0) goTo(index);

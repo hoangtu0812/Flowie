@@ -46,6 +46,8 @@ export function pairingFrom(code: string) {
    return { pairing, ticket: offer.ticket };
 }
 
+const SILENCE_MS = 5000;
+
 export type LinkStatus = 'connecting' | 'online' | 'offline' | 'refused';
 export type Outcome = 'welcome' | 'refused' | 'unreachable';
 type Waiting = { done: (value: unknown) => void; fail: (error: Error) => void };
@@ -57,6 +59,9 @@ export class Link {
    private readonly waiting = new Map<number, Waiting>();
    private retry?: ReturnType<typeof setTimeout>;
    private stopped = false;
+   // When the computer last said anything, and the look at whether it still does. VI: Lúc máy tính nói gần nhất, và lần xem nó còn trả lời không.
+   private heard = 0;
+   private checking?: ReturnType<typeof setTimeout>;
    status: LinkStatus = 'offline';
 
    constructor(
@@ -117,17 +122,10 @@ export class Link {
          socket.onclose = (event) => {
             clearTimeout(timer);
             if (!welcomed) return resolve(event.code === 4000 || event.code === 4001 ? 'refused' : 'unreachable');
-            if (this.socket !== socket) return;
-            this.socket = undefined;
-            for (const [, wait] of this.waiting) wait.fail(new Error(t('Disconnected.')));
-            this.waiting.clear();
-            if (event.code === 4001) this.set('refused');
-            else {
-               this.set('offline');
-               this.later();
-            }
+            this.drop(socket, event.code === 4001);
          };
          socket.onmessage = (event) => {
+            this.heard = Date.now();
             const text = String(event.data);
             try {
                if (!channel) {
@@ -180,12 +178,50 @@ export class Link {
       return new Promise<T>((done, fail) => {
          this.waiting.set(id, { done: done as (value: unknown) => void, fail });
          socket.send(channel.seal({ type: 'call', id, method, args }));
+         this.check();
+      });
+   }
+
+   private drop(socket: WebSocket, refused = false) {
+      if (this.socket !== socket) return;
+      this.socket = undefined;
+      for (const [, wait] of this.waiting) wait.fail(new Error(t('Disconnected.')));
+      this.waiting.clear();
+      this.set(refused ? 'refused' : 'offline');
+      if (!refused) this.later();
+   }
+
+   // A network that goes away, from Wi-Fi to mobile data for example, does not close the connection, and calls would wait on it
+   // for minutes. While one waits in silence the computer is asked something it answers at once, with a refusal; no answer
+   // to that either means connecting again.
+   // VI: Mạng mất đi, ví dụ khi chuyển từ Wi-Fi sang dữ liệu di động, không đóng kết nối, và các lệnh sẽ chờ trên đó hàng phút.
+   // VI: Khi có lệnh chờ trong im lặng, máy tính được hỏi một câu mà nó trả lời ngay, bằng lời từ chối; vẫn không có câu trả lời
+   // VI: thì kết nối lại.
+   private check() {
+      const { socket, channel } = this;
+      if (this.checking || this.stopped || !socket || !channel) return;
+      const asked = Date.now();
+      const next = (step: () => void) => {
+         this.checking = setTimeout(() => {
+            this.checking = undefined;
+            if (this.socket === socket && this.heard < asked) step();
+            else if (this.waiting.size) this.check();
+         }, SILENCE_MS);
+      };
+      next(() => {
+         socket.send(channel.seal({ type: 'call', id: this.next++, method: 'ping', args: [] }));
+         next(() => {
+            this.drop(socket);
+            socket.close();
+            void this.connect();
+         });
       });
    }
 
    close() {
       this.stopped = true;
       clearTimeout(this.retry);
+      clearTimeout(this.checking);
       this.socket?.close();
    }
 }
