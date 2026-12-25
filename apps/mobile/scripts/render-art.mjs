@@ -24,6 +24,8 @@ try {
       'ChevronRight',
       'ChevronsRight',
       'ChevronDown',
+      'ChevronUp',
+      'History',
       'Monitor',
       'Paperclip',
       'Folder',

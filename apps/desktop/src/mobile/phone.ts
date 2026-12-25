@@ -4,6 +4,7 @@
 // VI: Những gì điện thoại đã ghép đôi được làm ngoài các method của app, mỗi việc thu hẹp đúng mức màn điện thoại cần:
 // VI: liệt kê và đọc file của worktree hay nhà của bot mà không ra ngoài, mở chat của bot bằng agent của bot, và tạo hoặc
 // VI: bật tắt automation mà không đọc hay viết lại prompt của nó.
+import { randomUUID } from 'node:crypto';
 import { lstat, opendir, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, Problem } from '../ai/git';
@@ -12,7 +13,7 @@ import type { RoomView } from '../ai/bot-types';
 import { commitDetails, commitDiff, history } from '../ai/history';
 import { openDiff } from '../ai/patch';
 import { commit, listFiles, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
-import type { PhoneChanges, PhoneCommitDetails, PhoneCommits } from './protocol';
+import type { OverviewTab, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneOpenOptions } from './protocol';
 
 // Bound the disk walk for both repositories and ordinary folders so a large tree cannot stall the daemon.
 // VI: Giới hạn lượt duyệt đĩa cho cả repository và thư mục thường để cây thư mục lớn không làm daemon đứng.
@@ -253,6 +254,51 @@ export const phoneRooms = (rooms: RoomView[]) =>
 export async function phoneNewChat(bots: Pick<Bots, 'startChat'>, botId: unknown) {
    const chat = await bots.startChat(String(botId), 'Chat');
    return { chatId: chat.chatId };
+}
+
+// A tab opened or closed from a phone (DTD-2079). The window owns the tabs, so Flowie must be open on the computer: it
+// is told to add the tab of what is started here, and to close one. `folder` knows only the shared desk and listed
+// worktrees.
+// VI: Tab mở hay đóng từ điện thoại (DTD-2079). Tab thuộc cửa sổ app, nên Flowie phải đang mở trên máy tính: cửa sổ được
+// VI: báo để thêm tab cho phiên vừa mở ở đây, và để đóng tab. `folder` chỉ biết Bàn chung và các worktree được liệt kê.
+export type TabHost = {
+   attached(): boolean;
+   folder(place: string): string | undefined;
+   startTerminal(place: string, folder: string, paneKey: string): Promise<string>;
+   startChat(place: string, folder: string, chatId: string, agent: string): void;
+   agents(): Promise<PhoneOpenOptions['agents']>;
+   tell(channel: 'ai:orch:open' | 'ai:orch:close', value: Record<string, unknown>): void;
+};
+
+const needApp = (host: Pick<TabHost, 'attached'>) => {
+   if (!host.attached()) throw new Problem('Hãy mở Flowie trên máy tính để làm việc này.', 'Open Flowie on the computer to do this.');
+};
+
+export async function phoneOpenTab(host: TabHost, place: unknown, kind: unknown) {
+   needApp(host);
+   const at = String(place);
+   const folder = host.folder(at);
+   if (!folder) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+   if (kind === 'terminal') {
+      const tabId = randomUUID();
+      const ptyId = await host.startTerminal(at, folder, `${tabId}:main`);
+      host.tell('ai:orch:open', { worktreeId: at, tabId, ptyId });
+      return { ptyId };
+   }
+   const agent = (await host.agents()).find(({ id }) => id === kind)?.id;
+   if (!agent) throw new Problem('Agent này chưa dùng được trên máy tính.', 'This agent is not available on the computer.');
+   const chatId = randomUUID();
+   host.startChat(at, folder, chatId, agent);
+   host.tell('ai:orch:open', { worktreeId: at, chatId, agent });
+   return { chatId };
+}
+
+export function phoneCloseTab(host: Pick<TabHost, 'attached' | 'tell'>, tabs: OverviewTab[], tabId: unknown) {
+   needApp(host);
+   const tab = tabs.find(({ id }) => id === tabId);
+   if (!tab) throw new Problem('Tab này không còn nữa.', 'This tab is gone.');
+   host.tell('ai:orch:close', { tabId: tab.id, chatId: tab.chatId });
+   return tab.id;
 }
 
 const EVERY = new Set(['daily', 'weekdays', 'hourly']);

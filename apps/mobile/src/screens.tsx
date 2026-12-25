@@ -9,13 +9,14 @@ import { Alert, AppState, FlatList, Linking, Platform, Pressable, ScrollView, St
 import { expo } from '../app.json';
 import { BotPicture, botMood, MOODS, moodWord, type Mood } from './bot-picture';
 import { Chat } from './chat';
-import { TabsButton } from './drawer';
+import { TabsButton, TerminalRow } from './drawer';
+import { OpenSheet } from './open';
 import { RoomRow } from './room';
 import { asText, clearErrors, errors, shareErrors } from './errors';
 import { LOCK_AFTER, turnLock } from './lock';
 import { Markdown } from './markdown';
 import { NeedRow } from './needs';
-import { needKey, type BotSummary, type NeedItem, type OverviewWorktree, type PhoneRoom } from './protocol';
+import { needKey, type BotSummary, type NeedItem, type OverviewTab, type OverviewWorktree, type PhoneRoom } from './protocol';
 import {
    back,
    checkUpdate,
@@ -38,8 +39,8 @@ import {
    useStore,
    type Route,
 } from './store';
-import { arrange, botRequests, isActive, treeState, WORKSPACE_OPTIONS, type WorkspaceOptions } from './places';
-import { AgentRow, Agents, AutomationsTab, Connection, groupOf, NewAutomationSheet, NewChatSheet, Nothing, Offline, SearchBar, UsageTab, useEverything, useOnline, usePullAll } from './tabs';
+import { arrange, botRequests, DESK, isActive, treeState, WORKSPACE_OPTIONS, type WorkspaceOptions } from './places';
+import { agentChats, AgentRow, Agents, AutomationsTab, Connection, groupOf, lastWords, NewAutomationSheet, NewChatSheet, Nothing, Offline, SearchBar, UsageTab, useEverything, useOnline, usePullAll, type AgentChat } from './tabs';
 import { Terminal } from './terminal';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
@@ -227,7 +228,7 @@ function Feed({ newChat }: { newChat: () => void }) {
                      title={hostName(host)}
                      text={
                         on && view
-                           ? t('{0} · {1} active', many(view.worktrees.length, 'workspace'), view.worktrees.filter(isActive).length)
+                           ? t('{0} · {1} active', many(view.worktrees.filter(({ id }) => id !== DESK).length, 'workspace'), view.worktrees.filter((tree) => tree.id !== DESK && isActive(tree)).length)
                            : statusLine(status[host.id]) + (!on && host.lastSeen ? ' · ' + t('Last seen {0} ago', ago(host.lastSeen)) : '')
                      }
                      right={<Icon name="ChevronRight" size={18} color={colors.muted} />}
@@ -737,6 +738,7 @@ export function Host({ hostId }: { hostId: string }) {
    const status = useStore((state) => state.status[hostId]);
    const view = useStore((state) => state.homes[hostId]);
    const options = useStore((state) => state.settings.workspace);
+   const earlier = useStore((state) => state.activity[hostId]?.earlier);
    const [query, setQuery] = useState('');
    const [folded, setFolded] = useState<string[]>([]);
    const [sheet, setSheet] = useState<'options' | 'chat' | 'menu'>();
@@ -753,9 +755,15 @@ export function Host({ hostId }: { hostId: string }) {
    const has = (name: string) => name.toLowerCase().includes(words);
    const bots = (view?.bots ?? []).filter((bot) => has(bot.name));
    const rooms = (view?.rooms ?? []).filter((room) => has(room.name));
-   const repos = [...new Set((view?.worktrees ?? []).map(({ repo }) => repo))];
+   const trees = (view?.worktrees ?? []).filter(({ id }) => id !== DESK);
+   const desk = view?.worktrees.find(({ id }) => id === DESK);
+   // The shared desk has no branch to group by: each of its agents and terminals is a row of its own.
+   // VI: Bàn chung không có nhánh để nhóm: mỗi agent và terminal của nó là một dòng riêng.
+   const atDesk = view && desk ? agentChats(hostId, { ...view, bots: [], worktrees: [desk] }, lastWords(earlier)).filter((chat) => has(chat.title)) : [];
+   const deskTerminals = desk?.tabs.filter((tab) => tab.kind === 'terminal' && tab.ptyId && has(tab.label || t('Terminal'))) ?? [];
+   const repos = [...new Set(trees.map(({ repo }) => repo))];
    const groups = arrange(
-      (view?.worktrees ?? []).filter((tree) => has(tree.repo) || has(tree.name) || has(tree.branch ?? '')),
+      trees.filter((tree) => has(tree.repo) || has(tree.name) || has(tree.branch ?? '')),
       options
    );
    const changed = JSON.stringify(options) !== JSON.stringify(WORKSPACE_OPTIONS);
@@ -767,6 +775,8 @@ export function Host({ hostId }: { hostId: string }) {
    type Row = { key: string } & (
       | { kind: 'title'; title: string; count: number; id?: string }
       | { kind: 'need'; need: NeedItem }
+      | { kind: 'desk'; chat: AgentChat }
+      | { kind: 'deskTerminal'; tab: OverviewTab }
       | { kind: 'bot'; bot: BotSummary }
       | { kind: 'room'; room: PhoneRoom }
       | { kind: 'tree'; tree: OverviewWorktree }
@@ -775,6 +785,12 @@ export function Host({ hostId }: { hostId: string }) {
    const rows: Row[] = [];
    if (needs.length) rows.push({ kind: 'title', key: 'title:needs', title: t('Needs you'), count: needs.length });
    for (const need of needs) rows.push({ kind: 'need', key: 'need:' + needKey(need), need });
+   const onDesk = atDesk.length + deskTerminals.length;
+   if (onDesk) rows.push({ kind: 'title', key: 'desk', id: 'desk', title: t('Shared desk'), count: onDesk });
+   if (isOpen('desk')) {
+      for (const chat of atDesk) rows.push({ kind: 'desk', key: 'desk:' + chat.key, chat: { ...chat, source: '~' } });
+      for (const tab of deskTerminals) rows.push({ kind: 'deskTerminal', key: 'desk:' + tab.id, tab });
+   }
    if (bots.length) rows.push({ kind: 'title', key: 'bots', id: 'bots', title: t('Bots'), count: bots.length });
    if (isOpen('bots')) for (const bot of bots) rows.push({ kind: 'bot', key: 'bot:' + bot.id, bot });
    if (rooms.length) rows.push({ kind: 'title', key: 'rooms', id: 'rooms', title: t('Group chats'), count: rooms.length });
@@ -801,6 +817,10 @@ export function Host({ hostId }: { hostId: string }) {
          }
          case 'need':
             return <NeedRow hostId={hostId} need={item.need} />;
+         case 'desk':
+            return <AgentRow chat={item.chat} />;
+         case 'deskTerminal':
+            return <TerminalRow tab={item.tab} onPress={() => navigate({ name: 'terminal', hostId, ptyId: item.tab.ptyId!, title: t('Shared desk') })} />;
          case 'bot':
             return <HostBot hostId={hostId} bot={item.bot} />;
          case 'room':
@@ -832,7 +852,7 @@ export function Host({ hostId }: { hostId: string }) {
                filter={() => setSheet('options')}
                filtered={changed}
                add={() => setSheet('chat')}
-               addLabel={t('New chat')}
+               addLabel={t('Open new')}
             />
          }
       >
@@ -854,7 +874,7 @@ export function Host({ hostId }: { hostId: string }) {
             }
          />
          <WorkspaceSheet open={sheet === 'options'} close={() => setSheet(undefined)} repos={repos} />
-         <NewChatSheet open={sheet === 'chat'} close={() => setSheet(undefined)} hostId={hostId} />
+         <OpenSheet open={sheet === 'chat'} close={() => setSheet(undefined)} hostId={hostId} />
          <HostMenu open={sheet === 'menu'} close={() => setSheet(undefined)} hostId={hostId} />
       </Screen>
    );
@@ -920,10 +940,10 @@ export function Session({ hostId, worktreeId, tabId, draft }: { hostId: string; 
                </Text>
             </View>
          }
-         subtitle={worktree ? `${worktree.branch || worktree.name} · ${worktree.repo}` : owner?.name}
+         subtitle={worktreeId === DESK ? t('Shared desk') : worktree ? `${worktree.branch || worktree.name} · ${worktree.repo}` : owner?.name}
          right={
             <>
-               {worktree && <GitButton hostId={hostId} worktreeId={worktreeId} chatId={chatId} />}
+               {worktree && worktreeId !== DESK && <GitButton hostId={hostId} worktreeId={worktreeId} chatId={chatId} />}
                <TabsButton hostId={hostId} bot={owner} tree={worktree} chatId={chatId} items={owner && (() => navigate({ name: 'botPage', hostId, botId: owner.id }))} />
             </>
          }
@@ -961,6 +981,7 @@ function GitButton({ hostId, worktreeId, chatId }: { hostId: string; worktreeId:
 }
 
 export function TerminalScreen({ hostId, ptyId, title }: { hostId: string; ptyId: string; title: string }) {
+   const [finding, setFinding] = useState(false);
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    const tree = useStore((state) => state.homes[hostId]?.worktrees.find(({ tabs }) => tabs.some((tab) => tab.ptyId === ptyId)));
    return (
@@ -969,19 +990,16 @@ export function TerminalScreen({ hostId, ptyId, title }: { hostId: string; ptyId
          center
          title={t('Terminal')}
          right={
-            tree ? (
-               <>
-                  <GitButton hostId={hostId} worktreeId={tree.id} />
-                  <TabsButton hostId={hostId} tree={tree} />
-               </>
-            ) : (
-               <View style={{ width: 44 }} />
-            )
+            <>
+               <IconButton name="Search" label={t('Find in output')} onPress={() => setFinding(!finding)} />
+               {tree && tree.id !== DESK && <GitButton hostId={hostId} worktreeId={tree.id} />}
+               {tree && <TabsButton hostId={hostId} tree={tree} ptyId={ptyId} />}
+            </>
          }
          subtitle={`${title} · ${hostName(host)}`}
       >
          <Connection hostId={hostId} />
-         <Terminal hostId={hostId} ptyId={ptyId} />
+         <Terminal hostId={hostId} ptyId={ptyId} worktreeId={tree && tree.id !== DESK ? tree.id : undefined} finding={finding} closeFind={() => setFinding(false)} />
       </Screen>
    );
 }

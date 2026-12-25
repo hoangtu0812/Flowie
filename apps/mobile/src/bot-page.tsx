@@ -3,19 +3,19 @@
 // Chat, other chats and workers, and a new chat).
 // VI: Trang của một bot như điện thoại Orca vẽ: tên và agent trên header, rồi Items (việc cần bạn, trả lời ngay trong
 // VI: thẻ, các item đang mở và đã đóng, automation và gợi ý) và Chats (Home Chat, các chat và worker khác, và chat mới).
+import { FileSheet, openFile } from './file-sheet';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { BotPicture, MOODS, moodWord, type Mood } from './bot-picture';
 import { CLOSED, needKey, type NeedItem } from './protocol';
 import { newestOnly, safeLink } from './places';
 import { NeedRow, Questions } from './needs';
-import { Markdown } from './markdown';
 import { openLink } from './links';
 import { back, call, getState, hostName, isOld, navigate, openPlace, refresh, reload, toast, useStore } from './store';
 import { AutomationRow, Connection, NewAutomationSheet, startChat } from './tabs';
 import { Text, TextInput } from './text';
-import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Button, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Sheet, Skeleton, Tabs, usePull } from './ui';
+import { STATE, useColors } from './theme';
+import { AGENT_NAMES, AgentIcon, ago, Button, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Skeleton, Tabs, usePull } from './ui';
 import { locale, t } from './words';
 
 const domain = (link: string) => link.replace(/^(https?:\/\/|mailto:)/i, '').split(/[/?#]/)[0];
@@ -297,13 +297,7 @@ function Files({ hostId, worktreeId }: { hostId: string; worktreeId: string }) {
       );
       return () => clearTimeout(timer);
    }, [query]);
-   const read = (path: string) => {
-      setOpen({ path });
-      void call<string>(hostId, 'mobile.readFile', worktreeId, path).then(
-         (text) => setOpen({ path, text }),
-         (cause: Error) => setOpen({ path, problem: isOld(cause) ? t('Update Flowie Desktop on this computer to open files.') : cause.message })
-      );
-   };
+   const read = (path: string) => openFile(hostId, worktreeId, path, setOpen);
    if (files === 'old') return <Empty title={t('Update Flowie Desktop')}>{t("This computer's Flowie Desktop is too old to list files on the phone.")}</Empty>;
    return (
       <View style={{ flex: 1 }}>
@@ -341,21 +335,7 @@ function Files({ hostId, worktreeId }: { hostId: string; worktreeId: string }) {
                {files && !files.length && <Text style={{ color: colors.muted, padding: 16 }}>{query.trim() ? t('No matching files') : t('No files')}</Text>}
             </Group>
          </ScrollView>
-         <Sheet title={open?.path.split('/').at(-1) ?? ''} open={!!open} close={() => setOpen(undefined)}>
-            <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
-               {open?.problem ? (
-                  <Text style={{ color: colors.error }}>{open.problem}</Text>
-               ) : open?.text === undefined ? (
-                  <Skeleton rows={3} />
-               ) : /\.(md|markdown)$/i.test(open.path) ? (
-                  <Markdown selectable text={open.text} />
-               ) : (
-                  <Text selectable style={{ color: colors.text, fontFamily: MONO, fontSize: 13, lineHeight: 19 }}>
-                     {open.text.slice(0, 200_000)}
-                  </Text>
-               )}
-            </View>
-         </Sheet>
+         <FileSheet file={open} close={() => setOpen(undefined)} />
       </View>
    );
 }

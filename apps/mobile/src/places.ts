@@ -33,6 +33,10 @@ export function treeState(tree: OverviewWorktree) {
    return states.length ? 'idle' : 'ended';
 }
 
+// The computer lists its shared desk (Developer mode) beside the worktrees under this id.
+// VI: Máy tính liệt kê Bàn chung cạnh các worktree dưới id này.
+export const DESK = 'desk';
+
 // Active: an agent waits or works, or a terminal is still alive whatever its agent last did. A failed tab
 // alone is not active.
 // VI: Đang chạy: có agent chờ hoặc đang làm, hoặc có terminal còn sống bất kể agent của nó vừa làm gì. Chỉ có
@@ -343,6 +347,13 @@ export function toTell(before: NeedItem[], after: NeedItem[], held: ReadonlySet<
 // a file. VI: Chỉ địa chỉ web hoặc email mở được từ chữ do agent hay bot viết, để chúng không bao giờ mở app khác, gọi điện
 // VI: hay mở file.
 export const safeLink = (link?: string) => (link && /^(https?:\/\/|mailto:)[^\s]+$/i.test(link) ? link : undefined);
+
+// What a terminal's output shows as tappable: a web address, or a path to a file (with a folder, and `:line:column`
+// if printed). VI: Những gì trong output terminal chạm được: địa chỉ web, hoặc đường dẫn file (có thư mục, kèm
+// VI: `:dòng:cột` nếu có in).
+export const TERM_LINK = /https?:\/\/[^\s<>"'`|]*[^\s<>"'`|.,;:!?)\]}]|(?:[A-Za-z]:\\|\.{0,2}[\/\\])?(?:[\w.@-]+[\/\\])+[\w.@-]*\.[A-Za-z]\w{0,7}(?::\d+(?::\d+)?)?/;
+// An address of the computer itself, which the phone cannot open. VI: Địa chỉ của chính máy tính, điện thoại không mở được.
+export const isLocalAddress = (link: string) => /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\])(?=[:\/?#]|$)/i.test(link);
 
 // Nobody should allow what they cannot read whole. A request in a list or a notification is whole only for a command, whose
 // words are all of it, and only below DETAIL, where the computer cuts them; an edit comes with just the file's name. Allow

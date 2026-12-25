@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { homeFiles, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneRead, viewedBotHome, phoneNewChat, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
+const { homeFiles, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneRead, viewedBotHome, phoneNewChat, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
 const { audited } = require('../dist/mobile/server.js');
 const { Bots } = require('../dist/ai/bots.js');
 const { mobileBots } = require('../dist/mobile/bot-summary.js');
@@ -144,6 +144,21 @@ function codexBots() {
    };
    return { bots: new Bots(join(folder, 'bots.json'), host, join(folder, 'homes')), calls };
 }
+
+test('nothing opens or closes from a phone while Flowie is not open on the computer', async () => {
+   const calls = [];
+   const host = {
+      attached: () => false,
+      folder: () => '/tmp',
+      startTerminal: async () => calls.push('terminal'),
+      startChat: () => calls.push('chat'),
+      agents: async () => [{ id: 'claude', name: 'Claude Code' }],
+      tell: () => calls.push('tell'),
+   };
+   await assert.rejects(phoneOpenTab(host, 'desk', 'terminal'), /Flowie/);
+   assert.throws(() => phoneCloseTab(host, [{ id: 't1', kind: 'terminal' }], 't1'), /Flowie/);
+   assert.deepEqual(calls, []);
+});
 
 test("a bot's chat started from the phone runs with the bot's agent, model and effort, and stays listed", async () => {
    const { bots, calls } = codexBots();
