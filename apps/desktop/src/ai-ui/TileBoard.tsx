@@ -15,7 +15,9 @@ import { useApp, useSay } from './store';
 import { TileButtons, useTabTitle } from './Tile';
 import { dropAt, isEmpty, leaves, placed, type Rect } from './tiles';
 
-const NARROW = 760;
+// What a window of SLIM leaves for the tiles; beside a pinned list a 1024px one still has two.
+// VI: Phần còn lại cho các ô trong cửa sổ rộng SLIM; cạnh danh sách đã ghim, cửa sổ 1024px vẫn đủ hai ô.
+const NARROW = 740;
 const style = ({ left, top, width, height }: Rect) => ({ left, top, width, height });
 
 export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible: boolean }) {

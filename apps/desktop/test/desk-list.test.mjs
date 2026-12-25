@@ -61,7 +61,8 @@ before(async () => {
 after(() => rm(bin, { recursive: true, force: true }));
 
 test('a new person meets the tiles, and opens a terminal without a project', async () => {
-   work = await openWorkspaceApp({ make, env, seed: (profile) => rm(join(profile, 'ai-workspace.json')) });
+   // No repository, tab or mode; the plan usage of whoever runs the test stays out of it. VI: Không repository, tab hay chế độ nào; mức dùng gói của người chạy test không lọt vào.
+   work = await openWorkspaceApp({ make, env, seed: (profile) => writeFile(join(profile, 'ai-workspace.json'), JSON.stringify({ schemaVersion: 1, settings: { usage: { claude: false, codex: false, antigravity: false, show: 'used' } } })) });
    try {
       pane().setDefaultTimeout(15_000);
       await list().waitFor();
