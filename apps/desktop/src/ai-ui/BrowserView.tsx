@@ -89,15 +89,15 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
       <div data-pane={tab.id} data-browser className="@container absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          <PaneBar named={false} className="min-h-10">
             {/* By the width of the tile: what has no room goes into the menu at the end. VI: Theo bề rộng của ô: thứ không đủ chỗ thì vào menu ở cuối. */}
-            <Globe className="size-[17px] shrink-0 text-hot @max-[380px]/tile:hidden" />
+            <Globe className="size-[17px] shrink-0 text-hot @max-[420px]/tile:hidden" />
             <span className="flex min-w-0 flex-1 items-center gap-1">
                {[back, reload].map(({ label, icon, off, run }) => (
-                  <IconButton key={label} label={label} disabled={off} onClick={run} className="size-6 @max-[300px]/tile:hidden">
+                  <IconButton key={label} label={label} disabled={off} onClick={run} className="size-6 @max-[330px]/tile:hidden">
                      {icon}
                   </IconButton>
                ))}
                <label className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-lg border border-border px-2.5 focus-within:border-ring">
-                  {localOrigin(url) ? <Monitor aria-hidden className="size-3.5 shrink-0 @max-[300px]/tile:hidden" /> : <Lock aria-hidden className="size-3.5 shrink-0 @max-[300px]/tile:hidden" />}
+                  {localOrigin(url) ? <Monitor aria-hidden className="size-3.5 shrink-0 @max-[330px]/tile:hidden" /> : <Lock aria-hidden className="size-3.5 shrink-0 @max-[330px]/tile:hidden" />}
                   <input
                      ref={box}
                      data-address
@@ -128,7 +128,7 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
                pressed={!!page.picking}
                disabled={!url || !!page.failed}
                onClick={pick}
-               className="h-7 shrink-0 px-2 @max-[380px]/tile:hidden [&_svg]:size-3.5"
+               className="h-7 shrink-0 px-2 @max-[420px]/tile:hidden [&_svg]:size-3.5"
             >
                <SquareMousePointer />
                <span className="@max-2xl:sr-only">{say({ vi: 'Chọn phần tử', en: 'Pick elements' })}</span>

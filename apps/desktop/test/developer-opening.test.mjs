@@ -80,10 +80,13 @@ test('an agent’s tile opens with its name over the landscape and its box in th
    const tile = await front().boundingBox();
    const at = ((await middleOf(box)) - tile.y) / tile.height;
    assert.ok(at > 0.4 && at < 0.75, `the box is at ${at}`);
-   await sendUsage();
-   await front().locator('[data-tile-facts]').getByText('18%').waitFor();
-   const facts = (await front().locator('[data-tile-facts]').innerText()).replace(/\s+/g, ' ');
-   for (const word of ['Checkout', '5h 2%', '7d 18%']) assert.ok(facts.toLowerCase().includes(word.toLowerCase()), `${word} in ${facts}`);
+   // The folder and the usage are read apart, and a real read of the usage may come over the one sent, so it is sent until all is there.
+   // VI: Thư mục và mức dùng được đọc riêng, và lần đọc mức dùng thật có thể đè lên lần vừa gửi, nên gửi lại tới khi đủ cả.
+   await until('the folder and the usage', async () => {
+      await sendUsage();
+      const facts = (await front().locator('[data-tile-facts]').innerText()).replace(/\s+/g, ' ').toLowerCase();
+      return ['checkout', '5h 2%', '7d 18%'].every((word) => facts.includes(word));
+   });
    await shot('one');
 
    const was = await picture(front());

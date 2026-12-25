@@ -60,6 +60,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- The desktop tests press the bars of narrow tiles in both languages, and no longer fail now and then on a slow computer: they wait for what they press, and let go of an app that ended. (DTD-2110) (#608)
+  VI: Test của desktop bấm thử các thanh của ô hẹp ở cả hai ngôn ngữ, và không còn thỉnh thoảng hỏng trên máy chậm: chúng chờ thứ sắp bấm, và buông app đã kết thúc.
 - Flowie Desktop 0.40.0: whoever opens it after using Workspace is told once that the tabs are now tiles and that those that did not fit are on the shelf. (DTD-2110) (#608)
   VI: Flowie Desktop 0.40.0: ai mở bản này sau khi dùng Workspace được báo một lần rằng các tab giờ là các ô, và tab nào không đủ chỗ thì nằm trong khay.
 - Flowie Desktop 0.40.0: in the list, child worktrees with nothing open fold into one line, and a worktree on no branch shows its commit. (DTD-2110) (#608)
@@ -83,6 +85,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.40.0: in a tile narrower than about 520 px the views of a file, such as Preview and Source, are icons, so Edit and Reload are no longer covered by the tile's own buttons in Vietnamese, and the file's name stays in sight. The address of a narrow browser tile has more room. A press on a row right after pinning the list is no longer taken by a tile that slides past. (DTD-2110) (#608)
+  VI: Flowie Desktop 0.40.0: ở ô hẹp hơn khoảng 520 px, các cách xem của file như Xem trước và Mã nguồn chỉ còn là icon, nên nút Sửa và Tải lại không còn bị các nút của ô che khi dùng tiếng Việt, và tên file vẫn thấy được. Địa chỉ trong ô trình duyệt hẹp có thêm chỗ. Bấm vào một dòng ngay sau khi ghim danh sách không còn bị ô đang trượt qua nhận mất.
 - Flowie Desktop 0.40.0: five desktop tests no longer depend on the speed or the keys of the computer they run on: macOS keys, a worker's tab that closes, a window that is not listening yet, and which of two equal buttons is meant. (DTD-2110) (#608)
   VI: Flowie Desktop 0.40.0: năm test của bản desktop không còn phụ thuộc tốc độ hay phím của máy chạy: phím của macOS, tab của worker tự đóng, cửa sổ chưa nghe phím, và chọn đúng nút khi có hai nút giống nhau.
 - Flowie Desktop 0.40.0: a damaged list of open tabs no longer leaves an empty window at every start; what can be read opens. (DTD-2110) (#608)

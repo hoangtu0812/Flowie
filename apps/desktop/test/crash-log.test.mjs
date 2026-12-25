@@ -59,13 +59,10 @@ before(async () => {
       },
       tabs: [
          { contentType: 'file', path: 'notes.txt', label: 'notes.txt' },
-         { contentType: 'file', path: 'broken.txt', label: 'Broken' },
+         // A saved tab without a path is left out as it is read (old-session.ts), so what cannot be drawn is a commit that is no text.
+         // VI: Tab đã lưu mà thiếu đường dẫn thì bị bỏ ngay khi đọc (old-session.ts), nên thứ không vẽ được ở đây là một commit không phải chữ.
+         { contentType: 'diff', path: 'notes.txt', commit: { not: 'text' }, label: 'Broken' },
       ],
-      // A path that is no text cannot be drawn. VI: Đường dẫn không phải chữ thì không vẽ được.
-      seed: (profile) => {
-         const file = join(profile, 'ai-workspace.json');
-         writeFileSync(file, readFileSync(file, 'utf8').replace('"broken.txt"', '{ "not": "text" }'));
-      },
    });
 });
 after(() => work?.end());

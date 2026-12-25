@@ -44,7 +44,12 @@ export function stopApp(running) {
       }
    }
    running?.kill('SIGKILL');
+   letGo(running);
 }
+
+// A pipe of an ended app stays open while anything it started still holds the other end, and an open pipe keeps the test file's process
+// from ending. VI: Ống của app đã thoát vẫn mở khi thứ nó từng mở còn giữ đầu kia, và ống còn mở thì tiến trình của file test không kết thúc được.
+export const letGo = (ended) => ended?.stdio?.forEach((pipe) => pipe?.destroy());
 
 export async function within(step, limit, work) {
    let timer;

@@ -18,6 +18,7 @@ before(async () => {
    work = await openWorkspaceApp({
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
+         await writeFile(join(repository, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40"/></svg>\n');
          git('add', '-A');
          git('commit', '-q', '-m', 'first');
          await writeFile(join(repository, 'readme.md'), '# Read me\nchanged\n');
@@ -25,6 +26,7 @@ before(async () => {
       env: { FLOWIE_CLAUDE_PATH: CLAUDE },
       tabs: [
          { contentType: 'file', path: 'readme.md' },
+         { contentType: 'file', path: 'logo.svg' },
          { contentType: 'diff', path: 'readme.md', untracked: false },
          { contentType: 'git', label: 'Git' },
          { contentType: 'checks', label: 'Checks' },
@@ -40,13 +42,13 @@ before(async () => {
 });
 after(() => work?.end());
 
-test('zoom, shelf and close can be pressed in every kind of tile, 200 to 440 px wide', { timeout: 180_000 }, async () => {
+test('zoom, shelf and close can be pressed in every kind of tile, 200 to 520 px wide, in both languages', { timeout: 600_000 }, async () => {
    const wrong = [];
-   for (const kind of ['file', 'diff', 'git', 'checks', 'processes', 'browser', 'agent-session', 'terminal', 'bot chat', 'bot']) {
+   for (const kind of ['file readme.md', 'file readme.md source', 'file logo.svg', 'file logo.svg source', 'diff', 'git', 'checks', 'processes', 'browser', 'agent-session', 'terminal', 'bot chat', 'bot']) {
       if (kind.startsWith('bot')) {
          await pane.locator('[data-bot-row="Nunu"]').click();
          if (kind === 'bot') await openColumn(pane);
-      } else await showTab(pane, kind);
+      } else await showTab(pane, kind.split(' ')[0], kind.split(' ')[1]);
       const tile = pane.locator(`[data-tile][data-tab-kind="${kind.split(' ')[0]}"][data-front]`);
       await tile.waitFor();
       // It slides into place first. VI: Ô trượt vào chỗ trước đã.
@@ -54,13 +56,23 @@ test('zoom, shelf and close can be pressed in every kind of tile, 200 to 440 px 
       await tile.hover({ position: { x: 60, y: 23 } });
       // Zoomed, so a wider tile meets neither a neighbour nor the window's edge. VI: Phóng to, để ô rộng ra không chạm ô bên cạnh hay mép cửa sổ.
       await tile.getByRole('button', { name: 'Zoom tile' }).click();
+      // It grows from under a clip, which hides its right side until it is done. VI: Ô lớn dần dưới một vùng cắt, vùng này che phía phải tới khi xong.
+      await until(`${kind} is zoomed`, () => tile.evaluate((node) => !node.getAnimations().length));
+      if (kind.startsWith('file')) await tile.getByRole('button', { name: kind.endsWith('source') ? 'Source' : 'Preview' }).click();
       await tile.hover({ position: { x: 60, y: 23 } });
-      for (const width of [440, 360, 316, 244, 200]) {
+      // The words of one language are wider than the other's. VI: Chữ của ngôn ngữ này rộng hơn của ngôn ngữ kia.
+      for (const [lang, width] of ['vi', 'en'].flatMap((lang) => [522, 440, 400, 360, 330, 301, 244, 200].map((width) => [lang, width]))) {
+         await work.theme('light', lang);
+         await until(lang, () => pane.evaluate((lang) => document.documentElement.lang === lang, lang));
          await tile.evaluate((node, width) => (node.style.width = `${width}px`), width);
          await pane.waitForTimeout(150);
-         if (process.env.FLOWIE_SHOTS) await tile.screenshot({ path: join(process.env.FLOWIE_SHOTS, `narrow-${kind}-${width}.png`) });
+         const point = () => tile.hover({ position: { x: 60, y: 23 } });
+         await point();
+         if (process.env.FLOWIE_SHOTS) await tile.screenshot({ path: join(process.env.FLOWIE_SHOTS, `narrow-${kind}-${lang}-${width}.png`) });
+         // A picture taken or a new language can tell the page that the pointer left. VI: Chụp hình hay đổi ngôn ngữ có thể báo cho trang là con trỏ đã rời đi.
+         await point();
          wrong.push(
-            ...(await tile.evaluate((node, [kind, width]) => {
+            ...(await tile.evaluate((node, [kind, lang, width]) => {
                const { left, right } = node.getBoundingClientRect();
                const shown = [...node.querySelectorAll(':is([data-tile-bar], [data-tile-buttons], [data-composer-tools], [role=tablist]) :is(button, input, [data-may])')].filter((one) => one.checkVisibility({ opacityProperty: true }) && one.getBoundingClientRect().width > 1);
                const bad = shown.flatMap((one) => {
@@ -77,8 +89,8 @@ test('zoom, shelf and close can be pressed in every kind of tile, 200 to 440 px 
                });
                const own = shown.filter((one) => one.closest('[data-tile-buttons]')).length;
                if (own !== 3) bad.push(`${own} buttons`);
-               return bad.map((one) => `${kind} ${width}: ${one}`);
-            }, [kind, width]))
+               return bad.map((one) => `${kind} ${lang} ${width}: ${one}`);
+            }, [kind, lang, width]))
          );
       }
       await tile.getByRole('button', { name: 'Leave zoom' }).click();

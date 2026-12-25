@@ -98,7 +98,9 @@ export function DeskList({ floating }: { floating: boolean }) {
       </span>
    );
    return (
-      <aside ref={box} data-desk-list aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className="flex w-[268px] shrink-0 flex-col bg-shell-frame">
+      // Above the tiles, which slide out from under it once it is pinned: over it they would take a press on a row.
+      // VI: Nằm trên các ô, vì khi vừa ghim các ô trượt ra từ bên dưới nó: nếu nằm đè lên, chúng sẽ nhận mất cú bấm vào một dòng.
+      <aside ref={box} data-desk-list aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className="relative z-10 flex w-[268px] shrink-0 flex-col bg-shell-frame">
          <NeedsYou still={pointed} />
          <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
             {botsOn && <div className="-ml-2 [&>[data-bots]]:pr-0"><Bots /></div>}
