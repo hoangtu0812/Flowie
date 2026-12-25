@@ -6,7 +6,7 @@
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { useBots } from './bot-store';
-import { closeTab, frontTab, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, useApp } from './store';
+import { closeTab, frontTab, inSight, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, TWO, useApp } from './store';
 import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, show, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
 
 type State = ReturnType<typeof useApp.getState>;
@@ -128,6 +128,7 @@ export function listenToTiles() {
    useApp.subscribe(follow);
    useApp.subscribe((state, before) => {
       if (state.tiles !== before.tiles || state.columns !== before.columns || state.corner !== before.corner) saveLayout(useApp.getState());
+      stopTogether(state);
       // Closed, and not only on its way to another desk. VI: Đã đóng, chứ không phải đang được dời sang bàn khác.
       if (state.loaded && state.corner && state.tabsByWorktree !== before.tabsByWorktree && !Object.values(state.tabsByWorktree).flat().some(({ id }) => id === state.corner!.id)) useApp.setState({ corner: undefined });
    });
@@ -178,6 +179,30 @@ export const shelveFront = () => {
    const at = current();
    if (at) shelveTile(at.id, at.tiles.active);
 };
+
+// The terminals a person sees on the desk in front: only those can be typed into together. VI: Các terminal đang thấy trên bàn ở trước: chỉ những terminal đó mới gõ chung được.
+const seenShells = (state: State) => {
+   const place = placeOf(state);
+   return room.box.width < TWO ? [] : (state.tabsByWorktree[place] ?? []).filter((tab) => tab.contentType === 'terminal' && inSight(state, place, tab.id));
+};
+export const canTogether = (state: State) => seenShells(state).length > 1;
+// An agent does not get it unless its mark is pressed: what is meant for a shell would be a message to it.
+// VI: Agent không nhận trừ khi bấm vào nhãn của nó: chữ dành cho shell sẽ thành tin nhắn gửi cho nó.
+export const toggleTogether = () =>
+   useApp.setState((state) => ({
+      together: state.together || !canTogether(state) ? undefined : { place: placeOf(state), ids: seenShells(state).filter((tab) => !tab.launchAgent && !state.agentStatus[`${tab.id}:main`]).map(({ id }) => id) },
+   }));
+export const getsTyped = (id: string) =>
+   useApp.setState(({ together }) => (together ? { together: { ...together, ids: together.ids.includes(id) ? together.ids.filter((one) => one !== id) : [...together.ids, id] } } : {}));
+// Nothing is typed into a terminal out of sight: another desk or page, a zoomed tile or a narrow window ends it, and one put away stops getting it.
+// VI: Không gõ gì vào terminal đang khuất: sang bàn hay trang khác, phóng to một ô hay cửa sổ hẹp thì tắt, và terminal được cất đi thì thôi nhận.
+export function stopTogether(state = useApp.getState()) {
+   const { together } = state;
+   if (!together) return;
+   if (together.place !== placeOf(state) || !canTogether(state)) return useApp.setState({ together: undefined });
+   const ids = together.ids.filter((id) => inSight(state, together.place, id));
+   if (ids.length < together.ids.length) useApp.setState({ together: { ...together, ids } });
+}
 
 // Only what runs is worth watching from another desk. VI: Chỉ thứ đang chạy mới đáng theo dõi từ bàn khác.
 export const canCorner = (tab: Tab | undefined) => tab?.contentType === 'terminal' || tab?.contentType === 'agent-session';

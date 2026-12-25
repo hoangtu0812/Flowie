@@ -24,6 +24,7 @@ import { Button, cn, Dialog, IconButton } from './ui';
 import { moveTerminal } from './tile-actions';
 import { continueInChat, quoteInChat, receiver, refresh, setPtyId, showProblem, useApp, useSay } from './store';
 import { kebab, TERMINAL_TOKENS } from '../ai/theme-format';
+import { relayed } from './together';
 import { followCursor } from './trail';
 
 // Every screen, by pty, to route output. VI: Mọi màn hình, theo pty, để chuyển output tới đúng chỗ.
@@ -45,6 +46,17 @@ function route() {
       ended.add(id);
       terminalCommands.get(tabOf.get(id) ?? '')?.ended();
       screens.get(id)?.write('\r\n\x1b[2m[exited]\x1b[0m\r\n');
+   });
+}
+
+// The terminals that get what is typed in this one: none unless the person is typing into several and this is one of them.
+// VI: Các terminal nhận chữ gõ ở terminal này: không có, trừ khi người dùng đang gõ vào nhiều terminal và đây là một trong số đó.
+function others(tabId: string) {
+   const { together, ptyIdByTabId } = useApp.getState();
+   return !together?.ids.includes(tabId) ? [] : together.ids.flatMap((id) => {
+      const pty = ptyIdByTabId[id];
+      const screen = pty && !ended.has(pty) ? screens.get(pty) : undefined;
+      return id !== tabId && screen ? [{ id, pty: pty!, screen }] : [];
    });
 }
 
@@ -168,7 +180,14 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
 
       const paneKey = `${tab.id}:main`;
       let ptyId: string | undefined;
-      screen.onData((data) => ptyId && api.pty.write(ptyId, data));
+      screen.onData((data) => {
+         if (!ptyId) return;
+         api.pty.write(ptyId, data);
+         for (const { pty, screen: other } of others(tab.id)) {
+            const text = relayed(data, other.modes);
+            if (text) api.pty.write(pty, text);
+         }
+      });
       screen.onResize(({ cols, rows }) => ptyId && api.pty.resize(ptyId, cols, rows));
       screen.textarea?.addEventListener('focus', () => api.app.terminalHasKeys(true));
       screen.textarea?.addEventListener('blur', () => api.app.terminalHasKeys(false));
@@ -177,7 +196,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       // VI: Không có bracketed paste thì shell chạy từng dòng ngay khi nhận, nên dán nhiều dòng thì hỏi trước.
       holder.current!.addEventListener('paste', (event) => {
          const text = event.clipboardData?.getData('text/plain') ?? '';
-         if (screen.modes.bracketedPasteMode || trusted.has(tab.id) || linesOf(text).length < 2) return;
+         if (linesOf(text).length < 2 || [{ id: tab.id, screen }, ...others(tab.id)].every((one) => one.screen.modes.bracketedPasteMode || trusted.has(one.id))) return;
          event.preventDefault();
          event.stopPropagation();
          setPaste(text);
@@ -391,10 +410,11 @@ function AskPaste({ tabId, paste, onDone, onPaste }: { tabId: string; paste?: st
    const say = useSay();
    const [quiet, setQuiet] = useState(false);
    const lines = linesOf(paste ?? '');
+   const count = 1 + others(tabId).length;
    return (
       <Dialog open={paste !== undefined} onClose={onDone} width="w-[480px]">
          <h2 className="text-[15px] font-semibold">
-            {say({ vi: `Dán ${lines.length} dòng vào terminal?`, en: `Paste ${lines.length} lines into the terminal?` })}
+            {count > 1 ? say({ vi: `Dán ${lines.length} dòng vào ${count} terminal?`, en: `Paste ${lines.length} lines into ${count} terminals?` }) : say({ vi: `Dán ${lines.length} dòng vào terminal?`, en: `Paste ${lines.length} lines into the terminal?` })}
          </h2>
          <p className="text-[13px] text-muted-foreground">
             {say({ vi: 'Shell có thể chạy từng dòng ngay khi dán.', en: 'The shell may run each line as soon as it is pasted.' })}
@@ -409,7 +429,7 @@ function AskPaste({ tabId, paste, onDone, onPaste }: { tabId: string; paste?: st
             <Button
                primary
                onClick={() => {
-                  if (quiet) trusted.add(tabId);
+                  if (quiet) for (const id of [tabId, ...others(tabId).map((one) => one.id)]) trusted.add(id);
                   onPaste(paste!);
                   onDone();
                }}

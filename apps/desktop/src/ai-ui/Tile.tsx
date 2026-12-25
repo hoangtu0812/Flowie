@@ -2,11 +2,11 @@
 // pane's own toolbar.
 // VI: Một tab trông thế nào khi là ô (DTD-2021): icon và tiêu đề, và thanh trên cùng, thứ mà bên trong trang của bot chỉ là thanh công
 // VI: cụ của chính pane.
-import { Activity, Bot, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Kanban, ListChecks, Maximize2, MessagesSquare, Minimize2, Minus, PictureInPicture2, SquareTerminal, X } from 'lucide-react';
+import { Activity, Bot, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Kanban, Keyboard, ListChecks, Maximize2, MessagesSquare, Minimize2, Minus, PictureInPicture2, SquareTerminal, X } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
 import type { Tab, TabContent } from '../ai/types';
-import { canCorner, closeTile, cornerTab, focusTile, shelveTile, zoomTile } from './tile-actions';
+import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, shelveTile, toggleTogether, zoomTile } from './tile-actions';
 import { MAC } from './keys';
 import { glide } from './motion';
 import { renameTab, useApp, useSay } from './store';
@@ -63,11 +63,37 @@ export const CORNER = {
    keep: { vi: 'Giữ ở góc màn hình', en: 'Keep in the corner' },
    leave: { vi: 'Bỏ khỏi góc', en: 'Remove from the corner' },
 };
+export const TOGETHER = {
+   start: { vi: 'Gõ vào mọi terminal đang hiện', en: 'Type into every terminal in sight' },
+   stop: { vi: 'Thôi gõ vào nhiều terminal', en: 'Stop typing into several terminals' },
+};
+// Says whether a terminal gets what is typed, and changes it. The keys stay in the terminal. VI: Cho biết terminal có nhận chữ đang gõ không, và đổi được điều đó. Bàn phím vẫn ở terminal.
+export function TypedMark({ id }: { id: string }) {
+   const say = useSay();
+   const gets = useApp((state) => state.together?.ids.includes(id));
+   const words = gets ? say({ vi: 'Nhận chữ bạn gõ', en: 'Gets what you type' }) : say({ vi: 'Không nhận', en: 'Does not get it' });
+   return (
+      <button
+         type="button"
+         data-typed-mark={gets ? 'on' : 'off'}
+         aria-pressed={gets}
+         title={gets ? say({ vi: 'Bấm để terminal này không nhận nữa', en: 'Press to leave this terminal out' }) : say({ vi: 'Bấm để terminal này cũng nhận', en: 'Press to include this terminal' })}
+         onMouseDown={(event) => event.preventDefault()}
+         onClick={() => getsTyped(id)}
+         className={cn('inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium [&_svg]:size-3.5', gets ? 'border-transparent bg-agent-question text-background' : 'border-border bg-background text-muted-foreground')}
+      >
+         <Keyboard />
+         <span className="@max-[380px]/tile:sr-only">{words}</span>
+      </button>
+   );
+}
 // `grip` is where a tile without a bar is taken to be moved. VI: `grip` là chỗ cầm để dời một ô không có thanh.
 export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: string; grip?: boolean }) {
    const say = useSay();
    const zoomed = useApp((state) => state.tiles[worktreeId]?.zoom);
    const runs = useApp((state) => canCorner(state.tabsByWorktree[worktreeId]?.find((tab) => tab.id === id)));
+   const shells = useApp((state) => canTogether(state) && state.tabsByWorktree[worktreeId]?.find((tab) => tab.id === id)?.contentType === 'terminal');
+   const typing = useApp((state) => !!state.together);
    const kept = useApp((state) => state.corner?.id === id);
    return (
       <span data-tile-buttons className="tile-more flex shrink-0 items-center">
@@ -86,6 +112,13 @@ export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: 
          >
             {zoomed ? <Minimize2 /> : <Maximize2 />}
          </IconButton>
+         {shells && (
+            <span className="contents @max-[260px]/tile:hidden" onMouseDown={(event) => event.preventDefault()}>
+               <IconButton label={say(typing ? TOGETHER.stop : TOGETHER.start)} active={typing} className="size-6" onClick={toggleTogether}>
+                  <Keyboard />
+               </IconButton>
+            </span>
+         )}
          {/* A narrow tile has the key and the palette for it. VI: Ô hẹp thì dùng phím tắt và bảng lệnh. */}
          {runs && (
             <span className="contents @max-[260px]/tile:hidden">

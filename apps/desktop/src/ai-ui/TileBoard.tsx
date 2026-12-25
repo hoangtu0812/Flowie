@@ -5,14 +5,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Tab } from '../ai/types';
-import { focusTile, moveTile, resizeTiles, room } from './tile-actions';
+import { focusTile, moveTile, resizeTiles, room, stopTogether } from './tile-actions';
 import { FindBox } from './Find';
 import { markTabRead, needsYou, useInbox } from './inbox';
 import { move } from './motion';
 import { PaneSlot } from './Panes';
 import { Blocks } from './Blocks';
 import { cornered, TWO, useApp, useSay } from './store';
-import { TileButtons, useTabTitle } from './Tile';
+import { TileButtons, TypedMark, useTabTitle } from './Tile';
 import { dropAt, isEmpty, leaves, placed, type Rect } from './tiles';
 
 const style = ({ left, top, width, height }: Rect) => ({ left, top, width, height });
@@ -40,6 +40,8 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
    }, []);
    const box = { left: 0, top: 0, ...size };
    if (visible && size.width) room.box = box;
+   // A window made narrow shows one tile only. VI: Cửa sổ bị thu hẹp chỉ hiện một ô.
+   useEffect(() => stopTogether(), [size.width]);
    // A window too narrow for two tiles shows the one in front. VI: Cửa sổ quá hẹp cho hai ô thì chỉ hiện ô ở trước.
    const alone = tiles && (tiles.zoom || size.width < TWO);
    const { tiles: rects, seams } = !tiles || !size.width ? { tiles: new Map<string, Rect>(), seams: [] } : alone ? { tiles: new Map([[tiles.active, box]]), seams: [] } : placed(tiles.root, box);
@@ -233,6 +235,8 @@ function Tile({ id, worktreeId, tab, rect, visible, front, only, held, pointed }
    const unseen = useInbox((inbox) => visible && inbox.results.some(({ tabId, read }) => tabId === id && !read));
    // A chat's own card glows; a terminal has none, so its tile does. VI: Chat có thẻ hỏi riêng để phát sáng; terminal thì không, nên cả ô phát sáng.
    const asks = useApp((state) => tab?.contentType === 'terminal' && !!state.agentStatus[`${id}:main`] && needsYou(state.agentStatus[`${id}:main`]!));
+   const together = useApp((state) => state.together?.place === worktreeId);
+   const typed = useApp((state) => state.together?.ids.includes(id));
    useEffect(() => {
       if (unseen) markTabRead(id);
    }, [id, unseen]);
@@ -242,6 +246,7 @@ function Tile({ id, worktreeId, tab, rect, visible, front, only, held, pointed }
          data-tab-kind={tab?.contentType}
          data-front={front || undefined}
          data-ask={asks || undefined}
+         data-typed={typed || undefined}
          data-held={held || undefined}
          data-pointed={pointed || undefined}
          className="tile group/tile absolute"
@@ -252,8 +257,11 @@ function Tile({ id, worktreeId, tab, rect, visible, front, only, held, pointed }
          {tab && <h2 className="sr-only"><Name tab={tab} /></h2>}
          {tab && !away && <PaneSlot id={id} />}
          {tab?.contentType === 'terminal' && (
-            <div className="absolute top-2 right-2 z-20 rounded-md bg-background opacity-0 transition-opacity group-data-pointed/tile:opacity-100 focus-within:opacity-100">
-               <TileButtons worktreeId={worktreeId} id={id} grip={!only} />
+            <div className="absolute top-2 right-2 z-20 flex items-center gap-1.5">
+               <div className="rounded-md bg-background opacity-0 transition-opacity group-data-pointed/tile:opacity-100 focus-within:opacity-100">
+                  <TileButtons worktreeId={worktreeId} id={id} grip={!only} />
+               </div>
+               {together && <TypedMark id={id} />}
             </div>
          )}
          {isEmpty(id) && (

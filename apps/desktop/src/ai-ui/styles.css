@@ -523,6 +523,13 @@
    background: var(--background);
    border-radius: 12px 12px 0 0;
 }
+/* Gets what is typed in the others. VI: Nhận chữ gõ ở các ô khác. */
+.tile[data-typed] {
+   box-shadow: 0 0 0 2px var(--agent-question);
+}
+.tile[data-typed]::after {
+   opacity: 0 !important;
+}
 /* What is kept in the corner has the corner's own bar. VI: Thứ được giữ ở góc dùng thanh riêng của góc. */
 .tile[data-corner] {
    box-shadow:

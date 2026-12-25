@@ -82,6 +82,10 @@ type State = WorkspaceSession & {
    // The one agent or terminal kept in a corner while no tile in sight shows it (Corner.tsx). `front`: it has the keys, which no restart keeps.
    // VI: Agent hoặc terminal duy nhất được giữ ở góc khi không ô nào đang thấy hiện nó (Corner.tsx). `front`: nó đang nhận phím, và không được lưu qua lần mở lại.
    corner?: { id: string; top?: boolean; left?: boolean; front?: boolean };
+   // Typing once into several terminals: the desk it is for and the terminals that get it. Never kept after a restart, and off as soon as
+   // that desk is not in sight (tile-actions.ts). VI: Gõ một lần vào nhiều terminal: bàn áp dụng và các terminal nhận chữ. Không bao giờ lưu
+   // VI: qua lần mở lại, và tắt ngay khi bàn đó không còn hiện (tile-actions.ts).
+   together?: { place: string; ids: string[] };
    // The tab whose find box is open; `asked` grows each time the shortcut is pressed. VI: Tab đang mở ô tìm; `asked` tăng mỗi lần bấm phím tắt.
    finding?: { tabId: string; asked: number };
    rightPanel: 'files' | 'search' | 'scm' | 'checks' | 'agents';
