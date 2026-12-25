@@ -234,6 +234,46 @@ export type PhoneAttachment = { name: string; mime: string; size: number; ref?: 
 export type PhoneChange = { path: string; status: string; added: number; removed: number };
 export type PhoneChanges = { branch: string; staged: PhoneChange[]; unstaged: PhoneChange[]; hidden: number; more?: boolean; tree?: string };
 
+// The commits of the branch a worktree is on, and one of them with its files (phone.ts); `refs` are the branches and tags on it.
+// `hidden` counts the files left out because they may hold secrets.
+// VI: Các commit của nhánh mà worktree đang mở, và một commit kèm các file (phone.ts); `refs` là nhánh và tag nằm trên commit.
+// VI: `hidden` đếm các file bị bỏ ra vì có thể chứa bí mật.
+export type PhoneCommit = { hash: string; author: string; at: number; subject: string; refs: string[] };
+export type PhoneCommits = { commits: PhoneCommit[]; more: boolean };
+export type PhoneCommitDetails = { hash: string; author: string; at: number; message: string; files: PhoneChange[]; hidden: number; more?: boolean };
+
+// A group chat (rooms.ts), as the desktop lists it: `chats` is each member's own chat in a conversation, `open` the turns given
+// or running, `busy` those running now. The posts come with `rooms.posts(roomId, talkId)`, without the paths of their files;
+// `rooms.post(roomId, talkId, text)` posts, `rooms.stop(roomId, talkId, root)` ends all the work of one post of the owner, and
+// `rooms.newTalk(roomId)` begins a conversation.
+// VI: Một group chat (rooms.ts), như desktop liệt kê: `chats` là chat riêng của từng thành viên trong cuộc trò chuyện, `open` là
+// VI: các lượt đã giao hay đang chạy, `busy` là các lượt đang chạy. Bài đăng lấy bằng `rooms.posts(roomId, talkId)`, không kèm
+// VI: đường dẫn file; `rooms.post(roomId, talkId, text)` đăng bài, `rooms.stop(roomId, talkId, root)` dừng mọi việc của một bài
+// VI: của owner, và `rooms.newTalk(roomId)` mở cuộc trò chuyện mới.
+export type PhoneTalk = {
+   id: string;
+   title: string;
+   at: number;
+   chats: Record<string, string>;
+   open: { botId: string; root: string }[];
+   busy: { botId: string; root: string; waiting: boolean }[];
+   last?: { name?: string; text: string };
+};
+export type PhoneRoom = { id: string; name: string; members: string[]; answers: 'mentioned' | 'one' | 'all'; one?: string; talks: PhoneTalk[] };
+export type PhonePost = {
+   id: string;
+   at: number;
+   root: string;
+   botId?: string;
+   name?: string;
+   text: string;
+   error?: string;
+   attachments?: PhoneAttachment[];
+   woke?: { botId: string; name: string; refused?: 'paused' | 'hops' }[];
+   stopped?: string[];
+   cut?: string[];
+};
+
 // What `mobile.home` returns. `images` says the desktop takes images from a phone; `machine` is the computer's
 // model and system ("HP ZBook … · Windows"); `doing` is the step running now in each chat at work, by chat id. An
 // older desktop leaves them out.
@@ -253,6 +293,8 @@ export type HomeView = {
    // VI: Ai giao việc cho chat của từng worker, theo chat của worker: chỉ có id khi chat đó còn mở, và các worker nó
    // VI: còn chờ trước khi bắt đầu. Desktop cũ không gửi.
    workers?: Record<string, { coordinator: string; chatId?: string; worktreeId?: string; waitsFor?: string[] }>;
+   // An older desktop leaves it out. VI: Desktop cũ hơn không gửi.
+   rooms?: PhoneRoom[];
    host: string;
    worktrees: OverviewWorktree[];
    needs: NeedItem[];

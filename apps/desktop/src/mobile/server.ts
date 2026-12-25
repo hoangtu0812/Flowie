@@ -65,10 +65,10 @@ type Session = {
 export type KeySeal = { seal(text: string): Promise<string>; open(sealed: string): Promise<string | undefined> };
 
 // The methods a phone may call: the app's own for chats and terminals, plus the phone's own (mobile.*: overview,
-// usage, files of an open worktree or bot home, a worktree's changes with staging and committing, a bot's new chat, and creating or switching an automation,
+// usage, files of an open worktree or bot home, a worktree's changes with staging and committing, its commits, group chats, a bot's new chat, and creating or switching an automation,
 // each narrowed in phone.ts). Every call is in the audit log.
 // VI: Các method điện thoại được gọi: chính các method của app cho chat và terminal, cộng các method riêng của điện
-// VI: thoại (mobile.*: tổng quan, usage, file của worktree đang mở hay nhà bot, thay đổi của worktree cùng stage và commit, chat mới của bot, và tạo hoặc bật tắt
+// VI: thoại (mobile.*: tổng quan, usage, file của worktree đang mở hay nhà bot, thay đổi của worktree cùng stage và commit, các commit của nó, group chat, chat mới của bot, và tạo hoặc bật tắt
 // VI: automation, mỗi cái được thu hẹp trong phone.ts). Mọi lời gọi đều có trong nhật ký audit.
 const ALLOWED = new Set([
    'mobile.overview',
@@ -82,6 +82,13 @@ const ALLOWED = new Set([
    'mobile.diff',
    'mobile.stage',
    'mobile.commit',
+   'mobile.commits',
+   'mobile.commitDetails',
+   'mobile.commitDiff',
+   'rooms.posts',
+   'rooms.post',
+   'rooms.stop',
+   'rooms.newTalk',
    'bots.answer',
    'bots.answerQuestions',
    'mobile.newChat',

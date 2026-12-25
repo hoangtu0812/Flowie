@@ -71,14 +71,6 @@ export function TabsButton({ hostId, bot, tree, chatId, items }: { hostId: strin
                            onPress={() => leave(items)}
                         />
                      )}
-                     {tree && (
-                        <LineRow
-                           lead={<Icon name="FileDiff" size={22} color={colors.text} />}
-                           title={t('Changes')}
-                           text={view.changes ? t('See, stage and commit') : t('Update Flowie Desktop on this computer to use it')}
-                           onPress={() => (view.changes ? leave(() => navigate({ name: 'changes', hostId, worktreeId: tree.id, chatId })) : undefined)}
-                        />
-                     )}
                      {GROUPS.map(([group, title]) => {
                         const these = chats.filter((chat) => groupOf(chat.state) === group && !asking.has(chat.chatId));
                         const asked = group === 'waiting' ? needs : [];

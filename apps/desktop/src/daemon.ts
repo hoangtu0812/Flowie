@@ -59,7 +59,7 @@ import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { phoneChanges, phoneCommit, phoneCreateAutomation, phoneDiff, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation, phoneStage } from './mobile/phone';
+import { phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation, phoneStage } from './mobile/phone';
 import { Bots, readsGuide, unwrapped } from './ai/bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
@@ -1023,12 +1023,13 @@ function serve(home: string, appKey: string, pipe: string) {
          at: Date.now(),
       };
       // A room's owner is told once, when the last bot has answered the post. VI: Owner của phòng được báo một lần, khi bot cuối cùng đã trả lời bài.
-      if (!rooms.goesOn(chatId)) notices.result(item);
+      const goesOn = rooms.goesOn(chatId);
+      if (!goesOn) notices.result(item);
       // The coordinator reports for its workers. VI: Agent điều phối báo thay cho worker của nó.
       if (orchestration.workers().some((worker) => worker.chatId === chatId)) return;
       results.unshift(item);
       results.splice(50);
-      mobile?.event('mobile:result', [item]);
+      if (!goesOn) mobile?.event('mobile:result', [item]);
    }
    // Every request waiting for the person, in any open chat, and every bot question.
    // VI: Mọi yêu cầu đang chờ người dùng, trong mọi chat đang mở, và mọi câu hỏi của bot.
@@ -1174,6 +1175,7 @@ function serve(home: string, appKey: string, pipe: string) {
                return [chatId, { coordinator: coordinatorName, chatId: from?.chatId, worktreeId: from?.worktreeId, ...(waits.length ? { waitsFor: waits } : {}) }];
             })
          ),
+         rooms: botsSettings().enabled ? rooms.list() : [],
          host: hostname(),
          worktrees,
          needs: needs(),
@@ -1435,16 +1437,23 @@ function serve(home: string, appKey: string, pipe: string) {
                ? phoneFiles(root, String(args[1] ?? '').slice(0, 200))
                : phoneRead(root, String(args[1] ?? '').slice(0, 2000));
          }
-         if (['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit'].includes(method)) {
+         if (['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit', 'mobile.commits', 'mobile.commitDetails', 'mobile.commitDiff'].includes(method)) {
             const worktreeId = String(args[0] ?? '');
             notRemoving(worktreeId);
             if (!overview().some(({ id }) => id === worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
             const root = worktreePath(worktreeId);
             if (method === 'mobile.changes') return phoneChanges(root);
+            if (method === 'mobile.commits') return phoneCommits(root, args[1]);
+            if (method === 'mobile.commitDetails') return phoneCommitDetails(root, String(args[1] ?? ''));
+            if (method === 'mobile.commitDiff') return phoneCommitDiff(root, String(args[1] ?? ''), String(args[2] ?? ''));
             if (method === 'mobile.diff') return phoneDiff(root, String(args[1] ?? '').slice(0, 2000), args[2] === true);
             if (method === 'mobile.stage') return phoneStage(root, args[1], args[2] === true);
             return phoneCommit(root, String(args[1] ?? '').slice(0, 20_000), args[2]);
          }
+         // A phone's post is words only: a file named by a phone would be read from this computer's disk.
+         // VI: Bài của điện thoại chỉ có chữ: file do điện thoại nêu tên sẽ bị đọc từ đĩa của máy tính này.
+         if (method === 'rooms.posts') return rooms.posts(args[0], args[1]).map((post) => withoutPaths(post));
+         if (method === 'rooms.post') return rooms.post(args[0], args[1], args[2]);
          if (method === 'mobile.newChat') return phoneNewChat(bots, args[0]);
          if (method === 'mobile.createAutomation') return phoneCreateAutomation(bots, args[0], args[1]);
          if (method === 'mobile.setAutomation') return phoneSetAutomation(bots, args[0], args[1]);

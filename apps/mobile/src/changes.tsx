@@ -1,18 +1,18 @@
 // A worktree's changes on the phone (DTD-2045): the staged and unstaged files, one file's diff with a note on a line for
 // the agent, and a commit that always asks first. The computer does the Git work and keeps files that may hold secrets to
-// itself; nothing is pushed or thrown away from here.
+// itself; nothing is pushed or thrown away from here. Beside them the commits of the branch, and what each changed (DTD-2057).
 // VI: Thay đổi của một worktree trên điện thoại (DTD-2045): các file đã và chưa stage, diff của một file kèm ghi chú trên một
 // VI: dòng cho agent, và commit luôn hỏi trước. Máy tính làm việc với Git và không gửi file có thể chứa bí mật; ở đây không
-// VI: push và không bỏ thay đổi nào.
+// VI: push và không bỏ thay đổi nào. Bên cạnh là các commit của nhánh, và mỗi commit đã đổi gì (DTD-2057).
 import { useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { diffLines, noteText, type DiffLine } from './diff';
-import type { PhoneChange, PhoneChanges } from './protocol';
+import type { PhoneChange, PhoneChanges, PhoneCommitDetails, PhoneCommits } from './protocol';
 import { back, call, hostName, isOld, navigate, toast, useStore, type Route } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, Button, Empty, Group, Icon, IconButton, Screen, Section, Sheet, Skeleton, usePull } from './ui';
-import { many, t } from './words';
+import { AGENT_NAMES, ago, Button, Dot, Empty, Group, Icon, IconButton, LineRow, Screen, Section, Sheet, Skeleton, Tabs, usePull } from './ui';
+import { locale, many, t } from './words';
 
 const files = (count: number) => many(count, 'file');
 const nameOf = (path: string) => path.split('/').pop()!;
@@ -30,12 +30,36 @@ function Counts({ status, added, removed }: PhoneChange) {
    );
 }
 
-export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktreeId: string; chatId?: string }) {
+function FileRow({ file, onPress }: { file: PhoneChange; onPress: () => void }) {
+   const { colors } = useColors();
+   const name = nameOf(file.path);
+   const folder = file.path.slice(0, -name.length - 1);
+   return (
+      <Pressable
+         android_ripple={{ color: colors.border }}
+         accessibilityRole="button"
+         accessibilityLabel={`${file.path}, ${file.status === '?' ? t('new file') : t('{0} added, {1} removed', file.added, file.removed)}`}
+         onPress={onPress}
+         style={{ flex: 1, minHeight: 58, justifyContent: 'center', paddingLeft: 16, paddingVertical: 8 }}
+      >
+         <Text numberOfLines={1} style={{ fontSize: 16, lineHeight: 22, color: colors.text, textDecorationLine: file.status === 'D' ? 'line-through' : 'none' }}>
+            {name}
+         </Text>
+         <Text numberOfLines={1} ellipsizeMode="head" style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>
+            {folder ? `${folder}  ` : ''}
+            <Counts {...file} />
+         </Text>
+      </Pressable>
+   );
+}
+
+export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId: string; chatId?: string }) {
    const { colors } = useColors();
    const tree = useTree(hostId, worktreeId);
    const online = useStore((state) => state.status[hostId] === 'online');
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    const top = isTop((route) => route.name === 'changes');
+   const [tab, setTab] = useState<'changes' | 'history'>('changes');
    const [view, setView] = useState<PhoneChanges>();
    const [problem, setProblem] = useState('');
    const [busy, setBusy] = useState(false);
@@ -99,30 +123,12 @@ export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktr
                </Pressable>
             </View>
             <Group>
-               {all.map((file, index) => {
-                  const name = nameOf(file.path);
-                  const folder = file.path.slice(0, -name.length - 1);
-                  return (
-                     <View key={file.path} style={{ flexDirection: 'row', alignItems: 'center', borderTopWidth: index ? 1 : 0, borderColor: colors.border }}>
-                        <Pressable
-                           android_ripple={{ color: colors.border }}
-                           accessibilityRole="button"
-                           accessibilityLabel={`${file.path}, ${file.status === '?' ? t('new file') : t('{0} added, {1} removed', file.added, file.removed)}`}
-                           onPress={() => navigate({ name: 'diff', hostId, worktreeId, chatId, file, staged: on, place: t('{0} of {1}', index + 1, all.length) })}
-                           style={{ flex: 1, minHeight: 58, justifyContent: 'center', paddingLeft: 16, paddingVertical: 8 }}
-                        >
-                           <Text numberOfLines={1} style={{ fontSize: 16, lineHeight: 22, color: colors.text, textDecorationLine: file.status === 'D' ? 'line-through' : 'none' }}>
-                              {name}
-                           </Text>
-                           <Text numberOfLines={1} ellipsizeMode="head" style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>
-                              {folder ? `${folder}  ` : ''}
-                              <Counts {...file} />
-                           </Text>
-                        </Pressable>
-                        <IconButton name={on ? 'Minus' : 'Plus'} label={`${on ? t('Unstage') : t('Stage')} ${file.path}`} disabled={busy} onPress={() => void run('mobile.stage', [file.path], !on)} />
-                     </View>
-                  );
-               })}
+               {all.map((file, index) => (
+                  <View key={file.path} style={{ flexDirection: 'row', alignItems: 'center', borderTopWidth: index ? 1 : 0, borderColor: colors.border }}>
+                     <FileRow file={file} onPress={() => navigate({ name: 'diff', hostId, worktreeId, chatId, file, staged: on, place: t('{0} of {1}', index + 1, all.length) })} />
+                     <IconButton name={on ? 'Minus' : 'Plus'} label={`${on ? t('Unstage') : t('Stage')} ${file.path}`} disabled={busy} onPress={() => void run('mobile.stage', [file.path], !on)} />
+                  </View>
+               ))}
             </Group>
          </View>
       );
@@ -130,11 +136,11 @@ export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktr
       <Screen
          onBack={back}
          center
-         title={t('Changes')}
+         title={t('Git')}
          subtitle={[tree?.repo, view?.branch || tree?.branch].filter(Boolean).join(' · ')}
-         right={<IconButton name="RefreshCw" label={t('Refresh')} disabled={!online} onPress={() => void run('mobile.changes')} />}
+         right={tab === 'changes' ? <IconButton name="RefreshCw" label={t('Refresh')} disabled={!online} onPress={() => void run('mobile.changes')} /> : <View style={{ width: 44 }} />}
          footer={
-            !!staged && (
+            tab === 'changes' && !!staged && (
                <View style={{ gap: 8, padding: 12 }}>
                   {!!blocked && <Text style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 19, color: colors.attention }}>{blocked}</Text>}
                   <TextInput
@@ -151,7 +157,17 @@ export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktr
             )
          }
       >
+         <Tabs
+            tabs={[
+               ['changes', t('Changes'), 0],
+               ['history', t('History'), 0],
+            ]}
+            chosen={tab}
+            choose={setTab}
+         />
+         {tab === 'history' && <History hostId={hostId} worktreeId={worktreeId} online={online} />}
          <ScrollView
+            style={{ display: tab === 'changes' ? 'flex' : 'none' }}
             contentContainerStyle={{ padding: 16, gap: 20 }}
             keyboardShouldPersistTaps="handled"
             refreshControl={pull}
@@ -190,7 +206,107 @@ export function Changes({ hostId, worktreeId, chatId }: { hostId: string; worktr
    );
 }
 
-export function Diff({ hostId, worktreeId, chatId, file, staged, place }: Omit<Extract<Route, { name: 'diff' }>, 'name'>) {
+// The commits of the open branch, newest first; those a branch or a tag stands on have a full dot and its name.
+// VI: Các commit của nhánh đang mở, mới nhất trước; commit có nhánh hay tag thì có chấm đậm và tên của chúng.
+const PAGE = 50;
+function History({ hostId, worktreeId, online }: { hostId: string; worktreeId: string; online: boolean }) {
+   const { colors } = useColors();
+   const [most, setMost] = useState(PAGE);
+   const [read, setRead] = useState<PhoneCommits>();
+   const [problem, setProblem] = useState('');
+   const load = () =>
+      call<PhoneCommits>(hostId, 'mobile.commits', worktreeId, most).then(
+         (next) => {
+            setRead(next);
+            setProblem('');
+         },
+         (cause: Error) => setProblem(isOld(cause) ? t('Update Flowie Desktop on this computer to see commits here.') : cause.message)
+      );
+   useEffect(() => {
+      if (online) void load();
+   }, [online, most]);
+   const pull = usePull(load);
+   if (problem) return <Empty title={t('Cannot show commits')}>{problem}</Empty>;
+   if (!read) return <Skeleton />;
+   return (
+      <FlatList
+         data={read.commits}
+         keyExtractor={({ hash }) => hash}
+         refreshControl={pull}
+         ListEmptyComponent={<Empty title={t('No commits yet')} />}
+         renderItem={({ item: { hash, subject, refs, author, at } }) => (
+            <LineRow
+               lead={<Dot color={refs.length ? colors.link : colors.border} size={10} />}
+               title={subject || hash.slice(0, 9)}
+               text={[...refs, author].join(' · ')}
+               age={ago(at)}
+               onPress={() => navigate({ name: 'commit', hostId, worktreeId, hash })}
+            />
+         )}
+         ListFooterComponent={
+            read.more && most < 2000 ? (
+               <View style={{ padding: 16 }}>
+                  <Button variant="secondary" label={t('Show older commits')} busy={read.commits.length < most} onPress={() => setMost(most * 2)} />
+               </View>
+            ) : undefined
+         }
+      />
+   );
+}
+
+export function Commit({ hostId, worktreeId, hash }: { hostId: string; worktreeId: string; hash: string }) {
+   const { colors } = useColors();
+   const online = useStore((state) => state.status[hostId] === 'online');
+   const [commit, setCommit] = useState<PhoneCommitDetails>();
+   const [problem, setProblem] = useState('');
+   useEffect(() => {
+      if (!online || commit) return;
+      void call<PhoneCommitDetails>(hostId, 'mobile.commitDetails', worktreeId, hash).then(
+         (next) => {
+            setCommit(next);
+            setProblem('');
+         },
+         (cause: Error) => setProblem(cause.message)
+      );
+   }, [online]);
+   const [subject, ...rest] = (commit?.message ?? '').split('\n');
+   const body = rest.join('\n').trim();
+   return (
+      <Screen onBack={back} center title={t('Commit')} subtitle={hash.slice(0, 9)} right={<View style={{ width: 44 }} />}>
+         {problem ? (
+            <Empty title={t('Cannot show this commit')}>{problem}</Empty>
+         ) : !commit ? (
+            <Skeleton />
+         ) : (
+            <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
+               <View style={{ gap: 6, paddingHorizontal: 4 }}>
+                  <Text selectable style={{ fontSize: 18, lineHeight: 24, fontWeight: '600', color: colors.text }}>{subject}</Text>
+                  <Text style={{ fontSize: 14, lineHeight: 19, color: colors.muted }}>
+                     {commit.author} · {new Date(commit.at).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })}
+                  </Text>
+                  {!!body && <Text selectable style={{ paddingTop: 4, fontSize: 15, lineHeight: 21, color: colors.text }}>{body}</Text>}
+               </View>
+               <View style={{ gap: 8 }}>
+                  <Section>{files(commit.files.length + commit.hidden)}</Section>
+                  {!!commit.files.length && (
+                     <Group>
+                        {commit.files.map((file, index) => (
+                           <View key={file.path} style={{ borderTopWidth: index ? 1 : 0, borderColor: colors.border }}>
+                              <FileRow file={file} onPress={() => navigate({ name: 'diff', hostId, worktreeId, file, staged: false, place: t('{0} of {1}', index + 1, commit.files.length), commit: hash })} />
+                           </View>
+                        ))}
+                     </Group>
+                  )}
+                  {!!commit.hidden && <Text style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 19, color: colors.muted }}>{t('Files that may hold secrets, not shown: {0}', commit.hidden)}</Text>}
+                  {commit.more && <Text style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 19, color: colors.muted }}>{t('Only the first {0} are shown.', files(commit.files.length))}</Text>}
+               </View>
+            </ScrollView>
+         )}
+      </Screen>
+   );
+}
+
+export function Diff({ hostId, worktreeId, chatId, file, staged, place, commit }: Omit<Extract<Route, { name: 'diff' }>, 'name'>) {
    const { colors } = useColors();
    const tree = useTree(hostId, worktreeId);
    const online = useStore((state) => state.status[hostId] === 'online');
@@ -206,7 +322,7 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place }: Omit<E
    const chat = chats.find((one) => one.chatId === chatId) ?? chats[0];
    useEffect(() => {
       if (!online) return;
-      void call<string>(hostId, 'mobile.diff', worktreeId, file.path, staged).then(
+      void (commit ? call<string>(hostId, 'mobile.commitDiff', worktreeId, commit, file.path) : call<string>(hostId, 'mobile.diff', worktreeId, file.path, staged)).then(
          (text) => {
             setLines(diffLines(text));
             setProblem('');
@@ -251,7 +367,7 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place }: Omit<E
                <Counts {...file} /> · {place}
             </Text>
          }
-         right={<IconButton name={staged ? 'Minus' : 'Plus'} label={staged ? t('Unstage this file') : t('Stage this file')} disabled={busy || !online} onPress={() => void stage()} />}
+         right={commit ? <View style={{ width: 44 }} /> : <IconButton name={staged ? 'Minus' : 'Plus'} label={staged ? t('Unstage this file') : t('Stage this file')} disabled={busy || !online} onPress={() => void stage()} />}
          footer={
             !!sent.length && (
                <ScrollView style={{ maxHeight: 180 }} contentContainerStyle={{ padding: 12, gap: 8 }}>
@@ -276,10 +392,11 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place }: Omit<E
                ListEmptyComponent={<Empty title={t('No lines to show')} />}
                renderItem={({ item }) => (
                   <Pressable
-                     disabled={!item.at}
-                     accessibilityRole={item.at ? 'button' : undefined}
+                     // A note is about the file as it is now, not as a commit had it. VI: Ghi chú là về file hiện tại, không phải file trong một commit.
+                     disabled={!item.at || !!commit}
+                     accessibilityRole={item.at && !commit ? 'button' : undefined}
                      accessibilityLabel={item.at ? `${item.kind === 'add' ? t('Added line') : item.kind === 'del' ? t('Removed line') : t('Line')} ${item.at}: ${item.text}` : undefined}
-                     accessibilityHint={item.at ? t('Writes a note for the agent') : undefined}
+                     accessibilityHint={item.at && !commit ? t('Writes a note for the agent') : undefined}
                      android_ripple={{ color: colors.border }}
                      onPress={() => {
                         setOn(item);

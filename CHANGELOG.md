@@ -19,6 +19,18 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Flowie AI 0.12.0 on the phone has group chats: read what each bot answered, post to the group or to one bot with "@", see who is working, allow or deny a request in place, stop everything a message started, and open or start another conversation. Groups are still created on the computer. Needs Flowie Desktop 0.36.0. (DTD-2057) (#590)
+  VI: Flowie AI 0.12.0 trên điện thoại có group chat: đọc từng bot trả lời gì, nhắn cả nhóm hoặc gọi đúng một bot bằng "@", xem ai đang làm, cho phép hoặc từ chối ngay tại chỗ, dừng mọi việc một tin nhắn đã khởi động, và mở hay tạo cuộc trò chuyện khác. Nhóm vẫn tạo trên máy tính. Cần Flowie Desktop 0.36.0.
+- Git is one tap away on the phone: a button at the top of each chat and terminal of a worktree opens its changes and, new, the branch's commits with the files each one changed. Files that may hold secrets are only counted. Needs Flowie Desktop 0.36.0. (DTD-2057) (#590)
+  VI: Xem Git trên điện thoại chỉ cần một lần chạm: nút ở đầu mỗi chat và terminal của worktree mở các thay đổi và, mới có, các commit của nhánh cùng những file từng commit đã sửa. File có thể chứa bí mật chỉ được đếm, không hiện. Cần Flowie Desktop 0.36.0.
+
+### Changed
+
+- Tapping a bot on the phone opens its chat; its items, automations and settings are behind the button at the top of that chat. (DTD-2057) (#590)
+  VI: Bấm vào một bot trên điện thoại sẽ mở chat của bot; hạng mục, tự động hoá và cài đặt nằm ở nút trên đầu chat đó.
+
 ### Fixed
 
 - Flowie Desktop for macOS: the first letters typed as *Create worktree* or the command palette opens are no longer lost. (DTD-2053) (#589)
