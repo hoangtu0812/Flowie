@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): ngăn kéo liệt kê gì,
 // các màn tên gì và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { askParts, askTitle, canAnswerFromNotification, draftsToKeep, parsed, safeLink, chatPlace, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, drawerSections, ranFor, routeName, tabOf, mentionAt, newestTalk, roomOf, roomText } from '../src/places.ts';
+import { askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, chatPlace, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, drawerSections, ranFor, routeName, tabOf, mentionAt, newestTalk, roomOf, roomText, settle } from '../src/places.ts';
 
 const bots = [{ id: 'b1', folder: 'nunu', homeChatId: 'home' }];
 assert.deepEqual(chatPlace(bots, 'bot::nunu'), { botId: 'b1' });
@@ -82,6 +82,25 @@ assert.equal(chatState('idle', { failed: false }), 'done');
 assert.equal(chatState('idle', { failed: true }), 'failed');
 assert.equal(chatState('working', { failed: false }), 'working');
 assert.equal(chatState('idle'), 'idle');
+
+// A panel follows the finger to one of its stops, or closes. VI: Bảng theo ngón tay tới một trong các nấc, hoặc đóng.
+assert.equal(settle(0.05, 0, 0.33, false), 'tall');
+assert.equal(settle(0.3, 0, 0.33, true), 'low');
+assert.equal(settle(0.5, 0, 0.33, false), 'closed');
+assert.equal(settle(0.3, -1, 0.33, false), 'tall');
+assert.equal(settle(0.1, 1, 0.33, true), 'low');
+assert.equal(settle(0.36, 1, 0.33, false), 'closed');
+assert.equal(settle(0.05, 0, 0, false), 'low');
+assert.equal(settle(0.2, 0, 0, false), 'closed');
+assert.equal(settle(0.02, 1, 0, true), 'closed');
+
+// A message goes again only when the phone can send all of it. VI: Một tin chỉ được gửi lại khi điện thoại gửi được trọn vẹn.
+const png = { name: 'a.png', mime: 'image/png', size: 1, ref: '12345678-a.png' };
+assert.equal(canResend({}), true);
+assert.equal(canResend({ attachments: [png] }), true);
+assert.equal(canResend({ attachments: [png, { ...png, mime: 'application/pdf' }] }), false);
+assert.equal(canResend({ attachments: [{ ...png, ref: undefined }] }), false);
+assert.equal(canResend({ bots: [{ id: 'b1' }] }), false);
 
 // Two answers back in reverse order: only the newest question's is used. VI: Hai câu trả lời về ngược thứ tự: chỉ dùng của câu hỏi mới nhất.
 const ask = newestOnly();

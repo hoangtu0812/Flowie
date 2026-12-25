@@ -22,7 +22,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBeat } from './bot-motion';
-import { Overlay } from './overlay';
+import { Overlay, TALL } from './overlay';
 import { routeName, tabOf } from './places';
 import { ask, askAll, back, closeTab, openDrawer, openNew, reconnect, useNeeds, useStore, type Route } from './store';
 import { TextInput, Text } from './text';
@@ -684,9 +684,13 @@ export function Chip({
 
 // A panel that floats just above the bottom edge, as Tern's: round on every corner, a grab handle, the title in the middle with optional
 // `left` and `right` actions (Reset, Done); a tap outside or Back closes it. `footer` stays in view while the
-// rows scroll.
+// rows scroll. Rows taller than LONG of the screen make it a long panel with two heights (overlay.tsx); one with a footer, or
+// `whole`, shows all it can at once, so its buttons are not left under the edge.
 // VI: Bảng nổi ngay trên cạnh dưới như Tern: bo mọi góc, thanh nắm, tiêu đề ở giữa kèm thao tác `left` và `right` tuỳ
-// VI: chọn (Reset, Done); bấm ra ngoài hoặc nút Back thì đóng. `footer` luôn thấy được khi các dòng cuộn.
+// VI: chọn (Reset, Done); bấm ra ngoài hoặc nút Back thì đóng. `footer` luôn thấy được khi các dòng cuộn. Các dòng cao hơn
+// VI: LONG của màn hình thì thành bảng dài có hai nấc (overlay.tsx); bảng có footer, hoặc `whole`, hiện hết mức ngay để nút
+// VI: của nó không nằm dưới mép màn hình.
+const LONG = 0.6;
 export function Sheet({
    title,
    open,
@@ -694,6 +698,7 @@ export function Sheet({
    footer,
    left,
    right,
+   whole,
    children,
 }: {
    title: string;
@@ -702,16 +707,28 @@ export function Sheet({
    footer?: ReactNode;
    left?: ReactNode;
    right?: ReactNode;
+   whole?: boolean;
    children: ReactNode;
 }) {
    const { colors } = useColors();
    const bottom = useBottom();
+   const { height } = useWindowDimensions();
+   const [content, setContent] = useState(0);
+   const long = !whole && !footer && content > LONG * height;
    return (
-      <Overlay open={open} close={close}>
-         {(grip) => (
-            <View style={{ flexShrink: 1, marginHorizontal: 8, marginBottom: bottom + 8, paddingBottom: 12, borderRadius: 20, overflow: 'hidden', backgroundColor: colors.page }}>
+      <Overlay open={open} close={close} long={long}>
+         {({ grip, hidden, turn, tall }) => (
+            <View style={{ flexGrow: long ? 1 : 0, flexShrink: 1, marginHorizontal: 8, marginBottom: bottom + 8, paddingBottom: 12, borderRadius: 20, overflow: 'hidden', backgroundColor: colors.page }}>
                <View {...grip} style={{ paddingTop: 8 }}>
-                  <View style={{ alignSelf: 'center', width: 36, height: 5, borderRadius: 3, backgroundColor: colors.border }} />
+                  <Pressable
+                     accessible={!!turn}
+                     accessibilityRole="button"
+                     accessibilityLabel={tall ? t('Lower this panel') : t('Raise this panel')}
+                     disabled={!turn}
+                     hitSlop={{ top: 8, bottom: 12, left: 60, right: 60 }}
+                     onPress={turn}
+                     style={{ alignSelf: 'center', width: 36, height: 5, borderRadius: 3, backgroundColor: colors.border }}
+                  />
                   <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 8 }}>
                      <View style={{ minWidth: 8, flexGrow: 1, flexBasis: 0, alignItems: 'flex-start' }}>{left}</View>
                      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.text }}>
@@ -720,8 +737,8 @@ export function Sheet({
                      <View style={{ minWidth: 8, flexGrow: 1, flexBasis: 0, alignItems: 'flex-end' }}>{right}</View>
                   </View>
                </View>
-               <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }}>
-                  {children}
+               <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: long ? 1 : 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: hidden }}>
+                  <View onLayout={({ nativeEvent }) => setContent(nativeEvent.layout.height)}>{children}</View>
                </ScrollView>
                {footer}
             </View>

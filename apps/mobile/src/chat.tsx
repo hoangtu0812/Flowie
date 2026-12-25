@@ -11,18 +11,18 @@ import { FlatList, Pressable, ScrollView, StyleSheet, View, type FlatListProps }
 import { BotPicture, MOODS, moodWord } from './bot-picture';
 import { DraftImages, ImagePlace, SentFiles } from './chat-images';
 import { ChatChips, ChatSheets, SwitchNote, type ChatChange, type ChatMenu, type ChatOptions } from './chat-options';
-import { addImages, MOST_IMAGES, retryLost } from './images';
+import { addImages, MOST_IMAGES, retryLost, thumbnail } from './images';
 import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { askParts, askTitle, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
-import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, setSettings, toast, useStore, watch } from './store';
+import { askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
+import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, setSettings, toast, useStore, watch, type DraftImage } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, stateColor } from './ui';
 import { locale, many, t } from './words';
 
 type Record =
-   | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[] }
+   | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[]; bots?: unknown[] }
    | { kind: 'text'; id: string; text: string; parent?: string }
    | { kind: 'thinking'; id: string; text: string; parent?: string; done?: boolean }
    | { kind: 'tool'; id: string; name: string; input: Record2; parent?: string; done?: boolean; isError?: boolean }
@@ -54,7 +54,7 @@ type Record2 = { [key: string]: unknown };
 type ChatState = ChatOptions & {
    chatId: string;
    status: string;
-   queued: { id: string; text: string; quiet?: boolean; attachments?: PhoneAttachment[] }[];
+   queued: { id: string; text: string; quiet?: boolean; attachments?: PhoneAttachment[]; bots?: unknown[] }[];
    // The agent's slash commands, as Desktop's composer offers them. VI: Lệnh gạch chéo của agent, như ô nhập Desktop gợi ý.
    commands?: string[];
    // What the agent guesses the person says next. VI: Điều agent đoán người dùng sẽ nói tiếp.
@@ -106,8 +106,11 @@ const copy = (text: string) =>
       () => toast(t('Copied')),
       () => toast(t('Could not copy the message.'))
    );
-// Opens the sheet of one message (Copy, Select text). VI: Mở bảng của một tin nhắn (Copy, Select text).
-const MessageMenu = createContext<(text: string) => void>(() => {});
+// Opens the sheet of one message: Copy and Select text for its words, and with `asked`, the person's message, sending that again.
+// VI: Mở bảng của một tin nhắn: Copy và Select text cho chữ của nó, và khi có `asked`, tin của người dùng, thì gửi lại tin đó.
+type Asked = Pick<Extract<Record, { kind: 'user' }>, 'text' | 'attachments' | 'bots'>;
+type Opened = { text: string; asked?: Asked };
+const MessageMenu = createContext<(message: Opened) => void>(() => {});
 const HOLD_MS = 350;
 
 // Record updates replace just one object. Memoized rows retain the others, including parsed
@@ -127,7 +130,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
                   <Pressable
                      accessible={false}
                      delayLongPress={HOLD_MS}
-                     onLongPress={() => openMenu(record.text)}
+                     onLongPress={() => openMenu({ text: record.text, asked: record })}
                      style={{ backgroundColor: colors.subtle, borderRadius: 16, paddingHorizontal: 15, paddingVertical: 10 }}
                   >
                      <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>{record.text}</Text>
@@ -137,7 +140,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
          );
       case 'text':
          return (
-            <Pressable accessible={false} delayLongPress={HOLD_MS} onLongPress={() => openMenu(record.text)}>
+            <Pressable accessible={false} delayLongPress={HOLD_MS} onLongPress={() => openMenu({ text: record.text })}>
                <Markdown text={record.text} />
             </Pressable>
          );
@@ -270,7 +273,7 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
 // What a permission would do, whole. A part longer than a phone can lay out at once says how much is left out.
 // VI: Việc mà một quyền sẽ làm, đầy đủ. Phần dài hơn mức điện thoại dàn được một lúc thì ghi rõ còn thiếu bao nhiêu.
 const MOST_ASKED = 20_000;
-function Asked({ tool, input, description }: { tool: string; input: Record2; description?: string }) {
+function Request({ tool, input, description }: { tool: string; input: Record2; description?: string }) {
    const { colors } = useColors();
    return askParts(tool, input, description).map(({ kind, text }, index) => (
       <View key={index} style={{ backgroundColor: { plain: colors.subtle, add: colors.addedFill, del: colors.removedFill }[kind], borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, gap: 6 }}>
@@ -286,7 +289,7 @@ function Asked({ tool, input, description }: { tool: string; input: Record2; des
 }
 
 type Turn = Extract<Record, { kind: 'turn' }>;
-type Row = Exclude<Record, Turn> | { kind: 'end'; id: string; turn: Turn; text: string } | { kind: 'tools'; id: string; items: Tool[] } | { kind: 'changes'; id: string; files: FileChange[] };
+type Row = Exclude<Record, Turn> | { kind: 'end'; id: string; turn: Turn; text: string; asked?: Asked } | { kind: 'tools'; id: string; items: Tool[] } | { kind: 'changes'; id: string; files: FileChange[] };
 
 // Orca's line under a turn that edited files: "Changed N files +x −y", opening to each file's counts.
 // VI: Dòng của Orca dưới một lượt có sửa file: "Changed N files +x −y", mở ra số dòng của từng file.
@@ -352,20 +355,16 @@ const ToolGroup = memo(
 );
 // Under a finished turn: Copy for its answer, the message's sheet, how long it took and when it ended.
 // VI: Dưới một lượt đã xong: Copy câu trả lời, bảng của tin nhắn, thời gian chạy và giờ kết thúc.
-function TurnEnd({ turn, text }: { turn: Turn; text: string }) {
+function TurnEnd({ turn, text, asked }: { turn: Turn; text: string; asked?: Asked }) {
    const { colors } = useColors();
    const openMenu = useContext(MessageMenu);
    return (
       <View>
          {turn.isError && !!turn.error && <Text style={{ color: colors.error, fontSize: 15, lineHeight: 20 }}>{turn.error === 'Interrupted by the user.' ? t('Interrupted by the user.') : turn.error}</Text>}
          {/* The icons line up with the words above. VI: Icon thẳng hàng với chữ phía trên. */}
-         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, marginLeft: text ? -13 : 0 }}>
-            {!!text && (
-               <>
-                  <IconButton name="Copy" label={t('Copy the answer')} size={18} quiet onPress={() => copy(text)} />
-                  <IconButton name="Ellipsis" label={t('More for this answer')} size={18} quiet onPress={() => openMenu(text)} />
-               </>
-            )}
+         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, marginLeft: text || asked ? -13 : 0 }}>
+            {!!text && <IconButton name="Copy" label={t('Copy the answer')} size={18} quiet onPress={() => copy(text)} />}
+            {(!!text || !!asked) && <IconButton name="Ellipsis" label={t('More for this answer')} size={18} quiet onPress={() => openMenu({ text, asked })} />}
             <Text style={{ color: colors.muted, fontSize: 13 }}>
                {spent(Math.max(1000, turn.ms))} · {clock(turn.at)}
             </Text>
@@ -380,31 +379,34 @@ function renderRow({ item }: { item: Row }) {
       case 'changes':
          return <Changes files={item.files} />;
       case 'end':
-         return <TurnEnd turn={item.turn} text={item.text} />;
+         return <TurnEnd turn={item.turn} text={item.text} asked={item.asked} />;
       default:
          return <Message record={item} />;
    }
 }
 // The files a turn changed, its subagents' edits included, come before its last line, and that line copies what was
-// said after the last tool: the turn's answer.
+// said after the last tool: the turn's answer. `asked` is the message that opened the turn, if a person sent one.
 // VI: Các file một lượt đã đổi, kể cả sửa đổi của subagent, đứng trước dòng cuối của lượt, và dòng đó sao chép những gì
-// VI: được nói sau tool cuối cùng: câu trả lời của lượt.
+// VI: được nói sau tool cuối cùng: câu trả lời của lượt. `asked` là tin đã mở lượt, nếu do người dùng gửi.
 function visibleRows(records: Record[]) {
    const rows: Row[] = [];
    let changed: FileChange[] = [];
    let said: string[] = [];
    let answered = false;
+   let asked: Asked | undefined;
    for (const record of records) {
       if (record.kind === 'user') {
+         asked ??= record;
          changed = [];
          said = [];
       }
       if (record.kind === 'tool' && record.done && !record.isError) changed.push(...toolChanges(record.name, record.input));
       if (record.kind === 'turn') {
          if (changed.length) rows.push({ kind: 'changes', id: record.id + ':changes', files: mergeChanges(changed) });
-         rows.push({ kind: 'end', id: record.id, turn: record, text: said.join('\n\n') });
+         rows.push({ kind: 'end', id: record.id, turn: record, text: said.join('\n\n'), asked });
          changed = [];
          said = [];
+         asked = undefined;
          continue;
       }
       if (
@@ -505,7 +507,7 @@ export function Chat({
    const [menu, setMenu] = useState<ChatMenu>();
    // The message whose sheet is open, and whether it shows its words to select.
    // VI: Tin nhắn đang mở bảng, và bảng có đang hiện chữ để chọn hay không.
-   const [message, openMenu] = useState('');
+   const [message, openMenu] = useState<Opened>();
    const [selecting, setSelecting] = useState(false);
    useEffect(() => {
       if (message) setSelecting(false);
@@ -603,6 +605,15 @@ export function Chat({
             answering.current = false;
             setBusy(false);
          });
+   };
+   // An earlier message back in the box, after what is being written there; its images are on the computer already.
+   // VI: Đưa một tin cũ trở lại ô nhập, sau phần đang viết dở; ảnh của nó đã nằm trên máy tính.
+   const edit = async ({ text: words, attachments = [] }: Asked) => {
+      changeDraft(hostId, chatId, (now) => ({ text: [now.text.trimEnd(), words].filter(Boolean).join('\n') }));
+      const again = await Promise.all(
+         attachments.map(async ({ ref, name }, index): Promise<DraftImage> => ({ id: `${Date.now()}-${index}`, uri: await thumbnail(hostId, chatId, ref!).catch(() => ''), name, state: 'ready', ref }))
+      );
+      if (again.length) changeDraft(hostId, chatId, (now) => ({ images: [...now.images, ...again] }));
    };
    const run = (method: string, ...args: unknown[]) =>
       void call(hostId, method, chatId, ...args).catch((cause: Error) => toast(t('Could not update the chat: {0}', cause.message)));
@@ -923,7 +934,7 @@ export function Chat({
                         </View>
                      ))
                   ) : (
-                     <Asked tool={pending.toolName} input={pending.input} description={pending.description} />
+                     <Request tool={pending.toolName} input={pending.input} description={pending.description} />
                   )}
                </ScrollView>
                <View style={{ paddingHorizontal: 16, gap: 8 }}>
@@ -987,6 +998,18 @@ export function Chat({
                                  {!!q.attachments?.length && <SentFiles files={q.attachments} />}
                                  {!!q.text.trim() && <Text style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>{q.text}</Text>}
                               </View>
+                              {canResend(q) && (
+                                 <IconButton
+                                    label={t('Edit')}
+                                    name="Pencil"
+                                    onPress={() =>
+                                       void call(hostId, 'chat.unqueue', chatId, q.id, false).then(
+                                          () => edit(q),
+                                          (cause: Error) => toast(t('Could not update the chat: {0}', cause.message))
+                                       )
+                                    }
+                                 />
+                              )}
                               <Button label={t('Send now')} small onPress={() => run('chat.unqueue', q.id, true)} />
                               <IconButton label={t('Remove from queue')} name="X" onPress={() => run('chat.unqueue', q.id, false)} />
                            </View>
@@ -1048,24 +1071,55 @@ export function Chat({
                {state && <ChatSheets state={state} menu={menu} close={() => setMenu(undefined)} configure={configure} />}
             </View>
          )}
-            <Sheet title={t('Message')} open={!!message} close={() => openMenu('')}>
+            <Sheet title={t('Message')} open={!!message} close={() => openMenu(undefined)}>
                {selecting ? (
                   <Text selectable style={{ paddingHorizontal: 16, color: colors.text, fontSize: 16, lineHeight: 24 }}>
-                     {message}
+                     {message?.text}
                   </Text>
                ) : (
-                  <View style={{ paddingHorizontal: 16 }}>
-                     <Group>
-                        <SheetRow
-                           icon={<Icon name="Copy" color={colors.text} />}
-                           label={t('Copy')}
-                           onPress={() => {
-                              openMenu('');
-                              copy(message);
-                           }}
-                        />
-                        <SheetRow icon={<Icon name="TextCursorInput" color={colors.text} />} label={t('Select text')} onPress={() => setSelecting(true)} />
-                     </Group>
+                  <View style={{ paddingHorizontal: 16, gap: 10 }}>
+                     {!!message?.text && (
+                        <Group>
+                           <SheetRow
+                              icon={<Icon name="Copy" color={colors.text} />}
+                              label={t('Copy')}
+                              onPress={() => {
+                                 openMenu(undefined);
+                                 copy(message.text);
+                              }}
+                           />
+                           <SheetRow icon={<Icon name="TextCursorInput" color={colors.text} />} label={t('Select text')} onPress={() => setSelecting(true)} />
+                        </Group>
+                     )}
+                     {/* While a permission is asked for, the message box is not there to edit in. VI: Khi đang xin quyền thì không có ô nhập để sửa. */}
+                     {message?.asked && canResend(message.asked) && !pending && (
+                        <>
+                           <Group>
+                              <SheetRow
+                                 icon={<Icon name="Pencil" color={colors.text} />}
+                                 label={t('Edit and send again')}
+                                 about={t('Puts your message in the box to change')}
+                                 onPress={() => {
+                                    openMenu(undefined);
+                                    void edit(message.asked!);
+                                 }}
+                              />
+                              {!working && (
+                                 <SheetRow
+                                    icon={<Icon name="RefreshCw" color={colors.text} />}
+                                    label={t('Run again')}
+                                    about={t('Sends the same message as a new turn')}
+                                    onPress={() => {
+                                       openMenu(undefined);
+                                       follow.current = true;
+                                       run('chat.message', message.asked!.text, message.asked!.attachments?.map(({ ref }) => ref) ?? []);
+                                    }}
+                                 />
+                              )}
+                           </Group>
+                           <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18, paddingHorizontal: 4 }}>{t('The agent still remembers the earlier turn, and files it changed stay changed.')}</Text>
+                        </>
+                     )}
                   </View>
                )}
             </Sheet>

@@ -4,7 +4,7 @@
 // VI: Các quy tắc mà danh sách trên điện thoại dùng để đọc trang chính của máy, không phụ thuộc React Native
 // VI: để scripts/check-places.mjs kiểm thử được bằng Node: trạng thái agent của terminal, ngăn kéo liệt kê gì, mỗi màn tên
 // VI: gì, việc chờ trong bot, và chat mở ở đâu.
-import type { BotSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneRoom, ResultItem } from './protocol';
+import type { BotSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneRoom, ResultItem } from './protocol';
 import type { Route, Tab } from './store';
 import { many, t, w } from './words.ts';
 
@@ -315,6 +315,26 @@ export function draftsToKeep(drafts: Record<string, { text: string } | undefined
    }
    return Object.fromEntries(kept);
 }
+
+// Where a panel comes to rest when the finger lets go of it. Places are parts of the screen's height: 0 is a tall panel in
+// full, `rest` the same panel lowered (0 for one that has no lower stop), 1 off the screen. `speed` is the finger's, down
+// being positive. A fast drag goes one stop that way; a slow one goes to the nearest, and well under the last stop it closes.
+// VI: Bảng dừng ở đâu khi ngón tay thả ra. Vị trí là phần của chiều cao màn hình: 0 là bảng cao hiện đủ, `rest` là chính bảng
+// VI: đó khi hạ xuống (0 với bảng không có nấc thấp), 1 là ngoài màn hình. `speed` là tốc độ ngón tay, xuống là dương. Kéo
+// VI: nhanh thì đi một nấc theo hướng đó; kéo chậm thì về nấc gần nhất, và thấp hơn hẳn nấc cuối thì đóng.
+export function settle(at: number, speed: number, rest: number, tall: boolean): 'tall' | 'low' | 'closed' {
+   if (speed < -0.6) return 'tall';
+   if (speed > 0.6) return tall && rest ? 'low' : 'closed';
+   if (at > rest + 0.11) return 'closed';
+   return at < rest / 2 ? 'tall' : 'low';
+}
+
+// Whether the phone can send a message again as it was: its images are on the computer and go by their reference, but a file
+// of another kind and a mention of a bot can only be sent from the computer.
+// VI: Điện thoại có gửi lại được nguyên vẹn một tin không: ảnh của tin nằm trên máy tính và được gửi bằng mã tham chiếu, còn
+// VI: file loại khác và lời nhắc bot thì chỉ gửi được từ máy tính.
+export const canResend = ({ attachments = [], bots = [] }: { attachments?: PhoneAttachment[]; bots?: unknown[] }) =>
+   !bots.length && attachments.every(({ mime, ref }) => !!ref && /^image\/(png|jpeg|gif|webp)$/.test(mime));
 
 // Something saved earlier, or undefined when it is missing, damaged or not of the kind expected: the app must still open.
 // VI: Một thứ đã lưu trước đó, hoặc undefined khi không có, bị hỏng hay sai loại: app vẫn phải mở được.
