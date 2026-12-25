@@ -66,11 +66,15 @@ export type DraftImage = {
    lost?: boolean;
 };
 export type Draft = { text: string; images: DraftImage[] };
+// A message on its way; `after` is the newest one of the person that the chat showed when it was sent.
+// VI: Tin đang được gửi; `after` là tin mới nhất của người dùng mà chat đang hiện lúc gửi.
+export type Sending = Draft & { id: number; after?: string };
 
 export type Closing = { hostId: string; tree: string; tab: OverviewTab; title: string; busy: boolean };
 
 type State = {
    drafts: Record<string, Draft | undefined>;
+   sending: Record<string, Sending[] | undefined>;
    loaded: boolean;
    locked: boolean;
    hosts: Pairing[];
@@ -109,6 +113,7 @@ const LAST_KEY = 'flowie.last';
 
 let state: State = {
    drafts: {},
+   sending: {},
    loaded: false,
    locked: false,
    hosts: [],
@@ -468,6 +473,28 @@ export function call<T = unknown>(hostId: string, method: string, ...args: unkno
    const link = links.get(hostId);
    if (!link) return Promise.reject(new Error(t('Not paired.')));
    return link.call<T>(method, ...args);
+}
+
+// Sends what was written and empties the box; until the computer answers, the chat shows it as on its way. If that fails, it is
+// put in the box again, before anything new there.
+// VI: Gửi nội dung đã viết và xoá ô nhập; tới khi máy tính trả lời, chat hiện nó là đang gửi. Nếu lỗi, nội dung trở lại ô, đứng
+// VI: trước nội dung mới.
+let sends = 0;
+export async function sendDraft<T = unknown>(hostId: string, chatId: string, after: string | undefined, method: string, ...args: unknown[]) {
+   const key = `${hostId}:${chatId}`;
+   const { text, images } = state.drafts[key] ?? EMPTY_DRAFT;
+   const one: Sending = { id: ++sends, text: text.trim(), images, after };
+   const show = (change: (now: Sending[]) => Sending[]) => set(({ sending }) => ({ sending: { ...sending, [key]: change(sending[key] ?? []) } }));
+   changeDraft(hostId, chatId, () => EMPTY_DRAFT);
+   show((now) => [...now, one]);
+   try {
+      return await call<T>(hostId, method, ...args);
+   } catch (cause) {
+      changeDraft(hostId, chatId, (now) => ({ text: [one.text, now.text].filter(Boolean).join('\n'), images: [...images, ...now.images] }));
+      notSent(cause as Error);
+   } finally {
+      show((now) => now.filter((other) => other !== one));
+   }
 }
 
 // The terminals and chats each computer's screens look at; the computer sends their streams only to

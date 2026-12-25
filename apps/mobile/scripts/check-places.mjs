@@ -49,8 +49,12 @@ assert.equal(tabOf({ name: 'bot', hostId: 'h', botId: 'b1' }, view), undefined);
 
 // Tabs of one place that would read the same are numbered, and an ended one does not count.
 // VI: Các tab cùng một nơi mà đọc giống nhau thì được đánh số, và tab đã kết thúc không được tính.
-const twins = { tabs: ['a', undefined, 'b', 'c'].map((ptyId, id) => ({ id: String(id), kind: 'terminal', ptyId, label: '', status: 'running' })) };
+const twins = { tabs: ['a', undefined, 'b', 'c'].map((ptyId, id) => ({ id: 'twin' + id, kind: 'terminal', ptyId, label: '', status: 'running' })) };
 assert.deepEqual([0, 2, 3].map((at) => tabName(twins, twins.tabs[at])), ['Terminal', 'Terminal 2', 'Terminal 3']);
+// When the first one closes the others keep their numbers, and a new one takes the free one.
+// VI: Khi tab đầu đóng, các tab khác giữ số của mình, và tab mới lấy số còn trống.
+const later = { tabs: [...twins.tabs.slice(2), { ...twins.tabs[0], id: 'new' }] };
+assert.deepEqual(later.tabs.map((tab) => tabName(later, tab)), ['Terminal 2', 'Terminal 3', 'Terminal']);
 
 // What the phone remembered is still on the computer or not. VI: Thứ điện thoại đã nhớ có còn trên máy tính hay không.
 const there = (route) => isThere({ hostId: 'h', ...route }, view);

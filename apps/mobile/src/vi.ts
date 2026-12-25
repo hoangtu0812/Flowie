@@ -617,6 +617,7 @@ export const VI: Record<string, string> = {
    Edit: 'Sửa',
    'Edit and send again': 'Sửa rồi gửi lại',
    'Puts your message in the box to change': 'Đưa tin của bạn vào ô nhập để sửa',
+   'Sending…': 'Đang gửi…',
    'Run again': 'Chạy lại',
    'Sends the same message as a new turn': 'Gửi lại đúng tin này thành lượt mới',
    'The agent still remembers the earlier turn, and files it changed stay changed.': 'Agent vẫn nhớ lượt cũ, và các file nó đã đổi giữ nguyên.',

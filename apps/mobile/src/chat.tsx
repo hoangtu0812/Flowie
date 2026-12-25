@@ -9,13 +9,14 @@ import * as Clipboard from 'expo-clipboard';
 import { createContext, memo, useContext, useMemo, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, View, type FlatListProps } from 'react-native';
 import { BotPicture, MOODS, moodWord } from './bot-picture';
-import { DraftImages, ImagePlace, SentFiles } from './chat-images';
+import { DraftImages, ImagePlace, SendingMessages, SentFiles, useSending } from './chat-images';
 import { ChatChips, ChatSheets, SwitchNote, type ChatChange, type ChatMenu, type ChatOptions } from './chat-options';
 import { addImages, MOST_IMAGES, retryLost, thumbnail } from './images';
+import { LostAnswer } from './link';
 import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
 import { askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
-import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, setSettings, toast, useStore, watch, type DraftImage, notSent } from './store';
+import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, setSettings, toast, useStore, watch, type DraftImage } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, stateColor } from './ui';
@@ -552,8 +553,10 @@ export function Chat({
                setHidden((now) => now ?? Math.max(0, visibleRows(all).length - FIRST_ROWS));
                setState(rest);
             },
-            (cause: Error) => setFailed(cause.message)
+            // Cut off, it is read again once connected. VI: Bị ngắt giữa chừng thì được đọc lại khi có kết nối.
+            (cause: Error) => cause instanceof LostAnswer || setFailed(cause.message)
          );
+      setFailed('');
       load();
       retryLost(hostId, chatId);
       const unwatch = watch(hostId, 'chat', chatId);
@@ -694,15 +697,7 @@ export function Chat({
       const message = text.trim();
       const refs = images.flatMap(({ ref }) => (ref ? [ref] : []));
       if (!message && !refs.length) return;
-      changeDraft(hostId, chatId, () => EMPTY_DRAFT);
-      void call(hostId, 'chat.message', chatId, message, ...(refs.length ? [refs] : [])).catch((cause: Error) => {
-         // Words and images come back to the box, before anything new there. VI: Chữ và ảnh trở lại ô nhập, đứng trước nội dung mới.
-         changeDraft(hostId, chatId, (now) => ({
-            text: [message, now.text].filter(Boolean).join('\n'),
-            images: [...images, ...now.images],
-         }));
-         notSent(cause);
-      });
+      void sendDraft(hostId, chatId, asked?.id, 'chat.message', chatId, message, ...(refs.length ? [refs] : []));
    };
    // Only a computer that says so takes images; an older Flowie Desktop would refuse the upload.
    // VI: Chỉ máy tính có báo hỗ trợ mới nhận ảnh; Flowie Desktop cũ hơn sẽ từ chối.
@@ -777,6 +772,7 @@ export function Chat({
       .slice()
       .reverse()
       .find((record) => record.kind === 'user') as Extract<Record, { kind: 'user' }> | undefined;
+   const sending = useSending(hostId, chatId, asked);
    const queue = state?.queued.filter((q) => !q.quiet) ?? [];
    const questions =
       pending?.toolName === 'AskUserQuestion'
@@ -818,7 +814,7 @@ export function Chat({
                         <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>{failed}</Text>
                         <Button label={t('Try again')} onPress={() => setAttempt(attempt + 1)} />
                      </Empty>
-                  ) : pending ? undefined : state ? (
+                  ) : pending || sending.length ? undefined : state ? (
                      <Empty title={bot ? t('Ask {0} anything', bot.name) : t('Start a conversation')}>{t('Type a message below.')}</Empty>
                   ) : cut ? (
                      <Empty title={t('Not connected')}>{t('This chat shows here once the computer can be reached.')}</Empty>
@@ -847,30 +843,35 @@ export function Chat({
                   stick();
                }}
                ListFooterComponent={
-                  (working || bot) && !pending ? (
-                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-                        {bot ? (
-                           <BotPicture
-                              bot={bot}
-                              size={32}
-                              mood={mood}
-                              motion={working ? 'live' : mood === 'done' || mood === 'failed' ? 'once' : undefined}
-                              under={colors.page}
-                           />
-                        ) : (
-                           <AgentIcon agent={state?.agent ?? agent} />
+                  sending.length || ((working || bot) && !pending) ? (
+                     <View style={{ gap: 12 }}>
+                        <SendingMessages messages={sending} />
+                        {(working || bot) && !pending && (
+                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                              {bot ? (
+                                 <BotPicture
+                                    bot={bot}
+                                    size={32}
+                                    mood={mood}
+                                    motion={working ? 'live' : mood === 'done' || mood === 'failed' ? 'once' : undefined}
+                                    under={colors.page}
+                                 />
+                              ) : (
+                                 <AgentIcon agent={state?.agent ?? agent} />
+                              )}
+                              <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>{bot?.name ?? name}</Text>
+                              <Dot color={MOODS[mood][1]} />
+                              <Text style={{ color: colors.muted, fontSize: 14 }}>
+                                 {moodWord(mood)}
+                                 {working && asked ? (
+                                    <>
+                                       {' '}
+                                       · <Elapsed since={asked.at} />
+                                    </>
+                                 ) : null}
+                              </Text>
+                           </View>
                         )}
-                        <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>{bot?.name ?? name}</Text>
-                        <Dot color={MOODS[mood][1]} />
-                        <Text style={{ color: colors.muted, fontSize: 14 }}>
-                           {moodWord(mood)}
-                           {working && asked ? (
-                              <>
-                                 {' '}
-                                 · <Elapsed since={asked.at} />
-                              </>
-                           ) : null}
-                        </Text>
                      </View>
                   ) : undefined
                }

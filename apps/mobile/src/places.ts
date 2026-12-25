@@ -427,13 +427,25 @@ export type DrawerRow = {
 };
 export type DrawerSection = { key: string; title: string; note?: string; rows: DrawerRow[] };
 
-// What a tab is called: its own name, else its agent's or its kind. Tabs of one place that would read the same are numbered.
-// VI: Tên của một tab: tên riêng, không có thì tên agent hoặc loại của nó. Các tab cùng một nơi mà đọc giống nhau thì được đánh số.
+// What a tab is called: its own name, else its agent's or its kind. Tabs of one place that would read the same are numbered, and
+// a tab keeps its number when another one closes, so what is on screen never changes its name.
+// VI: Tên của một tab: tên riêng, không có thì tên agent hoặc loại của nó. Các tab cùng một nơi mà đọc giống nhau thì được đánh số,
+// VI: và tab giữ số của mình khi tab khác đóng, để thứ đang xem không bao giờ đổi tên.
+const numbers = new Map<string, number>();
 export function tabName({ tabs }: Pick<OverviewWorktree, 'tabs'>, tab: OverviewTab) {
    const nameOf = (one: OverviewTab) => (one.kind === 'terminal' ? one.label || t('Terminal') : (tabTitle(one) ?? AGENT_NAMES[one.agent ?? ''] ?? t('Chat')));
    const name = nameOf(tab);
-   const at = tabs.filter((one) => (one.kind === 'terminal' ? one.ptyId : one.chatId) && nameOf(one) === name).findIndex(({ id }) => id === tab.id);
-   return at > 0 ? `${name} ${at + 1}` : name;
+   const twins = tabs.filter((one) => (one.kind === 'terminal' ? one.ptyId : one.chatId) && nameOf(one) === name).map(({ id }) => `${id}:${name}`);
+   const taken = new Set(twins.map((key) => numbers.get(key)));
+   for (const key of twins) {
+      if (numbers.has(key)) continue;
+      let free = 1;
+      while (taken.has(free)) free += 1;
+      taken.add(free);
+      numbers.set(key, free);
+   }
+   const number = numbers.get(`${tab.id}:${name}`) ?? 1;
+   return number > 1 ? `${name} ${number}` : name;
 }
 
 // What the drawer lists of one computer, in the computer's own order: its bots with their chats, its group chats, the shared
