@@ -205,6 +205,8 @@ function Shell() {
             <View style={{ flex: 1 }} importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}>
                <Screens />
             </View>
+            {/* Its shadow does not show in dark. VI: Bóng của nó không thấy được ở nền tối. */}
+            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderWidth: 1, borderColor: colors.border, borderRadius: 36, opacity: at }]} />
             <Animated.View pointerEvents={open ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: between(0, 0.12) }]}>
                <Pressable accessible={open} accessibilityRole="button" accessibilityLabel={t('Close the menu')} onPress={closeDrawer} style={{ flex: 1 }} />
             </Animated.View>
@@ -213,6 +215,10 @@ function Shell() {
    );
 }
 
+// Android may draw the app anew in the same process, after a change of text size for example: everything is still here then.
+// VI: Android có thể vẽ lại app trong cùng tiến trình, ví dụ sau khi đổi cỡ chữ: khi đó mọi thứ vẫn còn nguyên.
+let begun = false;
+
 export function App() {
    const { colors, dark } = useColors();
    const loaded = useStore((state) => state.loaded);
@@ -220,8 +226,11 @@ export function App() {
    const language = useStore((state) => state.settings.language);
    useEffect(nameActions, [language]);
    useEffect(() => {
-      void load();
-      void startNotifications();
+      if (!begun) {
+         begun = true;
+         void load();
+         void startNotifications();
+      }
       const handler = BackHandler.addEventListener('hardwareBackPress', back);
       const front = AppState.addEventListener('change', (now) => now === 'active' && void checkUpdate());
       // The phone's own camera opens the app with the QR code's link. It only fills the code in: a link from anywhere

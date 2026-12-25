@@ -210,7 +210,7 @@ export const back = () => {
 };
 
 // A pairing link fills the code in, on the pairing screen if it is there already. VI: Link ghép đôi điền sẵn mã, ngay trên màn ghép đôi nếu đang ở đó.
-export const pairWith = (code: string) => (state.stack[0].name === 'pair' ? set({ stack: [{ name: 'pair', code }] }) : navigate({ name: 'pair', code }));
+export const pairWith = (code: string) => (state.stack.at(-1)?.name === 'pair' ? set((now) => ({ stack: [...now.stack.slice(0, -1), { name: 'pair', code }] })) : navigate({ name: 'pair', code }));
 
 // Shows where a chat lives (`chatPlace`): a bot's own tab for its Home Chat, the group chat a member works in, else the chat
 // itself. Bots and groups are known only once the computer has answered, so a place opened before that, from a notification,
@@ -451,14 +451,15 @@ export function watch(hostId: string, kind: 'pty' | 'chat', id: string) {
    };
 }
 
-// What waits for the person on every computer online; `place` names the computer when there are several.
-// VI: Những gì đang chờ người dùng trên mọi máy đang kết nối; `place` ghi tên máy khi có nhiều máy.
+// What waits for the person on every computer online; `place` names a computer other than the one on screen.
+// VI: Những gì đang chờ người dùng trên mọi máy đang kết nối; `place` ghi tên máy nếu không phải máy đang xem.
 export function useNeeds() {
    const hosts = useStore((now) => now.hosts);
    const status = useStore((now) => now.status);
    const homes = useStore((now) => now.homes);
+   const shown = useStore(hostOf);
    const online = hosts.filter(({ id }) => status[id] === 'online');
-   return online.flatMap((host) => (homes[host.id]?.needs ?? []).map((need) => ({ hostId: host.id, need, place: online.length > 1 ? hostName(host) : undefined })));
+   return online.flatMap((host) => (homes[host.id]?.needs ?? []).map((need) => ({ hostId: host.id, need, place: host.id === shown ? undefined : hostName(host) })));
 }
 
 // Closes a tab, on the computer too. Something still running in it is asked about first; the tab on screen leaves for the

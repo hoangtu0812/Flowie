@@ -65,7 +65,10 @@ export class Link {
       private readonly onStatus: (status: LinkStatus) => void
    ) {}
 
+   // A closed link says nothing more: another one may already speak for the same computer.
+   // VI: Kết nối đã đóng thì không báo gì nữa: có thể một kết nối khác đã thay nó cho cùng máy tính đó.
    private set(status: LinkStatus) {
+      if (this.stopped) return;
       this.status = status;
       this.onStatus(status);
    }
@@ -77,7 +80,7 @@ export class Link {
       this.set('connecting');
       for (const endpoint of this.pairing.endpoints) {
          const outcome = await this.attempt(endpoint, ticket);
-         if (outcome === 'welcome') return outcome;
+         if (outcome === 'welcome' || this.stopped) return outcome;
          if (outcome === 'refused') {
             this.set('refused');
             return outcome;
@@ -146,6 +149,7 @@ export class Link {
                }
                const message = channel.open(text) as Record<string, unknown>;
                if (message.t === 'welcome') {
+                  if (this.stopped) return socket.close();
                   welcomed = true;
                   clearTimeout(timer);
                   this.socket = socket;

@@ -5,7 +5,7 @@ import { Pressable, View } from 'react-native';
 import { BotPicture } from './bot-picture';
 import { askTitle, drawerSections, groupOf, isCut, isWhole, lastWords, needLine } from './places';
 import { CLOSED, needKey, type NeedItem } from './protocol';
-import { ask, call, endAsking, hostName, navigate, openPlace, refresh, show, stopAsking, toast, useNeeds, useStore } from './store';
+import { ask, call, endAsking, hostName, hostOf, navigate, openPlace, refresh, show, stopAsking, toast, useNeeds, useStore } from './store';
 import { TabLine } from './tab-line';
 import { Text, TextInput } from './text';
 import { MONO, useColors } from './theme';
@@ -61,12 +61,13 @@ function Everything() {
    const hosts = useStore((state) => state.hosts);
    const status = useStore((state) => state.status);
    const homes = useStore((state) => state.homes);
+   const shown = useStore(hostOf);
    const online = hosts.filter(({ id }) => status[id] === 'online');
    const working = online.flatMap((host) => {
       const view = homes[host.id];
       if (!view) return [];
       const rows = drawerSections(host.id, view, lastWords()).flatMap((section) => section.rows);
-      return rows.filter(({ state }) => groupOf(state) === 'working').map((row) => ({ hostId: host.id, row, place: online.length > 1 ? hostName(host) : undefined }));
+      return rows.filter(({ state }) => groupOf(state) === 'working').map((row) => ({ hostId: host.id, row, place: host.id === shown ? undefined : hostName(host) }));
    });
    return (
       <>

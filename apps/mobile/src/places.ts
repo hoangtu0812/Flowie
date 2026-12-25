@@ -498,6 +498,6 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
       case 'pair':
          return { title: t('Pair a computer'), place: '' };
       case 'start':
-         return { title: t('Nothing open'), place: '' };
+         return { title: 'Flowie AI', place: '' };
    }
 }
