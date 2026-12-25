@@ -134,11 +134,8 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
       );
    return (
       <Screen
-         onBack={back}
-         center
-         title={t('Git')}
          subtitle={[tree?.repo, view?.branch || tree?.branch].filter(Boolean).join(' · ')}
-         right={tab === 'changes' ? <IconButton name="RefreshCw" label={t('Refresh')} disabled={!online} onPress={() => void run('mobile.changes')} /> : <View style={{ width: 44 }} />}
+         right={tab === 'changes' ? <IconButton name="RefreshCw" label={t('Refresh')} disabled={!online} onPress={() => void run('mobile.changes')} /> : undefined}
          footer={
             tab === 'changes' && !!staged && (
                <View style={{ gap: 8, padding: 12 }}>
@@ -272,7 +269,7 @@ export function Commit({ hostId, worktreeId, hash }: { hostId: string; worktreeI
    const [subject, ...rest] = (commit?.message ?? '').split('\n');
    const body = rest.join('\n').trim();
    return (
-      <Screen onBack={back} center title={t('Commit')} subtitle={hash.slice(0, 9)} right={<View style={{ width: 44 }} />}>
+      <Screen>
          {problem ? (
             <Empty title={t('Cannot show this commit')}>{problem}</Empty>
          ) : !commit ? (
@@ -358,16 +355,13 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place, commit }
    const paint = { add: colors.addedFill, del: colors.removedFill, same: undefined, hunk: colors.subtle, meta: undefined };
    return (
       <Screen
-         onBack={back}
-         center
          page
-         title={nameOf(file.path)}
          subtitle={
-            <Text style={{ textAlign: 'center', fontSize: 13, lineHeight: 18, color: colors.muted }}>
+            <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>
                <Counts {...file} /> · {place}
             </Text>
          }
-         right={commit ? <View style={{ width: 44 }} /> : <IconButton name={staged ? 'Minus' : 'Plus'} label={staged ? t('Unstage this file') : t('Stage this file')} disabled={busy || !online} onPress={() => void stage()} />}
+         right={commit ? undefined : <IconButton name={staged ? 'Minus' : 'Plus'} label={staged ? t('Unstage this file') : t('Stage this file')} disabled={busy || !online} onPress={() => void stage()} />}
          footer={
             !!sent.length && (
                <ScrollView style={{ maxHeight: 180 }} contentContainerStyle={{ padding: 12, gap: 8 }}>

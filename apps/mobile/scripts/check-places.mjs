@@ -1,26 +1,8 @@
-// Checks src/places.ts with Node's TypeScript stripping (Node 22.18+): worktree dots, active counts and
-// where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): chấm
-// worktree, số đang chạy và chat mở ở đâu.
+// Checks src/places.ts with Node's TypeScript stripping (Node 22.18+): what the drawer lists, what screens are called and
+// where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): ngăn kéo liệt kê gì,
+// các màn tên gì và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { arrange, askParts, askTitle, canAnswerFromNotification, draftsToKeep, parsed, safeLink, chatPlace, isLocalAddress, TERM_LINK, chatState, clearedAt, doingLine, isCleared, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, isActive, treeState, WORKSPACE_OPTIONS, mentionAt, newestTalk, roomOf, roomText } from '../src/places.ts';
-
-const tree = (...tabs) => ({ id: 'r::w', name: 'w', repo: 'r', tabs: tabs.map((tab, i) => ({ id: 't' + i, label: '', ...tab })) });
-const live = (agentState) => ({ kind: 'terminal', ptyId: 'p', status: 'running', agentState });
-const chat = (status) => ({ kind: 'chat', chatId: 'c', status });
-
-// A live terminal whose agent finished or failed still counts as active.
-assert.equal(isActive(tree(live('done'))), true);
-assert.equal(isActive(tree(live('failed'))), true);
-assert.equal(isActive(tree({ kind: 'terminal', status: 'ended' })), false);
-assert.equal(isActive(tree(chat('failed'))), false);
-assert.equal(isActive(tree(chat('waiting'))), true);
-// A plain live terminal does not hide a failed chat; waiting beats everything.
-assert.equal(treeState(tree(live(), chat('failed'))), 'failed');
-assert.equal(treeState(tree(live(), chat('idle'))), 'running');
-assert.equal(treeState(tree(live('blocked'), chat('working'))), 'waiting');
-assert.equal(treeState(tree(live('done'))), 'running');
-assert.equal(treeState(tree(chat('idle'))), 'idle');
-assert.equal(treeState(tree()), 'ended');
+import { askParts, askTitle, canAnswerFromNotification, draftsToKeep, parsed, safeLink, chatPlace, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, drawerSections, ranFor, routeName, isRowOf, isThere, tabName, tabOf, mentionAt, newestTalk, roomOf, roomText } from '../src/places.ts';
 
 const bots = [{ id: 'b1', folder: 'nunu', homeChatId: 'home' }];
 assert.deepEqual(chatPlace(bots, 'bot::nunu'), { botId: 'b1' });
@@ -29,31 +11,53 @@ assert.deepEqual(chatPlace(bots, 'bot::nunu', 'sub'), { worktreeId: 'bot::nunu',
 assert.deepEqual(chatPlace(bots, 'bot::gone', 'x'), { worktreeId: 'bot::gone', tabId: 'x' });
 assert.deepEqual(chatPlace(bots, 'repo::C:/w', 'c'), { worktreeId: 'repo::C:/w', tabId: 'c' });
 
-// Workspace options: groups keep the computer's project order; sleeping and default-branch worktrees can hide.
-const named = (id, repo, extra) => ({ id, name: id, repo, tabs: [], ...extra });
-const trees = [
-   named('a', 'Flowie', { branch: 'main', at: 1 }),
-   named('b', 'AI', { branch: 'feat/x', at: 3, tabs: [chat('working')] }),
-   named('c', 'Flowie', { branch: 'claude/y', at: 2 }),
-];
-const ids = (groups) => groups.map(([repo, list]) => [repo, list.map(({ id }) => id)]);
-assert.deepEqual(ids(arrange(trees, WORKSPACE_OPTIONS)), [['Flowie', ['c', 'a']], ['AI', ['b']]]);
-assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, groupBy: 'none', sortBy: 'name' })), [['', ['c', 'b', 'a']]]);
-assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, sleeping: false })), [['AI', ['b']]]);
-assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, defaultBranch: false, project: 'Flowie' })), [['Flowie', ['c']]]);
-assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, projectOrder: 'name' })), [['AI', ['b']], ['Flowie', ['c', 'a']]]);
-assert.deepEqual(ids(arrange(trees, { ...WORKSPACE_OPTIONS, projectOrder: 'recent' })), [['AI', ['b']], ['Flowie', ['c', 'a']]]);
-assert.deepEqual(ids(arrange([...trees, named('d', 'Notes')], { ...WORKSPACE_OPTIONS, noBranch: false })), [['Flowie', ['c', 'a']], ['AI', ['b']]]);
+// The drawer: bots with their other chats, groups, the shared desk, then the worktrees in the computer's order. A chat that
+// is a tab is listed once, a terminal shows its agent's state, and only a worktree has Git.
+// VI: Ngăn kéo: các bot kèm chat khác của chúng, các nhóm, Bàn chung, rồi các worktree theo thứ tự của máy. Chat đã là một tab
+// chỉ xuất hiện một lần, terminal hiện trạng thái của agent trong nó, và chỉ worktree mới có Git.
+const view = {
+   changes: true,
+   needs: [],
+   bots: [{ id: 'b1', name: 'Nunu', folder: 'nunu', homeChatId: 'home', suggestions: [], sessions: [{ chatId: 'own', worktreeId: 'bot::nunu', title: 'Own', state: 'working', agent: 'codex' }, { chatId: 'c1', worktreeId: 'r::a', title: 'Listed below', state: 'idle' }] }],
+   rooms: [{ id: 'g', name: 'Crew', members: ['b1'], talks: [{ id: 't', at: 7, title: '', busy: [{ botId: 'b1', root: 'x' }], open: [], chats: { b1: 'in-room' } }] }],
+   worktrees: [
+      { id: 'r::a', name: 'a', repo: 'Flowie', branch: 'main', pr: { number: 9, state: 'merged' }, tabs: [{ id: '1', kind: 'chat', chatId: 'c1', label: 'Fix it', status: 'idle', agent: 'claude' }, { id: '2', kind: 'terminal', ptyId: 'p1', label: '', status: 'running', agentState: 'blocked' }, { id: '3', kind: 'terminal', label: 'gone', status: 'ended' }] },
+      { id: 'desk', name: 'Shared desk', repo: 'Shared desk', tabs: [{ id: '4', kind: 'chat', chatId: 'c2', label: 'Claude Code', status: 'working', agent: 'claude' }] },
+   ],
+};
+const drawn = drawerSections('h', view, new Map([['c1', { failed: true, at: 5 }]]));
+assert.deepEqual(drawn.map(({ title, note, rows }) => [title, note, rows.map((row) => [row.title, row.state])]), [
+   ['Bots', undefined, [['Nunu', 'idle'], ['Own', 'working']]],
+   ['Group chats', undefined, [['Crew', 'working']]],
+   ['Shared desk', undefined, [['Claude Code', 'working']]],
+   ['Flowie · main', 'PR 9 merged', [['Fix it', 'failed'], ['Terminal', 'waiting'], ['Git', '']]],
+]);
+assert.equal(drawn[1].rows[0].chatId, 'in-room');
+assert.deepEqual(drawn[3].rows.map(({ route }) => route.name), ['session', 'terminal', 'changes']);
+assert.deepEqual(drawerSections('h', { ...view, changes: undefined }, new Map())[3].rows.length, 2);
 
-// Clear hides what finished until then on each computer, and nothing that finishes later or on another one.
-// VI: Clear ẩn những gì đã xong tới lúc đó trên từng máy, không ẩn cái xong sau hay ở máy khác.
-const cleared = clearedAt([{ hostId: 'h', at: 5 }, { hostId: 'h', at: 9 }, { hostId: 'h' }], { away: 3 });
-assert.deepEqual(cleared, { away: 3, h: 9 });
-assert.equal(isCleared({ hostId: 'h', at: 9 }, cleared), true);
-assert.equal(isCleared({ hostId: 'h' }, cleared), true);
-assert.equal(isCleared({ hostId: 'h', at: 10 }, cleared), false);
-assert.equal(isCleared({ hostId: 'other', at: 1 }, cleared), false);
-assert.equal(isCleared({ hostId: 'h', at: 1 }), false);
+// A screen's name: the tab's own, its agent's, or what the route knew before the computer listed it.
+// VI: Tên của một màn: tên của tab, tên agent của nó, hoặc những gì route biết trước khi máy tính liệt kê nó.
+const session = (worktreeId, tabId) => ({ name: 'session', hostId: 'h', worktreeId, tabId });
+assert.deepEqual(routeName(session('r::a', 'c1'), view), { title: 'Fix it', place: 'Flowie · main' });
+assert.deepEqual(routeName(session('r::a'), view), { title: 'Fix it', place: 'Flowie · main' });
+assert.deepEqual(routeName(session('bot::nunu', 'own'), view), { title: 'Own', place: 'Nunu' });
+assert.deepEqual(routeName(session('r::a', 'new')), { title: 'Chat', place: '' });
+assert.deepEqual(routeName({ name: 'terminal', hostId: 'h', ptyId: 'new', title: 'Flowie · main' }, view), { title: 'Terminal', place: 'Flowie · main' });
+assert.equal(tabOf({ name: 'terminal', hostId: 'h', ptyId: 'p1', title: '' }, view).tab.id, '2');
+assert.equal(tabOf({ name: 'bot', hostId: 'h', botId: 'b1' }, view), undefined);
+
+// Tabs of one place that would read the same are numbered, and an ended one does not count.
+// VI: Các tab cùng một nơi mà đọc giống nhau thì được đánh số, và tab đã kết thúc không được tính.
+const twins = { tabs: ['a', undefined, 'b', 'c'].map((ptyId, id) => ({ id: String(id), kind: 'terminal', ptyId, label: '', status: 'running' })) };
+assert.deepEqual([0, 2, 3].map((at) => tabName(twins, twins.tabs[at])), ['Terminal', 'Terminal 2', 'Terminal 3']);
+
+// What the phone remembered is still on the computer or not. VI: Thứ điện thoại đã nhớ có còn trên máy tính hay không.
+const there = (route) => isThere({ hostId: 'h', ...route }, view);
+assert.deepEqual([session('r::a', 'c1'), session('bot::nunu', 'own'), { name: 'terminal', ptyId: 'p1' }, { name: 'bot', botId: 'b1' }, { name: 'room', roomId: 'g' }, { name: 'changes', worktreeId: 'r::a' }, { name: 'files', worktreeId: 'bot::nunu' }, { name: 'start' }].map(there), Array(8).fill(true));
+assert.deepEqual([session('r::a', 'gone'), session('bot::nunu', 'gone'), { name: 'terminal', ptyId: 'gone' }, { name: 'bot', botId: 'gone' }, { name: 'room', roomId: 'gone' }, { name: 'files', worktreeId: 'gone' }].map(there), Array(6).fill(false));
+assert.deepEqual(drawn.flatMap(({ rows }) => rows).filter((row) => isRowOf(row, session('bot::nunu', 'own'), view)).map(({ title }) => title), ['Own']);
+assert.deepEqual([14_900, 240_000, 3_780_000, -5].map(ranFor), ['14s', '4m', '1h 3m', '0s']);
 
 // @ and / as Desktop's composer reads them. VI: @ và / như ô nhập của Desktop đọc.
 assert.deepEqual(tokenAt('@', 1), { sign: '@', word: '', start: 0 });
@@ -118,9 +122,9 @@ const step = (name, input = {}) => ({ name, input });
 assert.equal(stepsLabel([step('Read', { file_path: 'a' }), step('Read', { file_path: 'a' }), step('Read', { file_path: 'b' }), step('Bash')]), 'Read 2 files, ran 1 command');
 assert.equal(stepsLabel([step('Grep'), step('Glob'), step('mcp__x')]), 'Made 2 searches, used 1 tool');
 const approval = (tool, detail) => ({ kind: 'approval', chatId: 'c', worktree: 'w', tool, detail });
-const listed = { bots: [], worktrees: [tree({ kind: 'chat', chatId: 'c', label: 'Fix search', status: 'waiting' })] };
+const listed = { bots: [], worktrees: [{ id: 'r::w', name: 'w', repo: 'r', tabs: [{ kind: 'chat', chatId: 'c', label: 'Fix search', status: 'waiting' }] }] };
 assert.deepEqual(needLine(approval('Bash', 'ls'), listed), { title: 'Fix search', text: 'Run: ls' });
-const unnamed = { bots: [], worktrees: [tree({ kind: 'chat', chatId: 'c', label: 'Claude Code', status: 'waiting' })] };
+const unnamed = { bots: [], worktrees: [{ id: 'r::w', name: 'w', repo: 'r', tabs: [{ kind: 'chat', chatId: 'c', label: 'Claude Code', status: 'waiting' }] }] };
 assert.equal(needLine(approval('Bash', 'ls'), unnamed).title, 'w');
 assert.equal(askTitle('Write', '/a/b.ts'), 'Edit b.ts?');
 assert.equal(askTitle('mcp__x', ''), 'Use mcp__x?');

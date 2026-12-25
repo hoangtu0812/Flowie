@@ -13,8 +13,8 @@ import {
    PROTOCOL_VERSION,
    randomBytes,
    toBase64,
-} from './protocol';
-import { t } from './words';
+} from './protocol.ts';
+import { t } from './words.ts';
 
 export type Pairing = {
    id: string;
@@ -46,6 +46,13 @@ export function pairingFrom(code: string) {
    return { pairing, ticket: offer.ticket };
 }
 
+const SILENCE_MS = 5000;
+const LONGEST_MS = 60_000;
+const FORGET_MS = 10 * 60_000;
+
+// The connection dropped before a call was answered: the computer may have done it. VI: Kết nối rớt trước khi lệnh có câu trả lời: máy tính có thể đã làm nó.
+export class LostAnswer extends Error {}
+
 export type LinkStatus = 'connecting' | 'online' | 'offline' | 'refused';
 export type Outcome = 'welcome' | 'refused' | 'unreachable';
 type Waiting = { done: (value: unknown) => void; fail: (error: Error) => void };
@@ -57,6 +64,12 @@ export class Link {
    private readonly waiting = new Map<number, Waiting>();
    private retry?: ReturnType<typeof setTimeout>;
    private stopped = false;
+   // When the computer last said anything, and the look at whether it still does. VI: Lúc máy tính nói gần nhất, và lần xem nó còn trả lời không.
+   private heard = 0;
+   private checking?: ReturnType<typeof setTimeout>;
+   // How often `check` cut the connection lately, and when it last did. VI: Gần đây `check` đã cắt kết nối mấy lần, và lần cuối là lúc nào.
+   private cuts = 0;
+   private cutAt = 0;
    status: LinkStatus = 'offline';
 
    constructor(
@@ -65,7 +78,10 @@ export class Link {
       private readonly onStatus: (status: LinkStatus) => void
    ) {}
 
+   // A closed link says nothing more: another one may already speak for the same computer.
+   // VI: Kết nối đã đóng thì không báo gì nữa: có thể một kết nối khác đã thay nó cho cùng máy tính đó.
    private set(status: LinkStatus) {
+      if (this.stopped) return;
       this.status = status;
       this.onStatus(status);
    }
@@ -77,7 +93,7 @@ export class Link {
       this.set('connecting');
       for (const endpoint of this.pairing.endpoints) {
          const outcome = await this.attempt(endpoint, ticket);
-         if (outcome === 'welcome') return outcome;
+         if (outcome === 'welcome' || this.stopped) return outcome;
          if (outcome === 'refused') {
             this.set('refused');
             return outcome;
@@ -100,7 +116,13 @@ export class Link {
          const nonce = randomBytes(16);
          let welcomed = false;
          let channel: Channel | undefined;
-         const timer = setTimeout(() => socket.close(), 6000);
+         // On a network that is gone, closing waits for an answer too, so the attempt ends here.
+         // VI: Khi mạng đã mất, việc đóng cũng chờ câu trả lời, nên lần thử kết thúc ngay tại đây.
+         const timer = setTimeout(() => {
+            socket.onmessage = null;
+            socket.close();
+            resolve('unreachable');
+         }, 6000);
          socket.onopen = () =>
             socket.send(
                JSON.stringify({
@@ -114,17 +136,10 @@ export class Link {
          socket.onclose = (event) => {
             clearTimeout(timer);
             if (!welcomed) return resolve(event.code === 4000 || event.code === 4001 ? 'refused' : 'unreachable');
-            if (this.socket !== socket) return;
-            this.socket = undefined;
-            for (const [, wait] of this.waiting) wait.fail(new Error(t('Disconnected.')));
-            this.waiting.clear();
-            if (event.code === 4001) this.set('refused');
-            else {
-               this.set('offline');
-               this.later();
-            }
+            this.drop(socket, event.code === 4001);
          };
          socket.onmessage = (event) => {
+            this.heard = Date.now();
             const text = String(event.data);
             try {
                if (!channel) {
@@ -146,6 +161,7 @@ export class Link {
                }
                const message = channel.open(text) as Record<string, unknown>;
                if (message.t === 'welcome') {
+                  if (this.stopped) return socket.close();
                   welcomed = true;
                   clearTimeout(timer);
                   this.socket = socket;
@@ -176,12 +192,65 @@ export class Link {
       return new Promise<T>((done, fail) => {
          this.waiting.set(id, { done: done as (value: unknown) => void, fail });
          socket.send(channel.seal({ type: 'call', id, method, args }));
+         this.check();
+      });
+   }
+
+   private drop(socket: WebSocket, refused = false) {
+      if (this.socket !== socket) return;
+      this.socket = undefined;
+      for (const [, wait] of this.waiting) wait.fail(new LostAnswer(t('Disconnected.')));
+      this.waiting.clear();
+      this.set(refused ? 'refused' : 'offline');
+      if (!refused) this.later();
+   }
+
+   // A network that goes away, from Wi-Fi to mobile data for example, does not close the connection, and calls would wait on it
+   // for minutes. An answer is one frame, so on a slow network a long one is silent too until all of it is here, and cutting
+   // it would only start it again. So while a call waits in silence, a second connection is tried: if the computer cannot be
+   // reached either, the first one is dead. If it can, the wait goes on up to LONGEST_MS, and the computer is asked something it
+   // answers at once, with a refusal, so a call that takes long there is not cut. A cut soon after another gives both more time.
+   // VI: Mạng mất đi, ví dụ khi chuyển từ Wi-Fi sang dữ liệu di động, không đóng kết nối, và các lệnh sẽ chờ trên đó hàng phút.
+   // VI: Một câu trả lời là một khung, nên khi mạng chậm, câu dài cũng im lặng tới khi về đủ, và cắt đi thì chỉ phải tải lại từ
+   // VI: đầu. Vì vậy khi có lệnh chờ trong im lặng, điện thoại thử một kết nối thứ hai: cũng không tới được máy tính thì kết nối
+   // VI: đầu đã chết. Nếu tới được thì chờ tiếp, tối đa LONGEST_MS, và máy tính được hỏi một câu mà nó trả lời ngay, bằng lời từ
+   // VI: chối, để không cắt một lệnh chạy lâu ở đó. Vừa cắt xong mà lại phải cắt thì cả hai được thêm thời gian.
+   private check(since = Date.now()) {
+      const { socket, channel } = this;
+      if (this.checking || this.stopped || !socket || !channel) return;
+      if (since - this.cutAt > FORGET_MS) this.cuts = 0;
+      const patience = 2 ** this.cuts;
+      const after = (time: number, silent: () => void) => {
+         this.checking = setTimeout(() => {
+            this.checking = undefined;
+            if (this.socket === socket && this.heard < since) silent();
+            else if (this.waiting.size) this.check();
+         }, time);
+      };
+      after(SILENCE_MS, () => {
+         socket.send(channel.seal({ type: 'call', id: this.next++, method: 'ping', args: [] }));
+         let reached = false;
+         const second = new WebSocket(socket.url);
+         second.onopen = () => {
+            reached = true;
+            second.close();
+         };
+         after(SILENCE_MS * patience, () => {
+            second.close();
+            if (reached && Date.now() - since < LONGEST_MS * patience) return this.check(since);
+            this.cuts = Math.min(this.cuts + 1, 3);
+            this.cutAt = Date.now();
+            this.drop(socket);
+            socket.close();
+            void this.connect();
+         });
       });
    }
 
    close() {
       this.stopped = true;
       clearTimeout(this.retry);
+      clearTimeout(this.checking);
       this.socket?.close();
    }
 }

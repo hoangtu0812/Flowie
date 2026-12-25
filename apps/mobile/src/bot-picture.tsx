@@ -2,6 +2,7 @@ import { memo, useState } from 'react';
 import { Animated, Image, View } from 'react-native';
 import { BLINK_MS, BLINKS, MOVES, PULSE, PULSE_MS, SPIN_MS, useBeat, useMayMove } from './bot-motion';
 import { mascots, names } from './mascots.generated';
+import { botMood, type Mood } from './places';
 import type { BotSummary } from './protocol';
 import { STATE, useColors } from './theme';
 import { t, w } from './words';
@@ -15,15 +16,8 @@ export const MOODS = {
    waiting: [w('Waiting for you'), STATE.needs],
    done: [w('Done'), STATE.done],
    failed: [w('Failed'), STATE.failed],
-} as const;
-export type Mood = keyof typeof MOODS;
+} as const satisfies Record<Mood, readonly [string, string]>;
 export const moodWord = (mood: Mood) => t(MOODS[mood][0]);
-
-export function botMood(bot: BotSummary): Mood {
-   if (bot.mood && bot.mood in MOODS) return bot.mood;
-   if (bot.needsYou || bot.waiting) return 'waiting';
-   return bot.working ? 'working' : 'idle';
-}
 
 // A bot outside its chat moves as in Desktop's sidebar: only while it runs, and not while it waits. A turn that
 // just ended shows once; the map outlives a row, which is drawn anew when its bot moves to another group.

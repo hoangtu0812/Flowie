@@ -9,6 +9,7 @@ import { WebView as NativeWebView, type WebViewProps } from 'react-native-webvie
 import { MERMAID_SCRIPT } from './diagram-engine.generated';
 import { Text } from './text';
 import { useColors } from './theme';
+import { usePanel } from './overlay';
 import { IconButton } from './ui';
 import { t } from './words';
 
@@ -58,6 +59,7 @@ export function Diagram({ code, source }: { code: string; source: ReactNode }) {
    const [, redraw] = useState(0);
    const [wide, setWide] = useState(0);
    const [open, setOpen] = useState(false);
+   usePanel(open);
    const done = code.length > MOST_SOURCE ? 'failed' : drawn.get(key);
    if (done === 'failed') return source;
    const page = { originWhitelist: ['about:blank'], setSupportMultipleWindows: false, style: { flex: 1, backgroundColor: 'transparent' } };
