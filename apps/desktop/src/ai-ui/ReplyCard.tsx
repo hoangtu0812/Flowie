@@ -90,10 +90,14 @@ export function ReplyCard() {
          clearTimeout(timer);
          timer = setTimeout(() => setTyping(false), TYPING_MS);
       };
-      addEventListener('input', typed, true);
+      // Heard after React, not in the capture phase: a state set before React hears of the typing makes it draw at once, with
+      // any redraw still waiting, and that writes the old text back into the box being typed in.
+      // VI: Nghe sau React, không ở pha capture: đổi state trước khi React biết có chữ gõ khiến nó vẽ ngay, kèm mọi lần vẽ còn
+      // VI: chờ, và lần vẽ đó ghi chữ cũ đè lên ô đang gõ.
+      addEventListener('input', typed);
       return () => {
          clearTimeout(timer);
-         removeEventListener('input', typed, true);
+         removeEventListener('input', typed);
       };
    }, []);
    const approval = one && 'approval' in one ? one : undefined;

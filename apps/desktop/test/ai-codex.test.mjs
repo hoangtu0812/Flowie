@@ -323,14 +323,41 @@ test('after a restart the Codex chat resumes the same thread', async () => {
    await until('what the resumed turn used', async () => (await chat().locator('[data-turn-use] > button').last().innerText()) === '2k in · 80% cache · 200 out');
 });
 
+// The window's code runs as its preload, in Electron's isolated world 999, whose window object Playwright's evaluate does not see.
+// VI: Mã của cửa sổ chạy ở preload, trong thế giới riêng 999 của Electron, nơi evaluate của Playwright không thấy đối tượng window.
+const inPage = (code) => app.evaluate(({ webContents }, code) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).executeJavaScriptInIsolatedWorld(999, [{ code }]), code);
+
+// The first letters typed after a pause while the agent works: the chat's clock has asked for a redraw that still waits, and the
+// words arrive before it. A listener that sets state before React hears of the typing would have that redraw empty the box.
+// VI: Những chữ đầu gõ sau một lúc nghỉ khi agent đang làm: đồng hồ của chat đã xin vẽ lại và lần vẽ còn chờ, thì chữ tới trước. Một
+// VI: listener đổi state trước khi React biết có chữ gõ sẽ khiến lần vẽ đó xoá trắng ô nhập.
+test('words typed while a redraw of the chat waits stay in the message box', async () => {
+   await inPage(`globalThis.clocks = []; globalThis.setInterval = ((every) => (run, wait, ...rest) => (wait === 1000 && clocks.push(run), every(run, wait, ...rest)))(setInterval); 0`);
+   await send('a slow one');
+   await pane.getByRole('button', { name: 'Stop' }).waitFor();
+   await input().focus();
+   // The reply card counts as typing for 1.5 s after the last letter. VI: Thẻ trả lời coi là đang gõ trong 1,5 giây sau chữ cuối.
+   await new Promise((resolve) => setTimeout(resolve, 1700));
+   // The clock ticks between the key and its letters. React ranks an update by the event at hand, and a clock has none.
+   // VI: Đồng hồ nhảy giữa phím bấm và chữ của nó. React xếp hạng cập nhật theo event đang diễn ra, còn đồng hồ thì không có event.
+   await inPage(`addEventListener('beforeinput', () => {
+      const own = Object.getOwnPropertyDescriptor(globalThis, 'event');
+      Object.defineProperty(globalThis, 'event', { value: undefined, configurable: true });
+      for (const tick of clocks) tick();
+      Object.defineProperty(globalThis, 'event', own);
+   }, { capture: true, once: true }); 0`);
+   await pane.keyboard.insertText('and one more thing');
+   assert.equal(await input().inputValue(), 'and one more thing');
+   await input().fill('');
+   await pane.getByRole('button', { name: 'Stop' }).click();
+   await pane.getByRole('button', { name: 'Stop' }).waitFor({ state: 'detached' });
+});
+
 // The keys a terminal in front asks for a frame later must not come after the person has gone to a chat: the words of a
 // message went to the terminal and the chat sent nothing. The frames are held here, as on a slow start.
 // VI: Bàn phím mà terminal ở trước xin sau một khung hình không được tới sau khi người dùng đã sang chat: chữ của tin nhắn rơi vào
 // VI: terminal và chat không gửi gì. Ở đây các khung hình được giữ lại, như khi app khởi động chậm.
 test('a terminal left before its frame came does not take the keys from the message box', async () => {
-   // The window's code runs as its preload, in Electron's isolated world 999, whose window object Playwright's evaluate does not see.
-   // VI: Mã của cửa sổ chạy ở preload, trong thế giới riêng 999 của Electron, nơi evaluate của Playwright không thấy đối tượng window.
-   const inPage = (code) => app.evaluate(({ webContents }, code) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).executeJavaScriptInIsolatedWorld(999, [{ code }]), code);
    await inPage(`{
       const { requestAnimationFrame: ask, cancelAnimationFrame: drop } = window;
       const held = new Map();
