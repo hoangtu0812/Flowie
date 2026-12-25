@@ -14,7 +14,7 @@ import { join as nodeJoin } from 'node:path';
 import { homedir, hostname } from 'node:os';
 import { detectAgents, inspectAgent, skillRuns, startupCommand } from './agents';
 import { defaultBaseRef, Problem } from './git';
-import { endProcess, listProcesses } from './processes';
+import { endProcess, folderOf, listProcesses } from './processes';
 import { homeFiles, phoneRead, viewedBotHome } from '../mobile/phone';
 import {
    commit,
@@ -115,6 +115,17 @@ export function answerPane(
       });
       return filePaths[0] ? workspaces.addRepo(filePaths[0]) : undefined;
    });
+   // The folder a terminal is in. What a terminal prints can name any folder, so only one on a drive of this computer is
+   // looked at: asking for a network path would send the person's sign-in there.
+   // VI: Thư mục mà terminal đang đứng. Thứ terminal in ra có thể nêu bất kỳ thư mục nào, nên chỉ xem thư mục nằm trên ổ đĩa của
+   // VI: máy này: hỏi một đường dẫn mạng sẽ gửi thông tin đăng nhập của người dùng tới đó.
+   const onThisComputer = (folder: unknown) => {
+      const path = text(folder, 4000);
+      if (!(process.platform === 'win32' ? /^[a-z]:[\\/]/i : /^\/(?!\/)/).test(path)) throw new Problem('Thư mục này không dùng được.', 'This folder cannot be used.');
+      return path;
+   };
+   handle('repos:git-name', (folder) => workspaces.gitName(onThisComputer(folder)));
+   handle('repos:add', (folder) => workspaces.addRepo(onThisComputer(folder)));
    handle('repos:remove', (repoId) => workspaces.removeRepo(text(repoId)));
    handle('repos:hide-found', (repoId) => workspaces.hideFound(text(repoId)));
    handle('repos:reveal', (worktreeId) => workspaces.reveal(text(worktreeId)));
@@ -516,14 +527,26 @@ export function answerPane(
    // The daemon's terminal agents, and "Continue in chat". VI: Agent trong terminal của daemon, và "Continue in chat".
    handle('pty:agents', () => ptys.agents());
    // A daemon kept from an older version has no such method. VI: Daemon còn giữ từ bản cũ không có method này.
-   const sessions = () =>
-      ptys.processes().catch((cause: Error) => {
+   const orOlder = <T,>(asked: Promise<T>, vi: string, en: string) =>
+      asked.catch((cause: Error) => {
          if (!/Unknown method/.test(cause.message)) throw cause;
          throw new Problem(
-            'Các phiên đang chạy còn thuộc bản Flowie trước. Đóng chúng hoặc khởi động lại Flowie để xem tiến trình.',
-            'The running sessions still belong to the previous Flowie version. Close them or restart Flowie to see processes.'
+            `Các phiên đang chạy còn thuộc bản Flowie trước. Đóng chúng hoặc khởi động lại Flowie để ${vi}.`,
+            `The running sessions still belong to the previous Flowie version. Close them or restart Flowie to ${en}.`
          );
       });
+   const sessions = () => orOlder(ptys.processes(), 'xem tiến trình', 'see processes');
+   handle('pty:folder', async (id) => {
+      const holder = (await sessions()).roots.find(({ ptyId }) => ptyId === id)?.pid;
+      return holder && folderOf(holder);
+   });
+   handle('pty:move', async (id, worktreeId) => {
+      const place = text(worktreeId);
+      if (place !== DESK && !(await workspaces.list()).some(({ worktrees }) => worktrees.some((one) => one.id === place))) {
+         throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');
+      }
+      await orOlder(ptys.move(text(id, 64), place), 'chuyển terminal', 'move a terminal');
+   });
    handle('processes:list', async () => listProcesses(await sessions()));
    handle('processes:end', async (pid, startedAt, how) => {
       if (how !== 'stop' && how !== 'quit' && how !== 'force') throw new Problem('Yêu cầu không hợp lệ.', 'This request is not valid.');

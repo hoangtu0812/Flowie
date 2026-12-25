@@ -71,6 +71,8 @@ export function PaneSlot({ id }: { id: string }) {
 const Pane = memo(function Pane({ tab, visible, front, inTile }: { tab: Tab; visible: boolean; front: boolean; inTile: boolean }) {
    useEffect(
       () => () => {
+         // A tab that moved to another desk is drawn there in the same element. VI: Tab đã dời sang bàn khác được vẽ ở đó trong cùng phần tử.
+         if (Object.values(useApp.getState().tabsByWorktree).some((tabs) => tabs.some(({ id }) => id === tab.id))) return;
          homes.get(tab.id)?.remove();
          homes.delete(tab.id);
       },

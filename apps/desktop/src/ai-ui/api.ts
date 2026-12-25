@@ -91,6 +91,8 @@ export const api = {
    repos: {
       list: () => call<RepoListing[]>('repos:list'),
       pick: () => call<Repo | undefined>('repos:pick'),
+      gitName: (folder: string) => call<string | undefined>('repos:git-name', folder),
+      add: (folder: string) => call<Repo>('repos:add', folder),
       remove: (repoId: string) => call<void>('repos:remove', repoId),
       hideFound: (repoId: string) => call<void>('repos:hide-found', repoId),
       reveal: (worktreeId: string) => call<void>('repos:reveal', worktreeId),
@@ -255,6 +257,8 @@ export const api = {
          command?: string;
          agent?: AgentId;
       }) => call<{ id: string; replay: string; reattached: boolean }>('pty:spawn', options),
+      folder: (id: string) => call<string | undefined>('pty:folder', id),
+      move: (id: string, worktreeId: string) => call<void>('pty:move', id, worktreeId),
       agents: () => call<AgentStatus[]>('pty:agents'),
       adopt: (ptyId: string, chatId: string) =>
          call<{ agent: AgentId; worktreeId: string }>('pty:adopt', ptyId, chatId),

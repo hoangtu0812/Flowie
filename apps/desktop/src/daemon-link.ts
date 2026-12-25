@@ -488,6 +488,7 @@ export function terminalsOf(daemon: Daemon) {
          daemon.tell('pty.resize', id, cols, rows),
       read: (id: string, count: unknown) => daemon.tell('pty.read', id, count),
       kill: (id: string) => daemon.call('pty.kill', id),
+      move: (id: string, worktreeId: string) => daemon.call('pty.move', id, worktreeId),
       agents: () => daemon.call<AgentStatus[]>('pty.agents'),
       processes: () => daemon.call<Sessions>('sessions.processes'),
       adopt: (ptyId: string, chatId: string) =>

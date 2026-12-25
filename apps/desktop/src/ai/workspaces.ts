@@ -113,6 +113,12 @@ export class Workspaces {
    // added twice.
    // VI: Thư mục con của repo, hay worktree liên kết của nó, đều dẫn về đúng repo đó; một repo không bao
    // VI: giờ được thêm hai lần.
+   // Whether git knows this folder, by the name its project would have. VI: Git có biết thư mục này không, theo tên mà dự án của nó sẽ mang.
+   async gitName(folder: string) {
+      const common = await commonDir(folder).catch(() => undefined);
+      return common && basename(basename(common) === '.git' ? dirname(common) : await repoRoot(folder).catch(() => folder));
+   }
+
    async addRepo(folder: string): Promise<Repo> {
       let path = folder;
       let kind: Repo['kind'] = 'folder';

@@ -91,6 +91,13 @@ export class TerminalAgents {
       if (agent) this.publish(this.all.get(ptyId)!);
    }
 
+   move(ptyId: string, worktreeId: string) {
+      const entry = this.all.get(ptyId);
+      if (!entry) return;
+      entry.worktreeId = worktreeId;
+      if (entry.last) this.changed((entry.last = { ...entry.last, worktreeId }));
+   }
+
    forget(ptyId: string) {
       this.all.delete(ptyId);
    }

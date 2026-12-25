@@ -9,13 +9,14 @@ import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
-import { MessageSquareShare } from 'lucide-react';
+import { FolderOpen, MessageSquareShare, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { terminalSearch } from './Find';
-import { Button, Dialog } from './ui';
-import { continueInChat, setPtyId, showProblem, useApp, useSay } from './store';
+import { Button, Dialog, IconButton } from './ui';
+import { moveTerminal } from './developer';
+import { continueInChat, refresh, setPtyId, showProblem, useApp, useSay } from './store';
 import { kebab, TERMINAL_TOKENS } from '../ai/theme-format';
 import { followCursor } from './trail';
 
@@ -76,6 +77,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
    const developer = useApp((state) => state.developer);
+   const [folder, setFolder] = useState<string>();
    // Another link to the daemon starts the screen again from what the terminal has. VI: Kết nối lại với daemon thì mở lại màn hình từ những gì terminal đang có.
    const link = useApp((state) => state.link);
 
@@ -95,6 +97,12 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       const search = new SearchAddon();
       screen.loadAddon(search);
       terminalSearch.set(tab.id, search);
+      // PowerShell's prompt says its folder (terminal.ts). VI: Dấu nhắc PowerShell báo thư mục của nó (terminal.ts).
+      screen.parser.registerOscHandler(9, (said) => {
+         if (!said.startsWith('9;')) return false;
+         setFolder(said.slice(2).replace(/^"|"$/g, ''));
+         return true;
+      });
       const stopTrail = followCursor(screen);
       screen.open(holder.current!);
       looks(screen, holder.current!);
@@ -168,12 +176,92 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    return (
       <div
          data-pane={tab.id}
-         className="absolute inset-0 bg-background px-3 pt-2 pb-1 text-foreground"
+         className="absolute inset-0 flex flex-col bg-background px-3 pt-2 pb-1 text-foreground"
          style={{ visibility: visible ? 'visible' : 'hidden' }}
       >
-         <div ref={holder} className="size-full bg-background" />
+         <div ref={holder} className="min-h-0 w-full flex-1 bg-background" />
+         {developer && <Elsewhere tab={tab} visible={visible} said={folder} onMoved={() => terminal.current?.focus()} />}
          <ContinueInChat tab={tab} />
          <AskPaste tabId={tab.id} paste={paste} onDone={() => (setPaste(undefined), terminal.current?.focus())} onPaste={(text) => terminal.current?.paste(text)} />
+      </div>
+   );
+}
+
+const plain = (path: string) => `${path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()}/`;
+// The worktree a folder is in: the deepest one that holds it. VI: Worktree chứa một thư mục: cái nằm sâu nhất chứa nó.
+const worktreeOf = (folder: string) =>
+   useApp.getState().listings
+      .flatMap(({ worktrees }) => worktrees)
+      .filter(({ path }) => plain(folder).startsWith(plain(path)))
+      .sort((a, b) => b.path.length - a.path.length)[0];
+const POLL_MS = 2000;
+
+// The terminal went to another project than its desk's, so Git and Checks beside it are about something else: said in one line,
+// with a button that takes the terminal to that project's desk. A folder that is neither a project nor in git says nothing.
+// VI: Terminal đã sang dự án khác với bàn của nó, nên Git và Checks bên cạnh đang nói về thứ khác: báo trong một dòng, kèm nút đưa
+// VI: terminal sang bàn của dự án đó. Thư mục không phải dự án và không thuộc git thì không báo gì.
+function Elsewhere({ tab, visible, said, onMoved }: { tab: Tab; visible: boolean; said?: string; onMoved: () => void }) {
+   const say = useSay();
+   const ptyId = useApp((state) => state.ptyIdByTabId[tab.id]);
+   const listings = useApp((state) => state.listings);
+   const [asked, setAsked] = useState<string>();
+   const [unknown, setUnknown] = useState<{ folder: string; name?: string }>();
+   const [quiet, setQuiet] = useState<string>();
+   const [busy, setBusy] = useState(false);
+   const ours = !tab.worktreeId.startsWith('bot::');
+   useEffect(() => {
+      // Only where the system can tell; on Windows the prompt has said it. VI: Chỉ ở nơi hệ thống cho biết; trên Windows dấu nhắc đã báo.
+      if (!visible || !ours || !ptyId || navigator.userAgent.includes('Windows')) return;
+      let timer: ReturnType<typeof setTimeout>;
+      let gone = false;
+      const ask = async () => {
+         if (!document.hidden) {
+            const folder = await api.pty.folder(ptyId).catch(() => undefined);
+            if (gone) return;
+            if (folder) setAsked(folder);
+         }
+         timer = setTimeout(ask, POLL_MS);
+      };
+      void ask();
+      return () => {
+         gone = true;
+         clearTimeout(timer);
+      };
+   }, [visible, ours, ptyId]);
+   const folder = ours ? (said ?? asked) : undefined;
+   const known = folder ? worktreeOf(folder) : undefined;
+   useEffect(() => {
+      if (!folder || known) return setUnknown(undefined);
+      let gone = false;
+      api.repos.gitName(folder).then((name) => !gone && setUnknown({ folder, name }), () => !gone && setUnknown(undefined));
+      return () => void (gone = true);
+   }, [folder, known?.id, listings]);
+   const name = known ? known.displayName || known.name : unknown && unknown.folder === folder ? unknown.name : undefined;
+   if (!folder || !name || known?.id === tab.worktreeId || quiet === name) return null;
+   const go = async () => {
+      if (!known) await api.repos.add(folder).then(refresh);
+      const there = known ?? worktreeOf(folder);
+      if (!there) return;
+      await moveTerminal(tab, there.id);
+      onMoved();
+   };
+   return (
+      <div data-elsewhere className="@container -mx-1 mt-1 flex h-9 shrink-0 items-center gap-2 rounded-lg border border-border bg-foreground/4 pr-1 pl-2.5 text-[13px]">
+         <FolderOpen className="size-[14px] shrink-0 text-muted-foreground" />
+         <span className="min-w-0 flex-1" title={folder}><span role="status" className="block truncate @max-md:sr-only">{say({ vi: `Terminal đang ở ${name}`, en: `This terminal is in ${name}` })}</span></span>
+         <button
+            type="button"
+            data-to-desk
+            disabled={busy}
+            onClick={() => {
+               setBusy(true);
+               void go().catch(showProblem).finally(() => setBusy(false));
+            }}
+            className="h-7 min-w-0 shrink truncate rounded-md bg-foreground px-2.5 font-medium text-background hover:bg-foreground/85 disabled:opacity-60"
+         >
+            {known ? say({ vi: `Chuyển sang bàn ${name}`, en: `Move to ${name}’s desk` }) : say({ vi: `Thêm dự án ${name} và chuyển sang`, en: `Add ${name} and move there` })}
+         </button>
+         <IconButton label={say({ vi: 'Ở lại đây', en: 'Stay here' })} onClick={() => setQuiet(name)} className="size-7 shrink-0"><X /></IconButton>
       </div>
    );
 }

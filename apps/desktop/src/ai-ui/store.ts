@@ -641,6 +641,12 @@ export function activateTab(worktreeId: string, groupId: string, tabId: string) 
    });
 }
 
+// The tab before it comes to the front. VI: Tab đứng trước nó lên phía trước.
+const withoutTab = (group: TabGroup, id: string): TabGroup => {
+   const tabOrder = group.tabOrder.filter((one) => one !== id);
+   return { ...group, tabOrder, activeTabId: group.activeTabId === id ? (tabOrder[Math.max(0, group.tabOrder.indexOf(id) - 1)] ?? null) : group.activeTabId };
+};
+
 // `byPerson` is false when the app closes a tab itself, which "Reopen closed tab" then leaves out.
 // VI: `byPerson` là false khi chính app đóng tab; "Mở lại tab vừa đóng" khi đó bỏ qua tab này.
 export function closeTab(tab: Tab, byPerson = true) {
@@ -666,8 +672,6 @@ export function closeTab(tab: Tab, byPerson = true) {
    }
    set((state) => {
       const group = state.groupsByWorktree[tab.worktreeId]?.find(({ id }) => id === tab.groupId);
-      const order = group ? group.tabOrder.filter((id) => id !== tab.id) : [];
-      const index = group ? group.tabOrder.indexOf(tab.id) : -1;
       const { [tab.id]: _pty, ...ptyIdByTabId } = state.ptyIdByTabId;
       const { [tab.id]: _pending, ...pendingStartupByTabId } = state.pendingStartupByTabId;
       const agentStatus = Object.fromEntries(
@@ -681,14 +685,7 @@ export function closeTab(tab: Tab, byPerson = true) {
             ),
          },
          groupsByWorktree: group
-            ? replaceGroup(state, tab.worktreeId, {
-                 ...group,
-                 tabOrder: order,
-                 activeTabId:
-                    group.activeTabId === tab.id
-                       ? (order[Math.max(0, index - 1)] ?? null)
-                       : group.activeTabId,
-              })
+            ? replaceGroup(state, tab.worktreeId, withoutTab(group, tab.id))
             : state.groupsByWorktree,
          ptyIdByTabId,
          pendingStartupByTabId,
@@ -718,6 +715,24 @@ export function reopenTab() {
       groupsByWorktree: replaceGroup(state, worktreeId, { ...group, tabOrder: [...group.tabOrder, tab.id] }),
    }));
    activateTab(worktreeId, group.id, tab.id);
+}
+
+// The tab goes on in another worktree, in front there; nothing in it starts again. VI: Tab chạy tiếp ở worktree khác, đứng trước ở đó; không gì trong nó khởi động lại.
+export function moveTab(tab: Tab, worktreeId: string) {
+   const groupId = get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
+   set((state) => ({
+      tabsByWorktree: {
+         ...state.tabsByWorktree,
+         [tab.worktreeId]: (state.tabsByWorktree[tab.worktreeId] ?? []).filter(({ id }) => id !== tab.id),
+         [worktreeId]: [...(state.tabsByWorktree[worktreeId] ?? []), { ...tab, worktreeId, groupId }],
+      },
+      groupsByWorktree: {
+         ...state.groupsByWorktree,
+         [tab.worktreeId]: (state.groupsByWorktree[tab.worktreeId] ?? []).map((group) => (group.id === tab.groupId ? withoutTab(group, tab.id) : group)),
+         [worktreeId]: (state.groupsByWorktree[worktreeId] ?? []).map((group) => (group.id === groupId ? { ...group, activeTabId: tab.id, tabOrder: [...group.tabOrder, tab.id] } : group)),
+      },
+   }));
+   selectWorktree(worktreeId);
 }
 
 // Splitting puts a new, empty group beside the one split, as Orca's pane split.
