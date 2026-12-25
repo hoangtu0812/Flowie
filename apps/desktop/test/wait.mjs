@@ -156,6 +156,15 @@ export async function openMenu(pane, words = '') {
    if (words) await pane.getByRole('combobox', { name: 'Open another tile…' }).fill(words);
 }
 
+// Presses a button that a tile shows while it is pointed at. Tiles that still glide, or the computer's real pointer, can take that away
+// between the two, so it points and presses again. VI: Bấm một nút mà ô chỉ hiện khi được trỏ vào. Các ô còn đang trượt, hay con trỏ
+// VI: thật của máy, có thể làm mất trạng thái đó giữa hai bước, nên trỏ rồi bấm lại.
+export const pressTile = (tile, name) =>
+   until(`${name} pressed`, async () => {
+      await tile.hover();
+      return tile.getByRole('button', { name }).click({ timeout: 2_000 }).then(() => true, () => false);
+   });
+
 // What the bell counts: agents waiting on the person, results not seen and what the bots ask; '' for none.
 // VI: Con số trên chuông: agent đang chờ, kết quả chưa xem và điều bot hỏi; '' khi không có gì.
 export const bellCount = async (pane) => (await pane.locator('[data-bell-count]').allInnerTexts()).join('').trim();

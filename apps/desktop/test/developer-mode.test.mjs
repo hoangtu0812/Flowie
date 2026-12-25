@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { APP, openWorkspaceApp } from './workspace-app.mjs';
-import { goToDesk, until } from './wait.mjs';
+import { goToDesk, pressTile, until } from './wait.mjs';
 
 const chatId = '20000000-0000-4000-8000-000000000001';
 const both = process.platform === 'darwin' ? 'Meta+Alt' : 'Control+Alt';
@@ -17,11 +17,7 @@ const tiles = () => pane.locator('[data-tile]:visible');
 const tile = (kind) => pane.locator(`[data-tile][data-tab-kind="${kind}"]:visible`);
 const front = () => pane.locator('[data-tile][data-front]:visible');
 const count = (number) => until(`${number} tiles`, async () => (await tiles().count()) === number);
-const close = async (kind) => {
-   // What a tile offers beyond the mockup's icons comes out under the pointer. VI: Những gì ô có thêm ngoài các icon của mockup hiện ra khi trỏ vào.
-   await tile(kind).hover();
-   await tile(kind).getByRole('button', { name: 'Close tile' }).click();
-};
+const close = (kind) => pressTile(tile(kind), 'Close tile');
 const settled = () => pane.evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect.getTiming().iterations === 1).map((one) => one.finished.catch(() => {}))).then(() => {}));
 
 before(async () => {

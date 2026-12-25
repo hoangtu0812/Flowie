@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { until } from './wait.mjs';
+import { pressTile, until } from './wait.mjs';
 import { openWorkspaceApp } from './workspace-app.mjs';
 
 const WINDOWS = process.platform === 'win32';
@@ -108,8 +108,7 @@ test('a tile put on the shelf keeps running, says what it runs, and comes back a
    await type(script('counts.mjs'));
    await until('it counts', async () => (await counted()) > 0);
    const before = await counted();
-   await tile('terminal').hover();
-   await tile('terminal').getByRole('button', { name: /Put on the shelf/ }).click();
+   await pressTile(tile('terminal'), /Put on the shelf/);
    await until('two tiles', async () => (await kinds()) === 'git,processes');
    await until('the command on the shelf', async () => (await shelf().count()) === 1 && /counts\.mjs/.test(await shelf().innerText()));
    assert.equal(await shelf().getAttribute('data-state'), 'working');
@@ -228,6 +227,6 @@ test('the palette splits the tile in front', async () => {
    await pane.getByRole('option', { name: 'Split the tile down' }).waitFor();
    await pane.getByRole('option', { name: 'Split the tile to the right' }).click();
    await until('one more', async () => (await pane.locator('[data-tile]:visible').count()) === count + 1);
-   await pane.locator('[data-tile][data-front]:visible').getByRole('button', { name: 'Close tile' }).click();
+   await pressTile(pane.locator('[data-tile][data-front]:visible'), 'Close tile');
    await until('as before', async () => (await pane.locator('[data-tile]:visible').count()) === count);
 });

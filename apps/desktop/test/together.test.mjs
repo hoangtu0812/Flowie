@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { until } from './wait.mjs';
+import { pressTile, until } from './wait.mjs';
 import { openWorkspaceApp } from './workspace-app.mjs';
 
 const WINDOWS = process.platform === 'win32';
@@ -21,8 +21,7 @@ const line = async (id, text) => {
    await pane.keyboard.press('Enter');
 };
 const start = async () => {
-   await tile(0).hover();
-   await tile(0).getByRole('button', { name: 'Type into every terminal in sight' }).click();
+   await pressTile(tile(0), 'Type into every terminal in sight');
    await until('the marks', async () => (await marks()).split(',').length === 3);
 };
 const shot = async (name) => {
@@ -98,8 +97,7 @@ test('it ends when the desk, the page or the tiles change', async () => {
    await line(0, 'echo after-the-desk');
    await until('here only', async () => (await has('after-the-desk')) === '100');
    await start();
-   await tile(1).hover();
-   await tile(1).getByRole('button', { name: 'Zoom tile' }).click();
+   await pressTile(tile(1), 'Zoom tile');
    await tile(1).hover();
    await tile(1).getByRole('button', { name: 'Leave zoom' }).click();
    await tile(0).waitFor();

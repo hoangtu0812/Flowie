@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { APP, openWorkspaceApp } from './workspace-app.mjs';
-import { until } from './wait.mjs';
+import { pressTile, until } from './wait.mjs';
 
 const KEY = process.platform === 'darwin' ? 'Meta' : 'Control';
 const both = process.platform === 'darwin' ? 'Meta+Alt' : 'Control+Alt';
@@ -19,11 +19,7 @@ const front = () => pane.locator('[data-tile][data-front]:visible');
 const count = (number) => until(`${number} tiles`, async () => (await tiles().count()) === number);
 const choose = (id) => front().locator(`[data-block="${id}"]`).click();
 const settled = () => pane.evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect.getTiming().iterations === 1).map((one) => one.finished.catch(() => {}))).then(() => {}));
-// A tile's own buttons come out under the pointer. VI: Nút của ô hiện ra khi trỏ vào.
-const closeOne = async (one) => {
-   await one.hover();
-   await one.getByRole('button', { name: 'Close tile' }).click();
-};
+const closeOne = (one) => pressTile(one, 'Close tile');
 const left = async (kind) => (await tile(kind).boundingBox()).x;
 const shot = async (name) => {
    if (!process.env.FLOWIE_SHOTS) return;

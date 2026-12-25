@@ -19,7 +19,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { deskLine, goToDesk, newWorktree, showTab, tabRows, until } from './wait.mjs';
+import { deskLine, goToDesk, newWorktree, pressTile, showTab, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -347,7 +347,7 @@ test('Settings › Orchestration checks the real skill, and a How to use it card
    const box = front.locator('[data-chat-input]');
    assert.match(await box.inputValue(), /^Do \[the goal\] in phases.*flowie skills get orchestration/s);
    assert.equal(await front.locator('[data-working-for], [data-turn-head]').count(), 0);
-   await front.getByRole('button', { name: 'Close tile' }).click();
+   await pressTile(front, 'Close tile');
    await until('the chat closed', async () => (await pane.locator('[data-chat]').count()) === chats);
    // The coordinator's chat is in front again. VI: Chat của agent điều phối lại hiện ra.
    await input().waitFor();
