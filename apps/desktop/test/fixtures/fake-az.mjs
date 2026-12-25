@@ -35,7 +35,10 @@ if (command === 'repos pr list' && !args.includes('--source-branch')) {
       ])
    );
 } else if (command === 'pipelines runs list') {
-   console.log(JSON.stringify(state.runs ?? []));
+   const only = args.includes('--pipeline-ids') && Number(flag('--pipeline-ids'));
+   console.log(JSON.stringify((state.runs ?? []).filter(({ definition }) => !only || definition.id === only).slice(0, Number(flag('--top')))));
+} else if (args[0] === 'pipelines' && args[1] === 'list') {
+   console.log(JSON.stringify(state.pipelines ?? []));
 } else if (command === 'repos pr show') {
    console.log(JSON.stringify({ repository: { id: 'repo-1', project: { id: 'project-1' } } }));
 } else if (args[0] === 'devops' && args[1] === 'invoke') {
