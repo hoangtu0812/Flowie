@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie AI 0.15.0: share up to five images from another Android app straight into a chat. Choose Flowie AI in the share menu, pick a chat, and they wait in its message box until you send. While the app is locked, they wait behind the lock. (DTD-2111)
+  VI: Flowie AI 0.15.0: chia sẻ tối đa năm ảnh từ app Android khác thẳng vào một chat. Chọn Flowie AI trong menu chia sẻ, chọn chat, rồi ảnh nằm chờ trong ô nhập tới khi bạn gửi. App đang khoá thì ảnh chờ sau khoá.
 - Flowie AI 0.15.0: a long panel opens at half height, so you still see what is behind it. Drag it up to see all of it, or down to lower and then close it; a tap on its handle does the same. (DTD-2111)
   VI: Flowie AI 0.15.0: bảng dài mở ở nửa màn hình, nên vẫn thấy phần phía sau. Kéo lên để xem hết, kéo xuống để hạ rồi đóng; chạm vào thanh nắm cũng được.
 - Flowie AI 0.15.0 on the phone: hold a message you sent, or press … under an answer, to edit it and send it again or to run it again; a waiting message can be edited too. It goes as a new message, with its images: the agent still remembers the earlier turn, and changed files stay changed. (DTD-2111)

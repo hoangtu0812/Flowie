@@ -35,7 +35,12 @@ try {
    // expo-screen-capture (the app lock) registers with this permission as it loads: blocked, the app crashes on opening.
    // VI: expo-screen-capture (khoá app) đăng ký bằng quyền này ngay khi nạp: nếu chặn, app sập lúc mở.
    if (/DETECT_SCREEN_CAPTURE"[^>]*tools:node="remove"/.test(manifest)) throw new Error('DETECT_SCREEN_CAPTURE is blocked: the app would crash on opening');
-   console.log('ok: the main AndroidManifest.xml allows cleartext traffic and the app lock can load');
+   // The share menu of other apps offers this one, and MainActivity does what the plugin says before the app sees the intent.
+   // VI: Menu chia sẻ của app khác có app này, và MainActivity làm đúng việc của plugin trước khi app thấy intent.
+   if (!/android\.intent\.action\.SEND"[\s\S]*?android:mimeType="image\/\*"/.test(manifest)) throw new Error('The app does not take shared images');
+   const activity = readFileSync(join(copy, 'android', 'app', 'src', 'main', 'java', 'vn', 'com', 'bsr', 'flowie', 'mobile', 'MainActivity.kt'), 'utf8');
+   if (!/setIntent\(received\(intent\)\)\s+super\.onCreate\(null\)/.test(activity) || !activity.includes('super.onNewIntent(given)')) throw new Error('MainActivity does not check the intents it gets');
+   console.log('ok: the main AndroidManifest.xml allows cleartext traffic, the app lock can load and images can be shared');
 } finally {
    rmSync(work, { recursive: true, force: true });
 }

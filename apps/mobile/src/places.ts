@@ -329,6 +329,13 @@ export function settle(at: number, speed: number, rest: number, tall: boolean): 
    return at < rest / 2 ? 'tall' : 'low';
 }
 
+// The images in the link MainActivity makes of a share (plugins/with-shared-images.js), or undefined for another link.
+// VI: Các ảnh trong link mà MainActivity tạo ra từ một lần chia sẻ (plugins/with-shared-images.js), hoặc undefined với link khác.
+export function sharedImages(link: string) {
+   if (!link.startsWith('flowie://share?')) return undefined;
+   return [...link.matchAll(/[?&]uri=([^&]*)/g)].map(([, uri]) => decodeURIComponent(uri));
+}
+
 // Whether the phone can send a message again as it was: its images are on the computer and go by their reference, but a file
 // of another kind and a mention of a bot can only be sent from the computer.
 // VI: Điện thoại có gửi lại được nguyên vẹn một tin không: ảnh của tin nằm trên máy tính và được gửi bằng mã tham chiếu, còn

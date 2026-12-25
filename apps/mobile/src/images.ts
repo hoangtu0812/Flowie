@@ -7,6 +7,7 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { Alert, Linking } from 'react-native';
+import type { DrawerRow } from './places';
 import type { PhoneAttachment } from './protocol';
 import { call, changeDraft, getState, type DraftImage, toast } from './store';
 import { t } from './words';
@@ -106,14 +107,30 @@ export async function addImages(hostId: string, chatId: string, from: 'library' 
       return toast(`${from === 'camera' ? t('Could not take a photo') : t('Could not open the photo library')}: ${(cause as Error).message}`);
    }
    // An old Android picker ignores the limit. VI: Bộ chọn ảnh của Android cũ bỏ qua giới hạn.
-   const picked = (result.assets ?? []).slice(0, room).map(({ uri, fileName }, index): DraftImage => ({
+   for (const image of waiting(hostId, chatId, (result.assets ?? []).slice(0, room))) upload(hostId, chatId, image);
+}
+
+// Puts images in a chat's message box, on their way to the computer. VI: Đặt ảnh vào ô nhập của một chat, đang trên đường tới máy tính.
+function waiting(hostId: string, chatId: string, given: { uri: string; fileName?: string | null }[]) {
+   const added = given.map(({ uri, fileName }, index): DraftImage => ({
       id: `${Date.now()}-${index}`,
       uri,
       name: `${(fileName ?? 'photo').replace(/\.\w+$/, '')}.jpg`,
       state: 'sending',
    }));
-   changeDraft(hostId, chatId, ({ images }) => ({ images: [...images, ...picked] }));
-   for (const image of picked) upload(hostId, chatId, image);
+   changeDraft(hostId, chatId, ({ images }) => ({ images: [...images, ...added] }));
+   return added;
+}
+
+// Images shared from another app. The computer takes images only for a chat that is open there, and this one may not be yet;
+// when it cannot be opened, each image says why. VI: Ảnh chia sẻ từ app khác. Máy tính chỉ nhận ảnh cho chat đang mở ở đó, mà
+// VI: chat này có thể chưa mở; không mở được thì từng ảnh ghi lý do.
+export async function addShared(hostId: string, { route, chatId, agent, bot }: DrawerRow, uris: string[]) {
+   const worktreeId = bot ? 'bot::' + bot.folder : route.name === 'session' ? route.worktreeId : undefined;
+   if (!chatId || !worktreeId) return;
+   const added = waiting(hostId, chatId, uris.map((uri) => ({ uri })));
+   await call(hostId, 'chat.open', chatId, worktreeId, agent ?? bot?.agent ?? 'claude').catch(() => {});
+   for (const image of added) upload(hostId, chatId, image);
 }
 
 // Images the connection dropped go again once it is back. VI: Ảnh hỏng do rớt mạng được gửi lại khi có kết nối.

@@ -8,7 +8,7 @@ import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
-import { chatPlace, DESK, draftsToKeep, parsed, roomOf, tabOf } from './places';
+import { chatPlace, DESK, draftsToKeep, parsed, roomOf, sharedImages, tabOf } from './places';
 import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneUsage, type ResultItem } from './protocol';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
@@ -95,6 +95,8 @@ type State = {
    // VI: sau khi trả lời. Dòng thông báo ngắn ở trên cùng.
    asking?: { hostId?: string; key?: string; all?: boolean };
    toast?: { text: string };
+   // Images another app shared, until a chat is picked for them. VI: Ảnh app khác chia sẻ vào, tới khi chọn chat cho chúng.
+   shared?: string[];
    update: UpdateCheck;
    checking: boolean;
 };
@@ -238,6 +240,17 @@ export const askAll = () => set({ asking: { all: true } });
 // Leaves a request: back to the list it came from, else the sheet closes. VI: Rời một yêu cầu: về danh sách đã mở nó, không thì đóng bảng.
 export const stopAsking = () => set(({ asking }) => ({ asking: asking?.key && asking.all ? { all: true } : undefined }));
 export const endAsking = () => set({ asking: undefined });
+// A link that opened the app, when it is a share. Android gives the same link again as the app is drawn anew, so it counts once.
+// VI: Link đã mở app, khi đó là một lần chia sẻ. Android đưa lại đúng link đó khi app được vẽ lại, nên chỉ tính một lần.
+let lastShare = '';
+export function share(link: string) {
+   const images = sharedImages(link);
+   if (!images || link === lastShare) return;
+   lastShare = link;
+   if (images.length) set({ shared: images, opening: false, asking: undefined });
+   else toast(t('This image could not be read.'));
+}
+export const endSharing = () => set({ shared: undefined });
 export const setLocked = (locked: boolean) => set({ locked });
 export const toast = (text: string) => set({ toast: { text } });
 export const clearToast = () => set({ toast: undefined });

@@ -603,6 +603,12 @@ export const VI: Record<string, string> = {
    'Raise this panel': 'Kéo bảng lên cao',
    'Lower this panel': 'Hạ bảng xuống',
 
+   // Images shared from another app. VI: Ảnh chia sẻ từ app khác.
+   'Send to a chat': 'Gửi tới một chat',
+   'Pair a computer first, then share the image again.': 'Ghép một máy tính trước, rồi chia sẻ lại ảnh.',
+   'Your chats show here once a computer is connected.': 'Các chat của bạn hiện ở đây khi có máy tính kết nối.',
+   'No chat is open. Open one, then share the image again.': 'Chưa có chat nào đang mở. Mở một chat, rồi chia sẻ lại ảnh.',
+
    // Send a message again. VI: Gửi lại một tin.
    Edit: 'Sửa',
    'Edit and send again': 'Sửa rồi gửi lại',

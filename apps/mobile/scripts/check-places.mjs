@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): ngăn kéo liệt kê gì,
 // các màn tên gì và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, chatPlace, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, drawerSections, ranFor, routeName, tabOf, mentionAt, newestTalk, roomOf, roomText, settle } from '../src/places.ts';
+import { askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, chatPlace, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, drawerSections, ranFor, routeName, tabOf, mentionAt, newestTalk, roomOf, roomText, settle, sharedImages } from '../src/places.ts';
 
 const bots = [{ id: 'b1', folder: 'nunu', homeChatId: 'home' }];
 assert.deepEqual(chatPlace(bots, 'bot::nunu'), { botId: 'b1' });
@@ -93,6 +93,11 @@ assert.equal(settle(0.36, 1, 0.33, false), 'closed');
 assert.equal(settle(0.05, 0, 0, false), 'low');
 assert.equal(settle(0.2, 0, 0, false), 'closed');
 assert.equal(settle(0.02, 1, 0, true), 'closed');
+
+// The link of a share, as Android's Uri writes it. VI: Link của một lần chia sẻ, đúng như Uri của Android ghi ra.
+assert.deepEqual(sharedImages('flowie://share?at=1&uri=content%3A%2F%2Fmedia%2F1%3Fa%3Db%26c&uri=content%3A%2F%2Fx%2F%C3%A1%20b'), ['content://media/1?a=b&c', 'content://x/á b']);
+assert.deepEqual(sharedImages('flowie://share?at=1'), []);
+assert.equal(sharedImages('flowie://pair?code=1'), undefined);
 
 // A message goes again only when the phone can send all of it. VI: Một tin chỉ được gửi lại khi điện thoại gửi được trọn vẹn.
 const png = { name: 'a.png', mime: 'image/png', size: 1, ref: '12345678-a.png' };
