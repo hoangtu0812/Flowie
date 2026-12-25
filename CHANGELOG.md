@@ -95,6 +95,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie AI 0.16.0: in a PowerShell terminal, a command you recall or edit is no longer drawn over a prompt that is longer than the phone is wide. It works with any Flowie Desktop and leaves the computer's terminal as it is. A command longer than the computer's own row can still look wrong while you type it. (DTD-2113) (#607)
+  VI: Flowie AI 0.16.0: trong terminal PowerShell, lệnh bạn gọi lại hoặc sửa không còn bị vẽ đè lên dấu nhắc dài hơn bề rộng điện thoại. Chạy với mọi bản Flowie Desktop và không đổi terminal trên máy tính. Lệnh dài hơn một hàng của chính máy tính vẫn có thể hiện sai khi đang gõ.
+
 - Flowie AI 0.15.0: a panel now follows your finger when you drag it down to close it; before, it did not move. A terminal shows its cursor and always opens with its first lines, a command's mark goes when another command is drawn on its line, and a picture you shared is not offered again when Android rebuilds the app. (DTD-2111) (#606)
   VI: Flowie AI 0.15.0: kéo bảng xuống để đóng thì bảng đi theo ngón tay; trước đây nó đứng yên. Terminal hiện con trỏ và luôn mở ra đủ những dòng đầu, dấu của một lệnh mất đi khi lệnh khác được vẽ lên dòng của nó, và ảnh đã chia sẻ không bị hỏi lại khi Android dựng lại app.
 - Flowie AI 0.14.0 on the phone: tapping "retry" while the app was already connecting, or changing the text size of the phone, no longer leaves a chat at "Not connected" on a computer that is online. When the phone changes network, from Wi-Fi to mobile data for example, the app now notices the dead connection within about ten seconds of your next action and connects again, where chats could load without end, while a long chat on a slow network is waited for; a chat that cannot load because the computer is out of reach says so. A message whose answer was lost with the connection comes back with a note that it may have been sent. (DTD-2108) (#605)

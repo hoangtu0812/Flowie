@@ -121,6 +121,29 @@ term.parser.registerOscHandler(133, (said) => {
   return true;
 });
 
+// PowerShell's line editor moves by row and column of the computer's wider terminal, and always on the line being typed. Read
+// here as they are, those moves would draw the command over a prompt that takes two rows on the phone. So a column the phone
+// does not have, or a move made while the cursor is still on the prompt's line, is counted along that line and its wraps. To
+// column 1 is left alone: that is how a screen is cleared.
+// shortcut: a command longer than the computer's own row, or typed over several lines, is still drawn wrong; the computer has to
+// tell its size for that.
+// VI: Trình sửa dòng của PowerShell di chuyển theo hàng và cột của terminal rộng hơn trên máy tính, và luôn ở dòng đang gõ. Đọc
+// VI: nguyên như vậy ở đây thì lệnh sẽ vẽ đè lên dấu nhắc chiếm hai hàng trên điện thoại. Vì vậy cột mà điện thoại không có, hoặc
+// VI: lần di chuyển khi con trỏ còn ở dòng của dấu nhắc, được đếm dọc theo dòng đó cùng các phần bị ngắt. Về cột 1 thì giữ nguyên:
+// VI: đó là cách xoá màn hình. shortcut: lệnh dài hơn một hàng của chính máy tính, hoặc gõ trên nhiều dòng, vẫn vẽ sai; muốn đúng
+// VI: thì máy tính phải báo kích thước của nó.
+term.parser.registerCsiHandler({ final: 'H' }, ([, column = 1]) => {
+  const { type, baseY, cursorY } = term.buffer.active;
+  if (type !== 'normal' || column < 2) return false;
+  const { y } = logical(baseY + cursorY);
+  if (column <= term.cols && !(prompt && prompt.line >= 0 && logical(prompt.line).y === y)) return false;
+  // At the very end of a full row the cursor waits there, and the next letter wraps by itself. VI: Ở cuối một hàng đã đầy, con trỏ chờ tại đó và chữ kế tiếp tự xuống hàng.
+  const isFull = (column - 1) % term.cols === 0, row = y + Math.floor((column - 1) / term.cols) - (isFull ? 1 : 0);
+  term._core.buffer.y = Math.max(0, Math.min(term.rows - 1, row - baseY));
+  term._core.buffer.x = isFull ? term.cols : (column - 1) % term.cols;
+  return true;
+});
+
 // ---- What is drawn over the text. VI: Những gì vẽ đè lên chữ.
 function paint(y, index, length, name) {
   const { viewportY } = term.buffer.active, { width, height } = cell();
