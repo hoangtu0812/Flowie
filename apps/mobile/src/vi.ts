@@ -431,7 +431,7 @@ export const VI: Record<string, string> = {
    'Looked {0}': 'Đã xem lúc {0}',
    'Search files': 'Tìm file',
    'No files': 'Chưa có file',
-   'No matching files': 'Không có file nào khớp',
+   'No matching files in {0}': 'Không có file nào khớp trong {0}',
 
    // Usage and automations. VI: Mức dùng và lịch tự động.
    'Refresh usage': 'Tải lại mức dùng',
@@ -629,6 +629,7 @@ export const VI: Record<string, string> = {
    'Search tabs, files, actions': 'Tìm tab, file, thao tác',
    'Clear the search': 'Xoá chữ tìm kiếm',
    'Nothing found': 'Không tìm thấy gì',
+   'Nothing found, nor a file in {0}': 'Không tìm thấy gì, kể cả file trong {0}',
    'Open now': 'Đang mở',
    'Files in {0}': 'File trong {0}',
    'Actions': 'Thao tác',

@@ -16,7 +16,7 @@ import { drawnAnew, LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
 import { nameActions, startNotifications } from './notify';
 import { OpenSheet } from './open';
-import { glide, panelOpen, Toast } from './overlay';
+import { glide, panelOpen, Toast, uncovered } from './overlay';
 import { Room } from './room';
 import { Bot, Pair, Session, Settings, Start, TerminalScreen } from './screens';
 import { pairingFrom } from './link';
@@ -203,12 +203,15 @@ function Shell() {
       });
    });
    const between = (from: number, to: number) => at.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
+   // Always from `at`: a plain 0 in its place, once turned to a wide screen, never reached the native side, which kept the list off to the left.
+   // VI: Luôn lấy từ `at`: nếu thay bằng số 0 thường khi xoay sang màn hình rộng thì phía native không nhận được và danh sách vẫn lệch sang trái.
+   const trail = between(wide ? 0 : -0.3 * panel, 0);
    return (
       <>
          <Animated.View
             pointerEvents={open || wide ? 'auto' : 'none'}
             importantForAccessibility={open || wide ? 'auto' : 'no-hide-descendants'}
-            style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: panel, transform: [{ translateX: wide ? 0 : between(-0.3 * panel, 0) }] }}
+            style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: panel, transform: [{ translateX: trail }] }}
          >
             <Drawer />
          </Animated.View>
@@ -266,7 +269,11 @@ export function App() {
       // the new ones' away. VI: Một hàm riêng: React Native chỉ giữ một mục cho cùng một hàm, và các màn bị Android thay sẽ gỡ mất
       // VI: mục của các màn mới.
       const handler = BackHandler.addEventListener('hardwareBackPress', () => back());
-      const front = AppState.addEventListener('change', (now) => now === 'active' && void checkUpdate());
+      const front = AppState.addEventListener('change', (now) => {
+         if (now !== 'active') return;
+         uncovered();
+         void checkUpdate();
+      });
       // The phone's own camera opens the app with the QR code's link. It only fills the code in: a link from anywhere
       // else must not pair a computer by itself. The link the app started with is dropped once it has expired, because
       // Android gives it again when the app comes back from the recent apps.

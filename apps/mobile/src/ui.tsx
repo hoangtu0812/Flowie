@@ -2,7 +2,7 @@
 // header, buttons in the kit's variants, chips, status dots, cards and section titles.
 // VI: Các khối dựng giao diện của app điện thoại, theo prototype trên UI Map (DTD-1688): màn hình kèm thanh tiêu đề,
 // VI: nút theo các kiểu của kit, chip, chấm trạng thái, thẻ và tiêu đề mục.
-import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
 import {
    ActivityIndicator,
    Animated,
@@ -22,7 +22,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBeat } from './bot-motion';
-import { Overlay, TALL } from './overlay';
+import { Overlay, TALL, uncoveredSince } from './overlay';
 import { routeName, tabOf } from './places';
 import { ask, askAll, back, closeTab, openDrawer, openNew, pin, reconnect, useNeeds, useStore, useWide, type Route } from './store';
 import { TextInput, Text } from './text';
@@ -401,7 +401,7 @@ export function Segments({ children }: { children: ReactNode }) {
 export function SearchField({ label, value, change }: { label: string; value: string; change: (words: string) => void }) {
    const { colors } = useColors();
    return (
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, height: 46, paddingLeft: 14, borderRadius: 23, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingLeft: 14, borderRadius: 23, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
          <Icon name="Search" size={18} color={colors.muted} />
          <TextInput
             accessibilityLabel={label}
@@ -412,7 +412,7 @@ export function SearchField({ label, value, change }: { label: string; value: st
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="search"
-            style={{ flex: 1, paddingRight: 14, fontSize: 16, color: colors.text }}
+            style={{ flex: 1, paddingRight: 14, paddingVertical: 6, fontSize: 16, color: colors.text }}
          />
          {!!value && <IconButton name="X" size={18} quiet label={t('Clear the search')} onPress={() => change('')} />}
       </View>
@@ -437,6 +437,27 @@ function useBottom() {
 
 // The screen a page is drawn in, and the one under it when it is not a tab. VI: Màn mà một trang được vẽ trong đó, và màn nằm dưới khi trang không phải là tab.
 export const Here = createContext<{ route: Route; below?: Route }>({ route: { name: 'pair' } });
+// For the view that holds a request and its answers: it takes every touch that begins within CALM_MS of the request, `id`, coming
+// into view, so a second tap, or one meant for what was there before, answers nothing. It comes into view when it arrives, when
+// its screen or the drawer over it opens or goes, when a panel closes, and with the app. The count begins at the next frame, since
+// touches made while it was being drawn are only heard then.
+// VI: Dành cho view chứa yêu cầu và các câu trả lời: nó giữ lại mọi cú chạm bắt đầu trong vòng CALM_MS kể từ khi yêu cầu `id` hiện ra,
+// VI: để cú chạm thứ hai, hoặc cú chạm nhắm vào thứ nằm đó trước, không trả lời gì. Yêu cầu hiện ra khi nó tới, khi màn của nó hay ngăn
+// VI: kéo phía trên mở ra hoặc đóng lại, khi một bảng đóng, và khi app hiện lại. Tính từ khung hình kế tiếp, vì các cú chạm trong lúc
+// VI: đang vẽ tới lúc đó mới được nghe thấy.
+const CALM_MS = 700;
+export function useCalm(id?: string) {
+   const { route } = useContext(Here);
+   const front = useStore((state) => state.stack.at(-1) === route && !state.drawer);
+   const since = useRef(Infinity);
+   useLayoutEffect(() => {
+      since.current = Infinity;
+      const frame = requestAnimationFrame(() => (since.current = Date.now()));
+      return () => cancelAnimationFrame(frame);
+   }, [id, front]);
+   return { onStartShouldSetResponderCapture: () => Date.now() - Math.max(since.current, uncoveredSince()) < CALM_MS };
+}
+
 const viewOf = (route?: Route) => (route && 'hostId' in route ? route.hostId : '');
 
 export type MenuItem = { icon: IconName; label: string; about?: string; ink?: string; onPress: () => void };

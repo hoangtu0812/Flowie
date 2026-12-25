@@ -16,7 +16,7 @@ import { openLink } from './links';
 import { call, isOld, openPlace, refresh, reload, show, toast, useStore } from './store';
 import { Text, TextInput } from './text';
 import { STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Button, Connection, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Tabs, usePull } from './ui';
+import { AGENT_NAMES, AgentIcon, ago, Button, Connection, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Tabs, useCalm, usePull } from './ui';
 import { locale, t } from './words';
 
 const domain = (link: string) => link.replace(/^(https?:\/\/|mailto:)/i, '').split(/[/?#]/)[0];
@@ -29,6 +29,7 @@ function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { 
    const { colors } = useColors();
    const [text, setText] = useState('');
    const [busy, setBusy] = useState(false);
+   const calm = useCalm(`${need.question}:${need.version}`);
    const answer = (words: string) => send('bots.answer', words, need.question, need.version);
    const send = (method: string, ...rest: unknown[]) => {
       setBusy(true);
@@ -44,7 +45,7 @@ function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { 
    };
    return (
       <Group>
-         <View style={{ flexDirection: 'row', gap: 14, padding: 16 }}>
+         <View {...calm} style={{ flexDirection: 'row', gap: 14, padding: 16 }}>
             <View style={{ paddingTop: 30 }}>
                <Icon name="CircleHelp" size={24} color={STATE.needs} />
             </View>

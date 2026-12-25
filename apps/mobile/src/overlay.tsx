@@ -29,12 +29,19 @@ export function glide(value: Animated.Value, toValue: number, done?: () => void,
 // Touches on a panel also reach the screen it was opened from, which must not slide meanwhile.
 // VI: Chạm trên một bảng cũng tới màn đã mở nó, và màn đó không được trượt trong lúc ấy.
 let panels = 0;
+// When the screen last came back into view, from under a panel or from another app. VI: Lúc màn hình hiện lại gần nhất, sau khi bảng đóng hoặc từ app khác về.
+let uncoveredAt = 0;
+export const uncovered = () => void (uncoveredAt = Date.now());
+export const uncoveredSince = () => uncoveredAt;
 export const panelOpen = () => panels > 0;
 export function usePanel(open: boolean) {
    useEffect(() => {
       if (!open) return;
       panels += 1;
-      return () => void (panels -= 1);
+      return () => {
+         panels -= 1;
+         uncovered();
+      };
    }, [open]);
 }
 

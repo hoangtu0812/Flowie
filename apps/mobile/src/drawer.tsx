@@ -361,7 +361,7 @@ export function Drawer() {
                ) : undefined
             }
             ListEmptyComponent={
-               words ? files || !place ? <Text style={{ padding: 16, fontSize: 15, color: colors.muted }}>{t('Nothing found')}</Text> : <Skeleton rows={2} /> : view ? <Empty title={t('No sessions yet')}>{t('Open a worktree or create a bot in AI Workspace on your computer.')}</Empty> : status === 'online' || status === 'connecting' ? <Skeleton /> : undefined
+               words ? files || !place ? <Text style={{ padding: 16, fontSize: 15, color: colors.muted }}>{place ? t('Nothing found, nor a file in {0}', place.name) : t('Nothing found')}</Text> : <Skeleton rows={2} /> : view ? <Empty title={t('No sessions yet')}>{t('Open a worktree or create a bot in AI Workspace on your computer.')}</Empty> : status === 'online' || status === 'connecting' ? <Skeleton /> : undefined
             }
             renderItem={({ item }) =>
                item.kind === 'heading' ? (

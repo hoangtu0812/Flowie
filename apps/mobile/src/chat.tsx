@@ -19,7 +19,7 @@ import { askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, ne
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useStore, watch } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, stateColor } from './ui';
+import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, stateColor, useCalm } from './ui';
 import { locale, many, t } from './words';
 
 type Record =
@@ -804,6 +804,8 @@ export function Chat({
    // VI: Một câu hỏi đơn thì bấm là trả lời; nhiều câu, hoặc câu chọn nhiều đáp án, thì chờ nút Answer.
    const instant = questions.length === 1 && !questions[0].multiSelect;
    const plan = pending?.toolName === 'ExitPlanMode';
+   const calm = useCalm(pending?.id);
+   const taken = useStore((state) => state.taken);
    const configure = (change: ChatChange) => run('chat.configure', change);
    return (
       <ImagePlace.Provider value={imagePlace}>
@@ -854,7 +856,7 @@ export function Chat({
                   else if (up) follow.current = false;
                   setAway(!follow.current);
                }}
-               contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12, gap: 12 }}
+               contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12 + taken, gap: 12 }}
                onContentSizeChange={(_, height) => {
                   place.current.content = height;
                   measured.current = filled;
@@ -914,6 +916,7 @@ export function Chat({
          </View>
          {pending ? (
             <View
+               {...calm}
                style={{
                   flexShrink: 0,
                   maxHeight: '72%',

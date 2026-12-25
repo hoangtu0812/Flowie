@@ -156,6 +156,7 @@ export function Room({ hostId, roomId, talkId }: { hostId: string; roomId: strin
 
 function Talk({ hostId, room, talk, view, members, online }: { hostId: string; room: PhoneRoom; talk: PhoneTalk; view: HomeView; members: BotSummary[]; online: boolean }) {
    const { colors } = useColors();
+   const taken = useStore((state) => state.taken);
    const [posts, setPosts] = useState<PhonePost[]>();
    const [problem, setProblem] = useState('');
    const [again, setAgain] = useState(0);
@@ -237,7 +238,7 @@ function Talk({ hostId, room, talk, view, members, online }: { hostId: string; r
                renderItem={({ item }) => <Chain hostId={hostId} room={room} talk={talk} ask={item.ask} replies={item.replies} view={view} stop={stop} />}
                maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 48 }}
                keyboardShouldPersistTaps="handled"
-               contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 0, paddingBottom: 16 }}
+               contentContainerStyle={{ paddingHorizontal: 16, paddingTop: taken, paddingBottom: 16 }}
             />
          )}
          <View style={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8 }}>

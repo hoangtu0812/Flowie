@@ -103,6 +103,8 @@ type State = {
    toast?: { text: string };
    // The tab the card in the corner follows while another one is on screen. VI: Tab mà thẻ ở góc theo dõi khi đang xem tab khác.
    pinned?: Tab;
+   // How much of a chat's end that card covers, when it rests at the bottom. VI: Thẻ đó che bao nhiêu ở cuối chat khi nó nằm phía dưới.
+   taken: number;
    // Images another app shared, until a chat is picked for them. VI: Ảnh app khác chia sẻ vào, tới khi chọn chat cho chúng.
    shared?: string[];
    update: UpdateCheck;
@@ -128,6 +130,7 @@ let state: State = {
    usage: {},
    settings: { theme: 'system', language: 'en', terminalSize: 12, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
    stack: [{ name: 'pair' }],
+   taken: 0,
    started: {},
    update: { checkedAt: 0 },
    checking: false,
@@ -228,32 +231,37 @@ export const openNew = (opening = true) => set({ opening });
 export const askClose = (closing?: Closing) => set({ closing });
 
 export const pin = (pinned?: Tab) => set({ pinned });
+export const takeEnd = (taken: number) => set({ taken });
 
-// From this width on, a tablet or a phone on its side, the drawer stays open beside the tab.
-// VI: Từ bề rộng này, máy tính bảng hoặc điện thoại nằm ngang, ngăn kéo luôn mở bên cạnh tab.
-const WIDE = 840;
-export const useWide = () => useWindowDimensions().width >= WIDE;
+// From this size on, a tablet, the drawer stays open beside the tab. A phone on its side is as wide but too low for it: at most
+// 480 dp or so, while a small tablet keeps about 550 beside its system bars.
+// VI: Từ cỡ này, tức máy tính bảng, ngăn kéo luôn mở bên cạnh tab. Điện thoại nằm ngang cũng rộng như thế nhưng quá thấp: cao nhất
+// VI: khoảng 480 dp, còn máy tính bảng nhỏ vẫn còn chừng 550 sau khi trừ các thanh hệ thống.
+const isWide = ({ width, height }: { width: number; height: number }) => width >= 840 && height >= 540;
+export const useWide = () => isWide(useWindowDimensions());
 
 // The one rule of Back: a page goes up a level, a tab opens the drawer, and an open drawer closes. When it was Back that opened the
-// drawer, one more right after leaves the app, which a message says. False lets Android do that, as it does
-// from a tab that has the drawer beside it already.
+// drawer, one more right after leaves the app, which a message says; a tab that has the drawer beside it says so at once. False
+// lets Android leave.
 // VI: Quy tắc duy nhất của Back: trang con lên một cấp, tab thì mở ngăn kéo, ngăn kéo đang mở thì đóng. Nếu chính Back đã mở ngăn kéo thì
-// VI: bấm thêm lần nữa ngay sau đó sẽ rời app, và có dòng nhắc điều này. Trả false để Android làm việc đó, như khi tab đã
-// VI: có sẵn ngăn kéo bên cạnh.
+// VI: bấm thêm lần nữa ngay sau đó sẽ rời app, và có dòng nhắc điều này; tab đã có sẵn ngăn kéo bên cạnh thì nhắc ngay. Trả false
+// VI: để Android rời app.
 const LEAVE_MS = 2500;
-let closedAt = 0;
+let askedAt = 0;
 export const back = () => {
+   const askOnceMore = () => {
+      askedAt = Date.now();
+      toast(t('Go back once more to leave the app.'));
+   };
    if (state.locked) return false;
    if (state.drawer) {
-      if (state.drawer === 'back') {
-         closedAt = Date.now();
-         toast(t('Go back once more to leave the app.'));
-      }
+      if (state.drawer === 'back') askOnceMore();
       closeDrawer();
       return true;
    }
    if (state.stack.length > 1) set((now) => ({ stack: now.stack.slice(0, -1) }));
-   else if (state.stack[0].name === 'pair' || Dimensions.get('window').width >= WIDE || Date.now() - closedAt < LEAVE_MS) return false;
+   else if (state.stack[0].name === 'pair' || Date.now() - askedAt < LEAVE_MS) return false;
+   else if (isWide(Dimensions.get('window'))) askOnceMore();
    else set({ drawer: 'back' });
    return true;
 };

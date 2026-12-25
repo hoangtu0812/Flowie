@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSteps } from './drawer';
 import { glide } from './overlay';
 import { drawerSections, groupOf, isRowOf, lastWords } from './places';
-import { pin, show, useStore } from './store';
+import { pin, show, takeEnd, useStore } from './store';
 import { TabLine } from './tab-line';
 import { useColors } from './theme';
 import { IconButton, useTyping } from './ui';
@@ -62,6 +62,9 @@ export function WatchCard({ left, hidden }: { left: number; hidden: boolean }) {
       y.setValue(spot.y);
    }, [area, tall]);
    useEffect(rest, [corner, typing]);
+   // At the bottom it covers the end of a chat, which gets that much more room to scroll. VI: Ở phía dưới nó che cuối chat, nên chat được thêm chừng đó chỗ để cuộn.
+   const taken = seen && corner.bottom && !typing ? tall + GAP : 0;
+   useEffect(() => takeEnd(taken), [taken]);
    const [pan] = useState(() =>
       PanResponder.create({
          onMoveShouldSetPanResponderCapture: (_, { dx, dy }) => Math.abs(dx) > 8 || Math.abs(dy) > 8,

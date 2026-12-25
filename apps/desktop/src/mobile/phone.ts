@@ -23,28 +23,38 @@ const DEEPEST = 8;
 const MOST_RESULTS = 50;
 const MOST_ENTRIES = 1000;
 
-// Files that usually hold secrets are never listed or read on a phone or in a bot's Files tab: .env files (their .example, .sample and
-// .template stay), keys, certificates and their stores, credentials and secrets kept as data (not source code such as
-// credentials.ts), the login files of npm, git, netrc and PostgreSQL, and everything inside .git (its config may hold a token), .ssh and
-// .gnupg. A folder is tested with a `/` at its end.
-// VI: File thường chứa bí mật không bao giờ được liệt kê hay đọc trên điện thoại hay ở tab Files của bot: file .env (giữ lại .example, .sample và
-// VI: .template), khoá, chứng thư và kho chứng thư, credentials và secrets ở dạng dữ liệu (không tính mã nguồn như credentials.ts), file đăng
-// VI: nhập của npm, git, netrc và PostgreSQL, và mọi thứ trong .git (config có thể chứa token), .ssh và .gnupg. Thư mục được kiểm với `/` ở cuối.
+// Files that usually hold secrets are never listed or read on a phone or in a bot's Files tab: env files under any of their names
+// (.env.local, prod.env, env.production, .envrc; an .example, .sample or .template stays), keys, certificates and their stores,
+// credentials and secrets kept as data (not source code such as credentials.ts), Terraform's variables and state, the login files of
+// npm, PyPI, git, netrc, PostgreSQL, Apache, Vault and Codex, and everything inside .git (its config may hold a token), .ssh, .gnupg,
+// .docker, .kube and .aws. A backup counts as the file it was made from. A folder is tested with a `/` at its end.
+// VI: File thường chứa bí mật không bao giờ được liệt kê hay đọc trên điện thoại hay ở tab Files của bot: file env dưới mọi tên của nó
+// VI: (.env.local, prod.env, env.production, .envrc; giữ lại .example, .sample và .template), khoá, chứng thư và kho chứng thư, credentials
+// VI: và secrets ở dạng dữ liệu (không tính mã nguồn như credentials.ts), biến và state của Terraform, file đăng nhập của npm, PyPI, git,
+// VI: netrc, PostgreSQL, Apache, Vault và Codex, và mọi thứ trong .git (config có thể chứa token), .ssh, .gnupg, .docker, .kube và .aws.
+// VI: Bản sao lưu được tính như chính file gốc. Thư mục được kiểm với `/` ở cuối.
 const SECRET = new RegExp(
    '(^|/)(' +
       [
-         String.raw`\.(git|ssh|gnupg)(/.*)?`,
-         String.raw`\.env(\.(?!example$|sample$|template$)[^/]*)?`,
+         String.raw`\.(git|ssh|gnupg|docker|kube|aws)(/.*)?`,
+         String.raw`\.env(rc|[.\-_](?!example$|sample$|template$)[^/]*)?`,
+         String.raw`(?!(example|sample|template)\.env$)[^/]+\.env`,
+         String.raw`env\.(local|dev|development|test|testing|stage|staging|uat|qa|preprod|prod|production|live)(\.local)?`,
          String.raw`[^/]*\.(pem|key|p8|p12|pfx|jks|keystore|ppk|kdbx|crt|cer|der)`,
          String.raw`id_(rsa|dsa|ecdsa|ed25519)[^/]*`,
-         String.raw`(credentials?|secrets?)(\.(json|ya?ml|toml|ini|xml|csv|txt|env))?`,
+         String.raw`credentials?|secrets?|([^/]*[.\-_])?(credentials?|secrets?)(\.(?!(example|sample|template)\.)[^/]*)?\.(json|ya?ml|toml|ini|xml|csv|txt)`,
          String.raw`(client_secret|service[-_]account)[^/]*\.json`,
-         String.raw`\.npmrc|\.netrc|_netrc|\.git-credentials|\.pgpass`,
+         String.raw`[^/]*\.(tfvars(\.json)?|tfstate)`,
+         String.raw`\.npmrc|\.pypirc|\.netrc|_netrc|\.git-credentials|\.pgpass|\.htpasswd|\.vault-token|\.dockercfg|auth\.json|kubeconfig`,
       ].join('|') +
       ')$',
    'i'
 );
-export const isSecret = (file: string) => SECRET.test(file.replaceAll('\\', '/'));
+const BACKUP = /(~|\.(bak|backup|old|orig|save|copy|swp|tmp|\d+))+(?=\/|$)/gi;
+export const isSecret = (file: string) => {
+   const path = file.replaceAll('\\', '/');
+   return SECRET.test(path) || SECRET.test(path.replace(BACKUP, ''));
+};
 
 // Read Git's index without letting Git enumerate the working tree. Check real paths before returning index
 // matches, then look for untracked matches with a bounded walk that skips links and applies Git ignore rules.

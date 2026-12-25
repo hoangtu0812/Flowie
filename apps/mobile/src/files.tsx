@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
 import { FileSheet, openFile, type OpenFile } from './file-sheet';
-import { base, newestOnly, treeLines, type TreeLine } from './places';
+import { base, filePlace, newestOnly, treeLines, type TreeLine } from './places';
 import type { PhoneFolder } from './protocol';
 import { call, isOld, useStore } from './store';
 import { Text } from './text';
@@ -126,6 +126,7 @@ function Tree({ hostId, worktreeId, read }: { hostId: string; worktreeId: string
 export function Files({ hostId, worktreeId }: { hostId: string; worktreeId: string }) {
    const { colors } = useColors();
    const known = useStore((state) => !!state.homes[hostId]);
+   const place = useStore((state) => filePlace({ name: 'files', hostId, worktreeId }, state.homes[hostId])?.name);
    const hasTree = useStore((state) => !!state.homes[hostId]?.folders);
    const [query, setQuery] = useState('');
    const [file, setFile] = useState<OpenFile>();
@@ -152,7 +153,7 @@ export function Files({ hostId, worktreeId }: { hostId: string; worktreeId: stri
                keyboardShouldPersistTaps="handled"
                contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16 }}
                renderItem={({ item }) => <FileRow path={item} onPress={() => read(item)} />}
-               ListEmptyComponent={files ? <Text style={{ color: colors.muted, padding: 16 }}>{words ? t('No matching files') : t('No files')}</Text> : <Skeleton />}
+               ListEmptyComponent={files ? <Text style={{ color: colors.muted, padding: 16 }}>{words ? t('No matching files in {0}', place) : t('No files')}</Text> : <Skeleton />}
             />
          )}
          <FileSheet file={file} close={() => setFile(undefined)} />

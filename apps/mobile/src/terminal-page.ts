@@ -411,7 +411,15 @@ on('touchcancel', lift);
 // Android sends this at a long press; xterm would answer it by focusing its text box, and the keyboard rising resizes
 // the terminal, which drops the selection. VI: Android gửi sự kiện này khi giữ lâu; xterm sẽ đáp bằng cách focus ô chữ
 // VI: của nó, bàn phím hiện lên làm terminal đổi cỡ và mất chỗ đang chọn.
-on('contextmenu', keep);
+// With the keyboard open it comes first and ends the touch before the word is taken above, so the word is taken here too.
+// VI: Khi bàn phím đang mở, sự kiện này tới trước và kết thúc cú chạm trước khi từ được chọn ở trên, nên ở đây cũng chọn từ.
+on('contextmenu', (event) => {
+  keep(event);
+  if (held || dragged || apart || scrolling) return;
+  clearTimeout(timer);
+  held = true;
+  word(spot(event.clientX, event.clientY));
+});
 
 const begin = () => {
   term.open(box);
