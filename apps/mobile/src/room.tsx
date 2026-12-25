@@ -7,6 +7,8 @@
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { BotPicture } from './bot-picture';
+import { SendingMessages, useSending } from './chat-images';
+import { LostAnswer } from './link';
 import { Markdown } from './markdown';
 import { NeedRow } from './needs';
 import { doingLine, mentionAt, newestTalk, roomText } from './places';
@@ -169,7 +171,7 @@ function Talk({ hostId, room, talk, view, members, online }: { hostId: string; r
             setPosts(next);
             setProblem('');
          },
-         (cause: Error) => gone || setProblem(cause.message)
+         (cause: Error) => gone || cause instanceof LostAnswer || setProblem(cause.message)
       );
       return () => void (gone = true);
    }, [online, moved, again]);
@@ -200,19 +202,22 @@ function Talk({ hostId, room, talk, view, members, online }: { hostId: string; r
    const send = () => {
       const words = text.trim();
       if (!words) return;
-      void sendDraft<PhonePost>(hostId, talk.id, 'rooms.post', [room.id, talk.id, words]).then(
-         (post) => {
-            setPosts((now) => (now?.some(({ id }) => id === post.id) ? now : [...(now ?? []), post]));
-            refresh(hostId, 0);
-         },
-         () => {}
-      );
+      void sendDraft<PhonePost>(hostId, talk.id, chains[0]?.ask.id, 'rooms.post', room.id, talk.id, words).then((post) => {
+         if (!post) return;
+         setPosts((now) => (now?.some(({ id }) => id === post.id) ? now : [...(now ?? []), post]));
+         refresh(hostId, 0);
+      });
    };
+   const sending = useSending(hostId, talk.id, chains[0]?.ask);
    return (
       <>
          {!posts?.length ? (
             <View style={{ flex: 1 }}>
-               {problem ? (
+               {sending.length ? (
+                  <View style={{ flex: 1, justifyContent: 'flex-end', gap: 12, padding: 16 }}>
+                     <SendingMessages messages={sending} />
+                  </View>
+               ) : problem ? (
                   <Empty title={t('Could not open this group chat')}>
                      <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>{problem}</Text>
                      <Button label={t('Try again')} onPress={() => setAgain(again + 1)} />
@@ -227,6 +232,7 @@ function Talk({ hostId, room, talk, view, members, online }: { hostId: string; r
             <FlatList
                inverted
                data={chains}
+               ListHeaderComponent={sending.length ? <View style={{ gap: 12, paddingBottom: 24 }}><SendingMessages messages={sending} /></View> : undefined}
                keyExtractor={({ ask }) => ask.id}
                renderItem={({ item }) => <Chain hostId={hostId} room={room} talk={talk} ask={item.ask} replies={item.replies} view={view} stop={stop} />}
                maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 48 }}

@@ -3,13 +3,15 @@
 // Two rules keep another app from using this one as its reader. Only MainActivity makes such a link: one that arrives from
 // outside, from a web page or an app, loses its address here. And an image must be a content:// address of another app, so nobody
 // can name a private file of Flowie; what stands before an @ in the address does not count, as Android ignores it too.
-// An app reopened from the recent apps gets its first intent again: that one is left alone, so nothing is shared twice.
+// An app reopened from the recent apps, or drawn anew by Android, gets its first intent again: that one is left alone, so nothing
+// is shared twice.
 // VI: Cho app Android khác chia sẻ ảnh vào app này: MainActivity nhận SEND và SEND_MULTIPLE của image/*, rồi chuyển tiếp dưới
 // VI: dạng link `flowie://share?at=…&uri=content://…`, vì Linking của React Native chỉ báo intent VIEW.
 // VI: Hai quy tắc ngăn app khác mượn app này để đọc file. Chỉ MainActivity tạo được link đó: link như vậy đến từ bên ngoài, từ
 // VI: trang web hay app khác, bị bỏ địa chỉ tại đây. Và ảnh phải là địa chỉ content:// của app khác, nên không ai nêu được file
 // VI: riêng của Flowie; phần đứng trước dấu @ trong địa chỉ không được tính, vì Android cũng bỏ qua nó.
-// VI: App mở lại từ danh sách gần đây nhận lại intent đầu tiên: intent đó được để nguyên, nên không có gì bị chia sẻ hai lần.
+// VI: App mở lại từ danh sách gần đây, hoặc được Android dựng lại, nhận lại intent đầu tiên: intent đó được để nguyên, nên không
+// VI: có gì bị chia sẻ hai lần.
 const { withAndroidManifest, withMainActivity } = require('expo/config-plugins');
 
 const CREATED = 'super.onCreate(null)';
@@ -22,10 +24,10 @@ const CODE = `
     super.onNewIntent(given)
   }
 
-  private fun received(intent: Intent): Intent {
+  private fun received(intent: Intent, again: Boolean = false): Intent {
     if (intent.data?.toString()?.startsWith("flowie://share") == true) return Intent(intent).setData(null)
     val isShare = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
-    if (!isShare || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return intent
+    if (!isShare || again || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return intent
     @Suppress("DEPRECATION")
     val stream = intent.extras?.get(Intent.EXTRA_STREAM)
     val link = Uri.parse("flowie://share").buildUpon().appendQueryParameter("at", System.nanoTime().toString())
@@ -58,7 +60,7 @@ module.exports = function withSharedImages(config) {
       const last = contents.lastIndexOf('}');
       if (current.modResults.language !== 'kt' || !contents.includes(CREATED) || contents.includes('fun onNewIntent')) throw new Error('MainActivity is not the one this plugin knows');
       contents = contents.slice(0, last) + CODE + contents.slice(last);
-      contents = contents.replace(CREATED, `setIntent(received(intent))\n    ${CREATED}`);
+      contents = contents.replace(CREATED, `setIntent(received(intent, savedInstanceState != null))\n    ${CREATED}`);
       current.modResults.contents = contents.replace('import android.os.Build\n', 'import android.content.Intent\nimport android.net.Uri\nimport android.os.Build\n');
       if (!current.modResults.contents.includes('import android.net.Uri')) throw new Error('MainActivity is not the one this plugin knows');
       return current;

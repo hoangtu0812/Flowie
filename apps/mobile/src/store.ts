@@ -7,7 +7,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { AppState, Dimensions, useWindowDimensions } from 'react-native';
-import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
+import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
 import { chatPlace, DESK, draftsToKeep, parsed, roomOf, sharedImages, tabOf, isThere } from './places';
 import { isBotImage, needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneUsage, type ResultItem } from './protocol';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
@@ -68,11 +68,15 @@ export type DraftImage = {
 // `once` is the id of a message that may have arrived though its answer did not; it goes with the message when sent again.
 // VI: `once` là id của tin có thể đã tới nơi dù câu trả lời không về; nó đi cùng tin đó khi gửi lại.
 export type Draft = { text: string; images: DraftImage[]; once?: string };
+// A message on its way; `after` is the newest one of the person that the chat showed when it was sent.
+// VI: Tin đang được gửi; `after` là tin mới nhất của người dùng mà chat đang hiện lúc gửi.
+export type Sending = Draft & { id: number; after?: string };
 
 export type Closing = { hostId: string; tree: string; tab: OverviewTab; title: string; busy: boolean };
 
 type State = {
    drafts: Record<string, Draft | undefined>;
+   sending: Record<string, Sending[] | undefined>;
    loaded: boolean;
    locked: boolean;
    hosts: Pairing[];
@@ -113,6 +117,7 @@ const LAST_KEY = 'flowie.last';
 
 let state: State = {
    drafts: {},
+   sending: {},
    loaded: false,
    locked: false,
    hosts: [],
@@ -475,26 +480,41 @@ export const reconnect = (hostId: string) => {
    if (host) void connect(host);
 };
 
+// Why a message is back in the box. VI: Vì sao tin nhắn trở lại ô nhập.
+export const notSent = (cause: Error) =>
+   toast(cause instanceof LostAnswer ? t('The connection dropped. This may have been sent: look above before you send it again.') : t('Message not sent: {0} Your draft is saved.', cause.message));
+
 export function call<T = unknown>(hostId: string, method: string, ...args: unknown[]) {
    const link = links.get(hostId);
    if (!link) return Promise.reject(new Error(t('Not paired.')));
    return link.call<T>(method, args);
 }
-// Sends what was written and empties the box. If that fails, it is put in the box again, before anything new there.
-// VI: Gửi nội dung đã viết và xoá ô nhập. Nếu lỗi, nội dung trở lại ô, đứng trước nội dung mới.
-export function sendDraft<T = unknown>(hostId: string, chatId: string, method: string, args: unknown[]) {
+// Sends what was written and empties the box; until the computer answers, the chat shows it as on its way. If that fails, it is
+// put in the box again, before anything new there.
+// VI: Gửi nội dung đã viết và xoá ô nhập; tới khi máy tính trả lời, chat hiện nó là đang gửi. Nếu lỗi, nội dung trở lại ô, đứng
+// VI: trước nội dung mới.
+let sends = 0;
+export async function sendDraft<T = unknown>(hostId: string, chatId: string, after: string | undefined, method: string, ...args: unknown[]) {
+   const key = `${hostId}:${chatId}`;
+   const { text, images, once = toBase64(randomBytes(12)) } = state.drafts[key] ?? EMPTY_DRAFT;
+   const one: Sending = { id: ++sends, text: text.trim(), images, after };
    const link = links.get(hostId);
-   const { text, images, once = toBase64(randomBytes(12)) } = state.drafts[`${hostId}:${chatId}`] ?? EMPTY_DRAFT;
+   const show = (change: (now: Sending[]) => Sending[]) => set(({ sending }) => ({ sending: { ...sending, [key]: change(sending[key] ?? []) } }));
    changeDraft(hostId, chatId, () => EMPTY_DRAFT);
-   return (link ? link.call<T>(method, args, once) : Promise.reject(new Error(t('Not connected.')))).catch((cause: Error) => {
+   show((now) => [...now, one]);
+   try {
+      if (!link) throw new Error(t('Not paired.'));
+      return await link.call<T>(method, args, once);
+   } catch (cause) {
       changeDraft(hostId, chatId, (now) => ({
-         text: [text.trim(), now.text].filter(Boolean).join('\n'),
+         text: [one.text, now.text].filter(Boolean).join('\n'),
          images: [...images, ...now.images],
          once: now.text || now.images.length ? undefined : once,
       }));
-      toast(t('Message not sent: {0} Your draft is saved.', cause.message));
-      throw cause;
-   });
+      notSent(cause as Error);
+   } finally {
+      show((now) => now.filter((other) => other !== one));
+   }
 }
 
 // The terminals and chats each computer's screens look at; the computer sends their streams only to

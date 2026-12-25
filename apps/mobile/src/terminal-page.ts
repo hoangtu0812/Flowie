@@ -94,13 +94,20 @@ function nameOf(said) {
   try { if (coded) plain = decodeURIComponent(text); } catch { /* Cut in the middle of a letter. VI: Bị cắt giữa một chữ. */ }
   return plain.trim().split(/\\s/)[0];
 }
-function markEnd({ name, at, from, since }, code) {
-  let printed = '';
-  for (let y = at.line; at.line >= 0 && y <= from.line; y += 1) printed += term.buffer.normal.getLine(y)?.translateToString(true) ?? '';
-  if (!name || !printed.replace(/\\s/g, '').includes(name)) return;
+function markEnd({ name, prompt, from, since }, code) {
+  const isOn = (y) => y >= 0 && logical(y).text.includes(name);
+  // Windows prints by row and column of the computer's wider terminal, so here a command may stand below its prompt's row, or
+  // another one lands on its line later.
+  // VI: Windows in theo hàng và cột của terminal rộng hơn trên máy tính, nên ở đây lệnh có thể nằm dưới hàng của dấu nhắc, hoặc
+  // VI: lệnh khác đè lên dòng của nó về sau.
+  let y = prompt.line;
+  while (y >= 0 && y <= from.line && !isOn(y)) y = logical(y).end;
+  if (!name || y < 0 || y > from.line) return;
+  const at = term.registerMarker(y - term.buffer.normal.baseY - term.buffer.normal.cursorY);
   const words = [codeWords(code), since && Date.now() - since >= 1000 ? lasted(Date.now() - since) : ''].filter(Boolean).join('  ');
   term.registerDecoration({ marker: at, layer: 'top' })?.onRender((place) => {
     place.classList.add('mark');
+    place.style.visibility = isOn(at.line) ? '' : 'hidden';
     place.classList.toggle('failed', !!code && !isStopped(code));
     place.style.setProperty('--row', term.cols * cell().width + 'px');
     const line = term.buffer.normal.getLine(at.line)?.translateToString(true).trimEnd() ?? '';
@@ -109,7 +116,7 @@ function markEnd({ name, at, from, since }, code) {
 }
 term.parser.registerOscHandler(133, (said) => {
   if (said[0] === 'A') { now = undefined; prompt = term.registerMarker(0); }
-  if (said[0] === 'C' && prompt) now = { name: nameOf(said), at: prompt, from: term.registerMarker(0), since: live && Date.now() };
+  if (said[0] === 'C' && prompt) now = { name: nameOf(said), prompt, from: term.registerMarker(0), since: live && Date.now() };
   if (said[0] === 'D' && now) { markEnd(now, Number(said.split(';')[1]) || 0); now = undefined; }
   return true;
 });
@@ -314,8 +321,14 @@ const begin = () => {
   term.onRender(draw);
   term.onScroll(draw);
   term.onSelectionChange(draw);
+  // Before 'ready': the screen so far is printed right after it, and a resize in the middle of that loses its first lines.
+  // VI: Trước 'ready': màn hình từ trước được in ngay sau đó, và đổi cỡ giữa chừng làm mất những dòng đầu.
+  fit();
   window.addEventListener('resize', fit); setTimeout(fit, 50);
   term.onData((data) => say({ type: 'input', data }));
+  // xterm shows its cursor only after the first focus, and here nothing is focused: typing goes through the box below.
+  // VI: xterm chỉ hiện con trỏ sau lần focus đầu, mà ở đây không gì được focus: chữ gõ qua ô bên dưới.
+  term._core._showCursor?.();
   say({ type: 'ready' });
 };
 Promise.all([400, 700].map((weight) => document.fonts.load(weight + " 12px '${font}'"))).then(begin, begin);

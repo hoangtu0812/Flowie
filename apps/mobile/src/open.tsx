@@ -49,7 +49,7 @@ function Tile({ icon, label, disabled, onPress }: { icon: IconName; label: strin
          style={{ flexBasis: '30%', flexGrow: 1, minHeight: 84, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 8, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.subtle, opacity: disabled ? 0.4 : 1 }}
       >
          <Icon name={icon} size={24} color={colors.text} />
-         <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: '500', color: colors.text }}>
+         <Text numberOfLines={2} style={{ fontSize: 14, fontWeight: '500', textAlign: 'center', color: colors.text }}>
             {label}
          </Text>
       </Pressable>
