@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { BotPicture, botMood, moodWord } from './bot-picture';
 import { NeedRow } from './needs';
-import { chatState, clearedAt, doingLine, isCleared, tabTitle } from './places';
+import { AGENT_NAMES, chatState, clearedAt, DESK, doingLine, isCleared, tabTitle } from './places';
 import { needKey, type BotSummary, type HomeView, type NeedItem, type ResultItem } from './protocol';
 import { call, hostName, isOld, loadUsage, navigate, openPlace, reconnect, refresh, reload, setSettings, toast, useStore } from './store';
 import { Text, TextInput } from './text';
@@ -141,7 +141,9 @@ export function agentChats(hostId: string, view: HomeView, said: Map<string, { t
       for (const tab of tree.tabs) {
          if (tab.kind !== 'chat' || !tab.chatId) continue;
          const last = said.get(tab.chatId);
-         add({ worktreeId: tree.id, chatId: tab.chatId, title: tabTitle(tab) ?? (tree.branch || tree.name), state: chatState(tab.status, last), at: tree.at, agent: tab.agent, source: tabTitle(tab) ? tree.branch || tree.name : tree.repo });
+         // The shared desk has no branch to name a chat by, so its agent does. VI: Bàn chung không có nhánh để đặt tên chat, nên dùng tên agent.
+         const place = tree.id === DESK ? AGENT_NAMES[tab.agent ?? ''] || t('Chat') : tree.branch || tree.name;
+         add({ worktreeId: tree.id, chatId: tab.chatId, title: tabTitle(tab) ?? place, state: chatState(tab.status, last), at: tree.at, agent: tab.agent, source: tabTitle(tab) ? tree.branch || tree.name : tree.repo });
       }
    }
    return [...found.values()];

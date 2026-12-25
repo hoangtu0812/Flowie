@@ -497,13 +497,15 @@ export async function newTab(
       prompt,
       groupId,
       command: given,
-   }: { agent?: AgentId; prompt?: string; groupId?: string; command?: string } = {}
+      id = uid(),
+      ptyId,
+   }: { agent?: AgentId; prompt?: string; groupId?: string; command?: string; id?: string; ptyId?: string } = {}
 ) {
    const group = groupId ?? get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
    // A given command, such as a chat's fork, is typed as it is. VI: Lệnh được đưa sẵn, như fork của chat, gõ nguyên văn.
    const command = given ?? (agent ? await api.agents.startupCommand(agent, prompt) : undefined);
    const tab: Tab = {
-      id: uid(),
+      id,
       groupId: group,
       worktreeId,
       contentType: 'terminal',
@@ -526,6 +528,8 @@ export async function newTab(
             tabOrder: [...current.tabOrder, tab.id],
          }),
          activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: group },
+         // Set with the tab, so its pane joins this shell instead of starting another. VI: Đặt cùng tab, để pane nối vào shell này thay vì mở shell khác.
+         ptyIdByTabId: ptyId ? { ...state.ptyIdByTabId, [tab.id]: ptyId } : state.ptyIdByTabId,
          pendingStartupByTabId: command
             ? { ...state.pendingStartupByTabId, [tab.id]: { command, launchAgent: agent } }
             : state.pendingStartupByTabId,
@@ -1031,11 +1035,18 @@ export async function showWorkerChat(chat: { worktreeId: string; chatId: string;
    if (tab) activateTab(tab.worktreeId, tab.groupId, tab.id);
 }
 
-// A settled worker's chat tab closes with it. VI: Tab chat của worker đã xong đóng cùng nó.
-export function closeWorkerTab(chatId: string) {
+// A terminal started for a paired phone: the shell already runs, so the window only adds its tab. VI: Terminal mở cho
+// VI: điện thoại đã ghép đôi: shell đã chạy, cửa sổ chỉ thêm tab cho nó.
+export async function openStartedTerminal({ worktreeId, tabId, ptyId }: { worktreeId: string; tabId: string; ptyId: string }) {
+   await refresh();
+   await newTab(worktreeId, { id: tabId, ptyId });
+}
+
+// Closes the tab of an ended worker's chat, or the tab a phone closed. VI: Đóng tab chat của worker đã kết thúc, hoặc tab điện thoại đã đóng.
+export function closeWorkerTab(chatId?: string, tabId?: string) {
    const tab = Object.values(get().tabsByWorktree)
       .flat()
-      .find((one) => one.chatId === chatId);
+      .find((one) => (tabId ? one.id === tabId : !!chatId && one.chatId === chatId));
    if (tab) closeTab(tab, false);
 }
 

@@ -1,75 +1,32 @@
 // A terminal of the computer on the phone, after Orca's terminal webview: xterm draws what the terminal
 // printed with its colours and cursor (the recent output first, then live data), and the person types
 // through a key row (Ctrl and Alt held for the next key, Esc, Tab, arrows, paste, copy, letter size) and a command box. The phone never resizes the
-// computer's terminal: the desktop stays as it is, and the phone fits its view to its own width.
+// computer's terminal: the desktop stays as it is, and the phone fits its view to its own width. What a finger does on
+// the text (select, tap a link, find, pinch) is in terminal-page.ts; the menus and sheets for it are here (DTD-2079).
 // VI: Terminal của máy tính trên điện thoại, theo webview terminal của Orca: xterm vẽ những gì terminal đã in với
 // VI: màu và con trỏ (output gần đây trước, rồi dữ liệu trực tiếp), và người dùng gõ qua hàng phím (Ctrl và Alt giữ cho
 // VI: phím kế tiếp, Esc, Tab, mũi tên, dán, chép, cỡ chữ) và ô lệnh. Điện thoại không bao giờ đổi cỡ terminal của máy tính: desktop giữ nguyên, điện
-// VI: thoại tự vừa theo bề rộng của nó.
+// VI: thoại tự vừa theo bề rộng của nó. Những gì ngón tay làm trên chữ (chọn, chạm link, tìm, chụm) nằm ở
+// VI: terminal-page.ts; menu và bảng của chúng nằm ở đây (DTD-2079).
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, PixelRatio, Pressable, ScrollView, View } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
+import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { press, typedChar, type Held } from './keys';
-import { call, listen, resynced, setSettings, toast, useStore, watch } from './store';
+import { openLink } from './links';
+import { isLocalAddress, TERM_LINK } from './places';
+import { call, clearCommands, hostName, listen, rememberCommand, resynced, setSettings, toast, useStore, watch } from './store';
 import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
+import { page, type Look } from './terminal-page';
 import { Text, TextInput } from './text';
 import { MONO, useColors } from './theme';
-import { Button } from './ui';
+import { ago, Button, Icon, IconButton, Sheet } from './ui';
 import { t, w } from './words';
 
-// The page is made once and then told what changes, as a new page would start empty. The font is loaded before xterm
-// measures a letter with it.
-// VI: Trang chỉ được tạo một lần rồi được báo những gì thay đổi, vì trang mới sẽ trống. Font được nạp trước khi xterm đo chữ
-// VI: bằng font đó.
-type Look = { background: string; foreground: string; fontSize: number };
-const page = ({ background, foreground, fontSize }: Look) => `<!doctype html><html><head>
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<style>${XTERM_STYLE}
-html,body{margin:0;height:100%;background:${background};overflow:hidden}
-#t{position:absolute;inset:6px}
-</style><script>${XTERM_SCRIPT}</script></head><body><div id="t"></div><script>
-const say = (message) => window.ReactNativeWebView.postMessage(JSON.stringify(message));
-const theme = (background, foreground) => ({ background, foreground, cursor: foreground, cursorAccent: background });
-const term = new Terminal({ fontSize: ${fontSize}, lineHeight: 1.15, fontFamily: "'${MONO}', monospace", cursorBlink: true, scrollback: 5000,
-  minimumContrastRatio: 4.5, theme: theme('${background}', '${foreground}'), convertEol: false });
-// Fits the view to the phone's width from one character's size. VI: Vừa khung theo bề rộng điện thoại từ cỡ một ký tự.
-function fit() {
-  const box = document.getElementById('t');
-  const cell = term._core && term._core._renderService && term._core._renderService.dimensions.css.cell;
-  const width = cell && cell.width ? cell.width : 6.6, height = cell && cell.height ? cell.height : 13;
-  term.resize(Math.max(20, Math.floor(box.clientWidth / width)), Math.max(5, Math.floor(box.clientHeight / height)));
-}
-let app = false;
-window.write = (data) => term.write(data, () => {
-  if (term.modes.applicationCursorKeysMode !== app) say({ type: 'cursor', app: (app = !app) });
-});
-window.paste = (text) => term.paste(text);
-window.look = (background, foreground, fontSize) => {
-  document.documentElement.style.background = document.body.style.background = background;
-  term.options.theme = theme(background, foreground);
-  term.options.fontSize = fontSize;
-  setTimeout(fit, 50);
-};
-// What is on the screen now, a wrapped line as the one line it is. VI: Những gì đang hiện trên màn, dòng bị ngắt được nối lại.
-window.screenText = () => {
-  const { active } = term.buffer, lines = [];
-  for (let at = active.viewportY; at < active.viewportY + term.rows; at += 1) {
-    const line = active.getLine(at);
-    if (!line) continue;
-    if (line.isWrapped && lines.length) lines[lines.length - 1] += line.translateToString(true);
-    else lines.push(line.translateToString(true));
-  }
-  say({ type: 'screen', data: lines.join('\\n').trimEnd() });
-};
-const start = () => {
-  term.open(document.getElementById('t'));
-  window.addEventListener('resize', fit); setTimeout(fit, 50);
-  term.onData((data) => say({ type: 'input', data }));
-  say({ type: 'ready' });
-};
-Promise.all([400, 700].map((weight) => document.fonts.load(weight + " 12px '${MONO}'"))).then(start, start);
-</script></body></html>`;
+const ENGINE = { script: XTERM_SCRIPT, style: XTERM_STYLE, font: MONO, links: TERM_LINK.source };
+// Longer than this is a paste, not a command worth keeping. VI: Dài hơn mức này là đoạn dán, không phải lệnh đáng nhớ.
+const LONGEST_COMMAND = 500;
 
 // The webview's class types predate React 19's; used through a plain component type.
 // VI: Kiểu class của webview có trước React 19; dùng qua một kiểu component thường.
@@ -94,7 +51,7 @@ const KEYS: [label: string, key: string, name: string, held?: Held][] = [
 ];
 const SIZES = [8, 22] as const;
 
-function Key({ label, name, on, disabled, onPress }: { label: string; name: string; on?: boolean; disabled?: boolean; onPress: () => void }) {
+function Key({ label, icon, name, on, disabled, onPress }: { label?: string; icon?: 'History'; name: string; on?: boolean; disabled?: boolean; onPress: () => void }) {
    const { colors } = useColors();
    return (
       <Pressable
@@ -114,12 +71,16 @@ function Key({ label, name, on, disabled, onPress }: { label: string; name: stri
             opacity: disabled ? 0.5 : 1,
          })}
       >
-         <Text style={{ fontFamily: MONO, fontSize: 14, color: on ? colors.onPrimary : colors.text }}>{label}</Text>
+         {icon ? <Icon name={icon} size={18} color={colors.text} /> : <Text style={{ fontFamily: MONO, fontSize: 14, color: on ? colors.onPrimary : colors.text }}>{label}</Text>}
       </Pressable>
    );
 }
 
-export function Terminal({ hostId, ptyId }: { hostId: string; ptyId: string }) {
+type Selection = { top: number; bottom: number };
+
+// `worktreeId` is where a tapped file path is read from; the shared desk has none. VI: `worktreeId` là nơi đọc đường dẫn
+// VI: file được chạm; Bàn chung không có.
+export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { hostId: string; ptyId: string; worktreeId?: string; finding: boolean; closeFind: () => void }) {
    const { colors } = useColors();
    const size = useStore((state) => state.settings.terminalSize);
    const view = useRef<WebViewHandle>(null);
@@ -130,11 +91,28 @@ export function Terminal({ hostId, ptyId }: { hostId: string; ptyId: string }) {
    // the rows xterm measured, and cut them.
    // VI: Cỡ chữ hệ thống đi vào cỡ chữ của xterm: zoom của webview chỉ phóng chữ mà không phóng hàng xterm đã đo, nên
    // VI: chữ bị cắt.
-   const look: Look = { background: colors.terminal, foreground: colors.terminalText, fontSize: Math.round(size * PixelRatio.getFontScale()) };
-   const [html] = useState(() => page(look));
+   const look: Look = { background: colors.terminal, foreground: colors.terminalText, fontSize: Math.round(size * PixelRatio.getFontScale()), link: colors.link };
+   const [html] = useState(() => page(ENGINE, look));
    const run = (script: string) => ready.current && view.current?.injectJavaScript(`${script};true;`);
-   const restyle = () => run(`window.look(${JSON.stringify(look.background)},${JSON.stringify(look.foreground)},${look.fontSize})`);
-   useEffect(() => void restyle(), [look.background, look.foreground, look.fontSize]);
+   const restyle = () => run(`window.look(${[look.background, look.foreground, look.fontSize, look.link].map((value) => JSON.stringify(value)).join()})`);
+   useEffect(() => void restyle(), [look.background, look.foreground, look.fontSize, look.link]);
+   const [selection, setSelection] = useState<Selection>();
+   const [link, setLink] = useState<string>();
+   const [file, setFile] = useState<OpenFile>();
+   const [query, setQuery] = useState('');
+   const [found, setFound] = useState({ at: 0, total: 0 });
+   const [history, setHistory] = useState(false);
+   const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
+   const commands = useStore((state) => state.settings.commands);
+   const sent = commands.filter((one) => one.hostId === hostId);
+   const search = (words: string) => {
+      setQuery(words);
+      run(`window.find(${JSON.stringify(words)})`);
+   };
+   useEffect(() => {
+      if (!finding) search('');
+   }, [finding]);
+   const copy = (words: string) => void Clipboard.setStringAsync(words).then(() => toast(t('Copied')));
    const online = useStore((state) => state.status[hostId] === 'online');
    const [alive, setAlive] = useState(true);
    const [problem, setProblem] = useState('');
@@ -195,8 +173,16 @@ export function Terminal({ hostId, ptyId }: { hostId: string; ptyId: string }) {
       tap(char);
       setText(text);
    };
+   // A command sent from the phone is kept here only once the terminal has shown it back, so a password never is.
+   // VI: Lệnh gửi từ điện thoại chỉ được giữ ở đây khi terminal đã hiện lại nó, nên mật khẩu không bao giờ bị lưu.
+   const send = (command: string) => {
+      run('window.mark()');
+      type(`${command}\r`);
+      const words = command.trim();
+      if (words && words.length <= LONGEST_COMMAND) setTimeout(() => run(`window.echoed(${JSON.stringify(words)})`), 1500);
+   };
    const submit = () => {
-      type(`${text}\r`);
+      send(text);
       setText('');
    };
    // One line goes into the box, to be read before Enter; several could run line by line, so the person is asked first.
@@ -216,77 +202,213 @@ export function Terminal({ hostId, ptyId }: { hostId: string; ptyId: string }) {
    const open = alive && online;
    return (
       <View style={{ flex: 1 }}>
-         <WebView
-            ref={view}
-            originWhitelist={['*']}
-            source={{ html }}
-            textZoom={100}
-            style={{ flex: 1, backgroundColor: colors.terminal }}
-            onMessage={(event: WebViewMessageEvent) => {
-               const message = JSON.parse(event.nativeEvent.data) as { type: string; data?: string; app?: boolean };
-               if (message.type === 'ready') {
-                  ready.current = true;
-                  restyle();
-                  for (const data of waiting.current.splice(0)) show(data);
-               }
-               if (message.type === 'input' && message.data) type(message.data);
-               if (message.type === 'cursor') setApp(!!message.app);
-               if (message.type === 'screen') {
-                  if (!message.data) return toast(t('Nothing on the screen to copy.'));
-                  void Clipboard.setStringAsync(message.data).then(() => toast(t('Screen copied')));
-               }
-            }}
-         />
-         <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            style={{ flexGrow: 0, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}
-            contentContainerStyle={{ gap: 6, padding: 8 }}
-         >
-            {(['ctrl', 'alt'] as const).map((key) => (
-               <Key key={key} label={key} name={key === 'ctrl' ? 'Ctrl' : 'Alt'} on={held[key]} disabled={!open} onPress={() => setHeld({ ...held, [key]: !held[key] })} />
-            ))}
-            {KEYS.map(([label, key, name, more]) => (
-               <Key key={label} label={label} name={name} disabled={!open} onPress={() => tap(key, more)} />
-            ))}
-            <Key label="paste" name={w('Paste')} disabled={!open} onPress={() => void paste()} />
-            <Key label="copy" name={w('Copy the screen')} onPress={() => run('window.screenText()')} />
-            <Key label="A−" name={w('Smaller letters')} disabled={size <= SIZES[0]} onPress={() => resize(-1)} />
-            <Key label="A+" name={w('Larger letters')} disabled={size >= SIZES[1]} onPress={() => resize(1)} />
-         </ScrollView>
-         <View
-            style={{
-               flexDirection: 'row',
-               gap: 8,
-               paddingHorizontal: 8,
-               paddingBottom: 8,
-               backgroundColor: colors.card,
-            }}
-         >
-            <TextInput
-               accessibilityLabel={t('Command')}
-               value={text}
-               onChangeText={change}
-               editable={open}
-               autoCapitalize="none"
-               autoCorrect={false}
-               placeholder={alive ? (held.ctrl || held.alt ? t('Type one letter') : t('Type a command')) : t('Session ended')}
-               placeholderTextColor={colors.muted}
-               onSubmitEditing={submit}
-               style={{
-                  flex: 1,
-                  fontFamily: MONO,
-                  fontSize: 15,
-                  borderRadius: 8,
-                  paddingHorizontal: 10,
-                  color: colors.text,
-                  minHeight: 44,
-                  backgroundColor: colors.subtle,
+         <View style={{ flex: 1 }}>
+            <WebView
+               ref={view}
+               originWhitelist={['*']}
+               source={{ html }}
+               textZoom={100}
+               style={{ flex: 1, backgroundColor: colors.terminal }}
+               onMessage={(event: WebViewMessageEvent) => {
+                  const message = JSON.parse(event.nativeEvent.data) as { type: string; data?: string; app?: boolean; by?: number; on?: boolean; at?: number; total?: number } & Partial<Selection>;
+                  if (message.type === 'ready') {
+                     ready.current = true;
+                     restyle();
+                     for (const data of waiting.current.splice(0)) show(data);
+                  }
+                  if (message.type === 'input' && message.data) type(message.data);
+                  if (message.type === 'cursor') setApp(!!message.app);
+                  if (message.type === 'selection') setSelection(message.on ? { top: message.top!, bottom: message.bottom! } : undefined);
+                  if (message.type === 'link') setLink(message.data);
+                  if (message.type === 'found') setFound({ at: message.at!, total: message.total! });
+                  if (message.type === 'size') resize(message.by!);
+                  if (message.type === 'echoed') void rememberCommand(hostId, message.data!);
+                  if (message.type === 'copy' && message.data) copy(message.data);
+                  if (message.type === 'screen') {
+                     if (!message.data) return toast(t('Nothing on the screen to copy.'));
+                     void Clipboard.setStringAsync(message.data).then(() => toast(t('Screen copied')));
+                  }
                }}
             />
-            <Button variant="primary" label={t('Enter')} disabled={!open} onPress={submit} />
+            {selection && (
+               // Above the selection, or below it when that is at the top. VI: Trên chỗ chọn, hoặc dưới khi chỗ chọn ở sát đỉnh.
+               <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: selection.top > 56 ? selection.top - 52 : Math.max(0, selection.bottom) + 24, alignItems: 'center' }}>
+                  <View style={{ flexDirection: 'row', borderRadius: 12, overflow: 'hidden', backgroundColor: colors.primary, elevation: 6 }}>
+                     {[
+                        [t('Copy'), 'window.copySelection()'],
+                        [t('Select line'), 'window.selectLine()'],
+                        [t('Select all'), 'window.selectAll()'],
+                     ].map(([name, script]) => (
+                        <Pressable key={script} accessibilityRole="button" onPress={() => run(script)} style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
+                           <Text style={{ color: colors.onPrimary, fontSize: 15, fontWeight: '500' }}>{name}</Text>
+                        </Pressable>
+                     ))}
+                  </View>
+               </View>
+            )}
          </View>
+         {finding ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, padding: 8, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+               <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 8, paddingHorizontal: 10, backgroundColor: colors.subtle }}>
+                  <TextInput
+                     autoFocus
+                     accessibilityLabel={t('Find in output')}
+                     value={query}
+                     onChangeText={search}
+                     onSubmitEditing={() => run('window.step(-1)')}
+                     autoCapitalize="none"
+                     autoCorrect={false}
+                     placeholder={t('Find in output')}
+                     placeholderTextColor={colors.muted}
+                     style={{ flex: 1, minHeight: 44, fontFamily: MONO, fontSize: 15, color: colors.text }}
+                  />
+                  {!!query && <Text style={{ color: colors.muted, fontSize: 13 }}>{`${found.at}/${found.total}`}</Text>}
+               </View>
+               <IconButton name="ChevronUp" label={t('Previous match')} disabled={!found.total} onPress={() => run('window.step(-1)')} />
+               <IconButton name="ChevronDown" label={t('Next match')} disabled={!found.total} onPress={() => run('window.step(1)')} />
+               <Button variant="primary" label={t('Done')} onPress={closeFind} />
+            </View>
+         ) : (
+            <>
+            <ScrollView
+               horizontal
+               showsHorizontalScrollIndicator={false}
+               keyboardShouldPersistTaps="handled"
+               style={{ flexGrow: 0, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}
+               contentContainerStyle={{ gap: 6, padding: 8 }}
+            >
+               <Key icon="History" name={w('Commands sent')} onPress={() => setHistory(true)} />
+               {(['ctrl', 'alt'] as const).map((key) => (
+                  <Key key={key} label={key} name={key === 'ctrl' ? 'Ctrl' : 'Alt'} on={held[key]} disabled={!open} onPress={() => setHeld({ ...held, [key]: !held[key] })} />
+               ))}
+               {KEYS.map(([label, key, name, more]) => (
+                  <Key key={label} label={label} name={name} disabled={!open} onPress={() => tap(key, more)} />
+               ))}
+               <Key label="paste" name={w('Paste')} disabled={!open} onPress={() => void paste()} />
+               <Key label="copy" name={w('Copy the screen')} onPress={() => run('window.screenText()')} />
+               <Key label="A−" name={w('Smaller letters')} disabled={size <= SIZES[0]} onPress={() => resize(-1)} />
+               <Key label="A+" name={w('Larger letters')} disabled={size >= SIZES[1]} onPress={() => resize(1)} />
+            </ScrollView>
+            <View
+               style={{
+                  flexDirection: 'row',
+                  gap: 8,
+                  paddingHorizontal: 8,
+                  paddingBottom: 8,
+                  backgroundColor: colors.card,
+               }}
+            >
+               <TextInput
+                  accessibilityLabel={t('Command')}
+                  value={text}
+                  onChangeText={change}
+                  editable={open}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholder={alive ? (held.ctrl || held.alt ? t('Type one letter') : t('Type a command')) : t('Session ended')}
+                  placeholderTextColor={colors.muted}
+                  onSubmitEditing={submit}
+                  style={{
+                     flex: 1,
+                     fontFamily: MONO,
+                     fontSize: 15,
+                     borderRadius: 8,
+                     paddingHorizontal: 10,
+                     color: colors.text,
+                     minHeight: 44,
+                     backgroundColor: colors.subtle,
+                  }}
+               />
+               <Button variant="primary" label={t('Enter')} disabled={!open} onPress={submit} />
+            </View>
+            </>
+         )}
+         <Sheet title={t('Commands sent')} open={history} close={() => setHistory(false)}>
+            {sent.map((one) => (
+               <View key={one.text} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52, paddingHorizontal: 16 }}>
+                  <View style={{ flex: 1 }}>
+                     <Text numberOfLines={2} style={{ fontFamily: MONO, fontSize: 14, color: colors.text }}>
+                        {one.text}
+                     </Text>
+                     <Text style={{ fontSize: 13, color: colors.muted }}>{ago(one.at)}</Text>
+                  </View>
+                  <Button
+                     small
+                     variant="secondary"
+                     label={t('Insert')}
+                     onPress={() => {
+                        setHistory(false);
+                        setText(one.text);
+                        closeFind();
+                     }}
+                  />
+                  <Button
+                     small
+                     variant="secondary"
+                     label={t('Run')}
+                     disabled={!open}
+                     onPress={() => {
+                        setHistory(false);
+                        send(one.text);
+                     }}
+                  />
+               </View>
+            ))}
+            {sent.length ? (
+               <Button variant="ghost" label={t('Clear history')} onPress={() => void clearCommands(hostId)} />
+            ) : (
+               <Text style={{ color: colors.muted, paddingHorizontal: 16, paddingVertical: 8 }}>{t('Commands you send from the box below are listed here.')}</Text>
+            )}
+         </Sheet>
+         <Sheet title={!link ? '' : !/^https?:/i.test(link) ? link : isLocalAddress(link) ? t('Address on the computer') : t('Open this link?')} open={!!link} close={() => setLink(undefined)}>
+            {!!link && (
+               <View style={{ gap: 10, paddingHorizontal: 16 }}>
+                  {/^https?:/i.test(link) ? (
+                     <>
+                        {/* The whole address, as the terminal's output is not to be trusted. VI: Cả địa chỉ, vì output của terminal không đáng tin. */}
+                        <Text selectable style={{ fontFamily: MONO, fontSize: 14, lineHeight: 20, color: colors.text }}>
+                           {link}
+                        </Text>
+                        {isLocalAddress(link) ? (
+                           <Text style={{ color: colors.muted, fontSize: 14 }}>{t('Only opens on {0}', hostName(host))}</Text>
+                        ) : (
+                           <Button
+                              wide
+                              variant="primary"
+                              label={t('Open on this phone')}
+                              onPress={() => {
+                                 setLink(undefined);
+                                 openLink(link);
+                              }}
+                           />
+                        )}
+                     </>
+                  ) : (
+                     !!worktreeId && (
+                        <Button
+                           wide
+                           variant="primary"
+                           label={t('View file')}
+                           onPress={() => {
+                              setLink(undefined);
+                              openFile(hostId, worktreeId, link.replace(/(:\d+)+$/, ''), setFile);
+                           }}
+                        />
+                     )
+                  )}
+                  <Button
+                     wide
+                     variant="secondary"
+                     label={/^https?:/i.test(link) ? t('Copy') : t('Copy path')}
+                     onPress={() => {
+                        setLink(undefined);
+                        copy(link);
+                     }}
+                  />
+               </View>
+            )}
+         </Sheet>
+         <FileSheet file={file} close={() => setFile(undefined)} />
          {(!!problem || !alive) && (
             <Text
                style={{ color: problem ? colors.error : colors.muted, textAlign: 'center', padding: 8, backgroundColor: colors.card }}
