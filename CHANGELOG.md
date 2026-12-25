@@ -64,8 +64,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop 0.40.0: trong danh sách, các worktree con chưa mở gì gộp thành một dòng, và worktree không ở nhánh nào thì hiện commit của nó.
 - Flowie Desktop 0.40.0: tiles are the one layout; the Workspace layout and the switch between the two are gone. Whoever used Workspace finds every open tab as a tile in the place of its tab group, or on the shelf when they do not all fit (six tiles at most), and what runs in them goes on. (DTD-2110) (#608)
   VI: Flowie Desktop 0.40.0: các ô là bố cục duy nhất; không còn bố cục Workspace và nút chuyển giữa hai bố cục. Ai đang dùng Workspace sẽ thấy mọi tab đang mở thành ô ở đúng vị trí nhóm tab cũ, hoặc nằm trong khay khi không đủ chỗ cho tất cả (nhiều nhất sáu ô), và thứ đang chạy trong đó vẫn chạy tiếp.
-- Flowie Desktop 0.40.0: the desktop tests now go through the tiles and the list on the left, the frame everyone gets, instead of the old Workspace frame. (DTD-2110) (#608)
-  VI: Flowie Desktop 0.40.0: test của bản desktop giờ đi qua các ô và danh sách bên trái, khung mà mọi người đều dùng, thay cho khung Workspace cũ.
+- Flowie Desktop 0.40.0: the desktop tests now go through the tiles and the list on the left, the frame everyone gets, instead of the old Workspace frame, and need no agent installed. (DTD-2110) (#608)
+  VI: Flowie Desktop 0.40.0: test của bản desktop giờ đi qua các ô và danh sách bên trái, khung mà mọi người đều dùng, thay cho khung Workspace cũ, và không cần máy cài agent nào.
 - The desktop tests on macOS now run their terminals in zsh, the shell a Mac comes with, instead of the CI account's bash. (DTD-2080) (#599)
   VI: Test của app desktop trên macOS nay chạy terminal bằng zsh, shell có sẵn của máy Mac, thay cho bash của tài khoản CI.
 - Flowie Desktop 0.37.4: the Git tab is easier to read in a narrow tile. The graph is only as wide as the commits in view need, a branch and its copy on the remote share one label with a globe, and merges are small dots. (DTD-2073) (#597)

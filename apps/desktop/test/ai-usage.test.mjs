@@ -276,7 +276,11 @@ test('the bar shows the most used agent and how many more; in a narrower window 
    for (const width of [800, 460]) {
       await size(width, 640);
       await bar.locator('[data-usage]').waitFor({ state: 'detached' });
-      if (width === 460) await pane.keyboard.press('ControlOrMeta+b');
+      if (width === 460) {
+         // Pressed once the window is narrow and has put the list away: earlier, the key would close it. VI: Chỉ bấm khi cửa sổ đã hẹp và đã cất danh sách: sớm hơn thì phím sẽ đóng nó.
+         await list.waitFor({ state: 'detached' });
+         await pane.keyboard.press('ControlOrMeta+b');
+      }
       await list.locator('[data-usage-agent="claude"]').getByText('42%', { exact: true }).waitFor();
       assert.equal(await list.locator('[data-usage-agent]').count(), 3);
       assert.ok((await list.locator('[data-usage]').boundingBox()).height < 24, 'the three and the refresh button are on one line');

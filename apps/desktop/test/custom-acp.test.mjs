@@ -177,7 +177,8 @@ test('a removed agent leaves the menus, and its chat says why it cannot go on', 
    await until('no agent', async () => !(await customs()).length);
    await back();
    await openMenu(pane, 'agent');
-   await pane.getByRole('option', { name: 'New Claude Code agent' }).waitFor();
+   // Always there, whatever agents this computer has. VI: Luôn có, dù máy cài agent nào.
+   await pane.getByRole('option', { name: 'Browser' }).first().waitFor();
    assert.equal(await pane.getByText('New My Agent agent').count(), 0);
    await pane.keyboard.press('Escape');
    // The agent that runs goes on; a chat opened anew needs the command. VI: Agent đang chạy thì chạy tiếp; chat mở lại mới cần lệnh.
