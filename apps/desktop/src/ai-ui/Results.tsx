@@ -66,7 +66,7 @@ export function Results({ tab, screen, commands }: { tab: Tab; screen: Terminal;
             <div key={command.at.id} data-result={read.kind} className="pointer-events-auto absolute inset-x-0 cursor-default bg-background font-sans text-[13px] select-text" onMouseUp={() => getSelection()?.isCollapsed && screen.focus()} style={{ top: (top - y) * cell, height: rows * cell }}>
                {/* Its text that stays in sight steps back. VI: Phần chữ của nó còn thấy thì lùi về sau. */}
                {above > 0 && <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-full bg-background/55" style={{ height: above * cell }} />}
-               <div className="border-l-2 border-foreground/12 pl-3" style={{ lineHeight: `${line}px` }}>
+               <div className="max-h-full overflow-hidden border-l-2 border-foreground/12 pl-3" style={{ lineHeight: `${line}px` }}>
                   <div className="flex items-center gap-2.5 whitespace-nowrap" style={{ height: line }}>
                      <span className="min-w-0 flex-1 truncate" title={read.sums.map(([words]) => say(words)).join(' · ')}>
                         {read.sums.map(([words, tone], index) => <span key={index} className={cn('mr-2.5', tone ? TONES[tone] : 'font-medium', index < 2 && 'font-medium')}>{say(words)}</span>)}

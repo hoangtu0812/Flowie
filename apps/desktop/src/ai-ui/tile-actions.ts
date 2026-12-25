@@ -128,7 +128,7 @@ export function listenToTiles() {
    useApp.subscribe(follow);
    useApp.subscribe((state, before) => {
       if (state.tiles !== before.tiles || state.columns !== before.columns || state.corner !== before.corner) saveLayout(useApp.getState());
-      stopTogether(state);
+      stopTogether(state, before);
       // Closed, and not only on its way to another desk. VI: Đã đóng, chứ không phải đang được dời sang bàn khác.
       if (state.loaded && state.corner && state.tabsByWorktree !== before.tabsByWorktree && !Object.values(state.tabsByWorktree).flat().some(({ id }) => id === state.corner!.id)) useApp.setState({ corner: undefined });
    });
@@ -196,11 +196,12 @@ export const getsTyped = (id: string) =>
    useApp.setState(({ together }) => (together ? { together: { ...together, ids: together.ids.includes(id) ? together.ids.filter((one) => one !== id) : [...together.ids, id] } } : {}));
 // Nothing is typed into a terminal out of sight: another desk or page, a zoomed tile or a narrow window ends it, and one put away stops getting it.
 // VI: Không gõ gì vào terminal đang khuất: sang bàn hay trang khác, phóng to một ô hay cửa sổ hẹp thì tắt, và terminal được cất đi thì thôi nhận.
-export function stopTogether(state = useApp.getState()) {
+// So does one where an agent was started by hand. VI: Terminal vừa được mở agent bằng tay cũng vậy.
+export function stopTogether(state = useApp.getState(), before = state) {
    const { together } = state;
    if (!together) return;
    if (together.place !== placeOf(state) || !canTogether(state)) return useApp.setState({ together: undefined });
-   const ids = together.ids.filter((id) => inSight(state, together.place, id));
+   const ids = together.ids.filter((id) => inSight(state, together.place, id) && (!state.agentStatus[`${id}:main`] || before.agentStatus[`${id}:main`]));
    if (ids.length < together.ids.length) useApp.setState({ together: { ...together, ids } });
 }
 

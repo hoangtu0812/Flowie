@@ -72,6 +72,7 @@ import { BOTS_DEFAULTS, isQuiet, runsBehind, type BotsSettings } from './ai/bot-
 import { BOT_TEMPLATES } from './ai/bot-templates';
 import type { ChatRecord } from './ai/types';
 import { writeWhole } from './ai/whole-file';
+import { recordCrash } from './crash-log';
 import { claim, clearSocket, daemonFile, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
 // Left with nothing running and nobody connected, the daemon waits this long before it ends.
@@ -161,6 +162,9 @@ export function runDaemon(home: string) {
 // VI: Daemon không khởi động được phải kết thúc: nếu không nó vẫn chiếm profile mà không nghe.
 function notStarted(cause: unknown) {
    console.error('[daemon] not started:', cause);
+   // An installed copy prints nowhere, so the reason goes to the profile's crashes.log too; the daemon's own data is a folder in it.
+   // VI: Bản đã cài không in ra đâu, nên lý do cũng vào crashes.log của profile; dữ liệu riêng của daemon là một thư mục trong đó.
+   recordCrash(dirname(app.getPath('userData')), 'sessions', app.getVersion(), { cause });
    app.exit(1);
 }
 

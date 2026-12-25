@@ -242,11 +242,11 @@ export function answerPane(
    handle('git:status', async (id) => {
       const { repo, worktree } = await worktreeOf(id);
       const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
-      return { ...(await sourceStatus(worktree.path, base)), undo: undoOf(worktree.path) };
+      return { ...(await sourceStatus(worktree.path, base)), undo: await undoOf(worktree.path) };
    });
    handle('git:diff', async (id, file, staged) => {
       const root = (await worktreeOf(id)).worktree.path;
-      return { ...(await openDiff(root, text(file, 2000), staged === true)), undo: undoOf(root) };
+      return { ...(await openDiff(root, text(file, 2000), staged === true)), undo: await undoOf(root) };
    });
    // Part of a file: rows of the diff the pane shows, checked against the diff as it is now (patch.ts).
    // VI: Một phần file: các dòng của diff pane đang hiện, đối chiếu với diff hiện tại (patch.ts).

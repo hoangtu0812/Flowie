@@ -4,7 +4,7 @@
 // VI: Phía app của daemon phiên (daemon.ts): tìm daemon đang chạy qua daemon.json, hoặc mở daemon mới, xưng
 // VI: danh bằng token, rồi gọi các method của daemon và chuyển sự kiện của nó tới pane. Với phần còn lại của
 // VI: app, terminal và chat trông như khi chúng còn chạy ở đây.
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { closeSync, openSync, readFileSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
@@ -42,6 +42,14 @@ const SILENT = Number(process.env.FLOWIE_DAEMON_SILENT_MS) || 30_000;
 // VI: Daemon mới được bao lâu để báo nơi nó nghe. Tiến trình còn chạy thì được gấp bốn: máy bận có thể cần lâu hơn, mà bỏ
 // VI: cuộc thì chat đã cần nó sẽ không mở được.
 const START = Number(process.env.FLOWIE_DAEMON_START_MS) || 15_000;
+// One whose process ended first is started again, this many starts in all, with a pause for what stopped it to pass. That is
+// safe: only one daemon gets the profile (`claim`), and an ended one holds nothing.
+// VI: Daemon có tiến trình kết thúc trước đó thì được mở lại, tổng cộng chừng này lần, có nghỉ một chút để nguyên nhân qua đi.
+// VI: Việc này an toàn: chỉ một daemon giữ được profile (`claim`), và daemon đã kết thúc không giữ gì.
+const STARTS = 3;
+const START_AGAIN = 1000;
+// Windows' own codes are known by their hexadecimal form, as 0xC0000142. VI: Mã của Windows được biết theo dạng thập lục phân, như 0xC0000142.
+const codeOf = ({ exitCode, signalCode }: ChildProcess) => signalCode ?? (Number(exitCode) > 0xffff ? `0x${exitCode!.toString(16).toUpperCase()}` : String(exitCode));
 
 function readFile(): DaemonFile | undefined {
    try {
@@ -79,6 +87,8 @@ function startDaemon(key: string) {
       env: { ...process.env, FLOWIE_DAEMON_KEY: key },
    });
    started.unref();
+   // A process that could not be made at all has an exit code below zero, which `find` reads. VI: Tiến trình không tạo được thì có exit code âm, `find` đọc nó.
+   started.on('error', (cause) => console.error('[daemon-link] not started:', cause));
    // The daemon has its own copy of the file now. VI: Daemon đã có bản của riêng nó.
    if (typeof output === 'number') closeSync(output);
    return started;
@@ -353,20 +363,39 @@ export class Daemon {
             `The old session daemon (process ${holder}) still runs but does not answer. Wait a moment and try again; if it stays so, end that process or restart the computer.`
          );
       }
-      const started = this.start();
+      let started = this.start();
+      let starts = 1;
       const since = Date.now();
-      const alive = () => started.exitCode === null && started.signalCode === null;
-      while (Date.now() - since < (alive() ? 4 * START : START)) {
+      while (Date.now() - since < 4 * START) {
          await new Promise((resolve) => setTimeout(resolve, 100));
+         // Read before the file, so a daemon that wrote it and then ended is still tried. VI: Đọc trước file, để daemon đã ghi file rồi mới kết thúc vẫn được thử.
+         const ended = started.exitCode !== null || started.signalCode !== null;
          const file = readFile();
-         if (!file || file.pid === before?.pid) continue;
-         const found = await this.tryLink(file);
+         const found = file && file.pid !== before?.pid && (await this.tryLink(file));
          if (found) {
             this.state = found.state;
             return;
          }
+         if (!ended) continue;
+         const code = codeOf(started);
+         console.error(`[daemon-link] the daemon ended before it answered, code ${code}, start ${starts} of ${STARTS}`);
+         recordCrash(home(), 'sessions', app.getVersion(), { gone: `ended before it answered, code ${code}` });
+         if (starts === STARTS) {
+            throw new Problem(
+               `Không mở được daemon phiên. Tiến trình của nó tự kết thúc ${STARTS} lần (mã ${code}).`,
+               `The session daemon did not start. Its process ended by itself ${STARTS} times (code ${code}).`
+            );
+         }
+         await new Promise((resolve) => setTimeout(resolve, START_AGAIN));
+         if (this.stopped) throw new Problem('Daemon phiên đã dừng.', 'The session daemon was stopped.');
+         // With the same key, which may be sealed already. VI: Dùng lại khoá cũ, có thể đã được niêm.
+         started = startDaemon(this.key!);
+         starts += 1;
       }
-      throw new Problem('Không mở được daemon phiên.', 'The session daemon did not start.');
+      throw new Problem(
+         `Không mở được daemon phiên. Tiến trình của nó còn chạy nhưng chưa trả lời sau ${(4 * START) / 1000} giây.`,
+         `The session daemon did not start. Its process runs but has not answered after ${(4 * START) / 1000} seconds.`
+      );
    }
 
    // Links once, and again after the daemon went away, but never after "Stop all and quit" (`quit`): a call the

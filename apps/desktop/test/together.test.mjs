@@ -77,16 +77,47 @@ test('what is typed in one goes to the marked ones, and only to them', async () 
 
 test('several lines are asked about before they reach a shell that would run each one', { skip: !WINDOWS && 'its shells hold a paste until Enter' }, async () => {
    await tile(0).locator('.xterm-screen').click({ position: { x: 20, y: 80 } });
-   await pane.evaluate(() => {
-      const data = new DataTransfer();
-      data.setData('text/plain', 'echo first-line\necho second-line');
-      document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-   });
-   await pane.getByText('Paste 2 lines into 2 terminals?').waitFor();
+   // By the key: PowerShell would read the clipboard by itself, in each terminal and unasked. VI: Bằng phím: PowerShell sẽ tự đọc clipboard, ở từng terminal và không hỏi.
+   await work.app.evaluate(({ clipboard }) => clipboard.writeText('echo first-line\necho second-line'));
+   await pane.keyboard.press('Control+V');
+   const question = pane.getByRole('dialog').filter({ hasText: 'Paste 2 lines into 2 terminals?' });
+   await question.waitFor();
    assert.equal(await has('first-line'), '000');
-   await pane.getByRole('button', { name: 'Paste', exact: true }).click();
+   // The question has the keys, whole window and all: nothing typed now reaches a shell. VI: Câu hỏi giữ bàn phím và nằm trên cả cửa sổ: chữ gõ lúc này không tới shell nào.
+   const focused = () => question.evaluate((box) => (box.contains(document.activeElement) ? document.activeElement.textContent : ''));
+   assert.equal(await focused(), 'Cancel');
+   assert.equal(await question.evaluate((box) => !box.closest('[data-tile]')), true);
+   await pane.keyboard.type('qq');
+   await pane.keyboard.press('Tab');
+   assert.equal(await focused(), 'Paste');
+   await pane.keyboard.press('Tab');
+   assert.equal(await question.getByRole('checkbox').evaluate((box) => box === document.activeElement), true);
+   await tile(1).locator('.xterm-helper-textarea').evaluate((box) => box.focus());
+   assert.equal(await question.evaluate((box) => box.contains(document.activeElement)), true);
+   await pane.keyboard.press('Escape');
+   await question.waitFor({ state: 'detached' });
+   assert.equal(await has('qq'), '000');
+   assert.equal(await tile(0).evaluate((box) => box.contains(document.activeElement)), true);
+   await pane.keyboard.press('Control+V');
+   await question.getByRole('button', { name: 'Paste', exact: true }).click();
    await until('in both', async () => (await has('second-line')) === '110');
    await pane.keyboard.press('Enter');
+});
+
+test('a password typed at a prompt of one terminal reaches no other, and words typed into several name no tab', async () => {
+   const names = () => pane.locator('[data-tab-row]').allInnerTexts();
+   assert.doesNotMatch((await names()).join(), /all-three|both-of-them|second-line/);
+   await pressTile(tile(0), 'Stop typing into several terminals');
+   await line(0, WINDOWS ? '$x = Read-Host -AsSecureString asks' : 'printf asks; read -s x');
+   await until('it asks', async () => /asks:?\s*$/.test((await screen(0)).trimEnd()));
+   await start();
+   await until('the other is left out', async () => (await tile(1).locator('[data-typed-mark]').innerText()).includes('Left out for now'));
+   await line(0, 'hunter2');
+   await until('the shell is back', async () => (await tile(1).locator('[data-typed-mark]').innerText()).includes('Gets what you type'));
+   await line(0, 'echo after-it');
+   await until('both again', async () => (await has('after-it')) === '110');
+   assert.equal(await has('hunter2'), '000');
+   assert.doesNotMatch((await names()).join(), /hunter2|after-it/);
 });
 
 test('it ends when the desk, the page or the tiles change', async () => {

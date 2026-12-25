@@ -10,6 +10,7 @@ import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, she
 import { MAC } from './keys';
 import { glide } from './motion';
 import { renameTab, useApp, useSay } from './store';
+import { apart, usePrompts } from './commands';
 import { cleanTitle } from './TerminalPane';
 import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
@@ -71,13 +72,16 @@ export const TOGETHER = {
 export function TypedMark({ id }: { id: string }) {
    const say = useSay();
    const gets = useApp((state) => state.together?.ids.includes(id));
-   const words = gets ? say({ vi: 'Nhận chữ bạn gõ', en: 'Gets what you type' }) : say({ vi: 'Không nhận', en: 'Does not get it' });
+   // The one in front runs something while this one waits, or the other way round (commands.ts). VI: Ô ở trước đang chạy gì đó còn ô này đang chờ, hoặc ngược lại (commands.ts).
+   const front = useApp((state) => state.tiles[state.together?.place ?? '']?.active);
+   const skipped = usePrompts((prompts) => !!gets && !!front && apart(front, id, prompts));
+   const words = skipped ? say({ vi: 'Tạm bỏ qua', en: 'Left out for now' }) : gets ? say({ vi: 'Nhận chữ bạn gõ', en: 'Gets what you type' }) : say({ vi: 'Không nhận', en: 'Does not get it' });
    return (
       <button
          type="button"
          data-typed-mark={gets ? 'on' : 'off'}
          aria-pressed={gets}
-         title={gets ? say({ vi: 'Bấm để terminal này không nhận nữa', en: 'Press to leave this terminal out' }) : say({ vi: 'Bấm để terminal này cũng nhận', en: 'Press to include this terminal' })}
+         title={skipped ? say({ vi: 'Một terminal đang chạy lệnh, có thể đang hỏi mật khẩu, còn terminal kia đang chờ lệnh', en: 'One of the two runs something, which may be asking for a password, while the other waits for a command' }) : gets ? say({ vi: 'Nhận mọi chữ bạn gõ, kể cả mật khẩu. Bấm để terminal này không nhận nữa', en: 'It gets all you type, passwords too. Press to leave this terminal out' }) : say({ vi: 'Bấm để terminal này cũng nhận', en: 'Press to include this terminal' })}
          onMouseDown={(event) => event.preventDefault()}
          onClick={() => getsTyped(id)}
          className={cn('inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium [&_svg]:size-3.5', gets ? 'border-transparent bg-agent-question text-background' : 'border-border bg-background text-muted-foreground')}

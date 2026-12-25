@@ -23,6 +23,8 @@ const pipe =
       : join(home, `s${process.pid}`);
 let mute = false;
 log({ started: true });
+// `ends`: the first starts, this many, end at once with code 7. VI: `ends`: chừng này lần mở đầu tiên kết thúc ngay với mã 7.
+if (readFileSync(`${process.env.FAKE_DAEMON}.log`, 'utf8').split('"started"').length - 1 <= (as.ends ?? 0)) process.exit(7);
 if (!as.lockless)
    writeFileSync(
       join(home, 'daemon.lock'),

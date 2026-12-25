@@ -318,7 +318,9 @@ export const keepDrawer = () => clearTimeout(closing);
 // VI: nhập của nó trong một giây, trừ khi thứ khác nhận bàn phím trước.
 function keysToPicked() {
    const had = document.activeElement as HTMLElement | null;
-   if (!had?.closest('[data-desk-list]')) return;
+   if (had?.closest('[data-desk-list]')) keysToFront(had);
+}
+export function keysToFront(had: HTMLElement) {
    had.blur();
    const last = performance.now() + 1000;
    const look = () => {

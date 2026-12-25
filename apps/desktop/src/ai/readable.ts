@@ -81,11 +81,14 @@ export function kindOf(command: string): Kind | undefined {
 // What npm, pnpm and yarn say around a script. VI: Những gì npm, pnpm và yarn nói quanh một script.
 const AROUND = /^(> |\$ |npm (error|ERR!|warn|notice)|\s*ELIFECYCLE\b|\s*WARN\b|yarn run v|Done in |error Command failed|info Visit )/;
 
-export function readResult(command: string, output: string): Readable | undefined {
+// A command that failed while the list names nothing that did, as a coverage threshold not reached, keeps its text: the list would read as success.
+// VI: Lệnh hỏng mà danh sách không nêu được thứ gì hỏng, như chưa đạt ngưỡng coverage, thì giữ chữ gốc: nếu không, danh sách trông như thành công.
+export function readResult(command: string, output: string, code = 0): Readable | undefined {
    const kind = kindOf(command);
    const lines = output.split('\n');
    const read = kind && { status, log, types, lint, tests }[kind](lines);
-   return read && { kind, from: 0, ...read };
+   if (!read || (code && kind !== 'types' && !read.rows.some(({ tone }) => tone === 'bad'))) return undefined;
+   return { kind, from: 0, ...read };
 }
 type Read = Omit<Readable, 'kind' | 'from'> & { from?: number };
 
@@ -99,9 +102,16 @@ const COUNTED = {
    new: { vi: 'file mới', en: 'new' },
    unmerged: { vi: 'xung đột', en: 'in conflict' },
 };
+// Git writes a name with letters outside ASCII as "t\341\273\207p": its bytes, in octal. VI: Git ghi tên có chữ ngoài ASCII thành "t\341\273\207p": các byte của nó, theo hệ bát phân.
+const ESCAPES: Record<string, string> = { t: '\t', n: '\n' };
+const spelled = (path: string) =>
+   path.replace(/"((?:[^"\\]|\\.)*)"/g, (_all, name: string) =>
+      new TextDecoder().decode(Uint8Array.from([...name.matchAll(/\\([0-7]{3})|\\(.)|([^\\])/gu)].flatMap(([, octal, escaped, letter]) => (octal ? [parseInt(octal, 8)] : [...new TextEncoder().encode(letter ?? ESCAPES[escaped!] ?? escaped)])))));
 function status(lines: string[]): Read | undefined {
    let section: keyof typeof COUNTED | undefined;
    let branch = '';
+   // Asked not to look for new files, so it cannot say there are none. VI: Được yêu cầu không tìm file mới, nên không thể nói là không có.
+   let partly = false;
    const place: string[] = [];
    const rows: Row[] = [];
    const counts = { staged: 0, changed: 0, new: 0, unmerged: 0 };
@@ -113,20 +123,21 @@ function status(lines: string[]): Read | undefined {
          const [mark, tone]: [string, Tone] | [] = section === 'new' ? ['?', 'dim'] : section === 'unmerged' ? ['!', 'bad'] : (STATES[state] ?? []);
          if (!mark) return undefined;
          counts[section]++;
-         rows.push({ mark, tone, text: path, ...(section === 'staged' ? { side: COUNTED.staged } : section === 'unmerged' ? { side: same(state) } : {}) });
+         rows.push({ mark, tone, text: spelled(path), ...(section === 'staged' ? { side: COUNTED.staged } : section === 'unmerged' ? { side: same(state) } : {}) });
       } else {
          const on = /^(?:On branch |HEAD detached (?:at|from) )(.+)$/.exec(line)?.[1];
          const [, way, by] = /^Your branch is (ahead of|behind) '.+' by (\d+) commits?/.exec(line) ?? [];
          const both = /^and have (\d+) and (\d+) different commits each/.exec(line);
+         if (/\(use (-u|-u option) to show/.test(line) || /^Untracked files not listed/.test(line)) partly = true;
          if (on) branch = on;
          else if (way) place.push(`${way === 'behind' ? '↓' : '↑'}${by}`);
          else if (both) place.push(`↑${both[1]}`, `↓${both[2]}`);
-         else if (!/^$|^ {2}\(|^Your branch (is up to date with|and) |^You have unmerged paths\.$|^No commits yet$|^(nothing|no changes) (added )?to commit|^nothing added to commit/.test(line)) return undefined;
+         else if (!/^$|^ {2}\(|^Your branch (is up to date with|and) |^You have unmerged paths\.$|^No commits yet$|^(nothing|no changes) (added )?to commit|^Untracked files not listed/.test(line)) return undefined;
       }
    }
    if (!branch) return undefined;
    const sums = (Object.keys(counts) as (keyof typeof counts)[]).filter((one) => counts[one]).map((one): [Words, Tone?] => [{ vi: `${counts[one]} ${COUNTED[one].vi}`, en: `${counts[one]} ${COUNTED[one].en}` }, one === 'unmerged' ? 'bad' : 'dim']);
-   return { sums: [[same([branch, ...place].join(' '))], ...(sums.length ? sums : [[{ vi: 'không có thay đổi', en: 'clean' }, 'good'] as [Words, Tone]])], rows };
+   return { sums: [[same([branch, ...place].join(' '))], ...(sums.length ? sums : partly ? [] : [[{ vi: 'không có thay đổi', en: 'clean' }, 'good'] as [Words, Tone]]), ...(partly ? [[{ vi: 'không xem file mới', en: 'new files not looked for' }, 'dim'] as [Words, Tone]] : [])], rows };
 }
 
 function log(lines: string[]): Read | undefined {
@@ -190,53 +201,90 @@ function lint(lines: string[]): Read | undefined {
 }
 
 // Each runner ends with a report: its counts, and what failed with the reason. `once` is the line of the counts: two of them, from two
-// packages, are left as printed.
-// VI: Mỗi công cụ test kết thúc bằng một báo cáo: số lượng, và test nào hỏng kèm lý do. `once` là dòng ghi số lượng: có hai dòng, của
-// VI: hai package, thì giữ nguyên.
-const RUN: { once: RegExp; time: RegExp; start: RegExp; failed: RegExp }[] = [
-   { once: /^ℹ tests \d+$/, time: /^ℹ duration_ms ([\d.]+)$/, start: /^ℹ tests /, failed: /^✖ (?!failing tests:)(.+?)(?: \([\d.]+ms\))?$/ },
-   { once: /^ +Tests {2}(.+?)(?: \(\d+\))?$/, time: /^ +Duration {2}([\d.]+m?s)/, start: /^⎯+ Failed (Suites|Tests)|^ Test Files {2}/, failed: /^ FAIL {2}(.+)$/ },
-   { once: /^Tests: +(.+), \d+ total$/, time: /^Time: +([\d.]+ m?s)/, start: /^ {2}● (?!Console$)|^Test Suites: /, failed: /^ {2}● (?!Console$)(.+)$/ },
-   { once: /^(?:=+ )?((?:\d+ [a-z]+(?:, )?)+) in [\d.]+s/, time: / in ([\d.]+s)(?: \(.+\))?(?: =+)?$/, start: /^=+ (FAILURES|ERRORS|short test summary info) =+$|^(?:=+ )?\d+ [a-z, \d]+ in [\d.]+s/, failed: /^(?:FAILED|ERROR) (.+)$/ },
+// packages or two runners, are left as printed. After `start` every line must be one of the report's (`known`), one that belongs to a failure
+// (`inside`), or one the package manager adds; any other, as a coverage table or an error outside the tests, leaves the text as printed.
+// VI: Mỗi công cụ test kết thúc bằng một báo cáo: số lượng, và test nào hỏng kèm lý do. `once` là dòng ghi số lượng: có hai dòng, của hai
+// VI: package hay hai công cụ, thì giữ nguyên. Từ `start` trở đi mọi dòng phải là của báo cáo (`known`), của một test hỏng (`inside`), hoặc do
+// VI: trình quản lý package thêm vào; dòng khác, như bảng coverage hay lỗi nằm ngoài test, thì giữ nguyên chữ gốc.
+type Run = { once: RegExp; time: RegExp; start: RegExp; failed: RegExp; known: RegExp; inside: RegExp; file?: RegExp; total?: true };
+const RUN: Run[] = [
+   {
+      once: /^ℹ tests \d+$/, time: /^ℹ duration_ms ([\d.]+)$/, start: /^ℹ tests /, failed: /^✖ (?!failing tests:)(.+?)(?: \([\d.]+ms\))?$/,
+      known: /^ℹ (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) [\d.]+$|^✖ failing tests:$|^test at /, inside: /^\s/, file: /^test at (.+?)(?::\d+)?$/,
+   },
+   {
+      once: /^ +Tests {2}(.+?)(?: \(\d+\))?$/, time: /^ +Duration {2}([\d.]+m?s)/, start: /^⎯+ Failed (Suites|Tests)|^ Test Files {2}/, failed: /^ FAIL {2}(.+)$/,
+      known: /^⎯+ Failed (Suites|Tests) \d+ ⎯+$|^⎯+(\[\d+\/\d+\]⎯+)?$|^ +(Test Files|Tests|Start at|Duration) {2}/, inside: /^/, total: true,
+   },
+   {
+      once: /^Tests: +(.+), \d+ total$/, time: /^Time: +([\d.]+ m?s)/, start: /^ {2}● (?!Console$)|^Test Suites: /, failed: /^ {2}● (?!Console$)(.+)$/,
+      known: /^(Test Suites|Tests|Snapshots|Time): |^Ran all test suites|^(PASS|FAIL) |^Summary of all failing tests$/, inside: /^ {4}/, file: /^FAIL (\S+)/, total: true,
+   },
+   {
+      once: /^(?:=+ )?((?:\d+ [a-z]+(?:, )?)+) in [\d.]+s/, time: / in ([\d.]+s)(?: \(.+\))?(?: =+)?$/, start: /^=+ (FAILURES|ERRORS|short test summary info) =+$|^(?:=+ )?\d+ [a-z, \d]+ in [\d.]+s/, failed: /^(?:FAILED|ERROR) (.+)$/,
+      known: /^=+ (FAILURES|ERRORS|warnings summary|short test summary info) =+$|^(?:=+ )?\d+ [a-z, \d]+ in [\d.]+s/, inside: /^(?!-+ coverage: |_+ coverage: |FAIL Required )/, total: true,
+   },
 ];
-// Lines between two failures, and those about the runner and not the test. VI: Các dòng nằm giữa hai test hỏng, và các dòng nói về công cụ test chứ không về test.
-const BETWEEN = /^(test at |⎯|_{3,} |={3,} |Test Suites: )/;
+// pytest puts the reasons first, each under a title, and names the tests after them. Its warnings are counted, not shown.
+// VI: pytest ghi các lý do trước, mỗi cái dưới một tiêu đề, rồi mới nêu tên test. Cảnh báo của nó chỉ được đếm, không hiện ra.
+const TITLE = /^_{3,} (?!coverage: )(.+?) _{3,}$/;
+const LOOSE = /^=+ (?:FAILURES|ERRORS|warnings summary) =+$/;
+// Lines of a failure that say nothing about the test. VI: Các dòng của một test hỏng mà không nói gì về test.
 const INSIDE = /^\s+at .*(node:|node_modules|<anonymous>\)$)|^\s+(at async |at new )|^\s+(generatedMessage|code|operator|diff|actual|expected): |^\s*\}$/;
+const cleaned = (lines: string[]) => {
+   const kept = lines.filter((line) => line.trim() && !INSIDE.test(line)).map((line) => line.replace(/ \{$/, ''));
+   const edge = Math.min(...kept.map((line) => line.search(/\S/)));
+   return kept.map((line) => line.slice(edge));
+};
 function tests(lines: string[]): Read | undefined {
-   for (const { once, time, start, failed } of RUN) {
-      const sums = lines.filter((line) => once.test(line));
-      if (!sums.length) continue;
-      if (sums.length > 1) return undefined;
-      const from = lines.findIndex((line) => start.test(line));
-      const report = lines.slice(from);
-      // Node says each count on its own line, the others on one. VI: Node ghi mỗi số lượng một dòng, các công cụ khác ghi chung một dòng.
-      const said = once.exec(sums[0]!)![1] ?? report.flatMap((line) => /^ℹ (\w+) (\d+)$/.exec(line)?.slice(1).reverse().join(' ') ?? []).join(' ');
-      const number: Record<string, number> = Object.fromEntries([...said.matchAll(/(\d+) ([a-z]+)/g)].map(([, count, word]) => [word, Number(count)]));
-      const sum = (...words: string[]) => words.reduce((all, word) => all + (number[word] ?? 0), 0);
-      const [bad, good, rest] = [sum('fail', 'failed', 'cancelled', 'error', 'errors'), sum('pass', 'passed'), sum('skipped', 'todo', 'xfailed', 'deselected')];
-      const took = report.map((line) => time.exec(line)?.[1]).find(Boolean);
-      const rows = new Map<string, Row>();
-      report.forEach((line, index) => {
-         const name = failed.exec(line)?.[1];
-         if (!name) return;
-         const [, test = name, why] = /^(\S+::.+?) - (.+)$/.exec(name) ?? [];
-         const part = why ? report.slice(report.findIndex((next) => /^_+ (.+?) _+$/.exec(next)?.[1] === test.split('::').slice(1).join('.')) + 1, index) : report.slice(index + 1);
-         const end = part.findIndex((next) => failed.test(next) || start.test(next) || BETWEEN.test(next));
-         const lines = part.slice(0, end < 0 ? undefined : end).filter((next) => next.trim() && !INSIDE.test(next)).map((next) => next.replace(/ \{$/, ''));
-         const edge = Math.min(...lines.map((next) => next.search(/\S/)));
-         const said = lines.map((next) => next.slice(edge));
-         rows.set(test, { mark: '✕', tone: 'bad', text: test, under: why ?? said[0], details: why ? said : said.slice(1) });
-      });
-      if (!bad !== !rows.size) return undefined;
-      return {
-         from,
-         sums: [
-            ...(bad ? [[{ vi: `${bad} hỏng`, en: `${bad} failed` }, 'bad'] as [Words, Tone]] : []),
-            [{ vi: `${good} đạt`, en: `${good} passed` }, 'good'],
-            ...(rest ? [[{ vi: `${rest} bỏ qua`, en: `${rest} skipped` }, 'dim'] as [Words, Tone]] : []),
-            ...(took ? [[same(/s$/.test(took) ? took.replace(' ', '') : `${(Number(took) / 1000).toFixed(1)}s`), 'dim'] as [Words, Tone]] : []),
-         ],
-         rows: [...rows.values()],
-      };
+   const all = RUN.flatMap((run) => lines.filter((line) => run.once.test(line)).map((line) => ({ run, line })));
+   if (all.length !== 1) return undefined;
+   const [{ run: { once, time, start, failed, known, inside, file, total }, line: counts }] = all as [(typeof all)[0]];
+   const from = lines.findIndex((line) => start.test(line));
+   const report = lines.slice(from);
+   type Failure = { name: string; place: string; body: string[] };
+   const found = new Map<string, Failure>();
+   const titles: { title: string; body: string[] }[] = [];
+   let place = '';
+   // Where the lines that follow belong; undefined is nowhere. VI: Các dòng tiếp theo thuộc về đâu; undefined là không thuộc đâu cả.
+   let body: string[] | undefined;
+   for (const [index, line] of lines.entries()) {
+      place = file?.exec(line)?.[1] ?? place;
+      if (index < from) continue;
+      const name = failed.exec(line)?.[1];
+      const title = TITLE.exec(line)?.[1];
+      if (name) found.set(`${place}\n${name}`, { name, place, body: (body = []) });
+      else if (title && body) titles.push({ title, body: (body = []) });
+      // pytest puts ">" before the line that failed. VI: pytest đặt ">" trước dòng gây lỗi.
+      else if (known.test(line) || (AROUND.test(line) && !(body && line.startsWith('>')))) body = LOOSE.test(line) ? [] : undefined;
+      else if (!line.trim() || (body && inside.test(line))) body?.push(line);
+      else return undefined;
    }
+   // Node says each count on its own line, the others on one. VI: Node ghi mỗi số lượng một dòng, các công cụ khác ghi chung một dòng.
+   const said = once.exec(counts)![1] ?? report.flatMap((line) => /^ℹ (\w+) (\d+)$/.exec(line)?.slice(1).reverse().join(' ') ?? []).join(' ');
+   const number: Record<string, number> = Object.fromEntries([...said.matchAll(/(\d+) ([a-z]+)/g)].map(([, count, word]) => [word, Number(count)]));
+   const sum = (...words: string[]) => words.reduce((all, word) => all + (number[word] ?? 0), 0);
+   const [bad, good, rest, soft] = [sum('fail', 'failed', 'cancelled', 'error', 'errors'), sum('pass', 'passed'), sum('skipped', 'todo', 'xfailed', 'deselected'), sum('warning', 'warnings')];
+   const took = report.map((line) => time.exec(line)?.[1]).find(Boolean);
+   if (!bad !== !found.size || (total && found.size < bad)) return undefined;
+   const failures = [...found.values()];
+   return {
+      from,
+      sums: [
+         ...(bad ? [[{ vi: `${bad} hỏng`, en: `${bad} failed` }, 'bad'] as [Words, Tone]] : []),
+         [{ vi: `${good} đạt`, en: `${good} passed` }, 'good'],
+         ...(rest ? [[{ vi: `${rest} bỏ qua`, en: `${rest} skipped` }, 'dim'] as [Words, Tone]] : []),
+         ...(soft ? [[{ vi: `${soft} cảnh báo`, en: `${soft} ${soft === 1 ? 'warning' : 'warnings'}` }, 'warn'] as [Words, Tone]] : []),
+         ...(took ? [[same(/s$/.test(took) ? took.replace(' ', '') : `${(Number(took) / 1000).toFixed(1)}s`), 'dim'] as [Words, Tone]] : []),
+      ],
+      rows: failures.map(({ name, place, body }): Row => {
+         const [, test = name, why] = /^(\S+?(?:::.+?)?) - (.+)$/.exec(total && !file ? name : '') ?? [];
+         // Two tests of one name in two files have two titles, in the same order. VI: Hai test cùng tên ở hai file có hai tiêu đề, theo cùng thứ tự.
+         const own = test.split('::').slice(1).join('.') || test;
+         const at = titles.findIndex(({ title }) => title === own || (title.startsWith('ERROR ') && title.endsWith(` ${own}`)));
+         const said = cleaned(why && at >= 0 ? titles.splice(at, 1)[0]!.body : body);
+         const twice = failures.filter((other) => other.name === name).length > 1;
+         return { mark: '✕', tone: 'bad', text: test, ...(twice && place ? { side: same(place.replace(/^.*[\\/]/, '')) } : {}), under: why ?? said[0], details: why ? said : said.slice(1) };
+      }),
+   };
 }

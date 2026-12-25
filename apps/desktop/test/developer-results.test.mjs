@@ -98,7 +98,7 @@ test('a test run shows what failed; its words are only words, and what it printe
    await until('the end again', async () => Math.abs((await list('tests').boundingBox())?.y - before) < 2);
 });
 
-test('a joined command stays as printed, a cleared screen has no list, and a narrower window keeps it in place', async () => {
+test('a joined command stays as printed, a cleared screen has no list, and after a change of width it is there again, in place', async () => {
    await type('git status; echo joined');
    await until('the joined command', async () => /joined.*joined/.test(await screen()));
    assert.equal(await list('status').count(), 0);
@@ -106,14 +106,14 @@ test('a joined command stays as printed, a cleared screen has no list, and a nar
    await until('an empty screen', async () => (await terminal().locator('[data-result]').count()) === 0);
    await type('git status');
    await list('status').waitFor();
-   await size(820, 700);
-   await pane.waitForTimeout(1500);
-   if (await list('status').count()) {
+   for (const [width, height] of [[820, 700], [1440, 900]]) {
+      await size(width, height);
+      await pane.waitForTimeout(1500);
+      await list('status').waitFor();
       const [over, line] = [await list('status').boundingBox(), await terminal().locator('.xterm-rows').getByText('git status').last().boundingBox()];
       assert.ok(over.y >= line.y + line.height - 2, `the list is under its command: ${JSON.stringify({ over, line })}`);
+      if (width === 820) await shot('narrow');
    }
-   await shot('narrow');
-   await size(1440, 900);
 });
 
 test('a kind switched off in Settings stays as printed', async () => {

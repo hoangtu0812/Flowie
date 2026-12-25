@@ -16,7 +16,7 @@ import { api } from './api';
 import { took } from './chat/activity';
 import { Landscape } from './chat/Opening';
 import { codeWords, commandForAgent, stopped } from './command-words';
-import { followCommands, showRaw, terminalCommands, useRaw, type Command, type Commands } from './commands';
+import { apart, followCommands, showRaw, terminalCommands, useRaw, type Command, type Commands } from './commands';
 import { terminalSearch } from './Find';
 import { Results, useReadable } from './Results';
 import { MAC } from './keys';
@@ -49,8 +49,8 @@ function route() {
    });
 }
 
-// The terminals that get what is typed in this one: none unless the person is typing into several and this is one of them.
-// VI: Các terminal nhận chữ gõ ở terminal này: không có, trừ khi người dùng đang gõ vào nhiều terminal và đây là một trong số đó.
+// The marked terminals beside this one: none unless the person is typing into several and this is one of them.
+// VI: Các terminal được đánh dấu cùng với terminal này: không có, trừ khi người dùng đang gõ vào nhiều terminal và đây là một trong số đó.
 function others(tabId: string) {
    const { together, ptyIdByTabId } = useApp.getState();
    return !together?.ids.includes(tabId) ? [] : together.ids.flatMap((id) => {
@@ -59,6 +59,9 @@ function others(tabId: string) {
       return id !== tabId && screen ? [{ id, pty: pty!, screen }] : [];
    });
 }
+
+// Of those, the ones that get a line begun now. VI: Trong số đó, những terminal nhận dòng bắt đầu gõ lúc này.
+const getters = (tabId: string) => others(tabId).filter(({ id }) => !apart(tabId, id));
 
 // The screen's colours and font from the pane's CSS, so a custom theme's `--terminal-*` colours and fonts
 // (DTD-1783) reach xterm; a colour the theme leaves out keeps xterm's own palette.
@@ -128,7 +131,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          return true;
       });
       const stopTrail = followCursor(screen);
-      const commands = followCommands(screen, tab.id);
+      const commands = followCommands(screen, tab.id, (id) => useApp.getState().together?.ids.includes(id));
       terminalCommands.set(tab.id, commands);
       setShell({ screen, commands });
       const point = (command?: Command) => setPointed((before) => (before?.command === command ? before : command && { command, top: topOf(screen, command) }));
@@ -136,6 +139,9 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       screen.onResize(() => point());
       // Ctrl Shift (⌘ Shift) with an arrow goes from command to command, as Windows Terminal scrolls. VI: Ctrl Shift (⌘ Shift) cùng mũi tên đi từ lệnh này sang lệnh khác.
       screen.attachCustomKeyEventHandler((event) => {
+         // As a paste of the page, asked about and passed on as text: sent as a key, each PowerShell would paste the clipboard by itself.
+         // VI: Để trang tự dán, có hỏi trước và chuyển đi như chữ: nếu gửi như phím thì mỗi PowerShell sẽ tự dán clipboard.
+         if (!MAC && event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'v' && others(tab.id).length) return false;
          const back = event.key === 'ArrowUp';
          if (event.altKey || !event.shiftKey || !(MAC ? event.metaKey : event.ctrlKey) || !(back || event.key === 'ArrowDown')) return true;
          event.preventDefault();
@@ -180,13 +186,15 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
 
       const paneKey = `${tab.id}:main`;
       let ptyId: string | undefined;
+      let left: Set<string> | undefined;
       screen.onData((data) => {
          if (!ptyId) return;
          api.pty.write(ptyId, data);
-         for (const { pty, screen: other } of others(tab.id)) {
-            const text = relayed(data, other.modes);
-            if (text) api.pty.write(pty, text);
-         }
+         if (relayed(data, screen.modes) === undefined) return;
+         // Chosen as a line begins and kept to its end, so none gets half a line. VI: Chọn lúc bắt đầu dòng và giữ tới hết dòng, để không terminal nào nhận nửa dòng.
+         left ??= new Set(others(tab.id).flatMap(({ id }) => (apart(tab.id, id) ? id : [])));
+         for (const { id, pty, screen: other } of others(tab.id)) if (!left.has(id)) api.pty.write(pty, relayed(data, other.modes)!);
+         if (/[\r\x03]/.test(data)) left = undefined;
       });
       screen.onResize(({ cols, rows }) => ptyId && api.pty.resize(ptyId, cols, rows));
       screen.textarea?.addEventListener('focus', () => api.app.terminalHasKeys(true));
@@ -196,7 +204,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       // VI: Không có bracketed paste thì shell chạy từng dòng ngay khi nhận, nên dán nhiều dòng thì hỏi trước.
       holder.current!.addEventListener('paste', (event) => {
          const text = event.clipboardData?.getData('text/plain') ?? '';
-         if (linesOf(text).length < 2 || [{ id: tab.id, screen }, ...others(tab.id)].every((one) => one.screen.modes.bracketedPasteMode || trusted.has(one.id))) return;
+         if (linesOf(text).length < 2 || [{ id: tab.id, screen }, ...getters(tab.id)].every((one) => one.screen.modes.bracketedPasteMode || trusted.has(one.id))) return;
          event.preventDefault();
          event.stopPropagation();
          setPaste(text);
@@ -412,7 +420,7 @@ function AskPaste({ tabId, paste, onDone, onPaste }: { tabId: string; paste?: st
    const say = useSay();
    const [quiet, setQuiet] = useState(false);
    const lines = linesOf(paste ?? '');
-   const count = 1 + others(tabId).length;
+   const count = 1 + getters(tabId).length;
    return (
       <Dialog open={paste !== undefined} onClose={onDone} width="w-[480px]">
          <h2 className="text-[15px] font-semibold">
@@ -427,11 +435,11 @@ function AskPaste({ tabId, paste, onDone, onPaste }: { tabId: string; paste?: st
             {say({ vi: 'Không hỏi lại trong terminal này', en: 'Don’t ask again in this terminal' })}
          </label>
          <div className="flex justify-end gap-2">
-            <Button onClick={onDone}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+            <Button autoFocus onClick={onDone}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
             <Button
                primary
                onClick={() => {
-                  if (quiet) for (const id of [tabId, ...others(tabId).map((one) => one.id)]) trusted.add(id);
+                  if (quiet) for (const id of [tabId, ...getters(tabId).map((one) => one.id)]) trusted.add(id);
                   onPaste(paste!);
                   onDone();
                }}

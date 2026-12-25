@@ -11,7 +11,7 @@ import { goTo, useShelved, useStates } from './Desks';
 import { markTabRead, needsYou, useInbox } from './inbox';
 import { move } from './motion';
 import { PaneSlot } from './Panes';
-import { cornered, placeOf, useApp, useSay, worktreeById } from './store';
+import { cornered, keysToFront, placeOf, useApp, useSay, worktreeById } from './store';
 import { CORNER, CORNER_KEYS, TabIcon, useTabTitle } from './Tile';
 import { cornerTab } from './tile-actions';
 import { cn, IconButton, StatusGlyph } from './ui';
@@ -40,6 +40,8 @@ function Kept({ tab }: { tab: Tab }) {
    const desk = worktree ? worktree.displayName || worktree.name : tab.worktreeId === DESK ? say({ vi: 'Bàn chung', en: 'Shared desk' }) : '';
    const box = useRef<HTMLElement>(null);
    useEffect(() => {
+      // Its pane came from a tile with the keys in it: they go to the tile now in front. VI: Pane của nó vừa rời một ô đang giữ bàn phím: phím chuyển cho ô nay đang ở trước.
+      if (box.current!.contains(document.activeElement)) keysToFront(document.activeElement as HTMLElement);
       move(box.current, [{ opacity: 0, transform: 'translateY(14px) scale(0.94)' }, { opacity: 1, transform: 'none' }], 420);
       // It has the keys only while something in it does. VI: Nó chỉ nhận phím khi có thứ bên trong đang giữ bàn phím.
       const keys = ({ target }: Event) => {

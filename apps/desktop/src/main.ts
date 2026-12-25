@@ -275,9 +275,10 @@ if (app.requestSingleInstanceLock()) {
       if (answer === 'stay') return cancelRestart();
       asking = true;
       void Promise.resolve().then(async () => {
+         // Before the daemon is asked: one that does not answer is waited for much longer. VI: Đặt trước khi hỏi daemon: daemon không trả lời sẽ bị chờ lâu hơn nhiều.
+         setTimeout(() => app.exit(0), 15_000).unref();
          if (answer === 'stop') await stopDaemon();
          quitting = true;
-         setTimeout(() => app.exit(0), 15_000).unref();
          app.quit();
       });
    });

@@ -61,6 +61,15 @@ test('a terminal kept in the corner goes on over another desk, takes no keys by 
    // Its own tile is in sight, so there is one picture of it, not two. VI: Ô của nó đang hiện, nên chỉ có một hình của nó chứ không phải hai.
    assert.equal(await corner().count(), 0);
    await tile('terminal').getByRole('button', { name: /^Remove from the corner/ }).waitFor();
+   // Its tile goes on the shelf with the keys in it: they go to the tile now in front, not along to the corner. VI: Ô của nó vào khay khi đang giữ bàn phím: phím sang ô nay ở trước, không đi theo tới góc.
+   await tile('terminal').locator('.xterm-screen').click();
+   await pane.keyboard.press(`${BOTH}+s`);
+   await corner().waitFor();
+   await until('the keys elsewhere', async () => !(await inCorner()));
+   await pane.waitForTimeout(400);
+   assert.equal(await inCorner(), false);
+   await pane.locator('[data-shelf]:visible [data-shelved]', { hasText: /Server|counts/ }).getByRole('button').first().click();
+   await tile('terminal').waitFor();
    await tile('git').click({ position: { x: 8, y: 60 } });
    await shared().click();
    await corner().waitFor();

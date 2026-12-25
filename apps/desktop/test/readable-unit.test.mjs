@@ -199,6 +199,46 @@ FAILED test_a.py::test_round - assert 10 == 10.01
    assert.equal(sums(readResult('pytest -q', '..  [100%]\n2 passed in 0.31s')), '2 passed | 0.31s');
 });
 
+// A run whose list names no failure must never read as "passed" when the command failed. VI: Lần chạy mà danh sách không nêu test hỏng thì không bao giờ được đọc thành "đạt" khi lệnh đã hỏng.
+const PASSED = NODE.slice(0, NODE.indexOf('\n\n✖ failing')).replace('fail 1', 'fail 0');
+const VITEST = ` Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  01:18:35
+   Duration  244ms (transform 32%)`;
+test('a command that failed for another reason than a test keeps its text', () => {
+   assert.equal(sums(readResult('node --test', PASSED, 0)), '1 passed | 1 skipped | 2.2s');
+   assert.equal(readResult('node --test', PASSED, 1), undefined, 'a coverage threshold');
+   assert.equal(readResult('npm test', `${PASSED}\n${VITEST}`), undefined, 'two runners');
+   assert.equal(readResult('npm test', `${PASSED}\n\n RUN  v5.1.2 C:/work\n\nError: no config`, 1), undefined, 'the second runner did not start');
+   assert.equal(sums(readResult('vitest run', VITEST, 0)), '2 passed | 244ms');
+   assert.equal(readResult('vitest run', VITEST, 1), undefined, 'an unhandled error');
+   assert.equal(readResult('vitest run', `⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯\n\n FAIL  a.test.js > x\nError: no\n⎯⎯⎯⎯[1/1]⎯\n\n⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯\nError: later\n\n${VITEST.replace('2 passed (2)', '1 failed (1)')}`, 1), undefined, 'an error outside the tests');
+   assert.equal(readResult('vitest run', `${VITEST}\n\n % Coverage report from v8\n----------|---------|`), undefined);
+   assert.equal(readResult('jest', 'Test Suites: 1 passed, 1 total\nTests:       2 passed, 2 total\nSnapshots:   0 total\nTime:        1.2 s\nRan all test suites.', 1), undefined);
+   assert.equal(readResult('pytest', '2 passed in 0.31s\nFAIL Required test coverage of 80% not reached.', 0), undefined);
+   assert.equal(readResult('eslint . --max-warnings 0', "/w/a.ts\n  1:1  warning  Bad  rule\n\n✖ 1 problem (0 errors, 1 warning)\n\nESLint found too many warnings (maximum: 0).", 1), undefined);
+   assert.equal(readResult('git status', 'On branch main\nnothing to commit, working tree clean', 1), undefined);
+});
+
+test('two failing tests of one name in different files are two rows, each with its own reason', () => {
+   const node = readResult('node --test', `${NODE.replace('fail 1', 'fail 2')}\n\ntest at b.test.mjs:9:1\n✖ throws (0.2ms)\n  Error: no such page`, 1);
+   assert.deepEqual(rows(node), ['✕ | throws | a.test.mjs:5 | Error: no such cart', '✕ | throws | b.test.mjs:9 | Error: no such page']);
+   const block = (file, reason) => `FAIL ./${file}\n  ● total\n\n    ${reason}\n`;
+   const jest = readResult('jest', `${block('a.test.js', 'one')}\n${block('b.test.js', 'two')}\nSummary of all failing tests\n${block('a.test.js', 'one')}\nTest Suites: 2 failed, 2 total\nTests:       2 failed, 2 total\nTime:        1.2 s`, 1);
+   assert.deepEqual(rows(jest), ['✕ | total | a.test.js | one', '✕ | total | b.test.js | two']);
+   const head = (words) => `=========== ${words} ===========`;
+   const pytest = readResult('pytest', `${head('FAILURES')}\n_____ test_x _____\n>   assert 1 == 2\nE   assert 1 == 2\n_____ test_x _____\nE   assert 3 == 4\n${head('warnings summary')}\nold.py:1: DeprecationWarning\n${head('short test summary info')}\nFAILED a.py::test_x - assert 1 == 2\nFAILED b.py::test_x - assert 3 == 4\n${head('2 failed, 1 warning in 0.50s')}`, 1);
+   assert.equal(sums(pytest), '2 failed | 0 passed | 1 warning | 0.50s');
+   assert.deepEqual(pytest.rows.map(({ text, details }) => [text, ...details]), [['a.py::test_x', '>   assert 1 == 2', 'E   assert 1 == 2'], ['b.py::test_x', 'E   assert 3 == 4']]);
+   assert.equal(readResult('pytest', `${head('FAILURES')}\n_____ test_x _____\nE   no\n_____ coverage: platform win32 _____\nName  Stmts\n${head('short test summary info')}\nFAILED a.py::test_x - no\n${head('1 failed in 0.50s')}`, 1), undefined);
+});
+
+test('git status: names outside ASCII are spelled out, and "-uno" does not say clean', () => {
+   assert.deepEqual(rows(readResult('git status', 'On branch main\nUntracked files:\n\t"t\\341\\273\\207p \\"m\\\\i\\".txt"')), ['? | tệp "m\\i".txt']);
+   assert.equal(sums(readResult('git status -uno', 'On branch main\nnothing to commit (use -u to show untracked files)')), 'main | new files not looked for');
+   assert.equal(sums(readResult('git status -uno', 'On branch main\nChanges to be committed:\n\tnew file:   a\n\nUntracked files not listed (use -u option to show untracked files)')), 'main | 1 staged | new files not looked for');
+});
+
 test('a list takes the room its text had: details while they fit, then one line for each, then the text itself', () => {
    const said = readResult('git log', `${commit('a')}\n${commit('b')}`);
    assert.deepEqual(layoutOf(said, 12), { two: true, details: 1, height: 7 });
