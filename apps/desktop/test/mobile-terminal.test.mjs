@@ -232,3 +232,29 @@ test('the words beside a command take the colour of the theme', async () => {
    await screen.evaluate(() => window.look('#000000', '#eeeeee', 12, '#fff', '#0f0', '#f00'));
    assert.equal(await colour(), 'rgb(238, 238, 238)');
 });
+
+// As PowerShell sends them from a terminal of 100 columns and 20 rows, recorded and shortened.
+// VI: Như PowerShell gửi từ terminal 100 cột 20 hàng, đã ghi lại và rút gọn.
+const lines = () => screen.evaluate(() => {
+   const all = [];
+   for (let y = 0; y < term.buffer.active.length; ) {
+      const line = logical(y);
+      if (line.text.trim()) all.push(line.text.trimEnd());
+      y = line.end;
+   }
+   return all;
+});
+const many = Array.from({ length: 60 }, (_, index) => `line ${index + 1}`);
+for (const [length, folder] of [['long', 'C:\\work\\flowie\\workspaces\\acme-web\\a-branch-with-a-long-name\\apps'], ['short', 'C:\\work\\acme']]) {
+   test(`a command recalled or edited stands after a ${length} prompt, never over it`, async () => {
+      const prompt = `PS ${folder}> `;
+      const at = (row) => `\x1b[${row};${prompt.length + 1}H`;
+      await write(`\x1bc${heard('A')}${prompt}echo two${at(1)}echo one\r\n${heard('C', ';cmdline_url=echo')}one\r\n${heard('D', ';0')}${heard('A')}${prompt}`, true);
+      assert.deepEqual(await lines(), [`${prompt}echo one`, 'one', prompt.trimEnd()]);
+      // The computer's screen is full, so its last row is 20; the phone's is another. VI: Màn hình máy tính đã đầy nên hàng cuối của nó là 20; của điện thoại thì khác.
+      await write(`\x1bc${many.join('\r\n')}\r\n${heard('A')}${prompt}echo two${at(20)}Xecho two${at(20)}         ${at(20)}echo six\r\n${heard('C', ';cmdline_url=echo')}six`, true);
+      assert.deepEqual(await lines(), [...many, `${prompt}echo six`, 'six']);
+      await write(`${prompt}\x1b[2J\x1b[Hclean`);
+      assert.equal((await screen.evaluate(() => term.buffer.active.getLine(term.buffer.active.baseY).translateToString(true))), 'clean');
+   });
+}

@@ -59,7 +59,7 @@ import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneCloseTab, phoneNewChat, phoneOpenTab, phoneRead, phoneRooms, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
+import { phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneCloseTab, phoneNewChat, phoneOpenTab, phoneRead, phoneRooms, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
 import { Bots, readsGuide, unwrapped } from './ai/bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
@@ -1206,6 +1206,7 @@ function serve(home: string, appKey: string, pipe: string) {
       return {
          images: true,
          changes: true,
+         folders: true,
          inUse: (inUse = atComputer()),
          machine: machine || undefined,
          doing: doing(),
@@ -1473,13 +1474,12 @@ function serve(home: string, appKey: string, pipe: string) {
          // is a root it may list or read, whatever repository id the rest of the id starts with.
          // VI: Điện thoại nêu worktree bằng id; chỉ worktree app đang mở (như phần tổng quan liệt kê) hoặc nhà của bot mới là
          // VI: thư mục gốc được liệt kê hay đọc, bất kể phần còn lại của id bắt đầu bằng repository nào.
-         if (method === 'mobile.files' || method === 'mobile.readFile') {
+         if (method === 'mobile.files' || method === 'mobile.folder' || method === 'mobile.readFile') {
             const worktreeId = String(args[0] ?? '');
             const root = bots.folderOf(worktreeId) ?? (overview().some(({ id }) => id === worktreeId) ? worktreePath(worktreeId) : undefined);
             if (!root) throw new Problem('Không có worktree này.', 'There is no such worktree.');
-            return method === 'mobile.files'
-               ? phoneFiles(root, String(args[1] ?? '').slice(0, 200))
-               : phoneRead(root, String(args[1] ?? '').slice(0, 2000));
+            if (method === 'mobile.files') return phoneFiles(root, String(args[1] ?? '').slice(0, 200));
+            return (method === 'mobile.folder' ? phoneFolder : phoneRead)(root, String(args[1] ?? '').slice(0, 2000));
          }
          if (['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit', 'mobile.commits', 'mobile.commitDetails', 'mobile.commitDiff'].includes(method)) {
             const worktreeId = String(args[0] ?? '');

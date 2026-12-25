@@ -12,7 +12,7 @@ import { LOCK_AFTER, turnLock } from './lock';
 import { Markdown } from './markdown';
 import { startChat } from './open';
 import { botMood, DESK } from './places';
-import { checkUpdate, forget, hostName, navigate, openDrawer, openNew, openPlace, pair, reconnect, rename, setSettings, showHost, toast, useStore } from './store';
+import { checkUpdate, forget, hostName, navigate, openDrawer, openNew, openPlace, pair, reconnect, rename, setSettings, showHost, toast, useStore, useWide } from './store';
 import { Terminal } from './terminal';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
@@ -276,11 +276,12 @@ export function TerminalScreen({ hostId, ptyId }: { hostId: string; ptyId: strin
 
 // Shown for a computer until something of it is opened. VI: Hiện cho một máy tới khi có thứ gì đó của nó được mở.
 export function Start({ hostId }: { hostId: string }) {
+   const wide = useWide();
    return (
       <Screen>
          <Connection hostId={hostId} />
          <Empty title={t('Nothing open')}>
-            <Button wide variant="primary" label={t('Choose a tab')} onPress={openDrawer} />
+            {!wide && <Button wide variant="primary" label={t('Choose a tab')} onPress={openDrawer} />}
             <Button wide variant="secondary" label={t('Open new')} onPress={() => openNew()} />
          </Empty>
       </Screen>

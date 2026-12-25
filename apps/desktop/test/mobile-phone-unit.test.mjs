@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { homeFiles, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneRead, viewedBotHome, phoneNewChat, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
+const { homeFiles, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, viewedBotHome, phoneNewChat, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
 const { audited } = require('../dist/mobile/server.js');
 const { Bots } = require('../dist/ai/bots.js');
 const { mobileBots } = require('../dist/mobile/bot-summary.js');
@@ -42,6 +42,8 @@ test('a phone reads only inside its root: no .., no absolute path, no link out o
    // VI: Ngoài git, lượt duyệt liệt kê file của chính thư mục gốc và không theo liên kết.
    assert.deepEqual(await phoneFiles(root, ''), ['notes/a.md']);
    assert.deepEqual(await phoneFiles(root, 'NOTES'), ['notes/a.md']);
+   writeFileSync(join(root, 'notes', 'Hướng dẫn.md'), 'x');
+   for (const words of ['huong dan', 'Hướng DẪN']) assert.deepEqual(await phoneFiles(root, words), ['notes/Hướng dẫn.md']);
 });
 
 test('files that usually hold secrets are neither listed nor read, and their examples are', async () => {
@@ -56,6 +58,104 @@ test('files that usually hold secrets are neither listed nor read, and their exa
    }
    assert.equal(await phoneRead(root, '.env.example'), 'x');
    assert.equal(await phoneRead(root, 'README.md'), 'x');
+});
+
+test('keys, certificates, credentials and everything inside .git are refused, and source code with such a name is not', async () => {
+   const root = join(scratch, 'more-secrets');
+   mkdirSync(join(root, '.git'), { recursive: true });
+   mkdirSync(join(root, '.ssh'));
+   mkdirSync(join(root, 'credentials'));
+   const kept = ['.git/config', '.ssh/config', 'site.crt', 'server.ppk', 'credentials.json', 'secrets.yaml', 'credentials/credentials', '.git-credentials', '.pgpass', 'service-account-prod.json'];
+   for (const name of kept) writeFileSync(join(root, name), 'x');
+   for (const name of ['credentials.ts', 'secret-santa.md', '.gitignore', 'credentials/form.ts']) writeFileSync(join(root, name), 'x');
+   for (const name of [...kept, '.GIT/config', 'credentials/../.git/config']) await assert.rejects(phoneRead(root, name), /may hold secrets/, name);
+   for (const name of ['credentials.ts', 'secret-santa.md', '.gitignore', 'credentials/form.ts']) assert.equal(await phoneRead(root, name), 'x', name);
+   for (const name of ['.git', '.ssh']) await assert.rejects(phoneFolder(root, name), /may hold secrets/, name);
+});
+
+test('env files, Terraform, login files and backups of secrets are neither listed, searched nor read', async () => {
+   const root = join(scratch, 'secret-names');
+   const folders = ['.docker', '.kube', '.aws', '.ssh.bak'];
+   for (const name of [...folders, 'infra', '.codex/old', 'config', 'src', 'locales/en/pages', 'app/i18n']) mkdirSync(join(root, name), { recursive: true });
+   const hidden = [
+      'prod.env', 'env.production', 'env.local', '.envrc', '.env-prod', '.env_old', '.pypirc', '.htpasswd', '.vault-token', 'auth.json', 'kubeconfig',
+      'infra/prod.tfvars', 'infra/prod.auto.tfvars.json', 'infra/terraform.tfstate', 'infra/terraform.tfstate.backup', 'infra/terraform.tfstate.1700000000.backup',
+      'secrets.prod.yaml', 'db-secret.yaml', 'gcp-credentials.json',
+      'server.key.old', 'credentials.json.bak', '.npmrc.bak', '.env~', '.env.swp', 'site.pem.1', 'secrets.yaml.orig',
+      '.docker/config.json', '.kube/config', '.aws/credentials', '.aws/config', '.ssh.bak/config',
+      '.codex/auth.json', '.codex/old/auth.json', 'auth.json.bak', 'config/credentials.json', 'src/secrets.yaml', '.env.dist.local', 'locales/en/server.key', 'locales/en/.env', 'locales/credentials',
+   ];
+   const shown = ['environment.ts', 'env.ts', 'env.d.ts', 'example.env', '.env.example', '.env-template', 'credentials.example.json', 'secrets.md', 'auth.ts', 'main.tf', 'notes.old', 'monkey.md', 'docker/config.json', 'v1.2/a.md',
+      '.env.dist', '.env.defaults', 'src/auth.json', 'locales/en/auth.json', 'locales/en/credentials.json', 'locales/en/pages/secrets.yaml', 'app/i18n/en.credentials.json'];
+   for (const name of ['docker', 'v1.2']) mkdirSync(join(root, name));
+   for (const name of [...hidden, ...shown]) writeFileSync(join(root, name), 'x');
+   // In git, so that names which start with a dot are looked at too. VI: Trong git, để cả các tên bắt đầu bằng dấu chấm cũng được xét.
+   execFileSync('git', ['init', '--quiet'], { cwd: root });
+   const listed = async (folder) =>
+      (await Promise.all((await phoneFolder(root, folder)).entries.map(({ name, folder: isFolder }) => (isFolder ? listed(`${folder}${name}/`) : `${folder}${name}`)))).flat();
+   assert.deepEqual((await listed('')).sort(), [...shown].sort());
+   assert.deepEqual((await phoneFiles(root, '')).sort(), [...shown].sort());
+   for (const name of hidden) await assert.rejects(phoneRead(root, name), /may hold secrets/, name);
+   for (const name of shown) assert.equal(await phoneRead(root, name), 'x', name);
+   for (const name of folders) await assert.rejects(phoneFolder(root, name), /may hold secrets/, name);
+});
+
+test('a path that is absolute, or that Windows reads as another file, is refused', async () => {
+   const root = join(scratch, 'names');
+   mkdirSync(join(root, 'src'), { recursive: true });
+   for (const name of ['.env', 'server.pem', 'src/a.ts']) writeFileSync(join(root, name), 'x');
+   assert.equal(await phoneRead(root, './src/a.ts'), 'x');
+   for (const name of [join(root, 'src', 'a.ts'), 'src/a.ts\0.md', '../names/src/a.ts/../../../away', '/etc/hosts']) {
+      await assert.rejects(phoneRead(root, name), /outside the worktree/, name);
+      await assert.rejects(phoneFolder(root, name), /outside the worktree/, name);
+   }
+   for (const name of ['src', 'src/none.ts']) await assert.rejects(phoneRead(root, name), /no such file/, name);
+   await assert.rejects(phoneFolder(root, 'src/a.ts'), /no such folder/);
+   await assert.rejects(phoneFolder(root, 'none'), /no such folder/);
+   if (process.platform !== 'win32') return;
+   const odd = ['C:src', 'C:src/a.ts', `\\\\?\\${join(root, '.env')}`, `\\\\.\\${join(root, '.env')}`, '.env::$DATA', 'server.pem::$DATA', 'src/a.ts:hidden', '.env.', '.env ', 'server.pem. .', 'src./a.ts', '\\\\localhost\\c$\\x'];
+   for (const name of odd) await assert.rejects(phoneRead(root, name), /outside the worktree/, name);
+   for (const name of ['CON', 'NUL', 'src/COM1']) await assert.rejects(phoneRead(root, name), /no such file/, name);
+});
+
+test("a folder of the phone's tree has its folders first, and no link, ignored file or secret", async () => {
+   const root = join(scratch, 'tree');
+   const away = join(scratch, 'tree-away');
+   for (const name of ['src/api', 'docs', 'node_modules/x', '.github']) mkdirSync(join(root, name), { recursive: true });
+   mkdirSync(away);
+   writeFileSync(join(away, 'other.md'), 'away');
+   for (const name of ['a10.md', 'a2.md', '.env', '.env.example', 'server.pem', 'local.log', 'src/api/report.ts', 'node_modules/x/i.js']) writeFileSync(join(root, name), 'x');
+   writeFileSync(join(root, '.gitignore'), 'node_modules/\n*.log\n');
+   symlinkSync(away, join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+   symlinkSync(join(root, 'src'), join(root, 'again'), process.platform === 'win32' ? 'junction' : 'dir');
+   const names = async (folder) => (await phoneFolder(root, folder)).entries.map(({ name, folder: isFolder }) => name + (isFolder ? '/' : ''));
+   // Outside git nothing is ignored, and names that start with a dot stay out. VI: Ngoài git thì không có gì bị ignore, và tên bắt đầu bằng dấu chấm không hiện.
+   assert.deepEqual(await names(''), ['docs/', 'node_modules/', 'src/', 'a2.md', 'a10.md', 'local.log']);
+   execFileSync('git', ['init', '--quiet'], { cwd: root });
+   assert.deepEqual(await names(''), ['.github/', 'docs/', 'src/', '.env.example', '.gitignore', 'a2.md', 'a10.md']);
+   assert.deepEqual(await names('src/api'), ['report.ts']);
+   assert.deepEqual(await names('docs'), []);
+   await assert.rejects(phoneFolder(root, 'link'), /outside the worktree/);
+   // A link that stays inside has another name for the same files, so it is not a folder of the tree. VI: Liên kết nằm bên trong chỉ là tên khác của cùng các file, nên không phải thư mục của cây.
+   await assert.rejects(phoneFolder(root, 'again'), /no such folder/);
+   await assert.rejects(phoneFolder(root, '..'), /outside the worktree/);
+});
+
+test('a folder with too much in it is cut, and says so', async () => {
+   const root = join(scratch, 'many');
+   mkdirSync(root);
+   for (let at = 0; at < 1003; at++) writeFileSync(join(root, `f${at}.txt`), '');
+   const { entries, more } = await phoneFolder(root, '');
+   assert.deepEqual([entries.length, more], [1000, true]);
+});
+
+test('a binary file and one that is too large say so', async () => {
+   const root = join(scratch, 'kinds');
+   mkdirSync(root);
+   writeFileSync(join(root, 'photo.png'), Buffer.from([137, 80, 0, 1]));
+   writeFileSync(join(root, 'big.txt'), 'x'.repeat(1_000_001));
+   await assert.rejects(phoneRead(root, 'photo.png'), /binary file/);
+   await assert.rejects(phoneRead(root, 'big.txt'), /too large/);
 });
 
 test("a bot's Files tab lists its home without secrets and reads nothing outside it", async () => {
@@ -189,6 +289,8 @@ test('automations from the phone keep their prompt on the computer and change on
    // The audit log keeps a prompt's length, not its words. VI: Nhật ký audit giữ độ dài của prompt, không giữ nội dung.
    // Answers to several questions are cut like any other text. VI: Câu trả lời cho nhiều câu hỏi bị cắt như mọi chữ khác.
    assert.equal(audited([{ answer: 'x'.repeat(4000) }, { skip: true }])[0].answer.length, 200);
+   // Answers to an agent's questions may be secret. VI: Câu trả lời cho câu hỏi của agent có thể là bí mật.
+   assert.deepEqual(audited({ decision: 'allow', answers: { 'Which token?': 'SECRET' } }), { decision: 'allow', answers: '1 answers' });
    const logged = JSON.stringify(['b1', { name: 'Morning', prompt: 'SECRET-PROMPT', every: 'daily' }].map(audited));
    assert.ok(!logged.includes('SECRET-PROMPT'));
    assert.match(logged, /13 chars/);

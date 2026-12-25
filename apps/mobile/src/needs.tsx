@@ -9,7 +9,7 @@ import { ask, call, endAsking, hostName, hostOf, navigate, openPlace, refresh, s
 import { TabLine } from './tab-line';
 import { Text, TextInput } from './text';
 import { MONO, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Button, Heading, Icon, IconButton, LineRow, Sheet } from './ui';
+import { AGENT_NAMES, AgentIcon, ago, Button, Heading, Icon, IconButton, LineRow, Sheet, useCalm } from './ui';
 import { t } from './words';
 
 // `place` names the computer when a list holds several. VI: `place` ghi tên máy khi danh sách có nhiều máy.
@@ -98,6 +98,7 @@ function Everything() {
 
 function Answer({ hostId, computer, need }: { hostId: string; computer: string; need: NeedItem }) {
    const { colors } = useColors();
+   const calm = useCalm();
    const [busy, setBusy] = useState(false);
    const [text, setText] = useState('');
    // An answer that was not sent stays here with why, to be sent again. VI: Câu trả lời chưa gửi được thì còn ở đây kèm lý do, để gửi lại.
@@ -143,7 +144,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
    );
    if (need.kind === 'terminal') {
       return (
-         <View style={body}>
+         <View style={body} {...calm}>
             {about(t('{0} · Terminal · {1}', AGENT_NAMES[need.agent] ?? need.agent, computer))}
             <Text style={heading}>{t('Terminal agent needs approval')}</Text>
             {code(need.detail)}
@@ -158,7 +159,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
          act(decision === 'deny' ? t('Denied') : t('Allowed'), 'chat.answer', need.chatId, need.approvalId, { decision });
       const open = () => leave(() => openPlace(hostId, need.worktreeId, need.chatId));
       return (
-         <View style={body}>
+         <View style={body} {...calm}>
             {about(`${AGENT_NAMES[need.agent] ?? need.agent} · ${need.worktree} · ${computer}`)}
             <Text style={heading}>
                {need.tool === 'AskUserQuestion' ? t('Agent question') : need.tool === 'ExitPlanMode' ? t('Review plan') : askTitle(need.tool, need.detail)}
@@ -187,7 +188,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
    }
    if (need.asks) {
       return (
-         <View style={body}>
+         <View style={body} {...calm}>
             {about(`#${need.number} ${need.title} · ${computer}`)}
             <Questions number={need.number} asks={need.asks} busy={busy} send={(picks) => act(t('Sent'), 'bots.answerQuestions', need.botId, need.number, picks, need.version)} />
             {failed}
@@ -197,7 +198,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
    }
    const reply = (words: string) => act(t('Sent'), 'bots.answer', need.botId, need.number, words, need.question, need.version);
    return (
-      <View style={body}>
+      <View style={body} {...calm}>
          {about(`#${need.number} ${need.title} · ${computer}`)}
          <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>
             {(need.questions ?? 1) > 1 ? `${(need.question ?? 0) + 1}/${need.questions} · ` : ''}

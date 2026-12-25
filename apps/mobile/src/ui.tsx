@@ -2,7 +2,7 @@
 // header, buttons in the kit's variants, chips, status dots, cards and section titles.
 // VI: Các khối dựng giao diện của app điện thoại, theo prototype trên UI Map (DTD-1688): màn hình kèm thanh tiêu đề,
 // VI: nút theo các kiểu của kit, chip, chấm trạng thái, thẻ và tiêu đề mục.
-import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
 import {
    ActivityIndicator,
    Animated,
@@ -22,9 +22,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBeat } from './bot-motion';
-import { Overlay, TALL } from './overlay';
+import { Overlay, TALL, uncoveredSince } from './overlay';
 import { routeName, tabOf } from './places';
-import { ask, askAll, back, closeTab, openDrawer, openNew, reconnect, useNeeds, useStore, type Route } from './store';
+import { ask, askAll, back, closeTab, openDrawer, openNew, pin, reconnect, useNeeds, useStore, useWide, type Route } from './store';
 import { TextInput, Text } from './text';
 import { STATE, useColors } from './theme';
 import { t } from './words';
@@ -50,6 +50,8 @@ const icons = {
    MessagesSquare: require('./art/MessagesSquare.png'),
    ListChecks: require('./art/ListChecks.png'),
    Monitor: require('./art/Monitor.png'),
+   FileText: require('./art/FileText.png'),
+   Pin: require('./art/Pin.png'),
    Paperclip: require('./art/Paperclip.png'),
    Plus: require('./art/Plus.png'),
    QrCode: require('./art/QrCode.png'),
@@ -395,19 +397,69 @@ export function Segments({ children }: { children: ReactNode }) {
    );
 }
 
-// The room the system's bottom bar needs; none while the keyboard covers it. VI: Khoảng cho thanh dưới của hệ thống; bằng không khi bàn phím che nó.
-function useBottom() {
-   const { bottom } = useSafeAreaInsets();
+// A search box with its words and a button that clears them. VI: Ô tìm kiếm với chữ đang gõ và nút xoá chữ.
+export function SearchField({ label, value, change }: { label: string; value: string; change: (words: string) => void }) {
+   const { colors } = useColors();
+   return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingLeft: 14, borderRadius: 23, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+         <Icon name="Search" size={18} color={colors.muted} />
+         <TextInput
+            accessibilityLabel={label}
+            value={value}
+            onChangeText={change}
+            placeholder={label}
+            placeholderTextColor={colors.muted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            style={{ flex: 1, paddingRight: 14, paddingVertical: 6, fontSize: 16, color: colors.text }}
+         />
+         {!!value && <IconButton name="X" size={18} quiet label={t('Clear the search')} onPress={() => change('')} />}
+      </View>
+   );
+}
+
+// Whether the keyboard is on screen. VI: Bàn phím có đang hiện không.
+export function useTyping() {
    const [typing, setTyping] = useState(false);
    useEffect(() => {
       const on = [Keyboard.addListener('keyboardDidShow', () => setTyping(true)), Keyboard.addListener('keyboardDidHide', () => setTyping(false))];
       return () => on.forEach((one) => one.remove());
    }, []);
-   return typing ? 0 : bottom;
+   return typing;
+}
+
+// The room the system's bottom bar needs; none while the keyboard covers it. VI: Khoảng cho thanh dưới của hệ thống; bằng không khi bàn phím che nó.
+function useBottom() {
+   const { bottom } = useSafeAreaInsets();
+   return useTyping() ? 0 : bottom;
 }
 
 // The screen a page is drawn in, and the one under it when it is not a tab. VI: Màn mà một trang được vẽ trong đó, và màn nằm dưới khi trang không phải là tab.
 export const Here = createContext<{ route: Route; below?: Route }>({ route: { name: 'pair' } });
+// For the view that holds a request and its answers: it takes every touch that begins within CALM_MS of the request, `id`, coming
+// into view, so a second tap, or one meant for what was there before, answers nothing. It comes into view when it arrives, when
+// its screen or the drawer over it opens or goes, when a panel closes, and with the app. The count begins at the next frame, since
+// touches made while it was being drawn are only heard then. The clock is the one that only runs forward: with the time of day, a
+// clock set back would leave the answers dead.
+// VI: Dành cho view chứa yêu cầu và các câu trả lời: nó giữ lại mọi cú chạm bắt đầu trong vòng CALM_MS kể từ khi yêu cầu `id` hiện ra,
+// VI: để cú chạm thứ hai, hoặc cú chạm nhắm vào thứ nằm đó trước, không trả lời gì. Yêu cầu hiện ra khi nó tới, khi màn của nó hay ngăn
+// VI: kéo phía trên mở ra hoặc đóng lại, khi một bảng đóng, và khi app hiện lại. Tính từ khung hình kế tiếp, vì các cú chạm trong lúc
+// VI: đang vẽ tới lúc đó mới được nghe thấy. Dùng đồng hồ chỉ chạy tới: nếu dùng giờ trong ngày thì khi giờ máy bị lùi, các nút trả lời
+// VI: sẽ không bấm được.
+const CALM_MS = 700;
+export function useCalm(id?: string) {
+   const { route } = useContext(Here);
+   const front = useStore((state) => state.stack.at(-1) === route && !state.drawer);
+   const since = useRef(Infinity);
+   useLayoutEffect(() => {
+      since.current = Infinity;
+      const frame = requestAnimationFrame(() => (since.current = performance.now()));
+      return () => cancelAnimationFrame(frame);
+   }, [id, front]);
+   return { onStartShouldSetResponderCapture: () => performance.now() - Math.max(since.current, uncoveredSince()) < CALM_MS };
+}
+
 const viewOf = (route?: Route) => (route && 'hostId' in route ? route.hostId : '');
 
 export type MenuItem = { icon: IconName; label: string; about?: string; ink?: string; onPress: () => void };
@@ -418,6 +470,7 @@ export type MenuItem = { icon: IconName; label: string; about?: string; ink?: st
 // VI: Một màn và thanh trên của nó, theo khung điện thoại của Tern. Tab có nút menu, tên nằm trên nơi của nó, việc cần bạn,
 // VI: nút ⋯ và +; trang nằm trên tab có nút Back ghi rõ sẽ về đâu, và các nút riêng (`right`). Tên lấy theo route trừ khi
 // VI: trang nói rõ hơn, và chạm vào tên thì mở ngăn kéo, nên từ bất cứ đâu cũng tới được mọi tab trong hai lần chạm.
+// With the drawer beside it (`wide`) there is no menu to open. VI: Khi ngăn kéo nằm ngay bên cạnh (`wide`) thì không còn menu để mở.
 export function Screen({
    lead,
    subtitle,
@@ -446,6 +499,8 @@ export function Screen({
    const { title, place } = routeName(route, view);
    const about = subtitle ?? place;
    const lone = !below && route.name === 'pair';
+   const wide = useWide();
+   const still = lone || wide;
    return (
       <KeyboardAvoidingView
          enabled={Platform.OS === 'android'}
@@ -469,14 +524,14 @@ export function Screen({
                   </Text>
                </Pressable>
             ) : (
-               !lone && <IconButton name="Menu" label={t('Open the menu')} onPress={openDrawer} />
+               !still && <IconButton name="Menu" label={t('Open the menu')} onPress={openDrawer} />
             )}
             <Pressable
-               accessibilityRole={lone ? 'header' : 'button'}
-               accessibilityHint={lone ? undefined : t('Opens the menu')}
-               disabled={lone}
+               accessibilityRole={still ? 'header' : 'button'}
+               accessibilityHint={still ? undefined : t('Opens the menu')}
+               disabled={still}
                onPress={openDrawer}
-               style={[styles.fill, { minHeight: 44, justifyContent: 'center', paddingHorizontal: lone ? 8 : 2 }]}
+               style={[styles.fill, { minHeight: 44, justifyContent: 'center', paddingHorizontal: still && !below ? 8 : 2 }]}
             >
                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   {lead}
@@ -510,9 +565,14 @@ function TabButtons({ route, title, menu }: { route: Route; title: string; menu:
    const needs = useNeeds();
    const open = useStore((state) => tabOf(route, state.homes[hostId])?.tab);
    const tree = useStore((state) => tabOf(route, state.homes[hostId])?.tree.id);
+   const pinned = useStore((state) => state.pinned);
+   const kept = !!pinned && JSON.stringify(pinned) === JSON.stringify(route);
    const [more, setMore] = useState(false);
    const items: MenuItem[] = [
       ...menu,
+      ...(route.name === 'session' || route.name === 'terminal' || route.name === 'bot' || route.name === 'room'
+         ? [{ icon: 'Pin' as const, label: kept ? t('Remove from the corner') : t('Keep in the corner'), about: kept ? undefined : t('A small card shows how it goes while you look at something else'), onPress: () => pin(kept ? undefined : route) }]
+         : []),
       ...(open && tree ? [{ icon: 'X' as const, label: t('Close tab'), ink: colors.error, onPress: () => closeTab({ hostId, tree, tab: open, title, busy: isBusy(open.status) }) }] : []),
    ];
    return (

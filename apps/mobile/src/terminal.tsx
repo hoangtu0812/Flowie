@@ -10,13 +10,13 @@
 // VI: terminal-page.ts; menu và bảng của chúng nằm ở đây (DTD-2079).
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, PanResponder, PixelRatio, Pressable, ScrollView, View } from 'react-native';
+import { Alert, Keyboard, PanResponder, PixelRatio, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { LostAnswer } from './link';
 import { press, typedChar, type Held } from './keys';
 import { openLink } from './links';
-import { isLocalAddress, TERM_LINK } from './places';
+import { isLocalAddress, TERM_LINK, underRoot } from './places';
 import { call, clearCommands, hostName, listen, rememberCommand, resynced, setSettings, toast, useStore, watch } from './store';
 import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
 import { page, type Look } from './terminal-page';
@@ -152,6 +152,12 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
    const run = (script: string) => ready.current && view.current?.injectJavaScript(`${script};true;`);
    const restyle = () => run(`window.look(${[look.background, look.foreground, look.fontSize, look.link, look.done, look.failed].map((value) => JSON.stringify(value)).join()})`);
    useEffect(() => void restyle(), [look.background, look.foreground, look.fontSize, look.link]);
+   // Back closes the keyboard but leaves xterm's text box focused, and Android would open it again at the next long press.
+   // VI: Back đóng bàn phím nhưng ô chữ của xterm vẫn còn focus, và Android sẽ mở lại bàn phím ở lần giữ lâu kế tiếp.
+   useEffect(() => {
+      const closed = Keyboard.addListener('keyboardDidHide', () => run('document.activeElement.blur()'));
+      return () => closed.remove();
+   }, []);
    const [selection, setSelection] = useState<Selection>();
    const [link, setLink] = useState<string>();
    const [file, setFile] = useState<OpenFile>();
@@ -302,8 +308,10 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
                }}
             />
             {selection && (
-               // Above the selection, or below it when that is at the top. VI: Trên chỗ chọn, hoặc dưới khi chỗ chọn ở sát đỉnh.
-               <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: selection.top > 56 ? selection.top - 52 : Math.max(0, selection.bottom) + 24, alignItems: 'center' }}>
+               // Above the selection and its handle, or below them when that is at the top; the room before it gives way when all is selected.
+               // VI: Trên chỗ chọn và tay cầm của nó, hoặc dưới khi chỗ chọn ở sát đỉnh; khoảng trống phía trước co lại khi chọn tất cả.
+               <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { alignItems: 'center', paddingBottom: 8 }]}>
+                  <View pointerEvents="none" style={{ flexShrink: 1, height: selection.top > 88 ? selection.top - 84 : Math.max(0, selection.bottom) + 36 }} />
                   <View style={{ flexDirection: 'row', borderRadius: 12, overflow: 'hidden', backgroundColor: colors.primary, elevation: 6 }}>
                      {[
                         [t('Copy'), 'window.copySelection()'],
@@ -470,7 +478,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
                            label={t('View file')}
                            onPress={() => {
                               setLink(undefined);
-                              openFile(hostId, worktreeId, link.replace(/(:\d+)+$/, ''), setFile);
+                              openFile(hostId, worktreeId, underRoot(worktreeId, link.replace(/(:\d+)+$/, '')), setFile);
                            }}
                         />
                      )

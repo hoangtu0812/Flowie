@@ -185,13 +185,15 @@ export class Link {
       });
    }
 
-   call<T = unknown>(method: string, ...args: unknown[]) {
+   // With `once` a computer that has done this call already answers as it did then; an older Flowie Desktop does it
+   // again. VI: Có `once` thì máy tính đã làm lệnh này rồi sẽ trả lời như lần đó; Flowie Desktop cũ hơn thì làm lại.
+   call<T = unknown>(method: string, args: unknown[], once?: string) {
       const { socket, channel } = this;
       if (!socket || !channel) return Promise.reject(new Error(t('Not connected.')));
       const id = this.next++;
       return new Promise<T>((done, fail) => {
          this.waiting.set(id, { done: done as (value: unknown) => void, fail });
-         socket.send(channel.seal({ type: 'call', id, method, args }));
+         socket.send(channel.seal({ type: 'call', id, method, args, once }));
          this.check();
       });
    }

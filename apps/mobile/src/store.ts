@@ -6,10 +6,10 @@
 // VI: của state, không tạo object mới, để React chỉ vẽ lại khi có thay đổi thật.
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Dimensions, useWindowDimensions } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
 import { chatPlace, DESK, draftsToKeep, parsed, roomOf, sharedImages, tabOf, isThere } from './places';
-import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneUsage, type ResultItem } from './protocol';
+import { isBotImage, needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneUsage, type ResultItem } from './protocol';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
 import { setLanguage, t, type Language } from './words';
@@ -66,7 +66,9 @@ export type DraftImage = {
    lost?: boolean;
    unreadable?: boolean;
 };
-export type Draft = { text: string; images: DraftImage[] };
+// `once` is the id of a message that may have arrived though its answer did not; it goes with the message when sent again.
+// VI: `once` là id của tin có thể đã tới nơi dù câu trả lời không về; nó đi cùng tin đó khi gửi lại.
+export type Draft = { text: string; images: DraftImage[]; once?: string };
 // A message on its way; `after` is the newest one of the person that the chat showed when it was sent.
 // VI: Tin đang được gửi; `after` là tin mới nhất của người dùng mà chat đang hiện lúc gửi.
 export type Sending = Draft & { id: number; after?: string };
@@ -99,6 +101,10 @@ type State = {
    // VI: sau khi trả lời. Dòng thông báo ngắn ở trên cùng.
    asking?: { hostId?: string; key?: string; all?: boolean };
    toast?: { text: string };
+   // The tab the card in the corner follows while another one is on screen. VI: Tab mà thẻ ở góc theo dõi khi đang xem tab khác.
+   pinned?: Tab;
+   // How much of a chat's end that card covers, when it rests at the bottom. VI: Thẻ đó che bao nhiêu ở cuối chat khi nó nằm phía dưới.
+   taken: number;
    // Images another app shared, until a chat is picked for them. VI: Ảnh app khác chia sẻ vào, tới khi chọn chat cho chúng.
    shared?: string[];
    update: UpdateCheck;
@@ -124,6 +130,7 @@ let state: State = {
    usage: {},
    settings: { theme: 'system', language: 'en', terminalSize: 12, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
    stack: [{ name: 'pair' }],
+   taken: 0,
    started: {},
    update: { checkedAt: 0 },
    checking: false,
@@ -154,7 +161,8 @@ export const changeDraft = (hostId: string, chatId: string, change: (now: Draft)
       const key = `${hostId}:${chatId}`;
       const { [key]: now = EMPTY_DRAFT, ...others } = drafts;
       keepDrafts();
-      return { drafts: { ...others, [key]: { ...now, ...change(now) } } };
+      // Changed, it is another message. VI: Đã sửa thì là một tin khác.
+      return { drafts: { ...others, [key]: { ...now, once: undefined, ...change(now) } } };
    });
 
 // shortcut: the drafts share one value of the safe store, which an older iPhone may refuse above 2 KB; give each its own key
@@ -222,24 +230,38 @@ export const closeDrawer = () => set({ drawer: undefined });
 export const openNew = (opening = true) => set({ opening });
 export const askClose = (closing?: Closing) => set({ closing });
 
+export const pin = (pinned?: Tab) => set({ pinned });
+export const takeEnd = (taken: number) => set({ taken });
+
+// From this size on, a tablet, the drawer stays open beside the tab. A phone on its side is as wide but too low for it: at most
+// 480 dp or so, while a small tablet keeps about 550 beside its system bars.
+// VI: Từ cỡ này, tức máy tính bảng, ngăn kéo luôn mở bên cạnh tab. Điện thoại nằm ngang cũng rộng như thế nhưng quá thấp: cao nhất
+// VI: khoảng 480 dp, còn máy tính bảng nhỏ vẫn còn chừng 550 sau khi trừ các thanh hệ thống.
+const isWide = ({ width, height }: { width: number; height: number }) => width >= 840 && height >= 540;
+export const useWide = () => isWide(useWindowDimensions());
+
 // The one rule of Back: a page goes up a level, a tab opens the drawer, and an open drawer closes. When it was Back that opened the
-// drawer, one more right after leaves the app, which a message says. False lets Android do that.
+// drawer, one more right after leaves the app, which a message says; a tab that has the drawer beside it says so at once. False
+// lets Android leave.
 // VI: Quy tắc duy nhất của Back: trang con lên một cấp, tab thì mở ngăn kéo, ngăn kéo đang mở thì đóng. Nếu chính Back đã mở ngăn kéo thì
-// VI: bấm thêm lần nữa ngay sau đó sẽ rời app, và có dòng nhắc điều này. Trả false để Android làm việc đó.
+// VI: bấm thêm lần nữa ngay sau đó sẽ rời app, và có dòng nhắc điều này; tab đã có sẵn ngăn kéo bên cạnh thì nhắc ngay. Trả false
+// VI: để Android rời app.
 const LEAVE_MS = 2500;
-let closedAt = 0;
+let askedAt = 0;
 export const back = () => {
+   const askOnceMore = () => {
+      askedAt = Date.now();
+      toast(t('Go back once more to leave the app.'));
+   };
    if (state.locked) return false;
    if (state.drawer) {
-      if (state.drawer === 'back') {
-         closedAt = Date.now();
-         toast(t('Go back once more to leave the app.'));
-      }
+      if (state.drawer === 'back') askOnceMore();
       closeDrawer();
       return true;
    }
    if (state.stack.length > 1) set((now) => ({ stack: now.stack.slice(0, -1) }));
-   else if (state.stack[0].name === 'pair' || Date.now() - closedAt < LEAVE_MS) return false;
+   else if (state.stack[0].name === 'pair' || Date.now() - askedAt < LEAVE_MS) return false;
+   else if (isWide(Dimensions.get('window'))) askOnceMore();
    else set({ drawer: 'back' });
    return true;
 };
@@ -446,6 +468,7 @@ export async function forget(hostId: string) {
       drafts: Object.fromEntries(Object.entries(now.drafts).filter(([key]) => !key.startsWith(`${hostId}:`))),
    }));
    last.tabs[hostId] = undefined;
+   if (state.pinned?.hostId === hostId) pin();
    if (state.stack.some((route) => 'hostId' in route && route.hostId === hostId)) {
       if (state.hosts[0]) showHost(state.hosts[0].id);
       else set({ stack: [{ name: 'pair' }], drawer: undefined });
@@ -473,7 +496,7 @@ export const notSent = (cause: Error) =>
 export function call<T = unknown>(hostId: string, method: string, ...args: unknown[]) {
    const link = links.get(hostId);
    if (!link) return Promise.reject(new Error(t('Not paired.')));
-   return link.call<T>(method, ...args);
+   return link.call<T>(method, args);
 }
 
 // Sends what was written and empties the box. VI: Gửi nội dung đã viết và xoá ô nhập.
@@ -489,13 +512,15 @@ export function sendDraft<T = unknown>(hostId: string, chatId: string, after: st
 // VI: kết nối đều lỗi trong cùng một khoảnh khắc, nên được trả lại cùng nhau, đúng thứ tự đã viết.
 let sends = 0;
 const failed = new Map<string, Sending[]>();
-export async function sendMessage<T = unknown>(hostId: string, chatId: string, after: string | undefined, { text, images }: Draft, method: string, ...args: unknown[]) {
+export async function sendMessage<T = unknown>(hostId: string, chatId: string, after: string | undefined, { text, images, once = toBase64(randomBytes(12)) }: Draft, method: string, ...args: unknown[]) {
    const key = `${hostId}:${chatId}`;
-   const one: Sending = { id: ++sends, text: text.trim(), images, after };
+   const one: Sending = { id: ++sends, text: text.trim(), images, once, after };
+   const link = links.get(hostId);
    const show = (change: (now: Sending[]) => Sending[]) => set(({ sending }) => ({ sending: { ...sending, [key]: change(sending[key] ?? []) } }));
    show((now) => [...now, one]);
    try {
-      return await call<T>(hostId, method, ...args);
+      if (!link) throw new Error(t('Not paired.'));
+      return await link.call<T>(method, args, once);
    } catch (cause) {
       failed.set(key, [...(failed.get(key) ?? []), one]);
       // The others that failed get their turn first. VI: Nhường lượt cho các tin khác cũng vừa lỗi.
@@ -503,7 +528,11 @@ export async function sendMessage<T = unknown>(hostId: string, chatId: string, a
       const back = failed.get(key);
       failed.delete(key);
       if (!back) return;
-      changeDraft(hostId, chatId, (now) => ({ text: [...back.map((lost) => lost.text), now.text].filter(Boolean).join('\n'), images: [...back.flatMap((lost) => lost.images), ...now.images] }));
+      changeDraft(hostId, chatId, (now) => ({
+         text: [...back.map((lost) => lost.text), now.text].filter(Boolean).join('\n'),
+         images: [...back.flatMap((lost) => lost.images), ...now.images],
+         once: now.text || now.images.length || back.length > 1 ? undefined : back[0].once,
+      }));
       notSent(cause as Error);
    } finally {
       show((now) => now.filter((other) => other !== one));
