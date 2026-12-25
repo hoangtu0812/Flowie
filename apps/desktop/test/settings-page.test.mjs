@@ -1,6 +1,6 @@
 // Settings as two columns, after Orca's: the left column holds Back to app, the search and the sections in groups,
 // with shortcuts to Mobile and Automations; the right one the breadcrumb, the close button and the section. The
-// worktree sidebar steps aside meanwhile. Run as on a CI machine: no agent CLI installed, and narrow windows.
+// list on the left steps aside meanwhile. Run as on a CI machine: no agent CLI installed, and narrow windows.
 // VI: Settings hai cột, theo Orca: cột trái có Back to app, ô tìm và các mục theo nhóm, cùng lối tắt tới Mobile và
 // VI: Automations; cột phải có breadcrumb, nút đóng và nội dung mục. Sidebar worktree tạm ẩn trong lúc đó. Chạy như trên
 // VI: máy CI: không cài agent CLI nào, và cửa sổ hẹp.
@@ -30,7 +30,7 @@ const section = (id) => settings().locator(`[data-settings-section="${id}"]`);
 const crumb = () => settings().locator('[data-breadcrumb]');
 // By place, not by name: the name follows the app's language. VI: Theo vị trí, không theo tên: tên đổi theo ngôn ngữ app.
 const search = () => settings().locator('nav[aria-label="Settings"] input');
-const sidebar = () => pane.locator('aside:visible');
+const sidebar = () => pane.locator('[data-desk-list]:visible');
 const openSettings = async () => {
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
@@ -79,7 +79,7 @@ before(async () => {
    pane = await app.firstWindow();
    await pane.waitForURL('**/ai.html');
    await resize(944, 648);
-   await pane.locator('footer').waitFor();
+   await pane.locator('[data-title-bar]').waitFor();
    await app.evaluate(({ webContents }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
       view.send('app:theme', { scheme: 'dark', lang: 'en' });
@@ -93,7 +93,7 @@ afterEach(async () => {
 
 after(() => endApp({ profile, running, server, folder: home }));
 
-test('Settings opens on General beside a column of sections, and the worktree sidebar steps aside', async () => {
+test('Settings opens on General beside a column of sections, and the list steps aside', async () => {
    assert.equal(await sidebar().count(), 1);
    await openSettings();
    assert.equal(await sidebar().count(), 0);
@@ -183,29 +183,24 @@ test('Back to app and the close button go back to the workspace; Mobile and Auto
    await openSettings();
    await settings().getByRole('button', { name: 'Mobile', exact: true }).click();
    await settings().waitFor({ state: 'detached' });
-   await pane.locator('[data-title-bar]').getByText('Mobile', { exact: true }).waitFor();
+   await pane.locator('[data-mobile-page]').waitFor();
    await openSettings();
    await settings().getByRole('button', { name: 'Automations', exact: true }).click();
    await settings().waitFor({ state: 'detached' });
-   await pane.locator('[data-title-bar]').getByText('Automations', { exact: true }).waitFor();
+   await pane.locator('[data-automations]').waitFor();
 });
 
-const railAndToggle = async () => {
-   // Activity and Workspaces on the rail. VI: Activity và Workspaces trên thanh dọc.
+const deskAndToggle = async () => {
+   // A desk on the top bar. VI: Một bàn trên thanh trên.
    await openSettings();
-   await pane.locator('[data-rail]').getByRole('button', { name: 'Activity' }).click();
+   await pane.locator('[data-desk-tab]').click();
    await settings().waitFor({ state: 'detached' });
-   await pane.locator('[data-activity]').waitFor();
-   await openSettings();
-   await pane.locator('[data-rail]').getByRole('button', { name: 'Workspaces' }).click();
-   await settings().waitFor({ state: 'detached' });
-   await pane.getByRole('button', { name: 'Search bots' }).waitFor();
 
-   // Ctrl+B and the title bar's toggle show the sidebar from Settings instead of hiding it out of sight.
-   // VI: Ctrl+B và nút trên thanh tiêu đề hiện sidebar từ Settings thay vì ẩn nó mà không thấy.
+   // Ctrl+B and the title bar's toggle show the list from Settings instead of hiding it out of sight.
+   // VI: Ctrl+B và nút trên thanh tiêu đề hiện danh sách từ Settings thay vì ẩn nó mà không thấy.
    for (const toggle of [
       () => pane.keyboard.press('Control+b'),
-      () => pane.getByRole('button', { name: 'Toggle sidebar (Ctrl+B)' }).click(),
+      () => pane.getByRole('button', { name: /^List: needs you/ }).click(),
    ]) {
       await openSettings();
       await toggle();
@@ -224,9 +219,9 @@ const railAndToggle = async () => {
    await pane.getByRole('textbox', { name: 'Search bots' }).press('Escape');
 };
 for (const [width, height] of SIZES) {
-   test(`the rail and the sidebar toggle leave Settings for what they show; the sidebar keeps what was typed in it (${width}×${height})`, async () => {
+   test(`a desk and the list's toggle leave Settings for what they show; the list keeps what was typed in it (${width}×${height})`, async () => {
       await resize(width, height);
-      await railAndToggle();
+      await deskAndToggle();
    });
 }
 
@@ -277,7 +272,7 @@ const labelsFind = async () => {
       ['A turn failed', 'notifications'],
       ['Tự đóng worker đã xong', 'orchestration'],
       ['Let agents coordinate workers', 'orchestration'],
-      ['Show usage in the status bar', 'usage'],
+      ['Show usage in the window', 'usage'],
       ['luot bi loi', 'notifications'],
    ]) {
       await search().fill(query);

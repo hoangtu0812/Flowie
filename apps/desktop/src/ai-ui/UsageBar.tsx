@@ -1,16 +1,14 @@
-// The plan usage in the status bar, after Orca's status-bar usage and prototype v3: per agent a logo,
-// a 48×6 bar and "12% 2h 48m · 74% 4d 6h" (the 5-hour window and the week, each with when it resets),
-// then a refresh button. A window at its limit says "Hit limit · resets …". Clicking an agent opens one
-// panel with every agent's windows, plan and when they were read. Nothing here ever shows an error box.
-// VI: Usage gói ở thanh dưới, theo Orca và prototype v3: mỗi agent một logo, thanh 48×6 và "12% 2h 48m · 74%
-// VI: 4d 6h" (cửa sổ 5 giờ và tuần, kèm lúc làm mới), rồi nút làm mới. Cửa sổ đã chạm giới hạn ghi "Hit limit ·
-// VI: resets …". Bấm một agent thì mở một bảng gồm cửa sổ, gói và lúc đọc số liệu của mọi agent. Không chỗ nào
-// VI: bung hộp báo lỗi.
+// The plan usage, in the top bar or at the foot of the list, after Orca's usage and prototype v3: per agent a logo, a 48×6 bar
+// and the percent of its 5-hour window. The tooltip says "12% 2h 48m · 74% 4d 6h" (that window and the week, each with when it
+// resets), or "Hit limit · resets …". Clicking an agent opens one panel with every agent's windows, plan and when they were
+// read. Nothing here ever shows an error box.
+// VI: Usage gói, ở thanh trên hoặc ở chân danh sách, theo Orca và prototype v3: mỗi agent một logo, thanh 48×6 và phần trăm của cửa sổ
+// VI: 5 giờ. Tooltip ghi "12% 2h 48m · 74% 4d 6h" (cửa sổ đó và tuần, kèm lúc làm mới), hoặc "Hit limit · resets …". Bấm một
+// VI: agent thì mở một bảng gồm cửa sổ, gói và lúc đọc số liệu của mọi agent. Không chỗ nào bung hộp báo lỗi.
 import { RefreshCw, X } from 'lucide-react';
 import { useState } from 'react';
 import type { ProviderUsage, UsageWindow } from '../ai/types';
 import { api } from './api';
-import { useBots } from './bot-store';
 import { AGENT_NAMES, useApp, useSay } from './store';
 import { AgentLogo, cn, Popover } from './ui';
 
@@ -50,14 +48,11 @@ export function summary(usage: ProviderUsage, left: boolean, now = Date.now()) {
       .join(' · ');
 }
 
-// The status bar's room: all of it; each agent's logo, bar and percent; or only the most used agent and how many more.
-// VI: Chỗ trên thanh dưới: đủ cả; mỗi agent còn logo, thanh và phần trăm; hoặc chỉ agent dùng nhiều nhất và số còn lại.
-export type Room = 0 | 1 | 2;
 const sessionOf = (one: ProviderUsage) => one.windows.find(({ key }) => key === 'session') ?? one.windows[0];
 
-// `top` is Developer mode's top bar: the panel opens downwards from its right end and holds the refresh button.
-// VI: `top` là thanh trên của Developer mode: bảng mở xuống từ mép phải và giữ nút làm mới.
-export function UsageBar({ room = 0, top }: { room?: Room; top?: boolean }) {
+// `least` shows only the most used agent and how many more. `top` is the top bar: the panel opens downwards from its right end
+// and holds the refresh button. VI: `least` chỉ hiện agent dùng nhiều nhất và số còn lại. `top` là thanh trên: bảng mở xuống từ mép phải và giữ nút làm mới.
+export function UsageBar({ least, top }: { least?: boolean; top?: boolean }) {
    const say = useSay();
    const usage = useApp((state) => state.usage);
    const left = useApp((state) => state.settings?.usage?.show === 'left');
@@ -73,10 +68,10 @@ export function UsageBar({ room = 0, top }: { room?: Room; top?: boolean }) {
          .finally(() => setBusy(false));
    };
    const most = [...usage].sort((a, b) => (sessionOf(b)?.usedPercent ?? -1) - (sessionOf(a)?.usedPercent ?? -1));
-   const shownAgents = room === 2 ? most.slice(0, 1) : usage;
+   const shownAgents = least ? most.slice(0, 1) : usage;
    const read = Math.max(...usage.map(({ checkedAt }) => checkedAt));
    return (
-      <span className="relative flex shrink-0 flex-wrap items-center gap-x-3 whitespace-nowrap" data-usage>
+      <span className={cn('relative flex shrink-0 flex-wrap items-center whitespace-nowrap', top ? 'gap-x-3' : 'gap-x-0.5')} data-usage>
          {shownAgents.map((one) => {
             const session = sessionOf(one);
             const stale = one.checkedAt > 0 && Date.now() - one.checkedAt > STALE;
@@ -85,7 +80,7 @@ export function UsageBar({ room = 0, top }: { room?: Room; top?: boolean }) {
                   key={one.agent}
                   type="button"
                   data-usage-agent={one.agent}
-                  title={room ? `${AGENT_NAMES[one.agent]} · ${summary(one, left)}` : undefined}
+                  title={`${AGENT_NAMES[one.agent]} · ${summary(one, left)}`}
                   onClick={() => setOpen(!open)}
                   className={cn(
                      'flex h-[18px] items-center gap-1.5 rounded px-1 hover:bg-foreground/8',
@@ -94,16 +89,14 @@ export function UsageBar({ room = 0, top }: { room?: Room; top?: boolean }) {
                >
                   <AgentLogo agent={one.agent} className="size-[13px]" />
                   {session && (
-                     <span className="h-1.5 w-12 overflow-hidden rounded-full bg-foreground/12">
+                     <span className={cn('h-1.5 overflow-hidden rounded-full bg-foreground/12', top ? 'w-12' : 'w-4')}>
                         <span
                            className={cn('block h-full', tone(session.usedPercent))}
                            style={{ width: `${Math.min(100, session.usedPercent)}%` }}
                         />
                      </span>
                   )}
-                  {(!room || session) && (
-                     <span className="font-mono text-[11px]">{room ? `${shown(session, left)}%` : summary(one, left)}</span>
-                  )}
+                  {session && <span className="font-mono text-[11px]">{shown(session, left)}%</span>}
                </button>
             );
          })}
@@ -124,9 +117,9 @@ export function UsageBar({ room = 0, top }: { room?: Room; top?: boolean }) {
                <RefreshCw className={cn('size-3', busy && 'animate-spin')} />
             </button>
          )}
-         {/* Every agent in one panel, as prototype v3's Usage popover. It opens upwards from the status bar; with
-             three agents it is taller than a short window, so it stops below the window's top and scrolls.
-             VI: Mọi agent trong một bảng, như popover Usage của prototype v3. Bảng mở lên trên từ thanh trạng thái;
+         {/* Every agent in one panel, as prototype v3's Usage popover. It opens upwards from the foot of the list;
+             with three agents it is taller than a short window, so it stops below the window's top and scrolls.
+             VI: Mọi agent trong một bảng, như popover Usage của prototype v3. Bảng mở lên trên từ chân danh sách;
              với ba agent nó cao hơn một cửa sổ thấp, nên dừng dưới mép trên cửa sổ và cuộn được. */}
          <Popover
             open={open}
@@ -234,9 +227,8 @@ function Details({ usage, left }: { usage: ProviderUsage; left: boolean }) {
 }
 
 // The sessions running: each terminal, and each chat that is working or waiting, bots' chats included; they go on after the app
-// closes. `needs` is what waits on the person, bots' items included, as Activity counts it.
+// closes.
 // VI: Số phiên đang chạy: mỗi terminal, và mỗi chat đang làm hay đang chờ, gồm cả chat của bot; chúng vẫn chạy sau khi đóng app.
-// VI: `needs` là số việc cần người dùng, tính cả item của bot, đúng như Activity đếm.
 export function useSessions() {
    const statuses = useApp((state) => state.agentStatus);
    const terminals = useApp((state) => Object.keys(state.ptyIdByTabId).length);
@@ -244,25 +236,23 @@ export function useSessions() {
    // VI: Lấy nguyên danh sách tab rồi tính id chat ở đây, để selector giữ ổn định.
    const tabs = useApp((state) => state.tabsByWorktree);
    const chats = new Set(Object.values(tabs).flat().filter(({ contentType }) => contentType === 'agent-session').map(({ id }) => id));
-   const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
-   const all = Object.values(statuses);
-   const busy = all.filter(({ tabId, state }) => (chats.has(tabId) || tabId.startsWith('bot-tab-')) && (state === 'working' || state === 'blocked')).length;
-   return { sessions: terminals + busy, needs: all.filter(({ state }) => state === 'blocked' || state === 'waiting').length + botNeeds };
+   const busy = Object.values(statuses).filter(({ tabId, state }) => (chats.has(tabId) || tabId.startsWith('bot-tab-')) && (state === 'working' || state === 'blocked')).length;
+   return terminals + busy;
 }
 export const sessionsText = (sessions: number) => ({ vi: `${sessions} phiên chạy · vẫn chạy khi đóng app`, en: `${sessions} running · keeps running when the app closes` });
 
-// A new Flowie downloading, then the restart that installs it; the taskbar button shows the download too. `short` for a bar with
-// little room, `bare` for one without any: its mark only.
-// VI: Bản Flowie mới đang tải, rồi nút khởi động lại để cài; nút taskbar cũng hiện tiến trình tải. `short` cho thanh ít chỗ, `bare` cho thanh hết chỗ: chỉ còn dấu.
-export function UpdatePill({ short, bare }: { short?: boolean; bare?: boolean }) {
+// A new Flowie downloading, then the restart that installs it; the taskbar button shows the download too. `bare` for
+// a bar without room for words: its mark only.
+// VI: Bản Flowie mới đang tải, rồi nút khởi động lại để cài; nút taskbar cũng hiện tiến trình tải. `bare` cho thanh hết chỗ cho chữ: chỉ còn dấu.
+export function UpdatePill({ bare }: { bare?: boolean }) {
    const say = useSay();
    const update = useApp((state) => state.update);
    const waiting = { vi: `Cập nhật khi agent xong · còn ${update.waits}`, en: `Updates when agents finish · ${update.waits} left` };
-   const pill = cn('flex items-center gap-1.5 rounded-full bg-primary px-2 text-primary-foreground hover:bg-primary/90', short ? 'h-7 px-3' : 'h-[18px]');
+   const pill = 'flex h-7 items-center gap-1.5 rounded-full bg-primary px-3 text-primary-foreground hover:bg-primary/90';
    return update.waits !== undefined ? (
-      <span className={cn('flex items-center gap-1.5 rounded-full bg-foreground/10 pr-0.5 pl-2 text-foreground', short ? 'h-7 pr-1.5' : 'h-[18px]')} title={say(waiting)} data-update-waits={update.waits}>
+      <span className="flex h-7 items-center gap-1.5 rounded-full bg-foreground/10 pr-1.5 pl-2 text-foreground" title={say(waiting)} data-update-waits={update.waits}>
          <RefreshCw className="size-3" />
-         {short ? say({ vi: `Chờ ${update.waits} agent`, en: `Waits for ${update.waits}` }) : say(waiting)}
+         {say({ vi: `Chờ ${update.waits} agent`, en: `Waits for ${update.waits}` })}
          <button
             type="button"
             aria-label={say({ vi: 'Không cập nhật lúc này', en: 'Do not update now' })}
@@ -298,10 +288,7 @@ export function UpdatePill({ short, bare }: { short?: boolean; bare?: boolean })
    ) : (
       update.percent !== undefined && (
          <span className="flex items-center gap-1.5" title={say({ vi: `Đang tải Flowie ${update.version ?? ''}`, en: `Downloading Flowie ${update.version ?? ''}` })} data-update-percent={update.percent}>
-            {short ? <span className="tabular-nums">{update.percent}%</span> : say({
-               vi: `Đang tải Flowie ${update.version ?? ''} · ${update.percent}%`,
-               en: `Downloading Flowie ${update.version ?? ''} · ${update.percent}%`,
-            })}
+            <span className="tabular-nums">{update.percent}%</span>
             <span
                role="progressbar"
                aria-valuenow={update.percent}

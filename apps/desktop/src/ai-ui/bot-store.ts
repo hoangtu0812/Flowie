@@ -11,7 +11,7 @@ import type { AgentId, Tab } from '../ai/types';
 import type { RequestView, Worker } from '../ai/orchestration';
 import { api } from './api';
 import { useInbox } from './inbox';
-import { activateTab, AGENT_NAMES, closeDrawer, closeTab, openActivity, openContentTab, patchTab, placeOf, saveSettings, say, selectWorktree, showProblem, useApp } from './store';
+import { activateTab, AGENT_NAMES, closeDrawer, closeTab, frontTab, openActivity, openContentTab, patchTab, placeOf, saveSettings, say, selectWorktree, showProblem, useApp } from './store';
 
 export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; workers: Worker[]; requests: RequestView[]; rooms: RoomView[]; loaded: boolean }>(() => ({
    // `bots` is what the app shows, empty while Settings › Bots is off; `all` is every bot kept.
@@ -76,33 +76,31 @@ export function listenToBots() {
    refreshBots();
    // Turned on or off in Settings, or read for the first time. VI: Bật hay tắt trong Settings, hoặc đọc được lần đầu.
    useApp.subscribe(({ settings }, before) => settings?.bots?.enabled !== before.settings?.bots?.enabled && refreshBots());
-   // Tells the main process which bots are open, on the page or in tiles, as the state changes and before React draws
-   // them, so the Files tab's first request already finds its bot.
-   // VI: Báo tiến trình chính những bot nào đang mở, ở trang hay trong ô, ngay khi state đổi và trước khi React vẽ, để
-   // VI: yêu cầu đầu tiên của tab Files đã tìm thấy bot của nó.
+   // Tells the main process which bots are open, as the state changes and before React draws them, so the Files tab's
+   // first request already finds its bot.
+   // VI: Báo tiến trình chính những bot nào đang mở, ngay khi state đổi và trước khi React vẽ, để yêu cầu đầu tiên của
+   // VI: tab Files đã tìm thấy bot của nó.
    let told: string | undefined;
    const tell = () => {
-      const { view, botId, tabsByWorktree } = useApp.getState();
-      const open = Object.values(tabsByWorktree).flat().flatMap(({ contentType, path }) => (contentType === 'bot' && path ? [path] : []));
-      if (view === 'bot' && botId) open.push(botId);
+      const open = Object.values(useApp.getState().tabsByWorktree).flat().flatMap(({ contentType, path }) => (contentType === 'bot' && path ? [path] : []));
       if (told === open.join()) return;
       told = open.join();
       void api.bots.viewing(open).catch(() => {});
    };
    tell();
-   useApp.subscribe((state, before) => (state.view !== before.view || state.botId !== before.botId || state.tabsByWorktree !== before.tabsByWorktree) && tell());
+   useApp.subscribe((state, before) => state.tabsByWorktree !== before.tabsByWorktree && tell());
 }
 
 const pagesOf = (kind: 'bot' | 'room', id: string): Tab[] =>
    Object.values(useApp.getState().tabsByWorktree).flat().filter(({ contentType, path }) => contentType === kind && path === id);
 
-// In Developer mode a bot or a group chat is a tile (DTD-2052). It has one at most, since two panes on a bot's terminal would
+// A bot or a group chat is a tile (DTD-2052). It has one at most, since two panes on a bot's terminal would
 // fight over its size: asked for on another desk (`place`) it moves there, otherwise it is shown where it is.
-// VI: Trong Developer mode, bot hay group chat là một ô (DTD-2052). Mỗi thứ có nhiều nhất một ô, vì hai pane trên cùng terminal của
+// VI: Bot hay group chat là một ô (DTD-2052). Mỗi thứ có nhiều nhất một ô, vì hai pane trên cùng terminal của
 // VI: bot sẽ tranh nhau kích thước: được yêu cầu ở bàn khác (`place`) thì nó dời sang đó, không thì hiện ở nơi nó đang đứng.
 export function openPage(kind: 'bot' | 'room', id: string, label: string, { place, shown, column }: { place?: string; shown?: string; column?: boolean } = {}) {
    const [open] = pagesOf(kind, id);
-   const at = place ?? open?.worktreeId ?? placeOf(useApp.getState())!;
+   const at = place ?? open?.worktreeId ?? placeOf(useApp.getState());
    const moved = open && open.worktreeId !== at ? open : undefined;
    if (moved) closeTab(moved, false);
    closeDrawer();
@@ -112,34 +110,17 @@ export function openPage(kind: 'bot' | 'room', id: string, label: string, { plac
    if (tab) patchTab(at, tab.id, { shown: shown ?? moved?.shown ?? tab.shown, column: column ?? moved?.column ?? tab.column });
 }
 
-// What a bot's or room's page is drawn from: its tab where it is a tile, the page's own state where it is a page.
-// VI: Trang của bot hay phòng được vẽ từ đâu: từ tab khi nó là ô, từ state của trang khi nó là cả trang.
-export function usePage(kind: 'bot' | 'room', tab: Tab | undefined) {
-   const { id, shown, column } = useApp(
-      useShallow((state) =>
-         tab ? { id: tab.path, shown: tab.shown, column: tab.column } : kind === 'bot' ? { id: state.botId, shown: state.botChatId, column: state.botHomeOpen } : { id: state.roomId, shown: state.roomTalkId, column: state.botHomeOpen }
-      )
-   );
-   const show = (next: string) => (tab ? patchTab(tab.worktreeId, tab.id, { shown: next }) : useApp.setState(kind === 'bot' ? { botChatId: next } : { roomTalkId: next }));
-   return { id, shown, column, show };
-}
-
-// The bot or group chat in front: the page in Workspace, the tile in front in Developer mode. VI: Bot hay group chat đang ở trước: trang ở Workspace, ô đang chọn ở Developer mode.
+// The bot or group chat of the tile in front. VI: Bot hay group chat của ô đang ở trước.
 export const usePageInFront = () =>
    useApp(
-      useShallow((state) => {
-         if (!state.developer) return state.view === 'bot' ? { bot: state.botId } : state.view === 'room' ? { room: state.roomId, talk: state.roomTalkId } : {};
-         const place = state.view === 'workspace' ? placeOf(state)! : '';
-         const tab = state.tabsByWorktree[place]?.find(({ id }) => id === state.tiles[place]?.active);
+      useShallow(() => {
+         const tab = frontTab();
          return tab?.contentType === 'bot' ? { bot: tab.path } : tab?.contentType === 'room' ? { room: tab.path, talk: tab.shown } : {};
       })
    ) as { bot?: string; room?: string; talk?: string };
 
-// Leaves the page of a bot or room that was removed. VI: Rời trang của bot hay phòng vừa bị xoá.
-export function leavePage(kind: 'bot' | 'room', id: string) {
-   for (const tab of pagesOf(kind, id)) closeTab(tab, false);
-   useApp.setState((state) => (kind === 'bot' && state.botId === id ? { view: 'workspace', botId: undefined } : kind === 'room' && state.roomId === id ? { view: 'workspace', roomId: undefined, roomTalkId: undefined } : {}));
-}
+// Closes the tile of a bot or room that was removed. VI: Đóng ô của bot hay phòng vừa bị xoá.
+export const leavePage = (kind: 'bot' | 'room', id: string) => pagesOf(kind, id).forEach((tab) => closeTab(tab, false));
 
 // Shows a bot, on its Home Chat unless a chat is named, with its column when `column` says so; one it has in a group chat opens that room, as it has no tab of its own.
 // VI: Hiện một bot, ở Home Chat trừ khi chỉ định chat khác, kèm cột của nó khi có `column`; chat của nó trong group chat thì mở phòng đó, vì không có tab riêng.
@@ -149,9 +130,7 @@ export function showBot(botId: string, chatId?: string, column?: true) {
       if (talk) return showRoom(room.id, talk.id);
    }
    const bot = useBots.getState().bots.find(({ id }) => id === botId);
-   const shown = chatId ?? bot?.homeChatId;
-   if (useApp.getState().developer) return openPage('bot', botId, bot?.name ?? 'Bot', { shown, column });
-   useApp.setState({ view: 'bot', botId, botChatId: shown, ...(column && { botHomeOpen: true }) });
+   openPage('bot', botId, bot?.name ?? 'Bot', { shown: chatId ?? bot?.homeChatId, column });
 }
 
 // Shows a group chat, on its newest conversation unless one is named. A named one that was closed is opened again, and
@@ -168,8 +147,7 @@ export function showRoom(roomId: string, talkId?: string, botId?: string) {
         : undefined;
    const shown = talkId ?? closed?.id;
    useApp.setState({ roomBotId: shown && botId ? { talkId: shown, botId } : undefined });
-   if (useApp.getState().developer) openPage('room', roomId, room?.name ?? 'Group chat', { shown });
-   else useApp.setState({ view: 'room', roomId, roomTalkId: shown });
+   openPage('room', roomId, room?.name ?? 'Group chat', { shown });
    if (closed) void api.rooms.reopenTalk(roomId, closed.id).then(refreshBots, showProblem);
 }
 
@@ -224,6 +202,5 @@ export function openPlace(place: unknown) {
    if (!worktreeId) return;
    selectWorktree(worktreeId);
    const tab = (useApp.getState().tabsByWorktree[worktreeId] ?? []).find((one) => (tabId ? one.id === tabId : one.chatId === chatId));
-   const group = tab && (useApp.getState().groupsByWorktree[worktreeId] ?? []).find(({ tabOrder }) => tabOrder.includes(tab.id));
-   if (tab && group) activateTab(worktreeId, group.id, tab.id);
+   if (tab) activateTab(worktreeId, tab.id);
 }

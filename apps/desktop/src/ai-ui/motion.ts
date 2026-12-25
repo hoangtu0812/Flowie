@@ -1,6 +1,6 @@
-// Developer mode's movement (DTD-2021): one damped spring, sampled into a CSS linear() curve, and nothing at all when the
+// The tiles' movement (DTD-2021): one damped spring, sampled into a CSS linear() curve, and nothing at all when the
 // system asks for reduced motion.
-// VI: Chuyển động của Developer mode (DTD-2021): một lò xo tắt dần, lấy mẫu thành đường cong linear() của CSS, và không có gì cả
+// VI: Chuyển động của các ô (DTD-2021): một lò xo tắt dần, lấy mẫu thành đường cong linear() của CSS, và không có gì cả
 // VI: khi hệ thống yêu cầu giảm chuyển động.
 export const SPRING = (() => {
    const damping = 0.8;

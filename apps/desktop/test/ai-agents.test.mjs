@@ -19,7 +19,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { newWorktree, readJson, until } from './wait.mjs';
+import { deskLine, newWorktree, openMenu, readJson, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -241,18 +241,23 @@ test('new chats start as Settings says, an agent can open in its terminal, and o
    assert.match(await chat().locator('[data-cache-timer]').innerText(), /^cache (59|60)m$/);
    await shot('cache');
 
-   await pane.getByRole('button', { name: 'New tab' }).first().click();
-   assert.equal(await pane.getByRole('button', { name: 'New Antigravity agent' }).count(), 0);
-   await pane.getByRole('button', { name: 'Codex in a chat' }).waitFor();
-   await pane.getByRole('button', { name: /^New Codex agent/ }).click();
-   await pane.locator('[data-tab-kind="terminal"]').getByText('Codex').waitFor();
+   // Under its own name; one that is off is not offered. VI: Theo tên của nó; agent bị tắt thì không được đưa ra.
+   const card = (name) => pane.locator('[data-launcher]').getByRole('option', { name, exact: true });
+   await openMenu(pane, 'Antigravity');
+   await pane.getByText('Nothing matches.').waitFor();
+   assert.equal(await card('New Antigravity agent').count(), 0);
+   await pane.keyboard.press('Escape');
+   await openMenu(pane, 'Codex');
+   await card('Codex in a chat').waitFor();
+   await card('New Codex agent').click();
+   await tabRows(pane, 'terminal', 'Codex').waitFor();
 });
 
 test('a deleted worktree takes its saved chats along when Settings says so (DTD-1796)', async () => {
    const journals = () => readdirSync(join(profile, 'ai-chats')).filter((name) => name.endsWith('.json'));
    await until('the chat is saved', () => journals().length === 1);
-   await pane.locator('[data-tab-kind="terminal"]').getByRole('button', { name: 'Close tab' }).click();
-   const card = pane.locator('[data-current]', { hasText: /Say.hello/ });
+   await tabRows(pane, 'terminal').getByRole('button', { name: /^Close/ }).click();
+   const card = deskLine(pane, /Say.hello/);
    await card.hover();
    await card.getByRole('button', { name: 'Worktree actions' }).click();
    await pane.getByRole('button', { name: 'Delete worktree…' }).click();

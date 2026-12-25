@@ -14,9 +14,7 @@ import { UPDATE_DEFAULTS } from '../update-policy';
 export const emptySession = (): WorkspaceSession => ({
    activeWorktreeId: null,
    tabsByWorktree: {},
-   groupsByWorktree: {},
-   layoutByWorktree: {},
-   activeGroupIdByWorktree: {},
+   activeTabByWorktree: {},
    pendingStartupByTabId: {},
    ptyIdByTabId: {},
 });

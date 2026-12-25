@@ -201,10 +201,15 @@ export function Popover({
       place();
       const observer = new ResizeObserver(place);
       observer.observe(one);
+      // It goes with what it hangs from, when a smaller window or a scroll takes that out of sight.
+      // VI: Nó đóng cùng thứ nó treo vào, khi cửa sổ nhỏ lại hoặc cuộn làm thứ đó khuất đi.
+      const sight = new IntersectionObserver(([seen]) => !seen!.isIntersecting && onClose());
+      sight.observe(from);
       addEventListener('resize', place);
       addEventListener('scroll', place, true);
       return () => {
          observer.disconnect();
+         sight.disconnect();
          removeEventListener('resize', place);
          removeEventListener('scroll', place, true);
       };

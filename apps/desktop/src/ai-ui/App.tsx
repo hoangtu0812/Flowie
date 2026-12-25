@@ -1,22 +1,19 @@
-// The AI Workspace shell, as Orca's AppWorkspaceShell: the sidebar on the grey frame, the work on a
-// rounded hairline card, the right sidebar, and the status bar; Settings and the landing take the card
-// when chosen.
-// VI: Khung AI Workspace, như AppWorkspaceShell của Orca: sidebar trên khung xám, phần làm việc trên một
-// VI: thẻ bo góc viền mảnh, cột phải, và thanh trạng thái; Settings và màn mở đầu chiếm thẻ khi được chọn.
+// The AI Workspace shell: the top bar with the desks, the list on the left, the tiles of the desk in sight, and the right
+// column; Settings and the other pages take the place of the tiles on a card.
+// VI: Khung AI Workspace: thanh trên cùng có các bàn, danh sách bên trái, các ô của bàn đang xem, và cột phải; Settings và các trang
+// VI: khác chiếm chỗ của các ô, trên một thẻ.
 import {
    Files,
    FileSearch,
-   FolderPlus,
    GitBranch,
    History,
    ListChecks,
    PanelRight,
-   Activity,
    X,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { DESK, type RemoveCheck } from '../ai/types';
+import type { RemoveCheck } from '../ai/types';
 import { ActivityPage, openNextWaiting } from './Activity';
 import { answerFront, ReplyCard } from './ReplyCard';
 import { api } from './api';
@@ -29,19 +26,13 @@ import { Checks, Explorer, SourceControl } from './RightPanels';
 import { SessionHistory } from './SessionHistory';
 import { MobileDialog } from './MobileDialog';
 import { AutomationsPage } from './AutomationsPage';
-import { BotPage } from './BotPage';
 import { NewBotFlow } from './NewBot';
 import { NewRoom } from './NewRoom';
-import { RoomPage } from './RoomPage';
 import { SettingsPage } from './SettingsPage';
-import { sessionsText, UpdatePill, UsageBar, useSessions, type Room } from './UsageBar';
 import { editsIn, settleEdits, UnsavedChanges } from './edits';
-import { Sidebar } from './Sidebar';
 import {
-   AGENT_NAMES,
    checkMerged,
    closeDrawer,
-   columnsAtFirst,
    findInTab,
    forgetWorktree,
    leftCramped,
@@ -53,66 +44,51 @@ import {
    searchInFiles,
    selectWorktree,
    showColumn,
+   placeOf,
    showProblem,
    SLIM,
-      openActivity,
    toggleRight,
    toggleSidebar,
    useApp,
    useSay,
    worktreeById,
-   useUsableAgents,
 } from './store';
-import { AgentLogo, Button, cn, Dialog, IconButton, MenuItem, MenuLabel, StatusGlyph } from './ui';
+import { Button, cn, Dialog, IconButton } from './ui';
 import { Workbench } from './Workbench';
-import { Rail, TitleBar } from './Chrome';
 import { openByKey } from './Blocks';
-import { moveFocus, shelveFront, toggleDeveloper, toggleOverview } from './developer';
+import { moveFocus, shelveFront, toggleOverview } from './tile-actions';
 import { Overview } from './Desks';
 import { DeskList, PinButton } from './DeskList';
-import { DevBar, useWindowWidth } from './DevBar';
+import { TopBar, useWindowWidth } from './TopBar';
 import { MobilePage } from './MobilePage';
 import { move } from './motion';
 import { ChatFeeds } from './chat/ChatFeeds';
 
-// Under SLIM (a phone's remote desktop, a window at the side) the middle takes the whole width: the sidebar, the right
-// sidebar and a bot's column are drawers over it, one at a time. Back above it, what was open before opens again. A left
-// drawer closes once something is picked, also Developer mode's list when it is not pinned. A column closes when too little
-// would be left for the middle beside it (`tight`), so it covers the middle only once asked for, and opens again when it fits.
-// Each mode keeps its own columns.
-// VI: Dưới SLIM (remote desktop từ điện thoại, cửa sổ nép một bên) vùng giữa chiếm trọn bề rộng: sidebar, sidebar phải và cột
-// VI: của bot là ngăn kéo nổi trên nó, mỗi lúc một cái. Rộng lại thì những gì từng mở được mở lại. Ngăn kéo trái đóng khi đã
-// VI: chọn xong, kể cả danh sách của Developer mode khi không được ghim. Một cột đóng khi vùng giữa bên cạnh nó sẽ còn quá ít chỗ
-// VI: (`tight`), nên chỉ che vùng giữa khi được yêu cầu, và mở lại khi đủ chỗ. Mỗi chế độ giữ các cột của riêng nó.
+// Under SLIM (a phone's remote desktop, a window at the side) the middle takes the whole width: the list and the right column are
+// drawers over it, one at a time. Back above it, what was open before opens again. A left drawer closes once something is
+// picked, also a list that is not pinned. A column closes when too little would be left for the middle beside it (`tight`), so it
+// covers the middle only once asked for, and opens again when it fits.
+// VI: Dưới SLIM (remote desktop từ điện thoại, cửa sổ nép một bên) vùng giữa chiếm trọn bề rộng: danh sách và cột phải là ngăn kéo nổi
+// VI: trên nó, mỗi lúc một cái. Rộng lại thì những gì từng mở được mở lại. Ngăn kéo trái đóng khi đã chọn xong, kể cả danh sách
+// VI: không được ghim. Một cột đóng khi vùng giữa bên cạnh nó sẽ còn quá ít chỗ (`tight`), nên chỉ che vùng giữa khi được yêu cầu, và
+// VI: mở lại khi đủ chỗ.
 function useDrawers(slim: boolean, floating: boolean, tight: { sidebarOpen: boolean; rightOpen: boolean }) {
-   const open = useApp(useShallow(({ sidebarOpen, rightOpen, botHomeOpen }) => ({ sidebarOpen, rightOpen, botHomeOpen })));
-   const picked = useApp((state) => `${state.view} ${state.activeWorktreeId} ${state.botId} ${state.botChatId}`);
-   const developer = useApp((state) => state.developer);
-   const kept = useRef<Record<string, typeof open>>({});
-   const last = useRef({ slim: false, developer, open, picked });
+   const open = useApp(useShallow(({ sidebarOpen, rightOpen }) => ({ sidebarOpen, rightOpen })));
+   const picked = useApp((state) => `${state.view} ${state.activeWorktreeId}`);
+   const kept = useRef(open);
+   const last = useRef({ slim: false, open, picked });
    useLayoutEffect(() => {
       const before = last.current;
-      last.current = { slim, developer, open, picked };
-      const own = String(developer);
-      if (developer !== before.developer) {
-         if (!before.slim) kept.current[String(before.developer)] = before.open;
-         const mine = (kept.current[own] ??= columnsAtFirst(useApp.getState()));
-         return useApp.setState(slim ? { sidebarOpen: false, rightOpen: false, botHomeOpen: false } : mine);
-      }
-      if (!slim) {
-         if (before.slim) return useApp.setState(kept.current[own]!);
-         kept.current[own] = open;
-      } else if (!before.slim) {
-         kept.current[own] = open;
-         // With nothing chosen yet the sidebar is what to look at. VI: Chưa chọn gì thì sidebar là thứ cần xem.
-         return useApp.setState(({ view, activeWorktreeId }) => ({ sidebarOpen: view === 'workspace' && !activeWorktreeId && !developer, rightOpen: false, botHomeOpen: false }));
-      }
-      if (floating && picked !== before.picked && open.sidebarOpen && before.open.sidebarOpen) return closeDrawer(developer);
+      last.current = { slim, open, picked };
+      if (!slim && before.slim) return useApp.setState(kept.current);
+      if (!slim || !before.slim) kept.current = open;
+      if (slim && !before.slim) return useApp.setState({ sidebarOpen: false, rightOpen: false });
+      if (floating && picked !== before.picked && open.sidebarOpen && before.open.sidebarOpen) return closeDrawer(true);
       if (!slim) return;
       // The one just opened stays. VI: Cái vừa mở thì ở lại.
-      const opened = (['sidebarOpen', 'rightOpen', 'botHomeOpen'] as const).find((key) => open[key] && !before.open[key]);
-      if (opened) useApp.setState({ sidebarOpen: false, rightOpen: false, botHomeOpen: false, [opened]: true });
-   }, [slim, floating, developer, open, picked]);
+      if (open.sidebarOpen && !before.open.sidebarOpen) useApp.setState({ rightOpen: false });
+      else if (open.rightOpen && !before.open.rightOpen) useApp.setState({ sidebarOpen: false });
+   }, [slim, floating, open, picked]);
    useRoomFor('sidebarOpen', slim, tight.sidebarOpen);
    useRoomFor('rightOpen', slim, tight.rightOpen);
 }
@@ -139,45 +115,40 @@ const SHORTCUTS: Record<Shortcut, () => void> = {
    deny: () => answerFront('deny'),
    sidebar: toggleSidebar,
    right: toggleRight,
-   developer: toggleDeveloper,
    overview: toggleOverview,
    worktree: () => useApp.setState({ create: { open: true } }),
 };
 
 export function App() {
    const width = useWindowWidth();
-   const developer = useApp((state) => state.developer);
    const slim = width < SLIM;
    const sidebarOpen = useApp((state) => state.sidebarOpen);
    const floating = useApp((state) => leftFloats(state, width));
-   const rightPinned = useApp((state) => !state.developer || state.columns.right.pinned);
+   const rightPinned = useApp((state) => state.columns.right.pinned);
    const listTight = useApp((state) => state.columns.left.pinned && leftCramped(state, width));
    const rightTight = useApp((state) => rightCramped(state, width));
    const rightFloats = rightTight || !rightPinned;
    useDrawers(slim, floating, { sidebarOpen: listTight, rightOpen: rightTight });
-   const leftPanel = useApp((state) => state.leftPanel);
    const rightOpen = useApp((state) => state.rightOpen);
    const view = useApp((state) => state.view);
-   const active = useApp((state) => state.activeWorktreeId);
-   // A new array each time would redraw for ever; useShallow compares the keys.
-   // VI: Mỗi lần một mảng mới sẽ vẽ lại mãi; useShallow so sánh từng khoá.
+   const place = useApp(placeOf);
+   // The desk in sight and every one with tabs. A new array each time would redraw for ever; useShallow compares the ids.
+   // VI: Bàn đang xem và mọi bàn có tab. Mỗi lần một mảng mới sẽ vẽ lại mãi; useShallow so sánh từng mã.
    // A bot's terminals are drawn by the bot's page, so no workbench is mounted for "bot::<folder>".
    // VI: Terminal của bot do trang bot vẽ, nên không gắn workbench nào cho "bot::<thư mục>".
    const opened = useApp(
-      useShallow((state) => Object.keys(state.layoutByWorktree).filter((id) => !id.startsWith('bot::')))
+      useShallow((state) => [...new Set([...Object.keys(state.tabsByWorktree), placeOf(state)])].filter((id) => !id.startsWith('bot::')).sort())
    );
-   const loaded = useApp((state) => state.loaded);
    const theme = useApp((state) => state.theme);
    const dark = useApp((state) => state.dark);
-   // Every change of theme, light or dark and Developer mode, read after the classes are on the page.
-   // VI: Mỗi lần đổi theme, sáng/tối hay Developer mode, đọc sau khi các class đã nằm trên trang.
+   // Every change of theme, light or dark, read after the classes are on the page.
+   // VI: Mỗi lần đổi theme, sáng/tối, đọc sau khi các class đã nằm trên trang.
    const shell = useRef<HTMLDivElement>(null);
-   useEffect(() => api.app.captionColour(getComputedStyle(shell.current!).color), [developer, dark, theme]);
-   const listings = useApp((state) => state.listings);
+   useEffect(() => api.app.captionColour(getComputedStyle(shell.current!).color), [dark, theme]);
 
    useEffect(() => {
       const keys = (event: KeyboardEvent) => {
-         if (useApp.getState().developer && !document.querySelector('[role=dialog]')) {
+         if (!document.querySelector('[role=dialog]')) {
             // The arrows with both keys go to the tile on that side, with Shift too they change places with it; "/" changes what the tile in front shows.
             // VI: Mũi tên cùng cả hai phím đi tới ô ở phía đó, thêm Shift thì đổi chỗ với nó; "/" đổi nội dung ô đang ở trước.
             const typing = event.target instanceof Element && !!event.target.closest('input, textarea, [contenteditable=true], .xterm');
@@ -204,65 +175,47 @@ export function App() {
       return () => removeEventListener('keydown', keys, true);
    }, []);
 
-   const worktree = worktreeById(active);
-   // Developer mode has a desk even with no worktree chosen. VI: Developer mode có bàn cả khi chưa chọn worktree nào.
-   const showWork = view === 'workspace' && (worktree || developer);
+   const showWork = view === 'workspace';
+   const worktree = useApp(() => worktreeById(place));
    return (
-      <div ref={shell} className={cn('flex h-full flex-col', developer && 'dev')}>
-         {developer ? <DevBar /> : <TitleBar />}
+      // What reaches past the window is cut, not scrolled to: bringing a row into sight would move the whole page, bar and all.
+      // VI: Phần vượt ra ngoài cửa sổ thì bị cắt chứ không cuộn tới được: nếu không, đưa một dòng vào tầm nhìn sẽ đẩy cả trang, kể cả thanh trên.
+      <div ref={shell} className="relative flex h-full flex-col overflow-clip bg-shell-frame">
+         <TopBar />
          <div className="relative flex min-h-0 flex-1">
-            {!developer && <Rail />}
-            {/* Settings has its own column of sections, so the worktree sidebar steps aside, as in Orca. It stays mounted,
-                only hidden, so what was typed in it (a search) is still there after Settings.
-                VI: Settings có cột mục riêng, nên sidebar worktree tạm ẩn, như Orca. Sidebar vẫn được gắn, chỉ bị ẩn, nên
-                VI: những gì đã gõ trong đó (ô tìm) vẫn còn sau khi rời Settings. */}
+            {/* Settings has its own column of sections, so the list steps aside. It stays mounted, only hidden, so it is as it
+                was after Settings. VI: Settings có cột mục riêng, nên danh sách tạm ẩn. Nó vẫn được gắn, chỉ bị ẩn, nên sau khi rời
+                VI: Settings nó vẫn như cũ. */}
             {sidebarOpen && (
                <div
                   data-drawer={floating || undefined}
-                  className={
-                     view === 'settings' ? 'hidden' : floating ? cn('absolute inset-0 z-40 flex bg-foreground/20', developer ? '-top-px' : 'left-11') : 'contents'
-                  }
+                  className={view === 'settings' ? 'hidden' : floating ? 'absolute inset-0 -top-px z-40 flex bg-foreground/20' : 'contents'}
                   // The press leaves the keys in the list, which gives them back as it closes. VI: Cú nhấn để bàn phím ở lại danh sách, danh sách trả lại khi đóng.
                   onMouseDown={(event) => event.target === event.currentTarget && event.preventDefault()}
                   onClick={(event) => floating && event.target === event.currentTarget && useApp.setState({ sidebarOpen: false })}
                >
-                  {developer ? (
-                     <DeskList floating={floating} />
-                  ) : leftPanel === 'activity' ? (
-                     <aside className="relative flex w-[300px] shrink-0 flex-col bg-shell-frame">
-                        <ActivityPage compact />
-                     </aside>
-                  ) : (
-                     <Sidebar />
-                  )}
+                  <DeskList floating={floating} />
                </div>
             )}
             <main
                className={cn(
-                  'relative flex min-w-0 flex-1',
-                  !developer && 'mt-1.5 overflow-hidden rounded-t-lg border border-b-0 border-border bg-background',
-                  developer && cn('mr-2.5 mb-2.5', !(sidebarOpen && !floating && view !== 'settings') && 'ml-2.5'),
-                  developer && !showWork && 'overflow-hidden rounded-xl border border-border bg-background',
-                  !developer && !(showWork && rightOpen && !rightFloats) && 'mr-1.5',
-                  !developer && showWork && rightOpen && !rightFloats && 'rounded-tr-none'
+                  'relative mr-2.5 mb-2.5 flex min-w-0 flex-1',
+                  !(sidebarOpen && !floating && view !== 'settings') && 'ml-2.5',
+                  !showWork && 'overflow-hidden rounded-xl border border-border bg-background'
                )}
             >
-               {/* Every opened worktree stays mounted, so its terminals keep running and drawing.
-               VI: Mọi worktree đã mở vẫn được gắn, nên terminal của nó vẫn chạy và vẫn vẽ. */}
+               {/* Every desk with tabs stays mounted, so its terminals keep running and drawing.
+               VI: Mọi bàn có tab vẫn được gắn, nên terminal ở đó vẫn chạy và vẫn vẽ. */}
                {opened.map((id) => (
-                  <Workbench key={id} worktreeId={id} visible={!!showWork && id === (worktree?.id ?? DESK)} />
+                  <Workbench key={id} worktreeId={id} visible={showWork && id === place} />
                ))}
                {view === 'settings' && <SettingsPage />}
                {view === 'activity' && <ActivityPage />}
                {view === 'mobile' && <MobilePage />}
-               {view === 'bot' && <BotPage />}
-               {view === 'room' && <RoomPage />}
                {view === 'automations' && <AutomationsPage />}
-               {!showWork && view === 'workspace' && loaded && <Landing empty={!listings.length} />}
             </main>
             {showWork && worktree && rightOpen && <RightSidebar worktreeId={worktree.id} floating={rightFloats} />}
          </div>
-         {!developer && <StatusBar />}
          <CreateWorktree />
          <BrowserStage />
          <Overview />
@@ -281,62 +234,14 @@ export function App() {
    );
 }
 
-// No worktree chosen: Orca's landing. VI: Chưa chọn worktree: màn mở đầu của Orca.
-function Landing({ empty }: { empty: boolean }) {
-   const say = useSay();
-   const agents = useUsableAgents();
-   const add = () => void api.repos.pick().then((repo) => repo && refresh(), showProblem);
-   return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-         <div className="text-[22px] font-bold tracking-[0.08em]">FLOWIE AI</div>
-         <p className="m-0 text-muted-foreground">
-            {empty
-               ? say({ vi: 'Thêm một dự án để bắt đầu.', en: 'Add a project to get started.' })
-               : say({
-                    vi: 'Chọn một worktree bên trái, hoặc tạo mới.',
-                    en: 'Choose a worktree on the left, or create one.',
-                 })}
-         </p>
-         <div className="w-[380px] rounded-xl border border-border p-1.5 text-left">
-            <MenuLabel>Agents</MenuLabel>
-            {agents.map(({ id, installed, version }) => (
-               <MenuItem
-                  key={id}
-                  disabled={!installed || empty}
-                  onClick={() => useApp.setState({ create: { open: true } })}
-                  hint={installed ? version : say({ vi: 'chưa cài', en: 'not installed' })}
-               >
-                  <AgentLogo agent={id} />
-                  {say({ vi: `${AGENT_NAMES[id]} mới`, en: `New ${AGENT_NAMES[id]} agent` })}
-               </MenuItem>
-            ))}
-         </div>
-         <div className="flex gap-2">
-            <Button
-               primary
-               disabled={empty}
-               onClick={() => useApp.setState({ create: { open: true } })}
-            >
-               Create worktree
-            </Button>
-            <Button onClick={add}>
-               <FolderPlus className="size-4" />
-               Add project
-            </Button>
-         </div>
-      </div>
-   );
-}
-
 // The right sidebar's icon row, as Orca's activity bar; its panels come with later steps.
 // VI: Hàng icon của cột phải, như activity bar của Orca; các phần bên trong có ở các bước sau.
 function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: boolean }) {
    const say = useSay();
    const panel = useApp((state) => state.rightPanel);
-   const developer = useApp((state) => state.developer);
    const pinned = useApp((state) => state.columns.right.pinned);
    const box = useRef<HTMLElement>(null);
-   useEffect(() => void (developer && move(box.current, [{ opacity: 0, transform: 'translateX(24px)' }, { opacity: 1, transform: 'none' }], 420)), []);
+   useEffect(() => void move(box.current, [{ opacity: 0, transform: 'translateX(24px)' }, { opacity: 1, transform: 'none' }], 420), []);
    const worktree = worktreeById(worktreeId);
    const items = [
       ['files', <Files key="f" />, 'Explorer'],
@@ -350,9 +255,8 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
          ref={box}
          data-right-sidebar={floating ? 'floating' : 'inline'}
          className={cn(
-            'flex w-[340px] shrink-0 flex-col border border-border bg-background',
-            developer ? 'mr-2.5 mb-2.5 rounded-xl' : 'mt-1.5 mr-1.5 rounded-tr-lg border-b-0',
-            floating ? 'absolute inset-y-0 right-0 z-30 max-w-[calc(100%-50px)] rounded-tl-lg shadow-floating' : !developer && 'border-l-0'
+            'mr-2.5 mb-2.5 flex w-[340px] shrink-0 flex-col rounded-xl border border-border bg-background',
+            floating && 'absolute inset-y-0 right-0 z-30 max-w-[calc(100%-50px)] shadow-floating'
          )}
       >
          <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
@@ -367,7 +271,7 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
                </IconButton>
             ))}
             <span className="flex-1" />
-            {developer && <PinButton side="right" pinned={pinned} floating={floating} />}
+            <PinButton side="right" pinned={pinned} floating={floating} />
             <IconButton
                label={say({ vi: 'Ẩn cột phải (Ctrl+L)', en: 'Hide right sidebar (Ctrl+L)' })}
                onClick={() => showColumn('right', false)}
@@ -383,54 +287,6 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
          {panel === 'checks' && <Checks worktreeId={worktreeId} />}
          {panel === 'agents' && <SessionHistory worktreeId={worktreeId} />}
       </aside>
-   );
-}
-
-// The status bar, after prototype v3: plan usage on the left; on the right the sessions running (each
-// terminal, and each chat that is working or waiting), which go on after the app closes, then what
-// needs the person, bots' items included, as Activity counts them.
-// VI: Thanh dưới, theo prototype v3: usage gói bên trái; bên phải là số phiên đang chạy (mỗi terminal, và mỗi
-// VI: chat đang làm hay đang chờ), vẫn chạy sau khi đóng app, rồi số việc cần người dùng, tính cả item của bot,
-// VI: đúng như Activity đếm.
-function StatusBar() {
-   const say = useSay();
-   const lang = useApp((state) => state.lang);
-   const { sessions, needs } = useSessions();
-   const update = useApp((state) => state.update);
-   const usage = useApp((state) => state.usage);
-   const showLeft = useApp((state) => state.settings?.usage?.show);
-   // What does not fit is shortened a step at a time, measured again whenever the width or what is shown changes.
-   // VI: Không đủ chỗ thì rút gọn từng bước, đo lại mỗi khi độ rộng hay nội dung đổi.
-   const bar = useRef<HTMLElement>(null);
-   const width = useWindowWidth();
-   const showing = JSON.stringify([width, usage, showLeft, update, sessions, needs, lang]);
-   const [fit, setFit] = useState<{ showing: string; room: Room }>({ showing, room: 0 });
-   const room = fit.showing === showing ? fit.room : 0;
-   useLayoutEffect(() => {
-      if (room < 2 && bar.current && bar.current.scrollWidth > bar.current.clientWidth) setFit({ showing, room: (room + 1) as Room });
-   }, [showing, room]);
-   return (
-      <footer ref={bar} data-room={room} className="flex h-6 shrink-0 items-center gap-4 px-3.5 text-xs whitespace-nowrap text-muted-foreground *:shrink-0">
-         <UsageBar room={room} />
-         <span className="flex-1" />
-         <UpdatePill />
-         <span className="flex items-center gap-1.5" data-sessions={sessions}>
-            <Activity className="size-[13px]" />
-            {room
-               ? say({ vi: `${sessions} phiên chạy`, en: `${sessions} running` })
-               : say(sessionsText(sessions))}
-         </span>
-         {!!needs && (
-            <button
-               type="button"
-               onClick={openActivity}
-               className="flex h-[18px] items-center gap-1.5 rounded-full bg-foreground/8 px-2 text-foreground hover:bg-foreground/12"
-            >
-               <StatusGlyph state="blocked" />
-               {say({ vi: `${needs} cần bạn`, en: `${needs} need${needs === 1 ? 's' : ''} you` })}
-            </button>
-         )}
-      </footer>
    );
 }
 
@@ -503,7 +359,7 @@ function RemoveWorktree() {
         ].filter(Boolean)
       : [];
    return (
-      <Dialog open={!!removing} onClose={close} width="w-[460px]">
+      <Dialog open={!!removing} onClose={close} width="w-[520px]">
          <h2 className="m-0 text-lg font-semibold">
             {say({ vi: 'Xoá worktree?', en: 'Delete worktree?' })}
          </h2>
@@ -518,7 +374,7 @@ function RemoveWorktree() {
                {line}
             </p>
          ))}
-         <div className="flex justify-end gap-2">
+         <div className="flex flex-wrap justify-end gap-2 [&>button]:whitespace-nowrap">
             <Button onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
             {!!check?.children.length && (
                <Button
@@ -532,7 +388,7 @@ function RemoveWorktree() {
                primary
                disabled={!check || busy || check.locked || check.isMainWorktree}
                onClick={() => void remove(!!check?.children.length)}
-               className="bg-destructive text-background hover:bg-destructive/90"
+               className="bg-destructive! text-background hover:bg-destructive/90!"
             >
                {check?.children.length
                   ? say({
@@ -630,7 +486,7 @@ function CleanUpMerged() {
                primary
                disabled={busy || !chosen.length}
                onClick={() => void clean()}
-               className="bg-destructive text-background hover:bg-destructive/90"
+               className="bg-destructive! text-background hover:bg-destructive/90!"
             >
                {busy
                   ? say({ vi: 'Đang dọn…', en: 'Cleaning up…' })
@@ -699,10 +555,3 @@ function Problem() {
       </div>
    );
 }
-
-// Used by the Flowie page's "show this worktree". VI: Dùng khi trang Flowie yêu cầu hiện một worktree.
-export const openWorktree = (id: string) => {
-   selectWorktree(id);
-   const tabs = useApp.getState().tabsByWorktree[id];
-   if (!tabs?.length) void newTab(id).catch(showProblem);
-};

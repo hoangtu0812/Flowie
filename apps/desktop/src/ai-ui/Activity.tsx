@@ -40,9 +40,7 @@ export function openAgent(worktreeId: string, tabId: string) {
       return;
    }
    selectWorktree(worktreeId);
-   const groups = useApp.getState().groupsByWorktree[worktreeId] ?? [];
-   const group = groups.find(({ tabOrder }) => tabOrder.includes(tabId));
-   if (group) activateTab(worktreeId, group.id, tabId);
+   activateTab(worktreeId, tabId);
    markTabRead(tabId);
 }
 
@@ -86,7 +84,7 @@ export function useTodos() {
    return { todo, botTodo };
 }
 
-export function ActivityPage({ compact = false }: { compact?: boolean }) {
+export function ActivityPage() {
    const say = useSay();
    const [filter, setFilter] = useState<Filter>('all');
    const results = useResults();
@@ -122,7 +120,7 @@ export function ActivityPage({ compact = false }: { compact?: boolean }) {
                Clear
             </Button>
          </div>
-         <div className={cn('min-h-0 flex-1 overflow-auto', compact ? 'px-2.5 py-3' : 'px-[26px] py-[18px]')}>
+         <div className="min-h-0 flex-1 overflow-auto px-[26px] py-[18px]">
             <div className="mb-3 flex flex-wrap gap-1.5">
                {chips.map(({ key, label, glyph }) => (
                   <button

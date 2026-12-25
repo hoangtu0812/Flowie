@@ -1,9 +1,9 @@
-// Plan usage in the status bar end to end: Claude's from a stand-in of its OAuth usage endpoint with
+// Plan usage in the top bar end to end: Claude's from a stand-in of its OAuth usage endpoint with
 // Claude Code's own credentials, Codex's from the stand-in app-server, Antigravity's from the stand-in
 // `agy usage --json`. Each agent shows its 5-hour
 // and weekly use with when they reset; the details list every window and the plan; Settings switch
 // between used and left and turn an agent off; an expired sign-in says so without calling out.
-// VI: Usage gói ở thanh dưới từ đầu tới cuối: của Claude lấy từ bản giả của endpoint OAuth usage với
+// VI: Usage gói ở thanh trên từ đầu tới cuối: của Claude lấy từ bản giả của endpoint OAuth usage với
 // VI: credentials của chính Claude Code, của Codex lấy từ app-server giả, của Antigravity lấy từ
 // VI: `agy usage --json` giả. Mỗi agent hiện mức dùng 5 giờ và tuần
 // VI: kèm lúc làm mới; phần chi tiết liệt kê mọi cửa sổ và gói; Settings đổi giữa đã dùng và còn lại và tắt
@@ -208,15 +208,18 @@ before(async () => {
 after(() => endApp({ profile, running, server, folder: home }));
 
 const cluster = (agent) => pane.locator(`[data-usage-agent="${agent}"]`);
+const says = (agent, words) => until(`${agent}: ${words}`, async () => (await cluster(agent).count()) && (await cluster(agent).getAttribute('title')) === words);
+const size = (width, height = 900) => app.evaluate(({ BaseWindow }, [width, height]) => BaseWindow.getAllWindows().forEach((window) => (window.setMinimumSize(300, 300), window.setSize(width, height))), [width, height]);
 
-test("the status bar shows each agent's 5-hour and weekly use with when they reset", async () => {
+test("the top bar shows each agent's 5-hour and weekly use with when they reset", async () => {
    await launch();
-   // Wide enough for all of it: the screens of the Windows CI machines are not. VI: Đủ rộng cho mọi thứ: màn hình của máy CI Windows thì không.
-   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 900)));
+   // Wide enough for every agent: the screens of the Windows CI machines are not. VI: Đủ rộng cho mọi agent: màn hình của máy CI Windows thì không.
+   await size(1700);
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
-   await cluster('claude').getByText('42% 2h 48m · 59% 4d 6h').waitFor();
-   await cluster('codex').getByText('21% 2h 48m · 59% 4d 6h').waitFor();
-   await cluster('antigravity').getByText('21% 2h 48m · 59% 4d 6h').waitFor();
+   await says('claude', 'Claude Code · 42% 2h 48m · 59% 4d 6h');
+   await says('codex', 'Codex · 21% 2h 48m · 59% 4d 6h');
+   await says('antigravity', 'Antigravity · 21% 2h 48m · 59% 4d 6h');
+   await cluster('claude').getByText('42%', { exact: true }).waitFor();
 });
 
 test("Antigravity's details list each quota group's 5-hour and weekly windows", async () => {
@@ -234,7 +237,7 @@ test("Antigravity's details list each quota group's 5-hour and weekly windows", 
 // boxes are measured. VI: Với ba agent bảng cao hơn cửa sổ 640 pixel: nó nằm trong cửa sổ và cuộn được từ Claude ở
 // VI: trên cùng tới cửa sổ cuối của Antigravity. Chỉ waitFor thì vẫn đạt khi nội dung ngoài màn hình, nên đo khung.
 test('in a short window the usage panel stays on screen and scrolls to every agent', async () => {
-   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 640)));
+   await size(1700, 640);
    await until('the short window', () => pane.evaluate(() => innerHeight <= 640));
    await cluster('claude').click();
    const panel = pane.locator('[data-usage-panel]').locator('..');
@@ -252,33 +255,40 @@ test('in a short window the usage panel stays on screen and scrolls to every age
    await panel.evaluate((element) => element.scrollTo(0, element.scrollHeight));
    assert.ok(await seen('[data-usage-details="antigravity"] > :last-child'), 'Antigravity is reachable at the bottom');
    await pane.keyboard.press('Escape');
-   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 900)));
 });
 
-// The bar shortens in steps instead of wrapping onto a line below the window's edge (DTD-1661).
-// VI: Thanh rút gọn từng bước thay vì xuống dòng ra dưới mép cửa sổ (DTD-1661).
-test('in a narrow window the bar keeps to one line: percents only, then the most used agent and how many more', async () => {
-   const size = (width) => app.evaluate(({ BaseWindow }, width) => BaseWindow.getAllWindows().forEach((window) => (window.setMinimumSize(300, 300), window.setSize(width, 640))), width);
-   const footer = pane.locator('footer[data-room]');
-   const fits = () => footer.evaluate((bar) => bar.scrollWidth <= bar.clientWidth && [...bar.querySelectorAll('span, button')].every((one) => one.closest('[data-usage-panel]') || one.getBoundingClientRect().bottom <= innerHeight + 1));
+// The top bar has room for one line: the most used agent and how many more. Under 760 there is none, so the list has them all.
+// VI: Thanh trên chỉ đủ một dòng: agent dùng nhiều nhất và số còn lại. Dưới 760 thì không đủ chỗ, nên danh sách hiện mọi agent.
+test('the bar shows the most used agent and how many more; in a narrower window the list shows them all', async () => {
+   const bar = pane.locator('[data-title-bar]');
+   const fits = () => pane.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
    const shot = async (name) => process.env.FLOWIE_SHOTS && pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, `usage-${name}.png`) });
-   for (const [width, room] of [[944, '1'], [760, '1'], [460, '2']]) {
-      await size(width);
-      await until(`room ${room} at ${width}`, async () => (await footer.getAttribute('data-room')) === room);
-      assert.ok(await fits(), `the bar fits at ${width}`);
-      await shot(width);
-      if (room === '1') {
-         assert.equal((await cluster('claude').innerText()).trim(), '42%');
-         assert.equal(await footer.getByText(/keeps running/).count(), 0);
-      }
-   }
-   assert.equal(await cluster('codex').count(), 0);
-   await footer.getByText('+2').click();
+   await size(1280, 640);
+   await until('the pane at 1280', () => pane.evaluate(() => innerWidth <= 1280));
+   await bar.getByText('+2').waitFor();
+   assert.equal(await bar.locator('[data-usage-agent]').count(), 1);
+   assert.ok(await fits(), 'the bar fits at 1280');
+   await shot(1280);
+   await bar.getByText('+2').click();
    await pane.locator('[data-usage-details="codex"]').waitFor();
    await pane.keyboard.press('Escape');
-   await size(1280);
-   await until('all of it again', async () => (await footer.getAttribute('data-room')) === '0');
-   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 900)));
+   const list = pane.locator('[data-desk-list]');
+   for (const width of [800, 460]) {
+      await size(width, 640);
+      await bar.locator('[data-usage]').waitFor({ state: 'detached' });
+      if (width === 460) {
+         // Pressed once the window is narrow and has put the list away: earlier, the key would close it. VI: Chỉ bấm khi cửa sổ đã hẹp và đã cất danh sách: sớm hơn thì phím sẽ đóng nó.
+         await list.waitFor({ state: 'detached' });
+         await pane.keyboard.press('ControlOrMeta+b');
+      }
+      await list.locator('[data-usage-agent="claude"]').getByText('42%', { exact: true }).waitFor();
+      assert.equal(await list.locator('[data-usage-agent]').count(), 3);
+      assert.ok((await list.locator('[data-usage]').boundingBox()).height < 24, 'the three and the refresh button are on one line');
+      await until(`nothing sticks out at ${width}`, fits);
+      await shot(width);
+   }
+   await size(1700);
+   await bar.locator('[data-usage]').waitFor();
 });
 
 test("an agent's details list every window, the plan and when they were read", async () => {
@@ -318,7 +328,7 @@ test('Settings switch the bar to what is left and turn Codex off', async () => {
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
    await pane.locator('[data-settings-section="usage"]').click();
    await pane.getByLabel('How usage shows').selectOption('left');
-   await cluster('claude').getByText('58% 2h 48m · 41% 4d 6h').waitFor();
+   await says('claude', 'Claude Code · 58% 2h 48m · 41% 4d 6h');
    await pane.getByRole('switch', { name: 'Usage codex' }).click();
    await cluster('codex').waitFor({ state: 'detached' });
    await until('the saved setting', async () => {
@@ -332,7 +342,8 @@ test('an expired Claude sign-in says so and is not sent out', async () => {
    await signIn(Date.now() - 60_000);
    const before = usageCalls;
    await launch();
-   await cluster('claude').getByText('Sign-in expired').waitFor();
+   await size(1700);
+   await says('claude', 'Claude Code · Sign-in expired');
    assert.equal(usageCalls, before);
    await quit();
 });

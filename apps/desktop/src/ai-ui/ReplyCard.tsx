@@ -30,12 +30,10 @@ function useWaiting() {
    const chats = useChats();
    const bots = useBots((state) => state.bots);
    const rooms = useBots((state) => state.rooms);
-   const { tabsByWorktree, groupsByWorktree, activeWorktreeId, developer, tiles, view, botId, botChatId } = useApp();
+   const { tabsByWorktree, activeWorktreeId, tiles, view } = useApp();
    const seen = (worktreeId: string, tabId: string) => {
-      if (view !== 'workspace' || placeOf({ activeWorktreeId, developer }) !== worktreeId) return false;
-      const tile = tiles[worktreeId];
-      if (developer && tile) return tile.zoom ? tile.active === tabId : leaves(tile.root).includes(tabId);
-      return !!groupsByWorktree[worktreeId]?.some(({ activeTabId }) => activeTabId === tabId);
+      const tile = view === 'workspace' && placeOf({ activeWorktreeId }) === worktreeId ? tiles[worktreeId] : undefined;
+      return !!tile && (tile.zoom ? tile.active === tabId : leaves(tile.root).includes(tabId));
    };
    const inTabs = Object.values(tabsByWorktree).flat().flatMap((tab) => {
       const chat = tab.chatId ? chats[tab.chatId] : undefined;
@@ -44,7 +42,7 @@ function useWaiting() {
       const worktree = worktreeById(tab.worktreeId);
       return [{ key: approval.id, chatId: tab.chatId!, approval, agent: chat.state.agent, who: worktree?.displayName || worktree?.name || (tab.worktreeId === DESK ? say({ vi: 'Bàn chung', en: 'Shared desk' }) : ''), root: worktree?.path, open: () => openAgent(tab.worktreeId, tab.id) }];
    });
-   // A bot or group chat may be in sight as a tab too, whose column is not always open. VI: Bot hay group chat cũng có thể đang hiện dưới dạng tab, và cột của tab đó không phải lúc nào cũng mở.
+   // The bots and group chats in sight; their column is not always open. VI: Các bot và group chat đang hiện; cột của chúng không phải lúc nào cũng mở.
    const pages = Object.values(tabsByWorktree).flat().filter((tab) => (tab.contentType === 'bot' || tab.contentType === 'room') && seen(tab.worktreeId, tab.id));
    const inRooms = new Set(pages.flatMap(({ path, shown }) => {
       const talks = (rooms.find(({ id }) => id === path)?.talks ?? []).filter(({ ended }) => !ended);
@@ -52,7 +50,6 @@ function useWaiting() {
    }));
    const ofBots = bots.flatMap((bot) => {
       const shown = (chatId?: string) =>
-         (view === 'bot' && botId === bot.id && (!chatId || botChatId === chatId)) ||
          pages.some((tab) => tab.path === bot.id && (chatId ? (tab.shown ?? bot.homeChatId) === chatId : tab.column)) ||
          (!!chatId && inRooms.has(chatId));
       const asks = bot.chats.flatMap(({ chatId }) => {

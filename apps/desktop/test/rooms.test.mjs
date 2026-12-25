@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp, stopDaemon } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, openColumn, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -136,6 +136,7 @@ test('a room is made from the sidebar, and one post goes from bot to bot by `@` 
    await create.click();
    await page().waitFor();
    assert.equal(await page().getAttribute('data-room-page'), 'Release 0.33');
+   await openColumn(pane);
    assert.equal(await column().locator('[data-room-member]').count(), 3);
 
    // A name is picked from the list that `@` opens. VI: Tên được chọn từ danh sách mà `@` mở ra.
@@ -431,6 +432,9 @@ test("a bot's page says in which rooms it is at work, and leads to its running p
       return part && part.y >= list.y - 1 && part.y < list.y + 200;
    });
    assert.ok((await scrolled()).left > 200, 'not at the end of the page');
+   // Two tiles are in sight, so the column lies over the posts. VI: Có hai ô đang hiện, nên cột nằm đè lên các bài.
+   await pane.keyboard.press('Control+l');
+   await column().waitFor({ state: 'detached' });
    await posts().getByRole('button', { name: 'Stop all' }).click();
    await working('Ben').waitFor({ state: 'detached' });
    await pane.locator('[data-bot-row="Ben"]').click();
@@ -446,6 +450,7 @@ test('deleting the room ends its chats and leaves the bots', async () => {
       asked = dialog.message();
       void dialog.accept();
    });
+   await openColumn(pane);
    await column().getByRole('button', { name: 'Delete room...' }).click();
    await pane.locator('[data-room-row]').waitFor({ state: 'detached' });
    assert.match(asked, /Delete the room Ship it\? Its conversations are deleted/);

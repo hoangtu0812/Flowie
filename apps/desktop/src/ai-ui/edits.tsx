@@ -62,9 +62,8 @@ export async function settleEdits(tabIds: string[]) {
          useQuestion.setState({ edit: undefined, answer: undefined });
          if (answer === 'stay') return false;
          if (answer === 'save' && !(await saveEdit(id).catch((cause) => (showProblem(cause), false)))) {
-            const { worktreeId, groupId } = edit.tab;
-            selectWorktree(worktreeId);
-            activateTab(worktreeId, groupId, id);
+            selectWorktree(edit.tab.worktreeId);
+            activateTab(edit.tab.worktreeId, id);
             return false;
          }
       }

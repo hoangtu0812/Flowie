@@ -1,13 +1,12 @@
-// Developer mode (DTD-2021) is another arrangement of the same tabs: a tile shows one tab, so switching modes, splitting or
-// replacing a tile never starts a terminal or a chat again. The tab groups of Workspace stay as they are; what follows a
-// newly opened, chosen or closed tab here is only which tiles show.
-// VI: Developer mode (DTD-2021) là một cách xếp khác của cùng các tab: mỗi ô hiện một tab, nên đổi chế độ, chia hay thay ô không
-// VI: bao giờ mở lại terminal hay chat. Các nhóm tab của Workspace giữ nguyên; khi một tab được mở, chọn hay đóng thì ở đây chỉ
-// VI: đổi những ô nào đang hiện.
-import { DESK, type Tab } from '../ai/types';
+// What is done with the tiles (DTD-2021): a tile shows one tab, so splitting, moving or replacing a tile never starts a terminal
+// or a chat again. The tiles follow the tabs as they are opened, chosen and closed, and the tab of the tile in front is the tab in
+// front of its desk.
+// VI: Các thao tác với ô (DTD-2021): mỗi ô hiện một tab, nên chia, chuyển hay thay ô không bao giờ mở lại terminal hay chat. Các ô
+// VI: thay đổi theo khi tab được mở, chọn hay đóng, và tab của ô đang ở trước là tab đang ở trước của bàn đó.
+import type { Tab } from '../ai/types';
 import { api } from './api';
-import { showBot, showRoom, useBots } from './bot-store';
-import { activateTab, closeTab, ensureGroup, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveDeveloper, showProblem, useApp } from './store';
+import { useBots } from './bot-store';
+import { closeTab, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, useApp } from './store';
 import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, show, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
 
 type State = ReturnType<typeof useApp.getState>;
@@ -17,17 +16,19 @@ export const room: { box: Rect } = { box: { left: 0, top: 0, width: 1200, height
 // The tile the next opened tab goes to, when it was opened for that tile. VI: Ô mà tab mở kế tiếp sẽ vào, khi nó được mở cho chính ô đó.
 let into: { id: string; until: number } | undefined;
 
-const setTiles = (worktreeId: string, change: (tiles: Tiles) => Tiles | undefined) =>
-   useApp.setState((state) => {
-      const { [worktreeId]: now, ...rest } = state.tiles;
-      const next = now && change(now);
-      return next === now ? {} : { tiles: next ? { ...rest, [worktreeId]: next } : rest };
-   });
-
-const frontOf = (state: State, worktreeId: string) => {
-   const groups = state.groupsByWorktree[worktreeId] ?? [];
-   return (groups.find(({ id }) => id === state.activeGroupIdByWorktree[worktreeId]) ?? groups[0])?.activeTabId ?? undefined;
+const put = (state: State, worktreeId: string, tiles: Tiles) => {
+   const front = isEmpty(tiles.active) ? null : tiles.active;
+   return {
+      tiles: { ...state.tiles, [worktreeId]: tiles },
+      activeTabByWorktree: (state.activeTabByWorktree[worktreeId] ?? null) === front ? state.activeTabByWorktree : { ...state.activeTabByWorktree, [worktreeId]: front },
+   };
 };
+const setTiles = (worktreeId: string, change: (tiles: Tiles) => Tiles) =>
+   useApp.setState((state) => {
+      const now = state.tiles[worktreeId];
+      const next = now && change(now);
+      return !next || next === now ? {} : put(state, worktreeId, next);
+   });
 
 const emptyTiles = (count: number): Tiles => {
    const ids = Array.from({ length: count }, () => `empty:${crypto.randomUUID()}`);
@@ -36,16 +37,13 @@ const emptyTiles = (count: number): Tiles => {
 // Empty tiles to fill, in place of the one empty tile a desk starts with. VI: Các ô trống để tự điền, thay cho ô trống duy nhất lúc bàn chưa có gì.
 export const layEmpty = (worktreeId: string, count: number) => setTiles(worktreeId, () => emptyTiles(count));
 
-// The first tiles of a worktree: the tabs in front of its groups, then the newest; one empty tile when nothing is open, so
-// there is always a tile to split or fill.
-// VI: Các ô đầu tiên của worktree: tab đang ở trước của các nhóm, rồi tab mới nhất; chưa mở gì thì một ô trống, nên lúc nào cũng
-// VI: có ô để chia hoặc điền.
-function first(state: State, worktreeId: string, tabs: Tab[]): Tiles {
-   const front = frontOf(state, worktreeId);
-   const inFront = (state.groupsByWorktree[worktreeId] ?? []).map(({ activeTabId }) => activeTabId);
-   const newest = [...tabs].sort((a, b) => b.createdAt - a.createdAt).map(({ id }) => id);
-   const ids = [...new Set([...inFront, ...newest])].filter((id): id is string => tabs.some((tab) => tab.id === id)).slice(0, MOST_TILES);
-   return ids.length ? { root: grid(ids), active: front && ids.includes(front) ? front : ids[0]! } : emptyTiles(1);
+// The first tiles of a worktree: the tab in front, then the newest; one empty tile when nothing is open, so there is always a
+// tile to split or fill.
+// VI: Các ô đầu tiên của worktree: tab đang ở trước, rồi các tab mới nhất; chưa mở gì thì một ô trống, nên lúc nào cũng có ô để chia
+// VI: hoặc điền.
+function first(front: string | null | undefined, tabs: Tab[]): Tiles {
+   const ids = tabs.toSorted((a, b) => Number(b.id === front) - Number(a.id === front) || b.createdAt - a.createdAt).map(({ id }) => id).slice(0, MOST_TILES);
+   return ids.length ? { root: grid(ids), active: ids[0]! } : emptyTiles(1);
 }
 
 // The places of the approved mockup: a change, a chat and Git above; a terminal, a board and the processes below.
@@ -77,9 +75,8 @@ export async function layOut(worktreeId: string) {
    const git = isGit(worktreeId);
    const missing = new Set(PLACES.filter((place) => !tabs().some((tab) => spotOf(tab) === place)));
    const status = git && missing.has('change') ? await api.git.status(worktreeId).catch(() => undefined) : undefined;
-   const { developer, activeWorktreeId } = useApp.getState();
-   if (!developer || activeWorktreeId !== worktreeId) return;
-   const front = frontOf(useApp.getState(), worktreeId);
+   const { activeWorktreeId, activeTabByWorktree: { [worktreeId]: front } } = useApp.getState();
+   if (activeWorktreeId !== worktreeId) return;
    const agent = preferredAgent();
    const change = status?.unstaged[0] ?? status?.staged[0];
    const bot = useBots.getState().bots[0];
@@ -104,26 +101,19 @@ export async function layOut(worktreeId: string) {
    const ids = rows.flat();
    if (!ids.length) return;
    const active = front && ids.includes(front) ? front : (tabs().find((tab) => ids.includes(tab.id) && spotOf(tab) === 'chat')?.id ?? ids[0]!);
-   useApp.setState((state) => ({ tiles: { ...state.tiles, [worktreeId]: { root: twoRows(...rows), active } } }));
-   focusTile(worktreeId, active);
+   useApp.setState((state) => put(state, worktreeId, { root: twoRows(...rows), active }));
 }
 
 function follow(state: State, before: State) {
+   if (!state.loaded) return;
    const id = placeOf(state);
-   if (!state.developer || !state.loaded || !id) return;
-   if (!state.groupsByWorktree[id]) return void ensureGroup(id);
-   const fresh = !before.developer || !before.loaded || placeOf(before) !== id;
-   const [tabs, tabsBefore] = [state.tabsByWorktree[id] ?? [], before.tabsByWorktree[id] ?? []];
-   const groupChanged = state.groupsByWorktree[id] !== before.groupsByWorktree[id] || state.activeGroupIdByWorktree[id] !== before.activeGroupIdByWorktree[id];
-   const now = state.tiles[id];
-   if (!fresh && now && tabs === tabsBefore && !groupChanged) return;
-   const open = new Set(tabs.map((tab) => tab.id));
-   const closed = !fresh && tabsBefore.some((tab) => !open.has(tab.id));
-   const front = frontOf(state, id);
-   // A tab opened behind the one in front (a worker's) changes no tile. VI: Tab mở phía sau tab đang ở trước (của worker) không đổi ô nào.
-   const chosen = front !== undefined && !closed && (fresh ? front !== now?.away : front !== frontOf(before, id) || (groupChanged && tabs === tabsBefore));
-   let next = now && without(now, open);
-   if (!next) next = first(state, id, tabs);
+   const arrived = !before.loaded || placeOf(before) !== id;
+   const [tabs, front, now] = [state.tabsByWorktree[id] ?? [], state.activeTabByWorktree[id], state.tiles[id]];
+   const chosen = !!front && (arrived || front !== before.activeTabByWorktree[id]);
+   if (!arrived && !chosen && now && tabs === (before.tabsByWorktree[id] ?? [])) return;
+   let next = now && without(now, new Set(tabs.map((tab) => tab.id)));
+   if (!next) next = first(front, tabs);
+   // A tab opened behind the one in front changes no tile. VI: Tab mở phía sau tab đang ở trước không đổi ô nào.
    else if (chosen) {
       const kinds = new Map(tabs.map((tab) => [tab.id, tab.contentType]));
       const isNew = !leaves(next.root).includes(front);
@@ -131,51 +121,24 @@ function follow(state: State, before: State) {
       next = show(next, front, { into: target, isDocument: (tab) => kinds.get(tab) === 'diff' || kinds.get(tab) === 'file', box: room.box });
       if (isNew) into = undefined;
    }
-   if (next !== now) useApp.setState({ tiles: { ...state.tiles, [id]: next } });
-   // The tile left in front after a close is the tab in front too. VI: Ô còn lại ở trước sau khi đóng cũng là tab ở trước.
-   if (closed && !isEmpty(next.active) && next.active !== front) focusTile(id, next.active);
+   if (next !== now) useApp.setState((state) => put(state, id, next));
 }
 
 export function listenToTiles() {
    useApp.subscribe(follow);
    useApp.subscribe((state, before) => {
-      if (state.developer !== before.developer || state.tiles !== before.tiles || state.columns !== before.columns) saveDeveloper(useApp.getState());
+      if (state.tiles !== before.tiles || state.columns !== before.columns) saveLayout(useApp.getState());
    });
 }
 
-// A bot or group chat on screen stays on screen: its page becomes a tile, and from the shared desk, which Workspace does not
-// have, the tile in front becomes a page again.
-// VI: Bot hay group chat đang xem vẫn còn trên màn hình: trang của nó thành ô, và từ Bàn chung, thứ Workspace không có, ô đang
-// VI: ở trước lại thành trang.
-export function toggleDeveloper() {
-   const { developer, view, botId, botChatId, roomId, roomTalkId, tabsByWorktree, tiles } = useApp.getState();
-   const desk = developer && view === 'workspace' && placeOf(useApp.getState()) === DESK;
-   const front = desk ? tabsByWorktree[DESK]?.find(({ id }) => id === tiles[DESK]?.active) : undefined;
-   useApp.setState({ developer: !developer });
-   if (front?.contentType === 'bot') showBot(front.path!, front.shown);
-   if (front?.contentType === 'room') showRoom(front.path!, front.shown);
-   if (!developer && view === 'bot' && botId) showBot(botId, botChatId);
-   if (!developer && view === 'room' && roomId) showRoom(roomId, roomTalkId);
-}
-
-export function focusTile(worktreeId: string, id: string) {
-   const tab = useApp.getState().tabsByWorktree[worktreeId]?.find((one) => one.id === id);
-   setTiles(worktreeId, (tiles) => (tiles.active === id ? tiles : { ...tiles, active: id }));
-   if (tab && frontOf(useApp.getState(), worktreeId) !== id) activateTab(worktreeId, tab.groupId, id);
-}
+export const focusTile = (worktreeId: string, id: string) => setTiles(worktreeId, (tiles) => (tiles.active === id ? tiles : { ...tiles, active: id }));
 
 export const tilesFull = (worktreeId: string) => leaves(useApp.getState().tiles[worktreeId]?.root ?? { type: 'leaf', id: '' }).length >= MOST_TILES;
 
 const current = () => {
-   const { developer, view, tiles } = useApp.getState();
+   const { view, tiles } = useApp.getState();
    const id = placeOf(useApp.getState());
-   return developer && view === 'workspace' && id && tiles[id] ? { id, tiles: tiles[id] } : undefined;
-};
-
-// The tab of the tile in front. VI: Tab của ô đang ở trước.
-export const frontTile = () => {
-   const at = current();
-   return at && useApp.getState().tabsByWorktree[at.id]?.find(({ id }) => id === at.tiles.active);
+   return view === 'workspace' && tiles[id] ? { id, tiles: tiles[id] } : undefined;
 };
 
 export function splitTile(direction: Direction) {
@@ -184,8 +147,7 @@ export function splitTile(direction: Direction) {
    if (at) setTiles(at.id, ({ root, active }) => ({ root: splitLeaf(root, active, direction, added), active: added }));
 }
 
-// The overview is of Developer mode's desks; Workspace has none. VI: Toàn cảnh là của các bàn trong Developer mode; Workspace không có.
-export const toggleOverview = () => useApp.setState(({ overview, developer }) => ({ overview: developer && !overview, palette: false }));
+export const toggleOverview = () => useApp.setState(({ overview }) => ({ overview: !overview, palette: false }));
 
 export const zoomTile = () => {
    const at = current();
@@ -207,20 +169,15 @@ export function shelveTile(worktreeId: string, id: string) {
    if (isEmpty(id)) return closeTile(worktreeId, id);
    setTiles(worktreeId, (tiles) => {
       const root = dropLeaf(tiles.root, id);
-      return { ...(root ? { root, active: tiles.active === id ? leaves(root)[0]! : tiles.active } : emptyTiles(1)), away: id };
+      return root ? { root, active: tiles.active === id ? leaves(root)[0]! : tiles.active } : emptyTiles(1);
    });
-   const next = useApp.getState().tiles[worktreeId]!.active;
-   if (!isEmpty(next)) focusTile(worktreeId, next);
 }
 export const shelveFront = () => {
    const at = current();
    if (at) shelveTile(at.id, at.tiles.active);
 };
 
-export function moveTile(worktreeId: string, id: string, to: string, side: Side) {
-   setTiles(worktreeId, (tiles) => moveLeaf(tiles, id, to, side));
-   focusTile(worktreeId, id);
-}
+export const moveTile = (worktreeId: string, id: string, to: string, side: Side) => setTiles(worktreeId, (tiles) => ({ ...moveLeaf(tiles, id, to, side), active: id }));
 
 // A running terminal goes on at another desk. With nothing open there, the project's tiles beside it (Git, Checks, Processes,
 // the browser) open there in the same places, so the whole screen is about that project.
@@ -241,7 +198,7 @@ export async function moveTerminal(tab: Tab, place: string) {
       if (![...names.values()].includes(opened)) names.set(id, opened);
    }
    const root = renameLeaves(before.root, (id) => names.get(id));
-   if (root) useApp.setState((state) => ({ tiles: { ...state.tiles, [place]: { root, active: tab.id } } }));
+   if (root) useApp.setState((state) => put(state, place, { root, active: tab.id }));
 }
 
 export const resizeTiles = (worktreeId: string, path: string, ratio: number) =>

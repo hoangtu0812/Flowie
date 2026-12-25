@@ -1,24 +1,22 @@
-// Developer mode in the real app (DTD-2021): the same tabs as tiles, with nothing started again when the mode changes; splitting,
+// The tiles in the real app (DTD-2021): every open tab in one, with nothing started again on the way to another desk and back; splitting,
 // zooming, resizing and closing tiles; the blocks a tile can show; processes; a bot's board; and the frames with six tiles busy.
-// VI: Developer mode trong app thật (DTD-2021): cùng các tab nhưng thành ô, đổi chế độ không khởi động lại gì; chia, phóng to, đổi
+// VI: Các ô trong app thật (DTD-2021): mỗi tab đang mở là một ô, sang bàn khác rồi quay lại không khởi động lại gì; chia, phóng to, đổi
 // VI: cỡ và đóng ô; các khối một ô hiện được; tiến trình; bảng việc của bot; và số khung hình khi sáu ô cùng bận.
 import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp, setMode } from './workspace-app.mjs';
-import { until } from './wait.mjs';
+import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { goToDesk, until } from './wait.mjs';
 
 const chatId = '20000000-0000-4000-8000-000000000001';
-const KEY = process.platform === 'darwin' ? 'Meta' : 'Control';
 const both = process.platform === 'darwin' ? 'Meta+Alt' : 'Control+Alt';
 let work, pane, state;
 const tiles = () => pane.locator('[data-tile]:visible');
 const tile = (kind) => pane.locator(`[data-tile][data-tab-kind="${kind}"]:visible`);
 const front = () => pane.locator('[data-tile][data-front]:visible');
 const count = (number) => until(`${number} tiles`, async () => (await tiles().count()) === number);
-const mode = (name) => setMode(pane, name);
 const close = async (kind) => {
    // What a tile offers beyond the mockup's icons comes out under the pointer. VI: Những gì ô có thêm ngoài các icon của mockup hiện ra khi trỏ vào.
    await tile(kind).hover();
@@ -89,13 +87,13 @@ after(async () => {
    if (state) await rm(state, { recursive: true, force: true });
 });
 
-test('the tabs become tiles and go back, with the same terminal and the same half-typed message', async () => {
-   const terminal = pane.locator('[data-pane="tab-0"]');
-   await terminal.locator('.xterm').waitFor();
-   await pane.locator('[data-tab-kind="git"]').click();
+test('the open tabs are tiles, and after another desk the terminal and the half-typed message are the same', async () => {
+   await pane.locator('[data-pane="tab-0"] .xterm').waitFor();
+   // The open tabs, and nothing more until it is asked for. VI: Các tab đang mở, không thêm gì cho tới khi được yêu cầu.
+   await count(3);
+   for (const kind of ['terminal', 'agent-session', 'git']) await tile(kind).waitFor();
    const commits = pane.locator('[data-git] [role=listbox]');
    await until('commits to scroll', () => commits.evaluate((one) => ((one.scrollTop = 300), one.scrollTop === 300)));
-   await pane.locator('[data-tab-kind="agent-session"]').click();
    const box = pane.locator(`[data-chat="${chatId}"] textarea`);
    await box.fill('not sent yet');
    // A mark on the elements shows whether they were drawn again. VI: Dấu trên phần tử cho biết chúng có bị vẽ lại không.
@@ -104,24 +102,18 @@ test('the tabs become tiles and go back, with the same terminal and the same hal
       document.querySelector(`[data-chat="${chatId}"] textarea`).marked = true;
    }, chatId);
    const same = () => pane.evaluate((chatId) => [document.querySelector('[data-pane="tab-0"] .xterm').marked, document.querySelector(`[data-chat="${chatId}"] textarea`).marked], chatId);
-   await mode('Developer');
-   // The open tabs, and nothing more until it is asked for. VI: Các tab đang mở, không thêm gì cho tới khi được yêu cầu.
-   await count(3);
-   assert.deepEqual(await same(), [true, true]);
-   for (const kind of ['terminal', 'agent-session', 'git']) await tile(kind).waitFor();
-   assert.equal(await box.inputValue(), 'not sent yet');
    await settled();
    await work.shot('dev-light');
    await work.theme('dark');
    await work.shot('dev-dark');
-   await pane.keyboard.press(`${KEY}+Shift+D`);
-   await count(0);
+   await goToDesk(pane, 'Shared desk');
+   await box.waitFor({ state: 'hidden' });
+   await goToDesk(pane, 'Checkout');
+   await count(3);
    await box.waitFor();
    assert.deepEqual(await same(), [true, true]);
    assert.equal(await box.inputValue(), 'not sent yet');
-   await pane.keyboard.press(`${KEY}+Shift+D`);
-   await count(3);
-   // The terminal takes the mode's own background. VI: Terminal lấy nền riêng của chế độ này.
+   // The terminal has the background of its tile. VI: Terminal có cùng nền với ô của nó.
    const grounds = () => pane.evaluate(() => ['.xterm-scrollable-element', '[data-pane]'].map((one) => getComputedStyle(document.querySelector('[data-pane="tab-0"]').parentElement.querySelector(one)).backgroundColor));
    await until('one background', async () => new Set(await grounds()).size === 1);
    assert.equal(await commits.evaluate((one) => one.scrollTop), 300);
@@ -144,7 +136,7 @@ test('a tile is split, given something to show, zoomed, resized and closed', asy
 
    await pane.getByRole('button', { name: 'Zoom the tile in front' }).click();
    await count(1);
-   await pane.locator('[data-dev-bar]').getByRole('button', { name: 'Leave zoom' }).click();
+   await pane.locator('[data-title-bar]').getByRole('button', { name: 'Leave zoom' }).click();
    await count(4);
 
    await settled();
@@ -274,7 +266,7 @@ test('each tile looks and works as in the approved mockup, opened by its own key
    await file.locator('nav [aria-current]').getByText('M', { exact: true }).waitFor();
    await settled();
    await work.shot('dev-file');
-   await pane.locator('[data-dev-bar]').getByRole('button', { name: 'Leave zoom' }).click();
+   await pane.locator('[data-title-bar]').getByRole('button', { name: 'Leave zoom' }).click();
    for (const kind of ['file', 'checks', 'git']) await close(kind);
 });
 
@@ -316,12 +308,12 @@ test('six busy tiles stay smooth, and with reduced motion nothing moves', async 
    await count(1);
    // One that began before may still end; one that goes on for ever fails here. VI: Hiệu ứng bắt đầu từ trước có thể còn chạy nốt; hiệu ứng chạy mãi thì hỏng ở đây.
    await until('nothing moving', async () => (await pane.evaluate(() => document.getAnimations().length)) === 0);
-   await pane.locator('[data-dev-bar]').getByRole('button', { name: 'Leave zoom' }).click();
+   await pane.locator('[data-title-bar]').getByRole('button', { name: 'Leave zoom' }).click();
    await count(6);
    await pane.emulateMedia({ reducedMotion: null });
 });
 
-test('the mode and the tiles are there after a restart', async () => {
+test('the tiles are there after a restart', async () => {
    const kinds = () => tiles().evaluateAll((all) => all.map((one) => one.dataset.tabKind));
    const before = await kinds();
    await until('the layout saved', () => pane.evaluate(() => localStorage.getItem('flowie.developer')?.includes('root')));

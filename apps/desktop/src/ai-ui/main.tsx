@@ -9,7 +9,7 @@ import { api } from './api';
 import { App } from './App';
 import { KeepRest } from './KeepRest';
 import { listenToBrowser, readAccess } from './browser';
-import { listenToTiles } from './developer';
+import { listenToTiles } from './tile-actions';
 import { listenForQuit } from './edits';
 import { addFonts } from './fonts';
 import {

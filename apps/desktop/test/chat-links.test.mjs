@@ -10,7 +10,7 @@ import { _electron } from '@playwright/test';
 import { flowieServer } from './flowie-server.mjs';
 import { freePort } from './free-port.mjs';
 import { endApp } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { openColumn, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const windows = process.platform === 'win32';
@@ -57,9 +57,8 @@ before(async () => {
    ]);
    const path = repository.replaceAll('\\', '/');
    const worktreeId = 'repo::' + path;
-   const groupId = 'chat-group';
    const tab = {
-      id: 'worktree-tab', chatId: worktreeChat, groupId, worktreeId, contentType: 'agent-session',
+      id: 'worktree-tab', chatId: worktreeChat, worktreeId, contentType: 'agent-session',
       launchAgent: 'claude', label: 'Worktree chat', customLabel: null, createdAt: 1,
    };
    await saveJson(join(profile, 'ai-workspace.json'), {
@@ -69,9 +68,7 @@ before(async () => {
       session: {
          activeWorktreeId: worktreeId,
          tabsByWorktree: { [worktreeId]: [tab] },
-         groupsByWorktree: { [worktreeId]: [{ id: groupId, worktreeId, activeTabId: tab.id, tabOrder: [tab.id] }] },
-         layoutByWorktree: { [worktreeId]: { type: 'leaf', id: groupId } },
-         activeGroupIdByWorktree: { [worktreeId]: groupId },
+         activeTabByWorktree: { [worktreeId]: tab.id },
       },
    });
    await saveJson(join(profile, 'bots.json'), {
@@ -176,7 +173,6 @@ test('worktree replies open a file tab and locate each requested line', async ()
       assert.match(await selected.innerText(), new RegExp('Contents of row ' + line));
       const bounds = await selected.boundingBox();
       assert.ok(bounds.y > 0 && bounds.y < 648);
-      await pane.locator('[data-tab-kind="agent-session"]:visible').first().click();
    }
    assert.equal(await view.getByRole('link', { name: './inside-a-fence.txt' }).count(), 0);
 });
@@ -237,6 +233,7 @@ test('the configured host opens directly, unfamiliar hosts ask first and can be 
 });
 
 test('bot replies and item timeline comments open files in the bot scope', async () => {
+   await pane.keyboard.press('Control+b');
    await pane.locator('[data-bot-row="Link Bot"]').click();
    // A deck in the bot home cannot be drawn as text, so it opens with its default app (the DTD-1809 report).
    // VI: Slide trong nhà bot không hiện được dạng chữ nên mở bằng ứng dụng mặc định (trường hợp báo lỗi DTD-1809).
@@ -245,6 +242,7 @@ test('bot replies and item timeline comments open files in the bot scope', async
    assert.equal(await app.evaluate(() => globalThis.chatLinks.opened.at(-1)), join(botHome, 'deck.pptx'));
    await clickFile(chat(pane, botChat), join(botHome, 'bot-notes.txt') + ':24');
    await pane.locator('[data-target-line="24"]:visible').waitFor();
+   await openColumn(pane);
    await pane.locator('[data-item="1"]').click();
    await clickFile(pane.locator('[data-item-entry="bot"]'), './bot-notes.txt:62:9');
    await pane.locator('[data-target-line="62"]:visible').waitFor();

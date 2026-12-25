@@ -1,8 +1,8 @@
 // An agent added in Settings › Agents by its ACP command (DTD-2014), in the real app with a stand-in agent: added in the
-// form, opened from the New tab menu, asked for permission in each mode, stopped, carried on after a restart although it
+// form, opened from the menu of blocks, asked for permission in each mode, stopped, carried on after a restart although it
 // cannot open its session again, and gone from the menus once removed.
 // VI: Agent được thêm trong Settings › Agent bằng lệnh ACP (DTD-2014), trong app thật với agent giả: thêm bằng form, mở từ menu
-// VI: Tab mới, xin quyền trong từng chế độ, dừng được, tiếp tục sau khi mở lại app dù không mở lại được phiên, và biến mất
+// VI: các khối, xin quyền trong từng chế độ, dừng được, tiếp tục sau khi mở lại app dù không mở lại được phiên, và biến mất
 // VI: khỏi menu khi bị xóa.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -16,7 +16,7 @@ import { _electron } from '@playwright/test';
 import { flowieServer } from './flowie-server.mjs';
 import { freePort } from './free-port.mjs';
 import { endApp, stopDaemon } from './stop-daemon.mjs';
-import { readJson, until } from './wait.mjs';
+import { openMenu, readJson, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const COMMAND = `node "${join(APP, 'test', 'fixtures', 'fake-opencode.mjs')}" acp --forgetful`;
@@ -59,9 +59,6 @@ before(async () => {
       session: {
          activeWorktreeId: 'repo::' + path,
          tabsByWorktree: { ['repo::' + path]: [] },
-         groupsByWorktree: { ['repo::' + path]: [{ id: 'group', worktreeId: 'repo::' + path, tabOrder: [], recentTabIds: [], activeTabId: null }] },
-         layoutByWorktree: { ['repo::' + path]: { type: 'leaf', id: 'group' } },
-         activeGroupIdByWorktree: { ['repo::' + path]: 'group' },
       },
    }));
    await launch();
@@ -128,7 +125,8 @@ test('an agent is added by its name and command, and a command that is not there
 });
 
 test('it chats, asks for permission, and is refused', async () => {
-   await pane.getByRole('menuitem', { name: /New My Agent agent/ }).or(pane.getByRole('button', { name: /New My Agent agent/ })).first().click();
+   await openMenu(pane, 'My Agent');
+   await pane.locator('[data-launcher]').getByRole('option', { name: 'New My Agent agent' }).click();
    await chat().waitFor();
    await send('hello');
    await chat().getByText(/Echo: hello .* new ses_/).waitFor();
@@ -178,8 +176,9 @@ test('a removed agent leaves the menus, and its chat says why it cannot go on', 
    await card().getByRole('button', { name: 'Remove My Agent' }).click();
    await until('no agent', async () => !(await customs()).length);
    await back();
-   await pane.getByRole('button', { name: 'New tab' }).first().click();
-   await pane.getByText('New Claude Code agent').first().waitFor();
+   await openMenu(pane, 'agent');
+   // Always there, whatever agents this computer has. VI: Luôn có, dù máy cài agent nào.
+   await pane.getByRole('option', { name: 'Browser' }).first().waitFor();
    assert.equal(await pane.getByText('New My Agent agent').count(), 0);
    await pane.keyboard.press('Escape');
    // The agent that runs goes on; a chat opened anew needs the command. VI: Agent đang chạy thì chạy tiếp; chat mở lại mới cần lệnh.

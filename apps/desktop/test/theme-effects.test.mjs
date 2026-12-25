@@ -30,7 +30,7 @@ const server = flowieServer();
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let FLOWIE, home, profile, themes, bin, app, pane, running;
 
-const outside = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => ['FLOWIE_WINDOW_SIZE', 'FLOWIE_LAYOUT'].includes(key) || !key.startsWith('FLOWIE_')));
+const outside = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => key === 'FLOWIE_WINDOW_SIZE' || !key.startsWith('FLOWIE_')));
 const cli = (...args) =>
    spawnSync('node', [join(APP, 'dist', 'cli.js'), ...args], { encoding: 'utf8', env: { ...outside(), FLOWIE_HOME: profile } });
 const shot = async (name) => SHOTS && pane.screenshot({ path: join(SHOTS, `${name}.png`) });

@@ -1,6 +1,6 @@
-// The window's top bar in Developer mode (DTD-2021), after the approved mockup: the app menu, the list, the shared desk, a tab for each worktree with
+// The window's top bar (DTD-2021), after the approved mockup: the app menu, the list, the shared desk, a tab for each worktree with
 // something open (a pulsing dot when an agent there waits on the person), the plan usage and running sessions, and what acts on the tile in front.
-// VI: Thanh trên cùng của cửa sổ trong Developer mode (DTD-2021), theo mockup đã duyệt: menu của app, danh sách, Bàn chung, một tab cho mỗi worktree đang
+// VI: Thanh trên cùng của cửa sổ (DTD-2021), theo mockup đã duyệt: menu của app, danh sách, Bàn chung, một tab cho mỗi worktree đang
 // VI: mở gì đó (chấm nhấp nháy khi agent ở đó đang chờ), mức dùng gói và số phiên đang chạy, và các thao tác lên ô đang chọn.
 import { Activity, Bell, Columns2, Layers, LayoutGrid, Maximize2, Minimize2, PanelLeft, PanelRight, Plus, Rows2, Search, Slash } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -10,7 +10,7 @@ import { api } from './api';
 import { usePageInFront } from './bot-store';
 import { FlowieMark, useNeeds } from './Chrome';
 import { useDeskStates } from './Desks';
-import { splitTile, toggleDeveloper, toggleOverview, zoomTile } from './developer';
+import { splitTile, toggleOverview, zoomTile } from './tile-actions';
 import { needsYou } from './inbox';
 import { hotkey, MAC } from './keys';
 import { glide } from './motion';
@@ -29,28 +29,6 @@ export function useWindowWidth() {
    return width;
 }
 
-export function ModeSwitch() {
-   const developer = useApp((state) => state.developer);
-   const say = useSay();
-   return (
-      <span role="group" aria-label={say({ vi: 'Kiểu giao diện', en: 'Layout' })} data-mode={developer ? 'developer' : 'workspace'} className="relative mx-1 inline-flex shrink-0 rounded-lg border border-border p-0.5 text-[13px] [-webkit-app-region:no-drag]">
-         <span aria-hidden className={cn('spring absolute inset-y-0.5 w-[calc(50%-2px)] rounded-md bg-foreground/11 transition-transform duration-400', !developer && 'translate-x-full')} />
-         {([['Developer', true], ['Workspace', false]] as const).map(([name, on]) => (
-            <button
-               key={name}
-               type="button"
-               aria-pressed={developer === on}
-               title={hotkey('Ctrl Shift D')}
-               onClick={() => developer !== on && toggleDeveloper()}
-               className={cn('relative w-[84px] rounded-md py-px text-center', developer === on ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}
-            >
-               {name}
-            </button>
-         ))}
-      </span>
-   );
-}
-
 // What leaves the bar, in this order, while the desks have too little room: the usage once they have less than USAGE_FROM, then
 // zoom, split, "/", all desks, "+" and the words of the update button once they have less than DESKS. Each has its key or its place in the list too.
 // VI: Những gì rời thanh, theo thứ tự này, khi các bàn thiếu chỗ: mức dùng gói khi còn dưới USAGE_FROM, rồi phóng to, chia, "/",
@@ -59,16 +37,16 @@ const LEAVE = ['usage', 'zoom', 'split', 'slash', 'overview', 'open', 'words'] a
 const USAGE_FROM = 560;
 const DESKS = 240;
 
-export function DevBar() {
+export function TopBar() {
    const say = useSay();
    const view = useApp((state) => state.view);
    const place = useApp(placeOf);
    const listings = useApp((state) => state.listings);
    const open = useApp((state) => state.tabsByWorktree);
    const statuses = useApp((state) => state.agentStatus);
-   const tiles = useApp((state) => state.tiles[placeOf(state) ?? '']);
+   const tiles = useApp((state) => state.tiles[placeOf(state)]);
    const needs = useNeeds();
-   const { sessions } = useSessions();
+   const sessions = useSessions();
    const width = useWindowWidth();
    const listed = useApp((state) => state.sidebarOpen && state.view !== 'settings');
    const beside = useApp((state) => state.sidebarOpen && state.view !== 'settings' && !leftFloats(state, width));
@@ -78,8 +56,8 @@ export function DevBar() {
    const menu = useRef<HTMLSpanElement>(null);
    // On the desk in sight, or on the shared one from a page without tiles. VI: Ở bàn đang xem, hoặc ở Bàn chung khi đang ở trang không có ô.
    const openProcesses = () => {
-      if (view !== 'workspace') selectWorktree(place!);
-      openContentTab(place!, { contentType: 'processes' });
+      if (view !== 'workspace') selectWorktree(place);
+      openContentTab(place, { contentType: 'processes' });
    };
    const deskState = useDeskStates();
    const waiting = new Set(Object.values(statuses).filter(needsYou).map(({ worktreeId }) => worktreeId));
@@ -111,7 +89,7 @@ export function DevBar() {
       return () => observer.disconnect();
    }, [place, view, worktrees.length, width]);
    // A page without tiles switches off what acts on one, and says why. VI: Trang không có ô thì tắt các nút tác động lên ô, và nói lý do.
-   const pages = { settings: say({ vi: 'Cài đặt', en: 'Settings' }), activity: 'Activity', automations: 'Automations', mobile: 'Mobile', bot: 'Bot', room: 'Group chat' };
+   const pages = { settings: say({ vi: 'Cài đặt', en: 'Settings' }), activity: 'Activity', automations: 'Automations', mobile: 'Mobile' };
    const why = view === 'workspace' ? undefined : say({ vi: `Mở một bàn để dùng nút này. Trang ${pages[view]} không có ô nào.`, en: `Open a desk to use this. The ${pages[view]} page has no tiles.` });
    const act = (label: string, icon: ReactNode, run: () => void, onTiles = true, active = false) => (
       <IconButton label={label} active={active} onClick={run} why={onTiles ? why : undefined} className="size-8 rounded-lg [&_svg]:size-[17px]">{icon}</IconButton>
@@ -119,7 +97,7 @@ export function DevBar() {
    // The right column is about one worktree; a bot or group chat in front shows its own instead. VI: Cột phải nói về một worktree; bot hay group chat đang ở trước thì hiện cột của chính nó.
    const noColumn = why ?? (place === DESK && !hasColumn ? say({ vi: 'Mở bàn của một dự án để xem file, Git và checks của nó.', en: 'Open a project’s desk to see its files, Git and checks.' }) : undefined);
    return (
-      <div data-title-bar data-dev-bar className="flex h-[50px] shrink-0 items-center gap-1 [-webkit-app-region:drag]">
+      <div data-title-bar className="flex h-[50px] shrink-0 items-center gap-1 [-webkit-app-region:drag]">
          <span className={cn('shrink-0', MAC ? 'w-[84px]' : 'w-2')} />
          {/* As wide as the pinned list, so the desks start where the tiles do. VI: Rộng bằng danh sách đang ghim, để các bàn bắt đầu thẳng với các ô. */}
          <div ref={head} data-list-head className="spring flex shrink-0 items-center gap-1 transition-[width] duration-400" style={{ width: headWidth }}>
@@ -141,9 +119,9 @@ export function DevBar() {
                      data-worktree-tab={one.id === DESK ? undefined : one.id}
                      data-desk-tab={one.id === DESK || undefined}
                      onClick={() => selectWorktree(one.id)}
-                     className={cn('relative isolate flex h-8 max-w-[220px] shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px]', on ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}
+                     className={cn('relative isolate flex h-8 max-w-[min(220px,100%)] shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px]', on ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}
                   >
-                     {on && <span aria-hidden data-flip="pill" className="absolute inset-0 -z-10 rounded-[9px] bg-foreground/10" />}
+                     {on && <span aria-hidden data-flip="pill" className="pointer-events-none absolute inset-0 -z-10 rounded-[9px] bg-foreground/10" />}
                      {one.id === DESK && <LayoutGrid className="size-4 shrink-0" />}
                      <span className="truncate">{one.displayName || one.name}</span>
                      {!waiting.has(one.id) && state && state !== 'waiting' && <span role="img" aria-label={{ working: say({ vi: 'Agent đang làm', en: 'An agent is working' }), done: say({ vi: 'Agent đã xong', en: 'An agent has finished' }), failed: say({ vi: 'Agent gặp lỗi', en: 'An agent failed' }) }[state]} data-desk-state={state} className="inline-flex"><StatusGlyph state={state} /></span>}
@@ -157,8 +135,8 @@ export function DevBar() {
          <span ref={free} className="min-w-4 flex-1" />
          {/* What comes and goes is on the left of what stays, so no button moves. VI: Thứ lúc có lúc không nằm bên trái thứ cố định, nên không nút nào bị dời. */}
          <span className="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground [-webkit-app-region:no-drag]">
-            <UpdatePill short bare={!has('words')} />
-            {has('usage') && <UsageBar room={width >= 1600 ? 1 : 2} top />}
+            <UpdatePill bare={!has('words')} />
+            {has('usage') && <UsageBar least={width < 1600} top />}
             <button type="button" data-sessions={sessions} title={say(sessionsText(sessions))} aria-label={say(sessionsText(sessions))} onClick={openProcesses} className="flex h-8 min-w-11 items-center justify-center gap-1.5 rounded-lg px-2 tabular-nums hover:bg-foreground/8 hover:text-foreground">
                <Activity className="size-[15px]" />
                {sessions}

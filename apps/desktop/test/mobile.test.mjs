@@ -21,7 +21,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, newWorktree, until } from './wait.mjs';
+import { callDaemon, goToDesk, newWorktree, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -246,7 +246,7 @@ test('the phone chats with the agent and types into the terminal through the sea
       paired.events.some(({ channel, values }) => channel === 'ai:chat:record' && /Echo: hello from the phone/.test(values[1]?.text ?? ''))
    );
    // The app shows the same chat. VI: App hiện đúng chat đó.
-   await pane.locator('[data-current]', { hasText: 'Say-hello' }).click();
+   await goToDesk(pane, 'Say-hello');
    await pane.locator('[data-chat]:visible').getByText(/Echo: hello from the phone/).waitFor();
    const { alive } = await paired.call('pty.history', paired.shell.ptyId);
    assert.equal(alive, true);

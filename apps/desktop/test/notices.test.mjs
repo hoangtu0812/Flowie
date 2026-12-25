@@ -21,7 +21,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, newWorktree, readJson, until } from './wait.mjs';
+import { callDaemon, goToDesk, newWorktree, readJson, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -223,7 +223,7 @@ test('quiet hours and switches in Settings stop notices', async () => {
    });
    // Settings hides the worktree sidebar; Back to app brings it back. VI: Settings ẩn sidebar worktree; Back to app hiện lại.
    await pane.getByRole('button', { name: 'Back to app' }).click();
-   await pane.locator('[data-current]', { hasText: 'Say-hello' }).click();
+   await goToDesk(pane, 'Say-hello');
    await daemonCall('app.focus', false);
    const before = (await logged()).length;
    await send('write the notes');

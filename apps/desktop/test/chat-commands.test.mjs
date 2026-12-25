@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { freePort } from './free-port.mjs';
 import { endApp } from './stop-daemon.mjs';
-import { newWorktree, until } from './wait.mjs';
+import { goToDesk, newWorktree, showTab, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -171,7 +171,7 @@ test('Run is on the shell blocks that are what they look like, Copy on every blo
 
 test('Run types the block into a terminal tab of the worktree, line by line in order', async () => {
    await run('echo first >> order.txt').click();
-   await pane.locator('[data-tab-kind="terminal"]').first().waitFor();
+   await tabRows(pane, 'terminal').first().waitFor();
    await until('three lines in order', async () => (await lines(join(folder, 'order.txt'))).length >= 3);
    // One terminal runs the block once: nothing more comes after a moment. VI: Một terminal chạy khối một lần: sau một lúc không có thêm gì.
    await new Promise((resolve) => setTimeout(resolve, 3000));
@@ -182,19 +182,19 @@ test('Run types the block into a terminal tab of the worktree, line by line in o
    // A loop of three lines goes on a continuation line in zsh; PowerShell has another syntax for it.
    // VI: Vòng lặp ba dòng đi qua dòng tiếp nối trong zsh; PowerShell có cú pháp khác.
    if (process.platform !== 'win32') {
-      await pane.locator('[data-tab-kind="agent-session"]').first().click();
+      await showTab(pane, 'agent-session');
       await run('echo $n >> loop.txt').click();
       await until('the loop', async () => (await lines(join(folder, 'loop.txt'))).length >= 3);
       assert.deepEqual(await lines(join(folder, 'loop.txt')), ['1', '2', '3']);
    }
 
    // From the keyboard: the button takes focus and Enter presses it. VI: Từ bàn phím: nút nhận focus và Enter bấm nó.
-   await pane.locator('[data-tab-kind="agent-session"]').first().click();
+   await showTab(pane, 'agent-session');
    await run('echo one-liner').focus();
    await pane.keyboard.press('Enter');
-   await until('another terminal', async () => (await pane.locator('[data-tab-kind="terminal"]').count()) >= 2);
+   await until('another terminal', async () => (await tabRows(pane, 'terminal').count()) >= 2);
    // Nothing ran by itself: the block that was not pressed left no trace. VI: Không có gì tự chạy: khối chưa bấm không để lại dấu vết.
-   await pane.locator('[data-tab-kind="agent-session"]').first().click();
+   await showTab(pane, 'agent-session');
    assert.deepEqual(await lines(join(folder, 'where.txt')), []);
 });
 
@@ -224,6 +224,7 @@ test('the plan in an approval card can be copied but not run', async () => {
 });
 
 test("Run in a bot's chat opens a terminal in the bot's home, and the person sees it", async () => {
+   await goToDesk(pane, 'Shared desk');
    await pane.locator('[data-bots] button[aria-label="New bot or group"]').click();
    // The submenu is opened and chosen from with the keyboard: on a runner the real pointer sits outside the window, so a mouse
    // event into the menu is followed by a mouse-leave that closes it. VI: Mở và chọn submenu bằng bàn phím: trên runner con trỏ thật nằm ngoài cửa sổ, nên chuột vào menu bị theo sau bởi mouse-leave làm menu đóng.

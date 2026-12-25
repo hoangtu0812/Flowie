@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
 import { appKeyOf } from './app-key.mjs';
-import { daemonInfo, newWorktree, scrollUntil, until } from './wait.mjs';
+import { daemonInfo, goToDesk, newWorktree, scrollUntil, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -204,7 +204,7 @@ test('a terminal and a chat go on while the app is closed, and come back when it
    // VI: Chỉ phiên chat mới mang id phiên; lần mở chỉ để liệt kê model của Claude thì không.
    assert.equal(log.match(/^argv .*"--(session-id|resume)=/gm)?.length, 1, 'one claude, never restarted');
 
-   await pane.locator('[data-current]', { hasText: 'Keep-going' }).click();
+   await goToDesk(pane, 'Keep-going');
    await until('ticks printed while closed', async () => (await ticks()) >= lastTick + 10);
 });
 
@@ -309,7 +309,7 @@ test('a window whose daemon died shows its chat and terminal again once a new da
    await until('the daemon gone', async () => !alive(pid));
    // Any call links again; the window then reads its chats and starts its terminals from what was kept.
    // VI: Lời gọi nào cũng kết nối lại; cửa sổ khi đó đọc lại các chat và mở terminal từ phần đã giữ.
-   await pane.locator('[data-current]', { hasText: 'a-slow-one' }).first().click();
+   await goToDesk(pane, 'a-slow-one');
    await send('after the crash');
    // A message sent before the window knows is not lost: it comes back to the box, to be sent again.
    // VI: Tin gửi trước khi cửa sổ biết daemon đã chết không bị mất: nó trở lại ô nhập để gửi lại.
@@ -319,7 +319,7 @@ test('a window whose daemon died shows its chat and terminal again once a new da
    await chat().getByText(/Echo: after the crash/).waitFor();
    assert.notEqual((await daemon()).pid, pid);
    // A hidden terminal has no text to read. VI: Terminal đang ẩn thì không đọc được chữ.
-   await pane.locator('[data-current]', { hasText: 'Keep-going' }).first().click();
+   await goToDesk(pane, 'Keep-going');
    await scrollUntil('the terminal restored', pane, /tick \d+[\s\S]*Restored from/, -100, 60_000);
 });
 

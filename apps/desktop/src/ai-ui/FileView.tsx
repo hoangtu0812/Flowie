@@ -2,8 +2,8 @@
 // page of their own. A save never goes over a file that changed meanwhile, for example by an agent.
 // VI: Tab file (DTD-2015): code tô màu và sửa nhanh, Markdown vẽ như trong chat, ảnh, và PDF trong một trang riêng. Lưu không
 // VI: bao giờ đè lên file đã đổi trong lúc đó, ví dụ do agent.
-import { ExternalLink, FileCode2, Pencil, RefreshCw, Save, Search } from 'lucide-react';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Code, ExternalLink, Eye, FileCode2, Pencil, RefreshCw, Save, Scan, Search } from 'lucide-react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CodeLine } from '../ai/quote';
 import type { OpenedFile, Tab } from '../ai/types';
 import { api } from './api';
@@ -23,7 +23,7 @@ const numbered = (text: string): CodeLine[] => text.split('\n').map((line, index
 
 const barButton = 'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border px-2 font-medium text-foreground hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50';
 
-function Choice<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (value: T) => void }) {
+function Choice<T extends string>({ value, options, onChange }: { value: T; options: [T, string, ReactNode?][]; onChange: (value: T) => void }) {
    if (useContext(InTile)) return <Views value={value} options={options} onChange={onChange} />;
    return (
       <span className="inline-flex shrink-0 overflow-hidden rounded-md border border-border">
@@ -165,21 +165,23 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                </>
             ) : (
                <>
-                  {drawable && (file?.kind === 'text' || file?.kind === 'picture') && (
-                     <Choice
-                        value={source ? 'source' : 'preview'}
-                        options={[['preview', say({ vi: 'Xem trước', en: 'Preview' })], ['source', say({ vi: 'Mã nguồn', en: 'Source' })]]}
-                        onChange={(value) => setSource(value === 'source')}
-                     />
-                  )}
-                  {file?.kind === 'picture' && (
-                     <Choice value={fit} options={[['fit', say({ vi: 'Vừa khung', en: 'Fit' })], ['full', '100%']]} onChange={setFit} />
-                  )}
-                  {file?.kind === 'pdf' && outside}
-                  {file?.kind === 'text' && !preview && (
-                     <QuoteButton body={body} tab={tab} lines={lines} visible={visible} onQuote={onQuote} onProblem={setProblem} />
-                  )}
-                  {inTile && file?.kind === 'text' && <IconButton label={say({ vi: 'Tìm trong file này', en: 'Find in this file' })} className={icon} onClick={findInTab}><Search /></IconButton>}
+                  <span className="contents @max-[300px]/tile:hidden">
+                     {drawable && (file?.kind === 'text' || file?.kind === 'picture') && (
+                        <Choice
+                           value={source ? 'source' : 'preview'}
+                           options={[['preview', say({ vi: 'Xem trước', en: 'Preview' }), <Eye />], ['source', say({ vi: 'Mã nguồn', en: 'Source' }), <Code />]]}
+                           onChange={(value) => setSource(value === 'source')}
+                        />
+                     )}
+                     {file?.kind === 'picture' && (
+                        <Choice value={fit} options={[['fit', say({ vi: 'Vừa khung', en: 'Fit' }), <Scan />], ['full', '100%']]} onChange={setFit} />
+                     )}
+                     {file?.kind === 'pdf' && outside}
+                     {file?.kind === 'text' && !preview && (
+                        <QuoteButton body={body} tab={tab} lines={lines} visible={visible} onQuote={onQuote} onProblem={setProblem} />
+                     )}
+                  </span>
+                  {inTile && file?.kind === 'text' && <IconButton label={say({ vi: 'Tìm trong file này', en: 'Find in this file' })} className={cn(icon, '@max-[330px]/tile:hidden')} onClick={findInTab}><Search /></IconButton>}
                   {inTile && file?.kind === 'text' && file.editable && <IconButton label={say({ vi: 'Sửa', en: 'Edit' })} className={icon} onClick={() => void begin()}><Pencil /></IconButton>}
                   {!inTile && file?.kind === 'text' && file.editable && (
                      <button type="button" className={barButton} onClick={() => void begin()}>
@@ -187,7 +189,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                         {say({ vi: 'Sửa', en: 'Edit' })}
                      </button>
                   )}
-                  <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={load} className={cn('size-6', inTile && 'tile-more')}>
+                  <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={load} className={cn('size-6', inTile && 'tile-more @max-[420px]/tile:hidden')}>
                      <RefreshCw />
                   </IconButton>
                </>

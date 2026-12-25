@@ -1,28 +1,18 @@
-// The left sidebar, as Orca's: search and nav rows, then Projects with this computer, each project and
-// its worktree cards. A card shows its state, name and "primary", the branch, and one row per agent
-// (state, logo, what it is doing, time), with child worktrees under their parent.
-// VI: Sidebar trái, như của Orca: tìm và các dòng điều hướng, rồi Projects gồm máy này, từng dự án và thẻ
-// VI: worktree. Thẻ hiện trạng thái, tên và "primary", nhánh, và mỗi agent một dòng (trạng thái, logo, việc
-// VI: đang làm, thời gian), worktree con nằm dưới worktree cha.
+// What the list on the left is made of (DeskList.tsx): the bots and group chats, a project's line, and what a worktree shows and
+// can do. VI: Những phần làm nên danh sách bên trái (DeskList.tsx): các bot và group chat, dòng của một dự án, và những gì một worktree
+// VI: hiện cũng như làm được.
 import {
-   ArrowLeft,
-   Bell,
-   CalendarClock,
    ChevronDown,
    ChevronRight,
-   Smartphone,
-   Crosshair,
    Ellipsis,
    Eraser,
    FolderGit2,
    FolderOpen,
-   FolderPlus,
    GitFork,
    GitMerge,
    GitPullRequest,
    Github,
    Globe,
-   Monitor,
    Plus,
    Search,
    Trash2,
@@ -31,20 +21,19 @@ import {
    SlidersHorizontal,
    X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import type { AgentStatus, Repo, Tab, Worktree } from '../ai/types';
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { Repo, Tab, Worktree } from '../ai/types';
 import { api } from './api';
-import { needsYou, useInbox } from './inbox';
-import { refresh, selectWorktree, setListing, showProblem, showWorkerChat, toggleFolded, useApp, useSay } from './store';
+import { useShells } from './commands';
+import { settleEdits } from './edits';
+import { closeTab, refresh, selectWorktree, setListing, showProblem, showWorkerChat, toggleFolded, useApp, useSay } from './store';
 import type { Worker } from '../ai/orchestration';
 import { waitsFor, workersUnder } from './bot-workers';
-import { cleanTitle } from './TerminalPane';
 import { BotTile } from './BotTile';
 import { botMood } from './bot-mood';
-import { took } from './chat/activity';
 import { NewBotMenu } from './NewBot';
 import { CheckGlyph, checksSummary } from './RightPanels';
-import { hotkey } from './keys';
 import { showBot, showRoom, useBots, usePageInFront } from './bot-store';
 import { roomLine, RoomTiles, TalkTitle } from './RoomParts';
 import {
@@ -58,75 +47,9 @@ import {
    Popover,
    shortTimeAgo,
    StatusGlyph,
-   useTicking,
 } from './ui';
 
-const URGENCY = ['blocked', 'waiting', 'working', 'failed', 'done', 'idle'] as const;
-
 export const addProject = () => api.repos.pick().then((repo) => repo && refresh()).catch(showProblem);
-
-export function Sidebar() {
-   const say = useSay();
-   const listings = useApp((state) => state.listings);
-   const host = useApp((state) => state.host);
-   const folded = useApp((state) => state.listing.folded.includes('projects'));
-   const botsOn = useApp((state) => state.settings?.bots?.enabled !== false);
-   useEffect(() => {
-      if (!host) void api.app.host().then((name) => useApp.setState({ host: name }), () => {});
-   }, []);
-   return (
-      <aside className="flex w-[268px] shrink-0 flex-col bg-shell-frame pt-1.5">
-         <nav className="flex flex-col gap-0.5 px-2 pt-1">
-            <NavRow icon={<Search />} muted onClick={() => useApp.setState({ palette: true })}>
-               <span className="flex-1">{say({ vi: 'Tìm', en: 'Search' })}</span>
-               <kbd className="font-mono text-2xs">{hotkey('Ctrl K')}</kbd>
-            </NavRow>
-         </nav>
-         {botsOn && <Bots />}
-         <div className="mt-2.5 mr-2 ml-2 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
-            <Fold id="projects" folded={folded}>
-               Projects
-            </Fold>
-            <ListingOptions />
-            <IconButton
-               label={say({ vi: 'Thêm dự án', en: 'Add project' })}
-               onClick={() => void addProject()}
-            >
-               <FolderPlus />
-            </IconButton>
-            <IconButton
-               label={say({ vi: 'Tạo worktree (Ctrl N)', en: 'New worktree (Ctrl N)' })}
-               onClick={() => useApp.setState({ create: { open: true } })}
-            >
-               <Plus />
-            </IconButton>
-         </div>
-         <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 pl-2">
-            {!folded && !!listings.length && (
-               <div className="my-1 flex h-[30px] items-center gap-2 rounded-lg border border-border bg-foreground/4 px-2.5 font-semibold">
-                  <Monitor className="size-[15px]" />
-                  <span className="min-w-0 flex-1 truncate" title={say({ vi: 'Máy này', en: 'This computer' })}>
-                     {host || say({ vi: 'Máy này', en: 'This computer' })}
-                  </span>
-                  <span className="rounded-full bg-foreground/10 px-1.5 text-2xs font-medium text-muted-foreground">
-                     {listings.length}
-                  </span>
-               </div>
-            )}
-            {!folded && listings.map((listing) => <Project key={listing.repo.id} {...listing} />)}
-            {!folded && !listings.length && (
-               <button
-                  type="button"
-                  onClick={() => void addProject()}
-                  className="mt-2 w-full rounded-lg border border-dashed border-border p-3 text-left text-muted-foreground hover:bg-foreground/4"
-               >
-                  {say({ vi: 'Thêm một dự án để bắt đầu.', en: 'Add a project to get started.' })}
-               </button>
-            )}
-         </div>
-      </aside>
-   );
-}
 
 // A section or project title that folds what is under it, as Orca's "Bots >" and "Projects >": the
 // chevron points right while folded and down while open, and the choice is kept with the listing.
@@ -256,6 +179,7 @@ export function Bots() {
                   <button
                      type="button"
                      data-room-row={room.name}
+                     aria-current={front.room === room.id || undefined}
                      onClick={() => showRoom(room.id)}
                      className={cn(
                         'flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left',
@@ -305,6 +229,7 @@ export function Bots() {
                <button
                   type="button"
                   data-bot-row={bot.name}
+                  aria-current={front.bot === bot.id || undefined}
                   onClick={() => showBot(bot.id)}
                   className={cn(
                      'flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left',
@@ -408,80 +333,6 @@ export function ListingOptions() {
    );
 }
 
-function NavRow({
-   icon,
-   children,
-   muted,
-   disabled,
-   active,
-   onClick,
-}: {
-   icon: React.ReactNode;
-   children: React.ReactNode;
-   muted?: boolean;
-   disabled?: boolean;
-   active?: boolean;
-   onClick?: () => void;
-}) {
-   return (
-      <button
-         type="button"
-         disabled={disabled}
-         onClick={onClick}
-         className={cn(
-            'flex h-[30px] items-center gap-2 rounded-md px-2.5 text-left [&_svg]:size-[15px]',
-            muted
-               ? 'bg-foreground/6 text-muted-foreground'
-               : active
-                 ? 'bg-foreground/9 text-foreground'
-                 : 'text-foreground/85 hover:bg-foreground/6',
-            disabled && 'opacity-60 hover:bg-transparent'
-         )}
-      >
-         {icon}
-         {children}
-      </button>
-   );
-}
-
-function Project({
-   repo,
-   worktrees: listed,
-   error,
-   githubOwner,
-}: {
-   repo: Repo;
-   worktrees: Worktree[];
-   error?: string;
-   githubOwner?: string;
-}) {
-   // Orca's row: discovered worktrees stay folded until the person opens the row; opening shows them in
-   // place without adding them to the list for good.
-   // VI: Dòng của Orca: worktree tìm thấy được gập lại tới khi người dùng mở dòng; mở chỉ hiện chúng tại
-   // VI: chỗ, không đưa hẳn vào danh sách.
-   const [unfolded, setUnfolded] = useState(false);
-   const found = listed.filter(({ discovered }) => discovered);
-   const worktrees = listed.filter(({ discovered }) => !discovered);
-   const children = (parent: string) => worktrees.filter((one) => parentOf(one) === parent);
-   const listing = useApp((state) => state.listing);
-   const folded = listing.folded.includes(repo.id);
-   const roots = inOrder(worktrees.filter((one) => !parentOf(one) || !worktrees.some(({ id }) => id === parentOf(one))), listing);
-   return (
-      <div className="mt-1">
-         <ProjectHead repo={repo} worktrees={listed} githubOwner={githubOwner} folded={folded} />
-         {error && <p className="px-2.5 text-xs text-destructive">{error}</p>}
-         {!folded && roots.map((worktree) => (
-            <Card key={worktree.id} worktree={worktree} kids={children(worktree.id)} />
-         ))}
-         {!folded && !!found.length && <Found repoId={repo.id} count={found.length} open={unfolded} onToggle={() => setUnfolded(!unfolded)} />}
-         {!folded && unfolded &&
-            found.map((worktree) => <Card key={worktree.id} worktree={worktree} kids={[]} />)}
-      </div>
-   );
-}
-
-const parentOf = (worktree: Worktree) => worktree.parentWorktreeId;
-
 // The main worktree first, then the order the person chose. VI: Worktree chính trước, rồi theo thứ tự người dùng chọn.
 export function inOrder(worktrees: Worktree[], { sort, hideMain }: { sort: 'default' | 'recent' | 'name'; hideMain: boolean }) {
    const label = (one: Worktree) => (one.displayName || one.name).toLowerCase();
@@ -573,101 +424,6 @@ export function Found({ repoId, count, open, onToggle }: { repoId: string; count
    );
 }
 
-function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
-   // The pull request the pane knows for this worktree. VI: Pull request pane đã biết của worktree này.
-   const pull = useApp((state) => state.pullRequests[worktree.id]);
-   const say = useSay();
-   const current = useApp((state) => state.activeWorktreeId === worktree.id);
-   const tabs = useApp((state) => state.tabsByWorktree[worktree.id]);
-   const statuses = useApp((state) => state.agentStatus);
-   const [open, setOpen] = useState(true);
-   const merged = useApp((state) => state.merged.includes(worktree.id));
-   // Orca's inline agent rows: one per agent tab, with the state it last reported.
-   // VI: Dòng agent trong thẻ như Orca: mỗi tab agent một dòng, kèm trạng thái gần nhất nó báo.
-   const rows = (tabs ?? [])
-      .map((tab) => ({ tab, status: statuses[`${tab.id}:main`] as AgentStatus | undefined }))
-      .filter(({ tab, status }) => tab.launchAgent || status);
-   const state = URGENCY.find((one) => rows.some(({ status }) => status?.state === one));
-   // Plain values, so the card renders again only when they change. VI: Giá trị đơn giản để thẻ chỉ vẽ lại khi chúng đổi.
-   const unread = useInbox(
-      (inbox) => inbox.results.filter((one) => one.worktreeId === worktree.id && !one.read).length
-   );
-   const failed = useInbox((inbox) =>
-      inbox.results.some(
-         (one) => one.worktreeId === worktree.id && !one.read && one.kind === 'failed'
-      )
-   );
-   // Orca's attention slot: what in this worktree wants the person, most urgent first.
-   // VI: Ô chú ý của Orca: điều gì trong worktree này cần người dùng, khẩn nhất trước.
-   const slot = rows.some(({ status }) => status && needsYou(status))
-      ? { glyph: 'blocked' as const, vi: 'Đang chờ bạn', en: 'Waiting on you' }
-      : failed
-        ? { glyph: 'failed' as const, vi: 'Lượt cuối bị lỗi', en: 'Last turn failed' }
-        : unread
-          ? { glyph: 'done' as const, vi: 'Có kết quả chưa xem', en: 'Unread result' }
-          : undefined;
-   return (
-      <div className="ml-1">
-         <div
-            data-current={current}
-            onClick={() => selectWorktree(worktree.id)}
-            className={cn(
-               'group/card relative my-0.5 rounded-[10px] border px-2 pt-1.5 pb-1',
-               current
-                  ? 'border-transparent bg-sidebar-accent shadow-lift'
-                  : 'border-transparent hover:bg-foreground/5'
-            )}
-         >
-            <div className="flex items-center gap-2 text-[13px]">
-               <StatusGlyph state={state ?? (tabs?.length ? 'idle' : undefined)} />
-               <span className="min-w-0 truncate">{worktree.displayName || worktree.name}</span>
-               {worktree.isMainWorktree && (
-                  <span className="shrink-0 rounded-[5px] bg-foreground/9 px-1.5 text-3xs text-muted-foreground">
-                     primary
-                  </span>
-               )}
-               <PullBadge worktreeId={worktree.id} />
-               {!!kids.length && (
-                  <button
-                     type="button"
-                     onClick={(event) => {
-                        event.stopPropagation();
-                        setOpen(!open);
-                     }}
-                     className="inline-flex h-[18px] shrink-0 items-center gap-1 rounded-[5px] border border-border px-1.5 text-2xs text-muted-foreground"
-                  >
-                     <GitFork className="size-3" />
-                     {say({ vi: `${kids.length} con`, en: `${kids.length} children` })}
-                  </button>
-               )}
-               <span className="relative ml-auto flex opacity-0 group-hover/card:opacity-100">
-                  <WorktreeMenu worktree={worktree} />
-               </span>
-            </div>
-            <div className="flex items-center gap-1 pl-5">
-               <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
-                  {worktree.branch || worktree.head.slice(0, 8) || ' '}
-               </span>
-               {(merged || pull?.pr?.state === 'merged') && <MergedMark worktreeId={worktree.id} safe={merged} />}
-            </div>
-            {slot && (
-               <div
-                  data-slot={slot.en}
-                  className="flex items-center gap-1.5 py-0.5 pl-5 text-xs text-foreground/85"
-               >
-                  <StatusGlyph state={slot.glyph} />
-                  {say(slot)}
-               </div>
-            )}
-            {rows.map(({ tab, status }) => (
-               <AgentRow key={tab.id} tab={tab} status={status} />
-            ))}
-         </div>
-         {open && !!kids.length && <Kids kids={kids} />}
-      </div>
-   );
-}
-
 // The open pull request of a worktree and how its checks stand. VI: Pull request đang mở của worktree và tình trạng check của nó.
 export function PullBadge({ worktreeId }: { worktreeId: string }) {
    const pull = useApp((state) => state.pullRequests[worktreeId]);
@@ -688,15 +444,34 @@ export function PullBadge({ worktreeId }: { worktreeId: string }) {
    );
 }
 
-// What can be done with a worktree. VI: Những việc làm được với một worktree.
-export function WorktreeMenu({ worktree }: { worktree: Worktree }) {
+// Closes every tab of a desk, unless the person keeps an edit they have not saved. VI: Đóng mọi tab của một bàn, trừ khi người dùng giữ lại phần sửa chưa lưu.
+const closeAll = async (tabs: Tab[]) => {
+   if (await settleEdits(tabs.map(({ id }) => id))) for (const tab of tabs) closeTab(tab);
+};
+// The tabs that closing would stop: agents in a terminal, chats at work, and terminals whose command runs or whose shell does not
+// say. VI: Các tab mà việc đóng sẽ làm dừng: agent trong terminal, chat đang làm, và terminal đang chạy lệnh hoặc shell không báo.
+const running = (tabs: Tab[]) => {
+   const { agentStatus } = useApp.getState();
+   const shells = useShells.getState();
+   return tabs.filter(({ id, contentType, launchAgent }) =>
+      contentType === 'terminal'
+         ? launchAgent || agentStatus[`${id}:main`] || shells[id]?.state === 'working' || !shells[id]
+         : contentType === 'agent-session' && ['working', 'blocked', 'waiting'].includes(agentStatus[`${id}:main`]?.state ?? '')
+   );
+};
+
+// What can be done with a desk: with its worktree, when it has one, and with its open tabs.
+// VI: Những việc làm được với một bàn: với worktree của nó, khi có, và với các tab đang mở.
+export function DeskMenu({ id, name, worktree }: { id: string; name: string; worktree?: Worktree }) {
    const say = useSay();
+   const tabs = useApp((state) => state.tabsByWorktree[id]);
    const [menu, setMenu] = useState(false);
    const [choosing, setChoosing] = useState(false);
+   const [closing, setClosing] = useState<{ tabs: Tab[]; running: number }>();
    return (
       <>
          <IconButton
-            label="Worktree actions"
+            label={worktree ? 'Worktree actions' : 'Desk actions'}
             className="size-5"
             onClick={() => setMenu(true)}
          >
@@ -707,84 +482,133 @@ export function WorktreeMenu({ worktree }: { worktree: Worktree }) {
             onClose={() => setMenu(false)}
             className="top-6 right-0 w-56"
          >
-            <MenuItem
-               onClick={() => {
-                  setMenu(false);
-                  void api.worktrees.openFolder(worktree.id).catch(showProblem);
-               }}
-            >
-               <FolderGit2 />
-               {say({ vi: 'Mở thư mục', en: 'Open folder' })}
-            </MenuItem>
-            <MenuItem
-               onClick={() => {
-                  setMenu(false);
-                  useApp.setState({
-                     create: {
-                        open: true,
-                        repoId: worktree.repoId,
-                        parentWorktreeId: worktree.id,
-                     },
-                  });
-               }}
-            >
-               <GitFork />
-               {say({ vi: 'Tạo worktree con…', en: 'New child worktree…' })}
-            </MenuItem>
-            <MenuItem
-               onClick={() => {
-                  setMenu(false);
-                  setChoosing(true);
-               }}
-            >
-               <GitFork />
-               {say({ vi: 'Đặt worktree cha…', en: 'Set Parent Worktree…' })}
-            </MenuItem>
-            {worktree.parentWorktreeId && (
+            {!!tabs?.length && (
                <MenuItem
+                  hint={tabs.length}
                   onClick={() => {
                      setMenu(false);
-                     void api.worktrees
-                        .setParent(worktree.id, null)
-                        .then(refresh, showProblem);
+                     const stops = running(tabs).length;
+                     if (stops) setClosing({ tabs, running: stops });
+                     else void closeAll(tabs);
                   }}
                >
-                  <GitFork />
-                  {say({ vi: 'Bỏ khỏi worktree cha', en: 'Remove from Parent' })}
+                  <X />
+                  {say({ vi: 'Đóng mọi tab của bàn này', en: 'Close all tabs of this desk' })}
                </MenuItem>
             )}
-            {worktree.parentWorktreeId && (
-               <MenuItem
-                  onClick={() => {
-                     setMenu(false);
-                     selectWorktree(worktree.parentWorktreeId!);
-                  }}
-               >
-                  <FolderGit2 />
-                  {say({ vi: 'Mở worktree cha', en: 'Open Parent Worktree' })}
-               </MenuItem>
-            )}
-            <MenuItem
-               disabled={worktree.isMainWorktree}
-               onClick={() => {
-                  setMenu(false);
-                  useApp.setState({ removing: worktree.id });
-               }}
-            >
-               <Trash2 />
-               {say({ vi: 'Xoá worktree…', en: 'Delete worktree…' })}
-            </MenuItem>
+            {worktree && <WorktreeItems worktree={worktree} onPick={() => setMenu(false)} onChoose={() => setChoosing(true)} />}
          </Popover>
-         {choosing && <ChooseParent worktree={worktree} onClose={() => setChoosing(false)} />}
+         {/* On the page itself: the row that holds this menu fades out when the pointer leaves it. VI: Đặt ngay trên trang: dòng chứa menu này mờ đi khi con trỏ rời khỏi nó. */}
+         {worktree && choosing && createPortal(<ChooseParent worktree={worktree} onClose={() => setChoosing(false)} />, document.body)}
+         {closing && createPortal(
+            <Dialog open onClose={() => setClosing(undefined)} width="w-[420px]">
+               <h2 className="m-0 text-lg font-semibold">{say({ vi: `Đóng ${closing.tabs.length} tab của ${name}?`, en: `Close ${closing.tabs.length} tab${closing.tabs.length === 1 ? '' : 's'} of ${name}?` })}</h2>
+               <p className="m-0 text-muted-foreground">
+                  {say({
+                     vi: `${closing.running} terminal hoặc chat ở đây còn đang chạy và sẽ bị dừng.`,
+                     en: closing.running === 1 ? 'A terminal or chat here is still running and will be stopped.' : `${closing.running} terminals or chats here are still running and will be stopped.`,
+                  })}
+               </p>
+               <div className="flex justify-end gap-2">
+                  <Button onClick={() => setClosing(undefined)}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+                  <Button
+                     primary
+                     onClick={() => {
+                        setClosing(undefined);
+                        void closeAll(closing.tabs);
+                     }}
+                     className="bg-destructive! text-background hover:bg-destructive/90!"
+                  >
+                     {say({ vi: 'Dừng và đóng hết', en: 'Stop and close all' })}
+                  </Button>
+               </div>
+            </Dialog>,
+            document.body
+         )}
       </>
    );
 }
 
-// Orca's merged mark at the card's bottom right: a purple merge icon when the worktree's pull request is merged
+function WorktreeItems({ worktree, onPick, onChoose }: { worktree: Worktree; onPick: () => void; onChoose: () => void }) {
+   const say = useSay();
+   return (
+      <>
+         <MenuItem
+            onClick={() => {
+               onPick();
+               void api.worktrees.openFolder(worktree.id).catch(showProblem);
+            }}
+         >
+            <FolderGit2 />
+            {say({ vi: 'Mở thư mục', en: 'Open folder' })}
+         </MenuItem>
+         <MenuItem
+            onClick={() => {
+               onPick();
+               useApp.setState({
+                  create: {
+                     open: true,
+                     repoId: worktree.repoId,
+                     parentWorktreeId: worktree.id,
+                  },
+               });
+            }}
+         >
+            <GitFork />
+            {say({ vi: 'Tạo worktree con…', en: 'New child worktree…' })}
+         </MenuItem>
+         <MenuItem
+            onClick={() => {
+               onPick();
+               onChoose();
+            }}
+         >
+            <GitFork />
+            {say({ vi: 'Đặt worktree cha…', en: 'Set Parent Worktree…' })}
+         </MenuItem>
+         {worktree.parentWorktreeId && (
+            <MenuItem
+               onClick={() => {
+                  onPick();
+                  void api.worktrees
+                     .setParent(worktree.id, null)
+                     .then(refresh, showProblem);
+               }}
+            >
+               <GitFork />
+               {say({ vi: 'Bỏ khỏi worktree cha', en: 'Remove from Parent' })}
+            </MenuItem>
+         )}
+         {worktree.parentWorktreeId && (
+            <MenuItem
+               onClick={() => {
+                  onPick();
+                  selectWorktree(worktree.parentWorktreeId!);
+               }}
+            >
+               <FolderGit2 />
+               {say({ vi: 'Mở worktree cha', en: 'Open Parent Worktree' })}
+            </MenuItem>
+         )}
+         <MenuItem
+            disabled={worktree.isMainWorktree}
+            onClick={() => {
+               onPick();
+               useApp.setState({ removing: worktree.id });
+            }}
+         >
+            <Trash2 />
+            {say({ vi: 'Xoá worktree…', en: 'Delete worktree…' })}
+         </MenuItem>
+      </>
+   );
+}
+
+// Orca's merged mark: a purple merge icon when the worktree's pull request is merged
 // or its branch is in the default branch with nothing to lose (`safe`, which "Clean up merged worktrees"
 // offers). It opens "Reviews": the pull request's title, linking to it, and "PR #n · owner/repo"; a merged
 // branch without a pull request says so instead.
-// VI: Dấu đã merge của Orca ở góc dưới bên phải thẻ: icon merge màu tím khi pull request của worktree đã merge hoặc nhánh
+// VI: Dấu đã merge của Orca: icon merge màu tím khi pull request của worktree đã merge hoặc nhánh
 // VI: đã nằm trong nhánh mặc định mà không có gì để mất (`safe`, thứ "Dọn các worktree đã merge" đề xuất). Bấm mở "Reviews":
 // VI: tiêu đề pull request, dẫn tới nó, và "PR #n · owner/repo"; nhánh đã merge mà không có pull request thì nói vậy.
 export function MergedMark({ worktreeId, safe }: { worktreeId: string; safe: boolean }) {
@@ -884,62 +708,6 @@ export function MergedMark({ worktreeId, safe }: { worktreeId: string; safe: boo
    );
 }
 
-// Child worktrees as indented agent rows under their parent, as in prototype v3; two or more idle
-// children fold into one "N idle" row.
-// VI: Worktree con thành các dòng agent thụt vào dưới worktree cha, như prototype v3; từ hai con đang nghỉ trở
-// VI: lên thì gộp thành một dòng "N idle".
-function Kids({ kids }: { kids: Worktree[] }) {
-   const tabsBy = useApp((state) => state.tabsByWorktree);
-   const statuses = useApp((state) => state.agentStatus);
-   const [showIdle, setShowIdle] = useState(false);
-   const rows = kids.map((kid) => {
-      const mine = Object.values(statuses).filter(({ worktreeId }) => worktreeId === kid.id);
-      const state = URGENCY.find((one) => mine.some((status) => status.state === one)) ?? 'idle';
-      const agent = (tabsBy[kid.id] ?? []).find(({ launchAgent }) => launchAgent)?.launchAgent;
-      const at = Math.max(0, ...mine.map(({ stateStartedAt }) => stateStartedAt));
-      return { kid, state, agent: agent ?? kid.createdWithAgent, at };
-   });
-   const idle = rows.filter(({ state }) => state === 'idle' || state === 'done');
-   const folded = idle.length >= 2 && !showIdle;
-   const shown = folded ? rows.filter((row) => !idle.includes(row)) : rows;
-   return (
-      <div className="ml-[22px] border-l border-border pl-2" data-kids>
-         {shown.map(({ kid, state, agent, at }) => (
-            <button
-               type="button"
-               key={kid.id}
-               data-kid={kid.displayName || kid.name}
-               onClick={(event) => {
-                  event.stopPropagation();
-                  selectWorktree(kid.id);
-               }}
-               className="flex w-full items-center gap-1.5 rounded py-0.5 text-left text-xs text-foreground/85 hover:bg-foreground/5"
-            >
-               <StatusGlyph state={state} />
-               <AgentLogo agent={agent} />
-               <span className="min-w-0 flex-1 truncate">{kid.displayName || kid.name}</span>
-               <span className="w-7 shrink-0 text-right text-2xs text-muted-foreground">
-                  {at ? shortTimeAgo(at) : ''}
-               </span>
-            </button>
-         ))}
-         {folded && (
-            <button
-               type="button"
-               onClick={(event) => {
-                  event.stopPropagation();
-                  setShowIdle(true);
-               }}
-               className="flex w-full items-center gap-1.5 py-0.5 text-left text-xs text-muted-foreground hover:text-foreground"
-            >
-               <StatusGlyph state="idle" />
-               {idle.length} idle
-            </button>
-         )}
-      </div>
-   );
-}
-
 // Picks another worktree of the same project as this one's parent. VI: Chọn worktree khác cùng dự án làm cha.
 function ChooseParent({ worktree, onClose }: { worktree: Worktree; onClose: () => void }) {
    const say = useSay();
@@ -981,34 +749,5 @@ function ChooseParent({ worktree, onClose }: { worktree: Worktree; onClose: () =
             </Button>
          </div>
       </Dialog>
-   );
-}
-
-
-// One agent on a worktree card, after Orca's: its chat's name, how long it has worked (or when it last
-// did), and while it works, the step running now and for how long.
-// VI: Một agent trên thẻ worktree, theo Orca: tên chat của nó, đã làm bao lâu (hoặc lần cuối làm lúc nào), và khi đang làm thì
-// VI: bước đang chạy cùng thời gian của bước đó.
-function AgentRow({ tab, status }: { tab: Tab; status?: AgentStatus }) {
-   const working = status?.state === 'working';
-   useTicking(working);
-   const now = Date.now();
-   return (
-      <div className="flex flex-col py-0.5 pl-5 text-xs" data-agent-row={tab.id}>
-         <div className="flex items-center gap-1.5 text-foreground/85">
-            <StatusGlyph state={status?.state ?? 'idle'} />
-            <AgentLogo agent={status?.agent ?? tab.launchAgent} />
-            <span className="min-w-0 flex-1 truncate">{tab.customLabel || (status && cleanTitle(status.title)) || tab.label}</span>
-            <span className={cn('shrink-0 text-right text-2xs tabular-nums', working ? 'text-agent-working' : 'text-muted-foreground')} data-agent-time>
-               {working && status ? took(now - status.stateStartedAt) : shortTimeAgo(status?.stateStartedAt ?? tab.createdAt)}
-            </span>
-         </div>
-         {working && status?.detail && (
-            <div className="flex min-w-0 items-center gap-1 pl-[18px] text-2xs text-muted-foreground" data-agent-doing>
-               <span className="min-w-0 truncate font-mono">{status.detail}</span>
-               {!!status.since && <span className="shrink-0 tabular-nums">· {took(now - status.since)}</span>}
-            </div>
-         )}
-      </div>
    );
 }

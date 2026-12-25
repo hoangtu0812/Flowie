@@ -1,8 +1,8 @@
 // The AI Workspace model, after Orca's (stablyai/orca, MIT): a Repo owns git worktrees; each worktree
-// has tab groups laid out as a split tree; a terminal tab runs a pty, and an agent runs in a terminal.
+// has tabs, shown in tiles; a terminal tab runs a pty, and an agent runs in a terminal.
 // Shared by the main process and the interface, so it holds plain data only.
 // VI: Mô hình AI Workspace, theo Orca (stablyai/orca, MIT): một Repo có các git worktree; mỗi worktree có
-// VI: các nhóm tab xếp thành cây chia khung; tab terminal chạy một pty, và agent chạy trong terminal.
+// VI: các tab, hiện trong các ô; tab terminal chạy một pty, và agent chạy trong terminal.
 // VI: Dùng chung cho tiến trình chính và giao diện, nên chỉ chứa dữ liệu thuần.
 
 import type { Chain } from './bot-types';
@@ -100,23 +100,11 @@ export type AgentVersions = Partial<Record<AgentId, string>>;
 // VI: Điều agent cho biết về tài khoản của nó. `signedIn: null` nghĩa là chưa biết cho tới khi agent chạy.
 export type AgentAccount = { signedIn: boolean | null; plan?: string; mcp: boolean };
 
-// The split tree of tab groups in one worktree, and of panes inside one terminal tab.
-// VI: Cây chia khung của các nhóm tab trong một worktree, và của các khung trong một tab terminal.
-export type LayoutNode =
-   | { type: 'leaf'; id: string }
-   | {
-        type: 'split';
-        direction: 'horizontal' | 'vertical';
-        first: LayoutNode;
-        second: LayoutNode;
-        ratio?: number;
-     };
-
 export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'board' | 'browser' | 'bot' | 'room';
-// The desk of Developer mode that belongs to no project (DTD-2052): it stands where a worktree id does, so its tabs, groups
-// and tiles are kept like a worktree's. Its terminals start in the home folder.
-// VI: Bàn của Developer mode không thuộc dự án nào (DTD-2052): đứng ở chỗ của mã worktree, nên tab, nhóm và ô của nó được giữ
-// VI: như của một worktree. Terminal ở đây mở tại thư mục nhà.
+// The desk that belongs to no project (DTD-2052): it stands where a worktree id does, so its tabs and tiles are kept like a
+// worktree's. Its terminals start in the home folder.
+// VI: Bàn không thuộc dự án nào (DTD-2052): đứng ở chỗ của mã worktree, nên tab và ô của nó được giữ như của một worktree.
+// VI: Terminal ở đây mở tại thư mục nhà.
 export const DESK = 'desk';
 // Whether an id names a project's worktree, not the shared desk or a bot's home. VI: Mã này có phải worktree của một dự án không, thay vì Bàn chung hay nhà của bot.
 export const inWorktree = (id: string) => id !== DESK && !id.startsWith('bot::');
@@ -125,7 +113,6 @@ export type OpenedContent = Exclude<TabContent, 'terminal' | 'agent-session'>;
 
 export type Tab = {
    id: string;
-   groupId: string;
    worktreeId: string;
    contentType: TabContent;
    label: string;
@@ -148,13 +135,6 @@ export type Tab = {
    shown?: string;
    column?: boolean;
    createdAt: number;
-};
-
-export type TabGroup = {
-   id: string;
-   worktreeId: string;
-   activeTabId: string | null;
-   tabOrder: string[];
 };
 
 // What a terminal tab runs when its pty first starts. VI: Lệnh tab terminal chạy khi pty khởi động lần đầu.
@@ -207,9 +187,9 @@ export type ProcessList = { rows: ProcessRow[]; totalMemory: number };
 export type WorkspaceSession = {
    activeWorktreeId: string | null;
    tabsByWorktree: Record<string, Tab[]>;
-   groupsByWorktree: Record<string, TabGroup[]>;
-   layoutByWorktree: Record<string, LayoutNode>;
-   activeGroupIdByWorktree: Record<string, string>;
+   // The tab in front: that of the tile in front (tile-actions.ts), or the terminal a bot's page shows in place of its chat.
+   // VI: Tab ở trước: tab của ô đang ở trước (tile-actions.ts), hoặc terminal mà trang của bot đang hiện thay cho chat.
+   activeTabByWorktree: Record<string, string | null>;
    pendingStartupByTabId: Record<string, PendingStartup>;
    // The pty each terminal tab runs, to reattach after the interface reloads.
    // VI: Pty mà mỗi tab terminal đang chạy, để gắn lại sau khi giao diện tải lại.
@@ -226,8 +206,8 @@ export type Settings = {
    branchPrefix: 'git-username' | 'custom' | 'none';
    branchPrefixCustom: string;
    defaultAgent: AgentId | null;
-   // Which agents' plan usage the status bar shows, and as used or left.
-   // VI: Thanh dưới hiện usage gói của agent nào, và hiện phần đã dùng hay còn lại.
+   // Which agents' plan usage the window shows, and as used or left.
+   // VI: Cửa sổ hiện usage gói của agent nào, và hiện phần đã dùng hay còn lại.
    usage: { claude: boolean; codex: boolean; antigravity: boolean; show: 'used' | 'left' };
    // Orca's orchestration settings: whether agents may start workers, how deep workers may nest, whether
    // a settled worker closes after two minutes, and whether the coordinator may answer its workers'

@@ -1,4 +1,4 @@
-// The tile layout of Developer mode (DTD-2021). VI: Cách xếp ô của Developer mode (DTD-2021).
+// The layout of the tiles (DTD-2021). VI: Cách xếp các ô (DTD-2021).
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';

@@ -457,7 +457,7 @@ export function answerPane(
       AGENT_IDS.has(agent) ? startupCommand(agent, text(prompt, 20_000)) : undefined
    );
 
-   // The computer's name, which the sidebar shows as prototype v3 does. VI: Tên máy, sidebar hiện như prototype v3.
+   // The computer's name, which a bot's Settings show. VI: Tên máy, hiện trong Settings của bot.
    handle('app:host', () => hostname());
    handle('session:get', () => store.get().session);
    // Sent, not asked: arrives in order before a quit, which writes the file (mayQuit flushes it).
@@ -507,7 +507,7 @@ export function answerPane(
    // folder and refuses a bot that does not exist.
    // VI: Terminal của bot ("bot::<thư mục>") mở trong thư mục nhà của bot: daemon, nơi biết các bot, điền thư mục
    // VI: và từ chối bot không tồn tại.
-   // One on Developer mode's shared desk starts in the home folder. VI: Terminal ở Bàn chung của Developer mode mở tại thư mục nhà.
+   // One on the shared desk starts in the home folder. VI: Terminal ở Bàn chung mở tại thư mục nhà.
    handle('pty:spawn', async (options) => {
       const desk = options?.worktreeId === DESK;
       const bot = text(options?.worktreeId).startsWith('bot::');
@@ -571,7 +571,7 @@ export function answerPane(
       if (typeof worktreeId === 'string' && worktreeId.startsWith('bot::')) {
          return chats.open(text(chatId, 64), text(worktreeId, 200), isChatAgent(agent) ? agent : 'claude');
       }
-      // One on Developer mode's shared desk runs in the home folder. VI: Chat ở Bàn chung của Developer mode chạy trong thư mục nhà.
+      // One on the shared desk runs in the home folder. VI: Chat ở Bàn chung chạy trong thư mục nhà.
       if (worktreeId === DESK) return chats.open(text(chatId, 64), DESK, isChatAgent(agent) ? agent : 'claude', homedir());
       const { worktree } = await worktreeOf(worktreeId);
       workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });

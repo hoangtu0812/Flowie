@@ -102,7 +102,7 @@ before(async () => {
    pane = await app.firstWindow();
    await pane.waitForURL('**/ai.html');
    await resize(944, 648);
-   await pane.locator('footer').waitFor();
+   await pane.locator('[data-title-bar]').waitFor();
    await app.evaluate(({ webContents }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
       view.send('app:theme', { scheme: 'dark', lang: 'en' });
@@ -163,7 +163,7 @@ test('the update behaviour and delay are saved as chosen, and Install with no de
    assert.equal(await general().locator('[data-updates]').getByRole('button', { name: 'Check' }).isDisabled(), true);
 });
 
-test('a version Check mode found shows Download in General, the status bar and the gear menu', async () => {
+test('a version Check mode found shows Download in General, the top bar and the gear menu', async () => {
    await openGeneral();
    await app.evaluate(({ webContents }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
@@ -171,7 +171,8 @@ test('a version Check mode found shows Download in General, the status bar and t
    });
    await general().getByText('Flowie 9.9.9 is available.').waitFor();
    await general().locator('[data-updates]').getByRole('button', { name: 'Download' }).waitFor();
-   await pane.locator('footer').getByRole('button', { name: 'Download Flowie 9.9.9' }).waitFor();
+   await pane.locator('[data-title-bar]').getByRole('button', { name: 'Download Flowie 9.9.9' }).waitFor();
+   await settings().getByRole('button', { name: 'Close' }).click();
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: /Download update/ }).waitFor();
    await pane.keyboard.press('Escape');

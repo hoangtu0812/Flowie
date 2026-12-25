@@ -1,13 +1,13 @@
-// Developer mode with nothing open, in the real app (DTD-2052): the menu of an empty tile, the desk that belongs to no project,
+// The tiles with nothing open, in the real app (DTD-2052): the menu of an empty tile, the desk that belongs to no project,
 // bots and group chats as tiles, moving a tile, and the buttons a page without tiles switches off.
-// VI: Developer mode khi chưa mở gì, trong app thật (DTD-2052): menu của ô trống, bàn không thuộc dự án nào, bot và group chat
+// VI: Các ô khi chưa mở gì, trong app thật (DTD-2052): menu của ô trống, bàn không thuộc dự án nào, bot và group chat
 // VI: thành ô, dời ô, và các nút bị tắt ở trang không có ô.
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp, setMode } from './workspace-app.mjs';
+import { APP, openWorkspaceApp } from './workspace-app.mjs';
 import { until } from './wait.mjs';
 
 const KEY = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -17,7 +17,6 @@ const tiles = () => pane.locator('[data-tile]:visible');
 const tile = (kind) => pane.locator(`[data-tile][data-tab-kind="${kind}"]:visible`);
 const front = () => pane.locator('[data-tile][data-front]:visible');
 const count = (number) => until(`${number} tiles`, async () => (await tiles().count()) === number);
-const mode = (name) => setMode(pane, name);
 const choose = (id) => front().locator(`[data-block="${id}"]`).click();
 const settled = () => pane.evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect.getTiming().iterations === 1).map((one) => one.finished.catch(() => {}))).then(() => {}));
 // A tile's own buttons come out under the pointer. VI: Nút của ô hiện ra khi trỏ vào.
@@ -60,7 +59,7 @@ before(async () => {
          const file = join(profile, 'ai-workspace.json');
          const saved = JSON.parse(await readFile(file, 'utf8'));
          // A project is known, but nothing is chosen or open. VI: Đã có một dự án, nhưng chưa chọn hay mở gì.
-         saved.session = { activeWorktreeId: null, tabsByWorktree: {}, groupsByWorktree: {}, layoutByWorktree: {}, activeGroupIdByWorktree: {} };
+         saved.session = { activeWorktreeId: null, tabsByWorktree: {}, activeTabByWorktree: {} };
          await writeFile(file, JSON.stringify(saved));
          assert.ok(worktreeId);
          const bots = [];
@@ -81,8 +80,7 @@ before(async () => {
 });
 after(() => work?.end());
 
-test('with nothing open, Developer mode asks what to open and can be split at once', async () => {
-   await mode('Developer');
+test('with nothing open, the desk asks what to open and can be split at once', async () => {
    await count(1);
    await pane.locator('[data-desk-tab][aria-selected=true]').waitFor();
    await front().getByRole('heading', { name: 'What goes in this tile?' }).waitFor();
@@ -148,7 +146,7 @@ test('a bot and a group chat are tiles: beside each other, zoomed, dragged, with
 
    await pane.getByRole('button', { name: 'Zoom the tile in front' }).click();
    await count(1);
-   await pane.locator('[data-dev-bar]').getByRole('button', { name: 'Leave zoom' }).click();
+   await pane.locator('[data-title-bar]').getByRole('button', { name: 'Leave zoom' }).click();
    await count(2);
    await settled();
 
@@ -247,15 +245,10 @@ test('a conversation closed in a group chat’s tile opens again from its histor
    await room.locator('[data-room-box]').fill('to all of you');
 });
 
-test('the tile in front is a page in Workspace, and all is there after a restart', async () => {
-   await tile('room').locator('[data-room-box]').click();
-   await mode('Workspace');
-   await pane.locator('[data-room-page="Release"]').waitFor();
-   await count(0);
-   assert.equal(await pane.locator('[data-room-box]:visible').inputValue(), 'to all of you');
-   await mode('Developer');
+test('the tiles of a desk are all there after a restart', async () => {
    await tile('room').waitFor();
-   const kinds = () => tiles().evaluateAll((all) => all.map((one) => one.dataset.tabKind ?? ''));
+   // By where they stand: in the page they keep the order they came in. VI: Theo vị trí trên màn hình: trong trang, chúng giữ thứ tự lúc xuất hiện.
+   const kinds = () => tiles().evaluateAll((all) => all.map((one) => [one.offsetLeft, one.offsetTop, one.dataset.tabKind ?? '']).sort((a, b) => a[0] - b[0] || a[1] - b[1]));
    const before = await kinds();
    await pane.waitForTimeout(500);
    await work.reopen();

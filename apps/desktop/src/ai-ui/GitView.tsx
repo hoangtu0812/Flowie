@@ -1,7 +1,7 @@
 // The Git tab (DTD-2012): the commits of the repository as a graph with its branches and tags, what a commit changed, and
-// fetching, pulling and pushing the branch. Drawn after the approved Developer-mode mockup.
+// fetching, pulling and pushing the branch. Drawn after the approved mockup.
 // VI: Tab Git (DTD-2012): các commit của repository thành sơ đồ kèm nhánh và tag, nội dung một commit thay đổi, cùng fetch,
-// VI: pull và push nhánh. Vẽ theo mockup Developer mode đã duyệt.
+// VI: pull và push nhánh. Vẽ theo mockup đã duyệt.
 import { Check, Copy, Download, GitBranch, GitFork, Globe, RefreshCw, Search, Tag, Upload, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Commit, CommitDetails, SourceStatus, Tab } from '../ai/types';
@@ -231,10 +231,10 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
             <span className="min-w-0 flex-1 truncate whitespace-nowrap" title={say({ vi: '↑ chưa push, ↓ chưa pull', en: '↑ not pushed, ↓ not pulled' })}>
                {place || (status?.hasUpstream ? say({ vi: 'đã đồng bộ', en: 'up to date' }) : '')}
             </span>
-            <IconButton label={say({ vi: 'Tìm commit', en: 'Find a commit' })} active={searching} className={action} onClick={() => (setSearching(!searching), setQuery(''))}>
+            <IconButton label={say({ vi: 'Tìm commit', en: 'Find a commit' })} active={searching} className={cn(action, '@max-[300px]/tile:hidden')} onClick={() => (setSearching(!searching), setQuery(''))}>
                <Search />
             </IconButton>
-            <IconButton label="Fetch" className={action} disabled={!!busy} onClick={() => void act('fetch', () => api.git.fetch(worktreeId))}>
+            <IconButton label="Fetch" className={cn(action, '@max-[240px]/tile:hidden')} disabled={!!busy} onClick={() => void act('fetch', () => api.git.fetch(worktreeId))}>
                <RefreshCw className={cn(busy === 'fetch' && 'animate-spin')} />
             </IconButton>
             <IconButton label="Pull" className={action} disabled={!!busy || !status?.hasUpstream} onClick={() => void act('pull', () => api.git.pull(worktreeId))}>
@@ -244,10 +244,10 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
                <Upload className={cn(busy === 'push' && 'animate-pulse')} />
                {!!status?.ahead && <span className="text-[13px] font-medium text-hot">{status.ahead}</span>}
             </IconButton>
-            {status?.undo && <UndoButton undo={status.undo} disabled={!!busy} onUndo={() => void act('undo', () => api.git.undo(worktreeId))} />}
+            <span className="contents @max-[300px]/tile:hidden">{status?.undo && <UndoButton undo={status.undo} disabled={!!busy} onUndo={() => void act('undo', () => api.git.undo(worktreeId))} />}</span>
             <IconButton
                label={say({ vi: 'Tạo worktree từ commit đang chọn', en: 'New worktree from the chosen commit' })}
-               className={action}
+               className={cn(action, '@max-[300px]/tile:hidden')}
                disabled={!chosen && !head}
                onClick={() => useApp.setState({ create: { open: true, repoId: worktreeById(worktreeId)?.repoId, baseRef: chosen ?? head } })}
             >
