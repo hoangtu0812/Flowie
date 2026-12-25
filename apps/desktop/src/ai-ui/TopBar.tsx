@@ -119,9 +119,9 @@ export function TopBar() {
                      data-worktree-tab={one.id === DESK ? undefined : one.id}
                      data-desk-tab={one.id === DESK || undefined}
                      onClick={() => selectWorktree(one.id)}
-                     className={cn('relative isolate flex h-8 max-w-[220px] shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px]', on ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}
+                     className={cn('relative isolate flex h-8 max-w-[min(220px,100%)] shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px]', on ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}
                   >
-                     {on && <span aria-hidden data-flip="pill" className="absolute inset-0 -z-10 rounded-[9px] bg-foreground/10" />}
+                     {on && <span aria-hidden data-flip="pill" className="pointer-events-none absolute inset-0 -z-10 rounded-[9px] bg-foreground/10" />}
                      {one.id === DESK && <LayoutGrid className="size-4 shrink-0" />}
                      <span className="truncate">{one.displayName || one.name}</span>
                      {!waiting.has(one.id) && state && state !== 'waiting' && <span role="img" aria-label={{ working: say({ vi: 'Agent đang làm', en: 'An agent is working' }), done: say({ vi: 'Agent đã xong', en: 'An agent has finished' }), failed: say({ vi: 'Agent gặp lỗi', en: 'An agent failed' }) }[state]} data-desk-state={state} className="inline-flex"><StatusGlyph state={state} /></span>}

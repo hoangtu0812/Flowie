@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop 0.40.0: the menu of a desk in the list has "Close all tabs of this desk". It asks first when a terminal or chat there is still running, and about files you have not saved. (DTD-2110)
+  VI: Flowie Desktop 0.40.0: menu của mỗi bàn trong danh sách có "Đóng mọi tab của bàn này". App hỏi trước khi ở đó còn terminal hoặc chat đang chạy, và hỏi về file chưa lưu.
 - Flowie Desktop 0.39.0 opens in Developer mode, so a new computer can start an agent or a terminal at once, without a project. Every open tab, terminal and chat carries over, and if you had switched back to Workspace you stay there. Go back at any time from the gear menu or with Ctrl Shift D (⌘ Shift D on macOS). (DTD-2109) (#604)
   VI: Flowie Desktop 0.39.0 mở lên ở Developer mode, nên máy mới mở được agent hoặc terminal ngay, chưa cần dự án. Mọi tab, terminal và chat đang mở được giữ nguyên, và ai đã đổi về Workspace thì vẫn ở Workspace. Muốn quay lại Workspace thì dùng menu bánh răng hoặc Ctrl Shift D (macOS: ⌘ Shift D).
 - Flowie Desktop 0.39.0, Developer mode: a list on the left shows what needs you, your bots and group chats, the shared desk, and each worktree with its open tabs. Pin it beside the tiles, or hide it with its button in the top bar or Ctrl B (in a terminal Ctrl B stays the shell's). Its rows stay where they are while the pointer is over them, also when an agent starts to wait. When the tiles need the room it steps aside by itself and opens over them. Double-click a tab there to rename it. (DTD-2109) (#604)
@@ -56,6 +58,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop 0.40.0: in the list, child worktrees with nothing open fold into one line, and a worktree on no branch shows its commit. (DTD-2110)
+  VI: Flowie Desktop 0.40.0: trong danh sách, các worktree con chưa mở gì gộp thành một dòng, và worktree không ở nhánh nào thì hiện commit của nó.
 - Flowie Desktop 0.40.0: tiles are the one layout; the Workspace layout and the switch between the two are gone. Whoever used Workspace finds every open tab as a tile in the place of its tab group, or on the shelf when there are more than six, and what runs in them goes on. (DTD-2110)
   VI: Flowie Desktop 0.40.0: các ô là bố cục duy nhất; không còn bố cục Workspace và nút chuyển giữa hai bố cục. Ai đang dùng Workspace sẽ thấy mọi tab đang mở thành ô ở đúng vị trí nhóm tab cũ, hoặc nằm trong khay khi có hơn sáu tab, và thứ đang chạy trong đó vẫn chạy tiếp.
 - Flowie Desktop 0.40.0: the desktop tests now go through the tiles and the list on the left, the frame everyone gets, instead of the old Workspace frame. (DTD-2110)
@@ -75,6 +79,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.40.0: a slow double-click renames a tab in the list too, and leaving the name as it was no longer freezes it. Ctrl L (⌘ L on macOS) on a page or the shared desk no longer opens the right column on the next desk. The list shows the row of what is in front also for a bot, a group chat or an empty tile, a menu closes when a smaller window hides its row, a long desk name ends in "…" in a narrow window, and buttons that stop or delete something are red. (DTD-2110)
+  VI: Flowie Desktop 0.40.0: bấm đúp chậm cũng đổi được tên tab trong danh sách, và giữ nguyên tên thì tên không còn bị cố định. Ctrl L (macOS: ⌘ L) ở một trang hoặc Bàn chung không còn làm cột phải mở ra ở bàn kế tiếp. Danh sách hiện đúng dòng của thứ đang ở trước cả khi đó là bot, group chat hay ô trống, menu tự đóng khi cửa sổ nhỏ lại che mất dòng của nó, tên bàn dài kết thúc bằng "…" trong cửa sổ hẹp, và nút dừng hoặc xoá có màu đỏ.
 - Flowie Desktop 0.39.0, Developer mode: after you pick something in the list opened over the tiles, what you type goes to the chat or terminal you picked, never to the one you were in before; closed without a choice, the list gives the keyboard back. A menu that lies over the title bar can be clicked there. (DTD-2109) (#604)
   VI: Flowie Desktop 0.39.0, Developer mode: sau khi chọn một thứ trong danh sách mở nổi trên các ô, chữ bạn gõ vào đúng chat hoặc terminal vừa chọn, không còn rơi vào ô trước đó; đóng mà không chọn thì danh sách trả lại bàn phím. Menu nằm đè lên thanh tiêu đề thì bấm được ở đó.
 - Flowie Desktop 0.39.0: a menu opened near an edge or inside a scrolling list is always whole and on top, so a press on its item can no longer reach something behind it. Narrow tiles and narrow windows keep every button inside, a request to approve fits its tile, and with reduced motion turned on in the system the spinning marks stand still. The card in the corner that asks for your approval no longer has a frame across its text. (DTD-2109) (#604)

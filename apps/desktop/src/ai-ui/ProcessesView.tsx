@@ -207,7 +207,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
                   <p className="m-0 font-mono text-xs break-all text-muted-foreground">PID {ending.row.pid} · {ending.row.command.slice(0, 300)}</p>
                   <div className="flex justify-end gap-2">
                      <Button onClick={() => setEnding(undefined)}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
-                     <Button primary className={cn(ending.how === 'force' && 'bg-destructive text-background hover:bg-destructive/90')} onClick={() => end(ending.row, ending.how)}>
+                     <Button primary className={cn(ending.how === 'force' && 'bg-destructive! text-background hover:bg-destructive/90!')} onClick={() => end(ending.row, ending.how)}>
                         {ending.how === 'force' ? 'Force Quit' : 'Quit'}
                      </Button>
                   </div>

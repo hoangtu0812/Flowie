@@ -1,9 +1,9 @@
-// Plan usage in the status bar end to end: Claude's from a stand-in of its OAuth usage endpoint with
+// Plan usage in the top bar end to end: Claude's from a stand-in of its OAuth usage endpoint with
 // Claude Code's own credentials, Codex's from the stand-in app-server, Antigravity's from the stand-in
 // `agy usage --json`. Each agent shows its 5-hour
 // and weekly use with when they reset; the details list every window and the plan; Settings switch
 // between used and left and turn an agent off; an expired sign-in says so without calling out.
-// VI: Usage gói ở thanh dưới từ đầu tới cuối: của Claude lấy từ bản giả của endpoint OAuth usage với
+// VI: Usage gói ở thanh trên từ đầu tới cuối: của Claude lấy từ bản giả của endpoint OAuth usage với
 // VI: credentials của chính Claude Code, của Codex lấy từ app-server giả, của Antigravity lấy từ
 // VI: `agy usage --json` giả. Mỗi agent hiện mức dùng 5 giờ và tuần
 // VI: kèm lúc làm mới; phần chi tiết liệt kê mọi cửa sổ và gói; Settings đổi giữa đã dùng và còn lại và tắt
@@ -209,7 +209,7 @@ after(() => endApp({ profile, running, server, folder: home }));
 
 const cluster = (agent) => pane.locator(`[data-usage-agent="${agent}"]`);
 
-test("the status bar shows each agent's 5-hour and weekly use with when they reset", async () => {
+test("the top bar shows each agent's 5-hour and weekly use with when they reset", async () => {
    await launch();
    // Wide enough for all of it: the screens of the Windows CI machines are not. VI: Đủ rộng cho mọi thứ: màn hình của máy CI Windows thì không.
    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 900)));

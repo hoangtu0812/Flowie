@@ -272,7 +272,7 @@ const labelsFind = async () => {
       ['A turn failed', 'notifications'],
       ['Tự đóng worker đã xong', 'orchestration'],
       ['Let agents coordinate workers', 'orchestration'],
-      ['Show usage in the status bar', 'usage'],
+      ['Show usage in the window', 'usage'],
       ['luot bi loi', 'notifications'],
    ]) {
       await search().fill(query);

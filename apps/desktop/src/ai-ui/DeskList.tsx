@@ -247,7 +247,7 @@ function Desk({ id, name, project, worktree }: { id: string; name: string; proje
                >
                   <Plus />
                </IconButton>
-               {(worktree || !!tabs.length) && <DeskMenu id={id} name={name} worktree={worktree} />}
+               {(worktree || !!tabs.length) && <DeskMenu id={id} name={project ? `${project} · ${name}` : name} worktree={worktree} />}
             </span>
          </div>
          {tabs.filter(({ contentType }) => contentType !== 'bot' && contentType !== 'room').map((tab) => <TabRow key={tab.id} tab={tab} on={here && tab.id === front} />)}
@@ -275,7 +275,8 @@ function TabRow({ tab, on }: { tab: Tab; on: boolean }) {
    const name = command || title;
    return (
       <div ref={line} data-tab-row={tab.id} data-kind={tab.contentType} data-row-on={on || undefined} data-state={state} className={cn('list-row group/row isolate', ROW, on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
-         {on && <span aria-hidden data-flip="row" className="absolute inset-0 -z-10 rounded-lg bg-foreground/9" />}
+         {/* It slides over the rows, so it lets presses through: the second of a double click must reach its row. VI: Nó trượt trên các dòng nên cho cú bấm đi qua: cú thứ hai của bấm đúp phải tới được dòng của nó. */}
+         {on && <span aria-hidden data-flip="row" className="pointer-events-none absolute inset-0 -z-10 rounded-lg bg-foreground/9" />}
          <TabIcon tab={tab} />
          {naming ? (
             <RenameBox
@@ -351,7 +352,7 @@ function Rest({ repo, worktrees, error, githubOwner, isOpen }: RepoListing & { i
       <div>
          <ProjectHead repo={repo} worktrees={worktrees} githubOwner={githubOwner} folded={folded} />
          {error && <p className="px-2.5 text-xs text-destructive">{error}</p>}
-         {!folded && rest.filter((one) => !folds || showIdle || !idle.includes(one)).map(row)}
+         {!folded && rest.filter((one) => !folds || !idle.includes(one)).map(row)}
          {!folded && folds && (
             <button type="button" data-idle={idle.length} aria-expanded={showIdle} onClick={() => setShowIdle(!showIdle)} className={cn(ROW, 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground')}>
                <GitFork className="size-3 shrink-0" />
@@ -359,6 +360,7 @@ function Rest({ repo, worktrees, error, githubOwner, isOpen }: RepoListing & { i
                <ChevronRight className={cn('size-3 shrink-0', showIdle && 'rotate-90')} />
             </button>
          )}
+         {!folded && folds && showIdle && idle.map(row)}
          {!folded && !!found.length && <Found repoId={repo.id} count={found.length} open={unfolded} onToggle={() => setUnfolded(!unfolded)} />}
          {!folded && unfolded && found.filter((one) => !isOpen(one)).map(row)}
       </div>

@@ -111,6 +111,7 @@ test('the list, the columns and the top bar', async (t) => {
             bots: [{ id: 'ann', name: 'Ann', folder, agent: 'claude', active: false, homeChatId: home, chats: [{ chatId: home, title: 'Home', kind: 'home', createdAt: Date.now() }], createdAt: 1, homeTurns: 0, itemsStaleDays: 7, look: { on: false, every: '4h', weekdaysOnly: false, focus: '', failures: 0 }, tidy: { on: false, at: '02:00', failures: 0 } }],
             items: [], rooms: [],
          }));
+         await writeFile(join(profile, 'rooms.json'), JSON.stringify({ rooms: [{ id: 'team', name: 'Team', members: ['ann'], answers: 'mentioned', createdAt: 1, talks: [{ id: 'first', title: '', createdAt: 1, chats: {}, read: {}, open: [], posts: [] }] }] }));
       },
    });
    try {
@@ -259,6 +260,16 @@ test('the list, the columns and the top bar', async (t) => {
       });
 
       await t.test('unpinned, the list is a drawer that closes after a choice; pinned, it stays', async () => {
+         // Two presses 300 ms apart on a tab out of the front, while the mark behind the row in front still slides over.
+         // VI: Hai cú bấm cách nhau 300 ms trên tab không ở trước, khi dấu nền của dòng ở trước còn đang trượt tới.
+         const pressTwice = async (name) => {
+            const { x, y, height } = await boxOf(row(name));
+            await pane().mouse.click(x + 60, y + height / 2);
+            await pane().waitForTimeout(300);
+            await pane().mouse.down({ clickCount: 2 });
+            await pane().mouse.up({ clickCount: 2 });
+            await list().getByRole('textbox', { name: 'Tab name' }).press('Escape');
+         };
          await list().getByRole('button', { name: 'Unpin, show only when opened' }).click();
          assert.equal(await pane().locator('[data-drawer]').count(), 1);
          await shot('drawer');
@@ -275,7 +286,9 @@ test('the list, the columns and the top bar', async (t) => {
          await list().getByRole('textbox', { name: 'Tab name' }).fill('Main server');
          await pane().keyboard.press('Enter');
          await row('Main server').waitFor();
+         await pressTwice('Git');
          await list().getByRole('button', { name: 'Pin beside the tiles' }).click();
+         await pressTwice('Main server');
          await row('Git').getByRole('button').first().click();
          assert.equal(await list().count(), 1);
          await list().getByRole('button', { name: /Ann/ }).first().click();
@@ -331,6 +344,14 @@ test('the list, the columns and the top bar', async (t) => {
          }
          assert.deepEqual(await values(), ['by Enter...', 'by mouse!']);
          for (const name of ['Ann', 'Monthly report']) await box(name).fill('');
+         // With a group chat in front the list opens on its row. VI: Khi group chat ở trước, danh sách mở ra ở dòng của nó.
+         await button(/^List:/).click();
+         await list().locator('[data-room-row="Team"]').click();
+         await list().waitFor({ state: 'detached' });
+         await button(/^List:/).click();
+         await until('the keys on the row of the group', () => list().evaluate(() => document.activeElement.dataset.roomRow === 'Team'));
+         await row('Git').getByRole('button').first().click();
+         await list().waitFor({ state: 'detached' });
          await button(/^List:/).click();
          await list().getByRole('button', { name: 'Pin beside the tiles' }).click();
       });
@@ -381,9 +402,11 @@ test('what an older version saved shows every tab: in the place of its group, or
    try {
       const { worktreeId } = work;
       const file = join(work.profile, 'ai-workspace.json');
-      const kept = JSON.parse(await readFile(file, 'utf8'));
+      const kept = await until('the terminal saved as running', async () => {
+         const saved = JSON.parse(await readFile(file, 'utf8'));
+         return saved.session.ptyIdByTabId?.['tab-0'] && saved;
+      });
       const ran = kept.session.ptyIdByTabId['tab-0'];
-      assert.ok(ran, 'a terminal runs');
       const session = {
          ...kept.session, activeTabByWorktree: undefined,
          groupsByWorktree: { [worktreeId]: [{ id: 'g1', worktreeId, activeTabId: 'tab-0', tabOrder: ['tab-0', 'tab-1'] }, { id: 'g2', worktreeId, activeTabId: 'tab-2', tabOrder: ['tab-2'] }] },

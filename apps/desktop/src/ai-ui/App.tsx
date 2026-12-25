@@ -386,7 +386,7 @@ function RemoveWorktree() {
                primary
                disabled={!check || busy || check.locked || check.isMainWorktree}
                onClick={() => void remove(!!check?.children.length)}
-               className="bg-destructive text-background hover:bg-destructive/90"
+               className="bg-destructive! text-background hover:bg-destructive/90!"
             >
                {check?.children.length
                   ? say({
@@ -484,7 +484,7 @@ function CleanUpMerged() {
                primary
                disabled={busy || !chosen.length}
                onClick={() => void clean()}
-               className="bg-destructive text-background hover:bg-destructive/90"
+               className="bg-destructive! text-background hover:bg-destructive/90!"
             >
                {busy
                   ? say({ vi: 'Đang dọn…', en: 'Cleaning up…' })

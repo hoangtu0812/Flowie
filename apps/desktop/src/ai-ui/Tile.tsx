@@ -116,7 +116,7 @@ export function Views<T extends string>({ value, options, onChange }: { value: T
       <span ref={box} className="relative inline-flex shrink-0 rounded-lg border border-border p-0.5 text-[13px]">
          {options.map(([one, label]) => (
             <button key={one} type="button" aria-pressed={one === value} onClick={() => onChange(one)} className={cn('relative isolate h-[23px] rounded-md px-2.5 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-ring', one === value ? 'text-foreground' : 'hover:text-foreground')}>
-               {one === value && <span aria-hidden data-flip="view" className="absolute inset-0 -z-10 rounded-md bg-foreground/11" />}
+               {one === value && <span aria-hidden data-flip="view" className="pointer-events-none absolute inset-0 -z-10 rounded-md bg-foreground/11" />}
                {label}
             </button>
          ))}

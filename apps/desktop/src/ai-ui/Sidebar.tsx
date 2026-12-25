@@ -517,7 +517,7 @@ export function DeskMenu({ id, name, worktree }: { id: string; name: string; wor
                         setClosing(undefined);
                         void closeAll(closing.tabs);
                      }}
-                     className="bg-destructive text-background hover:bg-destructive/90"
+                     className="bg-destructive! text-background hover:bg-destructive/90!"
                   >
                      {say({ vi: 'Dừng và đóng hết', en: 'Stop and close all' })}
                   </Button>
