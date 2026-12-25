@@ -56,6 +56,15 @@ export function DeskList({ floating }: { floating: boolean }) {
    const usageInBar = useApp((state) => state.usageInBar);
    const pill = useRef(new Map<string, { x: number; y: number }>());
    useEffect(() => void (floating && move(box.current, [{ transform: 'translateX(-40px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 420)), []);
+   // Read from `pointerover`, not from React's enter: that one is lost when the pointer comes from something just taken away,
+   // like the message box of an agent that starts to answer.
+   // VI: Đọc từ `pointerover`, không dùng sự kiện enter của React: sự kiện đó bị mất khi con trỏ đến từ một thứ vừa bị gỡ, như ô
+   // VI: nhập của agent bắt đầu trả lời.
+   useEffect(() => {
+      const over = ({ target }: PointerEvent) => setPointed(box.current!.contains(target as Node));
+      addEventListener('pointerover', over);
+      return () => removeEventListener('pointerover', over);
+   }, []);
    // Over the tiles it takes the keys, on the row in front, and gives them back when it goes; Escape closes it.
    // VI: Khi nổi trên các ô, nó nhận bàn phím, ở dòng đang ở trước, và trả lại khi đóng; Escape thì đóng nó.
    useLayoutEffect(() => {
@@ -84,7 +93,7 @@ export function DeskList({ floating }: { floating: boolean }) {
       </span>
    );
    return (
-      <aside ref={box} data-desk-list aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerEnter={() => setPointed(true)} onPointerLeave={() => setPointed(false)} className="flex w-[268px] shrink-0 flex-col bg-shell-frame">
+      <aside ref={box} data-desk-list aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className="flex w-[268px] shrink-0 flex-col bg-shell-frame">
          <NeedsYou still={pointed} />
          <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
             {botsOn && <div className="-ml-2 [&>[data-bots]]:pr-0"><Bots /></div>}
