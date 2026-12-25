@@ -1,9 +1,9 @@
-// Every open tab of a worktree, drawn once and kept (DTD-2021). A pane lives in a box of its own, and the layout, tab groups in
-// Workspace or tiles in Developer mode, only says where that box goes (`PaneSlot`). So changing the mode, splitting or
-// replacing moves a pane without drawing it again: its terminal, scroll place and half-typed words stay.
-// VI: Mọi tab đang mở của một worktree, chỉ vẽ một lần rồi giữ lại (DTD-2021). Mỗi pane nằm trong một hộp riêng, còn bố cục, nhóm
-// VI: tab ở Workspace hay ô ở Developer mode, chỉ nói hộp đó đặt ở đâu (`PaneSlot`). Nên đổi chế độ, chia hay thay ô chỉ dời
-// VI: pane mà không vẽ lại: terminal, chỗ đang cuộn và chữ đang gõ dở vẫn còn.
+// Every open tab of a worktree, drawn once and kept (DTD-2021). A pane lives in a box of its own, and its tile
+// only says where that box goes (`PaneSlot`). So splitting, moving or replacing a tile moves a pane without drawing it again: its
+// terminal, scroll place and half-typed words stay.
+// VI: Mọi tab đang mở của một worktree, chỉ vẽ một lần rồi giữ lại (DTD-2021). Mỗi pane nằm trong một hộp riêng, còn ô của
+// VI: nó chỉ nói hộp đó đặt ở đâu (`PaneSlot`). Nên chia, chuyển hay thay ô chỉ dời pane mà không vẽ lại: terminal, chỗ đang cuộn và
+// VI: chữ đang gõ dở vẫn còn.
 import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { Tab } from '../ai/types';
@@ -11,7 +11,7 @@ import { BoardView } from './BoardView';
 import { BotPage } from './BotPage';
 import { BrowserView } from './BrowserView';
 import { ChatPane } from './chat/ChatPane';
-import { focusTile } from './developer';
+import { focusTile } from './tile-actions';
 import { DiffView } from './DiffView';
 import { FileView } from './FileView';
 import { GitView } from './GitView';
@@ -35,7 +35,7 @@ function homeOf(id: string) {
    }
    return home;
 }
-// Where a pane waits while no layout shows it. VI: Nơi pane chờ khi không bố cục nào hiện nó.
+// Where a pane waits while no tile shows it. VI: Nơi pane chờ khi không ô nào hiện nó.
 let lot: HTMLElement | undefined;
 function parking() {
    if (!lot) {
@@ -87,7 +87,7 @@ export function PaneSlot({ id }: { id: string }) {
    return <div ref={slot} className="contents" />;
 }
 
-const Pane = memo(function Pane({ tab, visible, front, inTile }: { tab: Tab; visible: boolean; front: boolean; inTile: boolean }) {
+const Pane = memo(function Pane({ tab, visible, front }: { tab: Tab; visible: boolean; front: boolean }) {
    useEffect(
       () => () => {
          // A tab that moved to another desk is drawn there in the same element. VI: Tab đã dời sang bàn khác được vẽ ở đó trong cùng phần tử.
@@ -98,16 +98,10 @@ const Pane = memo(function Pane({ tab, visible, front, inTile }: { tab: Tab; vis
       [tab.id]
    );
    const onQuote = (quote: string) => quoteInChat(tab.worktreeId, quote);
-   // A press in a pane makes its group, or its tile, the one in front. VI: Bấm trong pane thì nhóm, hoặc ô, của nó thành cái ở trước.
-   const press = () => {
-      if (inTile) return focusTile(tab.worktreeId, tab.id);
-      useApp.setState((state) =>
-         state.activeGroupIdByWorktree[tab.worktreeId] === tab.groupId ? {} : { activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [tab.worktreeId]: tab.groupId } }
-      );
-   };
    return createPortal(
-      <div className="contents" onPointerDownCapture={press}>
-         <InTile.Provider value={inTile ? tab : undefined}>
+      // A press in a pane brings its tile to the front. VI: Bấm trong pane thì ô của nó lên phía trước.
+      <div className="contents" onPointerDownCapture={() => focusTile(tab.worktreeId, tab.id)}>
+         <InTile.Provider value={tab}>
             <KeepRest>
                {tab.contentType === 'terminal' ? (
                   <TerminalPane tab={tab} visible={visible} front={front} />
@@ -127,8 +121,7 @@ const Pane = memo(function Pane({ tab, visible, front, inTile }: { tab: Tab; vis
                   <BrowserView tab={tab} visible={visible} />
                ) : tab.contentType === 'diff' ? (
                   <DiffView tab={tab} onQuote={onQuote} visible={visible} />
-               ) : !inTile && !visible ? null : tab.contentType === 'bot' ? (
-                  // Out of sight in Workspace it is not drawn, since the bot's own page may be. VI: Khi khuất ở Workspace thì không vẽ, vì trang riêng của bot có thể đang hiện.
+               ) : tab.contentType === 'bot' ? (
                   <BotPage tab={tab} visible={visible} />
                ) : tab.contentType === 'room' ? (
                   <RoomPage tab={tab} visible={visible} />
@@ -143,9 +136,7 @@ const Pane = memo(function Pane({ tab, visible, front, inTile }: { tab: Tab; vis
 const NO_TABS: Tab[] = [];
 export function Panes({ worktreeId, visible }: { worktreeId: string; visible: boolean }) {
    const tabs = useApp((state) => state.tabsByWorktree[worktreeId]) ?? NO_TABS;
-   const groups = useApp((state) => state.groupsByWorktree[worktreeId]);
-   const developer = useApp((state) => state.developer);
-   const tiles = useApp((state) => (state.developer ? state.tiles[worktreeId] : undefined));
-   const shown = new Set(!visible ? [] : developer ? (tiles ? (tiles.zoom ? [tiles.active] : leaves(tiles.root)) : []) : groups?.map(({ activeTabId }) => activeTabId));
-   return tabs.map((tab) => <Pane key={tab.id} tab={tab} visible={shown.has(tab.id)} front={shown.has(tab.id) && (!developer || tiles?.active === tab.id)} inTile={developer} />);
+   const tiles = useApp((state) => state.tiles[worktreeId]);
+   const shown = new Set(!visible || !tiles ? [] : tiles.zoom ? [tiles.active] : leaves(tiles.root));
+   return tabs.map((tab) => <Pane key={tab.id} tab={tab} visible={shown.has(tab.id)} front={shown.has(tab.id) && tiles?.active === tab.id} />);
 }

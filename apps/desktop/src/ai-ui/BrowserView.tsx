@@ -11,7 +11,7 @@ import type { PickedPage } from '../ai/page-notes';
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { addNote, forgetPage, goLive, goTo, held, NO_PAGE, pickOn, setPage, slots, stopPicking, useBrowser, useNotes } from './browser';
-import { focusTile } from './developer';
+import { focusTile } from './tile-actions';
 import { Guest } from './Guest';
 import { move } from './motion';
 import { activateTab, AGENT_NAMES, chatFor, quoteInChat, showFailure, showProblem, useApp, useChats, useSay } from './store';
@@ -36,7 +36,6 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
    const page = usePage(tab.id);
    const url = page.url || tab.path || '';
    const may = useMay(tab, url);
-   const developer = useApp((state) => state.developer);
    const [typed, setTyped] = useState<string>();
    const box = useRef<HTMLInputElement>(null);
    const slot = useRef<HTMLDivElement>(null);
@@ -63,7 +62,7 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
    };
    const chat = useApp(() => chatFor(tab.worktreeId));
    const notes = useNotes(chat?.chatId).length;
-   const chatSeen = useApp((state) => (state.developer ? !!state.tiles[tab.worktreeId] && leaves(state.tiles[tab.worktreeId].root).includes(chat?.id ?? '') : state.groupsByWorktree[tab.worktreeId]?.some(({ activeTabId }) => activeTabId === chat?.id)));
+   const chatSeen = useApp((state) => !!state.tiles[tab.worktreeId] && leaves(state.tiles[tab.worktreeId].root).includes(chat?.id ?? ''));
    const pills = {
       outside: { look: 'bg-foreground/8 text-muted-foreground', icon: <Ban />, text: say({ vi: 'Agent không xem được', en: 'Agents cannot see it' }) },
       asks: { look: 'bg-foreground/8 text-muted-foreground', icon: <Lock />, text: say({ vi: 'Agent phải hỏi trước', en: 'Agents ask first' }) },
@@ -121,7 +120,7 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
                <span className="@max-2xl:sr-only">{say({ vi: 'Chọn phần tử', en: 'Pick elements' })}</span>
             </Button>
             {!!notes && !chatSeen && chat && (
-               <Button className="h-7 shrink-0 px-2 [&_svg]:size-3.5" onClick={() => activateTab(tab.worktreeId, chat.groupId, chat.id)}>
+               <Button className="h-7 shrink-0 px-2 [&_svg]:size-3.5" onClick={() => activateTab(tab.worktreeId, chat.id)}>
                   <MessageSquareText />
                   {say({ vi: `${notes} ghi chú`, en: notes === 1 ? '1 note' : `${notes} notes` })}
                </Button>
@@ -138,7 +137,7 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
                </IconButton>
             </span>
          </PaneBar>
-         <div ref={slot} data-slot className={cn('relative min-h-0 flex-1', page.phone && 'bg-foreground/6', developer && 'mx-[1.5px] mb-[1.5px]')}>
+         <div ref={slot} data-slot className={cn('relative mx-[1.5px] mb-[1.5px] min-h-0 flex-1', page.phone && 'bg-foreground/6')}>
             {!url && (
                <p className="m-0 p-6 text-center text-[13px] text-muted-foreground">
                   {say({ vi: 'Gõ địa chỉ ở trên để mở một trang, ví dụ localhost:5173.', en: 'Type an address above to open a page, such as localhost:5173.' })}
@@ -181,7 +180,6 @@ function Host({ tab, pressed }: { tab: Tab; pressed: boolean }) {
    const busy = useChats((chats) => !!step && ['working', 'waiting'].includes(chats[step.chatId]?.state?.status ?? ''));
    const using = !!step && mine && busy && may === 'allowed';
    const name = step ? AGENT_NAMES[step.agent as keyof typeof AGENT_NAMES] : '';
-   const developer = useApp((state) => state.developer);
    const front = useApp((state) => state.tiles[tab.worktreeId]?.active === tab.id);
    const phone = useRef(page.phone);
    phone.current = page.phone;
@@ -226,7 +224,7 @@ function Host({ tab, pressed }: { tab: Tab; pressed: boolean }) {
    }, [step?.at]);
 
    const made = (key: string, guest: HTMLElement) => {
-      guest.addEventListener('focus', () => (useApp.getState().developer ? focusTile(tab.worktreeId, tab.id) : activateTab(tab.worktreeId, tab.groupId, tab.id)));
+      guest.addEventListener('focus', () => focusTile(tab.worktreeId, tab.id));
       const wanted = useApp.getState().tabsByWorktree[tab.worktreeId]?.find(({ id }) => id === tab.id)?.path;
       void api.browser.keep(tab.worktreeId, key).then(() => {
          held.add(tab.id);
@@ -238,7 +236,7 @@ function Host({ tab, pressed }: { tab: Tab; pressed: boolean }) {
          ref={holder}
          data-browser-page={tab.worktreeId}
          // Above its own tile, and under the menus of another one in front. VI: Nằm trên ô của chính nó, và dưới menu của ô khác đang ở phía trước.
-         className={cn('fixed top-0 left-0 h-[800px] w-[1200px] overflow-hidden bg-white', front ? 'z-[2]' : 'z-0', developer && 'rounded-b-[10px]', pressed && 'pointer-events-none')}
+         className={cn('fixed top-0 left-0 h-[800px] w-[1200px] overflow-hidden rounded-b-[10px] bg-white', front ? 'z-[2]' : 'z-0', pressed && 'pointer-events-none')}
          style={{ opacity: 0, visibility: page.url ? 'visible' : 'hidden' }}
       >
          <div className={cn('absolute inset-0 bg-white transition-[filter] duration-300', may === 'asking' && 'brightness-[.55]')}>

@@ -57,9 +57,8 @@ before(async () => {
    ]);
    const path = repository.replaceAll('\\', '/');
    const worktreeId = 'repo::' + path;
-   const groupId = 'chat-group';
    const tab = {
-      id: 'worktree-tab', chatId: worktreeChat, groupId, worktreeId, contentType: 'agent-session',
+      id: 'worktree-tab', chatId: worktreeChat, worktreeId, contentType: 'agent-session',
       launchAgent: 'claude', label: 'Worktree chat', customLabel: null, createdAt: 1,
    };
    await saveJson(join(profile, 'ai-workspace.json'), {
@@ -69,9 +68,7 @@ before(async () => {
       session: {
          activeWorktreeId: worktreeId,
          tabsByWorktree: { [worktreeId]: [tab] },
-         groupsByWorktree: { [worktreeId]: [{ id: groupId, worktreeId, activeTabId: tab.id, tabOrder: [tab.id] }] },
-         layoutByWorktree: { [worktreeId]: { type: 'leaf', id: groupId } },
-         activeGroupIdByWorktree: { [worktreeId]: groupId },
+         activeTabByWorktree: { [worktreeId]: tab.id },
       },
    });
    await saveJson(join(profile, 'bots.json'), {

@@ -274,11 +274,9 @@ export function SendNotes({ worktreeId, inTile }: { worktreeId: string; inTile?:
    const say = useSay();
    const notes = useReview((review) => review.notes);
    const mine = notes.filter((note) => note.worktreeId === worktreeId);
-   // The chat they would go to; it follows the tabs. VI: Chat sẽ nhận ghi chú; đổi theo các tab.
-   useApp((state) => state.tabsByWorktree[worktreeId]);
-   useApp((state) => state.groupsByWorktree[worktreeId]);
+   // The chat they would go to. VI: Chat sẽ nhận ghi chú.
+   const chat = useApp(() => chatFor(worktreeId));
    if (!mine.length && !inTile) return null;
-   const chat = chatFor(worktreeId);
    const to = chat ? (chat.customLabel ?? chat.label) : say({ vi: 'chat mới', en: 'a new chat' });
    return (
       <button

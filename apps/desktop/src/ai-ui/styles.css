@@ -253,8 +253,7 @@
 }
 
 /* The title bar drags the window; what can be pressed in it cannot. VI: Thanh tiêu đề kéo được cửa sổ; thứ bấm được thì không. */
-[data-title-bar] button,
-[data-title-bar] input {
+[data-title-bar] button {
    -webkit-app-region: no-drag;
 }
 
@@ -483,14 +482,7 @@
    transform: scale(-1);
 }
 
-/* Developer mode (DTD-2021): the approved mockup's tiles, on the same colours as Workspace.
-   VI: Developer mode (DTD-2021): các ô của mockup đã duyệt, dùng chung bảng màu với Workspace. */
-.dev {
-   background: var(--shell-frame);
-}
-.dev [data-title-bar] button {
-   -webkit-app-region: no-drag;
-}
+/* The approved mockup's tiles (DTD-2021). VI: Các ô của mockup đã duyệt (DTD-2021). */
 .tile {
    border-radius: 12px;
    background: var(--background);
@@ -695,11 +687,11 @@
    initial-value: 0deg;
 }
 /* What waits for the person's answer: light that goes round its edge. VI: Thứ đang chờ người dùng trả lời: ánh sáng chạy quanh viền. */
-.dev [data-ask] {
+[data-ask] {
    position: relative;
    border-color: transparent;
 }
-.dev [data-ask]::after {
+[data-ask]::after {
    content: '';
    position: absolute;
    inset: -1px;
@@ -711,7 +703,7 @@
    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
    animation: orbit 2.6s linear infinite;
 }
-.dev .tile[data-ask] {
+.tile[data-ask] {
    position: absolute;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -780,16 +772,12 @@
    background: color-mix(in srgb, var(--shell-frame) 88%, transparent);
    backdrop-filter: blur(18px);
 }
-/* How a command in a terminal ended (commands.ts): a dot in the margin beside its prompt, a faint line above it, and in
-   Workspace nothing. xterm gives the element one cell; the rest is drawn from there across the row.
-   VI: Một lệnh trong terminal kết thúc ra sao (commands.ts): chấm ở lề cạnh dấu nhắc, đường mờ phía trên, và ở Workspace thì không
-   VI: có gì. xterm cấp cho phần tử một ô chữ; phần còn lại vẽ từ đó ra cả hàng. */
+/* How a command in a terminal ended (commands.ts): a dot in the margin beside its prompt and a faint line above it.
+   xterm gives the element one cell; the rest is drawn from there across the row.
+   VI: Một lệnh trong terminal kết thúc ra sao (commands.ts): chấm ở lề cạnh dấu nhắc và đường mờ phía trên.
+   VI: xterm cấp cho phần tử một ô chữ; phần còn lại vẽ từ đó ra cả hàng. */
 .command-mark {
-   display: none;
    pointer-events: none;
-}
-.dev .command-mark {
-   display: block;
 }
 .command-mark::before {
    content: '';
@@ -838,7 +826,7 @@
    [class*='animate-'] {
       animation: none !important;
    }
-   .dev [data-ask]::after,
+   [data-ask]::after,
    .beat {
       animation: none;
    }

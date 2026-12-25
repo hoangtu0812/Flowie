@@ -1,11 +1,11 @@
-// The tiles of one worktree in Developer mode (DTD-2021), after the approved mockup: tiles placed from the split tree, seams to
+// The tiles of one worktree (DTD-2021), after the approved mockup: tiles placed from the split tree, seams to
 // drag, a tile taken by its bar and dropped elsewhere, a glowing outline that slides to the tile in front, and tiles that spring to a new place instead of jumping.
-// VI: Các ô của một worktree trong Developer mode (DTD-2021), theo mockup đã duyệt: ô đặt theo cây chia khung, đường ranh để kéo,
+// VI: Các ô của một worktree (DTD-2021), theo mockup đã duyệt: ô đặt theo cây chia khung, đường ranh để kéo,
 // VI: ô cầm bằng thanh của nó rồi thả ở chỗ khác, viền sáng trượt tới ô đang chọn, và ô bật tới chỗ mới thay vì nhảy.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Tab } from '../ai/types';
-import { focusTile, moveTile, resizeTiles, room } from './developer';
+import { focusTile, moveTile, resizeTiles, room } from './tile-actions';
 import { FindBox } from './Find';
 import { markTabRead, needsYou, useInbox } from './inbox';
 import { move } from './motion';
@@ -55,8 +55,8 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
    // Every tile is laid out in its new place at once and only its picture travels, so a terminal is resized one time.
    // VI: Mỗi ô được đặt ngay vào chỗ mới và chỉ hình của nó di chuyển, nên terminal chỉ đổi cỡ một lần.
    // The same when a column beside the tiles comes or goes: the whole board shifts, and they travel from where they stood in the
-   // window, as long as the desks above do (DevBar). VI: Khi cột bên cạnh hiện hay ẩn cũng vậy: cả bảng dời đi, và các ô trượt từ chỗ
-   // VI: cũ của chúng trong cửa sổ, lâu bằng các bàn phía trên (DevBar).
+   // window, as long as the desks above do (TopBar). VI: Khi cột bên cạnh hiện hay ẩn cũng vậy: cả bảng dời đi, và các ô trượt từ chỗ
+   // VI: cũ của chúng trong cửa sổ, lâu bằng các bàn phía trên (TopBar).
    const last = useRef({ rects, size, visible: false, left: 0, window: 0 });
    useLayoutEffect(() => {
       const before = last.current;

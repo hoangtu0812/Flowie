@@ -5,8 +5,8 @@ import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
 import { MOST_NOTES, type PageNote, type PickedPage } from '../ai/page-notes';
 import type { Tab } from '../ai/types';
 import { api } from './api';
-import { focusTile, tilesFull } from './developer';
-import { activateTab, chatFor, newChatTab, openContentTab, patchTab, preferredAgent, showFailure, showProblem, useApp } from './store';
+import { focusTile, tilesFull } from './tile-actions';
+import { chatFor, newChatTab, openContentTab, patchTab, preferredAgent, showFailure, showProblem, useApp } from './store';
 
 // `picking`: the person points at elements; `picked`: the one they are writing a note on (DTD-2044).
 // VI: `picking`: người dùng đang chỉ chọn phần tử; `picked`: phần tử họ đang viết ghi chú (DTD-2044).
@@ -80,8 +80,7 @@ export async function addNote(tab: Tab, { id, what, html, css, url, picture }: P
    let chat = chatFor(tab.worktreeId);
    if (!chat) {
       chat = newChatTab(tab.worktreeId, { agent: preferredAgent() });
-      if (useApp.getState().developer) focusTile(tab.worktreeId, tab.id);
-      else activateTab(tab.worktreeId, tab.groupId, tab.id);
+      focusTile(tab.worktreeId, tab.id);
    }
    const chatId = chat.chatId!;
    const before = useBrowser.getState().notes[chatId] ?? NO_NOTES;
@@ -97,8 +96,7 @@ export const browserTab = (worktreeId: string) => useApp.getState().tabsByWorktr
 // An agent opened a page: its tab comes without covering the chat it works in. VI: Agent mở một trang: tab của nó tới mà không che chat nó đang làm.
 function showFor(worktreeId: string) {
    if (!browserTab(worktreeId)) {
-      const { developer, tiles } = useApp.getState();
-      const front = developer && !tilesFull(worktreeId) ? tiles[worktreeId]?.active : undefined;
+      const front = tilesFull(worktreeId) ? undefined : useApp.getState().tiles[worktreeId]?.active;
       openContentTab(worktreeId, { contentType: 'browser', behind: !front });
       if (front) focusTile(worktreeId, front);
    }

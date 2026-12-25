@@ -469,7 +469,7 @@ function createPane() {
          process.platform === 'win32' && terminalHasKeys && control
       )
    );
-   // The status bar's Restart to update. VI: Nút Khởi động lại để cập nhật ở thanh trạng thái.
+   // The top bar's Restart to update. VI: Nút Khởi động lại để cập nhật ở thanh trên.
    contents.ipc.on('app:update-restart', restart);
    contents.ipc.on('app:update-when-idle', restartWhenIdle);
    contents.ipc.on('app:update-now', restartNow);
@@ -493,8 +493,8 @@ function createPane() {
       const about = `Flowie ${app.getVersion()} · Electron ${process.versions.electron} · ${process.platform} ${process.getSystemVersion()} ${process.arch}`;
       await writeFile(filePath, `${about}\n${readCrashes(app.getPath('userData'))}`);
    });
-   // Settings › General and the status bar download a version that Check mode only offered.
-   // VI: Settings › General và thanh trạng thái tải bản mà chế độ Check chỉ báo có.
+   // Settings › General and the top bar download a version that Check mode only offered.
+   // VI: Settings › General và thanh trên tải bản mà chế độ Check chỉ báo có.
    contents.ipc.on('app:update-download', downloadAvailable);
    contents.on('did-finish-load', () => {
       sendPresentation();

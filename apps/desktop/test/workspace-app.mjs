@@ -28,7 +28,7 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
    await make(repository, git);
    const path = repository.replaceAll('\\', '/');
    const worktreeId = `repo::${path}`;
-   const opened = tabs.map((tab, index) => ({ id: `tab-${index}`, groupId: 'group', worktreeId, customLabel: null, createdAt: 1, label: tab.path?.split('/').pop() ?? 'Tab', ...tab }));
+   const opened = tabs.map((tab, index) => ({ id: `tab-${index}`, worktreeId, customLabel: null, createdAt: 1, label: tab.path?.split('/').pop() ?? 'Tab', ...tab }));
    await writeFile(join(profile, 'ai-workspace.json'), JSON.stringify({
       schemaVersion: 1,
       repos: [{ id: 'repo', path, displayName: 'Checkout', badgeColor: '#3b82f6', addedAt: 1, kind: 'git' }],
@@ -36,9 +36,7 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
       session: {
          activeWorktreeId: worktreeId,
          tabsByWorktree: { [worktreeId]: opened },
-         groupsByWorktree: { [worktreeId]: [{ id: 'group', worktreeId, activeTabId: opened[0]?.id ?? null, tabOrder: opened.map(({ id }) => id) }] },
-         layoutByWorktree: { [worktreeId]: { type: 'leaf', id: 'group' } },
-         activeGroupIdByWorktree: { [worktreeId]: 'group' },
+         activeTabByWorktree: { [worktreeId]: opened[0]?.id ?? null },
       },
    }));
    await seed?.(profile, worktreeId);

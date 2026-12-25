@@ -1,8 +1,8 @@
 // The interface's state, one zustand store as in Orca (src/renderer/src/store): repos and worktrees from
-// the main process, tabs and tab groups per worktree with their split tree, agent status per pane, and
+// the main process, tabs and their tiles per worktree, agent status per pane, and
 // what the screen shows. The tab part is saved as the session and comes back after a restart.
-// VI: Trạng thái giao diện, một store zustand như Orca: repo và worktree từ tiến trình chính, tab và nhóm tab
-// VI: theo worktree cùng cây chia khung, trạng thái agent theo khung, và những gì màn hình đang hiện. Phần tab
+// VI: Trạng thái giao diện, một store zustand như Orca: repo và worktree từ tiến trình chính, tab và các
+// VI: ô theo worktree, trạng thái agent theo khung, và những gì màn hình đang hiện. Phần tab
 // VI: được lưu thành phiên và có lại sau khi mở lại app.
 import { create } from 'zustand';
 import { chatFeed, upsert, type ChatView } from './chat-feed';
@@ -21,7 +21,6 @@ import type {
    OpenedContent,
    RepoListing,
    Tab,
-   TabGroup,
    ProviderUsage,
    Settings,
    WorkspaceSession,
@@ -32,7 +31,8 @@ import type {
 import { api, RequestFailed, type Failure } from './api';
 import { settleEdits, useEdits } from './edits';
 import { forgetResults, noteStatus } from './inbox';
-import { across, dropLeaf, splitLeaf, withRatio, type Tiles } from './tiles';
+import { readSession } from './old-session';
+import { across, leaves, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -47,7 +47,7 @@ export const AGENT_NAMES = new Proxy<Record<AgentId, string>>(
 export const agentWord = (agent: AgentId) => (agent === 'claude' ? 'Claude' : AGENT_NAMES[agent]);
 
 type Side = 'left' | 'right';
-type View = 'workspace' | 'settings' | 'activity' | 'bot' | 'room' | 'automations' | 'mobile';
+type View = 'workspace' | 'settings' | 'activity' | 'automations' | 'mobile';
 
 type State = WorkspaceSession & {
    loaded: boolean;
@@ -60,9 +60,6 @@ type State = WorkspaceSession & {
    usage: ProviderUsage[];
    agentStatus: Record<string, AgentStatus>;
    view: View;
-   // What the sidebar column shows: the workspaces, or Activity as Orca opens it there.
-   // VI: Cột sidebar hiện gì: các workspace, hoặc Activity như Orca mở ở đó.
-   leftPanel: 'workspaces' | 'activity';
    // Chat, file and diff tabs closed in this window, newest last. VI: Các tab chat, file, diff đã đóng trong cửa sổ này, mới nhất ở cuối.
    closedTabs: Tab[];
    lang: 'vi' | 'en';
@@ -74,14 +71,13 @@ type State = WorkspaceSession & {
    // VI: Có ai thấy pane không: sai khi pane nằm sau trang Flowie hoặc cửa sổ bị ẩn hay thu nhỏ (workspace.ts gửi mỗi
    // VI: lần tải và mỗi lần đổi); chưa biết thì coi như không ai thấy.
    shown?: boolean;
-   // Developer mode's grid of blocks: 'tile' puts what is chosen in the tile in front, 'block' in a new one; 'file' only looks for a file.
-   // VI: Lưới các khối của Developer mode: 'tile' đưa thứ được chọn vào ô đang ở trước, 'block' vào một ô mới; 'file' chỉ tìm file.
+   // The grid of blocks: 'tile' puts what is chosen in the tile in front, 'block' in a new one; 'file' only looks for a file.
+   // VI: Lưới các khối: 'tile' đưa thứ được chọn vào ô đang ở trước, 'block' vào một ô mới; 'file' chỉ tìm file.
    // With `ask` it opens on that block's own question, such as which project. VI: Có `ask` thì mở thẳng câu hỏi của khối đó, ví dụ dự án nào.
    palette?: boolean | 'tile' | 'block' | 'file' | { ask: string };
-   // Developer mode: the same tabs as tiles (developer.ts), kept on this computer. VI: Developer mode: cùng các tab, xếp thành ô (developer.ts), lưu trên máy này.
-   developer: boolean;
    // Every desk in small, over the window (Desks.tsx). VI: Mọi bàn thu nhỏ, phủ lên cửa sổ (Desks.tsx).
    overview: boolean;
+   // Which tabs of each desk show and where (tile-actions.ts), kept on this computer. VI: Những tab đang hiện của mỗi bàn và vị trí của chúng (tile-actions.ts), lưu trên máy này.
    tiles: Record<string, Tiles>;
    // The tab whose find box is open; `asked` grows each time the shortcut is pressed. VI: Tab đang mở ô tìm; `asked` tăng mỗi lần bấm phím tắt.
    finding?: { tabId: string; asked: number };
@@ -91,14 +87,11 @@ type State = WorkspaceSession & {
    // Whether the top bar has the room for the plan usage; if not, the list has it at its foot. VI: Thanh trên có đủ chỗ cho mức dùng gói không; nếu không thì nó nằm ở chân danh sách.
    usageInBar: boolean;
    rightOpen: boolean;
-   // Developer mode's two columns. A pinned one stands beside the tiles, and `open` is how the person left it; any other is a
+   // The two columns. A pinned one stands beside the tiles, and `open` is how the person left it; any other is a
    // drawer over them. `sidebarOpen` and `rightOpen` are what shows now, also when a narrow window closed a column by itself.
-   // VI: Hai cột của Developer mode. Cột được ghim đứng cạnh các ô, và `open` là lúc rời đi người dùng để nó mở hay ẩn; cột khác là
+   // VI: Hai cột. Cột được ghim đứng cạnh các ô, và `open` là lúc rời đi người dùng để nó mở hay ẩn; cột khác là
    // VI: ngăn kéo nổi trên các ô. `sidebarOpen` và `rightOpen` là thứ đang hiện, kể cả khi cửa sổ hẹp tự đóng cột.
    columns: Record<Side, { pinned: boolean; open: boolean }>;
-   // A bot's column on its page (DTD-1793), open at any screen width since it holds what needs the owner.
-   // VI: Cột của bot trên trang bot (DTD-1793), mở ở mọi độ rộng màn hình vì nó chứa những gì cần chủ.
-   botHomeOpen: boolean;
    // The bot whose own Settings show in its column. VI: Bot đang hiện Settings riêng trong cột của nó.
    botSettings?: string;
    create: { open: boolean; repoId?: string; parentWorktreeId?: string; baseRef?: string };
@@ -113,8 +106,8 @@ type State = WorkspaceSession & {
    cleanStep?: { at: number; of: number; deleting: boolean };
    mobileOpen?: boolean;
    problem?: Failure;
-   // The Flowie update in the status bar, and the Restart or Later question.
-   // VI: Bản cập nhật Flowie ở thanh trạng thái, và câu hỏi Khởi động lại hay Để sau.
+   // The Flowie update in the top bar, and the Restart or Later question.
+   // VI: Bản cập nhật Flowie ở thanh trên, và câu hỏi Khởi động lại hay Để sau.
    update: UpdateStatus;
    askRestart?: UpdateNotice;
    // How the sidebar lists worktrees, kept on this computer. `folded` holds the folded sections ('bots',
@@ -123,19 +116,12 @@ type State = WorkspaceSession & {
    // VI: và repo id của dự án đang thu gọn, như Orca giữ nhóm thu gọn qua lần mở app.
    listing: { sort: 'default' | 'recent' | 'name'; hideMain: boolean; folded: string[] };
    chatView: ChatLook;
-   host?: string;
    // The item a bot's column opens next (`showItem`). VI: Item mà cột của bot sẽ mở tiếp (`showItem`).
    botItem?: { botId: string; number: number };
-   // The bot shown, its open chat, and the New bot dialog.
-   // VI: Bot đang hiện, chat đang mở của nó, và hộp thoại Bot mới.
-   botId?: string;
-   botChatId?: string;
+   // The New bot dialog. VI: Hộp thoại Bot mới.
    newBot?: NewBotState;
-   // The group chat shown, its open conversation, and the New group chat dialog.
-   // VI: Group chat đang hiện, cuộc trò chuyện đang mở của nó, và hộp thoại Group chat mới.
-   roomId?: string;
-   roomTalkId?: string;
-   // The bot whose running part that conversation scrolls to once it is drawn. VI: Bot mà cuộc trò chuyện đó cuộn tới phần đang chạy của nó khi đã vẽ xong.
+   // The bot whose running part a group chat's conversation scrolls to once it is drawn, and the New group chat dialog.
+   // VI: Bot mà cuộc trò chuyện của group chat cuộn tới phần đang chạy của nó khi đã vẽ xong, và hộp thoại Group chat mới.
    roomBotId?: { talkId: string; botId: string };
    newRoom?: boolean;
    // What the pane last read about each worktree's pull request. VI: Những gì pane đọc gần nhất về pull request của mỗi worktree.
@@ -199,56 +185,39 @@ export function toggleFolded(id: string) {
    setListing({ folded: folded.includes(id) ? folded.filter((one) => one !== id) : [...folded, id] });
 }
 
-const DEVELOPER_KEY = 'flowie.developer';
+// Its name is older than the tiles being the only layout; what people saved is under it. VI: Tên này có từ trước khi các ô là bố cục duy nhất; những gì người dùng đã lưu nằm ở đó.
+const LAYOUT_KEY = 'flowie.developer';
 const COLUMNS: State['columns'] = { left: { pinned: true, open: true }, right: { pinned: false, open: false } };
-// The environment of the pane's process (scripts/build-ui.mjs). VI: Biến môi trường của tiến trình pane (scripts/build-ui.mjs).
-declare const PANE_ENV: Record<string, string | undefined>;
-// Developer mode, unless the person chose Workspace. Up to 0.38.0 `developer: false` was also written for someone who never
-// left Workspace, as when a worktree was removed; only a person who had been in Developer mode has tiles saved with it, and
-// `chosen` says the same from then on. The tests of the Workspace frame start there with FLOWIE_LAYOUT.
-// VI: Developer mode, trừ khi người dùng đã chọn Workspace. Tới bản 0.38.0, `developer: false` cũng được ghi cho người chưa từng rời
-// VI: Workspace, như khi xoá một worktree; chỉ người đã từng ở Developer mode mới có ô được lưu kèm, và từ đó về sau `chosen` nói
-// VI: điều này. Test của khung Workspace bắt đầu ở đó nhờ FLOWIE_LAYOUT.
-function readDeveloper(): Pick<State, 'developer' | 'tiles' | 'columns'> {
-   const usual = typeof PANE_ENV === 'undefined' || PANE_ENV.FLOWIE_LAYOUT !== 'workspace';
+// `developer: false` was written by a version with another layout, which the person was using: tiles saved with it are from
+// before that, so their tabs are laid out anew (old-session.ts).
+// VI: `developer: false` do một bản còn bố cục khác ghi, và người dùng đang dùng bố cục đó: ô lưu kèm là từ trước nữa, nên tab của
+// VI: họ được xếp lại (old-session.ts).
+function readLayout(): Pick<State, 'tiles' | 'columns'> {
    try {
-      const saved = JSON.parse(localStorage.getItem(DEVELOPER_KEY) ?? '{}') as Partial<State> & { chosen?: boolean };
-      const tiles = Object.entries(saved.tiles ?? {}).filter(([, one]) => typeof one?.active === 'string' && one.root);
-      const chosen = saved.developer === true || (saved.developer === false && (saved.chosen === true || tiles.length > 0));
+      const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<State> & { developer?: boolean };
+      const tiles = Object.entries(saved.developer === false ? {} : (saved.tiles ?? {})).filter(([, one]) => typeof one?.active === 'string' && one.root);
       const column = (side: Side) => {
          const { pinned, open } = { ...COLUMNS[side], ...saved.columns?.[side] };
          return { pinned: pinned === true, open: open === true };
       };
-      return { developer: chosen ? saved.developer! : usual, tiles: Object.fromEntries(tiles), columns: { left: column('left'), right: column('right') } };
+      return { tiles: Object.fromEntries(tiles), columns: { left: column('left'), right: column('right') } };
    } catch {
-      return { developer: usual, tiles: {}, columns: COLUMNS };
+      return { tiles: {}, columns: COLUMNS };
    }
 }
-export function saveDeveloper({ developer, tiles, columns }: Pick<State, 'developer' | 'tiles' | 'columns'>) {
+export function saveLayout({ tiles, columns }: Pick<State, 'tiles' | 'columns'>) {
    try {
-      localStorage.setItem(DEVELOPER_KEY, JSON.stringify({ developer, tiles, columns, chosen: true }));
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, columns }));
    } catch {
       // It lasts until the app closes. VI: Giữ tới khi đóng app.
    }
 }
-
-// What is open beside the middle when a mode is first shown. On a screen under 1280px the window is too narrow for both
-// sidebars of Workspace and a usable middle, so its right one starts folded.
-// VI: Những gì mở cạnh vùng giữa khi một chế độ hiện lần đầu. Trên màn hình hẹp hơn 1280px, cửa sổ không đủ chỗ cho hai sidebar của
-// VI: Workspace và vùng giữa dùng được, nên sidebar phải của nó gập sẵn.
-export const columnsAtFirst = ({ developer, columns: { left, right } }: Pick<State, 'developer' | 'columns'>) => ({
-   sidebarOpen: !developer || (left.pinned && left.open),
-   rightOpen: developer ? right.pinned && right.open : screen.availWidth >= 1280,
-   botHomeOpen: true,
-});
-const developerAtFirst = readDeveloper();
+const keptLayout = readLayout();
 
 export const useApp = create<State>(() => ({
    activeWorktreeId: null,
    tabsByWorktree: {},
-   groupsByWorktree: {},
-   layoutByWorktree: {},
-   activeGroupIdByWorktree: {},
+   activeTabByWorktree: {},
    pendingStartupByTabId: {},
    ptyIdByTabId: {},
    loaded: false,
@@ -260,17 +229,17 @@ export const useApp = create<State>(() => ({
    agentStatus: {},
    usage: [],
    view: 'workspace',
-   leftPanel: 'workspaces',
    closedTabs: [],
    pullRequests: {},
    update: {},
    listing: readListing(),
-   ...developerAtFirst,
+   ...keptLayout,
    overview: false,
    chatView: readChatView(),
    lang: 'vi',
    dark: matchMedia('(prefers-color-scheme: dark)').matches,
-   ...columnsAtFirst(developerAtFirst),
+   sidebarOpen: keptLayout.columns.left.pinned && keptLayout.columns.left.open,
+   rightOpen: keptLayout.columns.right.pinned && keptLayout.columns.right.open,
    usageInBar: true,
    rightPanel: 'scm',
    fileSearch: { query: '', asked: 0 },
@@ -280,15 +249,14 @@ export const useApp = create<State>(() => ({
 const set = useApp.setState;
 const get = useApp.getState;
 
-// Ctrl+L and the title-bar button: on a bot's page they show or hide the bot's column, elsewhere the right sidebar.
-// VI: Ctrl+L và nút trên thanh tiêu đề: ở trang bot thì ẩn hiện cột của bot, nơi khác thì ẩn hiện sidebar phải.
-// In Developer mode the bot or group chat in front shows or hides its own. VI: Trong Developer mode, bot hay group chat đang ở trước ẩn hiện cột của chính nó.
+// Ctrl+L and the button of the top bar: the bot or group chat in front shows or hides its own column, anything else the one of
+// the desk. VI: Ctrl+L và nút trên thanh trên: bot hay group chat đang ở trước ẩn hiện cột của chính nó, còn lại là cột của bàn.
 export function toggleRight() {
-   const state = get();
-   const tab = state.developer && state.view === 'workspace' ? frontTab(state) : undefined;
+   const tab = frontTab();
    if (tab?.contentType === 'bot' || tab?.contentType === 'room') return patchTab(tab.worktreeId, tab.id, { column: !tab.column });
-   if (state.view === 'bot' || state.view === 'room') return set({ botHomeOpen: !state.botHomeOpen });
-   showColumn('right', !state.rightOpen);
+   const { view, activeWorktreeId, rightOpen } = get();
+   // A page and the shared desk have none, and must not leave one open for the next desk. VI: Trang và Bàn chung không có cột này, và không được để nó mở sẵn cho bàn kế tiếp.
+   if (view === 'workspace' && activeWorktreeId) showColumn('right', !rightOpen);
 }
 
 // Under SLIM the middle takes the whole width and every column is a drawer over it. VI: Dưới SLIM vùng giữa chiếm trọn bề rộng và mọi cột là ngăn kéo nổi trên nó.
@@ -303,27 +271,27 @@ const TILE = 320;
 // What the tiles need beside a column. It follows the widest desk, not the one in sight, so going from desk to desk never
 // makes a column come and go. VI: Bề rộng các ô cần khi đứng cạnh một cột. Tính theo bàn rộng nhất, không theo bàn đang xem, nên
 // VI: đi từ bàn này sang bàn khác không làm cột lúc hiện lúc ẩn.
-const tilesNeed = ({ developer, tiles }: Pick<State, 'developer' | 'tiles'>) => {
-   const most = developer ? Math.max(1, ...Object.values(tiles).map(({ root }) => across(root))) : 1;
+const tilesNeed = ({ tiles }: Pick<State, 'tiles'>) => {
+   const most = Math.max(1, ...Object.values(tiles).map(({ root }) => across(root)));
    return most > 1 ? Math.max(TWO, most * TILE) : MIDDLE;
 };
-type Columns = Pick<State, 'developer' | 'columns' | 'tiles'>;
-// Too little would be left for the tiles beside the list, or beside the right column too. Workspace has a rail of 44.
-// VI: Sẽ còn quá ít chỗ cho các ô khi đứng cạnh danh sách, hoặc cạnh cả cột phải. Workspace có rail rộng 44.
-export const leftCramped = (state: Columns, width = innerWidth) => width < SLIM || (state.developer && width - LIST - 10 < tilesNeed(state));
-export const leftFloats = (state: Columns, width = innerWidth) => leftCramped(state, width) || (state.developer && !state.columns.left.pinned);
+type Columns = Pick<State, 'columns' | 'tiles'>;
+// Too little would be left for the tiles beside the list, or beside the right column too.
+// VI: Sẽ còn quá ít chỗ cho các ô khi đứng cạnh danh sách, hoặc cạnh cả cột phải.
+export const leftCramped = (state: Columns, width = innerWidth) => width < SLIM || width - LIST - 10 < tilesNeed(state);
+export const leftFloats = (state: Columns, width = innerWidth) => leftCramped(state, width) || !state.columns.left.pinned;
 export const rightCramped = (state: Columns & Pick<State, 'sidebarOpen'>, width = innerWidth) =>
-   width - (state.developer ? 0 : 44) - (state.sidebarOpen && !leftFloats(state, width) ? LIST : 0) - RIGHT < tilesNeed(state);
+   width - (state.sidebarOpen && !leftFloats(state, width) ? LIST : 0) - RIGHT < tilesNeed(state);
 
 // The person opens or closes a column. A pinned one is found the same way after a restart; in a window too narrow for it this
 // says nothing about how it should be.
 // VI: Người dùng mở hay đóng một cột. Cột được ghim thì sau khi mở lại app vẫn như vậy; trong cửa sổ quá hẹp cho nó thì điều này
 // VI: không nói gì về ý muốn của họ.
 export function showColumn(side: Side, open: boolean) {
-   const { developer, columns } = get();
+   const { columns } = get();
    clearTimeout(closing);
    set(side === 'left' ? { sidebarOpen: open } : { rightOpen: open });
-   if (developer && columns[side].pinned && innerWidth >= SLIM) set({ columns: { ...columns, [side]: { pinned: true, open } } });
+   if (columns[side].pinned && innerWidth >= SLIM) set({ columns: { ...columns, [side]: { pinned: true, open } } });
 }
 export const togglePin = (side: Side) => set(({ columns }) => ({ columns: { ...columns, [side]: { pinned: !columns[side].pinned, open: true } } }));
 // A drawer has done its work once something in it is picked; a pinned list stays. `soon` leaves time for the second press of a
@@ -339,16 +307,15 @@ export function closeDrawer(soon = false) {
    else close();
 }
 
-// The desk in sight: the worktree chosen, or in Developer mode the one that belongs to no project.
-// VI: Bàn đang xem: worktree đã chọn, hoặc trong Developer mode là bàn không thuộc dự án nào.
-export const placeOf = ({ activeWorktreeId, developer }: Pick<State, 'activeWorktreeId' | 'developer'>) => activeWorktreeId ?? (developer ? DESK : null);
+// The desk in sight: the worktree chosen, otherwise the one that belongs to no project.
+// VI: Bàn đang xem: worktree đã chọn, không thì bàn không thuộc dự án nào.
+export const placeOf = ({ activeWorktreeId }: Pick<State, 'activeWorktreeId'>) => activeWorktreeId ?? DESK;
 
-function frontTab(state: State) {
+// The tab of the tile in front; none on a page such as Settings, or in an empty tile. VI: Tab của ô đang ở trước; không có khi đang ở trang như Settings, hoặc ở ô trống.
+export function frontTab() {
+   const state = get();
    const place = placeOf(state);
-   if (!place) return;
-   const groups = state.groupsByWorktree[place] ?? [];
-   const id = (groups.find((group) => group.id === state.activeGroupIdByWorktree[place]) ?? groups[0])?.activeTabId;
-   return state.tabsByWorktree[place]?.find((tab) => tab.id === id);
+   return state.view === 'workspace' ? state.tabsByWorktree[place]?.find(({ id }) => id === state.tiles[place]?.active) : undefined;
 }
 
 // Search in files, in the right column, with `query` or what was searched last. VI: Tìm trong file, ở cột phải, với `query` hoặc chữ đã tìm lần trước.
@@ -360,9 +327,8 @@ export function searchInFiles(query?: string) {
 
 // Opens the find box of the tab in front, or gives it the keys again. VI: Mở ô tìm của tab đang ở trước, hoặc đưa bàn phím về lại đó.
 export function findInTab() {
-   const state = get();
-   const tab = state.view === 'workspace' ? frontTab(state) : undefined;
-   if (tab) set({ finding: { tabId: tab.id, asked: (state.finding?.asked ?? 0) + 1 } });
+   const tab = frontTab();
+   if (tab) set(({ finding }) => ({ finding: { tabId: tab.id, asked: (finding?.asked ?? 0) + 1 } }));
 }
 
 export function showProblem(cause: unknown) {
@@ -402,7 +368,7 @@ export const checkMerged = () =>
 
 export async function load() {
    const [session] = await Promise.all([api.session.get().catch(() => undefined), refresh()]);
-   if (session) set({ ...session, ptyIdByTabId: session.ptyIdByTabId ?? {} });
+   if (session) set(readSession(session, get().tiles));
    set({ loaded: true });
    void checkMerged();
    setInterval(() => void checkMerged(), 5 * 60_000);
@@ -440,9 +406,7 @@ export async function load() {
       const keys = [
          'activeWorktreeId',
          'tabsByWorktree',
-         'groupsByWorktree',
-         'layoutByWorktree',
-         'activeGroupIdByWorktree',
+         'activeTabByWorktree',
          'pendingStartupByTabId',
          'ptyIdByTabId',
       ] as const;
@@ -529,7 +493,7 @@ export function useUsableAgents() {
 export const opensIn = (agent: AgentId) => (isCustom(agent) ? 'chat' : (agentSettings().each[agent]?.opens ?? agentSettings().opens));
 
 // Opens an agent as Settings › Agents says: a chat, or its own terminal. VI: Mở agent theo Settings › Agent: chat, hoặc terminal của chính nó.
-export async function openAgent(worktreeId: string, options: { agent: AgentId; prompt?: string; groupId?: string }, way = opensIn(options.agent)) {
+export async function openAgent(worktreeId: string, options: { agent: AgentId; prompt?: string }, way = opensIn(options.agent)) {
    if (way === 'terminal') await newTab(worktreeId, options);
    else newChatTab(worktreeId, options);
 }
@@ -544,29 +508,12 @@ export function preferredAgent(): AgentId | undefined {
    );
 }
 
-export function selectWorktree(worktreeId: string | null) {
-   // The shared desk is there in Developer mode only. VI: Bàn chung chỉ có trong Developer mode.
-   set(worktreeId === DESK ? { activeWorktreeId: null, view: 'workspace', developer: true } : { activeWorktreeId: worktreeId, view: 'workspace' });
-   if (worktreeId) ensureGroup(worktreeId);
-}
+export const selectWorktree = (worktreeId: string | null) => set({ activeWorktreeId: worktreeId === DESK ? null : worktreeId, view: 'workspace' });
 
-export function ensureGroup(worktreeId: string) {
-   const groups = get().groupsByWorktree[worktreeId];
-   if (groups?.length) return groups[0].id;
-   const group: TabGroup = { id: uid(), worktreeId, activeTabId: null, tabOrder: [] };
-   set((state) => ({
-      groupsByWorktree: { ...state.groupsByWorktree, [worktreeId]: [group] },
-      layoutByWorktree: { ...state.layoutByWorktree, [worktreeId]: { type: 'leaf', id: group.id } },
-      activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: group.id },
-   }));
-   return group.id;
-}
-
-const replaceGroup = (state: State, worktreeId: string, group: TabGroup) => ({
-   ...state.groupsByWorktree,
-   [worktreeId]: (state.groupsByWorktree[worktreeId] ?? []).map((one) =>
-      one.id === group.id ? group : one
-   ),
+// The state with one more tab, in front of its desk unless `front` says which one is. VI: Trạng thái thêm một tab, đứng trước bàn của nó trừ khi `front` nói là tab nào.
+const withTab = (state: State, tab: Tab, front: string | null = tab.id) => ({
+   tabsByWorktree: { ...state.tabsByWorktree, [tab.worktreeId]: [...(state.tabsByWorktree[tab.worktreeId] ?? []), tab] },
+   activeTabByWorktree: { ...state.activeTabByWorktree, [tab.worktreeId]: front },
 });
 
 // A terminal tab, with an agent started in it when one is asked for, as Orca's launch in a tab.
@@ -576,18 +523,15 @@ export async function newTab(
    {
       agent,
       prompt,
-      groupId,
       command: given,
       id = uid(),
       ptyId,
-   }: { agent?: AgentId; prompt?: string; groupId?: string; command?: string; id?: string; ptyId?: string } = {}
+   }: { agent?: AgentId; prompt?: string; command?: string; id?: string; ptyId?: string } = {}
 ) {
-   const group = groupId ?? get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
    // A given command, such as a chat's fork, is typed as it is. VI: Lệnh được đưa sẵn, như fork của chat, gõ nguyên văn.
    const command = given ?? (agent ? await api.agents.startupCommand(agent, prompt) : undefined);
    const tab: Tab = {
       id,
-      groupId: group,
       worktreeId,
       contentType: 'terminal',
       label: agent ? AGENT_NAMES[agent] : 'Terminal',
@@ -595,27 +539,12 @@ export async function newTab(
       launchAgent: agent,
       createdAt: Date.now(),
    };
-   set((state) => {
-      const current = state.groupsByWorktree[worktreeId]?.find(({ id }) => id === group);
-      if (!current) return {};
-      return {
-         tabsByWorktree: {
-            ...state.tabsByWorktree,
-            [worktreeId]: [...(state.tabsByWorktree[worktreeId] ?? []), tab],
-         },
-         groupsByWorktree: replaceGroup(state, worktreeId, {
-            ...current,
-            activeTabId: tab.id,
-            tabOrder: [...current.tabOrder, tab.id],
-         }),
-         activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: group },
-         // Set with the tab, so its pane joins this shell instead of starting another. VI: Đặt cùng tab, để pane nối vào shell này thay vì mở shell khác.
-         ptyIdByTabId: ptyId ? { ...state.ptyIdByTabId, [tab.id]: ptyId } : state.ptyIdByTabId,
-         pendingStartupByTabId: command
-            ? { ...state.pendingStartupByTabId, [tab.id]: { command, launchAgent: agent } }
-            : state.pendingStartupByTabId,
-      };
-   });
+   set((state) => ({
+      ...withTab(state, tab),
+      // Set with the tab, so its pane joins this shell instead of starting another. VI: Đặt cùng tab, để pane nối vào shell này thay vì mở shell khác.
+      ptyIdByTabId: ptyId ? { ...state.ptyIdByTabId, [tab.id]: ptyId } : state.ptyIdByTabId,
+      pendingStartupByTabId: command ? { ...state.pendingStartupByTabId, [tab.id]: { command, launchAgent: agent } } : state.pendingStartupByTabId,
+   }));
    return tab;
 }
 
@@ -632,13 +561,13 @@ export function addToBox(chatId: string, text: string, files?: File[]) {
    drafts.set(chatId, [drafts.get(chatId), text].filter(Boolean).join('\n\n'));
 }
 
-// Puts words in the box of the worktree's chat: the one in sight in another pane, otherwise the newest, otherwise a new one.
-// VI: Đưa chữ vào ô nhập của chat trong worktree: chat đang hiện ở khung khác, không thì chat mới nhất, không có thì mở chat mới.
+// Puts words in the box of the worktree's chat: the one in the tile in front, or in another, otherwise the newest, otherwise a new one.
+// VI: Đưa chữ vào ô nhập của chat trong worktree: chat ở ô đang ở trước, hoặc ở ô khác, không thì chat mới nhất, không có thì mở chat mới.
 export function chatFor(worktreeId: string) {
-   const { tabsByWorktree, groupsByWorktree } = get();
+   const { tabsByWorktree, tiles: { [worktreeId]: tiles } } = get();
    const chats = (tabsByWorktree[worktreeId] ?? []).filter(({ chatId }) => chatId);
-   const inSight = groupsByWorktree[worktreeId]?.map(({ activeTabId }) => activeTabId) ?? [];
-   return chats.find(({ id }) => inSight.includes(id)) ?? chats.at(-1);
+   const inSight = tiles ? leaves(tiles.root) : [];
+   return chats.find(({ id }) => id === tiles?.active) ?? chats.findLast(({ id }) => inSight.includes(id)) ?? chats.at(-1);
 }
 // Who reads what is put into that chat. VI: Ai sẽ đọc thứ được đưa vào chat đó.
 export const receiver = (worktreeId: string) => agentWord(chatFor(worktreeId)?.launchAgent ?? preferredAgent() ?? 'claude');
@@ -649,7 +578,7 @@ export function quoteInChat(worktreeId: string, text: string, files?: File[]) {
       if (files) draftFiles.set(chatId!, files);
       return;
    }
-   activateTab(worktreeId, chat.groupId, chat.id);
+   activateTab(worktreeId, chat.id);
    addToBox(chat.chatId!, text, files);
 }
 
@@ -662,16 +591,13 @@ export function newChatTab(
    {
       agent = 'claude',
       prompt,
-      groupId,
       chatId = crypto.randomUUID(),
       label,
       draft,
-   }: { agent?: AgentId; prompt?: string; groupId?: string; chatId?: string; label?: string; draft?: string } = {}
+   }: { agent?: AgentId; prompt?: string; chatId?: string; label?: string; draft?: string } = {}
 ) {
-   const group = groupId ?? get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
    const tab: Tab = {
       id: uid(),
-      groupId: group,
       worktreeId,
       contentType: 'agent-session',
       label: AGENT_NAMES[agent],
@@ -681,28 +607,10 @@ export function newChatTab(
       createdAt: Date.now(),
    };
    if (draft) drafts.set(chatId, draft);
-   set((state) => {
-      const current = state.groupsByWorktree[worktreeId]?.find(({ id }) => id === group);
-      if (!current) return {};
-      return {
-         tabsByWorktree: {
-            ...state.tabsByWorktree,
-            [worktreeId]: [...(state.tabsByWorktree[worktreeId] ?? []), tab],
-         },
-         groupsByWorktree: replaceGroup(state, worktreeId, {
-            ...current,
-            activeTabId: tab.id,
-            tabOrder: [...current.tabOrder, tab.id],
-         }),
-         activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: group },
-         pendingStartupByTabId: prompt?.trim()
-            ? {
-                 ...state.pendingStartupByTabId,
-                 [tab.id]: { command: prompt, launchAgent: agent },
-              }
-            : state.pendingStartupByTabId,
-      };
-   });
+   set((state) => ({
+      ...withTab(state, tab),
+      pendingStartupByTabId: prompt?.trim() ? { ...state.pendingStartupByTabId, [tab.id]: { command: prompt, launchAgent: agent } } : state.pendingStartupByTabId,
+   }));
    return tab;
 }
 
@@ -715,22 +623,12 @@ export function clearPendingStartup(tabId: string) {
 
 const MOST_CLOSED = 20;
 
-export function activateTab(worktreeId: string, groupId: string, tabId: string) {
-   set((state) => {
-      const group = state.groupsByWorktree[worktreeId]?.find(({ id }) => id === groupId);
-      if (!group) return {};
-      return {
-         groupsByWorktree: replaceGroup(state, worktreeId, { ...group, activeTabId: tabId }),
-         activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: groupId },
-      };
-   });
-}
-
-// The tab before it comes to the front. VI: Tab đứng trước nó lên phía trước.
-const withoutTab = (group: TabGroup, id: string): TabGroup => {
-   const tabOrder = group.tabOrder.filter((one) => one !== id);
-   return { ...group, tabOrder, activeTabId: group.activeTabId === id ? (tabOrder[Math.max(0, group.tabOrder.indexOf(id) - 1)] ?? null) : group.activeTabId };
-};
+// Brings a tab to the front of its desk; the tiles follow (tile-actions.ts). VI: Đưa một tab lên trước ở bàn của nó; các ô thay đổi theo (tile-actions.ts).
+// Null is for a bot's page, which then shows its chat again. VI: Null là cho trang của bot, khi đó nó hiện lại chat.
+export const activateTab = (worktreeId: string, tabId: string | null) =>
+   set((state) =>
+      tabId === null || state.tabsByWorktree[worktreeId]?.some(({ id }) => id === tabId) ? { activeTabByWorktree: { ...state.activeTabByWorktree, [worktreeId]: tabId } } : {}
+   );
 
 // `byPerson` is false when the app closes a tab itself, which "Reopen closed tab" then leaves out.
 // VI: `byPerson` là false khi chính app đóng tab; "Mở lại tab vừa đóng" khi đó bỏ qua tab này.
@@ -756,22 +654,21 @@ export function closeTab(tab: Tab, byPerson = true) {
       }, true);
    }
    set((state) => {
-      const group = state.groupsByWorktree[tab.worktreeId]?.find(({ id }) => id === tab.groupId);
+      const tabs = state.tabsByWorktree[tab.worktreeId] ?? [];
+      const left = tabs.filter(({ id }) => id !== tab.id);
+      // The tiles say what comes to the front of a desk; a bot's page goes to the terminal before. VI: Các ô quyết định thứ lên trước ở một bàn; trang của bot chuyển sang terminal đứng trước.
+      const next = tab.worktreeId.startsWith('bot::') ? left[Math.max(0, tabs.findIndex(({ id }) => id === tab.id) - 1)]?.id : undefined;
       const { [tab.id]: _pty, ...ptyIdByTabId } = state.ptyIdByTabId;
       const { [tab.id]: _pending, ...pendingStartupByTabId } = state.pendingStartupByTabId;
       const agentStatus = Object.fromEntries(
          Object.entries(state.agentStatus).filter(([, entry]) => entry.tabId !== tab.id)
       );
       return {
-         tabsByWorktree: {
-            ...state.tabsByWorktree,
-            [tab.worktreeId]: (state.tabsByWorktree[tab.worktreeId] ?? []).filter(
-               ({ id }) => id !== tab.id
-            ),
-         },
-         groupsByWorktree: group
-            ? replaceGroup(state, tab.worktreeId, withoutTab(group, tab.id))
-            : state.groupsByWorktree,
+         tabsByWorktree: { ...state.tabsByWorktree, [tab.worktreeId]: left },
+         activeTabByWorktree:
+            state.activeTabByWorktree[tab.worktreeId] === tab.id
+               ? { ...state.activeTabByWorktree, [tab.worktreeId]: next ?? null }
+               : state.activeTabByWorktree,
          ptyIdByTabId,
          pendingStartupByTabId,
          agentStatus,
@@ -779,11 +676,10 @@ export function closeTab(tab: Tab, byPerson = true) {
    });
 }
 
-// The newest closed tab comes back, in its own group when that is still there: a chat with its conversation, a file or diff
-// as it is now. VI: Tab đóng gần nhất mở lại, trong nhóm cũ nếu nhóm còn: chat kèm cuộc trò chuyện, file hoặc diff theo nội
-// VI: dung hiện tại.
+// The newest closed tab comes back: a chat with its conversation, a file or diff as it is now.
+// VI: Tab đóng gần nhất mở lại: chat kèm cuộc trò chuyện, file hoặc diff theo nội dung hiện tại.
 export function reopenTab() {
-   const tab = get().closedTabs.findLast(({ worktreeId }) => (worktreeId === DESK ? get().developer : worktreeById(worktreeId)));
+   const tab = get().closedTabs.findLast(({ worktreeId }) => worktreeId === DESK || worktreeById(worktreeId));
    if (!tab) return;
    const { worktreeId } = tab;
    set(({ closedTabs }) => ({ closedTabs: closedTabs.filter((one) => one !== tab) }));
@@ -792,84 +688,17 @@ export function reopenTab() {
    const open = (get().tabsByWorktree[worktreeId] ?? []).find(
       (one) => one.chatId === tab.chatId && sameContent(one, tab)
    );
-   if (open) return activateTab(worktreeId, open.groupId, open.id);
-   const groups = get().groupsByWorktree[worktreeId] ?? [];
-   const group = groups.find(({ id }) => id === tab.groupId) ?? groups.find(({ id }) => id === get().activeGroupIdByWorktree[worktreeId]) ?? groups[0]!;
-   set((state) => ({
-      tabsByWorktree: { ...state.tabsByWorktree, [worktreeId]: [...(state.tabsByWorktree[worktreeId] ?? []), { ...tab, groupId: group.id }] },
-      groupsByWorktree: replaceGroup(state, worktreeId, { ...group, tabOrder: [...group.tabOrder, tab.id] }),
-   }));
-   activateTab(worktreeId, group.id, tab.id);
+   if (open) return activateTab(worktreeId, open.id);
+   set((state) => withTab(state, tab));
 }
 
 // The tab goes on in another worktree, in front there; nothing in it starts again. VI: Tab chạy tiếp ở worktree khác, đứng trước ở đó; không gì trong nó khởi động lại.
 export function moveTab(tab: Tab, worktreeId: string) {
-   const groupId = get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
-   set((state) => ({
-      tabsByWorktree: {
-         ...state.tabsByWorktree,
-         [tab.worktreeId]: (state.tabsByWorktree[tab.worktreeId] ?? []).filter(({ id }) => id !== tab.id),
-         [worktreeId]: [...(state.tabsByWorktree[worktreeId] ?? []), { ...tab, worktreeId, groupId }],
-      },
-      groupsByWorktree: {
-         ...state.groupsByWorktree,
-         [tab.worktreeId]: (state.groupsByWorktree[tab.worktreeId] ?? []).map((group) => (group.id === tab.groupId ? withoutTab(group, tab.id) : group)),
-         [worktreeId]: (state.groupsByWorktree[worktreeId] ?? []).map((group) => (group.id === groupId ? { ...group, activeTabId: tab.id, tabOrder: [...group.tabOrder, tab.id] } : group)),
-      },
-   }));
+   set((state) => {
+      const tabsByWorktree = { ...state.tabsByWorktree, [tab.worktreeId]: (state.tabsByWorktree[tab.worktreeId] ?? []).filter(({ id }) => id !== tab.id) };
+      return withTab({ ...state, tabsByWorktree, activeTabByWorktree: { ...state.activeTabByWorktree, [tab.worktreeId]: null } }, { ...tab, worktreeId });
+   });
    selectWorktree(worktreeId);
-}
-
-// Splitting puts a new, empty group beside the one split, as Orca's pane split.
-// VI: Chia khung đặt một nhóm mới, trống, cạnh nhóm được chia, như cách Orca chia khung.
-export function splitGroup(
-   worktreeId: string,
-   groupId: string,
-   direction: 'horizontal' | 'vertical'
-) {
-   const group: TabGroup = { id: uid(), worktreeId, activeTabId: null, tabOrder: [] };
-   set((state) => ({
-      groupsByWorktree: {
-         ...state.groupsByWorktree,
-         [worktreeId]: [...(state.groupsByWorktree[worktreeId] ?? []), group],
-      },
-      layoutByWorktree: {
-         ...state.layoutByWorktree,
-         [worktreeId]: splitLeaf(state.layoutByWorktree[worktreeId] ?? { type: 'leaf', id: groupId }, groupId, direction, group.id),
-      },
-      activeGroupIdByWorktree: { ...state.activeGroupIdByWorktree, [worktreeId]: group.id },
-   }));
-}
-
-// A group goes with its tabs; the last group of a worktree stays. VI: Nhóm đóng cùng các tab; nhóm cuối giữ lại.
-export async function closeGroup(worktreeId: string, groupId: string) {
-   if (!(await settleEdits(get().tabsByWorktree[worktreeId]?.filter((one) => one.groupId === groupId).map(({ id }) => id) ?? []))) return;
-   const state = get();
-   const groups = state.groupsByWorktree[worktreeId] ?? [];
-   if (groups.length < 2) return;
-   for (const tab of (state.tabsByWorktree[worktreeId] ?? []).filter(
-      (one) => one.groupId === groupId
-   )) {
-      closeTab(tab);
-   }
-   const rest = groups.filter(({ id }) => id !== groupId);
-   set((now) => ({
-      groupsByWorktree: { ...now.groupsByWorktree, [worktreeId]: rest },
-      layoutByWorktree: {
-         ...now.layoutByWorktree,
-         [worktreeId]: dropLeaf(now.layoutByWorktree[worktreeId]!, groupId) ?? { type: 'leaf', id: rest[0].id },
-      },
-      activeGroupIdByWorktree: { ...now.activeGroupIdByWorktree, [worktreeId]: rest[0].id },
-   }));
-}
-
-export function setRatio(worktreeId: string, path: string, ratio: number) {
-   set((state) => ({
-      layoutByWorktree: {
-         ...state.layoutByWorktree,
-         [worktreeId]: withRatio(state.layoutByWorktree[worktreeId]!, path, ratio),
-      },
-   }));
 }
 
 export function setPtyId(tabId: string, ptyId: string) {
@@ -901,9 +730,7 @@ export function forgetWorktree(worktreeId: string) {
       };
       return {
          tabsByWorktree: without(state.tabsByWorktree),
-         groupsByWorktree: without(state.groupsByWorktree),
-         layoutByWorktree: without(state.layoutByWorktree),
-         activeGroupIdByWorktree: without(state.activeGroupIdByWorktree),
+         activeTabByWorktree: without(state.activeTabByWorktree),
          tiles: without(state.tiles),
          activeWorktreeId: state.activeWorktreeId === worktreeId ? null : state.activeWorktreeId,
       };
@@ -938,8 +765,8 @@ export const isGit = (worktreeId: string) => {
    return get().listings.some(({ repo }) => repo.id === repoId && repo.kind === 'git');
 };
 
-// A diff or file opens in the active group, reusing the tab already showing it, as Orca's editor tabs.
-// VI: Diff hoặc file mở ở nhóm đang dùng, dùng lại tab đang hiện nó, như tab editor của Orca.
+// Opens a tab for something, reusing the one already showing it, as Orca's editor tabs.
+// VI: Mở tab cho một nội dung, dùng lại tab đang hiện nó, như tab editor của Orca.
 export function openContentTab(
    worktreeId: string,
    { contentType, path, staged, commit, from, line, column, label, behind }: {
@@ -948,7 +775,6 @@ export function openContentTab(
       behind?: boolean;
    }
 ) {
-   const groupId = get().activeGroupIdByWorktree[worktreeId] ?? ensureGroup(worktreeId);
    const known = (get().tabsByWorktree[worktreeId] ?? []).find(
       (tab) => sameContent(tab, { contentType, path, staged, commit })
    );
@@ -956,11 +782,10 @@ export function openContentTab(
    if (known) {
       if (location) patchTab(worktreeId, known.id, { location });
       if (contentType === 'git' && commit) patchTab(worktreeId, known.id, { commit });
-      return activateTab(worktreeId, known.groupId, known.id);
+      return activateTab(worktreeId, known.id);
    }
    const tab: Tab = {
       id: uid(),
-      groupId,
       worktreeId,
       contentType,
       label: label ?? (path ? path.split('/').pop()! : NAMES[contentType]),
@@ -972,21 +797,7 @@ export function openContentTab(
       location,
       createdAt: Date.now(),
    };
-   set((state) => {
-      const group = state.groupsByWorktree[worktreeId]?.find(({ id }) => id === groupId);
-      if (!group) return {};
-      return {
-         tabsByWorktree: {
-            ...state.tabsByWorktree,
-            [worktreeId]: [...(state.tabsByWorktree[worktreeId] ?? []), tab],
-         },
-         groupsByWorktree: replaceGroup(state, worktreeId, {
-            ...group,
-            activeTabId: behind && group.activeTabId ? group.activeTabId : tab.id,
-            tabOrder: [...group.tabOrder, tab.id],
-         }),
-      };
-   });
+   set((state) => withTab(state, tab, (behind && state.activeTabByWorktree[worktreeId]) || tab.id));
 }
 
 // Open chats as the main process reports them: their state and their records in order.
@@ -1113,7 +924,7 @@ export async function showWorkerChat(chat: { worktreeId: string; chatId: string;
    if (!find()) newChatTab(chat.worktreeId, { agent: chat.agent, chatId: chat.chatId, label: chat.name });
    const tab = find();
    selectWorktree(chat.worktreeId);
-   if (tab) activateTab(tab.worktreeId, tab.groupId, tab.id);
+   if (tab) activateTab(tab.worktreeId, tab.id);
 }
 
 // A terminal started for a paired phone: the shell already runs, so the window only adds its tab. VI: Terminal mở cho
@@ -1131,39 +942,31 @@ export function closeWorkerTab(chatId?: string, tabId?: string) {
    if (tab) closeTab(tab, false);
 }
 
-// Reads a worktree's pull request again and keeps it for the panels and the sidebar card.
-// VI: Đọc lại pull request của worktree và giữ cho các panel và thẻ ở sidebar.
+// Reads a worktree's pull request again and keeps it for the panels and the list.
+// VI: Đọc lại pull request của worktree và giữ cho các panel và danh sách.
 export async function loadPullRequest(worktreeId: string) {
    const view = await api.git.pullRequest(worktreeId);
    set((state) => ({ pullRequests: { ...state.pullRequests, [worktreeId]: view } }));
    return view;
 }
 
-// "Continue in chat", after Orca's resume-in-chat button: the terminal's agent stops, and a chat tab in
-// the same group resumes its session in place of the terminal tab.
-// VI: "Continue in chat", theo nút resume-in-chat của Orca: agent trong terminal dừng, và một tab chat trong cùng
-// VI: nhóm resume phiên đó thay cho tab terminal.
+// "Continue in chat", after Orca's resume-in-chat button: the terminal's agent stops, and a chat tab
+// resumes its session in place of the terminal tab.
+// VI: "Continue in chat", theo nút resume-in-chat của Orca: agent trong terminal dừng, và một tab chat
+// VI: resume phiên đó thay cho tab terminal.
 export async function continueInChat(tab: Tab) {
    const ptyId = get().ptyIdByTabId[tab.id];
    if (!ptyId) return;
    const chatId = crypto.randomUUID();
    const { agent } = await api.pty.adopt(ptyId, chatId);
-   newChatTab(tab.worktreeId, { agent, chatId, groupId: tab.groupId, label: tab.customLabel || undefined });
+   newChatTab(tab.worktreeId, { agent, chatId, label: tab.customLabel || undefined });
    closeTab(tab);
 }
 
-// Settings takes the sidebar's place, so anything that shows the sidebar leaves Settings first: Activity, which opens
-// in the sidebar column as in Orca, and the sidebar toggle (Ctrl+B), which inside Settings shows the sidebar instead of
-// flipping it out of sight.
-// VI: Settings chiếm chỗ của sidebar, nên thao tác nào hiện sidebar cũng rời Settings trước: Activity, mở ở cột sidebar
-// VI: như Orca, và nút bật/tắt sidebar (Ctrl+B), khi ở Settings thì hiện sidebar thay vì đổi trạng thái mà không thấy.
-const outOfSettings = (view: View): View => (view === 'settings' ? 'workspace' : view);
+export const openActivity = () => set({ view: 'activity' });
 
-export function openActivity() {
-   // Developer mode has no sidebar column, so Activity takes the page. VI: Developer mode không có cột sidebar, nên Activity chiếm cả trang.
-   set((state) => (state.developer ? { view: 'activity' } : { leftPanel: 'activity', sidebarOpen: true, view: outOfSettings(state.view) }));
-}
-
+// Settings takes the list's place, so asking for the list leaves Settings instead of flipping it out of sight.
+// VI: Settings chiếm chỗ của danh sách, nên gọi danh sách thì rời Settings thay vì đổi trạng thái mà không thấy.
 export function toggleSidebar() {
    const { view, sidebarOpen } = get();
    if (view === 'settings') set({ view: 'workspace' });

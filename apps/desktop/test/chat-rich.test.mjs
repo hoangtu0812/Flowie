@@ -48,8 +48,7 @@ before(async () => {
    await writeFile(join(repository, 'shape.ts'), [...SHAPE.slice(0, 1), '   const in comment', ...SHAPE.slice(2, 3), "const name = 'square';", ''].join('\n'));
    const path = repository.replaceAll('\\', '/');
    const worktreeId = 'repo::' + path;
-   const groupId = 'group';
-   const tab = { groupId, worktreeId, customLabel: null, createdAt: 1 };
+   const tab = { worktreeId, customLabel: null, createdAt: 1 };
    const tabs = [
       { ...tab, id: 'chat-tab', chatId, contentType: 'agent-session', launchAgent: 'claude', label: 'Chat' },
       { ...tab, id: 'file-tab', contentType: 'file', path: 'sum.ts', label: 'sum.ts' },
@@ -63,9 +62,7 @@ before(async () => {
       session: {
          activeWorktreeId: worktreeId,
          tabsByWorktree: { [worktreeId]: tabs },
-         groupsByWorktree: { [worktreeId]: [{ id: groupId, worktreeId, activeTabId: 'chat-tab', tabOrder: tabs.map(({ id }) => id) }] },
-         layoutByWorktree: { [worktreeId]: { type: 'leaf', id: groupId } },
-         activeGroupIdByWorktree: { [worktreeId]: groupId },
+         activeTabByWorktree: { [worktreeId]: 'chat-tab' },
       },
    }));
    await writeFile(join(profile, 'ai-chats', chatId + '.json'), JSON.stringify({

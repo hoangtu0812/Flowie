@@ -94,7 +94,6 @@ export function MobilePage() {
 // VI: Một chiếc điện thoại vẽ trong trang, hiện các worktree của máy này như app Flowie sẽ hiện.
 function Phone() {
    const say = useSay();
-   const host = useApp((state) => state.host);
    const listings = useApp((state) => state.listings);
    const statuses = useApp((state) => state.agentStatus);
    const tabs = useApp((state) => state.tabsByWorktree);
@@ -124,7 +123,7 @@ function Phone() {
                            <span className="flex min-w-0 flex-1 flex-col">
                               <span className="truncate font-medium">{worktree.displayName || worktree.name}</span>
                               <span className={cn('truncate text-[11px]', needsYou(top!) ? 'text-red-400' : 'text-white/55')}>
-                                 {needsYou(top!) ? 'Waiting for input' : top!.state === 'working' ? 'Working' : 'Idle'} · {host || 'This computer'}
+                                 {needsYou(top!) ? 'Waiting for input' : top!.state === 'working' ? 'Working' : 'Idle'} · {say({ vi: 'Máy này', en: 'This computer' })}
                               </span>
                            </span>
                            {top!.agent && <AgentLogo agent={top!.agent} />}
@@ -142,7 +141,7 @@ function Phone() {
                   <div className="flex items-center gap-2 px-3 py-2">
                      <span className="size-2 rounded-full bg-emerald-400" />
                      <span className="flex flex-1 flex-col">
-                        <span className="font-medium">{host || 'This computer'}</span>
+                        <span className="font-medium">{say({ vi: 'Máy này', en: 'This computer' })}</span>
                         <span className="text-[11px] text-white/55">{count} worktrees</span>
                      </span>
                      <ChevronRight className="size-3.5 text-white/40" />

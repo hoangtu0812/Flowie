@@ -59,9 +59,6 @@ before(async () => {
       session: {
          activeWorktreeId: 'repo::' + path,
          tabsByWorktree: { ['repo::' + path]: [] },
-         groupsByWorktree: { ['repo::' + path]: [{ id: 'group', worktreeId: 'repo::' + path, tabOrder: [], recentTabIds: [], activeTabId: null }] },
-         layoutByWorktree: { ['repo::' + path]: { type: 'leaf', id: 'group' } },
-         activeGroupIdByWorktree: { ['repo::' + path]: 'group' },
       },
    }));
    await launch();

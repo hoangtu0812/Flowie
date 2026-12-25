@@ -136,7 +136,7 @@ test('a tile is split, given something to show, zoomed, resized and closed', asy
 
    await pane.getByRole('button', { name: 'Zoom the tile in front' }).click();
    await count(1);
-   await pane.locator('[data-dev-bar]').getByRole('button', { name: 'Leave zoom' }).click();
+   await pane.locator('[data-title-bar]').getByRole('button', { name: 'Leave zoom' }).click();
    await count(4);
 
    await settled();
@@ -266,7 +266,7 @@ test('each tile looks and works as in the approved mockup, opened by its own key
    await file.locator('nav [aria-current]').getByText('M', { exact: true }).waitFor();
    await settled();
    await work.shot('dev-file');
-   await pane.locator('[data-dev-bar]').getByRole('button', { name: 'Leave zoom' }).click();
+   await pane.locator('[data-title-bar]').getByRole('button', { name: 'Leave zoom' }).click();
    for (const kind of ['file', 'checks', 'git']) await close(kind);
 });
 
@@ -308,7 +308,7 @@ test('six busy tiles stay smooth, and with reduced motion nothing moves', async 
    await count(1);
    // One that began before may still end; one that goes on for ever fails here. VI: Hiệu ứng bắt đầu từ trước có thể còn chạy nốt; hiệu ứng chạy mãi thì hỏng ở đây.
    await until('nothing moving', async () => (await pane.evaluate(() => document.getAnimations().length)) === 0);
-   await pane.locator('[data-dev-bar]').getByRole('button', { name: 'Leave zoom' }).click();
+   await pane.locator('[data-title-bar]').getByRole('button', { name: 'Leave zoom' }).click();
    await count(6);
    await pane.emulateMedia({ reducedMotion: null });
 });

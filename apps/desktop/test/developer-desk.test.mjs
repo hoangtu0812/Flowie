@@ -59,7 +59,7 @@ before(async () => {
          const file = join(profile, 'ai-workspace.json');
          const saved = JSON.parse(await readFile(file, 'utf8'));
          // A project is known, but nothing is chosen or open. VI: Đã có một dự án, nhưng chưa chọn hay mở gì.
-         saved.session = { activeWorktreeId: null, tabsByWorktree: {}, groupsByWorktree: {}, layoutByWorktree: {}, activeGroupIdByWorktree: {} };
+         saved.session = { activeWorktreeId: null, tabsByWorktree: {}, activeTabByWorktree: {} };
          await writeFile(file, JSON.stringify(saved));
          assert.ok(worktreeId);
          const bots = [];
@@ -146,7 +146,7 @@ test('a bot and a group chat are tiles: beside each other, zoomed, dragged, with
 
    await pane.getByRole('button', { name: 'Zoom the tile in front' }).click();
    await count(1);
-   await pane.locator('[data-dev-bar]').getByRole('button', { name: 'Leave zoom' }).click();
+   await pane.locator('[data-title-bar]').getByRole('button', { name: 'Leave zoom' }).click();
    await count(2);
    await settled();
 

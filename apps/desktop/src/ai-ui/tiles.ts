@@ -1,14 +1,13 @@
-// How Developer mode lays out a worktree's tabs (DTD-2021): a split tree whose leaves are the ids of the tabs shown, or
+// How a worktree's tabs are laid out (DTD-2021): a split tree whose leaves are the ids of the tabs shown, or
 // `empty:…` for a tile with nothing in it yet. Only arithmetic is here, so it is tested without the app.
-// VI: Developer mode xếp các tab của một worktree thế nào (DTD-2021): cây chia khung có lá là id của tab đang hiện, hoặc
+// VI: Các tab của một worktree được xếp thế nào (DTD-2021): cây chia khung có lá là id của tab đang hiện, hoặc
 // VI: `empty:…` cho ô chưa có gì. Ở đây chỉ có phép tính, nên test được mà không cần mở app.
-import type { LayoutNode } from '../ai/types';
-
+export type LayoutNode =
+   | { type: 'leaf'; id: string }
+   | { type: 'split'; direction: Direction; first: LayoutNode; second: LayoutNode; ratio?: number };
 export type Direction = 'horizontal' | 'vertical';
 export type Rect = { left: number; top: number; width: number; height: number };
-// `away` is a tab the person put on the shelf while it was in front, so coming back to the desk does not bring it out.
-// VI: `away` là tab mà người dùng cất vào khay khi nó đang ở trước, để quay lại bàn thì nó không tự ra.
-export type Tiles = { root: LayoutNode; active: string; zoom?: boolean; away?: string };
+export type Tiles = { root: LayoutNode; active: string; zoom?: boolean };
 export const MOST_TILES = 6;
 export const GAP = 8;
 

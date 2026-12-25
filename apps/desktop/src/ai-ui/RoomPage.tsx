@@ -2,7 +2,7 @@
 // and a stop for the whole chain, the message box, and the room's column on the right (Ctrl+L).
 // VI: Trang của group chat (DTD-1874): các cuộc trò chuyện là tab, mỗi bài của owner kèm những gì các bot trả lời bên dưới và nút
 // VI: dừng cả chuỗi, ô nhập tin, và cột của phòng bên phải (Ctrl+L).
-// With a `tab` it is a tile of Developer mode (DTD-2052), as a bot's page. VI: Có `tab` thì nó là một ô của Developer mode (DTD-2052), như trang của bot.
+// It is a tile (DTD-2052), as a bot's page. VI: Nó là một ô (DTD-2052), như trang của bot.
 import { ArrowRight, ArrowUp, AtSign, ChevronDown, ChevronRight, History, MessagesSquare, MoreHorizontal, Paperclip, Plus, Square, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { MOST_HOPS, type BotView, type RoomPost, type RoomView, type RoomWoke } from '../ai/bot-types';
@@ -11,7 +11,7 @@ import type { Worker } from '../ai/orchestration';
 import { turnOf, workOf } from '../ai/turn';
 import type { ChatRecord, Tab } from '../ai/types';
 import { api } from './api';
-import { leavePage, refreshBots, showBot, showRoom, useBots, usePage } from './bot-store';
+import { leavePage, refreshBots, showBot, showRoom, useBots } from './bot-store';
 import { PageFrame } from './BotPage';
 import { BotTile } from './BotTile';
 import { took } from './chat/activity';
@@ -21,17 +21,17 @@ import { TurnView, Work } from './chat/ChatPane';
 import { modesOf } from './chat/Composer';
 import { Markdown } from './chat/Markdown';
 import { AnswerChoices, answersLabel, membersOf, roomLine, RoomTiles, TalkTitle, type TalkView } from './RoomParts';
-import { AGENT_NAMES, drafts, openChat, showProblem, showWorkerChat, useApp, useChats, useSay } from './store';
+import { AGENT_NAMES, drafts, openChat, patchTab, showProblem, showWorkerChat, useApp, useChats, useSay } from './store';
 import { Button, cn, Dialog, IconButton, MenuItem, MenuLabel, Popover, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 
 // The page width under which the column floats over the conversation, as on a bot's page. VI: Độ rộng trang mà dưới mức này cột nổi trên cuộc trò chuyện, như trang của bot.
 const FLOAT_BELOW = 560;
 
-export function RoomPage({ tab, visible = true }: { tab?: Tab; visible?: boolean }) {
+export function RoomPage({ tab, visible }: { tab: Tab; visible: boolean }) {
    const say = useSay();
-   const { id: roomId, shown: chosen, column: columnOpen, show } = usePage('room', tab);
+   const show = (shown: string) => patchTab(tab.worktreeId, tab.id, { shown });
    const all = useBots((state) => state.all);
-   const room = useBots((state) => state.rooms.find(({ id }) => id === roomId));
+   const room = useBots((state) => state.rooms.find(({ id }) => id === tab.path));
    const loaded = useBots((state) => state.loaded);
    const [floating, setFloating] = useState(false);
    // The history list: closed, or open towards the side that has room for it. VI: Danh sách lịch sử: đóng, hoặc mở về phía còn đủ chỗ.
@@ -54,7 +54,7 @@ export function RoomPage({ tab, visible = true }: { tab?: Tab; visible?: boolean
       );
    }
    const open = room.talks.filter(({ ended }) => !ended);
-   const talk = open.find(({ id }) => id === chosen) ?? [...open].sort((one, other) => other.at - one.at)[0];
+   const talk = open.find(({ id }) => id === tab.shown) ?? [...open].sort((one, other) => other.at - one.at)[0];
    const newTalk = () =>
       void api.rooms.newTalk(room.id).then(({ id }) => {
          refreshBots();
@@ -128,7 +128,7 @@ export function RoomPage({ tab, visible = true }: { tab?: Tab; visible?: boolean
                </div>
             )}
          </div>
-         {columnOpen && <Column key={room.id} room={room} floating={floating} />}
+         {tab.column && <Column key={room.id} room={room} floating={floating} />}
       </div>
       </PageFrame>
    );

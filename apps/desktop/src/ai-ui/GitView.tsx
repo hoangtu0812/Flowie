@@ -1,7 +1,7 @@
 // The Git tab (DTD-2012): the commits of the repository as a graph with its branches and tags, what a commit changed, and
-// fetching, pulling and pushing the branch. Drawn after the approved Developer-mode mockup.
+// fetching, pulling and pushing the branch. Drawn after the approved mockup.
 // VI: Tab Git (DTD-2012): các commit của repository thành sơ đồ kèm nhánh và tag, nội dung một commit thay đổi, cùng fetch,
-// VI: pull và push nhánh. Vẽ theo mockup Developer mode đã duyệt.
+// VI: pull và push nhánh. Vẽ theo mockup đã duyệt.
 import { Check, Copy, Download, GitBranch, GitFork, Globe, RefreshCw, Search, Tag, Upload, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Commit, CommitDetails, SourceStatus, Tab } from '../ai/types';

@@ -179,7 +179,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
                </div>
                <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-muted-foreground">
                   {owner && (
-                     <button type="button" className="mr-auto hover:text-foreground" onClick={() => (selectWorktree(owner.worktreeId), activateTab(owner.worktreeId, owner.groupId, owner.id))}>
+                     <button type="button" className="mr-auto hover:text-foreground" onClick={() => (selectWorktree(owner.worktreeId), activateTab(owner.worktreeId, owner.id))}>
                         {say({ vi: 'Tới tab', en: 'Go to tab' })}
                      </button>
                   )}

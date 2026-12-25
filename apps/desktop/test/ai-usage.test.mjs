@@ -259,7 +259,7 @@ test('in a short window the usage panel stays on screen and scrolls to every age
 // VI: Thanh trên chỉ đủ một dòng: agent dùng nhiều nhất và số còn lại. Dưới 760 thì không đủ chỗ, nên danh sách hiện mọi agent.
 test('the bar shows the most used agent and how many more; in a narrow window the list shows them all', async () => {
    const size = (width) => app.evaluate(({ BaseWindow }, width) => BaseWindow.getAllWindows().forEach((window) => (window.setMinimumSize(300, 300), window.setSize(width, 640))), width);
-   const bar = pane.locator('[data-dev-bar]');
+   const bar = pane.locator('[data-title-bar]');
    const fits = () => pane.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
    const shot = async (name) => process.env.FLOWIE_SHOTS && pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, `usage-${name}.png`) });
    for (const width of [1280, 800]) {

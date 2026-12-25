@@ -1,12 +1,12 @@
-// What a tab looks like as a tile of Developer mode (DTD-2021): its icon and title, and the bar at its top, which in
-// Workspace is only the pane's own toolbar.
-// VI: Một tab trông thế nào khi là ô của Developer mode (DTD-2021): icon và tiêu đề, và thanh trên cùng, thứ mà ở Workspace chỉ
-// VI: là thanh công cụ của chính pane.
+// What a tab looks like as a tile (DTD-2021): its icon and title, and the bar at its top, which inside a bot's page is only the
+// pane's own toolbar.
+// VI: Một tab trông thế nào khi là ô (DTD-2021): icon và tiêu đề, và thanh trên cùng, thứ mà bên trong trang của bot chỉ là thanh công
+// VI: cụ của chính pane.
 import { Activity, Bot, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Kanban, ListChecks, Maximize2, MessagesSquare, Minimize2, Minus, SquareTerminal, X } from 'lucide-react';
-import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
 import type { Tab, TabContent } from '../ai/types';
-import { closeTile, focusTile, shelveTile, zoomTile } from './developer';
+import { closeTile, focusTile, shelveTile, zoomTile } from './tile-actions';
 import { MAC } from './keys';
 import { glide } from './motion';
 import { renameTab, useApp, useSay } from './store';
@@ -32,15 +32,17 @@ export function useTabTitle(tab: Tab) {
 export function RenameBox({ tab, onDone, className }: { tab: Tab; onDone: () => void; className?: string }) {
    const say = useSay();
    const dropped = useRef(false);
+   // As it was when the box opened: left as it is, the title goes on following the program. VI: Tên lúc ô nhập mở ra: không sửa gì thì tiêu đề vẫn đi theo chương trình.
+   const [name] = useState(useTabTitle(tab));
    return (
       <input
          autoFocus
-         defaultValue={useTabTitle(tab)}
+         defaultValue={name}
          aria-label={say({ vi: 'Tên tab', en: 'Tab name' })}
          onFocus={(event) => event.target.select()}
          onClick={(event) => event.stopPropagation()}
          onBlur={(event) => {
-            if (!dropped.current) renameTab(tab, event.target.value);
+            if (!dropped.current && event.target.value !== name) renameTab(tab, event.target.value);
             onDone();
          }}
          onKeyDown={(event) => {
@@ -52,7 +54,7 @@ export function RenameBox({ tab, onDone, className }: { tab: Tab; onDone: () => 
    );
 }
 
-// The tab whose tile a pane is drawn in; none in Workspace. VI: Tab có ô mà pane đang được vẽ trong đó; ở Workspace thì không có.
+// The tab whose tile a pane is drawn in; none for a pane inside a bot's page. VI: Tab có ô mà pane đang được vẽ trong đó; pane bên trong trang của bot thì không có.
 export const InTile = createContext<Tab | undefined>(undefined);
 
 export const SHELVE_KEYS = MAC ? '⌥⌘S' : 'Ctrl Alt S';

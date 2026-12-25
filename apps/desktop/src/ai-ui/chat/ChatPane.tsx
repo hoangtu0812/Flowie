@@ -214,17 +214,11 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
    const scroller = useRef<HTMLDivElement>(null);
    const stuck = useRef(true);
    const lastTop = useRef(0);
-   // Run on a command block of a finished answer: a terminal tab, in this chat's group, that types the
-   // command. A bot's chat has no group of its own, so its terminal goes to the bot's.
-   // VI: Chạy một khối lệnh của câu trả lời đã xong: một tab terminal, trong nhóm của chat này, gõ lệnh đó. Chat
-   // VI: của bot không có nhóm riêng, nên terminal của nó vào nhóm của bot.
+   // Run on a command block of a finished answer: a terminal tab beside this chat that types the command.
+   // VI: Chạy một khối lệnh của câu trả lời đã xong: một tab terminal cạnh chat này, gõ lệnh đó.
    const run = useCallback(
-      (command: string) =>
-         void newTab(tab.worktreeId, {
-            command: typedOf(command),
-            groupId: tab.worktreeId.startsWith('bot::') ? undefined : tab.groupId,
-         }).catch(showProblem),
-      [tab.worktreeId, tab.groupId]
+      (command: string) => void newTab(tab.worktreeId, { command: typedOf(command) }).catch(showProblem),
+      [tab.worktreeId]
    );
 
    const open = () => {
@@ -1041,7 +1035,7 @@ function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
    const fork = () =>
       api.chat
          .fork(chatId)
-         .then(({ agent, command }) => newTab(tab.worktreeId, { agent, command, groupId: tab.groupId }))
+         .then(({ agent, command }) => newTab(tab.worktreeId, { agent, command }))
          .catch(showProblem);
    const shortcut = (keys: string) => <span className="ml-auto pl-3 text-2xs text-muted-foreground">{keys}</span>;
    return (

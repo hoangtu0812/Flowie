@@ -111,11 +111,11 @@ export function codexWindows(snapshot: Json): UsageWindow[] {
 
 // Antigravity's quota groups as windows. agy puts models in groups ("Gemini Models", "Claude and GPT models"), each
 // with a 5-hour and a weekly bucket, and reports what is left as a fraction. The first group's buckets take the plain
-// session/weekly keys the status bar shows; every other bucket is named after its group and shows in the details.
+// session/weekly keys the window shows; every other bucket is named after its group and shows in the details.
 // agy lists the weekly bucket first; the 5-hour one is put first, as Claude's and Codex's are.
 // VI: Các nhóm hạn mức của Antigravity thành cửa sổ. agy chia model thành nhóm ("Gemini Models", "Claude and GPT
 // VI: models"), mỗi nhóm có bucket 5 giờ và tuần, và báo phần còn lại dạng tỉ lệ. Bucket của nhóm đầu nhận khoá
-// VI: session/weekly mà thanh dưới hiện; mọi bucket khác mang tên nhóm của nó và hiện ở phần chi tiết.
+// VI: session/weekly mà cửa sổ hiện; mọi bucket khác mang tên nhóm của nó và hiện ở phần chi tiết.
 // VI: agy liệt kê bucket tuần trước; bucket 5 giờ được đưa lên đầu, như của Claude và Codex.
 export function antigravityWindows(data: Json): UsageWindow[] {
    const groups = Array.isArray(data.groups) ? (data.groups as Json[]) : [];

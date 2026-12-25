@@ -772,14 +772,14 @@ function TileFacts({ tab, agent, children }: { tab: Tab; agent: AgentId; childre
 // Where the agent works, under the box as in Orca: this computer and the worktree's folder, which opens.
 // VI: Agent làm việc ở đâu, dưới ô nhập như Orca: máy này và thư mục của worktree, bấm để mở.
 function Where({ tab }: { tab: Tab }) {
-   const host = useApp((state) => state.host);
+   const say = useSay();
    const worktree = worktreeById(tab.worktreeId);
    const chip = 'inline-flex h-6 items-center gap-1.5 rounded-md px-1.5 text-[12px] text-muted-foreground';
    return (
       <div className="flex items-center gap-1 pt-1" data-composer-where>
          <span className={chip}>
             <Monitor className="size-3.5" />
-            {host || 'This computer'}
+            {say({ vi: 'Máy này', en: 'This computer' })}
          </span>
          {worktree && (
             <button

@@ -11,7 +11,7 @@ import { DESK, type AgentId, type Worktree } from '../ai/types';
 import { api } from './api';
 import { botsSettings, openPage, useBots } from './bot-store';
 import { BotTile } from './BotTile';
-import { focusTile, layEmpty, layOut, openIntoTile } from './developer';
+import { focusTile, layEmpty, layOut, openIntoTile } from './tile-actions';
 import { MAC } from './keys';
 import { openNewBot } from './NewBot';
 import { roomLine, RoomTiles } from './RoomParts';
@@ -216,7 +216,7 @@ export function useBlocks(place: string | null): Block[] {
    return useMemo(() => (place ? blocksOf(place) : []), [place, agents, settings, bots, rooms, listings, lang]);
 }
 
-// A block's own key opens it from anywhere in Developer mode. VI: Phím riêng của một khối mở nó từ bất cứ đâu trong Developer mode.
+// A block's own key opens it from any desk. VI: Phím riêng của một khối mở nó từ bất kỳ bàn nào.
 export function openByKey(code: string) {
    const place = placeOf(useApp.getState());
    const block = useApp.getState().view === 'workspace' && place && blocksOf(place).find(({ letter }) => letter && code === `Key${letter}`);

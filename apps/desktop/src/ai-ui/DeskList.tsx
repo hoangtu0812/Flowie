@@ -1,12 +1,12 @@
-// Developer mode's list on the left (DTD-2109), after the approved plan: what needs the person, the bots and group chats, the
+// The list on the left (DTD-2109), after the approved plan: what needs the person, the bots and group chats, the
 // shared desk and each worktree with its open tabs, then the projects with the worktrees nothing is open in. Pinned it stands
 // beside the tiles; otherwise it is a drawer over them. The order is the one the person chose and never follows what the
 // agents do, and what needs the person has a place of its own above it, so nothing moves under the pointer.
-// VI: Danh sách bên trái của Developer mode (DTD-2109), theo kế hoạch đã chọn: việc cần người dùng, các bot và group chat, Bàn chung
+// VI: Danh sách bên trái (DTD-2109), theo kế hoạch đã chọn: việc cần người dùng, các bot và group chat, Bàn chung
 // VI: và từng worktree với các tab đang mở, rồi các dự án với những worktree chưa mở gì. Được ghim thì đứng cạnh các ô, không thì là
 // VI: ngăn kéo nổi trên các ô. Thứ tự là do người dùng chọn và không chạy theo việc của agent, còn việc cần người dùng có chỗ riêng
 // VI: ở phía trên, nên không gì tự dời dưới con trỏ.
-import { Bell, CalendarClock, FolderPlus, GitFork, Pin, Plus, Smartphone, X } from 'lucide-react';
+import { Bell, CalendarClock, ChevronRight, FolderPlus, GitFork, Pin, Plus, Smartphone, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { DESK, type RepoListing, type Tab, type Worktree } from '../ai/types';
 import { openAgent as openStatus, useTodos } from './Activity';
@@ -18,7 +18,7 @@ import { goTo, useDeskStates, useStates } from './Desks';
 import { GearMenu, useNeeds } from './Chrome';
 import { isDirty, useEdits } from './edits';
 import { glide, move } from './motion';
-import { addProject, Bots, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge, WorktreeMenu } from './Sidebar';
+import { addProject, Bots, DeskMenu, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge } from './Sidebar';
 import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, selectWorktree, SLIM, togglePin, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
 import { RenameBox, TabIcon, useTabTitle } from './Tile';
@@ -44,7 +44,7 @@ export function DeskList({ floating }: { floating: boolean }) {
    const listings = useApp((state) => state.listings);
    const open = useApp((state) => state.tabsByWorktree);
    const listing = useApp((state) => state.listing);
-   const front = useApp((state) => state.tiles[placeOf(state) ?? '']?.active);
+   const front = useApp((state) => state.tiles[placeOf(state)]?.active);
    const pinned = useApp((state) => state.columns.left.pinned);
    const botsOn = useApp((state) => state.settings?.bots?.enabled !== false);
    const needs = useNeeds();
@@ -71,7 +71,7 @@ export function DeskList({ floating }: { floating: boolean }) {
       if (!floating) return;
       const aside = box.current!;
       const before = document.activeElement as HTMLElement | null;
-      if (!aside.contains(before)) (aside.querySelector<HTMLElement>('[data-row-on] button') ?? aside.querySelector<HTMLElement>('[aria-current], button'))?.focus({ preventScroll: true });
+      if (!aside.contains(before)) (aside.querySelector<HTMLElement>('[data-row-on] button') ?? aside.querySelector<HTMLElement>('[aria-current]') ?? aside.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
       const escape = ({ key, target }: KeyboardEvent) => {
          if (key === 'Escape' && !(target instanceof HTMLInputElement) && (target === document.body || aside.contains(target as Node))) closeDrawer();
       };
@@ -81,9 +81,12 @@ export function DeskList({ floating }: { floating: boolean }) {
          if (aside.contains(document.activeElement)) before?.focus({ preventScroll: true });
       };
    }, [floating]);
-   // Only the mark behind the row in front slides; the rows stay where they are. VI: Chỉ dấu nền của dòng đang ở trước trượt đi; các dòng đứng yên.
+   // Only the mark behind the row in front slides; the rows stay where they are. A bot or group chat in front has its line above
+   // the desks, and with an empty tile in front the desk's own line comes in sight.
+   // VI: Chỉ dấu nền của dòng đang ở trước trượt đi; các dòng đứng yên. Bot hay group chat đang ở trước có dòng nằm phía trên các bàn,
+   // VI: còn khi ô ở trước để trống thì dòng của chính bàn đó được đưa vào tầm nhìn.
    useLayoutEffect(() => {
-      list.current!.querySelector('[data-row-on]')?.scrollIntoView({ block: 'nearest' });
+      (list.current!.querySelector('[data-row-on]') ?? list.current!.querySelector('[aria-current]'))?.scrollIntoView({ block: 'nearest' });
       pill.current = glide(list.current!, pill.current);
    }, [front, place, view]);
    const page = (label: string, icon: ReactNode, name: 'activity' | 'automations' | 'mobile', badge = 0) => (
@@ -117,14 +120,14 @@ export function DeskList({ floating }: { floating: boolean }) {
                </button>
             )}
          </div>
-         {!usageInBar && <div className="shrink-0 px-3 pb-1 text-xs text-muted-foreground"><UsageBar room={1} /></div>}
+         {!usageInBar && <div className="shrink-0 px-3 pb-1 text-xs text-muted-foreground"><UsageBar /></div>}
          <div className="flex h-10 shrink-0 items-center gap-1 px-2.5 pb-2">
             {page('Activity', <Bell />, 'activity', needs)}
             {page('Automations', <CalendarClock />, 'automations')}
             {page('Mobile', <Smartphone />, 'mobile')}
             <span className="flex-1" />
             {innerWidth >= SLIM && <PinButton side="left" pinned={pinned} floating={floating} />}
-            <GearMenu className="right-0 bottom-9" />
+            <GearMenu />
          </div>
       </aside>
    );
@@ -142,6 +145,9 @@ function family(worktrees: Worktree[]): Worktree[] {
 // A main worktree is named after its folder, which is mostly the project's name again, so its branch says more.
 // VI: Worktree chính mang tên thư mục, phần lớn lại là tên dự án, nên nhánh của nó cho biết nhiều hơn.
 const nameOf = (one: Worktree, project: string) => one.displayName && one.displayName !== project ? one.displayName : (one.isMainWorktree && one.branch) || one.name;
+
+// A worktree on no branch shows its commit, in short. VI: Worktree không ở nhánh nào thì hiện commit của nó, dạng rút gọn.
+const Commit = ({ of }: { of?: Worktree }) => of && !of.branch && of.head ? <span data-commit className="shrink-0 font-mono text-2xs text-muted-foreground">{of.head.slice(0, 8)}</span> : null;
 
 const Heading = ({ children }: { children: ReactNode }) => <div className="mt-3 flex h-7 items-center px-2.5 text-xs text-muted-foreground">{children}</div>;
 
@@ -223,6 +229,7 @@ function Desk({ id, name, project, worktree }: { id: string; name: string; proje
             <button type="button" aria-current={here || undefined} onClick={go} title={worktree && [worktree.branch, worktree.path].filter(Boolean).join('\n')} className={cn('flex h-full min-w-0 flex-1 items-center gap-1.5 text-left hover:text-foreground', here ? 'text-foreground' : 'text-muted-foreground')}>
                {worktree?.parentWorktreeId && <GitFork aria-label={say({ vi: 'Worktree con', en: 'Child worktree' })} className="size-3 shrink-0" />}
                <span className="min-w-0 truncate">{project ? `${project} · ` : ''}<span className={cn(here && 'font-medium')}>{name}</span></span>
+               <Commit of={worktree} />
                {state && state !== 'working' && <StatusGlyph state={state} />}
             </button>
             {worktree && <PullBadge worktreeId={id} />}
@@ -238,7 +245,7 @@ function Desk({ id, name, project, worktree }: { id: string; name: string; proje
                >
                   <Plus />
                </IconButton>
-               {worktree && <WorktreeMenu worktree={worktree} />}
+               {(worktree || !!tabs.length) && <DeskMenu id={id} name={name} worktree={worktree} />}
             </span>
          </div>
          {tabs.filter(({ contentType }) => contentType !== 'bot' && contentType !== 'room').map((tab) => <TabRow key={tab.id} tab={tab} on={here && tab.id === front} />)}
@@ -304,14 +311,20 @@ function TabRow({ tab, on }: { tab: Tab; on: boolean }) {
    );
 }
 
-// A project and its worktrees with nothing open; one that is open has its place above. VI: Một dự án và các worktree chưa mở gì; worktree đang mở có chỗ ở trên.
+// A project and its worktrees with nothing open; one that is open has its place above. Two or more made from other worktrees,
+// mostly by agents that are done, fold into one line.
+// VI: Một dự án và các worktree chưa mở gì; worktree đang mở có chỗ ở trên. Từ hai worktree tạo từ worktree khác trở lên, phần lớn do
+// VI: các agent đã xong việc, thì gộp thành một dòng.
 function Rest({ repo, worktrees, error, githubOwner, isOpen }: RepoListing & { isOpen: (one: Worktree) => boolean }) {
    const say = useSay();
    const listing = useApp((state) => state.listing);
    const [unfolded, setUnfolded] = useState(false);
    const folded = listing.folded.includes(repo.id);
+   const [showIdle, setShowIdle] = useState(false);
    const found = worktrees.filter(({ discovered }) => discovered);
    const rest = family(inOrder(worktrees.filter(({ discovered }) => !discovered), listing)).filter((one) => !isOpen(one));
+   const idle = rest.filter(({ parentWorktreeId }) => worktrees.some(({ id }) => id === parentWorktreeId));
+   const folds = idle.length > 1;
    const row = (one: Worktree) => (
       <div key={one.id} data-worktree-row={one.id} className={cn('group/desk', ROW, 'pr-1 text-foreground/80 hover:bg-foreground/5 hover:text-foreground')}>
          <button
@@ -325,17 +338,25 @@ function Rest({ repo, worktrees, error, githubOwner, isOpen }: RepoListing & { i
          >
             {one.parentWorktreeId && <GitFork aria-label={say({ vi: 'Worktree con', en: 'Child worktree' })} className="size-3 shrink-0" />}
             <span className="min-w-0 truncate">{nameOf(one, repo.displayName)}</span>
+            <Commit of={one} />
          </button>
          <PullBadge worktreeId={one.id} />
          <Merged worktreeId={one.id} />
-         <span className="relative z-10 flex shrink-0 opacity-0 group-hover/desk:opacity-100 focus-within:opacity-100"><WorktreeMenu worktree={one} /></span>
+         <span className="relative z-10 flex shrink-0 opacity-0 group-hover/desk:opacity-100 focus-within:opacity-100"><DeskMenu id={one.id} name={nameOf(one, repo.displayName)} worktree={one} /></span>
       </div>
    );
    return (
       <div>
          <ProjectHead repo={repo} worktrees={worktrees} githubOwner={githubOwner} folded={folded} />
          {error && <p className="px-2.5 text-xs text-destructive">{error}</p>}
-         {!folded && rest.map(row)}
+         {!folded && rest.filter((one) => !folds || showIdle || !idle.includes(one)).map(row)}
+         {!folded && folds && (
+            <button type="button" data-idle={idle.length} aria-expanded={showIdle} onClick={() => setShowIdle(!showIdle)} className={cn(ROW, 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground')}>
+               <GitFork className="size-3 shrink-0" />
+               {say({ vi: `${idle.length} worktree con đang nghỉ`, en: `${idle.length} idle child worktrees` })}
+               <ChevronRight className={cn('size-3 shrink-0', showIdle && 'rotate-90')} />
+            </button>
+         )}
          {!folded && !!found.length && <Found repoId={repo.id} count={found.length} open={unfolded} onToggle={() => setUnfolded(!unfolded)} />}
          {!folded && unfolded && found.filter((one) => !isOpen(one)).map(row)}
       </div>

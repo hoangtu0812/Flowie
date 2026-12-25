@@ -240,8 +240,8 @@ function offer(version: string) {
 }
 
 // The download's share on every Flowie window's taskbar button (the Dock on macOS) and in the app window's
-// status bar; -1 removes it.
-// VI: Phần đã tải hiện trên nút taskbar của mọi cửa sổ Flowie (Dock trên macOS) và ở thanh trạng thái của cửa sổ
+// top bar; -1 removes it.
+// VI: Phần đã tải hiện trên nút taskbar của mọi cửa sổ Flowie (Dock trên macOS) và ở thanh trên của cửa sổ
 // VI: app; -1 thì bỏ đi.
 function showProgress(fraction: number) {
    for (const window of BaseWindow.getAllWindows()) window.setProgressBar(fraction);
@@ -321,8 +321,8 @@ export async function checkNow() {
       void tell({
          title: { vi: `Đang tải Flowie ${version}.`, en: `Downloading Flowie ${version}.` },
          detail: {
-            vi: 'Tiến trình hiện ở thanh dưới AI Workspace và trên nút Flowie ở taskbar; tải xong app sẽ hỏi khởi động lại.',
-            en: 'Progress shows in the AI Workspace status bar and on the Flowie taskbar button; when it is done the app asks to restart.',
+            vi: 'Tiến trình hiện ở thanh trên của AI Workspace và trên nút Flowie ở taskbar; tải xong app sẽ hỏi khởi động lại.',
+            en: 'Progress shows in the AI Workspace top bar and on the Flowie taskbar button; when it is done the app asks to restart.',
          },
       });
       offered = undefined;
