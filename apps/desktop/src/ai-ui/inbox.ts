@@ -2,11 +2,11 @@
 // person and what has finished. "To do" is live, taken from agents waiting for an answer or a
 // permission; it stays unread until answered, whatever "Mark all read" says. Results (done, failed)
 // are recorded when a working agent finishes, and stay unread until their tab is opened or they are
-// cleared. Running work is not listed: the worktree card shows it.
+// cleared. Running work is not listed: the list shows it beside its tab.
 // VI: Hộp Activity, theo Orca: việc cần người dùng và việc đã xong. "To do" lấy trực tiếp từ agent đang chờ
 // VI: trả lời hay xin quyền; mục này luôn chưa đọc cho tới khi được trả lời, dù có bấm "Mark all read". Kết quả
 // VI: (done, failed) được ghi khi agent đang làm thì xong, và chưa đọc cho tới khi mở tab đó hoặc bị xoá. Việc
-// VI: đang chạy không liệt kê: thẻ worktree đã hiện.
+// VI: đang chạy không liệt kê: danh sách hiện nó cạnh tab.
 import { create } from 'zustand';
 import type { AgentId, AgentState, AgentStatus } from '../ai/types';
 

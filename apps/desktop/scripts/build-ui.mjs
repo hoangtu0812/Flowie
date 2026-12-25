@@ -32,7 +32,9 @@ await build({
    format: 'cjs',
    external: ['electron'],
    jsx: 'automatic',
-   define: { 'process.env.NODE_ENV': '"production"', 'process': 'undefined' },
+   // PANE_ENV is the one way to the environment, since packages must not find a `process`.
+   // VI: PANE_ENV là lối duy nhất tới biến môi trường, vì các gói không được thấy `process`.
+   define: { 'process.env.NODE_ENV': '"production"', 'process': 'undefined', PANE_ENV: 'process.env' },
    loader: { '.css': 'text', '.woff2': 'binary' },
    alias: { 'ai-ui.css': css },
    minify: true,

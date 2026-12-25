@@ -31,6 +31,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from './api';
 import { useBots, useResults } from './bot-store';
+import { toggleDeveloper } from './developer';
 import { ModeSwitch } from './DevBar';
 import { needsYou } from './inbox';
 import { hotkey, MAC } from './keys';
@@ -102,7 +103,7 @@ export function TitleBar() {
 }
 
 // The Flowie mark, drawn small. VI: Logo Flowie, vẽ nhỏ.
-function FlowieMark() {
+export function FlowieMark() {
    return (
       <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
          <path d="M3 11 21 3l-6 18-4-6zM11 15 21 3M11 15v5l2.5-2.5" />
@@ -171,10 +172,11 @@ export function Rail() {
 // VI: góp ý, hướng dẫn chức năng, có gì mới và GitHub; phiên bản, Check for Updates và Restart Flowie. Menu mở cạnh
 // VI: thanh dọc, đáy ngang nút bánh răng, nên thanh trạng thái bên dưới vẫn thấy được. Các trang mở theo tên
 // VI: (api.app.openPage): các trang mở trong trình duyệt hệ thống.
-function GearMenu() {
+export function GearMenu({ className = 'bottom-0 left-10' }: { className?: string }) {
    const say = useSay();
    const view = useApp((state) => state.view);
    const update = useApp((state) => state.update);
+   const developer = useApp((state) => state.developer);
    const [open, setOpen] = useState(false);
    const [keys, setKeys] = useState(false);
    const [about, setAbout] = useState<{ version: string; packaged: boolean }>();
@@ -223,7 +225,7 @@ function GearMenu() {
             open={open}
             onClose={close}
             anchor={anchor}
-            className="bottom-0 left-10 max-h-[calc(100vh-4rem)] w-60 overflow-y-auto"
+            className={cn('max-h-[calc(100vh-4rem)] w-60 overflow-y-auto', className)}
          >
             <div ref={list} role="menu" aria-label="Settings menu" data-gear-menu>
                <MenuItem role="menuitem" onClick={pick(() => api.app.openPage('account'))} hint={outside}>
@@ -235,6 +237,12 @@ function GearMenu() {
                   Settings
                </MenuItem>
                <hr className="my-1 border-border" />
+               {developer && (
+                  <MenuItem role="menuitem" onClick={pick(toggleDeveloper)} hint={hotkey('Ctrl Shift D')}>
+                     <PanelLeft />
+                     {say({ vi: 'Về Workspace', en: 'Back to Workspace' })}
+                  </MenuItem>
+               )}
                <MenuItem role="menuitem" onClick={pick(() => setKeys(true))}>
                   <Keyboard />
                   {say({ vi: 'Phím tắt', en: 'Keyboard Shortcuts' })}
@@ -303,7 +311,7 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
             ['Ctrl K', { vi: 'Bảng lệnh: tới worktree, tab, file, chạy lệnh', en: 'Command palette: worktrees, tabs, files, commands' }],
             ['Ctrl F', { vi: 'Tìm trong tab này', en: 'Find in this tab' }],
             ['Ctrl Shift F', { vi: 'Tìm trong file', en: 'Search in files' }],
-            ['Ctrl B', { vi: 'Ẩn/hiện sidebar', en: 'Toggle the sidebar' }],
+            ['Ctrl B', { vi: 'Ẩn/hiện danh sách bên trái', en: 'Toggle the list on the left' }],
             ['Ctrl L', { vi: 'Ẩn/hiện cột phải', en: 'Toggle the right sidebar' }],
             ['Ctrl Shift T', { vi: 'Mở lại tab vừa đóng', en: 'Reopen closed tab' }],
             ['Ctrl Shift A', { vi: 'Tới agent đang chờ bạn lâu nhất', en: 'Go to the agent waiting on you longest' }],

@@ -8,7 +8,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { APP, openWorkspaceApp, setMode } from './workspace-app.mjs';
 import { until } from './wait.mjs';
 
 let work, pane, folder;
@@ -20,7 +20,7 @@ const run = (id, name, branch, more) => ({
    id, buildNumber: `20261225.${id}`, definition: { id: name.length, name }, project: { id: PROJECT }, sourceBranch: branch, status: 'completed', result: 'succeeded',
    queueTime: new Date(Date.now() - id * 3_600_000).toISOString(), url: `https://dev.azure.com/bsr/${PROJECT}/_apis/build/Builds/${id}`, ...more,
 });
-const mode = (name) => pane.locator('[data-mode]').getByRole('button', { name, exact: true }).click();
+const mode = (name) => setMode(pane, name);
 const shot = async (name) => {
    if (!process.env.FLOWIE_SHOTS) return;
    for (const scheme of ['light', 'dark']) {

@@ -88,7 +88,7 @@ export function StatusGlyph({ state }: { state?: AgentState | 'inactive' }) {
    if (state === 'working') {
       return (
          <span className="inline-flex size-3 shrink-0 items-center justify-center">
-            <span className="size-[9px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
+            <span className="size-[9px] motion-safe:animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
          </span>
       );
    }
@@ -117,9 +117,11 @@ export function StatusGlyph({ state }: { state?: AgentState | 'inactive' }) {
 }
 
 // A popover that closes on a click elsewhere or Escape. `anchor` is what opens it: a press there is not a click
-// elsewhere, so the opener's own click can close it again, and Escape gives the focus back to the opener's button.
+// elsewhere, so the opener's own click can close it again, and Escape gives the focus back to the opener's button. Without `anchor` that
+// is the button beside the popover, and only when the focus was inside.
 // VI: Popover đóng khi bấm chỗ khác hoặc Escape. `anchor` là thứ mở nó: bấm vào đó không tính là bấm chỗ khác, để
-// VI: chính cú bấm của nút mở đóng lại được, và Escape trả focus về nút của nó.
+// VI: chính cú bấm của nút mở đóng lại được, và Escape trả focus về nút của nó. Không có `anchor` thì đó là nút nằm cạnh popover, và
+// VI: chỉ khi focus đang ở bên trong.
 // Between a popover and the edge of the window. VI: Khoảng cách giữa popover và mép cửa sổ.
 const GAP = 8;
 export function Popover({
@@ -147,8 +149,9 @@ export function Popover({
       const escape = (event: KeyboardEvent) => {
          if (event.key !== 'Escape') return;
          event.stopImmediatePropagation();
+         const from = anchor?.current ?? (box.current?.contains(document.activeElement) ? box.current.parentElement : null);
          onClose();
-         anchor?.current?.querySelector('button')?.focus();
+         from?.querySelector('button')?.focus();
       };
       // Listened to from the moment the popover is open: the press that opened it is already over (popovers open on
       // click or key), and waiting a turn let a quick press elsewhere slip by and leave the popover open. A pointer
@@ -164,27 +167,54 @@ export function Popover({
          removeEventListener('keydown', escape, true);
       };
    }, [open, onClose, anchor]);
-   // Kept inside the window: one that opens upwards from a box in the middle of the screen gets the room above it and scrolls,
-   // or opens downwards when there is more room below. Measured by layout, since it is still growing in (`pop-in`).
-   // VI: Luôn nằm trong cửa sổ: popover mở lên từ một ô ở giữa màn hình thì cao vừa khoảng trống phía trên và cuộn được, hoặc mở
-   // VI: xuống khi bên dưới rộng hơn. Đo theo bố cục vì nó còn đang phóng ra (`pop-in`).
+   // Drawn in the browser's top layer, so no scrolling box cuts it and nothing is painted over it. It is measured where its
+   // classes put it, then follows what it hangs from: kept inside the window, on the other side when only that one has the
+   // room, and scrolled when neither has. Measured by layout, since it is still growing in (`pop-in`).
+   // VI: Vẽ ở lớp trên cùng của trình duyệt, nên không hộp cuộn nào cắt mất nó và không gì vẽ đè lên. Đo tại chỗ mà class đặt nó,
+   // VI: rồi bám theo thứ nó treo vào: luôn nằm trong cửa sổ, lật sang phía kia khi chỉ phía đó đủ chỗ, và cuộn khi cả hai phía đều
+   // VI: thiếu. Đo theo bố cục vì nó còn đang phóng ra (`pop-in`).
    useLayoutEffect(() => {
       const one = box.current;
-      const from = one?.offsetParent?.getBoundingClientRect();
-      if (!open || !one || !from || one.offsetTop >= 0) return;
-      const end = from.top + one.offsetTop + one.offsetHeight;
-      if (end - one.offsetHeight >= GAP) return;
-      const below = innerHeight - from.bottom - 2 * GAP;
-      const down = end - GAP < 240 && below > end - GAP;
-      if (down) Object.assign(one.style, { bottom: 'auto', top: `calc(100% + ${GAP}px)` });
-      Object.assign(one.style, { maxHeight: `${down ? below : end - GAP}px`, overflowY: 'auto' });
-   });
+      const from = one?.offsetParent;
+      if (!open || !one || !from) return;
+      const at = from.getBoundingClientRect();
+      const { offsetTop, offsetLeft, offsetWidth, offsetHeight } = one;
+      const { width, maxHeight } = getComputedStyle(one);
+      const most = parseFloat(maxHeight) || Infinity;
+      const toRight = Math.abs(offsetLeft + offsetWidth - at.width) < 2;
+      const up = offsetTop < 0;
+      const gap = up ? -offsetTop - offsetHeight : offsetTop - at.height;
+      const roomAt = ({ top, bottom }: DOMRect, above: boolean) => (above ? top : innerHeight - bottom) - gap - GAP;
+      const [near, far] = [roomAt(at, up), roomAt(at, !up)];
+      const above = near < offsetHeight && far > near && (far >= offsetHeight || near < 240) ? !up : up;
+      one.popover = 'manual';
+      Object.assign(one.style, { position: 'fixed', inset: 'auto', margin: '0', color: 'inherit', width });
+      one.showPopover();
+      const place = () => {
+         const now = from.getBoundingClientRect();
+         const room = Math.max(roomAt(now, above), 80);
+         Object.assign(one.style, { maxHeight: `${Math.min(most, room)}px`, overflowY: most > room && one.scrollHeight > one.clientHeight ? 'auto' : '' });
+         const inside = (start: number, size: number, whole: number) => `${Math.max(GAP, Math.min(start, whole - size - GAP))}px`;
+         one.style.left = inside(toRight ? now.right - one.offsetWidth : now.left + offsetLeft, one.offsetWidth, innerWidth);
+         one.style.top = inside(above ? now.top - gap - one.offsetHeight : now.bottom + gap, one.offsetHeight, innerHeight);
+      };
+      place();
+      const observer = new ResizeObserver(place);
+      observer.observe(one);
+      addEventListener('resize', place);
+      addEventListener('scroll', place, true);
+      return () => {
+         observer.disconnect();
+         removeEventListener('resize', place);
+         removeEventListener('scroll', place, true);
+      };
+   }, [open]);
    if (!open) return null;
    return (
       <div
          ref={box}
          className={cn(
-            'pop-in absolute z-40 min-w-56 rounded-xl border border-border bg-popover p-1 shadow-floating backdrop-blur-xl',
+            'pop-in absolute min-w-56 overflow-visible rounded-xl border border-border bg-popover p-1 shadow-floating backdrop-blur-xl',
             className
          )}
       >
