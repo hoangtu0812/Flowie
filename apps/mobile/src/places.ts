@@ -4,7 +4,7 @@
 // VI: Các quy tắc mà danh sách trên điện thoại dùng để đọc trang chính của máy, không phụ thuộc React Native
 // VI: để scripts/check-places.mjs kiểm thử được bằng Node: trạng thái agent của terminal, ngăn kéo liệt kê gì, mỗi màn tên
 // VI: gì, việc chờ trong bot, và chat mở ở đâu.
-import type { BotSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneRoom, ResultItem } from './protocol';
+import type { BotSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneRoom, ResultItem } from './protocol';
 import type { Route, Tab } from './store';
 import { many, t, w } from './words.ts';
 
@@ -483,6 +483,68 @@ export function tabOf(route: Route, view?: HomeView): { tree: OverviewWorktree; 
       if (tab) return { tree, tab };
    }
    return undefined;
+}
+
+// Whether a row of the drawer is what a route shows. VI: Một dòng của ngăn kéo có phải là thứ một route đang hiện không.
+export function isRowOf({ route: row, tab }: DrawerRow, route: Route, view?: HomeView) {
+   if (tab) return tab.id === tabOf(route, view)?.tab.id;
+   if (row.name !== route.name) return false;
+   if (row.name === 'bot') return 'botId' in route && row.botId === route.botId;
+   if (row.name === 'room') return 'roomId' in route && row.roomId === route.roomId;
+   return 'worktreeId' in row && 'worktreeId' in route && row.worktreeId === route.worktreeId && (row.name !== 'session' || (route.name === 'session' && row.tabId === route.tabId));
+}
+
+// ---- Search and files. VI: Tìm kiếm và file.
+
+// Every word typed is somewhere in the texts, in any case and with or without Vietnamese accents.
+// VI: Mọi từ đã gõ đều có trong các đoạn chữ, không phân biệt hoa thường và có hay không có dấu tiếng Việt.
+const folded = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();
+export function matches(query: string, ...texts: (string | undefined)[]) {
+   const all = folded(texts.filter(Boolean).join(' '));
+   return folded(query).split(/\s+/).every((word) => all.includes(word));
+}
+
+// The rows of the drawer a search finds, each with the section it is in. VI: Các dòng của ngăn kéo mà lần tìm thấy, kèm mục chứa nó.
+export const foundRows = (sections: DrawerSection[], query: string) =>
+   sections.flatMap(({ title, rows }) => rows.filter((row) => matches(query, row.title, title, AGENT_NAMES[row.agent ?? ''])).map((row) => ({ row: { ...row, under: false }, place: title })));
+
+// Where a search looks for files: the worktree or the bot's home on screen, else the computer's first worktree. The shared
+// desk and a group chat have no files. shortcut: one place at a time; ask every open worktree when people miss the others.
+// VI: Nơi tìm file: worktree hoặc nhà của bot đang xem, không có thì worktree đầu tiên của máy. Bàn chung và group chat không có
+// VI: file. shortcut: mỗi lần một nơi; hỏi mọi worktree đang mở khi người dùng cần tìm ở các nơi khác.
+export function filePlace(route: Route, view?: HomeView): { id: string; name: string } | undefined {
+   const trees = (view?.worktrees ?? []).filter(({ id }) => id !== DESK);
+   const here = tabOf(route, view)?.tree.id ?? ('worktreeId' in route ? route.worktreeId : undefined);
+   const bot = view?.bots.find(({ id, folder }) => ('botId' in route ? id === route.botId : here === 'bot::' + folder));
+   if (bot) return { id: 'bot::' + bot.folder, name: bot.name };
+   const tree = trees.find(({ id }) => id === here) ?? trees[0];
+   return tree && { id: tree.id, name: placeName(tree) };
+}
+
+// A path a terminal printed, as the computer takes it: relative to the worktree, whose folder is the end of its id.
+// VI: Đường dẫn terminal đã in, theo dạng máy tính nhận: tương đối với worktree, mà thư mục của nó là phần cuối của id.
+export function underRoot(worktreeId: string, path: string) {
+   const root = worktreeId.slice(worktreeId.indexOf('::') + 2).replaceAll('\\', '/').replace(/\/$/, '') + '/';
+   const given = path.replaceAll('\\', '/');
+   return given.toLowerCase().startsWith(root.toLowerCase()) ? given.slice(root.length) : path;
+}
+
+// The lines of a file tree: each folder that is open is followed by what it holds. `held` has the folders the computer sent, or
+// why it could not; `note` is a line that is not a file: a folder on its way, an empty one, one that was cut, or the problem.
+// VI: Các dòng của cây file: mỗi thư mục đang mở được nối tiếp bằng nội dung của nó. `held` giữ các thư mục máy tính đã gửi, hoặc
+// VI: lý do không gửi được; `note` là dòng không phải file: thư mục đang tải, thư mục trống, thư mục bị cắt bớt, hoặc lỗi.
+export type TreeLine = { key: string; name: string; path: string; depth: number; folder?: boolean; open?: boolean; note?: 'loading' | 'empty' | 'more' | 'problem' };
+export function treeLines(held: Record<string, PhoneFolder | string | undefined>, open: string[], path = '', depth = 0): TreeLine[] {
+   const note = (kind: TreeLine['note'], name = '') => ({ key: `${kind}:${path}`, name, path, depth, note: kind });
+   const folder = held[path];
+   if (folder === undefined) return [note('loading')];
+   if (typeof folder === 'string') return [note('problem', folder)];
+   const lines = folder.entries.flatMap(({ name, folder: isFolder }): TreeLine[] => {
+      const at = path ? `${path}/${name}` : name;
+      const shown = !!isFolder && open.includes(at);
+      return [{ key: at, name, path: at, depth, folder: isFolder, open: shown }, ...(shown ? treeLines(held, open, at, depth + 1) : [])];
+   });
+   return folder.more ? [...lines, note('more')] : lines.length ? lines : [note('empty')];
 }
 
 // What a screen is called and where it is, for its bar and for the Back button of the page over it. A tab the computer does

@@ -6,7 +6,7 @@
 // VI: của state, không tạo object mới, để React chỉ vẽ lại khi có thay đổi thật.
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Dimensions, useWindowDimensions } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
 import { chatPlace, DESK, draftsToKeep, parsed, roomOf, sharedImages, tabOf } from './places';
 import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneUsage, type ResultItem } from './protocol';
@@ -95,6 +95,8 @@ type State = {
    // VI: sau khi trả lời. Dòng thông báo ngắn ở trên cùng.
    asking?: { hostId?: string; key?: string; all?: boolean };
    toast?: { text: string };
+   // The tab the card in the corner follows while another one is on screen. VI: Tab mà thẻ ở góc theo dõi khi đang xem tab khác.
+   pinned?: Tab;
    // Images another app shared, until a chat is picked for them. VI: Ảnh app khác chia sẻ vào, tới khi chọn chat cho chúng.
    shared?: string[];
    update: UpdateCheck;
@@ -196,8 +198,17 @@ export const closeDrawer = () => set({ drawer: undefined });
 export const openNew = (opening = true) => set({ opening });
 export const askClose = (closing?: Closing) => set({ closing });
 
-// The one rule of Back: a page goes up a level, a tab opens the drawer. False lets Android leave the app.
-// VI: Quy tắc duy nhất của Back: trang con lên một cấp, tab thì mở ngăn kéo. Trả false để Android rời app.
+export const pin = (pinned?: Tab) => set({ pinned });
+
+// From this width on, a tablet or a phone on its side, the drawer stays open beside the tab.
+// VI: Từ bề rộng này, máy tính bảng hoặc điện thoại nằm ngang, ngăn kéo luôn mở bên cạnh tab.
+const WIDE = 840;
+export const useWide = () => useWindowDimensions().width >= WIDE;
+
+// The one rule of Back: a page goes up a level, a tab opens the drawer. False lets Android leave the app, as it does from a tab
+// that has the drawer beside it already.
+// VI: Quy tắc duy nhất của Back: trang con lên một cấp, tab thì mở ngăn kéo. Trả false để Android rời app, như khi tab đã có sẵn
+// VI: ngăn kéo bên cạnh.
 export const back = () => {
    if (state.locked) return false;
    if (state.drawer) {
@@ -206,7 +217,7 @@ export const back = () => {
       return !leaving;
    }
    if (state.stack.length > 1) set((now) => ({ stack: now.stack.slice(0, -1) }));
-   else if (state.stack[0].name === 'pair') return false;
+   else if (state.stack[0].name === 'pair' || Dimensions.get('window').width >= WIDE) return false;
    else set({ drawer: 'back' });
    return true;
 };
@@ -412,6 +423,7 @@ export async function forget(hostId: string) {
       drafts: Object.fromEntries(Object.entries(now.drafts).filter(([key]) => !key.startsWith(`${hostId}:`))),
    }));
    last.tabs[hostId] = undefined;
+   if (state.pinned?.hostId === hostId) pin();
    if (state.stack.some((route) => 'hostId' in route && route.hostId === hostId)) {
       if (state.hosts[0]) showHost(state.hosts[0].id);
       else set({ stack: [{ name: 'pair' }], drawer: undefined });

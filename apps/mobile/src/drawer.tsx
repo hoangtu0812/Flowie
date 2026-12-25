@@ -1,19 +1,21 @@
-// The drawer under the window: the computer, what needs you, then everything open on it, each a tap away. A tab is closed by
-// swiping its line to the left, or by a long press.
-// VI: Ngăn kéo nằm dưới cửa sổ: máy tính, việc cần bạn, rồi mọi thứ đang mở trên máy, mỗi thứ cách một lần chạm. Đóng tab bằng
-// VI: cách vuốt dòng của nó sang trái, hoặc nhấn giữ.
+// The drawer under the window: the computer, one search for tabs, files and actions, what needs you, then everything open on
+// it, each a tap away. A tab is closed by swiping its line to the left, or by a long press.
+// VI: Ngăn kéo nằm dưới cửa sổ: máy tính, một ô tìm cho tab, file và thao tác, việc cần bạn, rồi mọi thứ đang mở trên máy, mỗi thứ
+// VI: cách một lần chạm. Đóng tab bằng cách vuốt dòng của nó sang trái, hoặc nhấn giữ.
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, AppState, FlatList, Linking, PanResponder, Pressable, View } from 'react-native';
+import { Animated, AppState, BackHandler, FlatList, Keyboard, KeyboardAvoidingView, Linking, PanResponder, Platform, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FileSheet, openFile, type OpenFile } from './file-sheet';
+import { FileRow, useFound } from './files';
 import { NeedRow } from './needs';
 import { glide } from './overlay';
-import { drawerSections, groupOf, lastWords, tabOf, type DrawerRow, type DrawerSection } from './places';
+import { drawerSections, filePlace, foundRows, groupOf, isRowOf, lastWords, matches, type DrawerRow, type DrawerSection } from './places';
 import { needKey, type HomeView } from './protocol';
-import { askClose, closeTab, dismissUpdate, endTab, hostName, hostOf, loadActivity, loadUsage, navigate, refresh, reload, show, showHost, toast, useNeeds, useStore, type Closing } from './store';
+import { askAll, askClose, closeTab, dismissUpdate, endTab, hostName, hostOf, loadActivity, loadUsage, navigate, openNew, refresh, reload, show, showHost, toast, useNeeds, useStore, useWide, type Closing } from './store';
 import { TabLine } from './tab-line';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
-import { ago, Button, Connection, Dot, Empty, Heading, Icon, IconButton, isBusy, Sheet, SheetRow, Skeleton, usePull } from './ui';
+import { ago, Button, Connection, Dot, Empty, Heading, Icon, IconButton, isBusy, SearchField, Sheet, SheetRow, Skeleton, usePull, type IconName } from './ui';
 import { usageLine } from './usage';
 import { t, w } from './words';
 
@@ -182,19 +184,37 @@ function HostsSheet({ open, close, current }: { open: boolean; close: () => void
    );
 }
 
-// While something works, the drawer asks again this often, so the step of each line stays true.
-// VI: Khi có việc đang chạy, ngăn kéo hỏi lại theo nhịp này để bước của từng dòng luôn đúng.
+// While something shown works, its computer is asked again this often, so the step it is at stays true.
+// VI: Khi thứ đang hiện có việc đang chạy, máy của nó được hỏi lại theo nhịp này để bước đang làm luôn đúng.
 const STEP_MS = 8000;
+export function useSteps(hostId: string, on: boolean) {
+   useEffect(() => {
+      if (!on) return;
+      const timer = setInterval(() => AppState.currentState === 'active' && refresh(hostId, 0), STEP_MS);
+      return () => clearInterval(timer);
+   }, [on, hostId]);
+}
 
-type Item = { key: string } & ({ kind: 'title'; section: DrawerSection; folded: boolean } | { kind: 'row'; row: DrawerRow });
+type Action = { icon: IconName; label: string; about?: string; run: () => void };
+type Item = { key: string } & (
+   | { kind: 'title'; section: DrawerSection; folded: boolean }
+   | { kind: 'row'; row: DrawerRow }
+   | { kind: 'heading'; title: string }
+   | { kind: 'found'; row: DrawerRow; place: string }
+   | { kind: 'file'; path: string }
+   | { kind: 'action'; action: Action }
+);
+const MOST_FILES = 8;
 
 export function Drawer() {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
-   const open = useStore((state) => !!state.drawer);
+   const wide = useWide();
+   const open = useStore((state) => !!state.drawer) || wide;
    const root = useStore((state) => state.stack[0]);
    const hostId = useStore(hostOf) ?? '';
-   const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
+   const hosts = useStore((state) => state.hosts);
+   const host = hosts.find(({ id }) => id === hostId);
    const status = useStore((state) => state.status[hostId]);
    const view: HomeView | undefined = useStore((state) => state.homes[hostId]);
    const earlier = useStore((state) => state.activity[hostId]?.earlier);
@@ -202,6 +222,27 @@ export function Drawer() {
    const needs = useNeeds();
    const [folded, setFolded] = useState<string[]>([]);
    const [choosing, setChoosing] = useState(false);
+   const [query, setQuery] = useState('');
+   const [file, setFile] = useState<OpenFile>();
+   const words = query.trim();
+   const place = filePlace(root, view);
+   const files = useFound(hostId, words ? place?.id : undefined, words);
+   const endSearch = () => {
+      setQuery('');
+      Keyboard.dismiss();
+   };
+   // Back takes the search away before it does anything else. VI: Back bỏ phần tìm kiếm trước khi làm việc gì khác.
+   useEffect(() => {
+      if (!words || !open) return;
+      const handler = BackHandler.addEventListener('hardwareBackPress', () => {
+         endSearch();
+         return true;
+      });
+      return () => handler.remove();
+   }, [!words, open]);
+   useEffect(() => {
+      if (!open) endSearch();
+   }, [open]);
    const more = () => Promise.all([loadActivity(hostId).catch(() => {}), loadUsage(hostId)]);
    const pull = usePull(() => Promise.all([reload(hostId), more()]));
    useEffect(() => {
@@ -212,24 +253,35 @@ export function Drawer() {
    }, [open, status, hostId]);
    const sections = useMemo(() => (view ? drawerSections(hostId, view, lastWords(earlier)) : []), [hostId, view, earlier]);
    const works = sections.some(({ rows }) => rows.some(({ state }) => groupOf(state) === 'working'));
-   useEffect(() => {
-      if (!open || !works) return;
-      const timer = setInterval(() => AppState.currentState === 'active' && refresh(hostId, 0), STEP_MS);
-      return () => clearInterval(timer);
-   }, [open, works, hostId]);
+   useSteps(hostId, open && works);
    if (!host) return null;
-   const shown = tabOf(root, view)?.tab.id;
-   const isCurrent = ({ route, tab }: DrawerRow) =>
-      tab
-         ? tab.id === shown
-         : route.name === root.name &&
-           (route.name === 'bot' ? 'botId' in root && root.botId === route.botId : route.name === 'room' ? 'roomId' in root && root.roomId === route.roomId : 'worktreeId' in route && 'worktreeId' in root && root.worktreeId === route.worktreeId && (route.name !== 'session' || root.name !== 'session' || root.tabId === route.tabId));
-   const items = sections.flatMap((section): Item[] => {
-      const shut = folded.includes(section.key);
-      return [{ kind: 'title', key: 'title:' + section.key, section, folded: shut }, ...(shut ? [] : section.rows.map((row): Item => ({ kind: 'row', key: row.key, row })))];
-   });
+   const actions: Action[] = [
+      ...(needs.length ? [{ icon: 'Bell' as const, label: t('Needs you'), about: t('Answer what waits for you'), run: askAll }] : []),
+      { icon: 'Plus', label: t('Open new'), about: t('Agent, terminal, bot or group chat'), run: () => openNew() },
+      ...(place && !place.id.startsWith('bot::') && view?.changes ? [{ icon: 'GitBranch' as const, label: t('Changes and commits'), about: place.name, run: () => show({ name: 'changes', hostId, worktreeId: place.id }) }] : []),
+      ...(place ? [{ icon: 'Folder' as const, label: t('Project files'), about: place.name, run: () => show({ name: 'files', hostId, worktreeId: place.id }) }] : []),
+      ...hosts.filter(({ id }) => id !== hostId).map((one) => ({ icon: 'Monitor' as const, label: t('Go to {0}', hostName(one)), about: t('Computer'), run: () => showHost(one.id) })),
+      { icon: 'QrCode', label: t('Pair a computer'), run: () => navigate({ name: 'pair' }) },
+      { icon: 'Gauge', label: t('Usage'), run: () => navigate({ name: 'usage', hostId }) },
+      { icon: 'Settings', label: t('Settings'), run: () => navigate({ name: 'settings' }) },
+   ];
+   const group = (key: string, title: string, rows: Item[]): Item[] => (rows.length ? [{ kind: 'heading', key: 'heading:' + key, title }, ...rows] : []);
+   const items = words
+      ? [
+           ...group('open', t('Open now'), foundRows(sections, words).map(({ row, place: at }) => ({ kind: 'found', key: row.key, row, place: at }))),
+           ...group('files', t('Files in {0}', place?.name), (Array.isArray(files) ? files : []).slice(0, MOST_FILES).map((path) => ({ kind: 'file', key: 'file:' + path, path }))),
+           ...group('actions', t('Actions'), actions.filter(({ label, about }) => matches(words, label, about)).map((action, index) => ({ kind: 'action', key: 'action:' + index, action }))),
+        ]
+      : sections.flatMap((section): Item[] => {
+           const shut = folded.includes(section.key);
+           return [{ kind: 'title', key: 'title:' + section.key, section, folded: shut }, ...(shut ? [] : section.rows.map((row): Item => ({ kind: 'row', key: row.key, row })))];
+        });
+   const go = (run: () => void) => {
+      endSearch();
+      run();
+   };
    return (
-      <View style={{ flex: 1, paddingTop: insets.top + 4, paddingLeft: insets.left, backgroundColor: colors.bg }}>
+      <KeyboardAvoidingView enabled={Platform.OS === 'android'} behavior="padding" style={{ flex: 1, paddingTop: insets.top + 4, paddingLeft: insets.left, backgroundColor: colors.bg }}>
          <Pressable
             android_ripple={{ color: colors.border }}
             accessibilityRole="button"
@@ -254,14 +306,18 @@ export function Drawer() {
             </View>
             <Icon name="ChevronDown" size={18} color={colors.muted} />
          </Pressable>
+         <View style={{ paddingHorizontal: 12, paddingVertical: 6 }}>
+            <SearchField label={t('Search tabs, files, actions')} value={query} change={setQuery} />
+         </View>
          <FlatList
             style={{ flex: 1 }}
             data={items}
             refreshControl={pull}
+            keyboardShouldPersistTaps="handled"
             onScrollBeginDrag={() => opened?.()}
             contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16 }}
             ListHeaderComponent={
-               <>
+               words ? undefined : <>
                   <View style={{ marginHorizontal: -8 }}>
                      <UpdateCard />
                      {status !== 'connecting' && <Connection hostId={hostId} />}
@@ -279,10 +335,20 @@ export function Drawer() {
                </>
             }
             ListEmptyComponent={
-               view ? <Empty title={t('No sessions yet')}>{t('Open a worktree or create a bot in AI Workspace on your computer.')}</Empty> : status === 'online' || status === 'connecting' ? <Skeleton /> : undefined
+               words ? files || !place ? <Text style={{ padding: 16, fontSize: 15, color: colors.muted }}>{t('Nothing found')}</Text> : <Skeleton rows={2} /> : view ? <Empty title={t('No sessions yet')}>{t('Open a worktree or create a bot in AI Workspace on your computer.')}</Empty> : status === 'online' || status === 'connecting' ? <Skeleton /> : undefined
             }
             renderItem={({ item }) =>
-               item.kind === 'title' ? (
+               item.kind === 'heading' ? (
+                  <View style={{ marginTop: 6, paddingHorizontal: 6 }}>
+                     <Heading title={item.title} />
+                  </View>
+               ) : item.kind === 'found' ? (
+                  <TabLine hostId={hostId} row={item.row} place={item.place} current={isRowOf(item.row, root, view)} live={open} onPress={() => go(() => show(item.row.route))} />
+               ) : item.kind === 'file' ? (
+                  <FileRow path={item.path} onPress={() => place && openFile(hostId, place.id, item.path, setFile)} />
+               ) : item.kind === 'action' ? (
+                  <SheetRow icon={<Icon name={item.action.icon} color={colors.muted} />} label={item.action.label} about={item.action.about} onPress={() => go(item.action.run)} />
+               ) : item.kind === 'title' ? (
                   <View style={{ marginTop: 10, paddingHorizontal: 6 }}>
                      <Heading
                         title={item.section.note ? `${item.section.title} · ${item.section.note}` : item.section.title}
@@ -291,7 +357,7 @@ export function Drawer() {
                      />
                   </View>
                ) : (
-                  <Line hostId={hostId} row={item.row} current={isCurrent(item.row)} live={open} />
+                  <Line hostId={hostId} row={item.row} current={isRowOf(item.row, root, view)} live={open} />
                )
             }
          />
@@ -310,6 +376,7 @@ export function Drawer() {
             <IconButton name="Settings" label={t('Settings')} onPress={() => navigate({ name: 'settings' })} />
          </View>
          <HostsSheet open={choosing} close={() => setChoosing(false)} current={hostId} />
-      </View>
+         <FileSheet file={file} close={() => setFile(undefined)} />
+      </KeyboardAvoidingView>
    );
 }

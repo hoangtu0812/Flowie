@@ -15,7 +15,7 @@ import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps }
 import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { press, typedChar, type Held } from './keys';
 import { openLink } from './links';
-import { isLocalAddress, TERM_LINK } from './places';
+import { isLocalAddress, TERM_LINK, underRoot } from './places';
 import { call, clearCommands, hostName, listen, rememberCommand, resynced, setSettings, toast, useStore, watch } from './store';
 import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
 import { page, type Look } from './terminal-page';
@@ -463,7 +463,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
                            label={t('View file')}
                            onPress={() => {
                               setLink(undefined);
-                              openFile(hostId, worktreeId, link.replace(/(:\d+)+$/, ''), setFile);
+                              openFile(hostId, worktreeId, underRoot(worktreeId, link.replace(/(:\d+)+$/, '')), setFile);
                            }}
                         />
                      )

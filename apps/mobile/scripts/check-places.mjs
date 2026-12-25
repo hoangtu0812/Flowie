@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): ngăn kéo liệt kê gì,
 // các màn tên gì và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, chatPlace, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, drawerSections, ranFor, routeName, tabOf, mentionAt, newestTalk, roomOf, roomText, settle, sharedImages } from '../src/places.ts';
+import { askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, chatPlace, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, drawerSections, ranFor, routeName, tabOf, mentionAt, newestTalk, roomOf, roomText, settle, sharedImages, filePlace, foundRows, isRowOf, matches, treeLines, underRoot } from '../src/places.ts';
 
 const bots = [{ id: 'b1', folder: 'nunu', homeChatId: 'home' }];
 assert.deepEqual(chatPlace(bots, 'bot::nunu'), { botId: 'b1' });
@@ -203,5 +203,44 @@ assert.equal(isLocalAddress('http://localhost:5173/'), true);
 assert.equal(isLocalAddress('http://127.0.0.1'), true);
 assert.equal(isLocalAddress('http://localhost.evil.com/'), false);
 assert.equal(isLocalAddress('http://localhost@evil.com/'), false);
+
+// Search: every word counts, in any case and with or without Vietnamese accents, and a tab is found by its place or agent too.
+// VI: Tìm kiếm: mọi từ đều tính, không phân biệt hoa thường và dấu tiếng Việt, và tab còn được tìm theo nơi mở hoặc agent.
+assert.ok(matches('bao CAO', 'Báo cáo tuần') && matches('đang', 'dang') && matches('dang', 'Đang mở') && matches('  main fix ', 'Fix it', undefined, 'Flowie · main'));
+assert.ok(!matches('fix gone', 'Fix it'));
+const names = (query) => foundRows(drawn, query).map(({ row, place }) => [row.title, place]);
+assert.deepEqual(names('fix'), [['Fix it', 'Flowie · main']]);
+assert.deepEqual(names('codex'), [['Own', 'Bots']]);
+assert.deepEqual(names('git flowie'), [['Git', 'Flowie · main']]);
+assert.equal(foundRows(drawn, 'own')[0].row.under, false);
+
+// Which row a screen is, for the drawer and for the card in the corner. VI: Màn đang xem là dòng nào, cho ngăn kéo và cho thẻ ở góc.
+const rowsOf = (route) => drawn.flatMap(({ rows }) => rows).filter((row) => isRowOf(row, route, view)).map(({ title }) => title);
+assert.deepEqual(rowsOf({ name: 'session', hostId: 'h', worktreeId: 'r::a', tabId: 'c1' }), ['Fix it']);
+assert.deepEqual(rowsOf({ name: 'session', hostId: 'h', worktreeId: 'bot::nunu', tabId: 'own' }), ['Own']);
+assert.deepEqual(rowsOf({ name: 'bot', hostId: 'h', botId: 'b1' }), ['Nunu']);
+assert.deepEqual(rowsOf({ name: 'changes', hostId: 'h', worktreeId: 'r::a' }), ['Git']);
+assert.deepEqual(rowsOf({ name: 'terminal', hostId: 'h', ptyId: 'p1', title: '' }).length, 1);
+
+// Files are looked for where the person is, and never on the shared desk. VI: File được tìm ở nơi người dùng đang đứng, và không bao giờ ở Bàn chung.
+const placeOf = (route) => filePlace({ hostId: 'h', ...route }, view)?.id;
+assert.equal(placeOf({ name: 'bot', botId: 'b1' }), 'bot::nunu');
+assert.equal(placeOf({ name: 'session', worktreeId: 'bot::nunu', tabId: 'own' }), 'bot::nunu');
+assert.equal(placeOf({ name: 'terminal', ptyId: 'p1', title: '' }), 'r::a');
+assert.equal(placeOf({ name: 'session', worktreeId: 'desk', tabId: 'c2' }), 'r::a');
+assert.equal(filePlace({ name: 'start', hostId: 'h' }, undefined), undefined);
+
+// A path from a terminal goes to the computer relative to its worktree. VI: Đường dẫn từ terminal gửi tới máy tính theo dạng tương đối với worktree.
+assert.equal(underRoot('r::C:/work/app', 'c:\\Work\\app\\src\\a.ts'), 'src/a.ts');
+assert.equal(underRoot('r::/work/app', '/work/application/a.ts'), '/work/application/a.ts');
+assert.equal(underRoot('r::/work/app', 'src/a.ts'), 'src/a.ts');
+
+// The file tree. VI: Cây file.
+const held = { '': { entries: [{ name: 'src', folder: true }, { name: 'docs', folder: true }, { name: 'a.md' }], more: true }, src: { entries: [] }, docs: 'Gone' };
+assert.deepEqual(treeLines({}, []).map(({ note }) => note), ['loading']);
+assert.deepEqual(treeLines(held, ['src', 'docs']).map(({ note, path, depth, open }) => [note ?? path, depth, open]), [
+   ['src', 0, true], ['empty', 1, undefined], ['docs', 0, true], ['problem', 1, undefined], ['a.md', 0, false], ['more', 0, undefined],
+]);
+assert.equal(new Set(treeLines(held, ['src', 'docs']).map(({ key }) => key)).size, 6);
 
 console.log('ok: places');

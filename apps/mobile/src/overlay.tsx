@@ -29,6 +29,8 @@ export function glide(value: Animated.Value, toValue: number, done?: () => void,
 // VI: để kéo. Nội dung hiện gần nhất được giữ trong lúc bảng rời đi.
 export const TALL = 0.88;
 const LOW = 0.55;
+// A panel or a message on a tablet is no wider than this. VI: Bảng hay dòng thông báo trên máy tính bảng không rộng quá mức này.
+const WIDEST = 640;
 export type Stops = { grip: GestureResponderHandlers; hidden: number; turn?: () => void; tall: boolean };
 export function Overlay({
    open,
@@ -92,7 +94,7 @@ export function Overlay({
             <Pressable accessibilityRole="button" accessibilityLabel={t('Close')} onPress={close} style={{ flex: 1 }} />
          </Animated.View>
          <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
-            <Animated.View onLayout={({ nativeEvent }) => void (height.current = nativeEvent.layout.height)} style={{ [long ? 'height' : 'maxHeight']: `${TALL * 100}%`, transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [0, size] }) }] }}>
+            <Animated.View onLayout={({ nativeEvent }) => void (height.current = nativeEvent.layout.height)} style={{ alignSelf: 'center', width: '100%', maxWidth: WIDEST, [long ? 'height' : 'maxHeight']: `${TALL * 100}%`, transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [0, size] }) }] }}>
                {kept.current({ grip: pan.panHandlers, hidden: Math.round(place * size), turn: long ? () => setTall(!tall) : undefined, tall })}
             </Animated.View>
          </KeyboardAvoidingView>
@@ -106,6 +108,7 @@ export function Toast() {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
    const message = useStore((state) => state.toast);
+   const side = Math.max(16, (useWindowDimensions().width - WIDEST) / 2);
    const [at] = useState(() => new Animated.Value(1));
    const [last, setLast] = useState(message);
    if (message && message !== last) setLast(message);
@@ -120,8 +123,8 @@ export function Toast() {
          pointerEvents={message ? 'box-none' : 'none'}
          style={{
             position: 'absolute',
-            left: 16,
-            right: 16,
+            left: side,
+            right: side,
             top: insets.top + 8,
             opacity: at.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
             transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [0, -120] }) }],
