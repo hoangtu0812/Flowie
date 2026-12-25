@@ -343,7 +343,7 @@ test('Settings › Orchestration checks the real skill, and a How to use it card
    await page.getByRole('button', { name: /Run a phased workflow/ }).click();
    await page.waitFor({ state: 'detached' });
    await until('the new chat', async () => (await pane.locator('[data-chat]').count()) === chats + 1);
-   const front = pane.locator('[data-tile][data-front]');
+   const front = pane.locator('[data-tile][data-front]:visible');
    const box = front.locator('[data-chat-input]');
    assert.match(await box.inputValue(), /^Do \[the goal\] in phases.*flowie skills get orchestration/s);
    assert.equal(await front.locator('[data-working-for], [data-turn-head]').count(), 0);

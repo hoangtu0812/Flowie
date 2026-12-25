@@ -214,7 +214,8 @@ const size = (width, height = 900) => app.evaluate(({ BaseWindow }, [width, heig
 test("the top bar shows each agent's 5-hour and weekly use with when they reset", async () => {
    await launch();
    // Wide enough for every agent: the screens of the Windows CI machines are not. VI: Đủ rộng cho mọi agent: màn hình của máy CI Windows thì không.
-   await size(1700);
+   // Asked again, since the window can still take its first size. VI: Yêu cầu lại, vì cửa sổ có thể còn đang nhận kích thước đầu tiên.
+   await until('a wide window', async () => (await size(1700), pane.evaluate(() => innerWidth >= 1600)));
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    await says('claude', 'Claude Code · 42% 2h 48m · 59% 4d 6h');
    await says('codex', 'Codex · 21% 2h 48m · 59% 4d 6h');
