@@ -38,6 +38,13 @@ test('at most six tiles: the others stay open, and the tab in front is never one
    assert.deepEqual(leaves(tiles.w.root).toSorted(), ['t0', 't4', 't5', 't6', 't7', 't8']);
    assert.equal(tiles.w.active, 't0');
    assert.equal(tabsByWorktree.w.length, 9);
+   // Three abreast at most, so the list keeps its place. VI: Nhiều nhất ba ô nằm ngang, để danh sách giữ được chỗ.
+   const abreast = (node) => (node.type === 'leaf' ? 1 : node.direction === 'horizontal' ? abreast(node.first) + abreast(node.second) : Math.max(abreast(node.first), abreast(node.second)));
+   for (const layout of [split('horizontal', leaf('g1'), leaf('g2')), split('horizontal', leaf('g1'), split('vertical', leaf('g2'), leaf('g3')))]) {
+      const groups = [group('g1', 't0'), group('g2', 't1'), group('g3', 't2')].slice(0, leaves(layout).length);
+      const three = readSession(inW(ids, groups, layout, 'g1'), {}).tiles.w.root;
+      assert.ok(abreast(three) <= 3 && leaves(three).length > groups.length, JSON.stringify(three));
+   }
    // Eight groups side by side. VI: Tám nhóm nằm cạnh nhau.
    const layout = ids.slice(0, 8).reduce((node, id) => (node ? split('horizontal', node, leaf(`g-${id}`)) : leaf(`g-${id}`)), undefined);
    const many = readSession(inW(ids, ids.slice(0, 8).map((id) => group(`g-${id}`, id)), layout, 'g-t7'), {});

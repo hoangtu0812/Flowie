@@ -60,8 +60,8 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop 0.40.0: in the list, child worktrees with nothing open fold into one line, and a worktree on no branch shows its commit. (DTD-2110)
   VI: Flowie Desktop 0.40.0: trong danh sách, các worktree con chưa mở gì gộp thành một dòng, và worktree không ở nhánh nào thì hiện commit của nó.
-- Flowie Desktop 0.40.0: tiles are the one layout; the Workspace layout and the switch between the two are gone. Whoever used Workspace finds every open tab as a tile in the place of its tab group, or on the shelf when there are more than six, and what runs in them goes on. (DTD-2110)
-  VI: Flowie Desktop 0.40.0: các ô là bố cục duy nhất; không còn bố cục Workspace và nút chuyển giữa hai bố cục. Ai đang dùng Workspace sẽ thấy mọi tab đang mở thành ô ở đúng vị trí nhóm tab cũ, hoặc nằm trong khay khi có hơn sáu tab, và thứ đang chạy trong đó vẫn chạy tiếp.
+- Flowie Desktop 0.40.0: tiles are the one layout; the Workspace layout and the switch between the two are gone. Whoever used Workspace finds every open tab as a tile in the place of its tab group, or on the shelf when they do not all fit (six tiles at most), and what runs in them goes on. (DTD-2110)
+  VI: Flowie Desktop 0.40.0: các ô là bố cục duy nhất; không còn bố cục Workspace và nút chuyển giữa hai bố cục. Ai đang dùng Workspace sẽ thấy mọi tab đang mở thành ô ở đúng vị trí nhóm tab cũ, hoặc nằm trong khay khi không đủ chỗ cho tất cả (nhiều nhất sáu ô), và thứ đang chạy trong đó vẫn chạy tiếp.
 - Flowie Desktop 0.40.0: the desktop tests now go through the tiles and the list on the left, the frame everyone gets, instead of the old Workspace frame. (DTD-2110)
   VI: Flowie Desktop 0.40.0: test của bản desktop giờ đi qua các ô và danh sách bên trái, khung mà mọi người đều dùng, thay cho khung Workspace cũ.
 - The desktop tests on macOS now run their terminals in zsh, the shell a Mac comes with, instead of the CI account's bash. (DTD-2080) (#599)

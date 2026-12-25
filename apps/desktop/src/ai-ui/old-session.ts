@@ -5,15 +5,19 @@
 // VI: nhóm thành ô của tab đang ở trước trong nhóm, đúng vị trí cũ, còn tab mới nhất trong số còn lại chiếm chỗ trống; các tab khác
 // VI: vẫn mở trong khay. Ô người dùng đã có thì giữ nguyên. Không tab nào được tạo hay đóng, nên thứ đang chạy trong đó vẫn chạy tiếp.
 import type { WorkspaceSession } from '../ai/types';
-import { dropLeaf, isEmpty, leaves, MOST_TILES, renameLeaves, show, type LayoutNode, type Tiles } from './tiles';
+import { across, dropLeaf, isEmpty, leaves, MOST_TILES, renameLeaves, show, type LayoutNode, type Tiles } from './tiles';
 
 type Groups = {
    groupsByWorktree?: Record<string, { id: string; activeTabId: string | null }[]>;
    layoutByWorktree?: Record<string, LayoutNode>;
    activeGroupIdByWorktree?: Record<string, string>;
 };
-// Only the shape of the room matters here: which side of a tile is cut in two. VI: Ở đây chỉ cần hình dạng của chỗ trống: để biết ô bị chia theo chiều nào.
-const box = { left: 0, top: 0, width: 1200, height: 700 };
+// Only the shape of the room matters here: which side of a tile is cut in two. It is what a window of 1280 px leaves beside the
+// list, where three tiles fit abreast; a fourth would close the list, so a tab that needs one stays on the shelf.
+// VI: Ở đây chỉ cần hình dạng của chỗ trống: để biết ô bị chia theo chiều nào. Đó là chỗ còn lại cạnh danh sách trong cửa sổ 1280 px,
+// VI: đủ cho ba ô nằm ngang; ô thứ tư sẽ làm danh sách đóng lại, nên tab cần tới nó thì ở trong khay.
+const ABREAST = 3;
+const box = { left: 0, top: 0, width: 1000, height: 700 };
 
 export function readSession(saved: WorkspaceSession & Groups, kept: Record<string, Tiles>): WorkspaceSession & { tiles: Record<string, Tiles> } {
    const { groupsByWorktree = {}, layoutByWorktree = {}, activeGroupIdByWorktree = {}, ...session } = saved;
@@ -36,6 +40,10 @@ function laidOut(newest: string[], split: LayoutNode | undefined, front: string 
    let root: LayoutNode = split ?? { type: 'leaf', id: front ?? newest[0]! };
    const active = front ?? leaves(root)[0]!;
    for (const id of leaves(root).reverse()) if (leaves(root).length > MOST_TILES && id !== active) root = dropLeaf(root, id)!;
-   for (const id of newest) if (leaves(root).length < MOST_TILES) ({ root } = show({ root, active }, id, { isDocument: () => false, box }));
+   for (const id of newest) {
+      if (leaves(root).length >= MOST_TILES) break;
+      const next = show({ root, active }, id, { isDocument: () => false, box }).root;
+      if (across(next) <= Math.max(ABREAST, across(root))) root = next;
+   }
    return { root, active };
 }
