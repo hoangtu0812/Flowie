@@ -75,8 +75,10 @@ export function WatchCard({ left, hidden }: { left: number; hidden: boolean }) {
       })
    );
    if (!pinned || !row || !seen) return null;
+   // Above the window's own elevation: Android gives a touch to the highest view first, and the list under the card would scroll instead.
+   // VI: Cao hơn elevation của cửa sổ: Android đưa cú chạm cho view cao nhất trước, nếu không danh sách dưới thẻ sẽ cuộn thay cho thẻ.
    return (
-      <View pointerEvents="box-none" onLayout={({ nativeEvent: { layout } }) => setArea({ width: layout.width, height: layout.height })} style={{ position: 'absolute', top: 0, bottom: 0, right: 0, left }}>
+      <View pointerEvents="box-none" onLayout={({ nativeEvent: { layout } }) => setArea({ width: layout.width, height: layout.height })} style={{ position: 'absolute', top: 0, bottom: 0, right: 0, left, elevation: 17 }}>
          <Animated.View
             {...pan.panHandlers}
             onLayout={({ nativeEvent }) => setTall(nativeEvent.layout.height)}

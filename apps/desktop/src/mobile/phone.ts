@@ -10,6 +10,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, Problem } from '../ai/git';
 import type { Bots } from '../ai/bots';
 import type { RoomView } from '../ai/bot-types';
+import { plain } from '../ai-ui/chat/mentions';
 import { commitDetails, commitDiff, history } from '../ai/history';
 import { openDiff } from '../ai/patch';
 import { commit, listFiles, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
@@ -52,8 +53,8 @@ export const isSecret = (file: string) => SECRET.test(file.replaceAll('\\', '/')
 export async function phoneFiles(root: string, query: string) {
    const realRoot = await realpath(root).catch(() => undefined);
    if (!realRoot) return [];
-   const words = query.toLowerCase();
-   const matches = (file: string) => !isSecret(file) && file.toLowerCase().includes(words);
+   const words = plain(query);
+   const matches = (file: string) => !isSecret(file) && plain(file).includes(words);
    const tracked = await git(realRoot, 'ls-files', '--cached', '-z')
       .then((out) => new Set(out.split('\0').filter(Boolean)))
       .catch(() => undefined);

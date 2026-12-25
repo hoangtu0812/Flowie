@@ -42,6 +42,8 @@ test('a phone reads only inside its root: no .., no absolute path, no link out o
    // VI: Ngoài git, lượt duyệt liệt kê file của chính thư mục gốc và không theo liên kết.
    assert.deepEqual(await phoneFiles(root, ''), ['notes/a.md']);
    assert.deepEqual(await phoneFiles(root, 'NOTES'), ['notes/a.md']);
+   writeFileSync(join(root, 'notes', 'Hướng dẫn.md'), 'x');
+   for (const words of ['huong dan', 'Hướng DẪN']) assert.deepEqual(await phoneFiles(root, words), ['notes/Hướng dẫn.md']);
 });
 
 test('files that usually hold secrets are neither listed nor read, and their examples are', async () => {

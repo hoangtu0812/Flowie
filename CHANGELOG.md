@@ -21,10 +21,10 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie AI 0.16.0: the files of a project or a bot show as a tree to read, folder by folder. This needs a Flowie Desktop released after 0.38.0; with an older one the page stays a list you can search. (DTD-2113) (#607)
-  VI: Flowie AI 0.16.0: file của dự án hoặc của bot hiện thành cây để đọc, mở từng thư mục. Cần Flowie Desktop phát hành sau bản 0.38.0; với bản cũ hơn, trang này vẫn là danh sách tìm được.
-- Flowie AI 0.16.0: one search box at the top of the drawer finds open tabs, files of the project you are in, and actions such as opening something new, Usage or another computer. Vietnamese is found with or without accents. (DTD-2113) (#607)
-  VI: Flowie AI 0.16.0: một ô tìm ở đầu ngăn kéo tìm được tab đang mở, file của dự án đang xem, và thao tác như mở mới, Usage hay sang máy khác. Gõ tiếng Việt có dấu hay không dấu đều ra.
+- Flowie AI 0.16.0: the files of a project or a bot show as a tree to read, folder by folder. This needs a Flowie Desktop released after 0.39.0; with an older one the page stays a list you can search. (DTD-2113) (#607)
+  VI: Flowie AI 0.16.0: file của dự án hoặc của bot hiện thành cây để đọc, mở từng thư mục. Cần Flowie Desktop phát hành sau bản 0.39.0; với bản cũ hơn, trang này vẫn là danh sách tìm được.
+- Flowie AI 0.16.0: one search box at the top of the drawer finds open tabs, files of the project you are in, and actions such as opening something new, Usage or another computer. Vietnamese is found with or without accents; for files this needs a Flowie Desktop released after 0.39.0. (DTD-2113) (#607)
+  VI: Flowie AI 0.16.0: một ô tìm ở đầu ngăn kéo tìm được tab đang mở, file của dự án đang xem, và thao tác như mở mới, Usage hay sang máy khác. Gõ tiếng Việt có dấu hay không dấu đều ra; riêng file thì cần Flowie Desktop phát hành sau 0.39.0.
 - Flowie AI 0.16.0: keep a chat, a bot, a group or a terminal in the corner (⋯ › Keep in the corner). While you look at something else, a small card shows its state and the step it is at, and turns orange when it needs you. Tap it to open, drag it to another corner. (DTD-2113) (#607)
   VI: Flowie AI 0.16.0: giữ một chat, bot, nhóm hoặc terminal ở góc màn hình (⋯ › Giữ ở góc màn hình). Khi xem thứ khác, thẻ nhỏ cho biết trạng thái và bước đang làm, và đổi màu cam khi nó cần bạn. Chạm để mở, kéo để đổi góc.
 - Flowie AI 0.16.0, tablets: from about 840 dp wide, also a phone on its side when it is wide enough, the list stays open beside what you read. Turning the device keeps the screen and what you were typing. (DTD-2113) (#607)
@@ -95,6 +95,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie AI 0.16.0: dragging the card in the corner moves the card, not the list under it. (DTD-2113) (#607)
+  VI: Flowie AI 0.16.0: kéo thẻ ở góc thì thẻ di chuyển, không phải danh sách bên dưới.
 - Flowie AI 0.16.0, terminal: the Copy menu stands clear of the handle of the selected text and stays in view after "Select all", which had no menu before. Holding a word right after closing the keyboard with Back keeps it selected. (DTD-2113) (#607)
   VI: Flowie AI 0.16.0, terminal: menu Sao chép không còn che tay cầm của phần chữ đang chọn, và vẫn hiện sau khi "Chọn tất cả", trước đây thì không có. Giữ một từ ngay sau khi đóng bàn phím bằng Back thì từ đó vẫn được chọn.
 - Flowie AI 0.16.0: in a PowerShell terminal, a command you recall or edit is no longer drawn over a prompt that is longer than the phone is wide. It works with any Flowie Desktop and leaves the computer's terminal as it is. A command longer than the computer's own row can still look wrong while you type it. (DTD-2113) (#607)
