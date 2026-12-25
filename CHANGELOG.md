@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- New Flowie logo: a paper plane in the blue/teal/green brand colours, with a new wordmark and loading motion, across web, desktop (app and tray icons) and mobile (launcher and splash).
+  VI: Logo Flowie mới: máy bay giấy với ba màu thương hiệu xanh dương/xanh ngọc/xanh lá, kèm chữ và hiệu ứng tải mới, áp dụng cho web, desktop (icon app và khay) và mobile (icon và màn hình khởi động).
 - Flowie Desktop 0.37.5: the Checks tab of an Azure DevOps project now shows every pipeline of the project. Pick one to see only its runs, and load older ones. Press a run to see its stages, jobs and steps, and press a step to read its log in the app; a failed run opens at the error. (DTD-2074) (#598)
   VI: Flowie Desktop 0.37.5: tab Checks của dự án Azure DevOps nay hiện mọi pipeline của project. Chọn một pipeline để xem riêng các lượt của nó, và tải thêm lượt cũ hơn. Bấm một lượt để thấy các stage, job và bước, bấm một bước để đọc log ngay trong app; lượt lỗi mở sẵn ở dòng lỗi.
 - Flowie Desktop 0.37.4: the Checks tab of a project on Azure DevOps lists the newest pipeline runs of its repository, on every branch, even when your branch has no pull request. Press a run to open its page. It uses the Azure CLI you are signed in to. (DTD-2073) (#597)

@@ -24,22 +24,14 @@ export function FlowieLogo({
    // VI: Server không đọc được theme đã lưu; hoãn chọn biến thể nhưng giữ cùng kích thước media.
    const suffix = mounted && (forcedTheme ?? resolvedTheme) === 'dark' ? '-dark' : '';
    const source = withBasePath(
-      label ? `/brand/flowie-pixel-logo${suffix}.svg` : '/flowie-icon.svg'
+      label ? `/brand/flowie-logo${suffix}.svg` : '/flowie-icon.svg'
    );
-   // The supplied kit animates the full logo only. Its standalone icon ships as
-   // Lottie and animated WebP for the mobile apps, and the WebP alone is 652KB,
-   // which is not worth committing for a combination no screen renders: every
-   // caller that sets `loading` also sets `label`. The icon therefore keeps its
-   // static artwork while loading rather than gaining a motion file of its own.
-   // VI: Bộ asset được cung cấp chỉ có animation cho logo đầy đủ. Phần icon
-   // riêng được giao dưới dạng Lottie và WebP động cho app mobile, riêng tệp
-   // WebP đã 652KB, không đáng đưa vào repository cho một tổ hợp không màn hình
-   // nào render: mọi nơi truyền `loading` đều truyền cả `label`. Vì vậy icon giữ
-   // ảnh tĩnh khi đang tải thay vì có thêm một tệp động riêng.
-   const motion = label ? withBasePath(`/brand/flowie-pixel-motion${suffix}.svg`) : source;
-   // The kit's own pixel dimensions. They set the media box's aspect ratio, so a
+   // Only the full logo is animated; every caller that sets `loading` also sets `label`.
+   // VI: Chỉ logo đầy đủ có animation; mọi nơi truyền `loading` đều truyền cả `label`.
+   const motion = label ? withBasePath(`/brand/flowie-motion${suffix}.svg`) : source;
+   // The artwork's own dimensions. They set the media box's aspect ratio, so a
    // stale number here does not crop the artwork, it stretches it.
-   // VI: Kích thước pixel gốc của bộ kit. Chúng quyết định tỷ lệ khung media, nên
+   // VI: Kích thước gốc của hình. Chúng quyết định tỷ lệ khung media, nên
    // một con số cũ ở đây không làm cắt hình mà làm hình bị kéo méo.
    const width = label ? 1100 : 390;
    const height = label ? 360 : 390;
