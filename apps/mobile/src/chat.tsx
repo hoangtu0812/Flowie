@@ -15,7 +15,7 @@ import { addImages, MOST_IMAGES, retryLost, thumbnail } from './images';
 import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
 import { askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
-import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, setSettings, toast, useStore, watch, type DraftImage } from './store';
+import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, setSettings, toast, useStore, watch, type DraftImage } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, stateColor } from './ui';
@@ -694,15 +694,7 @@ export function Chat({
       const message = text.trim();
       const refs = images.flatMap(({ ref }) => (ref ? [ref] : []));
       if (!message && !refs.length) return;
-      changeDraft(hostId, chatId, () => EMPTY_DRAFT);
-      void call(hostId, 'chat.message', chatId, message, ...(refs.length ? [refs] : [])).catch((cause: Error) => {
-         // Words and images come back to the box, before anything new there. VI: Chữ và ảnh trở lại ô nhập, đứng trước nội dung mới.
-         changeDraft(hostId, chatId, (now) => ({
-            text: [message, now.text].filter(Boolean).join('\n'),
-            images: [...images, ...now.images],
-         }));
-         toast(t('Message not sent: {0} Your draft is saved.', cause.message));
-      });
+      void sendDraft(hostId, chatId, 'chat.message', [chatId, message, ...(refs.length ? [refs] : [])]).catch(() => {});
    };
    // Only a computer that says so takes images; an older Flowie Desktop would refuse the upload.
    // VI: Chỉ máy tính có báo hỗ trợ mới nhận ảnh; Flowie Desktop cũ hơn sẽ từ chối.

@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react';
 import { AppState, Dimensions, useWindowDimensions } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
 import { chatPlace, DESK, draftsToKeep, parsed, roomOf, sharedImages, tabOf, isThere } from './places';
-import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneUsage, type ResultItem } from './protocol';
+import { isBotImage, needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneUsage, type ResultItem } from './protocol';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
 import { setLanguage, t, type Language } from './words';
@@ -65,7 +65,9 @@ export type DraftImage = {
    problem?: string;
    lost?: boolean;
 };
-export type Draft = { text: string; images: DraftImage[] };
+// `once` is the id of a message that may have arrived though its answer did not; it goes with the message when sent again.
+// VI: `once` là id của tin có thể đã tới nơi dù câu trả lời không về; nó đi cùng tin đó khi gửi lại.
+export type Draft = { text: string; images: DraftImage[]; once?: string };
 
 export type Closing = { hostId: string; tree: string; tab: OverviewTab; title: string; busy: boolean };
 
@@ -150,7 +152,8 @@ export const changeDraft = (hostId: string, chatId: string, change: (now: Draft)
       const key = `${hostId}:${chatId}`;
       const { [key]: now = EMPTY_DRAFT, ...others } = drafts;
       keepDrafts();
-      return { drafts: { ...others, [key]: { ...now, ...change(now) } } };
+      // Changed, it is another message. VI: Đã sửa thì là một tin khác.
+      return { drafts: { ...others, [key]: { ...now, once: undefined, ...change(now) } } };
    });
 
 // shortcut: the drafts share one value of the safe store, which an older iPhone may refuse above 2 KB; give each its own key
@@ -475,7 +478,23 @@ export const reconnect = (hostId: string) => {
 export function call<T = unknown>(hostId: string, method: string, ...args: unknown[]) {
    const link = links.get(hostId);
    if (!link) return Promise.reject(new Error(t('Not paired.')));
-   return link.call<T>(method, ...args);
+   return link.call<T>(method, args);
+}
+// Sends what was written and empties the box. If that fails, it is put in the box again, before anything new there.
+// VI: Gửi nội dung đã viết và xoá ô nhập. Nếu lỗi, nội dung trở lại ô, đứng trước nội dung mới.
+export function sendDraft<T = unknown>(hostId: string, chatId: string, method: string, args: unknown[]) {
+   const link = links.get(hostId);
+   const { text, images, once = toBase64(randomBytes(12)) } = state.drafts[`${hostId}:${chatId}`] ?? EMPTY_DRAFT;
+   changeDraft(hostId, chatId, () => EMPTY_DRAFT);
+   return (link ? link.call<T>(method, args, once) : Promise.reject(new Error(t('Not connected.')))).catch((cause: Error) => {
+      changeDraft(hostId, chatId, (now) => ({
+         text: [text.trim(), now.text].filter(Boolean).join('\n'),
+         images: [...images, ...now.images],
+         once: now.text || now.images.length ? undefined : once,
+      }));
+      toast(t('Message not sent: {0} Your draft is saved.', cause.message));
+      throw cause;
+   });
 }
 
 // The terminals and chats each computer's screens look at; the computer sends their streams only to
