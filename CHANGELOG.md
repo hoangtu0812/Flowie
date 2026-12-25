@@ -58,6 +58,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- CI for Flowie Desktop: `desktop-installers` can run only the test files you name, on Windows and macOS and several times, to check a fix in minutes before the full run. The full run splits the Windows tests over three machines instead of two. Nothing to deploy. (DTD-2107) (#PR)
+  VI: CI của Flowie Desktop: `desktop-installers` chạy được riêng các file test bạn chọn, trên Windows và macOS và nhiều lần, để kiểm tra bản sửa trong vài phút trước lượt chạy đầy đủ. Lượt đầy đủ chia test Windows cho ba máy thay vì hai. Không cần triển khai gì.
 - The desktop tests on macOS now run their terminals in zsh, the shell a Mac comes with, instead of the CI account's bash. (DTD-2080) (#599)
   VI: Test của app desktop trên macOS nay chạy terminal bằng zsh, shell có sẵn của máy Mac, thay cho bash của tài khoản CI.
 - Flowie Desktop 0.37.4: the Git tab is easier to read in a narrow tile. The graph is only as wide as the commits in view need, a branch and its copy on the remote share one label with a globe, and merges are small dots. (DTD-2073) (#597)

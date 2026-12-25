@@ -46,18 +46,26 @@ pnpm --filter @flowie/desktop test
 ```
 
 `scripts/run-tests.mjs` runs the files in `test/` a few at a time (`FLOWIE_TEST_CONCURRENCY`); CI splits them over
-two machines per system (`FLOWIE_TEST_PART`). A file with a
+several machines per system (`FLOWIE_TEST_PART`). A file with a
 failing test runs once more, alone: if it then passes, the run is green and the test is named as flaky in the
 run summary; if it fails again, the run fails. A failed test leaves a screenshot and the logs of its windows,
 main process and daemon in `test-evidence/`, which CI uploads as the `desktop-test-evidence-*` artifact. Tests
 wait with `until` and `callDaemon` from `test/wait.mjs`, never by reading state at once or sleeping a fixed time.
 
 VI: `scripts/run-tests.mjs` chạy các file trong `test/` vài file một lúc (`FLOWIE_TEST_CONCURRENCY`); CI chia chúng cho
-hai máy ở mỗi hệ điều hành (`FLOWIE_TEST_PART`). File có
+vài máy ở mỗi hệ điều hành (`FLOWIE_TEST_PART`). File có
 test hỏng được chạy lại một lần, riêng một mình: đạt thì lượt chạy vẫn đạt và test được nêu là chập chờn trong
 phần tóm tắt của run; hỏng lần nữa thì lượt chạy hỏng. Test hỏng để lại ảnh màn hình và log của cửa sổ, main
 process và daemon trong `test-evidence/`, CI đưa lên artifact `desktop-test-evidence-*`. Test chờ bằng `until`
 và `callDaemon` trong `test/wait.mjs`, không đọc trạng thái ngay hay ngủ một khoảng cố định.
+
+To try a fix on Windows and macOS in minutes, run only its test files there, several times. Every failure counts, and no
+installer is built: / Muốn thử một bản sửa trên cả Windows và macOS trong vài phút thì chỉ chạy các file test của nó ở đó,
+nhiều lần. Mọi lỗi đều tính, và không build bộ cài:
+
+```bash
+gh workflow run desktop-installers.yml --ref <branch> -f files="test/bots.test.mjs test/desk-list.test.mjs" -f repeat=5
+```
 
 ## Installers / Bộ cài
 
