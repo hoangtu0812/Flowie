@@ -11,7 +11,7 @@ import type { AgentId, Tab } from '../ai/types';
 import type { RequestView, Worker } from '../ai/orchestration';
 import { api } from './api';
 import { useInbox } from './inbox';
-import { activateTab, AGENT_NAMES, closeTab, openActivity, openContentTab, patchTab, placeOf, saveSettings, say, selectWorktree, showProblem, useApp } from './store';
+import { activateTab, AGENT_NAMES, closeDrawer, closeTab, openActivity, openContentTab, patchTab, placeOf, saveSettings, say, selectWorktree, showProblem, useApp } from './store';
 
 export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; workers: Worker[]; requests: RequestView[]; rooms: RoomView[]; loaded: boolean }>(() => ({
    // `bots` is what the app shows, empty while Settings › Bots is off; `all` is every bot kept.
@@ -105,8 +105,7 @@ export function openPage(kind: 'bot' | 'room', id: string, label: string, { plac
    const at = place ?? open?.worktreeId ?? placeOf(useApp.getState())!;
    const moved = open && open.worktreeId !== at ? open : undefined;
    if (moved) closeTab(moved, false);
-   // The projects' drawer has done its work. VI: Ngăn kéo Dự án đã xong việc.
-   useApp.setState({ sidebarOpen: false });
+   closeDrawer();
    selectWorktree(at);
    openContentTab(at, { contentType: kind, path: id, label });
    const [tab] = pagesOf(kind, id);
@@ -124,6 +123,17 @@ export function usePage(kind: 'bot' | 'room', tab: Tab | undefined) {
    const show = (next: string) => (tab ? patchTab(tab.worktreeId, tab.id, { shown: next }) : useApp.setState(kind === 'bot' ? { botChatId: next } : { roomTalkId: next }));
    return { id, shown, column, show };
 }
+
+// The bot or group chat in front: the page in Workspace, the tile in front in Developer mode. VI: Bot hay group chat đang ở trước: trang ở Workspace, ô đang chọn ở Developer mode.
+export const usePageInFront = () =>
+   useApp(
+      useShallow((state) => {
+         if (!state.developer) return state.view === 'bot' ? { bot: state.botId } : state.view === 'room' ? { room: state.roomId, talk: state.roomTalkId } : {};
+         const place = state.view === 'workspace' ? placeOf(state)! : '';
+         const tab = state.tabsByWorktree[place]?.find(({ id }) => id === state.tiles[place]?.active);
+         return tab?.contentType === 'bot' ? { bot: tab.path } : tab?.contentType === 'room' ? { room: tab.path, talk: tab.shown } : {};
+      })
+   ) as { bot?: string; room?: string; talk?: string };
 
 // Leaves the page of a bot or room that was removed. VI: Rời trang của bot hay phòng vừa bị xoá.
 export function leavePage(kind: 'bot' | 'room', id: string) {

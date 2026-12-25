@@ -1,0 +1,293 @@
+// Developer mode's list on the left (DTD-2109), after the approved plan: what needs the person, the bots and group chats, the
+// shared desk and each worktree with its open tabs, then the projects with the worktrees nothing is open in. Pinned it stands
+// beside the tiles; otherwise it is a drawer over them. The order is the one the person chose and never follows what the
+// agents do, so nothing moves under the pointer.
+// VI: Danh sách bên trái của Developer mode (DTD-2109), theo kế hoạch đã chọn: việc cần người dùng, các bot và group chat, Bàn chung
+// VI: và từng worktree với các tab đang mở, rồi các dự án với những worktree chưa mở gì. Được ghim thì đứng cạnh các ô, không thì là
+// VI: ngăn kéo nổi trên các ô. Thứ tự là do người dùng chọn và không chạy theo việc của agent, nên không gì tự dời dưới con trỏ.
+import { Bell, CalendarClock, FolderPlus, GitFork, Pin, Plus, Smartphone, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { DESK, type RepoListing, type Tab, type Worktree } from '../ai/types';
+import { openAgent as openStatus, useTodos } from './Activity';
+import { useBots } from './bot-store';
+import { BotTile } from './BotTile';
+import { took } from './chat/activity';
+import { useShells } from './commands';
+import { goTo, useDeskStates, useStates } from './Desks';
+import { GearMenu, useNeeds } from './Chrome';
+import { isDirty, useEdits } from './edits';
+import { glide, move } from './motion';
+import { addProject, Bots, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge, WorktreeMenu } from './Sidebar';
+import { AGENT_NAMES, closeDrawer, closeTab, openActivity, placeOf, selectWorktree, togglePin, useApp, useSay } from './store';
+import { cleanTitle } from './TerminalPane';
+import { RenameBox, TabIcon, useTabTitle } from './Tile';
+import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
+import { UsageBar } from './UsageBar';
+
+const NO_TABS: Tab[] = [];
+const ROW = 'relative isolate flex h-[30px] w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px]';
+
+export function PinButton({ side, pinned }: { side: 'left' | 'right'; pinned: boolean }) {
+   const say = useSay();
+   return (
+      <IconButton label={pinned ? say({ vi: 'Bỏ ghim, chỉ hiện khi mở', en: 'Unpin, show only when opened' }) : say({ vi: 'Ghim cạnh các ô', en: 'Pin beside the tiles' })} active={pinned} onClick={() => togglePin(side)}>
+         <Pin className={cn('spring transition-transform duration-400', !pinned && 'rotate-45')} />
+      </IconButton>
+   );
+}
+
+export function DeskList({ slim }: { slim: boolean }) {
+   const say = useSay();
+   const view = useApp((state) => state.view);
+   const place = useApp(placeOf);
+   const listings = useApp((state) => state.listings);
+   const open = useApp((state) => state.tabsByWorktree);
+   const listing = useApp((state) => state.listing);
+   const front = useApp((state) => state.tiles[placeOf(state) ?? '']?.active);
+   const pinned = useApp((state) => state.columns.left.pinned);
+   const botsOn = useApp((state) => state.settings?.bots?.enabled !== false);
+   const needs = useNeeds();
+   const folded = listing.folded.includes('projects');
+   const isOpen = ({ id }: Worktree) => id === place || !!open[id]?.length;
+   const box = useRef<HTMLElement>(null);
+   const list = useRef<HTMLDivElement>(null);
+   const pill = useRef(new Map<string, { x: number; y: number }>());
+   useEffect(() => void (!pinned && move(box.current, [{ transform: 'translateX(-40px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 420)), []);
+   // Only the mark behind the row in front slides; the rows stay where they are. VI: Chỉ dấu nền của dòng đang ở trước trượt đi; các dòng đứng yên.
+   useLayoutEffect(() => {
+      list.current!.querySelector('[data-row-on]')?.scrollIntoView({ block: 'nearest' });
+      pill.current = glide(list.current!, pill.current);
+   }, [front, place, view]);
+   const page = (label: string, icon: ReactNode, name: 'activity' | 'automations' | 'mobile', badge = 0) => (
+      <span className="relative">
+         <IconButton label={label} active={view === name} onClick={() => (name === 'activity' ? openActivity() : useApp.setState({ view: name }))}>{icon}</IconButton>
+         {!!badge && <span aria-hidden className="pointer-events-none absolute -top-0.5 -right-0.5 min-w-3.5 rounded-full bg-agent-question px-1 text-center text-[10px] leading-3.5 font-semibold text-background">{badge}</span>}
+      </span>
+   );
+   return (
+      <aside ref={box} data-desk-list aria-label={say({ vi: 'Danh sách', en: 'List' })} className="flex w-[268px] shrink-0 flex-col bg-shell-frame">
+         <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scrollbar-width:thin]">
+            <NeedsYou />
+            {botsOn && <div className="-mx-2"><Bots /></div>}
+            <Desk id={DESK} name={say({ vi: 'Bàn chung', en: 'Shared desk' })} />
+            {listings.flatMap(({ repo, worktrees }) =>
+               family(inOrder(worktrees, { ...listing, hideMain: false }))
+                  .filter(isOpen)
+                  .map((one) => <Desk key={one.id} id={one.id} worktree={one} project={repo.displayName} name={nameOf(one, repo.displayName)} />)
+            )}
+            <div className="mt-4 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
+               <Fold id="projects" folded={folded}>{say({ vi: 'Dự án', en: 'Projects' })}</Fold>
+               <ListingOptions />
+               <IconButton label={say({ vi: 'Thêm dự án', en: 'Add project' })} onClick={() => void addProject()}><FolderPlus /></IconButton>
+               <IconButton label={say({ vi: 'Tạo worktree (Ctrl N)', en: 'New worktree (Ctrl N)' })} onClick={() => useApp.setState({ create: { open: true } })}><Plus /></IconButton>
+            </div>
+            {!folded && listings.map((one) => <Rest key={one.repo.id} {...one} isOpen={isOpen} />)}
+            {!folded && !listings.length && (
+               <button type="button" onClick={() => void addProject()} className={cn(ROW, 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground')}>
+                  <FolderPlus className="size-[15px] shrink-0" />
+                  {say({ vi: 'Thêm một dự án trên máy', en: 'Add a project from this computer' })}
+               </button>
+            )}
+         </div>
+         {slim && <div className="shrink-0 px-3 pb-1 text-xs text-muted-foreground"><UsageBar room={1} /></div>}
+         <div className="flex h-10 shrink-0 items-center gap-1 px-2.5 pb-2">
+            {page('Activity', <Bell />, 'activity', needs)}
+            {page('Automations', <CalendarClock />, 'automations')}
+            {page('Mobile', <Smartphone />, 'mobile')}
+            <span className="flex-1" />
+            {!slim && <PinButton side="left" pinned={pinned} />}
+            <GearMenu className="right-0 bottom-9" />
+         </div>
+      </aside>
+   );
+}
+
+// Each worktree followed by those made from it. VI: Mỗi worktree rồi tới những worktree tạo từ nó.
+function family(worktrees: Worktree[]): Worktree[] {
+   const known = new Set(worktrees.map(({ id }) => id));
+   const under = (parent?: string): Worktree[] =>
+      worktrees.filter(({ parentWorktreeId }) => (parent ? parentWorktreeId === parent : !parentWorktreeId || !known.has(parentWorktreeId))).flatMap((one) => [one, ...under(one.id)]);
+   // Two that name each other as the parent belong to no root; they still show. VI: Hai worktree nhận nhau làm cha thì không thuộc gốc nào; chúng vẫn hiện.
+   const all = under();
+   return [...all, ...worktrees.filter((one) => !all.includes(one))];
+}
+// A main worktree is named after its folder, which is mostly the project's name again, so its branch says more.
+// VI: Worktree chính mang tên thư mục, phần lớn lại là tên dự án, nên nhánh của nó cho biết nhiều hơn.
+const nameOf = (one: Worktree, project: string) => one.displayName && one.displayName !== project ? one.displayName : (one.isMainWorktree && one.branch) || one.name;
+
+const Heading = ({ children }: { children: ReactNode }) => <div className="mt-3 flex h-7 items-center px-2.5 text-xs text-muted-foreground">{children}</div>;
+
+// What waits on the person, the same as Activity's "To do". VI: Những gì đang chờ người dùng, giống "To do" của Activity.
+function NeedsYou() {
+   const say = useSay();
+   const { todo, botTodo } = useTodos();
+   const bots = useBots((state) => state.bots);
+   const tabs = useApp((state) => state.tabsByWorktree);
+   if (!todo.length && !botTodo.length) return null;
+   const row = (key: string, icon: ReactNode, name: string, chip: string, act: () => void, more?: string) => (
+      <button
+         key={key}
+         type="button"
+         data-needs={key}
+         title={more}
+         onClick={() => {
+            act();
+            closeDrawer();
+         }}
+         className={cn(ROW, 'list-row mb-0.5 bg-agent-question/9 hover:bg-agent-question/15')}
+      >
+         {icon}
+         <span className="min-w-0 flex-1 truncate">{name}</span>
+         <span className="shrink-0 text-xs text-agent-question">{chip}</span>
+      </button>
+   );
+   return (
+      <section aria-label={say({ vi: 'Cần bạn', en: 'Needs you' })}>
+         <Heading>{say({ vi: 'Cần bạn', en: 'Needs you' })}</Heading>
+         {todo.map((status) =>
+            row(
+               status.paneKey,
+               <AgentLogo agent={status.agent} />,
+               tabs[status.worktreeId]?.find(({ id }) => id === status.tabId)?.customLabel || cleanTitle(status.title) || (status.agent ? AGENT_NAMES[status.agent] : 'Agent'),
+               status.state === 'blocked' ? say({ vi: 'chờ duyệt', en: 'to approve' }) : say({ vi: 'hỏi bạn', en: 'asks you' }),
+               () => openStatus(status.worktreeId, status.tabId),
+               status.detail
+            )
+         )}
+         {botTodo.map(({ key, botId, detail, offer, open }) => {
+            const bot = bots.find(({ id }) => id === botId)!;
+            return row(key, <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" />, detail, offer ? say({ vi: 'bot mới', en: 'new bot' }) : say({ vi: 'hỏi bạn', en: 'asks you' }), open, bot.name);
+         })}
+      </section>
+   );
+}
+
+// A desk's line and its open tabs. A bot or group chat has its line above, wherever its tile is. VI: Dòng của một bàn và các tab đang mở ở đó. Bot hay group chat có dòng riêng ở trên, dù ô của nó ở đâu.
+function Desk({ id, name, project, worktree }: { id: string; name: string; project?: string; worktree?: Worktree }) {
+   const say = useSay();
+   const tabs = useApp((state) => state.tabsByWorktree[id]) ?? NO_TABS;
+   const here = useApp((state) => state.view === 'workspace' && placeOf(state) === id);
+   const front = useApp((state) => state.tiles[id]?.active);
+   const state = useDeskStates()(id);
+   const go = () => {
+      goTo(id);
+      closeDrawer();
+   };
+   return (
+      <section data-desk-section={id} aria-label={project ? `${project} · ${name}` : name}>
+         <div className="group/desk mt-3 flex h-7 items-center gap-1 rounded-lg pr-0.5 pl-2.5 text-xs">
+            <button type="button" aria-current={here || undefined} onClick={go} title={worktree && [worktree.branch, worktree.path].filter(Boolean).join('\n')} className={cn('flex h-full min-w-0 flex-1 items-center gap-1.5 text-left hover:text-foreground', here ? 'text-foreground' : 'text-muted-foreground')}>
+               {worktree?.parentWorktreeId && <GitFork aria-label={say({ vi: 'Worktree con', en: 'Child worktree' })} className="size-3 shrink-0" />}
+               <span className="min-w-0 truncate">{project ? `${project} · ` : ''}<span className={cn(here && 'font-medium')}>{name}</span></span>
+               {state && state !== 'working' && <StatusGlyph state={state} />}
+            </button>
+            {worktree && <PullBadge worktreeId={id} />}
+            {worktree && <Merged worktreeId={id} />}
+            <span className="relative flex shrink-0 opacity-0 group-hover/desk:opacity-100 focus-within:opacity-100">
+               <IconButton
+                  label={say({ vi: `Mở thêm ở ${name}`, en: `Open something at ${name}` })}
+                  className="size-6"
+                  onClick={() => {
+                     go();
+                     useApp.setState({ palette: 'block' });
+                  }}
+               >
+                  <Plus />
+               </IconButton>
+               {worktree && <WorktreeMenu worktree={worktree} />}
+            </span>
+         </div>
+         {tabs.filter(({ contentType }) => contentType !== 'bot' && contentType !== 'room').map((tab) => <TabRow key={tab.id} tab={tab} on={here && tab.id === front} />)}
+      </section>
+   );
+}
+
+function TabRow({ tab, on }: { tab: Tab; on: boolean }) {
+   const say = useSay();
+   const title = useTabTitle(tab);
+   const command = useShells((shells) => (tab.launchAgent || tab.customLabel ? undefined : shells[tab.id]?.text));
+   const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
+   const state = useStates()(tab);
+   const unsaved = useEdits((edits) => isDirty(edits[tab.id]));
+   const [naming, setNaming] = useState(false);
+   const working = status?.state === 'working';
+   useTicking(working);
+   const now = Date.now();
+   const time = !status ? '' : working ? took(now - status.stateStartedAt) : shortTimeAgo(status.stateStartedAt);
+   const name = command || title;
+   return (
+      <div data-tab-row={tab.id} data-row-on={on || undefined} data-state={state} className={cn('list-row group/row', ROW, on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
+         {on && <span aria-hidden data-flip="row" className="absolute inset-0 -z-10 rounded-lg bg-foreground/9" />}
+         <TabIcon tab={tab} />
+         {naming ? (
+            <RenameBox tab={tab} onDone={() => setNaming(false)} />
+         ) : (
+            <button
+               type="button"
+               aria-current={on || undefined}
+               title={say({ vi: `${name}\nBấm đúp hoặc F2 để đổi tên`, en: `${name}\nDouble-click or F2 to rename` })}
+               onClick={() => {
+                  goTo(tab.worktreeId, tab);
+                  closeDrawer();
+               }}
+               onDoubleClick={() => setNaming(true)}
+               onKeyDown={(event) => event.key === 'F2' && setNaming(true)}
+               className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring"
+            >
+               <span className="max-w-full shrink-0 truncate">{name}</span>
+               {working && status.detail && <span className="min-w-0 truncate font-mono text-2xs text-muted-foreground">{status.detail}</span>}
+            </button>
+         )}
+         {unsaved && <span role="img" aria-label={say({ vi: 'Chưa lưu', en: 'Unsaved' })} className="size-2 shrink-0 rounded-full bg-foreground" />}
+         {time && <span className={cn('shrink-0 text-2xs tabular-nums group-hover/row:hidden', working ? 'text-agent-working' : 'text-muted-foreground')}>{time}</span>}
+         {state && <span className="inline-flex shrink-0 group-hover/row:hidden"><StatusGlyph state={state} /></span>}
+         <button type="button" aria-label={say({ vi: `Đóng ${name}`, en: `Close ${name}` })} onClick={() => closeTab(tab)} className="absolute right-1 z-10 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3.5">
+            <X />
+         </button>
+      </div>
+   );
+}
+
+// A project and its worktrees with nothing open; one that is open has its place above. VI: Một dự án và các worktree chưa mở gì; worktree đang mở có chỗ ở trên.
+function Rest({ repo, worktrees, error, githubOwner, isOpen }: RepoListing & { isOpen: (one: Worktree) => boolean }) {
+   const say = useSay();
+   const listing = useApp((state) => state.listing);
+   const [unfolded, setUnfolded] = useState(false);
+   const folded = listing.folded.includes(repo.id);
+   const found = worktrees.filter(({ discovered }) => discovered);
+   const rest = family(inOrder(worktrees.filter(({ discovered }) => !discovered), listing)).filter((one) => !isOpen(one));
+   const row = (one: Worktree) => (
+      <div key={one.id} data-worktree-row={one.id} className={cn('group/desk', ROW, 'pr-1 text-foreground/80 hover:bg-foreground/5 hover:text-foreground')}>
+         <button
+            type="button"
+            onClick={() => {
+               selectWorktree(one.id);
+               closeDrawer();
+            }}
+            title={[one.branch, one.path].filter(Boolean).join('\n')}
+            className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left after:absolute after:inset-0"
+         >
+            {one.parentWorktreeId && <GitFork aria-label={say({ vi: 'Worktree con', en: 'Child worktree' })} className="size-3 shrink-0" />}
+            <span className="min-w-0 truncate">{nameOf(one, repo.displayName)}</span>
+         </button>
+         <PullBadge worktreeId={one.id} />
+         <Merged worktreeId={one.id} />
+         <span className="relative z-10 flex shrink-0 opacity-0 group-hover/desk:opacity-100 focus-within:opacity-100"><WorktreeMenu worktree={one} /></span>
+      </div>
+   );
+   return (
+      <div>
+         <ProjectHead repo={repo} worktrees={worktrees} githubOwner={githubOwner} folded={folded} />
+         {error && <p className="px-2.5 text-xs text-destructive">{error}</p>}
+         {!folded && rest.map(row)}
+         {!folded && !!found.length && <Found repoId={repo.id} count={found.length} open={unfolded} onToggle={() => setUnfolded(!unfolded)} />}
+         {!folded && unfolded && found.filter((one) => !isOpen(one)).map(row)}
+      </div>
+   );
+}
+
+function Merged({ worktreeId }: { worktreeId: string }) {
+   const safe = useApp((state) => state.merged.includes(worktreeId));
+   const merged = useApp((state) => state.pullRequests[worktreeId]?.pr?.state === 'merged');
+   return safe || merged ? <MergedMark worktreeId={worktreeId} safe={safe} /> : null;
+}

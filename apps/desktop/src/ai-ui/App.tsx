@@ -11,7 +11,6 @@ import {
    History,
    ListChecks,
    PanelRight,
-   RefreshCw,
    Activity,
    X,
 } from 'lucide-react';
@@ -35,22 +34,25 @@ import { NewBotFlow } from './NewBot';
 import { NewRoom } from './NewRoom';
 import { RoomPage } from './RoomPage';
 import { SettingsPage } from './SettingsPage';
-import { UsageBar, type Room } from './UsageBar';
-import { useBots } from './bot-store';
+import { sessionsText, UpdatePill, UsageBar, useSessions, type Room } from './UsageBar';
 import { editsIn, settleEdits, UnsavedChanges } from './edits';
 import { Sidebar } from './Sidebar';
 import {
    AGENT_NAMES,
    checkMerged,
+   columnsAtFirst,
    findInTab,
    forgetWorktree,
+   leftFloats,
    newTab,
    refresh,
    reopenTab,
    searchInFiles,
    selectWorktree,
+   showColumn,
    showProblem,
-   openActivity,
+   SLIM,
+      openActivity,
    toggleRight,
    toggleSidebar,
    useApp,
@@ -64,63 +66,61 @@ import { Rail, TitleBar } from './Chrome';
 import { openByKey } from './Blocks';
 import { moveFocus, shelveFront, toggleDeveloper, toggleOverview } from './developer';
 import { Overview } from './Desks';
-import { DevBar } from './DevBar';
+import { DeskList, PinButton } from './DeskList';
+import { DevBar, useWindowWidth } from './DevBar';
 import { MobilePage } from './MobilePage';
+import { move } from './motion';
 import { ChatFeeds } from './chat/ChatFeeds';
 
-// The window's width, for the layouts that depend on it. VI: Bề rộng cửa sổ, cho các bố cục phụ thuộc vào nó.
-function useWindowWidth() {
-   const [width, setWidth] = useState(innerWidth);
-   useEffect(() => {
-      const resized = () => setWidth(innerWidth);
-      addEventListener('resize', resized);
-      return () => removeEventListener('resize', resized);
-   }, []);
-   return width;
-}
-
 // Under SLIM (a phone's remote desktop, a window at the side) the middle takes the whole width: the sidebar, the right
-// sidebar and a bot's column are drawers over it, one at a time, and the sidebar closes once something is picked.
-// Back above it, what was open before opens again. Above it, the right sidebar floats while less than MIDDLE is left
-// (`rightFloats`): it closes when that starts, so it covers the chat only once asked for, and opens again when it fits.
-// VI: Dưới SLIM (remote desktop từ điện thoại, cửa sổ nép một bên) vùng giữa chiếm trọn bề rộng: sidebar, sidebar phải và
-// VI: cột của bot là ngăn kéo nổi trên nó, mỗi lúc một cái, và sidebar đóng khi đã chọn xong. Rộng lại thì những gì từng mở
-// VI: được mở lại. Trên mức đó, sidebar phải nổi lên khi vùng giữa còn dưới MIDDLE (`rightFloats`): lúc bắt đầu nổi nó
-// VI: đóng lại, nên chỉ che chat khi được yêu cầu, và mở lại khi đủ chỗ.
-const SLIM = 760;
+// sidebar and a bot's column are drawers over it, one at a time. Back above it, what was open before opens again. A left
+// drawer closes once something is picked, also Developer mode's list when it is not pinned. The right sidebar closes when
+// less than MIDDLE would be left beside it (`cramped`), so it covers the middle only once asked for, and opens again when it
+// fits. Each mode keeps its own columns.
+// VI: Dưới SLIM (remote desktop từ điện thoại, cửa sổ nép một bên) vùng giữa chiếm trọn bề rộng: sidebar, sidebar phải và cột
+// VI: của bot là ngăn kéo nổi trên nó, mỗi lúc một cái. Rộng lại thì những gì từng mở được mở lại. Ngăn kéo trái đóng khi đã
+// VI: chọn xong, kể cả danh sách của Developer mode khi không được ghim. Sidebar phải đóng khi vùng giữa bên cạnh nó sẽ còn dưới
+// VI: MIDDLE (`cramped`), nên chỉ che vùng giữa khi được yêu cầu, và mở lại khi đủ chỗ. Mỗi chế độ giữ các cột của riêng nó.
 const MIDDLE = 420;
-function useDrawers(slim: boolean, rightFloats: boolean) {
+function useDrawers(slim: boolean, floating: boolean, cramped: boolean) {
    const open = useApp(useShallow(({ sidebarOpen, rightOpen, botHomeOpen }) => ({ sidebarOpen, rightOpen, botHomeOpen })));
    const picked = useApp((state) => `${state.view} ${state.activeWorktreeId} ${state.botId} ${state.botChatId}`);
-   const wide = useRef(open);
-   const last = useRef({ slim: false, open, picked });
+   const developer = useApp((state) => state.developer);
+   const kept = useRef<Record<string, typeof open>>({});
+   const last = useRef({ slim: false, developer, open, picked });
    useLayoutEffect(() => {
       const before = last.current;
-      last.current = { slim, open, picked };
+      last.current = { slim, developer, open, picked };
+      const own = String(developer);
+      if (developer !== before.developer) {
+         if (!before.slim) kept.current[String(before.developer)] = before.open;
+         const mine = (kept.current[own] ??= columnsAtFirst(useApp.getState()));
+         return useApp.setState(slim ? { sidebarOpen: false, rightOpen: false, botHomeOpen: false } : mine);
+      }
       if (!slim) {
-         if (before.slim) useApp.setState(wide.current);
-         else wide.current = open;
-         return;
+         if (before.slim) return useApp.setState(kept.current[own]!);
+         kept.current[own] = open;
+      } else if (!before.slim) {
+         kept.current[own] = open;
+         // With nothing chosen yet the sidebar is what to look at. VI: Chưa chọn gì thì sidebar là thứ cần xem.
+         return useApp.setState(({ view, activeWorktreeId }) => ({ sidebarOpen: view === 'workspace' && !activeWorktreeId && !developer, rightOpen: false, botHomeOpen: false }));
       }
-      // With nothing chosen yet the sidebar is what to look at. VI: Chưa chọn gì thì sidebar là thứ cần xem.
-      if (!before.slim) {
-         return useApp.setState(({ view, activeWorktreeId, developer }) => ({ sidebarOpen: view === 'workspace' && !activeWorktreeId && !developer, rightOpen: false, botHomeOpen: false }));
-      }
-      if (picked !== before.picked && open.sidebarOpen && before.open.sidebarOpen) return useApp.setState({ sidebarOpen: false });
+      if (floating && picked !== before.picked && open.sidebarOpen && before.open.sidebarOpen) return useApp.setState({ sidebarOpen: false });
+      if (!slim) return;
       // The one just opened stays. VI: Cái vừa mở thì ở lại.
       const opened = (['sidebarOpen', 'rightOpen', 'botHomeOpen'] as const).find((key) => open[key] && !before.open[key]);
       if (opened) useApp.setState({ sidebarOpen: false, rightOpen: false, botHomeOpen: false, [opened]: true });
-   }, [slim, open, picked]);
+   }, [slim, floating, developer, open, picked]);
    const fits = useRef(false);
    useLayoutEffect(() => {
-      if (!rightFloats) {
+      if (!cramped) {
          if (fits.current) useApp.setState({ rightOpen: true });
          fits.current = false;
       } else if (!slim && useApp.getState().rightOpen) {
          fits.current = true;
          useApp.setState({ rightOpen: false });
       }
-   }, [slim, rightFloats]);
+   }, [slim, cramped]);
 }
 
 const SHORTCUTS: Record<Shortcut, () => void> = {
@@ -141,12 +141,15 @@ const SHORTCUTS: Record<Shortcut, () => void> = {
 export function App() {
    const width = useWindowWidth();
    const developer = useApp((state) => state.developer);
-   // Developer mode gives the tiles the whole width, with the same drawers. VI: Developer mode dành cả bề rộng cho các ô, với cùng các ngăn kéo.
-   const slim = width < SLIM || developer;
+   const slim = width < SLIM;
    const sidebarOpen = useApp((state) => state.sidebarOpen);
-   // The rail, the sidebar and the right sidebar are 44, 268 and 340 wide. VI: Rail, sidebar và sidebar phải rộng 44, 268 và 340.
-   const rightFloats = developer || width - 44 - (sidebarOpen && !slim ? 268 : 0) - 340 < MIDDLE;
-   useDrawers(slim, rightFloats);
+   const floating = useApp((state) => leftFloats(state, width));
+   const rightPinned = useApp((state) => !state.developer || state.columns.right.pinned);
+   // The rail, the sidebar and the right sidebar are 44, 268 and 340 wide; Developer mode has no rail.
+   // VI: Rail, sidebar và sidebar phải rộng 44, 268 và 340; Developer mode không có rail.
+   const cramped = width - (developer ? 0 : 44) - (sidebarOpen && !floating ? 268 : 0) - 340 < MIDDLE;
+   const rightFloats = cramped || !rightPinned;
+   useDrawers(slim, floating, cramped);
    const leftPanel = useApp((state) => state.leftPanel);
    const rightOpen = useApp((state) => state.rightOpen);
    const view = useApp((state) => state.view);
@@ -165,7 +168,6 @@ export function App() {
    // VI: Mỗi lần đổi theme, sáng/tối hay Developer mode, đọc sau khi các class đã nằm trên trang.
    const shell = useRef<HTMLDivElement>(null);
    useEffect(() => api.app.captionColour(getComputedStyle(shell.current!).color), [developer, dark, theme]);
-   const update = useApp((state) => state.update);
    const listings = useApp((state) => state.listings);
 
    useEffect(() => {
@@ -211,14 +213,15 @@ export function App() {
                 VI: những gì đã gõ trong đó (ô tìm) vẫn còn sau khi rời Settings. */}
             {sidebarOpen && (
                <div
-                  data-drawer={slim || undefined}
+                  data-drawer={floating || undefined}
                   className={
-                     view === 'settings' ? 'hidden' : slim ? cn('absolute inset-0 z-40 flex bg-foreground/20', !developer && 'left-11') : 'contents'
+                     view === 'settings' ? 'hidden' : floating ? cn('absolute inset-0 z-40 flex bg-foreground/20', developer ? '-top-px' : 'left-11') : 'contents'
                   }
-                  onClick={(event) => slim && event.target === event.currentTarget && useApp.setState({ sidebarOpen: false })}
+                  onClick={(event) => floating && event.target === event.currentTarget && useApp.setState({ sidebarOpen: false })}
                >
-                  {developer && <Rail />}
-                  {leftPanel === 'activity' ? (
+                  {developer ? (
+                     <DeskList slim={slim} />
+                  ) : leftPanel === 'activity' ? (
                      <aside className="relative flex w-[300px] shrink-0 flex-col bg-shell-frame">
                         <ActivityPage compact />
                      </aside>
@@ -231,10 +234,10 @@ export function App() {
                className={cn(
                   'relative flex min-w-0 flex-1',
                   !developer && 'mt-1.5 overflow-hidden rounded-t-lg border border-b-0 border-border bg-background',
-                  developer && 'mx-2.5 mb-2.5',
+                  developer && cn('mr-2.5 mb-2.5', !(sidebarOpen && !floating && view !== 'settings') && 'ml-2.5'),
                   developer && !showWork && 'overflow-hidden rounded-xl border border-border bg-background',
                   !developer && !(showWork && rightOpen && !rightFloats) && 'mr-1.5',
-                  showWork && rightOpen && !rightFloats && 'rounded-tr-none'
+                  !developer && showWork && rightOpen && !rightFloats && 'rounded-tr-none'
                )}
             >
                {/* Every opened worktree stays mounted, so its terminals keep running and drawing.
@@ -252,7 +255,7 @@ export function App() {
             </main>
             {showWork && worktree && rightOpen && <RightSidebar worktreeId={worktree.id} floating={rightFloats} />}
          </div>
-         {(!developer || update.ready || update.available) && <StatusBar />}
+         {!developer && <StatusBar />}
          <CreateWorktree />
          <BrowserStage />
          <Overview />
@@ -323,6 +326,10 @@ function Landing({ empty }: { empty: boolean }) {
 function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: boolean }) {
    const say = useSay();
    const panel = useApp((state) => state.rightPanel);
+   const developer = useApp((state) => state.developer);
+   const pinned = useApp((state) => state.columns.right.pinned);
+   const box = useRef<HTMLElement>(null);
+   useEffect(() => void (developer && move(box.current, [{ opacity: 0, transform: 'translateX(24px)' }, { opacity: 1, transform: 'none' }], 420)), []);
    const worktree = worktreeById(worktreeId);
    const items = [
       ['files', <Files key="f" />, 'Explorer'],
@@ -333,10 +340,12 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
    ] as const;
    return (
       <aside
+         ref={box}
          data-right-sidebar={floating ? 'floating' : 'inline'}
          className={cn(
-            'mt-1.5 mr-1.5 flex w-[340px] shrink-0 flex-col rounded-tr-lg border border-b-0 border-border bg-background',
-            floating ? 'absolute inset-y-0 right-0 z-30 max-w-[calc(100%-50px)] rounded-tl-lg shadow-floating' : 'border-l-0'
+            'flex w-[340px] shrink-0 flex-col border border-border bg-background',
+            developer ? 'mr-2.5 mb-2.5 rounded-xl' : 'mt-1.5 mr-1.5 rounded-tr-lg border-b-0',
+            floating ? 'absolute inset-y-0 right-0 z-30 max-w-[calc(100%-50px)] rounded-tl-lg shadow-floating' : !developer && 'border-l-0'
          )}
       >
          <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
@@ -351,9 +360,10 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
                </IconButton>
             ))}
             <span className="flex-1" />
+            {developer && <PinButton side="right" pinned={pinned} />}
             <IconButton
                label={say({ vi: 'Ẩn cột phải (Ctrl+L)', en: 'Hide right sidebar (Ctrl+L)' })}
-               onClick={() => useApp.setState({ rightOpen: false })}
+               onClick={() => showColumn('right', false)}
             >
                <PanelRight />
             </IconButton>
@@ -378,25 +388,7 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
 function StatusBar() {
    const say = useSay();
    const lang = useApp((state) => state.lang);
-   const statuses = useApp((state) => state.agentStatus);
-   const terminals = useApp((state) => Object.keys(state.ptyIdByTabId).length);
-   // The tabs come whole and the chat ids are worked out here, so the selector stays stable.
-   // VI: Lấy nguyên danh sách tab rồi tính id chat ở đây, để selector giữ ổn định.
-   const tabs = useApp((state) => state.tabsByWorktree);
-   const chatTabs = new Set(
-      Object.values(tabs)
-         .flat()
-         .filter(({ contentType }) => contentType === 'agent-session')
-         .map(({ id }) => id)
-   );
-   const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
-   const busyChats = Object.values(statuses).filter(
-      ({ tabId, state }) => (chatTabs.has(tabId) || tabId.startsWith('bot-tab-')) && (state === 'working' || state === 'blocked')
-   ).length;
-   const sessions = terminals + busyChats;
-   const needs =
-      Object.values(statuses).filter(({ state }) => state === 'blocked' || state === 'waiting').length +
-      botNeeds;
+   const { sessions, needs } = useSessions();
    const update = useApp((state) => state.update);
    const usage = useApp((state) => state.usage);
    const showLeft = useApp((state) => state.settings?.usage?.show);
@@ -414,64 +406,12 @@ function StatusBar() {
       <footer ref={bar} data-room={room} className="flex h-6 shrink-0 items-center gap-4 px-3.5 text-xs whitespace-nowrap text-muted-foreground *:shrink-0">
          <UsageBar room={room} />
          <span className="flex-1" />
-         {/* A new Flowie downloading, then the restart that installs it; the taskbar button shows the download too.
-         VI: Bản Flowie mới đang tải, rồi nút khởi động lại để cài; nút taskbar cũng hiện tiến trình tải. */}
-         {update.waits !== undefined ? (
-            <span className="flex h-[18px] items-center gap-1.5 rounded-full bg-foreground/10 pr-0.5 pl-2 text-foreground" data-update-waits={update.waits}>
-               <RefreshCw className="size-3" />
-               {say({ vi: `Cập nhật khi agent xong · còn ${update.waits}`, en: `Updates when agents finish · ${update.waits} left` })}
-               <button
-                  type="button"
-                  aria-label={say({ vi: 'Không cập nhật lúc này', en: 'Do not update now' })}
-                  title={say({ vi: 'Không cập nhật lúc này', en: 'Do not update now' })}
-                  onClick={api.app.keepRunning}
-                  className="grid size-4 place-items-center rounded-full hover:bg-foreground/15"
-               >
-                  <X className="size-3" />
-               </button>
-            </span>
-         ) : update.ready ? (
-            <button
-               type="button"
-               onClick={api.app.restartToUpdate}
-               title={`Flowie ${update.version}`}
-               className="flex h-[18px] items-center gap-1.5 rounded-full bg-primary px-2 text-primary-foreground hover:bg-primary/90"
-            >
-               <RefreshCw className="size-3" />
-               {say({ vi: 'Khởi động lại để cập nhật', en: 'Restart to update' })}
-            </button>
-         ) : update.available ? (
-            // Check mode found a version and waits to be asked. VI: Chế độ Check tìm thấy bản mới và chờ được yêu cầu.
-            <button
-               type="button"
-               onClick={api.app.downloadUpdate}
-               className="flex h-[18px] items-center gap-1.5 rounded-full bg-primary px-2 text-primary-foreground hover:bg-primary/90"
-            >
-               <RefreshCw className="size-3" />
-               {say({ vi: `Tải Flowie ${update.version}`, en: `Download Flowie ${update.version}` })}
-            </button>
-         ) : (
-            update.percent !== undefined && (
-               <span className="flex items-center gap-1.5" data-update-percent={update.percent}>
-                  {say({
-                     vi: `Đang tải Flowie ${update.version ?? ''} · ${update.percent}%`,
-                     en: `Downloading Flowie ${update.version ?? ''} · ${update.percent}%`,
-                  })}
-                  <span
-                     role="progressbar"
-                     aria-valuenow={update.percent}
-                     className="h-1 w-16 overflow-hidden rounded-full bg-foreground/10"
-                  >
-                     <span className="block h-full bg-primary" style={{ width: `${update.percent}%` }} />
-                  </span>
-               </span>
-            )
-         )}
+         <UpdatePill />
          <span className="flex items-center gap-1.5" data-sessions={sessions}>
             <Activity className="size-[13px]" />
             {room
                ? say({ vi: `${sessions} phiên chạy`, en: `${sessions} running` })
-               : say({ vi: `${sessions} phiên chạy · vẫn chạy khi đóng app`, en: `${sessions} running · keeps running when the app closes` })}
+               : say(sessionsText(sessions))}
          </span>
          {!!needs && (
             <button

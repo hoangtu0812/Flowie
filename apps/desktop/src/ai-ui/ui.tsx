@@ -88,7 +88,7 @@ export function StatusGlyph({ state }: { state?: AgentState | 'inactive' }) {
    if (state === 'working') {
       return (
          <span className="inline-flex size-3 shrink-0 items-center justify-center">
-            <span className="size-[9px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
+            <span className="size-[9px] motion-safe:animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
          </span>
       );
    }

@@ -6,6 +6,7 @@
 // VI: board thì hỏi cái nào.
 import { Activity, ArrowLeft, Bot, CircleCheck, FileCode2, FileDiff, Folder, FolderPlus, GitBranch, Globe, House, Kanban, MessagesSquare, Plus, SquareTerminal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type Worktree } from '../ai/types';
 import { api } from './api';
 import { botsSettings, openPage, useBots } from './bot-store';
@@ -77,6 +78,10 @@ function inProject(worktreeId: string): Block[] {
    const first = preferredAgent();
    const open = (contentType: 'git' | 'checks' | 'browser') => () => openContentTab(worktreeId, { contentType });
    const block = (one: Omit<Block, 'group'>): Block => ({ ...one, group: 'project' });
+   // The other way to open one, a terminal or a chat, comes out when it is typed; an added agent has a chat only.
+   // VI: Cách mở còn lại, terminal hoặc chat, hiện ra khi gõ tên; agent tự thêm chỉ có chat.
+   const other = (id: AgentId) => (opensIn(id) === 'chat' ? 'terminal' : 'chat');
+   const words = { terminal: { vi: 'trong terminal', en: 'in a terminal' }, chat: { vi: 'trong chat', en: 'in a chat' } };
    return [
       ...agents.map((id) =>
          block({
@@ -87,6 +92,16 @@ function inProject(worktreeId: string): Block[] {
             icon: <AgentLogo agent={id} />,
             run: () => void openAgent(worktreeId, { agent: id }).catch(showProblem),
             ...(id === first && { card: 'Agent', letter: 'N', what: `${agents.map(agentWord).join(', ')}.` }),
+         })
+      ),
+      ...agents.filter((id) => !isCustom(id)).map((id) =>
+         block({
+            id: `agent-other:${id}`,
+            name: `${AGENT_NAMES[id]} ${say(words[other(id)])}`,
+            what: say({ vi: 'Giao việc cho agent trong worktree này.', en: 'Give an agent work in this worktree.' }),
+            hint: other(id),
+            icon: <AgentLogo agent={id} />,
+            run: () => void openAgent(worktreeId, { agent: id }, other(id)).catch(showProblem),
          })
       ),
       ...(worktreeId === DESK || isGit(worktreeId)
@@ -136,7 +151,7 @@ const whichProject = (block: Block): Block =>
       ask: {
          title: say({ vi: `Mở ${block.card ?? block.name} ở dự án nào?`, en: `${block.card ?? block.name}: in which project?` }),
          choices: () => [
-            ...(block.id.startsWith('agent:') ? [{ ...homeFolder(), run: () => void openAgent(DESK, { agent: block.id.slice(6) as AgentId }).catch(showProblem) }] : []),
+            ...(block.id.startsWith('agent') ? [{ ...homeFolder(), run: block.run }] : []),
             ...own()
                .filter((one) => !GIT.includes(block.id) || isGit(one.id))
                .map((one) => ({

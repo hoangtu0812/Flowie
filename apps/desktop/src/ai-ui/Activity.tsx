@@ -59,11 +59,10 @@ function placeOf(worktreeId: string) {
       .join(' · ');
 }
 
-export function ActivityPage({ compact = false }: { compact?: boolean }) {
-   const say = useSay();
-   const [filter, setFilter] = useState<Filter>('all');
+// What waits on the person: agents asking for an answer or a permission, and what bots ask or offer.
+// VI: Những gì đang chờ người dùng: agent hỏi hay xin quyền, và điều bot hỏi hoặc đề xuất.
+export function useTodos() {
    const statuses = useApp((state) => state.agentStatus);
-   const results = useResults();
    const bots = useBots((state) => state.bots);
    // Items a bot set to Needs you, as prototype v3's "Nunu · Waiting for your answer".
    // VI: Item mà bot đặt Needs you, như "Nunu · Waiting for your answer" của prototype v3.
@@ -75,15 +74,23 @@ export function ActivityPage({ compact = false }: { compact?: boolean }) {
       return [
          ...bot.offers
             .filter(({ status }) => status === 'open')
-            .map(({ id, name, chatId, createdAt }) => ({ key: id, botId: bot.id, title: `${bot.name} · Offers a new bot`, detail: name, place: placeOf(chatId), at: createdAt })),
+            .map(({ id, name, chatId, createdAt }) => ({ key: id, botId: bot.id, open: () => showBot(bot.id), offer: true, title: `${bot.name} · Offers a new bot`, detail: name, place: placeOf(chatId), at: createdAt })),
          ...bot.items
             .filter(({ status }) => status === 'needs_you')
-            .map((item) => ({ key: `${bot.id}#${item.number}`, botId: bot.id, title: `${bot.name} · Waiting for your answer`, detail: item.ask ?? item.title, place: placeOf(item.chatId), at: item.updatedAt })),
+            .map((item) => ({ key: `${bot.id}#${item.number}`, botId: bot.id, open: () => showBot(bot.id), offer: false, title: `${bot.name} · Waiting for your answer`, detail: item.ask ?? item.title, place: placeOf(item.chatId), at: item.updatedAt })),
       ];
    });
    const todo = Object.values(statuses)
       .filter(needsYou)
       .sort((a, b) => b.stateStartedAt - a.stateStartedAt);
+   return { todo, botTodo };
+}
+
+export function ActivityPage({ compact = false }: { compact?: boolean }) {
+   const say = useSay();
+   const [filter, setFilter] = useState<Filter>('all');
+   const results = useResults();
+   const { todo, botTodo } = useTodos();
    const earlier = results.filter(
       ({ kind }) => filter === 'all' || (filter !== 'needs' && kind === filter)
    );
@@ -138,8 +145,8 @@ export function ActivityPage({ compact = false }: { compact?: boolean }) {
             {showTodo && !!(todo.length + botTodo.length) && (
                <>
                   <Heading>To do</Heading>
-                  {botTodo.map(({ key, botId, ...row }) => (
-                     <Row key={key} {...row} unread onClick={() => showBot(botId)} />
+                  {botTodo.map(({ key, botId, offer, open, ...row }) => (
+                     <Row key={key} {...row} unread onClick={open} />
                   ))}
                   {todo.map((status) => (
                      <TodoRow key={status.paneKey} status={status} />

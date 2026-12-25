@@ -7,7 +7,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { APP, openWorkspaceApp, setMode } from './workspace-app.mjs';
 import { until } from './wait.mjs';
 
 const chatId = '20000000-0000-4000-8000-000000000001';
@@ -18,7 +18,7 @@ const tiles = () => pane.locator('[data-tile]:visible');
 const tile = (kind) => pane.locator(`[data-tile][data-tab-kind="${kind}"]:visible`);
 const front = () => pane.locator('[data-tile][data-front]:visible');
 const count = (number) => until(`${number} tiles`, async () => (await tiles().count()) === number);
-const mode = (name) => pane.locator('[data-mode]').getByRole('button', { name, exact: true }).click();
+const mode = (name) => setMode(pane, name);
 const close = async (kind) => {
    // What a tile offers beyond the mockup's icons comes out under the pointer. VI: Những gì ô có thêm ngoài các icon của mockup hiện ra khi trỏ vào.
    await tile(kind).hover();

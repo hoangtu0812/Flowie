@@ -742,6 +742,24 @@
       transform: scale(0.75);
    }
 }
+/* A bot in front is marked as every other line of the list. VI: Bot đang ở trước được đánh dấu như mọi dòng khác của danh sách. */
+[data-desk-list] .shadow-lift {
+   background: color-mix(in srgb, var(--foreground) 9%, transparent);
+   box-shadow: none;
+}
+/* A line of the list that has just come makes its own room, so the ones below glide down instead of jumping.
+   VI: Dòng mới có của danh sách tự mở chỗ cho mình, nên các dòng bên dưới trượt xuống thay vì nhảy. */
+@media (prefers-reduced-motion: no-preference) {
+   .list-row {
+      animation: list-row 260ms var(--ease-out);
+   }
+}
+@keyframes list-row {
+   from {
+      height: 0;
+      opacity: 0;
+   }
+}
 /* Over every desk, which stays where it is behind. VI: Phủ lên mọi bàn, còn các bàn vẫn ở nguyên phía sau. */
 .overview {
    background: color-mix(in srgb, var(--shell-frame) 88%, transparent);

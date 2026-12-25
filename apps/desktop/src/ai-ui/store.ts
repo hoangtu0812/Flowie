@@ -46,6 +46,7 @@ export const AGENT_NAMES = new Proxy<Record<AgentId, string>>(
 // The agent as people call it, for a tile's title and its buttons. VI: Tên agent như cách mọi người gọi, cho tiêu đề ô và các nút của ô.
 export const agentWord = (agent: AgentId) => (agent === 'claude' ? 'Claude' : AGENT_NAMES[agent]);
 
+type Side = 'left' | 'right';
 type View = 'workspace' | 'settings' | 'activity' | 'bot' | 'room' | 'automations' | 'mobile';
 
 type State = WorkspaceSession & {
@@ -88,6 +89,11 @@ type State = WorkspaceSession & {
    fileSearch: { query: string; asked: number };
    sidebarOpen: boolean;
    rightOpen: boolean;
+   // Developer mode's two columns. A pinned one stands beside the tiles, and `open` is how the person left it; any other is a
+   // drawer over them. `sidebarOpen` and `rightOpen` are what shows now, also when a narrow window closed a column by itself.
+   // VI: Hai cột của Developer mode. Cột được ghim đứng cạnh các ô, và `open` là lúc rời đi người dùng để nó mở hay ẩn; cột khác là
+   // VI: ngăn kéo nổi trên các ô. `sidebarOpen` và `rightOpen` là thứ đang hiện, kể cả khi cửa sổ hẹp tự đóng cột.
+   columns: Record<Side, { pinned: boolean; open: boolean }>;
    // A bot's column on its page (DTD-1793), open at any screen width since it holds what needs the owner.
    // VI: Cột của bot trên trang bot (DTD-1793), mở ở mọi độ rộng màn hình vì nó chứa những gì cần chủ.
    botHomeOpen: boolean;
@@ -192,22 +198,48 @@ export function toggleFolded(id: string) {
 }
 
 const DEVELOPER_KEY = 'flowie.developer';
-function readDeveloper(): Pick<State, 'developer' | 'tiles'> {
+const COLUMNS: State['columns'] = { left: { pinned: true, open: true }, right: { pinned: false, open: false } };
+// The environment of the pane's process (scripts/build-ui.mjs). VI: Biến môi trường của tiến trình pane (scripts/build-ui.mjs).
+declare const PANE_ENV: Record<string, string | undefined>;
+// Developer mode, unless the person chose Workspace. Up to 0.38.0 `developer: false` was also written for someone who never
+// left Workspace, as when a worktree was removed; only a person who had been in Developer mode has tiles saved with it, and
+// `chosen` says the same from then on. The tests of the Workspace frame start there with FLOWIE_LAYOUT.
+// VI: Developer mode, trừ khi người dùng đã chọn Workspace. Tới bản 0.38.0, `developer: false` cũng được ghi cho người chưa từng rời
+// VI: Workspace, như khi xoá một worktree; chỉ người đã từng ở Developer mode mới có ô được lưu kèm, và từ đó về sau `chosen` nói
+// VI: điều này. Test của khung Workspace bắt đầu ở đó nhờ FLOWIE_LAYOUT.
+function readDeveloper(): Pick<State, 'developer' | 'tiles' | 'columns'> {
+   const usual = typeof PANE_ENV === 'undefined' || PANE_ENV.FLOWIE_LAYOUT !== 'workspace';
    try {
-      const saved = JSON.parse(localStorage.getItem(DEVELOPER_KEY) ?? '{}') as Partial<State>;
+      const saved = JSON.parse(localStorage.getItem(DEVELOPER_KEY) ?? '{}') as Partial<State> & { chosen?: boolean };
       const tiles = Object.entries(saved.tiles ?? {}).filter(([, one]) => typeof one?.active === 'string' && one.root);
-      return { developer: saved.developer === true, tiles: Object.fromEntries(tiles) };
+      const chosen = saved.developer === true || (saved.developer === false && (saved.chosen === true || tiles.length > 0));
+      const column = (side: Side) => {
+         const { pinned, open } = { ...COLUMNS[side], ...saved.columns?.[side] };
+         return { pinned: pinned === true, open: open === true };
+      };
+      return { developer: chosen ? saved.developer! : usual, tiles: Object.fromEntries(tiles), columns: { left: column('left'), right: column('right') } };
    } catch {
-      return { developer: false, tiles: {} };
+      return { developer: usual, tiles: {}, columns: COLUMNS };
    }
 }
-export function saveDeveloper({ developer, tiles }: Pick<State, 'developer' | 'tiles'>) {
+export function saveDeveloper({ developer, tiles, columns }: Pick<State, 'developer' | 'tiles' | 'columns'>) {
    try {
-      localStorage.setItem(DEVELOPER_KEY, JSON.stringify({ developer, tiles }));
+      localStorage.setItem(DEVELOPER_KEY, JSON.stringify({ developer, tiles, columns, chosen: true }));
    } catch {
       // It lasts until the app closes. VI: Giữ tới khi đóng app.
    }
 }
+
+// What is open beside the middle when a mode is first shown. On a screen under 1280px the window is too narrow for both
+// sidebars of Workspace and a usable middle, so its right one starts folded.
+// VI: Những gì mở cạnh vùng giữa khi một chế độ hiện lần đầu. Trên màn hình hẹp hơn 1280px, cửa sổ không đủ chỗ cho hai sidebar của
+// VI: Workspace và vùng giữa dùng được, nên sidebar phải của nó gập sẵn.
+export const columnsAtFirst = ({ developer, columns: { left, right } }: Pick<State, 'developer' | 'columns'>) => ({
+   sidebarOpen: !developer || (left.pinned && left.open),
+   rightOpen: developer ? right.pinned && right.open : screen.availWidth >= 1280,
+   botHomeOpen: true,
+});
+const developerAtFirst = readDeveloper();
 
 export const useApp = create<State>(() => ({
    activeWorktreeId: null,
@@ -231,20 +263,14 @@ export const useApp = create<State>(() => ({
    pullRequests: {},
    update: {},
    listing: readListing(),
-   ...readDeveloper(),
+   ...developerAtFirst,
    overview: false,
    chatView: readChatView(),
    lang: 'vi',
    dark: matchMedia('(prefers-color-scheme: dark)').matches,
-   sidebarOpen: true,
-   // On a screen under 1280px the window is too narrow for both sidebars and a usable middle, so the
-   // right one starts folded; Ctrl+L or the title bar button opens it.
-   // VI: Trên màn hình hẹp hơn 1280px, cửa sổ không đủ chỗ cho hai sidebar và vùng giữa dùng được, nên sidebar phải
-   // VI: gập sẵn; Ctrl+L hoặc nút trên thanh tiêu đề mở nó.
-   rightOpen: screen.availWidth >= 1280,
+   ...columnsAtFirst(developerAtFirst),
    rightPanel: 'scm',
    fileSearch: { query: '', asked: 0 },
-   botHomeOpen: true,
    create: { open: false },
 }));
 
@@ -258,8 +284,26 @@ export function toggleRight() {
    const state = get();
    const tab = state.developer && state.view === 'workspace' ? frontTab(state) : undefined;
    if (tab?.contentType === 'bot' || tab?.contentType === 'room') return patchTab(tab.worktreeId, tab.id, { column: !tab.column });
-   set(state.view === 'bot' || state.view === 'room' ? { botHomeOpen: !state.botHomeOpen } : { rightOpen: !state.rightOpen });
+   if (state.view === 'bot' || state.view === 'room') return set({ botHomeOpen: !state.botHomeOpen });
+   showColumn('right', !state.rightOpen);
 }
+
+// Under SLIM the middle takes the whole width and every column is a drawer over it. VI: Dưới SLIM vùng giữa chiếm trọn bề rộng và mọi cột là ngăn kéo nổi trên nó.
+export const SLIM = 760;
+export const leftFloats = ({ developer, columns }: Pick<State, 'developer' | 'columns'>, width = innerWidth) => width < SLIM || (developer && !columns.left.pinned);
+
+// The person opens or closes a column. A pinned one is found the same way after a restart; in a window too narrow for it this
+// says nothing about how it should be.
+// VI: Người dùng mở hay đóng một cột. Cột được ghim thì sau khi mở lại app vẫn như vậy; trong cửa sổ quá hẹp cho nó thì điều này
+// VI: không nói gì về ý muốn của họ.
+export function showColumn(side: Side, open: boolean) {
+   const { developer, columns } = get();
+   set(side === 'left' ? { sidebarOpen: open } : { rightOpen: open });
+   if (developer && columns[side].pinned && innerWidth >= SLIM) set({ columns: { ...columns, [side]: { pinned: true, open } } });
+}
+export const togglePin = (side: Side) => set(({ columns }) => ({ columns: { ...columns, [side]: { pinned: !columns[side].pinned, open: true } } }));
+// A drawer has done its work once something in it is picked; a pinned list stays. VI: Ngăn kéo xong việc khi đã chọn một thứ trong đó; danh sách được ghim thì ở lại.
+export const closeDrawer = () => leftFloats(get()) && set({ sidebarOpen: false });
 
 // The desk in sight: the worktree chosen, or in Developer mode the one that belongs to no project.
 // VI: Bàn đang xem: worktree đã chọn, hoặc trong Developer mode là bàn không thuộc dự án nào.
@@ -1086,7 +1130,8 @@ export function openActivity() {
    set((state) => (state.developer ? { view: 'activity' } : { leftPanel: 'activity', sidebarOpen: true, view: outOfSettings(state.view) }));
 }
 
-export const toggleSidebar = () =>
-   set((state) =>
-      state.view === 'settings' ? { view: 'workspace', sidebarOpen: true } : { sidebarOpen: !state.sidebarOpen }
-   );
+export function toggleSidebar() {
+   const { view, sidebarOpen } = get();
+   if (view === 'settings') set({ view: 'workspace' });
+   showColumn('left', view === 'settings' || !sidebarOpen);
+}

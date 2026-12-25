@@ -45,7 +45,7 @@ import { took } from './chat/activity';
 import { NewBotMenu } from './NewBot';
 import { CheckGlyph, checksSummary } from './RightPanels';
 import { hotkey } from './keys';
-import { showBot, showRoom, useBots } from './bot-store';
+import { showBot, showRoom, useBots, usePageInFront } from './bot-store';
 import { roomLine, RoomTiles, TalkTitle } from './RoomParts';
 import {
    AgentLogo,
@@ -63,6 +63,8 @@ import {
 
 const URGENCY = ['blocked', 'waiting', 'working', 'failed', 'done', 'idle'] as const;
 
+export const addProject = () => api.repos.pick().then((repo) => repo && refresh()).catch(showProblem);
+
 export function Sidebar() {
    const say = useSay();
    const listings = useApp((state) => state.listings);
@@ -72,13 +74,6 @@ export function Sidebar() {
    useEffect(() => {
       if (!host) void api.app.host().then((name) => useApp.setState({ host: name }), () => {});
    }, []);
-   const addProject = async () => {
-      try {
-         if (await api.repos.pick()) await refresh();
-      } catch (cause) {
-         showProblem(cause);
-      }
-   };
    return (
       <aside className="flex w-[268px] shrink-0 flex-col bg-shell-frame pt-1.5">
          <nav className="flex flex-col gap-0.5 px-2 pt-1">
@@ -137,7 +132,7 @@ export function Sidebar() {
 // chevron points right while folded and down while open, and the choice is kept with the listing.
 // VI: Tiêu đề nhóm hoặc dự án thu gọn phần bên dưới, như "Bots >" và "Projects >" của Orca: mũi tên chỉ
 // VI: sang phải khi thu gọn, xuống khi mở, và lựa chọn được lưu cùng listing.
-function Fold({ id, folded, children }: { id: string; folded: boolean; children: React.ReactNode }) {
+export function Fold({ id, folded, children }: { id: string; folded: boolean; children: React.ReactNode }) {
    return (
       <button
          type="button"
@@ -186,11 +181,10 @@ function BotWorker({ worker, waits }: { worker: Worker; waits: string[] }) {
    );
 }
 
-function Bots() {
+export function Bots() {
    const say = useSay();
    const bots = useBots((state) => state.bots);
-   const view = useApp((state) => state.view);
-   const shown = useApp((state) => state.botId);
+   const front = usePageInFront();
    const workers = useBots((state) => state.workers);
    const folded = useApp((state) => state.listing.folded.includes('bots'));
    // Chats whose workers are folded away; open by default. VI: Chat có worker đang thu gọn; mặc định mở.
@@ -207,8 +201,6 @@ function Bots() {
    const has = ({ name }: { name: string }) => !query || name.toLowerCase().includes(query.toLowerCase());
    const listed = bots.filter(has);
    const rooms = useBots((state) => state.rooms);
-   const shownRoom = useApp((state) => state.roomId);
-   const shownTalk = useApp((state) => state.roomTalkId);
    return (
       <div className="px-2" data-bots>
          <div className="mt-2.5 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
@@ -267,7 +259,7 @@ function Bots() {
                      onClick={() => showRoom(room.id)}
                      className={cn(
                         'flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left',
-                        view === 'room' && shownRoom === room.id ? 'bg-sidebar-accent shadow-lift' : 'hover:bg-foreground/6'
+                        front.room === room.id ? 'bg-sidebar-accent shadow-lift' : 'hover:bg-foreground/6'
                      )}
                   >
                      <RoomTiles room={room} />
@@ -288,7 +280,7 @@ function Bots() {
                            onClick={() => showRoom(room.id, talk.id)}
                            className={cn(
                               'flex w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-7 text-left text-[13px] hover:bg-foreground/6',
-                              view === 'room' && shownTalk === talk.id && 'font-medium'
+                              front.talk === talk.id && 'font-medium'
                            )}
                         >
                            <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
@@ -316,7 +308,7 @@ function Bots() {
                   onClick={() => showBot(bot.id)}
                   className={cn(
                      'flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left',
-                     view === 'bot' && shown === bot.id ? 'bg-sidebar-accent shadow-lift' : 'hover:bg-foreground/6'
+                     front.bot === bot.id ? 'bg-sidebar-accent shadow-lift' : 'hover:bg-foreground/6'
                   )}
                >
                   <BotTile
@@ -386,7 +378,7 @@ function Bots() {
 // "Display options", as prototype v3's sliders button beside Projects: the order of worktrees and
 // whether each project's main worktree shows. VI: "Tuỳ chọn hiển thị", như nút thanh trượt cạnh Projects của
 // VI: prototype v3: thứ tự worktree và có hiện worktree chính của từng dự án không.
-function ListingOptions() {
+export function ListingOptions() {
    const say = useSay();
    const listing = useApp((state) => state.listing);
    const [open, setOpen] = useState(false);
@@ -463,8 +455,6 @@ function Project({
    error?: string;
    githubOwner?: string;
 }) {
-   const say = useSay();
-   const [menu, setMenu] = useState(false);
    // Orca's row: discovered worktrees stay folded until the person opens the row; opening shows them in
    // place without adding them to the list for good.
    // VI: Dòng của Orca: worktree tìm thấy được gập lại tới khi người dùng mở dòng; mở chỉ hiện chúng tại
@@ -472,106 +462,18 @@ function Project({
    const [unfolded, setUnfolded] = useState(false);
    const found = listed.filter(({ discovered }) => discovered);
    const worktrees = listed.filter(({ discovered }) => !discovered);
-   const [avatarFailed, setAvatarFailed] = useState(false);
    const children = (parent: string) => worktrees.filter((one) => parentOf(one) === parent);
    const listing = useApp((state) => state.listing);
    const folded = listing.folded.includes(repo.id);
-   const label = (one: Worktree) => (one.displayName || one.name).toLowerCase();
-   const mergedCount = useApp((state) => listed.filter(({ id }) => state.merged.includes(id)).length);
-   // The main worktree first, then the order the person chose. VI: Worktree chính trước, rồi theo thứ tự người dùng chọn.
-   const roots = worktrees
-      .filter((one) => !parentOf(one) || !worktrees.some(({ id }) => id === parentOf(one)))
-      .filter((one) => !(listing.hideMain && one.isMainWorktree))
-      .sort(
-         (one, other) =>
-            Number(other.isMainWorktree) - Number(one.isMainWorktree) ||
-            (listing.sort === 'recent'
-               ? (other.lastActivityAt ?? 0) - (one.lastActivityAt ?? 0)
-               : listing.sort === 'name'
-                 ? label(one).localeCompare(label(other))
-                 : 0)
-      );
+   const roots = inOrder(worktrees.filter((one) => !parentOf(one) || !worktrees.some(({ id }) => id === parentOf(one))), listing);
    return (
       <div className="mt-1">
-         <div className="group/project flex h-[30px] items-center gap-2 px-2.5 text-[13px] font-semibold">
-            {githubOwner && !avatarFailed ? (
-               // The owner's GitHub picture, as Orca shows it; the globe again when offline.
-               // VI: Ảnh GitHub của owner, như Orca hiện; quay lại quả địa cầu khi offline.
-               <img
-                  src={`https://avatars.githubusercontent.com/${githubOwner}?s=64`}
-                  alt=""
-                  className="size-[15px] rounded-[3px]"
-                  onError={() => setAvatarFailed(true)}
-               />
-            ) : repo.kind === 'git' ? (
-               <Globe className="size-[15px]" style={{ color: repo.badgeColor }} />
-            ) : (
-               <FolderOpen className="size-[15px]" style={{ color: repo.badgeColor }} />
-            )}
-            <Fold id={repo.id} folded={folded}>
-               <span className="min-w-0 truncate">{repo.displayName}</span>
-            </Fold>
-            <span className="relative flex opacity-0 group-hover/project:opacity-100">
-               <IconButton
-                  label={say({ vi: 'Tạo worktree', en: 'New worktree' })}
-                  onClick={() => useApp.setState({ create: { open: true, repoId: repo.id } })}
-               >
-                  <Plus />
-               </IconButton>
-               <IconButton label="Project actions" onClick={() => setMenu(true)}>
-                  <Ellipsis />
-               </IconButton>
-               <Popover open={menu} onClose={() => setMenu(false)} className="top-7 right-0 w-56">
-                  <MenuItem
-                     disabled={!mergedCount}
-                     hint={mergedCount || undefined}
-                     onClick={() => {
-                        setMenu(false);
-                        useApp.setState({ cleaning: repo.id });
-                     }}
-                  >
-                     <Eraser />
-                     {say({ vi: 'Dọn các worktree đã merge', en: 'Clean up merged worktrees' })}
-                  </MenuItem>
-                  <MenuItem
-                     onClick={() => {
-                        setMenu(false);
-                        void api.repos.remove(repo.id).then(refresh, showProblem);
-                     }}
-                  >
-                     <Trash2 />
-                     {say({ vi: 'Bỏ dự án khỏi danh sách', en: 'Remove project' })}
-                  </MenuItem>
-               </Popover>
-            </span>
-         </div>
+         <ProjectHead repo={repo} worktrees={listed} githubOwner={githubOwner} folded={folded} />
          {error && <p className="px-2.5 text-xs text-destructive">{error}</p>}
          {!folded && roots.map((worktree) => (
             <Card key={worktree.id} worktree={worktree} kids={children(worktree.id)} />
          ))}
-         {!folded && !!found.length && (
-            <div className="flex items-center gap-1 px-2.5 py-1 text-xs text-muted-foreground">
-               <button
-                  type="button"
-                  aria-expanded={unfolded}
-                  className="flex flex-1 items-center gap-1 text-left hover:text-foreground"
-                  onClick={() => setUnfolded(!unfolded)}
-               >
-                  {say({
-                     vi: `Đang ẩn ${found.length} worktree tìm thấy`,
-                     en: `Hiding ${found.length} discovered worktree${found.length > 1 ? 's' : ''}`,
-                  })}
-                  <ChevronRight className={cn('size-3', unfolded && 'rotate-90')} />
-               </button>
-               <IconButton
-                  label={say({ vi: 'Giữ ẩn', en: 'Keep hidden' })}
-                  className="size-5"
-                  onClick={() => void api.repos.hideFound(repo.id).then(refresh, showProblem)}
-               >
-                  <X />
-               </IconButton>
-            </div>
-         )}
+         {!folded && !!found.length && <Found repoId={repo.id} count={found.length} open={unfolded} onToggle={() => setUnfolded(!unfolded)} />}
          {!folded && unfolded &&
             found.map((worktree) => <Card key={worktree.id} worktree={worktree} kids={[]} />)}
       </div>
@@ -580,17 +482,105 @@ function Project({
 
 const parentOf = (worktree: Worktree) => worktree.parentWorktreeId;
 
+// The main worktree first, then the order the person chose. VI: Worktree chính trước, rồi theo thứ tự người dùng chọn.
+export function inOrder(worktrees: Worktree[], { sort, hideMain }: { sort: 'default' | 'recent' | 'name'; hideMain: boolean }) {
+   const label = (one: Worktree) => (one.displayName || one.name).toLowerCase();
+   return worktrees
+      .filter((one) => !(hideMain && one.isMainWorktree))
+      .sort(
+         (one, other) =>
+            Number(other.isMainWorktree) - Number(one.isMainWorktree) ||
+            (sort === 'recent' ? (other.lastActivityAt ?? 0) - (one.lastActivityAt ?? 0) : sort === 'name' ? label(one).localeCompare(label(other)) : 0)
+      );
+}
+
+// A project's line: its picture, its name, which folds what is under it, a new worktree and the project's menu.
+// VI: Dòng của một dự án: ảnh, tên (bấm để thu gọn phần bên dưới), tạo worktree mới và menu của dự án.
+export function ProjectHead({ repo, worktrees, githubOwner, folded }: { repo: Repo; worktrees: Worktree[]; githubOwner?: string; folded: boolean }) {
+   const say = useSay();
+   const [menu, setMenu] = useState(false);
+   const [avatarFailed, setAvatarFailed] = useState(false);
+   const mergedCount = useApp((state) => worktrees.filter(({ id }) => state.merged.includes(id)).length);
+   return (
+      <div className="group/project flex h-[30px] items-center gap-2 px-2.5 text-[13px] font-semibold">
+         {githubOwner && !avatarFailed ? (
+            // The owner's GitHub picture, as Orca shows it; the globe again when offline.
+            // VI: Ảnh GitHub của owner, như Orca hiện; quay lại quả địa cầu khi offline.
+            <img
+               src={`https://avatars.githubusercontent.com/${githubOwner}?s=64`}
+               alt=""
+               className="size-[15px] rounded-[3px]"
+               onError={() => setAvatarFailed(true)}
+            />
+         ) : repo.kind === 'git' ? (
+            <Globe className="size-[15px]" style={{ color: repo.badgeColor }} />
+         ) : (
+            <FolderOpen className="size-[15px]" style={{ color: repo.badgeColor }} />
+         )}
+         <Fold id={repo.id} folded={folded}>
+            <span className="min-w-0 truncate">{repo.displayName}</span>
+         </Fold>
+         <span className="relative flex opacity-0 group-hover/project:opacity-100">
+            <IconButton
+               label={say({ vi: 'Tạo worktree', en: 'New worktree' })}
+               onClick={() => useApp.setState({ create: { open: true, repoId: repo.id } })}
+            >
+               <Plus />
+            </IconButton>
+            <IconButton label="Project actions" onClick={() => setMenu(true)}>
+               <Ellipsis />
+            </IconButton>
+            <Popover open={menu} onClose={() => setMenu(false)} className="top-7 right-0 w-56">
+               <MenuItem
+                  disabled={!mergedCount}
+                  hint={mergedCount || undefined}
+                  onClick={() => {
+                     setMenu(false);
+                     useApp.setState({ cleaning: repo.id });
+                  }}
+               >
+                  <Eraser />
+                  {say({ vi: 'Dọn các worktree đã merge', en: 'Clean up merged worktrees' })}
+               </MenuItem>
+               <MenuItem
+                  onClick={() => {
+                     setMenu(false);
+                     void api.repos.remove(repo.id).then(refresh, showProblem);
+                  }}
+               >
+                  <Trash2 />
+                  {say({ vi: 'Bỏ dự án khỏi danh sách', en: 'Remove project' })}
+               </MenuItem>
+            </Popover>
+         </span>
+      </div>
+   );
+}
+
+// Worktrees made by other tools, kept out of the list until asked for. VI: Worktree do công cụ khác tạo, không nằm trong danh sách cho tới khi được yêu cầu.
+export function Found({ repoId, count, open, onToggle }: { repoId: string; count: number; open: boolean; onToggle: () => void }) {
+   const say = useSay();
+   return (
+      <div className="flex items-center gap-1 px-2.5 py-1 text-xs text-muted-foreground">
+         <button type="button" aria-expanded={open} className="flex flex-1 items-center gap-1 text-left hover:text-foreground" onClick={onToggle}>
+            {say({ vi: `Đang ẩn ${count} worktree tìm thấy`, en: `Hiding ${count} discovered worktree${count > 1 ? 's' : ''}` })}
+            <ChevronRight className={cn('size-3', open && 'rotate-90')} />
+         </button>
+         <IconButton label={say({ vi: 'Giữ ẩn', en: 'Keep hidden' })} className="size-5" onClick={() => void api.repos.hideFound(repoId).then(refresh, showProblem)}>
+            <X />
+         </IconButton>
+      </div>
+   );
+}
+
 function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
    // The pull request the pane knows for this worktree. VI: Pull request pane đã biết của worktree này.
    const pull = useApp((state) => state.pullRequests[worktree.id]);
-   const summary = checksSummary(pull);
    const say = useSay();
    const current = useApp((state) => state.activeWorktreeId === worktree.id);
    const tabs = useApp((state) => state.tabsByWorktree[worktree.id]);
    const statuses = useApp((state) => state.agentStatus);
    const [open, setOpen] = useState(true);
-   const [menu, setMenu] = useState(false);
-   const [choosing, setChoosing] = useState(false);
    const merged = useApp((state) => state.merged.includes(worktree.id));
    // Orca's inline agent rows: one per agent tab, with the state it last reported.
    // VI: Dòng agent trong thẻ như Orca: mỗi tab agent một dòng, kèm trạng thái gần nhất nó báo.
@@ -636,16 +626,7 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
                      primary
                   </span>
                )}
-               {pull?.pr && pull.pr.state !== 'closed' && pull.pr.state !== 'merged' && (
-                  <span
-                     data-card-pr={pull.pr.number}
-                     title={`${pull.pr.title}${summary.text ? ` · ${summary.text}` : ''}`}
-                     className="inline-flex h-[18px] shrink-0 items-center gap-1 rounded-[5px] border border-border px-1.5 text-2xs text-muted-foreground"
-                  >
-                     #{pull.pr.number}
-                     {summary.state !== 'none' && <CheckGlyph state={summary.state} />}
-                  </span>
-               )}
+               <PullBadge worktreeId={worktree.id} />
                {!!kids.length && (
                   <button
                      type="button"
@@ -660,86 +641,7 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
                   </button>
                )}
                <span className="relative ml-auto flex opacity-0 group-hover/card:opacity-100">
-                  <IconButton
-                     label="Worktree actions"
-                     className="size-5"
-                     onClick={() => setMenu(true)}
-                  >
-                     <Ellipsis />
-                  </IconButton>
-                  <Popover
-                     open={menu}
-                     onClose={() => setMenu(false)}
-                     className="top-6 right-0 w-56"
-                  >
-                     <MenuItem
-                        onClick={() => {
-                           setMenu(false);
-                           void api.worktrees.openFolder(worktree.id).catch(showProblem);
-                        }}
-                     >
-                        <FolderGit2 />
-                        {say({ vi: 'Mở thư mục', en: 'Open folder' })}
-                     </MenuItem>
-                     <MenuItem
-                        onClick={() => {
-                           setMenu(false);
-                           useApp.setState({
-                              create: {
-                                 open: true,
-                                 repoId: worktree.repoId,
-                                 parentWorktreeId: worktree.id,
-                              },
-                           });
-                        }}
-                     >
-                        <GitFork />
-                        {say({ vi: 'Tạo worktree con…', en: 'New child worktree…' })}
-                     </MenuItem>
-                     <MenuItem
-                        onClick={() => {
-                           setMenu(false);
-                           setChoosing(true);
-                        }}
-                     >
-                        <GitFork />
-                        {say({ vi: 'Đặt worktree cha…', en: 'Set Parent Worktree…' })}
-                     </MenuItem>
-                     {worktree.parentWorktreeId && (
-                        <MenuItem
-                           onClick={() => {
-                              setMenu(false);
-                              void api.worktrees
-                                 .setParent(worktree.id, null)
-                                 .then(refresh, showProblem);
-                           }}
-                        >
-                           <GitFork />
-                           {say({ vi: 'Bỏ khỏi worktree cha', en: 'Remove from Parent' })}
-                        </MenuItem>
-                     )}
-                     {worktree.parentWorktreeId && (
-                        <MenuItem
-                           onClick={() => {
-                              setMenu(false);
-                              selectWorktree(worktree.parentWorktreeId!);
-                           }}
-                        >
-                           <FolderGit2 />
-                           {say({ vi: 'Mở worktree cha', en: 'Open Parent Worktree' })}
-                        </MenuItem>
-                     )}
-                     <MenuItem
-                        disabled={worktree.isMainWorktree}
-                        onClick={() => {
-                           setMenu(false);
-                           useApp.setState({ removing: worktree.id });
-                        }}
-                     >
-                        <Trash2 />
-                        {say({ vi: 'Xoá worktree…', en: 'Delete worktree…' })}
-                     </MenuItem>
-                  </Popover>
+                  <WorktreeMenu worktree={worktree} />
                </span>
             </div>
             <div className="flex items-center gap-1 pl-5">
@@ -762,8 +664,119 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
             ))}
          </div>
          {open && !!kids.length && <Kids kids={kids} />}
-         {choosing && <ChooseParent worktree={worktree} onClose={() => setChoosing(false)} />}
       </div>
+   );
+}
+
+// The open pull request of a worktree and how its checks stand. VI: Pull request đang mở của worktree và tình trạng check của nó.
+export function PullBadge({ worktreeId }: { worktreeId: string }) {
+   const pull = useApp((state) => state.pullRequests[worktreeId]);
+   const summary = checksSummary(pull);
+   return (
+      <>
+         {pull?.pr && pull.pr.state !== 'closed' && pull.pr.state !== 'merged' && (
+            <span
+               data-card-pr={pull.pr.number}
+               title={`${pull.pr.title}${summary.text ? ` · ${summary.text}` : ''}`}
+               className="inline-flex h-[18px] shrink-0 items-center gap-1 rounded-[5px] border border-border px-1.5 text-2xs text-muted-foreground"
+            >
+               #{pull.pr.number}
+               {summary.state !== 'none' && <CheckGlyph state={summary.state} />}
+            </span>
+         )}
+      </>
+   );
+}
+
+// What can be done with a worktree. VI: Những việc làm được với một worktree.
+export function WorktreeMenu({ worktree }: { worktree: Worktree }) {
+   const say = useSay();
+   const [menu, setMenu] = useState(false);
+   const [choosing, setChoosing] = useState(false);
+   return (
+      <>
+         <IconButton
+            label="Worktree actions"
+            className="size-5"
+            onClick={() => setMenu(true)}
+         >
+            <Ellipsis />
+         </IconButton>
+         <Popover
+            open={menu}
+            onClose={() => setMenu(false)}
+            className="top-6 right-0 w-56"
+         >
+            <MenuItem
+               onClick={() => {
+                  setMenu(false);
+                  void api.worktrees.openFolder(worktree.id).catch(showProblem);
+               }}
+            >
+               <FolderGit2 />
+               {say({ vi: 'Mở thư mục', en: 'Open folder' })}
+            </MenuItem>
+            <MenuItem
+               onClick={() => {
+                  setMenu(false);
+                  useApp.setState({
+                     create: {
+                        open: true,
+                        repoId: worktree.repoId,
+                        parentWorktreeId: worktree.id,
+                     },
+                  });
+               }}
+            >
+               <GitFork />
+               {say({ vi: 'Tạo worktree con…', en: 'New child worktree…' })}
+            </MenuItem>
+            <MenuItem
+               onClick={() => {
+                  setMenu(false);
+                  setChoosing(true);
+               }}
+            >
+               <GitFork />
+               {say({ vi: 'Đặt worktree cha…', en: 'Set Parent Worktree…' })}
+            </MenuItem>
+            {worktree.parentWorktreeId && (
+               <MenuItem
+                  onClick={() => {
+                     setMenu(false);
+                     void api.worktrees
+                        .setParent(worktree.id, null)
+                        .then(refresh, showProblem);
+                  }}
+               >
+                  <GitFork />
+                  {say({ vi: 'Bỏ khỏi worktree cha', en: 'Remove from Parent' })}
+               </MenuItem>
+            )}
+            {worktree.parentWorktreeId && (
+               <MenuItem
+                  onClick={() => {
+                     setMenu(false);
+                     selectWorktree(worktree.parentWorktreeId!);
+                  }}
+               >
+                  <FolderGit2 />
+                  {say({ vi: 'Mở worktree cha', en: 'Open Parent Worktree' })}
+               </MenuItem>
+            )}
+            <MenuItem
+               disabled={worktree.isMainWorktree}
+               onClick={() => {
+                  setMenu(false);
+                  useApp.setState({ removing: worktree.id });
+               }}
+            >
+               <Trash2 />
+               {say({ vi: 'Xoá worktree…', en: 'Delete worktree…' })}
+            </MenuItem>
+         </Popover>
+         {choosing && <ChooseParent worktree={worktree} onClose={() => setChoosing(false)} />}
+      </>
    );
 }
 
@@ -774,7 +787,7 @@ function Card({ worktree, kids }: { worktree: Worktree; kids: Worktree[] }) {
 // VI: Dấu đã merge của Orca ở góc dưới bên phải thẻ: icon merge màu tím khi pull request của worktree đã merge hoặc nhánh
 // VI: đã nằm trong nhánh mặc định mà không có gì để mất (`safe`, thứ "Dọn các worktree đã merge" đề xuất). Bấm mở "Reviews":
 // VI: tiêu đề pull request, dẫn tới nó, và "PR #n · owner/repo"; nhánh đã merge mà không có pull request thì nói vậy.
-function MergedMark({ worktreeId, safe }: { worktreeId: string; safe: boolean }) {
+export function MergedMark({ worktreeId, safe }: { worktreeId: string; safe: boolean }) {
    const say = useSay();
    const view = useApp((state) => state.pullRequests[worktreeId]);
    const [open, setOpen] = useState(false);
