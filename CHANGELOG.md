@@ -101,6 +101,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- The desktop tests wait for the shell, for Git to write its file and for the pointer before they go on, so a slow computer no longer fails them now and then. (DTD-2112) (#610)
+  VI: Test của desktop chờ shell, chờ Git ghi xong file và chờ con trỏ rồi mới đi tiếp, nên máy chậm không còn làm test lỗi thất thường.
 - Flowie Desktop 0.41.0: "Close all tabs of this desk" no longer asks about a terminal that only waits at its prompt, also after the app was reopened. (DTD-2112) (#610)
   VI: Flowie Desktop 0.41.0: "Đóng mọi tab của bàn này" không còn hỏi về terminal chỉ đang chờ ở dấu nhắc, kể cả sau khi mở lại app.
 - Flowie Desktop 0.41.0: a tile that opens by itself no longer makes more tiles side by side than fit, which closed the pinned list. Whoever comes from Workspace with four or more groups side by side gets three even tiles and the rest on the shelf. (DTD-2112) (#610)

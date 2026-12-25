@@ -79,8 +79,12 @@ test('each command has a mark for how it ended, and its output can be copied who
    await tools.getByText('exit 3').waitFor();
    await shot('commands');
    await tile('git').hover();
-   await tile('terminal').locator('.xterm-rows').getByText('xin chào').first().hover({ force: true });
-   await tools.getByRole('button', { name: 'Copy the command’s output' }).click();
+   // The real pointer of a computer can tell the window that it left, which takes the buttons away: point again.
+   // VI: Con trỏ thật của máy có thể báo cho cửa sổ là nó đã rời đi, và các nút biến mất: trỏ lại lần nữa.
+   await until('copied', async () => {
+      await tile('terminal').locator('.xterm-rows').getByText('xin chào').first().hover({ force: true });
+      return tools.getByRole('button', { name: 'Copy the command’s output' }).click({ timeout: 2_000 }).then(() => true, () => false);
+   });
    await until('the output, whole', async () => (await clipboard()).replaceAll('\r', '') === `${'one line that is quite long, '.repeat(9)}the end\nxin chào`);
 });
 
@@ -197,6 +201,8 @@ test('a terminal printing on another desk shows nothing over this one', async ()
    await pane.locator('[data-worktree-tab]', { hasText: 'Checkout' }).click();
    await tile('terminal').locator('.xterm-screen').click();
    await pane.keyboard.press('Control+C');
+   // What is typed before the shell reads again is lost. VI: Chữ gõ trước khi shell đọc lại thì mất.
+   await until('the prompt', async () => /checkout\s?[>%$#]\s*$/.test(await screen()));
 });
 
 test('a chat or terminal opened from elsewhere waits on the shelf, and the typing goes on where it was', async () => {

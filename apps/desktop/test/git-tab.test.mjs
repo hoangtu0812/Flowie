@@ -14,6 +14,14 @@ import { openRight, tabRows, until } from './wait.mjs';
 let work, pane, git, state, answer = true, asked = '';
 const tab = (kind) => tabRows(pane, kind);
 const diff = () => pane.locator('[data-diff]:visible');
+// Git takes the file away for a moment as it writes it anew. VI: Git bỏ file đi một lúc khi ghi lại nó.
+const total = () => {
+   try {
+      return readFileSync(join(work.repository, 'total.ts'), 'utf8');
+   } catch {
+      return undefined;
+   }
+};
 const line = (text) => diff().locator('[data-row]', { hasText: text });
 
 before(async () => {
@@ -118,7 +126,7 @@ test('a block and a picked line are staged; a line is discarded after a question
    assert.match(readFileSync(join(work.repository, 'total.ts'), 'utf8'), /line5 = 55/);
    answer = true;
    await diff().getByRole('button', { name: 'Discard selected lines' }).click();
-   await until('discarded', () => !/line5 = 55/.test(readFileSync(join(work.repository, 'total.ts'), 'utf8')));
+   await until('discarded', () => !/line5 = 55/.test(total() ?? 'line5 = 55'));
    assert.match(readFileSync(join(work.repository, 'total.ts'), 'utf8'), /line25 = 2525/);
    // It says what it will undo first, and Cancel does nothing. VI: Nói trước sẽ hoàn tác gì, và Cancel thì không làm gì.
    const undo = diff().getByRole('button', { name: 'Undo discarding total.ts' });
@@ -132,7 +140,7 @@ test('a block and a picked line are staged; a line is discarded after a question
    assert.doesNotMatch(readFileSync(join(work.repository, 'total.ts'), 'utf8'), /line5 = 55/);
    await undo.click();
    await asks.getByRole('button', { name: 'Undo', exact: true }).click();
-   await until('back', () => /line5 = 55/.test(readFileSync(join(work.repository, 'total.ts'), 'utf8')));
+   await until('back', () => /line5 = 55/.test(total()));
 });
 
 test('Viewed holds until the file changes', async () => {

@@ -212,10 +212,14 @@ test('each worker reports done and wakes the coordinator with its update', async
    assert.equal(mail.filter(({ type }) => type === 'done').length, 2);
    // Activity leaves the workers' results to the coordinator, though the app keeps them for the worktree cards.
    // VI: Activity để agent điều phối báo kết quả của worker, dù app vẫn giữ chúng cho thẻ worktree.
+   let said = '';
    const kept = await until('the results of all three', async () => {
       const results = await pane.evaluate(() => JSON.parse(localStorage.getItem('flowie.ai.inbox') ?? '[]'));
-      return new Set(results.map(({ worktreeId }) => worktreeId)).size === 3 && results;
-   });
+      const from = new Set(results.map(({ worktreeId }) => worktreeId));
+      // Says which one is missing. VI: Nói rõ thiếu kết quả nào.
+      if (from.size !== 3) said = [...from].join();
+      return from.size === 3 && results;
+   }).catch((cause) => Promise.reject(new Error(`${cause.message}: only ${said}`)));
    const own = kept.filter(({ worktreeId }) => worktreeId.endsWith('Lead-the-work'));
    assert.equal(own.length, 1);
    await pane.getByRole('button', { name: /^Activity/ }).first().click();

@@ -406,7 +406,7 @@ test('Windows: a file another program holds refuses the cleanup with that progra
          } catch {
             break;
          }
-         assert.ok(tries < 100, 'the holder never opened the file');
+         assert.ok(tries < 600, 'the holder never opened the file');
          await new Promise((resolve) => setTimeout(resolve, 100));
       }
       await assert.rejects(workspaces.remove(merged.id, false, { merged: true }), (error) => {
@@ -451,7 +451,7 @@ test('round 3, 2 (Windows): a file in node_modules held without delete sharing r
          } catch {
             break;
          }
-         assert.ok(tries < 100, 'the holder never opened the file');
+         assert.ok(tries < 600, 'the holder never opened the file');
          await new Promise((resolve) => setTimeout(resolve, 100));
       }
       assert.equal(await workspaces.isMerged(merged.id), true);

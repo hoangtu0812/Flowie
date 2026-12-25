@@ -158,7 +158,4 @@ export async function openMenu(pane, words = '') {
 
 // What the bell counts: agents waiting on the person, results not seen and what the bots ask; '' for none.
 // VI: Con số trên chuông: agent đang chờ, kết quả chưa xem và điều bot hỏi; '' khi không có gì.
-export const bellCount = async (pane) => {
-   const count = pane.locator('[data-bell-count]');
-   return (await count.count()) ? (await count.innerText()).trim() : '';
-};
+export const bellCount = async (pane) => (await pane.locator('[data-bell-count]').allInnerTexts()).join('').trim();
