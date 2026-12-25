@@ -9,21 +9,30 @@ import { basename } from 'node:path';
 import { spawn } from 'node-pty';
 import { isMouseReport, MOUSE_OFF } from './ai/terminal-modes';
 
-const { cwd, cols, rows } = JSON.parse(process.argv[2]);
+const { cwd, cols, rows, zdotdir } = JSON.parse(process.argv[2]);
 const windows = process.platform === 'win32';
 
 // `cd` in PowerShell never changes the process's own folder, so its prompt says where it is, as Windows Terminal has it
 // (OSC 9;9), ahead of the person's own prompt, which still finds `$?` and `$LASTEXITCODE` as the last command left them.
+// The same prompt says where a command ended and how (OSC 133 D and A), and the reader of the line says which one starts
+// (C), so the screen can tell one command from the next; with no PSReadLine nothing says so, and all else works.
 // Plain text, not -EncodedCommand, which antivirus programs distrust; it holds no double quote, so it needs no escaping.
 // VI: `cd` trong PowerShell không đổi thư mục của chính tiến trình, nên dấu nhắc của nó báo đang ở đâu, theo cách của Windows
 // VI: Terminal (OSC 9;9), đặt trước dấu nhắc riêng của người dùng; dấu nhắc đó vẫn thấy `$?` và `$LASTEXITCODE` như lệnh cuối để
-// VI: lại. Viết dạng chữ thường, không dùng -EncodedCommand vì phần mềm diệt virus nghi ngờ nó; không có dấu nháy kép nên khỏi escape.
-const SAYS_FOLDER = [
+// VI: lại. Cũng dấu nhắc ấy báo một lệnh kết thúc ở đâu và ra sao (OSC 133 D và A), còn phần đọc dòng lệnh báo lệnh nào bắt đầu
+// VI: (C), để màn hình phân biệt được từng lệnh; không có PSReadLine thì không báo gì, mọi thứ khác vẫn chạy.
+// VI: Viết dạng chữ thường, không dùng -EncodedCommand vì phần mềm diệt virus nghi ngờ nó; không có dấu nháy kép nên khỏi escape.
+const SAYS_PLACE = [
    '$global:FlowiePrompt = $function:prompt',
-   'function global:prompt { $ok = $?; $code = $global:LASTEXITCODE',
-   "$at = if ($PWD.Provider.Name -eq 'FileSystem') { [char]27 + ']9;9;' + $PWD.ProviderPath + [char]7 }",
+   'function global:prompt { $ok = $?; $code = $global:LASTEXITCODE; $esc = [string][char]27; $end = [string][char]7',
+   "$ran = if ($global:FlowieRan) { $esc + ']133;D;' + $(if ($ok) { 0 } elseif ($code) { $code } else { 1 }) + $end }; $global:FlowieRan = $false",
+   "$at = if ($PWD.Provider.Name -eq 'FileSystem') { $esc + ']9;9;' + $PWD.ProviderPath + $end }",
    "if (!$ok) { Write-Error 'x' -ErrorAction Ignore }",
-   '$text = & $global:FlowiePrompt; $global:LASTEXITCODE = $code; [string]$at + $text }',
+   "$text = & $global:FlowiePrompt; $global:LASTEXITCODE = $code; [string]$ran + $esc + ']133;A' + $end + $at + $text }",
+   'if ($function:PSConsoleHostReadLine) { $global:FlowieRead = $function:PSConsoleHostReadLine',
+   'function global:PSConsoleHostReadLine { $line = & $global:FlowieRead',
+   "try { if ($line.Trim()) { $global:FlowieRan = $true; [Console]::Write([char]27 + ']133;C;cmdline_url=' + [Uri]::EscapeDataString($line.Substring(0, [Math]::Min(300, $line.Length))) + [char]7) } } catch {}",
+   '$line } }',
 ].join('; ');
 
 // An app opened from the Dock has neither the person's PATH nor a language. A login shell sets the
@@ -31,15 +40,18 @@ const SAYS_FOLDER = [
 // VI: App mở từ Dock không có PATH của người dùng và không có ngôn ngữ. Shell đăng nhập đặt PATH; thiếu
 // VI: ngôn ngữ thì bash coi một chữ tiếng Việt là nhiều ký tự.
 const shell = windows ? 'powershell.exe' : (userInfo().shell ?? '/bin/zsh');
+// zsh reads Flowie's `.zshenv` (ai/shell-marks.ts) in place of the person's, which that file hands back to at once.
+// VI: zsh đọc `.zshenv` của Flowie (ai/shell-marks.ts) thay cho file của người dùng, và file đó trả lại ngay.
+const marked = zdotdir && basename(shell) === 'zsh' ? { ZDOTDIR: zdotdir, ...(process.env.ZDOTDIR && { FLOWIE_ZDOTDIR: process.env.ZDOTDIR }) } : {};
 const terminal = spawn(
    shell,
-   windows ? ['-NoExit', '-Command', SAYS_FOLDER] : ['-l'],
+   windows ? ['-NoExit', '-Command', SAYS_PLACE] : ['-l'],
    {
       name: 'xterm-256color',
       cwd,
       cols,
       rows,
-      env: { LANG: 'en_US.UTF-8', COLORTERM: 'truecolor', ...process.env },
+      env: { LANG: 'en_US.UTF-8', COLORTERM: 'truecolor', ...process.env, ...marked },
    }
 );
 

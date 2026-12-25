@@ -317,6 +317,9 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
          [
             ['/', { vi: 'Đổi nội dung ô đang chọn', en: 'Change what the tile in front shows' }],
             [MAC ? '⌥ ⌘ G R N T K A C B O' : 'Ctrl Alt G R N T K A C B O', { vi: 'Mở Git, Diff, agent, terminal, Board, Processes, Checks, trình duyệt, file', en: 'Open Git, Diff, an agent, a terminal, Board, Processes, Checks, a browser, a file' }],
+            [MAC ? '⌥ ⌘ S' : 'Ctrl Alt S', { vi: 'Cất ô vào khay, chương trình vẫn chạy', en: 'Put the tile on the shelf, still running' }],
+            ['Ctrl Shift O', { vi: 'Toàn cảnh các bàn', en: 'All desks at a glance' }],
+            ['Ctrl Shift ↑↓', { vi: 'Trong terminal: tới lệnh trước, lệnh sau', en: 'In a terminal: the command before, the one after' }],
             [MAC ? '⌘ ⌥ ←↑→↓' : 'Ctrl Alt ←↑→↓', { vi: 'Tới ô ở phía đó', en: 'Go to the tile on that side' }],
          ],
       ],

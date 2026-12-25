@@ -79,6 +79,8 @@ type State = WorkspaceSession & {
    palette?: boolean | 'tile' | 'block' | 'file' | { ask: string };
    // Developer mode: the same tabs as tiles (developer.ts), kept on this computer. VI: Developer mode: cùng các tab, xếp thành ô (developer.ts), lưu trên máy này.
    developer: boolean;
+   // Every desk in small, over the window (Desks.tsx). VI: Mọi bàn thu nhỏ, phủ lên cửa sổ (Desks.tsx).
+   overview: boolean;
    tiles: Record<string, Tiles>;
    // The tab whose find box is open; `asked` grows each time the shortcut is pressed. VI: Tab đang mở ô tìm; `asked` tăng mỗi lần bấm phím tắt.
    finding?: { tabId: string; asked: number };
@@ -230,6 +232,7 @@ export const useApp = create<State>(() => ({
    update: {},
    listing: readListing(),
    ...readDeveloper(),
+   overview: false,
    chatView: readChatView(),
    lang: 'vi',
    dark: matchMedia('(prefers-color-scheme: dark)').matches,

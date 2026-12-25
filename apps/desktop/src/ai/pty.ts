@@ -6,14 +6,15 @@
 // VI: phiên (daemon.ts), nên vẫn chạy khi app đã đóng.
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { utilityProcess, type UtilityProcess } from 'electron';
 import { pathOfPerson, withFlowie } from './agents';
 import { Problem } from './git';
 import { writeWhole } from './whole-file';
 import { masked } from './caller-token';
 import type { SessionRoot } from './processes';
+import { ZSHENV } from './shell-marks';
 import { PLAIN_MODES } from './terminal-modes';
 import type { AgentId } from './types';
 
@@ -83,6 +84,8 @@ export type SpawnOptions = {
 export class Ptys {
    private readonly all = new Map<string, Pty>();
    private readonly saveTimers = new Map<string, NodeJS.Timeout>();
+   // Where zsh finds Flowie's `.zshenv`; none, and the shell starts as it always did. VI: Nơi zsh tìm `.zshenv` của Flowie; không có thì shell khởi động như thường.
+   private zdotdir?: string;
 
    constructor(
       private readonly send: (channel: string, ...values: unknown[]) => void,
@@ -108,6 +111,11 @@ export class Ptys {
          const file = join(historyDir, name);
          if (Date.now() - statSync(file).mtimeMs > KEEP_DAYS * 86_400_000) rmSync(file, { force: true });
       }
+      if (process.platform === 'win32') return;
+      const zdotdir = join(dirname(historyDir), 'zsh');
+      mkdirSync(zdotdir, { recursive: true, mode: 0o700 });
+      writeFileSync(join(zdotdir, '.zshenv'), ZSHENV);
+      this.zdotdir = zdotdir;
    }
 
    private keptFile(id: string) {
@@ -190,7 +198,7 @@ export class Ptys {
       const id = randomUUID();
       const started = utilityProcess.fork(
          join(__dirname, '..', 'terminal.js'),
-         [JSON.stringify({ cwd: options.cwd, cols: options.cols, rows: options.rows })],
+         [JSON.stringify({ cwd: options.cwd, cols: options.cols, rows: options.rows, zdotdir: this.zdotdir })],
          {
             serviceName: 'Flowie Terminal',
             env: withFlowie(

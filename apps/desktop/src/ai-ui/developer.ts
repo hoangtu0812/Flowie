@@ -121,7 +121,7 @@ function follow(state: State, before: State) {
    const closed = !fresh && tabsBefore.some((tab) => !open.has(tab.id));
    const front = frontOf(state, id);
    // A tab opened behind the one in front (a worker's) changes no tile. VI: Tab mở phía sau tab đang ở trước (của worker) không đổi ô nào.
-   const chosen = front !== undefined && !closed && (fresh || front !== frontOf(before, id) || (groupChanged && tabs === tabsBefore));
+   const chosen = front !== undefined && !closed && (fresh ? front !== now?.away : front !== frontOf(before, id) || (groupChanged && tabs === tabsBefore));
    let next = now && without(now, open);
    if (!next) next = first(state, id, tabs);
    else if (chosen) {
@@ -172,11 +172,20 @@ const current = () => {
    return developer && view === 'workspace' && id && tiles[id] ? { id, tiles: tiles[id] } : undefined;
 };
 
+// The tab of the tile in front. VI: Tab của ô đang ở trước.
+export const frontTile = () => {
+   const at = current();
+   return at && useApp.getState().tabsByWorktree[at.id]?.find(({ id }) => id === at.tiles.active);
+};
+
 export function splitTile(direction: Direction) {
    const at = current();
    const added = `empty:${crypto.randomUUID()}`;
    if (at) setTiles(at.id, ({ root, active }) => ({ root: splitLeaf(root, active, direction, added), active: added }));
 }
+
+// The overview is of Developer mode's desks; Workspace has none. VI: Toàn cảnh là của các bàn trong Developer mode; Workspace không có.
+export const toggleOverview = () => useApp.setState(({ overview, developer }) => ({ overview: developer && !overview, palette: false }));
 
 export const zoomTile = () => {
    const at = current();
@@ -192,6 +201,21 @@ export function closeTile(worktreeId: string, id: string) {
       return left ? { root: left, active: tiles.active === id ? leaves(left)[0]! : tiles.active } : tiles;
    });
 }
+
+// The tile goes and its tab stays open on the shelf (Desks.tsx), with whatever runs in it. VI: Ô biến mất còn tab vẫn mở trong khay (Desks.tsx), cùng thứ đang chạy trong đó.
+export function shelveTile(worktreeId: string, id: string) {
+   if (isEmpty(id)) return closeTile(worktreeId, id);
+   setTiles(worktreeId, (tiles) => {
+      const root = dropLeaf(tiles.root, id);
+      return { ...(root ? { root, active: tiles.active === id ? leaves(root)[0]! : tiles.active } : emptyTiles(1)), away: id };
+   });
+   const next = useApp.getState().tiles[worktreeId]!.active;
+   if (!isEmpty(next)) focusTile(worktreeId, next);
+}
+export const shelveFront = () => {
+   const at = current();
+   if (at) shelveTile(at.id, at.tiles.active);
+};
 
 export function moveTile(worktreeId: string, id: string, to: string, side: Side) {
    setTiles(worktreeId, (tiles) => moveLeaf(tiles, id, to, side));

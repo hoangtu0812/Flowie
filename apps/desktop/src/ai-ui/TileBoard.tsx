@@ -78,7 +78,12 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
          const ghost = document.createElement('div');
          ghost.className = 'tile pointer-events-none absolute';
          Object.assign(ghost.style, Object.fromEntries(Object.entries(style(old)).map(([key, value]) => [key, `${value}px`])));
-         const fading = move(ghost, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.94)' }], 200, { easing: 'ease-in', fill: 'forwards' });
+         // One put on the shelf goes down to its place there. VI: Ô được cất vào khay thì bay xuống chỗ của nó ở đó.
+         const chip = document.querySelector(`[data-shelved="${id}"]`)?.getBoundingClientRect();
+         const base = board.current!.getBoundingClientRect();
+         const gone = chip ? `translate(${chip.left - base.left - old.left}px, ${chip.top - base.top - old.top}px) scale(${chip.width / old.width}, ${chip.height / old.height})` : 'scale(0.94)';
+         if (chip) Object.assign(ghost.style, { transformOrigin: 'top left', zIndex: 9 });
+         const fading = move(ghost, [{ opacity: 1, transform: 'none' }, { opacity: chip ? 0.4 : 0, transform: gone }], chip ? 300 : 200, { easing: chip ? 'cubic-bezier(0.3, 0, 0.2, 1)' : 'ease-in', fill: 'forwards' });
          if (!fading) continue;
          board.current!.prepend(ghost);
          fading.onfinish = () => ghost.remove();

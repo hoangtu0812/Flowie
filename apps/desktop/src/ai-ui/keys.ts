@@ -3,7 +3,7 @@
 export const MAC = navigator.userAgent.includes('Macintosh');
 export const hotkey = (keys: string) => (MAC ? keys.replaceAll('Ctrl', '⌘').replaceAll('Shift', '⇧') : keys);
 
-export type Shortcut = 'palette' | 'find' | 'search' | 'reopen' | 'waiting' | 'allow' | 'deny' | 'sidebar' | 'right' | 'worktree' | 'developer';
+export type Shortcut = 'palette' | 'find' | 'search' | 'reopen' | 'waiting' | 'allow' | 'deny' | 'sidebar' | 'right' | 'worktree' | 'developer' | 'overview';
 type Pressed = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
 
 // In a terminal Ctrl with a letter belongs to the shell (Ctrl B, L, N, K, F), so there the app keeps ⌘ on macOS and
@@ -22,6 +22,7 @@ export function shortcutOf(event: Pressed, inTerminal: boolean, mac = MAC): Shor
       if (key === 'y' && own) return 'allow';
       if (key === 'n' && own) return 'deny';
       if (key === 'd' && own) return 'developer';
+      if (key === 'o' && own) return 'overview';
       if (key === 'f' && own) return inTerminal && !mac ? 'find' : 'search';
       if (key === 'k' && own && inTerminal && !mac) return 'palette';
       return;

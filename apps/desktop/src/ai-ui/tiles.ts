@@ -6,7 +6,9 @@ import type { LayoutNode } from '../ai/types';
 
 export type Direction = 'horizontal' | 'vertical';
 export type Rect = { left: number; top: number; width: number; height: number };
-export type Tiles = { root: LayoutNode; active: string; zoom?: boolean };
+// `away` is a tab the person put on the shelf while it was in front, so coming back to the desk does not bring it out.
+// VI: `away` là tab mà người dùng cất vào khay khi nó đang ở trước, để quay lại bàn thì nó không tự ra.
+export type Tiles = { root: LayoutNode; active: string; zoom?: boolean; away?: string };
 export const MOST_TILES = 6;
 export const GAP = 8;
 
