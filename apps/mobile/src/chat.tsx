@@ -8,13 +8,13 @@
 import * as Clipboard from 'expo-clipboard';
 import { createContext, memo, useContext, useMemo, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, View, type FlatListProps } from 'react-native';
-import { BotPicture, MOODS, moodWord, type Mood } from './bot-picture';
+import { BotPicture, MOODS, moodWord } from './bot-picture';
 import { DraftImages, ImagePlace, SentFiles } from './chat-images';
 import { ChatChips, ChatSheets, SwitchNote, type ChatChange, type ChatMenu, type ChatOptions } from './chat-options';
 import { addImages, MOST_IMAGES, retryLost } from './images';
 import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { askParts, askTitle, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange } from './places';
+import { askParts, askTitle, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, setSettings, toast, useStore, watch } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
@@ -487,14 +487,12 @@ export function Chat({
    chatId,
    worktreeId,
    agent,
-   draft,
    bot,
 }: {
    hostId: string;
    chatId: string;
    worktreeId: string;
    agent?: string;
-   draft?: string;
    bot?: BotSummary;
 }) {
    const { colors } = useColors();
@@ -502,9 +500,6 @@ export function Chat({
    const [state, setState] = useState<ChatState>();
    const { text, images } = useStore((now) => now.drafts[`${hostId}:${chatId}`]) ?? EMPTY_DRAFT;
    const setText = (words: string) => changeDraft(hostId, chatId, () => ({ text: words }));
-   useEffect(() => {
-      if (draft) changeDraft(hostId, chatId, (now) => ({ text: now.text || draft }));
-   }, []);
    const [choosing, setChoosing] = useState(false);
    const [savedOpen, setSavedOpen] = useState(false);
    const [menu, setMenu] = useState<ChatMenu>();

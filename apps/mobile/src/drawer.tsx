@@ -1,181 +1,315 @@
-// The tabs of a chat's place in one panel from the right, the same for a bot and a worktree: what is open, by what it
-// needs, and a new chat. Moving to a tab takes the open one's place, so Back still leads to the list.
-// VI: Các tab ở nơi của một chat, trong một bảng trượt từ phải, giống nhau cho bot và worktree: những gì đang mở, xếp theo
-// VI: việc cần làm, và chat mới. Chuyển tab thì thay tab đang mở, nên Back vẫn về danh sách.
-import { useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+// The drawer under the window: the computer, what needs you, then everything open on it, each a tap away. A tab is closed by
+// swiping its line to the left, or by a long press.
+// VI: Ngăn kéo nằm dưới cửa sổ: máy tính, việc cần bạn, rồi mọi thứ đang mở trên máy, mỗi thứ cách một lần chạm. Đóng tab bằng
+// VI: cách vuốt dòng của nó sang trái, hoặc nhấn giữ.
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Animated, AppState, FlatList, Linking, PanResponder, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NeedRow } from './needs';
-import { OpenSheet } from './open';
-import { Overlay } from './overlay';
-import { needKey, type BotSummary, type NeedItem, type OverviewTab, type OverviewWorktree } from './protocol';
-import { back, call, hostName, navigate, openPlace, refresh, toast, useStore } from './store';
-import { AgentRow, agentChats, GROUPS, groupOf, lastWords, startChat } from './tabs';
+import { glide } from './overlay';
+import { drawerSections, groupOf, lastWords, tabOf, type DrawerRow, type DrawerSection } from './places';
+import { needKey, type HomeView } from './protocol';
+import { askClose, closeTab, dismissUpdate, endTab, hostName, hostOf, loadActivity, loadUsage, navigate, refresh, reload, show, showHost, toast, useNeeds, useStore, type Closing } from './store';
+import { TabLine } from './tab-line';
 import { Text } from './text';
-import { useColors } from './theme';
-import { Badge, Button, Fab, Heading, Icon, IconButton, LineRow, Sheet, stateColor } from './ui';
-import { many, t, w } from './words';
+import { STATE, useColors } from './theme';
+import { ago, Button, Connection, Dot, Empty, Heading, Icon, IconButton, isBusy, Sheet, SheetRow, Skeleton, usePull } from './ui';
+import { usageLine } from './usage';
+import { t, w } from './words';
 
-// A terminal tab of a worktree or the shared desk. VI: Một tab terminal của worktree hoặc Bàn chung.
-export function TerminalRow({ tab, onPress }: { tab: OverviewTab; onPress: () => void }) {
+export const statusLine = (status?: string) =>
+   status === 'online' ? t('Online') : status === 'connecting' ? t('Connecting…') : status === 'refused' ? t('Access revoked') : t('Offline');
+export const statusColor = (status?: string) =>
+   status === 'online' ? STATE.done : status === 'refused' ? STATE.failed : status === 'connecting' ? STATE.working : STATE.idle;
+
+// The browser downloads the APK and Android asks before installing it. VI: Trình duyệt tải APK và Android hỏi trước khi cài.
+export const download = (url: string) => void Linking.openURL(url).catch((cause: Error) => toast(t('Could not open the download: {0}', cause.message)));
+
+// A newer version of the app, until the person closes the card. VI: Bản app mới hơn, cho tới khi người dùng đóng thẻ.
+function UpdateCard() {
    const { colors } = useColors();
-   const running = tab.status === 'running';
+   const { found, dismissed } = useStore((state) => state.update);
+   if (!found || found.version === dismissed) return null;
    return (
-      <LineRow
-         lead={<Icon name="SquareTerminal" size={22} color={colors.muted} />}
-         title={tab.label || t('Terminal')}
-         text={running ? t('Running') : t('Ended')}
-         dot={running ? stateColor('running') : undefined}
-         onPress={onPress}
-      />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 8, marginBottom: 8, paddingLeft: 14, paddingVertical: 4, borderRadius: 14, backgroundColor: colors.card }}>
+         <Text style={{ flex: 1, color: colors.text, fontSize: 14, lineHeight: 19, fontWeight: '600' }}>{t('Flowie AI {0} is available', found.version)}</Text>
+         <Button small variant="secondary" label={t('Update')} onPress={() => download(found.url)} style={{ borderRadius: 22 }} />
+         <IconButton name="X" label={t('Hide this update')} size={18} quiet onPress={() => void dismissUpdate()} />
+      </View>
    );
 }
 
-// The button with the number of tabs, and its panel. VI: Nút ghi số tab, và bảng của nó.
-export function TabsButton({ hostId, bot, tree, chatId, ptyId, items }: { hostId: string; bot?: BotSummary; tree?: OverviewWorktree; chatId?: string; ptyId?: string; items?: () => void }) {
+// A line that follows the finger to the left and stays open on its Close button; a swipe over most of its width closes the
+// tab at once. Past the button it gives way less, so its end is felt. Only one line is open at a time.
+// VI: Dòng đi theo ngón tay sang trái rồi dừng ở nút Đóng; vuốt qua phần lớn bề rộng thì đóng tab ngay. Quá nút thì dòng nặng
+// VI: hơn, để cảm nhận được điểm cuối. Mỗi lúc chỉ một dòng mở.
+const ACTION = 84;
+const DRAG = 0.35;
+let opened: (() => void) | undefined;
+function Swipe({ label, close, children }: { label: string; close: () => void; children: ReactNode }) {
+   const { colors } = useColors();
+   const [at] = useState(() => new Animated.Value(0));
+   const [open, setOpen] = useState(false);
+   const now = useRef({ close, open, width: 1 });
+   now.current = { ...now.current, close, open };
+   const [shut] = useState(() => () => {
+      setOpen(false);
+      glide(at, 0);
+   });
+   useEffect(() => () => void (opened === shut && (opened = undefined)), []);
+   const [pan] = useState(() =>
+      PanResponder.create({
+         onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.abs(dx) > 8 && Math.abs(dx) > 2 * Math.abs(dy) && (dx < 0 || now.current.open),
+         onPanResponderTerminationRequest: () => false,
+         onPanResponderGrant: () => {
+            if (opened !== shut) opened?.();
+            opened = shut;
+         },
+         onPanResponderMove: (_, { dx }) => {
+            const to = Math.min(0, dx - (now.current.open ? ACTION : 0));
+            at.setValue(to < -ACTION ? -ACTION + (to + ACTION) * DRAG : to);
+         },
+         onPanResponderRelease: (_, { dx, vx }) => {
+            const to = dx - (now.current.open ? ACTION : 0);
+            if (to < -0.6 * now.current.width) {
+               shut();
+               now.current.close();
+            } else if (vx < -0.35 || (vx < 0.35 && to < -ACTION / 2)) {
+               setOpen(true);
+               glide(at, -ACTION);
+            } else shut();
+         },
+         onPanResponderTerminate: shut,
+      })
+   );
+   return (
+      <View onLayout={({ nativeEvent }) => void (now.current.width = nativeEvent.layout.width)} {...pan.panHandlers}>
+         <View style={{ position: 'absolute', top: 1, bottom: 1, right: 0, width: '60%', borderRadius: 12, backgroundColor: colors.destructive }}>
+            <Pressable
+               accessible={open}
+               accessibilityRole="button"
+               accessibilityLabel={label}
+               importantForAccessibility={open ? 'yes' : 'no-hide-descendants'}
+               onPress={() => {
+                  shut();
+                  close();
+               }}
+               style={{ position: 'absolute', top: 0, bottom: 0, right: 0, width: ACTION, alignItems: 'center', justifyContent: 'center' }}
+            >
+               <Text style={{ color: colors.onPrimary, fontSize: 14, fontWeight: '600' }}>{t('Close')}</Text>
+            </Pressable>
+         </View>
+         <Animated.View style={{ transform: [{ translateX: at }] }}>{children}</Animated.View>
+      </View>
+   );
+}
+
+const Line = memo(function Line({ hostId, row, current, live }: { hostId: string; row: DrawerRow; current: boolean; live: boolean }) {
+   const { tree, tab } = row;
+   const open = () => {
+      opened?.();
+      show(row.route);
+   };
+   if (!tree || !tab) return <TabLine hostId={hostId} row={row} current={current} live={live} onPress={open} />;
+   const closing: Closing = { hostId, tree, tab, title: row.title, busy: isBusy(tab.status) };
+   const label = t('Close {0}', row.title);
+   return (
+      <Swipe label={label} close={() => closeTab(closing)}>
+         <TabLine
+            hostId={hostId}
+            row={row}
+            current={current}
+            live={live}
+            onPress={open}
+            onLongPress={() => askClose(closing)}
+            actions={[{ name: 'close', label }]}
+            onAction={() => closeTab(closing)}
+         />
+      </Swipe>
+   );
+});
+
+// The question before a tab is closed. VI: Câu hỏi trước khi đóng một tab.
+export function CloseSheet() {
+   const { colors } = useColors();
+   const closing = useStore((state) => state.closing);
+   const host = useStore((state) => state.hosts.find(({ id }) => id === closing?.hostId));
+   return (
+      <Sheet title={closing?.tab.kind === 'terminal' ? t('Close this terminal?') : t('Close this chat?')} open={!!closing} close={() => askClose()}>
+         <View style={{ gap: 12, paddingHorizontal: 16 }}>
+            <View style={{ backgroundColor: colors.subtle, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 }}>
+               <Text numberOfLines={2} style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
+                  {closing?.title}
+               </Text>
+            </View>
+            <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 21 }}>
+               {closing?.busy ? t('What is running in it on {0} stops. The tab closes on the computer too.', hostName(host)) : t('The tab closes on the computer too.')}
+            </Text>
+            <Button wide variant="destructive" label={closing?.busy ? t('Stop and close') : t('Close tab')} onPress={() => closing && void endTab(closing)} />
+            <Button wide label={t('Cancel')} onPress={() => askClose()} />
+         </View>
+      </Sheet>
+   );
+}
+
+// The paired computers, to go to another one or pair a new one. VI: Các máy đã ghép, để sang máy khác hoặc ghép máy mới.
+function HostsSheet({ open, close, current }: { open: boolean; close: () => void; current: string }) {
+   const { colors } = useColors();
+   const hosts = useStore((state) => state.hosts);
+   const status = useStore((state) => state.status);
+   const needs = useNeeds();
+   const go = (then: () => void) => {
+      close();
+      then();
+   };
+   return (
+      <Sheet title={t('Computers')} open={open} close={close}>
+         {hosts.map((host) => {
+            const waiting = needs.filter(({ hostId }) => hostId === host.id).length;
+            return (
+               <SheetRow
+                  key={host.id}
+                  icon={<View style={{ width: 24, alignItems: 'center' }}><Dot color={statusColor(status[host.id])} size={10} /></View>}
+                  label={hostName(host)}
+                  about={[statusLine(status[host.id]), status[host.id] !== 'online' && host.lastSeen && t('Last seen {0} ago', ago(host.lastSeen)), waiting && t(waiting === 1 ? w('{0} needs you') : w('{0} need you'), waiting)].filter(Boolean).join(' · ')}
+                  checked={host.id === current}
+                  onPress={() => go(() => host.id !== current && showHost(host.id))}
+               />
+            );
+         })}
+         <SheetRow icon={<View style={{ width: 24, alignItems: 'center' }}><Icon name="Plus" color={colors.text} /></View>} label={t('Pair a computer')} onPress={() => go(() => navigate({ name: 'pair' }))} />
+      </Sheet>
+   );
+}
+
+// While something works, the drawer asks again this often, so the step of each line stays true.
+// VI: Khi có việc đang chạy, ngăn kéo hỏi lại theo nhịp này để bước của từng dòng luôn đúng.
+const STEP_MS = 8000;
+
+type Item = { key: string } & ({ kind: 'title'; section: DrawerSection; folded: boolean } | { kind: 'row'; row: DrawerRow });
+
+export function Drawer() {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
-   const [open, setOpen] = useState(false);
-   const [opening, setOpening] = useState(false);
-   // The tab a confirmation asks about. VI: Tab đang hỏi xác nhận.
-   const [closing, setClosing] = useState<{ tab: OverviewTab; name: string }>();
+   const open = useStore((state) => !!state.drawer);
+   const root = useStore((state) => state.stack[0]);
+   const hostId = useStore(hostOf) ?? '';
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
-   const online = useStore((state) => state.status[hostId] === 'online');
-   const view = useStore((state) => state.homes[hostId]);
+   const status = useStore((state) => state.status[hostId]);
+   const view: HomeView | undefined = useStore((state) => state.homes[hostId]);
    const earlier = useStore((state) => state.activity[hostId]?.earlier);
-   if (!view) return null;
-   const chats = agentChats(hostId, { ...view, bots: bot ? [bot] : [], worktrees: tree ? [tree] : [] }, lastWords(earlier));
-   const terminals = tree?.tabs.filter(({ kind, ptyId }) => kind === 'terminal' && ptyId) ?? [];
-   const mine = new Set(chats.map((chat) => chat.chatId));
-   const needs = view.needs.filter((need): need is Extract<NeedItem, { kind: 'approval' }> => need.kind === 'approval' && mine.has(need.chatId) && need.chatId !== chatId);
-   const asking = new Set(needs.map((need) => need.chatId));
-   const questions = bot ? view.needs.filter((need) => need.kind === 'bot' && need.botId === bot.id).length : 0;
-   const count = chats.length + terminals.length;
-   const name = bot?.name ?? tree?.branch ?? tree?.name ?? t('Tabs');
-   const leave = (go: () => void) => {
-      setOpen(false);
-      go();
-   };
-   const end = async (tab: OverviewTab) => {
-      setClosing(undefined);
-      try {
-         await call(hostId, 'mobile.closeTab', tree!.id, tab.id);
-         refresh(hostId, 0);
-         // Closing the tab on screen leaves it. VI: Đóng tab đang xem thì rời màn đó.
-         if ((tab.chatId && tab.chatId === chatId) || (tab.ptyId && tab.ptyId === ptyId)) leave(back);
-      } catch (cause) {
-         leave(() => toast(t('Could not close the tab: {0}', (cause as Error).message)));
-      }
-   };
-   // Something still running is asked about first. VI: Còn thứ đang chạy thì hỏi trước.
-   const ask = (tab: OverviewTab, name: string, busy: boolean) => (busy ? setClosing({ tab, name }) : void end(tab));
-   const closable = (tab: OverviewTab | undefined, name: string, busy: boolean, row: ReactNode) =>
-      tab ? (
-         <View key={tab.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <View style={{ flex: 1 }}>{row}</View>
-            <View style={{ paddingRight: 4 }}>
-               <IconButton name="X" label={t('Close {0}', name)} quiet onPress={() => ask(tab, name, busy)} />
-            </View>
-         </View>
-      ) : (
-         row
-      );
+   const usage = useStore((state) => state.usage[hostId]);
+   const needs = useNeeds();
+   const [folded, setFolded] = useState<string[]>([]);
+   const [choosing, setChoosing] = useState(false);
+   const more = () => Promise.all([loadActivity(hostId).catch(() => {}), loadUsage(hostId)]);
+   const pull = usePull(() => Promise.all([reload(hostId), more()]));
+   useEffect(() => {
+      if (!open) return opened?.();
+      if (status !== 'online') return;
+      refresh(hostId, 0);
+      void more();
+   }, [open, status, hostId]);
+   const sections = useMemo(() => (view ? drawerSections(hostId, view, lastWords(earlier)) : []), [hostId, view, earlier]);
+   const works = sections.some(({ rows }) => rows.some(({ state }) => groupOf(state) === 'working'));
+   useEffect(() => {
+      if (!open || !works) return;
+      const timer = setInterval(() => AppState.currentState === 'active' && refresh(hostId, 0), STEP_MS);
+      return () => clearInterval(timer);
+   }, [open, works, hostId]);
+   if (!host) return null;
+   const shown = tabOf(root, view)?.tab.id;
+   const isCurrent = ({ route, tab }: DrawerRow) =>
+      tab
+         ? tab.id === shown
+         : route.name === root.name &&
+           (route.name === 'bot' ? 'botId' in root && root.botId === route.botId : route.name === 'room' ? 'roomId' in root && root.roomId === route.roomId : 'worktreeId' in route && 'worktreeId' in root && root.worktreeId === route.worktreeId && (route.name !== 'session' || root.name !== 'session' || root.tabId === route.tabId));
+   const items = sections.flatMap((section): Item[] => {
+      const shut = folded.includes(section.key);
+      return [{ kind: 'title', key: 'title:' + section.key, section, folded: shut }, ...(shut ? [] : section.rows.map((row): Item => ({ kind: 'row', key: row.key, row })))];
+   });
    return (
-      <>
+      <View style={{ flex: 1, paddingTop: insets.top + 4, paddingLeft: insets.left, backgroundColor: colors.bg }}>
          <Pressable
+            android_ripple={{ color: colors.border }}
             accessibilityRole="button"
-            accessibilityLabel={t('{0} in {1}', many(count, 'tab'), name)}
-            onPress={() => setOpen(true)}
-            style={({ pressed }) => ({ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
+            accessibilityLabel={`${hostName(host)}, ${statusLine(status)}`}
+            accessibilityHint={t('Switches to another computer')}
+            onPress={() => setChoosing(true)}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, marginHorizontal: 8, paddingHorizontal: 10, borderRadius: 14, overflow: 'hidden' }}
          >
-            <View style={{ minWidth: 22, height: 22, paddingHorizontal: 4, borderRadius: 6, borderWidth: 1.8, borderColor: colors.text, alignItems: 'center', justifyContent: 'center' }}>
-               <Text style={{ color: colors.text, fontSize: 12, lineHeight: 15, fontWeight: '700' }}>{count}</Text>
+            <View style={{ width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary }}>
+               <Text style={{ color: colors.onPrimary, fontSize: 16, fontWeight: '700' }}>{hostName(host).charAt(0).toUpperCase()}</Text>
             </View>
-         </Pressable>
-         <Overlay side="right" open={open} close={() => setOpen(false)}>
-            {() => (
-               <View style={{ flex: 1, paddingTop: insets.top + 12, backgroundColor: colors.bg }}>
-                  <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
-                     <Text numberOfLines={1} style={{ color: colors.text, fontSize: 24, lineHeight: 30, fontWeight: '700' }}>
-                        {name}
-                     </Text>
-                     <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>
-                        {hostName(host)} · {online ? t('Connected') : t('Offline')}
-                     </Text>
-                  </View>
-                  <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}>
-                     {items && (
-                        <LineRow
-                           lead={<Icon name="ListChecks" size={22} color={colors.text} />}
-                           title={t('Items')}
-                           text={questions ? t(questions === 1 ? w('{0} needs you') : w('{0} need you'), questions) : t('Nothing waiting')}
-                           attention={!!questions}
-                           right={<Badge count={questions} />}
-                           onPress={() => leave(items)}
-                        />
-                     )}
-                     {GROUPS.map(([group, title]) => {
-                        const these = chats.filter((chat) => groupOf(chat.state) === group && !asking.has(chat.chatId));
-                        const asked = group === 'waiting' ? needs : [];
-                        if (!these.length && !asked.length) return null;
-                        return (
-                           <View key={group}>
-                              <Heading list title={t(title)} count={these.length + asked.length} attention={group === 'waiting'} />
-                              {asked.map((need) => (
-                                 <NeedRow key={needKey(need)} hostId={hostId} need={need} open={() => leave(() => openPlace(hostId, need.worktreeId, need.chatId, true))} />
-                              ))}
-                              {these.map((chat) => (
-                                 <View key={chat.key}>
-                                    {closable(
-                                       tree?.tabs.find((tab) => tab.chatId === chat.chatId),
-                                       chat.title,
-                                       group === 'working' || group === 'waiting',
-                                       <AgentRow chat={chat} current={chat.chatId === chatId} onPress={() => leave(() => chat.chatId !== chatId && openPlace(hostId, chat.worktreeId, chat.chatId, true))} />
-                                    )}
-                                 </View>
-                              ))}
-                           </View>
-                        );
-                     })}
-                     {!!terminals.length && <Heading list title={t('Terminals')} count={terminals.length} />}
-                     {terminals.map((tab) =>
-                        closable(
-                           tab,
-                           tab.label || t('Terminal'),
-                           tab.status === 'running',
-                           <TerminalRow key={tab.id} tab={tab} onPress={() => leave(() => navigate({ name: 'terminal', hostId, ptyId: tab.ptyId!, title: tree!.name }))} />
-                        )
-                     )}
-                  </ScrollView>
-                  {bot ? (
-                     <View style={{ position: 'absolute', right: 16, bottom: insets.bottom + 16 }}>
-                        <Fab label={t('New chat')} accessibilityLabel={t('New chat with {0}', bot.name)} onPress={() => leave(() => void startChat(hostId, bot))} />
-                     </View>
-                  ) : (
-                     tree && (
-                        <View style={{ position: 'absolute', right: 16, bottom: insets.bottom + 16 }}>
-                           <Fab label={t('Open new')} accessibilityLabel={t('Open new')} onPress={() => setOpening(true)} />
-                        </View>
-                     )
-                  )}
-                  <OpenSheet open={opening} close={() => setOpening(false)} hostId={hostId} place={tree?.id} instead={!!chatId} opened={() => setOpen(false)} />
-                  <Sheet title={closing?.tab.kind === 'terminal' ? t('Close this terminal?') : t('Close this chat?')} open={!!closing} close={() => setClosing(undefined)}>
-                     <View style={{ gap: 12, paddingHorizontal: 16 }}>
-                        <View style={{ backgroundColor: colors.subtle, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 }}>
-                           <Text numberOfLines={2} style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
-                              {closing?.name}
-                           </Text>
-                        </View>
-                        <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 21 }}>
-                           {t('What is running in it on {0} stops. The tab closes on the computer too.', hostName(host))}
-                        </Text>
-                        <Button wide variant="destructive" label={t('Stop and close')} onPress={() => closing && void end(closing.tab)} />
-                        <Button wide label={t('Cancel')} onPress={() => setClosing(undefined)} />
-                     </View>
-                  </Sheet>
+            <View style={{ flex: 1 }}>
+               <Text numberOfLines={1} style={{ fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.text }}>
+                  {hostName(host)}
+               </Text>
+               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Dot color={statusColor(status)} size={7} />
+                  <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, color: colors.muted }}>
+                     {(status === 'online' && view?.machine) || statusLine(status)}
+                  </Text>
                </View>
-            )}
-         </Overlay>
-      </>
+            </View>
+            <Icon name="ChevronDown" size={18} color={colors.muted} />
+         </Pressable>
+         <FlatList
+            style={{ flex: 1 }}
+            data={items}
+            refreshControl={pull}
+            onScrollBeginDrag={() => opened?.()}
+            contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16 }}
+            ListHeaderComponent={
+               <>
+                  <View style={{ marginHorizontal: -8 }}>
+                     <UpdateCard />
+                     {status !== 'connecting' && <Connection hostId={hostId} />}
+                  </View>
+                  {!!needs.length && (
+                     <View style={{ marginTop: 4, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.attention + '1a' }}>
+                        <View style={{ paddingHorizontal: 12, paddingTop: 2 }}>
+                           <Heading attention title={t('Needs you')} count={needs.length} />
+                        </View>
+                        {needs.map(({ hostId: from, need, place }) => (
+                           <NeedRow key={`${from}:${needKey(need)}`} hostId={from} need={need} place={place} />
+                        ))}
+                     </View>
+                  )}
+               </>
+            }
+            ListEmptyComponent={
+               view ? <Empty title={t('No sessions yet')}>{t('Open a worktree or create a bot in AI Workspace on your computer.')}</Empty> : status === 'online' || status === 'connecting' ? <Skeleton /> : undefined
+            }
+            renderItem={({ item }) =>
+               item.kind === 'title' ? (
+                  <View style={{ marginTop: 10, paddingHorizontal: 6 }}>
+                     <Heading
+                        title={item.section.note ? `${item.section.title} · ${item.section.note}` : item.section.title}
+                        open={!item.folded}
+                        toggle={() => setFolded(item.folded ? folded.filter((one) => one !== item.section.key) : [...folded, item.section.key])}
+                     />
+                  </View>
+               ) : (
+                  <Line hostId={hostId} row={item.row} current={isCurrent(item.row)} live={open} />
+               )
+            }
+         />
+         <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 8, paddingRight: 8, paddingTop: 4, paddingBottom: insets.bottom + 4 }}>
+            <Pressable
+               android_ripple={{ color: colors.border }}
+               accessibilityRole="button"
+               onPress={() => navigate({ name: 'usage', hostId })}
+               style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 10, borderRadius: 12, overflow: 'hidden' }}
+            >
+               <Icon name="Gauge" size={18} color={colors.muted} />
+               <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 14, color: colors.muted }}>
+                  {usageLine(usage)}
+               </Text>
+            </Pressable>
+            <IconButton name="Settings" label={t('Settings')} onPress={() => navigate({ name: 'settings' })} />
+         </View>
+         <HostsSheet open={choosing} close={() => setChoosing(false)} current={hostId} />
+      </View>
    );
 }

@@ -3,17 +3,17 @@
 import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { BotPicture } from './bot-picture';
-import { askTitle, isCut, isWhole, needLine } from './places';
+import { askTitle, drawerSections, groupOf, isCut, isWhole, lastWords, needLine } from './places';
 import { CLOSED, needKey, type NeedItem } from './protocol';
-import { ask, call, hostName, navigate, openPlace, refresh, stopAsking, toast, useStore } from './store';
+import { ask, call, endAsking, hostName, navigate, openPlace, refresh, show, stopAsking, toast, useNeeds, useStore } from './store';
+import { TabLine } from './tab-line';
 import { Text, TextInput } from './text';
 import { MONO, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Button, Icon, IconButton, LineRow, Sheet } from './ui';
+import { AGENT_NAMES, AgentIcon, ago, Button, Heading, Icon, IconButton, LineRow, Sheet } from './ui';
 import { t } from './words';
 
-// `place` names the computer when a list holds several; `open` goes to the chat where the sheet is not wanted.
-// VI: `place` ghi tên máy khi danh sách có nhiều máy; `open` đi tới chat ở nơi không cần bảng.
-export function NeedRow({ hostId, need, place, open }: { hostId: string; need: NeedItem; place?: string; open?: () => void }) {
+// `place` names the computer when a list holds several. VI: `place` ghi tên máy khi danh sách có nhiều máy.
+export function NeedRow({ hostId, need, place }: { hostId: string; need: NeedItem; place?: string }) {
    const view = useStore((state) => state.homes[hostId]);
    const { title, text } = needLine(need, view);
    const bot = need.kind === 'bot' ? view?.bots.find(({ id }) => id === need.botId) : undefined;
@@ -23,27 +23,74 @@ export function NeedRow({ hostId, need, place, open }: { hostId: string; need: N
          title={title}
          text={place ? `${place} · ${text}` : text}
          age={ago(need.at)}
-         onPress={open ?? (() => ask(hostId, need))}
+         onPress={() => ask(hostId, need)}
       />
    );
 }
 
-// The sheet closes by itself when the request is answered anywhere else.
-// VI: Bảng tự đóng khi yêu cầu đã được trả lời ở nơi khác.
+// The bell's sheet: one request to answer, or all of them with what is being worked on below. A request answered anywhere
+// else leaves by itself. VI: Bảng của chuông: một yêu cầu để trả lời, hoặc tất cả, kèm những gì đang làm ở dưới. Yêu cầu đã
+// VI: được trả lời ở nơi khác thì tự rời đi.
 export function NeedSheet() {
    const asking = useStore((state) => state.asking);
-   const view = useStore((state) => (asking ? state.homes[asking.hostId] : undefined));
+   const view = useStore((state) => state.homes[asking?.hostId ?? '']);
    const host = useStore((state) => state.hosts.find(({ id }) => id === asking?.hostId));
    const need = asking && view?.needs.find((one) => needKey(one) === asking.key);
    useEffect(() => {
-      if (asking && !need) stopAsking();
+      if (asking?.key && !need) stopAsking();
    }, [asking, need]);
    return (
-      <Sheet title={need ? needLine(need, view).title : ''} open={!!need} close={stopAsking}>
-         {asking && need && (
+      <Sheet
+         title={need ? needLine(need, view).title : t('Needs you')}
+         open={!!need || !!asking?.all}
+         close={stopAsking}
+         left={need && asking?.all && <IconButton name="ChevronLeft" label={t('Back')} onPress={stopAsking} />}
+      >
+         {asking?.hostId && need ? (
             <Answer key={asking.key + (need.kind === 'bot' ? `:${need.question}:${need.version}` : '')} hostId={asking.hostId} computer={hostName(host)} need={need} />
+         ) : (
+            asking?.all && <Everything />
          )}
       </Sheet>
+   );
+}
+
+function Everything() {
+   const { colors } = useColors();
+   const needs = useNeeds();
+   const hosts = useStore((state) => state.hosts);
+   const status = useStore((state) => state.status);
+   const homes = useStore((state) => state.homes);
+   const online = hosts.filter(({ id }) => status[id] === 'online');
+   const working = online.flatMap((host) => {
+      const view = homes[host.id];
+      if (!view) return [];
+      const rows = drawerSections(host.id, view, lastWords()).flatMap((section) => section.rows);
+      return rows.filter(({ state }) => groupOf(state) === 'working').map((row) => ({ hostId: host.id, row, place: online.length > 1 ? hostName(host) : undefined }));
+   });
+   return (
+      <>
+         {needs.map(({ hostId, need, place }) => (
+            <NeedRow key={`${hostId}:${needKey(need)}`} hostId={hostId} need={need} place={place} />
+         ))}
+         {!needs.length && <Text style={{ paddingHorizontal: 16, paddingBottom: 8, textAlign: 'center', color: colors.muted, fontSize: 15, lineHeight: 20 }}>{t('Nothing needs you')}</Text>}
+         {!!working.length && <Heading list title={t('Working')} count={working.length} />}
+         <View style={{ paddingHorizontal: 8 }}>
+            {working.map(({ hostId, row, place }) => (
+               <TabLine
+                  key={`${hostId}:${row.key}`}
+                  hostId={hostId}
+                  row={{ ...row, under: false }}
+                  place={place}
+                  live
+                  onPress={() => {
+                     endAsking();
+                     show(row.route);
+                  }}
+               />
+            ))}
+         </View>
+      </>
    );
 }
 
@@ -75,7 +122,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
       );
    };
    const leave = (go: () => void) => {
-      stopAsking();
+      endAsking();
       go();
    };
    const heading = { color: colors.text, fontSize: 17, lineHeight: 22, fontWeight: '600' } as const;
@@ -98,7 +145,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
             {about(t('{0} · Terminal · {1}', AGENT_NAMES[need.agent] ?? need.agent, computer))}
             <Text style={heading}>{t('Terminal agent needs approval')}</Text>
             {code(need.detail)}
-            <Button wide variant="primary" label={t('Open terminal')} onPress={() => leave(() => navigate({ name: 'terminal', hostId, ptyId: need.ptyId, title: need.worktree }))} />
+            <Button wide variant="primary" label={t('Open terminal')} onPress={() => leave(() => show({ name: 'terminal', hostId, ptyId: need.ptyId, title: need.worktree }))} />
          </View>
       );
    }

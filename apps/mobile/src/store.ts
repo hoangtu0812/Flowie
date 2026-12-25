@@ -8,32 +8,33 @@ import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
-import { chatPlace, DESK, draftsToKeep, parsed, roomOf, WORKSPACE_OPTIONS, type Cleared, type WorkspaceOptions } from './places';
-import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneChange, type PhoneUsage, type ResultItem } from './protocol';
+import { chatPlace, DESK, draftsToKeep, parsed, roomOf, tabOf } from './places';
+import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneUsage, type ResultItem } from './protocol';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
 import { setLanguage, t, type Language } from './words';
 
-// `hosts` is the app's first screen with Orca's tabs below (Feed, Bots, Agents, Usage, Automations across every
-// computer online); `host` is one computer with its bots and projects; `botPage` is a bot's Items and Chats, `bot`
-// its Home Chat.
-// VI: `hosts` là màn đầu của app với các tab như Orca bên dưới (Feed, Bots, Agents, Usage, Automations của mọi máy
-// VI: đang online); `host` là một máy với các bot và project của nó; `botPage` là Items và Chats của bot, `bot` là
-// VI: Home Chat của nó.
-export type Route =
-   | { name: 'hosts'; tab?: 'feed' | 'bots' | 'agents' | 'usage' | 'automations' }
-   | { name: 'botPage'; hostId: string; botId: string }
-   | { name: 'pair'; code?: string }
-   | { name: 'host'; hostId: string }
-   | { name: 'session'; hostId: string; worktreeId: string; tabId?: string; draft?: string }
+// A tab fills the screen and is always the first of the stack: something of one computer the drawer lists, or `start` when
+// nothing of it is open. The pages after it lie over it: `botPage` is a bot's items, chats and files, `bot` its Home Chat.
+// VI: Một tab chiếm cả màn hình và luôn đứng đầu chồng: một thứ của một máy mà ngăn kéo liệt kê, hoặc `start` khi chưa mở gì
+// VI: của máy đó. Các trang sau nó nằm đè lên: `botPage` là item, chat và file của bot, `bot` là Home Chat của nó.
+export type Tab =
+   | { name: 'start'; hostId: string }
+   | { name: 'session'; hostId: string; worktreeId: string; tabId?: string }
    | { name: 'terminal'; hostId: string; ptyId: string; title: string }
-   | { name: 'bot'; hostId: string; botId: string; draft?: string }
+   | { name: 'bot'; hostId: string; botId: string }
+   | { name: 'room'; hostId: string; roomId: string; talkId?: string }
    | { name: 'changes'; hostId: string; worktreeId: string; chatId?: string }
+   | { name: 'files'; hostId: string; worktreeId: string };
+export type Route =
+   | Tab
+   | { name: 'botPage'; hostId: string; botId: string }
+   | { name: 'usage'; hostId: string }
+   | { name: 'pair'; code?: string }
    | { name: 'commit'; hostId: string; worktreeId: string; hash: string }
    // `commit` is the commit a file is shown from, else it is the worktree's own change.
    // VI: `commit` là commit chứa file đang xem, không có thì là thay đổi của chính worktree.
    | { name: 'diff'; hostId: string; worktreeId: string; chatId?: string; file: PhoneChange; staged: boolean; place: string; commit?: string }
-   | { name: 'room'; hostId: string; roomId: string; talkId?: string }
    | { name: 'settings' };
 
 export type Settings = {
@@ -47,9 +48,6 @@ export type Settings = {
    notify: { needs: boolean; done: boolean; failed: boolean; quiet: boolean };
    // `after` is in minutes away from the app. VI: `after` là số phút đã rời app.
    lock: { on: boolean; after: number };
-   workspace: WorkspaceOptions;
-   // What Clear hid on the Agents tab. VI: Những gì Clear đã ẩn ở tab Agents.
-   cleared?: Cleared;
    // Commands sent from a terminal's command box, newest first; only on this phone. VI: Lệnh đã gửi từ ô lệnh của terminal,
    // VI: mới nhất trước; chỉ lưu trên điện thoại này.
    commands: { hostId: string; text: string; at: number }[];
@@ -69,6 +67,8 @@ export type DraftImage = {
 };
 export type Draft = { text: string; images: DraftImage[] };
 
+export type Closing = { hostId: string; tree: string; tab: OverviewTab; title: string; busy: boolean };
+
 type State = {
    drafts: Record<string, Draft | undefined>;
    loaded: boolean;
@@ -80,11 +80,20 @@ type State = {
    // A computer's plan usage, or `old` when its Flowie Desktop has no `mobile.usage` yet.
    // VI: Usage gói của một máy, hoặc `old` khi Flowie Desktop của máy chưa có `mobile.usage`.
    usage: Record<string, PhoneUsage[] | 'old' | undefined>;
+   // When the turn running in each chat began, by computer and chat. VI: Lúc lượt đang chạy của từng chat bắt đầu, theo máy và chat.
+   started: Record<string, Record<string, number | undefined> | undefined>;
    settings: Settings;
    stack: Route[];
-   // The request whose sheet is open, by its key, and the short message at the top.
-   // VI: Yêu cầu đang mở bảng, theo khoá của nó, và dòng thông báo ngắn ở trên cùng.
-   asking?: { hostId: string; key: string };
+   // The drawer is open, and how: Back closes one the person opened, and leaves the app from one Back itself opened.
+   // VI: Ngăn kéo đang mở, và mở bằng cách nào: Back đóng ngăn kéo do người dùng mở, và rời app nếu chính Back đã mở nó.
+   drawer?: 'open' | 'back';
+   // The "Open new" sheet, and the tab whose closing is asked about. VI: Bảng "Mở mới", và tab đang được hỏi có đóng không.
+   opening?: boolean;
+   closing?: Closing;
+   // The bell's sheet: the request it shows, by its key, or all of them; `all` returns to the list after an answer.
+   // The short message at the top. VI: Bảng của chuông: yêu cầu đang hiện, theo khoá, hoặc tất cả; `all` quay về danh sách
+   // VI: sau khi trả lời. Dòng thông báo ngắn ở trên cùng.
+   asking?: { hostId?: string; key?: string; all?: boolean };
    toast?: { text: string };
    update: UpdateCheck;
    checking: boolean;
@@ -95,6 +104,7 @@ const OLD_KEY = 'flowie.pairing';
 const SETTINGS_KEY = 'flowie.settings';
 const UPDATE_KEY = 'flowie.update';
 const DRAFTS_KEY = 'flowie.drafts';
+const LAST_KEY = 'flowie.last';
 
 let state: State = {
    drafts: {},
@@ -105,8 +115,9 @@ let state: State = {
    homes: {},
    activity: {},
    usage: {},
-   settings: { theme: 'system', language: 'en', terminalSize: 12, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 }, workspace: WORKSPACE_OPTIONS },
-   stack: [{ name: 'hosts' }],
+   settings: { theme: 'system', language: 'en', terminalSize: 12, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
+   stack: [{ name: 'pair' }],
+   started: {},
    update: { checkedAt: 0 },
    checking: false,
 };
@@ -157,36 +168,72 @@ AppState.addEventListener('change', (now) => now !== 'active' && keeping && save
 
 // ---- Screens. VI: Màn hình.
 
-export const navigate = (route: Route) => set((now) => ({ stack: [...now.stack, route] }));
-export const replace = (route: Route) => set((now) => ({ stack: [...now.stack.slice(0, -1), route] }));
+// The computer on screen, or the first one before anything of a computer is. VI: Máy đang xem, hoặc máy đầu tiên khi chưa xem gì của máy nào.
+export const hostOf = ({ stack: [root], hosts }: Pick<State, 'stack' | 'hosts'>) => ('hostId' in root ? root.hostId : hosts[0]?.id);
+
+// The last tab of each computer, kept on the phone, so the app opens where it was left. A closed one is forgotten.
+// VI: Tab gần nhất của từng máy, lưu trên điện thoại, để app mở lại đúng chỗ đã rời. Tab đã đóng thì bị quên.
+let last: { hostId?: string; tabs: Record<string, Tab | undefined> } = { tabs: {} };
+const keepLast = () => void SecureStore.setItemAsync(LAST_KEY, JSON.stringify(last)).catch(() => {});
+const lastOf = (hostId: string): Tab => last.tabs[hostId] ?? { name: 'start', hostId };
+
+// Shows a tab in place of the one on screen and the pages over it. The tab already there stays as it is.
+// VI: Hiện một tab thay cho tab đang xem và các trang nằm trên nó. Tab vốn đang ở đó thì giữ nguyên.
+export function show(tab: Tab, drawer?: State['drawer']) {
+   const [now] = state.stack;
+   set({ stack: [JSON.stringify(now) === JSON.stringify(tab) ? now : tab], drawer });
+   last = { hostId: tab.hostId, tabs: { ...last.tabs, [tab.hostId]: tab.name === 'start' ? undefined : tab } };
+   keepLast();
+}
+// Another computer, on its own last tab, with the drawer open on what it has. VI: Sang máy khác, ở tab gần nhất của nó, ngăn kéo mở để thấy máy đó có gì.
+export const showHost = (hostId: string) => show(lastOf(hostId), 'open');
+// Puts a page over what is on screen. VI: Đặt một trang lên trên những gì đang xem.
+export const navigate = (route: Route) => set((now) => ({ stack: [...now.stack, route], drawer: undefined }));
+export const openDrawer = () => set({ drawer: 'open' });
+export const closeDrawer = () => set({ drawer: undefined });
+export const openNew = (opening = true) => set({ opening });
+export const askClose = (closing?: Closing) => set({ closing });
+
+// The one rule of Back: a page goes up a level, a tab opens the drawer. False lets Android leave the app.
+// VI: Quy tắc duy nhất của Back: trang con lên một cấp, tab thì mở ngăn kéo. Trả false để Android rời app.
 export const back = () => {
-   if (state.stack.length <= 1) return false;
-   set((now) => ({ stack: now.stack.slice(0, -1) }));
+   if (state.locked || state.drawer === 'back') return false;
+   if (state.drawer) closeDrawer();
+   else if (state.stack.length > 1) set((now) => ({ stack: now.stack.slice(0, -1) }));
+   else if (state.stack[0].name === 'pair') return false;
+   else set({ drawer: 'back' });
    return true;
 };
-export const home = () => set({ stack: [{ name: 'hosts' }] });
 
-// Opens where a chat lives (`chatPlace`): a bot's page for its Home Chat, the group chat a
-// member works in, else the worktree on that chat. `instead`
-// takes the open screen's place, as moving to another tab does.
-// VI: Mở nơi chứa chat (`chatPlace`): trang bot với Home Chat của bot, group chat mà thành viên đang làm
-// VI: trong đó, nếu không thì worktree ở đúng chat đó. `instead`
-// VI: thay cho màn đang mở, như khi chuyển sang tab khác.
-export function openPlace(hostId: string, worktreeId: string, chatId?: string, instead = false) {
-   const group = roomOf(state.homes[hostId]?.rooms, chatId);
-   if (group) {
-      // A request answered from its own group chat leads back to it. VI: Yêu cầu mở từ chính group chat đó thì quay về đúng nó.
-      const top = state.stack.at(-1);
-      const here = top?.name === 'room' && top.hostId === hostId && top.roomId === group.room.id;
-      (instead || here ? replace : navigate)({ name: 'room', hostId, roomId: group.room.id, talkId: group.talk.id });
-      return;
-   }
-   const place = chatPlace(state.homes[hostId]?.bots ?? [], worktreeId, chatId);
-   (instead ? replace : navigate)('botId' in place ? { name: 'bot', hostId, botId: place.botId } : { name: 'session', hostId, ...place });
+// A pairing link fills the code in, on the pairing screen if it is there already. VI: Link ghép đôi điền sẵn mã, ngay trên màn ghép đôi nếu đang ở đó.
+export const pairWith = (code: string) => (state.stack[0].name === 'pair' ? set({ stack: [{ name: 'pair', code }] }) : navigate({ name: 'pair', code }));
+
+// Shows where a chat lives (`chatPlace`): a bot's own tab for its Home Chat, the group chat a member works in, else the chat
+// itself. Bots and groups are known only once the computer has answered, so a place opened before that, from a notification,
+// is looked up again then.
+// VI: Hiện nơi chứa chat (`chatPlace`): tab của bot với Home Chat, group chat mà thành viên đang làm trong đó, nếu không thì
+// VI: chính chat đó. Chỉ biết bot và nhóm sau khi máy tính trả lời, nên nơi được mở trước đó, từ thông báo, sẽ được tra lại
+// VI: khi ấy.
+let unsure: { hostId: string; tab: Route; again: () => void } | undefined;
+export function openPlace(hostId: string, worktreeId: string, chatId?: string) {
+   const view = state.homes[hostId];
+   const group = roomOf(view?.rooms, chatId);
+   const place = chatPlace(view?.bots ?? [], worktreeId, chatId);
+   show(
+      group
+         ? { name: 'room', hostId, roomId: group.room.id, talkId: group.talk.id }
+         : 'botId' in place
+           ? { name: 'bot', hostId, botId: place.botId }
+           : { name: 'session', hostId, ...place }
+   );
+   unsure = view ? undefined : { hostId, tab: state.stack[0], again: () => openPlace(hostId, worktreeId, chatId) };
 }
 
-export const ask = (hostId: string, need: NeedItem) => set({ asking: { hostId, key: needKey(need) } });
-export const stopAsking = () => set({ asking: undefined });
+export const ask = (hostId: string, need: NeedItem) => set(({ asking }) => ({ asking: { hostId, key: needKey(need), all: asking?.all } }));
+export const askAll = () => set({ asking: { all: true } });
+// Leaves a request: back to the list it came from, else the sheet closes. VI: Rời một yêu cầu: về danh sách đã mở nó, không thì đóng bảng.
+export const stopAsking = () => set(({ asking }) => ({ asking: asking?.key && asking.all ? { all: true } : undefined }));
+export const endAsking = () => set({ asking: undefined });
 export const setLocked = (locked: boolean) => set({ locked });
 export const toast = (text: string) => set({ toast: { text } });
 export const clearToast = () => set({ toast: undefined });
@@ -226,6 +273,10 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
                return list ? { activity: { ...now.activity, [pairing.id]: { ...list, earlier: [result, ...list.earlier] } } } : {};
             });
          }
+         if (channel === 'ai:chat:state') {
+            const [chatId, chat] = values as [string, { turnStartedAt?: number }?];
+            set(({ started }) => (started[pairing.id]?.[chatId] === chat?.turnStartedAt ? {} : { started: { ...started, [pairing.id]: { ...started[pairing.id], [chatId]: chat?.turnStartedAt } } }));
+         }
          if (
             channel === 'ai:chat:state' ||
             channel === 'ai:bots:changed' ||
@@ -242,6 +293,8 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
       (status) => {
          set((now) => ({ status: { ...now.status, [pairing.id]: status } }));
          if (status === 'online') {
+            // Turns may have ended and begun unseen. VI: Có thể đã có lượt kết thúc và bắt đầu mà điện thoại không thấy.
+            set(({ started }) => ({ started: { ...started, [pairing.id]: undefined } }));
             refresh(pairing.id, 0);
             sendWatch(pairing.id);
             set((now) => ({
@@ -258,8 +311,8 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
 export async function load() {
    // What cannot be read, or was damaged, counts as never saved, so the app always opens.
    // VI: Thứ không đọc được hoặc bị hỏng thì coi như chưa từng lưu, để app luôn mở được.
-   const [saved, old, settings, update, drafts] = await Promise.all(
-      [HOSTS_KEY, OLD_KEY, SETTINGS_KEY, UPDATE_KEY, DRAFTS_KEY].map((key) => SecureStore.getItemAsync(key).catch(() => null))
+   const [saved, old, settings, update, drafts, place] = await Promise.all(
+      [HOSTS_KEY, OLD_KEY, SETTINGS_KEY, UPDATE_KEY, DRAFTS_KEY, LAST_KEY].map((key) => SecureStore.getItemAsync(key).catch(() => null))
    );
    let hosts = (parsed<Pairing[]>(saved, true) ?? []).filter((one) => one?.id && Array.isArray(one.endpoints));
    const first = parsed<Omit<Pairing, 'id' | 'pairedAt'>>(old);
@@ -274,6 +327,16 @@ export async function load() {
    setLanguage(kept.language ?? 'en');
    const checked = parsed<UpdateCheck>(update) ?? state.update;
    const words = Object.entries(parsed<Record<string, unknown>>(drafts) ?? {}).filter((one): one is [string, string] => typeof one[1] === 'string');
+   // A notification or a pairing link may already have opened something. VI: Thông báo hoặc link ghép đôi có thể đã mở thứ gì đó.
+   const [given] = state.stack;
+   const known = (id?: string) => hosts.some((host) => host.id === id);
+   const before = parsed<typeof last>(place);
+   const tabs = Object.fromEntries(Object.entries(before?.tabs ?? {}).filter(([id, tab]) => tab?.hostId === id && known(id)));
+   last = { hostId: last.hostId ?? before?.hostId, tabs: { ...tabs, ...last.tabs } };
+   const shown = hosts.find(({ id }) => id === last.hostId) ?? hosts[0];
+   if ('hostId' in given && known(given.hostId)) keepLast();
+   else if (shown) set({ stack: [lastOf(shown.id), ...(given.name === 'pair' && given.code ? [given] : [])], drawer: last.tabs[shown.id] ? undefined : 'open' });
+   else if (given.name !== 'pair') set({ stack: [{ name: 'pair' }] });
    set({
       loaded: true,
       locked: !!kept.lock?.on,
@@ -281,7 +344,7 @@ export async function load() {
       drafts: Object.fromEntries(words.map(([key, text]) => [key, { text, images: [] }])),
       // The version found last time may be the one now installed. VI: Bản tìm thấy lần trước có thể chính là bản đang cài.
       update: checked.found && !isNewer(checked.found.version, expo.version) ? { ...checked, found: undefined } : checked,
-      settings: { ...state.settings, ...kept, notify: { ...state.settings.notify, ...kept.notify }, workspace: { ...state.settings.workspace, ...kept.workspace } },
+      settings: { ...state.settings, ...kept, notify: { ...state.settings.notify, ...kept.notify } },
    });
    for (const host of hosts) void connect(host);
    void checkUpdate();
@@ -331,6 +394,12 @@ export async function forget(hostId: string) {
       homes: { ...now.homes, [hostId]: undefined },
       drafts: Object.fromEntries(Object.entries(now.drafts).filter(([key]) => !key.startsWith(`${hostId}:`))),
    }));
+   last.tabs[hostId] = undefined;
+   if (state.stack.some((route) => 'hostId' in route && route.hostId === hostId)) {
+      if (state.hosts[0]) showHost(state.hosts[0].id);
+      else set({ stack: [{ name: 'pair' }], drawer: undefined });
+   }
+   keepLast();
    saveDrafts();
    await clearCommands(hostId);
    await saveHosts();
@@ -376,6 +445,32 @@ export function watch(hostId: string, kind: 'pty' | 'chat', id: string) {
       else all.delete(key);
       sendWatch(hostId);
    };
+}
+
+// What waits for the person on every computer online; `place` names the computer when there are several.
+// VI: Những gì đang chờ người dùng trên mọi máy đang kết nối; `place` ghi tên máy khi có nhiều máy.
+export function useNeeds() {
+   const hosts = useStore((now) => now.hosts);
+   const status = useStore((now) => now.status);
+   const homes = useStore((now) => now.homes);
+   const online = hosts.filter(({ id }) => status[id] === 'online');
+   return online.flatMap((host) => (homes[host.id]?.needs ?? []).map((need) => ({ hostId: host.id, need, place: online.length > 1 ? hostName(host) : undefined })));
+}
+
+// Closes a tab, on the computer too. Something still running in it is asked about first; the tab on screen leaves for the
+// drawer. VI: Đóng một tab, trên máy tính cũng đóng. Còn thứ đang chạy trong đó thì hỏi trước; tab đang xem thì nhường chỗ
+// VI: cho ngăn kéo.
+export const closeTab = (tab: Closing) => (tab.busy ? askClose(tab) : void endTab(tab));
+export async function endTab({ hostId, tree, tab }: Closing) {
+   askClose();
+   try {
+      await call(hostId, 'mobile.closeTab', tree, tab.id);
+   } catch (cause) {
+      return toast(t('Could not close the tab: {0}', (cause as Error).message));
+   }
+   const [root] = state.stack;
+   if ('hostId' in root && root.hostId === hostId && tabOf(root, state.homes[hostId])?.tab.id === tab.id) show({ name: 'start', hostId }, 'open');
+   refresh(hostId, 0);
 }
 
 // Whether the computer skipped part of a stream while the phone was behind. VI: Máy tính có bỏ qua một phần luồng khi điện thoại tụt lại không.
@@ -428,6 +523,10 @@ async function loadHome(hostId: string): Promise<void> {
       }
       set((now) => ({ homes: { ...now.homes, [hostId]: view } }));
       onNews(hostId, before, view);
+      if (unsure?.hostId === hostId) {
+         if (state.stack.length === 1 && state.stack[0] === unsure.tab) unsure.again();
+         unsure = undefined;
+      }
    } catch {
       // The link says it is offline by itself. VI: Kết nối tự báo mất mạng.
    }

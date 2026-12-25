@@ -2,7 +2,7 @@
 // header, buttons in the kit's variants, chips, status dots, cards and section titles.
 // VI: Các khối dựng giao diện của app điện thoại, theo prototype trên UI Map (DTD-1688): màn hình kèm thanh tiêu đề,
 // VI: nút theo các kiểu của kit, chip, chấm trạng thái, thẻ và tiêu đề mục.
-import { useEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
 import {
    ActivityIndicator,
    Animated,
@@ -15,6 +15,7 @@ import {
    ScrollView,
    StyleSheet,
    Switch,
+   useWindowDimensions,
    View,
    type StyleProp,
    type ViewStyle,
@@ -22,6 +23,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBeat } from './bot-motion';
 import { Overlay } from './overlay';
+import { routeName, tabOf } from './places';
+import { ask, askAll, back, closeTab, openDrawer, openNew, reconnect, useNeeds, useStore, type Route } from './store';
 import { TextInput, Text } from './text';
 import { STATE, useColors } from './theme';
 import { t } from './words';
@@ -42,10 +45,9 @@ const icons = {
    FileCheck: require('./art/FileCheck.png'),
    Folder: require('./art/Folder.png'),
    GitBranch: require('./art/GitBranch.png'),
-   House: require('./art/House.png'),
    Image: require('./art/Image.png'),
-   LayoutList: require('./art/LayoutList.png'),
-   Lightbulb: require('./art/Lightbulb.png'),
+   Menu: require('./art/Menu.png'),
+   MessagesSquare: require('./art/MessagesSquare.png'),
    ListChecks: require('./art/ListChecks.png'),
    Monitor: require('./art/Monitor.png'),
    Paperclip: require('./art/Paperclip.png'),
@@ -64,8 +66,6 @@ const icons = {
    Gauge: require('./art/Gauge.png'),
    Zap: require('./art/Zap.png'),
    SquareTerminal: require('./art/SquareTerminal.png'),
-   SlidersHorizontal: require('./art/SlidersHorizontal.png'),
-   CalendarClock: require('./art/CalendarClock.png'),
    RefreshCw: require('./art/RefreshCw.png'),
    Ellipsis: require('./art/Ellipsis.png'),
    CircleHelp: require('./art/CircleHelp.png'),
@@ -74,7 +74,6 @@ const icons = {
    Copy: require('./art/Copy.png'),
    Pencil: require('./art/Pencil.png'),
    TextCursorInput: require('./art/TextCursorInput.png'),
-   ArrowDownToLine: require('./art/ArrowDownToLine.png'),
    Minus: require('./art/Minus.png'),
    FileDiff: require('./art/FileDiff.png'),
    antigravity: require('./art/antigravity.png'),
@@ -288,40 +287,6 @@ export function Disclosure({ label, children }: { label: string; children: React
    );
 }
 
-// Orca's round black button for what a screen makes new; `label` beside the plus makes it a pill ("New tab").
-// `float` pins it above the bottom right of the screen.
-// VI: Nút tròn đen của Orca cho việc tạo mới trên một màn; có `label` cạnh dấu cộng thì thành viên thuốc ("New tab").
-// VI: `float` ghim nó ở góc dưới bên phải màn hình.
-export function Fab({ label, accessibilityLabel, onPress, float }: { label?: string; accessibilityLabel: string; onPress: () => void; float?: boolean }) {
-   const { colors } = useColors();
-   return (
-      <Pressable
-         accessibilityRole="button"
-         accessibilityLabel={accessibilityLabel}
-         onPress={onPress}
-         style={({ pressed }) => [
-            {
-               flexDirection: 'row',
-               alignItems: 'center',
-               justifyContent: 'center',
-               gap: 8,
-               height: label ? 52 : 56,
-               minWidth: 56,
-               paddingHorizontal: label ? 20 : 0,
-               borderRadius: 28,
-               backgroundColor: colors.primary,
-               transform: [{ scale: pressed ? 0.96 : 1 }],
-               elevation: 4,
-            },
-            float && { position: 'absolute', right: 20, bottom: 20 },
-         ]}
-      >
-         <Icon name="Plus" size={label ? 22 : 26} color={colors.onPrimary} />
-         {!!label && <Text style={{ color: colors.onPrimary, fontSize: 16, fontWeight: '600' }}>{label}</Text>}
-      </Pressable>
-   );
-}
-
 // A section title with its count beside it in a lighter tone, as Orca's "Bots  1"; `right` holds its buttons.
 // VI: Tiêu đề mục kèm số đếm màu nhạt hơn bên cạnh, như "Bots  1" của Orca; `right` chứa các nút của nó.
 // In a list of rows it lines up with them (`list`), and `toggle` folds what is under it.
@@ -445,60 +410,46 @@ function useBottom() {
    return typing ? 0 : bottom;
 }
 
-// A screen as Orca's phone app draws one: no bar behind the header, a round Back, and either a title beside
-// the buttons (`center` puts it in the middle, as a chat's) or, with `large`, a big title under them; a large
-// title with no Back sits on the buttons' line, as the Feed's.
-// VI: Một màn như app điện thoại của Orca vẽ: không có thanh nền sau header, nút Back tròn, và tiêu đề cạnh các
-// VI: nút (`center` đặt ở giữa, như của chat) hoặc, với `large`, tiêu đề lớn bên dưới; tiêu đề lớn không có Back
-// VI: thì nằm cùng hàng với các nút, như của Feed.
+// The screen a page is drawn in, and the one under it when it is not a tab. VI: Màn mà một trang được vẽ trong đó, và màn nằm dưới khi trang không phải là tab.
+export const Here = createContext<{ route: Route; below?: Route }>({ route: { name: 'pair' } });
+const viewOf = (route?: Route) => (route && 'hostId' in route ? route.hostId : '');
+
+export type MenuItem = { icon: IconName; label: string; about?: string; ink?: string; onPress: () => void };
+
+// A screen and its bar, as Tern's phone shell. A tab has the menu, its name over its place, what needs you, its ⋯ and +; a
+// page over it has a Back that names where it leads, and its own buttons (`right`). The name is the route's unless a page
+// says more, and a tap on it opens the drawer, so every tab is two taps away from anywhere.
+// VI: Một màn và thanh trên của nó, theo khung điện thoại của Tern. Tab có nút menu, tên nằm trên nơi của nó, việc cần bạn,
+// VI: nút ⋯ và +; trang nằm trên tab có nút Back ghi rõ sẽ về đâu, và các nút riêng (`right`). Tên lấy theo route trừ khi
+// VI: trang nói rõ hơn, và chạm vào tên thì mở ngăn kéo, nên từ bất cứ đâu cũng tới được mọi tab trong hai lần chạm.
 export function Screen({
-   title,
+   lead,
    subtitle,
-   onBack,
    right,
+   menu = [],
    children,
    footer,
-   large,
-   center,
    page,
 }: {
-   title: ReactNode;
+   lead?: ReactNode;
    subtitle?: ReactNode;
-   onBack?: () => void;
    right?: ReactNode;
+   menu?: MenuItem[];
    children: ReactNode;
    footer?: ReactNode;
-   large?: boolean;
-   center?: boolean;
    // On a chat's plain background. VI: Trên nền trơn của chat.
    page?: boolean;
 }) {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
+   const { width } = useWindowDimensions();
    const bottom = useBottom();
-   const heading = (
-      <>
-         {typeof title === 'string' ? (
-            <Text
-               numberOfLines={2}
-               ellipsizeMode="middle"
-               style={[large ? styles.large : styles.title, center && { textAlign: 'center' }, { color: colors.text }]}
-            >
-               {title}
-            </Text>
-         ) : (
-            title
-         )}
-         {typeof subtitle === 'string' ? (
-            <Text numberOfLines={3} style={[large ? styles.largeSubtitle : styles.subtitle, center && { textAlign: 'center' }, { color: colors.muted }]}>
-               {subtitle}
-            </Text>
-         ) : (
-            subtitle
-         )}
-      </>
-   );
-   const below = large && !!onBack;
+   const { route, below } = useContext(Here);
+   const view = useStore((state) => state.homes[viewOf(route)]);
+   const under = useStore((state) => state.homes[viewOf(below)]);
+   const { title, place } = routeName(route, view);
+   const about = subtitle ?? place;
+   const lone = !below && route.name === 'pair';
    return (
       <KeyboardAvoidingView
          enabled={Platform.OS === 'android'}
@@ -509,14 +460,114 @@ export function Screen({
          ]}
       >
          <View style={styles.header}>
-            {onBack && <IconButton name="ChevronLeft" label={t('Back')} size={24} onPress={onBack} />}
-            <View style={styles.fill}>{!below && heading}</View>
+            {below ? (
+               <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Back to {0}', routeName(below, under).title)}
+                  onPress={back}
+                  style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', height: 44, maxWidth: width * 0.3, paddingRight: 6, opacity: pressed ? 0.5 : 1 })}
+               >
+                  <Icon name="ChevronLeft" size={24} color={colors.link} />
+                  <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, color: colors.link }}>
+                     {routeName(below, under).title}
+                  </Text>
+               </Pressable>
+            ) : (
+               !lone && <IconButton name="Menu" label={t('Open the menu')} onPress={openDrawer} />
+            )}
+            <Pressable
+               accessibilityRole={lone ? 'header' : 'button'}
+               accessibilityHint={lone ? undefined : t('Opens the menu')}
+               disabled={lone}
+               onPress={openDrawer}
+               style={[styles.fill, { minHeight: 44, justifyContent: 'center', paddingHorizontal: lone ? 8 : 2 }]}
+            >
+               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  {lead}
+                  <Text numberOfLines={1} style={[styles.title, { flexShrink: 1, color: colors.text }]}>
+                     {title}
+                  </Text>
+               </View>
+               {typeof about === 'string'
+                  ? !!about && (
+                       <Text numberOfLines={1} style={[styles.subtitle, { color: colors.muted }]}>
+                          {about}
+                       </Text>
+                    )
+                  : about}
+            </Pressable>
             {right}
+            {!below && !lone && <TabButtons route={route} title={title} menu={menu} />}
          </View>
-         {below && <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 4 }}>{heading}</View>}
          <View style={[styles.fill, !footer && { paddingBottom: bottom }]}>{children}</View>
          {footer && <View style={{ paddingBottom: bottom, backgroundColor: page ? colors.page : colors.card }}>{footer}</View>}
       </KeyboardAvoidingView>
+   );
+}
+
+// The bell, ⋯ and + of a tab. One request opens at once, more as a list; ⋯ has what the page offers and closing the tab.
+// VI: Chuông, ⋯ và + của một tab. Chỉ có một yêu cầu thì mở luôn, nhiều hơn thì hiện danh sách; ⋯ có những gì trang đưa ra và
+// VI: việc đóng tab.
+function TabButtons({ route, title, menu }: { route: Route; title: string; menu: MenuItem[] }) {
+   const { colors } = useColors();
+   const hostId = viewOf(route);
+   const needs = useNeeds();
+   const open = useStore((state) => tabOf(route, state.homes[hostId])?.tab);
+   const tree = useStore((state) => tabOf(route, state.homes[hostId])?.tree.id);
+   const [more, setMore] = useState(false);
+   const items: MenuItem[] = [
+      ...menu,
+      ...(open && tree ? [{ icon: 'X' as const, label: t('Close tab'), ink: colors.error, onPress: () => closeTab({ hostId, tree, tab: open, title, busy: isBusy(open.status) }) }] : []),
+   ];
+   return (
+      <>
+         <IconButton
+            name="Bell"
+            label={needs.length ? t('Needs you, {0}', needs.length) : t('Needs you')}
+            count={needs.length}
+            onPress={() => (needs.length === 1 ? ask(needs[0].hostId, needs[0].need) : askAll())}
+         />
+         {!!items.length && <IconButton name="Ellipsis" label={t('More for {0}', title)} onPress={() => setMore(true)} />}
+         <IconButton name="Plus" label={t('Open new')} onPress={() => openNew()} />
+         <Sheet title={title} open={more} close={() => setMore(false)}>
+            {items.map(({ icon, label, about, ink, onPress }) => (
+               <SheetRow
+                  key={label}
+                  icon={<Icon name={icon} color={ink ?? colors.text} />}
+                  label={label}
+                  about={about}
+                  ink={ink}
+                  onPress={() => {
+                     setMore(false);
+                     onPress();
+                  }}
+               />
+            ))}
+         </Sheet>
+      </>
+   );
+}
+// A tab with something running in it, which closing would stop. VI: Tab đang có thứ chạy bên trong, đóng lại thì nó dừng.
+export const isBusy = (status: string) => ['running', 'working', 'waiting', 'starting'].includes(status);
+
+// Says that the computer cannot be reached, above everything that needs it; a tap tries again at once.
+// VI: Báo không tới được máy tính, nằm trên mọi phần cần đến máy; bấm vào thì thử lại ngay.
+export function Connection({ hostId }: { hostId: string }) {
+   const { colors } = useColors();
+   const status = useStore((state) => state.status[hostId]);
+   if (status === 'online') return null;
+   return (
+      <Pressable
+         android_ripple={{ color: colors.border }}
+         accessibilityRole="button"
+         accessibilityLiveRegion="polite"
+         onPress={() => reconnect(hostId)}
+         style={{ marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 10, backgroundColor: colors.subtle, overflow: 'hidden' }}
+      >
+         <Text style={{ color: colors.text, fontSize: 14, lineHeight: 19 }}>
+            {status === 'refused' ? t('This computer revoked access. Pair it again.') : t('Computer offline. Reconnecting automatically. Tap to retry now.')}
+         </Text>
+      </Pressable>
    );
 }
 
@@ -656,7 +707,7 @@ export function Sheet({
    const { colors } = useColors();
    const bottom = useBottom();
    return (
-      <Overlay side="bottom" open={open} close={close}>
+      <Overlay open={open} close={close}>
          {(grip) => (
             <View style={{ flexShrink: 1, marginHorizontal: 8, marginBottom: bottom + 8, paddingBottom: 12, borderRadius: 20, overflow: 'hidden', backgroundColor: colors.page }}>
                <View {...grip} style={{ paddingTop: 8 }}>
@@ -859,6 +910,15 @@ export function ago(at?: number) {
    return hours < 24 ? t('{0}h', hours) : t('{0}d', Math.floor(hours / 24));
 }
 
+// "3h 22m", "5d 16h" until a time. VI: "3h 22m", "5d 16h" tới một thời điểm.
+export function until(at?: number) {
+   if (!at) return '';
+   const minutes = Math.max(0, Math.round((at - Date.now()) / 60_000));
+   const hours = Math.floor(minutes / 60);
+   const days = Math.floor(hours / 24);
+   return days ? t('{0}d {1}h', days, hours % 24) : hours ? t('{0}h {1}m', hours, minutes % 60) : t('{0}m', minutes);
+}
+
 export const styles = StyleSheet.create({
    fill: { flex: 1 },
    header: {
@@ -871,8 +931,6 @@ export const styles = StyleSheet.create({
    },
    title: { fontSize: 17, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2 },
    subtitle: { fontSize: 13, lineHeight: 18 },
-   large: { fontSize: 28, lineHeight: 34, fontWeight: '600', letterSpacing: -0.6, paddingLeft: 8 },
-   largeSubtitle: { fontSize: 14 },
    button: {
       flexDirection: 'row',
       gap: 6,

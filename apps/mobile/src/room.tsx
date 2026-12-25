@@ -11,42 +11,17 @@ import { Markdown } from './markdown';
 import { NeedRow } from './needs';
 import { doingLine, mentionAt, newestTalk, roomText } from './places';
 import { needKey, type BotSummary, type HomeView, type PhonePost, type PhoneRoom, type PhoneTalk } from './protocol';
-import { back, call, changeDraft, EMPTY_DRAFT, navigate, refresh, replace, toast, useStore } from './store';
-import { Connection } from './tabs';
+import { startTalk } from './open';
+import { call, changeDraft, EMPTY_DRAFT, refresh, show, toast, useStore } from './store';
+import { membersOf } from './tab-line';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
-import { ago, Button, Composer, Dot, Empty, Icon, IconButton, LineRow, Screen, Sheet, SheetRow, Skeleton } from './ui';
+import { ago, Button, Composer, Connection, Dot, Empty, Icon, LineRow, Screen, Sheet, Skeleton } from './ui';
 import { locale, many, t } from './words';
 
-const membersOf = (room: PhoneRoom, bots: BotSummary[]) => room.members.flatMap((id) => bots.find((bot) => bot.id === id) ?? []);
 // Words once drawn are not read again when only something else in the room moved. VI: Chữ đã vẽ không bị đọc lại khi chỉ có thứ khác trong phòng thay đổi.
 const Words = memo(Markdown);
 const clock = (at: number) => new Date(at).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
-
-// A room in a list: who waits for you or works, else the last post. VI: Một phòng trong danh sách: ai chờ bạn hay đang làm, không thì bài cuối.
-export function RoomRow({ hostId, room, bots, place }: { hostId: string; room: PhoneRoom; bots: BotSummary[]; place?: string }) {
-   const { colors } = useColors();
-   const { text, state } = roomText(room, bots);
-   return (
-      <LineRow
-         lead={
-            <View style={{ flexDirection: 'row' }}>
-               {membersOf(room, bots).slice(0, 2).map((bot, index) => (
-                  <View key={bot.id} style={{ marginLeft: index ? -8 : 0, borderRadius: 8, borderWidth: 1.5, borderColor: colors.bg }}>
-                     <BotPicture bot={bot} size={19} />
-                  </View>
-               ))}
-            </View>
-         }
-         title={room.name}
-         text={place ? `${place} · ${text}` : text}
-         attention={state === 'waiting'}
-         dot={state === 'working' ? STATE.working : undefined}
-         age={ago(newestTalk(room)?.at)}
-         onPress={() => navigate({ name: 'room', hostId, roomId: room.id })}
-      />
-   );
-}
 
 // One post of the owner and everything that came of it. VI: Một bài của owner và mọi thứ sinh ra từ nó.
 function Chain({ hostId, room, talk, ask, replies, view, stop }: { hostId: string; room: PhoneRoom; talk: PhoneTalk; ask: PhonePost; replies: PhonePost[]; view: HomeView; stop: (root: string) => void }) {
@@ -137,7 +112,7 @@ export function Room({ hostId, roomId, talkId }: { hostId: string; roomId: strin
    const talk = room && (room.talks.find(({ id }) => id === talkId) ?? newestTalk(room));
    if (!view || !room || !talk) {
       return (
-         <Screen onBack={back} center page title={t('Group chat')}>
+         <Screen page>
             <Connection hostId={hostId} />
             {view ? <Empty title={t('Group chat not found')} /> : <Skeleton />}
          </Screen>
@@ -145,26 +120,18 @@ export function Room({ hostId, roomId, talkId }: { hostId: string; roomId: strin
    }
    const members = membersOf(room, view.bots);
    const one = members.find(({ id }) => id === room.one)?.name;
-   const show = (id: string) => {
+   const pick = (id: string) => {
       setPicking(false);
-      replace({ name: 'room', hostId, roomId, talkId: id });
+      show({ name: 'room', hostId, roomId, talkId: id });
    };
-   const add = () =>
-      void call<{ id: string }>(hostId, 'rooms.newTalk', roomId).then(
-         ({ id }) => {
-            refresh(hostId, 0);
-            show(id);
-         },
-         (cause: Error) => toast(t('Could not start a conversation: {0}', cause.message))
-      );
    return (
       <Screen
-         onBack={back}
-         center
          page
-         title={room.name}
          subtitle={`${many(members.length, 'bot')} · ${room.answers === 'all' ? t('Every bot answers') : one ? t('{0} answers', one) : t('The bot you @ answers')}`}
-         right={<IconButton name="LayoutList" label={t('Conversations, {0}', room.talks.length)} onPress={() => setPicking(true)} />}
+         menu={[
+            { icon: 'MessagesSquare', label: t('Conversations, {0}', room.talks.length), onPress: () => setPicking(true) },
+            { icon: 'Plus', label: t('New conversation'), onPress: () => void startTalk(hostId, roomId) },
+         ]}
       >
          <Connection hostId={hostId} />
          <Talk key={talk.id} hostId={hostId} room={room} talk={talk} view={view} members={members} online={online} />
@@ -172,15 +139,14 @@ export function Room({ hostId, roomId, talkId }: { hostId: string; roomId: strin
             {[...room.talks].sort((a, b) => b.at - a.at).map((each) => (
                <LineRow
                   key={each.id}
-                  lead={<Icon name={each.id === talk.id ? 'Check' : 'LayoutList'} size={20} color={each.id === talk.id ? colors.text : colors.muted} />}
+                  lead={<Icon name={each.id === talk.id ? 'Check' : 'MessagesSquare'} size={20} color={each.id === talk.id ? colors.text : colors.muted} />}
                   title={each.title || t('New conversation')}
                   text={roomText({ ...room, talks: [each] }, view.bots).text}
                   current={each.id === talk.id}
                   age={ago(each.at)}
-                  onPress={() => show(each.id)}
+                  onPress={() => pick(each.id)}
                />
             ))}
-            <SheetRow icon={<Icon name="Plus" color={colors.text} />} label={t('New conversation')} onPress={add} />
          </Sheet>
       </Screen>
    );

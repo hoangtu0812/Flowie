@@ -3,19 +3,20 @@
 // Chat, other chats and workers, and a new chat).
 // VI: Trang của một bot như điện thoại Orca vẽ: tên và agent trên header, rồi Items (việc cần bạn, trả lời ngay trong
 // VI: thẻ, các item đang mở và đã đóng, automation và gợi ý) và Chats (Home Chat, các chat và worker khác, và chat mới).
-import { FileSheet, openFile } from './file-sheet';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
-import { BotPicture, MOODS, moodWord, type Mood } from './bot-picture';
+import { AutomationRow, NewAutomationSheet } from './automations';
+import { BotPicture, MOODS, moodWord } from './bot-picture';
+import { Files } from './files';
 import { CLOSED, needKey, type NeedItem } from './protocol';
-import { newestOnly, safeLink } from './places';
+import { startChat } from './open';
+import { isMood, safeLink } from './places';
 import { NeedRow, Questions } from './needs';
 import { openLink } from './links';
-import { back, call, getState, hostName, isOld, navigate, openPlace, refresh, reload, toast, useStore } from './store';
-import { AutomationRow, Connection, NewAutomationSheet, startChat } from './tabs';
+import { call, hostName, isOld, openPlace, refresh, reload, show, toast, useStore } from './store';
 import { Text, TextInput } from './text';
 import { STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Button, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Skeleton, Tabs, usePull } from './ui';
+import { AGENT_NAMES, AgentIcon, ago, Button, Connection, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Tabs, usePull } from './ui';
 import { locale, t } from './words';
 
 const domain = (link: string) => link.replace(/^(https?:\/\/|mailto:)/i, '').split(/[/?#]/)[0];
@@ -112,7 +113,7 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
    const pull = usePull(() => Promise.resolve(reload(hostId)));
    if (!bot) {
       return (
-         <Screen onBack={back} center title={t('Bot')}>
+         <Screen>
             <Empty title={t('Bot not found')} />
          </Screen>
       );
@@ -129,12 +130,6 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
          () => refresh(hostId, 0),
          (cause: Error) => toast(t('Could not send: {0}', cause.message))
       );
-   // This page is opened from the Home Chat, which is then one step back. VI: Trang này mở từ Home Chat, khi đó chỉ cần lùi một bước.
-   const openHome = () => {
-      const below = getState().stack.at(-2);
-      if (below?.name === 'bot' && below.hostId === hostId && below.botId === botId) back();
-      else navigate({ name: 'bot', hostId, botId });
-   };
    const toggle = (key: keyof typeof open) => setOpen({ ...open, [key]: !open[key] });
    const fold = (key: keyof typeof open) => (
       <IconButton name={open[key] ? 'ChevronDown' : 'ChevronRight'} label={open[key] ? t('Hide') : t('Show')} onPress={() => toggle(key)} />
@@ -154,11 +149,7 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
    const looked = bot.lookedAt ? new Date(bot.lookedAt).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }) : '';
    return (
       <Screen
-         onBack={back}
-         center
-         title={bot.name}
          subtitle={`${AGENT_NAMES[bot.agent] ?? bot.agent} · ${hostName(host)}`}
-         right={<View style={{ width: 44 }} />}
       >
          <Connection hostId={hostId} />
          <Tabs
@@ -254,11 +245,11 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
                      icon={<BotPicture bot={bot} size={32} />}
                      title={t('Home Chat')}
                      about={`${moodWord(bot.mood ?? 'idle')} · ${ago(bot.lastActivityAt)}`}
-                     onPress={openHome}
+                     onPress={() => show({ name: 'bot', hostId, botId })}
                      first
                   />
                   {(bot.sessions ?? []).map((session) => {
-                     const state = session.state in MOODS ? (session.state as Mood) : 'idle';
+                     const state = isMood(session.state) ? session.state : 'idle';
                      return (
                         <ChatRow
                            key={session.chatId}
@@ -276,67 +267,6 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
          )}
          <NewAutomationSheet open={adding} close={() => setAdding(false)} hostId={hostId} botId={botId} />
       </Screen>
-   );
-}
-
-// A bot's files as Orca's Files tab: the files of its home, narrowed by a search on the computer
-// (`mobile.files`), each opening its text (`mobile.readFile`); Markdown shows formatted.
-// VI: Các file của bot như tab Files của Orca: file trong nhà của bot, lọc bằng ô tìm trên máy (`mobile.files`), bấm để
-// VI: xem nội dung (`mobile.readFile`); Markdown hiện có định dạng.
-function Files({ hostId, worktreeId }: { hostId: string; worktreeId: string }) {
-   const { colors } = useColors();
-   const [query, setQuery] = useState('');
-   const [files, setFiles] = useState<string[] | 'old'>();
-   const [open, setOpen] = useState<{ path: string; text?: string; problem?: string }>();
-   const [ask] = useState(newestOnly);
-   useEffect(() => {
-      ask.drop();
-      const timer = setTimeout(
-         () => ask(call<string[]>(hostId, 'mobile.files', worktreeId, query.trim()), setFiles, (cause) => setFiles(isOld(cause) ? 'old' : [])),
-         150
-      );
-      return () => clearTimeout(timer);
-   }, [query]);
-   const read = (path: string) => openFile(hostId, worktreeId, path, setOpen);
-   if (files === 'old') return <Empty title={t('Update Flowie Desktop')}>{t("This computer's Flowie Desktop is too old to list files on the phone.")}</Empty>;
-   return (
-      <View style={{ flex: 1 }}>
-         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, margin: 16, height: 48, paddingLeft: 16, borderRadius: 24, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
-            <Icon name="Search" size={18} color={colors.muted} />
-            <TextInput
-               accessibilityLabel={t('Search files')}
-               value={query}
-               onChangeText={setQuery}
-               placeholder={t('Search files')}
-               placeholderTextColor={colors.muted}
-               autoCapitalize="none"
-               autoCorrect={false}
-               style={{ flex: 1, fontSize: 16, color: colors.text }}
-            />
-         </View>
-         <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
-            <Group>
-               {(files ?? []).map((path, index) => (
-                  <Pressable
-                     key={path}
-                     android_ripple={{ color: colors.border }}
-                     accessibilityRole="button"
-                     onPress={() => read(path)}
-                     style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16, borderTopWidth: index ? 1 : 0, borderColor: colors.border }}
-                  >
-                     <Icon name="FileCheck" size={20} color={colors.muted} />
-                     <Text numberOfLines={1} ellipsizeMode="head" style={{ flex: 1, fontSize: 15, color: colors.text }}>
-                        {path}
-                     </Text>
-                     <Icon name="ChevronRight" color={colors.muted} />
-                  </Pressable>
-               ))}
-               {!files && <Skeleton />}
-               {files && !files.length && <Text style={{ color: colors.muted, padding: 16 }}>{query.trim() ? t('No matching files') : t('No files')}</Text>}
-            </Group>
-         </ScrollView>
-         <FileSheet file={open} close={() => setOpen(undefined)} />
-      </View>
    );
 }
 

@@ -1,37 +1,47 @@
-// Flowie AI on the phone, as the prototype on the UI Map (DTD-1688) and Orca's mobile app: a stack of
-// screens over the paired computers that slide in and out, Android's back button going one screen back, the status bar
-// following the theme, notifications, and a look for a newer version.
-// VI: Flowie AI trên điện thoại, theo prototype trên UI Map (DTD-1688) và app mobile của Orca: một chồng màn hình
-// VI: trên các máy đã ghép đôi, trượt vào và ra, nút Back của Android lùi một màn, thanh trạng thái theo theme, thông
-// VI: báo, và việc tìm phiên bản mới hơn.
+// Flowie AI on the phone, after Tern's phone shell: one window that fills the screen with a tab of one of the paired
+// computers, a drawer under it with everything else, pages that slide over a tab, Android's Back, the status bar following
+// the theme, notifications, and a look for a newer version.
+// VI: Flowie AI trên điện thoại, theo khung điện thoại của Tern: một cửa sổ chiếm cả màn hình với một tab của một trong các
+// VI: máy đã ghép, ngăn kéo bên dưới chứa mọi thứ khác, các trang trượt lên trên một tab, nút Back của Android, thanh trạng
+// VI: thái theo theme, thông báo, và việc tìm phiên bản mới hơn.
 import { StatusBar } from 'expo-status-bar';
-import { memo, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, Linking, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, Linking, PanResponder, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BotPage } from './bot-page';
 import { Commit, Diff, Git } from './changes';
+import { CloseSheet, Drawer } from './drawer';
+import { FilesScreen } from './files';
 import { LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
 import { nameActions, startNotifications } from './notify';
+import { OpenSheet } from './open';
 import { glide, Toast } from './overlay';
 import { Room } from './room';
-import { Bot, Host, Hosts, Pair, Session, Settings, TerminalScreen } from './screens';
+import { Bot, Pair, Session, Settings, Start, TerminalScreen } from './screens';
 import { pairingFrom } from './link';
-import { back, checkUpdate, load, navigate, useStore, type Route } from './store';
+import { back, checkUpdate, closeDrawer, load, openDrawer, pairWith, useStore, type Route } from './store';
 import { useColors } from './theme';
+import { Here } from './ui';
+import { Usage } from './usage';
+import { t } from './words';
 
-const Shown = memo(function Shown({ route }: { route: Route }) {
+function pageOf(route: Route) {
    switch (route.name) {
       case 'pair':
          return <Pair code={route.code} />;
-      case 'host':
-         return <Host hostId={route.hostId} />;
+      case 'start':
+         return <Start hostId={route.hostId} />;
+      case 'usage':
+         return <Usage hostId={route.hostId} />;
+      case 'files':
+         return <FilesScreen hostId={route.hostId} worktreeId={route.worktreeId} />;
       case 'session':
-         return <Session hostId={route.hostId} worktreeId={route.worktreeId} tabId={route.tabId} draft={route.draft} />;
+         return <Session hostId={route.hostId} worktreeId={route.worktreeId} tabId={route.tabId} />;
       case 'terminal':
-         return <TerminalScreen hostId={route.hostId} ptyId={route.ptyId} title={route.title} />;
+         return <TerminalScreen hostId={route.hostId} ptyId={route.ptyId} />;
       case 'bot':
-         return <Bot hostId={route.hostId} botId={route.botId} draft={route.draft} />;
+         return <Bot hostId={route.hostId} botId={route.botId} />;
       case 'botPage':
          return <BotPage hostId={route.hostId} botId={route.botId} />;
       case 'changes':
@@ -46,27 +56,32 @@ const Shown = memo(function Shown({ route }: { route: Route }) {
       }
       case 'settings':
          return <Settings />;
-      default:
-         return <Hosts tab={route.tab} />;
    }
+}
+// Drawn again only for another route: the drawer and the pages over it change nothing in it.
+// VI: Chỉ vẽ lại khi là route khác: ngăn kéo và các trang nằm trên không làm nó thay đổi gì.
+const Shown = memo(function Shown({ route, below }: { route: Route; below?: Route }) {
+   const here = useMemo(() => ({ route, below }), [route, below]);
+   return <Here.Provider value={here}>{pageOf(route)}</Here.Provider>;
 });
 
-// A tapped notification can open another chat or terminal from the same kind of screen; each route is its own screen,
-// so nothing of the one before it (its chosen tab, its terminal) stays. The first screen stays one whatever its tab.
-// VI: Bấm thông báo có thể mở chat hay terminal khác ngay từ màn cùng loại; mỗi route là một màn riêng, để không còn gì
-// VI: của màn trước (tab đã chọn, terminal) sót lại. Màn đầu tiên luôn là một, dù ở tab nào.
+// Each route is a screen of its own, so nothing of the one before it (its place in the list, its terminal) stays when another
+// tab of the same kind takes its place. VI: Mỗi route là một màn riêng, để không còn gì của màn trước (vị trí trong danh sách,
+// VI: terminal) sót lại khi một tab cùng loại thay chỗ nó.
 const keys = new WeakMap<Route, string>();
 let made = 0;
 function keyOf(route: Route) {
-   if (route.name === 'hosts') return 'hosts';
    if (!keys.has(route)) keys.set(route, `${route.name}-${++made}`);
    return keys.get(route)!;
 }
 
 // Screens below the top stay as they are, so going back finds the list where it was; a screen that is left stays until
-// it has slid away. A drag from the left edge goes back too.
+// it has slid away. A drag from the left edge goes back too. The finger's start is read from where it is now, as React Native
+// gives it only to a gesture already taken.
 // VI: Các màn bên dưới giữ nguyên, để khi quay lại danh sách vẫn ở chỗ cũ; màn vừa rời đi còn lại tới khi trượt hết. Kéo
-// VI: từ cạnh trái cũng quay lại.
+// VI: từ cạnh trái cũng quay lại. Điểm đặt ngón tay được tính từ vị trí hiện tại, vì React Native chỉ cho biết nó khi cử chỉ
+// VI: đã được nhận.
+const EDGE = 40;
 function Screens() {
    const stack = useStore((state) => state.stack);
    const { width } = useWindowDimensions();
@@ -99,7 +114,7 @@ function Screens() {
    const [pan] = useState(() => {
       const top = () => placeOf(now.current.stack[now.current.stack.length - 1]);
       return PanResponder.create({
-         onMoveShouldSetPanResponderCapture: (_, { x0, dx, dy }) => now.current.stack.length > 1 && x0 < 28 && dx > 12 && dx > 2 * Math.abs(dy),
+         onMoveShouldSetPanResponderCapture: (_, { moveX, dx, dy }) => now.current.stack.length > 1 && moveX - dx < EDGE && dx > 12 && dx > 2 * Math.abs(dy),
          onPanResponderMove: (_, { dx }) => top().setValue(Math.max(0, dx / now.current.width)),
          onPanResponderRelease: (_, { dx, vx }) => {
             if (dx > now.current.width / 3 || vx > 0.6) back();
@@ -123,11 +138,78 @@ function Screens() {
                   importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
                   style={[StyleSheet.absoluteFill, { transform: [{ translateX: pushed ? Animated.add(right, pushed) : right }] }]}
                >
-                  <Shown route={route} />
+                  <Shown route={route} below={layers[index - 1]} />
                </Animated.View>
             );
          })}
       </View>
+   );
+}
+
+// The window over the drawer. Opening the drawer slides it aside, a little smaller and round; a drag from the left edge moves
+// it under the finger, and a tap or a drag on what is left of it closes the drawer. The drawer trails in behind it.
+// VI: Cửa sổ nằm trên ngăn kéo. Mở ngăn kéo thì cửa sổ trượt sang bên, nhỏ lại một chút và bo tròn; kéo từ mép trái thì nó đi
+// VI: theo ngón tay, còn chạm hoặc kéo phần còn thấy thì đóng ngăn kéo. Ngăn kéo trượt theo phía sau.
+const SLIDE_MS = 420;
+function Shell() {
+   const { colors } = useColors();
+   const { width } = useWindowDimensions();
+   const open = useStore((state) => !!state.drawer);
+   const root = useStore((state) => state.stack.length === 1 && state.stack[0].name !== 'pair');
+   const panel = Math.min(Math.round(width * 0.81), 380);
+   // 0 closed, 1 open. VI: 0 là đóng, 1 là mở.
+   const [at] = useState(() => new Animated.Value(open ? 1 : 0));
+   const now = useRef({ open, root, panel });
+   now.current = { open, root, panel };
+   useEffect(() => {
+      if (open) Keyboard.dismiss();
+      glide(at, open ? 1 : 0, undefined, SLIDE_MS);
+   }, [open]);
+   const [pan] = useState(() => {
+      const settle = (next: boolean) => {
+         if (next === now.current.open) glide(at, next ? 1 : 0, undefined, SLIDE_MS);
+         else if (next) openDrawer();
+         else closeDrawer();
+      };
+      return PanResponder.create({
+         onMoveShouldSetPanResponderCapture: (_, { moveX, dx, dy }) =>
+            Math.abs(dx) > 10 && Math.abs(dx) > 2 * Math.abs(dy) && (now.current.open ? dx < 0 : now.current.root && dx > 0 && moveX - dx < EDGE),
+         onPanResponderTerminationRequest: () => false,
+         onPanResponderMove: (_, { dx }) => at.setValue(Math.max(0, Math.min(1, (now.current.open ? 1 : 0) + dx / now.current.panel))),
+         onPanResponderRelease: (_, { dx, vx }) => settle(Math.abs(vx) > 0.35 ? vx > 0 : (now.current.open ? 1 : 0) + dx / now.current.panel > 0.5),
+         onPanResponderTerminate: () => settle(now.current.open),
+      });
+   });
+   const between = (from: number, to: number) => at.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
+   return (
+      <>
+         <Animated.View
+            pointerEvents={open ? 'auto' : 'none'}
+            importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
+            style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: panel, transform: [{ translateX: between(-0.3 * panel, 0) }] }}
+         >
+            <Drawer />
+         </Animated.View>
+         <Animated.View
+            {...pan.panHandlers}
+            style={{
+               flex: 1,
+               overflow: 'hidden',
+               backgroundColor: colors.page,
+               borderRadius: between(0, 36),
+               elevation: 16,
+               transformOrigin: 'left center',
+               transform: [{ translateX: between(0, panel) }, { scale: between(1, 0.9) }],
+            }}
+         >
+            <View style={{ flex: 1 }} importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}>
+               <Screens />
+            </View>
+            <Animated.View pointerEvents={open ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: between(0, 0.12) }]}>
+               <Pressable accessible={open} accessibilityRole="button" accessibilityLabel={t('Close the menu')} onPress={closeDrawer} style={{ flex: 1 }} />
+            </Animated.View>
+         </Animated.View>
+      </>
    );
 }
 
@@ -147,7 +229,7 @@ export function App() {
       // Android gives it again when the app comes back from the recent apps.
       // VI: Camera của điện thoại mở app bằng link trong mã QR. Link chỉ điền sẵn mã: link từ nơi khác không được tự ghép
       // VI: máy tính. Link lúc mở app bị bỏ khi đã hết hạn, vì Android đưa lại link đó khi mở app từ danh sách gần đây.
-      const paired = (url: string) => void (url.startsWith('flowie://pair') && navigate({ name: 'pair', code: url }));
+      const paired = (url: string) => void (url.startsWith('flowie://pair') && pairWith(url));
       const linked = Linking.addEventListener('url', ({ url }) => paired(url));
       void Linking.getInitialURL().then((url) => {
          try {
@@ -172,8 +254,10 @@ export function App() {
                ) : (
                   <>
                      {/* Drawn anew in another language, since rows keep the words they were drawn with. VI: Vẽ lại khi đổi ngôn ngữ, vì các dòng giữ chữ đã vẽ. */}
-                     <Screens key={language} />
+                     <Shell key={language} />
                      <NeedSheet />
+                     <OpenSheet />
+                     <CloseSheet />
                   </>
                )}
                <Toast />

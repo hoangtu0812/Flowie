@@ -10,7 +10,7 @@ import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
 import { askTitle, canAnswerFromNotification, hasOwnTitle, isCommand, roomOf, toTell } from './places';
 import { CLOSED, needKey } from './protocol';
-import { call, getState, navigate, openPlace, refresh, toast, watchNews } from './store';
+import { call, getState, openPlace, refresh, show as showTab, toast, watchNews } from './store';
 import { AGENT_NAMES } from './ui';
 import { t, w } from './words';
 
@@ -35,7 +35,7 @@ export const nameActions = () =>
 
 const open = (data: Place) => {
    // A terminal agent's request opens its terminal. VI: Yêu cầu của agent trong terminal mở đúng terminal đó.
-   if (data.ptyId) navigate({ name: 'terminal', hostId: data.hostId, ptyId: data.ptyId, title: data.title ?? 'Terminal' });
+   if (data.ptyId) showTab({ name: 'terminal', hostId: data.hostId, ptyId: data.ptyId, title: data.title ?? '' });
    else if (data.worktreeId) openPlace(data.hostId, data.worktreeId, data.chatId);
 };
 
@@ -82,18 +82,26 @@ export async function startNotifications() {
          shouldSetBadge: false,
       }),
    });
-   await Notifications.requestPermissionsAsync().catch(() => undefined);
-   Notifications.addNotificationResponseReceivedListener((response) => {
+   // A tap that starts the app can come before anything listens, so the last one is read too, and each is followed once.
+   // VI: Lần chạm làm mở app có thể đến trước khi có gì lắng nghe, nên đọc cả lần chạm gần nhất, và mỗi lần chỉ xử lý một lần.
+   const followed = new Set<string>();
+   const follow = (response: Notifications.NotificationResponse) => {
       const { identifier, content } = response.notification.request;
       const data = content.data as Partial<Place>;
-      if (!data.hostId) return;
+      if (!data.hostId || followed.has(identifier)) return;
+      followed.add(identifier);
       const { actionIdentifier: action } = response;
       if (data.approvalId && (action === 'allow' || action === 'deny')) {
          // Android leaves a notification up after one of its buttons is used. VI: Android vẫn giữ thông báo sau khi bấm nút của nó.
          void Notifications.dismissNotificationAsync(identifier).catch(() => {});
          void answer(data as Place, action);
       } else open(data as Place);
-   });
+   };
+   Notifications.addNotificationResponseReceivedListener(follow);
+   const started = Notifications.getLastNotificationResponse();
+   if (started) follow(started);
+   Notifications.clearLastNotificationResponse();
+   await Notifications.requestPermissionsAsync().catch(() => undefined);
    watchNews(
       (hostId, before, after) => {
          const { needs, quiet } = getState().settings.notify;

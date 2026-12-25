@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie AI 0.14.0 on the phone opens on the tab you last had, which fills the screen; the five tabs at the bottom are gone. The menu button, or a swipe from the left edge, opens a drawer with the connected computer, what needs you, your bots and group chats, the shared desk, and each worktree with its open tabs and its Git; what is running shows for how long. Swipe a line to the left to close its tab. The bell answers what waits from any screen, + opens an agent, a terminal, Git, files, a bot or a group chat in the place you choose, and Back always goes one step up, then to the drawer. It works with Flowie Desktop 0.38.0. (DTD-2108)
+  VI: Flowie AI 0.14.0 trên điện thoại mở ngay tab bạn xem lần trước, chiếm cả màn hình; năm tab ở đáy không còn nữa. Nút menu, hoặc vuốt từ mép trái, mở ngăn kéo có máy đang kết nối, việc cần bạn, bot và group chat, Bàn chung, và từng worktree kèm các tab đang mở và Git của nó; việc đang chạy hiện đã chạy bao lâu. Vuốt một dòng sang trái để đóng tab. Chuông cho trả lời việc đang chờ từ mọi màn, + mở agent, terminal, Git, file, bot hoặc group chat ở nơi bạn chọn, và Back luôn lùi một cấp rồi tới ngăn kéo. Dùng được với Flowie Desktop 0.38.0.
 - Flowie Desktop 0.38.0, Developer mode: each command in a terminal now has its own mark: green when it worked, red with its code when it failed, and the time it took. Point at one to copy its whole output or give it to an agent; Ctrl Shift ↑ and ↓ (⌘ Shift on macOS) go from command to command. It works in PowerShell on Windows and zsh on macOS, in terminals opened from this version on. (DTD-2080) (#599)
   VI: Flowie Desktop 0.38.0, Developer mode: mỗi lệnh trong terminal nay có dấu riêng: xanh khi chạy xong, đỏ kèm mã khi lỗi, và thời gian chạy. Trỏ vào một lệnh để chép trọn kết quả hoặc đưa cho agent; Ctrl Shift ↑ và ↓ (macOS: ⌘ Shift) nhảy qua từng lệnh. Dùng được với PowerShell trên Windows và zsh trên macOS, trong terminal mở từ bản này trở đi.
 - Flowie Desktop 0.38.0, Developer mode: put a tile on the shelf at the bottom with its – button or Ctrl Alt S (⌘ ⌥ S on macOS). What runs in it keeps running, the shelf shows its state, and a click brings it back. (DTD-2080) (#599)
@@ -83,6 +85,11 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop cho macOS: chữ gõ ngay lúc *Create worktree* hoặc bảng lệnh vừa mở không còn bị mất chữ đầu.
 - Flowie Desktop's release checks on macOS no longer fail at random in the themes and browser tests. (DTD-2062) (#593)
   VI: Bài kiểm tra trước khi phát hành Flowie Desktop trên macOS không còn hỏng ngẫu nhiên ở test theme và trình duyệt.
+
+### Removed
+
+- Flowie AI on the phone no longer has the Feed, the Bots, Agents, Usage and Automations tabs, the page of each computer with its search and Workspace options, or the tab panel on the right. The drawer replaces them: usage is the line at its foot, and automations are on each bot's page. (DTD-2108)
+  VI: Flowie AI trên điện thoại bỏ Bảng tin, các tab Bot, Agent, Mức dùng và Tự động, trang riêng của từng máy cùng ô tìm và Tuỳ chọn worktree, và bảng tab bên phải. Ngăn kéo thay cho chúng: mức dùng là dòng ở chân ngăn kéo, lịch tự động nằm trong trang của từng bot.
 
 ## [0.32.0] — 2026-12-25 01:45 +07
 
