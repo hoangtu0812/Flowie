@@ -199,6 +199,7 @@ export type WorkspaceSession = {
 import type { UpdatePolicy } from '../update-policy';
 import type { BotsSettings } from './bot-types';
 import type { AgentsSettings } from './agent-settings';
+import type { Kind } from './readable';
 
 export type Settings = {
    workspaceDir: string;
@@ -236,6 +237,9 @@ export type Settings = {
    // Whether the theme's effects (snow, rain, frosted composer) are drawn; missing counts as on (DTD-1795).
    // VI: Có vẽ hiệu ứng của theme (tuyết, mưa, khung nhập kính mờ) không; thiếu tính là bật (DTD-1795).
    effects?: boolean;
+   // Which command results are shown as a list (readable.ts); a kind that is missing counts as on (DTD-2112).
+   // VI: Loại kết quả lệnh nào được hiện thành danh sách (readable.ts); loại không có ở đây tính là bật (DTD-2112).
+   readable?: Partial<Record<Kind, boolean>>;
    // Hosts whose links open without asking, added from that question (main.ts); Settings › General only removes them.
    // VI: Các host có liên kết được mở không cần hỏi, thêm từ chính câu hỏi đó (main.ts); Settings › Chung chỉ bỏ đi được.
    linkHosts?: string[];

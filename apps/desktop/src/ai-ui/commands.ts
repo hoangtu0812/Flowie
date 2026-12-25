@@ -8,14 +8,21 @@ import type { IMarker, Terminal } from '@xterm/xterm';
 import { create } from 'zustand';
 import { took } from './chat/activity';
 import { codeWords, readCommand, stopped } from './command-words';
+import { coverOf, layoutOf, readResult, type Layout, type Readable } from '../ai/readable';
 
 // `at` is the line of the prompt, `from` and `to` hold what was printed, up to column `end` of the last line.
 // VI: `at` là dòng của dấu nhắc, `from` và `to` giữ phần được in ra, tới cột `end` của dòng cuối.
 export type Command = { text: string; at: IMarker; from: IMarker; to?: IMarker; end?: number; code?: number; since?: number; took?: number };
 export type Commands = ReturnType<typeof followCommands>;
+// A result that reads as a list, the rows of the screen it covers, and how many of its own rows are left above it.
+// VI: Kết quả đọc được thành danh sách, các hàng màn hình mà nó phủ lên, và số hàng của chính nó còn lại phía trên.
+export type Result = { command: Command; read: Readable; layout: Layout; top: number; rows: number; above: number };
 
 // The command each terminal runs now, or ran last, by tab. VI: Lệnh mỗi terminal đang chạy, hoặc chạy gần nhất, theo tab.
 export const useShells = create<Record<string, { text: string; state: 'working' | 'done' | 'failed' }>>(() => ({}));
+// The commands whose text is wanted as it was printed, by the id of their mark, which no two terminals share. VI: Các lệnh mà người dùng muốn xem chữ gốc, theo id của dấu, vốn không trùng giữa hai terminal.
+export const useRaw = create<Record<number, boolean>>(() => ({}));
+export const showRaw = ({ at }: Command, raw: boolean) => useRaw.setState({ [at.id]: raw });
 export const terminalCommands = new Map<string, Commands>();
 
 export function followCommands(screen: Terminal, tabId: string) {
@@ -76,6 +83,54 @@ export function followCommands(screen: Terminal, tabId: string) {
    });
 
    const kept = () => all.filter(({ at, to }) => !at.isDisposed && !to?.isDisposed);
+
+   const text = (row: number) => screen.buffer.normal.getLine(row)?.translateToString(true) ?? '';
+   // What it printed, with the lines the screen wrapped put together again, and the row each line starts at.
+   // VI: Phần nó in ra, nối lại các dòng bị màn hình ngắt, và hàng mà mỗi dòng bắt đầu.
+   const linesOf = ({ from, to, end = 0 }: Command) => {
+      const lines: { text: string; row: number }[] = [];
+      const last = to?.line ?? from.line;
+      for (let row = from.line; row <= last; row++) {
+         const line = screen.buffer.normal.getLine(row);
+         if (!line || (row === last && !end)) continue;
+         const wraps = screen.buffer.normal.getLine(row + 1)?.isWrapped && row < last;
+         const part = line.translateToString(!wraps, 0, row === last ? end : undefined);
+         if (line.isWrapped && lines.length) lines.at(-1)!.text += part;
+         else lines.push({ text: part, row });
+      }
+      while (lines.length && !lines.at(-1)!.text.trim()) lines.pop();
+      return lines;
+   };
+   const output = (command: Command) => linesOf(command).map((line) => line.text).join('\n').trimEnd();
+
+   // Read once. The screen can be printed again at another width, and then something else may stand in those rows: the list goes
+   // for good, since it must never cover another command's words.
+   // VI: Chỉ đọc một lần. Màn hình có thể được in lại ở bề rộng khác, và khi đó các hàng ấy có thể chứa thứ khác: danh sách bỏ hẳn, vì nó
+   // VI: không bao giờ được che chữ của lệnh khác.
+   type Read = { read: Readable; said: string; cols: number; top: number; rows: number; above: number; layout?: Layout; first: string; last: string };
+   const results = new WeakMap<Command, Read | undefined>();
+   const measure = (command: Command, before?: Read): Read | undefined => {
+      const lines = linesOf(command);
+      const said = lines.map((line) => line.text).join('\n').replace(/\s/g, '');
+      const read = before ? (before.said === said ? before.read : undefined) : readResult(command.text, lines.map((line) => line.text).join('\n'));
+      if (!read) return undefined;
+      const start = lines[read.from]!.row;
+      let top = start;
+      let end = lines.at(-1)!.row + 1;
+      while (screen.buffer.normal.getLine(end)?.isWrapped) end++;
+      const layout = layoutOf(read, end - top);
+      if (layout) top = end - coverOf(layout, end - top);
+      const from = command.from.line;
+      return { read, said, cols: screen.cols, top: top - from, rows: end - top, above: top - start, layout, first: text(top), last: text(end - 1) };
+   };
+   const result = (command: Command): Result | undefined => {
+      if (command.from.isDisposed) return undefined;
+      let found = results.get(command);
+      if (!results.has(command) || (found && found.cols !== screen.cols)) results.set(command, (found = measure(command, found)));
+      const top = command.from.line + (found?.top ?? 0);
+      if (found && (text(top) !== found.first || text(top + found.rows - 1) !== found.last)) results.set(command, (found = undefined));
+      return found?.layout && { command, read: found.read, layout: found.layout, top, rows: found.rows, above: found.above };
+   };
    return {
       goLive: () => void (live = true),
       ended: () => {
@@ -86,19 +141,13 @@ export function followCommands(screen: Terminal, tabId: string) {
       // The one a line belongs to, prompt included. VI: Lệnh mà một dòng thuộc về, kể cả dấu nhắc.
       at: (line: number) => (screen.buffer.active.type === 'normal' ? kept().find(({ at, to, end }) => line >= at.line && (line < to!.line || (line === to!.line && !!end))) : undefined),
       next: (line: number, back: boolean) => (back ? kept().findLast(({ at }) => at.line < line) : kept().find(({ at }) => at.line > line)),
-      // What it printed, with the lines the screen wrapped put together again. VI: Phần nó in ra, nối lại các dòng bị màn hình ngắt.
-      output: ({ from, to, end = 0 }: Command) => {
-         const lines: string[] = [];
-         const last = to?.line ?? from.line;
-         for (let row = from.line; row <= last; row++) {
-            const line = screen.buffer.normal.getLine(row);
-            if (!line || (row === last && !end)) continue;
-            const wraps = screen.buffer.normal.getLine(row + 1)?.isWrapped && row < last;
-            const text = line.translateToString(!wraps, 0, row === last ? end : undefined);
-            if (line.isWrapped && lines.length) lines[lines.length - 1] += text;
-            else lines.push(text);
-         }
-         return lines.join('\n').trimEnd();
+      output,
+      result,
+      // The results with a row in sight. VI: Các kết quả có hàng đang thấy.
+      results: () => {
+         const { type, viewportY: top } = screen.buffer.active;
+         if (type !== 'normal') return [];
+         return kept().filter(({ at, to }) => to!.line >= top && at.line < top + screen.rows).flatMap((command) => result(command) ?? []);
       },
       stop: () => {
          heard.dispose();

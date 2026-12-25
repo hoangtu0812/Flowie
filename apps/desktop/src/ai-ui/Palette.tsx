@@ -1,7 +1,7 @@
 // The command palette (DTD-2013), Ctrl/⌘ K: one box to go to a worktree, a tab or a file, or to run
 // a command.
 // VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
-import { ArrowRight, Copy, FileCode2, FileSearch, FolderGit2, Layers, MessageSquareText, Minus, PanelLeft, Plus, Search, Settings, Undo2 } from 'lucide-react';
+import { ArrowRight, Copy, FileCode2, FileSearch, FileText, FolderGit2, Layers, MessageSquareText, Minus, PanelLeft, Plus, Search, Settings, Undo2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TabContent } from '../ai/types';
 import { openNextWaiting } from './Activity';
@@ -12,7 +12,7 @@ import { needsYou } from './inbox';
 import { hotkey } from './keys';
 import { matching } from './palette-match';
 import { activateTab, allWorktrees, frontTab, openContentTab, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
-import { terminalCommands } from './commands';
+import { showRaw, terminalCommands, useRaw } from './commands';
 import { sendCommand } from './TerminalPane';
 import { SHELVE_KEYS, TabIcon } from './Tile';
 import { cn, Dialog } from './ui';
@@ -247,12 +247,14 @@ function Opened() {
       const front = frontTab();
       const shell = front && terminalCommands.get(front.id);
       const last = shell?.last();
+      const list = last && shell!.result(last);
       return [
          ...blocks,
          ...(front && shell && last
             ? [
                  { id: 'copy-output', name: say({ vi: 'Chép kết quả lệnh vừa chạy', en: 'Copy the last command’s output' }), hint: last.text.slice(0, 40), icon: <Copy />, run: () => void navigator.clipboard.writeText(shell.output(last)).catch(showProblem) },
                  { id: 'send-output', name: say({ vi: `Đưa lệnh vừa chạy cho ${receiver(front.worktreeId)}`, en: `Give the last command to ${receiver(front.worktreeId)}` }), hint: last.text.slice(0, 40), icon: <MessageSquareText />, run: () => sendCommand(front, shell, last) },
+                 ...(list && state.settings?.readable?.[list.read.kind] !== false ? [{ id: 'raw-output', name: useRaw.getState()[last.at.id] ? say({ vi: 'Xem lệnh vừa chạy dạng dễ đọc', en: 'Show the last command as a list' }) : say({ vi: 'Xem chữ gốc của lệnh vừa chạy', en: 'Show the last command’s raw text' }), hint: last.text.slice(0, 40), icon: <FileText />, run: () => showRaw(last, !useRaw.getState()[last.at.id]) }] : []),
               ]
             : []),
          ...(front ? [{ id: 'shelve', name: say({ vi: 'Cất ô vào khay', en: 'Put the tile on the shelf' }), hint: SHELVE_KEYS, icon: <Minus />, run: shelveFront }] : []),
