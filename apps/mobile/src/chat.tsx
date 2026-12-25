@@ -8,14 +8,14 @@
 import * as Clipboard from 'expo-clipboard';
 import { createContext, memo, useContext, useMemo, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, View, type FlatListProps } from 'react-native';
-import { BotPicture, MOODS, moodWord, type Mood } from './bot-picture';
+import { BotPicture, MOODS, moodWord } from './bot-picture';
 import { DraftImages, ImagePlace, SentFiles } from './chat-images';
 import { ChatChips, ChatSheets, SwitchNote, type ChatChange, type ChatMenu, type ChatOptions } from './chat-options';
 import { addImages, MOST_IMAGES, retryLost } from './images';
 import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { askParts, askTitle, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange } from './places';
-import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, setSettings, toast, useStore, watch } from './store';
+import { askParts, askTitle, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
+import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, notSent, openPlace, resynced, setSettings, toast, useStore, watch } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, stateColor } from './ui';
@@ -487,14 +487,12 @@ export function Chat({
    chatId,
    worktreeId,
    agent,
-   draft,
    bot,
 }: {
    hostId: string;
    chatId: string;
    worktreeId: string;
    agent?: string;
-   draft?: string;
    bot?: BotSummary;
 }) {
    const { colors } = useColors();
@@ -502,9 +500,6 @@ export function Chat({
    const [state, setState] = useState<ChatState>();
    const { text, images } = useStore((now) => now.drafts[`${hostId}:${chatId}`]) ?? EMPTY_DRAFT;
    const setText = (words: string) => changeDraft(hostId, chatId, () => ({ text: words }));
-   useEffect(() => {
-      if (draft) changeDraft(hostId, chatId, (now) => ({ text: now.text || draft }));
-   }, []);
    const [choosing, setChoosing] = useState(false);
    const [savedOpen, setSavedOpen] = useState(false);
    const [menu, setMenu] = useState<ChatMenu>();
@@ -525,7 +520,14 @@ export function Chat({
    // VI: Phím Enter có thể tới hai lần trước lần vẽ sau; lần thứ hai không được trả lời lại.
    const answering = useRef(false);
    const [picked, setPicked] = useState<{ [question: string]: string[] }>({});
-   const online = useStore((now) => now.status[hostId] === 'online');
+   const status = useStore((now) => now.status[hostId]);
+   const online = status === 'online';
+   // The computer could not be reached since the last time it was; each new try reads "connecting" again.
+   // VI: Không tới được máy tính từ lần kết nối gần nhất; mỗi lần thử lại đều ghi "connecting".
+   const [cut, setCut] = useState(false);
+   useEffect(() => {
+      if (online || status === 'offline' || status === 'refused') setCut(!online);
+   }, [status]);
    const list = useRef<FlatList<Row>>(null);
    const follow = useRef(true);
    const place = useRef({ y: 0, view: 0, content: 0 });
@@ -688,7 +690,7 @@ export function Chat({
             text: [message, now.text].filter(Boolean).join('\n'),
             images: [...images, ...now.images],
          }));
-         toast(t('Message not sent: {0} Your draft is saved.', cause.message));
+         notSent(cause);
       });
    };
    // Only a computer that says so takes images; an older Flowie Desktop would refuse the upload.
@@ -807,6 +809,8 @@ export function Chat({
                      </Empty>
                   ) : pending ? undefined : state ? (
                      <Empty title={bot ? t('Ask {0} anything', bot.name) : t('Start a conversation')}>{t('Type a message below.')}</Empty>
+                  ) : cut ? (
+                     <Empty title={t('Not connected')}>{t('This chat shows here once the computer can be reached.')}</Empty>
                   ) : (
                      <Skeleton rows={3} />
                   )

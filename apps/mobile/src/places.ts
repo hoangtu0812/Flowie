@@ -1,12 +1,11 @@
 // The rules the phone's lists use to read a computer's home, kept free of React Native so
-// scripts/check-places.mjs can test them in Node: a terminal's agent state, a worktree's dot, which
-// worktrees count as active, what waits in a bot, and where a chat opens.
+// scripts/check-places.mjs can test them in Node: a terminal's agent state, what the drawer lists, what each screen is
+// called, what waits in a bot, and where a chat opens.
 // VI: Các quy tắc mà danh sách trên điện thoại dùng để đọc trang chính của máy, không phụ thuộc React Native
-// VI: để scripts/check-places.mjs kiểm thử được bằng Node: trạng thái agent của terminal, chấm của worktree,
-// VI: worktree nào tính là đang chạy, việc chờ trong bot, và chat mở ở đâu.
-// It also lists a computer's worktrees by the Workspace options (`arrange`).
-// VI: Nó cũng liệt kê worktree của một máy theo Workspace options (`arrange`).
-import type { BotSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneRoom } from './protocol';
+// VI: để scripts/check-places.mjs kiểm thử được bằng Node: trạng thái agent của terminal, ngăn kéo liệt kê gì, mỗi màn tên
+// VI: gì, việc chờ trong bot, và chat mở ở đâu.
+import type { BotSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneRoom, ResultItem } from './protocol';
+import type { Route, Tab } from './store';
 import { many, t, w } from './words.ts';
 
 // A live terminal whose agent the daemon follows shows that agent's state.
@@ -17,39 +16,20 @@ export const withAgentState = (tab: OverviewTab): OverviewTab =>
       ? { ...tab, status: AGENT_STATUS[tab.agentState] }
       : tab;
 
-// A worktree's dot is its most urgent tab's: waiting, then working, then failed, then a live terminal;
-// otherwise idle, or ended when it has no tab.
-// VI: Chấm của worktree là của tab cấp bách nhất: chờ, rồi đang làm, rồi lỗi, rồi terminal còn sống; còn lại
-// VI: là nghỉ, hoặc đã kết thúc khi không có tab nào.
-// A live terminal is read by its own status, so one whose agent finished still shows as live.
-// VI: Terminal còn sống được đọc theo trạng thái của chính nó, nên terminal có agent đã xong vẫn hiện là còn sống.
-const DOT_ORDER = ['waiting', 'working', 'starting', 'failed'];
-const liveTerminal = (tab: OverviewTab) => tab.kind === 'terminal' && tab.status === 'running';
-export function treeState(tree: OverviewWorktree) {
-   const states = tree.tabs.map((tab) => withAgentState(tab).status);
-   const urgent = DOT_ORDER.find((status) => states.includes(status));
-   if (urgent) return urgent;
-   if (tree.tabs.some(liveTerminal)) return 'running';
-   return states.length ? 'idle' : 'ended';
-}
-
 // The computer lists its shared desk (Developer mode) beside the worktrees under this id.
 // VI: Máy tính liệt kê Bàn chung cạnh các worktree dưới id này.
 export const DESK = 'desk';
 
-// Active: an agent waits or works, or a terminal is still alive whatever its agent last did. A failed tab
-// alone is not active.
-// VI: Đang chạy: có agent chờ hoặc đang làm, hoặc có terminal còn sống bất kể agent của nó vừa làm gì. Chỉ có
-// VI: tab lỗi thì không tính.
-export const isActive = (tree: OverviewWorktree) =>
-   tree.tabs.some((tab) => {
-      const status = withAgentState(tab).status;
-      return status === 'waiting' || status === 'working' || status === 'starting' || liveTerminal(tab);
-   });
-
-// What waits for the person in a bot: questions on its list and permission cards in its chats.
-// VI: Những gì chờ người dùng ở một bot: câu hỏi trong danh sách của bot và thẻ xin quyền trong các chat của nó.
-export const botRequests = (bot: BotSummary) => bot.needsYou + (bot.waiting ?? 0);
+// What a bot is doing; an older desktop sends counts only, and a newer one may know a mood this app does not.
+// VI: Bot đang làm gì; desktop cũ hơn chỉ gửi các số đếm, còn desktop mới hơn có thể có trạng thái mà app này chưa biết.
+export type Mood = NonNullable<BotSummary['mood']>;
+const KNOWN: Mood[] = ['idle', 'thinking', 'working', 'waiting', 'done', 'failed'];
+export const isMood = (state?: string): state is Mood => KNOWN.includes(state as Mood);
+export function botMood(bot: BotSummary): Mood {
+   if (isMood(bot.mood)) return bot.mood;
+   if (bot.needsYou || bot.waiting) return 'waiting';
+   return bot.working ? 'working' : 'idle';
+}
 
 // Where a chat opens: a bot's page for its Home Chat (or when no chat is named), any other chat in its
 // worktree, a bot's own chats and workers included.
@@ -63,70 +43,6 @@ export function chatPlace(
    const bot = worktreeId.startsWith('bot::') ? bots.find(({ folder }) => `bot::${folder}` === worktreeId) : undefined;
    if (bot && (!chatId || chatId === bot.homeChatId)) return { botId: bot.id };
    return { worktreeId, tabId: chatId };
-}
-
-// How a computer's screen lists its worktrees, as Orca's Workspace options: one project or all, grouped by
-// project or not, projects in the computer's order or by name or by their newest worktree, worktrees newest or by
-// name, and whether sleeping worktrees (nothing open runs), those on the default branch and those on no branch show.
-// VI: Cách màn của máy liệt kê worktree, như Workspace options của Orca: một project hay tất cả, nhóm theo project hay
-// VI: không, project theo thứ tự trên máy hay theo tên hay theo worktree mới nhất, worktree mới nhất hay theo tên, và có
-// VI: hiện worktree đang ngủ (không có gì đang chạy), worktree ở nhánh mặc định và worktree không ở nhánh nào không.
-export type WorkspaceOptions = {
-   project: string;
-   groupBy: 'project' | 'none';
-   sortBy: 'recent' | 'name';
-   projectOrder: 'computer' | 'name' | 'recent';
-   sleeping: boolean;
-   defaultBranch: boolean;
-   noBranch: boolean;
-};
-export const WORKSPACE_OPTIONS: WorkspaceOptions = { project: '', groupBy: 'project', sortBy: 'recent', projectOrder: 'computer', sleeping: true, defaultBranch: true, noBranch: true };
-
-// shortcut: the desktop does not send each repository's default branch, so main and master stand for it; send
-// it from the desktop when a repository uses another one.
-// VI: shortcut: desktop không gửi nhánh mặc định của từng repository, nên main và master đại diện; gửi từ desktop khi
-// VI: có repository dùng nhánh khác.
-const DEFAULT_BRANCHES = new Set(['main', 'master']);
-
-// The worktrees the options keep, in groups: one per project in the order chosen, or a single
-// group named '' when not grouped. Sleeping means nothing in it runs or waits (`isActive`).
-// VI: Các worktree được giữ theo tuỳ chọn, chia nhóm: mỗi project một nhóm theo thứ tự đã chọn, hoặc một nhóm tên ''
-// VI: khi không nhóm. Đang ngủ là không có gì trong đó đang chạy hay đang chờ (`isActive`).
-export function arrange(trees: OverviewWorktree[], options: WorkspaceOptions): [string, OverviewWorktree[]][] {
-   const kept = trees.filter(
-      (tree) =>
-         (!options.project || tree.repo === options.project) &&
-         (options.sleeping || isActive(tree)) &&
-         (options.defaultBranch || !DEFAULT_BRANCHES.has(tree.branch ?? '')) &&
-         (options.noBranch || !!tree.branch)
-   );
-   const sorted =
-      options.sortBy === 'name'
-         ? [...kept].sort((a, b) => (a.branch || a.name).localeCompare(b.branch || b.name))
-         : [...kept].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
-   if (options.groupBy === 'none') return sorted.length ? [['', sorted]] : [];
-   const groups = new Map<string, OverviewWorktree[]>(trees.map(({ repo }) => [repo, []]));
-   for (const tree of sorted) groups.get(tree.repo)!.push(tree);
-   const shown = [...groups].filter(([, list]) => list.length);
-   const newest = (list: OverviewWorktree[]) => Math.max(...list.map(({ at }) => at ?? 0));
-   if (options.projectOrder === 'name') shown.sort(([a], [b]) => a.localeCompare(b));
-   if (options.projectOrder === 'recent') shown.sort(([, a], [, b]) => newest(b) - newest(a));
-   return shown;
-}
-
-// Orca's Clear on the Agents tab. `clearedAt` gives, for each computer, the time of its newest finished chat now, on
-// that computer's clock; `isCleared` hides a finished chat until it says something newer. `before` keeps what was
-// cleared on computers that are offline.
-// VI: Nút Clear của Orca ở tab Agents. `clearedAt` cho biết, với từng máy, giờ của chat đã xong mới nhất lúc này, theo
-// VI: đồng hồ của máy đó; `isCleared` ẩn một chat đã xong cho tới khi nó nói điều gì mới hơn. `before` giữ những gì đã xoá
-// VI: khỏi danh sách trên các máy đang offline.
-export type Cleared = Record<string, number>;
-type Finished = { hostId: string; at?: number };
-export const isCleared = ({ hostId, at }: Finished, cleared: Cleared = {}) => hostId in cleared && (at ?? 0) <= cleared[hostId];
-export function clearedAt(finished: Finished[], before: Cleared = {}): Cleared {
-   const now = { ...before };
-   for (const { hostId, at } of finished) now[hostId] = Math.max(now[hostId] ?? 0, at ?? 0);
-   return now;
 }
 
 // The word being typed at the caret when it is a `/command` (alone at the start) or an `@file`, as Desktop's
@@ -190,9 +106,9 @@ export function mergeChanges(changes: FileChange[]): FileChange[] {
    return [...byPath.values()];
 }
 
-// A worktree chat's state for the Agents tab: a chat that rests after a turn reads as that turn's end (done or
+// A worktree chat's state in the drawer: a chat that rests after a turn reads as that turn's end (done or
 // failed), while a running, waiting or starting chat keeps its live state.
-// VI: Trạng thái chat của worktree cho tab Agents: chat đang nghỉ sau một lượt được đọc theo kết thúc của lượt đó (xong
+// VI: Trạng thái chat của worktree trong ngăn kéo: chat đang nghỉ sau một lượt được đọc theo kết thúc của lượt đó (xong
 // VI: hay lỗi), còn chat đang chạy, đang chờ hay đang khởi động giữ trạng thái đang có.
 export const chatState = (status: string, last?: { failed: boolean }) =>
    status === 'idle' && last ? (last.failed ? 'failed' : 'done') : status;
@@ -440,4 +356,174 @@ export function roomText(room: PhoneRoom, bots: { id: string; name: string }[]):
 export function mentionAt(text: string, caret: number): { word: string; start: number } | undefined {
    const word = /(?:^|\s)@([^@\n]{0,60})$/.exec(text.slice(0, caret))?.[1];
    return word === undefined ? undefined : { word, start: caret - word.length - 1 };
+}
+
+// ---- The drawer and the names of the screens. VI: Ngăn kéo và tên của các màn.
+
+// How urgent a state is, as a row draws it. VI: Mức cấp bách của một trạng thái, theo cách một dòng vẽ nó.
+export type Group = 'waiting' | 'working' | 'failed' | 'done' | 'idle';
+export const groupOf = (state: string): Group =>
+   state === 'waiting' ? 'waiting' : ['working', 'thinking', 'starting'].includes(state) ? 'working' : state === 'failed' ? 'failed' : state === 'done' ? 'done' : 'idle';
+
+// How long something has run, short enough for a row: "14s", "4m", "1h 3m".
+// VI: Một việc đã chạy bao lâu, đủ ngắn cho một dòng: "14s", "4m", "1h 3m".
+export function ranFor(ms: number) {
+   const seconds = Math.max(0, Math.floor(ms / 1000));
+   const minutes = Math.floor(seconds / 60);
+   return minutes >= 60 ? t('{0}h {1}m', Math.floor(minutes / 60), minutes % 60) : minutes ? t('{0}m', minutes) : t('{0}s', seconds);
+}
+
+// What each chat of a computer last said, from the turns Activity keeps. VI: Câu cuối của từng chat trên một máy, từ các lượt Activity giữ.
+export const lastWords = (earlier: ResultItem[] = []) => new Map([...earlier].reverse().map((result) => [result.chatId, result]));
+
+export const placeName = (tree: OverviewWorktree) => (tree.id === DESK ? tree.name : `${tree.repo} · ${tree.branch || tree.name}`);
+
+// One row of the drawer: `route` is what a tap shows, `state` and `at` how it stands, `chatId` whose step and running time
+// belong to it. Only a tab of the computer (`tree` and `tab`) can be closed from the phone.
+// VI: Một dòng của ngăn kéo: `route` là thứ hiện ra khi chạm, `state` và `at` là tình trạng, `chatId` là chat có bước đang
+// VI: chạy và thời gian chạy của dòng. Chỉ tab của máy tính (`tree` và `tab`) đóng được từ điện thoại.
+export type DrawerRow = {
+   key: string;
+   route: Tab;
+   title: string;
+   state: string;
+   at?: number;
+   chatId?: string;
+   agent?: string;
+   bot?: BotSummary;
+   room?: PhoneRoom;
+   // What a chat said last. VI: Câu cuối của chat.
+   last?: string;
+   under?: boolean;
+   tree?: string;
+   tab?: OverviewTab;
+};
+export type DrawerSection = { key: string; title: string; note?: string; rows: DrawerRow[] };
+
+// What a tab is called: its own name, else its agent's or its kind. Tabs of one place that would read the same are numbered.
+// VI: Tên của một tab: tên riêng, không có thì tên agent hoặc loại của nó. Các tab cùng một nơi mà đọc giống nhau thì được đánh số.
+export function tabName({ tabs }: Pick<OverviewWorktree, 'tabs'>, tab: OverviewTab) {
+   const nameOf = (one: OverviewTab) => (one.kind === 'terminal' ? one.label || t('Terminal') : (tabTitle(one) ?? AGENT_NAMES[one.agent ?? ''] ?? t('Chat')));
+   const name = nameOf(tab);
+   const at = tabs.filter((one) => (one.kind === 'terminal' ? one.ptyId : one.chatId) && nameOf(one) === name).findIndex(({ id }) => id === tab.id);
+   return at > 0 ? `${name} ${at + 1}` : name;
+}
+
+// What the drawer lists of one computer, in the computer's own order: its bots with their chats, its group chats, the shared
+// desk, and each worktree with its open tabs and its Git. A chat that is a tab somewhere is listed there only.
+// VI: Những gì ngăn kéo liệt kê của một máy, theo đúng thứ tự trên máy: các bot kèm chat của chúng, group chat, Bàn chung, và
+// VI: từng worktree kèm các tab đang mở và Git của nó. Chat đã là một tab ở đâu thì chỉ được liệt kê ở đó.
+export function drawerSections(hostId: string, view: HomeView, said: Map<string, ResultItem>): DrawerSection[] {
+   const tabbed = new Set(view.worktrees.flatMap(({ tabs }) => tabs.map(({ chatId }) => chatId)));
+   const bots = view.bots.flatMap((bot): DrawerRow[] => [
+      { key: 'bot:' + bot.id, route: { name: 'bot', hostId, botId: bot.id }, title: bot.name, state: botMood(bot), at: bot.lastActivityAt, chatId: bot.homeChatId, bot },
+      ...(bot.sessions ?? [])
+         .filter(({ chatId }) => !tabbed.has(chatId))
+         .map(({ chatId, worktreeId, title, state, at, agent }) => ({
+            key: 'chat:' + chatId,
+            route: { name: 'session' as const, hostId, worktreeId, tabId: chatId },
+            title: title || t('Chat'),
+            state,
+            at,
+            chatId,
+            agent,
+            last: said.get(chatId)?.text,
+            under: true,
+         })),
+   ]);
+   const rooms = (view.rooms ?? []).map((room): DrawerRow => {
+      const talk = room.talks.find(({ busy }) => busy.length);
+      return { key: 'room:' + room.id, route: { name: 'room', hostId, roomId: room.id }, title: room.name, state: roomText(room, view.bots).state, at: newestTalk(room)?.at, chatId: talk?.chats[talk.busy[0].botId], room };
+   });
+   const treeRows = (tree: OverviewWorktree): DrawerRow[] => [
+      ...tree.tabs.flatMap((tab): DrawerRow[] => {
+         const row = { key: 'tab:' + tab.id, title: tabName(tree, tab), tree: tree.id, tab, agent: tab.agent };
+         if (tab.kind === 'terminal') {
+            if (!tab.ptyId) return [];
+            return [{ ...row, route: { name: 'terminal', hostId, ptyId: tab.ptyId, title: placeName(tree) }, state: withAgentState(tab).status }];
+         }
+         if (!tab.chatId) return [];
+         const last = said.get(tab.chatId);
+         return [{ ...row, route: { name: 'session', hostId, worktreeId: tree.id, tabId: tab.chatId }, state: chatState(tab.status, last), at: last?.at, chatId: tab.chatId, last: last?.text }];
+      }),
+      // An older desktop cannot show changes. VI: Desktop cũ không cho xem thay đổi.
+      ...(tree.id !== DESK && view.changes ? [{ key: 'git:' + tree.id, route: { name: 'changes' as const, hostId, worktreeId: tree.id }, title: t('Git'), state: '' }] : []),
+   ];
+   return [
+      { key: 'bots', title: t('Bots'), rows: bots },
+      { key: 'rooms', title: t('Group chats'), rows: rooms },
+      ...[...view.worktrees]
+         .sort((a, b) => Number(b.id === DESK) - Number(a.id === DESK))
+         .map((tree) => ({ key: tree.id, title: placeName(tree), note: tree.pr && `PR ${tree.pr.number}${tree.pr.state === 'open' ? '' : ` ${tree.pr.state}`}`, rows: treeRows(tree) })),
+   ].filter(({ rows }) => rows.length);
+}
+
+// The open tab of the computer a screen shows, which can be closed from it. A chat with no id is its worktree's first.
+// VI: Tab đang mở trên máy tính mà một màn đang hiện, đóng được ngay từ màn đó. Chat không có id là chat đầu tiên của worktree.
+export function tabOf(route: Route, view?: HomeView): { tree: OverviewWorktree; tab: OverviewTab } | undefined {
+   for (const tree of view?.worktrees ?? []) {
+      const tab = tree.tabs.find(({ kind, chatId, ptyId }) =>
+         route.name === 'session' ? route.worktreeId === tree.id && kind === 'chat' && (!route.tabId || chatId === route.tabId) : route.name === 'terminal' && ptyId === route.ptyId
+      );
+      if (tab) return { tree, tab };
+   }
+   return undefined;
+}
+
+// Whether a row of the drawer is what a route shows. VI: Một dòng của ngăn kéo có phải là thứ một route đang hiện không.
+export function isRowOf({ route: row, tab }: DrawerRow, route: Route, view?: HomeView) {
+   if (tab) return tab.id === tabOf(route, view)?.tab.id;
+   if (row.name !== route.name) return false;
+   if (row.name === 'bot') return 'botId' in route && row.botId === route.botId;
+   if (row.name === 'room') return 'roomId' in route && row.roomId === route.roomId;
+   return 'worktreeId' in row && 'worktreeId' in route && row.worktreeId === route.worktreeId && (row.name !== 'session' || (route.name === 'session' && row.tabId === route.tabId));
+}
+
+// Whether the computer still has what a tab shows. VI: Máy tính có còn thứ mà một tab đang hiện không.
+export function isThere(route: Route, view: HomeView) {
+   if (route.name === 'changes' || route.name === 'files') return view.worktrees.some(({ id }) => id === route.worktreeId) || view.bots.some(({ folder }) => 'bot::' + folder === route.worktreeId);
+   return route.name === 'start' || drawerSections('', view, new Map()).some(({ rows }) => rows.some((row) => isRowOf(row, route, view)));
+}
+
+// What a screen is called and where it is, for its bar and for the Back button of the page over it. A tab the computer does
+// not list yet, one just opened, goes by what its route knows.
+// VI: Tên và nơi của một màn, cho thanh trên của nó và cho nút Back của trang nằm trên nó. Tab mà máy tính chưa liệt kê, vừa
+// VI: mới mở, thì lấy theo những gì route của nó biết.
+export function routeName(route: Route, view?: HomeView): { title: string; place: string } {
+   const open = tabOf(route, view);
+   const placeOf = (id: string) => {
+      const tree = view?.worktrees.find((one) => one.id === id);
+      return tree ? placeName(tree) : '';
+   };
+   switch (route.name) {
+      case 'session': {
+         const session = view?.bots.flatMap(({ sessions }) => sessions ?? []).find(({ chatId }) => chatId === route.tabId);
+         const owner = view?.bots.find(({ folder }) => route.worktreeId === 'bot::' + folder);
+         return { title: (open && tabName(open.tree, open.tab)) || session?.title || AGENT_NAMES[session?.agent ?? owner?.agent ?? ''] || t('Chat'), place: placeOf(route.worktreeId) || owner?.name || '' };
+      }
+      case 'terminal':
+         return { title: open ? tabName(open.tree, open.tab) : t('Terminal'), place: open ? placeName(open.tree) : route.title };
+      case 'botPage':
+         return { title: t('Items, chats and files'), place: '' };
+      case 'bot':
+         return { title: view?.bots.find(({ id }) => id === route.botId)?.name ?? t('Bot'), place: '' };
+      case 'room':
+         return { title: view?.rooms?.find(({ id }) => id === route.roomId)?.name ?? t('Group chat'), place: '' };
+      case 'changes':
+         return { title: t('Git'), place: placeOf(route.worktreeId) };
+      case 'files':
+         return { title: t('Files'), place: placeOf(route.worktreeId) };
+      case 'commit':
+         return { title: t('Commit'), place: route.hash.slice(0, 9) };
+      case 'diff':
+         return { title: base(route.file.path), place: '' };
+      case 'usage':
+         return { title: t('Usage'), place: '' };
+      case 'settings':
+         return { title: t('Settings'), place: '' };
+      case 'pair':
+         return { title: t('Pair a computer'), place: '' };
+      case 'start':
+         return { title: 'Flowie AI', place: '' };
+   }
 }
