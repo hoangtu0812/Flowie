@@ -603,6 +603,9 @@ export const VI: Record<string, string> = {
    'Raise this panel': 'Kéo bảng lên cao',
    'Lower this panel': 'Hạ bảng xuống',
 
+   '{0}, locked': '{0}, đang khoá',
+   'Every letter goes at once': 'Mỗi chữ được gửi ngay',
+
    // Images shared from another app. VI: Ảnh chia sẻ từ app khác.
    'Send to a chat': 'Gửi tới một chat',
    'Pair a computer first, then share the image again.': 'Ghép một máy tính trước, rồi chia sẻ lại ảnh.',

@@ -1,0 +1,57 @@
+// The page of the phone's terminal, in a bare Electron window with the desktop's own xterm: each command the shell reports
+// (OSC 133) gets its mark, the ones printed before the screen opened too, and only where its line still is (DTD-2111).
+// VI: Trang terminal của điện thoại, trong một cửa sổ Electron trống với chính xterm của desktop: mỗi lệnh shell báo (OSC 133)
+// VI: có dấu của nó, kể cả lệnh in ra trước khi mở màn, và chỉ khi dòng của nó còn ở đó (DTD-2111).
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { _electron } from '@playwright/test';
+import { page } from '../../mobile/src/terminal-page.ts';
+import { until } from './wait.mjs';
+
+const xterm = dirname(createRequire(import.meta.url).resolve('@xterm/xterm/package.json'));
+const heard = (kind, text = '') => `\x1b]133;${kind}${text}\x07`;
+const PROMPT = `${heard('A')}PS> `;
+const ran = (command, output, code) => `${command}${heard('C', `;cmdline_url=${encodeURIComponent(command)}`)}\r\n${output}\r\n${heard('D', `;${code}`)}${PROMPT}`;
+let folder, app, screen;
+
+before(async () => {
+   folder = await mkdtemp(join(tmpdir(), 'flowie-phone-page-'));
+   const [script, style] = await Promise.all([readFile(join(xterm, 'lib', 'xterm.js'), 'utf8'), readFile(join(xterm, 'css', 'xterm.css'), 'utf8')]);
+   const look = { background: '#ffffff', foreground: '#111111', fontSize: 12, link: '#2a5be0', done: '#2fa673', failed: '#c4262e' };
+   await writeFile(join(folder, 'page.html'), page({ script, style, font: 'monospace', links: 'https?://\\S+' }, look).replace('<head>', '<head><script>window.ReactNativeWebView = { postMessage() {} }</script>'));
+   await writeFile(
+      join(folder, 'main.cjs'),
+      `const { app, BrowserWindow } = require('electron');
+      app.setPath('userData', ${JSON.stringify(join(folder, 'data'))});
+      app.whenReady().then(() => new BrowserWindow({ width: 420, height: 600 }).loadFile(${JSON.stringify(join(folder, 'page.html'))}));`
+   );
+   app = await _electron.launch({ args: [join(folder, 'main.cjs')] });
+   screen = await app.firstWindow();
+   await screen.waitForSelector('.xterm-screen .layer', { state: 'attached' });
+});
+after(async () => {
+   await app?.close();
+   await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+});
+
+const write = (data, replay = false) => screen.evaluate(([words, again]) => window.write(words, again), [data, replay]);
+const marks = () => screen.locator('.mark').evaluateAll((all) => all.map(({ classList, dataset }) => [classList.contains('failed'), dataset.words]));
+const shows = (what, expected) => until(what, async () => JSON.stringify(await marks()) === JSON.stringify(expected)).catch(async () => assert.deepEqual(await marks(), expected));
+
+test('a mark for every command, with its code when it failed', async () => {
+   await write(PROMPT + ran('npm test', '1 failed', 1) + ran('git status', 'clean', 0), true);
+   await shows('the marks of what was printed before', [[true, '1'], [false, '']]);
+   await write(ran('crash', 'x', -1073741819) + ran('wait', '^C', 130));
+   await shows('the marks of what ran since', [[true, '1'], [false, ''], [true, '0xC0000005'], [false, '^C']]);
+});
+
+test('a command whose line is no longer there gets no mark, and a screen printed again starts over', async () => {
+   await write(`other${heard('C', ';cmdline_url=hidden')}\r\n${heard('D', ';1')}${PROMPT}${ran('ls', 'a', 0)}`);
+   await shows('no mark for the hidden one', [[true, '1'], [false, ''], [true, '0xC0000005'], [false, '^C'], [false, '']]);
+   await write(`\x1bc${PROMPT}${ran('npm test', 'ok', 0)}`, true);
+   await shows('only what the new screen shows', [[false, '']]);
+});

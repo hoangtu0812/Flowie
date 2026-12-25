@@ -1,20 +1,21 @@
 // The page inside the terminal's webview: xterm, and what a finger does on it (DTD-2079): hold to select and drag
-// the two ends, tap a link or file path, find words, pinch for the letter size. It imports nothing, so
-// scripts/check-terminal.mjs can open it in a browser.
+// the two ends, tap a link or file path, find words, pinch for the letter size; and how each command ended. It imports nothing, so
+// apps/desktop/test/mobile-terminal.test.mjs can open it in a window.
 // VI: Trang bên trong webview của terminal: xterm, và những gì ngón tay làm trên đó (DTD-2079): giữ để chọn rồi kéo
-// VI: hai đầu, chạm link hay đường dẫn file, tìm chữ, chụm để đổi cỡ chữ. File không import gì, để
-// VI: scripts/check-terminal.mjs mở được nó trong trình duyệt.
+// VI: hai đầu, chạm link hay đường dẫn file, tìm chữ, chụm để đổi cỡ chữ; và từng lệnh kết thúc ra sao. File không import gì, để
+// VI: apps/desktop/test/mobile-terminal.test.mjs mở được nó trong một cửa sổ.
 
-// `link` colours the dotted line under links and file paths. VI: `link` là màu đường chấm dưới link và đường dẫn file.
-export type Look = { background: string; foreground: string; fontSize: number; link: string };
+// `link` colours the dotted line under links and file paths, `done` and `failed` the mark of a command. VI: `link` là màu đường
+// VI: chấm dưới link và đường dẫn file, `done` và `failed` là màu dấu của một lệnh.
+export type Look = { background: string; foreground: string; fontSize: number; link: string; done: string; failed: string };
 
 export type Engine = { script: string; style: string; font: string; links: string };
 
-export const page = ({ script, style, font, links }: Engine, { background, foreground, fontSize, link }: Look) => `<!doctype html><html><head>
+export const page = ({ script, style, font, links }: Engine, { background, foreground, fontSize, link, done, failed }: Look) => `<!doctype html><html><head>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <style>${style}
-html,body{margin:0;height:100%;background:${background};overflow:hidden;--link:${link}}
-#t{position:absolute;inset:6px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;background:${background};overflow:hidden;--link:${link};--done:${done};--failed:${failed}}
+#t{position:absolute;inset:6px 6px 6px 12px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .layer{position:absolute;inset:0;pointer-events:none;z-index:10}
 .layer div{position:absolute;box-sizing:border-box}
 .link{border-bottom:1px dotted var(--link)}
@@ -23,11 +24,16 @@ html,body{margin:0;height:100%;background:${background};overflow:hidden;--link:$
 .end{width:32px;height:32px;margin-left:-16px;pointer-events:auto}
 .end::after{content:'';position:absolute;left:9px;top:0;width:14px;height:14px;border-radius:7px;background:var(--link)}
 .above::after{top:18px}
+.mark{pointer-events:none}
+.mark::before{content:'';position:absolute;top:50%;left:-9px;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--done)}
+.mark::after{content:attr(data-words);position:absolute;top:0;left:0;width:var(--row);text-align:right;white-space:pre;font:.86em '${font}',monospace;opacity:.7}
+.failed::before{background:var(--failed)}
+.failed::after{color:var(--failed);opacity:1}
 </style><script>${script}</script></head><body><div id="t"></div><script>
 const say = (message) => window.ReactNativeWebView.postMessage(JSON.stringify(message));
 const theme = (background, foreground) => ({ background, foreground, cursor: foreground, cursorAccent: background, selectionBackground: 'rgba(76,125,240,0.4)', selectionInactiveBackground: 'rgba(76,125,240,0.4)' });
 const term = new Terminal({ fontSize: ${fontSize}, lineHeight: 1.15, fontFamily: "'${font}', monospace", cursorBlink: true, scrollback: 5000,
-  minimumContrastRatio: 4.5, theme: theme('${background}', '${foreground}'), convertEol: false });
+  minimumContrastRatio: 4.5, allowProposedApi: true, theme: theme('${background}', '${foreground}'), convertEol: false });
 const box = document.getElementById('t');
 const layer = document.createElement('div');
 layer.className = 'layer';
@@ -41,13 +47,18 @@ function fit() {
   term.resize(Math.max(20, Math.floor(box.clientWidth / width)), Math.max(5, Math.floor(box.clientHeight / height)));
 }
 let app = false;
-window.write = (data) => term.write(data, () => {
-  if (term.modes.applicationCursorKeysMode !== app) say({ type: 'cursor', app: (app = !app) });
-});
+// \`replay\`: the screen as it was so far, printed again. VI: \`replay\`: màn hình từ trước tới giờ, được in lại.
+window.write = (data, replay) => {
+  if (replay) term.write('', () => { live = false; prompt = now = undefined; });
+  term.write(data, () => {
+    if (replay) live = true;
+    if (term.modes.applicationCursorKeysMode !== app) say({ type: 'cursor', app: (app = !app) });
+  });
+};
 window.paste = (text) => term.paste(text);
-window.look = (background, foreground, fontSize, link) => {
+window.look = (background, foreground, fontSize, link, done, failed) => {
   document.documentElement.style.background = document.body.style.background = background;
-  document.documentElement.style.setProperty('--link', link);
+  for (const [name, colour] of Object.entries({ link, done, failed })) document.body.style.setProperty('--' + name, colour);
   term.options.theme = theme(background, foreground);
   term.options.fontSize = fontSize;
   setTimeout(fit, 50);
@@ -66,6 +77,42 @@ function logical(y) {
 }
 const links = new RegExp(${JSON.stringify(links)}, 'g');
 let query = '', current = null;
+
+// ---- How each command ended, as Desktop marks it (ai-ui/commands.ts): the shell says where one starts and ends (OSC 133) and a
+// dot stands beside it, with its code and time where the line has room. The phone is narrower than the computer's terminal, so
+// a mark is drawn only where the command's own line still is. A command that ended before this screen opened has no time.
+// VI: Từng lệnh kết thúc ra sao, như Desktop đánh dấu (ai-ui/commands.ts): shell báo lệnh bắt đầu và kết thúc ở đâu (OSC 133) và
+// VI: một chấm đứng cạnh nó, kèm mã và thời gian nếu dòng còn chỗ. Điện thoại hẹp hơn terminal của máy tính, nên dấu chỉ được vẽ
+// VI: khi dòng của chính lệnh đó còn ở đấy. Lệnh kết thúc trước khi mở màn này thì không có thời gian.
+let live = false, prompt, now;
+const isStopped = (code) => code === 130 || code === -1073741510;
+const codeWords = (code) => (!code ? '' : isStopped(code) ? '^C' : code < 0 ? '0x' + (code >>> 0).toString(16).toUpperCase() : String(code));
+const lasted = (ms) => { const all = Math.round(ms / 1000); return all < 60 ? all + 's' : Math.floor(all / 60) + 'm ' + (all % 60) + 's'; };
+function nameOf(said) {
+  const [, coded, text = ''] = /;cmdline(_url)?=(.*)$/s.exec(said) || [];
+  let plain = text;
+  try { if (coded) plain = decodeURIComponent(text); } catch { /* Cut in the middle of a letter. VI: Bị cắt giữa một chữ. */ }
+  return plain.trim().split(/\\s/)[0];
+}
+function markEnd({ name, at, from, since }, code) {
+  let printed = '';
+  for (let y = at.line; at.line >= 0 && y <= from.line; y += 1) printed += term.buffer.normal.getLine(y)?.translateToString(true) ?? '';
+  if (!name || !printed.replace(/\\s/g, '').includes(name)) return;
+  const words = [codeWords(code), since && Date.now() - since >= 1000 ? lasted(Date.now() - since) : ''].filter(Boolean).join('  ');
+  term.registerDecoration({ marker: at, layer: 'top' })?.onRender((place) => {
+    place.classList.add('mark');
+    place.classList.toggle('failed', !!code && !isStopped(code));
+    place.style.setProperty('--row', term.cols * cell().width + 'px');
+    const line = term.buffer.normal.getLine(at.line)?.translateToString(true).trimEnd() ?? '';
+    place.dataset.words = line.length + words.length + 4 < term.cols ? words : '';
+  });
+}
+term.parser.registerOscHandler(133, (said) => {
+  if (said[0] === 'A') { now = undefined; prompt = term.registerMarker(0); }
+  if (said[0] === 'C' && prompt) now = { name: nameOf(said), at: prompt, from: term.registerMarker(0), since: live && Date.now() };
+  if (said[0] === 'D' && now) { markEnd(now, Number(said.split(';')[1]) || 0); now = undefined; }
+  return true;
+});
 
 // ---- What is drawn over the text. VI: Những gì vẽ đè lên chữ.
 function paint(y, index, length, name) {

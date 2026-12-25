@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie AI 0.15.0, terminal: each command has a mark, green when it worked and red with its code when it failed, as on the computer. Tap ctrl or alt twice to lock it for several keys, hold ↑ for the commands you sent, and slide up on an arrow for page up, page down, home and end. It works with Flowie Desktop 0.38.0. (DTD-2111)
+  VI: Flowie AI 0.15.0, terminal: mỗi lệnh có một dấu, xanh khi chạy xong và đỏ kèm mã khi lỗi, như trên máy tính. Chạm hai lần ctrl hoặc alt để khoá phím đó cho nhiều phím liền, giữ ↑ để xem các lệnh đã gửi, và vuốt lên trên phím mũi tên để ra page up, page down, home và end. Dùng được với Flowie Desktop 0.38.0.
 - Flowie AI 0.15.0: share up to five images from another Android app straight into a chat. Choose Flowie AI in the share menu, pick a chat, and they wait in its message box until you send. While the app is locked, they wait behind the lock. (DTD-2111)
   VI: Flowie AI 0.15.0: chia sẻ tối đa năm ảnh từ app Android khác thẳng vào một chat. Chọn Flowie AI trong menu chia sẻ, chọn chat, rồi ảnh nằm chờ trong ô nhập tới khi bạn gửi. App đang khoá thì ảnh chờ sau khoá.
 - Flowie AI 0.15.0: a long panel opens at half height, so you still see what is behind it. Drag it up to see all of it, or down to lower and then close it; a tap on its handle does the same. (DTD-2111)
