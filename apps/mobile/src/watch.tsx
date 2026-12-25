@@ -17,9 +17,10 @@ import { t } from './words';
 
 const WIDTH = 264;
 const GAP = 8;
-// The bar above and the message box below stay free. VI: Chừa thanh trên và ô nhập ở dưới.
+// The bar above and the message box below stay free, also when a draft makes the box taller.
+// VI: Chừa thanh trên và ô nhập ở dưới, kể cả khi bản nháp làm ô nhập cao hơn.
 const BAR = 60;
-const BOX = 84;
+const BOX = 124;
 
 export function WatchCard({ left, hidden }: { left: number; hidden: boolean }) {
    const { colors } = useColors();
