@@ -66,6 +66,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop 0.41.0: the address of a browser tile is shown without "http://" or "https://" until you edit it. In a very narrow tile the buttons of a changed block no longer cover its header, and the names in Processes have room. (DTD-2112)
+  VI: Flowie Desktop 0.41.0: địa chỉ trong ô trình duyệt được hiện không kèm "http://" hay "https://" tới khi bạn sửa nó. Trong ô rất hẹp, các nút của khối thay đổi không còn che dòng tiêu đề, và tên trong Processes có đủ chỗ.
 - Flowie Desktop 0.41.0: undoing the last Git action asks first. It names the commit, stage, discard or pull it will undo and says where your changes will be, and nothing you did since is lost. The button is now also in the diff tile, and Ctrl Z (⌘ Z on macOS) in the Git or diff tile opens it. (DTD-2112)
   VI: Flowie Desktop 0.41.0: hoàn tác thao tác Git gần nhất thì hỏi trước. App nêu rõ commit, stage, lần huỷ hay lần pull sẽ được hoàn tác và cho biết thay đổi của bạn sẽ nằm ở đâu; việc bạn làm sau đó không mất. Nút này nay có cả ở ô Diff, và Ctrl Z (macOS: ⌘ Z) trong ô Git hoặc ô Diff cũng mở nó.
 - The desktop tests press the bars of narrow tiles in both languages, and no longer fail now and then on a slow computer: they wait for what they press, and let go of an app that ended. (DTD-2110) (#608)

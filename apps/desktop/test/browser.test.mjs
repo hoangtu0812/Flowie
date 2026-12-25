@@ -251,6 +251,9 @@ test('the address box opens pages, the phone size narrows the page, and a server
    await address.fill('localhost:1');
    await address.press('Enter');
    await page().getByText('localhost:1 did not answer').waitFor();
+   assert.equal(await address.inputValue(), 'localhost:1/');
+   await address.focus();
+   assert.equal(await address.inputValue(), 'http://localhost:1/', 'whole while it is edited');
    await address.fill('file:///etc/passwd');
    await address.press('Enter');
    await pane.getByText('This is not a web address.').waitFor();

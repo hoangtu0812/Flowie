@@ -217,7 +217,9 @@ export const CodeRows = memo(function CodeRows({ path, lines, diff, location, vi
                   >
                      {line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ''}
                   </span>
-                  <span className="pr-6 whitespace-pre">
+                  {/* In a narrow tile the buttons of a block lie where its header is, which says no more than the numbers under it.
+                      VI: Ở ô hẹp, các nút của khối nằm đúng chỗ dòng tiêu đề, dòng này không nói gì hơn các số dòng bên dưới. */}
+                  <span className={cn('pr-6 whitespace-pre', line.kind === 'hunk' && hunk && '@max-[400px]/tile:invisible')}>
                      {drawPieces(before)}
                      {selected && <span ref={destination} className="inline-block" />}
                      {drawPieces(after)}

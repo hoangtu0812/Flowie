@@ -6,6 +6,7 @@
 // VI: chế độ hay đổi ô vẫn giữ trang, và agent dùng tiếp được khi trang nằm sau tab khác.
 import { ArrowLeft, Ban, Check, Ellipsis, ExternalLink, Globe, Lock, MessageSquareText, Monitor, Quote, RotateCw, Smartphone, SquareMousePointer, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { hostOf, localOrigin, webAddress } from '../ai/local-page';
 import type { PickedPage } from '../ai/page-notes';
 import type { Tab } from '../ai/types';
@@ -102,10 +103,14 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
                      ref={box}
                      data-address
                      aria-label={say({ vi: 'Địa chỉ trang', en: 'Page address' })}
-                     value={typed ?? url}
+                     /* The icon beside it says how it is reached, and a narrow tile has no room for that. VI: Icon bên cạnh đã nói cách kết nối, và ô hẹp không có chỗ cho phần đó. */
+                     value={typed ?? url.replace(origin ? /^http:\/\// : /^https:\/\//, '')}
                      placeholder="localhost:5173"
                      spellCheck={false}
-                     onFocus={({ currentTarget }) => currentTarget.select()}
+                     onFocus={({ currentTarget }) => {
+                        flushSync(() => setTyped(url));
+                        currentTarget.select();
+                     }}
                      onChange={(event) => setTyped(event.target.value)}
                      onBlur={() => setTyped(undefined)}
                      onKeyDown={(event) => {
