@@ -139,7 +139,7 @@ export function ReplyCard() {
                </span>
             )}
             <span className="flex-1" />
-            <Button className="h-7" onClick={one.open}>
+            <Button className="h-7 shrink-0 whitespace-nowrap" onClick={one.open}>
                {bot ? say({ vi: 'Mở bot', en: 'Open bot' }) : say({ vi: 'Mở tab', en: 'Open tab' })}
             </Button>
          </div>

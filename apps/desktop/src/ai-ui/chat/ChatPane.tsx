@@ -261,7 +261,9 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
    // Out of the front, the box is one line. VI: Ô của agent bắt đầu với ô nhập ở giữa, và ô nhập trượt xuống khi đã có thứ để đọc
    // VI: (Opening.tsx). Khi không ở phía trước, ô nhập chỉ còn một dòng.
    const opening = !!ownBar && !!chat && !chat.partial && !records?.length && !failed;
-   const folded = useOnceReleased(!!ownBar && !front && !approval);
+   // In a low tile the box is one line too while an approval waits, so both fit. VI: Trong ô thấp, ô nhập cũng chỉ còn một dòng khi đang có yêu cầu duyệt, để cả hai vừa chỗ.
+   const [low, setLow] = useState(false);
+   const folded = useOnceReleased(!!ownBar && (!front || (low && !!approval)));
    const dock = useRef<HTMLDivElement>(null);
    const middle = useRef<number>(undefined);
    useLayoutEffect(() => {
@@ -291,8 +293,10 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
       if (!box) return;
       const observer = new ResizeObserver(() => {
          if (stuck.current) box.scrollTop = box.scrollHeight;
+         setLow(box.parentElement!.clientHeight < 430);
       });
       observer.observe(box.firstElementChild!);
+      observer.observe(box.parentElement!);
       return () => observer.disconnect();
    }, []);
 
@@ -455,16 +459,19 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
             state &&
             (approval ? (
                <>
-                  <ApprovalCard
-                     key={approval.id}
-                     chatId={chatId}
-                     approval={approval}
-                     root={root}
-                     agentName={inTile ? agentWord(agent) : name}
-                  />
+                  {/* A request taller than its tile scrolls in place of reaching over the tile below. VI: Yêu cầu cao hơn ô thì cuộn, không tràn sang ô bên dưới. */}
+                  <div className="min-h-0 overflow-y-auto pt-px">
+                     <ApprovalCard
+                        key={approval.id}
+                        chatId={chatId}
+                        approval={approval}
+                        root={root}
+                        agentName={inTile ? agentWord(agent) : name}
+                     />
+                  </div>
                   {/* As in the approved mockup, a tile keeps its box below the request; what is sent waits its turn.
                       VI: Như mockup đã duyệt, ô vẫn giữ ô nhập dưới yêu cầu; thứ được gửi sẽ chờ tới lượt. */}
-                  {inTile && <Composer chatId={chatId} state={state} tab={tab} />}
+                  {inTile && <Composer chatId={chatId} state={state} tab={tab} folded={folded} />}
                </>
             ) : (
                <>
@@ -472,7 +479,7 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
                   <WaitingFor chatId={chatId} />
                   <div ref={dock} className={cn(ownBar && '@container', opening && 'is-opening')}>
                      {ownBar && <Opening agent={agent} on={opening} visible={visible} />}
-                     <Composer chatId={chatId} state={state} tab={tab} folded={folded} opening={opening} />
+                     <Composer chatId={chatId} state={state} tab={tab} folded={folded} opening={opening} front={front && visible} />
                   </div>
                </>
             ))}

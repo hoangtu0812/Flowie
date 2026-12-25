@@ -170,8 +170,8 @@ export function ActivityPage({ compact = false }: { compact?: boolean }) {
             )}
             <p className="mt-3.5 text-xs text-muted-foreground">
                {say({
-                  vi: 'Agent đang chờ bạn và việc đã xong hiện ở đây. Agent đang chạy thì xem trên thẻ worktree.',
-                  en: 'Agents waiting on you and finished work show here. Running agents show on their worktree card.',
+                  vi: 'Agent đang chờ bạn và việc đã xong hiện ở đây. Agent đang chạy thì xem cạnh tab của nó trong danh sách.',
+                  en: 'Agents waiting on you and finished work show here. Running agents show beside their tab in the list.',
                })}
             </p>
          </div>

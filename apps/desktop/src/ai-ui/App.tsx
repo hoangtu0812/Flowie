@@ -40,13 +40,16 @@ import { Sidebar } from './Sidebar';
 import {
    AGENT_NAMES,
    checkMerged,
+   closeDrawer,
    columnsAtFirst,
    findInTab,
    forgetWorktree,
+   leftCramped,
    leftFloats,
    newTab,
    refresh,
    reopenTab,
+   rightCramped,
    searchInFiles,
    selectWorktree,
    showColumn,
@@ -74,15 +77,14 @@ import { ChatFeeds } from './chat/ChatFeeds';
 
 // Under SLIM (a phone's remote desktop, a window at the side) the middle takes the whole width: the sidebar, the right
 // sidebar and a bot's column are drawers over it, one at a time. Back above it, what was open before opens again. A left
-// drawer closes once something is picked, also Developer mode's list when it is not pinned. The right sidebar closes when
-// less than MIDDLE would be left beside it (`cramped`), so it covers the middle only once asked for, and opens again when it
-// fits. Each mode keeps its own columns.
+// drawer closes once something is picked, also Developer mode's list when it is not pinned. A column closes when too little
+// would be left for the middle beside it (`tight`), so it covers the middle only once asked for, and opens again when it fits.
+// Each mode keeps its own columns.
 // VI: Dưới SLIM (remote desktop từ điện thoại, cửa sổ nép một bên) vùng giữa chiếm trọn bề rộng: sidebar, sidebar phải và cột
 // VI: của bot là ngăn kéo nổi trên nó, mỗi lúc một cái. Rộng lại thì những gì từng mở được mở lại. Ngăn kéo trái đóng khi đã
-// VI: chọn xong, kể cả danh sách của Developer mode khi không được ghim. Sidebar phải đóng khi vùng giữa bên cạnh nó sẽ còn dưới
-// VI: MIDDLE (`cramped`), nên chỉ che vùng giữa khi được yêu cầu, và mở lại khi đủ chỗ. Mỗi chế độ giữ các cột của riêng nó.
-const MIDDLE = 420;
-function useDrawers(slim: boolean, floating: boolean, cramped: boolean) {
+// VI: chọn xong, kể cả danh sách của Developer mode khi không được ghim. Một cột đóng khi vùng giữa bên cạnh nó sẽ còn quá ít chỗ
+// VI: (`tight`), nên chỉ che vùng giữa khi được yêu cầu, và mở lại khi đủ chỗ. Mỗi chế độ giữ các cột của riêng nó.
+function useDrawers(slim: boolean, floating: boolean, tight: { sidebarOpen: boolean; rightOpen: boolean }) {
    const open = useApp(useShallow(({ sidebarOpen, rightOpen, botHomeOpen }) => ({ sidebarOpen, rightOpen, botHomeOpen })));
    const picked = useApp((state) => `${state.view} ${state.activeWorktreeId} ${state.botId} ${state.botChatId}`);
    const developer = useApp((state) => state.developer);
@@ -105,22 +107,26 @@ function useDrawers(slim: boolean, floating: boolean, cramped: boolean) {
          // With nothing chosen yet the sidebar is what to look at. VI: Chưa chọn gì thì sidebar là thứ cần xem.
          return useApp.setState(({ view, activeWorktreeId }) => ({ sidebarOpen: view === 'workspace' && !activeWorktreeId && !developer, rightOpen: false, botHomeOpen: false }));
       }
-      if (floating && picked !== before.picked && open.sidebarOpen && before.open.sidebarOpen) return useApp.setState({ sidebarOpen: false });
+      if (floating && picked !== before.picked && open.sidebarOpen && before.open.sidebarOpen) return closeDrawer(developer);
       if (!slim) return;
       // The one just opened stays. VI: Cái vừa mở thì ở lại.
       const opened = (['sidebarOpen', 'rightOpen', 'botHomeOpen'] as const).find((key) => open[key] && !before.open[key]);
       if (opened) useApp.setState({ sidebarOpen: false, rightOpen: false, botHomeOpen: false, [opened]: true });
    }, [slim, floating, developer, open, picked]);
+   useRoomFor('sidebarOpen', slim, tight.sidebarOpen);
+   useRoomFor('rightOpen', slim, tight.rightOpen);
+}
+function useRoomFor(column: 'sidebarOpen' | 'rightOpen', slim: boolean, tight: boolean) {
    const fits = useRef(false);
    useLayoutEffect(() => {
-      if (!cramped) {
-         if (fits.current) useApp.setState({ rightOpen: true });
+      if (!tight) {
+         if (fits.current) useApp.setState({ [column]: true });
          fits.current = false;
-      } else if (!slim && useApp.getState().rightOpen) {
+      } else if (!slim && useApp.getState()[column]) {
          fits.current = true;
-         useApp.setState({ rightOpen: false });
+         useApp.setState({ [column]: false });
       }
-   }, [slim, cramped]);
+   }, [column, slim, tight]);
 }
 
 const SHORTCUTS: Record<Shortcut, () => void> = {
@@ -145,11 +151,10 @@ export function App() {
    const sidebarOpen = useApp((state) => state.sidebarOpen);
    const floating = useApp((state) => leftFloats(state, width));
    const rightPinned = useApp((state) => !state.developer || state.columns.right.pinned);
-   // The rail, the sidebar and the right sidebar are 44, 268 and 340 wide; Developer mode has no rail.
-   // VI: Rail, sidebar và sidebar phải rộng 44, 268 và 340; Developer mode không có rail.
-   const cramped = width - (developer ? 0 : 44) - (sidebarOpen && !floating ? 268 : 0) - 340 < MIDDLE;
-   const rightFloats = cramped || !rightPinned;
-   useDrawers(slim, floating, cramped);
+   const listTight = useApp((state) => state.columns.left.pinned && leftCramped(state, width));
+   const rightTight = useApp((state) => rightCramped(state, width));
+   const rightFloats = rightTight || !rightPinned;
+   useDrawers(slim, floating, { sidebarOpen: listTight, rightOpen: rightTight });
    const leftPanel = useApp((state) => state.leftPanel);
    const rightOpen = useApp((state) => state.rightOpen);
    const view = useApp((state) => state.view);
@@ -220,7 +225,7 @@ export function App() {
                   onClick={(event) => floating && event.target === event.currentTarget && useApp.setState({ sidebarOpen: false })}
                >
                   {developer ? (
-                     <DeskList slim={slim} />
+                     <DeskList floating={floating} />
                   ) : leftPanel === 'activity' ? (
                      <aside className="relative flex w-[300px] shrink-0 flex-col bg-shell-frame">
                         <ActivityPage compact />
@@ -360,7 +365,7 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
                </IconButton>
             ))}
             <span className="flex-1" />
-            {developer && <PinButton side="right" pinned={pinned} />}
+            {developer && <PinButton side="right" pinned={pinned} floating={floating} />}
             <IconButton
                label={say({ vi: 'Ẩn cột phải (Ctrl+L)', en: 'Hide right sidebar (Ctrl+L)' })}
                onClick={() => showColumn('right', false)}

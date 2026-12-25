@@ -161,7 +161,7 @@ function CacheTimer({ until: at }: { until: number }) {
 
 // `folded`: one line, for a tile out of the front; what is typed stays. VI: `folded`: một dòng, cho ô không ở phía trước; chữ đang gõ vẫn còn.
 // `opening`: nothing is said yet, so the folder can still change. VI: `opening`: chưa nói gì, nên còn đổi được thư mục.
-export function Composer({ chatId, state, tab, folded = false, opening = false }: { chatId: string; state: ChatState; tab: Tab; folded?: boolean; opening?: boolean }) {
+export function Composer({ chatId, state, tab, folded = false, opening = false, front = false }: { chatId: string; state: ChatState; tab: Tab; folded?: boolean; opening?: boolean; front?: boolean }) {
    const say = useSay();
    const frost = useFrost();
    const hat = useThemeEffects().seasonal?.hat;
@@ -185,6 +185,10 @@ export function Composer({ chatId, state, tab, folded = false, opening = false }
       });
       return () => void boxes.delete(chatId);
    }, [chatId]);
+   // A chat just opened in front takes the keys that nothing else has. VI: Chat vừa mở ở phía trước nhận bàn phím khi chưa thứ gì giữ nó.
+   useEffect(() => {
+      if (opening && front && (!document.activeElement || document.activeElement === document.body)) box.current?.focus({ preventScroll: true });
+   }, [opening, front]);
    const { attached, attach, setAttached } = useAttached(chatId);
    const adding = useRef<typeof attach>(undefined);
    adding.current = attach;

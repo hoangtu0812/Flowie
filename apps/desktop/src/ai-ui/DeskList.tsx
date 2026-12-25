@@ -1,10 +1,11 @@
 // Developer mode's list on the left (DTD-2109), after the approved plan: what needs the person, the bots and group chats, the
 // shared desk and each worktree with its open tabs, then the projects with the worktrees nothing is open in. Pinned it stands
 // beside the tiles; otherwise it is a drawer over them. The order is the one the person chose and never follows what the
-// agents do, so nothing moves under the pointer.
+// agents do, and what needs the person has a place of its own above it, so nothing moves under the pointer.
 // VI: Danh sách bên trái của Developer mode (DTD-2109), theo kế hoạch đã chọn: việc cần người dùng, các bot và group chat, Bàn chung
 // VI: và từng worktree với các tab đang mở, rồi các dự án với những worktree chưa mở gì. Được ghim thì đứng cạnh các ô, không thì là
-// VI: ngăn kéo nổi trên các ô. Thứ tự là do người dùng chọn và không chạy theo việc của agent, nên không gì tự dời dưới con trỏ.
+// VI: ngăn kéo nổi trên các ô. Thứ tự là do người dùng chọn và không chạy theo việc của agent, còn việc cần người dùng có chỗ riêng
+// VI: ở phía trên, nên không gì tự dời dưới con trỏ.
 import { Bell, CalendarClock, FolderPlus, GitFork, Pin, Plus, Smartphone, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { DESK, type RepoListing, type Tab, type Worktree } from '../ai/types';
@@ -18,25 +19,25 @@ import { GearMenu, useNeeds } from './Chrome';
 import { isDirty, useEdits } from './edits';
 import { glide, move } from './motion';
 import { addProject, Bots, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge, WorktreeMenu } from './Sidebar';
-import { AGENT_NAMES, closeDrawer, closeTab, openActivity, placeOf, selectWorktree, togglePin, useApp, useSay } from './store';
+import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, selectWorktree, SLIM, togglePin, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
 import { RenameBox, TabIcon, useTabTitle } from './Tile';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
 
 const NO_TABS: Tab[] = [];
-const ROW = 'relative isolate flex h-[30px] w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px]';
+const ROW = 'relative flex h-[30px] w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px]';
 
-export function PinButton({ side, pinned }: { side: 'left' | 'right'; pinned: boolean }) {
+export function PinButton({ side, pinned, floating }: { side: 'left' | 'right'; pinned: boolean; floating: boolean }) {
    const say = useSay();
    return (
-      <IconButton label={pinned ? say({ vi: 'Bỏ ghim, chỉ hiện khi mở', en: 'Unpin, show only when opened' }) : say({ vi: 'Ghim cạnh các ô', en: 'Pin beside the tiles' })} active={pinned} onClick={() => togglePin(side)}>
+      <IconButton label={pinned && floating ? say({ vi: 'Đã ghim, nhưng đang nổi vì các ô cần chỗ. Bấm để bỏ ghim', en: 'Pinned, but floating while the tiles need the room. Press to unpin' }) : pinned ? say({ vi: 'Bỏ ghim, chỉ hiện khi mở', en: 'Unpin, show only when opened' }) : say({ vi: 'Ghim cạnh các ô', en: 'Pin beside the tiles' })} active={pinned} onClick={() => togglePin(side)}>
          <Pin className={cn('spring transition-transform duration-400', !pinned && 'rotate-45')} />
       </IconButton>
    );
 }
 
-export function DeskList({ slim }: { slim: boolean }) {
+export function DeskList({ floating }: { floating: boolean }) {
    const say = useSay();
    const view = useApp((state) => state.view);
    const place = useApp(placeOf);
@@ -51,8 +52,26 @@ export function DeskList({ slim }: { slim: boolean }) {
    const isOpen = ({ id }: Worktree) => id === place || !!open[id]?.length;
    const box = useRef<HTMLElement>(null);
    const list = useRef<HTMLDivElement>(null);
+   const [pointed, setPointed] = useState(false);
+   const usageInBar = useApp((state) => state.usageInBar);
    const pill = useRef(new Map<string, { x: number; y: number }>());
-   useEffect(() => void (!pinned && move(box.current, [{ transform: 'translateX(-40px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 420)), []);
+   useEffect(() => void (floating && move(box.current, [{ transform: 'translateX(-40px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 420)), []);
+   // Over the tiles it takes the keys, on the row in front, and gives them back when it goes; Escape closes it.
+   // VI: Khi nổi trên các ô, nó nhận bàn phím, ở dòng đang ở trước, và trả lại khi đóng; Escape thì đóng nó.
+   useLayoutEffect(() => {
+      if (!floating) return;
+      const aside = box.current!;
+      const before = document.activeElement as HTMLElement | null;
+      if (!aside.contains(before)) (aside.querySelector<HTMLElement>('[data-row-on] button') ?? aside.querySelector<HTMLElement>('[aria-current], button'))?.focus({ preventScroll: true });
+      const escape = ({ key, target }: KeyboardEvent) => {
+         if (key === 'Escape' && !(target instanceof HTMLInputElement) && (target === document.body || aside.contains(target as Node))) closeDrawer();
+      };
+      addEventListener('keydown', escape);
+      return () => {
+         removeEventListener('keydown', escape);
+         if (aside.contains(document.activeElement)) before?.focus({ preventScroll: true });
+      };
+   }, [floating]);
    // Only the mark behind the row in front slides; the rows stay where they are. VI: Chỉ dấu nền của dòng đang ở trước trượt đi; các dòng đứng yên.
    useLayoutEffect(() => {
       list.current!.querySelector('[data-row-on]')?.scrollIntoView({ block: 'nearest' });
@@ -65,10 +84,10 @@ export function DeskList({ slim }: { slim: boolean }) {
       </span>
    );
    return (
-      <aside ref={box} data-desk-list aria-label={say({ vi: 'Danh sách', en: 'List' })} className="flex w-[268px] shrink-0 flex-col bg-shell-frame">
-         <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scrollbar-width:thin]">
-            <NeedsYou />
-            {botsOn && <div className="-mx-2"><Bots /></div>}
+      <aside ref={box} data-desk-list aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerEnter={() => setPointed(true)} onPointerLeave={() => setPointed(false)} className="flex w-[268px] shrink-0 flex-col bg-shell-frame">
+         <NeedsYou still={pointed} />
+         <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
+            {botsOn && <div className="-ml-2 [&>[data-bots]]:pr-0"><Bots /></div>}
             <Desk id={DESK} name={say({ vi: 'Bàn chung', en: 'Shared desk' })} />
             {listings.flatMap(({ repo, worktrees }) =>
                family(inOrder(worktrees, { ...listing, hideMain: false }))
@@ -89,13 +108,13 @@ export function DeskList({ slim }: { slim: boolean }) {
                </button>
             )}
          </div>
-         {slim && <div className="shrink-0 px-3 pb-1 text-xs text-muted-foreground"><UsageBar room={1} /></div>}
+         {!usageInBar && <div className="shrink-0 px-3 pb-1 text-xs text-muted-foreground"><UsageBar room={1} /></div>}
          <div className="flex h-10 shrink-0 items-center gap-1 px-2.5 pb-2">
             {page('Activity', <Bell />, 'activity', needs)}
             {page('Automations', <CalendarClock />, 'automations')}
             {page('Mobile', <Smartphone />, 'mobile')}
             <span className="flex-1" />
-            {!slim && <PinButton side="left" pinned={pinned} />}
+            {innerWidth >= SLIM && <PinButton side="left" pinned={pinned} floating={floating} />}
             <GearMenu className="right-0 bottom-9" />
          </div>
       </aside>
@@ -117,13 +136,23 @@ const nameOf = (one: Worktree, project: string) => one.displayName && one.displa
 
 const Heading = ({ children }: { children: ReactNode }) => <div className="mt-3 flex h-7 items-center px-2.5 text-xs text-muted-foreground">{children}</div>;
 
-// What waits on the person, the same as Activity's "To do". VI: Những gì đang chờ người dùng, giống "To do" của Activity.
-function NeedsYou() {
+// What waits on the person, the same as Activity's "To do". It opens and closes smoothly, and with the pointer over the list
+// (`still`) it stays as it is until the pointer leaves: a row must not slide away under a click.
+// VI: Những gì đang chờ người dùng, giống "To do" của Activity. Nó mở và thu êm, và khi con trỏ đang ở trên danh sách (`still`) thì
+// VI: giữ nguyên cho tới khi con trỏ rời đi: không để một dòng trượt mất dưới cú bấm.
+function NeedsYou({ still }: { still: boolean }) {
    const say = useSay();
    const { todo, botTodo } = useTodos();
    const bots = useBots((state) => state.bots);
    const tabs = useApp((state) => state.tabsByWorktree);
-   if (!todo.length && !botTodo.length) return null;
+   const inner = useRef<HTMLDivElement>(null);
+   const [height, setHeight] = useState<number>();
+   useLayoutEffect(() => {
+      const observer = new ResizeObserver(() => setHeight(inner.current!.offsetHeight));
+      observer.observe(inner.current!);
+      return () => observer.disconnect();
+   }, []);
+   const shown = useRef<ReactNode>(null);
    const row = (key: string, icon: ReactNode, name: string, chip: string, act: () => void, more?: string) => (
       <button
          key={key}
@@ -134,15 +163,16 @@ function NeedsYou() {
             act();
             closeDrawer();
          }}
-         className={cn(ROW, 'list-row mb-0.5 bg-agent-question/9 hover:bg-agent-question/15')}
+         className={cn(ROW, 'mb-0.5 bg-agent-question/9 hover:bg-agent-question/15')}
       >
          {icon}
          <span className="min-w-0 flex-1 truncate">{name}</span>
-         <span className="shrink-0 text-xs text-agent-question">{chip}</span>
+         {/* Darker than the mark's own colour: small text needs more contrast on this tint. VI: Đậm hơn màu của dấu: chữ nhỏ trên nền này cần tương phản cao hơn. */}
+         <span className="shrink-0 text-xs text-[color-mix(in_oklab,var(--agent-question)_80%,var(--foreground))]">{chip}</span>
       </button>
    );
-   return (
-      <section aria-label={say({ vi: 'Cần bạn', en: 'Needs you' })}>
+   if (!still) shown.current = (!!todo.length || !!botTodo.length) && (
+      <section aria-label={say({ vi: 'Cần bạn', en: 'Needs you' })} className="px-2">
          <Heading>{say({ vi: 'Cần bạn', en: 'Needs you' })}</Heading>
          {todo.map((status) =>
             row(
@@ -159,6 +189,11 @@ function NeedsYou() {
             return row(key, <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" />, detail, offer ? say({ vi: 'bot mới', en: 'new bot' }) : say({ vi: 'hỏi bạn', en: 'asks you' }), open, bot.name);
          })}
       </section>
+   );
+   return (
+      <div className="shrink-0 overflow-hidden transition-[height] duration-400 ease-in-out motion-reduce:transition-none" style={{ height }}>
+         <div ref={inner} className="max-h-[38vh] overflow-y-auto [scrollbar-width:thin]">{shown.current}</div>
+      </div>
    );
 }
 
@@ -210,28 +245,40 @@ function TabRow({ tab, on }: { tab: Tab; on: boolean }) {
    const state = useStates()(tab);
    const unsaved = useEdits((edits) => isDirty(edits[tab.id]));
    const [naming, setNaming] = useState(false);
+   const line = useRef<HTMLDivElement>(null);
+   const rename = () => {
+      keepDrawer();
+      setNaming(true);
+   };
    const working = status?.state === 'working';
    useTicking(working);
    const now = Date.now();
    const time = !status ? '' : working ? took(now - status.stateStartedAt) : shortTimeAgo(status.stateStartedAt);
    const name = command || title;
    return (
-      <div data-tab-row={tab.id} data-row-on={on || undefined} data-state={state} className={cn('list-row group/row', ROW, on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
+      <div ref={line} data-tab-row={tab.id} data-row-on={on || undefined} data-state={state} className={cn('list-row group/row isolate', ROW, on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
          {on && <span aria-hidden data-flip="row" className="absolute inset-0 -z-10 rounded-lg bg-foreground/9" />}
          <TabIcon tab={tab} />
          {naming ? (
-            <RenameBox tab={tab} onDone={() => setNaming(false)} />
+            <RenameBox
+               tab={tab}
+               onDone={() => {
+                  setNaming(false);
+                  requestAnimationFrame(() => document.activeElement === document.body && line.current?.querySelector('button')?.focus());
+               }}
+            />
          ) : (
             <button
                type="button"
                aria-current={on || undefined}
                title={say({ vi: `${name}\nBấm đúp hoặc F2 để đổi tên`, en: `${name}\nDouble-click or F2 to rename` })}
-               onClick={() => {
+               onClick={(event) => {
+                  // A press with the mouse may be the first of the two that rename it. VI: Cú bấm chuột có thể là cú đầu trong hai cú để đổi tên.
+                  closeDrawer(event.detail > 0);
                   goTo(tab.worktreeId, tab);
-                  closeDrawer();
                }}
-               onDoubleClick={() => setNaming(true)}
-               onKeyDown={(event) => event.key === 'F2' && setNaming(true)}
+               onDoubleClick={rename}
+               onKeyDown={(event) => event.key === 'F2' && rename()}
                className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring"
             >
                <span className="max-w-full shrink-0 truncate">{name}</span>
