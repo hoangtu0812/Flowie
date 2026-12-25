@@ -80,7 +80,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    const holder = useRef<HTMLDivElement>(null);
    const terminal = useRef<Terminal | null>(null);
    const [paste, setPaste] = useState<string>();
-   const fit = useRef<FitAddon | null>(null);
+   const fit = useRef<(() => void) | null>(null);
    // The command the arrows went to last. VI: Lệnh mà phím mũi tên vừa tới.
    const reached = useRef<Command | undefined>(undefined);
    const dark = useApp((state) => state.dark);
@@ -149,7 +149,20 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       screen.element!.addEventListener('mousemove', roam);
       screen.element!.addEventListener('mousedown', () => point());
       terminal.current = screen;
-      fit.current = fitting;
+      // xterm keeps its old height while it believes itself out of sight, and a line printed right after a new size then threw the
+      // screen back to its first line. So the size waits until xterm knows it is in sight: its own observer, made in open(), is told first.
+      // VI: xterm giữ chiều cao cũ khi còn tưởng mình bị khuất, và một dòng in ra ngay sau khi đổi cỡ sẽ hất màn hình về dòng đầu tiên. Nên
+      // VI: việc đổi cỡ chờ tới khi xterm biết nó đang hiện: observer riêng của nó, tạo trong open(), được báo trước.
+      let inSight = true;
+      const size = () => {
+         if (inSight && holder.current?.offsetParent) fitting.fit();
+      };
+      const sight = new IntersectionObserver((seen) => {
+         inSight = seen.at(-1)!.isIntersecting;
+         size();
+      });
+      sight.observe(area);
+      fit.current = size;
 
       const paneKey = `${tab.id}:main`;
       let ptyId: string | undefined;
@@ -189,12 +202,11 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             api.pty.resize(id, screen.cols, screen.rows);
          }, showProblem);
 
-      const observer = new ResizeObserver(() => {
-         if (holder.current?.offsetParent) fitting.fit();
-      });
+      const observer = new ResizeObserver(size);
       observer.observe(holder.current!);
       return () => {
          observer.disconnect();
+         sight.disconnect();
          stopTrail();
          commands.stop();
          terminalCommands.delete(tab.id);
@@ -207,7 +219,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    useEffect(() => {
       if (!visible) return;
       requestAnimationFrame(() => {
-         fit.current?.fit();
+         fit.current?.();
          if (front) terminal.current?.focus();
       });
    }, [visible, front]);
@@ -215,7 +227,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    useEffect(() => {
       if (!terminal.current || !holder.current) return;
       looks(terminal.current, holder.current);
-      fit.current?.fit();
+      fit.current?.();
    }, [dark, theme, developer]);
 
    return (

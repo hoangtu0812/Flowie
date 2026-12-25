@@ -63,6 +63,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.38.0: a terminal that is printing no longer jumps to the start of its history when it comes back into view at another size. (DTD-2080) (#599)
+  VI: Flowie Desktop 0.38.0: terminal đang in chữ không còn nhảy về đầu lịch sử khi hiện trở lại với kích thước khác.
 - Flowie Desktop 0.38.0, Developer mode: a terminal no longer takes the clicks meant for the tile below it. (DTD-2080) (#599)
   VI: Flowie Desktop 0.38.0, Developer mode: terminal không còn nhận mất cú bấm dành cho ô nằm bên dưới nó.
 - Flowie Desktop 0.37.5: on Windows, Vietnamese letters in what comes from Azure DevOps, such as pull request titles, are no longer dropped. (DTD-2074) (#598)

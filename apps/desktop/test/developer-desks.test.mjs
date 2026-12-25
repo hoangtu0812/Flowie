@@ -27,6 +27,8 @@ const type = async (line) => {
    await pane.keyboard.press('Enter');
 };
 const script = (name) => `node "${join(work.folder, name).replaceAll('\\', '/')}"`;
+// The newest number in sight. VI: Số mới nhất đang thấy.
+const counted = async () => Math.max(0, ...[...(await screen()).matchAll(/count (\d+)/g)].map(([, number]) => Number(number)));
 const clipboard = () => work.app.evaluate(({ clipboard }) => clipboard.readText());
 const shot = async (name) => {
    if (!process.env.FLOWIE_SHOTS) return;
@@ -51,7 +53,7 @@ before(async () => {
    pane = work.pane;
    pane.setDefaultTimeout(15_000);
    await writeFile(join(work.folder, 'fails.mjs'), "console.log('one line that is quite long, '.repeat(9) + 'the end');\nconsole.log('xin chào');\nprocess.exit(3);\n");
-   await writeFile(join(work.folder, 'counts.mjs'), "let count = 0;\nsetInterval(() => console.log('count ' + ++count), 300);\n");
+   await writeFile(join(work.folder, 'counts.mjs'), "let count = 0;\nsetInterval(() => console.log('count ' + ++count), 5);\n");
    await writeFile(join(work.folder, 'state.mjs'), "process.stdout.write('\\x1b]7501;state=' + process.argv[2] + '\\x07');\n");
    const second = join(work.folder, 'second');
    await mkdir(second);
@@ -101,7 +103,8 @@ test('the arrows go from command to command, and the palette copies the last one
 
 test('a tile put on the shelf keeps running, says what it runs, and comes back as it was', async () => {
    await type(script('counts.mjs'));
-   await until('it counts', async () => /count 2/.test(await screen()));
+   await until('it counts', async () => (await counted()) > 0);
+   const before = await counted();
    await tile('terminal').hover();
    await tile('terminal').getByRole('button', { name: /Put on the shelf/ }).click();
    await until('two tiles', async () => (await kinds()) === 'git,processes');
@@ -111,7 +114,10 @@ test('a tile put on the shelf keeps running, says what it runs, and comes back a
    await pane.waitForTimeout(1000);
    await shelf().getByRole('button', { name: /counts\.mjs/ }).click();
    await until('the terminal again', async () => (await kinds()) === 'git,processes,terminal');
-   await until('it went on', async () => /count ([6-9]|\d\d)/.test(await screen()));
+   // Busy as it comes back, it still shows its newest line, not its first. VI: Đang bận lúc trở lại, nó vẫn hiện dòng mới nhất chứ không phải dòng đầu.
+   await until('it went on', async () => (await counted()) > before);
+   const back = await counted();
+   await until('it goes on', async () => (await counted()) > back);
    assert.equal(await shelf().count(), 0);
    await pane.keyboard.press('Control+C');
    await until('it stopped', async () => (await tile('terminal').locator('.command-mark').count()) >= 1 && !/count \d+$/.test(await screen()));
