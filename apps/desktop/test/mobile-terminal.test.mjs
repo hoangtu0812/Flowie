@@ -22,7 +22,7 @@ before(async () => {
    folder = await mkdtemp(join(tmpdir(), 'flowie-phone-page-'));
    const [script, style] = await Promise.all([readFile(join(xterm, 'lib', 'xterm.js'), 'utf8'), readFile(join(xterm, 'css', 'xterm.css'), 'utf8')]);
    const look = { background: '#ffffff', foreground: '#111111', fontSize: 12, link: '#2a5be0', done: '#2fa673', failed: '#c4262e' };
-   await writeFile(join(folder, 'page.html'), page({ script, style, font: 'monospace', links: 'https?://\\S+' }, look).replace('<head>', '<head><script>window.ReactNativeWebView = { postMessage: (said) => said.includes("ready") && (window.colsAtReady = term.cols) }</script>'));
+   await writeFile(join(folder, 'page.html'), page({ script, style, font: 'monospace', links: 'https?://\\S+' }, look).replace('<head>', '<head><script>window.ReactNativeWebView = { postMessage: (said) => { (window.said ??= []).push(JSON.parse(said)); if (said.includes("ready")) window.colsAtReady = term.cols; } }</script>'));
    await writeFile(
       join(folder, 'main.cjs'),
       `const { app, BrowserWindow } = require('electron');
@@ -62,6 +62,84 @@ test('a command whose line is no longer there gets no mark, and a screen printed
    await shows('the mark of a command that stands below its prompt', [[true, '3']]);
    const [mark, line] = await screen.evaluate(() => ['.mark', '.xterm-rows > div:nth-child(2)'].map((one) => Math.round(document.querySelector(one).getBoundingClientRect().top)));
    assert.equal(mark, line, 'it stands on the line of the command');
+});
+
+// One finger down, along the points and up again, 8 ms apart. VI: Một ngón đặt xuống, đi qua các điểm rồi nhấc lên, cách nhau 8 ms.
+const drag = (points, hold = 0) => screen.evaluate(async ([all, wait]) => {
+   const target = document.querySelector('.xterm-screen');
+   const send = (type, [clientX, clientY]) => {
+      const touch = new Touch({ identifier: 1, target, clientX, clientY });
+      return !target.dispatchEvent(new TouchEvent(type, { touches: type === 'touchend' ? [] : [touch], changedTouches: [touch], bubbles: true, cancelable: true }));
+   };
+   send('touchstart', all[0]);
+   let taken = false;
+   for (const point of all.slice(1)) { await new Promise((done) => setTimeout(done, 8)); taken = send('touchmove', point) || taken; }
+   await new Promise((done) => setTimeout(done, wait));
+   send('touchend', all.at(-1));
+   return taken;
+}, [points, hold]);
+const path = (dx, dy, steps = 10) => Array.from({ length: steps + 1 }, (_, at) => [200 + (dx * at) / steps, 200 + (dy * at) / steps]);
+const at = () => screen.evaluate(() => [term.buffer.active.viewportY, term.buffer.active.baseY]);
+const inputs = () => screen.evaluate(() => window.said.splice(0).filter(({ type }) => type === 'input').map(({ data }) => data).join(''));
+
+test('a finger scrolls the output, thrown it goes on, sideways it does not', async () => {
+   await write('\x1bc' + Array.from({ length: 400 }, (_, index) => `line ${index}`).join('\r\n'), true);
+   await until('the end', async () => (await at())[0] > 300);
+   const [, end] = await at();
+   assert.equal(await drag(path(60, 6)), false, 'sideways is left to the app');
+   assert.equal((await at())[0], end);
+   assert.equal(await drag(path(0, 140), 100), true);
+   const [slow] = await at();
+   const lines = await screen.evaluate(() => Math.round(140 / cell().height));
+   assert.ok(Math.abs(end - slow - lines) <= 1, `it moves with the finger: ${end - slow} of ${lines} lines`);
+   await new Promise((done) => setTimeout(done, 150));
+   assert.equal((await at())[0], slow, 'a finger that stopped throws nothing');
+   await drag(path(0, 140));
+   const [left] = await at();
+   await until('it goes on by itself', async () => (await at())[0] < left - 3);
+   await screen.evaluate(() => term.scrollToTop());
+   await drag(path(0, -140), 100);
+   assert.ok((await at())[0] > 0, 'and back down');
+   assert.equal(await inputs(), '', 'nothing is typed by it');
+   // The keyboard opens over a terminal that is scrolled up. VI: Bàn phím mở lên khi terminal đang cuộn lên trên.
+   const rows = await screen.evaluate(() => term.rows);
+   for (const less of [10, 0]) {
+      await screen.evaluate((to) => { window.goTo(100); term.resize(term.cols, to); }, rows - less);
+      await new Promise((done) => setTimeout(done, 100));
+      const [from] = await at();
+      await drag(path(0, 140), 100);
+      assert.ok(Math.abs(from - (await at())[0] - lines) <= 1, 'it still moves with the finger');
+      await screen.evaluate(() => window.goTo());
+      const [view, base] = await at();
+      assert.equal(view, base, 'and goes back to the end');
+   }
+});
+
+test('a full-screen program gets arrows or the wheel it asked for', async () => {
+   await write('\x1b[?1049h');
+   await inputs();
+   await drag(path(0, 60), 100);
+   assert.match(await inputs(), /^(\x1b\[A){2,}$/);
+   await write('\x1b[?1000h\x1b[?1006h');
+   await drag(path(0, -60), 100);
+   assert.match(await inputs(), /^(\x1b\[<65;\d+;\d+M){2,}$/);
+   await write('\x1b[?1000l\x1b[?1006l\x1b[?1049l');
+});
+
+test('a screen full of one wrapped line is drawn and not read for ever', { timeout: 20_000 }, async () => {
+   const [cols, rows] = await screen.evaluate(() => [term.cols, term.rows]);
+   await write('\x1b[?1049h\x1b[H' + 'x'.repeat(cols * (rows + 3)));
+   await until('the page answers', async () => (await screen.evaluate(() => logical(0).text.length / term.cols)) === rows);
+   await write('\x1b[?1049l');
+});
+
+test('the words beside a command take the colour of the theme', async () => {
+   await write(`\x1bc${PROMPT}${ran('npm test', 'no', 0)}`, true);
+   const colour = () => screen.evaluate(() => getComputedStyle(document.querySelector('.mark'), '::after').color);
+   await screen.waitForSelector('.mark', { state: 'attached' });
+   assert.equal(await colour(), 'rgb(17, 17, 17)');
+   await screen.evaluate(() => window.look('#000000', '#eeeeee', 12, '#fff', '#0f0', '#f00'));
+   assert.equal(await colour(), 'rgb(238, 238, 238)');
 });
 
 // As PowerShell sends them from a terminal of 100 columns and 20 rows, recorded and shortened.

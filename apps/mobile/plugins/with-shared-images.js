@@ -28,14 +28,16 @@ const CODE = `
     if (intent.data?.toString()?.startsWith("flowie://share") == true) return Intent(intent).setData(null)
     val isShare = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
     if (!isShare || again || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return intent
+    // Another app may pack a class this one does not have, and then reading any of the extras throws.
+    // VI: App khác có thể gửi kèm một lớp mà app này không có, khi đó đọc bất kỳ phần nào của extras cũng gây lỗi.
     @Suppress("DEPRECATION")
-    val stream = intent.extras?.get(Intent.EXTRA_STREAM)
+    val stream = try { intent.extras?.get(Intent.EXTRA_STREAM) } catch (_: RuntimeException) { null }
     val link = Uri.parse("flowie://share").buildUpon().appendQueryParameter("at", System.nanoTime().toString())
     (stream as? List<*> ?: listOf(stream)).filterIsInstance<Uri>()
       .filter { it.scheme == "content" && !it.authority.orEmpty().substringAfterLast('@').startsWith(packageName) }
-      .take(5)
+      .take(6) // One more than a message takes, so the app can say that some were left out. VI: Hơn số ảnh một tin nhận một ảnh, để app nói được là đã bỏ bớt.
       .forEach { link.appendQueryParameter("uri", it.toString()) }
-    return Intent(intent).setAction(Intent.ACTION_VIEW).setData(link.build())
+    return Intent(intent).setAction(Intent.ACTION_VIEW).setData(link.build()).replaceExtras(Bundle())
   }
 `;
 
