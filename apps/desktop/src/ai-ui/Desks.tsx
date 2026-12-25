@@ -31,7 +31,7 @@ const useAgentStates = () => {
    return (tab: Tab) => agentState(statuses[`${tab.id}:main`], results, tab.id);
 };
 // A plain terminal's is that of its command. VI: Của terminal thường là trạng thái của lệnh trong đó.
-const useStates = () => {
+export const useStates = () => {
    const ofAgent = useAgentStates();
    const shells = useShells();
    return (tab: Tab) => ofAgent(tab) ?? (tab.launchAgent ? undefined : shells[tab.id]?.state);
@@ -98,6 +98,15 @@ export function Overview() {
 }
 
 const close = () => useApp.setState({ overview: false });
+// To a desk, and to one of its tabs: a tile already in sight comes to the front as it is, any other tab is brought out.
+// VI: Tới một bàn, và tới một tab của bàn đó: ô đang thấy thì lên trước đúng như nó đang là, tab khác thì được đưa ra.
+export function goTo(place: string, tab?: Tab) {
+   selectWorktree(place);
+   if (!tab) return;
+   const tiles = useApp.getState().tiles[place];
+   if (tiles && leaves(tiles.root).includes(tab.id)) focusTile(place, tab.id);
+   else activateTab(place, tab.groupId, tab.id);
+}
 function Opened() {
    const say = useSay();
    const here = useApp(placeOf);
@@ -156,10 +165,7 @@ function Desk({ id, name, about, here, index }: { id: string; name: string; abou
    const rects = tiles ? [...placed(tiles.root, room.box).tiles] : [];
    const go = (tab?: Tab) => {
       close();
-      selectWorktree(id);
-      if (!tab) return;
-      if (tiles && leaves(tiles.root).includes(tab.id)) focusTile(id, tab.id);
-      else activateTab(id, tab.groupId, tab.id);
+      goTo(id, tab);
    };
    return (
       <section data-desk={id} data-here={here || undefined} className="launch-card min-w-0" style={{ animationDelay: `${index * 45}ms` }}>

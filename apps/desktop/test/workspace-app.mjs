@@ -16,6 +16,14 @@ import { until } from './wait.mjs';
 
 export const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 
+// Goes to Developer mode or to Workspace, by the shortcut both have. VI: Sang Developer mode hoặc Workspace, bằng phím tắt có ở cả hai.
+export async function setMode(pane, name) {
+   const developer = name === 'Developer';
+   if ((await pane.locator('[data-dev-bar]').count()) === Number(developer)) return;
+   await pane.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Shift+D`);
+   await pane.locator('[data-dev-bar]').waitFor({ state: developer ? 'attached' : 'detached' });
+}
+
 export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {}, seed }) {
    const folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-tools-')));
    const repository = join(folder, 'checkout');

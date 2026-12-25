@@ -139,7 +139,7 @@ function follow(state: State, before: State) {
 export function listenToTiles() {
    useApp.subscribe(follow);
    useApp.subscribe((state, before) => {
-      if (state.developer !== before.developer || state.tiles !== before.tiles) saveDeveloper(useApp.getState());
+      if (state.developer !== before.developer || state.tiles !== before.tiles || state.columns !== before.columns) saveDeveloper(useApp.getState());
    });
 }
 

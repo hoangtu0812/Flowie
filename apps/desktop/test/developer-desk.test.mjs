@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { APP, openWorkspaceApp, setMode } from './workspace-app.mjs';
 import { until } from './wait.mjs';
 
 const KEY = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -17,7 +17,7 @@ const tiles = () => pane.locator('[data-tile]:visible');
 const tile = (kind) => pane.locator(`[data-tile][data-tab-kind="${kind}"]:visible`);
 const front = () => pane.locator('[data-tile][data-front]:visible');
 const count = (number) => until(`${number} tiles`, async () => (await tiles().count()) === number);
-const mode = (name) => pane.locator('[data-mode]').getByRole('button', { name, exact: true }).click();
+const mode = (name) => setMode(pane, name);
 const choose = (id) => front().locator(`[data-block="${id}"]`).click();
 const settled = () => pane.evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect.getTiming().iterations === 1).map((one) => one.finished.catch(() => {}))).then(() => {}));
 // A tile's own buttons come out under the pointer. VI: Nút của ô hiện ra khi trỏ vào.

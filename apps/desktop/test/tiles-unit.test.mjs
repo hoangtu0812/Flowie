@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const built = buildSync({ entryPoints: [fileURLToPath(new URL('../src/ai-ui/tiles.ts', import.meta.url))], bundle: true, format: 'cjs', write: false }).outputFiles[0].text;
 const module = { exports: {} };
 new Function('module', 'exports', 'require', built)(module, module.exports, createRequire(import.meta.url));
-const { beside, dropAt, grid, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, show, splitLeaf, without, withRatio } = module.exports;
+const { across, beside, dropAt, grid, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, show, splitLeaf, without, withRatio } = module.exports;
 
 const box = { left: 0, top: 0, width: 1208, height: 808 };
 const isDocument = (id) => id.startsWith('doc');
@@ -29,6 +29,10 @@ test('a grid fills the box and no tile lies over another', () => {
       const widths = all.map(({ width }) => width);
       if (count < 4) assert.ok(Math.max(...widths) - Math.min(...widths) <= 6, `even: ${widths}`);
    }
+});
+
+test('the widest row says how much room the tiles need', () => {
+   assert.deepEqual([1, 2, 3, 4, 6].map((count) => across(grid(Array.from({ length: count }, (_one, index) => `t${index}`)))), [1, 2, 3, 2, 3]);
 });
 
 test('a tab already shown is only given the focus', () => {

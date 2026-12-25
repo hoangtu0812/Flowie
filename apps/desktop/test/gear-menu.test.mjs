@@ -151,7 +151,7 @@ test('Settings opens the Settings page and Keyboard Shortcuts a dialog', async (
    await pane.locator('[data-breadcrumb]').getByText('General', { exact: true }).waitFor();
    await pick('Keyboard Shortcuts');
    const dialog = pane.getByRole('dialog');
-   await dialog.getByText('Toggle the sidebar', { exact: true }).waitFor();
+   await dialog.getByText('Toggle the list on the left', { exact: true }).waitFor();
    await pane.keyboard.press('Escape');
    await dialog.waitFor({ state: 'detached' });
 });

@@ -37,6 +37,9 @@ const evidence = process.env.FLOWIE_TEST_EVIDENCE ?? join(root, 'test-evidence')
 process.env.FLOWIE_TEST_EVIDENCE = evidence;
 // Every app the tests start opens at 1280×800 (src/main.ts). VI: Mọi app do test mở đều ở cỡ 1280×800 (src/main.ts).
 process.env.FLOWIE_WINDOW_SIZE = 'test';
+// Most tests are of the Workspace frame, so the apps open in it; those of the usual one, Developer mode, clear this.
+// VI: Phần lớn test là của khung Workspace nên app mở ở đó; test của khung thường dùng, Developer mode, thì bỏ biến này.
+process.env.FLOWIE_LAYOUT ??= 'workspace';
 const CONCURRENCY = Number(process.env.FLOWIE_TEST_CONCURRENCY ?? 3);
 const [part, parts] = (process.env.FLOWIE_TEST_PART || '1/1').split('/').map(Number);
 if (!(part >= 1 && part <= parts)) throw new Error(`FLOWIE_TEST_PART is not like 1/2: ${process.env.FLOWIE_TEST_PART}`);

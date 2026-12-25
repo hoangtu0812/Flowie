@@ -7,7 +7,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { APP, openWorkspaceApp, setMode } from './workspace-app.mjs';
 import { until } from './wait.mjs';
 
 let work, pane, bin;
@@ -15,7 +15,7 @@ const tiles = () => pane.locator('[data-tile]:visible');
 const front = () => pane.locator('[data-tile][data-front]:visible');
 const chats = () => pane.locator('[data-tile][data-tab-kind="agent-session"]:visible');
 const count = (number) => until(`${number} tiles`, async () => (await tiles().count()) === number);
-const mode = (name) => pane.locator('[data-mode]').getByRole('button', { name, exact: true }).click();
+const mode = (name) => setMode(pane, name);
 const settled = () => pane.evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect.getTiming().iterations === 1).map((one) => one.finished.catch(() => {}))).then(() => {}));
 const middleOf = async (one) => {
    const { y, height } = await one.boundingBox();
