@@ -235,7 +235,7 @@ test('the person points at elements, writes notes, sees what goes to the chat, a
    const mine = chat.locator('[data-sent-notes]');
    await mine.getByText('Move this to the right').first().waitFor();
    assert.equal(await waiting.count(), 0);
-   assert.equal(await chat.locator('[data-sent-attachments] img').count(), 1);
+   await until('the picture in the chat', async () => (await chat.locator('[data-sent-attachments] img').count()) === 1);
    await until('the marks gone and the page clickable again', async () => (await guest('document.elementFromPoint(40, 40).localName')) !== 'div');
    await pane.locator('[data-tab-kind="browser"]').click();
 });
