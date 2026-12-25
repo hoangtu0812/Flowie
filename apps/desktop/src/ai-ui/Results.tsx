@@ -68,8 +68,9 @@ export function Results({ tab, screen, commands }: { tab: Tab; screen: Terminal;
                {above > 0 && <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-full bg-background/55" style={{ height: above * cell }} />}
                <div className="border-l-2 border-foreground/12 pl-3" style={{ lineHeight: `${line}px` }}>
                   <div className="flex items-center gap-2.5 whitespace-nowrap" style={{ height: line }}>
-                     {read.sums.map(([words, tone], index) => <span key={index} className={cn('min-w-0 truncate', tone ? TONES[tone] : 'font-medium', index < 2 && 'font-medium')}>{say(words)}</span>)}
-                     <span className="flex-1" />
+                     <span className="min-w-0 flex-1 truncate" title={read.sums.map(([words]) => say(words)).join(' · ')}>
+                        {read.sums.map(([words, tone], index) => <span key={index} className={cn('mr-2.5', tone ? TONES[tone] : 'font-medium', index < 2 && 'font-medium')}>{say(words)}</span>)}
+                     </span>
                      <IconButton label={say({ vi: 'Chép chữ gốc', en: 'Copy the raw text' })} className="size-[18px] shrink-0 [&_svg]:size-3.5" onClick={() => void navigator.clipboard.writeText(commands.output(command)).then(() => setCopied(command), showProblem)}>
                         {copied === command ? <Check /> : <Copy />}
                      </IconButton>
