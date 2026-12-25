@@ -8,7 +8,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { openWorkspaceApp } from './workspace-app.mjs';
-import { until } from './wait.mjs';
+import { daemonInfo, until } from './wait.mjs';
 
 const WINDOWS = process.platform === 'win32';
 let work, pane;
@@ -117,4 +117,60 @@ test('at a desk that has tiles they stay, and "Stay here" ends the notice', asyn
    await notice().getByRole('button', { name: 'Stay here' }).click();
    assert.equal(await notice().count(), 0);
    assert.equal(await desk(), 'Checkout');
+});
+
+// What a program that was cut off leaves on. xterm marks its screen while reports of the mouse are wanted.
+// VI: Thứ mà chương trình bị cắt ngang để lại. xterm đánh dấu màn hình khi có yêu cầu báo chuột.
+const LEFT_ON = "printf '\\033[?1003h\\033[?1006h'";
+const wanted = () => tile('terminal').locator('.enable-mouse-events').count();
+const roam = async () => {
+   const { x, y, width, height } = await tile('terminal').boundingBox();
+   for (const part of [0.3, 0.5, 0.7]) await pane.mouse.move(x + width * part, y + height * part, { steps: 4 });
+};
+
+test('mouse reports a dead program left on are not typed into the shell', { skip: WINDOWS && 'the Windows console keeps them from the shell' }, async () => {
+   await type('clear');
+   await type(LEFT_ON);
+   await until('the reports on', async () => (await wanted()) === 1);
+   await roam();
+   await until('the reports off', async () => (await wanted()) === 0);
+   await roam();
+   await type('echo "clean: $kept"');
+   await until('the shell', async () => /clean: the same shell/.test(await screen()));
+   assert.doesNotMatch(await screen(), /\d+;\d+;\d+M/);
+});
+
+test('a terminal that comes back after its shell ended starts without them', async () => {
+   // Written into what is kept, since the Windows console passes no such request on. VI: Ghi thẳng vào bản lưu, vì console của Windows không chuyển yêu cầu này đi.
+   await type('echo kept-$kept');
+   await until('the screen', async () => /kept-the same shell/.test(await screen()));
+   const folder = join(work.profile, 'terminal-history');
+   const saved = async () => (await Promise.all((await readdir(folder).catch(() => [])).map((name) => readFile(join(folder, name), 'utf8')))).join('');
+   await until('the screen saved', async () => /kept-the same shell/.test(await saved()));
+   const { pid } = await daemonInfo(work.profile);
+   await work.reopen(async () => {
+      process.kill(pid, 'SIGKILL');
+      await until('the daemon gone', () => {
+         try {
+            return !process.kill(pid, 0);
+         } catch {
+            return true;
+         }
+      });
+      for (const name of await readdir(folder)) {
+         const kept = JSON.parse(await readFile(join(folder, name), 'utf8'));
+         await writeFile(join(folder, name), JSON.stringify({ ...kept, replay: `${kept.replay}\x1b[?1003h\x1b[?1006h` }));
+      }
+   });
+   pane = work.pane;
+   await tile('terminal').waitFor();
+   // On Windows what came back is up in the scrollback. VI: Trên Windows phần khôi phục nằm phía trên, trong vùng cuộn.
+   const { x, y } = await tile('terminal').boundingBox();
+   await pane.mouse.move(x + 100, y + 100);
+   await until('the terminal back', async () => {
+      if (/Restored from/.test(await screen())) return true;
+      await pane.mouse.wheel(0, -100);
+      return false;
+   });
+   assert.equal(await wanted(), 0);
 });

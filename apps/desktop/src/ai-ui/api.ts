@@ -36,6 +36,7 @@ import type {
    CommitDetails,
    FoundLines,
    SavedFile,
+   PipelineRun,
    PullRequestView,
    CheckFailure,
    ReviewNote,
@@ -299,6 +300,7 @@ export const api = {
       commit: (id: string, message: string) => call<void>('git:commit', id, message),
       push: (id: string) => call<void>('git:push', id),
       pullRequest: (id: string) => call<PullRequestView>('git:pr', id),
+      pipelines: (id: string) => call<PipelineRun[]>('git:pipelines', id),
       checkFailure: (id: string, name: string) => call<CheckFailure>('git:check-failure', id, name),
       reviewNotes: (id: string) => call<ReviewNote[]>('git:review-notes', id),
       createPullRequest: (id: string, options: { title: string; body: string; draft: boolean }) =>

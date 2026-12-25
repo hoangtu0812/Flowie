@@ -3,7 +3,7 @@
 import { SantaHat } from '@flowie/themes/seasonal';
 import clsx from 'clsx';
 import { CircleCheck, CircleHelp } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { AgentId, AgentState } from '../ai/types';
 import { AGENT_MARKS } from './agent-marks';
 import { useApp } from './store';
@@ -120,6 +120,8 @@ export function StatusGlyph({ state }: { state?: AgentState | 'inactive' }) {
 // elsewhere, so the opener's own click can close it again, and Escape gives the focus back to the opener's button.
 // VI: Popover đóng khi bấm chỗ khác hoặc Escape. `anchor` là thứ mở nó: bấm vào đó không tính là bấm chỗ khác, để
 // VI: chính cú bấm của nút mở đóng lại được, và Escape trả focus về nút của nó.
+// Between a popover and the edge of the window. VI: Khoảng cách giữa popover và mép cửa sổ.
+const GAP = 8;
 export function Popover({
    open,
    onClose,
@@ -162,6 +164,21 @@ export function Popover({
          removeEventListener('keydown', escape, true);
       };
    }, [open, onClose, anchor]);
+   // Kept inside the window: one that opens upwards from a box in the middle of the screen gets the room above it and scrolls,
+   // or opens downwards when there is more room below. Measured by layout, since it is still growing in (`pop-in`).
+   // VI: Luôn nằm trong cửa sổ: popover mở lên từ một ô ở giữa màn hình thì cao vừa khoảng trống phía trên và cuộn được, hoặc mở
+   // VI: xuống khi bên dưới rộng hơn. Đo theo bố cục vì nó còn đang phóng ra (`pop-in`).
+   useLayoutEffect(() => {
+      const one = box.current;
+      const from = one?.offsetParent?.getBoundingClientRect();
+      if (!open || !one || !from || one.offsetTop >= 0) return;
+      const end = from.top + one.offsetTop + one.offsetHeight;
+      if (end - one.offsetHeight >= GAP) return;
+      const below = innerHeight - from.bottom - 2 * GAP;
+      const down = end - GAP < 240 && below > end - GAP;
+      if (down) Object.assign(one.style, { bottom: 'auto', top: `calc(100% + ${GAP}px)` });
+      Object.assign(one.style, { maxHeight: `${down ? below : end - GAP}px`, overflowY: 'auto' });
+   });
    if (!open) return null;
    return (
       <div

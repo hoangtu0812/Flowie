@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop 0.37.4: the Checks tab of a project on Azure DevOps lists the newest pipeline runs of its repository, on every branch, even when your branch has no pull request. Press a run to open its page. It uses the Azure CLI you are signed in to. (DTD-2073) (#597)
+  VI: Flowie Desktop 0.37.4: tab Checks của dự án trên Azure DevOps liệt kê các lượt chạy pipeline mới nhất của repository, ở mọi nhánh, kể cả khi nhánh của bạn chưa có pull request. Bấm một lượt để mở trang của nó. App dùng Azure CLI bạn đã đăng nhập.
 - Flowie Desktop 0.37.3, Developer mode: when a terminal goes to the folder of another project, its tile now says so and has a button that takes the terminal to that project's desk. What runs in it keeps running, and if nothing is open at that desk yet, Git, Checks, Processes and the browser open there in the same places. A git folder that is no project yet is added first. Nothing moves by itself. On Windows this works in terminals opened after the update, and PowerShell no longer prints its banner; moving a terminal needs Flowie's background sessions to have restarted after the update. (DTD-2070) (#596)
   VI: Flowie Desktop 0.37.3, Developer mode: khi terminal sang thư mục của dự án khác, ô của nó nay báo điều đó và có nút đưa terminal sang bàn của dự án ấy. Thứ đang chạy trong terminal vẫn chạy tiếp, và nếu bàn kia chưa mở gì thì Git, Checks, Processes và trình duyệt mở ở đó đúng vị trí cũ. Thư mục git chưa là dự án thì được thêm trước. Không có gì tự chuyển. Trên Windows, tính năng này có ở terminal mở sau khi cập nhật, và PowerShell không còn in dòng giới thiệu; muốn chuyển terminal thì các phiên chạy nền của Flowie phải khởi động lại sau khi cập nhật.
 - Flowie Desktop 0.37.3, Developer mode: the folder under a new agent's message box is now a button. Before your first message, press it to move the agent to your home folder, another project or worktree, or any folder on your computer, which becomes a project; what you typed, the model and the permission mode go along. After the first message the folder stays. (DTD-2069) (#595)
@@ -38,6 +40,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop 0.37.4: the Git tab is easier to read in a narrow tile. The graph is only as wide as the commits in view need, a branch and its copy on the remote share one label with a globe, and merges are small dots. (DTD-2073) (#597)
+  VI: Flowie Desktop 0.37.4: tab Git dễ đọc hơn trong ô hẹp. Sơ đồ chỉ rộng vừa đủ cho các commit đang thấy, nhánh và bản của nó trên remote dùng chung một nhãn có quả địa cầu, và commit merge là chấm nhỏ.
 - Flowie Desktop 0.37.1 is a much smaller download: the installer no longer carries a second copy of Claude Code, which Flowie never used, nor its own source code and tests. Chats keep using the Claude Code installed on your computer. (DTD-2068) (#594)
   VI: Flowie Desktop 0.37.1 tải nhẹ hơn nhiều: bộ cài không còn kèm thêm một bản Claude Code mà Flowie không dùng, cũng như mã nguồn và test của chính nó. Chat vẫn dùng Claude Code đã cài trên máy bạn.
 - Releasing Flowie Desktop takes less time: tests run beside the packaging, on two machines per system, and publishing uses the installers already checked when the files are the same. (DTD-2068) (#594)
@@ -49,6 +53,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.37.4: the model menu of a new agent stays inside the window, so Claude's models are in view. Typing "/" offers commands before your first message, "/model" and "/effort" open the model menu, and "/model sonnet" picks that model. (DTD-2071) (#597)
+  VI: Flowie Desktop 0.37.4: menu model của agent mới luôn nằm trong cửa sổ, nên thấy được các model của Claude. Gõ "/" có gợi ý lệnh ngay trước tin nhắn đầu tiên, "/model" và "/effort" mở menu model, còn "/model sonnet" chọn luôn model đó.
+- Flowie Desktop 0.37.4: a terminal no longer fills with text such as "35;47;14M" when you move the mouse after a full-screen program was cut off. Restart running sessions once after the update for this to apply. (DTD-2072) (#597)
+  VI: Flowie Desktop 0.37.4: terminal không còn tự hiện chuỗi như "35;47;14M" khi bạn rê chuột sau khi một chương trình toàn màn hình bị dừng ngang. Sau khi cập nhật, cần khởi động lại các phiên đang chạy một lần để có hiệu lực.
 - On Windows, the minimise, maximise and close buttons of Flowie Desktop match the app's title bar in every theme, in light and dark and in Developer mode, instead of showing as a block of the system's colour (DTD-2051) (#585)
   VI: Trên Windows, các nút thu nhỏ, phóng to và đóng của Flowie Desktop khớp với thanh tiêu đề của app ở mọi theme, cả sáng, tối và Developer mode, không còn là một khối màu của hệ thống (DTD-2051)
 - Flowie Desktop: closing a group chat conversation no longer makes its messages unreachable. A history button next to "+" lists the closed conversations; a click opens one again with its posts and the bots' sessions, and each can be deleted for good after a confirmation, with the mouse or the keyboard. The room's line in the sidebar keeps showing its latest post. Conversations closed before this update are listed too. Needs Flowie's background sessions to have restarted after the update (DTD-2047) (#586)

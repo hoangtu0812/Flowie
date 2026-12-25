@@ -47,7 +47,33 @@ test('Azure DevOps: push, create the pull request without a shell, and read its 
    assert.equal(view.pr.state, 'draft');
    assert.equal(view.pr.url, 'https://dev.azure.com/bsr/web/_git/web/pullrequest/42');
    assert.deepEqual(view.pr.checks, [
-      { name: 'Build', state: 'success', rerun: undefined },
-      { name: 'Minimum reviewers', state: 'pending', rerun: undefined },
+      { name: 'Build', state: 'success', rerun: undefined, url: 'https://dev.azure.com/bsr/web/_build/results?buildId=9' },
+      { name: 'Minimum reviewers', state: 'pending', rerun: undefined, url: undefined },
    ]);
+});
+
+test('Azure Pipelines: the runs of this repository only, whichever branch they are for', async () => {
+   const work = join(home, 'work');
+   const run = (id, repository, more) => ({
+      id, buildNumber: `20261225.${id}`, definition: { name: 'CI' }, repository: { name: repository }, sourceBranch: 'refs/heads/feat/a', status: 'completed', result: 'succeeded',
+      queueTime: '2026-12-25T01:00:00.204856+00:00', url: `https://dev.azure.com/bsr/p1/_apis/build/Builds/${id}`, ...more,
+   });
+   const runs = [
+      run(1, 'My Web', { status: 'inProgress', result: null }),
+      run(2, 'other'),
+      run(3, 'My Web', { sourceBranch: 'refs/pull/300/merge', result: 'partiallySucceeded' }),
+      run(4, 'My Web', { result: 'canceled' }),
+      run(5, 'My Web'),
+   ];
+   await writeFile(process.env.FAKE_AZ_STATE, JSON.stringify({ created: [], runs }));
+   const { pipelineRuns } = require('../dist/ai/hosting.js');
+   git(work, 'remote', 'set-url', 'origin', 'https://me@dev.azure.com/bsr/web/_git/My%20Web');
+   const found = await pipelineRuns(work);
+   assert.deepEqual(found.map(({ id, state, branch, pr }) => [id, state, branch, pr]), [
+      [1, 'pending', 'feat/a', undefined],
+      [3, 'failure', 'refs/pull/300/merge', '300'],
+      [4, 'skipped', 'feat/a', undefined],
+      [5, 'success', 'feat/a', undefined],
+   ]);
+   assert.equal(found[0].url, 'https://dev.azure.com/bsr/p1/_build/results?buildId=1');
 });

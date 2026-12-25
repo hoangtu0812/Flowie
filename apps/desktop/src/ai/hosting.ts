@@ -32,7 +32,7 @@ export type PullRequest = {
    checks: Check[];
 };
 import type { PullEventKind } from './schedule';
-import type { CheckFailure, PullRequestView, ReviewNote } from './types';
+import type { CheckFailure, PipelineRun, PullRequestView, ReviewNote } from './types';
 
 // Which service the worktree's origin lives on; tests may say it. VI: Origin của worktree nằm trên dịch vụ nào; test có thể chỉ định.
 export async function hostingOf(root: string): Promise<Hosting> {
@@ -199,6 +199,7 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
                name: policy.configuration?.type?.displayName ?? 'Policy',
                state: azureState(policy.status),
                rerun: policy.evaluationId,
+               url: policy.context?.buildId && pr.repository?.webUrl ? `${pr.repository.webUrl.replace(/\/_git\/.*$/, '')}/_build/results?buildId=${policy.context.buildId}` : undefined,
             })),
             base: pr.targetRefName?.replace(/^refs\/heads\//, ''),
             head: pr.lastMergeSourceCommit?.commitId,
@@ -378,6 +379,40 @@ export async function checkFailure(root: string, branch: string, name: string): 
       ),
       log: plainLog(lines.join('\n')),
    };
+}
+
+// The newest pipeline runs of the repository on Azure DevOps, whichever branch they are for: a branch may have none of its own.
+// A project's runs come from all its repositories, and `az` cannot ask for one of them, so they are picked by name here.
+// VI: Các lượt chạy pipeline mới nhất của repository trên Azure DevOps, của mọi nhánh: một nhánh có thể không có lượt nào.
+// VI: Lượt chạy của project đến từ mọi repository của nó, và `az` không hỏi riêng một repository được, nên lọc theo tên ở đây.
+export async function pipelineRuns(root: string): Promise<PipelineRun[]> {
+   if ((await hostingOf(root)) !== 'azure') return [];
+   const repository = decodeURIComponent((await git(root, 'remote', 'get-url', 'origin').catch(() => '')).trim().replace(/\/$/, '').split('/').at(-1) ?? '').toLowerCase();
+   const runs = JSON.parse(await call('az', root, ['pipelines', 'runs', 'list', '--top', '50', '--query-order', 'QueueTimeDesc', '--output', 'json'])) as {
+      id: number;
+      buildNumber: string;
+      definition: { name: string };
+      repository?: { name?: string };
+      sourceBranch: string;
+      status: string;
+      result?: string | null;
+      queueTime: string;
+      url: string;
+   }[];
+   return runs
+      .filter((run) => !repository || run.repository?.name?.toLowerCase() === repository)
+      .slice(0, 15)
+      .map((run) => ({
+         id: run.id,
+         name: run.definition.name,
+         number: run.buildNumber,
+         branch: run.sourceBranch.replace(/^refs\/(?:heads|tags)\//, ''),
+         pr: /^refs\/pull\/(\d+)\//.exec(run.sourceBranch)?.[1],
+         // Partly succeeded means a step failed; a cancelled run did not finish. VI: Thành công một phần nghĩa là có bước lỗi; lượt bị hủy là chưa chạy xong.
+         state: run.status !== 'completed' ? 'pending' : run.result === 'succeeded' ? 'success' : run.result === 'canceled' ? 'skipped' : 'failure',
+         at: Date.parse(run.queueTime),
+         url: run.url.replace(/\/_apis\/build\/Builds\//i, '/_build/results?buildId='),
+      }));
 }
 
 const THREADS = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){

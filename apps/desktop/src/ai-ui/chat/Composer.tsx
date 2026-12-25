@@ -264,6 +264,15 @@ export function Composer({ chatId, state, tab, folded = false, opening = false }
    const send = () => {
       const message = text.trim();
       if (!message && !attached.length && !notes.length) return;
+      // In its terminal Claude Code answers these with a picker; here the picker is the model menu, and nothing is sent.
+      // VI: Trong terminal, Claude Code trả lời các lệnh này bằng bảng chọn; ở đây bảng chọn là menu model, và không gửi gì.
+      const asked = /^\/(?:model|effort)$|^\/model (\S+)$/.exec(message);
+      const named = asked?.[1] && models.find(({ value }) => value === asked[1]);
+      if (asked && (!asked[1] || named) && !attached.length && !notes.length) {
+         write('');
+         setCaret(0);
+         return named ? configure({ model: named.value }) : setMenu('model');
+      }
       const files = [...attached.map(({ file }) => file), ...notes.flatMap(({ file }) => file ?? [])];
       if (files.length > MOST_NOTES) return showFailure({ vi: `Tối đa ${MOST_NOTES} file mỗi tin nhắn, tính cả ảnh của ghi chú.`, en: `At most ${MOST_NOTES} files a message, the pictures of notes included.` });
       write('');
@@ -640,18 +649,13 @@ export function Composer({ chatId, state, tab, folded = false, opening = false }
                <Popover
                   open={menu === 'model'}
                   onClose={() => setMenu(null)}
-                  className={cn('bottom-8 max-h-[calc(100vh-6rem)] w-72 overflow-y-auto', inTile && !own ? 'left-0' : 'right-0')}
+                  className={cn('bottom-8 w-72 overflow-y-auto', inTile && !own ? 'left-0' : 'right-0')}
                >
-                  {/* The menu opens upwards from the composer, and three agents' full lists are taller than a short
-                      window, so it is capped below the window's height and scrolls; otherwise its top, Claude's
-                      models, went off screen. VI: Menu mở lên trên từ ô soạn, và danh sách đầy đủ của ba agent cao hơn
-                      một cửa sổ thấp, nên menu bị giới hạn thấp hơn chiều cao cửa sổ và cuộn được; nếu không thì phần
-                      trên cùng, các model của Claude, tràn ra ngoài màn hình. */}
                   {/* Picking another agent's model moves the chat to that agent, as in Orca's
                       harness switch. VI: Chọn model của agent khác thì chuyển chat sang agent đó, như
                       harness switch của Orca. */}
                   {sections.map(({ agent, models: list }) => (
-                     <div key={agent} className="max-h-72 overflow-auto">
+                     <div key={agent}>
                         <MenuLabel>{AGENT_NAMES[agent]}</MenuLabel>
                         {list.map(({ value, label, description }) => (
                            <MenuItem
@@ -675,8 +679,8 @@ export function Composer({ chatId, state, tab, folded = false, opening = false }
                      </div>
                   ))}
                   {efforts.length > 0 && (
-                     <>
-                        <div className="my-1 border-t border-border" />
+                     // In sight however long the lists are. VI: Luôn thấy dù danh sách dài tới đâu.
+                     <div className="sticky -bottom-1 -mx-1 -mb-1 rounded-b-xl border-t border-border bg-background px-1 pt-1">
                         <MenuLabel>Effort</MenuLabel>
                         <div className="flex flex-wrap gap-1 px-2 pt-0.5 pb-2">
                            {efforts.map((value) => (
@@ -695,7 +699,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false }
                               </button>
                            ))}
                         </div>
-                     </>
+                     </div>
                   )}
                </Popover>
             </div>

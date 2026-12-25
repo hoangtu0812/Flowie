@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:f
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { CLAUDE_MODELS, ClaudeEngine, listClaudeModels } from './chat-claude';
+import { CLAUDE_MODELS, claudeCommands, ClaudeEngine, listClaudeModels } from './chat-claude';
 import { AntigravityEngine, listAntigravityModels } from './chat-antigravity';
 import { CodexEngine, listCodexModels } from './chat-codex';
 import { modeFor } from './agent-settings';
@@ -163,6 +163,9 @@ export interface Engine {
    readonly pid?: number;
 }
 
+// The commands known before the chat's own session tells them. VI: Các lệnh đã biết trước khi phiên riêng của chat cho biết.
+const commandsOf = (agent: ChatAgent) => (agent === 'claude' ? claudeCommands : []);
+
 type Chat = {
    state: ChatState;
    records: ChatRecord[];
@@ -299,7 +302,7 @@ export class Chats {
                models: known.get(runs) ?? JUST_DEFAULT,
                others: [],
                canFork: false,
-               commands: [],
+               commands: commandsOf(runs),
                queued: [],
                spent: saved.spent,
             },
@@ -384,6 +387,7 @@ export class Chats {
                if (models.length < 2) return false;
                for (const one of this.all.values()) {
                   if (one.state.agent === agent && isPlaceholder(agent, one.state.models)) one.state.models = models;
+                  if (one.state.agent === agent && !one.state.commands.length) one.state.commands = commandsOf(agent);
                }
                known.set(agent, models);
                for (const one of this.all.values()) this.publish(one);
@@ -723,7 +727,7 @@ export class Chats {
       state.background = undefined;
       state.models = known.get(to) ?? JUST_DEFAULT;
       state.runs = undefined;
-      state.commands = [];
+      state.commands = commandsOf(to);
       chat.session.id = undefined;
       chat.session.started = false;
       chat.session.forgets = undefined;
@@ -886,6 +890,7 @@ export class Chats {
             state.agent = target;
             state.switchTo = undefined;
             state.models = known.get(target) ?? JUST_DEFAULT;
+            state.commands = commandsOf(target);
             state.runs = undefined;
             chat.session.id = undefined;
             chat.session.started = false;
