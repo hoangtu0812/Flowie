@@ -21,7 +21,7 @@ const GAP = 8;
 const BAR = 60;
 const BOX = 84;
 
-export function WatchCard({ left }: { left: number }) {
+export function WatchCard({ left, hidden }: { left: number; hidden: boolean }) {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
    const pinned = useStore((state) => state.pinned);
@@ -35,7 +35,7 @@ export function WatchCard({ left }: { left: number }) {
       () => (pinned && view ? drawerSections(hostId, view, lastWords(earlier)).flatMap(({ rows }) => rows).find((one) => isRowOf(one, pinned, view)) : undefined),
       [pinned, view, earlier]
    );
-   const seen = !!row && (over || !('hostId' in root) || root.hostId !== hostId || !isRowOf(row, root, view));
+   const seen = !!row && !hidden && (over || !('hostId' in root) || root.hostId !== hostId || !isRowOf(row, root, view));
    useSteps(hostId, seen && groupOf(row.state) === 'working');
 
    const [area, setArea] = useState({ width: 0, height: 0 });

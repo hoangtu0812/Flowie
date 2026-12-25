@@ -232,7 +232,7 @@ function Shell() {
                <Pressable accessible={open} accessibilityRole="button" accessibilityLabel={t('Close the menu')} onPress={closeDrawer} style={{ flex: 1 }} />
             </Animated.View>
          </Animated.View>
-         {!open && <WatchCard left={left} />}
+         <WatchCard left={left} hidden={open} />
       </>
    );
 }
