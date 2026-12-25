@@ -7,6 +7,7 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { Alert, Linking } from 'react-native';
+import type { DrawerRow } from './places';
 import type { PhoneAttachment } from './protocol';
 import { call, changeDraft, getState, type DraftImage, toast } from './store';
 import { t } from './words';
@@ -27,7 +28,7 @@ async function shrink(uri: string) {
    const image = await context.renderAsync();
    try {
       const { base64 } = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.75, base64: true });
-      if (!base64) throw new Error(t('This image could not be read.'));
+      if (!base64) throw new Error();
       return base64;
    } finally {
       image.release();
@@ -43,7 +44,7 @@ function answered<T>(asked: Promise<T>) {
    });
 }
 
-const changeImage = (hostId: string, chatId: string, id: string, change: Partial<DraftImage>) =>
+export const changeImage = (hostId: string, chatId: string, id: string, change: Partial<DraftImage>) =>
    changeDraft(hostId, chatId, ({ images }) => ({ images: images.map((one) => (one.id === id ? { ...one, ...change } : one)) }));
 
 // One image at a time, so five photos never fill the memory together. VI: Mỗi lúc một ảnh, để năm ảnh không cùng chiếm bộ nhớ.
@@ -53,8 +54,13 @@ export function upload(hostId: string, chatId: string, { id, uri, name }: DraftI
    line = line.then(async () => {
       // Removed while it waited its turn. VI: Đã bị bỏ trong lúc chờ tới lượt.
       if (!getState().drafts[`${hostId}:${chatId}`]?.images.some((one) => one.id === id)) return;
+      let base64: string;
       try {
-         const base64 = await shrink(uri);
+         base64 = await shrink(uri);
+      } catch {
+         return changeImage(hostId, chatId, id, { state: 'failed', unreadable: true });
+      }
+      try {
          const attempt = `${id}-${Date.now()}`;
          let kept: PhoneAttachment | null = null;
          for (let at = 0; at < base64.length; at += PART) {
@@ -106,15 +112,37 @@ export async function addImages(hostId: string, chatId: string, from: 'library' 
       return toast(`${from === 'camera' ? t('Could not take a photo') : t('Could not open the photo library')}: ${(cause as Error).message}`);
    }
    // An old Android picker ignores the limit. VI: Bộ chọn ảnh của Android cũ bỏ qua giới hạn.
-   const picked = (result.assets ?? []).slice(0, room).map(({ uri, fileName }, index): DraftImage => ({
+   for (const image of waiting(hostId, chatId, (result.assets ?? []).slice(0, room))) upload(hostId, chatId, image);
+}
+
+// Puts images in a chat's message box, on their way to the computer. VI: Đặt ảnh vào ô nhập của một chat, đang trên đường tới máy tính.
+function waiting(hostId: string, chatId: string, given: { uri: string; fileName?: string | null }[]) {
+   const added = given.map(({ uri, fileName }, index): DraftImage => ({
       id: `${Date.now()}-${index}`,
       uri,
       name: `${(fileName ?? 'photo').replace(/\.\w+$/, '')}.jpg`,
       state: 'sending',
    }));
-   changeDraft(hostId, chatId, ({ images }) => ({ images: [...images, ...picked] }));
-   for (const image of picked) upload(hostId, chatId, image);
+   changeDraft(hostId, chatId, ({ images }) => ({ images: [...images, ...added] }));
+   return added;
 }
+
+// Images shared from another app. The computer takes images only for a chat that is open there, and this one may not be yet;
+// when it cannot be opened, each image says why. VI: Ảnh chia sẻ từ app khác. Máy tính chỉ nhận ảnh cho chat đang mở ở đó, mà
+// VI: chat này có thể chưa mở; không mở được thì từng ảnh ghi lý do.
+export async function addShared(hostId: string, { route, chatId, agent, bot }: DrawerRow, uris: string[]) {
+   const worktreeId = bot ? 'bot::' + bot.folder : route.name === 'session' ? route.worktreeId : undefined;
+   if (!chatId || !worktreeId) return;
+   const added = waiting(hostId, chatId, uris.map((uri) => ({ uri })));
+   await call(hostId, 'chat.open', chatId, worktreeId, agent ?? bot?.agent ?? 'claude').catch(() => {});
+   for (const image of added) upload(hostId, chatId, image);
+}
+
+// The images of an earlier message, for the box or to be sent again: the computer has them already. One without a small copy here
+// has no picture yet. VI: Ảnh của một tin cũ, để đưa vào ô nhập hoặc gửi lại: máy tính đã có chúng. Ảnh chưa có bản thu nhỏ ở đây
+// VI: thì chưa có hình.
+export const keptImages = (hostId: string, chatId: string, attachments: PhoneAttachment[] = []) =>
+   attachments.map(({ ref, name }, index): DraftImage => ({ id: `${Date.now()}-${index}`, uri: heldThumbnail(hostId, chatId, ref!) ?? '', name, state: 'ready', ref }));
 
 // Images the connection dropped go again once it is back. VI: Ảnh hỏng do rớt mạng được gửi lại khi có kết nối.
 export function retryLost(hostId: string, chatId: string) {

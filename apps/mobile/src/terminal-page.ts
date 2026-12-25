@@ -1,20 +1,21 @@
-// The page inside the terminal's webview: xterm, and what a finger does on it (DTD-2079): hold to select and drag
-// the two ends, tap a link or file path, find words, pinch for the letter size. It imports nothing, so
-// scripts/check-terminal.mjs can open it in a browser.
-// VI: Trang bên trong webview của terminal: xterm, và những gì ngón tay làm trên đó (DTD-2079): giữ để chọn rồi kéo
-// VI: hai đầu, chạm link hay đường dẫn file, tìm chữ, chụm để đổi cỡ chữ. File không import gì, để
-// VI: scripts/check-terminal.mjs mở được nó trong trình duyệt.
+// The page inside the terminal's webview: xterm, and what a finger does on it (DTD-2079): scroll, hold to select and drag
+// the two ends, tap a link or file path, find words, pinch for the letter size; and how each command ended. It imports nothing, so
+// apps/desktop/test/mobile-terminal.test.mjs can open it in a window.
+// VI: Trang bên trong webview của terminal: xterm, và những gì ngón tay làm trên đó (DTD-2079): cuộn, giữ để chọn rồi kéo
+// VI: hai đầu, chạm link hay đường dẫn file, tìm chữ, chụm để đổi cỡ chữ; và từng lệnh kết thúc ra sao. File không import gì, để
+// VI: apps/desktop/test/mobile-terminal.test.mjs mở được nó trong một cửa sổ.
 
-// `link` colours the dotted line under links and file paths. VI: `link` là màu đường chấm dưới link và đường dẫn file.
-export type Look = { background: string; foreground: string; fontSize: number; link: string };
+// `link` colours the dotted line under links and file paths, `done` and `failed` the mark of a command. VI: `link` là màu đường
+// VI: chấm dưới link và đường dẫn file, `done` và `failed` là màu dấu của một lệnh.
+export type Look = { background: string; foreground: string; fontSize: number; link: string; done: string; failed: string };
 
 export type Engine = { script: string; style: string; font: string; links: string };
 
-export const page = ({ script, style, font, links }: Engine, { background, foreground, fontSize, link }: Look) => `<!doctype html><html><head>
+export const page = ({ script, style, font, links }: Engine, { background, foreground, fontSize, link, done, failed }: Look) => `<!doctype html><html><head>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <style>${style}
-html,body{margin:0;height:100%;background:${background};overflow:hidden;--link:${link}}
-#t{position:absolute;inset:6px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;background:${background};color:${foreground};overflow:hidden;--link:${link};--done:${done};--failed:${failed}}
+#t{position:absolute;inset:6px 6px 6px 12px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .layer{position:absolute;inset:0;pointer-events:none;z-index:10}
 .layer div{position:absolute;box-sizing:border-box}
 .link{border-bottom:1px dotted var(--link)}
@@ -23,14 +24,30 @@ html,body{margin:0;height:100%;background:${background};overflow:hidden;--link:$
 .end{width:32px;height:32px;margin-left:-16px;pointer-events:auto}
 .end::after{content:'';position:absolute;left:9px;top:0;width:14px;height:14px;border-radius:7px;background:var(--link)}
 .above::after{top:18px}
+.mark{pointer-events:none}
+.mark::before{content:'';position:absolute;top:50%;left:-9px;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--done)}
+.mark::after{content:attr(data-words);position:absolute;top:0;left:0;width:var(--row);text-align:right;white-space:pre;font:.86em '${font}',monospace;opacity:.7}
+.failed::before{background:var(--failed)}
+.failed::after{color:var(--failed);opacity:1}
 </style><script>${script}</script></head><body><div id="t"></div><script>
 const say = (message) => window.ReactNativeWebView.postMessage(JSON.stringify(message));
 const theme = (background, foreground) => ({ background, foreground, cursor: foreground, cursorAccent: background, selectionBackground: 'rgba(76,125,240,0.4)', selectionInactiveBackground: 'rgba(76,125,240,0.4)' });
 const term = new Terminal({ fontSize: ${fontSize}, lineHeight: 1.15, fontFamily: "'${font}', monospace", cursorBlink: true, scrollback: 5000,
-  minimumContrastRatio: 4.5, theme: theme('${background}', '${foreground}'), convertEol: false });
+  minimumContrastRatio: 4.5, allowProposedApi: true, theme: theme('${background}', '${foreground}'), convertEol: false });
 const box = document.getElementById('t');
 const layer = document.createElement('div');
 layer.className = 'layer';
+// The two handles of a selection are moved, never made anew: a finger's events go on to the element it came down on, and are lost
+// once that is taken off the page.
+// VI: Hai tay cầm của vùng chọn chỉ được dời đi, không tạo lại: sự kiện của một ngón tay luôn tới phần tử nó đã chạm xuống, và mất
+// VI: hẳn khi phần tử đó bị gỡ khỏi trang.
+const handles = ['start', 'end'].map((end) => {
+  const handle = layer.appendChild(document.createElement('div'));
+  handle.className = 'end';
+  handle.dataset.end = end;
+  handle.hidden = true;
+  return handle;
+});
 const cell = () => {
   const size = term._core && term._core._renderService && term._core._renderService.dimensions.css.cell;
   return size && size.width ? size : { width: 6.6, height: 13 };
@@ -41,31 +58,94 @@ function fit() {
   term.resize(Math.max(20, Math.floor(box.clientWidth / width)), Math.max(5, Math.floor(box.clientHeight / height)));
 }
 let app = false;
-window.write = (data) => term.write(data, () => {
-  if (term.modes.applicationCursorKeysMode !== app) say({ type: 'cursor', app: (app = !app) });
-});
+// \`replay\`: the screen as it was so far, printed again. VI: \`replay\`: màn hình từ trước tới giờ, được in lại.
+window.write = (data, replay) => {
+  if (replay) term.write('', () => { live = false; prompt = now = undefined; });
+  term.write(data, () => {
+    if (replay) live = true;
+    if (term.modes.applicationCursorKeysMode !== app) say({ type: 'cursor', app: (app = !app) });
+  });
+};
 window.paste = (text) => term.paste(text);
-window.look = (background, foreground, fontSize, link) => {
+window.look = (background, foreground, fontSize, link, done, failed) => {
   document.documentElement.style.background = document.body.style.background = background;
-  document.documentElement.style.setProperty('--link', link);
+  document.body.style.color = foreground;
+  for (const [name, colour] of Object.entries({ link, done, failed })) document.body.style.setProperty('--' + name, colour);
   term.options.theme = theme(background, foreground);
   term.options.fontSize = fontSize;
   setTimeout(fit, 50);
+};
+
+// Puts a line at the top of the view, or the end when it is past that; a throw that still goes on ends there. Through the buffer: xterm's own scrollLines counts from its
+// scroll bar, which is wrong after a resize, as when the keyboard opens.
+// VI: Đưa một dòng lên đầu khung nhìn, hoặc về cuối nếu dòng đó nằm quá cuối; cú hất còn đang trôi thì dừng ở đó. Đi qua buffer: scrollLines của chính xterm tính từ
+// VI: thanh cuộn, vốn sai sau khi đổi cỡ, như lúc bàn phím mở.
+window.goTo = (y = Infinity) => {
+  cancelAnimationFrame(coasting);
+  coasting = 0;
+  const { viewportY, baseY } = term.buffer.active;
+  term._core._bufferService.scrollLines(clamp(y, baseY) - viewportY);
+  term.refresh(0, term.rows - 1);
 };
 
 // A line with the parts it wrapped into as one, so index = row * cols + column.
 // shortcut: a wide character (CJK, emoji) takes two columns and shifts what follows; count cells when that matters.
 // VI: Một dòng gộp cả các phần bị ngắt, nên vị trí = hàng * số cột + cột. shortcut: ký tự rộng (CJK, emoji) chiếm hai
 // VI: cột làm lệch phần sau; đếm theo ô khi cần.
+// Stopped at the last line: past a full screen xterm gives the first lines again, so a screen of wrapped lines would never end.
+// VI: Dừng ở dòng cuối: quá một màn hình đã đầy, xterm trả lại các dòng đầu, nên màn hình toàn dòng bị ngắt sẽ không bao giờ dứt.
 function logical(y) {
   const buffer = term.buffer.active;
   while (y > 0 && buffer.getLine(y)?.isWrapped) y -= 1;
   let text = '', end = y;
-  do { text += buffer.getLine(end)?.translateToString(false) ?? ''; end += 1; } while (buffer.getLine(end)?.isWrapped);
+  do { text += buffer.getLine(end)?.translateToString(false) ?? ''; end += 1; } while (end < buffer.length && buffer.getLine(end)?.isWrapped);
   return { y, end, text };
 }
 const links = new RegExp(${JSON.stringify(links)}, 'g');
 let query = '', current = null;
+
+// ---- How each command ended, as Desktop marks it (ai-ui/commands.ts): the shell says where one starts and ends (OSC 133) and a
+// dot stands beside it, with its code and time where the line has room. The phone is narrower than the computer's terminal, so
+// a mark is drawn only where the command's own line still is. A command that ended before this screen opened has no time.
+// VI: Từng lệnh kết thúc ra sao, như Desktop đánh dấu (ai-ui/commands.ts): shell báo lệnh bắt đầu và kết thúc ở đâu (OSC 133) và
+// VI: một chấm đứng cạnh nó, kèm mã và thời gian nếu dòng còn chỗ. Điện thoại hẹp hơn terminal của máy tính, nên dấu chỉ được vẽ
+// VI: khi dòng của chính lệnh đó còn ở đấy. Lệnh kết thúc trước khi mở màn này thì không có thời gian.
+let live = false, prompt, now;
+const isStopped = (code) => code === 130 || code === -1073741510;
+const codeWords = (code) => (!code ? '' : isStopped(code) ? '^C' : code < 0 ? '0x' + (code >>> 0).toString(16).toUpperCase() : String(code));
+const lasted = (ms) => { const all = Math.round(ms / 1000); return all < 60 ? all + 's' : Math.floor(all / 60) + 'm ' + (all % 60) + 's'; };
+function nameOf(said) {
+  const [, coded, text = ''] = /;cmdline(_url)?=(.*)$/s.exec(said) || [];
+  let plain = text;
+  try { if (coded) plain = decodeURIComponent(text); } catch { /* Cut in the middle of a letter. VI: Bị cắt giữa một chữ. */ }
+  return plain.trim().split(/\\s/)[0];
+}
+function markEnd({ name, prompt, from, since }, code) {
+  const isOn = (y) => y >= 0 && logical(y).text.includes(name);
+  // Windows prints by row and column of the computer's wider terminal, so here a command may stand below its prompt's row, or
+  // another one lands on its line later.
+  // VI: Windows in theo hàng và cột của terminal rộng hơn trên máy tính, nên ở đây lệnh có thể nằm dưới hàng của dấu nhắc, hoặc
+  // VI: lệnh khác đè lên dòng của nó về sau.
+  let y = prompt.line;
+  while (y >= 0 && y <= from.line && !isOn(y)) y = logical(y).end;
+  if (!name || y < 0 || y > from.line) return;
+  const at = term.registerMarker(y - term.buffer.normal.baseY - term.buffer.normal.cursorY);
+  const words = [codeWords(code), since && Date.now() - since >= 1000 ? lasted(Date.now() - since) : ''].filter(Boolean).join('  ');
+  term.registerDecoration({ marker: at, layer: 'top' })?.onRender((place) => {
+    place.classList.add('mark');
+    place.style.visibility = isOn(at.line) ? '' : 'hidden';
+    place.classList.toggle('failed', !!code && !isStopped(code));
+    place.style.setProperty('--row', term.cols * cell().width + 'px');
+    const line = term.buffer.normal.getLine(at.line)?.translateToString(true).trimEnd() ?? '';
+    place.dataset.words = line.length + words.length + 4 < term.cols ? words : '';
+  });
+}
+term.parser.registerOscHandler(133, (said) => {
+  if (said[0] === 'A') { now = undefined; prompt = term.registerMarker(0); }
+  if (said[0] === 'C' && prompt) now = { name: nameOf(said), prompt, from: term.registerMarker(0), since: live && Date.now() };
+  if (said[0] === 'D' && now) { markEnd(now, Number(said.split(';')[1]) || 0); now = undefined; }
+  return true;
+});
 
 // ---- What is drawn over the text. VI: Những gì vẽ đè lên chữ.
 function paint(y, index, length, name) {
@@ -83,7 +163,7 @@ function paint(y, index, length, name) {
 }
 let told = '';
 function draw() {
-  layer.textContent = '';
+  for (const part of layer.querySelectorAll(':not(.end)')) part.remove();
   const { viewportY, length } = term.buffer.active;
   for (let y = viewportY; y < viewportY + term.rows && y < length; ) {
     const line = logical(y);
@@ -96,25 +176,21 @@ function draw() {
     }
     y = line.end;
   }
-  const chosen = term.getSelectionPosition();
-  let top = 0, bottom = 0;
-  if (chosen) {
-    const { width, height } = cell();
-    top = (chosen.start.y - viewportY) * height;
-    bottom = (chosen.end.y - viewportY + 1) * height;
-    for (const [end, spot] of [['start', chosen.start], ['end', chosen.end]]) {
-      const row = spot.y - viewportY;
-      if (row < 0 || row >= term.rows) continue;
-      const handle = layer.appendChild(document.createElement('div'));
-      // The start's handle stands above its line and the end's hangs below, so neither covers what is selected; on the
-      // first row there is no room above. VI: Tay cầm đầu đứng trên dòng, tay cầm cuối treo dưới, để không che phần đang
-      // VI: chọn; ở hàng đầu thì phía trên không còn chỗ.
-      const above = end === 'start' && row > 0;
-      handle.className = above ? 'end above' : 'end';
-      handle.dataset.end = end;
-      handle.dataset.lift = above ? 1 : -1;
-      handle.style.cssText = 'left:' + spot.x * width + 'px;top:' + (above ? row * height - 32 : (row + 1) * height) + 'px';
-    }
+  // A selection scrolled out of sight takes its menu along. VI: Chỗ chọn bị cuộn khuất thì menu của nó cũng ẩn theo.
+  const range = term.getSelectionPosition(), chosen = range && range.end.y >= viewportY && range.start.y < viewportY + term.rows ? range : undefined;
+  const { width, height } = cell();
+  const top = chosen ? (chosen.start.y - viewportY) * height : 0, bottom = chosen ? (chosen.end.y - viewportY + 1) * height : 0;
+  for (const handle of handles) {
+    const { end } = handle.dataset, spot = chosen?.[end], row = spot ? spot.y - viewportY : -1;
+    handle.hidden = row < 0 || row >= term.rows;
+    if (handle.hidden) continue;
+    // The start's handle stands above its line and the end's hangs below, so neither covers what is selected; on the
+    // first row there is no room above. VI: Tay cầm đầu đứng trên dòng, tay cầm cuối treo dưới, để không che phần đang
+    // VI: chọn; ở hàng đầu thì phía trên không còn chỗ.
+    const above = end === 'start' && row > 0;
+    handle.className = above ? 'end above' : 'end';
+    handle.dataset.lift = above ? 1 : -1;
+    handle.style.cssText = 'left:' + spot.x * width + 'px;top:' + (above ? row * height - 32 : (row + 1) * height) + 'px';
   }
   // The app draws the menu, so it is told where the selection is when that moves. VI: App vẽ menu, nên được báo chỗ chọn khi nó dời đi.
   const state = JSON.stringify(chosen ? { type: 'selection', on: true, top: top + 6, bottom: bottom + 6 } : { type: 'selection', on: false });
@@ -137,7 +213,7 @@ window.step = (by) => {
   let index = current ? all.findIndex((one) => one.y === current.y && one.at === current.at) : -1;
   index = index < 0 ? all.length - 1 : (index + by + all.length) % all.length;
   current = all[index] || null;
-  if (current) term.scrollToLine(Math.max(0, current.y + Math.floor(current.at / term.cols) - Math.floor(term.rows / 2)));
+  if (current) window.goTo(current.y + Math.floor(current.at / term.cols) - Math.floor(term.rows / 2));
   say({ type: 'found', at: index + 1, total: all.length });
   draw();
 };
@@ -207,14 +283,54 @@ window.echoed = (command) => {
   if (seen.includes(command.slice(0, 20))) say({ type: 'echoed', data: command });
 };
 
+// ---- Scroll: xterm answers a wheel but not a finger. Its own lines are moved here; a full-screen program (less, vim, an agent)
+// has none, so it gets a wheel, which xterm turns into what that program asked for: arrows or mouse reports.
+// VI: Cuộn: xterm đáp lại con lăn chứ không đáp ngón tay. Các dòng của chính nó được cuộn ở đây; chương trình toàn màn hình (less,
+// VI: vim, agent) thì không có dòng nào để cuộn, nên nhận con lăn, và xterm đổi thành thứ chương trình đó cần: mũi tên hoặc báo
+// VI: cáo chuột.
+let scrolling, coasting = 0, rest = 0;
+const hasLines = () => term.buffer.active.type === 'normal' && term.modes.mouseTrackingMode === 'none';
+// Moves the text with the finger, whole lines at a time; false at either end. VI: Dời chữ theo ngón tay, từng dòng trọn; false khi đã tới đầu hoặc cuối.
+function scroll(pixels, clientX, clientY) {
+  rest -= pixels / cell().height;
+  const lines = Math.trunc(rest), from = term.buffer.active.viewportY;
+  rest -= lines;
+  if (!lines) return true;
+  if (hasLines()) { window.goTo(from + lines); return term.buffer.active.viewportY !== from; }
+  const wheel = { deltaY: Math.sign(lines), deltaMode: 1, clientX, clientY, bubbles: true, cancelable: true };
+  for (let left = Math.abs(lines); left; left -= 1) term.element.querySelector('.xterm-screen').dispatchEvent(new WheelEvent('wheel', wheel));
+}
+// Thrown, it goes on and slows down as Android's lists do. VI: Được hất đi, nó trôi tiếp và chậm dần như danh sách của Android.
+function coast(speed) {
+  let last = performance.now();
+  const step = (now) => {
+    const passed = now - last;
+    last = now;
+    speed *= 0.998 ** passed;
+    // A program that took the screen meanwhile gets none of it. VI: Chương trình vừa chiếm màn hình thì không nhận phần còn lại của cú hất.
+    coasting = hasLines() && scroll(speed * passed) && Math.abs(speed) > 0.03 ? requestAnimationFrame(step) : 0;
+  };
+  coasting = requestAnimationFrame(step);
+}
+
 // ---- Fingers. VI: Ngón tay.
 let start, timer, held = false, dragged, lifted, apart;
 const far = (touches) => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
 const keep = (event) => { event.preventDefault(); event.stopPropagation(); };
 const on = (name, run) => box.addEventListener(name, run, { capture: true, passive: false });
-on('touchstart', (event) => {
+// Every finger that comes down starts from nothing, whatever became of the last one. VI: Mỗi ngón đặt xuống đều bắt đầu lại từ đầu, dù lần trước kết thúc thế nào.
+const forget = () => {
   clearTimeout(timer);
-  if (event.touches.length > 1) { start = undefined; apart = far(event.touches); return keep(event); }
+  start = scrolling = dragged = apart = undefined;
+  held = false;
+};
+on('touchstart', (event) => {
+  forget();
+  // A touch on text that still moves only stops it. VI: Chạm khi chữ còn đang trôi thì chỉ làm nó dừng.
+  const isStop = !!coasting;
+  cancelAnimationFrame(coasting);
+  coasting = 0;
+  if (event.touches.length > 1) { apart = far(event.touches); return keep(event); }
   const end = event.target.dataset.end, chosen = term.getSelectionPosition();
   if (end && chosen) {
     // The other end stays. The end of a selection is one past its last character. VI: Đầu kia đứng yên. Điểm cuối là sau ký tự cuối một ô.
@@ -222,8 +338,7 @@ on('touchstart', (event) => {
     lifted = Number(event.target.dataset.lift);
     return keep(event);
   }
-  held = false;
-  start = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+  start = { x: event.touches[0].clientX, y: event.touches[0].clientY, isStop };
   timer = setTimeout(() => { held = true; word(spot(start.x, start.y)); }, 450);
 });
 on('touchmove', (event) => {
@@ -236,20 +351,34 @@ on('touchmove', (event) => {
   // The finger is on the handle, one row off the text it moves. VI: Ngón tay ở trên tay cầm, lệch một hàng so với chữ.
   if (dragged) { select(dragged, spot(touch.clientX, touch.clientY + lifted * cell().height)); return keep(event); }
   if (held) return keep(event);
-  if (start && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10) { clearTimeout(timer); start = undefined; }
+  // Up or down it scrolls; sideways is left to the app, whose drawer opens from the edge. VI: Lên xuống thì cuộn; sang ngang để cho app, ngăn kéo của app mở từ mép.
+  if (start && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10) {
+    clearTimeout(timer);
+    if (Math.abs(touch.clientY - start.y) > Math.abs(touch.clientX - start.x)) { scrolling = { y: start.y, at: event.timeStamp, speed: 0 }; rest = 0; }
+    start = undefined;
+  }
+  if (!scrolling) return;
+  const by = touch.clientY - scrolling.y, passed = event.timeStamp - scrolling.at;
+  scroll(by, touch.clientX, touch.clientY);
+  scrolling = { y: touch.clientY, at: event.timeStamp, speed: passed ? 0.6 * (by / passed) + 0.4 * scrolling.speed : scrolling.speed };
+  keep(event);
 });
 const lift = (event) => {
-  clearTimeout(timer);
-  if (apart || dragged || held) {
-    if (event.touches.length < 2) apart = undefined;
-    dragged = undefined;
-    held = false;
-    start = undefined;
+  const tap = start, thrown = scrolling, taken = apart || dragged || held;
+  forget();
+  // Two of three fingers may still be down, and not the two of before. VI: Có thể vẫn còn hai trong ba ngón, và không phải hai ngón lúc trước.
+  if (event.touches.length > 1) apart = far(event.touches);
+  if (taken) return keep(event);
+  if (thrown) {
+    const { at, speed } = thrown;
+    // Held still before it lifts, the finger throws nothing. VI: Ngón tay dừng lại trước khi nhấc thì không hất gì.
+    if (event.type === 'touchend' && event.timeStamp - at < 60 && Math.abs(speed) > 0.2) coast(speed);
     return keep(event);
   }
-  if (!start || event.type === 'touchcancel') return;
-  const place = spot(start.x, start.y);
-  start = undefined;
+  if (!tap || event.type === 'touchcancel') return;
+  // Not kept, it would be a click, and xterm would open the keyboard. VI: Không giữ lại thì nó thành một cú click, và xterm sẽ mở bàn phím.
+  if (tap.isStop) return keep(event);
+  const place = spot(tap.x, tap.y);
   if (term.hasSelection()) { term.clearSelection(); return keep(event); }
   const found = linkAt(place);
   if (found) { keep(event); say({ type: 'link', data: found }); }
@@ -267,8 +396,16 @@ const begin = () => {
   term.onRender(draw);
   term.onScroll(draw);
   term.onSelectionChange(draw);
+  // Before 'ready': the screen so far is printed right after it, and a resize in the middle of that loses its first lines.
+  // VI: Trước 'ready': màn hình từ trước được in ngay sau đó, và đổi cỡ giữa chừng làm mất những dòng đầu.
+  fit();
   window.addEventListener('resize', fit); setTimeout(fit, 50);
   term.onData((data) => say({ type: 'input', data }));
+  // Mouse reports in the oldest form. VI: Báo cáo chuột ở dạng cũ nhất.
+  term.onBinary((data) => say({ type: 'input', data }));
+  // xterm shows its cursor only after the first focus, and here nothing is focused: typing goes through the box below.
+  // VI: xterm chỉ hiện con trỏ sau lần focus đầu, mà ở đây không gì được focus: chữ gõ qua ô bên dưới.
+  term._core._showCursor?.();
   say({ type: 'ready' });
 };
 Promise.all([400, 700].map((weight) => document.fonts.load(weight + " 12px '${font}'"))).then(begin, begin);
