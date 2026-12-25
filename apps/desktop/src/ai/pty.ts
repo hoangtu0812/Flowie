@@ -14,6 +14,7 @@ import { Problem } from './git';
 import { writeWhole } from './whole-file';
 import { masked } from './caller-token';
 import type { SessionRoot } from './processes';
+import { PLAIN_MODES } from './terminal-modes';
 import type { AgentId } from './types';
 
 // The longest a shell is given to exit by itself, and then a stopped terminal process to be gone.
@@ -176,7 +177,7 @@ export class Ptys {
          // The cursor is saved before the alternate screen is left, which puts it back where it was last saved.
          // VI: Lưu con trỏ trước khi rời màn hình phụ, vì lệnh rời đưa con trỏ về chỗ được lưu gần nhất.
          restored =
-            `${kept.replay}\x1b7\x1b[?1049l\x1b[0m\r\n\x1b[2m── Restored from ${when}` +
+            `${kept.replay}\x1b7\x1b[?1049l${PLAIN_MODES}\x1b[0m\r\n\x1b[2m── Restored from ${when}` +
             `${command ? ` · resuming the ${kept.agent === 'codex' ? 'Codex' : 'Claude Code'} session` : ''} ──\x1b[0m\r\n`;
          // A Windows terminal starts by clearing the screen: what came back is moved up into the scrollback first.
          // VI: Terminal Windows bắt đầu bằng việc xoá màn hình: phần khôi phục được đẩy lên vùng cuộn trước.

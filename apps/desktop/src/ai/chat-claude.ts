@@ -79,6 +79,10 @@ const modelsOf = (models: ModelInfo[]): ChatModel[] =>
 // a list with versions ("Opus 5.5") is there before any chat has run, as in the New bot dialog.
 // VI: Các model Claude Code đưa ra, đọc từ một phiên được mở, hỏi rồi đóng mà không gửi prompt nào, để có danh
 // VI: sách kèm phiên bản ("Opus 5.5") trước khi chat nào chạy, như trong hộp thoại New bot.
+// Its commands come from the same session and are kept here, so `/` offers them in a chat that has not run; the chat's own
+// session then tells its project's too. VI: Lệnh của nó lấy từ cùng phiên đó và giữ ở đây, để `/` gợi ý được trong chat chưa chạy;
+// VI: sau đó phiên riêng của chat cho biết thêm lệnh của dự án.
+export let claudeCommands: string[] = [];
 export async function listClaudeModels(cwd: string): Promise<ChatModel[]> {
    const { query } = await loadSdk();
    const [program, PATH] = await Promise.all([findClaude(), pathOfPerson()]);
@@ -91,6 +95,7 @@ export async function listClaudeModels(cwd: string): Promise<ChatModel[]> {
       options: { cwd, env, pathToClaudeCodeExecutable: program, ...(/\.[cm]?js$/i.test(program) ? { executable: 'node' as const } : {}) },
    });
    try {
+      claudeCommands = (await probe.supportedCommands().catch(() => [])).map(({ name }) => name);
       return modelsOf(await probe.supportedModels());
    } finally {
       inbox.end();

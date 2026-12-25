@@ -122,6 +122,41 @@ test('a tile out of the front keeps what is typed in one line, and one press ope
    await shot('beside');
 });
 
+test('before anything is said, `/` offers commands and the model menu is whole inside the window', async () => {
+   const box = () => front().locator('[data-chat-input]');
+   const model = () => front().locator('[data-composer-tools] button', { hasText: 'Sonnet 5.5' }).first();
+   const typed = await box().inputValue();
+   await box().fill('/');
+   await front().locator('[data-suggest="command"]', { hasText: '/review' }).waitFor();
+   // A low window, where the menu has less room above the box than it is tall. VI: Cửa sổ thấp, nơi khoảng trống trên ô nhập thấp hơn menu.
+   const size = await pane.evaluate(() => [innerWidth, innerHeight]);
+   await work.app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(1000, 520));
+   await until('the low window', () => pane.evaluate(() => innerHeight < 600));
+   for (const command of ['/effort', '/model']) {
+      await box().fill(command);
+      await pane.keyboard.press('Enter');
+      const first = front().locator('.pop-in button', { hasText: 'Default (fake)' }).first();
+      await first.waitFor();
+      await settled();
+      const [menu, item, height] = [await front().locator('.pop-in').boundingBox(), await first.boundingBox(), await pane.evaluate(() => innerHeight)];
+      assert.ok(menu.y >= 0 && menu.y + menu.height <= height, `the menu is at ${menu.y} to ${menu.y + menu.height} of ${height}`);
+      assert.ok(item.y >= menu.y, 'Claude’s first model is in sight');
+      assert.equal(await box().inputValue(), '');
+      if (command === '/model') await shot('model-menu');
+      await pane.keyboard.press('Escape');
+   }
+   await work.app.evaluate(({ BaseWindow }, [width, height]) => BaseWindow.getAllWindows()[0].setContentSize(width, height), size);
+   // A model named with the command is picked at once, and nothing was sent. VI: Nêu tên model kèm lệnh thì chọn luôn, và chưa gửi gì.
+   await box().fill('/model haiku');
+   await pane.keyboard.press('Enter');
+   await front().locator('[data-composer-tools] button', { hasText: 'Haiku' }).first().waitFor();
+   await box().fill('/model sonnet');
+   await pane.keyboard.press('Enter');
+   await model().waitFor();
+   assert.equal(await front().locator('[data-opening]').count(), 1);
+   await box().fill(typed);
+});
+
 test('the first message sends the box to the bottom, and the opening is gone for good', async () => {
    const first = chats().first();
    await first.locator('[data-chat-input]').fill('hello');

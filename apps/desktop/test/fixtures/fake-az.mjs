@@ -30,10 +30,12 @@ if (command === 'repos pr list' && !args.includes('--source-branch')) {
 } else if (command === 'repos pr policy') {
    console.log(
       JSON.stringify(state.policies ?? [
-         { status: 'approved', configuration: { type: { displayName: 'Build' } } },
+         { status: 'approved', configuration: { type: { displayName: 'Build' } }, context: { buildId: 9 } },
          { status: 'running', configuration: { type: { displayName: 'Minimum reviewers' } } },
       ])
    );
+} else if (command === 'pipelines runs list') {
+   console.log(JSON.stringify(state.runs ?? []));
 } else if (command === 'repos pr show') {
    console.log(JSON.stringify({ repository: { id: 'repo-1', project: { id: 'project-1' } } }));
 } else if (args[0] === 'devops' && args[1] === 'invoke') {

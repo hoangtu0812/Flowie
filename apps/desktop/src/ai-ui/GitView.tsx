@@ -33,7 +33,7 @@ const initials = (name: string) => {
 };
 const faceOf = (name: string) => FACES[[...name].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) >>> 0, 0) % FACES.length];
 
-const Graph = memo(function Graph({ row, columns, author }: { row: GraphRow; columns: number; author?: string }) {
+const Graph = memo(function Graph({ row, columns, author, merge }: { row: GraphRow; columns: number; author?: string; merge?: boolean }) {
    const gap = gapOf(columns);
    const x = (lane: number) => middleOf(lane, gap);
    const half = HEIGHT / 2;
@@ -51,7 +51,10 @@ const Graph = memo(function Graph({ row, columns, author }: { row: GraphRow; col
          {row.down.map(([from, to], index) => (
             <path key={`d${index}`} d={line(to, from, HEIGHT)} stroke={colour(to)} strokeDasharray={!author && from === row.lane ? '3 4' : undefined} />
          ))}
-         {author ? (
+         {merge ? (
+            // A merge is a joint, not somebody's work. VI: Commit merge là điểm nối, không phải phần việc của ai.
+            <circle cx={x(row.lane)} cy={half} r={Math.min(4.5, radius)} fill={colour(row.lane)} />
+         ) : author ? (
             <g>
                <circle cx={x(row.lane)} cy={half} r={radius} fill={faceOf(author)} stroke={colour(row.lane)} />
                {radius > 9 && <text x={x(row.lane)} y={half + 3.5} textAnchor="middle" fontSize="9.5" fontWeight="600" fill="#fff" strokeWidth="0">{initials(author)}</text>}
@@ -75,7 +78,12 @@ const Row = memo(function Row({ commit, row, columns, chosen, now, unstaged, onC
    onChoose: (hash: string) => void;
 }) {
    const say = useSay();
-   const first = commit.refs[0];
+   // A branch and the same branch on the remote are one label with a globe, so its name has the room of two.
+   // VI: Nhánh và chính nhánh đó trên remote gộp thành một nhãn có quả địa cầu, để tên có chỗ của cả hai.
+   const local = new Set(commit.refs.filter(({ kind }) => kind === 'head' || kind === 'branch').map(({ name }) => name));
+   const onRemote = new Set(commit.refs.filter(({ kind }) => kind === 'remote').map(({ name }) => name.slice(name.indexOf('/') + 1)));
+   const refs = commit.refs.filter(({ name, kind }) => kind !== 'remote' || !local.has(name.slice(name.indexOf('/') + 1)));
+   const first = refs[0];
    const lane = first?.kind === 'tag' ? 'var(--lane-3)' : colour(row?.lane ?? 0);
    const work = commit.hash === WORK;
    return (
@@ -89,7 +97,7 @@ const Row = memo(function Row({ commit, row, columns, chosen, now, unstaged, onC
          className={cn('relative flex items-center text-[13px] [content-visibility:auto]', !chosen && 'hover:bg-foreground/3')}
       >
          <span className={REFS}>
-            {commit.refs.slice(0, 2).map(({ name, kind }) => (
+            {refs.slice(0, 2).map(({ name, kind }) => (
                <span
                   key={`${kind}${name}`}
                   title={name}
@@ -103,14 +111,15 @@ const Row = memo(function Row({ commit, row, columns, chosen, now, unstaged, onC
                >
                   {kind === 'tag' ? <Tag /> : kind === 'head' ? <Check /> : kind === 'remote' ? <Globe /> : <GitBranch />}
                   <span className="truncate">{name}</span>
+                  {local.has(name) && onRemote.has(name) && <Globe data-on-remote />}
                </span>
             ))}
-            {commit.refs.length > 2 && (
-               <span className="shrink-0 text-2xs text-muted-foreground" title={commit.refs.map(({ name }) => name).join('\n')}>+{commit.refs.length - 2}</span>
+            {refs.length > 2 && (
+               <span className="shrink-0 text-2xs text-muted-foreground" title={refs.map(({ name }) => name).join('\n')}>+{refs.length - 2}</span>
             )}
             {!!commit.refs.length && row && <span className="mr-1.5 h-px min-w-2 flex-1 bg-[var(--lane)] opacity-50" />}
          </span>
-         {row && <Graph row={row} columns={columns} author={work ? undefined : commit.author || '?'} />}
+         {row && <Graph row={row} columns={columns} author={work ? undefined : commit.author || '?'} merge={commit.parents.length > 1} />}
          <span className={cn('min-w-0 flex-1 truncate border-l-2 border-[var(--lane)] pl-2.5', work && 'text-muted-foreground')}>
             {commit.subject}
             {!!unstaged && <span className="ml-1.5 inline-block rounded-full bg-agent-question/14 px-2 text-xs leading-5 text-agent-question">{say({ vi: `${unstaged} chưa stage`, en: `${unstaged} unstaged` })}</span>}
@@ -169,7 +178,22 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
       return [{ hash: WORK, parents: head ? [head] : [], author: '', at: 0, refs: [], subject }, ...commits];
    }, [commits, changes, head]);
    const graph = useMemo(() => graphOf(all), [all]);
-   const columns = Math.min(MOST_LANES + 1, graph.reduce((most, { width }) => Math.max(most, width), 1));
+   // Only as wide as the rows in view need: one busy place far down the history must not squeeze the lanes everywhere.
+   // VI: Chỉ rộng vừa đủ cho các hàng đang thấy: một đoạn rối ở xa phía dưới lịch sử không được làm các làn sát lại ở mọi nơi.
+   const [view, setView] = useState([0, 40]);
+   useEffect(() => {
+      const one = list.current!;
+      let timer: ReturnType<typeof setTimeout>;
+      const see = () => {
+         clearTimeout(timer);
+         timer = setTimeout(() => setView([Math.floor(one.scrollTop / HEIGHT), Math.ceil((one.scrollTop + one.clientHeight) / HEIGHT)]), 80);
+      };
+      const watch = new ResizeObserver(see);
+      watch.observe(one);
+      one.addEventListener('scroll', see, { passive: true });
+      return () => (clearTimeout(timer), watch.disconnect(), one.removeEventListener('scroll', see));
+   }, []);
+   const columns = Math.min(MOST_LANES + 1, graph.slice(view[0], view[1]).reduce((most, { width }) => Math.max(most, width), 1));
    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
    const shown = words.length
       ? all.filter((one) => {

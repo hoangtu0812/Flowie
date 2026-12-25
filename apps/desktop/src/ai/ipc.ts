@@ -6,7 +6,7 @@ import { clipboard, dialog, Menu, shell, type BaseWindow, type MenuItemConstruct
 import { Worker } from 'node:worker_threads';
 import type { HistorySession } from './session-history';
 import { commitMessage } from './commit-message';
-import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pullRequestOf, rerunFailed, reviewNotes } from './hosting';
+import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pipelineRuns, pullRequestOf, rerunFailed, reviewNotes } from './hosting';
 import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
@@ -317,6 +317,7 @@ export function answerPane(
       const { worktree } = await worktreeOf(id);
       return rerunFailed(worktree.path, worktree.branch);
    });
+   handle('git:pipelines', async (id) => pipelineRuns((await worktreeOf(id)).worktree.path));
    handle('git:check-failure', async (id, name) => {
       const { worktree } = await worktreeOf(id);
       return checkFailure(worktree.path, worktree.branch, text(name, 300));

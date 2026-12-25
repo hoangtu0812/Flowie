@@ -383,6 +383,9 @@ export type PullRequestView = {
    problem?: string;
 };
 
+// One run of a pipeline of the repository (hosting.ts); `pr` when a pull request started it.
+// VI: Một lượt chạy pipeline của repository (hosting.ts); có `pr` khi do pull request khởi chạy.
+export type PipelineRun = { id: number; name: string; number: string; branch: string; pr?: string; state: 'success' | 'failure' | 'pending' | 'skipped'; at: number; url: string };
 // What the service says about one failed check: the places it names, and the end of its log (hosting.ts).
 // VI: Dịch vụ nói gì về một check lỗi: các chỗ nó nêu, và phần cuối log của nó (hosting.ts).
 export type CheckFailure = { places: { path: string; line?: number; text: string }[]; log: string };

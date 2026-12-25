@@ -499,6 +499,10 @@
 .tile[data-front] {
    z-index: 1;
 }
+/* A menu that reaches past the tile's top lies over the light there (`.tile-ring`). VI: Menu vượt quá mép trên của ô thì nằm trên vệt sáng ở đó (`.tile-ring`). */
+.tile[data-front]:has(.pop-in) {
+   z-index: 6;
+}
 /* Not clipped, so a pane's menus can reach past a small tile. VI: Không cắt, để menu của pane vượt ra ngoài được khi ô nhỏ. */
 .tile [data-pane] {
    border-radius: 12px;

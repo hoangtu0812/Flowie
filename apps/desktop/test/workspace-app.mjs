@@ -76,7 +76,7 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
       tab: (name) => work.pane.locator('[data-tab-kind]', { hasText: name }),
       shot: async (name) => shots && (await work.pane.screenshot({ path: join(shots, `${name}.png`) })),
       // Quits and opens the app again; the daemon keeps its sessions. VI: Thoát rồi mở lại app; daemon giữ các phiên.
-      reopen: async () => {
+      reopen: async (between) => {
          // The first button: quit, keep them running. VI: Nút đầu: thoát, phiên vẫn chạy.
          await work.app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0));
          // The app ends itself after 15 s at most; one still there is said, not waited for until the whole run is cut.
@@ -87,6 +87,7 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
          });
          await work.app.evaluate(({ app }) => void setTimeout(() => app.quit()));
          await ended;
+         await between?.();
          work.app = await launch();
          work.pane = await found(work.app);
       },
