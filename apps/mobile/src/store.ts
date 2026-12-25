@@ -8,7 +8,7 @@ import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
-import { chatPlace, DESK, draftsToKeep, parsed, roomOf, sharedImages, tabOf } from './places';
+import { chatPlace, DESK, draftsToKeep, parsed, roomOf, sharedImages, tabOf, isThere } from './places';
 import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneUsage, type ResultItem } from './protocol';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
@@ -84,8 +84,7 @@ type State = {
    started: Record<string, Record<string, number | undefined> | undefined>;
    settings: Settings;
    stack: Route[];
-   // The drawer is open, and how: Back closes one the person opened, and leaves the app from one Back itself opened.
-   // VI: Ngăn kéo đang mở, và mở bằng cách nào: Back đóng ngăn kéo do người dùng mở, và rời app nếu chính Back đã mở nó.
+   // The drawer is open, and whether Back opened it. VI: Ngăn kéo đang mở, và có phải do Back mở hay không.
    drawer?: 'open' | 'back';
    // The "Open new" sheet, and the tab whose closing is asked about. VI: Bảng "Mở mới", và tab đang được hỏi có đóng không.
    opening?: boolean;
@@ -167,6 +166,9 @@ const keepDrafts = () => {
    keeping = setTimeout(saveDrafts, 500);
 };
 AppState.addEventListener('change', (now) => now !== 'active' && keeping && saveDrafts());
+// Back in front, each computer is asked for its news, which also finds a connection that died meanwhile.
+// VI: Khi app trở lại, từng máy được hỏi tin mới, nhờ đó cũng phát hiện kết nối đã chết trong lúc ấy.
+AppState.addEventListener('change', (now) => now === 'active' && state.hosts.forEach(({ id }) => state.status[id] === 'online' && refresh(id, 0)));
 
 // ---- Screens. VI: Màn hình.
 
@@ -188,7 +190,25 @@ export function show(tab: Tab, drawer?: State['drawer']) {
    keepLast();
 }
 // Another computer, on its own last tab, with the drawer open on what it has. VI: Sang máy khác, ở tab gần nhất của nó, ngăn kéo mở để thấy máy đó có gì.
-export const showHost = (hostId: string) => show(lastOf(hostId), 'open');
+export const showHost = (hostId: string) => {
+   show(lastOf(hostId), 'open');
+   remembered = state.stack[0];
+   dropGone(hostId);
+};
+// A tab this phone remembered may have been closed on the computer since: once the computer has answered, the start page and the
+// drawer take its place. One just opened from the phone is not remembered, so it may come before the computer lists it.
+// VI: Tab mà điện thoại đã nhớ có thể đã bị đóng trên máy tính: khi máy tính trả lời, trang bắt đầu và ngăn kéo thay vào chỗ đó. Tab
+// VI: vừa mở từ điện thoại không phải tab đã nhớ, nên có thể hiện trước khi máy tính liệt kê nó.
+let remembered: Route | undefined;
+function dropGone(hostId: string) {
+   const view = state.homes[hostId];
+   const [root, ...pages] = state.stack;
+   if (!view || root !== remembered || !('hostId' in root) || root.hostId !== hostId) return;
+   remembered = undefined;
+   if (isThere(root, view)) return;
+   show({ name: 'start', hostId }, pages.length ? undefined : 'open');
+   if (pages.length) set({ stack: [state.stack[0], ...pages] });
+}
 // Puts a page over what is on screen. VI: Đặt một trang lên trên những gì đang xem.
 export const navigate = (route: Route) => set((now) => ({ stack: [...now.stack, route], drawer: undefined }));
 export const openDrawer = () => set({ drawer: 'open' });
@@ -196,17 +216,24 @@ export const closeDrawer = () => set({ drawer: undefined });
 export const openNew = (opening = true) => set({ opening });
 export const askClose = (closing?: Closing) => set({ closing });
 
-// The one rule of Back: a page goes up a level, a tab opens the drawer. False lets Android leave the app.
-// VI: Quy tắc duy nhất của Back: trang con lên một cấp, tab thì mở ngăn kéo. Trả false để Android rời app.
+// The one rule of Back: a page goes up a level, a tab opens the drawer, and an open drawer closes. When it was Back that opened the
+// drawer, one more right after leaves the app, which a message says. False lets Android do that.
+// VI: Quy tắc duy nhất của Back: trang con lên một cấp, tab thì mở ngăn kéo, ngăn kéo đang mở thì đóng. Nếu chính Back đã mở ngăn kéo thì
+// VI: bấm thêm lần nữa ngay sau đó sẽ rời app, và có dòng nhắc điều này. Trả false để Android làm việc đó.
+const LEAVE_MS = 2500;
+let closedAt = 0;
 export const back = () => {
    if (state.locked) return false;
    if (state.drawer) {
-      const leaving = state.drawer === 'back';
+      if (state.drawer === 'back') {
+         closedAt = Date.now();
+         toast(t('Go back once more to leave the app.'));
+      }
       closeDrawer();
-      return !leaving;
+      return true;
    }
    if (state.stack.length > 1) set((now) => ({ stack: now.stack.slice(0, -1) }));
-   else if (state.stack[0].name === 'pair') return false;
+   else if (state.stack[0].name === 'pair' || Date.now() - closedAt < LEAVE_MS) return false;
    else set({ drawer: 'back' });
    return true;
 };
@@ -363,6 +390,7 @@ export async function load() {
       update: checked.found && !isNewer(checked.found.version, expo.version) ? { ...checked, found: undefined } : checked,
       settings: { ...state.settings, ...kept, notify: { ...state.settings.notify, ...kept.notify } },
    });
+   remembered = state.stack[0];
    for (const host of hosts) void connect(host);
    void checkUpdate();
 }
@@ -540,6 +568,7 @@ async function loadHome(hostId: string): Promise<void> {
          else if (bot.pictureId) bot.pictureUrl = before?.bots.find((one) => one.pictureId === bot.pictureId)?.pictureUrl;
       }
       set((now) => ({ homes: { ...now.homes, [hostId]: view } }));
+      dropGone(hostId);
       onNews(hostId, before, view);
       if (unsure?.hostId === hostId) {
          if (state.stack.length === 1 && state.stack[0] === unsure.tab) unsure.again();

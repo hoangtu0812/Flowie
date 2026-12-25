@@ -16,7 +16,7 @@ import { t } from './words';
 export function NeedRow({ hostId, need, place }: { hostId: string; need: NeedItem; place?: string }) {
    const view = useStore((state) => state.homes[hostId]);
    const { title, text } = needLine(need, view);
-   const bot = need.kind === 'bot' ? view?.bots.find(({ id }) => id === need.botId) : undefined;
+   const bot = need.kind === 'terminal' ? undefined : view?.bots.find(({ id, folder }) => (need.kind === 'bot' ? id === need.botId : 'bot::' + folder === need.worktreeId));
    return (
       <LineRow
          lead={bot ? <BotPicture bot={bot} size={32} /> : <AgentIcon agent={need.kind === 'bot' ? undefined : need.agent} size={22} />}

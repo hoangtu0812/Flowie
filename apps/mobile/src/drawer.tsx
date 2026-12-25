@@ -7,7 +7,7 @@ import { Animated, AppState, FlatList, Linking, PanResponder, Pressable, View } 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NeedRow } from './needs';
 import { glide } from './overlay';
-import { drawerSections, groupOf, lastWords, tabOf, type DrawerRow, type DrawerSection } from './places';
+import { drawerSections, groupOf, isRowOf, lastWords, placeName, type DrawerRow, type DrawerSection } from './places';
 import { needKey, type HomeView } from './protocol';
 import { askClose, closeTab, dismissUpdate, endTab, hostName, hostOf, loadActivity, loadUsage, navigate, refresh, reload, show, showHost, toast, useNeeds, useStore, type Closing } from './store';
 import { TabLine } from './tab-line';
@@ -134,12 +134,17 @@ export function CloseSheet() {
    const { colors } = useColors();
    const closing = useStore((state) => state.closing);
    const host = useStore((state) => state.hosts.find(({ id }) => id === closing?.hostId));
+   const tree = useStore((state) => state.homes[closing?.hostId ?? '']?.worktrees.find(({ id }) => id === closing?.tree));
+   const last = useStore((state) => state.activity[closing?.hostId ?? '']?.earlier.find(({ chatId }) => chatId === closing?.tab.chatId))?.text;
    return (
       <Sheet title={closing?.tab.kind === 'terminal' ? t('Close this terminal?') : t('Close this chat?')} open={!!closing} close={() => askClose()}>
          <View style={{ gap: 12, paddingHorizontal: 16 }}>
             <View style={{ backgroundColor: colors.subtle, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 }}>
-               <Text numberOfLines={2} style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
+               <Text numberOfLines={2} style={{ color: colors.text, fontSize: 15, lineHeight: 20, fontWeight: '600' }}>
                   {closing?.title}
+               </Text>
+               <Text numberOfLines={2} style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>
+                  {[tree && placeName(tree), last].filter(Boolean).join(' · ')}
                </Text>
             </View>
             <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 21 }}>
@@ -217,17 +222,21 @@ export function Drawer() {
       const timer = setInterval(() => AppState.currentState === 'active' && refresh(hostId, 0), STEP_MS);
       return () => clearInterval(timer);
    }, [open, works, hostId]);
-   if (!host) return null;
-   const shown = tabOf(root, view)?.tab.id;
-   const isCurrent = ({ route, tab }: DrawerRow) =>
-      tab
-         ? tab.id === shown
-         : route.name === root.name &&
-           (route.name === 'bot' ? 'botId' in root && root.botId === route.botId : route.name === 'room' ? 'roomId' in root && root.roomId === route.roomId : 'worktreeId' in route && 'worktreeId' in root && root.worktreeId === route.worktreeId && (route.name !== 'session' || root.name !== 'session' || root.tabId === route.tabId));
    const items = sections.flatMap((section): Item[] => {
       const shut = folded.includes(section.key);
       return [{ kind: 'title', key: 'title:' + section.key, section, folded: shut }, ...(shut ? [] : section.rows.map((row): Item => ({ kind: 'row', key: row.key, row })))];
    });
+   // Opened, it shows the tab on screen, however long the list is. VI: Khi mở ra, ngăn kéo hiện đúng tab đang xem, dù danh sách dài.
+   const list = useRef<FlatList<Item>>(null);
+   // The list may have become shorter by a second try. VI: Tới lần thử lại, danh sách có thể đã ngắn đi.
+   const count = useRef(0);
+   count.current = items.length;
+   const goTo = (index: number) => index < count.current && list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+   useEffect(() => {
+      const index = open ? items.findIndex((item) => item.kind === 'row' && isRowOf(item.row, root, view)) : -1;
+      if (index >= 0) goTo(index);
+   }, [open]);
+   if (!host) return null;
    return (
       <View style={{ flex: 1, paddingTop: insets.top + 4, paddingLeft: insets.left, backgroundColor: colors.bg }}>
          <Pressable
@@ -255,8 +264,13 @@ export function Drawer() {
             <Icon name="ChevronDown" size={18} color={colors.muted} />
          </Pressable>
          <FlatList
+            ref={list}
             style={{ flex: 1 }}
             data={items}
+            onScrollToIndexFailed={({ index, averageItemLength }) => {
+               list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+               setTimeout(() => goTo(index), 50);
+            }}
             refreshControl={pull}
             onScrollBeginDrag={() => opened?.()}
             contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16 }}
@@ -278,6 +292,11 @@ export function Drawer() {
                   )}
                </>
             }
+            ListFooterComponent={
+               view && !!items.length && !view.bots.length && !view.rooms?.length ? (
+                  <Text style={{ padding: 16, fontSize: 14, lineHeight: 20, color: colors.muted }}>{t('Bots and group chats you create in AI Workspace on your computer show here too.')}</Text>
+               ) : undefined
+            }
             ListEmptyComponent={
                view ? <Empty title={t('No sessions yet')}>{t('Open a worktree or create a bot in AI Workspace on your computer.')}</Empty> : status === 'online' || status === 'connecting' ? <Skeleton /> : undefined
             }
@@ -291,7 +310,7 @@ export function Drawer() {
                      />
                   </View>
                ) : (
-                  <Line hostId={hostId} row={item.row} current={isCurrent(item.row)} live={open} />
+                  <Line hostId={hostId} row={item.row} current={isRowOf(item.row, root, view)} live={open} />
                )
             }
          />
