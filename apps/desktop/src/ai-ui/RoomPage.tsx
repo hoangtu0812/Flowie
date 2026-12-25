@@ -794,7 +794,7 @@ function Column({ room, floating }: { room: RoomView; floating: boolean }) {
                   <Plus className="size-4" />
                   {say({ vi: 'Thêm bot', en: 'Add a bot' })}
                </button>
-               <Popover open={menu === 'add'} onClose={() => setMenu('')} className="top-8 left-0 max-h-60 w-56 overflow-auto">
+               <Popover open={menu === 'add'} onClose={() => setMenu('')} className="top-8 left-0 max-h-60 w-56 overflow-y-auto">
                   {others.map((bot) => (
                      <MenuItem key={bot.id} onClick={() => change({ members: [...room.members, bot.id] })}>
                         <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" />

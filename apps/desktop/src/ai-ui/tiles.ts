@@ -14,6 +14,9 @@ export const GAP = 8;
 
 const leaf = (id: string): LayoutNode => ({ type: 'leaf', id });
 export const isEmpty = (id: string) => id.startsWith('empty:');
+// How many tiles stand side by side in the widest row. VI: Hàng rộng nhất có mấy ô đứng cạnh nhau.
+export const across = (node: LayoutNode): number =>
+   node.type === 'leaf' ? 1 : node.direction === 'horizontal' ? across(node.first) + across(node.second) : Math.max(across(node.first), across(node.second));
 export const leaves = (node: LayoutNode): string[] => (node.type === 'leaf' ? [node.id] : [...leaves(node.first), ...leaves(node.second)]);
 
 // The tree with leaf `id` replaced. VI: Cây với lá `id` được thay.

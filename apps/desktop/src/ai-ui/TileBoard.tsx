@@ -11,11 +11,10 @@ import { markTabRead, needsYou, useInbox } from './inbox';
 import { move } from './motion';
 import { PaneSlot } from './Panes';
 import { Blocks } from './Blocks';
-import { useApp, useSay } from './store';
+import { TWO, useApp, useSay } from './store';
 import { TileButtons, useTabTitle } from './Tile';
 import { dropAt, isEmpty, leaves, placed, type Rect } from './tiles';
 
-const NARROW = 760;
 const style = ({ left, top, width, height }: Rect) => ({ left, top, width, height });
 
 export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible: boolean }) {
@@ -34,14 +33,15 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
             return now.width === width && now.height === height ? now : { width, height };
          });
       measure();
-      const observer = new ResizeObserver(measure);
+      // Drawn before the screen is, so no frame shows the old tiles at the new place. VI: Vẽ xong trước khi màn hình được vẽ, để không khung hình nào hiện các ô cũ ở chỗ mới.
+      const observer = new ResizeObserver(() => flushSync(measure));
       observer.observe(board.current!);
       return () => observer.disconnect();
    }, []);
    const box = { left: 0, top: 0, ...size };
    if (visible && size.width) room.box = box;
    // A window too narrow for two tiles shows the one in front. VI: Cửa sổ quá hẹp cho hai ô thì chỉ hiện ô ở trước.
-   const alone = tiles && (tiles.zoom || size.width < NARROW);
+   const alone = tiles && (tiles.zoom || size.width < TWO);
    const { tiles: rects, seams } = !tiles || !size.width ? { tiles: new Map<string, Rect>(), seams: [] } : alone ? { tiles: new Map([[tiles.active, box]]), seams: [] } : placed(tiles.root, box);
    const front = tiles && rects.get(tiles.active);
    // The elements keep their order while tiles change places: moving one in the page would lose its focus and scroll places.
@@ -54,22 +54,33 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
 
    // Every tile is laid out in its new place at once and only its picture travels, so a terminal is resized one time.
    // VI: Mỗi ô được đặt ngay vào chỗ mới và chỉ hình của nó di chuyển, nên terminal chỉ đổi cỡ một lần.
-   const last = useRef({ rects, size, visible: false });
+   // The same when a column beside the tiles comes or goes: the whole board shifts, and they travel from where they stood in the
+   // window, as long as the desks above do (DevBar). VI: Khi cột bên cạnh hiện hay ẩn cũng vậy: cả bảng dời đi, và các ô trượt từ chỗ
+   // VI: cũ của chúng trong cửa sổ, lâu bằng các bàn phía trên (DevBar).
+   const last = useRef({ rects, size, visible: false, left: 0, window: 0 });
    useLayoutEffect(() => {
       const before = last.current;
-      last.current = { rects, size, visible };
-      if (!visible || dragging || !size.width) return;
       const resized = before.size.width !== size.width || before.size.height !== size.height;
-      if (resized && before.size.width) return;
+      // Kept until the new size is known: a column that goes is drawn first, with the tiles as they were.
+      // VI: Giữ tới khi biết kích thước mới: việc ẩn cột được vẽ trước, khi các ô vẫn như cũ.
+      const left = resized ? board.current!.getBoundingClientRect().left : before.left;
+      last.current = { rects, size, visible, left, window: innerWidth };
+      if (!visible || dragging || !size.width) return;
+      const beside = resized && before.window === innerWidth && before.size.height === size.height;
+      if (resized && before.size.width && !beside) return;
+      const shift = beside ? before.left - left : 0;
+      const time = beside ? 400 : 520;
+      const [was, is] = [before.rects.get(tiles?.active ?? ''), rects.get(tiles?.active ?? '')];
+      if (beside && was && is) move(board.current!.querySelector('[data-tile-ring]'), [{ transform: `translate(${was.left + shift}px, ${was.top}px)` }, { transform: `translate(${is.left}px, ${is.top}px)` }], time);
       let added = 0;
       for (const [id, now] of rects) {
          const element = board.current!.querySelector(`[data-tile="${id}"]`);
          const old = before.visible ? before.rects.get(id) : undefined;
          if (!old) {
             move(element, [{ opacity: 0, transform: 'translateY(14px) scale(0.94)' }, { opacity: 1, transform: 'none' }], 520, { delay: added++ * 50 });
-         } else if (old.left !== now.left || old.top !== now.top || old.width !== now.width || old.height !== now.height) {
+         } else if (shift || old.left !== now.left || old.top !== now.top || old.width !== now.width || old.height !== now.height) {
             const cut = `inset(0 ${Math.max(0, now.width - old.width)}px ${Math.max(0, now.height - old.height)}px 0 round 12px)`;
-            move(element, [{ transform: `translate(${old.left - now.left}px, ${old.top - now.top}px)`, clipPath: cut }, { transform: 'none', clipPath: 'inset(0 0 0 0 round 12px)' }], 520);
+            move(element, [{ transform: `translate(${old.left + shift - now.left}px, ${old.top - now.top}px)`, clipPath: cut }, { transform: 'none', clipPath: 'inset(0 0 0 0 round 12px)' }], time);
          }
       }
       for (const [id, old] of before.visible ? before.rects : []) {

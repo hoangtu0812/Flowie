@@ -35,7 +35,6 @@ import {
    splitGroup,
    useApp,
    useSay,
-   renameTab,
    isGit,
    openAgent,
    openContentTab,
@@ -43,7 +42,7 @@ import {
    useUsableAgents,
    worktreeById,
 } from './store';
-import { TabIcon, useTabTitle } from './Tile';
+import { RenameBox, TabIcon, useTabTitle } from './Tile';
 import { TileBoard } from './TileBoard';
 import { AgentLogo, cn, IconButton, MenuItem, MenuLabel, Popover, StatusGlyph } from './ui';
 
@@ -271,7 +270,7 @@ function TabPill({
 }) {
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
    const title = useTabTitle(tab);
-   const [naming, setNaming] = useState<string>();
+   const [naming, setNaming] = useState(false);
    const unsaved = useEdits((edits) => isDirty(edits[tab.id]));
    const say = useSay();
    return (
@@ -288,34 +287,19 @@ function TabPill({
       >
          {(status || tab.launchAgent) && <StatusGlyph state={status?.state ?? 'idle'} />}
          <TabIcon tab={tab} />
-         {naming === undefined ? (
+         {!naming ? (
             <span
                className="min-w-0 flex-1 truncate"
                title={say({ vi: 'Bấm đúp để đổi tên', en: 'Double-click to rename' })}
                onDoubleClick={(event) => {
                   event.stopPropagation();
-                  setNaming(title);
+                  setNaming(true);
                }}
             >
                {title}
             </span>
          ) : (
-            <input
-               autoFocus
-               value={naming}
-               aria-label={say({ vi: 'Tên tab', en: 'Tab name' })}
-               onClick={(event) => event.stopPropagation()}
-               onChange={(event) => setNaming(event.target.value)}
-               onBlur={() => {
-                  renameTab(tab, naming);
-                  setNaming(undefined);
-               }}
-               onKeyDown={(event) => {
-                  if (event.key === 'Enter') event.currentTarget.blur();
-                  if (event.key === 'Escape') setNaming(undefined);
-               }}
-               className="min-w-0 flex-1 rounded border border-border bg-background px-1 text-[13px] outline-none"
-            />
+            <RenameBox tab={tab} onDone={() => setNaming(false)} />
          )}
          {unsaved && (
             <span data-unsaved role="img" aria-label={say({ vi: 'Chưa lưu', en: 'Unsaved' })} title={say({ vi: 'Chưa lưu', en: 'Unsaved' })} className="size-2 shrink-0 rounded-full bg-foreground" />

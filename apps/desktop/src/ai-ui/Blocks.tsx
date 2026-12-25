@@ -6,6 +6,7 @@
 // VI: board thì hỏi cái nào.
 import { Activity, ArrowLeft, Bot, CircleCheck, FileCode2, FileDiff, Folder, FolderPlus, GitBranch, Globe, House, Kanban, MessagesSquare, Plus, SquareTerminal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type Worktree } from '../ai/types';
 import { api } from './api';
 import { botsSettings, openPage, useBots } from './bot-store';
@@ -27,6 +28,8 @@ export type Block = Choice & {
    // With both keys, as the arrows (blockKey). VI: Bấm cùng cả hai phím, như các mũi tên (blockKey).
    letter?: string;
    group: 'now' | 'project';
+   // What people type for it when its name starts with another word, so it is found first. VI: Chữ người dùng gõ để tìm nó khi tên bắt đầu bằng từ khác, để nó được tìm thấy đầu tiên.
+   word?: string;
    // What it asks before it opens; `run` then opens the palette on that question. VI: Điều nó hỏi trước khi mở; khi đó `run` mở bảng lệnh ở đúng câu hỏi này.
    ask?: { title: string; choices: () => Choice[] };
 };
@@ -77,16 +80,51 @@ function inProject(worktreeId: string): Block[] {
    const first = preferredAgent();
    const open = (contentType: 'git' | 'checks' | 'browser') => () => openContentTab(worktreeId, { contentType });
    const block = (one: Omit<Block, 'group'>): Block => ({ ...one, group: 'project' });
+   // The other way to open one, a terminal or a chat, comes out when it is typed; an added agent has a chat only.
+   // VI: Cách mở còn lại, terminal hoặc chat, hiện ra khi gõ tên; agent tự thêm chỉ có chat.
+   const other = (id: AgentId) => (opensIn(id) === 'chat' ? 'terminal' : 'chat');
+   const words = { terminal: { vi: 'trong terminal', en: 'in a terminal' }, chat: { vi: 'trong chat', en: 'in a chat' } };
+   // The agents are looked for as the app starts. Until then their card holds its place, and opens the first one found.
+   // VI: Các agent được tìm khi app khởi động. Trước đó, thẻ của chúng giữ sẵn chỗ, và mở agent đầu tiên tìm thấy.
+   const guess = state.settings?.defaultAgent ?? 'claude';
+   const looking = block({
+      id: `agent:${guess}`,
+      card: 'Agent',
+      letter: 'N',
+      name: say({ vi: 'Agent mới', en: 'New agent' }),
+      what: say({ vi: 'Đang tìm agent trên máy…', en: 'Looking for agents…' }),
+      icon: <AgentLogo agent={guess} />,
+      run: () => {
+         const stop = useApp.subscribe(({ agents }) => {
+            if (!agents.length) return;
+            stop();
+            const agent = preferredAgent();
+            if (agent) void openAgent(worktreeId, { agent }).catch(showProblem);
+         });
+      },
+   });
    return [
+      ...(state.agents.length ? [] : [looking]),
       ...agents.map((id) =>
          block({
             id: `agent:${id}`,
+            word: AGENT_NAMES[id],
             name: say({ vi: `Agent ${AGENT_NAMES[id]} mới`, en: `New ${AGENT_NAMES[id]} agent` }),
             what: say({ vi: 'Giao việc cho agent trong worktree này.', en: 'Give an agent work in this worktree.' }),
             hint: opensIn(id) === 'chat' ? 'chat' : 'terminal',
             icon: <AgentLogo agent={id} />,
             run: () => void openAgent(worktreeId, { agent: id }).catch(showProblem),
             ...(id === first && { card: 'Agent', letter: 'N', what: `${agents.map(agentWord).join(', ')}.` }),
+         })
+      ),
+      ...agents.filter((id) => !isCustom(id)).map((id) =>
+         block({
+            id: `agent-other:${id}`,
+            name: `${AGENT_NAMES[id]} ${say(words[other(id)])}`,
+            what: say({ vi: 'Giao việc cho agent trong worktree này.', en: 'Give an agent work in this worktree.' }),
+            hint: other(id),
+            icon: <AgentLogo agent={id} />,
+            run: () => void openAgent(worktreeId, { agent: id }, other(id)).catch(showProblem),
          })
       ),
       ...(worktreeId === DESK || isGit(worktreeId)
@@ -136,7 +174,7 @@ const whichProject = (block: Block): Block =>
       ask: {
          title: say({ vi: `Mở ${block.card ?? block.name} ở dự án nào?`, en: `${block.card ?? block.name}: in which project?` }),
          choices: () => [
-            ...(block.id.startsWith('agent:') ? [{ ...homeFolder(), run: () => void openAgent(DESK, { agent: block.id.slice(6) as AgentId }).catch(showProblem) }] : []),
+            ...(block.id.startsWith('agent') ? [{ ...homeFolder(), run: block.run }] : []),
             ...own()
                .filter((one) => !GIT.includes(block.id) || isGit(one.id))
                .map((one) => ({

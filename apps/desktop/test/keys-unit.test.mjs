@@ -63,3 +63,9 @@ test('the palette wants every word, and puts names before paths', () => {
    assert.deepEqual(names('login nothing'), []);
    assert.deepEqual(names('', 2), ['index.ts', 'old-login.ts']);
 });
+
+test('the usual way to open an agent comes before the other one, whatever its name starts with', () => {
+   const agents = [{ name: 'New Claude Code agent', word: 'Claude Code' }, { name: 'Claude Code in a terminal' }];
+   for (const query of ['claude', 'Claude Code', 'new claude']) assert.equal(matching(agents, query)[0].name, 'New Claude Code agent', query);
+   assert.equal(matching(agents, 'claude terminal')[0].name, 'Claude Code in a terminal');
+});
