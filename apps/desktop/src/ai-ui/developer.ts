@@ -7,8 +7,8 @@
 import { DESK, type Tab } from '../ai/types';
 import { api } from './api';
 import { showBot, showRoom, useBots } from './bot-store';
-import { activateTab, closeTab, ensureGroup, isGit, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveDeveloper, showProblem, useApp } from './store';
-import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, show, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
+import { activateTab, closeTab, ensureGroup, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveDeveloper, showProblem, useApp } from './store';
+import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, show, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
 
 type State = ReturnType<typeof useApp.getState>;
 
@@ -196,6 +196,28 @@ export function closeTile(worktreeId: string, id: string) {
 export function moveTile(worktreeId: string, id: string, to: string, side: Side) {
    setTiles(worktreeId, (tiles) => moveLeaf(tiles, id, to, side));
    focusTile(worktreeId, id);
+}
+
+// A running terminal goes on at another desk. With nothing open there, the project's tiles beside it (Git, Checks, Processes,
+// the browser) open there in the same places, so the whole screen is about that project.
+// VI: Terminal đang chạy sang tiếp ở bàn khác. Bàn đó chưa mở gì thì các ô của dự án nằm cạnh nó (Git, Checks, Processes, trình
+// VI: duyệt) mở ở đó đúng vị trí cũ, để cả màn hình nói về dự án ấy.
+export async function moveTerminal(tab: Tab, place: string) {
+   const { ptyIdByTabId, tiles, tabsByWorktree } = useApp.getState();
+   const [before, beside, bare] = [tiles[tab.worktreeId], tabsByWorktree[tab.worktreeId] ?? [], !tabsByWorktree[place]?.length];
+   await api.pty.move(ptyIdByTabId[tab.id]!, place);
+   moveTab(tab, place);
+   if (!before || !bare) return;
+   const names = new Map([[tab.id, tab.id]]);
+   for (const id of leaves(before.root)) {
+      const kind = beside.find((one) => one.id === id)?.contentType;
+      if (!(kind === 'processes' || kind === 'browser' || ((kind === 'git' || kind === 'checks') && isGit(place)))) continue;
+      openContentTab(place, { contentType: kind, behind: true });
+      const opened = useApp.getState().tabsByWorktree[place]!.find(({ contentType }) => contentType === kind)!.id;
+      if (![...names.values()].includes(opened)) names.set(id, opened);
+   }
+   const root = renameLeaves(before.root, (id) => names.get(id));
+   if (root) useApp.setState((state) => ({ tiles: { ...state.tiles, [place]: { root, active: tab.id } } }));
 }
 
 export const resizeTiles = (worktreeId: string, path: string, ratio: number) =>

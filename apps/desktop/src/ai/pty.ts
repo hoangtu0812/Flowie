@@ -338,6 +338,16 @@ export class Ptys {
       if (forget && file) rmSync(file, { force: true });
    }
 
+   // The terminal belongs to another worktree from now on, and is kept on disk as such. VI: Từ giờ terminal thuộc worktree khác, và được giữ trên đĩa như vậy.
+   move(id: string, worktreeId: string) {
+      const pty = this.all.get(id);
+      if (!pty?.alive) return false;
+      pty.worktreeId = worktreeId;
+      this.save(pty);
+      this.changed();
+      return true;
+   }
+
    running(worktreeId?: string) {
       return [...this.all.values()].filter(
          (pty) => pty.alive && (!worktreeId || pty.worktreeId === worktreeId)

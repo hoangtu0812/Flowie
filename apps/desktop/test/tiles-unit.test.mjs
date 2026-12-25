@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const built = buildSync({ entryPoints: [fileURLToPath(new URL('../src/ai-ui/tiles.ts', import.meta.url))], bundle: true, format: 'cjs', write: false }).outputFiles[0].text;
 const module = { exports: {} };
 new Function('module', 'exports', 'require', built)(module, module.exports, createRequire(import.meta.url));
-const { beside, dropAt, grid, leaves, MOST_TILES, moveLeaf, placed, show, splitLeaf, without, withRatio } = module.exports;
+const { beside, dropAt, grid, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, show, splitLeaf, without, withRatio } = module.exports;
 
 const box = { left: 0, top: 0, width: 1208, height: 808 };
 const isDocument = (id) => id.startsWith('doc');
@@ -100,4 +100,10 @@ test('a tile dropped on the middle of another changes places with it, on an edge
    const rect = { left: 100, top: 100, width: 400, height: 200 };
    assert.deepEqual(['middle', 'left', 'right', 'top', 'bottom'], [[300, 200], [110, 200], [490, 200], [300, 110], [300, 290]].map(([x, y]) => dropAt(rect, x, y).side));
    assert.deepEqual(dropAt(rect, 490, 200).part, { left: 300, top: 100, width: 200, height: 200 });
+});
+
+test('a desk copied to another keeps the places of the tiles that have a name there', () => {
+   const copy = renameLeaves(grid(['a', 'b', 'c', 'd']), (id) => ({ a: 'x', c: 'y', d: 'z' })[id]);
+   assert.deepEqual(leaves(copy).toSorted(), ['x', 'y', 'z']);
+   assert.equal(renameLeaves(grid(['a']), () => undefined), undefined);
 });

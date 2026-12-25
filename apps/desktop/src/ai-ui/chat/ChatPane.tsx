@@ -472,7 +472,7 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
                   <WaitingFor chatId={chatId} />
                   <div ref={dock} className={cn(ownBar && '@container', opening && 'is-opening')}>
                      {ownBar && <Opening agent={agent} on={opening} visible={visible} />}
-                     <Composer chatId={chatId} state={state} tab={tab} folded={folded} />
+                     <Composer chatId={chatId} state={state} tab={tab} folded={folded} opening={opening} />
                   </div>
                </>
             ))}

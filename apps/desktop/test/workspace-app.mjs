@@ -79,7 +79,12 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
       reopen: async () => {
          // The first button: quit, keep them running. VI: Nút đầu: thoát, phiên vẫn chạy.
          await work.app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0));
-         const ended = new Promise((done) => work.app.process().once('exit', done));
+         // The app ends itself after 15 s at most; one still there is said, not waited for until the whole run is cut.
+         // VI: App tự kết thúc sau tối đa 15 giây; còn đó thì báo ra, không chờ tới khi cả lượt chạy bị cắt.
+         const ended = new Promise((done, fail) => {
+            const late = setTimeout(() => fail(new Error('the app did not quit within 30 s')), 30_000);
+            work.app.process().once('exit', () => (clearTimeout(late), done()));
+         });
          await work.app.evaluate(({ app }) => void setTimeout(() => app.quit()));
          await ended;
          work.app = await launch();

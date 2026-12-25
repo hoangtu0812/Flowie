@@ -3,7 +3,7 @@
 // VI: Ô của agent trước và sau tin nhắn đầu tiên, trong app thật (DTD-2062): màn mở đầu, ô nhập trượt xuống, ô nhập một dòng
 // VI: ở ô không ở phía trước, và agent trên Bàn chung.
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -151,6 +151,59 @@ test('an agent opens on the shared desk, in the home folder', async () => {
    await front().getByText(`In ${homedir().replaceAll('\\', '/')} now.`).waitFor();
 });
 
+test('a new agent changes its folder in its box, with what is typed and picked kept, until something is said', async () => {
+   const folder = () => front().locator('[data-folder]');
+   const pick = async (id) => {
+      await folder().click();
+      await front().locator(`[data-folder-choice="${id}"] button`).click();
+   };
+   // Said something in this one, so its folder is only named. VI: Chat này đã nói rồi nên chỉ còn ghi tên thư mục.
+   assert.equal(await folder().count(), 0);
+   assert.match(await front().locator('[data-tile-facts]').innerText(), /~/);
+
+   await pane.getByRole('button', { name: 'Split right' }).click();
+   await front().locator('[data-block="agent:claude"]').click();
+   await front().locator('[data-choice="home"]').click();
+   await folder().waitFor();
+   await count(2);
+   await front().locator('[data-chat-input]').fill('where are you');
+   await front().getByRole('button', { name: 'Ask for approval' }).click();
+   await front().getByRole('button', { name: /^Plan/ }).click();
+   await folder().click();
+   await shot('folder');
+   // Escape closes the list and changes nothing. VI: Escape đóng danh sách và không đổi gì.
+   await pane.keyboard.press('Escape');
+   assert.equal(await front().locator('[data-folder-choice]').count(), 0);
+
+   // To the project, from the keyboard. VI: Sang dự án, bằng bàn phím.
+   await folder().click();
+   const choices = await front().locator('[data-folder-choice]').evaluateAll((all) => all.map((one) => one.dataset.folderChoice));
+   assert.equal(choices[0], 'home');
+   assert.equal(choices.at(-1), 'other');
+   await front().locator(`[data-folder-choice="${choices[1]}"] button`).focus();
+   await pane.keyboard.press('Enter');
+   await until('the box in the project', async () => !/~/.test(await folder().innerText().catch(() => '~')));
+   assert.equal(await front().locator('[data-chat-input]').inputValue(), 'where are you');
+   await front().getByRole('button', { name: /^Plan/ }).waitFor();
+   await shot('folder-moved');
+
+   // To a folder that was no project yet. VI: Sang một thư mục chưa là dự án.
+   const other = join(work.folder, 'other-place');
+   await mkdir(other);
+   await work.app.evaluate(({ dialog }, path) => void (dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })), other);
+   await pick('other');
+   await until('the box in the new folder', async () => /other-place/.test(await folder().innerText().catch(() => '')));
+   assert.equal(await front().locator('[data-chat-input]').inputValue(), 'where are you');
+   await front().locator('[data-chat-input]').press('Enter');
+   await front().getByText(/In .*other-place now\./).waitFor();
+   assert.equal(await folder().count(), 0);
+
+   // Nothing is left behind on the shared desk. VI: Không để lại gì trên Bàn chung.
+   await pane.locator('[data-desk-tab]').click();
+   await count(1);
+   await front().getByText('where are you').first().waitFor();
+});
+
 test('six opening tiles stay smooth, and a landscape out of sight is not drawn', async () => {
    await front().locator('[data-chat-input]').blur();
    while ((await tiles().count()) < 6) {
@@ -194,7 +247,7 @@ test('six opening tiles stay smooth, and a landscape out of sight is not drawn',
    const pictures = () => pane.evaluate(() => [...document.querySelectorAll('[data-landscape]')].map((one) => one.toDataURL()));
    const was = await pictures();
    await until('they move', async () => (await pictures())[0] !== was[0]);
-   await pane.locator('[data-worktree-tab]').click();
+   await pane.locator('[data-worktree-tab]').first().click();
    await chats().first().waitFor();
    await pane.waitForTimeout(300);
    const hidden = await pictures();

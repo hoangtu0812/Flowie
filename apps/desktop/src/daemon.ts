@@ -710,6 +710,17 @@ function serve(home: string, appKey: string, pipe: string) {
          agents.forget(String(id));
          return ptys.kill(id);
       },
+      // A terminal that goes on in another worktree, so removing the one it left does not end it. A bot's stays its own.
+      // VI: Terminal chạy tiếp ở worktree khác, để việc xoá worktree cũ không dừng nó. Terminal của bot thì ở lại với bot.
+      'pty.move': (ptyId, worktreeId) => {
+         const from = ptys.list().find(({ id }) => id === ptyId)?.worktreeId;
+         notRemoving(from);
+         notRemoving(worktreeId);
+         if (!from || [from, String(worktreeId)].some((id) => id.startsWith('bot::')) || !ptys.move(String(ptyId), String(worktreeId))) {
+            throw new Problem('Terminal này không chuyển đi được vì nó đã dừng.', 'This terminal cannot move because it has ended.');
+         }
+         agents.move(String(ptyId), String(worktreeId));
+      },
       // Every terminal agent's state, for a window that opens. VI: Trạng thái mọi agent terminal, cho cửa sổ vừa mở.
       'pty.agents': () => agents.list(),
       // Which process belongs to which terminal or chat (processes.ts). VI: Tiến trình nào thuộc terminal hay chat nào (processes.ts).

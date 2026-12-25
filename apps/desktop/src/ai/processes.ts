@@ -99,7 +99,8 @@ export function rowsOf(all: Found[], app: number, { daemon, roots }: Sessions): 
       let owner = mine;
       for (let above = byPid.get(one.ppid); !owner && above && inDaemon.has(above.pid) && above.pid !== daemon; above = byPid.get(above.ppid)) owner = rootOf(above);
       const name = basename(one.program.replaceAll('\\', '/')).replace(/\.exe$/i, '').replace(/^-/, '');
-      const detail = one.command.startsWith(one.program) ? one.command.slice(one.program.length) : one.command.replace(/^("[^"]*"|\S+)/, '');
+      // A terminal's own start-up words are not the person's. VI: Phần lệnh khởi động riêng của terminal không phải của người dùng.
+      const detail = /\$global:FlowiePrompt = /.test(one.command) ? '' : one.command.startsWith(one.program) ? one.command.slice(one.program.length) : one.command.replace(/^("[^"]*"|\S+)/, '');
       return {
          pid: one.pid, ppid: parent?.pid ?? daemon, name, detail: detail.trim(), command: one.command, startedAt: one.startedAt,
          cpu: one.cpu, memory: one.memory, own: false,
@@ -110,6 +111,17 @@ export function rowsOf(all: Found[], app: number, { daemon, roots }: Sessions): 
    });
    const inApp = under(all, app).filter(({ pid }) => !inDaemon.has(pid));
    return [...sum(inApp, app, 'Flowie'), ...sum(daemonTree.filter(({ pid }) => own.has(pid)), daemon, 'flowie-daemon'), ...programs];
+}
+
+// The folder the shell of a terminal is in, by the process that holds the terminal. Outside Windows only: there the prompt
+// says it (terminal.ts). VI: Thư mục mà shell của một terminal đang đứng, theo tiến trình giữ terminal đó. Chỉ ngoài Windows:
+// VI: ở Windows thì dấu nhắc tự báo (terminal.ts).
+export async function folderOf(holder: number): Promise<string | undefined> {
+   if (WINDOWS || !safePid(holder)) return undefined;
+   const shell = (await run('/usr/bin/pgrep', ['-P', String(holder)], process.env)).split('\n')[0]!;
+   if (!/^\d+$/.test(shell)) return undefined;
+   const found = await run('/usr/sbin/lsof', ['-a', '-d', 'cwd', '-p', shell, '-Fn'], process.env);
+   return /^n(\/.*)$/m.exec(found)?.[1];
 }
 
 export async function listProcesses(sessions: Sessions): Promise<ProcessList> {

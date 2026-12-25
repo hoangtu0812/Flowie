@@ -10,13 +10,27 @@ import { spawn } from 'node-pty';
 const { cwd, cols, rows } = JSON.parse(process.argv[2]);
 const windows = process.platform === 'win32';
 
+// `cd` in PowerShell never changes the process's own folder, so its prompt says where it is, as Windows Terminal has it
+// (OSC 9;9), ahead of the person's own prompt, which still finds `$?` and `$LASTEXITCODE` as the last command left them.
+// Plain text, not -EncodedCommand, which antivirus programs distrust; it holds no double quote, so it needs no escaping.
+// VI: `cd` trong PowerShell không đổi thư mục của chính tiến trình, nên dấu nhắc của nó báo đang ở đâu, theo cách của Windows
+// VI: Terminal (OSC 9;9), đặt trước dấu nhắc riêng của người dùng; dấu nhắc đó vẫn thấy `$?` và `$LASTEXITCODE` như lệnh cuối để
+// VI: lại. Viết dạng chữ thường, không dùng -EncodedCommand vì phần mềm diệt virus nghi ngờ nó; không có dấu nháy kép nên khỏi escape.
+const SAYS_FOLDER = [
+   '$global:FlowiePrompt = $function:prompt',
+   'function global:prompt { $ok = $?; $code = $global:LASTEXITCODE',
+   "$at = if ($PWD.Provider.Name -eq 'FileSystem') { [char]27 + ']9;9;' + $PWD.ProviderPath + [char]7 }",
+   "if (!$ok) { Write-Error 'x' -ErrorAction Ignore }",
+   '$text = & $global:FlowiePrompt; $global:LASTEXITCODE = $code; [string]$at + $text }',
+].join('; ');
+
 // An app opened from the Dock has neither the person's PATH nor a language. A login shell sets the
 // first; without the second, bash takes one Vietnamese letter for several.
 // VI: App mở từ Dock không có PATH của người dùng và không có ngôn ngữ. Shell đăng nhập đặt PATH; thiếu
 // VI: ngôn ngữ thì bash coi một chữ tiếng Việt là nhiều ký tự.
 const terminal = spawn(
    windows ? 'powershell.exe' : (userInfo().shell ?? '/bin/zsh'),
-   windows ? [] : ['-l'],
+   windows ? ['-NoExit', '-Command', SAYS_FOLDER] : ['-l'],
    {
       name: 'xterm-256color',
       cwd,

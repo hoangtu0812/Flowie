@@ -32,6 +32,17 @@ export function dropLeaf(node: LayoutNode, id: string): LayoutNode | undefined {
    return first && second ? { ...node, first, second } : (first ?? second);
 }
 
+// The same tree with every leaf renamed; one without a name goes. VI: Cùng cây đó với mọi lá đổi tên; lá không có tên thì bỏ.
+export function renameLeaves(node: LayoutNode, nameOf: (id: string) => string | undefined): LayoutNode | undefined {
+   if (node.type === 'leaf') {
+      const id = nameOf(node.id);
+      return id ? leaf(id) : undefined;
+   }
+   const first = renameLeaves(node.first, nameOf);
+   const second = renameLeaves(node.second, nameOf);
+   return first && second ? { ...node, first, second } : (first ?? second);
+}
+
 // `path` names a split by its turns from the root: 0 for first, 1 for second. VI: `path` chỉ một chỗ chia theo các lượt rẽ từ gốc: 0 là first, 1 là second.
 export function withRatio(node: LayoutNode, path: string, ratio: number, at = ''): LayoutNode {
    if (node.type === 'leaf') return node;
