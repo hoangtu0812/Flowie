@@ -499,11 +499,6 @@
 .tile[data-front] {
    z-index: 1;
 }
-/* A menu that reaches past the tile's top lies over the light there (`.tile-ring`). VI: Menu vượt quá mép trên của ô thì nằm trên vệt sáng ở đó (`.tile-ring`). */
-.tile[data-front]:has(.pop-in) {
-   z-index: 6;
-}
-/* Not clipped, so a pane's menus can reach past a small tile. VI: Không cắt, để menu của pane vượt ra ngoài được khi ô nhỏ. */
 .tile [data-pane] {
    border-radius: 12px;
 }
@@ -563,6 +558,26 @@
    max-width: none;
    overflow: visible;
    opacity: 1;
+}
+/* A narrow tile keeps what closes and moves it: the chat's own buttons go first, then its state while the tile is pointed at.
+   VI: Ô hẹp giữ lại các nút đóng và dời ô: các nút riêng của chat biến mất trước, rồi tới trạng thái của nó khi trỏ vào ô. */
+@container tile (width < 440px) {
+   [data-chat-toolbar] .tile-more {
+      display: none !important;
+   }
+}
+@container tile (width < 360px) {
+   .tile [data-tile-bar] {
+      gap: 2px;
+      padding-inline: 10px 4px;
+   }
+   .tile [data-tile-bar] > :is(:first-child, strong) {
+      margin-inline-end: 6px;
+   }
+   [data-tile-bar] [data-chat-toolbar],
+   .tile:is(:hover, :has(.tile-more:focus-within)) [data-tile-bar] :is([data-chat-status], [data-tile-name]) {
+      display: none;
+   }
 }
 .spring,
 .tile-ring {
@@ -819,6 +834,10 @@
    box-shadow: 0 0 12px color-mix(in srgb, var(--hot) 45%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {
+   /* Every spinner and pulse; the mark itself still says that something runs. VI: Mọi vòng xoay và nhấp nháy; bản thân dấu vẫn cho biết có việc đang chạy. */
+   [class*='animate-'] {
+      animation: none !important;
+   }
    .dev [data-ask]::after,
    .beat {
       animation: none;

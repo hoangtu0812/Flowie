@@ -17,7 +17,7 @@ import { sendCommand } from './TerminalPane';
 import { SHELVE_KEYS, TabIcon } from './Tile';
 import { cn, Dialog } from './ui';
 
-type Entry = { id: string; name: string; more?: string; hint?: string; icon: ReactNode; run: () => void };
+type Entry = { id: string; name: string; more?: string; word?: string; hint?: string; icon: ReactNode; run: () => void };
 const MOST_FILES = 50;
 
 export function Palette() {
@@ -261,7 +261,7 @@ function Opened() {
          { id: 'worktree', name: say({ vi: 'Tạo worktree', en: 'New worktree' }), hint: hotkey('Ctrl N'), icon: <Plus />, run: () => useApp.setState({ create: { open: true } }) },
          ...(state.closedTabs.length ? [{ id: 'reopen', name: say({ vi: 'Mở lại tab vừa đóng', en: 'Reopen closed tab' }), hint: hotkey('Ctrl Shift T'), icon: <Undo2 />, run: reopenTab }] : []),
          { id: 'waiting', name: say({ vi: 'Tới agent đang chờ bạn', en: 'Next agent waiting on you' }), hint: hotkey('Ctrl Shift A'), icon: <ArrowRight />, run: openNextWaiting },
-         { id: 'sidebar', name: say({ vi: 'Ẩn/hiện danh sách bên trái', en: 'Toggle the list on the left' }), hint: hotkey('Ctrl B'), icon: <PanelLeft />, run: toggleSidebar },
+         { id: 'sidebar', name: say({ vi: 'Ẩn/hiện danh sách bên trái', en: 'Toggle the list on the left' }), more: 'sidebar', hint: hotkey('Ctrl B'), icon: <PanelLeft />, run: toggleSidebar },
          { id: 'developer', name: say(state.developer ? { vi: 'Chuyển sang Workspace', en: 'Switch to Workspace' } : { vi: 'Chuyển sang Developer mode', en: 'Switch to Developer mode' }), hint: hotkey('Ctrl Shift D'), icon: <LayoutGrid />, run: toggleDeveloper },
          { id: 'settings', name: say({ vi: 'Cài đặt', en: 'Settings' }), icon: <Settings />, run: () => useApp.setState({ view: 'settings' }) },
       ];

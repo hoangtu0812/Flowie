@@ -814,7 +814,7 @@ export function MergedMark({ worktreeId, safe }: { worktreeId: string; safe: boo
          >
             <GitMerge className="size-3.5" />
          </button>
-         <Popover open={open} onClose={() => setOpen(false)} className="top-6 right-0 w-60 p-2">
+         <Popover open={open} onClose={() => setOpen(false)} className="top-5 right-0 w-60 p-2">
             <div className="flex items-center gap-1.5 px-1 pb-1.5 text-2xs font-semibold tracking-wide text-muted-foreground uppercase">
                <GitPullRequest className="size-3" />
                Reviews · {pr ? 1 : 0}

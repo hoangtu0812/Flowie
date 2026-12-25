@@ -32,7 +32,7 @@ import type {
 import { api, RequestFailed, type Failure } from './api';
 import { settleEdits, useEdits } from './edits';
 import { forgetResults, noteStatus } from './inbox';
-import { dropLeaf, splitLeaf, withRatio, type Tiles } from './tiles';
+import { across, dropLeaf, splitLeaf, withRatio, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -88,6 +88,8 @@ type State = WorkspaceSession & {
    rightPanel: 'files' | 'search' | 'scm' | 'checks' | 'agents';
    fileSearch: { query: string; asked: number };
    sidebarOpen: boolean;
+   // Whether the top bar has the room for the plan usage; if not, the list has it at its foot. VI: Thanh trên có đủ chỗ cho mức dùng gói không; nếu không thì nó nằm ở chân danh sách.
+   usageInBar: boolean;
    rightOpen: boolean;
    // Developer mode's two columns. A pinned one stands beside the tiles, and `open` is how the person left it; any other is a
    // drawer over them. `sidebarOpen` and `rightOpen` are what shows now, also when a narrow window closed a column by itself.
@@ -269,6 +271,7 @@ export const useApp = create<State>(() => ({
    lang: 'vi',
    dark: matchMedia('(prefers-color-scheme: dark)').matches,
    ...columnsAtFirst(developerAtFirst),
+   usageInBar: true,
    rightPanel: 'scm',
    fileSearch: { query: '', asked: 0 },
    create: { open: false },
@@ -290,7 +293,27 @@ export function toggleRight() {
 
 // Under SLIM the middle takes the whole width and every column is a drawer over it. VI: Dưới SLIM vùng giữa chiếm trọn bề rộng và mọi cột là ngăn kéo nổi trên nó.
 export const SLIM = 760;
-export const leftFloats = ({ developer, columns }: Pick<State, 'developer' | 'columns'>, width = innerWidth) => width < SLIM || (developer && !columns.left.pinned);
+// The list and the right column, and the least width of the tiles: less than TWO shows only the one in front.
+// VI: Danh sách và cột phải, và bề rộng tối thiểu của các ô: dưới TWO thì chỉ hiện ô ở trước.
+export const LIST = 268;
+export const RIGHT = 340;
+export const MIDDLE = 420;
+export const TWO = 740;
+const TILE = 320;
+// What the tiles need beside a column. It follows the widest desk, not the one in sight, so going from desk to desk never
+// makes a column come and go. VI: Bề rộng các ô cần khi đứng cạnh một cột. Tính theo bàn rộng nhất, không theo bàn đang xem, nên
+// VI: đi từ bàn này sang bàn khác không làm cột lúc hiện lúc ẩn.
+const tilesNeed = ({ developer, tiles }: Pick<State, 'developer' | 'tiles'>) => {
+   const most = developer ? Math.max(1, ...Object.values(tiles).map(({ root }) => across(root))) : 1;
+   return most > 1 ? Math.max(TWO, most * TILE) : MIDDLE;
+};
+type Columns = Pick<State, 'developer' | 'columns' | 'tiles'>;
+// Too little would be left for the tiles beside the list, or beside the right column too. Workspace has a rail of 44.
+// VI: Sẽ còn quá ít chỗ cho các ô khi đứng cạnh danh sách, hoặc cạnh cả cột phải. Workspace có rail rộng 44.
+export const leftCramped = (state: Columns, width = innerWidth) => width < SLIM || (state.developer && width - LIST - 10 < tilesNeed(state));
+export const leftFloats = (state: Columns, width = innerWidth) => leftCramped(state, width) || (state.developer && !state.columns.left.pinned);
+export const rightCramped = (state: Columns & Pick<State, 'sidebarOpen'>, width = innerWidth) =>
+   width - (state.developer ? 0 : 44) - (state.sidebarOpen && !leftFloats(state, width) ? LIST : 0) - RIGHT < tilesNeed(state);
 
 // The person opens or closes a column. A pinned one is found the same way after a restart; in a window too narrow for it this
 // says nothing about how it should be.
@@ -298,12 +321,23 @@ export const leftFloats = ({ developer, columns }: Pick<State, 'developer' | 'co
 // VI: không nói gì về ý muốn của họ.
 export function showColumn(side: Side, open: boolean) {
    const { developer, columns } = get();
+   clearTimeout(closing);
    set(side === 'left' ? { sidebarOpen: open } : { rightOpen: open });
    if (developer && columns[side].pinned && innerWidth >= SLIM) set({ columns: { ...columns, [side]: { pinned: true, open } } });
 }
 export const togglePin = (side: Side) => set(({ columns }) => ({ columns: { ...columns, [side]: { pinned: !columns[side].pinned, open: true } } }));
-// A drawer has done its work once something in it is picked; a pinned list stays. VI: Ngăn kéo xong việc khi đã chọn một thứ trong đó; danh sách được ghim thì ở lại.
-export const closeDrawer = () => leftFloats(get()) && set({ sidebarOpen: false });
+// A drawer has done its work once something in it is picked; a pinned list stays. `soon` leaves time for the second press of a
+// double click, which renames a tab and keeps it open (`keepDrawer`).
+// VI: Ngăn kéo xong việc khi đã chọn một thứ trong đó; danh sách được ghim thì ở lại. `soon` chừa thời gian cho cú bấm thứ hai của
+// VI: bấm đúp, cú đó đổi tên tab và giữ ngăn kéo mở (`keepDrawer`).
+let closing: ReturnType<typeof setTimeout> | undefined;
+export const keepDrawer = () => clearTimeout(closing);
+export function closeDrawer(soon = false) {
+   clearTimeout(closing);
+   const close = () => leftFloats(get()) && set({ sidebarOpen: false });
+   if (soon) closing = setTimeout(close, 300);
+   else close();
+}
 
 // The desk in sight: the worktree chosen, or in Developer mode the one that belongs to no project.
 // VI: Bàn đang xem: worktree đã chọn, hoặc trong Developer mode là bàn không thuộc dự án nào.

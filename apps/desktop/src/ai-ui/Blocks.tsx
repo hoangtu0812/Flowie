@@ -28,6 +28,8 @@ export type Block = Choice & {
    // With both keys, as the arrows (blockKey). VI: Bấm cùng cả hai phím, như các mũi tên (blockKey).
    letter?: string;
    group: 'now' | 'project';
+   // What people type for it when its name starts with another word, so it is found first. VI: Chữ người dùng gõ để tìm nó khi tên bắt đầu bằng từ khác, để nó được tìm thấy đầu tiên.
+   word?: string;
    // What it asks before it opens; `run` then opens the palette on that question. VI: Điều nó hỏi trước khi mở; khi đó `run` mở bảng lệnh ở đúng câu hỏi này.
    ask?: { title: string; choices: () => Choice[] };
 };
@@ -82,10 +84,31 @@ function inProject(worktreeId: string): Block[] {
    // VI: Cách mở còn lại, terminal hoặc chat, hiện ra khi gõ tên; agent tự thêm chỉ có chat.
    const other = (id: AgentId) => (opensIn(id) === 'chat' ? 'terminal' : 'chat');
    const words = { terminal: { vi: 'trong terminal', en: 'in a terminal' }, chat: { vi: 'trong chat', en: 'in a chat' } };
+   // The agents are looked for as the app starts. Until then their card holds its place, and opens the first one found.
+   // VI: Các agent được tìm khi app khởi động. Trước đó, thẻ của chúng giữ sẵn chỗ, và mở agent đầu tiên tìm thấy.
+   const guess = state.settings?.defaultAgent ?? 'claude';
+   const looking = block({
+      id: `agent:${guess}`,
+      card: 'Agent',
+      letter: 'N',
+      name: say({ vi: 'Agent mới', en: 'New agent' }),
+      what: say({ vi: 'Đang tìm agent trên máy…', en: 'Looking for agents…' }),
+      icon: <AgentLogo agent={guess} />,
+      run: () => {
+         const stop = useApp.subscribe(({ agents }) => {
+            if (!agents.length) return;
+            stop();
+            const agent = preferredAgent();
+            if (agent) void openAgent(worktreeId, { agent }).catch(showProblem);
+         });
+      },
+   });
    return [
+      ...(state.agents.length ? [] : [looking]),
       ...agents.map((id) =>
          block({
             id: `agent:${id}`,
+            word: AGENT_NAMES[id],
             name: say({ vi: `Agent ${AGENT_NAMES[id]} mới`, en: `New ${AGENT_NAMES[id]} agent` }),
             what: say({ vi: 'Giao việc cho agent trong worktree này.', en: 'Give an agent work in this worktree.' }),
             hint: opensIn(id) === 'chat' ? 'chat' : 'terminal',
