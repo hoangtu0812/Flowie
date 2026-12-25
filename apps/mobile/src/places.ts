@@ -4,7 +4,7 @@
 // VI: Các quy tắc mà danh sách trên điện thoại dùng để đọc trang chính của máy, không phụ thuộc React Native
 // VI: để scripts/check-places.mjs kiểm thử được bằng Node: trạng thái agent của terminal, ngăn kéo liệt kê gì, mỗi màn tên
 // VI: gì, việc chờ trong bot, và chat mở ở đâu.
-import type { BotSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneRoom, ResultItem } from './protocol';
+import type { BotSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneRoom, ResultItem } from './protocol';
 import type { Route, Tab } from './store';
 import { many, t, w } from './words.ts';
 
@@ -316,6 +316,33 @@ export function draftsToKeep(drafts: Record<string, { text: string } | undefined
    return Object.fromEntries(kept);
 }
 
+// Where a panel comes to rest when the finger lets go of it. Places are parts of the screen's height: 0 is a tall panel in
+// full, `rest` the same panel lowered (0 for one that has no lower stop), 1 off the screen. `speed` is the finger's, down
+// being positive. A fast drag goes one stop that way; a slow one goes to the nearest, and well under the last stop it closes.
+// VI: Bảng dừng ở đâu khi ngón tay thả ra. Vị trí là phần của chiều cao màn hình: 0 là bảng cao hiện đủ, `rest` là chính bảng
+// VI: đó khi hạ xuống (0 với bảng không có nấc thấp), 1 là ngoài màn hình. `speed` là tốc độ ngón tay, xuống là dương. Kéo
+// VI: nhanh thì đi một nấc theo hướng đó; kéo chậm thì về nấc gần nhất, và thấp hơn hẳn nấc cuối thì đóng.
+export function settle(at: number, speed: number, rest: number, tall: boolean): 'tall' | 'low' | 'closed' {
+   if (speed < -0.6) return 'tall';
+   if (speed > 0.6) return tall && rest ? 'low' : 'closed';
+   if (at > rest + 0.11) return 'closed';
+   return at < rest / 2 ? 'tall' : 'low';
+}
+
+// The images in the link MainActivity makes of a share (plugins/with-shared-images.js), or undefined for another link.
+// VI: Các ảnh trong link mà MainActivity tạo ra từ một lần chia sẻ (plugins/with-shared-images.js), hoặc undefined với link khác.
+export function sharedImages(link: string) {
+   if (!link.startsWith('flowie://share?')) return undefined;
+   return [...link.matchAll(/[?&]uri=([^&]*)/g)].map(([, uri]) => decodeURIComponent(uri));
+}
+
+// Whether the phone can send a message again as it was: its images are on the computer and go by their reference, but a file
+// of another kind and a mention of a bot can only be sent from the computer.
+// VI: Điện thoại có gửi lại được nguyên vẹn một tin không: ảnh của tin nằm trên máy tính và được gửi bằng mã tham chiếu, còn
+// VI: file loại khác và lời nhắc bot thì chỉ gửi được từ máy tính.
+export const canResend = ({ attachments = [], bots = [] }: { attachments?: PhoneAttachment[]; bots?: unknown[] }) =>
+   !bots.length && attachments.every(({ mime, ref }) => !!ref && /^image\/(png|jpeg|gif|webp)$/.test(mime));
+
 // Something saved earlier, or undefined when it is missing, damaged or not of the kind expected: the app must still open.
 // VI: Một thứ đã lưu trước đó, hoặc undefined khi không có, bị hỏng hay sai loại: app vẫn phải mở được.
 export function parsed<T>(text: string | null | undefined, isList = false): T | undefined {
@@ -400,13 +427,25 @@ export type DrawerRow = {
 };
 export type DrawerSection = { key: string; title: string; note?: string; rows: DrawerRow[] };
 
-// What a tab is called: its own name, else its agent's or its kind. Tabs of one place that would read the same are numbered.
-// VI: Tên của một tab: tên riêng, không có thì tên agent hoặc loại của nó. Các tab cùng một nơi mà đọc giống nhau thì được đánh số.
+// What a tab is called: its own name, else its agent's or its kind. Tabs of one place that would read the same are numbered, and
+// a tab keeps its number when another one closes, so what is on screen never changes its name.
+// VI: Tên của một tab: tên riêng, không có thì tên agent hoặc loại của nó. Các tab cùng một nơi mà đọc giống nhau thì được đánh số,
+// VI: và tab giữ số của mình khi tab khác đóng, để thứ đang xem không bao giờ đổi tên.
+const numbers = new Map<string, number>();
 export function tabName({ tabs }: Pick<OverviewWorktree, 'tabs'>, tab: OverviewTab) {
    const nameOf = (one: OverviewTab) => (one.kind === 'terminal' ? one.label || t('Terminal') : (tabTitle(one) ?? AGENT_NAMES[one.agent ?? ''] ?? t('Chat')));
    const name = nameOf(tab);
-   const at = tabs.filter((one) => (one.kind === 'terminal' ? one.ptyId : one.chatId) && nameOf(one) === name).findIndex(({ id }) => id === tab.id);
-   return at > 0 ? `${name} ${at + 1}` : name;
+   const twins = tabs.filter((one) => (one.kind === 'terminal' ? one.ptyId : one.chatId) && nameOf(one) === name).map(({ id }) => `${id}:${name}`);
+   const taken = new Set(twins.map((key) => numbers.get(key)));
+   for (const key of twins) {
+      if (numbers.has(key)) continue;
+      let free = 1;
+      while (taken.has(free)) free += 1;
+      taken.add(free);
+      numbers.set(key, free);
+   }
+   const number = numbers.get(`${tab.id}:${name}`) ?? 1;
+   return number > 1 ? `${name} ${number}` : name;
 }
 
 // What the drawer lists of one computer, in the computer's own order: its bots with their chats, its group chats, the shared
