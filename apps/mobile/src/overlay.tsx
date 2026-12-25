@@ -118,7 +118,8 @@ export function Overlay({
             <Pressable accessibilityRole="button" accessibilityLabel={t('Close')} onPress={close} style={{ flex: 1 }} />
          </Animated.View>
          <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
-            <Animated.View onLayout={({ nativeEvent }) => void (height.current = nativeEvent.layout.height)} style={{ alignSelf: 'center', width: '100%', maxWidth: WIDEST, [long ? 'height' : 'maxHeight']: `${TALL * 100}%`, transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [0, size] }) }] }}>
+            {/* A second tap while the panel leaves reaches nothing on it. VI: Chạm lần nữa khi bảng đang rời đi thì không trúng gì trên bảng. */}
+            <Animated.View onStartShouldSetResponderCapture={() => !now.current.open} onLayout={({ nativeEvent }) => void (height.current = nativeEvent.layout.height)} style={{ alignSelf: 'center', width: '100%', maxWidth: WIDEST, [long ? 'height' : 'maxHeight']: `${TALL * 100}%`, transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [0, size] }) }] }}>
                {kept.current({ grip: pan.panHandlers, hidden: Math.round(place * size), turn: long ? () => setTall(!tall) : undefined, tall })}
             </Animated.View>
          </KeyboardAvoidingView>
