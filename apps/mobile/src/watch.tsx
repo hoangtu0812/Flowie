@@ -17,9 +17,11 @@ import { t } from './words';
 
 const WIDTH = 264;
 const GAP = 8;
-// The bar above and the message box below stay free, also when a draft makes the box taller.
-// VI: Chừa thanh trên và ô nhập ở dưới, kể cả khi bản nháp làm ô nhập cao hơn.
-const BAR = 60;
+// What stays free: above, the bar and the row under it (a page's switch, its search or the offline line); below, the message box,
+// also when a draft makes it taller.
+// VI: Phần được chừa: ở trên là thanh trên và dòng ngay dưới nó (nút chuyển của trang, ô tìm hoặc dòng báo mất kết nối); ở dưới là ô nhập,
+// VI: kể cả khi bản nháp làm nó cao hơn.
+const BAR = 120;
 const BOX = 124;
 
 export function WatchCard({ left, hidden }: { left: number; hidden: boolean }) {

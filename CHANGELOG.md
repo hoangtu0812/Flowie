@@ -95,8 +95,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie AI 0.16.0: dragging the card in the corner moves the card, not the list under it, and the card stays clear of a message you have started to write. (DTD-2113) (#607)
-  VI: Flowie AI 0.16.0: kéo thẻ ở góc thì thẻ di chuyển, không phải danh sách bên dưới, và thẻ không che tin nhắn đang viết dở.
+- Flowie AI 0.16.0: dragging the card in the corner moves the card, not the list under it, and the card stays clear of a message you have started to write and of a page's switch and search. (DTD-2113) (#607)
+  VI: Flowie AI 0.16.0: kéo thẻ ở góc thì thẻ di chuyển, không phải danh sách bên dưới, và thẻ không che tin nhắn đang viết dở, nút chuyển hay ô tìm của trang.
 - Flowie AI 0.16.0, terminal: the Copy menu stands clear of the handle of the selected text and stays in view after "Select all", which had no menu before. Holding a word right after closing the keyboard with Back keeps it selected. (DTD-2113) (#607)
   VI: Flowie AI 0.16.0, terminal: menu Sao chép không còn che tay cầm của phần chữ đang chọn, và vẫn hiện sau khi "Chọn tất cả", trước đây thì không có. Giữ một từ ngay sau khi đóng bàn phím bằng Back thì từ đó vẫn được chọn.
 - Flowie AI 0.16.0: in a PowerShell terminal, a command you recall or edit is no longer drawn over a prompt that is longer than the phone is wide. It works with any Flowie Desktop and leaves the computer's terminal as it is. A command longer than the computer's own row can still look wrong while you type it. (DTD-2113) (#607)
