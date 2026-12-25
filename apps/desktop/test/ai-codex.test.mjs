@@ -323,6 +323,32 @@ test('after a restart the Codex chat resumes the same thread', async () => {
    await until('what the resumed turn used', async () => (await chat().locator('[data-turn-use] > button').last().innerText()) === '2k in · 80% cache · 200 out');
 });
 
+// The keys a terminal in front asks for a frame later must not come after the person has gone to a chat: the words of a
+// message went to the terminal and the chat sent nothing. The frames are held here, as on a slow start.
+// VI: Bàn phím mà terminal ở trước xin sau một khung hình không được tới sau khi người dùng đã sang chat: chữ của tin nhắn rơi vào
+// VI: terminal và chat không gửi gì. Ở đây các khung hình được giữ lại, như khi app khởi động chậm.
+test('a terminal left before its frame came does not take the keys from the message box', async () => {
+   // The window's code runs as its preload, in Electron's isolated world 999, whose window object Playwright's evaluate does not see.
+   // VI: Mã của cửa sổ chạy ở preload, trong thế giới riêng 999 của Electron, nơi evaluate của Playwright không thấy đối tượng window.
+   const inPage = (code) => app.evaluate(({ webContents }, code) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).executeJavaScriptInIsolatedWorld(999, [{ code }]), code);
+   await inPage(`{
+      const { requestAnimationFrame: ask, cancelAnimationFrame: drop } = window;
+      const held = new Map();
+      let last = 0;
+      window.requestAnimationFrame = (run) => (held.set(--last, run), last);
+      window.cancelAnimationFrame = (id) => (held.delete(id), drop(id));
+      window.letFrames = () => {
+         Object.assign(window, { requestAnimationFrame: ask, cancelAnimationFrame: drop });
+         for (const run of held.values()) run(performance.now());
+      };
+   } 0`);
+   await showTab(pane, 'terminal');
+   await showTab(pane, 'agent-session');
+   await input().click();
+   await inPage('letFrames(); 0');
+   assert.ok(await input().evaluate((box) => box === document.activeElement));
+});
+
 test('a Claude chat moves to Codex with the conversation so far', async () => {
    await createWorktree('Switch me', 'claude');
    await send('hello claude');

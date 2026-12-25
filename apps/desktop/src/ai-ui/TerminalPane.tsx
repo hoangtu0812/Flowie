@@ -217,11 +217,13 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
 
    useEffect(() => {
       if (!visible) return;
-      requestAnimationFrame(() => {
+      // Dropped when the person goes elsewhere first, or it would take the keys from where they type now. VI: Bỏ đi nếu người dùng đã sang chỗ khác trước, nếu không nó lấy bàn phím khỏi nơi họ đang gõ.
+      const frame = requestAnimationFrame(() => {
          fit.current?.();
          // Not from a box being typed in, as a tab's new name in the list: its Enter would run in the shell. VI: Không lấy từ ô đang gõ, như tên mới của tab trong danh sách: phím Enter ở đó sẽ chạy trong shell.
          if (front && !(document.activeElement instanceof HTMLInputElement)) terminal.current?.focus();
       });
+      return () => cancelAnimationFrame(frame);
    }, [visible, front]);
 
    useEffect(() => {
