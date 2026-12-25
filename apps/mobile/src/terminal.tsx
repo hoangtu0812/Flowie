@@ -194,6 +194,11 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
       run(`window.write(${JSON.stringify(data)}, ${replay})`);
    };
    const type = (data: string) => void call(hostId, 'pty.write', ptyId, data).catch(() => {});
+   // What the person types is answered at the end, so a terminal scrolled up goes back there. VI: Thứ người dùng gõ được đáp ở cuối, nên terminal đang cuộn lên thì về lại đó.
+   const typed = (data: string) => {
+      run('term.scrollToBottom()');
+      type(data);
+   };
 
    useEffect(() => {
       if (!online) return;
@@ -229,7 +234,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
    }, [hostId, ptyId, online]);
 
    const tap = (key: string, more?: Held) => {
-      type(press(key, { ...held, ...more }, app));
+      typed(press(key, { ...held, ...more }, app));
       setHeld(locked);
    };
    // With Ctrl or Alt down, a letter goes at once and never into the box. VI: Khi giữ Ctrl hoặc Alt, chữ gõ được gửi ngay và không vào ô.
@@ -243,7 +248,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
    // VI: Lệnh gửi từ điện thoại chỉ được giữ ở đây khi terminal đã hiện lại nó, nên mật khẩu không bao giờ bị lưu.
    const send = (command: string) => {
       run('window.mark()');
-      type(`${command}\r`);
+      typed(`${command}\r`);
       const words = command.trim();
       if (words && words.length <= LONGEST_COMMAND) setTimeout(() => run(`window.echoed(${JSON.stringify(words)})`), 1500);
    };

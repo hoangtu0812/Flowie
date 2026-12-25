@@ -64,6 +64,7 @@ export type DraftImage = {
    ref?: string;
    problem?: string;
    lost?: boolean;
+   unreadable?: boolean;
 };
 export type Draft = { text: string; images: DraftImage[] };
 // A message on its way; `after` is the newest one of the person that the chat showed when it was sent.
@@ -475,22 +476,34 @@ export function call<T = unknown>(hostId: string, method: string, ...args: unkno
    return link.call<T>(method, ...args);
 }
 
-// Sends what was written and empties the box; until the computer answers, the chat shows it as on its way. If that fails, it is
-// put in the box again, before anything new there.
-// VI: Gửi nội dung đã viết và xoá ô nhập; tới khi máy tính trả lời, chat hiện nó là đang gửi. Nếu lỗi, nội dung trở lại ô, đứng
-// VI: trước nội dung mới.
+// Sends what was written and empties the box. VI: Gửi nội dung đã viết và xoá ô nhập.
+export function sendDraft<T = unknown>(hostId: string, chatId: string, after: string | undefined, method: string, ...args: unknown[]) {
+   const draft = state.drafts[`${hostId}:${chatId}`] ?? EMPTY_DRAFT;
+   changeDraft(hostId, chatId, () => EMPTY_DRAFT);
+   return sendMessage<T>(hostId, chatId, after, draft, method, ...args);
+}
+
+// Until the computer answers, the chat shows the message as on its way. If that fails, it is put in the box, before anything new
+// there. Messages lost with one connection all fail in the same moment, so they are put back together, in the order they were written.
+// VI: Tới khi máy tính trả lời, chat hiện tin là đang gửi. Nếu lỗi, tin vào ô nhập, đứng trước nội dung mới. Các tin mất cùng một
+// VI: kết nối đều lỗi trong cùng một khoảnh khắc, nên được trả lại cùng nhau, đúng thứ tự đã viết.
 let sends = 0;
-export async function sendDraft<T = unknown>(hostId: string, chatId: string, after: string | undefined, method: string, ...args: unknown[]) {
+const failed = new Map<string, Sending[]>();
+export async function sendMessage<T = unknown>(hostId: string, chatId: string, after: string | undefined, { text, images }: Draft, method: string, ...args: unknown[]) {
    const key = `${hostId}:${chatId}`;
-   const { text, images } = state.drafts[key] ?? EMPTY_DRAFT;
    const one: Sending = { id: ++sends, text: text.trim(), images, after };
    const show = (change: (now: Sending[]) => Sending[]) => set(({ sending }) => ({ sending: { ...sending, [key]: change(sending[key] ?? []) } }));
-   changeDraft(hostId, chatId, () => EMPTY_DRAFT);
    show((now) => [...now, one]);
    try {
       return await call<T>(hostId, method, ...args);
    } catch (cause) {
-      changeDraft(hostId, chatId, (now) => ({ text: [one.text, now.text].filter(Boolean).join('\n'), images: [...images, ...now.images] }));
+      failed.set(key, [...(failed.get(key) ?? []), one]);
+      // The others that failed get their turn first. VI: Nhường lượt cho các tin khác cũng vừa lỗi.
+      await null;
+      const back = failed.get(key);
+      failed.delete(key);
+      if (!back) return;
+      changeDraft(hostId, chatId, (now) => ({ text: [...back.map((lost) => lost.text), now.text].filter(Boolean).join('\n'), images: [...back.flatMap((lost) => lost.images), ...now.images] }));
       notSent(cause as Error);
    } finally {
       show((now) => now.filter((other) => other !== one));

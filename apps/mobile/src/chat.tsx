@@ -6,17 +6,17 @@
 // VI: của agent, mỗi tool một dòng (thì hiện tại khi đang chạy), Copy và giờ dưới mỗi lượt, thẻ xin quyền với Allow /
 // VI: Allow for session / Deny hoặc lời khác, hàng đợi, và ô nhập kèm chế độ quyền, model và Stop.
 import * as Clipboard from 'expo-clipboard';
-import { createContext, memo, useContext, useMemo, useEffect, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useMemo, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, View, type FlatListProps } from 'react-native';
 import { BotPicture, MOODS, moodWord } from './bot-picture';
 import { DraftImages, ImagePlace, SendingMessages, SentFiles, useSending } from './chat-images';
 import { ChatChips, ChatSheets, SwitchNote, type ChatChange, type ChatMenu, type ChatOptions } from './chat-options';
-import { addImages, MOST_IMAGES, retryLost, thumbnail } from './images';
+import { addImages, changeImage, keptImages, MOST_IMAGES, retryLost, thumbnail } from './images';
 import { LostAnswer } from './link';
 import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
 import { askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
-import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, setSettings, toast, useStore, watch, type DraftImage } from './store';
+import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useStore, watch } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, stateColor } from './ui';
@@ -125,19 +125,14 @@ const Message = memo(function Message({ record }: { record: Record }) {
    switch (record.kind) {
       case 'user':
          return (
-            <View style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '85%', gap: 6 }}>
+            <Pressable accessible={false} delayLongPress={HOLD_MS} onLongPress={() => openMenu({ text: record.text, asked: record })} style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '85%', gap: 6 }}>
                {!!record.attachments?.length && <SentFiles files={record.attachments} row={record.id} />}
                {!!record.text.trim() && (
-                  <Pressable
-                     accessible={false}
-                     delayLongPress={HOLD_MS}
-                     onLongPress={() => openMenu({ text: record.text, asked: record })}
-                     style={{ backgroundColor: colors.subtle, borderRadius: 16, paddingHorizontal: 15, paddingVertical: 10 }}
-                  >
+                  <View style={{ backgroundColor: colors.subtle, borderRadius: 16, paddingHorizontal: 15, paddingVertical: 10 }}>
                      <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>{record.text}</Text>
-                  </Pressable>
+                  </View>
                )}
-            </View>
+            </Pressable>
          );
       case 'text':
          return (
@@ -508,7 +503,7 @@ export function Chat({
    const [menu, setMenu] = useState<ChatMenu>();
    // The message whose sheet is open, and whether it shows its words to select.
    // VI: Tin nhắn đang mở bảng, và bảng có đang hiện chữ để chọn hay không.
-   const [message, openMenu] = useState<Opened>();
+   const [message, setMessage] = useState<Opened>();
    const [selecting, setSelecting] = useState(false);
    useEffect(() => {
       if (message) setSelecting(false);
@@ -586,6 +581,9 @@ export function Chat({
       .slice()
       .reverse()
       .find((record) => record.kind === 'approval' && record.state === 'pending') as Extract<Record, { kind: 'approval' }> | undefined;
+   // A picture without words has nothing to offer while a permission is asked for, or when it cannot be sent again.
+   // VI: Ảnh không kèm chữ thì không có gì để chọn khi đang xin quyền, hoặc khi không gửi lại được.
+   const openMenu = useCallback((one?: Opened) => (!one || one.text.trim() || (!pending && canResend(one.asked!))) && setMessage(one), [!pending]);
    const rows = useMemo(() => visibleRows(records), [records]);
    const above = Math.min(hidden ?? 0, Math.max(0, rows.length - FIRST_ROWS));
    const shown = useMemo(() => rows.slice(above), [rows, above]);
@@ -618,12 +616,36 @@ export function Chat({
    };
    // An earlier message back in the box, after what is being written there; its images are on the computer already.
    // VI: Đưa một tin cũ trở lại ô nhập, sau phần đang viết dở; ảnh của nó đã nằm trên máy tính.
-   const edit = async ({ text: words, attachments = [] }: Asked) => {
-      changeDraft(hostId, chatId, (now) => ({ text: [now.text.trimEnd(), words].filter(Boolean).join('\n') }));
-      const again = await Promise.all(
-         attachments.map(async ({ ref, name }, index): Promise<DraftImage> => ({ id: `${Date.now()}-${index}`, uri: await thumbnail(hostId, chatId, ref!).catch(() => ''), name, state: 'ready', ref }))
-      );
-      if (again.length) changeDraft(hostId, chatId, (now) => ({ images: [...now.images, ...again] }));
+   const edit = ({ text: words, attachments }: Asked) => {
+      const again = keptImages(hostId, chatId, attachments);
+      changeDraft(hostId, chatId, (now) => ({ text: [now.text.trimEnd(), words].filter(Boolean).join('\n'), images: [...now.images, ...again] }));
+      for (const { id, uri, ref } of again) if (!uri) void thumbnail(hostId, chatId, ref!).then((url) => changeImage(hostId, chatId, id, { uri: url }), () => {});
+   };
+   // Takes a waiting message out of the queue and into the box. The computer answers the same when it has just sent that message,
+   // but the chat shows it by then, so it stays out of the box. When the answer is lost the computer may have removed it, so its
+   // words are kept here too. VI: Lấy một tin đang chờ khỏi hàng đợi và đưa vào ô nhập. Máy tính trả lời y như vậy khi vừa gửi tin
+   // VI: đó đi, nhưng lúc ấy chat đã hiện tin, nên tin không vào ô nữa. Khi mất câu trả lời, máy tính có thể đã bỏ tin, nên chữ của
+   // VI: tin cũng được giữ ở đây.
+   const [taking, setTaking] = useState(false);
+   const editWaiting = (one: Asked & { id: string }) => {
+      let isSent = false;
+      const unlisten = listen(hostId, (channel, [id, record]) => {
+         if (channel === 'ai:chat:record' && id === chatId && (record as Record).kind === 'user' && (record as Asked).text === one.text) isSent = true;
+      });
+      setTaking(true);
+      void call(hostId, 'chat.unqueue', chatId, one.id, false)
+         .catch((cause: Error) => {
+            if (!(cause instanceof LostAnswer)) throw cause;
+            if (!isSent) toast(t('The connection dropped. This message may still wait in the queue: look there before you send it.'));
+         })
+         .then(
+            () => (isSent ? toast(t('This message was just sent.')) : edit(one)),
+            (cause: Error) => toast(t('Could not update the chat: {0}', cause.message))
+         )
+         .finally(() => {
+            unlisten();
+            setTaking(false);
+         });
    };
    const run = (method: string, ...args: unknown[]) =>
       void call(hostId, method, chatId, ...args).catch((cause: Error) => toast(t('Could not update the chat: {0}', cause.message)));
@@ -1012,12 +1034,8 @@ export function Chat({
                                  <IconButton
                                     label={t('Edit')}
                                     name="Pencil"
-                                    onPress={() =>
-                                       void call(hostId, 'chat.unqueue', chatId, q.id, false).then(
-                                          () => edit(q),
-                                          (cause: Error) => toast(t('Could not update the chat: {0}', cause.message))
-                                       )
-                                    }
+                                    disabled={taking}
+                                    onPress={() => editWaiting(q)}
                                  />
                               )}
                               <Button label={t('Send now')} small onPress={() => run('chat.unqueue', q.id, true)} />
@@ -1111,10 +1129,10 @@ export function Chat({
                                  about={t('Puts your message in the box to change')}
                                  onPress={() => {
                                     openMenu(undefined);
-                                    void edit(message.asked!);
+                                    edit(message.asked!);
                                  }}
                               />
-                              {!working && (
+                              {!working && !sending.length && (
                                  <SheetRow
                                     icon={<Icon name="RefreshCw" color={colors.text} />}
                                     label={t('Run again')}
@@ -1122,7 +1140,8 @@ export function Chat({
                                     onPress={() => {
                                        openMenu(undefined);
                                        follow.current = true;
-                                       run('chat.message', message.asked!.text, message.asked!.attachments?.map(({ ref }) => ref) ?? []);
+                                       const { text: words, attachments } = message.asked!;
+                                       void sendMessage(hostId, chatId, asked?.id, { text: words, images: keptImages(hostId, chatId, attachments) }, 'chat.message', chatId, words, attachments?.map(({ ref }) => ref) ?? []);
                                     }}
                                  />
                               )}

@@ -3,7 +3,7 @@
 // VI: Ảnh app khác chia sẻ vào app này: người dùng chọn chat, rồi ảnh nằm chờ trong ô nhập của chat đó, chưa gửi. Được vẽ cùng
 // VI: các màn, nên khi app đang khoá thì ảnh chờ sau khoá.
 import { Image, ScrollView, View } from 'react-native';
-import { addShared } from './images';
+import { addShared, MOST_IMAGES } from './images';
 import { drawerSections } from './places';
 import { endSharing, hostName, show, useStore } from './store';
 import { TabLine } from './tab-line';
@@ -16,7 +16,8 @@ const NONE = new Map();
 
 export function ShareSheet() {
    const { colors } = useColors();
-   const uris = useStore((state) => state.shared);
+   const shared = useStore((state) => state.shared);
+   const uris = shared?.slice(0, MOST_IMAGES);
    const hosts = useStore((state) => state.hosts);
    const status = useStore((state) => state.status);
    const homes = useStore((state) => state.homes);
@@ -34,7 +35,7 @@ export function ShareSheet() {
       )
       .filter(({ rows }) => rows.length);
    return (
-      <Sheet title={t('Send to a chat')} open={!!uris} close={endSharing}>
+      <Sheet title={t('Send to a chat')} open={!!shared} close={endSharing}>
          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 8 }}>
             {uris?.map((uri, index) => (
                <Image
@@ -48,6 +49,7 @@ export function ShareSheet() {
                />
             ))}
          </ScrollView>
+         {!!shared && shared.length > MOST_IMAGES && <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 19, paddingHorizontal: 16, paddingBottom: 8 }}>{t('A message takes at most {0} images, so only the first {0} are here.', MOST_IMAGES)}</Text>}
          {places.map(({ key, hostId, title, rows }) => (
             <View key={key}>
                <Heading list title={title} />

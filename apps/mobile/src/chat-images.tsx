@@ -48,9 +48,9 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
             {images.map((image, index) => (
                <View key={image.id} style={{ paddingTop: EDGE, paddingRight: EDGE }}>
                   <Pressable
-                     accessibilityRole={image.state === 'failed' ? 'button' : 'image'}
-                     accessibilityLabel={t('Image {0}, {1}', index + 1, image.state === 'failed' ? t('not uploaded, try again') : image.state === 'sending' ? t('uploading') : t('ready'))}
-                     disabled={image.state !== 'failed'}
+                     accessibilityRole={image.state === 'failed' && !image.unreadable ? 'button' : 'image'}
+                     accessibilityLabel={t('Image {0}, {1}', index + 1, image.unreadable ? t('cannot be read') : image.state === 'failed' ? t('not uploaded, try again') : image.state === 'sending' ? t('uploading') : t('ready'))}
+                     disabled={image.state !== 'failed' || image.unreadable}
                      onPress={() => upload(hostId, chatId, image)}
                      style={{ borderRadius: 10, overflow: 'hidden', backgroundColor: colors.subtle }}
                   >
@@ -59,7 +59,7 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
                         resizeMethod="resize"
                         style={{ width: TILE, height: TILE, opacity: image.state === 'ready' ? 1 : 0.4 }}
                      />
-                     {image.state !== 'ready' && (
+                     {image.state !== 'ready' && !image.unreadable && (
                         <View style={{ position: 'absolute', left: 0, right: 0, bottom: 8, alignItems: 'center' }}>
                            {image.state === 'sending' ? (
                               <ActivityIndicator color={colors.text} />
@@ -109,7 +109,7 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
             ))}
          </ScrollView>
          {!!failed && (
-            <Text style={{ color: colors.error, fontSize: 12 }}>{t('Image not uploaded: {0} Tap it to try again.', failed.problem)}</Text>
+            <Text style={{ color: colors.error, fontSize: 12 }}>{failed.unreadable ? t('This image could not be read. Remove it to send.') : t('Image not uploaded: {0} Tap it to try again.', failed.problem)}</Text>
          )}
          {over > 0 && (
             <Text

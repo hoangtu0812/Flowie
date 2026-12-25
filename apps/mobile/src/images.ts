@@ -28,7 +28,7 @@ async function shrink(uri: string) {
    const image = await context.renderAsync();
    try {
       const { base64 } = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.75, base64: true });
-      if (!base64) throw new Error(t('This image could not be read.'));
+      if (!base64) throw new Error();
       return base64;
    } finally {
       image.release();
@@ -44,7 +44,7 @@ function answered<T>(asked: Promise<T>) {
    });
 }
 
-const changeImage = (hostId: string, chatId: string, id: string, change: Partial<DraftImage>) =>
+export const changeImage = (hostId: string, chatId: string, id: string, change: Partial<DraftImage>) =>
    changeDraft(hostId, chatId, ({ images }) => ({ images: images.map((one) => (one.id === id ? { ...one, ...change } : one)) }));
 
 // One image at a time, so five photos never fill the memory together. VI: Mỗi lúc một ảnh, để năm ảnh không cùng chiếm bộ nhớ.
@@ -54,8 +54,13 @@ export function upload(hostId: string, chatId: string, { id, uri, name }: DraftI
    line = line.then(async () => {
       // Removed while it waited its turn. VI: Đã bị bỏ trong lúc chờ tới lượt.
       if (!getState().drafts[`${hostId}:${chatId}`]?.images.some((one) => one.id === id)) return;
+      let base64: string;
       try {
-         const base64 = await shrink(uri);
+         base64 = await shrink(uri);
+      } catch {
+         return changeImage(hostId, chatId, id, { state: 'failed', unreadable: true });
+      }
+      try {
          const attempt = `${id}-${Date.now()}`;
          let kept: PhoneAttachment | null = null;
          for (let at = 0; at < base64.length; at += PART) {
@@ -132,6 +137,12 @@ export async function addShared(hostId: string, { route, chatId, agent, bot }: D
    await call(hostId, 'chat.open', chatId, worktreeId, agent ?? bot?.agent ?? 'claude').catch(() => {});
    for (const image of added) upload(hostId, chatId, image);
 }
+
+// The images of an earlier message, for the box or to be sent again: the computer has them already. One without a small copy here
+// has no picture yet. VI: Ảnh của một tin cũ, để đưa vào ô nhập hoặc gửi lại: máy tính đã có chúng. Ảnh chưa có bản thu nhỏ ở đây
+// VI: thì chưa có hình.
+export const keptImages = (hostId: string, chatId: string, attachments: PhoneAttachment[] = []) =>
+   attachments.map(({ ref, name }, index): DraftImage => ({ id: `${Date.now()}-${index}`, uri: heldThumbnail(hostId, chatId, ref!) ?? '', name, state: 'ready', ref }));
 
 // Images the connection dropped go again once it is back. VI: Ảnh hỏng do rớt mạng được gửi lại khi có kết nối.
 export function retryLost(hostId: string, chatId: string) {
