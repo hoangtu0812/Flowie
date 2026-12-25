@@ -250,6 +250,14 @@ function buildMenu() {
    ]);
 }
 
+// Tiles that change size animate their `clip-path`. Chromium moves such an animation to the compositor, where it can freeze or crash
+// the whole window: no JavaScript runs then, and only ending the app helps. Without this feature the page draws the same picture itself.
+// After an Electron update, repeat ai-orchestration.test.mjs on Windows without this line to see whether it can go.
+// VI: Ô đổi kích thước có hiệu ứng trên `clip-path`. Chromium chuyển hiệu ứng đó sang compositor, ở đó nó có thể làm cả cửa sổ đứng
+// VI: hình hoặc sập: lúc ấy không có JavaScript nào chạy và chỉ còn cách tắt app. Không có tính năng này thì trang tự vẽ đúng hình
+// VI: đó. Khi nâng Electron, chạy lặp ai-orchestration.test.mjs trên Windows mà không có dòng này để biết đã bỏ được chưa.
+app.commandLine.appendSwitch('disable-blink-features', 'CompositeClipPathAnimation');
+
 if (app.requestSingleInstanceLock()) {
    app.setAppUserModelId(APP_ID);
    openFromArgs(process.argv);

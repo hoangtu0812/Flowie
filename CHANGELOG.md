@@ -97,6 +97,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.40.0: the window no longer freezes or closes when a tile changes size, for example when you open another tile or pin a column. Earlier versions with Developer mode could do this, mostly on slower computers. (DTD-2110) (#608)
+  VI: Flowie Desktop 0.40.0: cửa sổ không còn đứng hình hoặc sập khi một ô đổi kích thước, ví dụ khi mở thêm ô hay ghim một cột. Các bản trước có Developer mode có thể gặp lỗi này, chủ yếu trên máy chậm.
 - Flowie Desktop 0.40.0: in a tile narrower than about 520 px the views of a file, such as Preview and Source, are icons, so Edit and Reload are no longer covered by the tile's own buttons in Vietnamese, and the file's name stays in sight. The address of a narrow browser tile has more room. A press on a row right after pinning the list is no longer taken by a tile that slides past. (DTD-2110) (#608)
   VI: Flowie Desktop 0.40.0: ở ô hẹp hơn khoảng 520 px, các cách xem của file như Xem trước và Mã nguồn chỉ còn là icon, nên nút Sửa và Tải lại không còn bị các nút của ô che khi dùng tiếng Việt, và tên file vẫn thấy được. Địa chỉ trong ô trình duyệt hẹp có thêm chỗ. Bấm vào một dòng ngay sau khi ghim danh sách không còn bị ô đang trượt qua nhận mất.
 - Flowie Desktop 0.40.0: five desktop tests no longer depend on the speed or the keys of the computer they run on: macOS keys, a worker's tab that closes, a window that is not listening yet, and which of two equal buttons is meant. (DTD-2110) (#608)
