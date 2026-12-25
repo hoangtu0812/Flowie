@@ -8,7 +8,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { until } from './wait.mjs';
-import { openWorkspaceApp, setMode } from './workspace-app.mjs';
+import { openWorkspaceApp } from './workspace-app.mjs';
 
 const WINDOWS = process.platform === 'win32';
 // Both keys the tiles use, and the app's own key. VI: Hai phím mà các ô dùng, và phím riêng của app.
@@ -62,7 +62,6 @@ before(async () => {
 after(() => work?.end());
 
 test('each command has a mark for how it ended, and its output can be copied whole', async () => {
-   await setMode(pane, 'Developer');
    await until('the three tiles', async () => (await kinds()) === 'git,processes,terminal');
    await until('the shell', async () => /checkout/.test(await screen()));
    await type('echo fine');
@@ -172,12 +171,4 @@ test('a desk’s tab says what its agent does, and the overview leads to any til
    await first.locator('[data-small]').filter({ hasText: 'Git' }).last().click();
    await overview().waitFor({ state: 'detached' });
    await until('the first desk with Git in front', async () => (await kinds()) === 'git,processes,terminal' && (await pane.locator('[data-tile][data-front]:visible').getAttribute('data-tab-kind')) === 'git');
-});
-
-test('Workspace has none of it', async () => {
-   await setMode(pane, 'Workspace');
-   await until('the tab strip', async () => (await pane.locator('[data-tiles]').count()) === 0);
-   await pane.keyboard.press(`${OWN}+Shift+O`);
-   await pane.waitForTimeout(300);
-   assert.equal(await pane.locator('[data-shelf], [data-overview], .command-mark:visible').count(), 0);
 });

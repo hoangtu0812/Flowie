@@ -255,30 +255,34 @@ test('in a short window the usage panel stays on screen and scrolls to every age
    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 900)));
 });
 
-// The bar shortens in steps instead of wrapping onto a line below the window's edge (DTD-1661).
-// VI: Thanh rút gọn từng bước thay vì xuống dòng ra dưới mép cửa sổ (DTD-1661).
-test('in a narrow window the bar keeps to one line: percents only, then the most used agent and how many more', async () => {
+// The top bar has room for one line: the most used agent and how many more. Under 760 there is none, so the list has them all.
+// VI: Thanh trên chỉ đủ một dòng: agent dùng nhiều nhất và số còn lại. Dưới 760 thì không đủ chỗ, nên danh sách hiện mọi agent.
+test('the bar shows the most used agent and how many more; in a narrow window the list shows them all', async () => {
    const size = (width) => app.evaluate(({ BaseWindow }, width) => BaseWindow.getAllWindows().forEach((window) => (window.setMinimumSize(300, 300), window.setSize(width, 640))), width);
-   const footer = pane.locator('footer[data-room]');
-   const fits = () => footer.evaluate((bar) => bar.scrollWidth <= bar.clientWidth && [...bar.querySelectorAll('span, button')].every((one) => one.closest('[data-usage-panel]') || one.getBoundingClientRect().bottom <= innerHeight + 1));
+   const bar = pane.locator('[data-dev-bar]');
+   const fits = () => pane.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
    const shot = async (name) => process.env.FLOWIE_SHOTS && pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, `usage-${name}.png`) });
-   for (const [width, room] of [[944, '1'], [760, '1'], [460, '2']]) {
+   for (const width of [1280, 800]) {
       await size(width);
-      await until(`room ${room} at ${width}`, async () => (await footer.getAttribute('data-room')) === room);
+      await until(`the pane at ${width}`, () => pane.evaluate((width) => innerWidth <= width, width));
+      await bar.getByText('+2').waitFor();
+      assert.equal(await bar.locator('[data-usage-agent]').count(), 1);
       assert.ok(await fits(), `the bar fits at ${width}`);
       await shot(width);
-      if (room === '1') {
-         assert.equal((await cluster('claude').innerText()).trim(), '42%');
-         assert.equal(await footer.getByText(/keeps running/).count(), 0);
-      }
    }
-   assert.equal(await cluster('codex').count(), 0);
-   await footer.getByText('+2').click();
+   await bar.getByText('+2').click();
    await pane.locator('[data-usage-details="codex"]').waitFor();
    await pane.keyboard.press('Escape');
-   await size(1280);
-   await until('all of it again', async () => (await footer.getAttribute('data-room')) === '0');
+   await size(460);
+   await bar.locator('[data-usage]').waitFor({ state: 'detached' });
+   await pane.keyboard.press('ControlOrMeta+b');
+   const list = pane.locator('[data-desk-list]');
+   await list.locator('[data-usage-agent="claude"]').getByText('42%', { exact: true }).waitFor();
+   assert.equal(await list.locator('[data-usage-agent]').count(), 3);
+   assert.ok(await fits(), 'nothing sticks out at 460');
+   await shot(460);
    await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setSize(1280, 900)));
+   await bar.locator('[data-usage]').waitFor();
 });
 
 test("an agent's details list every window, the plan and when they were read", async () => {

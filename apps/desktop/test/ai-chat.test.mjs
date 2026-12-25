@@ -186,7 +186,7 @@ test('Create worktree with Claude opens a chat that streams the answer to the fi
 
 test('a file edit waits for permission; Allow for this session lets it through', async () => {
    await send('please write the notes');
-   await pane.getByText('Edit notes.md?').waitFor();
+   await pane.getByText(/wants to edit notes.md/).waitFor();
    await pane.getByText('notes from the agent').waitFor();
    await pane.getByRole('button', { name: 'Allow for this session' }).click();
    await chat().getByText('Done writing.').waitFor();
@@ -197,7 +197,7 @@ test('a file edit waits for permission; Allow for this session lets it through',
 
 test('Deny with words tells the agent what to do instead', async () => {
    await send('write it again');
-   await pane.getByText('Edit notes.md?').waitFor();
+   await pane.getByText(/wants to edit notes.md/).waitFor();
    await pane.getByPlaceholder(/Or tell Claude/).fill('put it in docs/ instead');
    await pane.getByPlaceholder(/Or tell Claude/).press('Enter');
    await chat().getByText('Not written: put it in docs/ instead').waitFor();

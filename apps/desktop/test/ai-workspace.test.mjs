@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { newWorktree, openRight, until } from './wait.mjs';
+import { deskLine, goToDesk, newWorktree, openMenu, openRight, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const server = flowieServer();
@@ -97,7 +97,7 @@ after(() => endApp({ profile, running, server, folder: home }));
 test('a project lists its main worktree, and found worktrees stay folded until opened', async () => {
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
-   await pane.getByText('primary').waitFor();
+   await deskLine(pane, 'main').waitFor();
    await pane.getByText('Hiding 1 discovered worktree').waitFor();
    assert.equal(await pane.getByText('outside', { exact: true }).count(), 0);
    await pane.getByText('Hiding 1 discovered worktree').click();
@@ -127,24 +127,22 @@ test('Create worktree makes a branch and folder as Orca does and opens a termina
    );
 });
 
-test('a group splits into an empty pane with Orca’s launch card, and tabs come back after a restart', async () => {
-   await pane.getByRole('button', { name: 'Pane actions' }).first().click();
-   await pane.getByRole('button', { name: 'Split right' }).click();
-   await pane.getByText('New Terminal').last().waitFor();
-   await pane.getByText('New Terminal').last().click();
-   await until('two terminals', async () => (await pane.locator('.xterm').count()) === 2);
+test('a second terminal gets a tile of its own, and both come back after a restart', async () => {
+   await openMenu(pane);
+   await pane.locator('[data-launcher] [data-card="terminal"]').click();
+   await until('two terminals', async () => (await pane.locator('[data-tile] .xterm').count()) === 2);
    await quit();
    const saved = JSON.parse(await readFile(join(profile, 'ai-workspace.json'), 'utf8'));
    const [worktreeId] = Object.keys(saved.session.tabsByWorktree);
    assert.equal(saved.session.tabsByWorktree[worktreeId].length, 2);
-   assert.equal(saved.session.groupsByWorktree[worktreeId].length, 2);
 
    await launch();
-   await until('both terminals again', async () => (await pane.locator('.xterm').count()) === 2);
+   await until('both terminals again', async () => (await pane.locator('[data-tile] .xterm').count()) === 2);
 });
 
 test('Bots, Projects and each project fold from their titles, as Orca’s, and stay folded after a restart', async () => {
-   const cards = () => pane.locator('[data-current]').count();
+   // The worktree that is open keeps its line above whatever is folded. VI: Worktree đang mở giữ dòng của nó ở trên, dù thu gọn gì.
+   const cards = () => pane.locator('[data-worktree-row]').count();
    await until('the cards', async () => (await cards()) > 0);
    await pane.locator('[data-fold="acme"]').click();
    await until('the project folded', async () => (await cards()) === 0);
@@ -168,7 +166,7 @@ test('Bots, Projects and each project fold from their titles, as Orca’s, and s
 
 test('Source Control lists a change, commits it and shows the commit on the branch', async () => {
    const folder = join(home, 'workspaces', 'acme-web', 'Speed-up-checkout-CI');
-   await pane.locator('[data-current]', { hasText: 'Speed-up-checkout-CI' }).click();
+   await goToDesk(pane, /Speed.up.checkout.CI/);
    await writeFile(join(folder, 'cache.md'), 'cache the checkout steps');
    await pane.getByText('cache.md').first().waitFor();
    await pane.getByText('cache.md').first().click();
@@ -186,7 +184,7 @@ test('Source Control lists a change, commits it and shows the commit on the bran
 test('deleting a worktree says what would be lost, and the main worktree cannot go', async () => {
    const folder = join(home, 'workspaces', 'acme-web', 'Speed-up-checkout-CI');
    await writeFile(join(folder, 'notes.txt'), 'x');
-   const card = pane.locator('[data-current]', { hasText: 'Speed-up-checkout-CI' });
+   const card = deskLine(pane, /Speed.up.checkout.CI/);
    await card.hover();
    await card.getByRole('button', { name: 'Worktree actions' }).click();
    await pane.getByRole('button', { name: 'Delete worktree…' }).click();
@@ -203,7 +201,7 @@ test('deleting a worktree says what would be lost, and the main worktree cannot 
    await pane.getByText('is not merged, so it was kept').waitFor();
    assert.match(git(repository, 'branch', '--list'), /Speed-up-checkout-CI/);
 
-   const main = pane.locator('[data-current]', { hasText: 'primary' });
+   const main = deskLine(pane, 'main');
    await main.hover();
    await main.getByRole('button', { name: 'Worktree actions' }).click();
    assert.equal(await pane.getByRole('button', { name: 'Delete worktree…' }).isDisabled(), true);

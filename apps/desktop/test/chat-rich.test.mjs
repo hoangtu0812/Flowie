@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { freePort } from './free-port.mjs';
 import { endApp } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { showTab, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const chatId = '20000000-0000-4000-8000-000000000001';
@@ -199,8 +199,8 @@ test('find marks words in the messages of the chat, and leaves them as they were
 test('lines picked in a file go to the chat box with their place, after what is typed, and are not sent', async () => {
    const box = chat.locator('[data-chat-input]');
    await box.fill('Please check');
-   await pane.locator('[data-tab-kind="file"]').first().click();
-   const row = (number) => pane.locator(`[data-row="${number - 1}"]:visible > span:last-child`);
+   await showTab(pane, 'file', 'sum.ts');
+   const row = (number) => pane.locator(`[data-tile="file-tab"] [data-row="${number - 1}"] > span:last-child`);
    await row(12).waitFor();
    const button = pane.getByRole('button', { name: /^Add to chat/ });
    assert.equal(await button.count(), 0);
@@ -220,30 +220,27 @@ test('lines picked in a file go to the chat box with their place, after what is 
    assert.equal(await chat.getByText('Show me').count(), 1);
 
    // A triple click ends the selection before the next line. VI: Bấm ba lần kết thúc phần chọn ở trước dòng kế.
-   await pane.locator('[data-tab-kind="file"]').first().click();
    await row(5).click({ clickCount: 3 });
    assert.equal((await button.innerText()).replace(/\s+/g, ' '), 'Add to chat 5');
 });
 
 test('a file and a diff are coloured by the name of the file, over lines and on both sides of a change', async () => {
-   const rows = pane.locator('[data-row]:visible');
-   const looks = () => rows.evaluateAll((all) => all.map((row) => {
+   const rows = (tile) => pane.locator(`[data-tile="${tile}"] [data-row]`);
+   const looks = (tile) => rows(tile).evaluateAll((all) => all.map((row) => {
       const text = row.lastElementChild;
       return [text.innerText.trim(), [...text.querySelectorAll('span[class]')].map((one) => `${one.className.replace('hljs-', '')}:${one.innerText.trim()}`).join('|')];
    }));
-   await pane.locator('[data-tab-kind="file"]').nth(1).click();
-   await until('the file', async () => (await rows.count()) === 5);
-   assert.deepEqual(await looks(), [
+   await until('the file', async () => (await rows('shape-tab').count()) === 5);
+   assert.deepEqual(await looks('shape-tab'), [
       ['/* a box', 'comment:/* a box'],
       ['const in comment', 'comment:const in comment'],
       ['*/', 'comment:*/'],
       ["const name = 'square';", "keyword:const|string:'square'"],
       ['', ''],
    ]);
-   await pane.locator('[data-tab-kind="diff"]').click();
-   await pane.locator('[data-row]:visible', { hasText: "'box'" }).waitFor();
+   await rows('diff-tab').filter({ hasText: "'box'" }).waitFor();
    if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'diff.png') });
-   assert.deepEqual((await looks()).slice(1, 7), [
+   assert.deepEqual((await looks('diff-tab')).slice(1, 7), [
       ['/* a box', 'comment:/* a box'],
       ['const old comment', 'comment:const old comment'],
       ['const in comment', 'comment:const in comment'],
@@ -254,19 +251,21 @@ test('a file and a diff are coloured by the name of the file, over lines and on 
 });
 
 test('closed chat and file tabs come back, newest first, with what they held', async () => {
-   const strip = () => pane.locator('[data-tab-kind]').allInnerTexts();
+   const strip = () => tabRows(pane).allInnerTexts();
    const before = await strip();
-   const close = (kind, nth) => pane.locator(`[data-tab-kind="${kind}"]`).nth(nth).click({ button: 'middle' });
-   await close('file', 0);
-   await close('agent-session', 0);
+   const close = (kind, name) => tabRows(pane, kind, name).click({ button: 'middle' });
+   const again = pane.getByRole('option', { name: /^Reopen closed tab/ });
+   await close('file', 'sum.ts');
+   await close('agent-session');
    await until('two tabs left', async () => (await strip()).length === before.length - 2);
    await pane.keyboard.press('Control+Shift+T');
    await chat.getByText('The last words.').waitFor();
-   await pane.getByRole('button', { name: 'Pane actions' }).click();
-   await pane.getByRole('button', { name: /^Reopen closed tab/ }).click();
+   await pane.keyboard.press('ControlOrMeta+k');
+   await again.click();
    await pane.locator('[data-row]:visible', { hasText: 'const row30 = 30;' }).waitFor();
    assert.deepEqual((await strip()).sort(), before.sort());
-   await pane.getByRole('button', { name: 'Pane actions' }).click();
-   assert.ok(await pane.getByRole('button', { name: /^Reopen closed tab/ }).isDisabled());
+   await pane.keyboard.press('ControlOrMeta+k');
+   await pane.getByRole('option', { name: /^New worktree/ }).waitFor();
+   assert.equal(await again.count(), 0, 'nothing left to bring back');
    await pane.keyboard.press('Escape');
 });

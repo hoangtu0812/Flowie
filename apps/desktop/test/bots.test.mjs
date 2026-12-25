@@ -451,8 +451,6 @@ test('an automation can wait for an event on a project’s pull requests instead
 });
 
 test('Look around suggests while every command that writes is refused; Start sends it to the Home Chat', async () => {
-   // Back from the Activity panel to the bots. VI: Từ panel Activity quay lại danh sách bot.
-   await pane.getByRole('button', { name: 'Workspaces', exact: true }).click();
    await pane.locator('[data-bot-row="Nunu"]').click();
    await homeColumn().locator('[data-automation="look"]').getByText(/Look now/).click();
    await homeColumn().locator('[data-suggestion="Review PR #12"]').waitFor();

@@ -132,3 +132,26 @@ export async function openRight(pane) {
       if (screen.availWidth < 1280) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', ctrlKey: true, bubbles: true }));
    });
 }
+
+// The list on the left (DeskList.tsx): the line of a desk, or of a worktree nothing is open in, by its name, and the rows of the
+// open tabs, by what they show and their name. A row is there whether its tab is in a tile or on the shelf.
+// VI: Danh sách bên trái (DeskList.tsx): dòng của một bàn, hoặc của worktree chưa mở gì, theo tên, và các dòng của tab đang mở, theo
+// VI: nội dung và tên. Tab nằm trong ô hay trong khay đều có dòng.
+export const deskLine = (pane, name) => pane.locator('[data-desk-section] > :first-child, [data-worktree-row]', { hasText: name }).first();
+export const goToDesk = (pane, name) => deskLine(pane, name).getByRole('button').first().click();
+export const tabRows = (pane, kind, hasText) => pane.locator(`[data-tab-row]${kind ? `[data-kind="${kind}"]` : ''}`, { hasText });
+export const showTab = (pane, kind, hasText) => tabRows(pane, kind, hasText).first().getByRole('button').first().click();
+
+// Opens the menu of what a tile can show, over the tiles. VI: Mở menu những gì một ô hiện được, phủ trên các ô.
+export async function openMenu(pane, words = '') {
+   await pane.getByRole('button', { name: 'Open a block', exact: true }).click();
+   await pane.locator('[data-launcher]').waitFor();
+   if (words) await pane.getByRole('combobox', { name: 'Open another tile…' }).fill(words);
+}
+
+// What the bell counts: agents waiting on the person, results not seen and what the bots ask; '' for none.
+// VI: Con số trên chuông: agent đang chờ, kết quả chưa xem và điều bot hỏi; '' khi không có gì.
+export const bellCount = async (pane) => {
+   const count = pane.locator('[data-bell-count]');
+   return (await count.count()) ? (await count.innerText()).trim() : '';
+};

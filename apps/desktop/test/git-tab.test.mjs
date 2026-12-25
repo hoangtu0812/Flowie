@@ -9,10 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { APP, openWorkspaceApp } from './workspace-app.mjs';
-import { until } from './wait.mjs';
+import { tabRows, until } from './wait.mjs';
 
 let work, pane, git, state, answer = true, asked = '';
-const tab = (kind) => pane.locator(`[data-tab-kind="${kind}"]`);
+const tab = (kind) => tabRows(pane, kind);
 const diff = () => pane.locator('[data-diff]:visible');
 const line = (text) => diff().locator('[data-row]', { hasText: text });
 
@@ -97,7 +97,7 @@ test('a commit shows what it changed, opens its diff, and starts a worktree', as
 
 test('a block and a picked line are staged; a line is discarded after a question, and undone', async () => {
    await pane.locator('[data-commit="work"]').click();
-   await pane.locator('aside').getByTitle('total.ts').click();
+   await pane.locator('[data-right-sidebar]').getByTitle('total.ts').click();
    await diff().getByRole('button', { name: 'Stage block' }).nth(1).click();
    await until('the second block staged', () => git('diff', '--cached', '--stat', '--numstat').startsWith('1\t1\ttotal.ts'));
    assert.match(git('diff', '--cached'), /\+const line25 = 2525;/);

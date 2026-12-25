@@ -20,7 +20,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp, stopApp, stopDaemon } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, newWorktree, scrollUntil, until } from './wait.mjs';
+import { bellCount, callDaemon, goToDesk, newWorktree, openMenu, scrollUntil, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -163,8 +163,8 @@ test('Claude Code in a terminal reports through its hooks: working, waiting for 
    await pane.locator('[role=dialog] input').first().fill('Hooks');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
-   await pane.getByRole('button', { name: 'New tab' }).first().click();
-   await pane.getByRole('button', { name: 'Claude Code in a terminal' }).click();
+   await openMenu(pane, 'Claude Code');
+   await pane.locator('[data-launcher]').getByRole('option', { name: 'Claude Code in a terminal' }).click();
    await until('the session', async () => /new session [\w-]+/.test(await screenText()));
    await until('the hook', async () => !!(await statusOf())?.sessionId);
    sessionId = (await statusOf()).sessionId;
@@ -176,11 +176,11 @@ test('Claude Code in a terminal reports through its hooks: working, waiting for 
    // The computer's notification says it. VI: Thông báo của máy báo điều đó.
    await until('the notice', async () => (await logged()).some((notice) => /Claude Code cần bạn/.test(notice.title)));
    await daemonCall('app.focus', true);
-   await pane.getByRole('button', { name: '1 needs you' }).waitFor();
+   await until('it needs the person', async () => (await bellCount(pane)) === '1');
    await type('y');
    await terminal().getByText('Wrote notes.md').waitFor();
    await until('done', async () => (await statusOf())?.state === 'done');
-   await pane.getByRole('button', { name: '1 needs you' }).waitFor({ state: 'detached' });
+   await until('nothing needs the person', async () => (await bellCount(pane)) === '');
 });
 
 test('a terminal whose daemon was killed comes back with its screen and resumes the same session', async () => {
@@ -190,7 +190,7 @@ test('a terminal whose daemon was killed comes back with its screen and resumes 
    stopApp(running);
    await once(running, 'exit').catch(() => {});
    await launch();
-   await pane.getByText('Hooks', { exact: true }).first().click();
+   await goToDesk(pane, 'Hooks');
    await scrollUntil('the restored screen', pane, /Wrote notes\.md[\s\S]*Restored from/, -100);
    await scrollUntil('the resumed session', pane, new RegExp(`resumed session ${sessionId}`), 100);
    await until('the hook again', async () => (await statusOf())?.sessionId === sessionId);
@@ -199,7 +199,7 @@ test('a terminal whose daemon was killed comes back with its screen and resumes 
 test('Continue in chat stops the terminal agent and resumes its session in a native chat', async () => {
    await type('hello there');
    await terminal().getByText('Echo: hello there').waitFor();
-   const terminals = await pane.locator('[data-tab-kind=terminal]').count();
+   const terminals = await tabRows(pane, 'terminal').count();
    await pane.locator('[data-continue-in-chat]').click();
    const chat = pane.locator('[data-chat]:visible').first();
    await chat.getByText('Continued from the terminal.').waitFor();
@@ -211,6 +211,6 @@ test('Continue in chat stops the terminal agent and resumes its session in a nat
    await input.press('Enter');
    await chat.getByText(new RegExp(`Echo: go on .*resumed ${sessionId}`)).waitFor();
    // Only the agent's terminal closed; any other terminal stays. VI: Chỉ terminal của agent đóng; terminal khác vẫn còn.
-   assert.equal(await pane.locator('[data-tab-kind=terminal]').count(), terminals - 1);
+   assert.equal(await tabRows(pane, 'terminal').count(), terminals - 1);
    await quit();
 });

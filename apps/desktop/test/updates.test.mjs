@@ -52,7 +52,7 @@ before(async () => {
    running = app.process();
    pane = await app.firstWindow();
    await pane.waitForURL('**/ai.html');
-   await pane.locator('footer').waitFor();
+   await pane.locator('[data-title-bar]').waitFor();
    await app.evaluate(({ webContents }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
       view.send('app:theme', { scheme: 'dark', lang: 'en' });

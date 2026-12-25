@@ -17,7 +17,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, goToDesk, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -136,7 +136,7 @@ const botHome = () => join(home, 'bots', 'nunu');
 const homeColumn = () => pane.locator('[data-bot-home]');
 
 
-test('Activity opens in the sidebar column, Mobile is a page, and bots are found by name', async () => {
+test('Activity and Mobile are pages, and bots are found by name', async () => {
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
    await daemonCall('bots.create', { name: 'Nunu' });
@@ -150,10 +150,9 @@ test('Activity opens in the sidebar column, Mobile is a page, and bots are found
    await until('both bots', async () => (await pane.locator('[data-bot-row]').count()) === 2);
 
    await pane.getByRole('button', { name: 'Activity', exact: true }).click();
-   await pane.locator('aside [data-activity]').getByText('You’re all caught up').waitFor();
-   assert.equal(await pane.locator('[data-bots]').count(), 0);
-   await pane.getByRole('button', { name: 'Workspaces', exact: true }).click();
-   await pane.locator('[data-bots]').waitFor();
+   await pane.locator('main [data-activity]').getByText('You’re all caught up').waitFor();
+   await goToDesk(pane, 'Shared desk');
+   await pane.locator('[data-activity]').waitFor({ state: 'detached' });
 
    await pane.getByRole('button', { name: 'Mobile', exact: true }).click();
    const page = pane.locator('[data-mobile-page]');

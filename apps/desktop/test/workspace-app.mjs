@@ -12,17 +12,9 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { freePort } from './free-port.mjs';
 import { endApp } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { tabRows, until } from './wait.mjs';
 
 export const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
-
-// Goes to Developer mode or to Workspace, by the shortcut both have. VI: Sang Developer mode hoặc Workspace, bằng phím tắt có ở cả hai.
-export async function setMode(pane, name) {
-   const developer = name === 'Developer';
-   if ((await pane.locator('[data-dev-bar]').count()) === Number(developer)) return;
-   await pane.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Shift+D`);
-   await pane.locator('[data-dev-bar]').waitFor({ state: developer ? 'attached' : 'detached' });
-}
 
 export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {}, seed }) {
    const folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-tools-')));
@@ -81,7 +73,7 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
    const shots = process.env.FLOWIE_SHOTS;
    const work = {
       app, pane, repository, profile, folder, worktreeId, port, git, theme,
-      tab: (name) => work.pane.locator('[data-tab-kind]', { hasText: name }),
+      tab: (name) => tabRows(work.pane, undefined, name),
       shot: async (name) => shots && (await work.pane.screenshot({ path: join(shots, `${name}.png`) })),
       // Quits and opens the app again; the daemon keeps its sessions. VI: Thoát rồi mở lại app; daemon giữ các phiên.
       reopen: async (between) => {

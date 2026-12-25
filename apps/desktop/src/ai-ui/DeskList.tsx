@@ -216,7 +216,7 @@ function TabRow({ tab, on }: { tab: Tab; on: boolean }) {
    const time = !status ? '' : working ? took(now - status.stateStartedAt) : shortTimeAgo(status.stateStartedAt);
    const name = command || title;
    return (
-      <div data-tab-row={tab.id} data-row-on={on || undefined} data-state={state} className={cn('list-row group/row', ROW, on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
+      <div data-tab-row={tab.id} data-kind={tab.contentType} data-row-on={on || undefined} data-state={state} className={cn('list-row group/row', ROW, on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
          {on && <span aria-hidden data-flip="row" className="absolute inset-0 -z-10 rounded-lg bg-foreground/9" />}
          <TabIcon tab={tab} />
          {naming ? (

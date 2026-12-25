@@ -17,7 +17,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { newWorktree, until } from './wait.mjs';
+import { newWorktree, showTab, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -181,7 +181,7 @@ test('Create worktree with Codex opens a chat that streams the answer from a new
 
 test('a command waits for permission; Allow runs it and shows its output', async () => {
    await send('please run the tests');
-   await pane.getByText('Run a command?').waitFor();
+   await pane.getByText(/wants to run a command/).waitFor();
    await pane.getByText('npm test').first().waitFor();
    await pane.getByRole('button', { name: 'Allow', exact: true }).click();
    await chat().getByText('Tests passed.').waitFor();
@@ -193,13 +193,13 @@ test('a command waits for permission; Allow runs it and shows its output', async
 
 test('a file change shows its diff; Allow for this session writes it, Deny declines it', async () => {
    await send('edit the notes');
-   await pane.getByText('Edit notes.md?').waitFor();
+   await pane.getByText(/wants to edit notes.md/).waitFor();
    await pane.getByText('+notes from codex').waitFor();
    await pane.getByRole('button', { name: 'Allow for this session' }).click();
    await chat().getByText('Edited.', { exact: true }).waitFor();
    assert.equal(await readFile(join(folder, 'notes.md'), 'utf8'), 'notes from codex\n');
    await send('edit them again');
-   await pane.getByText('Edit notes.md?').waitFor();
+   await pane.getByText(/wants to edit notes.md/).waitFor();
    await pane.getByRole('button', { name: 'Deny', exact: true }).click();
    await chat().getByText('Not edited.').waitFor();
    const log = await readFile(join(home, 'codex.log'), 'utf8');
@@ -311,7 +311,7 @@ test('Continue in terminal forks the Codex thread in a terminal tab', async () =
 test('after a restart the Codex chat resumes the same thread', async () => {
    await quit();
    await launch();
-   await pane.locator('[data-tab-kind="agent-session"]').first().click();
+   await showTab(pane, 'agent-session');
    await chat()
       .getByText(/Echo: Say hello/)
       .waitFor();

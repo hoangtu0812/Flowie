@@ -10,7 +10,7 @@ import { _electron } from '@playwright/test';
 import { flowieServer } from './flowie-server.mjs';
 import { freePort } from './free-port.mjs';
 import { endApp } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { showTab, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const windows = process.platform === 'win32';
@@ -176,7 +176,7 @@ test('worktree replies open a file tab and locate each requested line', async ()
       assert.match(await selected.innerText(), new RegExp('Contents of row ' + line));
       const bounds = await selected.boundingBox();
       assert.ok(bounds.y > 0 && bounds.y < 648);
-      await pane.locator('[data-tab-kind="agent-session"]:visible').first().click();
+      await showTab(pane, 'agent-session');
    }
    assert.equal(await view.getByRole('link', { name: './inside-a-fence.txt' }).count(), 0);
 });

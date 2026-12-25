@@ -56,7 +56,7 @@ before(async () => {
       await chmod(join(bin, 'claude'), 0o755);
    }
    // Nothing chosen, as on a new computer. VI: Chưa chọn gì, như trên máy mới.
-   env = { FLOWIE_LAYOUT: '', FLOWIE_CLAUDE_PATH: fake, PATH: `${bin}${delimiter}${process.env.PATH}` };
+   env = { FLOWIE_CLAUDE_PATH: fake, PATH: `${bin}${delimiter}${process.env.PATH}` };
 });
 after(() => rm(bin, { recursive: true, force: true }));
 

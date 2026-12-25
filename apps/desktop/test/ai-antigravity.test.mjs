@@ -18,7 +18,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { callDaemon, newWorktree, until } from './wait.mjs';
+import { callDaemon, newWorktree, showTab, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -188,7 +188,7 @@ test('Create worktree with Antigravity opens a chat on `agy acp` that streams th
 
 test("a command waits for permission; Allow picks agy's allow-once option", async () => {
    await send('please run the tests');
-   await pane.getByText('Run a command?').waitFor();
+   await pane.getByText(/wants to run a command/).waitFor();
    await pane.getByText('npm test').first().waitFor();
    await pane.getByRole('button', { name: 'Allow', exact: true }).click();
    await chat().getByText('Tests passed.').waitFor();
@@ -200,13 +200,13 @@ test("a command waits for permission; Allow picks agy's allow-once option", asyn
 
 test('a file write shows its diff; Allow for this session writes it, Deny with words sends them next', async () => {
    await send('edit the notes');
-   await pane.getByText('Edit notes.md?').waitFor();
+   await pane.getByText(/wants to edit notes.md/).waitFor();
    await pane.getByText('notes from agy').first().waitFor();
    await pane.getByRole('button', { name: 'Allow for this session' }).click();
    await chat().getByText('Edited.', { exact: true }).waitFor();
    assert.equal(await readFile(join(folder, 'notes.md'), 'utf8'), 'notes from agy\n');
    await send('edit them again');
-   await pane.getByText('Edit notes.md?').waitFor();
+   await pane.getByText(/wants to edit notes.md/).waitFor();
    await pane.getByPlaceholder(/Or tell Antigravity/).fill('put it in docs instead');
    await pane.getByPlaceholder(/Or tell Antigravity/).press('Enter');
    await chat().getByText('Not edited.').waitFor();
@@ -295,7 +295,7 @@ test('Continue in terminal hands the conversation to agy in a terminal tab', asy
 test('after a restart the Antigravity chat resumes the same session', async () => {
    await quit();
    await launch();
-   await pane.locator('[data-tab-kind="agent-session"]').first().click();
+   await showTab(pane, 'agent-session');
    await chat()
       .getByText(/Echo: Say hello/)
       .waitFor();

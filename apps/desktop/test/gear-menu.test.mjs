@@ -74,18 +74,16 @@ test('the menu holds Orca’s items Flowie has, beside the rail, and closes on E
    assert.equal(await check.isDisabled(), true);
    const { version } = JSON.parse(await readFile(join(APP, 'package.json'), 'utf8'));
    assert.match(await check.innerText(), new RegExp(`v${version.replaceAll('.', '\\.')}`));
-   // Beside the rail and above the status bar. VI: Cạnh thanh dọc và phía trên thanh trạng thái.
+   // Whole in the window and above the gear. VI: Nằm trọn trong cửa sổ và phía trên bánh răng.
    const box = await menu().boundingBox();
-   const rail = await pane.locator('[data-rail]').boundingBox();
-   const footer = await pane.locator('footer').last().boundingBox();
-   assert.ok(box.x >= rail.x + rail.width, 'right of the rail');
-   assert.ok(box.y + box.height <= footer.y, 'above the status bar');
+   assert.ok(box.x >= 0 && box.y >= 0, JSON.stringify(box));
+   assert.ok(box.y + box.height <= (await gear().boundingBox()).y, 'above the gear');
 
    await pane.keyboard.press('Escape');
    await menu().waitFor({ state: 'detached' });
    await gear().click();
    await menu().waitFor();
-   await pane.getByText('FLOWIE AI', { exact: true }).click();
+   await pane.locator('[data-desk-tab]').click();
    await menu().waitFor({ state: 'detached' });
    // A press on a disabled button (an agent that is not installed) is a press elsewhere too: Chromium sends it no
    // mousedown, only pointerdown.

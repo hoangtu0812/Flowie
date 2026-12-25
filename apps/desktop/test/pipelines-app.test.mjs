@@ -1,6 +1,6 @@
-// A project on Azure DevOps in Developer mode (DTD-2073, DTD-2074): every pipeline and its runs in the Checks tile, also when the
+// A project on Azure DevOps (DTD-2073, DTD-2074): every pipeline and its runs in the Checks tile, also when the
 // branch has no pull request, the steps of a run with their logs, and a Git graph whose lanes and labels stay readable in a narrow tile.
-// VI: Dự án trên Azure DevOps ở Developer mode (DTD-2073, DTD-2074): mọi pipeline và lượt chạy trong ô Checks, kể cả khi nhánh
+// VI: Dự án trên Azure DevOps (DTD-2073, DTD-2074): mọi pipeline và lượt chạy trong ô Checks, kể cả khi nhánh
 // VI: không có pull request, các bước của một lượt kèm log, và sơ đồ Git có làn và nhãn vẫn dễ đọc trong ô hẹp.
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp, setMode } from './workspace-app.mjs';
+import { APP, openWorkspaceApp } from './workspace-app.mjs';
 import { until } from './wait.mjs';
 
 let work, pane, folder;
@@ -20,7 +20,6 @@ const run = (id, name, branch, more) => ({
    id, buildNumber: `20261225.${id}`, definition: { id: name.length, name }, project: { id: PROJECT }, sourceBranch: branch, status: 'completed', result: 'succeeded',
    queueTime: new Date(Date.now() - id * 3_600_000).toISOString(), url: `https://dev.azure.com/bsr/${PROJECT}/_apis/build/Builds/${id}`, ...more,
 });
-const mode = (name) => setMode(pane, name);
 const shot = async (name) => {
    if (!process.env.FLOWIE_SHOTS) return;
    for (const scheme of ['light', 'dark']) {
@@ -93,7 +92,6 @@ after(async () => {
 });
 
 test('a branch without a pull request still shows every pipeline and their runs, one by one and older ones too', async () => {
-   await mode('Developer');
    const section = pane.locator('[data-pipelines]');
    const runs = section.locator('[data-run]');
    await until('the runs', async () => (await runs.count()) === 25);

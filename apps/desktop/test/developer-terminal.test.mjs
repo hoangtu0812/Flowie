@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { openWorkspaceApp, setMode } from './workspace-app.mjs';
+import { openWorkspaceApp } from './workspace-app.mjs';
 import { daemonInfo, until } from './wait.mjs';
 
 const WINDOWS = process.platform === 'win32';
@@ -55,7 +55,6 @@ before(async () => {
 after(() => work?.end());
 
 test('a terminal in another project says so, and only then', async () => {
-   await setMode(pane, 'Developer');
    await until('the three tiles', async () => (await kinds()).length === 3);
    await until('the shell', async () => /checkout/.test(await screen()));
    await type(WINDOWS ? "$kept = 'the same shell'" : "kept='the same shell'");
