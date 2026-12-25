@@ -95,6 +95,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie AI 0.16.0, terminal: the Copy menu stands clear of the handle of the selected text and stays in view after "Select all", which had no menu before. Holding a word right after closing the keyboard with Back keeps it selected. (DTD-2113) (#607)
+  VI: Flowie AI 0.16.0, terminal: menu Sao chép không còn che tay cầm của phần chữ đang chọn, và vẫn hiện sau khi "Chọn tất cả", trước đây thì không có. Giữ một từ ngay sau khi đóng bàn phím bằng Back thì từ đó vẫn được chọn.
 - Flowie AI 0.16.0: in a PowerShell terminal, a command you recall or edit is no longer drawn over a prompt that is longer than the phone is wide. It works with any Flowie Desktop and leaves the computer's terminal as it is. A command longer than the computer's own row can still look wrong while you type it. (DTD-2113) (#607)
   VI: Flowie AI 0.16.0: trong terminal PowerShell, lệnh bạn gọi lại hoặc sửa không còn bị vẽ đè lên dấu nhắc dài hơn bề rộng điện thoại. Chạy với mọi bản Flowie Desktop và không đổi terminal trên máy tính. Lệnh dài hơn một hàng của chính máy tính vẫn có thể hiện sai khi đang gõ.
 - Flowie AI 0.15.0, terminal: slide a finger up or down to read earlier output, which could not be reached before; in a full-screen program such as less or vim the slide moves inside that program. Typing goes back to the end, and Find goes to the right line while the keyboard is open. The time beside a command can be read in the dark theme, and a terminal no longer hangs blank when a full-screen program fills it with one long line. (DTD-2111) (#606)
