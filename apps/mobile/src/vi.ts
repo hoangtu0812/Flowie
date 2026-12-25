@@ -191,6 +191,7 @@ export const VI: Record<string, string> = {
    'Changed {0}': 'Đã đổi {0}',
    'Changed {0}, {1} lines added, {2} removed': 'Đã đổi {0}, thêm {1} dòng, bớt {2} dòng',
    'Interrupted by the user.': 'Bạn đã dừng lượt này.',
+   'The connection dropped. This may have been sent: look above before you send it again.': 'Mất kết nối. Tin này có thể đã được gửi: xem phía trên trước khi gửi lại.',
    'Message not sent: {0} Your draft is saved.': 'Chưa gửi được tin nhắn: {0} Bản nháp vẫn còn.',
    'Could not send: {0}': 'Chưa gửi được: {0}',
    'Could not update the chat: {0}': 'Không cập nhật được chat: {0}',

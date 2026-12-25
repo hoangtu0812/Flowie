@@ -7,7 +7,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
+import { Link, LostAnswer, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
 import { chatPlace, DESK, draftsToKeep, isThere, parsed, roomOf, tabOf } from './places';
 import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneUsage, type ResultItem } from './protocol';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
@@ -446,6 +446,10 @@ export const reconnect = (hostId: string) => {
    const host = state.hosts.find(({ id }) => id === hostId);
    if (host) void connect(host);
 };
+
+// Why a message is back in the box. VI: Vì sao tin nhắn trở lại ô nhập.
+export const notSent = (cause: Error) =>
+   toast(cause instanceof LostAnswer ? t('The connection dropped. This may have been sent: look above before you send it again.') : t('Message not sent: {0} Your draft is saved.', cause.message));
 
 export function call<T = unknown>(hostId: string, method: string, ...args: unknown[]) {
    const link = links.get(hostId);
