@@ -44,7 +44,7 @@ after(() => rm(dir, { recursive: true, force: true }));
 
 function runner(extra, ...names) {
    const summary = join(dir, 'summary.md');
-   const env = { ...process.env, FLOWIE_TEST_EVIDENCE: join(dir, 'evidence'), GITHUB_STEP_SUMMARY: summary, FLOWIE_TEST_RERUN: '1', ...extra };
+   const env = { ...process.env, FLOWIE_TEST_EVIDENCE: join(dir, 'evidence'), GITHUB_STEP_SUMMARY: summary, FLOWIE_TEST_RERUN: '1', FLOWIE_TEST_PART: '', ...extra };
    // A runner started inside a test must not think it is one of that run's test files. VI: Bộ chạy mở trong test không được tưởng mình là file test của lượt đó.
    delete env.NODE_TEST_CONTEXT;
    const done = spawnSync(process.execPath, [RUNNER, ...names.map((name) => join(dir, `${name}.test.mjs`))], { env, encoding: 'utf8' });
@@ -69,6 +69,15 @@ test('a file that fails both times fails the run', async () => {
    const summary = await result.summary;
    assert.match(summary, /Flaky \(failed, then passed\): 1\. Failed for good: 1/);
    assert.match(summary, /broken\.test\.mjs`: broken one/);
+});
+
+test('the parts of a run hold every file once, and a part that does not exist is refused', async () => {
+   await writeFile(join(dir, 'seen'), '');
+   const part = (FLOWIE_TEST_PART) => runner({ FLOWIE_TEST_PART }, 'ok', 'broken', 'flaky');
+   const [first, second] = [part('1/2'), part('2/2')];
+   assert.match(first.output, /✔ ok[\s\S]*✔ flaky one[\s\S]*\n2 files/);
+   assert.match(second.output, /✖ broken one[\s\S]*\n1 files/);
+   assert.deepEqual([first.status, second.status, part('3/2').status], [0, 1, 1]);
 });
 
 test('with the rerun off a file that fails once fails the run', async () => {

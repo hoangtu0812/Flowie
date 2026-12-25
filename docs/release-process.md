@@ -97,24 +97,35 @@ phiên bản riêng trong `apps/desktop/package.json`, không đi theo phiên b�
 
 ### Publish a version / Ra một bản
 
-1. Raise `version` in `apps/desktop/package.json` and merge it. Installed copies only move to a higher
+1. Raise `version` in `apps/desktop/package.json` in the pull request. Installed copies only move to a higher
    version, and a published installer is never replaced.
-   VI: Tăng `version` trong `apps/desktop/package.json` rồi merge. Bản đã cài chỉ chuyển lên số cao hơn, và
-   bộ cài đã phát hành không bao giờ bị thay.
-2. Run the `desktop-installers` workflow on `main` with `publish`. It builds and tests the installers on
-   clean Windows and macOS machines, checks that an older copy refuses a damaged update and installs the
-   real one, and only then puts them in the GitHub release `desktop`.
-   VI: Chạy workflow `desktop-installers` trên `main` với `publish`. Workflow build và thử bộ cài trên máy
-   Windows và macOS sạch, kiểm tra bản cũ từ chối file cập nhật bị hỏng và cài được file thật, rồi mới đưa
-   lên GitHub release `desktop`.
+   VI: Tăng `version` trong `apps/desktop/package.json` ngay trong pull request. Bản đã cài chỉ chuyển lên số cao
+   hơn, và bộ cài đã phát hành không bao giờ bị thay.
+2. Run the `desktop-installers` workflow on the last commit of the pull request's branch, and merge when it
+   passed. It builds and tests the installers on clean Windows and macOS machines, and checks that an older copy
+   refuses a damaged update and installs the real one.
+   VI: Chạy workflow `desktop-installers` trên commit cuối của nhánh pull request, đạt thì merge. Workflow build và
+   thử bộ cài trên máy Windows và macOS sạch, kiểm tra bản cũ từ chối file cập nhật bị hỏng và cài được file thật.
+
+   ```bash
+   gh workflow run desktop-installers.yml --ref <branch>
+   ```
+
+3. Run it on `main` with `publish`. When `main` now holds exactly the files of a run that passed, that run's
+   installers go to the GitHub release `desktop` within minutes. When anything differs, for example because
+   another pull request was merged in between, everything is built and tested again first.
+   VI: Chạy workflow trên `main` với `publish`. Nếu `main` giờ có đúng các file của một lượt đã đạt thì bộ cài của lượt
+   đó được đưa lên GitHub release `desktop` trong vài phút. Nếu có gì khác, ví dụ một pull request khác được merge xen
+   vào, thì mọi thứ được build và test lại trước.
 
    ```bash
    gh workflow run desktop-installers.yml --ref main -f publish=true
    ```
 
-   When a machine at GitHub fails, run only the failed jobs again: `gh run rerun <run> --failed`.
-   VI: Nếu máy của GitHub gặp sự cố, chỉ chạy lại phần hỏng bằng lệnh trên.
-3. Check the release and the file installed copies read:
+   When a machine at GitHub fails, or GitHub cancels a macOS job because it has no machine for it, run only those
+   jobs again: `gh run rerun <run> --failed`.
+   VI: Nếu máy của GitHub gặp sự cố, hoặc GitHub huỷ job macOS vì không có máy, chỉ chạy lại phần đó bằng lệnh trên.
+4. Check the release and the file installed copies read:
    VI: Kiểm tra bản phát hành và file mà các máy đã cài đọc:
 
    ```bash

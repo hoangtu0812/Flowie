@@ -5,11 +5,16 @@ productName: Flowie
 artifactName: Flowie-${version}-${os}-${arch}.${ext}
 directories:
    output: release
+# This list is the whole package. Never add `files` under `win` or `mac`: a list there with only exclusions makes
+# electron-builder take every file of this folder, and the older builds in `release` with them.
+# VI: Danh sách này là toàn bộ gói. Đừng thêm `files` dưới `win` hay `mac`: danh sách ở đó mà chỉ có loại trừ thì
+# VI: electron-builder lấy mọi file của thư mục này, kể cả các bản build cũ trong `release`.
 files:
    - dist
    - icons
    - ai.html
    - diagram.html
+   - THIRD_PARTY_NOTICES.md
    # Of node-pty, only the program for this system is needed: the rest is source code, debug symbols
    # and a console that Windows already has.
    # VI: Của node-pty chỉ cần phần chạy cho hệ điều hành này: còn lại là mã nguồn, ký hiệu gỡ lỗi và
@@ -17,12 +22,12 @@ files:
    - '!node_modules/node-addon-api'
    - '!node_modules/node-pty/{binding.gyp,deps,scripts,src,third_party,build,typings}'
    - '!node_modules/node-pty/prebuilds/*/{*.pdb,conpty}'
-   - '!node_modules/node-pty/prebuilds/{linux-*,darwin-x64,win32-arm64}'
+   - '!node_modules/node-pty/prebuilds/!(${platform}-${arch})'
    # The Agent SDK brings its own copy of Claude Code (about 300 MB); chats run the person's installed
    # Claude Code instead, so the copy stays out.
    # VI: Agent SDK kèm bản Claude Code riêng (khoảng 300 MB); chat chạy Claude Code người dùng đã cài, nên
    # VI: bản này không được đóng gói.
-   - '!node_modules/@anthropic-ai/claude-agent-sdk-*'
+   - '!node_modules/@anthropic-ai/claude-agent-sdk-*/**'
 # Only programs leave the package, because the system cannot start them from inside it. Code stays in,
 # where its integrity is checked.
 # VI: Chỉ phần chạy nằm ngoài gói, vì hệ điều hành không mở được nó từ bên trong. Mã vẫn ở trong gói,
@@ -57,7 +62,6 @@ electronFuses:
 
 win:
    icon: icons/icon.ico
-   files: '!node_modules/node-pty/prebuilds/darwin-*'
    target:
       - target: nsis
         arch: x64
@@ -70,7 +74,6 @@ nsis:
 
 mac:
    icon: icons/icon.icns
-   files: '!node_modules/node-pty/prebuilds/win32-*'
    category: public.app-category.productivity
    # Ad-hoc: macOS shows no notifications for an unsigned app. Gatekeeper still warns until there is
    # a Developer ID certificate; then remove this line and afterSign, and set up notarization.

@@ -14,6 +14,7 @@ import {
    readdirSync,
    readFileSync,
    rmSync,
+   statSync,
    writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
@@ -354,6 +355,13 @@ async function update() {
 
 system.install();
 console.log('ok: installed');
+// Flowie's own code is about 20 MB. More means that files outside the list in electron-builder.yml came along, such as
+// the Agent SDK's copy of Claude Code (300 MB).
+// VI: Mã của Flowie khoảng 20 MB. Lớn hơn nghĩa là có file ngoài danh sách trong electron-builder.yml đi kèm, như bản
+// VI: Claude Code của Agent SDK (300 MB).
+const code = Math.round(statSync(join(system.resources(), 'app.asar')).size / 1e6);
+assert.ok(code < 60, `app.asar is ${code} MB`);
+console.log(`ok: the package holds ${code} MB of code`);
 
 await until('a link starts Flowie before it was ever opened', () => {
    if (!system.asked) system.open('flowie://check/issue/CHECK-1');

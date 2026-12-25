@@ -34,6 +34,10 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop 0.37.1 is a much smaller download: the installer no longer carries a second copy of Claude Code, which Flowie never used, nor its own source code and tests. Chats keep using the Claude Code installed on your computer. (DTD-2068) (#PR)
+  VI: Flowie Desktop 0.37.1 tải nhẹ hơn nhiều: bộ cài không còn kèm thêm một bản Claude Code mà Flowie không dùng, cũng như mã nguồn và test của chính nó. Chat vẫn dùng Claude Code đã cài trên máy bạn.
+- Releasing Flowie Desktop takes less time: tests run beside the packaging, on two machines per system, and publishing uses the installers already checked when the files are the same. Browser tests of the web app run in four parts per browser. (DTD-2068) (#PR)
+  VI: Phát hành Flowie Desktop nhanh hơn: test chạy song song với đóng gói, trên hai máy cho mỗi hệ điều hành, và bước phát hành dùng luôn bộ cài đã kiểm tra khi nội dung không đổi. Test trình duyệt của bản web chạy bốn phần cho mỗi trình duyệt.
 - Flowie Desktop, Developer mode no longer opens six tiles by itself; choose *Full set of 6* in the menu of a project's empty desk, or 2, 4 or 6 empty tiles to fill. On a page without tiles, such as Settings, the tile buttons say why they are off. (DTD-2052) (#591)
   VI: Flowie Desktop, Developer mode không còn tự mở sáu ô; hãy chọn *Đủ bộ 6 ô* trong menu ở bàn trống của một dự án, hoặc 2, 4, 6 ô trống để tự điền. Ở trang không có ô, như Cài đặt, các nút của ô cho biết vì sao chúng bị tắt.
 - Tapping a bot on the phone opens its chat; its items, automations and settings are behind the button at the top of that chat. (DTD-2057) (#590)
