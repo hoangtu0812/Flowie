@@ -264,8 +264,11 @@ test('the list, the columns and the top bar', async (t) => {
          // VI: Hai cú bấm cách nhau 300 ms trên tab không ở trước, khi dấu nền của dòng ở trước còn đang trượt tới.
          const pressTwice = async (name) => {
             const { x, y, height } = await boxOf(row(name));
+            const pressed = Date.now();
             await pane().mouse.click(x + 60, y + height / 2);
-            await pane().waitForTimeout(300);
+            // The first press has done its work, however slow the computer is. VI: Cú đầu đã có tác dụng, dù máy chậm tới đâu.
+            await list().locator('[data-tab-row][data-row-on]', { hasText: name }).waitFor();
+            await pane().waitForTimeout(Math.max(0, pressed + 300 - Date.now()));
             await pane().mouse.down({ clickCount: 2 });
             await pane().mouse.up({ clickCount: 2 });
             await list().getByRole('textbox', { name: 'Tab name' }).press('Escape');
@@ -287,7 +290,18 @@ test('the list, the columns and the top bar', async (t) => {
          await pane().keyboard.press('Enter');
          await row('Main server').waitFor();
          await pressTwice('Git');
-         await list().getByRole('button', { name: 'Pin beside the tiles' }).click();
+         // The tiles that make room slide out from under the list, never over a row. VI: Các ô nhường chỗ trượt ra từ dưới danh sách, không bao giờ đè lên một dòng.
+         const covered = await list().getByRole('button', { name: 'Pin beside the tiles' }).evaluate(async (button) => {
+            const one = document.querySelector('[data-desk-list] [data-tab-row]');
+            button.click();
+            for (const until = performance.now() + 400; performance.now() < until; ) {
+               await new Promise(requestAnimationFrame);
+               const { x, y, height } = one.getBoundingClientRect();
+               if (!one.contains(document.elementFromPoint(x + 60, y + height / 2))) return true;
+            }
+            return false;
+         });
+         assert.equal(covered, false);
          await pressTwice('Main server');
          await row('Git').getByRole('button').first().click();
          assert.equal(await list().count(), 1);

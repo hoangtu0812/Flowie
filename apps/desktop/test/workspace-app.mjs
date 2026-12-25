@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { freePort } from './free-port.mjs';
-import { endApp } from './stop-daemon.mjs';
+import { endApp, letGo } from './stop-daemon.mjs';
 import { tabRows, until } from './wait.mjs';
 
 export const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -64,10 +64,10 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
    };
    const app = await launch();
    const pane = await found(app);
-   const theme = (scheme) =>
-      work.app.evaluate(({ webContents }, scheme) => {
-         webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('app:theme', { scheme, lang: 'en' });
-      }, scheme);
+   const theme = (scheme, lang = 'en') =>
+      work.app.evaluate(({ webContents }, theme) => {
+         webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('app:theme', theme);
+      }, { scheme, lang });
    const shots = process.env.FLOWIE_SHOTS;
    const work = {
       app, pane, repository, profile, folder, worktreeId, port, git, theme,
@@ -84,7 +84,9 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
             work.app.process().once('exit', () => (clearTimeout(late), done()));
          });
          await work.app.evaluate(({ app }) => void setTimeout(() => app.quit()));
+         const old = work.app.process();
          await ended;
+         letGo(old);
          await between?.();
          work.app = await launch();
          work.pane = await found(work.app);

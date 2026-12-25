@@ -120,8 +120,11 @@ export function PaneBar({ children, className, named = true }: { children?: Reac
    );
 }
 
-// Two or more views of one tile; the mark behind the chosen one slides. VI: Hai hay nhiều cách xem của một ô; dấu nền ở cách đang chọn trượt theo.
-export function Views<T extends string>({ value, options, onChange }: { value: T; options: readonly (readonly [T, string])[]; onChange: (value: T) => void }) {
+// Two or more views of one tile; the mark behind the chosen one slides. A view with an icon is only that in a narrow tile, where the
+// words of some languages leave the other buttons no room.
+// VI: Hai hay nhiều cách xem của một ô; dấu nền ở cách đang chọn trượt theo. Cách xem có icon thì ở ô hẹp chỉ còn icon, vì chữ của
+// VI: vài ngôn ngữ không chừa chỗ cho các nút khác.
+export function Views<T extends string>({ value, options, onChange }: { value: T; options: readonly (readonly [T, string, ReactNode?])[]; onChange: (value: T) => void }) {
    const box = useRef<HTMLSpanElement>(null);
    const places = useRef(new Map<string, { x: number; y: number }>());
    useLayoutEffect(() => {
@@ -129,10 +132,15 @@ export function Views<T extends string>({ value, options, onChange }: { value: T
    }, [value]);
    return (
       <span ref={box} className="relative inline-flex shrink-0 rounded-lg border border-border p-0.5 text-[13px]">
-         {options.map(([one, label]) => (
-            <button key={one} type="button" aria-pressed={one === value} onClick={() => onChange(one)} className={cn('relative isolate h-[23px] rounded-md px-2.5 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-ring', one === value ? 'text-foreground' : 'hover:text-foreground')}>
+         {options.map(([one, label, icon]) => (
+            <button key={one} type="button" title={icon ? label : undefined} aria-pressed={one === value} onClick={() => onChange(one)} className={cn('relative isolate h-[23px] rounded-md px-2.5 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-ring', icon && '@max-[520px]/tile:px-1.5', one === value ? 'text-foreground' : 'hover:text-foreground')}>
                {one === value && <span aria-hidden data-flip="view" className="pointer-events-none absolute inset-0 -z-10 rounded-md bg-foreground/11" />}
-               {label}
+               {icon ? (
+                  <>
+                     <span className="@max-[520px]/tile:sr-only">{label}</span>
+                     <span aria-hidden className="hidden @max-[520px]/tile:block [&_svg]:size-[15px]">{icon}</span>
+                  </>
+               ) : label}
             </button>
          ))}
       </span>
