@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { homeFiles, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneRead, viewedBotHome, phoneNewChat, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
+const { homeFiles, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, viewedBotHome, phoneNewChat, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
 const { audited } = require('../dist/mobile/server.js');
 const { Bots } = require('../dist/ai/bots.js');
 const { mobileBots } = require('../dist/mobile/bot-summary.js');
@@ -56,6 +56,77 @@ test('files that usually hold secrets are neither listed nor read, and their exa
    }
    assert.equal(await phoneRead(root, '.env.example'), 'x');
    assert.equal(await phoneRead(root, 'README.md'), 'x');
+});
+
+test('keys, certificates, credentials and everything inside .git are refused, and source code with such a name is not', async () => {
+   const root = join(scratch, 'more-secrets');
+   mkdirSync(join(root, '.git'), { recursive: true });
+   mkdirSync(join(root, '.ssh'));
+   mkdirSync(join(root, 'credentials'));
+   const kept = ['.git/config', '.ssh/config', 'site.crt', 'server.ppk', 'credentials.json', 'secrets.yaml', 'credentials/credentials', '.git-credentials', '.pgpass', 'service-account-prod.json'];
+   for (const name of kept) writeFileSync(join(root, name), 'x');
+   for (const name of ['credentials.ts', 'secret-santa.md', '.gitignore', 'credentials/form.ts']) writeFileSync(join(root, name), 'x');
+   for (const name of [...kept, '.GIT/config', 'credentials/../.git/config']) await assert.rejects(phoneRead(root, name), /may hold secrets/, name);
+   for (const name of ['credentials.ts', 'secret-santa.md', '.gitignore', 'credentials/form.ts']) assert.equal(await phoneRead(root, name), 'x', name);
+   for (const name of ['.git', '.ssh']) await assert.rejects(phoneFolder(root, name), /may hold secrets/, name);
+});
+
+test('a path that is absolute, or that Windows reads as another file, is refused', async () => {
+   const root = join(scratch, 'names');
+   mkdirSync(join(root, 'src'), { recursive: true });
+   for (const name of ['.env', 'server.pem', 'src/a.ts']) writeFileSync(join(root, name), 'x');
+   assert.equal(await phoneRead(root, './src/a.ts'), 'x');
+   for (const name of [join(root, 'src', 'a.ts'), 'src/a.ts\0.md', '../names/src/a.ts/../../../away', '/etc/hosts']) {
+      await assert.rejects(phoneRead(root, name), /outside the worktree/, name);
+      await assert.rejects(phoneFolder(root, name), /outside the worktree/, name);
+   }
+   for (const name of ['src', 'src/none.ts']) await assert.rejects(phoneRead(root, name), /no such file/, name);
+   await assert.rejects(phoneFolder(root, 'src/a.ts'), /no such folder/);
+   await assert.rejects(phoneFolder(root, 'none'), /no such folder/);
+   if (process.platform !== 'win32') return;
+   const odd = ['C:src', 'C:src/a.ts', `\\\\?\\${join(root, '.env')}`, `\\\\.\\${join(root, '.env')}`, '.env::$DATA', 'server.pem::$DATA', 'src/a.ts:hidden', '.env.', '.env ', 'server.pem. .', 'src./a.ts', '\\\\localhost\\c$\\x'];
+   for (const name of odd) await assert.rejects(phoneRead(root, name), /outside the worktree/, name);
+   for (const name of ['CON', 'NUL', 'src/COM1']) await assert.rejects(phoneRead(root, name), /no such file/, name);
+});
+
+test("a folder of the phone's tree has its folders first, and no link, ignored file or secret", async () => {
+   const root = join(scratch, 'tree');
+   const away = join(scratch, 'tree-away');
+   for (const name of ['src/api', 'docs', 'node_modules/x', '.github']) mkdirSync(join(root, name), { recursive: true });
+   mkdirSync(away);
+   writeFileSync(join(away, 'other.md'), 'away');
+   for (const name of ['a10.md', 'a2.md', '.env', '.env.example', 'server.pem', 'local.log', 'src/api/report.ts', 'node_modules/x/i.js']) writeFileSync(join(root, name), 'x');
+   writeFileSync(join(root, '.gitignore'), 'node_modules/\n*.log\n');
+   symlinkSync(away, join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+   symlinkSync(join(root, 'src'), join(root, 'again'), process.platform === 'win32' ? 'junction' : 'dir');
+   const names = async (folder) => (await phoneFolder(root, folder)).entries.map(({ name, folder: isFolder }) => name + (isFolder ? '/' : ''));
+   // Outside git nothing is ignored, and names that start with a dot stay out. VI: Ngoài git thì không có gì bị ignore, và tên bắt đầu bằng dấu chấm không hiện.
+   assert.deepEqual(await names(''), ['docs/', 'node_modules/', 'src/', 'a2.md', 'a10.md', 'local.log']);
+   execFileSync('git', ['init', '--quiet'], { cwd: root });
+   assert.deepEqual(await names(''), ['.github/', 'docs/', 'src/', '.env.example', '.gitignore', 'a2.md', 'a10.md']);
+   assert.deepEqual(await names('src/api'), ['report.ts']);
+   assert.deepEqual(await names('docs'), []);
+   await assert.rejects(phoneFolder(root, 'link'), /outside the worktree/);
+   // A link that stays inside has another name for the same files, so it is not a folder of the tree. VI: Liên kết nằm bên trong chỉ là tên khác của cùng các file, nên không phải thư mục của cây.
+   await assert.rejects(phoneFolder(root, 'again'), /no such folder/);
+   await assert.rejects(phoneFolder(root, '..'), /outside the worktree/);
+});
+
+test('a folder with too much in it is cut, and says so', async () => {
+   const root = join(scratch, 'many');
+   mkdirSync(root);
+   for (let at = 0; at < 1003; at++) writeFileSync(join(root, `f${at}.txt`), '');
+   const { entries, more } = await phoneFolder(root, '');
+   assert.deepEqual([entries.length, more], [1000, true]);
+});
+
+test('a binary file and one that is too large say so', async () => {
+   const root = join(scratch, 'kinds');
+   mkdirSync(root);
+   writeFileSync(join(root, 'photo.png'), Buffer.from([137, 80, 0, 1]));
+   writeFileSync(join(root, 'big.txt'), 'x'.repeat(1_000_001));
+   await assert.rejects(phoneRead(root, 'photo.png'), /binary file/);
+   await assert.rejects(phoneRead(root, 'big.txt'), /too large/);
 });
 
 test("a bot's Files tab lists its home without secrets and reads nothing outside it", async () => {

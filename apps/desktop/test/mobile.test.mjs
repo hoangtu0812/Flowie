@@ -267,6 +267,12 @@ test('the phone chats with the agent and types into the terminal through the sea
    // The Files tab reads a file of the worktree, never one outside it. VI: Tab Files đọc file của worktree, không bao giờ đọc file ngoài nó.
    assert.equal(await paired.call('mobile.readFile', paired.worktree, 'phone-notes.md'), 'x');
    await assert.rejects(paired.call('mobile.readFile', paired.worktree, '../outside.txt'), /outside the worktree/);
+   // The tree lists one folder under the same rules, and the audit log has each look. VI: Cây file liệt kê một thư mục theo cùng quy tắc, và audit log ghi mỗi lần xem.
+   assert.equal((await paired.call('mobile.home')).folders, true);
+   assert.ok((await paired.call('mobile.folder', paired.worktree, '')).entries.some(({ name }) => name === 'phone-notes.md'));
+   await assert.rejects(paired.call('mobile.folder', paired.worktree, '.git'), /may hold secrets/);
+   await assert.rejects(paired.call('mobile.folder', elsewhere, ''), /no such worktree/);
+   await until('the audit line', async () => /mobile\.folder/.test(await readFile(join(profile, 'mobile-audit.log'), 'utf8')));
    // Its changes too, with staging; a place the app never opened is refused. VI: Cả thay đổi của nó, kèm stage; nơi app chưa từng mở thì bị từ chối.
    assert.equal((await paired.call('mobile.home')).changes, true);
    const { staged } = await paired.call('mobile.stage', paired.worktree, ['phone-notes.md'], true);
@@ -536,7 +542,7 @@ test('the phone opens a terminal and an agent on the shared desk and in a worktr
    await assert.rejects(paired.call('mobile.openTab', 'repo::/nowhere', 'terminal'), /worktree/);
    await assert.rejects(paired.call('mobile.openTab', 'desk', 'rm -rf'), /agent/);
    // The shared desk is the home folder: a phone never lists, reads or commits it. VI: Bàn chung là thư mục nhà: điện thoại không bao giờ liệt kê, đọc hay commit ở đó.
-   for (const method of ['mobile.files', 'mobile.readFile', 'mobile.changes', 'mobile.commit']) {
+   for (const method of ['mobile.files', 'mobile.folder', 'mobile.readFile', 'mobile.changes', 'mobile.commit']) {
       await assert.rejects(paired.call(method, 'desk', ''), /no such worktree/, method);
    }
    const desk = async () => (await paired.call('mobile.overview')).find(({ id }) => id === 'desk')?.tabs ?? [];

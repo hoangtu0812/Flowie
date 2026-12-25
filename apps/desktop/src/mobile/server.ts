@@ -77,6 +77,7 @@ const ALLOWED = new Set([
    'mobile.watch',
    'mobile.usage',
    'mobile.files',
+   'mobile.folder',
    'mobile.readFile',
    'mobile.changes',
    'mobile.diff',

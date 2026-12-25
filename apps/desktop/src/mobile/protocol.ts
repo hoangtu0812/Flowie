@@ -278,6 +278,10 @@ export type PhonePost = {
    cut?: string[];
 };
 
+// One folder of a worktree or a bot's home (`mobile.folder`): folders first; `more` when it holds more than is sent.
+// VI: Một thư mục của worktree hoặc nhà của bot (`mobile.folder`): thư mục đứng trước; `more` khi còn nhiều hơn phần được gửi.
+export type PhoneFolder = { entries: { name: string; folder?: boolean }[]; more?: boolean };
+
 // What `mobile.home` returns. `images` says the desktop takes images from a phone; `machine` is the computer's
 // model and system ("HP ZBook … · Windows"); `doing` is the step running now in each chat at work, by chat id. An
 // older desktop leaves them out.
@@ -287,6 +291,8 @@ export type PhonePost = {
 export type HomeView = {
    // The computer answers `mobile.changes` and the calls beside it. VI: Máy tính trả lời `mobile.changes` và các lời gọi cùng nhóm.
    changes?: boolean;
+   // The computer answers `mobile.folder`. VI: Máy tính trả lời `mobile.folder`.
+   folders?: boolean;
    // Someone used this computer in the last two minutes, so a phone may stay quiet. VI: Có người dùng máy này trong hai phút qua, nên điện thoại có thể im.
    inUse?: boolean;
    images?: boolean;
