@@ -13,6 +13,7 @@ import { FolderOpen, MessageSquareShare, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Tab } from '../ai/types';
 import { api } from './api';
+import { Landscape } from './chat/Opening';
 import { terminalSearch } from './Find';
 import { Button, Dialog, IconButton } from './ui';
 import { moveTerminal } from './developer';
@@ -180,6 +181,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          style={{ visibility: visible ? 'visible' : 'hidden' }}
       >
          <div ref={holder} className="min-h-0 w-full flex-1 bg-background" />
+         {/* Over the screen, faint, as xterm paints its own background. VI: Phủ nhạt lên màn hình, vì xterm tự tô nền. */}
+         {developer && <Landscape visible={visible} className="bottom-0 opacity-30 [--clear:0px_0px_at_0_0]!" />}
          {developer && <Elsewhere tab={tab} visible={visible} said={folder} onMoved={() => terminal.current?.focus()} />}
          <ContinueInChat tab={tab} />
          <AskPaste tabId={tab.id} paste={paste} onDone={() => (setPaste(undefined), terminal.current?.focus())} onPaste={(text) => terminal.current?.paste(text)} />

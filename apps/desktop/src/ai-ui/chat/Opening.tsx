@@ -49,7 +49,7 @@ function draw(canvas: HTMLCanvasElement, time: number) {
    }
 }
 
-function Landscape({ visible }: { visible: boolean }) {
+export function Landscape({ visible, className }: { visible: boolean; className: string }) {
    const canvas = useRef<HTMLCanvasElement>(null);
    const dark = useApp((state) => state.dark);
    // Drawn only while it is in sight, and one still picture when the system asks for less motion.
@@ -65,10 +65,11 @@ function Landscape({ visible }: { visible: boolean }) {
          clearInterval(timer);
       };
    }, [visible, dark]);
-   return <canvas ref={canvas} data-landscape className="landscape absolute inset-x-0 -bottom-24 w-full text-muted-foreground" style={{ height: HEIGHT }} />;
+   return <canvas ref={canvas} data-landscape className={cn('landscape pointer-events-none absolute inset-x-0 w-full text-muted-foreground', className)} style={{ height: HEIGHT }} />;
 }
 
-// Stands on the message box; once the first message is sent it fades and is gone. VI: Đứng trên ô nhập; gửi tin đầu tiên xong thì mờ dần rồi biến mất.
+// Stands on the message box. Once the first message is sent the name fades and the landscape stays, faint, behind the words.
+// VI: Đứng trên ô nhập. Gửi tin đầu tiên xong thì tên mờ dần, còn phong cảnh ở lại, nhạt, phía sau chữ.
 export function Opening({ agent, on, visible }: { agent: AgentId; on: boolean; visible: boolean }) {
    const version = useApp((state) => state.agents.find(({ id }) => id === agent)?.version);
    const [there, setThere] = useState(on);
@@ -77,17 +78,22 @@ export function Opening({ agent, on, visible }: { agent: AgentId; on: boolean; v
       const timer = setTimeout(() => setThere(false), FADE_MS);
       return () => clearTimeout(timer);
    }, [on]);
-   if (!on && !there) return null;
    return (
-      <div data-opening={on || undefined} aria-hidden={!on || undefined} className={cn('opening pointer-events-none relative h-0 shrink-0', !on && 'opacity-0')} style={{ transitionDuration: `${FADE_MS}ms` }}>
-         <Landscape visible={visible} />
-         <div className="opening-name absolute inset-x-0 bottom-[88px] flex items-center justify-center gap-[0.45em] px-5 text-[clamp(22px,7.5cqw,44px)] leading-none">
-            <AgentLogo agent={agent} className="size-[1em]!" />
-            <div data-opening-name className="min-w-0">
-               <div className="truncate pb-[0.08em] font-semibold tracking-[-0.045em] text-foreground">{AGENT_NAMES[agent]}</div>
-               {version && <div className="text-[13px] leading-tight text-muted-foreground">{version}</div>}
-            </div>
+      <div data-opening={on || undefined} className="pointer-events-none relative h-0 shrink-0">
+         {/* Behind the pane's words: the pane is `isolate`. VI: Nằm sau chữ của pane: pane có `isolate`. */}
+         {/* In a started chat it ends at the message box, which lets through what is behind it. VI: Khi đã chat, nó dừng ở mép ô nhập, vì ô nhập trong mờ. */}
+         <div className={cn('absolute inset-x-0 bottom-0 -z-10', !on && 'opacity-60 [clip-path:inset(-200px_0_0)]')}>
+            <Landscape visible={visible} className={cn('-bottom-24', !on && '[--clear:0px_0px_at_0_0]!')} />
          </div>
+         {(on || there) && (
+            <div aria-hidden={!on || undefined} className={cn('opening opening-name absolute inset-x-0 bottom-[88px] flex items-center justify-center gap-[0.45em] px-5 text-[clamp(22px,7.5cqw,44px)] leading-none', !on && 'opacity-0')} style={{ transitionDuration: `${FADE_MS}ms` }}>
+               <AgentLogo agent={agent} className="size-[1em]!" />
+               <div data-opening-name className="min-w-0">
+                  <div className="truncate pb-[0.08em] font-semibold tracking-[-0.045em] text-foreground">{AGENT_NAMES[agent]}</div>
+                  {version && <div className="text-[13px] leading-tight text-muted-foreground">{version}</div>}
+               </div>
+            </div>
+         )}
       </div>
    );
 }
