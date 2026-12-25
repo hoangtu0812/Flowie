@@ -134,7 +134,7 @@ export function ReplyCard() {
          )}
          <div className="flex items-center gap-2 text-xs text-muted-foreground">
             {approval && approval.approval.toolName !== 'AskUserQuestion' && (
-               <span>
+               <span className="text-2xs whitespace-nowrap">
                   <kbd>{hotkey('Ctrl Shift Y')}</kbd> {say({ vi: 'cho phép', en: 'allow' })} · <kbd>{hotkey('Ctrl Shift N')}</kbd> {say({ vi: 'từ chối', en: 'deny' })}
                </span>
             )}

@@ -52,10 +52,10 @@ export function ModeSwitch() {
 }
 
 // What leaves the bar, in this order, while the desks have too little room: the usage once they have less than USAGE_FROM, then
-// zoom, split, "/", all desks and "+" once they have less than DESKS. Each has its key or its place in the list too.
+// zoom, split, "/", all desks, "+" and the words of the update button once they have less than DESKS. Each has its key or its place in the list too.
 // VI: Những gì rời thanh, theo thứ tự này, khi các bàn thiếu chỗ: mức dùng gói khi còn dưới USAGE_FROM, rồi phóng to, chia, "/",
-// VI: toàn cảnh và "+" khi còn dưới DESKS. Mỗi thứ đều có phím riêng hoặc có trong danh sách.
-const LEAVE = ['usage', 'zoom', 'split', 'slash', 'overview', 'open'] as const;
+// VI: toàn cảnh, "+" và chữ trên nút cập nhật khi còn dưới DESKS. Mỗi thứ đều có phím riêng hoặc có trong danh sách.
+const LEAVE = ['usage', 'zoom', 'split', 'slash', 'overview', 'open', 'words'] as const;
 const USAGE_FROM = 560;
 const DESKS = 240;
 
@@ -157,7 +157,7 @@ export function DevBar() {
          <span ref={free} className="min-w-4 flex-1" />
          {/* What comes and goes is on the left of what stays, so no button moves. VI: Thứ lúc có lúc không nằm bên trái thứ cố định, nên không nút nào bị dời. */}
          <span className="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground [-webkit-app-region:no-drag]">
-            <UpdatePill short />
+            <UpdatePill short bare={!has('words')} />
             {has('usage') && <UsageBar room={width >= 1600 ? 1 : 2} top />}
             <button type="button" data-sessions={sessions} title={say(sessionsText(sessions))} aria-label={say(sessionsText(sessions))} onClick={openProcesses} className="flex h-8 min-w-11 items-center justify-center gap-1.5 rounded-lg px-2 tabular-nums hover:bg-foreground/8 hover:text-foreground">
                <Activity className="size-[15px]" />

@@ -252,9 +252,9 @@ export function useSessions() {
 export const sessionsText = (sessions: number) => ({ vi: `${sessions} phiên chạy · vẫn chạy khi đóng app`, en: `${sessions} running · keeps running when the app closes` });
 
 // A new Flowie downloading, then the restart that installs it; the taskbar button shows the download too. `short` for a bar with
-// little room.
-// VI: Bản Flowie mới đang tải, rồi nút khởi động lại để cài; nút taskbar cũng hiện tiến trình tải. `short` cho thanh ít chỗ.
-export function UpdatePill({ short }: { short?: boolean }) {
+// little room, `bare` for one without any: its mark only.
+// VI: Bản Flowie mới đang tải, rồi nút khởi động lại để cài; nút taskbar cũng hiện tiến trình tải. `short` cho thanh ít chỗ, `bare` cho thanh hết chỗ: chỉ còn dấu.
+export function UpdatePill({ short, bare }: { short?: boolean; bare?: boolean }) {
    const say = useSay();
    const update = useApp((state) => state.update);
    const waiting = { vi: `Cập nhật khi agent xong · còn ${update.waits}`, en: `Updates when agents finish · ${update.waits} left` };
@@ -278,20 +278,22 @@ export function UpdatePill({ short }: { short?: boolean }) {
          type="button"
          onClick={api.app.restartToUpdate}
          title={`Flowie ${update.version}`}
+         aria-label={say({ vi: 'Khởi động lại để cập nhật', en: 'Restart to update' })}
          className={pill}
       >
          <RefreshCw className="size-3" />
-         {say({ vi: 'Khởi động lại để cập nhật', en: 'Restart to update' })}
+         {!bare && say({ vi: 'Khởi động lại để cập nhật', en: 'Restart to update' })}
       </button>
    ) : update.available ? (
       // Check mode found a version and waits to be asked. VI: Chế độ Check tìm thấy bản mới và chờ được yêu cầu.
       <button
          type="button"
          onClick={api.app.downloadUpdate}
+         aria-label={say({ vi: `Tải Flowie ${update.version}`, en: `Download Flowie ${update.version}` })}
          className={pill}
       >
          <RefreshCw className="size-3" />
-         {say({ vi: `Tải Flowie ${update.version}`, en: `Download Flowie ${update.version}` })}
+         {!bare && say({ vi: `Tải Flowie ${update.version}`, en: `Download Flowie ${update.version}` })}
       </button>
    ) : (
       update.percent !== undefined && (

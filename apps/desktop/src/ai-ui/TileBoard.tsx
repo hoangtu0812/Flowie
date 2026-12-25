@@ -33,7 +33,8 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
             return now.width === width && now.height === height ? now : { width, height };
          });
       measure();
-      const observer = new ResizeObserver(measure);
+      // Drawn before the screen is, so no frame shows the old tiles at the new place. VI: Vẽ xong trước khi màn hình được vẽ, để không khung hình nào hiện các ô cũ ở chỗ mới.
+      const observer = new ResizeObserver(() => flushSync(measure));
       observer.observe(board.current!);
       return () => observer.disconnect();
    }, []);
@@ -59,10 +60,12 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
    const last = useRef({ rects, size, visible: false, left: 0, window: 0 });
    useLayoutEffect(() => {
       const before = last.current;
-      const left = board.current!.getBoundingClientRect().left;
+      const resized = before.size.width !== size.width || before.size.height !== size.height;
+      // Kept until the new size is known: a column that goes is drawn first, with the tiles as they were.
+      // VI: Giữ tới khi biết kích thước mới: việc ẩn cột được vẽ trước, khi các ô vẫn như cũ.
+      const left = resized ? board.current!.getBoundingClientRect().left : before.left;
       last.current = { rects, size, visible, left, window: innerWidth };
       if (!visible || dragging || !size.width) return;
-      const resized = before.size.width !== size.width || before.size.height !== size.height;
       const beside = resized && before.window === innerWidth && before.size.height === size.height;
       if (resized && before.size.width && !beside) return;
       const shift = beside ? before.left - left : 0;

@@ -71,8 +71,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop 0.39.0: a menu opened near an edge or inside a scrolling list is always whole and on top, so a press on its item can no longer reach something behind it. Narrow tiles and narrow windows keep every button inside, a request to approve fits its tile, and with reduced motion turned on in the system the spinning marks stand still. (DTD-2109) (#604)
-  VI: Flowie Desktop 0.39.0: menu mở gần mép hoặc trong danh sách cuộn luôn hiện trọn và nằm trên cùng, nên bấm vào một mục không còn trúng thứ nằm phía sau. Ô hẹp và cửa sổ hẹp giữ mọi nút ở bên trong, yêu cầu duyệt vừa trong ô của nó, và khi hệ thống bật giảm chuyển động thì các dấu xoay đứng yên.
+- Flowie Desktop 0.39.0: a menu opened near an edge or inside a scrolling list is always whole and on top, so a press on its item can no longer reach something behind it. Narrow tiles and narrow windows keep every button inside, a request to approve fits its tile, and with reduced motion turned on in the system the spinning marks stand still. The card in the corner that asks for your approval no longer has a frame across its text. (DTD-2109) (#604)
+  VI: Flowie Desktop 0.39.0: menu mở gần mép hoặc trong danh sách cuộn luôn hiện trọn và nằm trên cùng, nên bấm vào một mục không còn trúng thứ nằm phía sau. Ô hẹp và cửa sổ hẹp giữ mọi nút ở bên trong, yêu cầu duyệt vừa trong ô của nó, và khi hệ thống bật giảm chuyển động thì các dấu xoay đứng yên. Thẻ xin duyệt ở góc không còn khung cắt ngang chữ.
 - Flowie Desktop 0.38.0: a terminal that is printing no longer jumps to the start of its history when it comes back into view at another size. (DTD-2080) (#599)
   VI: Flowie Desktop 0.38.0: terminal đang in chữ không còn nhảy về đầu lịch sử khi hiện trở lại với kích thước khác.
 - Flowie Desktop 0.38.0, Developer mode: a terminal no longer takes the clicks meant for the tile below it. (DTD-2080) (#599)

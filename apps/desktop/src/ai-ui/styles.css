@@ -571,11 +571,11 @@
       gap: 2px;
       padding-inline: 10px 4px;
    }
-   .tile [data-tile-bar] > :is([data-tile-icon], svg, strong) {
+   .tile [data-tile-bar] > :is(:first-child, strong) {
       margin-inline-end: 6px;
    }
    [data-tile-bar] [data-chat-toolbar],
-   .tile:is(:hover, :has(.tile-more:focus-within)) [data-tile-bar] [data-chat-status] {
+   .tile:is(:hover, :has(.tile-more:focus-within)) [data-tile-bar] :is([data-chat-status], [data-tile-name]) {
       display: none;
    }
 }
