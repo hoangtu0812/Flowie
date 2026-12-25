@@ -13,6 +13,11 @@ name: desktop-installers
 # VI: Khi chọn `publish`, các bộ cài được đưa lên GitHub release `desktop`, nơi bản đã cài tìm bản cập
 # VI: nhật. Nếu đã có lượt chạy đạt trên đúng các file này, thường là lượt trên nhánh của pull request, thì bộ cài của
 # VI: lượt đó được phát hành và không chạy lại gì. Xem docs/release-process.md.
+#
+# With `files`, only those test files run, on both systems and `repeat` times: minutes to see whether a fix holds on a
+# system the author does not have. Such a run builds no installer, so nothing can be published from it.
+# VI: Khi điền `files`, chỉ các file test đó chạy, trên cả hai hệ điều hành và `repeat` lần: vài phút là biết bản sửa có đúng
+# VI: trên hệ điều hành mà người viết không có. Lượt như vậy không build bộ cài nên không phát hành được gì từ nó.
 on:
   workflow_dispatch:
     inputs:
@@ -20,6 +25,14 @@ on:
         description: Publish this version to everyone / Phát hành bản này cho mọi người
         type: boolean
         default: false
+      files:
+        description: Only these test files, like test/bots.test.mjs / Chỉ các file test này
+        type: string
+        default: ''
+      repeat:
+        description: How many times to run them / Chạy chúng bao nhiêu lần
+        type: number
+        default: 1
 
 permissions:
   contents: read
@@ -58,23 +71,27 @@ jobs:
           done < runs
           echo "No run passed on the same files: everything runs." | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # Beside the installers, in two parts, so nothing waits for the tests but the publishing.
-  # VI: Chạy cạnh việc build bộ cài, chia hai phần, để chỉ việc phát hành phải chờ test.
+  # Beside the installers and in parts, so nothing waits for the tests but the publishing. Windows is the slower one and gets
+  # three; a third macOS part would mostly wait, as few macOS machines may run at once.
+  # VI: Chạy cạnh việc build bộ cài và chia phần, để chỉ việc phát hành phải chờ test. Windows chậm hơn nên chia ba; thêm phần
+  # VI: thứ ba cho macOS thì chủ yếu là chờ, vì chỉ vài máy macOS được chạy cùng lúc.
   test:
     needs: checked
     if: needs.checked.outputs.run == ''
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
-        part: [1, 2]
+        include: >-
+          ${{ fromJSON(inputs.files != ''
+          && '[{"os":"windows-2025","part":"1/1"},{"os":"macos-15","part":"1/1"}]'
+          || '[{"os":"windows-2025","part":"1/3"},{"os":"windows-2025","part":"2/3"},{"os":"windows-2025","part":"3/3"},{"os":"macos-15","part":"1/2"},{"os":"macos-15","part":"2/2"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/desktop
     env:
-      FLOWIE_TEST_PART: ${{ matrix.part }}/2
+      FLOWIE_TEST_PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -92,7 +109,24 @@ jobs:
       # VI: Tài khoản của máy chạy CI dùng bash; máy Mac dùng zsh trừ khi chủ máy đổi, nên terminal được test cũng phải vậy.
       - if: runner.os == 'macOS'
         run: sudo dscl . -create "/Users/$USER" UserShell /bin/zsh
-      - run: pnpm test
+      - if: inputs.files == ''
+        run: pnpm test
+      # Each round fails by itself: a file that passes only the second time is what this looks for. It stops at the first
+      # failure, whose evidence the next round would delete.
+      # VI: Mỗi vòng hỏng là hỏng: file chỉ đạt ở lần hai chính là thứ cần tìm. Dừng ở lỗi đầu tiên, vì vòng sau sẽ xoá bằng
+      # VI: chứng của nó.
+      - if: inputs.files != ''
+        shell: bash
+        env:
+          FILES: ${{ inputs.files }}
+          REPEAT: ${{ inputs.repeat }}
+          FLOWIE_TEST_RERUN: '0'
+        run: |
+          read -ra files <<< "$FILES"
+          for ((round = 1; round <= REPEAT; round++)); do
+            echo "Round $round of $REPEAT"
+            pnpm test "${files[@]}"
+          done
       # What a failed test left behind, a screenshot and the logs of its windows and daemon: made-up test data
       # only, no token and no environment. It is kept for a test that failed and then passed too.
       # VI: Thứ test hỏng để lại, ảnh màn hình và log của cửa sổ, daemon: chỉ dữ liệu giả của test, không có token
@@ -100,14 +134,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: desktop-test-evidence-${{ matrix.os }}-${{ matrix.part }}
+          name: desktop-test-evidence-${{ matrix.os }}-${{ strategy.job-index }}
           path: apps/desktop/test-evidence
           if-no-files-found: ignore
           retention-days: 14
 
   installer:
     needs: checked
-    if: needs.checked.outputs.run == ''
+    if: needs.checked.outputs.run == '' && inputs.files == ''
     strategy:
       fail-fast: false
       matrix:
@@ -155,7 +189,7 @@ jobs:
 
   publish:
     # A skipped job counts as neither failed nor cancelled. VI: Job bị bỏ qua không tính là hỏng hay bị huỷ.
-    if: ${{ !failure() && !cancelled() && inputs.publish && github.ref == 'refs/heads/main' }}
+    if: ${{ !failure() && !cancelled() && inputs.publish && inputs.files == '' && github.ref == 'refs/heads/main' }}
     needs: [checked, test, installer]
     runs-on: ubuntu-24.04
     permissions:
