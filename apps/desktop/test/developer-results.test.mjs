@@ -64,7 +64,8 @@ test('git status is a list, and the text that git printed is one press away and 
    for (const words of [/main/, /1 changed/, /1 new/, /M\s+readme\.md/, /\?\s+new\.md/]) assert.match(said, words);
    assert.doesNotMatch(said, /use "git/);
    await list('status').getByRole('button', { name: 'Copy the raw text' }).click();
-   await until('the raw text', async () => /^On branch main[\s\S]*\(use "git add/.test(await clipboard()));
+   // Its hints can be turned off in git's own settings. VI: Các gợi ý của git có thể bị tắt trong cài đặt của chính git.
+   await until('the raw text', async () => /^On branch main[\s\S]*Untracked files:/.test(await clipboard()));
    await shot('status');
    await list('status').getByRole('button', { name: 'Raw text', exact: true }).click();
    await list('status').waitFor({ state: 'detached' });

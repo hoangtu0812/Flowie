@@ -181,7 +181,8 @@ test('fetch and pull bring in new commits, and undo takes the pull back', async 
    await view.getByRole('button', { name: 'Pull' }).click();
    await until('pulled', () => git('log', '-1', '--format=%s') === 'from someone else');
    // From the keyboard, in the list of commits. VI: Bằng bàn phím, trong danh sách commit.
-   await view.getByRole('button', { name: 'Undo the pull' }).waitFor();
+   // It is there while the pull still reads what came, and can be pressed after that. VI: Nút có ngay khi pull còn đang đọc phần mới về, và bấm được sau đó.
+   await until('undo can be pressed', () => view.getByRole('button', { name: 'Undo the pull' }).isEnabled());
    await view.getByRole('listbox').first().focus();
    await pane.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
    await view.getByText('Undo the pull?').waitFor();

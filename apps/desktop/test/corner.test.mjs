@@ -52,7 +52,7 @@ before(async () => {
 after(() => work?.end());
 
 test('a terminal kept in the corner goes on over another desk, takes no keys by itself, and can be typed into', async () => {
-   await until('the shell', async () => /checkout/.test(await tile('terminal').locator('.xterm-rows').innerText()));
+   await until('the shell', async () => /checkout/.test((await tile('terminal').locator('.xterm-rows').innerText()).replaceAll('\n', '')));
    await tile('terminal').locator('.xterm-screen').click();
    await pane.keyboard.type(`node "${join(work.folder, 'counts.mjs').replaceAll('\\', '/')}"`);
    await pane.keyboard.press('Enter');

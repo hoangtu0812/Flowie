@@ -338,11 +338,11 @@ export function UndoButton({ undo, disabled, onUndo, className = 'size-6' }: { u
       const key = (event: KeyboardEvent) => {
          if (event.key.toLowerCase() !== 'z' || event.shiftKey || event.altKey || !(MAC ? event.metaKey : event.ctrlKey) || (event.target as Element).closest('input, textarea')) return;
          event.preventDefault();
-         setAsking(true);
+         if (!disabled) setAsking(true);
       };
       pane?.addEventListener('keydown', key);
       return () => pane?.removeEventListener('keydown', key);
-   }, []);
+   }, [disabled]);
    const what = {
       commit: { vi: `commit “${undo.what}”`, en: `the commit “${undo.what}”` },
       stage: { vi: `stage ${undo.what}`, en: `staging ${undo.what}` },
@@ -370,6 +370,7 @@ export function UndoButton({ undo, disabled, onUndo, className = 'size-6' }: { u
                   <Button className="h-7" onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
                   <Button
                      primary
+                     disabled={disabled}
                      className="h-7"
                      onClick={() => {
                         close();
