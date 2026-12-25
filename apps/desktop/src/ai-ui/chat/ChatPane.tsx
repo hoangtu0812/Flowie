@@ -509,7 +509,7 @@ export function StatusChip({ state, since }: { state: AgentState; since?: number
 // `turnsOf` makes new turns every time, of the same records. The running turn counts its seconds, so it always draws.
 // VI: Chat dài có hàng trăm lượt, và mỗi mẩu câu trả lời làm chat vẽ lại: chỉ lượt nào đổi mới vẽ. `turnsOf` luôn tạo lượt mới,
 // VI: từ cùng những bản ghi. Lượt đang chạy đếm giây nên luôn vẽ.
-const TurnView = memo(DrawTurn, ({ turn: before, ...was }, { turn, ...now }) =>
+export const TurnView = memo(DrawTurn, ({ turn: before, ...was }, { turn, ...now }) =>
    !now.live && before.user === turn.user && before.end === turn.end && shallow(before.work, turn.work) && shallow(was, now)
 );
 
@@ -641,7 +641,7 @@ function DrawTurn({
    );
 }
 
-function Work({ records, root }: { records: ChatRecord[]; root?: string }) {
+export function Work({ records, root }: { records: ChatRecord[]; root?: string }) {
    return (
       <>
          {groupWork(records).map((item) => (

@@ -1154,6 +1154,16 @@ export class Bots {
       this.save();
    }
 
+   // Takes back a closed chat of the bot; false when the bot no longer has it.
+   // VI: Mở lại chat đã đóng của bot; false khi bot không còn chat đó.
+   reopenChat(botId: string, chatId: string) {
+      const chat = this.bot(botId).chats.find((one) => one.chatId === chatId);
+      if (!chat) return false;
+      delete chat.ended;
+      this.save();
+      return true;
+   }
+
    // The owner answers an item that needs them; the bot hears it in the item's chat.
    // VI: Chủ trả lời item cần họ; bot nghe trong chat của item.
    // The owner answers an open question. A question number (from the app) binds the answer to that question of the

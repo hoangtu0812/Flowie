@@ -214,6 +214,7 @@ export function Dialog({
    children,
    width = 'w-[540px]',
    bare = false,
+   role = 'dialog',
 }: {
    open: boolean;
    onClose: () => void;
@@ -221,6 +222,8 @@ export function Dialog({
    width?: string;
    // Without padding, for a dialog that draws its own parts. VI: Không padding, cho hộp thoại tự vẽ các phần của nó.
    bare?: boolean;
+   // `alertdialog` for one that asks before something is lost. VI: `alertdialog` cho hộp thoại hỏi trước khi mất gì đó.
+   role?: 'dialog' | 'alertdialog';
 }) {
    const hat = useApp((state) => state.settings?.effects !== false && state.theme?.effects?.seasonal?.hat === true);
    useEffect(() => {
@@ -232,7 +235,7 @@ export function Dialog({
    if (!open) return null;
    const dialog = (
       <div
-         role="dialog"
+         role={role}
          className={cn(
             'pop-in pointer-events-auto flex max-h-[90vh] flex-col rounded-2xl border border-border bg-card shadow-floating',
             // A bare dialog lets its pickers float outside it, as Orca's do. VI: Hộp thoại bare cho bộ chọn nổi ra ngoài, như của Orca.

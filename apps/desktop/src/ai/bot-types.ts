@@ -237,6 +237,12 @@ export type RoomPost = {
    error?: string;
    attachments?: ChatAttachment[];
    woke?: RoomWoke[];
+   // On a bot's post: its chat then and the `turn` record that ended the turn it came from, and how long that turn took when
+   // it has steps to show. VI: Trên bài của bot: chat của nó lúc đó và bản ghi `turn` đã kết thúc lượt sinh ra bài, và lượt đó
+   // VI: mất bao lâu khi có bước để xem.
+   chatId?: string;
+   turn?: string;
+   ms?: number;
    // On the owner's post only: how many times bots passed its work on, the bots that were at work when the owner stopped
    // it, and those a restart of Flowie cut off. VI: Chỉ trên bài của owner: các bot đã chuyển việc bao nhiêu lần, các bot đang
    // VI: làm khi owner dừng, và các bot bị cắt ngang khi Flowie khởi động lại.
@@ -263,7 +269,7 @@ export type Room = { id: string; name: string; members: string[]; answers: RoomA
 export type RoomView = Omit<Room, 'talks'> & {
    // `busy` is each member in a turn now, with the post it works on and whether it waits for the owner.
    // VI: `busy` là từng thành viên đang trong lượt, kèm bài nó đang làm và nó có đang chờ owner không.
-   talks: (Pick<RoomTalk, 'id' | 'title' | 'createdAt' | 'chats' | 'open'> & { busy: (RoomTalk['open'][number] & { waiting: boolean })[]; at: number; last?: { name?: string; text: string } })[];
+   talks: (Pick<RoomTalk, 'id' | 'title' | 'createdAt' | 'ended' | 'chats' | 'open'> & { busy: (RoomTalk['open'][number] & { waiting: boolean })[]; at: number; last?: { name?: string; text: string } })[];
 };
 export type AutomationView = Automation & { botName: string; describe: { vi: string; en: string } };
 

@@ -8,6 +8,7 @@ import { lstat, opendir, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, Problem } from '../ai/git';
 import type { Bots } from '../ai/bots';
+import type { RoomView } from '../ai/bot-types';
 import { commitDetails, commitDiff, history } from '../ai/history';
 import { openDiff } from '../ai/patch';
 import { commit, listFiles, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
@@ -236,6 +237,16 @@ export function viewedBotHome(bots: { id: string; folder: string; home: string }
    }
    return bot.home;
 }
+
+// The phone's rooms list open conversations only, since it has no history of closed ones. A room with none open keeps its
+// latest, so it can still be read; writing there opens it again (daemon.ts, `rooms.post`).
+// VI: Phòng trên điện thoại chỉ liệt kê cuộc đang mở, vì điện thoại không có lịch sử các cuộc đã đóng. Phòng không còn cuộc nào
+// VI: đang mở thì giữ cuộc mới nhất để vẫn đọc được; viết vào đó thì mở lại nó (daemon.ts, `rooms.post`).
+export const phoneRooms = (rooms: RoomView[]) =>
+   rooms.map((room) => {
+      const open = room.talks.filter(({ ended }) => !ended);
+      return { ...room, talks: open.length ? open : room.talks.toSorted((one, other) => other.at - one.at).slice(0, 1) };
+   });
 
 // A new chat of a bot, opened on the computer with the bot's agent, model and effort before the phone opens it.
 // VI: Chat mới của bot, được mở trên máy với agent, model và effort của bot trước khi điện thoại mở nó.

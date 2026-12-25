@@ -47,7 +47,7 @@ function useWaiting() {
    // A bot or group chat may be in sight as a tab too, whose column is not always open. VI: Bot hay group chat cũng có thể đang hiện dưới dạng tab, và cột của tab đó không phải lúc nào cũng mở.
    const pages = Object.values(tabsByWorktree).flat().filter((tab) => (tab.contentType === 'bot' || tab.contentType === 'room') && seen(tab.worktreeId, tab.id));
    const inRooms = new Set(pages.flatMap(({ path, shown }) => {
-      const talks = rooms.find(({ id }) => id === path)?.talks ?? [];
+      const talks = (rooms.find(({ id }) => id === path)?.talks ?? []).filter(({ ended }) => !ended);
       return Object.values((talks.find(({ id }) => id === shown) ?? talks.toSorted((one, other) => other.at - one.at)[0])?.chats ?? {});
    }));
    const ofBots = bots.flatMap((bot) => {

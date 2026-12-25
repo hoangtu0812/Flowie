@@ -40,7 +40,8 @@ export function roomLine(talks: TalkView[], bots: BotView[], say: ReturnType<typ
    const asking = names(busy.filter(({ waiting }) => waiting).map(({ botId }) => botId));
    if (asking) return say({ vi: `${asking} chờ bạn duyệt`, en: `${asking} needs your approval` });
    if (busy.length) return say({ vi: `${names(busy.map(({ botId }) => botId))} đang làm`, en: `${names(busy.map(({ botId }) => botId))} working` });
-   const last = talks[0]?.last;
+   // The latest post of them all, closed ones too; one without posts says nothing. VI: Bài mới nhất trong tất cả, kể cả cuộc đã đóng; cuộc chưa có bài thì không tính.
+   const last = talks.filter((talk) => talk.last).toSorted((one, other) => other.at - one.at)[0]?.last;
    if (!last) return say({ vi: 'Chưa có gì', en: 'Nothing yet' });
    return `${last.name ?? say({ vi: 'Bạn', en: 'You' })}: ${last.text}`;
 }

@@ -59,7 +59,7 @@ import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneNewChat, phoneRead, phoneSetAutomation, phoneStage } from './mobile/phone';
+import { phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneNewChat, phoneRead, phoneRooms, phoneSetAutomation, phoneStage } from './mobile/phone';
 import { Bots, readsGuide, unwrapped } from './ai/bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
@@ -556,6 +556,7 @@ function serve(home: string, appKey: string, pipe: string) {
          orchestration.moveHome(chatId, bot.homeChatId);
          bots.closeChat(botId, chatId);
       },
+      reopenChat: (botId, chatId, used) => (!used || chats.kept(chatId)) && bots.reopenChat(botId, chatId),
       open: (chatId) => bots.openFor(chatId),
       notify: (chatId, card, text, attachments) => chats.notify(chatId, card, text, undefined, [], attachments),
       stop: (chatId) => chats.stop(chatId),
@@ -871,11 +872,14 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       'rooms.list': () => rooms.list(),
       'rooms.posts': (roomId, talkId) => rooms.posts(roomId, talkId),
+      'rooms.steps': (roomId, talkId, postId) => rooms.steps(roomId, talkId, postId),
       'rooms.create': (options) => rooms.create(options),
       'rooms.update': (roomId, change) => rooms.update(roomId, change),
       'rooms.remove': (roomId) => rooms.remove(roomId),
       'rooms.newTalk': (roomId) => rooms.newTalk(roomId),
       'rooms.closeTalk': (roomId, talkId) => rooms.closeTalk(roomId, talkId),
+      'rooms.reopenTalk': (roomId, talkId) => rooms.reopenTalk(roomId, talkId),
+      'rooms.removeTalk': (roomId, talkId) => rooms.removeTalk(roomId, talkId),
       'rooms.post': (roomId, talkId, text, attachments) => rooms.post(roomId, talkId, text, Array.isArray(attachments) ? attachments : []),
       'rooms.stop': (roomId, talkId, root) => rooms.stop(roomId, talkId, root),
       'bots.newChat': (botId, title) => bots.newChat(String(botId), 'chat', String(title ?? 'Chat')),
@@ -1176,7 +1180,7 @@ function serve(home: string, appKey: string, pipe: string) {
                return [chatId, { coordinator: coordinatorName, chatId: from?.chatId, worktreeId: from?.worktreeId, ...(waits.length ? { waitsFor: waits } : {}) }];
             })
          ),
-         rooms: botsSettings().enabled ? rooms.list() : [],
+         rooms: botsSettings().enabled ? phoneRooms(rooms.list()) : [],
          host: hostname(),
          worktrees,
          needs: needs(),
@@ -1454,7 +1458,12 @@ function serve(home: string, appKey: string, pipe: string) {
          // A phone's post is words only: a file named by a phone would be read from this computer's disk.
          // VI: Bài của điện thoại chỉ có chữ: file do điện thoại nêu tên sẽ bị đọc từ đĩa của máy tính này.
          if (method === 'rooms.posts') return rooms.posts(args[0], args[1]).map((post) => withoutPaths(post));
-         if (method === 'rooms.post') return rooms.post(args[0], args[1], args[2]);
+         if (method === 'rooms.post') {
+            // A closed conversation is on the phone only when none is open (phoneRooms); writing in it opens it again, as on Desktop.
+            // VI: Cuộc đã đóng chỉ có trên điện thoại khi không cuộc nào đang mở (phoneRooms); viết vào đó thì mở lại, như trên Desktop.
+            rooms.reopenTalk(args[0], args[1]);
+            return rooms.post(args[0], args[1], args[2]);
+         }
          if (method === 'mobile.newChat') return phoneNewChat(bots, args[0]);
          if (method === 'mobile.createAutomation') return phoneCreateAutomation(bots, args[0], args[1]);
          if (method === 'mobile.setAutomation') return phoneSetAutomation(bots, args[0], args[1]);

@@ -11,7 +11,7 @@ import type { AgentId, Tab } from '../ai/types';
 import type { RequestView, Worker } from '../ai/orchestration';
 import { api } from './api';
 import { useInbox } from './inbox';
-import { activateTab, AGENT_NAMES, closeTab, openActivity, openContentTab, patchTab, placeOf, saveSettings, say, selectWorktree, useApp } from './store';
+import { activateTab, AGENT_NAMES, closeTab, openActivity, openContentTab, patchTab, placeOf, saveSettings, say, selectWorktree, showProblem, useApp } from './store';
 
 export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; workers: Worker[]; requests: RequestView[]; rooms: RoomView[]; loaded: boolean }>(() => ({
    // `bots` is what the app shows, empty while Settings › Bots is off; `all` is every bot kept.
@@ -144,10 +144,23 @@ export function showBot(botId: string, chatId?: string, column?: true) {
    useApp.setState({ view: 'bot', botId, botChatId: shown, ...(column && { botHomeOpen: true }) });
 }
 
-// Shows a group chat, on its newest conversation unless one is named. VI: Hiện một group chat, ở cuộc trò chuyện mới nhất trừ khi chỉ định cuộc khác.
-export function showRoom(roomId: string, talkId?: string) {
-   if (useApp.getState().developer) return openPage('room', roomId, useBots.getState().rooms.find(({ id }) => id === roomId)?.name ?? 'Group chat', { shown: talkId });
-   useApp.setState({ view: 'room', roomId, roomTalkId: talkId });
+// Shows a group chat, on its newest conversation unless one is named. A named one that was closed is opened again, and
+// so is the latest when none is open. With `botId` it scrolls to what that bot is doing there.
+// VI: Hiện một group chat, ở cuộc trò chuyện mới nhất trừ khi chỉ định cuộc khác. Cuộc được chỉ định mà đã đóng thì được
+// VI: mở lại, và khi không cuộc nào đang mở thì mở lại cuộc mới nhất. Có `botId` thì cuộn tới việc bot đó đang làm ở đấy.
+export function showRoom(roomId: string, talkId?: string, botId?: string) {
+   const room = useBots.getState().rooms.find(({ id }) => id === roomId);
+   const talks = room?.talks ?? [];
+   const closed = talkId
+      ? talks.find(({ id, ended }) => id === talkId && ended)
+      : talks.every(({ ended }) => ended)
+        ? [...talks].sort((one, other) => other.at - one.at)[0]
+        : undefined;
+   const shown = talkId ?? closed?.id;
+   useApp.setState({ roomBotId: shown && botId ? { talkId: shown, botId } : undefined });
+   if (useApp.getState().developer) openPage('room', roomId, room?.name ?? 'Group chat', { shown });
+   else useApp.setState({ view: 'room', roomId, roomTalkId: shown });
+   if (closed) void api.rooms.reopenTalk(roomId, closed.id).then(refreshBots, showProblem);
 }
 
 // Opens one item of a bot, also from another bot's column (DTD-1873). VI: Mở một item của bot, kể cả từ cột của bot khác (DTD-1873).
