@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, View } from 'react-native';
 import { heldThumbnail, MOST_IMAGES, thumbnail, upload } from './images';
 import type { PhoneAttachment } from './protocol';
-import { changeDraft, getState, useStore, type DraftImage } from './store';
+import { changeDraft, getState, useStore, type DraftImage, type Sending } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
 import { Icon } from './ui';
@@ -14,6 +14,28 @@ const TILE = 76;
 // The remove button's 44 dp reach past the image's corner, so a tap on the middle of the image is never a removal.
 // VI: Vùng chạm 44 dp của nút bỏ ảnh nhô ra ngoài góc ảnh, để bấm vào giữa ảnh không bao giờ là bỏ ảnh.
 const EDGE = 12;
+
+// Messages on their way, until the chat has them. VI: Các tin đang được gửi, tới khi chat đã có chúng.
+export function useSending(hostId: string, chatId: string, last?: { id: string; text: string }) {
+   const sending = useStore((now) => now.sending[`${hostId}:${chatId}`]);
+   return sending?.filter(({ text, after }) => !last || last.id === after || last.text.trim() !== text) ?? [];
+}
+export function SendingMessages({ messages }: { messages: Sending[] }) {
+   const { colors } = useColors();
+   return messages.map(({ id, text, images }) => (
+      <View key={id} style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '85%', gap: 6 }}>
+         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 }}>
+            {images.map(({ id: image, uri }) => !!uri && <Image key={image} accessible={false} source={{ uri }} style={{ width: 56, height: 56, borderRadius: 12 }} />)}
+         </View>
+         {!!text && (
+            <View style={{ backgroundColor: colors.subtle, borderRadius: 16, paddingHorizontal: 15, paddingVertical: 10, opacity: 0.7 }}>
+               <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>{text}</Text>
+            </View>
+         )}
+         <Text accessibilityLiveRegion="polite" style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Sending…')}</Text>
+      </View>
+   ));
+}
 
 export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId: string; images: DraftImage[] }) {
    const { colors } = useColors();
@@ -26,9 +48,9 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
             {images.map((image, index) => (
                <View key={image.id} style={{ paddingTop: EDGE, paddingRight: EDGE }}>
                   <Pressable
-                     accessibilityRole={image.state === 'failed' ? 'button' : 'image'}
-                     accessibilityLabel={t('Image {0}, {1}', index + 1, image.state === 'failed' ? t('not uploaded, try again') : image.state === 'sending' ? t('uploading') : t('ready'))}
-                     disabled={image.state !== 'failed'}
+                     accessibilityRole={image.state === 'failed' && !image.unreadable ? 'button' : 'image'}
+                     accessibilityLabel={t('Image {0}, {1}', index + 1, image.unreadable ? t('cannot be read') : image.state === 'failed' ? t('not uploaded, try again') : image.state === 'sending' ? t('uploading') : t('ready'))}
+                     disabled={image.state !== 'failed' || image.unreadable}
                      onPress={() => upload(hostId, chatId, image)}
                      style={{ borderRadius: 10, overflow: 'hidden', backgroundColor: colors.subtle }}
                   >
@@ -37,7 +59,7 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
                         resizeMethod="resize"
                         style={{ width: TILE, height: TILE, opacity: image.state === 'ready' ? 1 : 0.4 }}
                      />
-                     {image.state !== 'ready' && (
+                     {image.state !== 'ready' && !image.unreadable && (
                         <View style={{ position: 'absolute', left: 0, right: 0, bottom: 8, alignItems: 'center' }}>
                            {image.state === 'sending' ? (
                               <ActivityIndicator color={colors.text} />
@@ -87,7 +109,7 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
             ))}
          </ScrollView>
          {!!failed && (
-            <Text style={{ color: colors.error, fontSize: 12 }}>{t('Image not uploaded: {0} Tap it to try again.', failed.problem)}</Text>
+            <Text style={{ color: colors.error, fontSize: 12 }}>{failed.unreadable ? t('This image could not be read. Remove it to send.') : t('Image not uploaded: {0} Tap it to try again.', failed.problem)}</Text>
          )}
          {over > 0 && (
             <Text

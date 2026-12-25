@@ -20,7 +20,8 @@ import { glide, panelOpen, Toast } from './overlay';
 import { Room } from './room';
 import { Bot, Pair, Session, Settings, Start, TerminalScreen } from './screens';
 import { pairingFrom } from './link';
-import { back, checkUpdate, closeDrawer, load, openDrawer, pairWith, useStore, type Route } from './store';
+import { ShareSheet } from './share';
+import { back, checkUpdate, closeDrawer, load, openDrawer, pairWith, share, useStore, type Route } from './store';
 import { useColors } from './theme';
 import { Here } from './ui';
 import { Usage } from './usage';
@@ -251,10 +252,14 @@ export function App() {
       // VI: Camera của điện thoại mở app bằng link trong mã QR. Link chỉ điền sẵn mã: link từ nơi khác không được tự ghép
       // VI: máy tính. Link lúc mở app bị bỏ khi đã hết hạn, vì Android đưa lại link đó khi mở app từ danh sách gần đây.
       const paired = (url: string) => void (url.startsWith('flowie://pair') && pairWith(url));
-      const linked = Linking.addEventListener('url', ({ url }) => paired(url));
+      const linked = Linking.addEventListener('url', ({ url }) => {
+         share(url);
+         paired(url);
+      });
       void Linking.getInitialURL().then((url) => {
          if (url === startedWith) return;
          startedWith = url;
+         if (url) share(url);
          try {
             if (url && pairingFrom(url)) paired(url);
          } catch {
@@ -281,6 +286,7 @@ export function App() {
                      <NeedSheet />
                      <OpenSheet />
                      <CloseSheet />
+                     <ShareSheet />
                   </>
                )}
                <Toast />

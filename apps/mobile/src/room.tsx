@@ -7,12 +7,14 @@
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { BotPicture } from './bot-picture';
+import { SendingMessages, useSending } from './chat-images';
+import { LostAnswer } from './link';
 import { Markdown } from './markdown';
 import { NeedRow } from './needs';
 import { doingLine, mentionAt, newestTalk, roomText } from './places';
 import { needKey, type BotSummary, type HomeView, type PhonePost, type PhoneRoom, type PhoneTalk } from './protocol';
 import { startTalk } from './open';
-import { call, changeDraft, EMPTY_DRAFT, notSent, refresh, show, toast, useStore } from './store';
+import { call, changeDraft, EMPTY_DRAFT, refresh, sendDraft, show, toast, useStore } from './store';
 import { membersOf } from './tab-line';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
@@ -169,7 +171,7 @@ function Talk({ hostId, room, talk, view, members, online }: { hostId: string; r
             setPosts(next);
             setProblem('');
          },
-         (cause: Error) => gone || setProblem(cause.message)
+         (cause: Error) => gone || cause instanceof LostAnswer || setProblem(cause.message)
       );
       return () => void (gone = true);
    }, [online, moved, again]);
@@ -200,24 +202,22 @@ function Talk({ hostId, room, talk, view, members, online }: { hostId: string; r
    const send = () => {
       const words = text.trim();
       if (!words) return;
-      setText('');
-      void call<PhonePost>(hostId, 'rooms.post', room.id, talk.id, words).then(
-         (post) => {
-            setPosts((now) => (now?.some(({ id }) => id === post.id) ? now : [...(now ?? []), post]));
-            refresh(hostId, 0);
-         },
-         (cause: Error) => {
-            // The words come back to the box, before anything new there. VI: Chữ trở lại ô nhập, đứng trước nội dung mới.
-            changeDraft(hostId, talk.id, (now) => ({ text: [words, now.text].filter(Boolean).join('\n') }));
-            notSent(cause);
-         }
-      );
+      void sendDraft<PhonePost>(hostId, talk.id, chains[0]?.ask.id, 'rooms.post', room.id, talk.id, words).then((post) => {
+         if (!post) return;
+         setPosts((now) => (now?.some(({ id }) => id === post.id) ? now : [...(now ?? []), post]));
+         refresh(hostId, 0);
+      });
    };
+   const sending = useSending(hostId, talk.id, chains[0]?.ask);
    return (
       <>
          {!posts?.length ? (
             <View style={{ flex: 1 }}>
-               {problem ? (
+               {sending.length ? (
+                  <View style={{ flex: 1, justifyContent: 'flex-end', gap: 12, padding: 16 }}>
+                     <SendingMessages messages={sending} />
+                  </View>
+               ) : problem ? (
                   <Empty title={t('Could not open this group chat')}>
                      <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>{problem}</Text>
                      <Button label={t('Try again')} onPress={() => setAgain(again + 1)} />
@@ -232,6 +232,7 @@ function Talk({ hostId, room, talk, view, members, online }: { hostId: string; r
             <FlatList
                inverted
                data={chains}
+               ListHeaderComponent={sending.length ? <View style={{ gap: 12, paddingBottom: 24 }}><SendingMessages messages={sending} /></View> : undefined}
                keyExtractor={({ ask }) => ask.id}
                renderItem={({ item }) => <Chain hostId={hostId} room={room} talk={talk} ask={item.ask} replies={item.replies} view={view} stop={stop} />}
                maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 48 }}

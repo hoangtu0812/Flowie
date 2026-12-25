@@ -44,6 +44,7 @@ export function NeedSheet() {
          title={need ? needLine(need, view).title : t('Needs you')}
          open={!!need || !!asking?.all}
          close={stopAsking}
+         whole={!!need}
          left={need && asking?.all && <IconButton name="ChevronLeft" label={t('Back')} onPress={stopAsking} />}
       >
          {asking?.hostId && need ? (

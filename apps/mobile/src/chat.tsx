@@ -6,23 +6,24 @@
 // VI: của agent, mỗi tool một dòng (thì hiện tại khi đang chạy), Copy và giờ dưới mỗi lượt, thẻ xin quyền với Allow /
 // VI: Allow for session / Deny hoặc lời khác, hàng đợi, và ô nhập kèm chế độ quyền, model và Stop.
 import * as Clipboard from 'expo-clipboard';
-import { createContext, memo, useContext, useMemo, useEffect, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useMemo, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, View, type FlatListProps } from 'react-native';
 import { BotPicture, MOODS, moodWord } from './bot-picture';
-import { DraftImages, ImagePlace, SentFiles } from './chat-images';
+import { DraftImages, ImagePlace, SendingMessages, SentFiles, useSending } from './chat-images';
 import { ChatChips, ChatSheets, SwitchNote, type ChatChange, type ChatMenu, type ChatOptions } from './chat-options';
-import { addImages, MOST_IMAGES, retryLost } from './images';
+import { addImages, changeImage, keptImages, MOST_IMAGES, retryLost, thumbnail } from './images';
+import { LostAnswer } from './link';
 import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { askParts, askTitle, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
-import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, notSent, openPlace, resynced, setSettings, toast, useStore, watch } from './store';
+import { askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
+import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useStore, watch } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, stateColor } from './ui';
 import { locale, many, t } from './words';
 
 type Record =
-   | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[] }
+   | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[]; bots?: unknown[] }
    | { kind: 'text'; id: string; text: string; parent?: string }
    | { kind: 'thinking'; id: string; text: string; parent?: string; done?: boolean }
    | { kind: 'tool'; id: string; name: string; input: Record2; parent?: string; done?: boolean; isError?: boolean }
@@ -54,7 +55,7 @@ type Record2 = { [key: string]: unknown };
 type ChatState = ChatOptions & {
    chatId: string;
    status: string;
-   queued: { id: string; text: string; quiet?: boolean; attachments?: PhoneAttachment[] }[];
+   queued: { id: string; text: string; quiet?: boolean; attachments?: PhoneAttachment[]; bots?: unknown[] }[];
    // The agent's slash commands, as Desktop's composer offers them. VI: Lệnh gạch chéo của agent, như ô nhập Desktop gợi ý.
    commands?: string[];
    // What the agent guesses the person says next. VI: Điều agent đoán người dùng sẽ nói tiếp.
@@ -106,8 +107,11 @@ const copy = (text: string) =>
       () => toast(t('Copied')),
       () => toast(t('Could not copy the message.'))
    );
-// Opens the sheet of one message (Copy, Select text). VI: Mở bảng của một tin nhắn (Copy, Select text).
-const MessageMenu = createContext<(text: string) => void>(() => {});
+// Opens the sheet of one message: Copy and Select text for its words, and with `asked`, the person's message, sending that again.
+// VI: Mở bảng của một tin nhắn: Copy và Select text cho chữ của nó, và khi có `asked`, tin của người dùng, thì gửi lại tin đó.
+type Asked = Pick<Extract<Record, { kind: 'user' }>, 'text' | 'attachments' | 'bots'>;
+type Opened = { text: string; asked?: Asked };
+const MessageMenu = createContext<(message: Opened) => void>(() => {});
 const HOLD_MS = 350;
 
 // Record updates replace just one object. Memoized rows retain the others, including parsed
@@ -121,23 +125,18 @@ const Message = memo(function Message({ record }: { record: Record }) {
    switch (record.kind) {
       case 'user':
          return (
-            <View style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '85%', gap: 6 }}>
+            <Pressable accessible={false} delayLongPress={HOLD_MS} onLongPress={() => openMenu({ text: record.text, asked: record })} style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '85%', gap: 6 }}>
                {!!record.attachments?.length && <SentFiles files={record.attachments} row={record.id} />}
                {!!record.text.trim() && (
-                  <Pressable
-                     accessible={false}
-                     delayLongPress={HOLD_MS}
-                     onLongPress={() => openMenu(record.text)}
-                     style={{ backgroundColor: colors.subtle, borderRadius: 16, paddingHorizontal: 15, paddingVertical: 10 }}
-                  >
+                  <View style={{ backgroundColor: colors.subtle, borderRadius: 16, paddingHorizontal: 15, paddingVertical: 10 }}>
                      <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>{record.text}</Text>
-                  </Pressable>
+                  </View>
                )}
-            </View>
+            </Pressable>
          );
       case 'text':
          return (
-            <Pressable accessible={false} delayLongPress={HOLD_MS} onLongPress={() => openMenu(record.text)}>
+            <Pressable accessible={false} delayLongPress={HOLD_MS} onLongPress={() => openMenu({ text: record.text })}>
                <Markdown text={record.text} />
             </Pressable>
          );
@@ -270,7 +269,7 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
 // What a permission would do, whole. A part longer than a phone can lay out at once says how much is left out.
 // VI: Việc mà một quyền sẽ làm, đầy đủ. Phần dài hơn mức điện thoại dàn được một lúc thì ghi rõ còn thiếu bao nhiêu.
 const MOST_ASKED = 20_000;
-function Asked({ tool, input, description }: { tool: string; input: Record2; description?: string }) {
+function Request({ tool, input, description }: { tool: string; input: Record2; description?: string }) {
    const { colors } = useColors();
    return askParts(tool, input, description).map(({ kind, text }, index) => (
       <View key={index} style={{ backgroundColor: { plain: colors.subtle, add: colors.addedFill, del: colors.removedFill }[kind], borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, gap: 6 }}>
@@ -286,7 +285,7 @@ function Asked({ tool, input, description }: { tool: string; input: Record2; des
 }
 
 type Turn = Extract<Record, { kind: 'turn' }>;
-type Row = Exclude<Record, Turn> | { kind: 'end'; id: string; turn: Turn; text: string } | { kind: 'tools'; id: string; items: Tool[] } | { kind: 'changes'; id: string; files: FileChange[] };
+type Row = Exclude<Record, Turn> | { kind: 'end'; id: string; turn: Turn; text: string; asked?: Asked } | { kind: 'tools'; id: string; items: Tool[] } | { kind: 'changes'; id: string; files: FileChange[] };
 
 // Orca's line under a turn that edited files: "Changed N files +x −y", opening to each file's counts.
 // VI: Dòng của Orca dưới một lượt có sửa file: "Changed N files +x −y", mở ra số dòng của từng file.
@@ -352,20 +351,16 @@ const ToolGroup = memo(
 );
 // Under a finished turn: Copy for its answer, the message's sheet, how long it took and when it ended.
 // VI: Dưới một lượt đã xong: Copy câu trả lời, bảng của tin nhắn, thời gian chạy và giờ kết thúc.
-function TurnEnd({ turn, text }: { turn: Turn; text: string }) {
+function TurnEnd({ turn, text, asked }: { turn: Turn; text: string; asked?: Asked }) {
    const { colors } = useColors();
    const openMenu = useContext(MessageMenu);
    return (
       <View>
          {turn.isError && !!turn.error && <Text style={{ color: colors.error, fontSize: 15, lineHeight: 20 }}>{turn.error === 'Interrupted by the user.' ? t('Interrupted by the user.') : turn.error}</Text>}
          {/* The icons line up with the words above. VI: Icon thẳng hàng với chữ phía trên. */}
-         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, marginLeft: text ? -13 : 0 }}>
-            {!!text && (
-               <>
-                  <IconButton name="Copy" label={t('Copy the answer')} size={18} quiet onPress={() => copy(text)} />
-                  <IconButton name="Ellipsis" label={t('More for this answer')} size={18} quiet onPress={() => openMenu(text)} />
-               </>
-            )}
+         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, marginLeft: text || asked ? -13 : 0 }}>
+            {!!text && <IconButton name="Copy" label={t('Copy the answer')} size={18} quiet onPress={() => copy(text)} />}
+            {(!!text || !!asked) && <IconButton name="Ellipsis" label={t('More for this answer')} size={18} quiet onPress={() => openMenu({ text, asked })} />}
             <Text style={{ color: colors.muted, fontSize: 13 }}>
                {spent(Math.max(1000, turn.ms))} · {clock(turn.at)}
             </Text>
@@ -380,31 +375,34 @@ function renderRow({ item }: { item: Row }) {
       case 'changes':
          return <Changes files={item.files} />;
       case 'end':
-         return <TurnEnd turn={item.turn} text={item.text} />;
+         return <TurnEnd turn={item.turn} text={item.text} asked={item.asked} />;
       default:
          return <Message record={item} />;
    }
 }
 // The files a turn changed, its subagents' edits included, come before its last line, and that line copies what was
-// said after the last tool: the turn's answer.
+// said after the last tool: the turn's answer. `asked` is the message that opened the turn, if a person sent one.
 // VI: Các file một lượt đã đổi, kể cả sửa đổi của subagent, đứng trước dòng cuối của lượt, và dòng đó sao chép những gì
-// VI: được nói sau tool cuối cùng: câu trả lời của lượt.
+// VI: được nói sau tool cuối cùng: câu trả lời của lượt. `asked` là tin đã mở lượt, nếu do người dùng gửi.
 function visibleRows(records: Record[]) {
    const rows: Row[] = [];
    let changed: FileChange[] = [];
    let said: string[] = [];
    let answered = false;
+   let asked: Asked | undefined;
    for (const record of records) {
       if (record.kind === 'user') {
+         asked ??= record;
          changed = [];
          said = [];
       }
       if (record.kind === 'tool' && record.done && !record.isError) changed.push(...toolChanges(record.name, record.input));
       if (record.kind === 'turn') {
          if (changed.length) rows.push({ kind: 'changes', id: record.id + ':changes', files: mergeChanges(changed) });
-         rows.push({ kind: 'end', id: record.id, turn: record, text: said.join('\n\n') });
+         rows.push({ kind: 'end', id: record.id, turn: record, text: said.join('\n\n'), asked });
          changed = [];
          said = [];
+         asked = undefined;
          continue;
       }
       if (
@@ -505,7 +503,7 @@ export function Chat({
    const [menu, setMenu] = useState<ChatMenu>();
    // The message whose sheet is open, and whether it shows its words to select.
    // VI: Tin nhắn đang mở bảng, và bảng có đang hiện chữ để chọn hay không.
-   const [message, openMenu] = useState('');
+   const [message, setMessage] = useState<Opened>();
    const [selecting, setSelecting] = useState(false);
    useEffect(() => {
       if (message) setSelecting(false);
@@ -550,8 +548,10 @@ export function Chat({
                setHidden((now) => now ?? Math.max(0, visibleRows(all).length - FIRST_ROWS));
                setState(rest);
             },
-            (cause: Error) => setFailed(cause.message)
+            // Cut off, it is read again once connected. VI: Bị ngắt giữa chừng thì được đọc lại khi có kết nối.
+            (cause: Error) => cause instanceof LostAnswer || setFailed(cause.message)
          );
+      setFailed('');
       load();
       retryLost(hostId, chatId);
       const unwatch = watch(hostId, 'chat', chatId);
@@ -581,6 +581,9 @@ export function Chat({
       .slice()
       .reverse()
       .find((record) => record.kind === 'approval' && record.state === 'pending') as Extract<Record, { kind: 'approval' }> | undefined;
+   // A picture without words has nothing to offer while a permission is asked for, or when it cannot be sent again.
+   // VI: Ảnh không kèm chữ thì không có gì để chọn khi đang xin quyền, hoặc khi không gửi lại được.
+   const openMenu = useCallback((one?: Opened) => (!one || one.text.trim() || (!pending && canResend(one.asked!))) && setMessage(one), [!pending]);
    const rows = useMemo(() => visibleRows(records), [records]);
    const above = Math.min(hidden ?? 0, Math.max(0, rows.length - FIRST_ROWS));
    const shown = useMemo(() => rows.slice(above), [rows, above]);
@@ -609,6 +612,39 @@ export function Chat({
          .finally(() => {
             answering.current = false;
             setBusy(false);
+         });
+   };
+   // An earlier message back in the box, after what is being written there; its images are on the computer already.
+   // VI: Đưa một tin cũ trở lại ô nhập, sau phần đang viết dở; ảnh của nó đã nằm trên máy tính.
+   const edit = ({ text: words, attachments }: Asked) => {
+      const again = keptImages(hostId, chatId, attachments);
+      changeDraft(hostId, chatId, (now) => ({ text: [now.text.trimEnd(), words].filter(Boolean).join('\n'), images: [...now.images, ...again] }));
+      for (const { id, uri, ref } of again) if (!uri) void thumbnail(hostId, chatId, ref!).then((url) => changeImage(hostId, chatId, id, { uri: url }), () => {});
+   };
+   // Takes a waiting message out of the queue and into the box. The computer answers the same when it has just sent that message,
+   // but the chat shows it by then, so it stays out of the box. When the answer is lost the computer may have removed it, so its
+   // words are kept here too. VI: Lấy một tin đang chờ khỏi hàng đợi và đưa vào ô nhập. Máy tính trả lời y như vậy khi vừa gửi tin
+   // VI: đó đi, nhưng lúc ấy chat đã hiện tin, nên tin không vào ô nữa. Khi mất câu trả lời, máy tính có thể đã bỏ tin, nên chữ của
+   // VI: tin cũng được giữ ở đây.
+   const [taking, setTaking] = useState(false);
+   const editWaiting = (one: Asked & { id: string }) => {
+      let isSent = false;
+      const unlisten = listen(hostId, (channel, [id, record]) => {
+         if (channel === 'ai:chat:record' && id === chatId && (record as Record).kind === 'user' && (record as Asked).text === one.text) isSent = true;
+      });
+      setTaking(true);
+      void call(hostId, 'chat.unqueue', chatId, one.id, false)
+         .catch((cause: Error) => {
+            if (!(cause instanceof LostAnswer)) throw cause;
+            if (!isSent) toast(t('The connection dropped. This message may still wait in the queue: look there before you send it.'));
+         })
+         .then(
+            () => (isSent ? toast(t('This message was just sent.')) : edit(one)),
+            (cause: Error) => toast(t('Could not update the chat: {0}', cause.message))
+         )
+         .finally(() => {
+            unlisten();
+            setTaking(false);
          });
    };
    const run = (method: string, ...args: unknown[]) =>
@@ -683,15 +719,7 @@ export function Chat({
       const message = text.trim();
       const refs = images.flatMap(({ ref }) => (ref ? [ref] : []));
       if (!message && !refs.length) return;
-      changeDraft(hostId, chatId, () => EMPTY_DRAFT);
-      void call(hostId, 'chat.message', chatId, message, ...(refs.length ? [refs] : [])).catch((cause: Error) => {
-         // Words and images come back to the box, before anything new there. VI: Chữ và ảnh trở lại ô nhập, đứng trước nội dung mới.
-         changeDraft(hostId, chatId, (now) => ({
-            text: [message, now.text].filter(Boolean).join('\n'),
-            images: [...images, ...now.images],
-         }));
-         notSent(cause);
-      });
+      void sendDraft(hostId, chatId, asked?.id, 'chat.message', chatId, message, ...(refs.length ? [refs] : []));
    };
    // Only a computer that says so takes images; an older Flowie Desktop would refuse the upload.
    // VI: Chỉ máy tính có báo hỗ trợ mới nhận ảnh; Flowie Desktop cũ hơn sẽ từ chối.
@@ -766,6 +794,7 @@ export function Chat({
       .slice()
       .reverse()
       .find((record) => record.kind === 'user') as Extract<Record, { kind: 'user' }> | undefined;
+   const sending = useSending(hostId, chatId, asked);
    const queue = state?.queued.filter((q) => !q.quiet) ?? [];
    const questions =
       pending?.toolName === 'AskUserQuestion'
@@ -807,7 +836,7 @@ export function Chat({
                         <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>{failed}</Text>
                         <Button label={t('Try again')} onPress={() => setAttempt(attempt + 1)} />
                      </Empty>
-                  ) : pending ? undefined : state ? (
+                  ) : pending || sending.length ? undefined : state ? (
                      <Empty title={bot ? t('Ask {0} anything', bot.name) : t('Start a conversation')}>{t('Type a message below.')}</Empty>
                   ) : cut ? (
                      <Empty title={t('Not connected')}>{t('This chat shows here once the computer can be reached.')}</Empty>
@@ -836,30 +865,35 @@ export function Chat({
                   stick();
                }}
                ListFooterComponent={
-                  (working || bot) && !pending ? (
-                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-                        {bot ? (
-                           <BotPicture
-                              bot={bot}
-                              size={32}
-                              mood={mood}
-                              motion={working ? 'live' : mood === 'done' || mood === 'failed' ? 'once' : undefined}
-                              under={colors.page}
-                           />
-                        ) : (
-                           <AgentIcon agent={state?.agent ?? agent} />
+                  sending.length || ((working || bot) && !pending) ? (
+                     <View style={{ gap: 12 }}>
+                        <SendingMessages messages={sending} />
+                        {(working || bot) && !pending && (
+                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                              {bot ? (
+                                 <BotPicture
+                                    bot={bot}
+                                    size={32}
+                                    mood={mood}
+                                    motion={working ? 'live' : mood === 'done' || mood === 'failed' ? 'once' : undefined}
+                                    under={colors.page}
+                                 />
+                              ) : (
+                                 <AgentIcon agent={state?.agent ?? agent} />
+                              )}
+                              <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>{bot?.name ?? name}</Text>
+                              <Dot color={MOODS[mood][1]} />
+                              <Text style={{ color: colors.muted, fontSize: 14 }}>
+                                 {moodWord(mood)}
+                                 {working && asked ? (
+                                    <>
+                                       {' '}
+                                       · <Elapsed since={asked.at} />
+                                    </>
+                                 ) : null}
+                              </Text>
+                           </View>
                         )}
-                        <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>{bot?.name ?? name}</Text>
-                        <Dot color={MOODS[mood][1]} />
-                        <Text style={{ color: colors.muted, fontSize: 14 }}>
-                           {moodWord(mood)}
-                           {working && asked ? (
-                              <>
-                                 {' '}
-                                 · <Elapsed since={asked.at} />
-                              </>
-                           ) : null}
-                        </Text>
                      </View>
                   ) : undefined
                }
@@ -932,7 +966,7 @@ export function Chat({
                         </View>
                      ))
                   ) : (
-                     <Asked tool={pending.toolName} input={pending.input} description={pending.description} />
+                     <Request tool={pending.toolName} input={pending.input} description={pending.description} />
                   )}
                </ScrollView>
                <View style={{ paddingHorizontal: 16, gap: 8 }}>
@@ -996,6 +1030,14 @@ export function Chat({
                                  {!!q.attachments?.length && <SentFiles files={q.attachments} />}
                                  {!!q.text.trim() && <Text style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>{q.text}</Text>}
                               </View>
+                              {canResend(q) && (
+                                 <IconButton
+                                    label={t('Edit')}
+                                    name="Pencil"
+                                    disabled={taking}
+                                    onPress={() => editWaiting(q)}
+                                 />
+                              )}
                               <Button label={t('Send now')} small onPress={() => run('chat.unqueue', q.id, true)} />
                               <IconButton label={t('Remove from queue')} name="X" onPress={() => run('chat.unqueue', q.id, false)} />
                            </View>
@@ -1057,24 +1099,56 @@ export function Chat({
                {state && <ChatSheets state={state} menu={menu} close={() => setMenu(undefined)} configure={configure} />}
             </View>
          )}
-            <Sheet title={t('Message')} open={!!message} close={() => openMenu('')}>
+            <Sheet title={t('Message')} open={!!message} close={() => openMenu(undefined)}>
                {selecting ? (
                   <Text selectable style={{ paddingHorizontal: 16, color: colors.text, fontSize: 16, lineHeight: 24 }}>
-                     {message}
+                     {message?.text}
                   </Text>
                ) : (
-                  <View style={{ paddingHorizontal: 16 }}>
-                     <Group>
-                        <SheetRow
-                           icon={<Icon name="Copy" color={colors.text} />}
-                           label={t('Copy')}
-                           onPress={() => {
-                              openMenu('');
-                              copy(message);
-                           }}
-                        />
-                        <SheetRow icon={<Icon name="TextCursorInput" color={colors.text} />} label={t('Select text')} onPress={() => setSelecting(true)} />
-                     </Group>
+                  <View style={{ paddingHorizontal: 16, gap: 10 }}>
+                     {!!message?.text && (
+                        <Group>
+                           <SheetRow
+                              icon={<Icon name="Copy" color={colors.text} />}
+                              label={t('Copy')}
+                              onPress={() => {
+                                 openMenu(undefined);
+                                 copy(message.text);
+                              }}
+                           />
+                           <SheetRow icon={<Icon name="TextCursorInput" color={colors.text} />} label={t('Select text')} onPress={() => setSelecting(true)} />
+                        </Group>
+                     )}
+                     {/* While a permission is asked for, the message box is not there to edit in. VI: Khi đang xin quyền thì không có ô nhập để sửa. */}
+                     {message?.asked && canResend(message.asked) && !pending && (
+                        <>
+                           <Group>
+                              <SheetRow
+                                 icon={<Icon name="Pencil" color={colors.text} />}
+                                 label={t('Edit and send again')}
+                                 about={t('Puts your message in the box to change')}
+                                 onPress={() => {
+                                    openMenu(undefined);
+                                    edit(message.asked!);
+                                 }}
+                              />
+                              {!working && !sending.length && (
+                                 <SheetRow
+                                    icon={<Icon name="RefreshCw" color={colors.text} />}
+                                    label={t('Run again')}
+                                    about={t('Sends the same message as a new turn')}
+                                    onPress={() => {
+                                       openMenu(undefined);
+                                       follow.current = true;
+                                       const { text: words, attachments } = message.asked!;
+                                       void sendMessage(hostId, chatId, asked?.id, { text: words, images: keptImages(hostId, chatId, attachments) }, 'chat.message', chatId, words, attachments?.map(({ ref }) => ref) ?? []);
+                                    }}
+                                 />
+                              )}
+                           </Group>
+                           <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18, paddingHorizontal: 4 }}>{t('The agent still remembers the earlier turn, and files it changed stay changed.')}</Text>
+                        </>
+                     )}
                   </View>
                )}
             </Sheet>

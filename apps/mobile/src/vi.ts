@@ -209,6 +209,7 @@ export const VI: Record<string, string> = {
    'Image {0}, {1}': 'Ảnh {0}, {1}',
    'Remove image {0}': 'Bỏ ảnh {0}',
    'not uploaded, try again': 'chưa tải lên, thử lại',
+   'cannot be read': 'không đọc được',
    uploading: 'đang tải lên',
    ready: 'sẵn sàng',
    'Image not uploaded: {0} Tap it to try again.': 'Chưa tải được ảnh: {0} Chạm vào ảnh để thử lại.',
@@ -216,6 +217,10 @@ export const VI: Record<string, string> = {
    'A message takes at most {0} images. Remove {1} to send.': 'Mỗi tin nhắn có tối đa {0} ảnh. Bỏ bớt {1} ảnh để gửi.',
    'Connect to this computer to send images.': 'Kết nối với máy tính này để gửi ảnh.',
    'This image could not be read.': 'Không đọc được ảnh này.',
+   'This image could not be read. Remove it to send.': 'Không đọc được ảnh này. Bỏ ảnh để gửi.',
+   'A message takes at most {0} images, so only the first {0} are here.': 'Mỗi tin nhắn có tối đa {0} ảnh, nên ở đây chỉ có {0} ảnh đầu.',
+   'The connection dropped. This message may still wait in the queue: look there before you send it.': 'Mất kết nối. Tin này có thể vẫn nằm trong hàng đợi: xem ở đó trước khi gửi.',
+   'This message was just sent.': 'Tin này vừa được gửi đi.',
    'Camera is off for Flowie AI': 'Camera đang tắt với Flowie AI',
    'Allow the camera in the system settings to take a photo.': 'Cho phép camera trong cài đặt hệ thống để chụp ảnh.',
    'Could not take a photo': 'Không chụp được ảnh',
@@ -600,6 +605,28 @@ export const VI: Record<string, string> = {
    'Open on this phone': 'Mở trên điện thoại',
    'View file': 'Xem file',
    'Copy path': 'Sao chép đường dẫn',
+
+   'Raise this panel': 'Kéo bảng lên cao',
+   'Lower this panel': 'Hạ bảng xuống',
+
+   '{0}, locked': '{0}, đang khoá',
+   'Every letter goes at once': 'Mỗi chữ được gửi ngay',
+
+   // Images shared from another app. VI: Ảnh chia sẻ từ app khác.
+   'Send to a chat': 'Gửi tới một chat',
+   'Pair a computer first, then share the image again.': 'Ghép một máy tính trước, rồi chia sẻ lại ảnh.',
+   'Your chats show here once a computer is connected.': 'Các chat của bạn hiện ở đây khi có máy tính kết nối.',
+   'No chat is open. Open one, then share the image again.': 'Chưa có chat nào đang mở. Mở một chat, rồi chia sẻ lại ảnh.',
+
+   // Send a message again. VI: Gửi lại một tin.
+   Edit: 'Sửa',
+   'Edit and send again': 'Sửa rồi gửi lại',
+   'Puts your message in the box to change': 'Đưa tin của bạn vào ô nhập để sửa',
+   'Sending…': 'Đang gửi…',
+   'Run again': 'Chạy lại',
+   'Sends the same message as a new turn': 'Gửi lại đúng tin này thành lượt mới',
+   'The agent still remembers the earlier turn, and files it changed stay changed.': 'Agent vẫn nhớ lượt cũ, và các file nó đã đổi giữ nguyên.',
+
    'Go back once more to leave the app.': 'Quay lại thêm lần nữa để rời app.',
    'Bots and group chats you create in AI Workspace on your computer show here too.': 'Bot và group chat bạn tạo trong AI Workspace trên máy tính cũng hiện ở đây.',
    'Opening…': 'Đang mở…',

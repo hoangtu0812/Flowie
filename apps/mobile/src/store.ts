@@ -7,8 +7,8 @@
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import { Link, LostAnswer, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
-import { chatPlace, DESK, draftsToKeep, isThere, parsed, roomOf, tabOf } from './places';
+import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
+import { chatPlace, DESK, draftsToKeep, parsed, roomOf, sharedImages, tabOf, isThere } from './places';
 import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneUsage, type ResultItem } from './protocol';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
@@ -64,13 +64,18 @@ export type DraftImage = {
    ref?: string;
    problem?: string;
    lost?: boolean;
+   unreadable?: boolean;
 };
 export type Draft = { text: string; images: DraftImage[] };
+// A message on its way; `after` is the newest one of the person that the chat showed when it was sent.
+// VI: Tin đang được gửi; `after` là tin mới nhất của người dùng mà chat đang hiện lúc gửi.
+export type Sending = Draft & { id: number; after?: string };
 
 export type Closing = { hostId: string; tree: string; tab: OverviewTab; title: string; busy: boolean };
 
 type State = {
    drafts: Record<string, Draft | undefined>;
+   sending: Record<string, Sending[] | undefined>;
    loaded: boolean;
    locked: boolean;
    hosts: Pairing[];
@@ -94,6 +99,8 @@ type State = {
    // VI: sau khi trả lời. Dòng thông báo ngắn ở trên cùng.
    asking?: { hostId?: string; key?: string; all?: boolean };
    toast?: { text: string };
+   // Images another app shared, until a chat is picked for them. VI: Ảnh app khác chia sẻ vào, tới khi chọn chat cho chúng.
+   shared?: string[];
    update: UpdateCheck;
    checking: boolean;
 };
@@ -107,6 +114,7 @@ const LAST_KEY = 'flowie.last';
 
 let state: State = {
    drafts: {},
+   sending: {},
    loaded: false,
    locked: false,
    hosts: [],
@@ -265,6 +273,17 @@ export const askAll = () => set({ asking: { all: true } });
 // Leaves a request: back to the list it came from, else the sheet closes. VI: Rời một yêu cầu: về danh sách đã mở nó, không thì đóng bảng.
 export const stopAsking = () => set(({ asking }) => ({ asking: asking?.key && asking.all ? { all: true } : undefined }));
 export const endAsking = () => set({ asking: undefined });
+// A link that opened the app, when it is a share. Android gives the same link again as the app is drawn anew, so it counts once.
+// VI: Link đã mở app, khi đó là một lần chia sẻ. Android đưa lại đúng link đó khi app được vẽ lại, nên chỉ tính một lần.
+let lastShare = '';
+export function share(link: string) {
+   const images = sharedImages(link);
+   if (!images || link === lastShare) return;
+   lastShare = link;
+   if (images.length) set({ shared: images, opening: false, asking: undefined });
+   else toast(t('This image could not be read.'));
+}
+export const endSharing = () => set({ shared: undefined });
 export const setLocked = (locked: boolean) => set({ locked });
 export const toast = (text: string) => set({ toast: { text } });
 export const clearToast = () => set({ toast: undefined });
@@ -455,6 +474,40 @@ export function call<T = unknown>(hostId: string, method: string, ...args: unkno
    const link = links.get(hostId);
    if (!link) return Promise.reject(new Error(t('Not paired.')));
    return link.call<T>(method, ...args);
+}
+
+// Sends what was written and empties the box. VI: Gửi nội dung đã viết và xoá ô nhập.
+export function sendDraft<T = unknown>(hostId: string, chatId: string, after: string | undefined, method: string, ...args: unknown[]) {
+   const draft = state.drafts[`${hostId}:${chatId}`] ?? EMPTY_DRAFT;
+   changeDraft(hostId, chatId, () => EMPTY_DRAFT);
+   return sendMessage<T>(hostId, chatId, after, draft, method, ...args);
+}
+
+// Until the computer answers, the chat shows the message as on its way. If that fails, it is put in the box, before anything new
+// there. Messages lost with one connection all fail in the same moment, so they are put back together, in the order they were written.
+// VI: Tới khi máy tính trả lời, chat hiện tin là đang gửi. Nếu lỗi, tin vào ô nhập, đứng trước nội dung mới. Các tin mất cùng một
+// VI: kết nối đều lỗi trong cùng một khoảnh khắc, nên được trả lại cùng nhau, đúng thứ tự đã viết.
+let sends = 0;
+const failed = new Map<string, Sending[]>();
+export async function sendMessage<T = unknown>(hostId: string, chatId: string, after: string | undefined, { text, images }: Draft, method: string, ...args: unknown[]) {
+   const key = `${hostId}:${chatId}`;
+   const one: Sending = { id: ++sends, text: text.trim(), images, after };
+   const show = (change: (now: Sending[]) => Sending[]) => set(({ sending }) => ({ sending: { ...sending, [key]: change(sending[key] ?? []) } }));
+   show((now) => [...now, one]);
+   try {
+      return await call<T>(hostId, method, ...args);
+   } catch (cause) {
+      failed.set(key, [...(failed.get(key) ?? []), one]);
+      // The others that failed get their turn first. VI: Nhường lượt cho các tin khác cũng vừa lỗi.
+      await null;
+      const back = failed.get(key);
+      failed.delete(key);
+      if (!back) return;
+      changeDraft(hostId, chatId, (now) => ({ text: [...back.map((lost) => lost.text), now.text].filter(Boolean).join('\n'), images: [...back.flatMap((lost) => lost.images), ...now.images] }));
+      notSent(cause as Error);
+   } finally {
+      show((now) => now.filter((other) => other !== one));
+   }
 }
 
 // The terminals and chats each computer's screens look at; the computer sends their streams only to

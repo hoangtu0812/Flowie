@@ -1,18 +1,19 @@
 // A terminal of the computer on the phone, after Orca's terminal webview: xterm draws what the terminal
 // printed with its colours and cursor (the recent output first, then live data), and the person types
-// through a key row (Ctrl and Alt held for the next key, Esc, Tab, arrows, paste, copy, letter size) and a command box. The phone never resizes the
+// through a key row (Ctrl and Alt held for the next key or locked by two taps, Esc, Tab, arrows, paste, copy, letter size) and a command box. The phone never resizes the
 // computer's terminal: the desktop stays as it is, and the phone fits its view to its own width. What a finger does on
 // the text (select, tap a link, find, pinch) is in terminal-page.ts; the menus and sheets for it are here (DTD-2079).
 // VI: Terminal của máy tính trên điện thoại, theo webview terminal của Orca: xterm vẽ những gì terminal đã in với
 // VI: màu và con trỏ (output gần đây trước, rồi dữ liệu trực tiếp), và người dùng gõ qua hàng phím (Ctrl và Alt giữ cho
-// VI: phím kế tiếp, Esc, Tab, mũi tên, dán, chép, cỡ chữ) và ô lệnh. Điện thoại không bao giờ đổi cỡ terminal của máy tính: desktop giữ nguyên, điện
+// VI: phím kế tiếp hoặc khoá bằng hai lần chạm, Esc, Tab, mũi tên, dán, chép, cỡ chữ) và ô lệnh. Điện thoại không bao giờ đổi cỡ terminal của máy tính: desktop giữ nguyên, điện
 // VI: thoại tự vừa theo bề rộng của nó. Những gì ngón tay làm trên chữ (chọn, chạm link, tìm, chụm) nằm ở
 // VI: terminal-page.ts; menu và bảng của chúng nằm ở đây (DTD-2079).
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, PixelRatio, Pressable, ScrollView, View } from 'react-native';
+import { Alert, PanResponder, PixelRatio, Pressable, ScrollView, View } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { FileSheet, openFile, type OpenFile } from './file-sheet';
+import { LostAnswer } from './link';
 import { press, typedChar, type Held } from './keys';
 import { openLink } from './links';
 import { isLocalAddress, TERM_LINK } from './places';
@@ -20,7 +21,7 @@ import { call, clearCommands, hostName, listen, rememberCommand, resynced, setSe
 import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
 import { page, type Look } from './terminal-page';
 import { Text, TextInput } from './text';
-import { MONO, useColors } from './theme';
+import { MONO, STATE, useColors } from './theme';
 import { ago, Button, Icon, IconButton, Sheet } from './ui';
 import { t, w } from './words';
 
@@ -35,44 +36,99 @@ const WebView = NativeWebView as unknown as React.ComponentType<WebViewProps & {
 
 // The key row: what each key sends (keys.ts) and how a screen reader names it. VI: Hàng phím: mỗi phím gửi gì (keys.ts) và trình
 // VI: đọc màn hình gọi nó là gì.
-const KEYS: [label: string, key: string, name: string, held?: Held][] = [
+// `up` is what a slide up on the key sends. VI: `up` là thứ được gửi khi vuốt lên trên phím.
+const KEYS: [label: string, key: string, name: string, held?: Held, up?: { label: string; key: string; name: string }][] = [
    ['esc', 'Esc', w('Escape')],
    ['tab', 'Tab', 'Tab'],
    ['⇧tab', 'Tab', w('Shift Tab'), { shift: true }],
    ['^C', 'c', w('Ctrl C'), { ctrl: true }],
-   ['↑', 'Up', w('Up arrow')],
-   ['↓', 'Down', w('Down arrow')],
-   ['←', 'Left', w('Left arrow')],
-   ['→', 'Right', w('Right arrow')],
+   ['↑', 'Up', w('Up arrow'), undefined, { label: 'pgup', key: 'PgUp', name: w('Page up') }],
+   ['↓', 'Down', w('Down arrow'), undefined, { label: 'pgdn', key: 'PgDn', name: w('Page down') }],
+   ['←', 'Left', w('Left arrow'), undefined, { label: 'home', key: 'Home', name: 'Home' }],
+   ['→', 'Right', w('Right arrow'), undefined, { label: 'end', key: 'End', name: 'End' }],
    ['home', 'Home', 'Home'],
    ['end', 'End', 'End'],
    ['pgup', 'PgUp', w('Page up')],
    ['pgdn', 'PgDn', w('Page down')],
 ];
 const SIZES = [8, 22] as const;
+const TWICE_MS = 350;
 
-function Key({ label, icon, name, on, disabled, onPress }: { label?: string; icon?: 'History'; name: string; on?: boolean; disabled?: boolean; onPress: () => void }) {
+// `slide` is what a slide up on the key does: while the finger is up the key shows that, and lifting it there sends it. The row
+// itself scrolls sideways, so the two never compete. A screen reader has it as an action of the key.
+// VI: `slide` là việc của cú vuốt lên trên phím: khi ngón tay đang ở trên thì phím hiện điều đó, nhấc tay ở đó thì gửi. Hàng phím
+// VI: cuộn ngang, nên hai cử chỉ không tranh nhau. Trình đọc màn hình có nó như một thao tác của phím.
+const SLIDE = 14;
+function Key({
+   label,
+   icon,
+   name,
+   on,
+   locked,
+   disabled,
+   slide,
+   onPress,
+   onLongPress,
+}: {
+   label?: string;
+   icon?: 'History';
+   name: string;
+   on?: boolean;
+   locked?: boolean;
+   disabled?: boolean;
+   slide?: { label: string; name: string; send: () => void };
+   onPress: () => void;
+   onLongPress?: () => void;
+}) {
    const { colors } = useColors();
+   const [slid, setSlid] = useState(false);
+   const now = useRef({ slide, disabled });
+   now.current = { slide, disabled };
+   const [pan] = useState(() =>
+      PanResponder.create({
+         onMoveShouldSetPanResponder: (_, { dx, dy }) => !!now.current.slide && !now.current.disabled && dy < -SLIDE && -dy > Math.abs(dx),
+         onPanResponderGrant: () => setSlid(true),
+         onPanResponderMove: (_, { dy }) => setSlid(dy < -SLIDE),
+         onPanResponderRelease: (_, { dy }) => {
+            setSlid(false);
+            if (dy < -SLIDE) now.current.slide?.send();
+         },
+         onPanResponderTerminate: () => setSlid(false),
+      })
+   );
+   const lit = on || slid;
+   const ink = lit ? colors.onPrimary : colors.text;
    return (
-      <Pressable
-         accessibilityRole="button"
-         accessibilityLabel={t(name)}
-         accessibilityState={{ selected: on, disabled: !!disabled }}
-         disabled={disabled}
-         onPress={onPress}
-         style={({ pressed }) => ({
-            minWidth: 44,
-            height: 44,
-            paddingHorizontal: 10,
-            borderRadius: 8,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: on ? colors.primary : pressed ? colors.border : colors.subtle,
-            opacity: disabled ? 0.5 : 1,
-         })}
-      >
-         {icon ? <Icon name={icon} size={18} color={colors.text} /> : <Text style={{ fontFamily: MONO, fontSize: 14, color: on ? colors.onPrimary : colors.text }}>{label}</Text>}
-      </Pressable>
+      <View {...pan.panHandlers}>
+         <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={locked ? t('{0}, locked', t(name)) : t(name)}
+            accessibilityState={{ selected: on, disabled: !!disabled }}
+            accessibilityActions={slide && [{ name: 'slide', label: t(slide.name) }]}
+            onAccessibilityAction={slide?.send}
+            disabled={disabled}
+            onPress={onPress}
+            onLongPress={onLongPress}
+            style={({ pressed }) => ({
+               minWidth: 44,
+               height: 44,
+               paddingHorizontal: 10,
+               borderRadius: 8,
+               alignItems: 'center',
+               justifyContent: 'center',
+               backgroundColor: lit ? colors.primary : pressed ? colors.border : colors.subtle,
+               opacity: disabled ? 0.5 : 1,
+            })}
+         >
+            {!!slide && !slid && (
+               <Text maxFontSizeMultiplier={1.2} style={{ fontFamily: MONO, fontSize: 9, lineHeight: 11, color: colors.muted }}>
+                  {slide.label}
+               </Text>
+            )}
+            {icon ? <Icon name={icon} size={18} color={colors.text} /> : <Text style={{ fontFamily: MONO, fontSize: 14, color: ink }}>{slid ? slide?.label : label}</Text>}
+            {locked && <View style={{ position: 'absolute', bottom: 5, width: 18, height: 3, borderRadius: 2, backgroundColor: ink }} />}
+         </Pressable>
+      </View>
    );
 }
 
@@ -85,16 +141,16 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
    const size = useStore((state) => state.settings.terminalSize);
    const view = useRef<WebViewHandle>(null);
    const ready = useRef(false);
-   const waiting = useRef<string[]>([]);
+   const waiting = useRef<Parameters<typeof show>[]>([]);
    const loaded = useRef(false);
    // The system's text size goes into xterm's own size: the webview's zoom would enlarge the letters but not
    // the rows xterm measured, and cut them.
    // VI: Cỡ chữ hệ thống đi vào cỡ chữ của xterm: zoom của webview chỉ phóng chữ mà không phóng hàng xterm đã đo, nên
    // VI: chữ bị cắt.
-   const look: Look = { background: colors.terminal, foreground: colors.terminalText, fontSize: Math.round(size * PixelRatio.getFontScale()), link: colors.link };
+   const look: Look = { background: colors.terminal, foreground: colors.terminalText, fontSize: Math.round(size * PixelRatio.getFontScale()), link: colors.link, done: STATE.done, failed: colors.error };
    const [html] = useState(() => page(ENGINE, look));
    const run = (script: string) => ready.current && view.current?.injectJavaScript(`${script};true;`);
-   const restyle = () => run(`window.look(${[look.background, look.foreground, look.fontSize, look.link].map((value) => JSON.stringify(value)).join()})`);
+   const restyle = () => run(`window.look(${[look.background, look.foreground, look.fontSize, look.link, look.done, look.failed].map((value) => JSON.stringify(value)).join()})`);
    useEffect(() => void restyle(), [look.background, look.foreground, look.fontSize, look.link]);
    const [selection, setSelection] = useState<Selection>();
    const [link, setLink] = useState<string>();
@@ -118,17 +174,31 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
    const [problem, setProblem] = useState('');
    // Ctrl and Alt stay down for the next key or letter. VI: Ctrl và Alt giữ cho phím hoặc chữ kế tiếp.
    const [held, setHeld] = useState<Held>({});
+   // Tapped twice, they stay down until tapped again. VI: Chạm hai lần thì giữ luôn tới khi chạm lần nữa.
+   const [locked, setLocked] = useState<Held>({});
+   const tapped = useRef({ key: '', at: 0 });
+   const hold = (key: 'ctrl' | 'alt') => {
+      const twice = tapped.current.key === key && Date.now() - tapped.current.at < TWICE_MS;
+      tapped.current = { key, at: Date.now() };
+      setLocked({ ...locked, [key]: twice });
+      setHeld({ ...held, [key]: twice || !held[key] });
+   };
    const [app, setApp] = useState(false);
    const [text, setText] = useState('');
 
-   const show = (data: string) => {
+   const show = (data: string, replay = false) => {
       if (!ready.current) {
-         waiting.current.push(data);
+         waiting.current.push([data, replay]);
          return;
       }
-      run(`window.write(${JSON.stringify(data)})`);
+      run(`window.write(${JSON.stringify(data)}, ${replay})`);
    };
    const type = (data: string) => void call(hostId, 'pty.write', ptyId, data).catch(() => {});
+   // What the person types is answered at the end, so a terminal scrolled up goes back there. VI: Thứ người dùng gõ được đáp ở cuối, nên terminal đang cuộn lên thì về lại đó.
+   const typed = (data: string) => {
+      run('window.goTo()');
+      type(data);
+   };
 
    useEffect(() => {
       if (!online) return;
@@ -140,10 +210,11 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
             ({ alive: on, replay }) => {
                setAlive(on);
                setProblem('');
-               show(loaded.current ? `\x1bc${replay}` : replay);
+               show(loaded.current ? `\x1bc${replay}` : replay, true);
                loaded.current = true;
             },
-            (cause: Error) => setProblem(t('Could not load the terminal: {0}', cause.message))
+            // Cut off, it is read again once connected. VI: Bị ngắt giữa chừng thì được đọc lại khi có kết nối.
+            (cause: Error) => cause instanceof LostAnswer || setProblem(t('Could not load the terminal: {0}', cause.message))
          );
       load();
       const unwatch = watch(hostId, 'pty', ptyId);
@@ -163,8 +234,8 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
    }, [hostId, ptyId, online]);
 
    const tap = (key: string, more?: Held) => {
-      type(press(key, { ...held, ...more }, app));
-      setHeld({});
+      typed(press(key, { ...held, ...more }, app));
+      setHeld(locked);
    };
    // With Ctrl or Alt down, a letter goes at once and never into the box. VI: Khi giữ Ctrl hoặc Alt, chữ gõ được gửi ngay và không vào ô.
    const change = (words: string) => {
@@ -177,7 +248,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
    // VI: Lệnh gửi từ điện thoại chỉ được giữ ở đây khi terminal đã hiện lại nó, nên mật khẩu không bao giờ bị lưu.
    const send = (command: string) => {
       run('window.mark()');
-      type(`${command}\r`);
+      typed(`${command}\r`);
       const words = command.trim();
       if (words && words.length <= LONGEST_COMMAND) setTimeout(() => run(`window.echoed(${JSON.stringify(words)})`), 1500);
    };
@@ -214,7 +285,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
                   if (message.type === 'ready') {
                      ready.current = true;
                      restyle();
-                     for (const data of waiting.current.splice(0)) show(data);
+                     for (const data of waiting.current.splice(0)) show(...data);
                   }
                   if (message.type === 'input' && message.data) type(message.data);
                   if (message.type === 'cursor') setApp(!!message.app);
@@ -279,10 +350,18 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
             >
                <Key icon="History" name={w('Commands sent')} onPress={() => setHistory(true)} />
                {(['ctrl', 'alt'] as const).map((key) => (
-                  <Key key={key} label={key} name={key === 'ctrl' ? 'Ctrl' : 'Alt'} on={held[key]} disabled={!open} onPress={() => setHeld({ ...held, [key]: !held[key] })} />
+                  <Key key={key} label={key} name={key === 'ctrl' ? 'Ctrl' : 'Alt'} on={held[key]} locked={locked[key]} disabled={!open} onPress={() => hold(key)} />
                ))}
-               {KEYS.map(([label, key, name, more]) => (
-                  <Key key={label} label={label} name={name} disabled={!open} onPress={() => tap(key, more)} />
+               {KEYS.map(([label, key, name, more, up]) => (
+                  <Key
+                     key={label}
+                     label={label}
+                     name={name}
+                     disabled={!open}
+                     slide={up && { ...up, send: () => tap(up.key) }}
+                     onPress={() => tap(key, more)}
+                     onLongPress={key === 'Up' ? () => setHistory(true) : undefined}
+                  />
                ))}
                <Key label="paste" name={w('Paste')} disabled={!open} onPress={() => void paste()} />
                <Key label="copy" name={w('Copy the screen')} onPress={() => run('window.screenText()')} />
@@ -305,7 +384,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
                   editable={open}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  placeholder={alive ? (held.ctrl || held.alt ? t('Type one letter') : t('Type a command')) : t('Session ended')}
+                  placeholder={alive ? (locked.ctrl || locked.alt ? t('Every letter goes at once') : held.ctrl || held.alt ? t('Type one letter') : t('Type a command')) : t('Session ended')}
                   placeholderTextColor={colors.muted}
                   onSubmitEditing={submit}
                   style={{

@@ -2,10 +2,11 @@
 // screen and is dragged away, and the short message at the top.
 // VI: Những gì trượt trong app: một kiểu chuyển động cho màn hình và bảng, bảng trượt từ dưới lên nền tối và kéo đi được,
 // VI: và dòng thông báo ngắn ở trên cùng.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, KeyboardAvoidingView, Modal, PanResponder, Pressable, StyleSheet, useWindowDimensions, type GestureResponderHandlers } from 'react-native';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Pressable, StyleSheet, useWindowDimensions, type GestureResponderHandlers } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mayMove } from './bot-motion';
+import { settle } from './places';
 import { clearToast, useStore } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
@@ -37,16 +38,27 @@ export function usePanel(open: boolean) {
    }, [open]);
 }
 
-// `children` gets the handlers of the part that drags the panel away. What was last shown stays while it leaves.
-// VI: `children` nhận handler cho phần dùng để kéo bảng đi. Nội dung hiện gần nhất được giữ trong lúc bảng rời đi.
+// A panel that is `long` fills TALL of the screen and opens lowered, with LOW of the screen in view; the finger, or `turn`,
+// takes it from one stop to the other. Only its place moves, never its size, so it follows the finger smoothly; `hidden` is
+// how much of it is under the screen's edge, which its list makes up for at the end. The keyboard needs all the room, so it
+// raises the panel. `children` also gets the handlers of the part that is dragged. What was last shown stays while it leaves.
+// VI: Bảng `long` cao bằng TALL của màn hình và mở ở nấc thấp, thấy được LOW của màn hình; ngón tay, hoặc `turn`, đưa nó từ nấc
+// VI: này sang nấc kia. Chỉ vị trí thay đổi, kích thước thì không, nên bảng theo ngón tay mượt; `hidden` là phần nằm dưới mép
+// VI: màn hình, được danh sách bù lại ở cuối. Bàn phím cần hết chỗ nên nâng bảng lên. `children` còn nhận handler của phần dùng
+// VI: để kéo. Nội dung hiện gần nhất được giữ trong lúc bảng rời đi.
+export const TALL = 0.88;
+const LOW = 0.55;
+export type Stops = { grip: GestureResponderHandlers; hidden: number; turn?: () => void; tall: boolean };
 export function Overlay({
    open,
    close,
+   long,
    children,
 }: {
    open: boolean;
    close: () => void;
-   children: (grip: GestureResponderHandlers) => ReactNode;
+   long: boolean;
+   children: (stops: Stops) => ReactNode;
 }) {
    const { height: size } = useWindowDimensions();
    // 0 is in place, 1 is off the screen. VI: 0 là đúng chỗ, 1 là ngoài màn hình.
@@ -56,21 +68,45 @@ export function Overlay({
    usePanel(shown);
    const kept = useRef(children);
    if (open) kept.current = children;
-   const now = useRef({ close, size, open });
-   now.current = { close, size, open };
+   const [tall, setTall] = useState(false);
+   const still = useRef(false);
+   const height = useRef(0);
+   const rest = long ? TALL - LOW : 0;
+   const place = tall ? 0 : rest;
+   const now = useRef({ close, size, open, tall, rest, place });
+   now.current = { close, size, open, tall, rest, place };
    useEffect(() => {
-      if (shown) glide(at, open ? 0 : 1, open ? undefined : () => setShown(false));
-   }, [open, shown]);
+      if (shown) glide(at, open ? place : 1, () => (open ? (still.current = true) : setShown(false)));
+      else still.current = false;
+   }, [open, shown, place]);
+   // A panel that turns long while it is open, as when its file arrives, keeps its top edge where it was and goes on from there.
+   // VI: Bảng trở nên dài lúc đang mở, như khi file vừa tải về, giữ mép trên ở đúng chỗ cũ rồi chuyển động tiếp từ đó.
+   useLayoutEffect(() => {
+      if (long && still.current) at.setValue(Math.max(0, TALL - height.current / size));
+   }, [long]);
+   useEffect(() => {
+      if (!open) return;
+      setTall(false);
+      const typing = Keyboard.addListener('keyboardDidShow', () => setTall(true));
+      return () => typing.remove();
+   }, [open]);
    const [pan] = useState(() =>
       PanResponder.create({
-         onMoveShouldSetPanResponder: (_, { dx, dy }) => dy > 6 && dy > Math.abs(dx),
-         onPanResponderMove: (_, { dy }) => at.setValue(Math.max(0, dy / now.current.size)),
+         // Taken at the first touch: what nobody takes then, React Native's Modal does, and no move is asked about after that.
+         // VI: Nhận ngay từ lần chạm đầu: chạm không ai nhận thì Modal của React Native nhận, và sau đó không động tác nào được hỏi nữa.
+         onStartShouldSetPanResponder: () => true,
+         // For a touch that began on a button. VI: Cho lần chạm bắt đầu trên một nút.
+         onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.abs(dy) > Math.abs(dx) && (dy > 6 || (dy < -6 && now.current.place > 0)),
+         onPanResponderMove: (_, { dy }) => at.setValue(Math.max(0, now.current.place + dy / now.current.size)),
          onPanResponderRelease: (_, { dy, vy }) => {
-            if (dy > 90 || vy > 0.6) now.current.close();
+            const { place: from, size: whole, rest: low, tall: high, close: leave } = now.current;
+            const to = settle(from + dy / whole, vy, low, high);
+            if (to === 'closed') leave();
+            else setTall(to === 'tall');
             // A panel that only stepped back stays, so it returns to its place. VI: Bảng chỉ lùi một bước thì ở lại, nên trở về đúng chỗ.
-            requestAnimationFrame(() => now.current.open && glide(at, 0));
+            requestAnimationFrame(() => now.current.open && glide(at, now.current.place));
          },
-         onPanResponderTerminate: () => glide(at, 0),
+         onPanResponderTerminate: () => glide(at, now.current.place),
       })
    );
    if (!shown) return null;
@@ -80,8 +116,9 @@ export function Overlay({
             <Pressable accessibilityRole="button" accessibilityLabel={t('Close')} onPress={close} style={{ flex: 1 }} />
          </Animated.View>
          <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
-            <Animated.View style={{ maxHeight: '88%', transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [0, size] }) }] }}>
-               {kept.current(pan.panHandlers)}
+            {/* A second tap while the panel leaves reaches nothing on it. VI: Chạm lần nữa khi bảng đang rời đi thì không trúng gì trên bảng. */}
+            <Animated.View onStartShouldSetResponderCapture={() => !now.current.open} onLayout={({ nativeEvent }) => void (height.current = nativeEvent.layout.height)} style={{ [long ? 'height' : 'maxHeight']: `${TALL * 100}%`, transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [0, size] }) }] }}>
+               {kept.current({ grip: pan.panHandlers, hidden: Math.round(place * size), turn: long ? () => setTall(!tall) : undefined, tall })}
             </Animated.View>
          </KeyboardAvoidingView>
          <Toast />
