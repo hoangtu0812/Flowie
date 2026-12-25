@@ -8,7 +8,7 @@ import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing } from './link';
-import { chatPlace, draftsToKeep, parsed, roomOf, WORKSPACE_OPTIONS, type Cleared, type WorkspaceOptions } from './places';
+import { chatPlace, DESK, draftsToKeep, parsed, roomOf, WORKSPACE_OPTIONS, type Cleared, type WorkspaceOptions } from './places';
 import { isBotImage, needKey, type HomeView, type NeedItem, type PhoneChange, type PhoneUsage, type ResultItem } from './protocol';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
@@ -50,6 +50,9 @@ export type Settings = {
    workspace: WorkspaceOptions;
    // What Clear hid on the Agents tab. VI: Những gì Clear đã ẩn ở tab Agents.
    cleared?: Cleared;
+   // Commands sent from a terminal's command box, newest first; only on this phone. VI: Lệnh đã gửi từ ô lệnh của terminal,
+   // VI: mới nhất trước; chỉ lưu trên điện thoại này.
+   commands: { hostId: string; text: string; at: number }[];
 };
 
 // A message being written. An image is `sending` until the computer keeps it; `lost` marks one that failed
@@ -102,7 +105,7 @@ let state: State = {
    homes: {},
    activity: {},
    usage: {},
-   settings: { theme: 'system', language: 'en', terminalSize: 12, saved: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 }, workspace: WORKSPACE_OPTIONS },
+   settings: { theme: 'system', language: 'en', terminalSize: 12, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 }, workspace: WORKSPACE_OPTIONS },
    stack: [{ name: 'hosts' }],
    update: { checkedAt: 0 },
    checking: false,
@@ -329,6 +332,7 @@ export async function forget(hostId: string) {
       drafts: Object.fromEntries(Object.entries(now.drafts).filter(([key]) => !key.startsWith(`${hostId}:`))),
    }));
    saveDrafts();
+   await clearCommands(hostId);
    await saveHosts();
 }
 
@@ -416,6 +420,8 @@ async function loadHome(hostId: string): Promise<void> {
       const held = (state.homes[hostId]?.bots ?? []).flatMap((bot) => (bot.pictureUrl && bot.pictureId ? [bot.pictureId] : []));
       const view = await call<HomeView>(hostId, 'mobile.home', held);
       const before = state.homes[hostId];
+      // The shared desk is named in the phone's language. VI: Bàn chung mang tên theo ngôn ngữ của điện thoại.
+      for (const tree of view.worktrees) if (tree.id === DESK) tree.name = tree.repo = t('Shared desk');
       for (const bot of view.bots) {
          if (bot.pictureUrl) bot.pictureUrl = isBotImage(bot.pictureUrl) ? bot.pictureUrl : undefined;
          else if (bot.pictureId) bot.pictureUrl = before?.bots.find((one) => one.pictureId === bot.pictureId)?.pictureUrl;
@@ -452,6 +458,10 @@ export async function setSettings(change: Partial<Settings>) {
    set((now) => ({ settings: { ...now.settings, ...change } }));
    await SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify(state.settings));
 }
+
+export const rememberCommand = (hostId: string, text: string) =>
+   setSettings({ commands: [{ hostId, text, at: Date.now() }, ...state.settings.commands.filter((one) => one.hostId !== hostId || one.text !== text)].slice(0, 50) });
+export const clearCommands = (hostId: string) => setSettings({ commands: state.settings.commands.filter((one) => one.hostId !== hostId) });
 
 // Looks for a newer app: when it is time, or now when the person asks. A failed look keeps what was found before.
 // VI: Tìm bản app mới hơn: khi đến lúc, hoặc ngay khi người dùng yêu cầu. Lần tìm bị lỗi giữ kết quả đã có trước đó.

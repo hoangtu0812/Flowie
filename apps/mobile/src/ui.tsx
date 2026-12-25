@@ -36,6 +36,8 @@ const icons = {
    ChevronDown: require('./art/ChevronDown.png'),
    ChevronLeft: require('./art/ChevronLeft.png'),
    ChevronRight: require('./art/ChevronRight.png'),
+   ChevronUp: require('./art/ChevronUp.png'),
+   History: require('./art/History.png'),
    ChevronsRight: require('./art/ChevronsRight.png'),
    FileCheck: require('./art/FileCheck.png'),
    Folder: require('./art/Folder.png'),

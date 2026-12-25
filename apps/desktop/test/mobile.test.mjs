@@ -530,6 +530,40 @@ test('wrong types sent to the item methods by the app or the phone are refused a
    assert.notEqual(await stored(), before);
 });
 
+test('the phone opens a terminal and an agent on the shared desk and in a worktree, and closes them', async () => {
+   const { agents } = await paired.call('mobile.openOptions');
+   assert.ok(agents.some(({ id }) => id === 'claude'));
+   await assert.rejects(paired.call('mobile.openTab', 'repo::/nowhere', 'terminal'), /worktree/);
+   await assert.rejects(paired.call('mobile.openTab', 'desk', 'rm -rf'), /agent/);
+   // The shared desk is the home folder: a phone never lists, reads or commits it. VI: Bàn chung là thư mục nhà: điện thoại không bao giờ liệt kê, đọc hay commit ở đó.
+   for (const method of ['mobile.files', 'mobile.readFile', 'mobile.changes', 'mobile.commit']) {
+      await assert.rejects(paired.call(method, 'desk', ''), /no such worktree/, method);
+   }
+   const desk = async () => (await paired.call('mobile.overview')).find(({ id }) => id === 'desk')?.tabs ?? [];
+
+   const { ptyId } = await paired.call('mobile.openTab', 'desk', 'terminal');
+   await until('the desk terminal in the window', async () => (await desk()).some((tab) => tab.ptyId === ptyId && tab.status === 'running'));
+   await paired.call('pty.write', ptyId, 'echo desk-from-phone\r');
+   await until('its output', async () => /desk-from-phone\s*\r?\n/.test((await paired.call('pty.history', ptyId)).replay));
+
+   const { chatId } = await paired.call('mobile.openTab', 'desk', 'claude');
+   // An earlier test narrowed what this phone hears. VI: Test trước đã thu hẹp những gì điện thoại này nhận.
+   await paired.call('mobile.watch', { ptys: [], chats: [chatId] });
+   await paired.call('chat.open', chatId, 'desk', 'claude');
+   await paired.call('chat.message', chatId, 'hello from the desk');
+   await until('the answer', () => paired.events.some(({ channel, values }) => channel === 'ai:chat:record' && /Echo: hello from the desk/.test(values[1]?.text ?? '')));
+
+   const inTree = await paired.call('mobile.openTab', paired.worktree, 'claude');
+   await until('the worktree chat in the window', async () =>
+      (await paired.call('mobile.overview')).find(({ id }) => id === paired.worktree).tabs.some((tab) => tab.chatId === inTree.chatId));
+
+   await until('both desk tabs', async () => (await desk()).length === 2);
+   for (const tab of await desk()) await paired.call('mobile.closeTab', 'desk', tab.id);
+   assert.deepEqual(await desk(), []);
+   await until('the shell ended', async () => !(await paired.call('pty.history', ptyId)).alive);
+   await assert.rejects(paired.call('mobile.closeTab', 'desk', 'gone'), /tab/);
+});
+
 test('a spent ticket, a stranger and an altered or replayed frame are refused', async () => {
    const spent = await phone(offer);
    assert.equal(spent.refused, 4000);

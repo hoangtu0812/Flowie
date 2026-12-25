@@ -16,6 +16,7 @@ import {
    closeWorkerTab,
    listenToChats,
    load,
+   openStartedTerminal,
    openWorkerTab,
    refresh,
    resync,
@@ -75,11 +76,11 @@ api.app.on('app:worktrees-changed', () => void refresh());
 api.app.on('app:worktrees-cleaning', (cleanStep) => useApp.setState({ cleanStep }));
 api.app.on('ai:orch:open', (open) => {
    refreshBots();
-   void openWorkerTab(open).catch(showProblem);
+   void (open.ptyId ? openStartedTerminal(open) : openWorkerTab(open)).catch(showProblem);
 });
-api.app.on('ai:orch:close', ({ chatId }) => {
+api.app.on('ai:orch:close', ({ chatId, tabId }) => {
    refreshBots();
-   if (typeof chatId === 'string') closeWorkerTab(chatId);
+   closeWorkerTab(chatId, tabId);
 });
 
 addEventListener('DOMContentLoaded', () => {

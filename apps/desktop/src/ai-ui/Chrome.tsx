@@ -104,8 +104,8 @@ export function TitleBar() {
 // The Flowie mark, drawn small. VI: Logo Flowie, vẽ nhỏ.
 function FlowieMark() {
    return (
-      <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-         <path d="M4 18c4-1 6-5 8-10 1 4 3 8 8 10" />
+      <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+         <path d="M3 11 21 3l-6 18-4-6zM11 15 21 3M11 15v5l2.5-2.5" />
       </svg>
    );
 }

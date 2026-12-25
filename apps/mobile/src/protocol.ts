@@ -73,6 +73,10 @@ export type OverviewWorktree = {
    at?: number;
 };
 
+// What `mobile.openOptions` returns: the agents a new chat opened from the phone can run.
+// VI: Kết quả của `mobile.openOptions`: các agent mà chat mới mở từ điện thoại chạy được.
+export type PhoneOpenOptions = { agents: { id: string; name: string }[] };
+
 // What needs the person: a permission request in any open chat, or a bot's question.
 // VI: Những gì cần người dùng: yêu cầu cấp quyền trong chat đang mở, hoặc câu hỏi của bot.
 export type NeedItem =

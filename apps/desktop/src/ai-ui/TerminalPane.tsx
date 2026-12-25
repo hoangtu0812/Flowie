@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { took } from './chat/activity';
+import { Landscape } from './chat/Opening';
 import { codeWords, commandForAgent, stopped } from './command-words';
 import { followCommands, terminalCommands, type Command, type Commands } from './commands';
 import { terminalSearch } from './Find';
@@ -240,6 +241,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          onMouseLeave={() => setPointed(undefined)}
       >
          <div ref={holder} className="min-h-0 w-full flex-1 bg-background" />
+         {/* Over the screen, faint, as xterm paints its own background. VI: Phủ nhạt lên màn hình, vì xterm tự tô nền. */}
+         {developer && <Landscape visible={visible} className="bottom-0 opacity-30 [--clear:0px_0px_at_0_0]!" />}
          {developer && visible && pointed && <CommandTools tab={tab} pointed={pointed} commands={terminalCommands.get(tab.id)} />}
          {developer && <Elsewhere tab={tab} visible={visible} said={folder} onMoved={() => terminal.current?.focus()} />}
          <ContinueInChat tab={tab} />

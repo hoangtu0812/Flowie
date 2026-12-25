@@ -27,7 +27,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
-import { hostname } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { app, nativeImage, Notification, powerMonitor, safeStorage } from 'electron';
@@ -59,7 +59,7 @@ import { machineName, WorktreePulls } from './mobile/machine';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneNewChat, phoneRead, phoneRooms, phoneSetAutomation, phoneStage } from './mobile/phone';
+import { phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneCloseTab, phoneNewChat, phoneOpenTab, phoneRead, phoneRooms, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
 import { Bots, readsGuide, unwrapped } from './ai/bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
@@ -961,21 +961,28 @@ function serve(home: string, appKey: string, pipe: string) {
       }
       return worktreeId.slice(repoId.length + 2);
    };
+   // Tabs a phone closed, left out until the window has saved its session without them. VI: Tab điện thoại đã đóng, được
+   // VI: bỏ ra cho tới khi cửa sổ lưu phiên không còn chúng.
+   const closedByPhone = new Set<string>();
    const overview = (): OverviewWorktree[] => {
       const saved = savedWorkspace();
       const live = new Map(ptys.list().map((pty) => [pty.id, pty]));
       const ptyIds = saved.session?.ptyIdByTabId ?? {};
       return Object.entries(saved.session?.tabsByWorktree ?? {}).flatMap(([worktreeId, tabs]) => {
-         const repo = (saved.repos ?? []).find(({ id }) => id === worktreeId.split('::')[0]);
-         if (!repo) return [];
+         const desk = worktreeId === DESK;
+         const repo = desk ? undefined : (saved.repos ?? []).find(({ id }) => id === worktreeId.split('::')[0]);
+         // The shared desk also holds bots' and group chats' tiles, which a phone lists elsewhere.
+         // VI: Bàn chung còn chứa ô của bot và group chat, điện thoại đã liệt kê ở chỗ khác.
+         const open = tabs.filter((tab) => !closedByPhone.has(tab.id) && (!desk || tab.contentType === 'terminal' || tab.contentType === 'agent-session'));
+         if (desk ? !open.length : !repo) return [];
          return [
             {
                id: worktreeId,
-               name: basename(worktreeId.slice(repo.id.length + 2)),
-               repo: repo.displayName,
+               name: repo ? basename(worktreeId.slice(repo.id.length + 2)) : 'Desk',
+               repo: repo?.displayName ?? 'Desk',
                ...pulls.get(worktreeId),
                at: saved.worktreeMeta?.[worktreeId]?.lastActivityAt,
-               tabs: tabs.flatMap((tab): OverviewTab[] => {
+               tabs: open.flatMap((tab): OverviewTab[] => {
                   const label = tab.customLabel || tab.label;
                   if (tab.chatId) {
                      const state = chats.stateOf(tab.chatId);
@@ -1147,6 +1154,26 @@ function serve(home: string, appKey: string, pipe: string) {
             }
          })
       );
+   // The agents a phone may open a chat with: those installed here and not switched off, and the added ones.
+   // VI: Agent điện thoại được mở chat: những agent đã cài ở máy và không bị tắt, cùng các agent tự thêm.
+   const phoneAgents = async () => {
+      const { each, custom } = agentsSettings();
+      const found = (await detectAgents()).filter(({ id, installed }) => installed && isChatAgent(id));
+      return [...found, ...custom].filter(({ id }) => !each[id]?.off).map(({ id, name }) => ({ id, name }));
+   };
+   const tabHost: TabHost = {
+      attached: () => watchers().length > 0,
+      folder: (place) => (place === DESK ? homedir() : overview().some(({ id }) => id === place) ? worktreePath(place) : undefined),
+      startTerminal: async (worktreeId, cwd, paneKey) =>
+         ((await methods['pty.spawn']!({ worktreeId, cwd, paneKey, cols: 80, rows: 24 })) as { id: string }).id,
+      startChat: (place, folder, chatId, agent) => {
+         notRemoving(place);
+         folders.set(place, folder);
+         openTab(chatId, place, agent as AgentId);
+      },
+      agents: phoneAgents,
+      tell: (channel, value) => event(channel, value),
+   };
    // `flowie account list`; slow agents are asked together. VI: `flowie account list`; các agent chậm được hỏi cùng lúc.
    const accounts = async () => {
       const [found, used] = await Promise.all([detectAgents(), phoneUsage(false)]);
@@ -1174,7 +1201,7 @@ function serve(home: string, appKey: string, pipe: string) {
       );
    const homeView = (heldPictures?: unknown): HomeView => {
       const worktrees = overview();
-      pulls.update(worktrees.map(({ id }) => ({ id, path: id.slice(id.indexOf('::') + 2) })));
+      pulls.update(worktrees.filter(({ id }) => id !== DESK).map(({ id }) => ({ id, path: id.slice(id.indexOf('::') + 2) })));
       return {
          images: true,
          changes: true,
@@ -1476,6 +1503,13 @@ function serve(home: string, appKey: string, pipe: string) {
             return rooms.post(args[0], args[1], args[2]);
          }
          if (method === 'mobile.newChat') return phoneNewChat(bots, args[0]);
+         if (method === 'mobile.openOptions') return { agents: await phoneAgents() };
+         if (method === 'mobile.openTab') return phoneOpenTab(tabHost, args[0], args[1]);
+         if (method === 'mobile.closeTab') {
+            const tabs = overview().find(({ id }) => id === args[0])?.tabs ?? [];
+            closedByPhone.add(phoneCloseTab(tabHost, tabs, args[1]));
+            return;
+         }
          if (method === 'mobile.createAutomation') return phoneCreateAutomation(bots, args[0], args[1]);
          if (method === 'mobile.setAutomation') return phoneSetAutomation(bots, args[0], args[1]);
          if (method === 'pty.history') return ptys.history(String(args[0]));
@@ -1483,10 +1517,13 @@ function serve(home: string, appKey: string, pipe: string) {
             const [chatId, worktreeId, agent] = args as [string, string, AgentId];
             notRemoving(worktreeId);
             // A bot's chat runs in the bot's home, which the daemon knows. VI: Chat của bot chạy trong nhà của bot, daemon biết chỗ đó.
-            // One on the shared desk was opened by the app, which named the home folder; a phone starts none there.
-            // VI: Chat ở Bàn chung do app mở và đã nêu thư mục nhà; điện thoại không mở được chat mới ở đó.
-            const onDesk = worktreeId === DESK && chats.stateOf(chatId)?.worktreeId === DESK;
-            if (!onDesk && (!worktreeId.startsWith('bot::') || !bots.folderOf(worktreeId))) {
+            // The shared desk's chats run in the home folder: one still open, or one the window has a tab for.
+            // VI: Chat ở Bàn chung chạy trong thư mục nhà: chat còn đang mở, hoặc chat cửa sổ còn tab.
+            if (worktreeId === DESK) {
+               const known = chats.stateOf(chatId)?.worktreeId === DESK || overview().some(({ id, tabs }) => id === DESK && tabs.some((tab) => tab.chatId === chatId));
+               if (!known) throw new Problem('Chat này không còn nữa.', 'This chat is gone.');
+               folders.set(DESK, homedir());
+            } else if (!worktreeId.startsWith('bot::') || !bots.folderOf(worktreeId)) {
                folders.set(worktreeId, worktreePath(worktreeId));
             }
             return withoutPaths(openTab(chatId, worktreeId, agent));

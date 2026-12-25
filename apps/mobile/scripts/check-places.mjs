@@ -2,7 +2,7 @@
 // where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): chấm
 // worktree, số đang chạy và chat mở ở đâu.
 import assert from 'node:assert/strict';
-import { arrange, askParts, askTitle, canAnswerFromNotification, draftsToKeep, parsed, safeLink, chatPlace, chatState, clearedAt, doingLine, isCleared, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, isActive, treeState, WORKSPACE_OPTIONS, mentionAt, newestTalk, roomOf, roomText } from '../src/places.ts';
+import { arrange, askParts, askTitle, canAnswerFromNotification, draftsToKeep, parsed, safeLink, chatPlace, isLocalAddress, TERM_LINK, chatState, clearedAt, doingLine, isCleared, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, isActive, treeState, WORKSPACE_OPTIONS, mentionAt, newestTalk, roomOf, roomText } from '../src/places.ts';
 
 const tree = (...tabs) => ({ id: 'r::w', name: 'w', repo: 'r', tabs: tabs.map((tab, i) => ({ id: 't' + i, label: '', ...tab })) });
 const live = (agentState) => ({ kind: 'terminal', ptyId: 'p', status: 'running', agentState });
@@ -176,5 +176,15 @@ assert.deepEqual(roomText(group(talk('a', 1, at(true)), talk('b', 2, at(false)))
 assert.deepEqual(mentionAt('ask @em bé', 10), { word: 'em bé', start: 4 });
 assert.deepEqual(mentionAt('@', 1), { word: '', start: 0 });
 assert.equal(mentionAt('mail a@b', 8), undefined);
+
+const found = (line) => line.match(new RegExp(TERM_LINK, 'g')) ?? [];
+assert.deepEqual(found('  at src/cart/total.ts:42 (1 failed)'), ['src/cart/total.ts:42']);
+assert.deepEqual(found('Local: http://localhost:5173/, docs https://vite.dev/guide.'), ['http://localhost:5173/', 'https://vite.dev/guide']);
+assert.deepEqual(found(String.raw`see C:\work\acme\a.ts:3:9 and ./b/c.json)`), [String.raw`C:\work\acme\a.ts:3:9`, './b/c.json']);
+assert.deepEqual(found('15 passed, 1/2.5 done, file:// and javascript:alert(1)'), []);
+assert.equal(isLocalAddress('http://localhost:5173/'), true);
+assert.equal(isLocalAddress('http://127.0.0.1'), true);
+assert.equal(isLocalAddress('http://localhost.evil.com/'), false);
+assert.equal(isLocalAddress('http://localhost@evil.com/'), false);
 
 console.log('ok: places');
