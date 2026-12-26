@@ -187,9 +187,11 @@ test('Claude Code in a terminal reports through its hooks: working, waiting for 
 test('a terminal whose daemon was killed comes back with its screen and resumes the same session', async () => {
    // The screen reaches the disk within two seconds. VI: Màn hình được ghi xuống đĩa trong hai giây.
    await new Promise((resolve) => setTimeout(resolve, 2500));
-   stopDaemon(profile);
+   // The app first: it starts another daemon as soon as it has lost one. VI: App trước: nó mở daemon khác ngay khi mất daemon.
+   const ended = once(running, 'exit');
    stopApp(running);
-   await once(running, 'exit').catch(() => {});
+   await ended;
+   stopDaemon(profile);
    // Its daemon waits one millisecond for a terminal to end, so most are late. VI: Daemon này chỉ chờ một mili giây cho terminal dừng, nên phần lớn terminal đều trễ.
    await launch({ FLOWIE_TERMINAL_STOP_MS: '1' });
    await goToDesk(pane, 'Hooks');

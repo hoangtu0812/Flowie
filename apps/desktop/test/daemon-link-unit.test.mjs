@@ -121,7 +121,9 @@ test('one process takes a profile, also when many try to take over the lock of a
 
    const { pid } = spawnSync(process.execPath, ['-e', '']);
    for (let round = 0; round < 10; round += 1) {
-      writeFileSync(lock(), JSON.stringify({ pid, at: Date.now(), nonce: `dead-${round}` }));
+      // A minute old: Windows soon gives the pid of a dead process to another, and one that started right after the lock counts as its holder.
+      // VI: Cũ một phút: Windows sớm giao pid của tiến trình đã chết cho tiến trình khác, và tiến trình mở ngay sau khoá được coi là đang giữ nó.
+      writeFileSync(lock(), JSON.stringify({ pid, at: Date.now() - 60_000, nonce: `dead-${round}` }));
       const claims = await Promise.all(Array.from({ length: 6 }, () => files.claim(profile)));
       assert.equal(claims.filter(Boolean).length, 1);
       assert.equal(await files.holderOf(profile), process.pid);
