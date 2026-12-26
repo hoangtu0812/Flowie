@@ -348,6 +348,11 @@ const ToolGroup = memo(
    },
    (a, b) => a.items.length === b.items.length && a.items.every((r, i) => r === b.items[i])
 );
+// Why a turn was cut short, as the computer writes it in English: by the person, or because the session stopped. The second is known by how it
+// begins, so another wording there is still translated. VI: Vì sao một lượt bị ngắt, theo tiếng Anh mà máy tính ghi: do người dùng, hoặc do phiên đã
+// VI: dừng. Câu thứ hai được nhận ra qua phần đầu, để khi máy tính đổi cách viết thì vẫn dịch được.
+const stopWords = (error: string) =>
+   error === 'Interrupted by the user.' ? t('Interrupted by the user.') : error.startsWith('Interrupted: ') ? t('Interrupted: the session stopped before this turn ended.') : error;
 // Under a finished turn: Copy for its answer, the message's sheet, how long it took and when it ended.
 // VI: Dưới một lượt đã xong: Copy câu trả lời, bảng của tin nhắn, thời gian chạy và giờ kết thúc.
 function TurnEnd({ turn, text, asked }: { turn: Turn; text: string; asked?: Asked }) {
@@ -355,7 +360,7 @@ function TurnEnd({ turn, text, asked }: { turn: Turn; text: string; asked?: Aske
    const openMenu = useContext(MessageMenu);
    return (
       <View>
-         {turn.isError && !!turn.error && <Text style={{ color: colors.error, fontSize: 15, lineHeight: 20 }}>{turn.error === 'Interrupted by the user.' ? t('Interrupted by the user.') : turn.error}</Text>}
+         {turn.isError && !!turn.error && <Text style={{ color: colors.error, fontSize: 15, lineHeight: 20 }}>{stopWords(turn.error)}</Text>}
          {/* The icons line up with the words above. VI: Icon thẳng hàng với chữ phía trên. */}
          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, marginLeft: text || asked ? -13 : 0 }}>
             {!!text && <IconButton name="Copy" label={t('Copy the answer')} size={18} quiet onPress={() => copy(text)} />}

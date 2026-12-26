@@ -116,11 +116,11 @@ export function Read({ hostId, session: given }: { hostId: string; session: Phon
    };
    const note =
       session.how === 'copy'
-         ? t('Something was written here a minute ago, so it is probably still open in a terminal. A copy goes on from this point. The terminal and the copy do not see each other’s new messages.')
+         ? t('Something was written here a few minutes ago, so it is probably still open in a terminal. A copy goes on from this point. The terminal and the copy do not see each other’s new messages.')
          : session.how === 'same'
            ? t('Goes on as a chat on the desk of {0}. It shows on the computer too.', placeOf(session))
            : session.live
-             ? t('Something was written here a minute ago, so it is probably still open in a terminal. A new chat gets what was said here and goes on from it.')
+             ? t('Something was written here a few minutes ago, so it is probably still open in a terminal. A new chat gets what was said here and goes on from it.')
              : t('Its folder is not one of Flowie’s projects. A new chat on the shared desk gets what was said here and goes on from it.');
    return (
       <Screen
