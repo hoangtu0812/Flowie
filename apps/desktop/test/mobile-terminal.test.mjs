@@ -139,12 +139,14 @@ test('a touch that stops a throw does not open the keyboard, a tap does', async 
    await write('\x1bc' + Array.from({ length: 400 }, (_, index) => `some words on line ${index}`).join('\r\n'), true);
    await until('the end', async () => (await at())[0] > 300);
    await screen.evaluate(() => document.activeElement.blur());
-   await fingers([...between([200, 150], [200, 450]), []], 8);
-   assert.ok(await screen.evaluate(() => coasting), 'it is thrown');
+   // On a busy machine the finger can rest too long before it lifts, and then nothing is thrown: throw again.
+   // VI: Trên máy đang bận, ngón tay có thể dừng quá lâu trước khi nhấc nên không thành cú hất: hất lại.
+   const isThrown = async () => { await fingers([...between([200, 150], [200, 450]), []], 8); return screen.evaluate(() => !!coasting); };
+   await until('it is thrown', isThrown);
    await fingers([[[200, 200]], []]);
    assert.equal(await screen.evaluate(() => coasting), 0);
    assert.equal(await typing(), false);
-   await fingers([...between([200, 150], [200, 450]), []], 8);
+   await until('it is thrown again', isThrown);
    await screen.evaluate(() => window.goTo());
    await new Promise((done) => setTimeout(done, 100));
    assert.equal(...(await at()), 'what is typed meanwhile keeps the end in view');

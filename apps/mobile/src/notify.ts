@@ -8,7 +8,7 @@
 // VI: máy tính và điện thoại.
 import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
-import { askTitle, canAnswerFromNotification, hasOwnTitle, isCommand, roomOf, toTell } from './places';
+import { askTitle, canAnswerFromNotification, hasOwnTitle, isCommand, toTell } from './places';
 import { CLOSED, needKey } from './protocol';
 import { call, getState, openPlace, refresh, show as showTab, toast, watchNews } from './store';
 import { AGENT_NAMES } from './ui';
@@ -139,7 +139,7 @@ export async function startNotifications() {
          if (notify.quiet && homes[hostId]?.inUse) return;
          if (result.failed ? !notify.failed : !notify.done) return;
          void show(
-            t(result.failed ? w('{0} failed · {1}') : w('{0} finished · {1}'), AGENT_NAMES[result.agent] ?? result.agent, roomOf(homes[hostId]?.rooms, result.chatId)?.room.name ?? result.worktree),
+            t(result.failed ? w('{0} failed · {1}') : w('{0} finished · {1}'), AGENT_NAMES[result.agent] ?? result.agent, result.worktree),
             result.text || (result.failed ? t('Last turn failed.') : t('Done')),
             { hostId, worktreeId: result.worktreeId, chatId: result.chatId }
          );

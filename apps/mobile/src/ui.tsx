@@ -21,19 +21,20 @@ import {
    type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useBeat } from './bot-motion';
-import { Overlay, TALL, uncoveredSince } from './overlay';
-import { routeName, tabOf } from './places';
-import { ask, askAll, back, closeTab, openDrawer, openNew, pin, reconnect, useNeeds, useStore, useWide, type Route } from './store';
+import { useSpot } from './desks';
+import { useBeat } from './motion';
+import { Overlay, uncoveredSince } from './overlay';
+import { DESK, groupOf, ranFor, routeName, type Mood, type Row } from './places';
+import { ask, askAll, back, call, closeTab, hostName, navigate, openNew, reconnect, toast, turnTo, useNeeds, useStore, useWide, type Closing, type Route } from './store';
 import { TextInput, Text } from './text';
 import { STATE, useColors } from './theme';
-import { t } from './words';
+import { t, w } from './words';
 
 const icons = {
    ArrowLeftRight: require('./art/ArrowLeftRight.png'),
+   Activity: require('./art/Activity.png'),
    ArrowUp: require('./art/ArrowUp.png'),
    Bell: require('./art/Bell.png'),
-   Bot: require('./art/Bot.png'),
    Camera: require('./art/Camera.png'),
    Check: require('./art/Check.png'),
    ChevronDown: require('./art/ChevronDown.png'),
@@ -46,12 +47,15 @@ const icons = {
    Folder: require('./art/Folder.png'),
    GitBranch: require('./art/GitBranch.png'),
    Image: require('./art/Image.png'),
-   Menu: require('./art/Menu.png'),
-   MessagesSquare: require('./art/MessagesSquare.png'),
+   ExternalLink: require('./art/ExternalLink.png'),
+   Globe: require('./art/Globe.png'),
+   LayoutPanelLeft: require('./art/LayoutPanelLeft.png'),
+   MessageSquare: require('./art/MessageSquare.png'),
+   Network: require('./art/Network.png'),
+   SquareKanban: require('./art/SquareKanban.png'),
    ListChecks: require('./art/ListChecks.png'),
    Monitor: require('./art/Monitor.png'),
    FileText: require('./art/FileText.png'),
-   Pin: require('./art/Pin.png'),
    Paperclip: require('./art/Paperclip.png'),
    Plus: require('./art/Plus.png'),
    QrCode: require('./art/QrCode.png'),
@@ -95,6 +99,14 @@ export function AgentIcon({ agent, size }: { agent?: string; size?: number }) {
    if (agent === 'codex') return <Icon name="codex" size={size} color={colors.text} />;
    if (agent === 'claude' || agent === 'antigravity') return <Icon name={agent} size={size} />;
    return <Icon name="Terminal" size={size} color={colors.muted} />;
+}
+
+// What a tab is, by its agent's mark or its kind. VI: Một tab là gì, theo dấu của agent hoặc theo loại của nó.
+const KINDS = { git: 'GitBranch', diff: 'FileDiff', file: 'FileText', browser: 'Globe', checks: 'ListChecks', processes: 'Activity', board: 'SquareKanban', terminal: 'SquareTerminal', chat: 'MessageSquare' } as const satisfies Record<Row['kind'], IconName>;
+export function KindIcon({ row: { kind, agent }, size }: { row: Pick<Row, 'kind' | 'agent'>; size?: number }) {
+   const { colors } = useColors();
+   if (agent) return <AgentIcon agent={agent} size={size} />;
+   return <Icon name={KINDS[kind] ?? 'LayoutPanelLeft'} size={size} color={colors.text} />;
 }
 
 export function IconButton({
@@ -439,18 +451,18 @@ function useBottom() {
 export const Here = createContext<{ route: Route; below?: Route }>({ route: { name: 'pair' } });
 // For the view that holds a request and its answers: it takes every touch that begins within CALM_MS of the request, `id`, coming
 // into view, so a second tap, or one meant for what was there before, answers nothing. It comes into view when it arrives, when
-// its screen or the drawer over it opens or goes, when a panel closes, and with the app. The count begins at the next frame, since
+// its screen comes to the front, when a panel closes, and with the app. The count begins at the next frame, since
 // touches made while it was being drawn are only heard then. The clock is the one that only runs forward: with the time of day, a
 // clock set back would leave the answers dead.
 // VI: Dành cho view chứa yêu cầu và các câu trả lời: nó giữ lại mọi cú chạm bắt đầu trong vòng CALM_MS kể từ khi yêu cầu `id` hiện ra,
-// VI: để cú chạm thứ hai, hoặc cú chạm nhắm vào thứ nằm đó trước, không trả lời gì. Yêu cầu hiện ra khi nó tới, khi màn của nó hay ngăn
-// VI: kéo phía trên mở ra hoặc đóng lại, khi một bảng đóng, và khi app hiện lại. Tính từ khung hình kế tiếp, vì các cú chạm trong lúc
+// VI: để cú chạm thứ hai, hoặc cú chạm nhắm vào thứ nằm đó trước, không trả lời gì. Yêu cầu hiện ra khi nó tới, khi màn của nó
+// VI: lên phía trước, khi một bảng đóng, và khi app hiện lại. Tính từ khung hình kế tiếp, vì các cú chạm trong lúc
 // VI: đang vẽ tới lúc đó mới được nghe thấy. Dùng đồng hồ chỉ chạy tới: nếu dùng giờ trong ngày thì khi giờ máy bị lùi, các nút trả lời
 // VI: sẽ không bấm được.
 const CALM_MS = 700;
 export function useCalm(id?: string) {
    const { route } = useContext(Here);
-   const front = useStore((state) => state.stack.at(-1) === route && !state.drawer);
+   const front = useStore((state) => state.stack.at(-1) === route);
    const since = useRef(Infinity);
    useLayoutEffect(() => {
       since.current = Infinity;
@@ -464,13 +476,12 @@ const viewOf = (route?: Route) => (route && 'hostId' in route ? route.hostId : '
 
 export type MenuItem = { icon: IconName; label: string; about?: string; ink?: string; onPress: () => void };
 
-// A screen and its bar, as Tern's phone shell. A tab has the menu, its name over its place, what needs you, its ⋯ and +; a
-// page over it has a Back that names where it leads, and its own buttons (`right`). The name is the route's unless a page
-// says more, and a tap on it opens the drawer, so every tab is two taps away from anywhere.
-// VI: Một màn và thanh trên của nó, theo khung điện thoại của Tern. Tab có nút menu, tên nằm trên nơi của nó, việc cần bạn,
-// VI: nút ⋯ và +; trang nằm trên tab có nút Back ghi rõ sẽ về đâu, và các nút riêng (`right`). Tên lấy theo route trừ khi
-// VI: trang nói rõ hơn, và chạm vào tên thì mở ngăn kéo, nên từ bất cứ đâu cũng tới được mọi tab trong hai lần chạm.
-// With the drawer beside it (`wide`) there is no menu to open. VI: Khi ngăn kéo nằm ngay bên cạnh (`wide`) thì không còn menu để mở.
+// A screen and its bar. A tab has the way back to the desk, or to the chat a worker works for, its name over its place, what needs you and
+// its ⋯, and under the bar a dot for each tile beside it; a tap on the name goes back too. Any other page has Back, its name, and its
+// own buttons (`right`). With the first screen beside it (`wide`) there is nothing to go back to under a tab.
+// VI: Một màn và thanh trên của nó. Tab có đường về bàn, hoặc về chat mà worker làm việc cho, tên nằm trên nơi của nó, việc cần bạn và nút ⋯,
+// VI: và dưới thanh là một chấm cho mỗi ô bên cạnh; chạm vào tên cũng quay về. Trang khác có Back, tên, và các nút riêng (`right`). Khi màn
+// VI: đầu tiên nằm ngay bên cạnh (`wide`) thì dưới tab không còn gì để quay về.
 export function Screen({
    lead,
    subtitle,
@@ -491,16 +502,39 @@ export function Screen({
 }) {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
-   const { width } = useWindowDimensions();
    const bottom = useBottom();
    const { route, below } = useContext(Here);
    const view = useStore((state) => state.homes[viewOf(route)]);
    const under = useStore((state) => state.homes[viewOf(below)]);
-   const { title, place } = routeName(route, view);
-   const about = subtitle ?? place;
-   const lone = !below && route.name === 'pair';
+   const spot = useSpot(route);
    const wide = useWide();
-   const still = lone || wide;
+   const { title, place } = routeName(route, view);
+   const worksFor = spot?.lead && spot.row.of;
+   const about = subtitle ?? (worksFor ? t('Worker of {0}', worksFor) : place);
+   const state = spot && groupOf(spot.row.state);
+   const isTab = !!spot || route.name === 'session' || route.name === 'terminal';
+   const toDesk = below?.name === 'home';
+   const name = (
+      <>
+         {lead ?? (spot && <KindIcon row={spot.row} size={22} />)}
+         <View style={styles.fill}>
+            <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
+               {title}
+            </Text>
+            {typeof about === 'string'
+               ? !!about && (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                       {state && state !== 'idle' && <Dot color={stateColor(spot.row.state)} live={state === 'working'} />}
+                       <Text numberOfLines={1} style={[styles.subtitle, { flexShrink: 1, color: colors.muted }]}>
+                          {about}
+                       </Text>
+                    </View>
+                 )
+               : about}
+         </View>
+      </>
+   );
+   const nameStyle = { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 8, borderRadius: 12 } as const;
    return (
       <KeyboardAvoidingView
          enabled={Platform.OS === 'android'}
@@ -511,80 +545,112 @@ export function Screen({
          ]}
       >
          <View style={styles.header}>
-            {below ? (
-               <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('Back to {0}', routeName(below, under).title)}
+            {below && !(wide && toDesk) && (
+               <IconButton
+                  name={toDesk && isTab ? 'LayoutPanelLeft' : 'ChevronLeft'}
+                  size={toDesk && isTab ? 22 : 24}
+                  label={toDesk ? t('Back to the desk') : t('Back to {0}', routeName(below, under).title)}
                   onPress={back}
-                  style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', height: 44, maxWidth: width * 0.3, paddingRight: 6, opacity: pressed ? 0.5 : 1 })}
-               >
-                  <Icon name="ChevronLeft" size={24} color={colors.link} />
-                  <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, color: colors.link }}>
-                     {routeName(below, under).title}
-                  </Text>
+               />
+            )}
+            {below && isTab && !wide ? (
+               <Pressable accessibilityRole="button" accessibilityLabel={typeof about === 'string' ? `${title}, ${about}` : title} accessibilityHint={t('Goes back')} onPress={back} style={({ pressed }) => [nameStyle, pressed && { backgroundColor: colors.subtle }]}>
+                  {name}
                </Pressable>
             ) : (
-               !still && <IconButton name="Menu" label={t('Open the menu')} onPress={openDrawer} />
-            )}
-            <Pressable
-               accessibilityRole={still ? 'header' : 'button'}
-               accessibilityHint={still ? undefined : t('Opens the menu')}
-               disabled={still}
-               onPress={openDrawer}
-               style={[styles.fill, { minHeight: 44, justifyContent: 'center', paddingHorizontal: still && !below ? 8 : 2 }]}
-            >
-               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  {lead}
-                  <Text numberOfLines={1} style={[styles.title, { flexShrink: 1, color: colors.text }]}>
-                     {title}
-                  </Text>
+               <View accessibilityRole="header" accessible style={nameStyle}>
+                  {name}
                </View>
-               {typeof about === 'string'
-                  ? !!about && (
-                       <Text numberOfLines={1} style={[styles.subtitle, { color: colors.muted }]}>
-                          {about}
-                       </Text>
-                    )
-                  : about}
-            </Pressable>
+            )}
             {right}
-            {!below && !lone && <TabButtons route={route} title={title} menu={menu} />}
+            {isTab && (
+               <>
+                  <NeedsButton />
+                  <TabMenu route={route} title={title} menu={menu} />
+               </>
+            )}
          </View>
+         {!!spot && spot.among.length > 1 && <Dots among={spot.among} current={spot.row} />}
          <View style={[styles.fill, !footer && { paddingBottom: bottom }]}>{children}</View>
          {footer && <View style={{ paddingBottom: bottom, backgroundColor: page ? colors.page : colors.card }}>{footer}</View>}
       </KeyboardAvoidingView>
    );
 }
 
-// The bell, ⋯ and + of a tab. One request opens at once, more as a list; ⋯ has what the page offers and closing the tab.
-// VI: Chuông, ⋯ và + của một tab. Chỉ có một yêu cầu thì mở luôn, nhiều hơn thì hiện danh sách; ⋯ có những gì trang đưa ra và
-// VI: việc đóng tab.
-function TabButtons({ route, title, menu }: { route: Route; title: string; menu: MenuItem[] }) {
+// One dot for each tile beside the one on screen, in the colour of its state; the wide one is this tile. A tap goes there.
+// VI: Mỗi ô bên cạnh ô đang xem là một chấm, mang màu trạng thái của nó; chấm dài là ô này. Chạm để sang ô đó.
+function Dots({ among, current }: { among: Row[]; current: Row }) {
+   const { colors } = useColors();
+   const at = among.indexOf(current);
+   return (
+      <View style={{ flexDirection: 'row', justifyContent: 'center', height: 24, marginTop: -4 }}>
+         {among.map((row, index) => {
+            const group = groupOf(row.state);
+            const here = index === at;
+            return (
+               <Pressable
+                  key={row.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: here }}
+                  accessibilityLabel={row.title}
+                  disabled={here}
+                  hitSlop={{ top: 4, bottom: 10 }}
+                  onPress={() => turnTo(row.route, index > at ? 1 : -1)}
+                  style={{ minWidth: 24, flexShrink: 1, alignItems: 'center', justifyContent: 'center' }}
+               >
+                  <View style={{ width: here ? 20 : 7, height: 7, borderRadius: 4, backgroundColor: group !== 'idle' ? stateColor(row.state) : here ? colors.text : STATE.idle }} />
+               </Pressable>
+            );
+         })}
+      </View>
+   );
+}
+
+// The bell: one request opens at once, more as a list. VI: Chuông: chỉ có một yêu cầu thì mở luôn, nhiều hơn thì hiện danh sách.
+export function NeedsButton() {
+   const needs = useNeeds();
+   return (
+      <IconButton
+         name="Bell"
+         label={needs.length ? t('Needs you, {0}', needs.length) : t('Needs you')}
+         count={needs.length}
+         onPress={() => (needs.length === 1 ? ask(needs[0].hostId, needs[0].need) : askAll())}
+      />
+   );
+}
+
+// What a card or a screen closes on the computer, or nothing: a file may hold changes nobody saved, so only chats and terminals close from here.
+// VI: Thứ mà một thẻ hay một màn đóng trên máy tính, hoặc không gì cả: file có thể có thay đổi chưa ai lưu, nên chỉ chat và terminal đóng được từ đây.
+export const closingOf = (hostId: string, { kind, tree, tab, title, state }: Row): Closing | undefined =>
+   tree && tab && (kind === 'chat' || kind === 'terminal') ? { hostId, tree, tab, title, busy: isBusy(state) } : undefined;
+
+// The ⋯ of a tab: what its page offers (`menu`), its project, and its place on the computer.
+// VI: Nút ⋯ của tab: những gì trang đưa ra (`menu`), dự án của nó, và chỗ của nó trên máy tính.
+function TabMenu({ route, title, menu }: { route: Route; title: string; menu: MenuItem[] }) {
    const { colors } = useColors();
    const hostId = viewOf(route);
-   const needs = useNeeds();
-   const open = useStore((state) => tabOf(route, state.homes[hostId])?.tab);
-   const tree = useStore((state) => tabOf(route, state.homes[hostId])?.tree.id);
-   const pinned = useStore((state) => state.pinned);
-   const kept = !!pinned && JSON.stringify(pinned) === JSON.stringify(route);
+   const spot = useSpot(route);
+   const view = useStore((state) => state.homes[hostId]);
    const [more, setMore] = useState(false);
+   const worktreeId = spot?.row.tree ?? ('worktreeId' in route ? route.worktreeId : undefined);
+   const hasFiles = !!worktreeId && worktreeId !== DESK;
+   const closing = spot && closingOf(hostId, spot.row);
+   const front = () =>
+      call(hostId, 'mobile.front', spot!.row.tree, spot!.row.tab!.id).then(
+         () => toast(t('It is in front on the computer.')),
+         (cause: Error) => toast(cause.message)
+      );
    const items: MenuItem[] = [
       ...menu,
-      ...(route.name === 'session' || route.name === 'terminal' || route.name === 'bot' || route.name === 'room'
-         ? [{ icon: 'Pin' as const, label: kept ? t('Remove from the corner') : t('Keep in the corner'), about: kept ? undefined : t('A small card shows how it goes while you look at something else'), onPress: () => pin(kept ? undefined : route) }]
-         : []),
-      ...(open && tree ? [{ icon: 'X' as const, label: t('Close tab'), ink: colors.error, onPress: () => closeTab({ hostId, tree, tab: open, title, busy: isBusy(open.status) }) }] : []),
+      ...(spot && view?.desks ? [{ icon: 'Monitor' as const, label: t('Bring to the front on the computer'), onPress: () => void front() }] : []),
+      ...(hasFiles && view?.changes && !worktreeId.startsWith('bot::') && route.name !== 'changes' ? [{ icon: 'GitBranch' as const, label: t('Changes and commits'), onPress: () => navigate({ name: 'changes', hostId, worktreeId, chatId: spot?.row.chatId }) }] : []),
+      ...(hasFiles ? [{ icon: 'Folder' as const, label: t('Project files'), onPress: () => navigate({ name: 'files', hostId, worktreeId }) }] : []),
+      { icon: 'Plus', label: t('Open new on this desk'), onPress: () => openNew(worktreeId) },
+      ...(closing ? [{ icon: 'X' as const, label: t('Close on the computer'), ink: colors.error, onPress: () => closeTab(closing) }] : []),
    ];
    return (
       <>
-         <IconButton
-            name="Bell"
-            label={needs.length ? t('Needs you, {0}', needs.length) : t('Needs you')}
-            count={needs.length}
-            onPress={() => (needs.length === 1 ? ask(needs[0].hostId, needs[0].need) : askAll())}
-         />
-         {!!items.length && <IconButton name="Ellipsis" label={t('More for {0}', title)} onPress={() => setMore(true)} />}
-         <IconButton name="Plus" label={t('Open new')} onPress={() => openNew()} />
+         <IconButton name="Ellipsis" label={t('More for {0}', title)} onPress={() => setMore(true)} />
          <Sheet title={title} open={more} close={() => setMore(false)}>
             {items.map(({ icon, label, about, ink, onPress }) => (
                <SheetRow
@@ -611,7 +677,11 @@ export const isBusy = (status: string) => ['running', 'working', 'waiting', 'sta
 export function Connection({ hostId }: { hostId: string }) {
    const { colors } = useColors();
    const status = useStore((state) => state.status[hostId]);
+   const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
+   const noNetwork = useStore((state) => state.noNetwork);
+   const known = useStore((state) => !!state.homes[hostId]);
    if (status === 'online') return null;
+   const isLost = status !== 'refused' && !noNetwork && !known;
    return (
       <Pressable
          android_ripple={{ color: colors.border }}
@@ -621,8 +691,15 @@ export function Connection({ hostId }: { hostId: string }) {
          style={{ marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 10, backgroundColor: colors.subtle, overflow: 'hidden' }}
       >
          <Text style={{ color: colors.text, fontSize: 14, lineHeight: 19 }}>
-            {status === 'refused' ? t('This computer revoked access. Pair it again.') : t('Computer offline. Reconnecting automatically. Tap to retry now.')}
+            {status === 'refused'
+               ? t('This computer revoked access. Pair it again.')
+               : noNetwork
+                 ? t('This phone has no network. Turn on Wi-Fi or mobile data, and it connects again by itself.')
+                 : isLost
+                   ? t('{0} is offline.', hostName(host)) + (host?.lastSeen ? ' ' + lastSeen(host.lastSeen) + '.' : '')
+                   : t('Computer offline. Reconnecting automatically. Tap to retry now.')}
          </Text>
+         {isLost && <Text style={{ marginTop: 6, color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('Check that it is awake, and that this phone is on the same network or both are on Tailscale. It connects again by itself. Tap to retry now.')}</Text>}
       </Pressable>
    );
 }
@@ -692,9 +769,12 @@ export function Button({
    );
 }
 
-export function Dot({ color, size = 8 }: { color: string; size?: number }) {
-   return <View style={{ width: size, height: size, borderRadius: size, backgroundColor: color }} />;
+// `live` breathes while something runs. VI: `live` thì chấm nhịp thở trong lúc có thứ đang chạy.
+export function Dot({ color, size = 8, live = false }: { color: string; size?: number; live?: boolean }) {
+   const beat = useBeat(1600, live);
+   return <Animated.View style={{ width: size, height: size, borderRadius: size, backgroundColor: color, opacity: beat.interpolate(BREATH) }} />;
 }
+const BREATH = { inputRange: [0, 0.5, 1], outputRange: [1, 0.35, 1] };
 
 export function Chip({
    children,
@@ -864,10 +944,10 @@ export function LineRow({
 // Grey rows where a list will be, until the computer answers. VI: Các dòng xám ở chỗ danh sách sẽ hiện, tới khi máy tính trả lời.
 export function Skeleton({ rows = 4 }: { rows?: number }) {
    const { colors } = useColors();
-   const beat = useBeat(1600, 'live');
+   const beat = useBeat(1600);
    const bar = (width: `${number}%`) => <View style={{ width, height: 13, borderRadius: 7, backgroundColor: colors.subtle }} />;
    return (
-      <Animated.View accessible accessibilityLabel={t('Loading')} style={{ opacity: beat.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.5, 1] }) }}>
+      <Animated.View accessible accessibilityLabel={t('Loading')} style={{ opacity: beat.interpolate(BREATH) }}>
          {Array.from({ length: rows }, (_, index) => (
             <View key={index} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, paddingHorizontal: 16 }}>
                <View style={{ width: 32, height: 32, borderRadius: 9, backgroundColor: colors.subtle }} />
@@ -882,6 +962,28 @@ export function Skeleton({ rows = 4 }: { rows?: number }) {
 }
 
 // A row of a sheet. `checked` marks the current one of a choice. VI: Một dòng của bảng. `checked` đánh dấu dòng đang chọn.
+// What is chosen now in a sheet; a tap goes to the choices. VI: Lựa chọn hiện tại trong một bảng; chạm để tới danh sách lựa chọn.
+export function PickRow({ label, value, onPress }: { label: string; value: string; onPress: () => void }) {
+   const { colors } = useColors();
+   return (
+      <Pressable
+         android_ripple={{ color: colors.border }}
+         accessibilityRole="button"
+         accessibilityLabel={`${label} ${value}`}
+         onPress={onPress}
+         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, paddingHorizontal: 6, borderRadius: 14, overflow: 'hidden' }}
+      >
+         <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{label}</Text>
+            <Text numberOfLines={1} ellipsizeMode="middle" style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>
+               {value}
+            </Text>
+         </View>
+         <Icon name="ChevronRight" size={18} color={colors.muted} />
+      </Pressable>
+   );
+}
+
 export function SheetRow({
    icon,
    label,
@@ -962,18 +1064,29 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
    );
 }
 
+const MOODS = {
+   idle: [w('Idle'), STATE.idle],
+   thinking: [w('Thinking'), STATE.thinking],
+   working: [w('Working'), STATE.working],
+   waiting: [w('Waiting for you'), STATE.needs],
+   done: [w('Done'), STATE.done],
+   failed: [w('Failed'), STATE.failed],
+} as const satisfies Record<Mood, readonly [string, string]>;
+export const moodWord = (mood: Mood) => t(MOODS[mood][0]);
+export const moodColor = (mood: Mood) => MOODS[mood][1];
+
 // The colour of an agent or worktree state. VI: Màu của trạng thái agent hay worktree.
 export function stateColor(status?: string) {
    if (status === 'waiting') return STATE.needs;
-   if (status === 'working' || status === 'starting' || status === 'running') return STATE.working;
+   if (status === 'working' || status === 'thinking' || status === 'starting') return STATE.working;
    if (status === 'failed') return STATE.failed;
-   if (status === 'ended') return STATE.idle;
-   return STATE.done;
+   return status === 'done' ? STATE.done : STATE.idle;
 }
 
 export { AGENT_NAMES } from './places';
 
 // "now", "5m", "2h", "3d". VI: "now", "5m", "2h", "3d".
+export const lastSeen = (at: number) => (Date.now() - at < 60_000 ? t('Last seen just now') : t('Last seen {0} ago', ago(at)));
 export function ago(at?: number) {
    if (!at) return '';
    const minutes = Math.floor((Date.now() - at) / 60_000);
@@ -981,6 +1094,18 @@ export function ago(at?: number) {
    if (minutes < 60) return t('{0}m', minutes);
    const hours = Math.floor(minutes / 60);
    return hours < 24 ? t('{0}h', hours) : t('{0}d', Math.floor(hours / 24));
+}
+
+// How long something has run, counting on by itself so the list around it is not drawn every second.
+// VI: Một việc đã chạy bao lâu, tự đếm tiếp để danh sách chứa nó không phải vẽ lại mỗi giây.
+export function Ran({ since }: { since: number }) {
+   const { colors } = useColors();
+   const [, tick] = useState(0);
+   useEffect(() => {
+      const timer = setInterval(() => tick(Date.now()), 1000);
+      return () => clearInterval(timer);
+   }, []);
+   return <Text style={{ fontSize: 13, lineHeight: 17, color: colors.muted, fontVariant: ['tabular-nums'] }}>{ranFor(Date.now() - since)}</Text>;
 }
 
 // "3h 22m", "5d 16h" until a time. VI: "3h 22m", "5d 16h" tới một thời điểm.

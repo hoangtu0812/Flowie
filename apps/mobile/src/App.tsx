@@ -1,57 +1,64 @@
-// Flowie AI on the phone, after Tern's phone shell: one window that fills the screen with a tab of one of the paired
-// computers, a drawer under it with everything else, pages that slide over a tab, Android's Back, the status bar following
-// the theme, notifications, and a look for a newer version.
-// VI: Flowie AI trên điện thoại, theo khung điện thoại của Tern: một cửa sổ chiếm cả màn hình với một tab của một trong các
-// VI: máy đã ghép, ngăn kéo bên dưới chứa mọi thứ khác, các trang trượt lên trên một tab, nút Back của Android, thanh trạng
-// VI: thái theo theme, thông báo, và việc tìm phiên bản mới hơn.
+// Flowie AI on the phone: the first screen of one of the paired computers, and what is opened from it over it. A page grows out of the
+// card it was opened from or slides in, a swipe goes to the tile beside, and Android's Back, a drag from the left edge or two fingers
+// drawn together go back. Around them the status bar following the theme, notifications, and a look for a newer version.
+// VI: Flowie AI trên điện thoại: màn đầu tiên của một trong các máy đã ghép, và những gì được mở từ đó nằm lên trên. Trang mở rộng ra từ
+// VI: thẻ của nó hoặc trượt vào, vuốt ngang để sang ô bên cạnh, còn nút Back của Android, kéo từ mép trái hoặc chụm hai ngón tay để quay
+// VI: về. Quanh đó là thanh trạng thái theo theme, thông báo, và việc tìm phiên bản mới hơn.
 import { StatusBar } from 'expo-status-bar';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, Linking, PanResponder, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, Linking, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BotPage } from './bot-page';
 import { Commit, Diff, Git } from './changes';
-import { CloseSheet, Drawer } from './drawer';
+import { useSpot } from './desks';
 import { FilesScreen } from './files';
+import { Home } from './home';
 import { drawnAnew, LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
 import { nameActions, startNotifications } from './notify';
 import { OpenSheet } from './open';
-import { glide, panelOpen, Toast, uncovered } from './overlay';
-import { Room } from './room';
-import { Bot, Pair, Session, Settings, Start, TerminalScreen } from './screens';
+import { takeCard, type Rect } from './motion';
+import { choosesWords, glide, panelOpen, Toast, uncovered } from './overlay';
+import { Pair, Session, Settings, TerminalScreen } from './screens';
+import { Read, Sessions } from './sessions';
 import { pairingFrom } from './link';
 import { ShareSheet } from './share';
-import { back, checkUpdate, closeDrawer, load, openDrawer, pairWith, share, useStore, useWide, type Route } from './store';
+import { back, checkUpdate, load, pairWith, share, turnTo, useStore, useWide, type Route } from './store';
+import { CloseSheet } from './tab-row';
 import { useColors } from './theme';
-import { Here } from './ui';
+import { FilePage, TilePage } from './tiles';
+import { Empty, Here } from './ui';
 import { Usage } from './usage';
-import { WatchCard } from './watch';
+import { Automations } from './automations';
 import { t } from './words';
 
 function pageOf(route: Route) {
    switch (route.name) {
       case 'pair':
          return <Pair code={route.code} />;
-      case 'start':
-         return <Start hostId={route.hostId} />;
+      case 'home':
+         return <FirstScreen hostId={route.hostId} />;
+      case 'sessions':
+         return <Sessions hostId={route.hostId} />;
+      case 'read':
+         return <Read hostId={route.hostId} session={route.session} />;
       case 'usage':
          return <Usage hostId={route.hostId} />;
+      case 'automations':
+         return <Automations hostId={route.hostId} />;
       case 'files':
          return <FilesScreen hostId={route.hostId} worktreeId={route.worktreeId} />;
       case 'session':
          return <Session hostId={route.hostId} worktreeId={route.worktreeId} tabId={route.tabId} />;
       case 'terminal':
          return <TerminalScreen hostId={route.hostId} ptyId={route.ptyId} />;
-      case 'bot':
-         return <Bot hostId={route.hostId} botId={route.botId} />;
-      case 'botPage':
-         return <BotPage hostId={route.hostId} botId={route.botId} />;
+      case 'file':
+         return <FilePage hostId={route.hostId} worktreeId={route.worktreeId} path={route.path} />;
+      case 'tile':
+         return <TilePage hostId={route.hostId} worktreeId={route.worktreeId} tabId={route.tabId} />;
       case 'changes':
          return <Git hostId={route.hostId} worktreeId={route.worktreeId} chatId={route.chatId} />;
       case 'commit':
          return <Commit hostId={route.hostId} worktreeId={route.worktreeId} hash={route.hash} />;
-      case 'room':
-         return <Room hostId={route.hostId} roomId={route.roomId} talkId={route.talkId} />;
       case 'diff': {
          const { name: _, ...file } = route;
          return <Diff {...file} />;
@@ -60,8 +67,19 @@ function pageOf(route: Route) {
          return <Settings />;
    }
 }
-// Drawn again only for another route: the drawer and the pages over it change nothing in it.
-// VI: Chỉ vẽ lại khi là route khác: ngăn kéo và các trang nằm trên không làm nó thay đổi gì.
+// On a wide screen the first screen stands beside the window, whose place it leaves to a word on what to do.
+// VI: Trên màn hình rộng, màn đầu tiên đứng cạnh cửa sổ, và chỗ của nó trong cửa sổ chỉ còn một lời gợi ý.
+function FirstScreen({ hostId }: { hostId: string }) {
+   const live = useStore((state) => state.stack.length === 1);
+   if (!useWide()) return <Home hostId={hostId} live={live} />;
+   return (
+      <View style={{ flex: 1, justifyContent: 'center' }}>
+         <Empty title={t('Choose something on the left')} />
+      </View>
+   );
+}
+// Drawn again only for another route: the pages over it change nothing in it.
+// VI: Chỉ vẽ lại khi là route khác: các trang nằm trên không làm nó thay đổi gì.
 const Shown = memo(function Shown({ route, below }: { route: Route; below?: Route }) {
    const here = useMemo(() => ({ route, below }), [route, below]);
    return <Here.Provider value={here}>{pageOf(route)}</Here.Provider>;
@@ -77,71 +95,158 @@ function keyOf(route: Route) {
    return keys.get(route)!;
 }
 
-// Screens below the top stay as they are, so going back finds the list where it was; a screen that is left stays until
-// it has slid away. A drag from the left edge goes back too. The finger's start is read from where it is now, as React Native
-// gives it only to a gesture already taken.
-// VI: Các màn bên dưới giữ nguyên, để khi quay lại danh sách vẫn ở chỗ cũ; màn vừa rời đi còn lại tới khi trượt hết. Kéo
-// VI: từ cạnh trái cũng quay lại. Điểm đặt ngón tay được tính từ vị trí hiện tại, vì React Native chỉ cho biết nó khi cử chỉ
-// VI: đã được nhận.
-// The first 30 dp or so are Android's own when it goes back by a swipe, so the edge reaches past them.
-// VI: Khoảng 30 dp đầu là của Android khi nó quay lại bằng cách vuốt, nên vùng mép phải rộng hơn thế.
-// `left` is where they begin on the screen: beside the drawer when it stays open. VI: `left` là chỗ chúng bắt đầu trên màn hình: bên cạnh ngăn kéo khi ngăn kéo luôn mở.
+// Screens below the top stay as they are, so going back finds the list where it was; a screen that is left stays until it is out of sight.
+// `at` is how far each screen is from its place, 0 there and 1 gone: over the right edge, or into the card it came from. `side` is how far a
+// tile is moved sideways, in widths of the screen: a swipe moves it under the finger and the tile beside follows.
+// The finger's start is read from where it is now, as React Native gives it only to a gesture already taken. The first 30 dp or so from the
+// edge are Android's own when it goes back by a swipe, so the edge reaches past them.
+// VI: Các màn bên dưới giữ nguyên, để khi quay lại danh sách vẫn ở chỗ cũ; màn vừa rời đi còn lại tới khi khuất hẳn. `at` là khoảng cách của mỗi
+// VI: màn tới chỗ của nó, 0 là đúng chỗ và 1 là đã đi: qua mép phải, hoặc vào thẻ mà nó mở ra. `side` là độ lệch ngang của một ô, tính theo bề
+// VI: rộng màn hình: vuốt thì ô đi theo ngón tay và ô bên cạnh nối theo.
+// VI: Điểm đặt ngón tay được tính từ vị trí hiện tại, vì React Native chỉ cho biết nó khi cử chỉ đã được nhận. Khoảng 30 dp đầu từ mép là của
+// VI: Android khi nó quay lại bằng cách vuốt, nên vùng mép phải rộng hơn thế.
 const EDGE = 72;
+const PINCH = 0.75;
+type Moves = { at: Animated.Value; side: Animated.Value; card?: Rect };
 function Screens({ left }: { left: number }) {
+   const { colors } = useColors();
    const stack = useStore((state) => state.stack);
-   const width = useWindowDimensions().width - left;
+   const turn = useStore((state) => state.turn);
+   const window = useWindowDimensions();
+   const width = window.width - left;
+   const [height, setHeight] = useState(window.height);
+   const top = stack[stack.length - 1];
+   const spot = useSpot(top);
    const [before, setBefore] = useState(stack);
-   const [leaving, setLeaving] = useState<Route>();
-   // How far each screen is to the right: 0 in place, 1 off the screen. VI: Mỗi màn lệch sang phải bao nhiêu: 0 đúng chỗ, 1 ngoài màn hình.
-   const [places] = useState(() => new Map<string, Animated.Value>());
+   const [leaving, setLeaving] = useState<{ route: Route; turn?: 1 | -1 }>();
+   const [swiping, setSwiping] = useState(false);
+   const [moves] = useState(() => new Map<string, Moves>());
+   // How far the finger has moved the tile that leaves. VI: Ngón tay đã kéo ô sắp rời đi được bao xa.
+   const dragged = useRef(0);
+   const movesOf = (route: Route) => {
+      const key = keyOf(route);
+      if (!moves.has(key)) moves.set(key, { at: new Animated.Value(0), side: new Animated.Value(0) });
+      return moves.get(key)!;
+   };
    if (before !== stack) {
       setBefore(stack);
       const last = before[before.length - 1];
-      const gone = !stack.some((route) => keyOf(route) === keyOf(last));
-      setLeaving(gone && stack.length < before.length ? last : undefined);
-      const top = stack[stack.length - 1];
-      if (stack.length > before.length && !places.has(keyOf(top))) places.set(keyOf(top), new Animated.Value(1));
+      const gone = !stack.includes(last);
+      const isTurn = !!turn && gone && stack.length === before.length;
+      setLeaving(gone && (isTurn || stack.length < before.length) ? { route: last, turn: isTurn ? turn : undefined } : undefined);
+      const card = takeCard();
+      if (!before.includes(top)) {
+         if (isTurn) moves.set(keyOf(top), { at: new Animated.Value(0), side: new Animated.Value(turn + dragged.current) });
+         else if (stack.length > before.length) moves.set(keyOf(top), { at: new Animated.Value(1), side: new Animated.Value(0), card });
+      }
+      dragged.current = 0;
    }
-   const placeOf = (route: Route) => {
-      const key = keyOf(route);
-      if (!places.has(key)) places.set(key, new Animated.Value(0));
-      return places.get(key)!;
-   };
    useEffect(() => {
       Keyboard.dismiss();
-      glide(placeOf(stack[stack.length - 1]), 0);
-      if (leaving) glide(placeOf(leaving), 1, () => setLeaving((now) => (now === leaving ? undefined : now)));
-      const kept = new Set([...stack, ...(leaving ? [leaving] : [])].map(keyOf));
-      for (const key of places.keys()) if (!kept.has(key)) places.delete(key);
+      setSwiping(false);
+      glide(movesOf(top).at, 0);
+      glide(movesOf(top).side, 0);
+      if (leaving) glide(leaving.turn ? movesOf(leaving.route).side : movesOf(leaving.route).at, leaving.turn ? -leaving.turn : 1, () => setLeaving((now) => (now === leaving ? undefined : now)));
+      const kept = new Set([...stack, ...(leaving ? [leaving.route] : [])].map(keyOf));
+      for (const key of moves.keys()) if (!kept.has(key)) moves.delete(key);
    }, [stack, leaving]);
-   const now = useRef({ stack, width, left });
-   now.current = { stack, width, left };
+   // The cards are elsewhere once the screen was turned. VI: Xoay màn hình xong thì các thẻ đã ở chỗ khác.
+   useEffect(() => moves.forEach((one) => (one.card = undefined)), [width]);
+   const now = useRef({ stack, width, left, spot });
+   now.current = { stack, width, left, spot };
    const [pan] = useState(() => {
-      const top = () => placeOf(now.current.stack[now.current.stack.length - 1]);
+      let mode: 'edge' | 'swipe' | undefined;
+      let apart = 0;
+      const topMoves = () => movesOf(now.current.stack[now.current.stack.length - 1]);
+      const beside = (dx: number) => {
+         const { among = [], row } = now.current.spot ?? {};
+         return row && among[among.indexOf(row) + (dx < 0 ? 1 : -1)];
+      };
+      const settle = () => {
+         glide(topMoves().at, 0);
+         glide(topMoves().side, 0, () => setSwiping(false));
+      };
       return PanResponder.create({
-         onMoveShouldSetPanResponderCapture: (_, { moveX, dx, dy }) => !panelOpen() && now.current.stack.length > 1 && moveX - dx - now.current.left < EDGE && dx > 12 && dx > 2 * Math.abs(dy),
-         onPanResponderMove: (_, { dx }) => top().setValue(Math.max(0, dx / now.current.width)),
-         onPanResponderRelease: (_, { dx, vx }) => {
-            if (dx > now.current.width / 3 || vx > 0.6) back();
-            else glide(top(), 0);
+         onStartShouldSetPanResponderCapture: () => {
+            apart = 0;
+            return false;
          },
-         onPanResponderTerminate: () => glide(top(), 0),
+         onMoveShouldSetPanResponderCapture: ({ nativeEvent: { touches } }, { moveX, dx, dy }) => {
+            if (panelOpen() || now.current.stack.length < 2) return false;
+            if (touches.length === 2) {
+               const gap = Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
+               // In a terminal two fingers set the size of the letters. VI: Trong terminal, hai ngón tay chỉnh cỡ chữ.
+               if (!now.current.spot || now.current.stack.at(-1)!.name === 'terminal') return false;
+               if (!apart) apart = gap;
+               if (gap > apart * PINCH) return false;
+               mode = undefined;
+               back();
+               return true;
+            }
+            mode = 'edge';
+            return moveX - dx - now.current.left < EDGE && dx > 12 && dx > 2 * Math.abs(dy);
+         },
+         onMoveShouldSetPanResponder: ({ nativeEvent: { touches } }, { dx, dy }) => {
+            if (panelOpen() || choosesWords() || touches.length !== 1 || (now.current.spot?.among.length ?? 0) < 2) return false;
+            mode = 'swipe';
+            return Math.abs(dx) > 18 && Math.abs(dx) > 2 * Math.abs(dy);
+         },
+         onPanResponderGrant: () => mode === 'swipe' && setSwiping(true),
+         onPanResponderTerminationRequest: () => false,
+         onPanResponderMove: (_, { dx }) => {
+            const part = dx / now.current.width;
+            if (mode === 'edge') topMoves().at.setValue(Math.max(0, part));
+            if (mode === 'swipe') topMoves().side.setValue((dragged.current = beside(dx) ? part : part / 5));
+         },
+         onPanResponderRelease: (_, { dx, vx }) => {
+            const next = mode === 'swipe' ? beside(dx) : undefined;
+            const far = Math.abs(dx) > now.current.width / 3 || (Math.abs(vx) > 0.4 && vx * dx > 0);
+            if (mode === 'edge' && (dx > now.current.width / 3 || vx > 0.6)) back();
+            else if (next && far) turnTo(next.route, dx < 0 ? 1 : -1);
+            else {
+               dragged.current = 0;
+               settle();
+            }
+         },
+         onPanResponderTerminate: () => {
+            dragged.current = 0;
+            settle();
+         },
       });
    });
-   const layers = leaving ? [...stack, leaving] : stack;
+   const layers = leaving ? [...stack, leaving.route] : stack;
+   const between = (value: Animated.Value, away: number) => value.interpolate({ inputRange: [0, 1], outputRange: [0, away] });
    return (
-      <View style={{ flex: 1 }} {...pan.panHandlers}>
+      <View style={{ flex: 1, backgroundColor: colors.page }} onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)} {...pan.panHandlers}>
          {layers.map((route, index) => {
+            const { at, side, card } = movesOf(route);
             const over = layers[index + 1];
-            const right = placeOf(route).interpolate({ inputRange: [0, 1], outputRange: [0, width] });
-            const pushed = over && placeOf(over).interpolate({ inputRange: [0, 1], outputRange: [-0.24 * width, 0] });
-            const covered = route !== stack[stack.length - 1];
+            const isTop = route === top;
+            const turns = !!leaving?.turn && (isTop || route === leaving.route);
+            const push = over && !turns && !movesOf(over).card ? movesOf(over).at.interpolate({ inputRange: [0, 1], outputRange: [-0.24 * width, 0] }) : 0;
             return (
                <Animated.View
                   key={keyOf(route)}
-                  pointerEvents={covered ? 'none' : 'auto'}
-                  importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
-                  style={[StyleSheet.absoluteFill, { transform: [{ translateX: pushed ? Animated.add(right, pushed) : right }] }]}
+                  pointerEvents={isTop ? 'auto' : 'none'}
+                  importantForAccessibility={isTop ? 'auto' : 'no-hide-descendants'}
+                  style={[
+                     StyleSheet.absoluteFill,
+                     // Nothing from below shows between two tiles. VI: Không để màn bên dưới lộ ra giữa hai ô.
+                     { opacity: !isTop && !turns && (swiping || leaving?.turn) ? 0 : card ? at.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1, 0.9, 0] }) : 1 },
+                     {
+                        transform: [
+                           { translateX: Animated.add(between(side, width), push) },
+                           { translateX: between(at, card ? card.x + card.width / 2 - left - width / 2 : width) },
+                           ...(card
+                              ? [
+                                   { translateY: between(at, card.y + card.height / 2 - height / 2) },
+                                   { scaleX: at.interpolate({ inputRange: [0, 1], outputRange: [1, card.width / width] }) },
+                                   { scaleY: at.interpolate({ inputRange: [0, 1], outputRange: [1, card.height / height] }) },
+                                ]
+                              : []),
+                        ],
+                     },
+                  ]}
                >
                   <Shown route={route} below={layers[index - 1]} />
                </Animated.View>
@@ -151,98 +256,32 @@ function Screens({ left }: { left: number }) {
    );
 }
 
-// The window over the drawer. Opening the drawer slides it aside, a little smaller and round; a drag from the left edge moves
-// it under the finger, and a tap or a drag on what is left of it closes the drawer. The drawer trails in behind it.
-// VI: Cửa sổ nằm trên ngăn kéo. Mở ngăn kéo thì cửa sổ trượt sang bên, nhỏ lại một chút và bo tròn; kéo từ mép trái thì nó đi
-// VI: theo ngón tay, còn chạm hoặc kéo phần còn thấy thì đóng ngăn kéo. Ngăn kéo trượt theo phía sau.
-// On a wide screen the drawer stays beside the window. Both layouts are the same views with other styles, so turning the device
-// keeps every screen as it is, with what is being typed in it.
-// VI: Trên màn hình rộng, ngăn kéo luôn nằm cạnh cửa sổ. Hai bố cục là cùng các view với style khác nhau, nên xoay máy vẫn giữ
-// VI: nguyên mọi màn cùng chữ đang gõ trong đó.
-const SLIDE_MS = 420;
-const BESIDE = 320;
+// On a wide screen the first screen stays beside the window. The window is the same view either way, so turning the device keeps every
+// page as it is, with what is being typed in it.
+// VI: Trên màn hình rộng, màn đầu tiên luôn nằm cạnh cửa sổ. Dù thế nào cửa sổ vẫn là cùng một view, nên xoay máy vẫn giữ nguyên mọi trang cùng
+// VI: chữ đang gõ trong đó.
+const BESIDE = 380;
 function Shell() {
    const { colors } = useColors();
-   const { width } = useWindowDimensions();
    const insets = useSafeAreaInsets();
-   const paired = useStore((state) => state.stack[0].name !== 'pair');
-   const wide = useWide() && paired;
-   const drawer = useStore((state) => !!state.drawer);
-   const open = drawer && !wide;
-   const root = useStore((state) => state.stack.length === 1) && paired && !wide;
-   const panel = wide ? BESIDE + insets.left : Math.min(Math.round(width * 0.81), 380);
-   const left = wide ? panel : 0;
-   useEffect(() => {
-      if (wide && drawer) closeDrawer();
-   }, [wide, drawer]);
-   // 0 closed, 1 open. VI: 0 là đóng, 1 là mở.
-   const [at] = useState(() => new Animated.Value(open ? 1 : 0));
-   const now = useRef({ open, root, panel });
-   now.current = { open, root, panel };
-   // The speed the finger let go with, in panels a second. VI: Tốc độ lúc ngón tay thả ra, tính bằng số bề rộng ngăn kéo mỗi giây.
-   const thrown = useRef<number>(undefined);
-   useEffect(() => {
-      if (open) Keyboard.dismiss();
-      glide(at, open ? 1 : 0, undefined, SLIDE_MS, thrown.current);
-      thrown.current = undefined;
-   }, [open]);
-   const [pan] = useState(() => {
-      const settle = (next: boolean, speed = 0) => {
-         if (next === now.current.open) return glide(at, next ? 1 : 0, undefined, SLIDE_MS, speed);
-         thrown.current = speed;
-         if (next) openDrawer();
-         else closeDrawer();
-      };
-      return PanResponder.create({
-         onMoveShouldSetPanResponderCapture: (_, { moveX, dx, dy }) =>
-            !panelOpen() && Math.abs(dx) > 10 && Math.abs(dx) > 2 * Math.abs(dy) && (now.current.open ? dx < 0 : now.current.root && dx > 0 && moveX - dx < EDGE),
-         onPanResponderTerminationRequest: () => false,
-         onPanResponderMove: (_, { dx }) => at.setValue(Math.max(0, Math.min(1, (now.current.open ? 1 : 0) + dx / now.current.panel))),
-         onPanResponderRelease: (_, { dx, vx }) => settle(Math.abs(vx) > 0.35 ? vx > 0 : (now.current.open ? 1 : 0) + dx / now.current.panel > 0.5, (vx * 1000) / now.current.panel),
-         onPanResponderTerminate: () => settle(now.current.open),
-      });
-   });
-   const between = (from: number, to: number) => at.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
-   // Always from `at`: a plain 0 in its place, once turned to a wide screen, never reached the native side, which kept the list off to the left.
-   // VI: Luôn lấy từ `at`: nếu thay bằng số 0 thường khi xoay sang màn hình rộng thì phía native không nhận được và danh sách vẫn lệch sang trái.
-   const trail = between(wide ? 0 : -0.3 * panel, 0);
+   const [root] = useStore((state) => state.stack);
+   const wide = useWide() && root.name === 'home';
+   const left = wide ? BESIDE + insets.left : 0;
    return (
-      <>
-         <Animated.View
-            pointerEvents={open || wide ? 'auto' : 'none'}
-            importantForAccessibility={open || wide ? 'auto' : 'no-hide-descendants'}
-            style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: panel, transform: [{ translateX: trail }] }}
-         >
-            <Drawer />
-         </Animated.View>
-         <Animated.View
-            {...pan.panHandlers}
-            style={{
-               flex: 1,
-               marginLeft: left,
-               borderLeftWidth: wide ? 1 : 0,
-               borderColor: colors.border,
-               overflow: 'hidden',
-               backgroundColor: colors.page,
-               borderRadius: between(0, 36),
-               elevation: 16,
-               transformOrigin: 'left center',
-               transform: [{ translateX: between(0, panel) }, { scale: between(1, 0.9) }],
-            }}
-         >
-            <View style={{ flex: 1 }} importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}>
-               <SafeAreaInsetsContext.Provider value={wide ? { ...insets, left: 0 } : insets}>
-                  <Screens left={left} />
+      <View style={{ flex: 1, flexDirection: 'row' }}>
+         {wide && (
+            <View style={{ width: left }}>
+               <SafeAreaInsetsContext.Provider value={{ ...insets, right: 0 }}>
+                  <Home key={root.hostId} hostId={root.hostId} live />
                </SafeAreaInsetsContext.Provider>
             </View>
-            {/* Its shadow does not show in dark. VI: Bóng của nó không thấy được ở nền tối. */}
-            <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderWidth: 1, borderColor: colors.border, borderRadius: 36, opacity: at }]} />
-            <Animated.View pointerEvents={open ? 'auto' : 'none'} style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: between(0, 0.12) }]}>
-               <Pressable accessible={open} accessibilityRole="button" accessibilityLabel={t('Close the menu')} onPress={closeDrawer} style={{ flex: 1 }} />
-            </Animated.View>
-         </Animated.View>
-         <WatchCard left={left} hidden={open} />
-      </>
+         )}
+         <View key="window" style={{ flex: 1, overflow: 'hidden', borderLeftWidth: wide ? 1 : 0, borderColor: colors.border }}>
+            <SafeAreaInsetsContext.Provider value={wide ? { ...insets, left: 0 } : insets}>
+               <Screens left={left} />
+            </SafeAreaInsetsContext.Provider>
+         </View>
+      </View>
    );
 }
 

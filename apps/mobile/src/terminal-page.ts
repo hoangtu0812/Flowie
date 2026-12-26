@@ -379,7 +379,7 @@ on('touchmove', (event) => {
   // The finger is on the handle, one row off the text it moves. VI: Ngón tay ở trên tay cầm, lệch một hàng so với chữ.
   if (dragged) { select(dragged, spot(touch.clientX, touch.clientY + lifted * cell().height)); return keep(event); }
   if (held) return keep(event);
-  // Up or down it scrolls; sideways is left to the app, whose drawer opens from the edge. VI: Lên xuống thì cuộn; sang ngang để cho app, ngăn kéo của app mở từ mép.
+  // Up or down it scrolls; sideways is left to the app, which goes to the tile beside. VI: Lên xuống thì cuộn; sang ngang để cho app, app sẽ sang ô bên cạnh.
   if (start && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10) {
     clearTimeout(timer);
     if (Math.abs(touch.clientY - start.y) > Math.abs(touch.clientX - start.x)) { scrolling = { y: start.y, at: event.timeStamp, speed: 0 }; rest = 0; }

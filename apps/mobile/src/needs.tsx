@@ -2,30 +2,40 @@
 // VI: Những gì cần người dùng: một dòng trong danh sách, và một bảng để trả lời ngay từ mọi màn mà không rời danh sách.
 import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { BotPicture } from './bot-picture';
-import { askTitle, drawerSections, groupOf, isCut, isWhole, lastWords, needLine } from './places';
+import { askTitle, desksOf, groupOf, isCut, isWhole, needLine, oldChats, rowsOf, runningOf } from './places';
 import { CLOSED, needKey, type NeedItem } from './protocol';
-import { ask, call, endAsking, hostName, hostOf, navigate, openPlace, refresh, show, stopAsking, toast, useNeeds, useStore } from './store';
-import { TabLine } from './tab-line';
+import { ask, call, endAsking, hostName, hostOf, openPlace, refresh, show, stopAsking, toast, useAway, useNeeds, useStore } from './store';
+import { ListRow, TabRow } from './tab-row';
 import { Text, TextInput } from './text';
 import { MONO, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Button, Heading, Icon, IconButton, LineRow, Sheet, useCalm } from './ui';
+import { AGENT_NAMES, AgentIcon, ago, Button, Heading, Icon, IconButton, Sheet, useCalm } from './ui';
 import { t } from './words';
 
 // `place` names the computer when a list holds several. VI: `place` ghi tên máy khi danh sách có nhiều máy.
 export function NeedRow({ hostId, need, place }: { hostId: string; need: NeedItem; place?: string }) {
    const view = useStore((state) => state.homes[hostId]);
    const { title, text } = needLine(need, view);
-   const bot = need.kind === 'terminal' ? undefined : view?.bots.find(({ id, folder }) => (need.kind === 'bot' ? id === need.botId : 'bot::' + folder === need.worktreeId));
+   const { colors } = useColors();
    return (
-      <LineRow
-         lead={bot ? <BotPicture bot={bot} size={32} /> : <AgentIcon agent={need.kind === 'bot' ? undefined : need.agent} size={22} />}
+      <ListRow
+         icon={need.kind === 'bot' ? <Icon name="MessageSquare" size={22} color={colors.text} /> : <AgentIcon agent={need.agent} size={22} />}
          title={title}
-         text={place ? `${place} · ${text}` : text}
-         age={ago(need.at)}
+         about={place ? `${place} · ${text}` : text}
+         right={<Text style={{ fontSize: 13, color: colors.muted }}>{ago(need.at)}</Text>}
          onPress={() => ask(hostId, need)}
       />
    );
+}
+
+// What waited on a computer that is away now, in grey: it cannot be answered from here until that computer is back.
+// VI: Những gì đang chờ trên máy nay mất kết nối, màu xám: chưa trả lời được từ đây cho tới khi máy đó trở lại.
+export function AwayNeeds() {
+   const { colors } = useColors();
+   return useAway().map(({ id, name, count }) => (
+      <Text key={id} style={{ paddingHorizontal: 16, paddingVertical: 8, color: colors.muted, fontSize: 14, lineHeight: 20 }}>
+         {count === 1 ? t('1 was waiting on {0}, now offline', name) : t('{0} were waiting on {1}, now offline', count, name)}
+      </Text>
+   ));
 }
 
 // The bell's sheet: one request to answer, or all of them with what is being worked on below. A request answered anywhere
@@ -67,24 +77,25 @@ function Everything() {
    const working = online.flatMap((host) => {
       const view = homes[host.id];
       if (!view) return [];
-      const rows = drawerSections(host.id, view, lastWords()).flatMap((section) => section.rows);
-      return rows.filter(({ state }) => groupOf(state) === 'working').map((row) => ({ hostId: host.id, row, place: host.id === shown ? undefined : hostName(host) }));
+      return [...rowsOf(desksOf(host.id, view)), ...runningOf(host.id, view), ...oldChats(host.id, view)].filter(({ state }) => groupOf(state) === 'working').map((row) => ({ hostId: host.id, row, place: host.id === shown ? undefined : hostName(host) }));
    });
    return (
       <>
-         {needs.map(({ hostId, need, place }) => (
-            <NeedRow key={`${hostId}:${needKey(need)}`} hostId={hostId} need={need} place={place} />
-         ))}
+         <View style={{ paddingHorizontal: 8 }}>
+            {needs.map(({ hostId, need, place }) => (
+               <NeedRow key={`${hostId}:${needKey(need)}`} hostId={hostId} need={need} place={place} />
+            ))}
+         </View>
          {!needs.length && <Text style={{ paddingHorizontal: 16, paddingBottom: 8, textAlign: 'center', color: colors.muted, fontSize: 15, lineHeight: 20 }}>{t('Nothing needs you')}</Text>}
+         <AwayNeeds />
          {!!working.length && <Heading list title={t('Working')} count={working.length} />}
          <View style={{ paddingHorizontal: 8 }}>
             {working.map(({ hostId, row, place }) => (
-               <TabLine
+               <TabRow
                   key={`${hostId}:${row.key}`}
                   hostId={hostId}
-                  row={{ ...row, under: false }}
+                  row={row}
                   place={place}
-                  live
                   onPress={() => {
                      endAsking();
                      show(row.route);
@@ -99,6 +110,7 @@ function Everything() {
 function Answer({ hostId, computer, need }: { hostId: string; computer: string; need: NeedItem }) {
    const { colors } = useColors();
    const calm = useCalm();
+   const bots = useStore((state) => state.homes[hostId]?.bots);
    const [busy, setBusy] = useState(false);
    const [text, setText] = useState('');
    // An answer that was not sent stays here with why, to be sent again. VI: Câu trả lời chưa gửi được thì còn ở đây kèm lý do, để gửi lại.
@@ -128,6 +140,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
       endAsking();
       go();
    };
+   const homeOf = (id: string) => 'bot::' + bots?.find((bot) => bot.id === id)?.folder;
    const heading = { color: colors.text, fontSize: 17, lineHeight: 22, fontWeight: '600' } as const;
    const about = (words: string) => <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>{words}</Text>;
    const code = (words: string) =>
@@ -192,7 +205,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
             {about(`#${need.number} ${need.title} · ${computer}`)}
             <Questions number={need.number} asks={need.asks} busy={busy} send={(picks) => act(t('Sent'), 'bots.answerQuestions', need.botId, need.number, picks, need.version)} />
             {failed}
-            <Button variant="ghost" label={t('Open bot')} onPress={() => leave(() => navigate({ name: 'botPage', hostId, botId: need.botId }))} />
+            <Button variant="ghost" label={t('Open chat')} onPress={() => leave(() => openPlace(hostId, homeOf(need.botId), need.chatId))} />
          </View>
       );
    }
@@ -220,7 +233,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
             <IconButton name="ArrowUp" label={t('Send answer')} round primary={!!text.trim()} disabled={busy || !text.trim()} onPress={() => reply(text.trim())} />
          </View>
          {failed}
-         <Button variant="ghost" label={t('Open bot')} onPress={() => leave(() => navigate({ name: 'botPage', hostId, botId: need.botId }))} />
+         <Button variant="ghost" label={t('Open chat')} onPress={() => leave(() => openPlace(hostId, homeOf(need.botId), need.chatId))} />
       </View>
    );
 }

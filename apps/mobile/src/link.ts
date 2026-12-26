@@ -6,6 +6,7 @@
 // VI: mạng trừ khi máy tính từ chối hoặc thu hồi điện thoại này.
 import {
    Channel,
+   CLOSED,
    decodeOffer,
    deriveKeys,
    fromBase64,
@@ -14,7 +15,7 @@ import {
    randomBytes,
    toBase64,
 } from './protocol.ts';
-import { t } from './words.ts';
+import { language, t } from './words.ts';
 
 export type Pairing = {
    id: string;
@@ -52,6 +53,10 @@ const FORGET_MS = 10 * 60_000;
 
 // The connection dropped before a call was answered: the computer may have done it. VI: Kết nối rớt trước khi lệnh có câu trả lời: máy tính có thể đã làm nó.
 export class LostAnswer extends Error {}
+
+// Why the computer did not do something, in the app's language; the words the app acts on (CLOSED) stay as they are.
+// VI: Vì sao máy tính không làm một việc, theo ngôn ngữ của app; câu mà app dựa vào để xử lý (CLOSED) thì giữ nguyên.
+const said = ({ vi, message = 'Refused.' }: { vi?: string; message?: string } = {}) => (vi && language() === 'vi' && message !== CLOSED ? vi : message);
 
 export type LinkStatus = 'connecting' | 'online' | 'offline' | 'refused';
 export type Outcome = 'welcome' | 'refused' | 'unreachable';
@@ -175,7 +180,7 @@ export class Link {
                   const wait = this.waiting.get(message.id)!;
                   this.waiting.delete(message.id);
                   if (message.type === 'result') wait.done(message.value);
-                  else wait.fail(new Error(String((message.error as { message?: string })?.message ?? 'Refused.')));
+                  else wait.fail(new Error(said(message.error as { vi?: string; message?: string } | undefined)));
                }
             } catch {
                // A frame that does not open ends the connection. VI: Khung không mở được thì cắt kết nối.

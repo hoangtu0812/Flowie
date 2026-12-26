@@ -13,6 +13,19 @@ export type Block =
    | { kind: 'code'; text: string; diagram?: boolean }
    | { kind: 'quote'; text: string };
 
+// The words of a line by how they are drawn. Bold, italic and link words may hold code, so what draws them reads their own words again.
+// VI: Chữ của một dòng theo cách vẽ. Chữ đậm, nghiêng và liên kết có thể chứa mã, nên nơi vẽ sẽ đọc tiếp chữ bên trong chúng.
+export type Span = { kind: 'text' | 'code' | 'bold' | 'italic' | 'link'; text: string; to?: string };
+export const spansOf = (line: string): Span[] =>
+   line.split(/(`[^`]+`|\*\*(?:`[^`]*`|[^*`])+\*\*|\*[^*\s][^*]*\*|\[[^\]]+\]\([^)]+\))/).flatMap((text, at): Span[] => {
+      if (at % 2 === 0) return text ? [{ kind: 'text', text }] : [];
+      if (text.startsWith('`')) return [{ kind: 'code', text: text.slice(1, -1) }];
+      if (text.startsWith('**')) return [{ kind: 'bold', text: text.slice(2, -2) }];
+      if (text.startsWith('*')) return [{ kind: 'italic', text: text.slice(1, -1) }];
+      const [, words, to] = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(text)!;
+      return [{ kind: 'link', text: words, to }];
+   });
+
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 
 export function blocksOf(source: string): Block[] {
