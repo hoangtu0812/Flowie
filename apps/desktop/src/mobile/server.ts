@@ -77,6 +77,7 @@ const ALLOWED = new Set([
    'mobile.watch',
    'mobile.usage',
    'mobile.files',
+   'mobile.folder',
    'mobile.readFile',
    'mobile.changes',
    'mobile.diff',
@@ -113,15 +114,20 @@ const ALLOWED = new Set([
 ]);
 
 // How a call's argument is written to the audit log: text cut to 200 letters, and inside an object a prompt (an
-// automation's) only by its length, so the log never holds what a schedule will ask.
+// automation's) only by its length and the answers to an agent's questions only by their number, so the log never holds what a
+// schedule will ask or a secret an agent asked for.
 // VI: Cách đối số của lời gọi được ghi vào nhật ký audit: chữ cắt còn 200 ký tự, và trong object thì prompt (của
-// VI: automation) chỉ ghi độ dài, để nhật ký không bao giờ chứa nội dung lịch sẽ yêu cầu.
+// VI: automation) chỉ ghi độ dài và câu trả lời cho câu hỏi của agent chỉ ghi số lượng, để nhật ký không bao giờ chứa nội dung lịch
+// VI: sẽ yêu cầu hay thông tin bí mật mà agent hỏi.
 export function audited(arg: unknown): unknown {
    if (typeof arg === 'string') return arg.slice(0, 200);
    if (Array.isArray(arg)) return arg.map(audited);
    if (!arg || typeof arg !== 'object') return arg;
    return Object.fromEntries(
-      Object.entries(arg).map(([key, value]) => [key, key === 'prompt' ? `${String(value ?? '').length} chars` : audited(value)])
+      Object.entries(arg).map(([key, value]) => [
+         key,
+         key === 'prompt' ? `${String(value ?? '').length} chars` : key === 'answers' ? `${Object.keys(value ?? {}).length} answers` : audited(value),
+      ])
    );
 }
 
@@ -159,6 +165,8 @@ export class MobileServer {
    private paused?: Problem;
    // The keychain has not answered yet. VI: Kho khoá chưa trả lời.
    asking = false;
+   // The newest calls that must not be done twice, by phone and id (`doOnce`). VI: Các lệnh gần nhất không được làm hai lần, theo điện thoại và id (`doOnce`).
+   private readonly done = new Map<string, Promise<unknown>>();
 
    constructor(
       private readonly home: string,
@@ -496,8 +504,23 @@ export class MobileServer {
       socket.send(channel.seal({ t: 'welcome', device: device.id, desktop: hostname() }));
    }
 
+   // A phone whose connection died before the answer came sends the same message again with the same id, and gets the answer of
+   // the first time. One that failed was not done, so it runs again.
+   // VI: Điện thoại bị rớt mạng trước khi nhận câu trả lời sẽ gửi lại đúng tin đó với cùng id, và nhận câu trả lời của lần đầu.
+   // VI: Lần bị lỗi thì chưa làm gì, nên được chạy lại.
+   private doOnce(key: string, run: () => Promise<unknown>) {
+      let work = this.done.get(key);
+      if (!work) {
+         work = run();
+         this.done.set(key, work);
+         work.catch(() => this.done.delete(key));
+         if (this.done.size > 200) this.done.delete(this.done.keys().next().value!);
+      }
+      return work;
+   }
+
    private async call(session: Session, message: Record<string, unknown>) {
-      const { id, method, args } = message;
+      const { id, method, args, once } = message;
       const { channel, socket, device } = session;
       const reply = (body: object) => {
          if (socket.readyState === socket.OPEN) socket.send(channel.seal({ id, ...body }));
@@ -519,7 +542,8 @@ export class MobileServer {
          args: method === 'pty.write' || method === 'chat.attach' ? [args[0], `${String(args[method === 'pty.write' ? 1 : 3] ?? '').length} chars`] : args.map(audited),
       });
       try {
-         reply({ type: 'result', value: (await this.host.call(method, args)) ?? null });
+         const run = () => this.host.call(method, args);
+         reply({ type: 'result', value: (await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, run) : run())) ?? null });
       } catch (cause) {
          const error = cause as { vi?: string; en?: string; message?: string };
          reply({ type: 'error', error: { vi: error.vi, en: error.en, message: error.en ?? error.message } });

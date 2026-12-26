@@ -54,8 +54,13 @@ const cell = () => {
 };
 // Fits the view to the phone's width from one character's size. VI: Vừa khung theo bề rộng điện thoại từ cỡ một ký tự.
 function fit() {
-  const { width, height } = cell();
+  const { width, height } = cell(), { cols } = term, chosen = term.getSelectionPosition();
   term.resize(Math.max(20, Math.floor(box.clientWidth / width)), Math.max(5, Math.floor(box.clientHeight / height)));
+  // xterm drops the selection with every resize. The keyboard that closes under the finger holding a word changes only the height,
+  // and then the same words are still in the same place.
+  // VI: xterm bỏ vùng chọn mỗi lần đổi cỡ. Bàn phím đóng lại khi ngón tay còn giữ một từ chỉ làm đổi chiều cao, và khi đó các chữ ấy
+  // VI: vẫn ở đúng chỗ cũ.
+  if (chosen && term.cols === cols && !term.hasSelection()) term.select(chosen.start.x, chosen.start.y, (chosen.end.y - chosen.start.y) * cols + chosen.end.x - chosen.start.x);
 }
 let app = false;
 // \`replay\`: the screen as it was so far, printed again. VI: \`replay\`: màn hình từ trước tới giờ, được in lại.
@@ -144,6 +149,29 @@ term.parser.registerOscHandler(133, (said) => {
   if (said[0] === 'A') { now = undefined; prompt = term.registerMarker(0); }
   if (said[0] === 'C' && prompt) now = { name: nameOf(said), prompt, from: term.registerMarker(0), since: live && Date.now() };
   if (said[0] === 'D' && now) { markEnd(now, Number(said.split(';')[1]) || 0); now = undefined; }
+  return true;
+});
+
+// PowerShell's line editor moves by row and column of the computer's wider terminal, and always on the line being typed. Read
+// here as they are, those moves would draw the command over a prompt that takes two rows on the phone. So a column the phone
+// does not have, or a move made while the cursor is still on the prompt's line, is counted along that line and its wraps. To
+// column 1 is left alone: that is how a screen is cleared.
+// shortcut: a command longer than the computer's own row, or typed over several lines, is still drawn wrong; the computer has to
+// tell its size for that.
+// VI: Trình sửa dòng của PowerShell di chuyển theo hàng và cột của terminal rộng hơn trên máy tính, và luôn ở dòng đang gõ. Đọc
+// VI: nguyên như vậy ở đây thì lệnh sẽ vẽ đè lên dấu nhắc chiếm hai hàng trên điện thoại. Vì vậy cột mà điện thoại không có, hoặc
+// VI: lần di chuyển khi con trỏ còn ở dòng của dấu nhắc, được đếm dọc theo dòng đó cùng các phần bị ngắt. Về cột 1 thì giữ nguyên:
+// VI: đó là cách xoá màn hình. shortcut: lệnh dài hơn một hàng của chính máy tính, hoặc gõ trên nhiều dòng, vẫn vẽ sai; muốn đúng
+// VI: thì máy tính phải báo kích thước của nó.
+term.parser.registerCsiHandler({ final: 'H' }, ([, column = 1]) => {
+  const { type, baseY, cursorY } = term.buffer.active;
+  if (type !== 'normal' || column < 2) return false;
+  const { y } = logical(baseY + cursorY);
+  if (column <= term.cols && !(prompt && prompt.line >= 0 && logical(prompt.line).y === y)) return false;
+  // At the very end of a full row the cursor waits there, and the next letter wraps by itself. VI: Ở cuối một hàng đã đầy, con trỏ chờ tại đó và chữ kế tiếp tự xuống hàng.
+  const isFull = (column - 1) % term.cols === 0, row = y + Math.floor((column - 1) / term.cols) - (isFull ? 1 : 0);
+  term._core.buffer.y = Math.max(0, Math.min(term.rows - 1, row - baseY));
+  term._core.buffer.x = isFull ? term.cols : (column - 1) % term.cols;
   return true;
 });
 

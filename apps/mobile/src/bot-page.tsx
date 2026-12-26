@@ -16,7 +16,7 @@ import { openLink } from './links';
 import { call, isOld, openPlace, refresh, reload, show, toast, useStore } from './store';
 import { Text, TextInput } from './text';
 import { STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Button, Connection, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Tabs, usePull } from './ui';
+import { AGENT_NAMES, AgentIcon, ago, Button, Connection, Dot, Empty, Group, Heading, Icon, IconButton, Screen, Tabs, useCalm, usePull } from './ui';
 import { locale, t } from './words';
 
 const domain = (link: string) => link.replace(/^(https?:\/\/|mailto:)/i, '').split(/[/?#]/)[0];
@@ -25,26 +25,37 @@ const domain = (link: string) => link.replace(/^(https?:\/\/|mailto:)/i, '').spl
 // Answer box that sends any other words.
 // VI: Câu hỏi của bot như thẻ của Orca: dấu ?, #n và tiêu đề, câu hỏi, thời gian, các lựa chọn, và ô Answer gửi câu
 // VI: trả lời khác.
-function Question({ hostId, need }: { hostId: string; need: Extract<NeedItem, { kind: 'bot' }> }) {
+// `list` names every question on the page: when one goes or changes, the others move under the finger, so each waits again.
+// VI: `list` là tên của mọi câu hỏi trên trang: khi một câu mất đi hoặc thay đổi, các câu khác trượt vào dưới ngón tay, nên câu nào cũng
+// VI: phải chờ lại từ đầu.
+type Asked = Extract<NeedItem, { kind: 'bot' }>;
+const askedId = (need: Asked) => `${needKey(need)}:${need.question}:${need.version}:${need.ask}`;
+function Question({ hostId, need, list }: { hostId: string; need: Asked; list: string }) {
    const { colors } = useColors();
    const [text, setText] = useState('');
-   const [busy, setBusy] = useState(false);
+   // The question an answer went to. Its buttons stay off once the answer is accepted, until the card shows another or goes.
+   // VI: Câu hỏi đã gửi câu trả lời. Khi câu trả lời được nhận, các nút của nó vẫn tắt cho tới khi thẻ hiện câu khác hoặc biến mất.
+   const [sent, setSent] = useState<string>();
+   const busy = sent === askedId(need);
+   const calm = useCalm(list);
    const answer = (words: string) => send('bots.answer', words, need.question, need.version);
    const send = (method: string, ...rest: unknown[]) => {
-      setBusy(true);
-      void call(hostId, method, need.botId, need.number, ...rest)
-         .then(
-            () => {
-               setText('');
-               refresh(hostId, 0);
-            },
-            (cause: Error) => (cause.message === CLOSED ? refresh(hostId, 0) : toast(t('Could not send: {0}', cause.message)))
-         )
-         .finally(() => setBusy(false));
+      setSent(askedId(need));
+      void call(hostId, method, need.botId, need.number, ...rest).then(
+         () => {
+            setText('');
+            refresh(hostId, 0);
+         },
+         (cause: Error) => {
+            if (cause.message === CLOSED) return refresh(hostId, 0);
+            setSent(undefined);
+            toast(t('Could not send: {0}', cause.message));
+         }
+      );
    };
    return (
       <Group>
-         <View style={{ flexDirection: 'row', gap: 14, padding: 16 }}>
+         <View {...calm} style={{ flexDirection: 'row', gap: 14, padding: 16 }}>
             <View style={{ paddingTop: 30 }}>
                <Icon name="CircleHelp" size={24} color={STATE.needs} />
             </View>
@@ -117,7 +128,7 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
          </Screen>
       );
    }
-   const questions = (needs ?? []).filter((need): need is Extract<NeedItem, { kind: 'bot' }> => need.kind === 'bot' && need.botId === botId);
+   const questions = (needs ?? []).filter((need): need is Asked => need.kind === 'bot' && need.botId === botId);
    // Permission cards from the bot's own chats wait here too. VI: Thẻ xin quyền từ các chat của chính bot cũng chờ ở đây.
    const asks = (needs ?? []).filter((need) => need.kind === 'approval' && need.worktreeId === 'bot::' + bot.folder);
    const waiting = questions.length + asks.length;
@@ -161,7 +172,7 @@ export function BotPage({ hostId, botId }: { hostId: string; botId: string }) {
          {tab === 'items' ? (
             <ScrollView refreshControl={pull} contentContainerStyle={{ padding: 16, gap: 10 }} keyboardShouldPersistTaps="handled">
                <Heading title={t('Needs you')} attention={!!waiting} count={waiting} right={fold('needs')} />
-               {open.needs && questions.map((need) => <Question key={needKey(need)} hostId={hostId} need={need} />)}
+               {open.needs && questions.map((need) => <Question key={needKey(need)} hostId={hostId} need={need} list={questions.map(askedId).join()} />)}
                {open.needs && !!asks.length && <Group>{asks.map((need) => <NeedRow key={needKey(need)} hostId={hostId} need={need} />)}</Group>}
                {open.needs && !waiting && <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, paddingHorizontal: 4 }}>{t('Nothing needs you')}</Text>}
                {!!active.length && (

@@ -5,28 +5,58 @@
 // VI: liệt kê và đọc file của worktree hay nhà của bot mà không ra ngoài, mở chat của bot bằng agent của bot, và tạo hoặc
 // VI: bật tắt automation mà không đọc hay viết lại prompt của nó.
 import { randomUUID } from 'node:crypto';
-import { lstat, opendir, realpath } from 'node:fs/promises';
+import { lstat, opendir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, Problem } from '../ai/git';
 import type { Bots } from '../ai/bots';
 import type { RoomView } from '../ai/bot-types';
+import { plain } from '../ai-ui/chat/mentions';
 import { commitDetails, commitDiff, history } from '../ai/history';
 import { openDiff } from '../ai/patch';
 import { commit, listFiles, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
-import type { OverviewTab, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneOpenOptions } from './protocol';
+import type { OverviewTab, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneOpenOptions } from './protocol';
 
 // Bound the disk walk for both repositories and ordinary folders so a large tree cannot stall the daemon.
 // VI: Giới hạn lượt duyệt đĩa cho cả repository và thư mục thường để cây thư mục lớn không làm daemon đứng.
 const MOST_WALKED = 5000;
 const DEEPEST = 8;
 const MOST_RESULTS = 50;
+const MOST_ENTRIES = 1000;
 
-// Files that usually hold secrets are never listed or read on a phone or in a bot's Files tab: .env files (their .example, .sample and
-// .template stay), keys and certificate stores, SSH keys, and the npm and netrc login files.
-// VI: File thường chứa bí mật không bao giờ được liệt kê hay đọc trên điện thoại hay ở tab Files của bot: file .env (giữ lại .example, .sample và
-// VI: .template), khoá và kho chứng thư, khoá SSH, và file đăng nhập npm, netrc.
-const SECRET = /(^|\/)(\.env(\.(?!example$|sample$|template$)[^/]*)?|[^/]*\.(pem|key|p12|pfx|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519)[^/]*|\.npmrc|\.netrc|_netrc)$/i;
-export const isSecret = (file: string) => SECRET.test(file.replaceAll('\\', '/'));
+// Files that usually hold secrets are never listed or read on a phone or in a bot's Files tab: env files under any of their names
+// (.env.local, prod.env, env.production, .envrc; an .example, .sample, .template, .dist or .defaults stays), keys, certificates and their
+// stores, credentials and secrets kept as data (not source code such as credentials.ts, nor the words of a page in a folder of
+// translations), Terraform's variables and state, the login files of
+// npm, PyPI, git, netrc, PostgreSQL, Apache, Vault and Codex (auth.json at the top or in a dot folder; elsewhere it is an ordinary file), and everything inside .git (its config may hold a token), .ssh, .gnupg,
+// .docker, .kube and .aws. A backup counts as the file it was made from. A folder is tested with a `/` at its end.
+// VI: File thường chứa bí mật không bao giờ được liệt kê hay đọc trên điện thoại hay ở tab Files của bot: file env dưới mọi tên của nó
+// VI: (.env.local, prod.env, env.production, .envrc; giữ lại .example, .sample, .template, .dist và .defaults), khoá, chứng thư và kho chứng thư, credentials
+// VI: và secrets ở dạng dữ liệu (không tính mã nguồn như credentials.ts, hay chữ của một trang trong thư mục bản dịch), biến và state của Terraform, file đăng nhập của npm, PyPI, git,
+// VI: netrc, PostgreSQL, Apache, Vault và Codex (auth.json ở thư mục gốc hoặc trong thư mục bắt đầu bằng dấu chấm; ở nơi khác là file thường), và mọi thứ trong .git (config có thể chứa token), .ssh, .gnupg, .docker, .kube và .aws.
+// VI: Bản sao lưu được tính như chính file gốc. Thư mục được kiểm với `/` ở cuối.
+const SECRET = new RegExp(
+   '(^|/)(' +
+      [
+         String.raw`\.(git|ssh|gnupg|docker|kube|aws)(/.*)?`,
+         String.raw`\.env(rc|[.\-_](?!example$|sample$|template$|dist$|defaults?$)[^/]*)?`,
+         String.raw`(?!(example|sample|template)\.env$)[^/]+\.env`,
+         String.raw`env\.(local|dev|development|test|testing|stage|staging|uat|qa|preprod|prod|production|live)(\.local)?`,
+         String.raw`[^/]*\.(pem|key|p8|p12|pfx|jks|keystore|ppk|kdbx|crt|cer|der)`,
+         String.raw`id_(rsa|dsa|ecdsa|ed25519)[^/]*`,
+         String.raw`credentials?|secrets?|(?<!(^|/)(locales?|i18n|l10n|langs?|languages?|translations?)/(.*/)?)([^/]*[.\-_])?(credentials?|secrets?)(\.(?!(example|sample|template)\.)[^/]*)?\.(json|ya?ml|toml|ini|xml|csv|txt)`,
+         String.raw`(client_secret|service[-_]account)[^/]*\.json`,
+         String.raw`[^/]*\.(tfvars(\.json)?|tfstate)`,
+         String.raw`\.npmrc|\.pypirc|\.netrc|_netrc|\.git-credentials|\.pgpass|\.htpasswd|\.vault-token|\.dockercfg|kubeconfig`,
+         String.raw`(?<=^(\./)?|(^|/)\.[^/]+/(.*/)?)auth\.json`,
+      ].join('|') +
+      ')$',
+   'i'
+);
+const BACKUP = /(~|\.(bak|backup|old|orig|save|copy|swp|tmp|\d+))+(?=\/|$)/gi;
+export const isSecret = (file: string) => {
+   const path = file.replaceAll('\\', '/');
+   return SECRET.test(path) || SECRET.test(path.replace(BACKUP, ''));
+};
 
 // Read Git's index without letting Git enumerate the working tree. Check real paths before returning index
 // matches, then look for untracked matches with a bounded walk that skips links and applies Git ignore rules.
@@ -35,8 +65,8 @@ export const isSecret = (file: string) => SECRET.test(file.replaceAll('\\', '/')
 export async function phoneFiles(root: string, query: string) {
    const realRoot = await realpath(root).catch(() => undefined);
    if (!realRoot) return [];
-   const words = query.toLowerCase();
-   const matches = (file: string) => !isSecret(file) && file.toLowerCase().includes(words);
+   const words = plain(query);
+   const matches = (file: string) => !isSecret(file) && plain(file).includes(words);
    const tracked = await git(realRoot, 'ls-files', '--cached', '-z')
       .then((out) => new Set(out.split('\0').filter(Boolean)))
       .catch(() => undefined);
@@ -106,26 +136,70 @@ async function walk(root: string, tracked: Set<string> | undefined, matches: (fi
    }
 }
 
+// One folder of the root for the phone's tree: its folders, then its files, by name. Links, what git ignores, and what usually
+// holds secrets are left out; outside git, as in a bot's home, so are names that start with a dot. `more` says the folder has
+// entries past the limit.
+// VI: Một thư mục trong thư mục gốc cho cây file trên điện thoại: thư mục trước, file sau, theo tên. Bỏ các liên kết, thứ git
+// VI: ignore và thứ thường chứa bí mật; ngoài git, như nhà của bot, bỏ cả tên bắt đầu bằng dấu chấm. `more` cho biết thư mục còn
+// VI: mục vượt giới hạn.
+export async function phoneFolder(root: string, folder: string): Promise<PhoneFolder> {
+   if (folder) await phonePath(root, folder);
+   const realRoot = await realpath(root);
+   const full = await unlinkedPath(realRoot, folder);
+   if (!full || !(await lstat(full)).isDirectory()) throw new Problem('Không có thư mục này.', 'There is no such folder.');
+   const inGit = await git(realRoot, 'rev-parse', '--is-inside-work-tree').then((answer) => answer === 'true', () => false);
+   const above = relative(realRoot, full).replaceAll('\\', '/');
+   const found: string[] = [];
+   let read = 0;
+   for await (const entry of await opendir(full)) {
+      if (++read > MOST_WALKED) break;
+      if (entry.isSymbolicLink() || !(entry.isDirectory() || entry.isFile()) || (!inGit && entry.name.startsWith('.'))) continue;
+      const path = (above ? `${above}/` : '') + entry.name + (entry.isDirectory() ? '/' : '');
+      if (!isSecret(path)) found.push(path);
+   }
+   const ignored = inGit ? await ignoredGitPaths(realRoot, found) : undefined;
+   const entries = found
+      .filter((path) => !ignored?.has(path))
+      .map((path) => (path.endsWith('/') ? { name: path.slice(0, -1).split('/').at(-1)!, folder: true } : { name: path.split('/').at(-1)! }))
+      .sort((one, other) => Number(!!other.folder) - Number(!!one.folder) || one.name.localeCompare(other.name, 'en', { numeric: true }));
+   return { entries: entries.slice(0, MOST_ENTRIES), more: read > MOST_WALKED || entries.length > MOST_ENTRIES || undefined };
+}
+
 // A file's text, only when the file and whatever links lead to stay inside the root (a symlink or junction out
 // of it is refused); Desktop's reader then refuses binary files and files over 1 MB.
 // VI: Nội dung file, chỉ khi file và mọi liên kết dẫn tới đều nằm trong thư mục gốc (symlink hay junction ra ngoài bị từ
 // VI: chối); trình đọc của Desktop sau đó từ chối file nhị phân và file lớn hơn 1 MB.
 export async function phoneRead(root: string, file: string) {
    await phonePath(root, file);
+   // Not a folder, nor a device such as CON, which would wait for the keyboard. VI: Không phải thư mục, cũng không phải thiết bị như CON, thứ sẽ chờ bàn phím.
+   if (!(await stat(resolve(root, file)).catch(() => undefined))?.isFile()) throw new Problem('Không có file này.', 'There is no such file.');
    return readWorktreeFile(root, file);
 }
 
+// Windows reads some names as another file: a `:` starts a drive (`C:x`) or a stream of the file (`a.pem::$DATA`), and dots
+// and spaces at the end of a name are dropped (`.env.`), so the tests on the name would see something else than what opens.
+// VI: Windows hiểu một số tên thành file khác: dấu `:` mở đầu cho ổ đĩa (`C:x`) hoặc luồng phụ của file (`a.pem::$DATA`), còn dấu
+// VI: chấm và dấu cách ở cuối tên thì bị bỏ (`.env.`), nên phép kiểm theo tên sẽ thấy khác với thứ thật sự được mở.
+const isMisread = (file: string) =>
+   file.includes('\0') ||
+   (process.platform === 'win32' && (file.includes(':') || file.split(/[\\/]/).some((part) => /[. ]$/.test(part) && part !== '.' && part !== '..')));
+
+// Lets a path the phone names through only when it is relative, stays inside the root by its own words and after every link is
+// followed, and names no secret either way.
+// VI: Chỉ cho qua đường dẫn điện thoại nêu khi nó là tương đối, nằm trong thư mục gốc theo chính chữ của nó và cả sau khi đi theo mọi
+// VI: liên kết, và cả hai cách đều không trỏ tới file bí mật.
 async function phonePath(root: string, file: string) {
    const outside = () => new Problem('File này nằm ngoài worktree.', 'This file is outside the worktree.');
+   if (isAbsolute(file) || isMisread(file)) throw outside();
    const full = resolve(root, file);
    const away = relative(root, full);
    if (!file || away.startsWith('..') || isAbsolute(away)) throw outside();
-   if (isSecret(away)) throw new Problem('File này có thể chứa bí mật, không được mở.', 'This file may hold secrets and is not opened.');
-   const [realRoot, realFile] = await Promise.all([realpath(root), realpath(full).catch(() => full)]);
-   const really = relative(realRoot, realFile);
+   const realRoot = await realpath(root);
+   // A file that is gone, as a deleted one whose change is shown, has no real path. VI: File không còn, như file đã xoá đang được xem thay đổi, thì không có đường dẫn thật.
+   const really = relative(realRoot, await realpath(full).catch(() => resolve(realRoot, away)));
    if (really.startsWith('..') || isAbsolute(really)) throw outside();
    // A link with a harmless name may lead to a secret inside the root. VI: Liên kết có tên vô hại có thể dẫn tới file bí mật trong thư mục gốc.
-   if (isSecret(really)) throw new Problem('File này có thể chứa bí mật, không được mở.', 'This file may hold secrets and is not opened.');
+   if (isSecret(away) || isSecret(really)) throw new Problem('File này có thể chứa bí mật, không được mở.', 'This file may hold secrets and is not opened.');
 }
 
 const MOST_CHANGES = 500;

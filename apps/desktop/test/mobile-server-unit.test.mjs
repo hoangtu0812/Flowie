@@ -115,3 +115,30 @@ test('a slow phone skips streams, gets small events, and is told to read again o
    server.event('ai:pty:data', ['p9', 'x']);
    assert.deepEqual(sent, ['older']);
 });
+
+test('a message a phone sends again with the same id is done once, unless it failed', async () => {
+   const ran = [];
+   const host = {
+      call: async (method, [chat, text]) => {
+         ran.push(text);
+         if (text === 'fails') throw new Error('No.');
+         return `${chat} got it`;
+      },
+   };
+   const server = new MobileServer(await mkdtemp(join(tmpdir(), 'flowie-once-')), host, keys);
+   const send = async (device, text, once) => {
+      const answers = [];
+      const socket = { readyState: 1, OPEN: 1, send: (answer) => answers.push(answer) };
+      await server.call({ device: { id: device }, socket, channel: { seal: (body) => body } }, { type: 'call', id: 1, method: 'chat.message', args: ['c', text], once });
+      return answers[0].value ?? answers[0].error.message;
+   };
+   assert.deepEqual(await Promise.all([send('a', 'one', 'x'), send('a', 'one', 'x')]), ['c got it', 'c got it']);
+   assert.equal(await send('a', 'one', 'x'), 'c got it');
+   assert.deepEqual(ran, ['one']);
+   // Another phone, another id or none at all is another message. VI: Điện thoại khác, id khác hoặc không có id là tin khác.
+   for (const [device, once] of [['b', 'x'], ['a', 'y'], ['a', undefined], ['a', undefined]]) await send(device, 'two', once);
+   assert.deepEqual(ran, ['one', 'two', 'two', 'two', 'two']);
+   assert.equal(await send('a', 'fails', 'z'), 'No.');
+   assert.equal(await send('a', 'fails', 'z'), 'No.');
+   assert.equal(ran.length, 7);
+});

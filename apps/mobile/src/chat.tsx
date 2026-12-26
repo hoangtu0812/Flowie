@@ -19,7 +19,7 @@ import { askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, ne
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useStore, watch } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, stateColor } from './ui';
+import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, stateColor, useCalm } from './ui';
 import { locale, many, t } from './words';
 
 type Record =
@@ -798,12 +798,23 @@ export function Chat({
    const queue = state?.queued.filter((q) => !q.quiet) ?? [];
    const questions =
       pending?.toolName === 'AskUserQuestion'
-         ? ((pending.input.questions as { question: string; multiSelect?: boolean; options?: { label: string }[] }[]) ?? [])
+         ? ((pending.input.questions as { question: string; multiSelect?: boolean; options?: { label: string }[]; secret?: boolean }[]) ?? [])
          : [];
-   // One plain question is answered by the tap; several, or one with many answers, wait for Answer.
-   // VI: Một câu hỏi đơn thì bấm là trả lời; nhiều câu, hoặc câu chọn nhiều đáp án, thì chờ nút Answer.
-   const instant = questions.length === 1 && !questions[0].multiSelect;
+   // One plain question is answered by the tap; several, one with many answers or one without choices wait for Answer.
+   // VI: Một câu hỏi đơn thì bấm là trả lời; nhiều câu, câu chọn nhiều đáp án hoặc câu không có lựa chọn thì chờ nút Answer.
+   const instant = questions.length === 1 && !questions[0].multiSelect && !!questions[0].options?.length;
+   // A computer without `folders` (before 0.41.0) writes answers into its log, so a secret is not taken for it.
+   // VI: Máy tính không có `folders` (trước 0.41.0) ghi câu trả lời vào nhật ký, nên không nhận thông tin bí mật cho máy đó.
+   const logs = useStore((state) => !state.homes[hostId]?.folders);
+   // A secret goes as it was typed, any other answer without the spaces around it; spaces alone are no answer.
+   // VI: Câu trả lời bí mật được gửi đúng như đã gõ, các câu khác thì bỏ khoảng trắng ở hai đầu; chỉ có khoảng trắng thì chưa phải câu trả lời.
+   const given = ({ question, secret }: (typeof questions)[number]) => {
+      const words = (picked[question] ?? []).join(', ');
+      return secret && words.trim() ? words : words.trim();
+   };
    const plan = pending?.toolName === 'ExitPlanMode';
+   const calm = useCalm(pending?.id);
+   const taken = useStore((state) => state.taken);
    const configure = (change: ChatChange) => run('chat.configure', change);
    return (
       <ImagePlace.Provider value={imagePlace}>
@@ -854,7 +865,7 @@ export function Chat({
                   else if (up) follow.current = false;
                   setAway(!follow.current);
                }}
-               contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12, gap: 12 }}
+               contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12 + taken, gap: 12 }}
                onContentSizeChange={(_, height) => {
                   place.current.content = height;
                   measured.current = filled;
@@ -914,6 +925,7 @@ export function Chat({
          </View>
          {pending ? (
             <View
+               {...calm}
                style={{
                   flexShrink: 0,
                   maxHeight: '72%',
@@ -963,6 +975,25 @@ export function Chat({
                                  }}
                               />
                            ))}
+                           {/* Codex may ask without choices: the answer is typed, masked when it is a secret.
+                               VI: Codex có thể hỏi mà không kèm lựa chọn: câu trả lời được gõ vào, che chữ khi là bí mật. */}
+                           {!question.options?.length && question.secret && logs && (
+                              <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>{t('Answer this on the computer, or update Flowie Desktop there first.')}</Text>
+                           )}
+                           {!question.options?.length && !(question.secret && logs) && (
+                              <TextInput
+                                 accessibilityLabel={question.question}
+                                 multiline={!question.secret}
+                                 secureTextEntry={question.secret}
+                                 autoCapitalize={question.secret ? 'none' : 'sentences'}
+                                 editable={!busy}
+                                 value={picked[question.question]?.[0] ?? ''}
+                                 onChangeText={(words) => setPicked({ ...picked, [question.question]: [words] })}
+                                 placeholder={t('Answer…')}
+                                 placeholderTextColor={colors.muted}
+                                 style={{ minHeight: 44, maxHeight: 120, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: colors.border, fontSize: 16, color: colors.text }}
+                              />
+                           )}
                         </View>
                      ))
                   ) : (
@@ -977,13 +1008,9 @@ export function Chat({
                            wide
                            variant="primary"
                            label={t('Answer')}
-                           disabled={busy || !questions.every(({ question }) => picked[question]?.length)}
+                           disabled={busy || !questions.every(given)}
                            onPress={() =>
-                              answer(
-                                 'allow',
-                                 undefined,
-                                 Object.fromEntries(Object.entries(picked).map(([one, labels]) => [one, labels.join(', ')]))
-                              )
+                              answer('allow', undefined, Object.fromEntries(questions.map((question) => [question.question, given(question)])))
                            }
                         />
                      )

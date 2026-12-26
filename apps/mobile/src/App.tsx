@@ -7,7 +7,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, Linking, PanResponder, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BotPage } from './bot-page';
 import { Commit, Diff, Git } from './changes';
 import { CloseSheet, Drawer } from './drawer';
@@ -16,15 +16,16 @@ import { drawnAnew, LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
 import { nameActions, startNotifications } from './notify';
 import { OpenSheet } from './open';
-import { glide, panelOpen, Toast } from './overlay';
+import { glide, panelOpen, Toast, uncovered } from './overlay';
 import { Room } from './room';
 import { Bot, Pair, Session, Settings, Start, TerminalScreen } from './screens';
 import { pairingFrom } from './link';
 import { ShareSheet } from './share';
-import { back, checkUpdate, closeDrawer, load, openDrawer, pairWith, share, useStore, type Route } from './store';
+import { back, checkUpdate, closeDrawer, load, openDrawer, pairWith, share, useStore, useWide, type Route } from './store';
 import { useColors } from './theme';
 import { Here } from './ui';
 import { Usage } from './usage';
+import { WatchCard } from './watch';
 import { t } from './words';
 
 function pageOf(route: Route) {
@@ -84,19 +85,20 @@ function keyOf(route: Route) {
 // VI: đã được nhận.
 // The first 30 dp or so are Android's own when it goes back by a swipe, so the edge reaches past them.
 // VI: Khoảng 30 dp đầu là của Android khi nó quay lại bằng cách vuốt, nên vùng mép phải rộng hơn thế.
+// `left` is where they begin on the screen: beside the drawer when it stays open. VI: `left` là chỗ chúng bắt đầu trên màn hình: bên cạnh ngăn kéo khi ngăn kéo luôn mở.
 const EDGE = 72;
-function Screens() {
+function Screens({ left }: { left: number }) {
    const stack = useStore((state) => state.stack);
-   const { width } = useWindowDimensions();
+   const width = useWindowDimensions().width - left;
    const [before, setBefore] = useState(stack);
    const [leaving, setLeaving] = useState<Route>();
    // How far each screen is to the right: 0 in place, 1 off the screen. VI: Mỗi màn lệch sang phải bao nhiêu: 0 đúng chỗ, 1 ngoài màn hình.
    const [places] = useState(() => new Map<string, Animated.Value>());
    if (before !== stack) {
       setBefore(stack);
-      const left = before[before.length - 1];
-      const gone = !stack.some((route) => keyOf(route) === keyOf(left));
-      setLeaving(gone && stack.length < before.length ? left : undefined);
+      const last = before[before.length - 1];
+      const gone = !stack.some((route) => keyOf(route) === keyOf(last));
+      setLeaving(gone && stack.length < before.length ? last : undefined);
       const top = stack[stack.length - 1];
       if (stack.length > before.length && !places.has(keyOf(top))) places.set(keyOf(top), new Animated.Value(1));
    }
@@ -112,12 +114,12 @@ function Screens() {
       const kept = new Set([...stack, ...(leaving ? [leaving] : [])].map(keyOf));
       for (const key of places.keys()) if (!kept.has(key)) places.delete(key);
    }, [stack, leaving]);
-   const now = useRef({ stack, width });
-   now.current = { stack, width };
+   const now = useRef({ stack, width, left });
+   now.current = { stack, width, left };
    const [pan] = useState(() => {
       const top = () => placeOf(now.current.stack[now.current.stack.length - 1]);
       return PanResponder.create({
-         onMoveShouldSetPanResponderCapture: (_, { moveX, dx, dy }) => !panelOpen() && now.current.stack.length > 1 && moveX - dx < EDGE && dx > 12 && dx > 2 * Math.abs(dy),
+         onMoveShouldSetPanResponderCapture: (_, { moveX, dx, dy }) => !panelOpen() && now.current.stack.length > 1 && moveX - dx - now.current.left < EDGE && dx > 12 && dx > 2 * Math.abs(dy),
          onPanResponderMove: (_, { dx }) => top().setValue(Math.max(0, dx / now.current.width)),
          onPanResponderRelease: (_, { dx, vx }) => {
             if (dx > now.current.width / 3 || vx > 0.6) back();
@@ -153,13 +155,26 @@ function Screens() {
 // it under the finger, and a tap or a drag on what is left of it closes the drawer. The drawer trails in behind it.
 // VI: Cửa sổ nằm trên ngăn kéo. Mở ngăn kéo thì cửa sổ trượt sang bên, nhỏ lại một chút và bo tròn; kéo từ mép trái thì nó đi
 // VI: theo ngón tay, còn chạm hoặc kéo phần còn thấy thì đóng ngăn kéo. Ngăn kéo trượt theo phía sau.
+// On a wide screen the drawer stays beside the window. Both layouts are the same views with other styles, so turning the device
+// keeps every screen as it is, with what is being typed in it.
+// VI: Trên màn hình rộng, ngăn kéo luôn nằm cạnh cửa sổ. Hai bố cục là cùng các view với style khác nhau, nên xoay máy vẫn giữ
+// VI: nguyên mọi màn cùng chữ đang gõ trong đó.
 const SLIDE_MS = 420;
+const BESIDE = 320;
 function Shell() {
    const { colors } = useColors();
    const { width } = useWindowDimensions();
-   const open = useStore((state) => !!state.drawer);
-   const root = useStore((state) => state.stack.length === 1 && state.stack[0].name !== 'pair');
-   const panel = Math.min(Math.round(width * 0.81), 380);
+   const insets = useSafeAreaInsets();
+   const paired = useStore((state) => state.stack[0].name !== 'pair');
+   const wide = useWide() && paired;
+   const drawer = useStore((state) => !!state.drawer);
+   const open = drawer && !wide;
+   const root = useStore((state) => state.stack.length === 1) && paired && !wide;
+   const panel = wide ? BESIDE + insets.left : Math.min(Math.round(width * 0.81), 380);
+   const left = wide ? panel : 0;
+   useEffect(() => {
+      if (wide && drawer) closeDrawer();
+   }, [wide, drawer]);
    // 0 closed, 1 open. VI: 0 là đóng, 1 là mở.
    const [at] = useState(() => new Animated.Value(open ? 1 : 0));
    const now = useRef({ open, root, panel });
@@ -188,12 +203,15 @@ function Shell() {
       });
    });
    const between = (from: number, to: number) => at.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
+   // Always from `at`: a plain 0 in its place, once turned to a wide screen, never reached the native side, which kept the list off to the left.
+   // VI: Luôn lấy từ `at`: nếu thay bằng số 0 thường khi xoay sang màn hình rộng thì phía native không nhận được và danh sách vẫn lệch sang trái.
+   const trail = between(wide ? 0 : -0.3 * panel, 0);
    return (
       <>
          <Animated.View
-            pointerEvents={open ? 'auto' : 'none'}
-            importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
-            style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: panel, transform: [{ translateX: between(-0.3 * panel, 0) }] }}
+            pointerEvents={open || wide ? 'auto' : 'none'}
+            importantForAccessibility={open || wide ? 'auto' : 'no-hide-descendants'}
+            style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: panel, transform: [{ translateX: trail }] }}
          >
             <Drawer />
          </Animated.View>
@@ -201,6 +219,9 @@ function Shell() {
             {...pan.panHandlers}
             style={{
                flex: 1,
+               marginLeft: left,
+               borderLeftWidth: wide ? 1 : 0,
+               borderColor: colors.border,
                overflow: 'hidden',
                backgroundColor: colors.page,
                borderRadius: between(0, 36),
@@ -210,7 +231,9 @@ function Shell() {
             }}
          >
             <View style={{ flex: 1 }} importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}>
-               <Screens />
+               <SafeAreaInsetsContext.Provider value={wide ? { ...insets, left: 0 } : insets}>
+                  <Screens left={left} />
+               </SafeAreaInsetsContext.Provider>
             </View>
             {/* Its shadow does not show in dark. VI: Bóng của nó không thấy được ở nền tối. */}
             <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderWidth: 1, borderColor: colors.border, borderRadius: 36, opacity: at }]} />
@@ -218,6 +241,7 @@ function Shell() {
                <Pressable accessible={open} accessibilityRole="button" accessibilityLabel={t('Close the menu')} onPress={closeDrawer} style={{ flex: 1 }} />
             </Animated.View>
          </Animated.View>
+         <WatchCard left={left} hidden={open} />
       </>
    );
 }
@@ -245,7 +269,11 @@ export function App() {
       // the new ones' away. VI: Một hàm riêng: React Native chỉ giữ một mục cho cùng một hàm, và các màn bị Android thay sẽ gỡ mất
       // VI: mục của các màn mới.
       const handler = BackHandler.addEventListener('hardwareBackPress', () => back());
-      const front = AppState.addEventListener('change', (now) => now === 'active' && void checkUpdate());
+      const front = AppState.addEventListener('change', (now) => {
+         if (now !== 'active') return;
+         uncovered();
+         void checkUpdate();
+      });
       // The phone's own camera opens the app with the QR code's link. It only fills the code in: a link from anywhere
       // else must not pair a computer by itself. The link the app started with is dropped once it has expired, because
       // Android gives it again when the app comes back from the recent apps.

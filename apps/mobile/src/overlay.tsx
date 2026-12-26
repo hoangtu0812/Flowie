@@ -29,12 +29,19 @@ export function glide(value: Animated.Value, toValue: number, done?: () => void,
 // Touches on a panel also reach the screen it was opened from, which must not slide meanwhile.
 // VI: Chạm trên một bảng cũng tới màn đã mở nó, và màn đó không được trượt trong lúc ấy.
 let panels = 0;
+// When the screen last came back into view, from under a panel or from another app. VI: Lúc màn hình hiện lại gần nhất, sau khi bảng đóng hoặc từ app khác về.
+let uncoveredAt = 0;
+export const uncovered = () => void (uncoveredAt = performance.now());
+export const uncoveredSince = () => uncoveredAt;
 export const panelOpen = () => panels > 0;
 export function usePanel(open: boolean) {
    useEffect(() => {
       if (!open) return;
       panels += 1;
-      return () => void (panels -= 1);
+      return () => {
+         panels -= 1;
+         uncovered();
+      };
    }, [open]);
 }
 
@@ -48,6 +55,8 @@ export function usePanel(open: boolean) {
 // VI: để kéo. Nội dung hiện gần nhất được giữ trong lúc bảng rời đi.
 export const TALL = 0.88;
 const LOW = 0.55;
+// A panel or a message on a tablet is no wider than this. VI: Bảng hay dòng thông báo trên máy tính bảng không rộng quá mức này.
+const WIDEST = 640;
 export type Stops = { grip: GestureResponderHandlers; hidden: number; turn?: () => void; tall: boolean };
 export function Overlay({
    open,
@@ -117,7 +126,7 @@ export function Overlay({
          </Animated.View>
          <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
             {/* A second tap while the panel leaves reaches nothing on it. VI: Chạm lần nữa khi bảng đang rời đi thì không trúng gì trên bảng. */}
-            <Animated.View onStartShouldSetResponderCapture={() => !now.current.open} onLayout={({ nativeEvent }) => void (height.current = nativeEvent.layout.height)} style={{ [long ? 'height' : 'maxHeight']: `${TALL * 100}%`, transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [0, size] }) }] }}>
+            <Animated.View onStartShouldSetResponderCapture={() => !now.current.open} onLayout={({ nativeEvent }) => void (height.current = nativeEvent.layout.height)} style={{ alignSelf: 'center', width: '100%', maxWidth: WIDEST, [long ? 'height' : 'maxHeight']: `${TALL * 100}%`, transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [0, size] }) }] }}>
                {kept.current({ grip: pan.panHandlers, hidden: Math.round(place * size), turn: long ? () => setTall(!tall) : undefined, tall })}
             </Animated.View>
          </KeyboardAvoidingView>
@@ -134,6 +143,7 @@ export function Toast() {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
    const message = useStore((state) => state.toast);
+   const side = Math.max(16, (useWindowDimensions().width - WIDEST) / 2);
    const [at] = useState(() => new Animated.Value(1));
    const [last, setLast] = useState(message);
    if (message && message !== last) setLast(message);
@@ -148,8 +158,8 @@ export function Toast() {
          pointerEvents={message ? 'box-none' : 'none'}
          style={{
             position: 'absolute',
-            left: 16,
-            right: 16,
+            left: side,
+            right: side,
             top: insets.top + 8,
             opacity: at.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
             transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [0, -120] }) }],
