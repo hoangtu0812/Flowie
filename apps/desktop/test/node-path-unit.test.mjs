@@ -23,7 +23,7 @@ test('node is taken by its full path from PATH, never from the folder a command 
       const real = join(folder, 'tools');
       assert.equal(nodeOn(['', '.', 'tools', real].join(delimiter)), join(real, 'node.exe'));
       assert.equal(nodeOn(`"${real}"`), join(real, 'node.exe'));
-      assert.equal(nodeOn('.'), 'node');
+      assert.match(nodeOn('.'), /not-found/);
    } finally {
       process.chdir(before);
    }

@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { git } from './git';
+import { programOn } from './node-path';
 
 const run = promisify(execFile);
 
@@ -90,9 +91,10 @@ export async function filesFor(cwd: string, facts: TaskFacts): Promise<BriefFile
       const hits = out.split('\n').filter(Boolean);
       if (hits.length && hits.length <= 3) for (const path of hits) add(path, `uses \`${name}\``);
    }
-   if (existsSync(join(cwd, 'graphify-out', 'graph.json'))) {
+   const graphify = existsSync(join(cwd, 'graphify-out', 'graph.json')) && programOn('graphify');
+   if (graphify) {
       try {
-         const { stdout } = await run('graphify', ['query', facts.title], { cwd, timeout: 15_000, windowsHide: true });
+         const { stdout } = await run(graphify, ['query', facts.title], { cwd, timeout: 15_000, windowsHide: true });
          for (const [, path] of String(stdout).matchAll(/src=([^\s\]]+)/g)) add(path, 'graphify');
       } catch {
          // graphify is not installed or did not answer. VI: Không có graphify hoặc nó không trả lời.

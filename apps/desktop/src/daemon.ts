@@ -64,7 +64,7 @@ import { Bots, readsGuide, unwrapped } from './ai/bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
-import { cmdShim, nodeOn } from './ai/node-path';
+import { cmdShim, programOn } from './ai/node-path';
 import { Rooms } from './ai/rooms';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
@@ -114,11 +114,9 @@ const ORCHESTRATION: Settings['orchestration'] = {
 // VI: nên `flowie`, hook của agent và notify của Codex chạy được trên máy không có Node. FLOWIE_CLI_RUNTIME=app chọn
 // VI: Flowie (test làm vậy).
 export function cliRuntime(cli: string) {
-   const windows = process.platform === 'win32';
-   const node = (process.env.PATH ?? '')
-      .split(delimiter)
-      .some((folder) => folder && existsSync(join(folder, windows ? 'node.exe' : 'node')));
-   if (node && process.env.FLOWIE_CLI_RUNTIME !== 'app') return [nodeOn(), cli];
+   const inPath = () => (process.env.PATH ?? '').split(delimiter).some((folder) => folder && existsSync(join(folder, 'node')));
+   const node = (process.platform === 'win32' || inPath()) && programOn('node');
+   if (node && process.env.FLOWIE_CLI_RUNTIME !== 'app') return [node, cli];
    return [process.execPath, ...(app.isPackaged ? [] : [app.getAppPath()]), '--flowie-cli', '--'];
 }
 

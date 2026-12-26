@@ -29,14 +29,16 @@ export function cmdShim(parts: string[]) {
    return { text: `@${words.join(' ')} %*\r\n`, env };
 }
 
-// Which Node runs a script, by its full path on Windows: there, a bare `node` may first be looked for in the folder
-// the command runs in, which is a repository other people write to. Elsewhere only PATH is searched. Without a Node on
-// PATH the bare name is given back, so starting it fails as "not found".
-// VI: Node nào chạy một script, bằng đường dẫn đầy đủ trên Windows: ở đó, tên `node` trần có thể được tìm trước tiên trong thư
-// VI: mục đang chạy lệnh, tức một repository có người khác ghi vào. Hệ khác chỉ tìm trong PATH. Không có Node trong PATH thì trả
-// VI: lại tên trần, để việc mở nó báo lỗi "không tìm thấy".
-export function nodeOn(PATH = process.env.PATH ?? '') {
-   if (process.platform !== 'win32') return 'node';
+// A program by its full path on Windows: there, a bare name such as `node` is first looked for in the folder the command
+// runs in, which is a repository other people write to. Elsewhere only PATH is searched. Undefined when PATH has none.
+// VI: Một chương trình bằng đường dẫn đầy đủ trên Windows: ở đó, tên trần như `node` được tìm trước tiên trong thư mục đang chạy
+// VI: lệnh, tức một repository có người khác ghi vào. Hệ khác chỉ tìm trong PATH. Trả undefined khi PATH không có.
+export function programOn(name: string, PATH = process.env.PATH ?? '') {
+   if (process.platform !== 'win32') return name;
    const folders = PATH.split(delimiter).map((folder) => folder.replace(/^"|"$/g, ''));
-   return folders.filter(isAbsolute).map((folder) => join(folder, 'node.exe')).find((file) => existsSync(file)) ?? 'node';
+   return folders.filter(isAbsolute).map((folder) => join(folder, `${name}.exe`)).find((file) => existsSync(file));
 }
+
+// Node that is not there fails to start with a plain "not found", never as a program of the repository.
+// VI: Node không có thì mở báo lỗi "không tìm thấy", không bao giờ là một chương trình của repository.
+export const nodeOn = (PATH?: string) => programOn('node', PATH) ?? 'C:\\node-not-found\\node.exe';
