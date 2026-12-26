@@ -70,7 +70,7 @@ export function readTasks({ projectId, teamId }: Pick<NonNullable<Repo['flowie']
    if (known) return full || (done && !board?.hasDone) ? known.then(() => readTasks({ projectId, teamId }, { done, full })) : known;
    const now = Date.now();
    const whole = full || !board?.fullAt || !!board.problem || now - board.fullAt > FULL_EVERY || (done && !board.hasDone);
-   if (!full && !(done && !board?.hasDone) && now - (triedAt.get(projectId) ?? 0) < FRESH) return Promise.resolve();
+   if (!full && !(done && !board?.hasDone && !board?.problem) && now - (triedAt.get(projectId) ?? 0) < FRESH) return Promise.resolve();
    triedAt.set(projectId, now);
    const mine = era;
    const put = (change: Partial<Board>) => mine === era && patch(projectId, change);

@@ -502,9 +502,22 @@ test('Stop while a task is read ends the turn at once, and the agent never gets 
    await sending;
    await quiet();
    assert.deepEqual([said(), open.roots().length], [[], 0]);
-   // The next message goes as usual. VI: Tin kế tiếp đi như thường.
-   await open.message(chatId, 'hello');
-   await until('the next answer', async () => said().some((text) => /Echo: hello/.test(text)), 20_000);
+   // The next message tells the agent what the stopped one said. VI: Tin kế tiếp cho agent biết tin bị dừng nói gì.
+   await open.message(chatId, 'go on');
+   await until('the next answer', async () => said().some((text) => /do A-1[^]*go on/.test(text)), 20_000);
+});
+
+test('a turn of the agent’s own that ends after Stop does not send the queue on', async () => {
+   const { open, chatId, answer, said } = briefed();
+   const sending = open.message(chatId, 'do A-1', [], false, 'A-1');
+   await open.message(chatId, 'later');
+   await open.stop(chatId);
+   open.all.get(chatId).room.ended({ ms: 1, isError: true });
+   answer();
+   await sending;
+   await quiet();
+   assert.deepEqual([open.stateOf(chatId).queued.map(({ text }) => text), said()], [['later'], []]);
+   assert.equal(open.recordsOf(chatId).filter(({ kind }) => kind === 'turn').length, 1);
 });
 
 test('a chat closed while a task is read starts no agent', async () => {

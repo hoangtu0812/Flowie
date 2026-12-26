@@ -471,9 +471,12 @@ export class Chats {
          },
          save: () => this.save(chat),
          publish: () => this.publish(chat),
-         // A turn the agent opened by itself may end while a message still waits for its brief; that is not the message's end.
-         // VI: Lượt agent tự mở có thể kết thúc khi một tin còn chờ tóm tắt; đó không phải là kết thúc của tin này.
-         ended: (end) => (chat.preparing ? this.finish(chat, !end.isError) : this.ended(chat, end)),
+         // A turn the agent opened by itself may end while a message still waits for its brief, or after Stop took that message
+         // back; that is not the message's end, and the queue does not go on from it.
+         // shortcut: one that outlasts the brief still counts as the message's end; tell the turns apart by id if that is ever seen.
+         // VI: Lượt agent tự mở có thể kết thúc khi một tin còn chờ tóm tắt, hoặc sau khi Stop đã thu lại tin đó; đó không phải là
+         // VI: kết thúc của tin này, và hàng đợi không chạy tiếp từ đó.
+         ended: (end) => (chat.preparing || resting(chat) ? this.finish(chat, !end.isError) : this.ended(chat, end)),
          failed: (cause) => this.fail(chat, cause),
          settle: (id, state, answer) => this.settle(chat, id, state, answer),
          cancel: (id, reason) => this.settle(chat, id, 'cancelled', undefined, reason),
@@ -953,6 +956,8 @@ export class Chats {
       this.release(chat);
       this.publish(chat);
       if (chat.preparing) {
+         // An agent that has not started learns with the next message what this one said. VI: Agent chưa khởi động sẽ biết tin này nói gì qua tin kế tiếp.
+         chat.carry ||= !chat.session.started;
          this.ended(chat, { ms: Date.now() - (chat.state.turnStartedAt ?? Date.now()), isError: true });
          return chat.engine?.stop().catch(() => {});
       }
