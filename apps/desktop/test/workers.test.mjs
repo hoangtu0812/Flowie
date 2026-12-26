@@ -123,7 +123,7 @@ test('from its line a worker is answered, sent a message, stopped and opened aga
    await line(name).getByLabel(`Message ${name}`).fill('Go on with the rest');
    await line(name).getByRole('button', { name: 'Send' }).click();
    await until('the message', async () => (await saved()).mail.some(({ to, text }) => to.startsWith('chat:') && text === 'Go on with the rest'));
-   assert.equal(await line(name).getByLabel(`Message ${name}`).inputValue(), '');
+   await until('the box is empty', async () => (await line(name).getByLabel(`Message ${name}`).inputValue()) === '');
    await until('it is at rest again', async () => (await line(name).getAttribute('data-state')) !== 'working');
 
    await line(name).getByRole('button', { name: 'Stop', exact: true }).click();

@@ -67,16 +67,16 @@ export function WorkersView({ tab, visible }: { tab: Tab; visible: boolean }) {
    return (
       <div data-pane={tab.id} data-workers className="absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          <PaneBar named={false}>
-            <Network className="size-[17px] shrink-0 text-hot" />
+            <Network className="size-[17px] shrink-0 text-hot @max-[260px]/tile:hidden" />
             <strong className="shrink-0 text-sm font-medium text-foreground">Workers</strong>
-            <span className="min-w-0 flex-1 truncate @max-[260px]/tile:invisible" data-workers-count>
+            <span className="min-w-0 flex-1 truncate @max-[260px]/tile:hidden" data-workers-count>
                {[
                   tab.path && nameOf(tab.path),
                   !!asking && say({ vi: `${asking} cần bạn`, en: `${asking} need${asking === 1 ? 's' : ''} you` }),
                   !!working && say({ vi: `${working} đang làm`, en: `${working} working` }),
                ].filter(Boolean).join(' · ')}
             </span>
-            {from && <IconButton label={say({ vi: 'Giao việc cho worker mới', en: 'Give work to a new worker' })} className="size-7" onClick={() => startWorker(from)}><Plus /></IconButton>}
+            {from && <IconButton label={say({ vi: 'Giao việc cho worker mới', en: 'Give work to a new worker' })} className="ml-auto size-6" onClick={() => startWorker(from)}><Plus /></IconButton>}
          </PaneBar>
          <div ref={list} onKeyDown={keys} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-3 text-[13px]">
             {shown.map(({ key, rows }) => (
@@ -106,7 +106,7 @@ export function WorkersView({ tab, visible }: { tab: Tab; visible: boolean }) {
                         en: 'No workers yet. The agent in a chat gives work out when you ask it to split a job, or you do it yourself. A worker has its own worktree and reports to the chat that started it.',
                      })}
                   </p>
-                  {from && <Button onClick={() => startWorker(from)}><Plus className="size-4" />{say({ vi: 'Giao việc cho worker', en: 'Give work to a worker' })}</Button>}
+                  {from && <Button className="h-auto min-h-8 py-1 text-left" onClick={() => startWorker(from)}><Plus className="size-4 shrink-0" />{say({ vi: 'Giao việc cho worker', en: 'Give work to a worker' })}</Button>}
                </div>
             )}
          </div>
