@@ -207,6 +207,7 @@ export function Shortcuts() {
          { vi: 'Chat', en: 'Chat' },
          [
             ['Enter', { vi: 'Gửi tin', en: 'Send' }],
+            ['Ctrl Enter', { vi: 'Gửi vào lượt đang chạy (Claude Code, Codex)', en: 'Send into the running turn (Claude Code, Codex)' }],
             ['Shift Enter', { vi: 'Xuống dòng', en: 'New line' }],
             ['/', { vi: 'Lệnh của agent', en: 'The agent’s commands' }],
             ['@', { vi: 'Nhắc tới một file', en: 'Mention a file' }],

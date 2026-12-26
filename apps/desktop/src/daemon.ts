@@ -723,10 +723,11 @@ function serve(home: string, appKey: string, pipe: string) {
          // VI: Chép ngay lúc này, đúng như tại số này, không phải như lúc câu trả lời được ghi.
          return { ...structuredClone(openTab(chatId, worktreeId, agent)), order: { epoch, seq: made } };
       },
-      'chat.message': (chatId, text, attachments) => {
+      // The fourth value was the bots a message named, which 0.41.0 still reads there. VI: Giá trị thứ tư từng là các bot được nhắc tới, chỗ mà 0.41.0 vẫn đọc.
+      'chat.message': (chatId, text, attachments, _mentions, now) => {
          browser.messaged(String(chatId));
          notRemoving(chats.stateOf(String(chatId))?.worktreeId);
-         return chats.message(chatId, text, Array.isArray(attachments) ? attachments : []);
+         return chats.message(chatId, text, Array.isArray(attachments) ? attachments : [], now === true);
       },
       'chat.unqueue': (chatId, id, sendNow) => chats.unqueue(chatId, id, sendNow),
       'chat.answer': (chatId, approvalId, answer) => chats.answer(chatId, approvalId, answer),

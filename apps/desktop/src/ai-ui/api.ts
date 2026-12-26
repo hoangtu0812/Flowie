@@ -273,13 +273,15 @@ export const api = {
    chat: {
       open: (chatId: string, worktreeId: string, agent?: AgentId) =>
          call<OpenedChat>('chat:open', chatId, worktreeId, agent),
-      send: (chatId: string, text: string, attachments?: ChatAttachment[]) =>
-         call<void>('chat:send', chatId, text, attachments ?? []),
+      // `now`: into the turn that runs, where the agent can take it. VI: `now`: vào thẳng lượt đang chạy, khi agent nhận được.
+      send: (chatId: string, text: string, attachments?: ChatAttachment[], now = false) =>
+         call<void>('chat:send', chatId, text, attachments ?? [], now),
       attach: (chatId: string, name: string, mime: string, base64: string) =>
          call<ChatAttachment>('chat:attach', chatId, name, mime, base64),
       attachmentData: (path: string, mime: string) => call<string>('chat:attachment', path, mime),
       unqueue: (chatId: string, id: string, sendNow = false) =>
-         call<void>('chat:unqueue', chatId, id, sendNow),
+         // An older daemon answers nothing. VI: Daemon bản cũ không trả lời gì.
+         call<boolean | undefined>('chat:unqueue', chatId, id, sendNow),
       answer: (chatId: string, approvalId: string, answer: ChatAnswer) =>
          call<void>('chat:answer', chatId, approvalId, answer),
       stop: (chatId: string) => call<void>('chat:stop', chatId),

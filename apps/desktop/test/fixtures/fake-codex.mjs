@@ -223,6 +223,7 @@ async function turn(thread, turnId, params) {
    if (/\bslow\b/.test(last)) {
       const words = Array.from({ length: 60 }, (_, index) => `word${index}`).join(' ');
       await say(words, 150);
+      if (!thread.interrupted) for (const joined of thread.joined.splice(0)) await say(`Joined: ${joined}`);
       return end();
    }
 
@@ -294,8 +295,17 @@ createInterface({ input: process.stdin }).on('line', (line) => {
          log({ input: (params.input ?? []).map((item) => (item.type === 'localImage' ? { type: item.type, path: item.path } : { type: item.type })) });
          const turnId = randomUUID();
          reply({ turn: { id: turnId, status: 'inProgress', items: [] } });
-         void turn(thread, turnId, params);
+         thread.turnId = turnId;
+         thread.joined = [];
+         void turn(thread, turnId, params).finally(() => (thread.turnId = undefined));
          return;
+      }
+      // A message for the turn that runs, refused for any other. VI: Tin cho lượt đang chạy, từ chối nếu là lượt khác.
+      case 'turn/steer': {
+         const thread = threads.get(params.threadId);
+         if (!thread?.turnId || thread.turnId !== params.expectedTurnId) return write({ id, error: { code: -32600, message: 'no active turn to steer' } });
+         thread.joined.push(params.input.map((part) => part.text ?? '').join('\n'));
+         return reply({ turnId: thread.turnId });
       }
       case 'turn/interrupt': {
          const thread = threads.get(params.threadId);

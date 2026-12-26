@@ -426,7 +426,8 @@ export const tokensOf = (use: TokenUse) => use.input + use.cacheRead + use.cache
 export type Spent = { turns: number; tokens: number; priced: number; costUsd: number };
 
 export type ChatRecord =
-   | { kind: 'user'; id: string; text: string; at: number; attachments?: ChatAttachment[] }
+   // `joined`: said while the agent worked, and taken into the turn that ran. VI: `joined`: nói lúc agent đang làm, và vào thẳng lượt đang chạy.
+   | { kind: 'user'; id: string; text: string; at: number; attachments?: ChatAttachment[]; joined?: true }
    | { kind: 'text'; id: string; text: string; parent?: string; done?: boolean }
    // A step's start and end, stamped by the chat (chat.ts), for "Thought for 2s" and a command's time.
    // VI: Lúc bắt đầu và kết thúc của một bước, do chat ghi (chat.ts), cho "Thought for 2s" và thời gian chạy lệnh.
@@ -463,9 +464,12 @@ export type ChatRecord =
         costUsd?: number;
         isError: boolean;
         error?: string;
+        // The person pressed Stop before it ended. VI: Người dùng đã bấm Stop trước khi nó kết thúc.
+        stopped?: true;
         at: number;
      }
-   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' }
+   // `ms`: the turn that this error ended had run so long. VI: `ms`: lượt bị lỗi này kết thúc đã chạy bao lâu.
+   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error'; ms?: number }
    // The chat moved to another agent here, after Orca's harness switch divider.
    // VI: Chat chuyển sang agent khác tại đây, theo vạch harness switch của Orca.
    | { kind: 'switch'; id: string; from: AgentId; to: AgentId; at: number }

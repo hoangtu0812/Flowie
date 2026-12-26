@@ -575,8 +575,8 @@ export function answerPane(
          worktree.path
       );
    });
-   handle('chat:send', (chatId, message, attachments) =>
-      chats.message(text(chatId, 64), text(message, 100_000), kept.check(attachments))
+   handle('chat:send', (chatId, message, attachments, now) =>
+      chats.message(text(chatId, 64), text(message, 100_000), kept.check(attachments), now === true)
    );
    // A picked, dropped or pasted file, kept for the chat. VI: File đã chọn, kéo thả hay dán, được giữ cho chat.
    handle('chat:attach', (chatId, name, mime, base64) =>

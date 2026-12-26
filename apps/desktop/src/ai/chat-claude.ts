@@ -133,11 +133,28 @@ export class ClaudeEngine implements Engine {
    private readonly streaming = new Map<number, string>();
    private stderr = '';
    private closed = false;
+   // Messages given to a running turn, and whether Stop came before Claude Code had taken them all.
+   // VI: Các tin đưa vào lượt đang chạy, và Stop có tới trước khi Claude Code nhận hết chúng không.
+   private readonly joined = new Set<string>();
+   private leftOver = false;
 
    constructor(private readonly room: Room) {}
 
    async send(text: string, id: string, attachments: ChatAttachment[] = []) {
       if (!this.query) await this.start();
+      this.give(text, id, attachments);
+   }
+
+   // Claude Code takes it between two steps of the turn, and one that comes after the last step starts the next turn.
+   // VI: Claude Code nhận tin giữa hai bước của lượt; tin tới sau bước cuối thì mở lượt kế tiếp.
+   async join(text: string, id: string, attachments: ChatAttachment[] = []) {
+      if (!this.query) return false;
+      this.joined.add(id);
+      this.give(text, id, attachments, 'next');
+      return true;
+   }
+
+   private give(text: string, id: string, attachments: ChatAttachment[], priority?: 'next') {
       const images = attachments.filter(isImage);
       const words = text + filesNote(attachments.filter((one) => !isImage(one)));
       const content = images.length
@@ -155,6 +172,7 @@ export class ClaudeEngine implements Engine {
          session_id: this.room.session.id,
          parent_tool_use_id: null,
          message: { role: 'user', content },
+         ...(priority ? { priority } : {}),
       } as SDKUserMessage);
    }
 
@@ -181,6 +199,8 @@ export class ClaudeEngine implements Engine {
          .join('\n\n');
       session.id ??= randomUUID();
       this.uncounted = session.started && !session.counted;
+      this.joined.clear();
+      this.leftOver = false;
       this.inbox = inbox;
       this.stderr = '';
       this.streaming.clear();
@@ -407,6 +427,11 @@ export class ClaudeEngine implements Engine {
                isError: message.is_error,
                error: failed ? message.errors?.join('\n') || undefined : undefined,
             });
+            // Stopped means stopped: Claude Code would now go on by itself with a message it had not read yet, so it is let
+            // go, and the next message resumes the session.
+            // VI: Đã dừng là dừng hẳn: lúc này Claude Code sẽ tự làm tiếp với tin nó chưa kịp đọc, nên nó được cho dừng, và
+            // VI: tin kế tiếp sẽ mở lại phiên.
+            if (this.leftOver) this.letGo();
             return;
          }
          case 'prompt_suggestion':
@@ -542,7 +567,21 @@ export class ClaudeEngine implements Engine {
          });
       }
       this.pending.clear();
-      await this.query?.interrupt().catch(() => {});
+      const left = await this.query?.interrupt().catch(() => undefined);
+      this.leftOver = !!left?.still_queued?.some((id) => this.joined.has(id));
+      // The turn's result can come before this answer. VI: Kết quả của lượt có thể tới trước câu trả lời này.
+      if (this.leftOver && this.room.state.status === 'idle') this.letGo();
+   }
+
+   private letGo() {
+      const { query, inbox } = this;
+      this.query = undefined;
+      this.inbox = undefined;
+      this.leftOver = false;
+      this.room.state.background = undefined;
+      inbox?.end();
+      query?.close();
+      this.room.publish();
    }
 
    async configure(change: ChatChange) {

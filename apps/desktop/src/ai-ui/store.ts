@@ -13,6 +13,7 @@ import { DESK } from '../ai/types';
 import type {
    AgentId,
    AgentInfo,
+   ChatAttachment,
    AgentStatus,
    AgentVersions,
    ChatRecord,
@@ -620,7 +621,8 @@ export const draftFiles = new Map<string, File[]>();
 export const withFiles = new Set<string>();
 // The message box of each open chat, which takes words added to what is typed there.
 // VI: Ô nhập của mỗi chat đang mở, nhận thêm chữ vào phần đang gõ.
-export const boxes = new Map<string, (text: string, files?: File[]) => void>();
+// `kept`: files this chat has already, as those of a message taken back from the queue. VI: `kept`: file chat này đã có sẵn, như của tin lấy lại từ hàng đợi.
+export const boxes = new Map<string, (text: string, files?: File[], kept?: ChatAttachment[]) => void>();
 export function addToBox(chatId: string, text: string, files?: File[]) {
    const box = boxes.get(chatId);
    if (box) return box(text, files);

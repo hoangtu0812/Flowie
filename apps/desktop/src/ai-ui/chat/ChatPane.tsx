@@ -16,6 +16,7 @@ import {
    MessageSquareShare,
    Minus,
    Network,
+   Pencil,
    Plus,
    RotateCcw,
    Settings2,
@@ -34,8 +35,10 @@ import { CUT } from '../../ai/turn';
 import { DESK, type AgentId, type AgentState, type ChatModel, type ChatRecord, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
 import {
+   addToBox,
    AGENT_NAMES,
    agentWord,
+   boxes,
    CHAT_SIZE,
    CHAT_WIDTHS,
    clearPendingStartup,
@@ -43,6 +46,7 @@ import {
    nameChatTab,
    openChat,
    setChatView,
+   showFailure,
    showProblem,
    showWorkerChat,
    useApp,
@@ -75,13 +79,19 @@ import { typedOf } from '../../ai/command-block';
 import { activeWallpaperOpacity } from '../../ai/theme-format';
 import { written, type Written } from '../../ai/written';
 import { Markdown, OpenFile, RunCommand } from './Markdown';
-import { describeTool, DOING, ToolRow } from './tools';
+import { describeTool, DOING, ToolRow, TurnChanges } from './tools';
 
 type Turn = {
    user?: Extract<ChatRecord, { kind: 'user' }>;
    work: ChatRecord[];
    end?: Extract<ChatRecord, { kind: 'turn' }>;
+   // It ended because its agent died after so long, with no end of its own. VI: Nó kết thúc vì agent chết sau chừng ấy thời gian, không có phần kết riêng.
+   failed?: number;
 };
+
+// The agents that take a message into the turn that runs; for the others it waits in the queue (chat.ts).
+// VI: Các agent nhận tin vào lượt đang chạy; với agent khác thì tin chờ trong hàng đợi (chat.ts).
+const JOINS = new Set<AgentId>(['claude', 'codex']);
 
 // A chat's name from its first request, as Orca names conversations: the first line without Markdown
 // marks or mentions, cut at a word near 40 characters.
@@ -108,7 +118,7 @@ function turnsOf(records: ChatRecord[]) {
    const turns: Turn[] = [];
    let current: Turn | undefined;
    for (const record of records) {
-      if (record.kind === 'user') {
+      if (record.kind === 'user' && !(record.joined && current)) {
          current = { user: record, work: [] };
          turns.push(current);
       } else if (record.kind === 'turn') {
@@ -121,6 +131,10 @@ function turnsOf(records: ChatRecord[]) {
          // VI: Cả câu trả lời chỉ là [quiet] là im lặng: không vẽ, nên cũng không có Copy và giờ bên dưới.
          const quiet = record.kind === 'text' && !record.parent && isQuiet(record.text);
          if (!quiet && (record.kind !== 'approval' || record.state !== 'pending')) current.work.push(record);
+         if (record.kind === 'notice' && record.ms !== undefined) {
+            current.failed = record.ms;
+            current = undefined;
+         }
       }
    }
    return turns;
@@ -170,7 +184,7 @@ export function statusOf(
          detail: notice?.kind === 'notice' ? notice.text.split('\n')[0] : undefined,
       };
    }
-   if (end?.isError && end.error && end.error !== 'Interrupted by the user.') {
+   if (end?.isError && !end.stopped && end.error && end.error !== 'Interrupted by the user.') {
       return { state: 'failed', detail: end.error.split('\n')[0] };
    }
    if (runsBehind(state)) {
@@ -391,7 +405,7 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
             <div className="flex flex-col gap-1.5 pb-1.5">
                {state.queued
                   .filter(({ quiet }) => !quiet)
-                  .map(({ id, text }) => (
+                  .map(({ id, text, attachments }) => (
                      <div
                         key={id}
                         className="mx-auto flex w-[calc(100%-44px)] max-w-[var(--chat-width)] items-center gap-2 rounded-lg border border-dashed border-border px-2.5 py-1.5 text-[13px]"
@@ -401,7 +415,7 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
                         <span className="rounded-full bg-foreground/8 px-2 text-2xs text-muted-foreground">
                            Queued
                         </span>
-                        {!working && (
+                        {(!working || (JOINS.has(state.agent) && !state.switchTo)) && (
                            <Button
                               className="h-6"
                               onClick={() => api.chat.unqueue(chatId, id, true).catch(showProblem)}
@@ -409,6 +423,19 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
                               {say({ vi: 'Gửi ngay', en: 'Send now' })}
                            </Button>
                         )}
+                        {/* It may have gone to the agent at that very moment; the chat shows it then. VI: Đúng lúc đó tin có thể vừa tới agent; khi ấy chat đã hiện nó. */}
+                        <IconButton
+                           label={say({ vi: 'Sửa', en: 'Edit' })}
+                           className="size-6"
+                           onClick={() =>
+                              void api.chat.unqueue(chatId, id).then((waited) => {
+                                 if (waited === false) showFailure({ vi: 'Tin này vừa được gửi đi.', en: 'This message was just sent.' });
+                                 else (boxes.get(chatId) ?? addToBox.bind(null, chatId))(text, undefined, attachments);
+                              }, showProblem)
+                           }
+                        >
+                           <Pencil />
+                        </IconButton>
                         <IconButton
                            label={say({ vi: 'Bỏ', en: 'Remove' })}
                            className="size-6"
@@ -530,30 +557,35 @@ function DrawTurn({
 }) {
    const say = useSay();
    const [open, setOpen] = useState(false);
-   const { user, work, end } = turn;
-   const sent = user?.text ? splitNotes(user.text) : undefined;
+   const { user, work, end, failed } = turn;
+   const ms = end?.ms ?? failed;
+   const over = ms !== undefined;
+   const cut = !!end && (end.stopped || end.error === CUT.en);
    // A finished turn keeps its last words out; what came before folds under "Worked for".
    // VI: Lượt đã xong để lời cuối ở ngoài; phần trước đó gấp vào "Worked for".
    const isAnswer = (record: ChatRecord) =>
       (record.kind === 'text' && !record.parent) || record.kind === 'notice';
    let answerFrom = work.length;
-   if (end) while (answerFrom > 0 && isAnswer(work[answerFrom - 1])) answerFrom -= 1;
+   if (over) while (answerFrom > 0 && isAnswer(work[answerFrom - 1])) answerFrom -= 1;
    // Orchestration cards never fold away: they say who started or answered whom.
    // VI: Thẻ điều phối không bao giờ bị gấp: chúng cho biết ai đã mở hay trả lời ai.
-   const before = end ? work.slice(0, answerFrom) : [];
-   const cards = before.filter((record) => record.kind === 'orchestration' || record.kind === 'bot');
-   const folded = before.filter((record) => record.kind !== 'orchestration' && record.kind !== 'bot');
-   const shown = end ? work.slice(answerFrom) : work;
+   // Neither does what the person said meanwhile. VI: Lời người dùng nói trong lúc đó cũng vậy.
+   const stays = ({ kind }: ChatRecord) => kind === 'orchestration' || kind === 'bot' || kind === 'user';
+   const before = over ? work.slice(0, answerFrom) : [];
+   const cards = before.filter(stays);
+   const folded = before.filter((record) => !stays(record));
+   const shown = over ? work.slice(answerFrom) : work;
    const workedFor = (
       <button
          type="button"
+         disabled={!folded.length}
          onClick={() => setOpen(!open)}
          className={cn(
             'flex w-full items-center gap-1 border-b border-border pb-2 text-left text-[13px] text-muted-foreground'
          )}
       >
-         Worked for {end ? took(end.ms) : ''}
-         {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+         {cut ? 'Interrupted after' : failed !== undefined || end?.isError ? 'Failed after' : 'Worked for'} {took(ms ?? 0)}
+         {!folded.length ? null : open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
       </button>
    );
    return (
@@ -565,23 +597,7 @@ function DrawTurn({
             !newest && '[contain-intrinsic-size:auto_300px] [content-visibility:auto] [overflow-clip-margin:24px] has-[[aria-expanded=true]]:[content-visibility:visible]'
          )}
       >
-         {user && (
-            <div className="flex max-w-[80%] flex-col items-end gap-1.5 self-end">
-               {!!user.attachments?.length && (
-                  <div className="flex flex-wrap justify-end gap-1.5" data-sent-attachments>
-                     {user.attachments.map((file) => (
-                        <AttachmentChip key={file.path} file={file} />
-                     ))}
-                  </div>
-               )}
-               {!!user.text && (
-                  <div className="rounded-[14px] bg-foreground/8 px-[13px] py-[7px] whitespace-pre-wrap select-text">
-                     {sent?.words ?? user.text}
-                     {sent && <SentNotes {...sent} />}
-                  </div>
-               )}
-            </div>
-         )}
+         {user && <Said user={user} />}
          {live && (
             <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-working-for>
                <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
@@ -589,13 +605,36 @@ function DrawTurn({
             </div>
          )}
          {!!cards.length && <Work records={cards} root={root} />}
-         {end && !!folded.length && workedFor}
+         {over && (!!folded.length || cut || failed !== undefined || end?.isError) && workedFor}
          {open && <Work records={folded} root={root} />}
          <Work records={shown} root={root} />
-         {end?.isError && end.error && (
+         {end?.isError && end.error && !end.stopped && (
             <div className="text-[13px] text-muted-foreground">{detailIn(say, end.error)}</div>
          )}
+         {over && <TurnChanges records={work} root={root} />}
          {end && (!end.isError || end.use) && <TurnActions turn={turn} chatId={chatId} />}
+      </div>
+   );
+}
+
+// What the person sent. VI: Những gì người dùng đã gửi.
+function Said({ user }: { user: NonNullable<Turn['user']> }) {
+   const sent = user.text ? splitNotes(user.text) : undefined;
+   return (
+      <div className="flex max-w-[80%] flex-col items-end gap-1.5 self-end">
+         {!!user.attachments?.length && (
+            <div className="flex flex-wrap justify-end gap-1.5" data-sent-attachments>
+               {user.attachments.map((file) => (
+                  <AttachmentChip key={file.path} file={file} />
+               ))}
+            </div>
+         )}
+         {!!user.text && (
+            <div className="rounded-[14px] bg-foreground/8 px-[13px] py-[7px] whitespace-pre-wrap select-text">
+               {sent?.words ?? user.text}
+               {sent && <SentNotes {...sent} />}
+            </div>
+         )}
       </div>
    );
 }
@@ -730,6 +769,8 @@ const Nested = ({ nested, children }: { nested: boolean; children: ReactNode }) 
 function Item({ record, root }: { record: ChatRecord; root?: string }) {
    const [open, setOpen] = useState(false);
    switch (record.kind) {
+      case 'user':
+         return <Said user={record} />;
       case 'text':
          return <Markdown text={record.text} />;
       case 'thinking':

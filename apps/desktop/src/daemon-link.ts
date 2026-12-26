@@ -601,10 +601,10 @@ export function chatsOf(daemon: Daemon) {
          if (oldTalk(home(), chatId)) await daemon.knowsNoBots({ vi: ' Group chat này không mất gì.', en: ' Nothing in this group chat is lost.' });
          return daemon.call<OpenedChat>('chat.open', chatId, worktreeId, agent, folder);
       },
-      message: (chatId: string, text: string, attachments: ChatAttachment[] = [], mentions: string[] = []) =>
-         daemon.call('chat.message', chatId, text, attachments, mentions),
+      message: (chatId: string, text: string, attachments: ChatAttachment[] = [], now = false) =>
+         daemon.call('chat.message', chatId, text, attachments, [], now),
       unqueue: (chatId: string, id: string, sendNow: boolean) =>
-         daemon.call('chat.unqueue', chatId, id, sendNow),
+         daemon.call<boolean | undefined>('chat.unqueue', chatId, id, sendNow),
       answer: (chatId: string, approvalId: string, answer: ChatAnswer) =>
          daemon.call('chat.answer', chatId, approvalId, answer),
       stop: (chatId: string) => daemon.call('chat.stop', chatId),

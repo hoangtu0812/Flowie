@@ -19,6 +19,22 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Flowie Desktop 0.43.0: say something to an agent while it works, change a message that is still waiting, and see at the end of each turn what it changed. (DTD-1665) (#624)
+  VI: Flowie Desktop 0.43.0: nói thêm với agent khi nó đang làm, sửa tin còn đang chờ, và xem cuối mỗi lượt nó đã đổi những gì.
+- Flowie Desktop: Ctrl Enter, or ⌘ Enter on macOS, sends a message into the turn that runs, and so does "Send now" on a waiting message. Claude Code and Codex take it at their next step; with the other agents a message waits for its turn as before. Stop also drops such a message when Claude Code had not read it yet. (DTD-1665) (#624)
+  VI: Flowie Desktop: Ctrl Enter, hoặc ⌘ Enter trên macOS, gửi tin vào lượt đang chạy; nút "Gửi ngay" trên tin đang chờ cũng vậy. Claude Code và Codex nhận tin ở bước kế tiếp; với các agent khác, tin vẫn chờ tới lượt như trước. Stop cũng bỏ tin đó khi Claude Code chưa kịp đọc.
+- Flowie Desktop: the pencil on a waiting message takes its words and files back to the message box. (DTD-1665) (#624)
+  VI: Flowie Desktop: nút bút chì trên tin đang chờ đưa chữ và file của tin về lại ô nhắn.
+- Flowie Desktop: a turn that changed files ends with one card, "N files changed" with the lines added and removed; it opens to each file and its changes. Changes made by shell commands are not counted. (DTD-1665) (#624)
+  VI: Flowie Desktop: lượt có đổi file kết thúc bằng một thẻ "N file đã đổi" kèm số dòng thêm và bớt; mở ra từng file và phần thay đổi. Thay đổi do lệnh shell tạo ra không được tính.
+
+### Changed
+
+- Flowie Desktop: a turn you stopped reads "Interrupted after …" and one that failed "Failed after …", in place of "Worked for …". (DTD-1665) (#624)
+  VI: Flowie Desktop: lượt bạn dừng ghi "Interrupted after …", lượt bị lỗi ghi "Failed after …", thay cho "Worked for …".
+
 ## [0.33.0] — 2026-12-26 22:15 +07
 
 ### Added

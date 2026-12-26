@@ -199,6 +199,7 @@ test('a file change shows its diff; Allow for this session writes it, Deny decli
    await chat().getByText('Edited.', { exact: true }).waitFor();
    assert.equal(await readFile(join(folder, 'notes.md'), 'utf8'), 'notes from codex\n');
    await send('edit them again');
+   assert.match(await chat().locator('[data-turn-changes]').innerText(), /^1 file changed\s*\+1$/);
    await pane.getByText(/wants to edit notes.md/).waitFor();
    await pane.getByRole('button', { name: 'Deny', exact: true }).click();
    await chat().getByText('Not edited.').waitFor();
@@ -275,7 +276,7 @@ test('Full access and another model apply to the next turn; Stop ends a turn at 
    await send('a slow one');
    await chat().getByText(/word3/).waitFor();
    await pane.getByRole('button', { name: 'Stop' }).click();
-   await chat().getByText('Interrupted by the user.').waitFor();
+   await chat().getByText(/^Interrupted after /).waitFor();
    assert.equal(
       await chat()
          .getByText(/word59/)
@@ -283,6 +284,12 @@ test('Full access and another model apply to the next turn; Stop ends a turn at 
       0
    );
    assert.match(await readFile(join(home, 'codex.log'), 'utf8'), /"method":"turn\/interrupt"/);
+   await send('another slow one');
+   await until('it is under way', async () => (await chat().getByText(/word3/).count()) >= 2);
+   await input().fill('one more thing');
+   await input().press('Control+Enter');
+   await chat().getByText('Joined: one more thing').waitFor({ timeout: 30_000 });
+   await until('the turn over', async () => (await chat().locator('[data-turn-actions]').last().getByRole('button', { name: 'Copy' }).count()) === 1);
    // Every turn, the stopped one too, says what it used itself, not what the thread did (DTD-1829); Codex reports no cost.
    // VI: Mọi lượt, cả lượt bị dừng, nói đúng phần nó dùng chứ không phải cả thread (DTD-1829); Codex không báo chi phí.
    const used = await chat().locator('[data-turn-use] > button').allInnerTexts();
