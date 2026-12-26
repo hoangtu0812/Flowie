@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- MCP: `search_issues` returns the start and target date of each task, so a client can draw a timeline from the list. Rebuild `api` for it; there is no migration. (DTD-2132)
+- MCP: `search_issues` returns the start and target date of each task, so a client can draw a timeline from the list. Rebuild `api` for it; there is no migration. (DTD-2132) (#627)
   VI: MCP: `search_issues` trả ngày bắt đầu và ngày dự kiến xong của từng task, để client vẽ được timeline từ danh sách. Cần build lại `api`; không có migration.
 - Flowie Desktop 0.43.0: say something to an agent while it works, change a message that is still waiting, and see at the end of each turn what it changed. (DTD-1665) (#624)
   VI: Flowie Desktop 0.43.0: nói thêm với agent khi nó đang làm, sửa tin còn đang chờ, và xem cuối mỗi lượt nó đã đổi những gì.
