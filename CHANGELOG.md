@@ -155,6 +155,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop tests: the test of a start without a sign-in looks for the gear button by its Vietnamese name, which it has now. Nothing changes in the app. (DTD-2126) (#623)
+  VI: Test Desktop: bài test mở app không cần đăng nhập tìm nút bánh răng theo tên tiếng Việt, là tên hiện nay của nó. App không đổi gì.
 - Flowie Desktop: opened after an update while agents or terminals of the version before still run, it keeps that work going. A group chat, a new automation and a change to one then say what to do first, since that version would save them wrongly; nothing in them is lost. (DTD-2124) (#621)
   VI: Flowie Desktop: mở sau khi cập nhật mà agent hay terminal của bản trước còn chạy thì việc đó vẫn chạy tiếp. Khi ấy group chat, automation mới và việc sửa automation nói rõ cần làm gì trước, vì bản trước sẽ lưu chúng sai; không có gì bị mất.
 - Flowie Desktop: a chat whose saved file cannot be understood no longer writes over that file. The file is kept beside it under another name, and the chat says where. (DTD-2124) (#621)
