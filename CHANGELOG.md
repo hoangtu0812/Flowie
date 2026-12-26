@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- MCP: `search_issues` returns the start and target date of each task, so a client can draw a timeline from the list, and `get_my_access` says whose connection it is. Rebuild `api` for it; there is no migration. (DTD-2132) (#627)
+  VI: MCP: `search_issues` trả ngày bắt đầu và ngày dự kiến xong của từng task, để client vẽ được timeline từ danh sách, và `get_my_access` cho biết kết nối là của ai. Cần build lại `api`; không có migration.
 - Flowie Desktop 0.43.0: say something to an agent while it works, change a message that is still waiting, and see at the end of each turn what it changed. (DTD-1665) (#624)
   VI: Flowie Desktop 0.43.0: nói thêm với agent khi nó đang làm, sửa tin còn đang chờ, và xem cuối mỗi lượt nó đã đổi những gì.
 - Flowie Desktop: Ctrl Enter, or ⌘ Enter on macOS, sends a message into the turn that runs, and so does "Send now" on a waiting message. Claude Code and Codex take it at their next step; with the other agents a message waits for its turn as before. Stop also drops such a message when Claude Code had not read it yet. (DTD-1665) (#624)
