@@ -724,10 +724,15 @@ export async function installUpdate() {
                // Nothing after the end, or the button would stay busy. VI: Không nhận gì sau khi đã xong, nếu không nút sẽ bận mãi.
                if (state.fetching !== undefined && state.fetching !== percent) set({ fetching: percent });
             },
-         }).downloadAsync();
+         })
+            .downloadAsync()
+            .catch(() => {
+               // The module names its own functions in the error, which helps nobody. VI: Lỗi của module nêu tên hàm của nó, không giúp gì cho người dùng.
+               throw new Error(t('the download did not finish. Check the network and the free space, then try again.'));
+            });
          if (!(await isRight())) {
             dropApk();
-            throw new Error(t('The file is not the one that was released.'));
+            throw new Error(t('the file is not the one that was released.'));
          }
       }
       // Android lets no app open a screen from the background. VI: Android không cho app mở màn hình khi đang ở nền.
