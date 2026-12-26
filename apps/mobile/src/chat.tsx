@@ -14,7 +14,7 @@ import { addImages, changeImage, keptImages, MOST_IMAGES, retryLost, thumbnail }
 import { LostAnswer } from './link';
 import { CLOSED, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
+import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useStore, watch } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
@@ -165,7 +165,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
                   borderColor: record.tone === 'error' ? STATE.failed : colors.border,
                }}
             >
-               <Text style={{ color: record.tone === 'error' ? colors.error : colors.muted, fontSize: 15, lineHeight: 20 }}>{record.text}</Text>
+               <Text style={{ color: record.tone === 'error' ? colors.error : colors.muted, fontSize: 15, lineHeight: 20 }}>{noteWords(record.text)}</Text>
             </View>
          );
       case 'switch':

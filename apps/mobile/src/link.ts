@@ -6,6 +6,7 @@
 // VI: mạng trừ khi máy tính từ chối hoặc thu hồi điện thoại này.
 import {
    Channel,
+   CLOSED,
    decodeOffer,
    deriveKeys,
    fromBase64,
@@ -14,7 +15,7 @@ import {
    randomBytes,
    toBase64,
 } from './protocol.ts';
-import { t } from './words.ts';
+import { language, t } from './words.ts';
 
 export type Pairing = {
    id: string;
@@ -53,6 +54,10 @@ const FORGET_MS = 10 * 60_000;
 // The connection dropped before a call was answered: the computer may have done it. VI: Kết nối rớt trước khi lệnh có câu trả lời: máy tính có thể đã làm nó.
 export class LostAnswer extends Error {}
 
+// Why the computer did not do something, in the app's language; the words the app acts on (CLOSED) stay as they are.
+// VI: Vì sao máy tính không làm một việc, theo ngôn ngữ của app; câu mà app dựa vào để xử lý (CLOSED) thì giữ nguyên.
+const said = ({ vi, message = 'Refused.' }: { vi?: string; message?: string } = {}) => (vi && language() === 'vi' && message !== CLOSED ? vi : message);
+
 export type LinkStatus = 'connecting' | 'online' | 'offline' | 'refused';
 export type Outcome = 'welcome' | 'refused' | 'unreachable';
 type Waiting = { done: (value: unknown) => void; fail: (error: Error) => void };
@@ -71,19 +76,21 @@ export class Link {
    private cuts = 0;
    private cutAt = 0;
    status: LinkStatus = 'offline';
+   // The phone itself had no way out in the last attempt. VI: Chính điện thoại không có đường ra mạng trong lần thử gần nhất.
+   private noWay = false;
 
    constructor(
       private readonly pairing: Pairing,
       private readonly onEvent: (channel: string, values: unknown[]) => void,
-      private readonly onStatus: (status: LinkStatus) => void
+      private readonly onStatus: (status: LinkStatus, noNetwork: boolean) => void
    ) {}
 
    // A closed link says nothing more: another one may already speak for the same computer.
    // VI: Kết nối đã đóng thì không báo gì nữa: có thể một kết nối khác đã thay nó cho cùng máy tính đó.
-   private set(status: LinkStatus) {
+   private set(status: LinkStatus, cutOff = false) {
       if (this.stopped) return;
       this.status = status;
-      this.onStatus(status);
+      this.onStatus(status, cutOff);
    }
 
    // Tries each address until one welcomes this phone. VI: Thử từng địa chỉ tới khi có địa chỉ chào điện thoại này.
@@ -91,15 +98,17 @@ export class Link {
       this.stopped = false;
       clearTimeout(this.retry);
       this.set('connecting');
+      let cutOff = true;
       for (const endpoint of this.pairing.endpoints) {
          const outcome = await this.attempt(endpoint, ticket);
          if (outcome === 'welcome' || this.stopped) return outcome;
+         cutOff &&= this.noWay;
          if (outcome === 'refused') {
             this.set('refused');
             return outcome;
          }
       }
-      this.set('offline');
+      this.set('offline', cutOff);
       this.later();
       return 'unreachable';
    }
@@ -110,8 +119,11 @@ export class Link {
    }
 
    private attempt(endpoint: string, ticket?: string) {
+      this.noWay = false;
       return new Promise<Outcome>((resolve) => {
          const socket = new WebSocket(endpoint);
+         // Android names the reason when it has no route at all, which a computer that sleeps never causes. VI: Android nêu lý do khi không có đường mạng nào, điều mà một máy tính đang ngủ không bao giờ gây ra.
+         socket.onerror = (event) => (this.noWay = /ENETUNREACH|network is unreachable/i.test(String((event as { message?: string } | undefined)?.message)));
          const ephemeral = newKeyPair();
          const nonce = randomBytes(16);
          let welcomed = false;
@@ -175,7 +187,7 @@ export class Link {
                   const wait = this.waiting.get(message.id)!;
                   this.waiting.delete(message.id);
                   if (message.type === 'result') wait.done(message.value);
-                  else wait.fail(new Error(String((message.error as { message?: string })?.message ?? 'Refused.')));
+                  else wait.fail(new Error(said(message.error as { vi?: string; message?: string } | undefined)));
                }
             } catch {
                // A frame that does not open ends the connection. VI: Khung không mở được thì cắt kết nối.

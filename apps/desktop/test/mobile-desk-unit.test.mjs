@@ -99,5 +99,8 @@ test('a phone gets no path of this computer in the list of sessions, and knows w
    assert.doesNotMatch(JSON.stringify(listed), /private|someone|cwd/);
    assert.deepEqual(phoneSessions(all, places(), 'vat FIX').length, 3, 'every one of these holds both words');
    assert.deepEqual(phoneSessions(all, places(), 'diary').map(({ title }) => title), ['Diary']);
+   // With or without the accents, whichever side has them. VI: Có hay không có dấu, dù bên nào có dấu.
+   const rounding = [session({ title: 'Làm tròn VAT', search: 'làm tròn vat đơn hàng' }), ...all];
+   for (const query of ['lam tron', 'LÀM tròn', 'don hang', 'tron SHOP']) assert.deepEqual(phoneSessions(rounding, places(), query).map(({ title }) => title), ['Làm tròn VAT'], query);
    assert.deepEqual(phoneSaid([{ kind: 'user', id: '1', text: 'Hi' }, { kind: 'step', id: '2' }, { kind: 'text', id: '3', text: 'Hello' }]), [{ me: true, text: 'Hi' }, { me: false, text: 'Hello' }]);
 });

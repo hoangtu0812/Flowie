@@ -25,7 +25,7 @@ import { useSpot } from './desks';
 import { useBeat } from './motion';
 import { Overlay, uncoveredSince } from './overlay';
 import { DESK, groupOf, ranFor, routeName, type Mood, type Row } from './places';
-import { ask, askAll, back, call, closeTab, navigate, openNew, reconnect, toast, turnTo, useNeeds, useStore, useWide, type Closing, type Route } from './store';
+import { ask, askAll, back, call, closeTab, hostName, navigate, openNew, reconnect, toast, turnTo, useNeeds, useStore, useWide, type Closing, type Route } from './store';
 import { TextInput, Text } from './text';
 import { STATE, useColors } from './theme';
 import { t, w } from './words';
@@ -677,7 +677,11 @@ export const isBusy = (status: string) => ['running', 'working', 'waiting', 'sta
 export function Connection({ hostId }: { hostId: string }) {
    const { colors } = useColors();
    const status = useStore((state) => state.status[hostId]);
+   const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
+   const noNetwork = useStore((state) => state.noNetwork);
+   const known = useStore((state) => !!state.homes[hostId]);
    if (status === 'online') return null;
+   const isLost = status !== 'refused' && !noNetwork && !known;
    return (
       <Pressable
          android_ripple={{ color: colors.border }}
@@ -687,8 +691,15 @@ export function Connection({ hostId }: { hostId: string }) {
          style={{ marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 10, backgroundColor: colors.subtle, overflow: 'hidden' }}
       >
          <Text style={{ color: colors.text, fontSize: 14, lineHeight: 19 }}>
-            {status === 'refused' ? t('This computer revoked access. Pair it again.') : t('Computer offline. Reconnecting automatically. Tap to retry now.')}
+            {status === 'refused'
+               ? t('This computer revoked access. Pair it again.')
+               : noNetwork
+                 ? t('This phone has no network. Turn on Wi-Fi or mobile data, and it connects again by itself.')
+                 : isLost
+                   ? t('{0} is offline.', hostName(host)) + (host?.lastSeen ? ' ' + lastSeen(host.lastSeen) + '.' : '')
+                   : t('Computer offline. Reconnecting automatically. Tap to retry now.')}
          </Text>
+         {isLost && <Text style={{ marginTop: 6, color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('Check that it is awake, and that this phone is on the same network or both are on Tailscale. It connects again by itself. Tap to retry now.')}</Text>}
       </Pressable>
    );
 }
@@ -1075,6 +1086,7 @@ export function stateColor(status?: string) {
 export { AGENT_NAMES } from './places';
 
 // "now", "5m", "2h", "3d". VI: "now", "5m", "2h", "3d".
+export const lastSeen = (at: number) => (Date.now() - at < 60_000 ? t('Last seen just now') : t('Last seen {0} ago', ago(at)));
 export function ago(at?: number) {
    if (!at) return '';
    const minutes = Math.floor((Date.now() - at) / 60_000);

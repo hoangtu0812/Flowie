@@ -1241,12 +1241,26 @@ function serve(home: string, appKey: string, pipe: string) {
             return [[chatId, { tool: step.name, target: String(file_path ?? notebook_path ?? command ?? pattern ?? url ?? query ?? '').slice(0, 200) }]];
          })
       );
+   // Chats at work that no tab shows: a worker or an automation started while the window is closed, or a bot's own chat. Each is
+   // called by its worker's or bot's name, else by what it was asked first.
+   // VI: Các chat đang làm việc mà không tab nào hiện: worker hay lịch tự động bắt đầu khi cửa sổ đã đóng, hoặc chat riêng của bot. Mỗi chat
+   // VI: mang tên của worker hay của bot, không có thì là điều được hỏi đầu tiên.
+   const running = (worktrees: OverviewWorktree[]): NonNullable<HomeView['running']> => {
+      const tabbed = new Set(worktrees.flatMap(({ tabs }) => tabs.map(({ chatId }) => chatId)));
+      return chats.openIds().flatMap((chatId) => {
+         const state = chats.stateOf(chatId);
+         if (!state || tabbed.has(chatId) || state.status === 'idle' || state.status === 'failed') return [];
+         const asked = chats.recordsOf(chatId).find((record) => record.kind === 'user');
+         const title = orchestration.workers().find((worker) => worker.chatId === chatId)?.name ?? bots.list().find(({ homeChatId }) => homeChatId === chatId)?.name ?? (asked?.kind === 'user' ? asked.text.trim().split('\n')[0].slice(0, 80) : '');
+         return [{ chatId, worktreeId: state.worktreeId, place: placeOf(state.worktreeId), title, agent: state.agent, status: state.status, last: lastSaid(chatId) }];
+      });
+   };
    const homeView = (heldPictures?: unknown, desks = false): HomeView => {
       const worktrees = overview(desks);
       const folders = worktrees.filter(({ id }) => id !== DESK && !id.startsWith('bot::')).map(({ id }) => ({ id, path: pathOf(id) }));
       pulls.update(folders);
       return {
-         ...(desks && { desks: { shown: watchers().length ? (savedWorkspace().session?.activeWorktreeId ?? DESK) : undefined } }),
+         ...(desks && { desks: { shown: watchers().length ? (savedWorkspace().session?.activeWorktreeId ?? DESK) : undefined }, running: running(worktrees) }),
          images: true,
          changes: true,
          folders: true,
@@ -1293,7 +1307,15 @@ function serve(home: string, appKey: string, pipe: string) {
       }
       return { worktrees: worktrees.filter(({ path }) => !gone.has(path)), botsRoot: botsRoot(), open, chats: saved };
    };
-   const continueSession = async (key: string, how: unknown) => {
+   // Two calls for one session at once, a double tap or two phones, get one chat. VI: Hai lời gọi cùng lúc cho một phiên, do chạm hai lần hoặc hai điện thoại, nhận cùng một chat.
+   const continuing = new Map<string, ReturnType<typeof openSession>>();
+   const continueSession = (key: string, how: unknown) => {
+      const call = `${how} ${key}`;
+      const now = continuing.get(call) ?? openSession(key, how).finally(() => continuing.delete(call));
+      continuing.set(call, now);
+      return now;
+   };
+   const openSession = async (key: string, how: unknown): Promise<{ worktreeId: string; chatId?: string; ptyId?: string }> => {
       needApp(tabHost);
       const places = await sessionPlaces();
       // Read again: it may have gone on since the phone listed it. VI: Đọc lại: phiên có thể đã chạy tiếp từ lúc điện thoại liệt kê nó.

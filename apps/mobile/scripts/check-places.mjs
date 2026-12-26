@@ -2,7 +2,8 @@
 // where one stands. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): màn đầu tiên liệt kê gì,
 // các màn tên gì và một màn đứng ở đâu.
 import assert from 'node:assert/strict';
-import { automationsOf, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, cardLines } from '../src/places.ts';
+import { setLanguage } from '../src/words.ts';
+import { automationsOf, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, cardLines, runningOf, worksOf, projectWords, noteWords } from '../src/places.ts';
 
 // The desks: the one on the computer's screen, the shared desk, then the others with something open, and never a worktree with nothing
 // open. Workers stand under the chat that gave them work, wherever they are, and a tab outside the tiles is kept apart.
@@ -49,6 +50,21 @@ assert.deepEqual(automationsOf({ bots: [{ name: 'Nunu', agent: 'codex', automati
 assert.deepEqual(desksOf('h', { needs: [], bots: [], worktrees: [view.worktrees[0]] }).map(({ id, cards, shown }) => [id, cards.length, shown]), [['desk', 0, false]]);
 assert.deepEqual(desksOf('h', { ...view, desks: { shown: 'desk' } }).map(({ id }) => id), ['r::b', 'r::a', 'bot::nunu']);
 assert.equal(desksOf('h', { ...view, desks: undefined, workers: undefined, worktrees: [{ ...view.worktrees[3], tiles: undefined }] })[0].cards.length, 7);
+
+// Among the tabs in no tile, those that wait or work come first, then those that just ended a turn. VI: Trong các tab không nằm trong ô, thứ đang chờ hoặc đang làm việc đứng trước, rồi tới thứ vừa xong một lượt.
+const fold = desksOf('h', { needs: [], bots: [], workers: { k: { coordinator: 'Boss', chatId: 'c5' } }, worktrees: [{ id: 'r::a', name: 'a', repo: 'F', tiles: ['1'], tabs: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map((id, at) => chat(String(at + 1), id, id === 'c4' ? { status: 'working' } : {})) }, { id: 'r::b', name: 'b', repo: 'F', tabs: [chat('9', 'k', { status: 'waiting' })] }] }, new Map([['c3', { at: 1 }], ['c6', { at: 2 }]]))[0].more;
+assert.deepEqual([fold.map(({ chatId }) => chatId), worksOf(fold)], [['c5', 'c4', 'c6', 'c3', 'c2'], 1]);
+// A chat at work without a tab, under its own name. VI: Chat đang làm việc mà không có tab, mang tên của chính nó.
+const loose = { ...view, running: [{ chatId: 'n', worktreeId: 'desk', place: '~', title: '', agent: 'codex', status: 'working' }, { chatId: 'w9', worktreeId: 'bot::nunu', place: 'Nunu', title: 'Checker', agent: 'claude', status: 'waiting' }] };
+assert.deepEqual(runningOf('h', loose).map(({ title, place, state, route }) => [title, place, state, route.tabId]), [['Codex', 'Shared desk', 'working', 'n'], ['Checker', 'Nunu', 'waiting', 'w9']]);
+assert.equal(routeName({ name: 'session', hostId: 'h', worktreeId: 'bot::nunu', tabId: 'w9' }, loose).title, 'Checker');
+assert.deepEqual(runningOf('h', view), []);
+// "main" is in every repository, so those go by the repository. VI: Repository nào cũng có "main", nên các dòng đó mang tên repository.
+assert.deepEqual([{ name: 'shop', repo: 'Shop', branch: 'main' }, { name: 'Shop', repo: 'Shop', branch: 'dev' }, { name: 'Shop', repo: 'Shop' }, { name: 'wt', repo: 'Shop', branch: 'fix' }, { name: 'wt', repo: 'Shop' }].map(projectWords), [['Shop', 'main'], ['Shop', 'dev'], ['Shop', ''], ['fix', 'Shop'], ['wt', 'Shop']]);
+// The computer's own notes in the app's language, and nobody else's. VI: Ghi chú của chính máy tính theo ngôn ngữ của app, còn chữ của người khác thì giữ nguyên.
+setLanguage('vi');
+assert.deepEqual(['Resumed from the session history.', 'A copy of the session. Anything.', 'A new chat with what was said in Claude Code.', 'Handed off from Codex.', 'Flowie added the brief of FL-1 with 3 likely files.', 'Flowie added the brief of FL-1.', 'Codex reported an error.'].map(noteWords), ['Tiếp tục từ lịch sử phiên.', 'Bản sao của phiên. Phiên gốc giữ nguyên.', 'Chat mới, mang theo những gì đã nói trong Claude Code.', 'Nhận tiếp từ Codex.', 'Flowie đã thêm tóm tắt của FL-1 kèm 3 file có thể liên quan.', 'Flowie đã thêm tóm tắt của FL-1.', 'Codex reported an error.']);
+setLanguage('en');
 
 // What a card says, and which cards stand side by side. VI: Một thẻ nói gì, và những thẻ nào đứng cạnh nhau.
 assert.deepEqual([lead, terminal, ...lead.crew.slice(0, 2)].map((row) => sayOf(row, view)), [{ text: 'Said it', step: undefined }, { text: 'rm x', asks: true }, { text: 'Starts after: w1' }, { text: '', step: 'Editing a.ts' }]);

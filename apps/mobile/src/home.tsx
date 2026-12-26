@@ -10,14 +10,14 @@ import { useDesks } from './desks';
 import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { FileRow, useFound } from './files';
 import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
-import { NeedRow } from './needs';
-import { filePlace, groupOf, matches, oldChats, placeName, projectsOf, rowsOf, sessionRoute, AGENT_NAMES, type Desk } from './places';
+import { AwayNeeds, NeedRow } from './needs';
+import { filePlace, groupOf, matches, oldChats, placeName, projectsOf, projectWords, rowsOf, runningOf, worksOf, AGENT_NAMES, type Desk } from './places';
 import { needKey, type OverviewWorktree, type PhoneSession } from './protocol';
 import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useStore } from './store';
 import { OldChatRow, SessionRow } from './sessions';
 import { ListRow, TabRow } from './tab-row';
 import { Text } from './text';
-import { useColors } from './theme';
+import { STATE, useColors } from './theme';
 import { Button, Connection, Dot, Icon, IconButton, NeedsButton, SearchField, Skeleton, usePull } from './ui';
 import { t } from './words';
 
@@ -50,6 +50,7 @@ function List({ children }: { children: ReactNode }) {
 function DeskPart({ hostId, desk, live }: { hostId: string; desk: Desk; live: boolean }) {
    const { colors } = useColors();
    const [all, setAll] = useState(false);
+   const working = worksOf(desk.more);
    return (
       <View>
          <Title
@@ -79,6 +80,12 @@ function DeskPart({ hostId, desk, live }: { hostId: string; desk: Desk; live: bo
             <>
                <Pressable accessibilityRole="button" accessibilityState={{ expanded: all }} onPress={() => setAll(!all)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 4 }}>
                   <Text style={{ fontSize: 14, color: colors.muted }}>{desk.more.length === 1 ? t('1 more tab, not in a tile') : t('{0} more tabs, not in a tile', desk.more.length)}</Text>
+                  {!!working && (
+                     <>
+                        <Dot color={STATE.working} live={live} />
+                        <Text style={{ fontSize: 14, color: colors.text }}>{t('{0} working', working)}</Text>
+                     </>
+                  )}
                   <Icon name={all ? 'ChevronDown' : 'ChevronRight'} size={16} color={colors.muted} />
                </Pressable>
                {all && (
@@ -97,11 +104,12 @@ function DeskPart({ hostId, desk, live }: { hostId: string; desk: Desk; live: bo
 function ProjectRow({ hostId, tree, hasGit }: { hostId: string; tree: OverviewWorktree; hasGit: boolean }) {
    const name = placeName(tree);
    const at = { hostId, worktreeId: tree.id };
+   const [title, about] = projectWords(tree);
    return (
       <ListRow
          icon={null}
-         title={tree.branch || tree.name}
-         about={tree.repo}
+         title={title}
+         about={about}
          right={
             <View style={{ flexDirection: 'row' }}>
                {hasGit && <IconButton name="GitBranch" quiet label={`${t('Git')}, ${name}`} onPress={() => navigate({ name: 'changes', ...at })} />}
@@ -150,6 +158,9 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const [unfolded, setUnfolded] = useState<boolean>();
    const words = query.trim();
    const online = status === 'online';
+   // The trying goes on by itself, so what is said about it stays while it does. VI: Việc thử lại tự tiếp diễn, nên phần nói về nó ở lại trong lúc đó.
+   const lost = useRef(false);
+   lost.current = status === 'offline' || (lost.current && status === 'connecting');
    const more = () => Promise.all([loadActivity(hostId).catch(() => {}), loadSessions(hostId), loadUsage(hostId)]);
    const pull = usePull(() => Promise.all([reload(hostId), more()]));
    useEffect(() => {
@@ -157,7 +168,9 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       refresh(hostId, 0);
       void more();
    }, [live, online, hostId]);
-   const works = rowsOf(desks).some(({ state }) => groupOf(state) === 'working');
+   const running = runningOf(hostId, view);
+   const open = [...running, ...rowsOf(desks)];
+   const works = open.some(({ state }) => groupOf(state) === 'working');
    useEffect(() => {
       if (!live || !works) return;
       const timer = setInterval(() => AppState.currentState === 'active' && refresh(hostId, 0), STEP_MS);
@@ -181,18 +194,21 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const files = useFound(hostId, words ? place?.id : undefined, words);
    const foundSessions = useFoundSessions(hostId, words);
    const sessions = Array.isArray(kept) ? kept : [];
-   const recent = sessions.filter((one) => one.known && !sessionRoute(hostId, one)).slice(0, MOST_SESSIONS);
+   // Those not shown above. One that goes on in a terminal outside Flowie comes first, whatever its folder. VI: Các phiên chưa hiện ở trên. Phiên đang chạy trong terminal ngoài Flowie đứng trước, bất kể thư mục nào.
+   const onScreen = new Set(open.map(({ chatId, tab }) => chatId ?? tab?.ptyId));
+   const isPast = (one: PhoneSession) => !one.open || !onScreen.has(one.open.chatId ?? one.open.ptyId);
+   const recent = [...sessions.filter((one) => one.live && isPast(one)), ...sessions.filter((one) => one.known && !one.live && isPast(one))].slice(0, MOST_SESSIONS);
    const old = view ? oldChats(hostId, view) : [];
    const projects = view ? projectsOf(view) : [];
    // Not before the sessions came, or the list would fold again under the finger. VI: Không tính trước khi các phiên tới, kẻo danh sách lại gập ngay dưới ngón tay.
-   const isEmpty = !!view && !!kept && !desks.some(({ cards }) => cards.length) && !recent.length && !old.length;
+   const isEmpty = !!view && !!kept && !open.length && !recent.length && !old.length;
    const isOpen = unfolded ?? isEmpty;
    const projectRows = (list: OverviewWorktree[]) => list.map((tree) => <ProjectRow key={tree.id} hostId={hostId} tree={tree} hasGit={!!view?.changes} />);
 
    const found = () => {
-      const open = rowsOf(desks).filter((row) => matches(words, row.title, row.place, AGENT_NAMES[row.agent ?? '']));
+      const tabs = open.filter((row) => matches(words, row.title, row.place, AGENT_NAMES[row.agent ?? '']));
       const past = old.filter((row) => matches(words, row.title, row.place, AGENT_NAMES[row.agent ?? ''])).slice(0, MOST_FOUND);
-      const others = (foundSessions ?? []).filter((one) => !sessionRoute(hostId, one)).slice(0, MOST_FOUND);
+      const others = (foundSessions ?? []).filter(isPast).slice(0, MOST_FOUND);
       const trees = projects.filter((tree) => matches(words, placeName(tree), tree.name)).slice(0, MOST_FOUND);
       const paths = (Array.isArray(files) ? files : []).slice(0, MOST_FOUND);
       const isAsking = online && (!foundSessions || (!!place && !files));
@@ -205,11 +221,11 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
          );
       return (
          <>
-            {part(t('Open now'), open.map((row) => <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => (endSearch(), show(row.route))} />))}
+            {part(t('Open now'), tabs.map((row) => <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => (endSearch(), show(row.route))} />))}
             {part(t('Sessions'), [...past.map((row) => <OldChatRow key={row.key} hostId={hostId} row={row} />), ...others.map((one) => <SessionRow key={one.key} hostId={hostId} session={one} />)])}
             {part(t('Projects'), projectRows(trees))}
             {part(t('Files in {0}', place?.name), paths.map((path) => <FileRow key={path} path={path} onPress={() => place && openFile(hostId, place.id, path, setFile)} />))}
-            {isAsking ? <Skeleton rows={2} /> : !open.length && !past.length && !others.length && !trees.length && !paths.length && <Text style={{ paddingHorizontal: 6, paddingVertical: 24, fontSize: 15, color: colors.muted }}>{t('Nothing found')}</Text>}
+            {isAsking ? <Skeleton rows={2} /> : !tabs.length && !past.length && !others.length && !trees.length && !paths.length && <Text style={{ paddingHorizontal: 6, paddingVertical: 24, fontSize: 15, color: colors.muted }}>{t('Nothing found')}</Text>}
          </>
       );
    };
@@ -217,7 +233,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const everything = () => (
       <>
          <UpdateCard />
-         {status !== 'connecting' && (
+         {(status !== 'connecting' || lost.current) && (
             <View style={{ marginHorizontal: -16 }}>
                <Connection hostId={hostId} />
             </View>
@@ -229,7 +245,18 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                ))}
             </View>
          )}
-         {!view && status !== 'refused' && status !== 'offline' && <Skeleton />}
+         <AwayNeeds />
+         {!view && (status === 'connecting' || online) && !lost.current && <Skeleton />}
+         {!!running.length && (
+            <View>
+               <Title name={t('Running without a tab')} />
+               <List>
+                  {running.map((row) => (
+                     <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => show(row.route)} />
+                  ))}
+               </List>
+            </View>
+         )}
          {desks.map((desk) => (
             <DeskPart key={desk.id} hostId={hostId} desk={desk} live={live} />
          ))}

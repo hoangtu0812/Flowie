@@ -4,7 +4,7 @@ import { Linking, View } from 'react-native';
 import { dismissUpdate, hostName, navigate, showHost, toast, useNeeds, useStore } from './store';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
-import { ago, Button, Dot, Icon, IconButton, Sheet, SheetRow, type IconName } from './ui';
+import { Button, Dot, Icon, IconButton, lastSeen, Sheet, SheetRow, type IconName } from './ui';
 import { usageLine } from './usage';
 import { t, w } from './words';
 
@@ -54,7 +54,7 @@ export function HostsSheet({ open, close, current }: { open: boolean; close: () 
                   key={host.id}
                   icon={<View style={{ width: 24, alignItems: 'center' }}><Dot color={statusColor(status[host.id])} size={10} /></View>}
                   label={hostName(host)}
-                  about={[statusLine(status[host.id]), status[host.id] !== 'online' && host.lastSeen && t('Last seen {0} ago', ago(host.lastSeen)), waiting && t(waiting === 1 ? w('{0} needs you') : w('{0} need you'), waiting)].filter(Boolean).join(' · ')}
+                  about={[statusLine(status[host.id]), status[host.id] !== 'online' && host.lastSeen && lastSeen(host.lastSeen), waiting && t(waiting === 1 ? w('{0} needs you') : w('{0} need you'), waiting)].filter(Boolean).join(' · ')}
                   checked={host.id === current}
                   onPress={go(() => showHost(host.id))}
                />

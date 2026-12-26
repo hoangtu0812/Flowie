@@ -88,6 +88,8 @@ type State = {
    hosts: Pairing[];
    status: Record<string, LinkStatus>;
    homes: Record<string, HomeView | undefined>;
+   // The phone itself has no network, as the last attempt to connect found. VI: Chính điện thoại không có mạng, theo lần thử kết nối gần nhất.
+   noNetwork: boolean;
    activity: Record<string, { todo: NeedItem[]; earlier: ResultItem[] } | undefined>;
    // A computer's plan usage, or `old` when its Flowie Desktop has no `mobile.usage` yet.
    // VI: Usage gói của một máy, hoặc `old` khi Flowie Desktop của máy chưa có `mobile.usage`.
@@ -131,6 +133,7 @@ let state: State = {
    hosts: [],
    status: {},
    homes: {},
+   noNetwork: false,
    activity: {},
    usage: {},
    settings: { theme: 'system', language: 'en', terminalSize: 12, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
@@ -287,6 +290,15 @@ export function watchNews(
 
 const saveHosts = () => SecureStore.setItemAsync(HOSTS_KEY, JSON.stringify(state.hosts));
 
+// Kept when a computer comes, when it goes, and when the app leaves the screen, for the person who opens the app while it is away.
+// VI: Được lưu khi máy tính kết nối, khi nó mất kết nối, và khi app rời màn hình, cho người mở app lúc máy đang vắng.
+const seen = (ids: string[]) => {
+   if (!ids.length) return;
+   set((now) => ({ hosts: now.hosts.map((one) => (ids.includes(one.id) ? { ...one, lastSeen: Date.now() } : one)) }));
+   void saveHosts();
+};
+AppState.addEventListener('change', (now) => now === 'background' && seen(state.hosts.filter(({ id }) => state.status[id] === 'online').map(({ id }) => id)));
+
 export const hostName = (host?: Pairing) => host?.label || host?.name || '';
 
 function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
@@ -320,17 +332,15 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
          }
          for (const listen of listeners.get(pairing.id) ?? []) listen(channel, values);
       },
-      (status) => {
-         set((now) => ({ status: { ...now.status, [pairing.id]: status } }));
+      (status, noNetwork) => {
+         if (state.status[pairing.id] === 'online') seen([pairing.id]);
+         set((now) => ({ status: { ...now.status, [pairing.id]: status }, ...(status !== 'connecting' && { noNetwork }) }));
          if (status === 'online') {
             // Turns may have ended and begun unseen. VI: Có thể đã có lượt kết thúc và bắt đầu mà điện thoại không thấy.
             set(({ started }) => ({ started: { ...started, [pairing.id]: undefined } }));
             refresh(pairing.id, 0);
             sendWatch(pairing.id);
-            set((now) => ({
-               hosts: now.hosts.map((one) => (one.id === pairing.id ? { ...one, lastSeen: Date.now() } : one)),
-            }));
-            void saveHosts();
+            seen([pairing.id]);
          }
       }
    );
@@ -536,6 +546,18 @@ export function useNeeds() {
    const shown = useStore(hostOf);
    const online = hosts.filter(({ id }) => status[id] === 'online');
    return online.flatMap((host) => (homes[host.id]?.needs ?? []).map((need) => ({ hostId: host.id, need, place: host.id === shown ? undefined : hostName(host) })));
+}
+
+// How many requests were waiting on each computer that is away now, so they do not vanish without a word.
+// VI: Bao nhiêu yêu cầu đang chờ trên mỗi máy nay mất kết nối, để chúng không biến mất mà không ai nói gì.
+export function useAway() {
+   const hosts = useStore((now) => now.hosts);
+   const status = useStore((now) => now.status);
+   const homes = useStore((now) => now.homes);
+   return hosts.flatMap((host) => {
+      const count = homes[host.id]?.needs.length;
+      return count && status[host.id] !== 'online' && status[host.id] !== 'refused' ? [{ id: host.id, name: hostName(host), count }] : [];
+   });
 }
 
 // Closes a tab, on the computer too. Something still running in it is asked about first; its own screen leaves with it.

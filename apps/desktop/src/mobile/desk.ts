@@ -6,6 +6,7 @@ import { stat } from 'node:fs/promises';
 import { basename, parse, resolve } from 'node:path';
 import type { HistorySession } from '../ai/session-history';
 import { DESK, type ChatRecord } from '../ai/types';
+import { plain as folded } from '../ai-ui/chat/mentions';
 import type { PhoneSaid, PhoneSession } from './protocol';
 
 const MOST_READ = 20_000;
@@ -150,13 +151,15 @@ export function continueOf({ agent, sessionId, cwd = '', updatedAt }: HistorySes
 const MOST_SENT = 200;
 
 // The sessions as a phone lists them, without any path: a folder Flowie does not know goes by its last name only, and `known` tells it
-// apart. VI: Các phiên theo cách điện thoại liệt kê, không kèm đường dẫn: thư mục Flowie không biết chỉ mang tên cuối của nó, và `known`
-// VI: cho biết điều đó.
+// apart. A search finds words with or without their Vietnamese accents, as the phone's own does.
+// VI: Các phiên theo cách điện thoại liệt kê, không kèm đường dẫn: thư mục Flowie không biết chỉ mang tên cuối của nó, và `known`
+// VI: cho biết điều đó. Tìm được chữ dù có hay không có dấu tiếng Việt, như phần tìm của chính điện thoại.
 export function phoneSessions(all: (HistorySession & { search: string })[], places: Places, query: string): PhoneSession[] {
-   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+   const words = folded(query).split(/\s+/).filter(Boolean);
    return all.flatMap((session): PhoneSession[] => {
       const { how, live, name, from, known } = continueOf(session, places);
-      if (!words.every((word) => session.search.includes(word) || name.toLowerCase().includes(word))) return [];
+      const text = words.length ? folded(`${session.search}\n${name}`) : '';
+      if (!words.every((word) => text.includes(word))) return [];
       const { key, agent, title, lastText, updatedAt } = session;
       return [{ key, agent, title, place: name, from, known, how, live, last: lastText.slice(0, 200), at: updatedAt, open: places.open.get(session.sessionId) }];
    }).slice(0, MOST_SENT);

@@ -329,6 +329,8 @@ export type HomeView = {
    // VI: Cho điện thoại đã hỏi kèm `{ desks: true }`: bàn đang hiện trên màn hình máy tính, khi cửa sổ của nó đang mở; máy tính cũng trả lời
    // VI: các lời gọi về phiên, `mobile.front` và `mobile.watch({ tails })`.
    desks?: { shown?: string };
+   // Beside `desks`: the chats at work or waiting for the person that no tab shows. VI: Đi cùng `desks`: các chat đang làm việc hoặc đang chờ người dùng mà không tab nào hiện.
+   running?: { chatId: string; worktreeId: string; place: string; title: string; agent: string; status: string; last?: string }[];
    // The computer answers `mobile.changes` and the calls beside it. VI: Máy tính trả lời `mobile.changes` và các lời gọi cùng nhóm.
    changes?: boolean;
    // The computer answers `mobile.folder`. VI: Máy tính trả lời `mobile.folder`.

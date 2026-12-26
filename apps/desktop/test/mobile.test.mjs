@@ -9,9 +9,10 @@
 // VI: đã thu hồi đều bị từ chối, còn nhật ký không bao giờ giữ nội dung đã gõ.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, realpath, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
 import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -597,6 +598,20 @@ test('the phone sees the desk on the computer with its tiles, the last lines of 
    await assert.rejects(paired.call('mobile.front', paired.worktree, 'gone'), /gone/);
 });
 
+test('a chat at work without a tab reaches the phone until it rests', async () => {
+   const chatId = randomUUID();
+   const running = async () => (await paired.call('mobile.home', undefined, { desks: true })).running.find((one) => one.chatId === chatId);
+   await paired.call('chat.open', chatId, paired.worktree, 'claude');
+   assert.equal(await running(), undefined);
+   await paired.call('chat.message', chatId, 'a slow turn');
+   await until('it at work', running);
+   const { title, worktreeId } = await running();
+   assert.deepEqual([title, worktreeId], ['a slow turn', paired.worktree]);
+   assert.equal((await paired.call('mobile.home')).running, undefined, 'an older phone gets what it always got');
+   await paired.call('chat.stop', chatId);
+   await until('it at rest', async () => !(await running()));
+});
+
 test('the phone finds a session of this computer, reads it and goes on with it as a chat', async () => {
    const at = join(home, 'history-home', '.claude', 'projects', 'acme');
    await mkdir(at, { recursive: true });
@@ -619,7 +634,13 @@ test('the phone finds a session of this computer, reads it and goes on with it a
    await assert.rejects(paired.call('mobile.session', 'claude:no-such'), /no longer there/);
    await assert.rejects(paired.call('mobile.continue', by('VAT').key, 'copy'), /just changed/);
 
-   const { worktreeId, chatId } = await paired.call('mobile.continue', by('VAT').key, 'same');
+   // Its file was deleted since the list: said in words, without the path. VI: File của nó đã bị xoá từ lúc liệt kê: báo bằng lời, không kèm đường dẫn.
+   await rm(join(at, `${fresh}.jsonl`));
+   await assert.rejects(paired.call('mobile.session', by('open one').key), (cause) => /^This session is no longer there\.$/.test(cause.message));
+
+   // Asked twice at once, by a double tap or two phones, it is one chat. VI: Hỏi hai lần cùng lúc, do chạm hai lần hoặc hai điện thoại, thì vẫn là một chat.
+   const [{ worktreeId, chatId }, second] = await Promise.all([1, 2].map(() => paired.call('mobile.continue', by('VAT').key, 'same')));
+   assert.equal(second.chatId, chatId);
    assert.equal(worktreeId, paired.worktree);
    await until('its tab in the window', async () => (await paired.call('mobile.home', undefined, { desks: true })).worktrees.find(({ id }) => id === worktreeId).tabs.some((tab) => tab.chatId === chatId));
    await paired.call('mobile.watch', { ptys: [], chats: [chatId] });

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { FlatList, View } from 'react-native';
 import { Markdown } from './markdown';
-import { oldChats, sessionRoute, type Row } from './places';
+import { oldChats, sessionRoute, tabOf, type Row } from './places';
 import type { PhoneSaid, PhoneSession } from './protocol';
 import { call, loadSessions, navigate, openPlace, refresh, show, toast, useStore } from './store';
 import { ListRow, TabRow } from './tab-row';
@@ -18,14 +18,18 @@ const fromOf = ({ from, live }: PhoneSession) => (live ? t('In a terminal') : fr
 export function SessionRow({ hostId, session }: { hostId: string; session: PhoneSession }) {
    const { colors } = useColors();
    const open = sessionRoute(hostId, session);
+   const view = useStore((state) => state.homes[hostId]);
+   // Flowie also holds chats with no tab: one may be at work, and one that rests is like any closed tab. VI: Flowie còn giữ các chat không có tab: chat có thể đang làm việc, còn chat đang nghỉ thì như mọi tab đã đóng.
+   const works = !!view?.running?.some(({ chatId }) => chatId === session.open?.chatId);
+   const isTab = !!open && !!tabOf(open, view);
    return (
       <ListRow
          icon={<AgentIcon agent={session.agent} size={22} />}
          title={session.title}
-         about={`${placeOf(session)} · ${open ? t('Open now') : fromOf(session)}`}
+         about={`${placeOf(session)} · ${works ? t('Working') : isTab ? t('Open now') : fromOf(session)}`}
          right={
             <>
-               {session.live && !open && <Dot color={STATE.working} live />}
+               {(works || (session.live && !open)) && <Dot color={STATE.working} live />}
                <Text style={{ fontSize: 13, color: colors.muted }}>{ago(session.at)}</Text>
             </>
          }
@@ -118,7 +122,7 @@ export function Read({ hostId, session: given }: { hostId: string; session: Phon
       session.how === 'copy'
          ? t('Something was written here a few minutes ago, so it is probably still open in a terminal. A copy goes on from this point. The terminal and the copy do not see each other’s new messages.')
          : session.how === 'same'
-           ? t('Goes on as a chat on the desk of {0}. It shows on the computer too.', placeOf(session))
+           ? [t('Goes on as a chat on the desk of {0}. It shows on the computer too.', placeOf(session)), session.from === 'outside' && t('If it is still open in a terminal, close it there first.')].filter(Boolean).join(' ')
            : session.live
              ? t('Something was written here a few minutes ago, so it is probably still open in a terminal. A new chat gets what was said here and goes on from it.')
              : t('Its folder is not one of Flowie’s projects. A new chat on the shared desk gets what was said here and goes on from it.');

@@ -10,6 +10,8 @@ import type { ChatRecord } from './types';
 
 export type Listed = HistorySession & { search: string };
 
+const GONE = ['Không còn thấy phiên này.', 'This session is no longer there.'] as const;
+
 export class SessionReader {
    private worker: Worker | undefined;
    private nextAsk = 1;
@@ -54,9 +56,14 @@ export class SessionReader {
    // Only a session of the last list has a key that opens it. VI: Chỉ phiên có trong danh sách gần nhất mới có khoá mở được nó.
    find(key: string) {
       const session = this.known.get(key);
-      if (!session) throw new Problem('Không còn thấy phiên này.', 'This session is no longer there.');
+      if (!session) throw new Problem(...GONE);
       return session;
    }
 
-   transcript = (key: string) => this.ask<ChatRecord[]>('transcript', key);
+   // The file may have been deleted since the list, or be locked. The system's own words name its full path, which a phone must not get.
+   // VI: File có thể đã bị xoá từ lúc liệt kê, hoặc đang bị khoá. Lời báo của hệ thống nêu cả đường dẫn, thứ mà điện thoại không được nhận.
+   transcript = (key: string) =>
+      this.ask<ChatRecord[]>('transcript', key).catch((cause: Error) => {
+         throw /ENOENT/.test(cause.message) ? new Problem(...GONE) : new Problem('Không đọc được phiên này.', 'This session could not be read.');
+      });
 }

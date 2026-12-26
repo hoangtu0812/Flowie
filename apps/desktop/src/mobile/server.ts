@@ -580,8 +580,10 @@ export class MobileServer {
          const run = () => this.host.call(method, args);
          reply({ type: 'result', value: (await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, run) : run())) ?? null });
       } catch (cause) {
-         const error = cause as { vi?: string; en?: string; message?: string };
-         reply({ type: 'error', error: { vi: error.vi, en: error.en, message: error.en ?? error.message } });
+         const error = cause as { vi?: string; en?: string; message?: string; code?: string; syscall?: string };
+         // The system's own words name the full path of a file here; its code says enough. VI: Lời báo của hệ thống nêu cả đường dẫn file trên máy này; mã lỗi là đủ.
+         const { vi, en } = error.syscall ? { vi: `Máy tính không làm được việc này (${error.code}).`, en: `The computer could not do this (${error.code}).` } : error;
+         reply({ type: 'error', error: { vi, en, message: en ?? error.message } });
       }
    }
 

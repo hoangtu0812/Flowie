@@ -431,6 +431,12 @@ export function leadOf(view: HomeView | undefined, chatId?: string): { worktreeI
    return lead;
 }
 
+// Tabs that are in no tile: what waits or works first, itself or through its workers, then what ended a turn lately.
+// VI: Các tab không nằm trong ô: thứ đang chờ hoặc đang làm việc đứng trước, tính cả worker của nó, rồi tới thứ vừa xong một lượt.
+const RANK: Record<Group, number> = { waiting: 0, working: 1, failed: 2, done: 2, idle: 3 };
+const stateOf = (row: Row) => [row, ...row.crew].map(({ state }) => groupOf(state)).sort((one, other) => RANK[one] - RANK[other])[0];
+export const worksOf = (rows: Row[]) => rows.filter((row) => stateOf(row) === 'working').length;
+
 // The desks of one computer: the one on its screen first, then the shared desk, then the others in the computer's order, each only
 // when something is open on it. With nothing open anywhere there is still one, empty, so the first screen always has a place to
 // start from. An older computer, which does not tell its tiles, shows every open tab as one.
@@ -486,7 +492,7 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
          shown: id === shown,
          front: tree?.front,
          cards,
-         more: own.filter((row) => !cards.includes(row)),
+         more: own.filter((row) => !cards.includes(row)).sort((one, other) => RANK[stateOf(one)] - RANK[stateOf(other)] || (other.at ?? 0) - (one.at ?? 0)),
       };
    };
    const every = view.worktrees.map((tree) => desk(tree.id, tree));
@@ -543,6 +549,21 @@ export function sayOf(row: Row, view?: HomeView): { text: string; step?: string;
    }
    if (row.waitsFor?.length) return { text: t('Starts after: {0}', row.waitsFor.join(', ')) };
    return { text: plainWords(row.last), step: (groupOf(row.state) === 'working' && doingLine(view?.doing?.[row.chatId ?? ''])) || undefined };
+}
+
+// Chats at work that no tab shows. VI: Các chat đang làm việc mà không tab nào hiện.
+export const runningOf = (hostId: string, view?: HomeView): Row[] =>
+   (view?.running ?? []).map(({ chatId, worktreeId, place, title, agent, status, last }) => {
+      const from = view?.workers?.[chatId];
+      const where = worktreeId === DESK ? t('Shared desk') : place;
+      return { key: 'chat:' + chatId, kind: 'chat', route: { name: 'session', hostId, worktreeId, tabId: chatId }, title: title || AGENT_NAMES[agent] || t('Chat'), place: where, state: status, chatId, agent, last, crew: [], of: from?.coordinator, waitsFor: from?.waitsFor };
+   });
+
+// A worktree goes by its branch, but the main checkout of a repository by the repository: "main" is in every one of them.
+// VI: Worktree mang tên nhánh của nó, riêng thư mục chính của một repository thì mang tên repository: repository nào cũng có "main".
+export function projectWords({ name, repo, branch }: OverviewWorktree): [title: string, about: string] {
+   const own = branch || name;
+   return repo && (name === repo || own === 'main' || own === 'master') ? [repo, own === repo ? '' : own] : [own, repo];
 }
 
 // The worktrees with nothing open, the ones used last first. VI: Các worktree không có gì đang mở, dùng gần đây nhất đứng trước.
@@ -618,11 +639,25 @@ export function spotOf(desks: Desk[], route: Route, view?: HomeView): { desk: De
 // What a computer said is wrong when the folder of a project was deleted: Git's own words, or those of the system. An older computer sends
 // them as they are, and they tell a person nothing. VI: Những gì máy tính báo khi thư mục của một dự án đã bị xoá: lời của chính Git, hoặc của hệ
 // VI: thống. Máy đời cũ gửi nguyên văn, và chúng không giúp gì cho người đọc.
-export const isGone = (message: string) => /ENOENT|cannot change to|no such file or directory|no such worktree/i.test(message);
+export const isGone = (message: string) => /ENOENT|cannot change to|no such file or directory|no such worktree|không có worktree/i.test(message);
 export const problemText = (cause: unknown, isFile = false) => {
    const message = (cause as Error)?.message ?? '';
    return !isGone(message) ? message : isFile ? t('This file is no longer on the computer.') : t('This project’s folder is no longer on the computer.');
 };
+
+// The notes the computer writes into a chat, in English, when a session goes on there or its task was read. They are known by how they begin, so
+// another ending there is still translated. VI: Các ghi chú máy tính viết vào chat bằng tiếng Anh, khi một phiên được làm tiếp ở đó hoặc task của nó đã
+// VI: được đọc. Chúng được nhận ra qua phần đầu, để khi máy tính đổi phần cuối thì vẫn dịch được.
+export function noteWords(text: string) {
+   const from = /^(?:A new chat with what was said in|Handed off from|Flowie added the brief of) (.+?)(?: with (\d+) likely files)?\.?$/.exec(text);
+   if (text.startsWith('Resumed from the session history')) return t('Resumed from the session history.');
+   if (text.startsWith('Continued from the terminal')) return t('Continued from the terminal.');
+   if (text.startsWith('A copy of the session')) return t('A copy of the session. The session itself stays as it is.');
+   if (!from) return text;
+   if (text.startsWith('A new chat')) return t('A new chat with what was said in {0}.', from[1]);
+   if (text.startsWith('Handed off')) return t('Handed off from {0}.', from[1]);
+   return from[2] ? t('Flowie added the brief of {0} with {1} likely files.', from[1], from[2]) : t('Flowie added the brief of {0}.', from[1]);
+}
 
 // ---- Search and files. VI: Tìm kiếm và file.
 
@@ -684,8 +719,9 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
       case 'home':
          return { title: 'Flowie AI', place: '' };
       case 'session': {
+         const loose = runningOf(route.hostId, view).find(({ chatId }) => chatId === route.tabId);
          const old = view?.bots.flatMap(({ sessions }) => sessions ?? []).find(({ chatId }) => chatId === route.tabId);
-         return { title: (open && tabName(open.tree, open.tab)) || old?.title || AGENT_NAMES[old?.agent ?? ''] || t('Chat'), place: placeOf(route.worktreeId) };
+         return { title: (open && tabName(open.tree, open.tab)) || loose?.title || old?.title || AGENT_NAMES[old?.agent ?? ''] || t('Chat'), place: placeOf(route.worktreeId) || loose?.place || '' };
       }
       case 'terminal':
          return { title: open ? tabName(open.tree, open.tab) : t('Terminal'), place: open ? placeName(open.tree) : route.title };

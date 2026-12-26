@@ -2,9 +2,9 @@
 // VI: Những gì cần người dùng: một dòng trong danh sách, và một bảng để trả lời ngay từ mọi màn mà không rời danh sách.
 import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { askTitle, desksOf, groupOf, isCut, isWhole, needLine, oldChats, rowsOf } from './places';
+import { askTitle, desksOf, groupOf, isCut, isWhole, needLine, oldChats, rowsOf, runningOf } from './places';
 import { CLOSED, needKey, type NeedItem } from './protocol';
-import { ask, call, endAsking, hostName, hostOf, openPlace, refresh, show, stopAsking, toast, useNeeds, useStore } from './store';
+import { ask, call, endAsking, hostName, hostOf, openPlace, refresh, show, stopAsking, toast, useAway, useNeeds, useStore } from './store';
 import { ListRow, TabRow } from './tab-row';
 import { Text, TextInput } from './text';
 import { MONO, useColors } from './theme';
@@ -25,6 +25,17 @@ export function NeedRow({ hostId, need, place }: { hostId: string; need: NeedIte
          onPress={() => ask(hostId, need)}
       />
    );
+}
+
+// What waited on a computer that is away now, in grey: it cannot be answered from here until that computer is back.
+// VI: Những gì đang chờ trên máy nay mất kết nối, màu xám: chưa trả lời được từ đây cho tới khi máy đó trở lại.
+export function AwayNeeds() {
+   const { colors } = useColors();
+   return useAway().map(({ id, name, count }) => (
+      <Text key={id} style={{ paddingHorizontal: 16, paddingVertical: 8, color: colors.muted, fontSize: 14, lineHeight: 20 }}>
+         {count === 1 ? t('1 was waiting on {0}, now offline', name) : t('{0} were waiting on {1}, now offline', count, name)}
+      </Text>
+   ));
 }
 
 // The bell's sheet: one request to answer, or all of them with what is being worked on below. A request answered anywhere
@@ -66,7 +77,7 @@ function Everything() {
    const working = online.flatMap((host) => {
       const view = homes[host.id];
       if (!view) return [];
-      return [...rowsOf(desksOf(host.id, view)), ...oldChats(host.id, view)].filter(({ state }) => groupOf(state) === 'working').map((row) => ({ hostId: host.id, row, place: host.id === shown ? undefined : hostName(host) }));
+      return [...rowsOf(desksOf(host.id, view)), ...runningOf(host.id, view), ...oldChats(host.id, view)].filter(({ state }) => groupOf(state) === 'working').map((row) => ({ hostId: host.id, row, place: host.id === shown ? undefined : hostName(host) }));
    });
    return (
       <>
@@ -76,6 +87,7 @@ function Everything() {
             ))}
          </View>
          {!needs.length && <Text style={{ paddingHorizontal: 16, paddingBottom: 8, textAlign: 'center', color: colors.muted, fontSize: 15, lineHeight: 20 }}>{t('Nothing needs you')}</Text>}
+         <AwayNeeds />
          {!!working.length && <Heading list title={t('Working')} count={working.length} />}
          <View style={{ paddingHorizontal: 8 }}>
             {working.map(({ hostId, row, place }) => (
