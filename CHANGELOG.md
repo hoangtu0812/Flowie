@@ -40,8 +40,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: lệnh `flowie` chạy lại được trên bản cài. Ở 0.42.0 lệnh dừng với lỗi "Cannot find module './ai/schedule'", nên agent trong terminal báo hook hỏng và không hiện trạng thái, còn worker không báo lại kết quả được.
 - Flowie Desktop: the corner button shrinks the agent or terminal into the corner at once, also on its own desk, and the same key or the × in the corner puts it back where it was. Before, nothing was seen until you went to another desk. (DTD-2131) (#624)
   VI: Flowie Desktop: nút góc màn hình thu agent hoặc terminal vào góc ngay khi bấm, kể cả trên bàn của nó; bấm lại phím tắt hoặc nút × ở góc thì nó về đúng chỗ cũ. Trước đây không thấy gì cho tới khi bạn sang bàn khác.
-- Flowie AI (next version): on the phone, a message sent into a running turn no longer hides what the turn said and changed before it. (DTD-1665) (#624)
-  VI: Flowie AI (bản kế tiếp): trên điện thoại, tin gửi vào lượt đang chạy không còn làm mất những gì lượt đó đã nói và đã đổi trước tin.
+- Flowie AI 0.18.1: on the phone, a message sent into a running turn no longer hides what the turn said and changed before it. (DTD-1665) (#624)
+  VI: Flowie AI 0.18.1: trên điện thoại, tin gửi vào lượt đang chạy không còn làm mất những gì lượt đó đã nói và đã đổi trước tin.
 - Flowie Desktop: the list on the left, the pull request and the merged mark follow a branch that was switched in a terminal or by an agent. (DTD-2133) (#624)
   VI: Flowie Desktop: danh sách bên trái, pull request và dấu đã merge đổi theo khi nhánh được chuyển trong terminal hoặc bởi agent.
 
