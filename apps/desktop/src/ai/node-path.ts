@@ -1,6 +1,5 @@
 import { existsSync } from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
-import { app } from 'electron';
 
 // The environment for the person's own programs: their terminals, and git with the hooks it runs. The Claude SDK sets a
 // variable in Flowie's process that stops Windows from finding a `build.bat` in its own folder; it goes no further than
@@ -57,5 +56,7 @@ export function cliRuntime() {
    const inPath = () => (process.env.PATH ?? '').split(delimiter).some((folder) => folder && existsSync(join(folder, 'node')));
    const node = (process.platform === 'win32' || inPath()) && programOn('node');
    if (node && process.env.FLOWIE_CLI_RUNTIME !== 'app') return { cli, runtime: [node, cli] };
+   // Asked for only here: code that never starts the CLI also runs outside Electron. VI: Chỉ nạp ở đây: code không mở CLI còn chạy cả ngoài Electron.
+   const { app } = require('electron') as typeof import('electron');
    return { cli, runtime: [process.execPath, ...(app.isPackaged ? [] : [app.getAppPath()]), '--flowie-cli', '--'] };
 }
