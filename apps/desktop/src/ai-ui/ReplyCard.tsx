@@ -30,6 +30,7 @@ function useWaiting() {
    const chats = useChats();
    const bots = useBots((state) => state.bots);
    const rooms = useBots((state) => state.rooms);
+   const workers = useWorkers((state) => state.workers);
    const app = useApp();
    const { tabsByWorktree } = app;
    const seen = (worktreeId: string, tabId: string) => inSight(app, worktreeId, tabId) || cornered(app)?.id === tabId;
@@ -38,7 +39,7 @@ function useWaiting() {
       const approval = chat && pendingIn(chat);
       if (!approval || seen(tab.worktreeId, tab.id)) return [];
       const worktree = worktreeById(tab.worktreeId);
-      return [{ key: approval.id, chatId: tab.chatId!, approval, agent: chat.state.agent, who: worktree?.displayName || worktree?.name || (tab.worktreeId === DESK ? say({ vi: 'Bàn chung', en: 'Shared desk' }) : ''), root: worktree?.path, open: () => openAgent(tab.worktreeId, tab.id) }];
+      return [{ key: approval.id, chatId: tab.chatId!, approval, agent: chat.state.agent, who: (workers.some(({ chatId }) => chatId === tab.chatId) && tab.customLabel) || worktree?.displayName || worktree?.name || (tab.worktreeId === DESK ? say({ vi: 'Bàn chung', en: 'Shared desk' }) : ''), root: worktree?.path, open: () => openAgent(tab.worktreeId, tab.id) }];
    });
    // The bots and group chats in sight; their column is not always open. VI: Các bot và group chat đang hiện; cột của chúng không phải lúc nào cũng mở.
    const pages = Object.values(tabsByWorktree).flat().filter((tab) => (tab.contentType === 'bot' || tab.contentType === 'room') && seen(tab.worktreeId, tab.id));

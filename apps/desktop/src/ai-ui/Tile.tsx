@@ -23,10 +23,13 @@ export function TabIcon({ tab, className = 'size-[15px]' }: { tab: Tab; classNam
    return !Icon || tab.launchAgent ? <AgentLogo agent={tab.launchAgent} className={className} /> : <Icon className={cn(className, 'shrink-0')} />;
 }
 
+// What a tab is called: as the person named it, else by its program. VI: Tên của tab: theo người dùng đặt, không thì theo chương trình trong đó.
+export const tabTitle = (tab: Tab, status = useApp.getState().agentStatus[`${tab.id}:main`], named = agentsOf(useApp.getState().settings).nameTabs) =>
+   tab.customLabel || (named && status && cleanTitle(status.title)) || tab.label;
 export function useTabTitle(tab: Tab) {
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
    const named = useApp((state) => agentsOf(state.settings).nameTabs);
-   return tab.customLabel || (named && status && cleanTitle(status.title)) || tab.label;
+   return tabTitle(tab, status, named);
 }
 
 // The box a tab's name turns into: Enter or leaving it keeps the name, Escape does not. VI: Ô nhập thay cho tên tab: Enter hoặc rời ô thì giữ tên mới, Escape thì không.

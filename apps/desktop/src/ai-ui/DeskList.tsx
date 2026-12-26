@@ -7,7 +7,7 @@
 // VI: ngăn kéo nổi trên các ô. Thứ tự là do người dùng chọn và không chạy theo việc của agent, còn việc cần người dùng có chỗ riêng
 // VI: ở phía trên, nên không gì tự dời dưới con trỏ.
 import { Bell, CalendarClock, ChevronRight, FolderPlus, GitFork, Pin, Plus, Smartphone, X } from 'lucide-react';
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CUT } from '../ai/turn';
 import { DESK, type RepoListing, type Tab, type Worktree } from '../ai/types';
 import { openAgent as openStatus, useTodos } from './Activity';
@@ -25,8 +25,8 @@ import { cleanTitle } from './TerminalPane';
 import { RenameBox, TabIcon, useTabTitle } from './Tile';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
-import { nestedTabs, waitsFor } from './worker-tree';
-import { useWorkers } from './workers';
+import { stuckOn, waitsFor, type nestedTabs } from './worker-tree';
+import { useNest, useReports, useWorkers } from './workers';
 
 const NO_TABS: Tab[] = [];
 // The tabs of workers, under the tab that gave them work. VI: Tab của các worker, nằm dưới tab đã giao việc cho chúng.
@@ -53,9 +53,7 @@ export function DeskList({ floating }: { floating: boolean }) {
    const pinned = useApp((state) => state.columns.left.pinned);
    const botsOn = useApp((state) => state.settings?.bots?.enabled !== false);
    const needs = useNeeds();
-   const workers = useWorkers((state) => state.workers);
-   const ptys = useApp((state) => state.ptyIdByTabId);
-   const nest = useMemo(() => nestedTabs(Object.values(open).flat(), workers, ptys), [open, workers, ptys]);
+   const nest = useNest();
    const folded = listing.folded.includes('projects');
    const isOpen = ({ id }: Worktree) => id === place || !!open[id]?.length;
    const box = useRef<HTMLElement>(null);
@@ -118,7 +116,7 @@ export function DeskList({ floating }: { floating: boolean }) {
             <Desk id={DESK} name={say({ vi: 'Bàn chung', en: 'Shared desk' })} />
             {listings.flatMap(({ repo, worktrees }) =>
                family(inOrder(worktrees, { ...listing, hideMain: false }))
-                  .filter(isOpen)
+                  .filter(({ id }) => id === place || open[id]?.some((tab) => !nest.nested.has(tab.id)))
                   .map((one) => <Desk key={one.id} id={one.id} worktree={one} project={repo.displayName} name={nameOf(one, repo.displayName)} />)
             )}
             </Nest.Provider>
@@ -174,6 +172,7 @@ const Heading = ({ children }: { children: ReactNode }) => <div className="mt-3 
 function NeedsYou({ still }: { still: boolean }) {
    const say = useSay();
    const { todo, botTodo } = useTodos();
+   const reports = useReports();
    const bots = useBots((state) => state.bots);
    const tabs = useApp((state) => state.tabsByWorktree);
    const inner = useRef<HTMLDivElement>(null);
@@ -202,7 +201,7 @@ function NeedsYou({ still }: { still: boolean }) {
          <span className="shrink-0 text-xs text-[color-mix(in_oklab,var(--agent-question)_80%,var(--foreground))]">{chip}</span>
       </button>
    );
-   if (!still) shown.current = (!!todo.length || !!botTodo.length) && (
+   if (!still) shown.current = (!!todo.length || !!botTodo.length || !!reports.length) && (
       <section aria-label={say({ vi: 'Cần bạn', en: 'Needs you' })} className="px-2">
          <Heading>{say({ vi: 'Cần bạn', en: 'Needs you' })}</Heading>
          {todo.map((status) =>
@@ -215,6 +214,7 @@ function NeedsYou({ still }: { still: boolean }) {
                status.detail
             )
          )}
+         {reports.map(({ worker, said, words, open }) => row(`report:${worker.id}`, <AgentLogo agent={worker.agent} />, worker.name, said.type === 'question' ? say({ vi: 'hỏi bạn', en: 'asks you' }) : said.type === 'done' ? say({ vi: 'đã báo xong', en: 'reported' }) : say({ vi: 'có tin', en: 'has news' }), open, words))}
          {botTodo.map(({ key, botId, detail, offer, open }) => {
             const bot = bots.find(({ id }) => id === botId)!;
             return row(key, <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" />, detail, offer ? say({ vi: 'bot mới', en: 'new bot' }) : say({ vi: 'hỏi bạn', en: 'asks you' }), open, bot.name);
@@ -271,11 +271,14 @@ function Desk({ id, name, project, worktree }: { id: string; name: string; proje
 
 // A tab's line, then those of the workers it gave work to, wherever their worktree is; they fold away under it.
 // VI: Dòng của một tab, rồi tới dòng của các worker mà nó đã giao việc, dù worktree của chúng ở đâu; chúng thu gọn được dưới nó.
-function TabRow({ tab, depth = 0, waits }: { tab: Tab; depth?: number; waits?: string[] }) {
+function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    const say = useSay();
    const on = useApp((state) => state.view === 'workspace' && placeOf(state) === tab.worktreeId && state.tiles[tab.worktreeId]?.active === tab.id);
    const kids = useContext(Nest).under.get(tab.id);
    const workers = useWorkers((state) => state.workers);
+   const worker = workers.find(({ chatId }) => chatId === tab.chatId);
+   const waits = worker && waitsFor(worker, workers);
+   const stuck = !!worker && stuckOn(worker, workers).length > 0;
    const foldId = `workers:${tab.id}`;
    const folded = useApp((state) => state.listing.folded.includes(foldId));
    const title = useTabTitle(tab);
@@ -324,7 +327,7 @@ function TabRow({ tab, depth = 0, waits }: { tab: Tab; depth?: number; waits?: s
             >
                <span className="max-w-full shrink-0 truncate">{name}</span>
                {working && status.detail && <span className="min-w-0 truncate font-mono text-2xs text-muted-foreground">{status.detail}</span>}
-               {!!waits?.length && <span className="min-w-0 truncate text-2xs text-muted-foreground">{say({ vi: 'Chờ', en: 'Waits for' })} {waits.join(', ')}</span>}
+               {!!waits?.length && <span className="min-w-0 truncate text-2xs text-muted-foreground">{stuck ? say({ vi: 'Chưa bắt đầu được', en: 'Cannot start' }) : `${say({ vi: 'Chờ', en: 'Waits for' })} ${waits.join(', ')}`}</span>}
                {status?.detail === CUT.en && <span className="min-w-0 truncate text-2xs text-destructive" title={say(CUT)}>{say(CUT).split(':')[0]}</span>}
             </button>
          )}
@@ -341,7 +344,7 @@ function TabRow({ tab, depth = 0, waits }: { tab: Tab; depth?: number; waits?: s
             <X />
          </button>
       </div>
-      {!folded && kids?.map(({ tab: one, worker }) => <TabRow key={one.id} tab={one} depth={depth + 1} waits={waitsFor(worker, workers)} />)}
+      {!folded && kids?.map(({ tab: one }) => <TabRow key={one.id} tab={one} depth={depth + 1} />)}
       </>
    );
 }

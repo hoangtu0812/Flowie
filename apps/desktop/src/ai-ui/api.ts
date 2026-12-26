@@ -52,7 +52,7 @@ import type { Bot, BotChat, BotView, Room, RoomAnswers, RoomPost, RoomView } fro
 import type { Mark, PickedPage } from '../ai/page-notes';
 import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
 import type { BotTemplate } from '../ai/bot-templates';
-import type { RequestView, Worker } from '../ai/orchestration';
+import type { RequestView, Shown } from '../ai/orchestration';
 import type { SharedNote } from '../ai/shared-notes';
 import type { HistorySession } from '../ai/session-history';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
@@ -209,9 +209,9 @@ export const api = {
       stop: (roomId: string, talkId: string, root: string) => call<void>('bots:call', 'rooms.stop', roomId, talkId, root),
       post: (roomId: string, talkId: string, text: string, attachments: ChatAttachment[]) => call<RoomPost>('rooms:post', roomId, talkId, text, attachments),
    },
-   workers: () => call<Worker[]>('bots:call', 'orch.workers'),
+   workers: () => call<Shown[]>('bots:call', 'orch.workers'),
    // Runs a `flowie` command as the chat or terminal it names would (daemon.ts `orch.person`). VI: Chạy một lệnh `flowie` như chính chat hay terminal được nêu chạy (`orch.person` trong daemon.ts).
-   asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('bots:call', 'orch.person', command, options, coordinator),
+   asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'worker.seen' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('bots:call', 'orch.person', command, options, coordinator),
    requests: () => call<RequestView[]>('bots:call', 'orch.requests'),
    // AI Workspace's themes, kept by the daemon (src/ai/themes.ts). VI: Theme của AI Workspace, do daemon giữ (src/ai/themes.ts).
    themes: {

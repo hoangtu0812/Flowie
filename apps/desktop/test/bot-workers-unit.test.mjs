@@ -320,5 +320,26 @@ test('the list puts a live worker under the tab of its coordinator, and leaves i
    const { under, nested } = tree.nestedTabs(tabs, workers, { t4: 'p1' });
    assert.deepEqual(Object.fromEntries([...under].map(([id, kids]) => [id, kids.map(({ tab }) => tab.id)])), { t1: ['t2'], t2: ['t3'], t4: ['t5'] });
    assert.deepEqual([...nested].sort(), ['t2', 't3', 't5']);
-   assert.deepEqual(tree.treeOf(workers, 'chat:main').map(({ worker, depth }) => [worker.id, depth]), [['w1', 0], ['w2', 1], ['w5', 0]]);
+   const order = (first) => tree.treeOf(workers, 'chat:main', first).map(({ worker, depth }) => [worker.id, depth]);
+   assert.deepEqual(order(), [['w1', 0], ['w2', 1], ['w5', 0]]);
+   assert.deepEqual(order(['w5']), [['w5', 0], ['w1', 0], ['w2', 1]], 'one that needs the person comes first');
+   // Its own coordinator is closed, the one above it is not. VI: Coordinator của nó đã đóng, cái phía trên thì chưa.
+   const closed = tree.nestedTabs(tabs.filter(({ id }) => id !== 't2'), workers, {});
+   assert.deepEqual(closed.under.get('t1').map(({ tab }) => tab.id), ['t3']);
+});
+
+test('a worker has one state, and one that waits for a stopped worker is known to be stuck', () => {
+   const [stopped, next] = [{ id: 'a', name: 'build', status: 'ended' }, { id: 'b', name: 'next', status: 'running', after: ['a'] }];
+   assert.deepEqual(tree.stuckOn(next, [stopped, next]), ['build']);
+   assert.deepEqual(tree.stuckOn(next, [{ ...stopped, status: 'running' }, next]), []);
+   assert.deepEqual(tree.stuckOn(next, [{ ...stopped, summary: 'ok' }, next]), []);
+   assert.equal(tree.ownWords({ said: { type: 'question', text: 'Which port?' } }), 'Which port?');
+   assert.equal(tree.ownWords({ said: { type: 'turn_ended', text: 'The worker ended its turn without `flowie worker done`.' } }), undefined);
+   const state = (worker, live) => tree.workerState({ status: 'running', ...worker }, live, []);
+   assert.equal(state({}, 'done'), 'inactive', 'a turn that ended is not a job done');
+   assert.equal(state({ summary: 'ok' }, 'done'), 'done');
+   assert.equal(state({ summary: 'ok', again: true }, 'done'), 'inactive');
+   assert.equal(state({ summary: 'ok' }, 'blocked'), 'blocked');
+   assert.equal(state({ said: { type: 'question' } }, 'done'), 'waiting');
+   assert.equal(state({ status: 'ended' }), 'inactive');
 });

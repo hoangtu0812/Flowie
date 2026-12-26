@@ -53,6 +53,7 @@ import {
    isOff,
 } from '../store';
 import { move } from '../motion';
+import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, startWorker, useWorkers } from '../workers';
 import { InTile, PaneBar } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
@@ -954,7 +955,7 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
                {open ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
             </button>
          </div>
-         {record.event === 'started' && record.chatId && <WorkerNow chatId={record.chatId} waitsFor={record.waitsFor} />}
+         {record.event === 'started' && record.chatId && <WorkerNow chatId={record.chatId} />}
          {open && (
             <div className="text-[13px] whitespace-pre-wrap select-text">{record.text}</div>
          )}
@@ -974,29 +975,35 @@ const openTab = (tab: Tab) => {
 };
 
 // What a started worker is doing now, live, under its card. VI: Worker đã mở đang làm gì, trực tiếp, dưới thẻ của nó.
-function WorkerNow({ chatId, waitsFor }: { chatId: string; waitsFor?: string[] }) {
+function WorkerNow({ chatId }: { chatId: string }) {
    const say = useSay();
    const { status } = useWorker(chatId);
-   const working = status?.state === 'working';
+   const workers = useWorkers((state) => state.workers);
+   const worker = workers.find((one) => one.chatId === chatId);
+   const state = worker ? workerState(worker, status?.state, workers) : status?.state;
+   const working = state === 'working';
    useTicking(working);
    if (!status) return null;
    const now = Date.now();
-   const word =
-      status.state === 'working'
-         ? 'Working'
-         : status.state === 'blocked'
-           ? 'Waiting for you'
-           : status.state === 'failed'
-             ? 'Failed'
-             : status.state === 'done'
-               ? 'Done'
-               : waitsFor
-                 ? `Waits for ${waitsFor.join(', ')}`
-                 : 'Idle';
+   const waits = worker ? waitsFor(worker, workers) : [];
+   const stuck = worker ? stuckOn(worker, workers) : [];
+   const word = stuck.length
+      ? `Cannot start: ${stuck.join(', ')} stopped unfinished`
+      : waits.length
+        ? `Waits for ${waits.join(', ')}`
+        : working
+          ? 'Working'
+          : state === 'blocked' || state === 'waiting'
+            ? 'Waiting for you'
+            : state === 'failed'
+              ? 'Failed'
+              : state === 'done'
+                ? 'Done'
+                : 'Idle';
    return (
-      <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-worker-now={status.state}>
-         <StatusGlyph state={status.state} />
-         <span className={cn('shrink-0', status.state === 'blocked' && 'text-agent-question', status.state === 'failed' && 'text-destructive')}>{word}</span>
+      <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-worker-now={state}>
+         <StatusGlyph state={state} />
+         <span className={cn('min-w-0 truncate', (state === 'blocked' || state === 'waiting') && 'text-agent-question', state === 'failed' && 'text-destructive')}>{word}</span>
          {working && <span className="shrink-0 tabular-nums">{took(now - status.stateStartedAt)}</span>}
          {status.detail && <span className="min-w-0 truncate font-mono text-[12px]">· {detailIn(say, status.detail)}</span>}
          {working && !!status.since && <span className="shrink-0 tabular-nums">{took(now - status.since)}</span>}

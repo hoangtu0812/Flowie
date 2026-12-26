@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { APP, openWorkspaceApp } from './workspace-app.mjs';
-import { tabRows, until } from './wait.mjs';
+import { callDaemon, goToDesk, openMenu, tabRows, until } from './wait.mjs';
 
 let work, pane, bin;
 const saved = async () => JSON.parse(await readFile(join(work.profile, 'orchestration.json'), 'utf8'));
@@ -28,6 +28,10 @@ async function give(task, where) {
    await dialog().getByRole('button', { name: /Start worker/ }).click();
    await dialog().waitFor({ state: 'detached' });
 }
+// As the daemon hears it from an agent: `worker.start` has more to it than the dialog offers. VI: Như daemon nghe từ một agent: `worker.start` làm được nhiều hơn hộp thoại.
+const start = (options, coordinator) => callDaemon(work.profile, work.app, 'orch.person', 'worker.start', options, coordinator);
+const row = (name) => tabRows(pane, 'agent-session', name).first();
+const card = () => pane.locator('[data-reply-card]');
 async function fromChat(item) {
    await chat().locator('[data-chat-toolbar]').hover();
    await chat().getByRole('button', { name: 'Workers', exact: true }).click();
@@ -101,7 +105,10 @@ test('a chat gives work to two workers, and both stand under it', async () => {
    await until('the held one under the chat', async () => (await under.filter({ hasText: first.name }).count()) === 1);
    assert.equal(await tabRows(pane, 'agent-session', first.name).count(), 1);
    await until('it waits for the person', async () => (await under.filter({ hasText: first.name }).getAttribute('data-state')) === 'waiting');
-   assert.match(await step(first.name), /^Needs you/);
+   assert.equal(await step(first.name), 'Needs you: Edit held.md?');
+   // Its worktree holds nothing else, so it has no heading in the list and no tab in the bar. VI: Worktree của nó không có gì khác, nên không có dòng riêng trong danh sách và không có tab trên thanh.
+   assert.equal(await pane.locator('[data-worktree-tab]').count(), 1);
+   assert.equal(await pane.locator('[data-desk-section]').count(), 2, 'the shared desk and the project');
    await shots('tile');
    const fold = pane.locator('[data-workers-fold]');
    await fold.click();
@@ -119,6 +126,15 @@ test('from its line a worker is answered, sent a message, stopped and opened aga
    const folder = worktreeId.slice(worktreeId.indexOf('::') + 2);
    await until('the allowed write', () => existsSync(join(folder, 'held.md')));
    await until('it stopped without saying done', async () => /has not said it is done/.test(await step(name)));
+   assert.equal(await line(name).getAttribute('data-state'), 'inactive');
+   assert.equal(await row(name).getAttribute('data-state'), null, 'and the list has no tick for it either');
+
+   // What is typed stays when the line folds. VI: Chữ đang gõ còn nguyên khi dòng gập lại.
+   await line(name).getByLabel(`Message ${name}`).fill('Half a thought');
+   await line(name).locator('[data-worker-head]').click();
+   await line(name).locator('[data-worker-more]').waitFor({ state: 'detached' });
+   await line(name).locator('[data-worker-head]').click();
+   assert.equal(await line(name).getByLabel(`Message ${name}`).inputValue(), 'Half a thought');
 
    await line(name).getByLabel(`Message ${name}`).fill('Go on with the rest');
    await line(name).getByRole('button', { name: 'Send' }).click();
@@ -138,6 +154,10 @@ test('from its line a worker is answered, sent a message, stopped and opened aga
    await tabRows(pane, 'agent-session', name).waitFor();
    await line(name).getByRole('button', { name: 'Open its chat' }).click();
    await pane.locator('[data-chat]:visible').getByText('hold for approval').first().waitFor();
+   // A desk the person went to has its tab, and keeps it. VI: Bàn mà người dùng đã vào thì có tab, và giữ tab đó.
+   assert.equal(await pane.locator('[data-worktree-tab]').count(), 2);
+   await goToDesk(pane, 'main');
+   assert.equal(await pane.locator('[data-worktree-tab]').count(), 2);
 });
 
 test('the keys, a narrow tile and the palette', async () => {
@@ -162,4 +182,167 @@ test('the keys, a narrow tile and the palette', async () => {
    await pane.getByRole('combobox', { name: 'Command palette' }).fill('give work');
    await pane.keyboard.press('Enter');
    await pane.getByText('Go to a chat or terminal first').waitFor();
+});
+
+test('the dialog keeps what was filled in, and a worker started here is named by its task', async () => {
+   await workers().getByRole('button', { name: 'Give work to a new worker' }).click();
+   await dialog().getByLabel('What to do').fill('Tidy the settings page and its tests');
+   await dialog().getByLabel('Where').selectOption({ label: 'Here in Checkout' });
+   await pane.keyboard.press('Escape');
+   await dialog().waitFor({ state: 'detached' });
+   await workers().getByRole('button', { name: 'Give work to a new worker' }).click();
+   assert.equal(await dialog().getByLabel('What to do').inputValue(), 'Tidy the settings page and its tests');
+   assert.match(await dialog().getByLabel('Where').inputValue(), /^in:/);
+   await dialog().getByRole('button', { name: /Start worker/ }).click();
+   await dialog().waitFor({ state: 'detached' });
+   await until('its line', async () => (await line('Tidy-the-settings-page').count()) === 1);
+   await workers().getByRole('button', { name: 'Give work to a new worker' }).click();
+   assert.equal(await dialog().getByLabel('What to do').inputValue(), '', 'what was started is not brought back');
+   await dialog().getByRole('button', { name: 'Cancel' }).click();
+});
+
+test('a worker that waits for one stopped unfinished says so and can be started', async () => {
+   const { coordinator } = (await saved()).workers[0];
+   const { worker: held } = await start({ task: 'hold for approval', name: 'schema', worktree: 'current' }, coordinator);
+   await start({ task: 'Write the last part', name: 'last', worktree: 'current', after: held.id }, coordinator);
+   await until('it waits', async () => (await step('last')) === 'Waits for schema');
+   await line('schema').locator('[data-worker-head]').click();
+   await line('schema').getByRole('button', { name: 'Stop', exact: true }).click();
+   await until('it knows', async () => /^schema stopped unfinished, so this one will not start by itself$/.test(await step('last')));
+   assert.match(await row('last').innerText(), /Cannot start/);
+   await pane.locator('[data-orchestration=started]', { hasText: 'last' }).getByText('Cannot start: schema stopped unfinished').waitFor();
+   await shots('stuck');
+   await line('last').getByRole('button', { name: 'Start it now' }).click();
+   await until('it is done', async () => (await step('last')) === 'API part done on its branch.');
+});
+
+test('stopping a worker asks about those it gave work to', async () => {
+   const { coordinator } = (await saved()).workers[0];
+   for (const [name, ask] of [['lead-one', 'Stop only lead-one'], ['lead-two', 'Stop all']]) {
+      const { worker: lead } = await start({ task: 'hold for approval', name, worktree: 'current' }, coordinator);
+      const { worker: child } = await start({ task: 'hold for approval', name: `child-of-${name}`, worktree: 'current' }, `chat:${(await named(name)).chatId}`);
+      await line(`child-of-${name}`).waitFor();
+      await line(name).locator('[data-worker-head]').click();
+      const press = (label) => line(name).getByRole('button', { name: label, exact: true }).click();
+      await press('Stop');
+      await line(name).getByText(`${name} gave work to a worker that is still running: child-of-${name}.`).waitFor();
+      assert.equal(await line(name).getByRole('button', { name: 'Keep running' }).evaluate((one) => one === document.activeElement), true);
+      if (ask === 'Stop all') await shots('stop-all');
+      await press('Keep running');
+      assert.equal((await named(name)).status, 'running');
+      await press('Stop');
+      await press(ask);
+      const status = async (id) => (await saved()).workers.find((one) => one.id === id).status;
+      await until('it ended', async () => (await status(lead.id)) === 'ended');
+      if (ask === 'Stop all') await until('its worker too', async () => (await status(child.id)) === 'ended');
+      else {
+         assert.equal(await status(child.id), 'running');
+         // Its own coordinator is gone, so it stands under the chat above. VI: Coordinator của nó không còn, nên nó nằm dưới chat phía trên.
+         await until('it stands under the chat', async () => (await row(`child-of-${name}`).getAttribute('data-worker-row')) === '1');
+      }
+      await line(name).locator('[data-worker-head]').click();
+   }
+});
+
+test('a request out of sight has its card, and is first in the tile once the pointer is away', async () => {
+   const { coordinator } = (await saved()).workers[0];
+   await work.app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(1280, 420));
+   // The one that asked before has its answer. VI: Worker đã hỏi trước đó được trả lời.
+   const list = workers().locator('[data-workers-list]');
+   await line('child-of-lead-one').getByRole('button', { name: 'Allow', exact: true }).click();
+   await until('no request', async () => (await workers().locator('[data-approval]').count()) === 0);
+   await list.hover();
+   await list.evaluate((one) => void (one.scrollTop = 0));
+   await start({ task: 'hold for approval', name: 'far-down', worktree: 'current' }, coordinator);
+   await card().getByText('far-down').waitFor();
+   assert.equal(await workers().locator('[data-worker]').first().innerText().then((text) => text.includes('far-down')), false, 'nothing moves under the pointer');
+   await line('far-down').getByRole('button', { name: 'Allow', exact: true }).evaluate((one) => one.scrollIntoView({ block: 'center' }));
+   await card().waitFor({ state: 'detached' });
+   await list.evaluate((one) => void (one.scrollTop = 0));
+   await card().waitFor();
+   await pane.locator('[data-title-bar]').hover({ position: { x: 500, y: 5 } });
+   await until('it is first', async () => /^far-down/.test((await workers().locator('[data-worker]').first().innerText()).trim()));
+   await card().waitFor({ state: 'detached' });
+   await line('far-down').getByRole('button', { name: 'Deny', exact: true }).click();
+   await work.app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(1280, 800));
+});
+
+const shell = () => pane.locator('[data-tile][data-front]:visible .xterm-rows');
+const screen = async () => (await shell().innerText()).replaceAll('\n', '').replaceAll('\u00a0', ' ');
+// By its button: in a terminal Ctrl+K is the shell's. VI: Bằng nút của nó: trong terminal, Ctrl+K là của shell.
+async function palette(words) {
+   await pane.getByRole('button', { name: /^Command palette/ }).click();
+   await pane.getByRole('combobox', { name: 'Command palette' }).fill(words);
+   await pane.keyboard.press('Enter');
+}
+const needs = (name) => pane.locator('[data-needs]', { hasText: name });
+
+test('a plain terminal is never typed into: what its worker says is for the person', async () => {
+   await openMenu(pane, 'New terminal');
+   await pane.keyboard.press('Enter');
+   await until('the shell', async () => /[>$#%] *$/m.test(await shell().innerText()));
+   await pane.keyboard.type('echo half');
+   await until('half a command', async () => /echo half/.test(await screen()));
+   await palette('give work');
+   await dialog().getByText('The result shows in this terminal’s Workers tile').waitFor();
+   await give('ask which port to use', 'Here in Checkout');
+   const name = 'ask-which-port-to';
+   await needs(name).waitFor();
+   assert.match(await needs(name).innerText(), /asks you/);
+   assert.match(await screen(), /echo half *$/);
+   await shots('terminal');
+   await needs(name).click();
+   await line(name).getByText('Asks you', { exact: true }).waitFor();
+   assert.equal(await step(name), 'Needs you: Which port should it use?');
+   assert.equal(await needs(name).count(), 1, 'a question stays until it is answered');
+   await shots('terminal-question');
+   // With the pointer on it the list stays as it is. VI: Khi con trỏ ở trên thì danh sách đứng yên.
+   await line(name).hover();
+   await line(name).getByLabel(`Message ${name}`).fill('8080');
+   await pane.keyboard.press('Enter');
+   await needs(name).waitFor({ state: 'detached' });
+   await tabRows(pane, 'terminal').first().getByRole('button').first().click();
+   assert.match(await screen(), /echo half *$/);
+});
+
+test('an agent in a terminal is told once it is at rest with nothing half typed', async () => {
+   await palette('Claude Code in a terminal');
+   await until('its prompt', async () => /new session.*> *$/.test(await screen()));
+   const told = async () => (await screen()).split('Echo: run `flowie check`').length - 1;
+   const work = async (task) => {
+      await palette('give work');
+      await dialog().getByText('It reports to').waitFor();
+      await give(task, 'Here in Checkout');
+   };
+   await work('Write the first agent part');
+   await until('it is told', async () => (await told()) === 1);
+   await shell().click({ force: true });
+   await pane.keyboard.type('half a thought');
+   await until('half typed', async () => /half a thought/.test(await screen()));
+   await work('Write the second agent part');
+   await needs('Write-the-second-agent').waitFor();
+   assert.match(await needs('Write-the-second-agent').innerText(), /reported/);
+   assert.equal(await told(), 1);
+   await shell().click({ force: true });
+   await pane.keyboard.press('Enter');
+   await until('its own words went alone', async () => /Echo: half a thought/.test(await screen()));
+   await until('then it is told', async () => (await told()) === 2);
+   await needs('Write-the-second-agent').waitFor({ state: 'detached' });
+});
+
+test('with its chat closed a tile keeps its name', async () => {
+   const own = tabRows(pane, 'workers').first();
+   const label = (await own.innerText()).split('\n')[0];
+   assert.match(label, /^Workers · ./);
+   await own.getByRole('button').first().click();
+   const count = pane.locator(`[data-pane="${await own.getAttribute('data-tab-row')}"] [data-workers-count]`);
+   const heading = await count.innerText();
+   assert.ok(heading.startsWith(label.slice('Workers · '.length)), heading);
+   await tabRows(pane, 'agent-session').first().hover();
+   await tabRows(pane, 'agent-session').first().getByRole('button', { name: /^Close/ }).click();
+   await until('its chat is closed', async () => (await pane.locator('[data-tab-row]:not([data-worker-row])[data-kind="agent-session"]', { hasText: label.slice('Workers · '.length) }).count()) === 0);
+   await pane.waitForTimeout(500);
+   assert.equal((await own.innerText()).split('\n')[0], label);
+   assert.equal(await count.innerText(), heading);
+   await shots('closed');
 });
