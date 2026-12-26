@@ -83,9 +83,13 @@ test('what is typed in one goes to the marked ones, and only to them', async () 
 test('several lines are asked about before they reach a shell that would run each one', { skip: !WINDOWS && 'its shells hold a paste until Enter' }, async () => {
    await tile(0).locator('.xterm-screen').click({ position: { x: 20, y: 80 } });
    // By the key: PowerShell would read the clipboard by itself, in each terminal and unasked. VI: Bằng phím: PowerShell sẽ tự đọc clipboard, ở từng terminal và không hỏi.
-   await work.app.evaluate(({ clipboard }) => clipboard.writeText('echo first-line\necho second-line'));
+   // Copied right before each press: other test files use the same clipboard at the same time. VI: Chép ngay trước mỗi lần bấm: các file test khác dùng chung clipboard cùng lúc.
+   const pasted = async () => {
+      await work.app.evaluate(({ clipboard }) => clipboard.writeText('echo first-line\necho second-line'));
+      await pane.keyboard.press('Control+V');
+   };
    await even('on,on,off');
-   await pane.keyboard.press('Control+V');
+   await pasted();
    const question = pane.getByRole('dialog').filter({ hasText: 'Paste 2 lines into 2 terminals?' });
    await question.waitFor();
    assert.equal(await has('first-line'), '000');
@@ -105,7 +109,7 @@ test('several lines are asked about before they reach a shell that would run eac
    await question.waitFor({ state: 'detached' });
    assert.equal(await has('qq'), '000');
    assert.equal(await tile(0).evaluate((box) => box.contains(document.activeElement)), true);
-   await pane.keyboard.press('Control+V');
+   await pasted();
    await question.getByRole('button', { name: 'Paste', exact: true }).click();
    await until('in both', async () => (await has('second-line')) === '110');
    await pane.keyboard.press('Enter');
