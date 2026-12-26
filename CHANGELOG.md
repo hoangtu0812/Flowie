@@ -155,6 +155,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: "Close all tabs of this desk" also asks when a command has only just started. (DTD-2126) (#623)
+  VI: Flowie Desktop: "Đóng mọi tab của bàn này" cũng hỏi khi một lệnh vừa mới bắt đầu chạy.
 - Desktop tests: the test of a start without a sign-in looks for the gear button by its Vietnamese name, which it has now. Nothing changes in the app. (DTD-2126) (#623)
   VI: Test Desktop: bài test mở app không cần đăng nhập tìm nút bánh răng theo tên tiếng Việt, là tên hiện nay của nó. App không đổi gì.
 - Flowie Desktop: opened after an update while agents or terminals of the version before still run, it keeps that work going. A group chat, a new automation and a change to one then say what to do first, since that version would save them wrongly; nothing in them is lost. (DTD-2124) (#621)

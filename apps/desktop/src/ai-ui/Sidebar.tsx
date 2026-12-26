@@ -21,7 +21,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Repo, Tab, Worktree } from '../ai/types';
 import { api } from './api';
-import { usePrompts } from './commands';
+import { usePrompts, useShells } from './commands';
 import { settleEdits } from './edits';
 import { allWorktrees, closeTab, refresh, selectWorktree, setListing, showProblem, toggleFolded, useApp, useSay } from './store';
 import { CheckGlyph, checksSummary } from './RightPanels';
@@ -219,12 +219,14 @@ const closeAll = async (tabs: Tab[]) => {
    if (await settleEdits(tabs.map(({ id }) => id))) for (const tab of tabs) closeTab(tab);
 };
 // The tabs that closing would stop: agents in a terminal, chats at work, and terminals whose command runs or whose shell does not
-// say. VI: Các tab mà việc đóng sẽ làm dừng: agent trong terminal, chat đang làm, và terminal đang chạy lệnh hoặc shell không báo.
+// say. A command counts from its first moment here; `usePrompts` learns of it half a second later.
+// VI: Các tab mà việc đóng sẽ làm dừng: agent trong terminal, chat đang làm, và terminal đang chạy lệnh hoặc shell không báo. Ở đây
+// VI: lệnh được tính ngay từ lúc bắt đầu; `usePrompts` nửa giây sau mới biết.
 const running = (tabs: Tab[]) => {
    const { agentStatus } = useApp.getState();
    return tabs.filter(({ id, contentType, launchAgent }) =>
       contentType === 'terminal'
-         ? launchAgent || agentStatus[`${id}:main`] || !usePrompts.getState()[id]
+         ? launchAgent || agentStatus[`${id}:main`] || !usePrompts.getState()[id] || useShells.getState()[id]?.state === 'working'
          : contentType === 'agent-session' && ['working', 'blocked', 'waiting'].includes(agentStatus[`${id}:main`]?.state ?? '')
    );
 };
