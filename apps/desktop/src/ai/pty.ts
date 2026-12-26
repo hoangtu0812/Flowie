@@ -176,7 +176,8 @@ export class Ptys {
    // VI: động được gõ sau khi shell in ra dòng đầu tiên.
    async spawn(options: SpawnOptions) {
       const known = options.ptyId ? this.all.get(options.ptyId) : undefined;
-      if (known?.alive) return { id: known.id, replay: known.replay.join(''), reattached: true };
+      // `sent` tells the screen which output is in the replay already (TerminalPane.tsx). VI: `sent` cho màn hình biết output nào đã có trong replay (TerminalPane.tsx).
+      if (known?.alive) return { id: known.id, replay: known.replay.join(''), sent: known.sent, reattached: true };
       // A terminal from before the daemon ended comes back with its screen and its agent's session.
       // VI: Terminal từ trước khi daemon dừng quay lại cùng màn hình và phiên agent của nó.
       const kept = options.ptyId && !known ? this.kept(options.ptyId) : undefined;
@@ -237,7 +238,7 @@ export class Ptys {
          pty.size += text.length;
          while (pty.size > REPLAY && pty.replay.length > 1) pty.size -= pty.replay.shift()!.length;
          pty.sent += text.length;
-         this.send('ai:pty:data', id, text);
+         this.send('ai:pty:data', id, text, pty.sent);
          this.watch.output?.(id, text);
          this.saveSoon(pty);
          if (!this.watched()) this.release(pty);
@@ -253,7 +254,7 @@ export class Ptys {
          this.changed();
       });
       this.changed();
-      return { id, replay: restored, reattached: false, restored: !!restored };
+      return { id, replay: restored, sent: 0, reattached: false, restored: !!restored };
    }
 
    write(id: string, data: unknown) {

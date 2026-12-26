@@ -33,19 +33,51 @@ const ended = new Set<string>();
 // The tab whose shell each pty is, to end what it was running. VI: Tab của mỗi pty, để kết thúc lệnh nó đang chạy.
 const tabOf = new Map<string, string>();
 let routed = false;
+// A shell can print before the answer that names its terminal is here: the app passes output on at once, and an answer that came
+// with it a step later. While a terminal is asked for, output no screen takes is kept, unread, so the terminal itself stops at its
+// limit; dropped, the first prompt never showed.
+// VI: Shell có thể in trước khi có câu trả lời nêu tên terminal của nó: app chuyển output đi ngay, còn câu trả lời tới cùng lúc thì
+// VI: chậm hơn một bước. Trong lúc đang xin một terminal, output chưa màn hình nào nhận được giữ lại, chưa tính là đã đọc, nên chính
+// VI: terminal dừng ở giới hạn của nó; nếu bỏ đi thì dấu nhắc đầu tiên không bao giờ hiện.
+let asked = 0;
+let early: { id: string; data: string; sent?: number }[] = [];
+
+const show = (screen: Terminal, id: string, data: string) => screen.write(data, () => api.pty.read(id, data.length));
+const EXITED = '\r\n\x1b[2m[exited]\x1b[0m\r\n';
+
+// Gives a new screen what was kept for it past `sent`, the end of its replay. A daemon from before sends no count: nothing is given.
+// VI: Đưa cho màn hình mới phần đã giữ cho nó sau `sent`, chỗ replay kết thúc. Daemon bản cũ không gửi số đếm: không đưa gì.
+function giveEarly(screen: Terminal, id: string, sent = 0) {
+   const mine = early.filter((one) => one.id === id);
+   early = early.filter((one) => one.id !== id);
+   for (const one of mine) {
+      if ((one.sent ?? 0) > sent) show(screen, id, one.data);
+      else api.pty.read(id, one.data.length);
+   }
+   if (ended.has(id)) screen.write(EXITED);
+}
+
+// The last answer is here, so what is left belongs to no screen. VI: Đã có câu trả lời cuối, nên phần còn lại không thuộc màn hình nào.
+function answered() {
+   asked -= 1;
+   if (asked) return;
+   for (const { id, data } of early) api.pty.read(id, data.length);
+   early = [];
+}
 
 function route() {
    if (routed) return;
    routed = true;
-   api.pty.onData((id, data) => {
+   api.pty.onData((id, data, sent) => {
       const screen = screens.get(id);
-      if (screen) screen.write(data, () => api.pty.read(id, data.length));
+      if (screen) show(screen, id, data);
+      else if (asked) early.push({ id, data, sent });
       else api.pty.read(id, data.length);
    });
    api.pty.onExit((id) => {
       ended.add(id);
       terminalCommands.get(tabOf.get(id) ?? '')?.ended();
-      screens.get(id)?.write('\r\n\x1b[2m[exited]\x1b[0m\r\n');
+      screens.get(id)?.write(EXITED);
    });
 }
 
@@ -224,6 +256,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
 
       fitting.fit();
       const { ptyIdByTabId, pendingStartupByTabId } = useApp.getState();
+      asked += 1;
       void api.pty
          .spawn({
             ptyId: ptyIdByTabId[tab.id],
@@ -234,15 +267,17 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             command: ptyIdByTabId[tab.id] ? undefined : pendingStartupByTabId[tab.id]?.command,
             agent: tab.launchAgent,
          })
-         .then(({ id, replay, restored }) => {
+         .then(({ id, replay, sent, restored }) => {
             ptyId = id;
             setEnded(!!restored && useApp.getState().lostAt === link);
             screens.set(id, screen);
             tabOf.set(id, tab.id);
             screen.write(replay ?? '', commands.goLive);
+            giveEarly(screen, id, sent);
             setPtyId(tab.id, id);
             api.pty.resize(id, screen.cols, screen.rows);
-         }, showProblem);
+         }, showProblem)
+         .finally(answered);
 
       const observer = new ResizeObserver(size);
       observer.observe(holder.current!);
