@@ -110,6 +110,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop: the command palette finds Automations, Phone, Theme and Keyboard shortcuts, by the words of both languages. (DTD-2124)
+  VI: Flowie Desktop: bảng lệnh tìm được Automations, Điện thoại, Theme và Phím tắt, bằng chữ của cả hai ngôn ngữ.
 - Web: no form asks for `YYYY-MM-DD` any more. The audit log, the report filters, the start of a recurring schedule and the holidays of an SLA calendar take and show dates like the rest of Flowie. A reminder has a date and a 24-hour time, both in your account's time zone instead of the browser's. Call times in MCP logs follow your account, and months on the timelines follow your language. (DTD-2127) (#613)
   VI: Web: không còn ô nào bắt gõ `YYYY-MM-DD`. Nhật ký audit, bộ lọc báo cáo, ngày bắt đầu lịch lặp và ngày nghỉ của lịch SLA nhận và hiện ngày như mọi nơi khác trong Flowie. Nhắc việc có ô ngày và ô giờ 24 tiếng, đều theo múi giờ tài khoản thay vì của trình duyệt. Giờ của các lời gọi trong MCP logs theo tài khoản, và tháng trên timeline theo ngôn ngữ của bạn.
 - Flowie Desktop: a worker takes the agent, model and effort of the chat that starts it, in every chat, unless the chat names others. Another agent gets a model of the same tier and the nearest effort. The worker card and the answer of `flowie worker start` say which model and effort it runs with and where they came from: chosen, this session, the same tier, or the default. Started from a terminal, it runs as before. (DTD-2056) (#612)
@@ -147,6 +149,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: opened after an update while agents or terminals of the version before still run, it keeps that work going. A group chat and a new automation then say what to do first, since that version would save them wrongly. (DTD-2124)
+  VI: Flowie Desktop: mở sau khi cập nhật mà agent hay terminal của bản trước còn chạy thì việc đó vẫn chạy tiếp. Khi ấy group chat và automation mới nói rõ cần làm gì trước, vì bản trước sẽ lưu chúng sai.
+- Flowie Desktop: the report of a worker whose chat with a bot has no tab opens that chat. (DTD-2124)
+  VI: Flowie Desktop: báo cáo của worker có chat với bot không còn tab nào thì mở lại chat đó.
 - Flowie Desktop: a file being edited shows one Save button instead of two next to each other. (DTD-2124) (#617)
   VI: Flowie Desktop: file đang sửa hiện một nút Lưu thay vì hai nút cạnh nhau.
 - Flowie Desktop: a worker's report for a chat that was closed stands under Needs you. A click opens that chat again, which gets the report and goes on. (DTD-2124) (#617)
@@ -292,8 +298,8 @@ pull request and commit references, which are for us.
 
 ### Removed
 
-- Flowie Desktop: bots, their items and group chats. The first start says so once: automations of your bots go on by themselves in the same folders, and the bots' files stay on the computer unchanged. Tiles that showed a bot or a group become its chat, and "old chats" in the command palette lists the rest, to read and go on with as ordinary chats. Workers are untouched, and work from any chat or terminal; `flowie bots` and the other commands of bots answer with one line that says so. Flowie AI 0.16.0 on the phone shows no bots or groups of such a computer. (DTD-2124) (#617)
-  VI: Flowie Desktop: bot, item của bot và group chat. Lần mở đầu tiên báo một lần: automation của bot tự chạy tiếp trong đúng thư mục cũ, và file của bot vẫn nguyên trên máy. Ô từng hiện bot hay nhóm trở thành chat của nó, còn "chat cũ" trong bảng lệnh liệt kê các chat khác để đọc và làm tiếp như chat thường. Worker vẫn như trước, dùng được từ mọi chat hay terminal; `flowie bots` và các lệnh khác của bot trả lời đúng một dòng báo điều này. Flowie AI 0.16.0 trên điện thoại không hiện bot hay nhóm nào của máy đó.
+- Flowie Desktop: bots, their items and group chats. The first start says so once: automations of your bots go on by themselves in the same folders, and the bots' files and items stay on the computer unchanged. Tiles that showed a bot or a group become its chat, and "old chats" in the command palette lists the rest, to read and go on with as ordinary chats. Workers are untouched, and work from any chat or terminal; `flowie bots` and the other commands of bots answer with one line that says so. Flowie AI 0.16.0 on the phone shows no bots or groups of such a computer. (DTD-2124) (#617)
+  VI: Flowie Desktop: bot, item của bot và group chat. Lần mở đầu tiên báo một lần: automation của bot tự chạy tiếp trong đúng thư mục cũ, còn file và item của bot vẫn nguyên trên máy. Ô từng hiện bot hay nhóm trở thành chat của nó, còn "chat cũ" trong bảng lệnh liệt kê các chat khác để đọc và làm tiếp như chat thường. Worker vẫn như trước, dùng được từ mọi chat hay terminal; `flowie bots` và các lệnh khác của bot trả lời đúng một dòng báo điều này. Flowie AI 0.16.0 trên điện thoại không hiện bot hay nhóm nào của máy đó.
 - Flowie AI: the drawer, the corner card, and the pages of bots and group chats. The first screen shows every desk with its state, and the chats of an older computer's bots are listed as sessions. (DTD-2120) (#614)
   VI: Flowie AI: bỏ ngăn kéo, thẻ ở góc, và các trang bot, group chat. Màn đầu tiên cho thấy mọi bàn cùng trạng thái, còn chat của các bot trên máy đời cũ nằm trong danh sách phiên.
 - Flowie AI on the phone no longer has the Feed, the Bots, Agents, Usage and Automations tabs, the page of each computer with its search and Workspace options, or the tab panel on the right. The drawer replaces them: usage is the line at its foot, and automations are on each bot's page. (DTD-2108) (#605)

@@ -28,6 +28,7 @@ import type {
    UpdateStatus,
 } from '../ai/types';
 import { api, RequestFailed, type Failure } from './api';
+import type { SectionId } from './SettingsPage';
 import { settleEdits, useEdits } from './edits';
 import { CUT } from '../ai/turn';
 import { forgetResults, needsYou, noteStatus } from './inbox';
@@ -113,6 +114,8 @@ type State = WorkspaceSession & {
    // Which worktree the clean-up is at. VI: Việc dọn đang ở worktree nào.
    cleanStep?: { at: number; of: number; deleting: boolean };
    mobileOpen?: boolean;
+   shortcuts?: boolean;
+   section: SectionId;
    problem?: Failure;
    // The Flowie update in the top bar, and the Restart or Later question.
    // VI: Bản cập nhật Flowie ở thanh trên, và câu hỏi Khởi động lại hay Để sau.
@@ -233,6 +236,7 @@ export const useApp = create<State>(() => ({
    agentStatus: {},
    usage: [],
    view: 'workspace',
+   section: 'general',
    closedTabs: [],
    pullRequests: {},
    update: {},
@@ -1090,6 +1094,7 @@ export async function continueInChat(tab: Tab) {
 }
 
 export const openActivity = () => set({ view: 'activity' });
+export const openSettings = (section: SectionId = 'general') => set({ view: 'settings', section });
 
 // Settings takes the list's place, so asking for the list leaves Settings instead of flipping it out of sight.
 // VI: Settings chiếm chỗ của danh sách, nên gọi danh sách thì rời Settings thay vì đổi trạng thái mà không thấy.

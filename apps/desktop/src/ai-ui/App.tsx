@@ -30,6 +30,7 @@ import { MobileDialog } from './MobileDialog';
 import { AutomationsPage } from './AutomationsPage';
 import { SettingsPage } from './SettingsPage';
 import { editsIn, settleEdits, UnsavedChanges } from './edits';
+import { Shortcuts } from './Chrome';
 import {
    checkMerged,
    closeDrawer,
@@ -179,6 +180,7 @@ export function App() {
       // VI: Phần vượt ra ngoài cửa sổ thì bị cắt chứ không cuộn tới được: nếu không, đưa một dòng vào tầm nhìn sẽ đẩy cả trang, kể cả thanh trên.
       <div ref={shell} className="relative flex h-full flex-col overflow-clip bg-shell-frame">
          <TopBar />
+         <BotsGone />
          <div className="relative flex min-h-0 flex-1">
             {/* Settings has its own column of sections, so the list steps aside. It stays mounted, only hidden, so it is as it
                 was after Settings. VI: Settings có cột mục riêng, nên danh sách tạm ẩn. Nó vẫn được gắn, chỉ bị ẩn, nên sau khi rời
@@ -226,7 +228,7 @@ export function App() {
          <UnsavedChanges />
          <ReplyCard />
          <Problem />
-         <BotsGone />
+         <Shortcuts />
          <RestartToUpdate />
       </div>
    );
@@ -536,26 +538,26 @@ function RestartToUpdate() {
 }
 
 // Said once on a computer that had bots or group chats: they were taken out, what goes on by itself, and where the rest is.
-// It waits for any problem on show, whose place it takes.
-// VI: Báo một lần trên máy từng có bot hay group chat: chúng đã được bỏ, điều gì tự chạy tiếp, và phần còn lại ở đâu. Nó chờ lỗi
-// VI: đang hiện, nếu có, vì nằm đúng chỗ đó.
+// It stands above the tiles, not over them, so it covers no button of theirs.
+// VI: Báo một lần trên máy từng có bot hay group chat: chúng đã được bỏ, điều gì tự chạy tiếp, và phần còn lại ở đâu. Nó nằm
+// VI: phía trên các ô chứ không đè lên, nên không che nút nào của chúng.
 const TOLD = 'flowie.bots-gone';
 function BotsGone() {
    const say = useSay();
    const old = useAutomations((state) => state.old);
    const [told, setTold] = useState(() => !!localStorage.getItem(TOLD));
-   const busy = useApp((state) => !!state.problem || !state.loaded);
-   if (told || busy || !old || !(old.bots || old.chats.length)) return null;
+   const loaded = useApp((state) => state.loaded);
+   if (told || !loaded || !old || !(old.bots || old.chats.length)) return null;
    const done = () => {
       localStorage.setItem(TOLD, '1');
       setTold(true);
    };
    return (
-      <div role="status" data-bots-gone className="fixed right-4 bottom-8 z-50 flex max-w-[420px] items-start gap-3 rounded-lg border border-border bg-popover px-4 py-3 shadow-floating">
+      <div role="status" data-bots-gone className="mx-2.5 mb-2.5 flex shrink-0 items-start gap-3 rounded-xl border border-border bg-background px-4 py-3">
          <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
-            <b className="font-semibold">{say({ vi: 'Flowie không còn bot và group chat', en: 'Bots and group chats are gone from Flowie' })}</b>
+            <b className="font-semibold">{say({ vi: 'Flowie không còn bot, item của bot và group chat', en: 'Bots, their items and group chats are gone from Flowie' })}</b>
             <span>{say({ vi: 'Automation của bot tự chạy tiếp, trong trang Automations. Chat cũ mở lại được như chat thường: tìm "chat cũ" trong bảng lệnh.', en: 'Automations of your bots go on by themselves, on the Automations page. Old chats open again as ordinary chats: search for "old chats" in the command palette.' })}</span>
-            <span className="text-xs break-all text-muted-foreground">{say({ vi: `File của bot vẫn ở ${old.folder}`, en: `The bots’ files are still in ${old.folder}` })}</span>
+            <span className="text-xs break-all text-muted-foreground">{say({ vi: `File của bot vẫn ở ${old.folder}, item của chúng ở ${old.items}`, en: `The bots’ files are still in ${old.folder}, their items in ${old.items}` })}</span>
             {!!old.chats.length && (
                <Button className="h-7" onClick={() => (done(), useApp.setState({ palette: { ask: 'old-bots' } }))}>{say({ vi: 'Mở một chat cũ', en: 'Open an old chat' })}</Button>
             )}

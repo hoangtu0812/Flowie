@@ -20,7 +20,7 @@ const FAKE = fileURLToPath(new URL('fixtures/fake-daemon.mjs', import.meta.url))
 const require = createRequire(import.meta.url);
 let folder;
 let files;
-let Daemon;
+let Daemon, chatsOf, callsOf;
 let profile;
 let made = 0;
 // A pretend Keychain, which answers at once unless a test makes it wait or refuse.
@@ -58,7 +58,7 @@ before(async () => {
       return require(outfile);
    };
    files = await bundle('daemon-file');
-   ({ Daemon } = await bundle('daemon-link'));
+   ({ Daemon, chatsOf, callsOf } = await bundle('daemon-link'));
 });
 after(async () => {
    for (const pid of pids) {
@@ -353,6 +353,23 @@ test('a busy daemon of another protocol is left alone, and "Stop all and quit" s
    await daemon.quit();
    assert.ok(heard().some(({ quitting }) => quitting));
    assert.equal(heard().filter(({ started }) => started).length, 1);
+});
+
+test('a busy daemon from before bots were taken out serves on, but gets no group chat and no new automation, which it would save wrongly', async () => {
+   const TALK = '50000000-0000-4000-8000-000000000003';
+   for (const [noBots, passes] of [[undefined, 0], [true, 2]]) {
+      fresh({ state: { ptys: [], working: 1, noBots } });
+      writeFileSync(join(profile, 'rooms.json'), JSON.stringify({ rooms: [{ id: 'team', name: 'Team', members: [], talks: [{ id: TALK, createdAt: 1, posts: [{ id: 'p', at: 1, text: 'hello' }] }] }] }));
+      const { daemon } = link();
+      const sent = (method) => heard().filter((one) => one.method === method).length;
+      await chatsOf(daemon).open('50000000-0000-4000-8000-000000000001', 'desk', 'claude');
+      assert.equal(sent('chat.open'), 1, 'an ordinary chat opens');
+      const [talk, automation] = await Promise.allSettled([chatsOf(daemon).open(TALK, 'desk', 'claude'), callsOf(daemon).call('automations.create', [{}])]);
+      assert.equal(sent('chat.open') - 1 + sent('automations.create'), passes);
+      assert.equal(talk.status, passes ? 'fulfilled' : 'rejected');
+      for (const { reason } of passes ? [] : [talk, automation]) assert.match(reason.en, /previous Flowie version still run/);
+      await daemon.quit();
+   }
 });
 
 test('a running daemon that does not answer is not doubled', async () => {

@@ -10,7 +10,7 @@
 // VI: chuyển một chat từ agent này sang agent khác.
 import { writeWhole } from './whole-file';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { open as openToRead, readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -195,6 +195,14 @@ type Saved = Pick<
 };
 
 // Bots are gone (old-bots.ts), so what stood in a bot's home stands on the shared desk. VI: Bot không còn (old-bots.ts), nên thứ từng ở nhà của bot thì ở Bàn chung.
+// Whether the journal in `file` holds a conversation: one with no records, or damaged, does not. VI: Journal trong `file` có cuộc trò chuyện không: không có record nào, hay hỏng, thì không.
+export function hasRecords(file: string) {
+   try {
+      return !!(JSON.parse(readFileSync(file, 'utf8')) as Partial<Saved>).records?.length;
+   } catch {
+      return false;
+   }
+}
 const placeOf = (worktreeId: string) => (worktreeId.startsWith('bot::') ? DESK : worktreeId);
 
 export class Chats {
@@ -237,10 +245,15 @@ export class Chats {
       );
    }
 
-   // Whether a chat still has its conversation and session, open or saved.
-   // VI: Chat còn cuộc trò chuyện và phiên của nó hay không, đang mở hay đã lưu.
-   kept(chatId: string) {
-      return this.all.has(chatId) || existsSync(this.file(chatId));
+   // Where a chat stands and which agent it runs, by its journal, open or not. One a bot had stands on the shared desk.
+   // VI: Chat đứng ở đâu và chạy agent nào, theo journal của nó, dù đang mở hay không. Chat từng của một bot thì đứng ở Bàn chung.
+   keptAt(chatId: string) {
+      try {
+         const { worktreeId, agent } = JSON.parse(readFileSync(this.file(chatId), 'utf8')) as Partial<Saved>;
+         return typeof worktreeId === 'string' && isChatAgent(agent) ? { worktreeId: placeOf(worktreeId), agent } : undefined;
+      } catch {
+         return undefined;
+      }
    }
 
    // A chat id names a file, so only a UUID is accepted. VI: Id chat thành tên file nên chỉ nhận UUID.
@@ -468,7 +481,7 @@ export class Chats {
    // VI: `copy`: phiên có thể vẫn đang mở ở nơi khác, nên chat nhận một bản sao và không bên nào ghi vào phiên của bên kia (chỉ Claude Code).
    adopt(chatId: string, worktreeId: string, agent: ChatAgent, sessionId: string | undefined, records: ChatRecord[], note = 'Continued from the terminal.', copy = false) {
       const file = this.file(chatId);
-      if (this.all.has(chatId) || existsSync(file)) {
+      if (this.all.has(chatId) || hasRecords(file)) {
          throw new Problem('Cuộc chat này đã có.', 'This chat already exists.');
       }
       const saved: Saved = {
