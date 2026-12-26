@@ -45,9 +45,9 @@ function useFiles(worktreeId: string | null): Entry[] {
    );
 }
 
-// The same menu as an empty tile's (Blocks.tsx), over the tiles. Typing narrows the cards, by the name of each bot and group
+// The same menu as an empty tile's (Blocks.tsx), over the tiles. Typing narrows the cards, by the name of each old
 // chat too, and finds the desk's other tabs and files below them. A card that asks shows its choices in place of the menu.
-// VI: Cùng menu với ô trống (Blocks.tsx), nằm trên các ô. Gõ chữ thì lọc các thẻ, cả theo tên từng bot và group chat, và tìm các
+// VI: Cùng menu với ô trống (Blocks.tsx), nằm trên các ô. Gõ chữ thì lọc các thẻ, cả theo tên từng chat cũ, và tìm các
 // VI: tab và file khác của bàn ở bên dưới. Thẻ nào hỏi thêm thì các lựa chọn của nó hiện thay cho menu.
 function Launcher({ open }: { open: 'tile' | 'block' | 'file' | { ask: string } }) {
    const say = useSay();
@@ -227,10 +227,7 @@ function Opened() {
          checks: 'Checks',
          processes: 'Processes',
          workers: 'Workers',
-         board: 'Board',
          browser: say({ vi: 'trình duyệt', en: 'browser' }),
-         bot: 'Bot',
-         room: 'Group chat',
       };
       const tabs = (desk ? (state.tabsByWorktree[desk] ?? []) : []).map((tab) => ({
          id: tab.id,

@@ -16,10 +16,10 @@ const KNOWN_HOSTS = new Set([
 ]);
 
 /**
- * What a link written by an agent, a bot, a file or a terminal program may do. Such text can carry instructions from
+ * What a link written by an agent, a file or a terminal program may do. Such text can carry instructions from
  * outside, and an address can carry data out, so only a known host opens at once; any other is asked about first.
  * `keep` says whether the person may let the host open from then on: never over plain HTTP, which others can change.
- * VI: Link do agent, bot, file hay chương trình trong terminal viết ra được làm gì. Chữ đó có thể mang lệnh từ bên ngoài, và
+ * VI: Link do agent, file hay chương trình trong terminal viết ra được làm gì. Chữ đó có thể mang lệnh từ bên ngoài, và
  * VI: một địa chỉ có thể mang dữ liệu ra, nên chỉ host đã biết mới mở ngay; host khác phải hỏi trước. `keep` cho biết người
  * VI: dùng có được cho host đó mở luôn về sau không: không bao giờ với HTTP thường, thứ người khác sửa được.
  */

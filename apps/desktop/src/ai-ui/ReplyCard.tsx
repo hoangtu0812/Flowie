@@ -1,6 +1,6 @@
-// An agent or bot out of sight that waits for the person is answered from a card in the corner, after Tern (DTD-2044): the
+// An agent out of sight that waits for the person is answered from a card in the corner, after Tern (DTD-2044): the
 // same card as in its chat, so the same request is answered and one no longer open is refused. The card never takes the focus,
-// and steps back while the person types. VI: Agent hay bot đang khuất mà chờ người dùng thì trả lời được từ một thẻ ở góc, theo
+// and steps back while the person types. VI: Agent đang khuất mà chờ người dùng thì trả lời được từ một thẻ ở góc, theo
 // VI: Tern (DTD-2044): cùng thẻ như trong chat của nó, nên trả lời đúng yêu cầu đó và yêu cầu đã hết hiệu lực bị từ chối. Thẻ không
 // VI: bao giờ giành focus, và lùi lại khi người dùng đang gõ.
 import { X } from 'lucide-react';
@@ -8,9 +8,6 @@ import { useEffect, useRef, useState } from 'react';
 import { DESK, type ChatAnswer, type ChatRecord } from '../ai/types';
 import { openAgent } from './Activity';
 import { api } from './api';
-import { Answer } from './BotHome';
-import { showBot, useBots } from './bot-store';
-import { BotTile } from './BotTile';
 import { ApprovalCard } from './chat/Approval';
 import { hotkey } from './keys';
 import { AGENT_NAMES, cornered, inSight, showProblem, useApp, useChats, useSay, worktreeById, type ChatView } from './store';
@@ -28,39 +25,17 @@ const pendingIn = ({ state, records }: ChatView) => (state.status === 'waiting' 
 function useWaiting() {
    const say = useSay();
    const chats = useChats();
-   const bots = useBots((state) => state.bots);
-   const rooms = useBots((state) => state.rooms);
    const workers = useWorkers((state) => state.workers);
    const app = useApp();
    const { tabsByWorktree } = app;
    const seen = (worktreeId: string, tabId: string) => inSight(app, worktreeId, tabId) || cornered(app)?.id === tabId;
-   const inTabs = Object.values(tabsByWorktree).flat().flatMap((tab) => {
+   return Object.values(tabsByWorktree).flat().flatMap((tab) => {
       const chat = tab.chatId ? chats[tab.chatId] : undefined;
       const approval = chat && pendingIn(chat);
       if (!approval || seen(tab.worktreeId, tab.id)) return [];
       const worktree = worktreeById(tab.worktreeId);
       return [{ key: approval.id, chatId: tab.chatId!, approval, agent: chat.state.agent, who: (workers.some(({ chatId }) => chatId === tab.chatId) && tab.customLabel) || worktree?.displayName || worktree?.name || (tab.worktreeId === DESK ? say({ vi: 'Bàn chung', en: 'Shared desk' }) : ''), root: worktree?.path, open: () => openAgent(tab.worktreeId, tab.id) }];
    });
-   // The bots and group chats in sight; their column is not always open. VI: Các bot và group chat đang hiện; cột của chúng không phải lúc nào cũng mở.
-   const pages = Object.values(tabsByWorktree).flat().filter((tab) => (tab.contentType === 'bot' || tab.contentType === 'room') && seen(tab.worktreeId, tab.id));
-   const inRooms = new Set(pages.flatMap(({ path, shown }) => {
-      const talks = (rooms.find(({ id }) => id === path)?.talks ?? []).filter(({ ended }) => !ended);
-      return Object.values((talks.find(({ id }) => id === shown) ?? talks.toSorted((one, other) => other.at - one.at)[0])?.chats ?? {});
-   }));
-   const ofBots = bots.flatMap((bot) => {
-      const shown = (chatId?: string) =>
-         pages.some((tab) => tab.path === bot.id && (chatId ? (tab.shown ?? bot.homeChatId) === chatId : tab.column)) ||
-         (!!chatId && inRooms.has(chatId));
-      const asks = bot.chats.flatMap(({ chatId }) => {
-         const chat = chats[chatId];
-         const approval = chat && pendingIn(chat);
-         return approval && !shown(chatId) ? [{ key: approval.id, chatId, approval, agent: chat.state.agent, who: bot.name, bot, open: () => showBot(bot.id, chatId) }] : [];
-      });
-      // The bot's column shows its questions whichever chat is open. VI: Cột của bot hiện câu hỏi của nó dù đang mở chat nào.
-      const items = shown() ? [] : bot.items.filter(({ status, ask }) => status === 'needs_you' && ask).map((item) => ({ key: `${bot.id}#${item.number}#${item.askedAt}`, item, who: bot.name, bot, open: () => showBot(bot.id, item.chatId) }));
-      return [...asks, ...items];
-   });
-   return [...inTabs, ...ofBots];
 }
 export type Waiting = ReturnType<typeof useWaiting>[number];
 
@@ -77,10 +52,9 @@ export function ReplyCard() {
    const say = useSay();
    const [later, setLater] = useState<string[]>([]);
    const [typing, setTyping] = useState(false);
-   const [words, setWords] = useState<Record<string, string>>({});
    const card = useRef<HTMLDivElement>(null);
    const answering = useWorkers((state) => state.answering);
-   const waiting = useWaiting().filter((one) => !later.includes(one.key) && !('chatId' in one && answering.includes(one.chatId)));
+   const waiting = useWaiting().filter((one) => !later.includes(one.key) && !answering.includes(one.chatId));
    const one = waiting[0];
    useEffect(() => {
       let timer: ReturnType<typeof setTimeout>;
@@ -100,13 +74,11 @@ export function ReplyCard() {
          removeEventListener('input', typed);
       };
    }, []);
-   const approval = one && 'approval' in one ? one : undefined;
    useEffect(() => {
-      front = approval && !typing ? { chatId: approval.chatId, approval: approval.approval, since: Date.now() } : undefined;
+      front = one && !typing ? { chatId: one.chatId, approval: one.approval, since: Date.now() } : undefined;
       return () => void (front = undefined);
    }, [one?.key, typing]);
    if (!one) return null;
-   const bot = 'bot' in one ? one.bot : undefined;
    return (
       <div
          ref={card}
@@ -120,7 +92,7 @@ export function ReplyCard() {
          )}
       >
          <div className="flex items-center gap-2">
-            {bot ? <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" /> : approval && <AgentLogo agent={approval.agent} />}
+            <AgentLogo agent={one.agent} />
             <b className="min-w-0 truncate font-semibold">{one.who}</b>
             <span className="flex-1" />
             {waiting.length > 1 && <span className="text-muted-foreground">1/{waiting.length}</span>}
@@ -128,20 +100,16 @@ export function ReplyCard() {
                <X />
             </IconButton>
          </div>
-         {approval ? (
-            <ApprovalCard key={one.key} floating chatId={approval.chatId} approval={approval.approval} root={'root' in approval ? approval.root : undefined} agentName={AGENT_NAMES[approval.agent]} />
-         ) : (
-            'item' in one && <Answer key={one.key} bot={one.bot} item={one.item} text={words[one.key] ?? ''} onText={(text) => setWords({ [one.key]: text })} />
-         )}
+         <ApprovalCard key={one.key} floating chatId={one.chatId} approval={one.approval} root={one.root} agentName={AGENT_NAMES[one.agent]} />
          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            {approval && approval.approval.toolName !== 'AskUserQuestion' && (
+            {one.approval.toolName !== 'AskUserQuestion' && (
                <span className="text-2xs whitespace-nowrap">
                   <kbd>{hotkey('Ctrl Shift Y')}</kbd> {say({ vi: 'cho phép', en: 'allow' })} · <kbd>{hotkey('Ctrl Shift N')}</kbd> {say({ vi: 'từ chối', en: 'deny' })}
                </span>
             )}
             <span className="flex-1" />
             <Button className="h-7 shrink-0 whitespace-nowrap" onClick={one.open}>
-               {bot ? say({ vi: 'Mở bot', en: 'Open bot' }) : say({ vi: 'Mở tab', en: 'Open tab' })}
+               {say({ vi: 'Mở tab', en: 'Open tab' })}
             </Button>
          </div>
       </div>

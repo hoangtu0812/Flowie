@@ -7,7 +7,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, ty
 import type { AgentId, AgentState } from '../ai/types';
 import { AGENT_MARKS } from './agent-marks';
 import { createPortal } from 'react-dom';
-import { useApp } from './store';
+import { say, useApp } from './store';
 
 export const cn = clsx;
 
@@ -400,7 +400,7 @@ export const countOf = (tokens?: number) => (!tokens ? '–' : tokens < 1000 ? S
 export function shortTimeAgo(at?: number, now = Date.now()) {
    if (!at) return '';
    const minutes = Math.floor((now - at) / 60_000);
-   if (minutes < 1) return 'now';
+   if (minutes < 1) return say({ vi: 'vừa xong', en: 'now' });
    if (minutes < 60) return `${minutes}m`;
    const hours = Math.floor(minutes / 60);
    if (hours < 24) return `${hours}h`;

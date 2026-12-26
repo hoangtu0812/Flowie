@@ -28,10 +28,10 @@ import {
    Copy,
    Send,
 } from 'lucide-react';
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../../ai/custom-agent';
 import { CUT } from '../../ai/turn';
-import { DESK, type AgentId, type AgentState, type ChatRecord, type ChatState, type ChatStatus, type Tab } from '../../ai/types';
+import { DESK, type AgentId, type AgentState, type ChatRecord, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
 import {
    AGENT_NAMES,
@@ -55,29 +55,24 @@ import {
 import { move } from '../motion';
 import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, startWorker, useWorkers } from '../workers';
-import { InTile, PaneBar } from '../Tile';
+import { PaneBar } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
 import { shallow } from 'zustand/shallow';
 import { useShallow } from 'zustand/react/shallow';
 import { ApprovalCard } from './Approval';
 import { splitNotes } from '../../ai/page-notes';
 import { AttachmentChip, SentNotes } from './Attachment';
-import { BotTile } from '../BotTile';
-import { OfferCard } from '../OfferCard';
 import { SeasonalDecorations, seasonalInsets } from '@flowie/themes/seasonal';
 import { EffectsLayer, useThemeEffects } from '../effects';
-import { motionOf, turnMood } from '../bot-mood';
-import { isQuiet, runsBehind, type BotPicture } from '../../ai/bot-types';
+import { isQuiet, runsBehind } from '../../ai/turn';
 import { Composer, effortLabel } from './Composer';
 import { Opening } from './Opening';
-import { splitMentions } from './mentions';
 import { Plan } from './Plan';
 import { TurnUse } from './Use';
-import { AskedCard, GivenCard, ReceivedCard, WaitingFor } from './RequestCard';
 import { typedOf } from '../../ai/command-block';
 import { activeWallpaperOpacity } from '../../ai/theme-format';
 import { Markdown, OpenFile, RunCommand } from './Markdown';
-import { describeTool, ToolRow } from './tools';
+import { describeTool, DOING, ToolRow } from './tools';
 
 type Turn = {
    user?: Extract<ChatRecord, { kind: 'user' }>;
@@ -119,8 +114,8 @@ function turnsOf(records: ChatRecord[]) {
          current = undefined;
       } else {
          if (!current) turns.push((current = { work: [] }));
-         // A bot's whole answer of [quiet] is silence: not drawn, so no Copy and time under it either.
-         // VI: Cả câu trả lời của bot chỉ là [quiet] là im lặng: không vẽ, nên cũng không có Copy và giờ bên dưới.
+         // A whole answer of [quiet] is silence: not drawn, so no Copy and time under it either.
+         // VI: Cả câu trả lời chỉ là [quiet] là im lặng: không vẽ, nên cũng không có Copy và giờ bên dưới.
          const quiet = record.kind === 'text' && !record.parent && isQuiet(record.text);
          if (!quiet && (record.kind !== 'approval' || record.state !== 'pending')) current.work.push(record);
       }
@@ -183,11 +178,6 @@ export function statusOf(
    return { state: 'done', detail: `Done in ${took(end.ms)}` };
 }
 
-// The bot whose chat this is, for its picture at the head of each turn. Only a bot's own chats pass it; an
-// ordinary agent chat shows no picture.
-// VI: Bot sở hữu chat này, để hiện ảnh ở đầu mỗi lượt. Chỉ chat của bot mới truyền vào; chat agent thường không có ảnh.
-export type ChatBot = { name: string; picture?: BotPicture; url?: string };
-
 // Whether the pointer is down now. VI: Con trỏ có đang được nhấn không.
 let pressed = false;
 addEventListener('pointerdown', () => (pressed = true), true);
@@ -205,12 +195,9 @@ function useOnceReleased(value: boolean) {
    return kept;
 }
 
-export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visible: boolean; bot?: ChatBot; front?: boolean }) {
+export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: boolean; front?: boolean }) {
    const say = useSay();
    const chatId = tab.chatId!;
-   const inTile = useContext(InTile);
-   // A bot's tile has a bar of its own (BotPage). VI: Ô của bot có thanh riêng (BotPage).
-   const ownBar = inTile && !bot;
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
    const chat = useChats((chats) => chats[chatId]);
    const pending = useApp((state) => state.pendingStartupByTabId[tab.id]);
@@ -221,9 +208,10 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
    const lastTop = useRef(0);
    // Run on a command block of a finished answer: a terminal tab beside this chat that types the command.
    // VI: Chạy một khối lệnh của câu trả lời đã xong: một tab terminal cạnh chat này, gõ lệnh đó.
+   const folder = chat?.state?.folder;
    const run = useCallback(
-      (command: string) => void newTab(tab.worktreeId, { command: typedOf(command) }).catch(showProblem),
-      [tab.worktreeId]
+      (command: string) => void newTab(tab.worktreeId, { command: typedOf(command), folder }).catch(showProblem),
+      [tab.worktreeId, folder]
    );
 
    const open = () => {
@@ -255,14 +243,13 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
       .find((record) => record.kind === 'approval' && record.state === 'pending') as
       Extract<ChatRecord, { kind: 'approval' }> | undefined;
    const agent = state?.agent ?? tab.launchAgent ?? 'claude';
-   const name = AGENT_NAMES[agent];
    // An agent's tile starts with its message box in the middle, which slides down once there is something to read (Opening.tsx).
    // Out of the front, the box is one line. VI: Ô của agent bắt đầu với ô nhập ở giữa, và ô nhập trượt xuống khi đã có thứ để đọc
    // VI: (Opening.tsx). Khi không ở phía trước, ô nhập chỉ còn một dòng.
-   const opening = !!ownBar && !!chat && !chat.partial && !records?.length && !failed;
+   const opening = !!chat && !chat.partial && !records?.length && !failed;
    // In a low tile the box is one line too while an approval waits, so both fit. VI: Trong ô thấp, ô nhập cũng chỉ còn một dòng khi đang có yêu cầu duyệt, để cả hai vừa chỗ.
    const [low, setLow] = useState(false);
-   const folded = useOnceReleased(!!ownBar && (!front || (low && !!approval)));
+   const folded = useOnceReleased(!front || (low && !!approval));
    const dock = useRef<HTMLDivElement>(null);
    const middle = useRef<number>(undefined);
    useLayoutEffect(() => {
@@ -353,16 +340,13 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
          <OpenFile.Provider value={tab.worktreeId === DESK ? undefined : tab.worktreeId}>
          <EffectsLayer effects={effects} active={visible} />
          {effects.seasonal && <SeasonalDecorations seasonal={effects.seasonal} active={visible && shown} />}
-         {ownBar && (
-            <PaneBar named={false}>
-               <AgentLogo agent={agent} className="size-[17px]" />
-               <strong className="shrink-0 text-sm font-medium text-foreground" title={tab.customLabel ?? tab.label}>{agentWord(agent)}</strong>
-               <span className="min-w-0 flex-1 truncate">{state && modelWords(state)}</span>
-               <StatusChip state={status?.state ?? 'idle'} since={state?.turnStartedAt} cut={wasCut(chat?.records)} />
-               {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} inBar />}
-            </PaneBar>
-         )}
-         {!ownBar && chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} topInset={top} />}
+         <PaneBar named={false}>
+            <AgentLogo agent={agent} className="size-[17px]" />
+            <strong className="shrink-0 text-sm font-medium text-foreground" title={tab.customLabel ?? tab.label}>{agentWord(agent)}</strong>
+            <span className="min-w-0 flex-1 truncate">{state && modelWords(state)}</span>
+            <StatusChip state={status?.state ?? 'idle'} since={state?.turnStartedAt} cut={wasCut(chat?.records)} />
+            {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} />}
+         </PaneBar>
          <div
             ref={scroller}
             data-find
@@ -374,11 +358,7 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
                else if (box.scrollTop < lastTop.current) stuck.current = false;
                lastTop.current = box.scrollTop;
             }}
-            // The scrolling part starts under the floating toolbar (top-2 plus its 28px), so no content, such as a
-            // code block's Run and Copy, can scroll beneath its buttons at any window or chat width.
-            // VI: Phần cuộn bắt đầu dưới thanh công cụ nổi (top-2 cộng 28px), nên không nội dung nào, như nút Chạy và
-            // VI: Sao chép của khối code, cuộn xuống dưới nút của nó được, ở mọi độ rộng cửa sổ hay chat.
-            className={cn('min-h-0 flex-1 overflow-auto px-[22px] pb-2.5', ownBar ? 'pt-3' : 'mt-10 pt-1')}
+            className="min-h-0 flex-1 overflow-auto px-[22px] pt-3 pb-2.5"
          >
             <div className="mx-auto flex max-w-[var(--chat-width)] flex-col gap-3.5 leading-[1.6]" style={{ fontSize: view.size }}>
                {!chat && !failed && <p className="text-muted-foreground">…</p>}
@@ -386,15 +366,6 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
                   <div className="flex flex-wrap items-center gap-3">
                      <p className="text-destructive">{failed}</p>
                      <Button onClick={open}>{say({ vi: 'Thử lại', en: 'Try again' })}</Button>
-                  </div>
-               )}
-               {chat && !records?.length && !ownBar && (
-                  <div className={cn(inTile ? 'mt-3' : 'mt-[18vh]', 'flex flex-col items-center gap-2 text-center text-muted-foreground')}>
-                     <span className="text-[15px] font-medium text-foreground">{name}</span>
-                     {say({
-                        vi: `Hỏi hay giao việc cho ${name} trong worktree này.`,
-                        en: `Ask ${name} anything, or give it work in this worktree.`,
-                     })}
                   </div>
                )}
                {turns.map((turn, index) => (
@@ -410,11 +381,7 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
                         live={index === turns.length - 1 && working}
                         startedAt={state?.turnStartedAt}
                         root={root}
-                        bot={bot}
                         newest={index === turns.length - 1}
-                        status={state?.status}
-                        approvalPending={!!approval}
-                        behind={runsBehind(state)}
                      />
                   </RunCommand.Provider>
                ))}
@@ -465,25 +432,20 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
                            chatId={chatId}
                            approval={approval}
                            root={root}
-                           agentName={inTile ? agentWord(agent) : name}
+                           agentName={agentWord(agent)}
                         />
                      </div>
                   ) : (
-                     <>
-                        <RunningWorkers records={records ?? []} tab={tab} />
-                        <WaitingFor chatId={chatId} />
-                     </>
+                     <RunningWorkers records={records ?? []} tab={tab} />
                   )}
                   {/* As in the approved mockup, a tile keeps its box below the request; what is sent waits its turn. It is the same box
                       before, during and after a request: a new one would drop what is being typed into it at that moment.
                       VI: Như mockup đã duyệt, ô vẫn giữ ô nhập dưới yêu cầu; thứ được gửi sẽ chờ tới lượt. Trước, trong và sau yêu cầu
                       VI: vẫn là đúng ô nhập đó: thay ô mới sẽ làm mất chữ đang được gõ vào lúc ấy. */}
-                  {(!approval || inTile) && (
-                     <div ref={dock} className={cn(ownBar && '@container', opening && 'is-opening')}>
-                        {ownBar && <Opening agent={agent} on={opening} visible={visible} />}
-                        <Composer chatId={chatId} state={state} tab={tab} folded={folded} opening={opening} front={front && visible} />
-                     </div>
-                  )}
+                  <div ref={dock} className={cn('@container', opening && 'is-opening')}>
+                     <Opening agent={agent} on={opening} visible={visible} />
+                     <Composer chatId={chatId} state={state} tab={tab} folded={folded} opening={opening} front={front && visible} />
+                  </div>
                </>
             )}
          {opening && <div className="min-h-0 flex-[0.75]" />}
@@ -535,22 +497,14 @@ function DrawTurn({
    live,
    startedAt,
    root,
-   bot,
    newest,
-   status,
-   approvalPending,
-   behind,
 }: {
    turn: Turn;
    chatId: string;
    live: boolean;
    startedAt?: number;
    root?: string;
-   bot?: ChatBot;
    newest: boolean;
-   status?: ChatStatus;
-   approvalPending: boolean;
-   behind: boolean;
 }) {
    const say = useSay();
    const [open, setOpen] = useState(false);
@@ -568,18 +522,12 @@ function DrawTurn({
    const cards = before.filter((record) => record.kind === 'orchestration' || record.kind === 'bot');
    const folded = before.filter((record) => record.kind !== 'orchestration' && record.kind !== 'bot');
    const shown = end ? work.slice(answerFrom) : work;
-   const mood = turnMood(turn, { live, newest, status, approvalPending, behind });
-   const head =
-      bot && (live || work.length > 0 || end) ? (
-         <BotTile name={bot.name} picture={bot.picture} url={bot.url} size="size-6" mood={mood} motion={motionOf(mood, live || behind, newest)} />
-      ) : undefined;
    const workedFor = (
       <button
          type="button"
          onClick={() => setOpen(!open)}
          className={cn(
-            'flex items-center gap-1 text-left text-[13px] text-muted-foreground',
-            head ? 'min-w-0 flex-1 border-b border-border pb-1' : 'w-full border-b border-border pb-2'
+            'flex w-full items-center gap-1 border-b border-border pb-2 text-left text-[13px] text-muted-foreground'
          )}
       >
          Worked for {end ? took(end.ms) : ''}
@@ -606,54 +554,26 @@ function DrawTurn({
                )}
                {!!user.text && (
                   <div className="rounded-[14px] bg-foreground/8 px-[13px] py-[7px] whitespace-pre-wrap select-text">
-                     {user.bots?.length
-                        ? splitMentions(user.text, user.bots).map(({ text, name }, index) =>
-                             name ? (
-                                <span key={index} className="font-medium text-unread" data-mention={name}>
-                                   {text}
-                                </span>
-                             ) : (
-                                text
-                             )
-                          )
-                        : (sent?.words ?? user.text)}
+                     {sent?.words ?? user.text}
                      {sent && <SentNotes {...sent} />}
                   </div>
                )}
             </div>
          )}
-         {/* A bot's turn opens with the bot's picture, then "Working for", "Worked for" or just its name, so a turn
-             that is only an answer has its picture too. VI: Lượt của bot mở đầu bằng ảnh bot, rồi "Working for",
-             "Worked for" hoặc chỉ tên bot, nên lượt chỉ có câu trả lời cũng có ảnh. */}
-         {head && (
-            <div className="flex items-center gap-2" data-turn-head>
-               <span data-turn-picture>{head}</span>
-               {live ? (
-                  <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-working-for>
-                     <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
-                     Working for {took(Date.now() - (startedAt ?? Date.now()))}
-                  </div>
-               ) : end && !!folded.length ? (
-                  workedFor
-               ) : (
-                  <span className="text-[13px] text-muted-foreground">{bot?.name}</span>
-               )}
-            </div>
-         )}
-         {!head && live && (
+         {live && (
             <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-working-for>
                <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
                Working for {took(Date.now() - (startedAt ?? Date.now()))}
             </div>
          )}
          {!!cards.length && <Work records={cards} root={root} />}
-         {!head && end && !!folded.length && workedFor}
+         {end && !!folded.length && workedFor}
          {open && <Work records={folded} root={root} />}
          <Work records={shown} root={root} />
          {end?.isError && end.error && (
             <div className="text-[13px] text-muted-foreground">{detailIn(say, end.error)}</div>
          )}
-         {end && (!end.isError || end.use) && <TurnActions turn={turn} chatId={chatId} bot={!!bot} />}
+         {end && (!end.isError || end.use) && <TurnActions turn={turn} chatId={chatId} />}
       </div>
    );
 }
@@ -750,7 +670,7 @@ function WorkPiece({ item, root }: { item: WorkItem; root?: string }) {
 
 // Under a finished answer, as in Orca: Copy and when it was said, then what the turn used; a stopped or failed turn keeps the last two.
 // VI: Dưới câu trả lời đã xong, như Orca: Copy và giờ nói, rồi lượt đã dùng bao nhiêu; lượt bị dừng hoặc lỗi giữ hai mục sau.
-function TurnActions({ turn, chatId, bot }: { turn: Turn; chatId: string; bot: boolean }) {
+function TurnActions({ turn, chatId }: { turn: Turn; chatId: string }) {
    const [copied, setCopied] = useState(false);
    const answer = turn.work
       .filter((record) => record.kind === 'text' && !record.parent)
@@ -776,7 +696,7 @@ function TurnActions({ turn, chatId, bot }: { turn: Turn; chatId: string; bot: b
             </button>
          )}
          <span>{new Date(turn.end.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
-         <TurnUse end={turn.end} chatId={chatId} bot={bot} />
+         <TurnUse end={turn.end} chatId={chatId} />
       </div>
    );
 }
@@ -831,18 +751,15 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
                     ? 'Denied'
                     : 'Not answered'}
                <span className="min-w-0 truncate">
-                  {record.toolName === 'ExitPlanMode' ? 'the plan' : `${verb} ${target}`.trim()}
+                  {record.toolName === 'ExitPlanMode' ? 'the plan' : `${allowed ? verb : (DOING[verb] ?? verb)} ${target}`.trim()}
                </span>
                {record.answer && <span className="truncate italic">“{record.answer}”</span>}
             </div>
          );
       }
       case 'orchestration':
-         return record.mail ? <ReceivedCard record={record} /> : <OrchestrationCard record={record} />;
+         return <OrchestrationCard record={record} />;
       case 'bot':
-         if (record.event === 'offer' && record.offer) return <OfferCard id={record.offer} fallback={record.text} />;
-         if (record.asked) return <AskedCard asked={record.asked} at={record.at} />;
-         if (record.given) return <GivenCard given={record.given} at={record.at} />;
          return (
             <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-bot-note={record.event}>
                <Sparkles className="size-[15px]" />
@@ -903,15 +820,17 @@ function startedWith({ agent, model: id, effort, from }: Extract<ChatRecord, { k
 }
 
 // Orca's orchestration cards: "Started worker" (opens the worker), "Update from worker" (its words
-// shown) and "Task from coordinator" (the task, folded). Mail between bots has its own (RequestCard.tsx).
+// shown) and "Task from coordinator" (the task, folded); "Message from" is from when bots wrote to each other.
 // VI: Thẻ điều phối của Orca: "Started worker" (mở worker), "Update from worker" (hiện lời của worker),
-// VI: và "Task from coordinator" (task, gấp lại). Thư giữa các bot có thẻ riêng (RequestCard.tsx).
+// VI: và "Task from coordinator" (task, gấp lại); "Message from" có từ hồi bot còn viết cho nhau.
 function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'orchestration' }> }) {
    const [open, setOpen] = useState(record.event === 'update');
    const say = useSay();
    const chat = useChats((chats) => (record.chatId ? chats[record.chatId]?.state : undefined));
    const label =
-      record.event === 'started'
+      record.mail
+         ? 'Message from'
+         : record.event === 'started'
          ? 'Started worker'
          : record.event === 'update'
            ? 'Update from worker'
@@ -1069,9 +988,7 @@ function RunningWorkers({ records, tab }: { records: ChatRecord[]; tab: Tab }) {
 // conversation so far), Continue in terminal, and the text size and width.
 // VI: Góc của chat, theo Orca: Hand off to agent (tin nhắn kế tiếp tới agent khác, mang theo cuộc trò chuyện), Continue
 // VI: in terminal, và cỡ chữ cùng độ rộng.
-function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
-   chatId: string; state: ChatState; tab: Tab; topInset?: number; inBar?: boolean;
-}) {
+function ChatToolbar({ chatId, state, tab }: { chatId: string; state: ChatState; tab: Tab }) {
    const say = useSay();
    const installed = useApp((app) => app.agents);
    const settings = useApp((app) => app.settings);
@@ -1089,8 +1006,7 @@ function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
          .catch(showProblem);
    const shortcut = (keys: string) => <span className="ml-auto pl-3 text-2xs text-muted-foreground">{keys}</span>;
    return (
-      <div className={cn('z-10 flex items-center gap-0.5', !inBar && 'absolute top-2 right-3')} data-chat-toolbar
-         style={topInset ? { top: `calc(var(--spacing) * 2 + ${topInset}px)` } : undefined}>
+      <div className="z-10 flex items-center gap-0.5" data-chat-toolbar>
          <span className="relative">
             <IconButton label="Hand off to agent" className="size-7" onClick={() => setMenu('hand')}>
                <MessageSquareShare />
@@ -1113,7 +1029,7 @@ function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
                ))}
             </Popover>
          </span>
-         <span className={cn('flex items-center gap-0.5', inBar && 'tile-more')} data-open={menu === 'view' || menu === 'work' || undefined}>
+         <span className="tile-more flex items-center gap-0.5" data-open={menu === 'view' || menu === 'work' || undefined}>
          <span className="relative">
             <IconButton label="Workers" className="size-7" onClick={() => setMenu('work')}>
                <Network />

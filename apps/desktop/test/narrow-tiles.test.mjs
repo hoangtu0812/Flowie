@@ -7,7 +7,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { callDaemon, openColumn, pressTile, showTab, until } from './wait.mjs';
+import { callDaemon, pressTile, showTab, until } from './wait.mjs';
 import { openWorkspaceApp } from './workspace-app.mjs';
 
 const CLAUDE = fileURLToPath(new URL('fixtures/fake-claude.mjs', import.meta.url));
@@ -39,17 +39,13 @@ before(async () => {
    });
    pane = work.pane;
    await pane.locator('[data-tile]').first().waitFor();
-   await callDaemon(work.profile, work.app, 'bots.create', { name: 'Nunu', agent: 'claude' });
 });
 after(() => work?.end());
 
 test('zoom, shelf and close can be pressed in every kind of tile, 200 to 520 px wide, in both languages', { timeout: 600_000 }, async () => {
    const wrong = [];
-   for (const kind of ['file readme.md', 'file readme.md source', 'file logo.svg', 'file logo.svg source', 'diff', 'git', 'checks', 'processes', 'workers', 'browser', 'agent-session', 'terminal', 'bot chat', 'bot']) {
-      if (kind.startsWith('bot')) {
-         await pane.locator('[data-bot-row="Nunu"]').click();
-         if (kind === 'bot') await openColumn(pane);
-      } else await showTab(pane, kind.split(' ')[0], kind.split(' ')[1]);
+   for (const kind of ['file readme.md', 'file readme.md source', 'file logo.svg', 'file logo.svg source', 'diff', 'git', 'checks', 'processes', 'workers', 'browser', 'agent-session', 'terminal']) {
+      await showTab(pane, kind.split(' ')[0], kind.split(' ')[1]);
       const tile = pane.locator(`[data-tile][data-tab-kind="${kind.split(' ')[0]}"][data-front]`);
       await tile.waitFor();
       // It slides into place first, and a slow machine may still move it out from under the pointer: then it is pointed at again.
@@ -82,10 +78,9 @@ test('zoom, shelf and close can be pressed in every kind of tile, 200 to 520 px 
                   const name = one.getAttribute('aria-label') || one.title || one.textContent;
                   if (one.matches('input') && box.width < 40) return [`${name}: ${Math.round(box.width)} px`];
                   if (box.left < left - 1 || box.right > right + 1) return [`${name}: outside`];
-                  // The bot's column lies over its chat on purpose. VI: Cột của bot cố ý nằm đè lên chat.
                   const clear = [box.left + 4, (box.left + box.right) / 2, box.right - 4].every((x) => {
                      const top = document.elementFromPoint(x, (box.top + box.bottom) / 2);
-                     return one.contains(top) || (top?.closest('[data-floating]') && !one.closest('[data-floating]'));
+                     return one.contains(top);
                   });
                   return clear ? [] : [`${name}: covered`];
                });

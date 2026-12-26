@@ -75,13 +75,6 @@ test('tiles the person already has stay, and the tab of the one in front is the 
    assert.equal(readSession(session, { w: { ...kept.w, active: 'empty:1' } }).activeTabByWorktree.w, null);
 });
 
-test('a bot’s own terminals get no tiles, and the one it showed stays shown', () => {
-   const id = 'bot::nunu';
-   const session = old({ tabsByWorktree: { [id]: tabs(id, 'a', 'b') }, groupsByWorktree: { [id]: [group('g', 'b')] }, layoutByWorktree: { [id]: leaf('g') }, activeGroupIdByWorktree: { [id]: 'g' } });
-   const { tiles, activeTabByWorktree } = readSession(session, {});
-   assert.deepEqual([tiles, activeTabByWorktree], [{}, { [id]: 'b' }]);
-});
-
 test('a session of this version comes back as it is', () => {
    const session = old({ tabsByWorktree: { w: tabs('w', 'a') }, activeTabByWorktree: { w: 'a' } });
    assert.deepEqual(readSession(session, {}), { ...session, tiles: {} });
@@ -121,8 +114,8 @@ test('what is damaged is left out and every tab that can be read is still open',
 test('a session with any one part broken never throws', () => {
    const paths = (value, at = []) => (value && typeof value === 'object' ? Object.entries(value).flatMap(([key, one]) => [[...at, key], ...paths(one, [...at, key])]) : []);
    const whole = old({
-      tabsByWorktree: { w: tabs('w', 'a', 'b'), 'bot::n': tabs('bot::n', 'c') },
-      groupsByWorktree: { w: [group('g1', 'a'), group('g2', 'b')], 'bot::n': [group('g3', 'c')] },
+      tabsByWorktree: { w: tabs('w', 'a', 'b'), v: tabs('v', 'c') },
+      groupsByWorktree: { w: [group('g1', 'a'), group('g2', 'b')], v: [group('g3', 'c')] },
       layoutByWorktree: { w: split('horizontal', leaf('g1'), leaf('g2')) },
       activeGroupIdByWorktree: { w: 'g1' },
       activeTabByWorktree: { w: 'a' },

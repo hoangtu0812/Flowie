@@ -48,8 +48,7 @@ export function readSession(saved: unknown, kept: Record<string, Tiles>): Read {
       const front = inFront(activeGroups[id]) ?? inFront(groups[0]?.id);
       const layout = readTree(layouts[id]);
       activeTabByWorktree[id] = front ?? null;
-      // A bot's own terminals have no tiles: its page shows them. VI: Terminal riêng của bot không có ô: trang của bot hiện chúng.
-      if (id.startsWith('bot::') || !tabs.length) continue;
+      if (!tabs.length) continue;
       tiles[id] ??= laidOut(tabs.toSorted((a, b) => b.createdAt - a.createdAt).map((tab) => tab.id), layout && renameLeaves(layout, inFront), front);
       activeTabByWorktree[id] = isEmpty(tiles[id].active) ? null : tiles[id].active;
    }

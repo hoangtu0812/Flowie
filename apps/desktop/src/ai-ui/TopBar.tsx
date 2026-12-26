@@ -7,7 +7,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { DESK } from '../ai/types';
 import { openNextWaiting } from './Activity';
 import { api } from './api';
-import { usePageInFront } from './bot-store';
 import { FlowieMark, useNeeds } from './Chrome';
 import { useDeskOpen, useDeskStates } from './Desks';
 import { splitTile, toggleOverview, zoomTile } from './tile-actions';
@@ -49,8 +48,6 @@ export function TopBar() {
    const listed = useApp((state) => state.sidebarOpen && state.view !== 'settings');
    const beside = useApp((state) => state.sidebarOpen && state.view !== 'settings' && !leftFloats(state, width));
    const rightOpen = useApp((state) => state.rightOpen);
-   const front = usePageInFront();
-   const hasColumn = !!(front.bot || front.room);
    const menu = useRef<HTMLSpanElement>(null);
    // On the desk in sight, or on the shared one from a page without tiles. VI: Ở bàn đang xem, hoặc ở Bàn chung khi đang ở trang không có ô.
    const openProcesses = () => {
@@ -91,8 +88,8 @@ export function TopBar() {
    const act = (label: string, icon: ReactNode, run: () => void, onTiles = true, active = false) => (
       <IconButton label={label} active={active} onClick={run} why={onTiles ? why : undefined} className="size-8 rounded-lg [&_svg]:size-[17px]">{icon}</IconButton>
    );
-   // The right column is about one worktree; a bot or group chat in front shows its own instead. VI: Cột phải nói về một worktree; bot hay group chat đang ở trước thì hiện cột của chính nó.
-   const noColumn = why ?? (place === DESK && !hasColumn ? say({ vi: 'Mở bàn của một dự án để xem file, Git và checks của nó.', en: 'Open a project’s desk to see its files, Git and checks.' }) : undefined);
+   // The right column is about one worktree. VI: Cột phải nói về một worktree.
+   const noColumn = why ?? (place === DESK ? say({ vi: 'Mở bàn của một dự án để xem file, Git và checks của nó.', en: 'Open a project’s desk to see its files, Git and checks.' }) : undefined);
    return (
       <div data-title-bar className="flex h-[50px] shrink-0 items-center gap-1 [-webkit-app-region:drag]">
          <span className={cn('shrink-0', MAC ? 'w-[84px]' : 'w-2')} />
@@ -101,7 +98,7 @@ export function TopBar() {
             <span ref={menu} className="inline-flex">
                <IconButton label="Menu" onClick={() => { const box = menu.current!.getBoundingClientRect(); api.app.menu(box.left, box.bottom); }} className="size-8 rounded-lg text-foreground [&_svg]:size-[17px]"><FlowieMark /></IconButton>
             </span>
-            {act(say({ vi: `Danh sách: cần bạn, bot, các bàn (${hotkey('Ctrl B')})`, en: `List: needs you, bots, desks (${hotkey('Ctrl B')})` }), <PanelLeft />, toggleSidebar, false, listed)}
+            {act(say({ vi: `Danh sách: cần bạn, các bàn (${hotkey('Ctrl B')})`, en: `List: needs you, desks (${hotkey('Ctrl B')})` }), <PanelLeft />, toggleSidebar, false, listed)}
          </div>
          <div ref={strip} role="tablist" aria-label={say({ vi: 'Các bàn', en: 'Desks' })} style={{ minWidth: gone < LEAVE.length ? 96 : 0 }} className="relative flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
             {[{ id: DESK, name: say({ vi: 'Bàn chung', en: 'Shared desk' }), displayName: undefined }, ...worktrees].map((one) => {

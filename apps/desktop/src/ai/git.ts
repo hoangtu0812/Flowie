@@ -254,13 +254,12 @@ export async function fetchedDefault(repoPath: string) {
 // HEAD when it and the worktree's branch tip are both ancestors of `commit` in the real history (no replace
 // refs, no grafts, not a shallow repository) and HEAD is not on `commit`'s first-parent line, i.e. the
 // worktree had work of its own that was merged (created-and-unused and fast-forwarded ones are not).
-// With `unused` the last condition is dropped: a worktree nothing was ever done in counts too.
 // Undefined otherwise or on any git failure.
 // VI: HEAD khi nó và đầu nhánh của worktree đều là tổ tiên của `commit` trong lịch sử thật (không replace ref, không
 // VI: graft, không phải repository shallow) và HEAD không nằm trên dòng cha-thứ-nhất của `commit`, tức worktree đã có
 // VI: việc riêng được merge (worktree mới tạo chưa dùng hay được fast-forward thì không). Undefined trong trường hợp
-// VI: khác hoặc khi git lỗi. Với `unused` thì bỏ điều kiện cuối: worktree chưa từng làm gì cũng tính.
-export async function mergedHead(path: string, commit: string, branch: string, unused = false) {
+// VI: khác hoặc khi git lỗi.
+export async function mergedHead(path: string, commit: string, branch: string) {
    try {
       if ((await strictGit(path, 'rev-parse', '--is-shallow-repository')) !== 'false') return undefined;
       const head = await strictGit(path, 'rev-parse', '--verify', 'HEAD^{commit}');
@@ -273,7 +272,6 @@ export async function mergedHead(path: string, commit: string, branch: string, u
          );
          if (!inside) return undefined;
       }
-      if (unused) return head;
       const line = await strictGit(path, 'rev-list', '--first-parent', commit, '--not', `${head}^@`);
       return line.split(/\r?\n/).includes(head) ? undefined : head;
    } catch {

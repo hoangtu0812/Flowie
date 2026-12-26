@@ -9,9 +9,9 @@
 // VI: đây được theo dõi qua sự kiện của daemon (listenToChats trong store.ts) mà không mở nó, nên không gì chạy trong thư mục của nó.
 import { useEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { isQuiet, runsBehind } from '../../ai/bot-types';
+import { isQuiet, runsBehind } from '../../ai/turn';
 import type { ChatRecord, Tab } from '../../ai/types';
-import { setAgentStatus, useApp, useChats, worktreeById } from '../store';
+import { ownRun, setAgentStatus, useApp, useChats, worktreeById } from '../store';
 import { firstAsk, runningStep } from './activity';
 import { chatTitle, statusOf } from './ChatPane';
 import { describeTool, DOING } from './tools';
@@ -45,6 +45,7 @@ function Feed({ tab }: { tab: Tab }) {
       const detail = step ? `${DOING[step.verb] ?? step.verb} ${step.target}`.trim() : status.detail;
       const since = running?.startedAt;
       const asked = firstAsk(records);
+      if (tab.automation && records.some(({ kind }) => kind === 'user')) ownRun(tab);
       // A run is known by its automation. VI: Một lần chạy được biết theo automation của nó.
       const title = (tab.automation && tab.customLabel) || (asked ? chatTitle(asked) : '');
       // Its last words were that there is nothing to tell, so it is no news. VI: Lời cuối của nó là không có gì để báo, nên không phải tin mới.

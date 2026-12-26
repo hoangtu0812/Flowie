@@ -9,12 +9,12 @@ import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pipelineL
 import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
-import { join as nodeJoin } from 'node:path';
-import { homedir, hostname } from 'node:os';
+import { existsSync } from 'node:fs';
+import { isAbsolute, join as nodeJoin } from 'node:path';
+import { homedir } from 'node:os';
 import { detectAgents, inspectAgent, skillRuns, startupCommand } from './agents';
 import { defaultBaseRef, Problem } from './git';
 import { endProcess, folderOf, listProcesses } from './processes';
-import { homeFiles, phoneRead, viewedBotHome } from '../mobile/phone';
 import {
    commit,
    diffWithText,
@@ -29,6 +29,7 @@ import {
 } from './source';
 import { agentsOf } from './agent-settings';
 import { isChatAgent } from './chat';
+import { oldBots, withoutBots } from './old-bots';
 import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
 import { commitDetails, commitDiff, fetchAll, history as commitHistory, pull } from './history';
@@ -41,8 +42,7 @@ import { barAction, keepBrowser, markElements, pickElement } from '../browser';
 import type { Mark } from './page-notes';
 import { showPdf } from '../guests';
 import type { Usage } from './usage';
-import type { PaneBots, PaneChats, PaneMobile, Terminals } from '../daemon-link';
-import type { BotView } from './bot-types';
+import type { PaneCalls, PaneChats, PaneMobile, Terminals } from '../daemon-link';
 import type { Store } from './store';
 import type { AgentCare } from '../agent-care';
 import { DESK } from './types';
@@ -52,7 +52,6 @@ import type {
    ChatAnswer,
    CreateWorktreeRequest,
    OpenedFile,
-   Settings,
    WorkspaceSession,
 } from './types';
 import type { Workspaces } from './workspaces';
@@ -110,7 +109,7 @@ export function answerPane(
       chats,
       usage,
       mobile,
-      bots,
+      calls,
       care,
    }: {
       workspaces: Workspaces;
@@ -119,7 +118,7 @@ export function answerPane(
       chats: PaneChats;
       usage: Usage;
       mobile: PaneMobile;
-      bots: PaneBots;
+      calls: PaneCalls;
       care: AgentCare;
    }
 ) {
@@ -361,26 +360,9 @@ export function answerPane(
    handle('git:generate', async (id) =>
       commitMessage((await worktreeOf(id)).worktree.path, store.get().settings.defaultAgent ?? 'claude')
    );
-   // A bot's chat ("bot::<folder>") works in the bot's home, which only the daemon's bot list knows. Its Files tab
-   // lists and reads with the phone's rules (mobile/phone.ts): nothing outside the home, even through a link, and
-   // no file that usually holds secrets.
-   // VI: Chat của bot ("bot::<thư mục>") làm việc trong nhà của bot, chỉ danh sách bot của daemon biết. Tab Files của
-   // VI: bot liệt kê và đọc theo quy tắc của điện thoại (mobile/phone.ts): không gì ngoài nhà của bot, kể cả qua liên
-   // VI: kết, và không file nào thường chứa bí mật.
-   // Only the bots open in each window, by id, as the window says when one opens or closes (bots:viewing).
-   // VI: Chỉ những bot đang mở trong mỗi cửa sổ, theo id, do cửa sổ báo khi mở hay đóng một bot (bots:viewing).
-   const viewing = new Map<number, string[]>();
-   ipc.handle('bots:viewing', (event, botIds) => attempt(() => void viewing.set(event.sender.id, (Array.isArray(botIds) ? botIds : []).map((id) => text(id)))));
-   const botHome = async (sender: number, id: string) => {
-      const shown = viewing.get(sender) ?? [];
-      return viewedBotHome((await bots.call('bots.list', [])) as BotView[], shown, id);
-   };
-   ipc.handle('files:open-chat', (event, id, reference, lang, x, y) =>
+   ipc.handle('files:open-chat', (_event, id, reference, lang, x, y) =>
       attempt(async () => {
-         const scope = text(id);
-         const rootOf = async () => scope.startsWith('bot::')
-            ? botHome(event.sender.id, scope)
-            : (await worktreeOf(scope)).worktree.path;
+         const rootOf = async () => (await worktreeOf(text(id))).worktree.path;
          const file = text(reference, 32768);
          const found = await inspectChatFile(await rootOf(), file);
          if (found.tab) return found.tab;
@@ -409,8 +391,8 @@ export function answerPane(
          });
          if (action === 'copy') clipboard.writeText(found.full);
          if (action === 'show' || action === 'open') {
-            // The path or bot on screen may have changed while the native menu was open.
-            // VI: Đường dẫn hoặc bot trên màn hình có thể đã đổi khi menu hệ thống đang mở.
+            // The path on screen may have changed while the native menu was open.
+            // VI: Đường dẫn trên màn hình có thể đã đổi khi menu hệ thống đang mở.
             const current = await inspectChatFile(await rootOf(), file);
             if (current.full !== found.full || (action === 'open' && !current.openWithDefault)) {
                throw new Problem('File đã thay đổi. Hãy bấm lại vào đường dẫn.', 'The file changed. Click the path again.');
@@ -426,20 +408,9 @@ export function answerPane(
    ipc.handle('files:search', (_event, id, query) =>
       attempt(async () => searchFiles((await worktreeOf(id)).worktree.path, text(query, 1000)))
    );
-   ipc.handle('files:list', (event, id) =>
-      attempt(async () =>
-         text(id).startsWith('bot::')
-            ? homeFiles(await botHome(event.sender.id, text(id)))
-            : listFiles((await worktreeOf(id)).worktree.path)
-      )
-   );
-   // A bot's file is read by the phone's rules and only shown. VI: File của bot đọc theo quy tắc của điện thoại và chỉ để xem.
-   ipc.handle('files:open', (event, id, file, asText) =>
-      attempt(async (): Promise<OpenedFile> => {
-         if (!text(id).startsWith('bot::')) return openFile((await worktreeOf(id)).worktree.path, text(file, 2000), asText === true);
-         const read = await phoneRead(await botHome(event.sender.id, text(id)), text(file, 2000));
-         return { kind: 'text', text: read, size: Buffer.byteLength(read), version: '', editable: false };
-      })
+   handle('files:list', async (id) => listFiles((await worktreeOf(id)).worktree.path));
+   ipc.handle('files:open', (_event, id, file, asText) =>
+      attempt(async (): Promise<OpenedFile> => openFile((await worktreeOf(id)).worktree.path, text(file, 2000), asText === true))
    );
    handle('files:save', async (id, file, content, version) => {
       if (typeof content !== 'string' || content.length > MOST_BYTES * 2) {
@@ -486,9 +457,9 @@ export function answerPane(
       AGENT_IDS.has(agent) ? startupCommand(agent, text(prompt, 20_000)) : undefined
    );
 
-   // The computer's name, which a bot's Settings show. VI: Tên máy, hiện trong Settings của bot.
-   handle('app:host', () => hostname());
-   handle('session:get', () => store.get().session);
+   // Tabs of bots and group chats come back as the chats they showed (old-bots.ts). VI: Tab của bot và group chat trở lại thành chat chúng đang hiện (old-bots.ts).
+   handle('session:get', () => withoutBots(electronApp.getPath('userData'), store.get().session));
+   handle('old-bots', () => oldBots(electronApp.getPath('userData')));
    // Sent, not asked: arrives in order before a quit, which writes the file (mayQuit flushes it).
    // VI: Gửi chứ không hỏi: tới đúng thứ tự trước khi thoát, lúc đó file được ghi (mayQuit gọi flush).
    ipc.on('session:set', (_event, session: WorkspaceSession) => {
@@ -532,24 +503,21 @@ export function answerPane(
 
    // A terminal starts in the folder of a worktree the app lists, never in a folder the pane names.
    // VI: Terminal mở trong thư mục của worktree app đang liệt kê, không bao giờ ở thư mục pane tự nêu.
-   // A bot's terminal ("bot::<folder>") starts in the bot's home: the daemon, which knows the bots, fills in the
-   // folder and refuses a bot that does not exist.
-   // VI: Terminal của bot ("bot::<thư mục>") mở trong thư mục nhà của bot: daemon, nơi biết các bot, điền thư mục
-   // VI: và từ chối bot không tồn tại.
    // One on the shared desk starts in the home folder. VI: Terminal ở Bàn chung mở tại thư mục nhà.
    handle('pty:spawn', async (options) => {
       const desk = options?.worktreeId === DESK;
-      const bot = text(options?.worktreeId).startsWith('bot::');
-      const listed = bot || desk ? [] : (await workspaces.list()).flatMap(({ worktrees }) => worktrees);
-      const worktree = bot || desk
-         ? { id: text(options?.worktreeId), path: desk ? homedir() : '' }
+      const listed = desk ? [] : (await workspaces.list()).flatMap(({ worktrees }) => worktrees);
+      const worktree = desk
+         ? { id: DESK, path: homedir() }
          : listed.find((one) => one.id === text(options?.worktreeId));
       if (!worktree) throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');
-      if (!bot && !desk) workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
+      if (!desk) workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
+      const folder = text(options?.folder);
       return ptys.spawn({
          ptyId: text(options?.ptyId) || undefined,
          worktreeId: worktree.id,
-         cwd: worktree.path,
+         // A chat with a folder of its own runs its commands there. VI: Chat có thư mục riêng thì chạy lệnh ở đó.
+         cwd: isAbsolute(folder) && existsSync(folder) ? folder : worktree.path,
          paneKey: text(options?.paneKey),
          cols: Number(options?.cols) || 80,
          rows: Number(options?.rows) || 24,
@@ -596,10 +564,6 @@ export function answerPane(
    // Native chats. A chat opens only in a worktree the app lists; its agent runs in that folder.
    // VI: Chat native. Chat chỉ mở trong worktree app đang liệt kê; agent chạy trong thư mục đó.
    handle('chat:open', async (chatId, worktreeId, agent) => {
-      // A bot's chat runs in its home, which the daemon knows. VI: Chat của bot chạy trong thư mục nhà, daemon biết chỗ đó.
-      if (typeof worktreeId === 'string' && worktreeId.startsWith('bot::')) {
-         return chats.open(text(chatId, 64), text(worktreeId, 200), isChatAgent(agent) ? agent : 'claude');
-      }
       // One on the shared desk runs in the home folder. VI: Chat ở Bàn chung chạy trong thư mục nhà.
       if (worktreeId === DESK) return chats.open(text(chatId, 64), DESK, isChatAgent(agent) ? agent : 'claude', homedir());
       const { worktree } = await worktreeOf(worktreeId);
@@ -611,13 +575,8 @@ export function answerPane(
          worktree.path
       );
    });
-   handle('chat:send', (chatId, message, attachments, mentions) =>
-      chats.message(
-         text(chatId, 64),
-         text(message, 100_000),
-         kept.check(attachments),
-         Array.isArray(mentions) ? mentions.slice(0, 20).map((id) => text(id, 64)) : []
-      )
+   handle('chat:send', (chatId, message, attachments) =>
+      chats.message(text(chatId, 64), text(message, 100_000), kept.check(attachments))
    );
    // A picked, dropped or pasted file, kept for the chat. VI: File đã chọn, kéo thả hay dán, được giữ cho chat.
    handle('chat:attach', (chatId, name, mime, base64) =>
@@ -663,10 +622,7 @@ export function answerPane(
    handle('chat:fork', (chatId) => chats.forkCommand(text(chatId, 64)));
    handle('chat:spent', (chatId) => chats.spentIn(text(chatId, 64)));
    // Phones: the daemon pairs them; the pane only asks. VI: Điện thoại: daemon ghép đôi; pane chỉ hỏi.
-   handle('bots:call', (method, ...args) => bots.call(text(method, 64), args));
-   handle('rooms:post', (roomId, talkId, message, attachments) =>
-      bots.post(text(roomId, 64), text(talkId, 64), text(message, 100_000), kept.check(attachments))
-   );
+   handle('bots:call', (method, ...args) => calls.call(text(method, 64), args));
    // Agent session history (session-history.ts), read in a worker so the window never waits on it.
    // VI: Lịch sử phiên agent (session-history.ts), đọc trong worker để cửa sổ không phải chờ.
    const history = new SessionReader();
@@ -696,17 +652,6 @@ export function answerPane(
       const session = history.find(text(key, 200));
       const failed = await shell.openPath(session.file);
       if (failed) shell.showItemInFolder(session.file);
-   });
-   // "Import from another app": the old bot's folder, chosen by the person. VI: "Import from another app": thư mục bot cũ do người dùng chọn.
-   handle('bots:pick-folder', async () => {
-      const { filePaths } = await dialog.showOpenDialog(window(), { properties: ['openDirectory'] });
-      return filePaths[0];
-   });
-   // owner.md of the shared notes, in the person's own editor; the page never names the file.
-   // VI: owner.md của ghi chú chung, trong trình soạn thảo của người dùng; trang không bao giờ nêu file.
-   handle('notes:open-owner', async () => {
-      const file = String(await bots.call('notes.ownerFile', []));
-      if (await shell.openPath(file)) shell.showItemInFolder(file);
    });
    handle('mobile:status', () => mobile.status());
    handle('mobile:enable', (on) => mobile.enable(on === true));

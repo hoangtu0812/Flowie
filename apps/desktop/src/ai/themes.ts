@@ -1,10 +1,10 @@
 // The themes of AI Workspace on disk (DTD-1783), owned by the session daemon so the `flowie theme` CLI and
 // Settings change the same thing. Custom themes are `<root>/<id>.json`, the theme in use is named in
 // `<root>/active.json`, and no active.json means "follow the Flowie page" as before. The root is ~/.flowie/themes,
-// beside the bots in ~/.flowie/bots, or FLOWIE_THEMES_DIR for tests.
+// or FLOWIE_THEMES_DIR for tests.
 // VI: Theme của AI Workspace trên đĩa (DTD-1783), do daemon phiên quản lý để CLI `flowie theme` và Settings đổi cùng
 // VI: một thứ. Theme tự tạo là `<root>/<id>.json`, theme đang dùng được ghi trong `<root>/active.json`, và không có
-// VI: active.json nghĩa là "theo trang Flowie" như trước. Root là ~/.flowie/themes, cạnh bot ở ~/.flowie/bots, hoặc
+// VI: active.json nghĩa là "theo trang Flowie" như trước. Root là ~/.flowie/themes, hoặc
 // VI: FLOWIE_THEMES_DIR khi test.
 import { randomBytes } from 'node:crypto';
 import {

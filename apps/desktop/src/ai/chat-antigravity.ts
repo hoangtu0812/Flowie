@@ -104,9 +104,9 @@ export function antigravityModels(options: Json[]): ChatModel[] {
 }
 
 // The models agy offers, read from a session that is opened and dropped without a prompt, so the model menu and
-// the New bot dialog list them before any Antigravity chat has run. agy keeps no conversation for a session that
+// the dialogs that start a chat list them before any Antigravity chat has run. agy keeps no conversation for a session that
 // got no prompt. Each step waits at most ASK_LIMIT; agy is stopped afterwards whatever happened.
-// VI: Các model agy đưa ra, đọc từ một phiên được mở rồi bỏ mà không gửi prompt, để menu model và hộp thoại New bot
+// VI: Các model agy đưa ra, đọc từ một phiên được mở rồi bỏ mà không gửi prompt, để menu model và các hộp thoại mở chat
 // VI: có danh sách trước khi chat Antigravity nào chạy. agy không lưu cuộc trò chuyện cho phiên chưa có prompt. Mỗi
 // VI: bước chờ tối đa ASK_LIMIT; xong thì dừng agy dù kết quả thế nào.
 export async function listAntigravityModels(cwd: string): Promise<ChatModel[]> {

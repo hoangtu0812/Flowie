@@ -1,0 +1,100 @@
+// What bots and group chats left on a computer (src/ai/old-bots.ts, DTD-2124), without the app: which old chats can be opened, what
+// a group chat reads like as one chat, what the saved tabs become, and that none of their files changes.
+// VI: Những gì bot và group chat để lại trên máy (src/ai/old-bots.ts, DTD-2124), không cần app: mở lại được chat cũ nào, group chat
+// VI: thành một chat trông thế nào, các tab đã lưu thành gì, và không file nào của chúng bị đổi.
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, beforeEach, test } from 'node:test';
+
+const require = createRequire(import.meta.url);
+const { oldBots, oldTalk, withoutBots } = require('../dist/ai/old-bots.js');
+
+let home;
+const made = [];
+const BOTS = {
+   bots: [
+      { id: 'ann', name: 'Ann', folder: 'ann', agent: 'codex', homeChatId: 'ann-home', chats: [
+         { chatId: 'ann-home', title: 'Home', kind: 'home' }, { chatId: 'ann-side', title: 'Release', kind: 'chat' },
+         { chatId: 'ann-empty', title: 'New chat', kind: 'chat' }, { chatId: 'ann-room', title: 'Team', kind: 'room' }] },
+      { id: 'ben', name: 'Ben', folder: 'ben', agent: 'claude', homeChatId: 'ben-home', chats: [{ chatId: 'ben-home', title: 'Home', kind: 'home' }] },
+   ],
+};
+const ROOMS = {
+   rooms: [
+      { id: 'team', name: 'Team', members: ['ben', 'ann'], talks: [
+         { id: 'talk-1', title: 'Menu', createdAt: 1, posts: [
+            { id: 'p1', at: 10, text: 'fix the menu', attachments: [{ path: '/a.png', name: 'a.png', mime: 'image/png', size: 1 }] },
+            { id: 'p2', at: 20, botId: 'ben', name: 'Ben', text: 'Done.' },
+            { id: 'p3', at: 30, botId: 'ann', name: 'Ann', text: '', error: 'Out of tokens' }] },
+         { id: 'talk-2', createdAt: 2, posts: [] }] },
+      { id: 'quiet', name: 'Quiet', members: ['ben'], talks: [] },
+   ],
+};
+beforeEach(() => {
+   made.push((home = mkdtempSync(join(tmpdir(), 'flowie-old-bots-'))));
+   mkdirSync(join(home, 'ai-chats'));
+   writeFileSync(join(home, 'bots.json'), JSON.stringify(BOTS));
+   writeFileSync(join(home, 'rooms.json'), JSON.stringify(ROOMS));
+   for (const id of ['ann-home', 'ann-side', 'ann-room']) writeFileSync(join(home, 'ai-chats', `${id}.json`), '{}');
+});
+after(() => made.forEach((one) => rmSync(one, { recursive: true, force: true })));
+
+test('the old chats that hold something are listed, those of a group once, and nothing is written', () => {
+   const before = ['bots.json', 'rooms.json'].map((name) => readFileSync(join(home, name), 'utf8'));
+   const { chats, bots } = oldBots(home);
+   assert.equal(bots, 2);
+   assert.deepEqual(
+      chats.map(({ chatId, agent, name, title, group }) => [chatId, agent, name, title, group]).sort(),
+      [['ann-home', 'codex', 'Ann', '', false], ['ann-side', 'codex', 'Ann', 'Release', false], ['talk-1', 'codex', 'Team', 'Menu', true]]
+   );
+   oldTalk(home, 'talk-1');
+   withoutBots(home, { tabsByWorktree: { w: [{ id: 't', worktreeId: 'w', contentType: 'bot', path: 'ann' }] } });
+   assert.deepEqual(['bots.json', 'rooms.json'].map((name) => readFileSync(join(home, name), 'utf8')), before);
+});
+
+test('files that are damaged, missing or of another shape are nothing, never an error', () => {
+   for (const text of ['{', '[]', 'null', '{"bots": 1, "rooms": {}}', '{"bots": [null, 3], "rooms": [null, {"talks": [null, {"posts": [null]}]}]}']) {
+      for (const name of ['bots.json', 'rooms.json']) writeFileSync(join(home, name), text);
+      assert.deepEqual(oldBots(home).chats, [], text);
+      assert.equal(oldTalk(home, 'talk-1'), undefined);
+      assert.deepEqual(withoutBots(home, { tabsByWorktree: { w: [{ id: 't', contentType: 'bot', path: 'ann' }] } }).tabsByWorktree, { w: [] });
+   }
+   rmSync(join(home, 'bots.json'));
+   rmSync(join(home, 'rooms.json'));
+   assert.deepEqual([oldBots(home).chats, oldBots(home).bots], [[], 0]);
+});
+
+test('a group chat reads as one chat: who said what, files and failures too, for the agent of the bot that spoke last', () => {
+   const { agent, records, note } = oldTalk(home, 'talk-1');
+   assert.equal(agent, 'codex');
+   assert.deepEqual(records.map(({ kind, text }) => [kind, text]), [['user', 'fix the menu'], ['text', '**Ben**\n\nDone.'], ['notice', 'Ann: Out of tokens']]);
+   assert.equal(records[0].attachments[0].name, 'a.png');
+   assert.match(note, /group chat Team/);
+   assert.equal(oldTalk(home, 'talk-2'), undefined, 'nothing was said there');
+});
+
+test('saved tabs: a bot and a group chat become the chat they showed, in place; what holds nothing closes; terminals move to the shared desk', () => {
+   const tab = (id, contentType, path, more = {}) => ({ id, worktreeId: 'w', contentType, path, label: path ?? id, customLabel: null, createdAt: 1, ...more });
+   const session = {
+      activeWorktreeId: 'bot::ann',
+      tabsByWorktree: {
+         w: [tab('t1', 'terminal'), tab('t2', 'bot', 'ann', { shown: 'ann-side' }), tab('t3', 'room', 'team', { shown: 'gone' }), tab('t4', 'board', 'ann'), tab('t5', 'bot', 'ben'), tab('t6', 'bot', 'removed'), tab('t7', 'room', 'quiet'), tab('t8', 'file', 'a.md'), tab('t9', 'bot', 'ann', { shown: 'ann-empty' })],
+         desk: [tab('d1', 'terminal', undefined, { worktreeId: 'desk' })],
+         'bot::ann': [tab('b1', 'terminal', undefined, { worktreeId: 'bot::ann' }), tab('b2', 'file', 'SOUL.md', { worktreeId: 'bot::ann' })],
+      },
+   };
+   const { activeWorktreeId, tabsByWorktree } = withoutBots(home, structuredClone(session));
+   assert.equal(activeWorktreeId, 'desk');
+   assert.deepEqual(Object.keys(tabsByWorktree).sort(), ['desk', 'w']);
+   assert.deepEqual(
+      tabsByWorktree.w.map(({ id, contentType, chatId, launchAgent, label }) => [id, contentType, chatId, launchAgent, label]),
+      [['t1', 'terminal', undefined, undefined, 't1'], ['t2', 'agent-session', 'ann-side', 'codex', 'Ann'], ['t3', 'agent-session', 'talk-1', 'codex', 'Team'], ['t8', 'file', undefined, undefined, 'a.md'], ['t9', 'agent-session', 'ann-home', 'codex', 'Ann']]
+   );
+   assert.deepEqual(tabsByWorktree.desk.map(({ id, worktreeId }) => [id, worktreeId]), [['d1', 'desk'], ['b1', 'desk']]);
+   // Nothing of bots in it: the same object, untouched. VI: Không có gì của bot: trả lại đúng đối tượng đó.
+   const plain = { tabsByWorktree: { w: [tab('t1', 'terminal')] } };
+   assert.equal(withoutBots(home, plain), plain);
+});

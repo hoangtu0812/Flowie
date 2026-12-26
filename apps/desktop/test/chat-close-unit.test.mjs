@@ -400,15 +400,22 @@ test('a request that ends without an answer keeps why it ended', async () => {
       await open.message(chatId, 'You are a dispatched worker: hold for approval');
       await until('the request', async () => asked()?.state === 'pending');
       const record = asked();
+      // The step that asked was never done, so it does not read as done. VI: Bước đang hỏi chưa hề được làm, nên không hiện như đã làm.
+      const undone = (records) => records.find(({ kind }) => kind === 'tool');
       await end(open, chatId);
       if (reason === 'restarted') {
          const { chats: next } = held();
          next.open(chatId, 'wt', 'claude');
          assert.equal(next.recordsOf(chatId).find(({ kind }) => kind === 'approval').reason, reason);
+         assert.equal(undone(next.recordsOf(chatId)).isError, true);
          next.close(chatId);
       } else {
          assert.deepEqual([record.state, record.reason], ['cancelled', reason]);
-         if (reason !== 'dismissed') open.close(chatId);
+         if (reason !== 'dismissed') {
+            await until('the step ended', async () => undone(open.recordsOf(chatId)).done);
+            assert.equal(undone(open.recordsOf(chatId)).isError, true);
+            open.close(chatId);
+         }
       }
    }
 });

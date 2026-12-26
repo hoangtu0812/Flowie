@@ -1,13 +1,13 @@
 // The tiles in the real app (DTD-2021): every open tab in one, with nothing started again on the way to another desk and back; splitting,
-// zooming, resizing and closing tiles; the blocks a tile can show; processes; a bot's board; and the frames with six tiles busy.
+// zooming, resizing and closing tiles; the blocks a tile can show; processes; and the frames with six tiles busy.
 // VI: Các ô trong app thật (DTD-2021): mỗi tab đang mở là một ô, sang bàn khác rồi quay lại không khởi động lại gì; chia, phóng to, đổi
-// VI: cỡ và đóng ô; các khối một ô hiện được; tiến trình; bảng việc của bot; và số khung hình khi sáu ô cùng bận.
+// VI: cỡ và đóng ô; các khối một ô hiện được; tiến trình; và số khung hình khi sáu ô cùng bận.
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { APP, claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 import { goToDesk, pressTile, until } from './wait.mjs';
 
 const chatId = '20000000-0000-4000-8000-000000000001';
@@ -21,19 +21,9 @@ const close = (kind) => pressTile(tile(kind), 'Close tile');
 const settled = () => pane.evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect.getTiming().iterations === 1).map((one) => one.finished.catch(() => {}))).then(() => {}));
 
 before(async () => {
-   const item = (number, title, status, more = {}) => ({ botId: 'ann', number, title, status, comments: [], createdAt: number, updatedAt: Date.now() - number * 60_000, ...more });
    state = await mkdtemp(join(tmpdir(), 'flowie-dev-'));
    const [startedAt, completedAt] = ['2026-12-01T00:00:00Z', '2026-12-01T00:06:12Z'];
    await writeFile(join(state, 'gh.json'), JSON.stringify({ created: [{ number: 7, head: 'main', base: 'main', title: 'Read me first', draft: false }] }));
-   // A CI machine has no Claude Code, and only an installed agent gets a card: `claude --version` must find the stand-in.
-   // VI: Máy CI không có Claude Code, mà chỉ agent đã cài mới có thẻ: `claude --version` phải gặp bản giả.
-   const fake = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
-   if (process.platform === 'win32') {
-      await writeFile(join(state, 'claude.cmd'), `@node "${fake}" %*\r\n`);
-   } else {
-      await writeFile(join(state, 'claude'), `#!/bin/sh\nexec node "${fake}" "$@"\n`);
-      await chmod(join(state, 'claude'), 0o755);
-   }
    work = await openWorkspaceApp({
       tabs: [
          { contentType: 'terminal', label: 'Terminal 1' },
@@ -41,8 +31,7 @@ before(async () => {
          { contentType: 'git', label: 'Git' },
       ],
       env: {
-         FLOWIE_CLAUDE_PATH: fake,
-         PATH: `${state}${delimiter}${process.env.PATH}`,
+         ...(await claudeOnPath(state)),
          FLOWIE_GH_PATH: join(APP, 'test', 'fixtures', 'fake-gh.mjs'),
          FLOWIE_GIT_HOSTING: 'github',
          FAKE_GH_STATE: join(state, 'gh.json'),
@@ -58,22 +47,6 @@ before(async () => {
          git('commit', '-q', '-m', 'first version');
          for (let index = 2; index < 60; index++) git('commit', '-q', '--allow-empty', '-m', `version ${index}`);
          await writeFile(join(repository, 'readme.md'), '# Read me first\nOne more line.\n');
-      },
-      seed: async (profile) => {
-         const folder = join(profile, 'ann');
-         await mkdir(folder);
-         await writeFile(join(profile, 'bots.json'), JSON.stringify({
-            bots: [{
-               id: 'ann', name: 'Ann', folder, agent: 'claude', active: false, homeChatId: '20000000-0000-4000-8000-000000000002', chats: [], createdAt: 1, homeTurns: 0, itemsStaleDays: 7,
-               look: { on: false, every: '4h', weekdaysOnly: false, focus: '', failures: 0 }, tidy: { on: false, at: '02:00', failures: 0 },
-            }],
-            items: [
-               item(1, 'Check the build cache', 'planned'),
-               item(2, 'Review the open pull request', 'working'),
-               item(3, 'Choose the release date', 'needs_you', { ask: 'Which date?', options: ['Monday', 'Friday'], questions: [{ text: 'Which date?', options: ['Monday', 'Friday'] }], askedAt: 1 }),
-               item(4, 'Merge the invoice export', 'done', { closedAt: Date.now() }),
-            ],
-         }));
       },
    });
    pane = work.pane;
@@ -116,9 +89,6 @@ test('the open tabs are tiles, and after another desk the terminal and the half-
 });
 
 test('a tile is split, given something to show, zoomed, resized and closed', async () => {
-   // The bot's question waits in the corner card, over the controls of the tile there. VI: Câu hỏi của bot chờ trong thẻ ở góc, đè lên nút của ô ở đó.
-   await pane.locator('[data-reply-card]').getByRole('button', { name: 'Hide card' }).click();
-   await pane.locator('[data-reply-card]').waitFor({ state: 'detached' });
    await tile('agent-session').locator('textarea').click();
    assert.equal(await front().getAttribute('data-tab-kind'), 'agent-session');
    await pane.getByRole('button', { name: 'Split down' }).click();
@@ -178,36 +148,22 @@ test('processes are listed under their session, and Force Quit asks before it en
    await until('it ended', async () => (await row.count()) === 0);
 });
 
-test('a bot’s board shows its items in columns, picked from the grid "/" opens, and a card leads to the item', async () => {
+test('"/" opens the grid of everything a tile can show, and typing there finds one', async () => {
    await tile('processes').locator('[data-totals]').click();
    await pane.evaluate(() => document.activeElement?.blur());
    await pane.keyboard.press('/');
    const box = pane.locator('[role=dialog] input');
-   assert.deepEqual(await pane.locator('[data-launcher] [data-card]').evaluateAll((all) => all.map((one) => one.dataset.card.split(':')[0])), ['bot', 'room', 'board', 'terminal', 'processes', 'workers', 'agent', 'git', 'diff', 'checks', 'file', 'browser']);
+   assert.deepEqual(await pane.locator('[data-launcher] [data-card]').evaluateAll((all) => all.map((one) => one.dataset.card.split(':')[0])), ['terminal', 'processes', 'workers', 'agent', 'git', 'diff', 'checks', 'file', 'browser']);
    await settled();
    await work.shot('dev-launcher');
-   await box.fill('Board Ann');
+   await box.fill('Work agents gave');
    await box.press('Enter');
-   const board = tile('board');
-   await board.waitFor();
-   await count(3);
-   const column = (name) => board.locator(`[data-column="${name}"] [data-card]`).evaluateAll((all) => all.map((one) => one.dataset.card));
-   assert.deepEqual([await column('Todo'), await column('Doing'), await column('Done')], [['1'], ['3', '2'], ['4']]);
-   await board.getByText('3 open · 1 done').waitFor();
-   await settled();
-   await work.shot('dev-board');
-   assert.equal(await pane.locator('[data-bell-count]').innerText(), '1');
-   await board.locator('[data-card="3"]').click();
-   await pane.getByText('Which date?').first().waitFor();
-   await work.shot('dev-bot');
-   // The bot is one more tile, its item open in its column. VI: Bot là thêm một ô, item của nó mở trong cột.
-   await count(4);
-   await close('bot');
+   await tile('workers').waitFor();
    await count(3);
 });
 
 test('each tile looks and works as in the approved mockup, opened by its own key', async () => {
-   await close('board');
+   await close('workers');
    await tile('agent-session').locator('textarea').click();
    await pane.keyboard.press(`${both}+KeyG`);
    await tile('git').locator('[data-ref="head"]').waitFor();

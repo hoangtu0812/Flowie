@@ -139,7 +139,7 @@ test('a second terminal gets a tile of its own, and both come back after a resta
    await until('both terminals again', async () => (await pane.locator('[data-tile] .xterm').count()) === 2);
 });
 
-test('Bots, Projects and each project fold from their titles, as Orca’s, and stay folded after a restart', async () => {
+test('Projects and each project fold from their titles, as Orca’s, and stay folded after a restart', async () => {
    // The worktree that is open keeps its line above whatever is folded. VI: Worktree đang mở giữ dòng của nó ở trên, dù thu gọn gì.
    const cards = () => pane.locator('[data-worktree-row]').count();
    await until('the cards', async () => (await cards()) > 0);
@@ -148,19 +148,16 @@ test('Bots, Projects and each project fold from their titles, as Orca’s, and s
    assert.equal(await pane.locator('[data-fold="acme"]').getAttribute('aria-expanded'), 'false');
    await pane.locator('[data-fold="projects"]').click();
    await until('the projects folded', async () => (await pane.locator('[data-fold="acme"]').count()) === 0);
-   await pane.locator('[data-fold="bots"]').click();
    await quit();
 
    await launch();
    await pane.locator('[data-fold="projects"][aria-expanded="false"]').waitFor();
-   assert.equal(await pane.locator('[data-fold="bots"]').getAttribute('aria-expanded'), 'false');
    assert.equal(await pane.locator('[data-fold="acme"]').count(), 0);
    await pane.locator('[data-fold="projects"]').click();
    await pane.locator('[data-fold="acme"][aria-expanded="false"]').waitFor();
    assert.equal(await cards(), 0);
    await pane.locator('[data-fold="acme"]').click();
    await until('the cards again', async () => (await cards()) > 0);
-   await pane.locator('[data-fold="bots"]').click();
 });
 
 test('Source Control lists a change, commits it and shows the commit on the branch', async () => {

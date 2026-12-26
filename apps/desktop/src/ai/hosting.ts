@@ -531,9 +531,9 @@ export async function reviewNotes(root: string, branch: string): Promise<ReviewN
 }
 
 // Something that happened on a pull request, for an automation that waits for it. `key` names it: one it has seen never
-// runs again. `facts` is what the bot gets, in other people's words.
+// runs again. `facts` is what the agent gets, in other people's words.
 // VI: Điều xảy ra trên một pull request, cho automation chờ nó. `key` là tên của nó: đã thấy thì không chạy lại. `facts`
-// VI: là những gì bot nhận, là lời của người khác.
+// VI: là những gì agent nhận, là lời của người khác.
 export type PullEvent = { key: string; facts: { pullRequest: number; comments?: unknown[]; [fact: string]: unknown } };
 
 const MINE = `query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){pullRequests(states:OPEN,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{
@@ -577,7 +577,7 @@ export async function pullEvents(root: string, kind: PullEventKind): Promise<Pul
                      ...[...pr.comments.nodes, ...pr.reviews.nodes].map((one) => ({ ...one, path: undefined, line: undefined })),
                      ...pr.reviewThreads.nodes.flatMap(({ path, line, comments }) => comments.nodes.map((one) => ({ ...one, path, line: line ?? undefined }))),
                   ]
-                     // What this account wrote, the bot's own answers included, is no news. VI: Lời của chính tài khoản này, kể cả câu bot trả lời, không phải tin mới.
+                     // What this account wrote, an agent's own answers included, is no news. VI: Lời của chính tài khoản này, kể cả câu agent trả lời, không phải tin mới.
                      .filter(({ author }) => author?.login !== me)
                      .map(({ id, author, body, path, line }) => ({ id, who: author?.login ?? 'ghost', text: body, path, line }))
                )
