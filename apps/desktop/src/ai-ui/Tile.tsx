@@ -62,8 +62,8 @@ export const InTile = createContext<Tab | undefined>(undefined);
 export const SHELVE_KEYS = MAC ? '⌥⌘S' : 'Ctrl Alt S';
 export const CORNER_KEYS = MAC ? '⌥⌘P' : 'Ctrl Alt P';
 export const CORNER = {
-   keep: { vi: 'Giữ ở góc màn hình', en: 'Keep in the corner' },
-   leave: { vi: 'Bỏ khỏi góc', en: 'Remove from the corner' },
+   keep: { vi: 'Thu vào góc màn hình', en: 'Shrink into the corner' },
+   leave: { vi: 'Trả về chỗ cũ', en: 'Back to its place' },
 };
 export const TOGETHER = {
    start: { vi: 'Gõ vào mọi terminal đang hiện', en: 'Type into every terminal in sight' },
@@ -100,7 +100,6 @@ export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: 
    const runs = useApp((state) => canCorner(state.tabsByWorktree[worktreeId]?.find((tab) => tab.id === id)));
    const shells = useApp((state) => canTogether(state) && state.tabsByWorktree[worktreeId]?.find((tab) => tab.id === id)?.contentType === 'terminal');
    const typing = useApp((state) => !!state.together);
-   const kept = useApp((state) => state.corner?.id === id);
    return (
       <span data-tile-buttons className="tile-more flex shrink-0 items-center">
          {grip && !zoomed && (
@@ -128,7 +127,7 @@ export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: 
          {/* A narrow tile has the key and the palette for it. VI: Ô hẹp thì dùng phím tắt và bảng lệnh. */}
          {runs && (
             <span className="contents @max-[260px]/tile:hidden">
-               <IconButton label={`${say(kept ? CORNER.leave : CORNER.keep)} (${CORNER_KEYS})`} active={kept} className="size-6" onClick={() => cornerTab(id)}>
+               <IconButton label={`${say(CORNER.keep)} (${CORNER_KEYS})`} className="size-6" onClick={() => cornerTab(id)}>
                   <PictureInPicture2 />
                </IconButton>
             </span>

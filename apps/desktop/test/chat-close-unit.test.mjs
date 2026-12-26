@@ -282,6 +282,37 @@ test('a message from orchestration that arrives while Stop interrupts the turn g
    open.close(chatId);
 });
 
+test('Stop drops what the running turn had not read, also with a Claude Code that would go on with it', async () => {
+   for (const old of [undefined, '1']) {
+      if (old) process.env.FAKE_CLAUDE_OLD = old;
+      const { open, chatId } = opened();
+      await open.message(chatId, 'slow');
+      await until('the turn under way', async () => open.open(chatId, 'wt', 'claude').records.some(({ kind }) => kind === 'text'));
+      await open.message(chatId, 'not read yet', [], true);
+      assert.deepEqual(open.stateOf(chatId).queued, []);
+      await open.stop(chatId);
+      await until('the turn over', async () => open.stateOf(chatId).status === 'idle');
+      await open.message(chatId, 'go on');
+      const said = () => open.open(chatId, 'wt', 'claude').records.flatMap((one) => (one.kind === 'text' ? [one.text] : []));
+      await until('the answer', async () => open.stateOf(chatId).status === 'idle' && said().some((text) => text.startsWith('Echo: go on')));
+      assert.ok(!said().some((text) => /(Echo|Joined): not read yet/.test(text)));
+      open.close(chatId);
+      delete process.env.FAKE_CLAUDE_OLD;
+   }
+});
+
+test('Stop pressed as the turn has just ended leaves the next turn alone', async () => {
+   const { open, chatId } = opened();
+   await open.message(chatId, 'hello');
+   await until('the turn over', async () => open.stateOf(chatId).status === 'idle');
+   await open.stop(chatId);
+   await open.message(chatId, 'slow');
+   await open.message(chatId, 'after it');
+   await until('both turns over', async () => open.open(chatId, 'wt', 'claude').records.filter(({ kind }) => kind === 'turn').length === 3, 30_000);
+   assert.ok(open.open(chatId, 'wt', 'claude').records.every((one) => one.kind !== 'turn' || !one.stopped));
+   open.close(chatId);
+});
+
 test("after Stop's fallback the next turn's queue goes on as usual", async () => {
    const { open, chatId, outcomes, tell } = opened();
    await open.message(chatId, 'hang forever');

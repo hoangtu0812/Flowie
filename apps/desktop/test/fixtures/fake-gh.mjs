@@ -64,6 +64,15 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
    state.merged = args;
    state.created.find((one) => String(one.number) === args[2]).state = 'MERGED';
    writeFileSync(file, JSON.stringify(state));
+} else if (args[0] === 'workflow' && args[1] === 'list') {
+   console.log(JSON.stringify(state.workflows ?? []));
+} else if (args[0] === 'run' && args[1] === 'list') {
+   const only = args.includes('--workflow') && state.workflows.find(({ id }) => String(id) === flag('--workflow')).name;
+   console.log(JSON.stringify((state.runs ?? []).filter(({ workflowName }) => !only || workflowName === only).slice(0, Number(flag('--limit')))));
+} else if (args[0] === 'run' && args[1] === 'view' && args.includes('--json')) {
+   console.log(JSON.stringify({ jobs: state.jobs[args[2]] }));
+} else if (args[0] === 'run' && args[1] === 'view' && args.includes('--log')) {
+   process.stdout.write(state.logs[flag('--job')]);
 } else if (args[0] === 'run' && args[1] === 'view') {
    process.stdout.write(state.log ?? '');
 } else if (args[0] === 'api') {

@@ -199,7 +199,7 @@ test('a file change shows its diff; Allow for this session writes it, Deny decli
    await chat().getByText('Edited.', { exact: true }).waitFor();
    assert.equal(await readFile(join(folder, 'notes.md'), 'utf8'), 'notes from codex\n');
    await send('edit them again');
-   assert.match(await chat().locator('[data-turn-changes]').innerText(), /^1 file changed\s*\+1$/);
+   assert.match(await chat().locator('[data-turn-changes]').textContent(), /^1 file changed\s*\+1$/);
    await pane.getByText(/wants to edit notes.md/).waitFor();
    await pane.getByRole('button', { name: 'Deny', exact: true }).click();
    await chat().getByText('Not edited.').waitFor();

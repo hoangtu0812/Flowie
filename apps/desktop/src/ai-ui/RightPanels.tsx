@@ -847,6 +847,11 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
    const [reading, setReading] = useState('');
    const inTile = !!useContext(InTile);
    const failing = view?.pr?.checks.filter(({ state }) => state === 'failure') ?? [];
+   // The checks of a pull request that is still open; one that is over leaves the panel to the pipelines.
+   // VI: Checks của pull request còn mở; pull request đã xong thì nhường panel cho các pipeline.
+   const live = view?.pr && (view.pr.state === 'open' || view.pr.state === 'draft') ? view.pr : undefined;
+   const [unfolded, setUnfolded] = useState<boolean>();
+   const shown = unfolded ?? !!failing.length;
    const reload = () => {
       setBusy(true);
       setAsked((before) => before + 1);
@@ -885,12 +890,9 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
       <>
       {inTile ? (
          <PaneBar named={false}>
-            <GitPullRequest className="size-[18px] shrink-0 text-hot" />
-            <button type="button" disabled={!view?.pr} title={view?.pr?.title} onClick={() => view?.pr && api.app.openLink(view.pr.url)} className="min-w-0 truncate text-sm font-medium text-foreground enabled:hover:underline">
-               {view?.pr ? `Pull request #${view.pr.number}` : 'Checks'}
-            </button>
+            <CircleCheck className="size-[18px] shrink-0 text-hot" />
+            <span className="min-w-0 truncate text-sm font-medium text-foreground">Checks</span>
             <span className="flex-1" />
-            {view?.pr && <span className={cn('inline-flex h-5 shrink-0 items-center rounded-full px-2 text-xs capitalize', view.pr.state === 'open' ? 'bg-added/14 text-added' : 'bg-foreground/8')}>{view.pr.state}</span>}
             <span className="tile-more">{again}</span>
          </PaneBar>
       ) : inTab && <PaneBar><span className="flex-1" />{again}</PaneBar>}
@@ -916,12 +918,19 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
             </span>
          ) : (
             <>
-               {!inTile && <PullRequestLine view={view} />}
-               {!view.pr.checks.length && (
+               {live && <PullRequestLine view={view} />}
+               {live && !live.checks.length && (
                   <span className="text-muted-foreground">{say({ vi: 'Chưa có check nào.', en: 'No checks yet.' })}</span>
                )}
                {!inTile && <PullRequestActions worktreeId={worktreeId} view={view} />}
-               {view.pr.checks.map((check) => (
+               {!!live?.checks.length && (
+                  <button type="button" aria-expanded={shown} onClick={() => setUnfolded(!shown)} data-pr-checks className="flex items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-foreground/5">
+                     <span className="min-w-0 flex-1 truncate">{say({ vi: `Checks của #${live.number}`, en: `Checks of #${live.number}` })}</span>
+                     <span className="shrink-0 text-muted-foreground">{checksSummary(view).text}</span>
+                     <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', shown && 'rotate-90')} />
+                  </button>
+               )}
+               {live && shown && live.checks.map((check) => (
                   <div key={check.name} data-check={check.name} className={cn('group/check flex items-center gap-2', inTile && 'min-h-[33px] border-b border-foreground/7')}>
                      <button
                         type="button"
@@ -941,18 +950,18 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
                      )}
                   </div>
                ))}
-               <ReviewNotes key={view.pr.number} worktreeId={worktreeId} pr={view.pr.number} asked={asked} />
+               {live && <ReviewNotes key={live.number} worktreeId={worktreeId} pr={live.number} asked={asked} />}
             </>
          )}
-         {view?.hosting === 'azure' && !view.problem && <PipelineRuns worktreeId={worktreeId} asked={asked} />}
+         {view && view.hosting !== 'none' && !view.problem && <PipelineRuns worktreeId={worktreeId} asked={asked} hosting={view.hosting} />}
       </div>
-      {inTile && view?.pr && (
+      {inTile && view && live && (
          <PullRequestActions
             worktreeId={worktreeId}
             view={view}
             inTile
             more={
-               <Button className="h-[30px]" disabled={!failing.length || !!reading} onClick={() => void fix(view.pr!.number, failing)}>
+               <Button className="h-[30px]" disabled={!failing.length || !!reading} onClick={() => void fix(live.number, failing)}>
                   {reading ? say({ vi: 'Đang đọc log…', en: 'Reading logs…' }) : say({ vi: `Gửi log cho ${receiver(worktreeId)}`, en: `Send logs to ${receiver(worktreeId)}` })}
                </Button>
             }

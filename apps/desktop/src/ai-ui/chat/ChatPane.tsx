@@ -561,10 +561,10 @@ function DrawTurn({
    const ms = end?.ms ?? failed;
    const over = ms !== undefined;
    const cut = !!end && (end.stopped || end.error === CUT.en);
-   // A finished turn keeps its last words out; what came before folds under "Worked for".
-   // VI: Lượt đã xong để lời cuối ở ngoài; phần trước đó gấp vào "Worked for".
+   // A finished turn keeps its last words out, also those the person spoke after; what came before folds under "Worked for".
+   // VI: Lượt đã xong để lời cuối ở ngoài, kể cả khi người dùng nói thêm sau đó; phần trước đó gấp vào "Worked for".
    const isAnswer = (record: ChatRecord) =>
-      (record.kind === 'text' && !record.parent) || record.kind === 'notice';
+      (record.kind === 'text' && !record.parent) || record.kind === 'notice' || record.kind === 'user';
    let answerFrom = work.length;
    if (over) while (answerFrom > 0 && isAnswer(work[answerFrom - 1])) answerFrom -= 1;
    // Orchestration cards never fold away: they say who started or answered whom.

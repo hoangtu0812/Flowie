@@ -84,9 +84,9 @@ type State = WorkspaceSession & {
    overview: boolean;
    // Which tabs of each desk show and where (tile-actions.ts), kept on this computer. VI: Những tab đang hiện của mỗi bàn và vị trí của chúng (tile-actions.ts), lưu trên máy này.
    tiles: Record<string, Tiles>;
-   // The one agent or terminal kept in a corner while no tile in sight shows it (Corner.tsx). `front`: it has the keys, which no restart keeps.
-   // VI: Agent hoặc terminal duy nhất được giữ ở góc khi không ô nào đang thấy hiện nó (Corner.tsx). `front`: nó đang nhận phím, và không được lưu qua lần mở lại.
-   corner?: { id: string; top?: boolean; left?: boolean; front?: boolean };
+   // The one agent or terminal kept in a corner in place of its tile (Corner.tsx). `front`: it has the keys; `from`: the tiles it left. No restart keeps these two.
+   // VI: Agent hoặc terminal duy nhất được giữ ở góc thay cho ô của nó (Corner.tsx). `front`: nó đang nhận phím; `from`: các ô nó vừa rời. Hai thứ này không được lưu qua lần mở lại.
+   corner?: { id: string; top?: boolean; left?: boolean; front?: boolean; from?: Tiles };
    // Typing once into several terminals: the desk it is for and the terminals that get it. Never kept after a restart, and off as soon as
    // that desk is not in sight (tile-actions.ts). VI: Gõ một lần vào nhiều terminal: bàn áp dụng và các terminal nhận chữ. Không bao giờ lưu
    // VI: qua lần mở lại, và tắt ngay khi bàn đó không còn hiện (tile-actions.ts).
@@ -215,7 +215,7 @@ function readLayout(): Pick<State, 'tiles' | 'columns' | 'corner'> {
 }
 export function saveLayout({ tiles, columns, corner }: Pick<State, 'tiles' | 'columns' | 'corner'>) {
    try {
-      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, columns, corner: corner && { ...corner, front: undefined } }));
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, columns, corner: corner && { ...corner, front: undefined, from: undefined } }));
    } catch {
       // It lasts until the app closes. VI: Giữ tới khi đóng app.
    }

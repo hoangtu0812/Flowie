@@ -598,8 +598,12 @@ for await (const line of createInterface({ input: process.stdin })) {
          log(`control ${JSON.stringify(message.request)}`);
          if (subtype !== 'interrupt') reply(message.request_id);
          else {
-            reply(message.request_id, { still_queued: folded.map(({ uuid }) => uuid) });
-            for (const { text } of folded.splice(0)) turns = turns.then(() => turn(text));
+            // FAKE_CLAUDE_OLD does not know `cancel_queued` and goes on with them. VI: FAKE_CLAUDE_OLD không biết `cancel_queued` nên làm tiếp với chúng.
+            const left = folded.splice(0);
+            const uuids = left.map(({ uuid }) => uuid);
+            const drops = message.request.cancel_queued && !process.env.FAKE_CLAUDE_OLD;
+            reply(message.request_id, drops ? { still_queued: [], cancelled: uuids } : { still_queued: uuids });
+            if (!drops) for (const { text } of left) turns = turns.then(() => turn(text));
          }
       }
    } else if (message.type === 'control_response') {

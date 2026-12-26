@@ -430,7 +430,7 @@ function serve(home: string, appKey: string, pipe: string) {
    }
    const lastReply = (records: ChatRecord[]) => {
       let start = records.length;
-      const opens = (record: ChatRecord) => ['user', 'bot', 'orchestration'].includes(record.kind);
+      const opens = (record: ChatRecord) => ['user', 'bot', 'orchestration'].includes(record.kind) && !(record.kind === 'user' && record.joined);
       while (start > 0 && !opens(records[start - 1])) start -= 1;
       const after = records.slice(start);
       const turn = after.filter((record) => record.kind === 'turn').at(-1);

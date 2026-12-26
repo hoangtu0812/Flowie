@@ -194,7 +194,7 @@ test('a file edit waits for permission; Allow for this session lets it through',
    // The turn ends with what it changed: the file, then the change. VI: Lượt kết thúc bằng những gì nó đã đổi: file, rồi thay đổi.
    const changes = chat().locator('[data-turn-changes]');
    assert.equal(await changes.count(), 1);
-   assert.match(await changes.innerText(), /^1 file changed\s*\+1$/);
+   assert.match(await changes.textContent(), /^1 file changed\s*\+1$/);
    await changes.getByRole('button', { name: /1 file changed/ }).click();
    await changes.getByRole('button', { name: /notes\.md/ }).click();
    await changes.getByText('notes from the agent').waitFor();
@@ -405,7 +405,7 @@ async function slowly(text) {
 }
 
 test('Ctrl+Enter and Send now put a message into the running turn, and Edit takes a waiting one back to the box', async () => {
-   const worked = await chat().getByText(/^(Worked for|Interrupted after) /).count();
+   const turns = await chat().locator('[data-turn-actions]').count();
    await slowly('a slow one again');
    await send('waits first');
    await pane.getByText('Queued', { exact: true }).waitFor();
@@ -422,8 +422,10 @@ test('Ctrl+Enter and Send now put a message into the running turn, and Edit take
    await pane.getByRole('button', { name: 'Send now' }).click();
    await pane.getByText('Queued', { exact: true }).waitFor({ state: 'detached' });
    await chat().getByText('Joined: from the queue').waitFor({ timeout: 30_000 });
+   // Said after the last words: those stay in sight too once the turn is over. VI: Nói sau lời cuối: khi lượt xong, lời đó vẫn thấy.
    // One turn took all three, and what was said in it stays in sight. VI: Một lượt nhận cả ba, và lời đã nói trong đó vẫn thấy.
-   await until('one more turn', async () => (await chat().getByText(/^(Worked for|Interrupted after) /).count()) === worked + 1);
+   await until('one more turn', async () => (await chat().locator('[data-turn-actions]').count()) === turns + 1);
+   await chat().getByText(/word59/).last().waitFor();
    await chat().getByText('straight in', { exact: true }).waitFor();
    await shot('joined');
 });
@@ -436,7 +438,7 @@ test('Stop also stops a message the agent had not read yet', async () => {
    await pane.getByRole('button', { name: 'Stop' }).click();
    await pane.getByRole('button', { name: 'Stop' }).waitFor({ state: 'detached' });
    await send('go on now');
-   await chat().getByText(/Echo: go on now \| .* resumed/).waitFor();
+   await chat().getByText(/Echo: go on now \|/).waitFor();
    assert.equal(await chat().getByText(/(Echo|Joined): not read yet/).count(), 0);
 });
 

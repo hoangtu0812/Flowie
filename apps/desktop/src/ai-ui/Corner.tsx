@@ -1,9 +1,9 @@
-// One running agent or terminal kept in a corner while another desk or page is in sight (DTD-2112), after Tern. It is the same
-// pane as in its tile, moved here and back (Panes.tsx), so nothing starts again and it can be read and typed into. It never
-// takes the keys by itself. With its own tile in sight the corner shows nothing.
-// VI: Một agent hoặc terminal đang chạy được giữ ở góc khi đang xem bàn hay trang khác (DTD-2112), theo Tern. Đó là chính pane trong ô
-// VI: của nó, dời sang đây rồi dời về (Panes.tsx), nên không gì phải chạy lại, và đọc hay gõ vào đều được. Nó không bao giờ tự giành
-// VI: bàn phím. Khi ô của nó đang hiện thì góc không hiện gì.
+// One running agent or terminal kept in a corner, over its own desk and every other desk or page (DTD-2112), after Tern. It is
+// the same pane as in its tile, moved here and back (Panes.tsx), so nothing starts again and it can be read and typed into. It
+// never takes the keys by itself.
+// VI: Một agent hoặc terminal đang chạy được giữ ở góc, trên bàn của nó và mọi bàn hay trang khác (DTD-2112), theo Tern. Đó là chính
+// VI: pane trong ô của nó, dời sang đây rồi dời về (Panes.tsx), nên không gì phải chạy lại, và đọc hay gõ vào đều được. Nó không bao
+// VI: giờ tự giành bàn phím.
 import { ArrowUpRight, Move, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { DESK, type Tab } from '../ai/types';
@@ -13,7 +13,7 @@ import { move } from './motion';
 import { PaneSlot } from './Panes';
 import { cornered, keysToFront, placeOf, useApp, useSay, worktreeById } from './store';
 import { CORNER, CORNER_KEYS, TabIcon, useTabTitle } from './Tile';
-import { cornerTab } from './tile-actions';
+import { leaveCorner } from './tile-actions';
 import { cn, IconButton, StatusGlyph } from './ui';
 
 export function Corner() {
@@ -100,7 +100,7 @@ function Kept({ tab }: { tab: Tab }) {
       addEventListener('pointerup', done, { signal });
       for (const name of ['pointercancel', 'blur'] as const) addEventListener(name, () => done(), { signal });
    };
-   const go = () => goTo(tab.worktreeId, tab);
+   const go = () => (leaveCorner(), goTo(tab.worktreeId, tab));
    return (
       <section
          ref={box}
@@ -120,7 +120,7 @@ function Kept({ tab }: { tab: Tab }) {
             <span data-corner-buttons className="flex shrink-0 items-center">
                <IconButton label={say({ vi: 'Sang góc khác', en: 'Move to the next corner' })} className="size-6" onClick={next}><Move /></IconButton>
                <IconButton label={say({ vi: 'Tới bàn của nó', en: 'Go to its desk' })} className="size-6" onClick={go}><ArrowUpRight /></IconButton>
-               <IconButton label={`${say(CORNER.leave)} (${CORNER_KEYS})`} className="size-6" onClick={() => cornerTab(tab.id)}><X /></IconButton>
+               <IconButton label={`${say(CORNER.leave)} (${CORNER_KEYS})`} className="size-6" onClick={leaveCorner}><X /></IconButton>
             </span>
          </div>
          <div className="relative min-h-0 flex-1"><PaneSlot id={tab.id} /></div>

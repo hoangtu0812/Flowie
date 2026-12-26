@@ -34,11 +34,14 @@ files:
 # VI: nơi được kiểm tra toàn vẹn.
 asar:
    smartUnpack: false
-# The `flowie` CLI runs with plain Node, which cannot read inside app.asar.
-# VI: CLI `flowie` chạy bằng Node thường, vốn không đọc được bên trong app.asar.
+# The `flowie` CLI runs with plain Node, which cannot read inside app.asar, so every file it loads is listed too
+# (test/unpacked-unit.test.mjs).
+# VI: CLI `flowie` chạy bằng Node thường, vốn không đọc được bên trong app.asar, nên mọi file nó nạp cũng phải có ở đây
+# VI: (test/unpacked-unit.test.mjs).
 asarUnpack:
    - node_modules/node-pty/prebuilds
    - dist/cli.js
+   - dist/ai/schedule.js
    - dist/ai/session-history.js
    - dist/ai/session-history-worker.js
 # node-pty comes with programs that work in every version of Electron.

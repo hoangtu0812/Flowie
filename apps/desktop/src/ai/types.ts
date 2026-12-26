@@ -168,7 +168,7 @@ export type ProcessRow = {
    detail: string;
    command: string;
    startedAt: string;
-   // Percent of one core, and bytes. VI: Phần trăm của một nhân, và byte.
+   // Percent of the whole computer, and bytes. VI: Phần trăm của cả máy, và byte.
    cpu: number;
    memory: number;
    own: boolean;
@@ -371,8 +371,8 @@ export type PullRequestView = {
 // VI: Các pipeline của một project Azure DevOps và những lượt chạy mới nhất (hosting.ts); có `more` khi có thể còn lượt cũ hơn.
 export type Pipelines = { all: { id: number; name: string }[]; runs: PipelineRun[]; more: boolean };
 type RunState = 'success' | 'failure' | 'pending' | 'skipped';
-// One run; `pr` when a pull request started it, `project` is what its steps are asked with.
-// VI: Một lượt chạy; có `pr` khi do pull request khởi chạy, `project` dùng để hỏi các bước của nó.
+// One run; `pr` when a pull request started it, `project` is what its steps are asked with on Azure DevOps.
+// VI: Một lượt chạy; có `pr` khi do pull request khởi chạy, `project` dùng để hỏi các bước của nó trên Azure DevOps.
 export type PipelineRun = { id: number; project: string; name: string; number: string; branch: string; pr?: string; state: RunState; at: number; url: string };
 // A stage, job or step of a run, in the order they run; `log` once there is one to read.
 // VI: Một stage, job hoặc bước của lượt chạy, theo thứ tự chạy; có `log` khi đã có log để đọc.

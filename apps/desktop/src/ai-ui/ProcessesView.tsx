@@ -62,7 +62,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
    const chosen = rows.find(({ pid }) => pid === picked);
    const total = (key: Sort) => rows.reduce((sum, row) => sum + (row[key] ?? 0), 0);
    const [cpu, memory, tokens] = [total('cpu'), total('memory'), total('tokens')];
-   const most = { cpu: Math.max(100, ...rows.map((row) => row.cpu)), memory: Math.max(1, ...rows.map((row) => row.memory)) };
+   const most = { cpu: Math.max(1, ...rows.map((row) => row.cpu)), memory: Math.max(1, ...rows.map((row) => row.memory)) };
 
    const body = useRef<HTMLDivElement>(null);
    const places = useRef(new Map<string, { x: number; y: number }>());

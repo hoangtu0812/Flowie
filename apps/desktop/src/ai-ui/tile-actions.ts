@@ -5,7 +5,7 @@
 // VI: thay đổi theo khi tab được mở, chọn hay đóng, và tab của ô đang ở trước là tab đang ở trước của bàn đó.
 import type { Tab } from '../ai/types';
 import { api } from './api';
-import { closeTab, frontTab, inSight, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, TWO, useApp } from './store';
+import { closeTab, cornered, frontTab, inSight, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, TWO, useApp } from './store';
 import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, show, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
 
 type State = ReturnType<typeof useApp.getState>;
@@ -126,6 +126,8 @@ export function listenToTiles() {
    useApp.subscribe((state, before) => {
       if (state.tiles !== before.tiles || state.columns !== before.columns || state.corner !== before.corner) saveLayout(useApp.getState());
       stopTogether(state, before);
+      // Its own tile came into sight, as when its tab was chosen: it is not in the corner any more. VI: Ô của chính nó vừa hiện, như khi tab của nó được chọn: nó không còn ở góc nữa.
+      if (state.loaded && state.corner && !cornered(state) && deskOf(state.corner.id)) useApp.setState({ corner: undefined });
       // Closed, and not only on its way to another desk. VI: Đã đóng, chứ không phải đang được dời sang bàn khác.
       if (state.loaded && state.corner && state.tabsByWorktree !== before.tabsByWorktree && !Object.values(state.tabsByWorktree).flat().some(({ id }) => id === state.corner!.id)) useApp.setState({ corner: undefined });
    });
@@ -204,14 +206,36 @@ export function stopTogether(state = useApp.getState(), before = state) {
 
 // Only what runs is worth watching from another desk. VI: Chỉ thứ đang chạy mới đáng theo dõi từ bàn khác.
 export const canCorner = (tab: Tab | undefined) => tab?.contentType === 'terminal' || tab?.contentType === 'agent-session';
-export const cornerTab = (id: string) => useApp.setState(({ corner }) => ({ corner: corner?.id === id ? undefined : { ...corner, id, front: false } }));
-// The key: the tile in front goes to the corner or leaves it, and with nothing to keep in front, or the keys in the corner, the corner is emptied.
-// VI: Phím tắt: ô đang ở trước vào góc hoặc rời góc; khi ở trước không có gì để giữ, hoặc góc đang nhận phím, thì góc được bỏ trống.
+const deskOf = (id: string) => Object.values(useApp.getState().tabsByWorktree).flat().find((tab) => tab.id === id)?.worktreeId;
+// A tile shrinks into the corner at once, in place of the one kept there. VI: Ô thu ngay vào góc, thay cho thứ đang được giữ ở đó.
+export function cornerTab(id: string) {
+   const place = deskOf(id);
+   if (!place) return;
+   const { top, left } = useApp.getState().corner ?? {};
+   leaveCorner();
+   const from = useApp.getState().tiles[place];
+   shelveTile(place, id);
+   useApp.setState({ corner: { id, top, left, from } });
+}
+// Back to its desk: where it was, while that desk's other tiles are as they were, otherwise where a tab just opened would go.
+// VI: Trở về bàn của nó: đúng chỗ cũ khi các ô khác của bàn vẫn như lúc đi, không thì vào chỗ mà một tab vừa mở sẽ vào.
+export function leaveCorner() {
+   const { corner } = useApp.getState();
+   const place = corner && deskOf(corner.id);
+   if (!place) return;
+   useApp.setState({ corner: undefined });
+   const { id, from } = corner;
+   const others = (tiles: Tiles) => leaves(tiles.root).filter((one) => one !== id && !isEmpty(one)).sort().join();
+   setTiles(place, (tiles) =>
+      from && leaves(from.root).includes(id) && others(from) === others(tiles) ? { root: from.root, active: id } : show(tiles, id, { isDocument: () => false, box: room.box })
+   );
+}
+// The key: what is in the corner goes back, otherwise the tile in front goes there. VI: Phím tắt: thứ ở góc trở về, không thì ô đang ở trước vào góc.
 export function cornerFront() {
    const { corner } = useApp.getState();
    const tab = frontTab();
-   if (tab && canCorner(tab) && !corner?.front) cornerTab(tab.id);
-   else if (corner) cornerTab(corner.id);
+   if (corner) leaveCorner();
+   else if (tab && canCorner(tab)) cornerTab(tab.id);
 }
 
 export const moveTile = (worktreeId: string, id: string, to: string, side: Side) => setTiles(worktreeId, (tiles) => ({ ...moveLeaf(tiles, id, to, side), active: id }));

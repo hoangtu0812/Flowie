@@ -5,7 +5,7 @@
 // VI: một tiến trình. Chỉ dừng được chương trình mở từ một phiên của Flowie, và nó được tra lại ngay lúc đó theo số và thời
 // VI: điểm bắt đầu, nên số mà hệ thống đã cấp cho chương trình khác không bao giờ bị đụng tới.
 import { execFile } from 'node:child_process';
-import { totalmem } from 'node:os';
+import { cpus, totalmem } from 'node:os';
 import { basename } from 'node:path';
 import { Problem } from './git';
 import { safePid, withoutModulePath } from './process-tree';
@@ -46,16 +46,20 @@ const run = (file: string, args: string[], env: NodeJS.ProcessEnv) =>
       execFile(file, args, { env, windowsHide: true, timeout: 15_000, maxBuffer: 2 ** 25 }, (error, stdout) => (error ? fail(error) : done(stdout)))
    );
 
+// The system counts in percent of one core, so a busy program passes 100; here it is a share of the whole computer.
+// VI: Hệ thống tính theo phần trăm của một nhân nên chương trình bận sẽ vượt 100; ở đây là phần của cả máy.
+export const ofComputer = (all: Found[], cores = cpus().length || 1): Found[] => all.map((one) => ({ ...one, cpu: Math.min(100, one.cpu / cores) }));
+
 async function everything(): Promise<Found[]> {
    if (WINDOWS) {
-      return JSON.parse(await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(CIM, 'utf16le').toString('base64')], withoutModulePath)) as Found[];
+      return ofComputer(JSON.parse(await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(CIM, 'utf16le').toString('base64')], withoutModulePath)) as Found[]);
    }
    const env = { ...process.env, LC_ALL: 'C', TZ: 'UTC' };
    const [numbers, programs] = await Promise.all([
       run('/bin/ps', ['-axww', '-o', 'pid=,ppid=,pcpu=,rss=,lstart=,command='], env),
       run('/bin/ps', ['-axww', '-o', 'pid=,comm='], env),
    ]);
-   return parsePs(numbers, programs);
+   return ofComputer(parsePs(numbers, programs));
 }
 
 // Everything under `pid`, itself first. VI: Mọi thứ bên dưới `pid`, chính nó đứng đầu.

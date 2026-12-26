@@ -179,7 +179,7 @@ export function Shortcuts() {
             ['/', { vi: 'Đổi nội dung ô đang chọn', en: 'Change what the tile in front shows' }],
             [MAC ? '⌥ ⌘ G R N T A C B O' : 'Ctrl Alt G R N T A C B O', { vi: 'Mở Git, Diff, agent, terminal, Processes, Checks, trình duyệt, file', en: 'Open Git, Diff, an agent, a terminal, Processes, Checks, a browser, a file' }],
             [MAC ? '⌥ ⌘ S' : 'Ctrl Alt S', { vi: 'Cất ô vào khay, chương trình vẫn chạy', en: 'Put the tile on the shelf, still running' }],
-            [MAC ? '⌥ ⌘ P' : 'Ctrl Alt P', { vi: 'Giữ agent hoặc terminal ở góc khi sang bàn khác, hoặc bỏ khỏi góc', en: 'Keep the agent or terminal in the corner on other desks, or remove it' }],
+            [MAC ? '⌥ ⌘ P' : 'Ctrl Alt P', { vi: 'Thu agent hoặc terminal vào góc, hoặc trả về chỗ cũ', en: 'Shrink the agent or terminal into the corner, or put it back' }],
             ['Ctrl Shift O', { vi: 'Toàn cảnh các bàn', en: 'All desks at a glance' }],
             ['Ctrl Shift ↑↓', { vi: 'Trong terminal: tới lệnh trước, lệnh sau', en: 'In a terminal: the command before, the one after' }],
             [MAC ? '⌘ ⌥ ←↑→↓' : 'Ctrl Alt ←↑→↓', { vi: 'Tới ô ở phía đó', en: 'Go to the tile on that side' }],

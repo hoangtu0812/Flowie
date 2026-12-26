@@ -157,6 +157,13 @@ export interface Engine {
 // The commands known before the chat's own session tells them. VI: Các lệnh đã biết trước khi phiên riêng của chat cho biết.
 const commandsOf = (agent: ChatAgent) => (agent === 'claude' ? claudeCommands : []);
 
+const resting = ({ state }: Chat) => state.status === 'idle' || state.status === 'failed';
+// The person ended the last turn. VI: Người dùng đã dừng lượt gần nhất.
+const stoppedLast = ({ records }: Chat) => {
+   const end = records.findLast(({ kind }) => kind === 'turn');
+   return end?.kind === 'turn' && !!end.stopped;
+};
+
 type Chat = {
    state: ChatState;
    records: ChatRecord[];
@@ -526,8 +533,9 @@ export class Chats {
    async message(chatId: string, text: string, attachments: ChatAttachment[] = [], now = false) {
       const chat = this.chat(chatId);
       if (!text.trim() && !attachments.length) return;
+      const rested = resting(chat);
       if (now && (await this.join(chat, text, attachments))) return;
-      if (chat.state.status === 'idle' || chat.state.status === 'failed') {
+      if (resting(chat) && (rested || !stoppedLast(chat))) {
          await this.deliver(chat, text, undefined, attachments);
       } else {
          chat.state.queued.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}) });
@@ -541,8 +549,7 @@ export class Chats {
    // VI: Lượt đang chạy có nhận tin không; nhận thì tin hiện trong chat. Không áp dụng khi lượt đang bị dừng, hay khi agent khác
    // VI: tiếp quản từ tin kế tiếp, vì tin đó dành cho agent kia.
    private async join(chat: Chat, text: string, attachments: ChatAttachment[] = []) {
-      const { status, switchTo } = chat.state;
-      if (status === 'idle' || status === 'failed' || switchTo || chat.holdQueue || !chat.engine?.join) return false;
+      if (resting(chat) || chat.state.switchTo || chat.holdQueue || !chat.engine?.join) return false;
       const id = randomUUID();
       const taken = await chat.engine.join(text, id, attachments).catch(() => false);
       if (taken) this.add(chat, { kind: 'user', id, text, at: Date.now(), joined: true, ...(attachments.length ? { attachments } : {}) });
@@ -677,8 +684,9 @@ export class Chats {
       this.outcomes.delete(id);
       if (free) await this.deliver(chat, item.text, card, item.attachments, waiting?.done, waiting?.mails);
       else if (!(await this.join(chat, item.text, item.attachments))) {
-         // The turn may have ended while the agent was asked. VI: Lượt có thể đã kết thúc trong lúc hỏi agent.
-         if (chat.state.status === 'idle' || chat.state.status === 'failed') await this.deliver(chat, item.text, undefined, item.attachments);
+         // The turn may have ended while the agent was asked; when it was stopped, nothing starts by itself.
+         // VI: Lượt có thể đã kết thúc trong lúc hỏi agent; nếu do bấm dừng thì không gì tự chạy.
+         if (resting(chat) && !stoppedLast(chat)) await this.deliver(chat, item.text, undefined, item.attachments);
          else {
             chat.state.queued.unshift(item);
             this.publish(chat);
@@ -890,6 +898,9 @@ export class Chats {
    // VI: nơi sẽ chuyển lại chúng cùng lượt kế tiếp của chat.
    async stop(chatId: string) {
       const chat = this.chat(chatId);
+      // No turn to stop, as when it has just ended: only background work can still run, and the next turn is not touched.
+      // VI: Không có lượt để dừng, như khi nó vừa kết thúc: chỉ việc nền còn có thể chạy, và lượt kế tiếp không bị đụng tới.
+      if (resting(chat)) return chat.engine?.stop().catch(() => {});
       chat.holdQueue = true;
       this.release(chat);
       this.publish(chat);

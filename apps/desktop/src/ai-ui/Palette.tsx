@@ -257,7 +257,7 @@ function Opened() {
               ]
             : []),
          ...(front ? [{ id: 'shelve', name: say({ vi: 'Cất ô vào khay', en: 'Put the tile on the shelf' }), hint: SHELVE_KEYS, icon: <Minus />, run: shelveFront }] : []),
-         ...(state.corner || canCorner(front) ? [{ id: 'corner', name: say(state.corner && (!canCorner(front) || state.corner.id === front!.id) ? CORNER.leave : CORNER.keep), hint: CORNER_KEYS, icon: <PictureInPicture2 />, run: cornerFront }] : []),
+         ...(state.corner || canCorner(front) ? [{ id: 'corner', name: say(state.corner ? CORNER.leave : CORNER.keep), hint: CORNER_KEYS, icon: <PictureInPicture2 />, run: cornerFront }] : []),
          ...(desk && canTogether(state) ? [{ id: 'together', name: say(state.together ? TOGETHER.stop : TOGETHER.start), icon: <Keyboard />, run: toggleTogether }] : []),
          ...(desk
             ? [

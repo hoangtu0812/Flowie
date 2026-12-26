@@ -170,7 +170,7 @@ test('each tile looks and works as in the approved mockup, opened by its own key
    await tile('git').getByText('1 unstaged').waitFor();
    await pane.keyboard.press(`${both}+KeyC`);
    const checks = tile('checks');
-   await checks.getByText('Pull request #7').waitFor();
+   await checks.locator('[data-pull-request="7"]').waitFor();
    await checks.locator('[data-check="build"]').getByText('6m 12s').waitFor();
    await checks.locator('[data-check="lint"]').getByText('running').waitFor();
    for (const name of ['Rerun failed', 'Send logs to Claude', 'Merge…']) assert.ok(await checks.getByRole('button', { name }).isEnabled(), name);

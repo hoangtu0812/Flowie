@@ -1,7 +1,7 @@
-// Azure Pipelines in the Checks panel (DTD-2074): every pipeline of the project, their runs, and inside a run its stages, jobs and
-// steps with the log of each. Only read, through the person's own Azure CLI.
+// The pipelines in the Checks panel (DTD-2074), Azure Pipelines or GitHub Actions: every one of the project, their runs, and
+// inside a run its stages, jobs and steps with the log of each. Only read, through the person's own `az` or `gh`.
 // VI: Azure Pipelines trong panel Checks (DTD-2074): mọi pipeline của project, các lượt chạy, và trong mỗi lượt là các stage, job và
-// VI: bước kèm log của từng bước. Chỉ đọc, qua Azure CLI của chính người dùng.
+// VI: bước kèm log của từng bước; của Azure Pipelines hoặc GitHub Actions. Chỉ đọc, qua `az` hoặc `gh` của chính người dùng.
 import { ArrowLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { PipelineRun, Pipelines, PipelineStep } from '../ai/types';
@@ -16,7 +16,7 @@ const PAGE = 25;
 const row = 'flex min-h-[33px] w-full items-center gap-2 rounded-md border-b border-foreground/7 px-1 text-left hover:bg-foreground/5 disabled:hover:bg-transparent';
 const whereOf = (run: PipelineRun) => (run.pr ? `PR ${run.pr}` : run.branch);
 
-export function PipelineRuns({ worktreeId, asked }: { worktreeId: string; asked: number }) {
+export function PipelineRuns({ worktreeId, asked, hosting }: { worktreeId: string; asked: number; hosting: 'github' | 'azure' }) {
    const say = useSay();
    const [found, setFound] = useState<Pipelines>();
    const [problem, setProblem] = useState('');
@@ -41,11 +41,11 @@ export function PipelineRuns({ worktreeId, asked }: { worktreeId: string; asked:
       const timer = setInterval(() => void read(), 60_000);
       return () => ((here = false), clearInterval(timer));
    }, [worktreeId, asked, top, only, open]);
-   if (open) return <Run key={open.id} worktreeId={worktreeId} run={open} asked={asked} onBack={() => setOpen(undefined)} />;
+   if (open) return <Run key={open.id} worktreeId={worktreeId} run={open} hosting={hosting} asked={asked} onBack={() => setOpen(undefined)} />;
    const pick = (id?: number) => (setOnly(id), setTop(PAGE));
    return (
       <section data-pipelines className="mt-2 flex flex-col">
-         <b className="px-1 pb-1.5 font-medium">Azure Pipelines</b>
+         <b className="px-1 pb-1.5 font-medium">{hosting === 'github' ? 'GitHub Actions' : 'Azure Pipelines'}</b>
          {!!found?.all.length && (
             <div className="flex flex-wrap gap-1 px-1 pb-1.5" role="group" aria-label={say({ vi: 'Chọn pipeline', en: 'Choose a pipeline' })}>
                {[{ id: undefined, name: say({ vi: 'Tất cả', en: 'All' }) }, ...found.all].map(({ id, name }) => (
@@ -83,11 +83,12 @@ export function PipelineRuns({ worktreeId, asked }: { worktreeId: string; asked:
    );
 }
 
-function Run({ worktreeId, run, asked, onBack }: { worktreeId: string; run: PipelineRun; asked: number; onBack: () => void }) {
+function Run({ worktreeId, run, asked, hosting, onBack }: { worktreeId: string; run: PipelineRun; asked: number; hosting: 'github' | 'azure'; onBack: () => void }) {
    const say = useSay();
    const [steps, setSteps] = useState<PipelineStep[]>();
    const [problem, setProblem] = useState('');
    const [open, setOpen] = useState<string>();
+   const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
    const chosen = useRef(false);
    const going = steps ? steps.some(({ state }) => state === 'pending') : run.state === 'pending';
    useEffect(() => {
@@ -107,6 +108,17 @@ function Run({ worktreeId, run, asked, onBack }: { worktreeId: string; run: Pipe
       const timer = going ? setInterval(() => void read(), 10_000) : undefined;
       return () => ((here = false), clearInterval(timer));
    }, [worktreeId, run, asked, going]);
+   // A run can have many jobs of many steps, so a job shows its steps when it is the only one, still runs or failed, or was pressed.
+   // VI: Một lượt có thể có nhiều job với nhiều bước, nên job hiện các bước khi nó là job duy nhất, đang chạy, bị lỗi, hoặc đã được bấm.
+   const alone = steps?.filter(({ kind }) => kind === 'job').length === 1;
+   const isOpen = ({ id, state }: PipelineStep) => unfolded[id] ?? (alone || state === 'pending' || state === 'failure');
+   let job: PipelineStep | undefined;
+   const rows = steps?.flatMap((step, index) => {
+      if (step.kind !== 'step') job = step.kind === 'job' ? step : undefined;
+      if (step.kind === 'step' && job && !isOpen(job)) return [];
+      return [{ step, folds: step.kind === 'job' && steps[index + 1]?.kind === 'step' }];
+   });
+   const host = hosting === 'github' ? 'GitHub' : 'Azure DevOps';
    return (
       <section data-pipeline-run={run.id} className="mt-2 flex flex-col">
          <div className="flex items-center gap-1.5 pb-1.5">
@@ -115,27 +127,27 @@ function Run({ worktreeId, run, asked, onBack }: { worktreeId: string; run: Pipe
             </IconButton>
             <b className="min-w-0 truncate font-medium" title={run.name}>{run.name}</b>
             <span className="min-w-0 flex-1 truncate text-muted-foreground">{whereOf(run)} · {run.number}</span>
-            <IconButton label={say({ vi: 'Mở trên Azure DevOps', en: 'Open on Azure DevOps' })} className="size-6" onClick={() => api.app.openLink(run.url)}>
+            <IconButton label={say({ vi: `Mở trên ${host}`, en: `Open on ${host}` })} className="size-6" onClick={() => api.app.openLink(run.url)}>
                <ExternalLink />
             </IconButton>
          </div>
          {problem && <span role="alert" className="px-1 whitespace-pre-wrap text-destructive">{problem}</span>}
          {!problem && !steps?.length && <span className="px-1 text-muted-foreground">{steps ? say({ vi: 'Lượt này chưa có bước nào.', en: 'This run has no steps yet.' }) : '…'}</span>}
-         {steps?.map((step) => (
+         {rows?.map(({ step, folds }) => (
             <div key={step.id} data-step={step.kind}>
                <button
                   type="button"
-                  disabled={!step.log}
-                  aria-expanded={step.log ? open === step.id : undefined}
-                  title={step.kind === 'step' && !step.log && step.state === 'pending' ? say({ vi: 'Có log khi bước này chạy xong', en: 'The log is here once this step ends' }) : step.name}
-                  onClick={() => ((chosen.current = true), setOpen(open === step.id ? undefined : step.id))}
+                  disabled={!step.log && !folds}
+                  aria-expanded={folds ? isOpen(step) : step.log ? open === step.id : undefined}
+                  title={step.kind === 'step' && !step.log && step.state === 'pending' ? (hosting === 'github' ? say({ vi: 'Có log khi cả job chạy xong', en: 'The log is here once its whole job ends' }) : say({ vi: 'Có log khi bước này chạy xong', en: 'The log is here once this step ends' })) : step.name}
+                  onClick={() => (folds ? setUnfolded({ ...unfolded, [step.id]: !isOpen(step) }) : ((chosen.current = true), setOpen(open === step.id ? undefined : step.id)))}
                   style={{ paddingLeft: 4 + step.depth * 16 }}
                   className={cn(row, step.kind !== 'step' && 'font-medium')}
                >
                   <CheckGlyph state={step.state} />
                   <span className={cn('min-w-0 flex-1 truncate', step.state === 'skipped' && 'text-muted-foreground')}>{step.name}</span>
-                  <span className="shrink-0 font-normal text-muted-foreground">{step.tookMs ? took(step.tookMs) : step.state === 'skipped' ? say({ vi: 'bỏ qua', en: 'skipped' }) : ''}</span>
-                  <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', !step.log && 'invisible', open === step.id && 'rotate-90')} />
+                  <span className="shrink-0 font-normal text-muted-foreground">{step.tookMs ? took(step.tookMs) : step.state === 'skipped' ? say({ vi: 'bỏ qua', en: 'skipped' }) : step.state === 'pending' && step.kind === 'job' ? say({ vi: 'đang chạy', en: 'running' }) : ''}</span>
+                  <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', !step.log && !folds && 'invisible', (folds ? isOpen(step) : open === step.id) && 'rotate-90')} />
                </button>
                {open === step.id && step.log && <Log worktreeId={worktreeId} run={run} log={step.log} name={step.name} />}
             </div>
@@ -151,9 +163,9 @@ function Log({ worktreeId, run, log, name }: { worktreeId: string; run: Pipeline
    const [problem, setProblem] = useState('');
    useEffect(() => {
       let here = true;
-      api.git.pipelineLog(worktreeId, run, log).then((now) => here && setRead(now), (cause) => here && setProblem(reasonOf(cause)));
+      api.git.pipelineLog(worktreeId, run, log, name).then((now) => here && setRead(now), (cause) => here && setProblem(reasonOf(cause)));
       return () => void (here = false);
-   }, [worktreeId, run, log]);
+   }, [worktreeId, run, log, name]);
    // At its last error, or its end. VI: Tại lỗi cuối cùng, không có thì ở cuối log.
    useEffect(() => {
       const one = box.current;
