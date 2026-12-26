@@ -119,7 +119,7 @@ test('a run of a bot’s automation works in that bot’s folder with what the b
    assert.equal(opened.length, 1);
    const { chatId, ...rest } = opened[0];
    assert.deepEqual(rest, { place: `r::${join(dir, 'web')}`, agent: 'codex', folder: join(dir, 'web'), change: { permissionMode: 'plan', model: 'gpt-6-sol', effort: 'high' }, own: join(dir, 'bots', 'nunu') });
-   assert.deepEqual(shown, [{ worktreeId: rest.place, chatId, agent: 'codex', worker: 'Report', automation: 'a1' }]);
+   assert.deepEqual(shown, [{ worktreeId: rest.place, chatId, agent: 'codex', worker: 'Report', automation: 'a1', at: automations.list()[0].runs[0].at }]);
    assert.match(told[0], /^Write it\n\n\[Flowie: this work began with Nunu.*SOUL\.md.*MEMORY\.md.* project it works on is in web\./);
    const [run] = automations.list()[0].runs;
    assert.deepEqual([run.chatId, run.worktreeId, run.agent, run.status], [chatId, rest.place, 'codex', 'working']);

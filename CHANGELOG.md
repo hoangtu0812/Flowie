@@ -161,8 +161,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: lần chạy của automation bị ngắt lúc dự án của nó không có ở đây thì luôn được báo trong Activity khi dự án trở lại.
 - Flowie Desktop: what Save refuses in an automation's form is said in the form, not behind it, and a chat that could not be opened says why once, in the language of the app. (DTD-2124) (#621)
   VI: Flowie Desktop: điều nút Lưu từ chối trong form automation được nói ngay trong form, không nằm phía sau, và chat không mở được nói lý do một lần, bằng ngôn ngữ của app.
-- Flowie Desktop: a desktop test file no longer stops programs that are not its own when it cleans up, which could end the app of another test, and one that does not end by itself says which connections it still held. (DTD-2124) (#621)
-  VI: Flowie Desktop: file test desktop khi dọn dẹp không còn dừng chương trình không phải của nó, điều có thể làm mất app của test khác, và file không tự kết thúc thì nói rõ còn giữ kết nối nào.
+- Flowie Desktop: a desktop test file no longer stops programs that are not its own when it cleans up, which could end the app of another test, and one that does not end by itself says which connections it still held. The automations test expects the start time a run now carries. (DTD-2124) (#621)
+  VI: Flowie Desktop: file test desktop khi dọn dẹp không còn dừng chương trình không phải của nó, điều có thể làm mất app của test khác, và file không tự kết thúc thì nói rõ còn giữ kết nối nào. Test automation nay chờ đúng giờ bắt đầu mà mỗi lần chạy mang theo.
 - Flowie Desktop: the report of a worker whose chat with a bot has no tab opens that chat. (DTD-2124) (#621)
   VI: Flowie Desktop: báo cáo của worker có chat với bot không còn tab nào thì mở lại chat đó.
 - Flowie Desktop: the orchestration test no longer fails on Windows when its temporary folder is let go late. (DTD-2125) (#622)
