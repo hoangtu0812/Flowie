@@ -13,8 +13,8 @@ export const messages = {
       'Khung làm việc dùng giờ địa phương. Tách ca qua đêm thành các khung riêng. Dùng 24:00 cho cuối ngày.',
    'Add working window': 'Thêm khung giờ làm việc',
    'Holiday dates': 'Ngày nghỉ',
-   'One YYYY-MM-DD date per line. These dates have no working hours.':
-      'Mỗi dòng một ngày YYYY-MM-DD. Những ngày này không có giờ làm việc.',
+   'One date per line, like {example}. These dates have no working hours.':
+      'Mỗi dòng một ngày, dạng {example}. Những ngày này không có giờ làm việc.',
    'Issue SLA': 'SLA công việc',
    'Service level': 'Cam kết dịch vụ',
    'Manual deadline': 'Hạn thủ công',

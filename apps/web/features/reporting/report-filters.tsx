@@ -11,6 +11,7 @@ import { Collapsible } from '@astryxdesign/core/Collapsible';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Selector } from '@astryxdesign/core/Selector';
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput';
+import { DateField } from '@/components/common/date-field';
 import { authenticatedFetch } from '@/lib/workspaces';
 import { responseData } from '@/lib/http';
 import { usePagedResource } from '@/features/shared/use-paged-resource';
@@ -97,17 +98,19 @@ export function ReportFilters({
             ))}
          </HStack>
          <Grid columns={{ minWidth: 220, max: 4 }} gap={3} width="100%" align="end">
-            <TextInput
+            <DateField
                width="100%"
                label={tx('Report from date')}
-               description={tx('YYYY-MM-DD, inclusive')}
+               description={tx('Inclusive')}
+               required
                value={draft.fromDate}
                onChange={(fromDate) => setDraft({ ...draft, fromDate })}
             />
-            <TextInput
+            <DateField
                width="100%"
                label={tx('Report to date')}
-               description={tx('YYYY-MM-DD, inclusive; at most 366 days')}
+               description={tx('Inclusive; at most 366 days')}
+               required
                value={draft.toDate}
                onChange={(toDate) => setDraft({ ...draft, toDate })}
             />

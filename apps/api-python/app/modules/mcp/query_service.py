@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from datetime import UTC, date
+from datetime import UTC
 from io import BytesIO
 from typing import Any
 
@@ -10,10 +10,10 @@ from ...core.errors import ApiError
 from ..attachments.tables import MAX_COLUMNS, MAX_ROWS, xlsx_sheets
 from ..intake import mcp_tools as intake
 from ..scm.providers.azure_devops import azure_pull_request_web_url
-from ..teams.insights_api import hcm_today
 from ..ui_map import service as ui_map
 from ..ui_map.checks import check_screens
 from ..ui_map.guide import UI_MAP_GUIDE
+from ..work_items.issue_search import account_today
 from ..work_items.issue_secrets.blocks import redact_description
 from .pagination import CursorCodec, literal_search
 from .policy import AccessPolicy
@@ -455,13 +455,13 @@ class QueryService:
                 )
         if payload.overdue:
             # Due dates are calendar days stored at midnight: an issue due today is not overdue yet,
-            # so the date is compared with today in Asia/Ho_Chi_Minh, as the Agent reports do.
+            # so the date is compared with the account's today, as the web filter does.
             # VI: Hạn là ngày lịch lưu lúc nửa đêm: issue hạn hôm nay chưa quá hạn, nên ngày được so
-            # VI: với hôm nay theo Asia/Ho_Chi_Minh, giống các báo cáo của Agent.
+            # VI: với hôm nay của tài khoản, giống bộ lọc trên web.
             filters.append(
                 "i.due_date::date<:today AND s.category NOT IN ('COMPLETED','CANCELED')"
             )
-            params["today"] = date.fromisoformat(hcm_today())
+            params["today"] = await account_today(self.db, self.principal.user["id"])
         suffix = " AND " + " AND ".join(filters) if filters else ""
         # The parent is joined through the same access clause: one this connection cannot see
         # reads as no parent, here and in hasParent, so its existence is not disclosed.
@@ -801,13 +801,13 @@ class QueryService:
             )
         ).mappings()
         related = [dict(row) for row in relations]
-        from ..teams.insights_api import hcm_today
         from .planning import planning_summary
 
         detail = await self.issue(payload)
+        today = await account_today(self.db, self.principal.user["id"])
         return {
             "issue": detail,
-            "planning": planning_summary(detail, hcm_today()),
+            "planning": planning_summary(detail, today.isoformat()),
             **(
                 {"projectDocuments": await self._project_titles(issue["project_id"])}
                 if payload.includeProjectDocuments

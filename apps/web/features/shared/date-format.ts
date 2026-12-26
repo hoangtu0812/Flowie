@@ -7,6 +7,32 @@ export const dayIn = (timezone: string, now = new Date()) =>
    new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(now);
 
 /**
+ * Wall clock (`YYYY-MM-DDTHH:MM`) an instant shows in a time zone.
+ * VI: Giờ đồng hồ (`YYYY-MM-DDTHH:MM`) của một thời điểm ở một múi giờ.
+ */
+export const wallClock = (timezone: string, instant: Date) =>
+   new Intl.DateTimeFormat('sv-SE', {
+      timeZone: timezone,
+      dateStyle: 'short',
+      timeStyle: 'short',
+   })
+      .format(instant)
+      .replace(' ', 'T');
+
+/**
+ * The instant a wall clock (`YYYY-MM-DDTHH:MM`) means in a time zone; an invalid Date when it is
+ * not one. The offset is read twice because the first guess may fall across a clock change.
+ * VI: Thời điểm mà giờ đồng hồ (`YYYY-MM-DDTHH:MM`) chỉ tới ở một múi giờ; sai dạng thì là Date
+ * VI: không hợp lệ. Đọc độ lệch hai lần vì lần đầu có thể rơi sang bên kia lúc đổi giờ.
+ */
+export function wallClockInstant(wall: string, timezone: string) {
+   const utc = Date.parse(`${wall}:00Z`);
+   if (Number.isNaN(utc)) return new Date(NaN);
+   const offset = (time: number) => Date.parse(`${wallClock(timezone, new Date(time))}:00Z`) - time;
+   return new Date(utc - offset(utc - offset(utc)));
+}
+
+/**
  * The one way a calendar day is shown: `23/12/2026` in Vietnamese, `Dec 23, 2026` in English.
  * `short` drops the year for timeline bars and chart axes. Only the `YYYY-MM-DD` part of the value
  * is read, so a time zone never moves the day.
@@ -23,6 +49,22 @@ export function formatDay(value: string | null | undefined, locale: string, shor
       ...(!short && { year: 'numeric' }),
       timeZone: 'UTC',
    }).format(new Date(`${year}-${month}-${day}T00:00:00Z`));
+}
+
+/**
+ * A month (`YYYY-MM`) as a heading: `Tháng 1/2026` or `Jan 2026`, and `Tháng 1` or `Jan` without
+ * the year.
+ * VI: Tháng (`YYYY-MM`) làm tiêu đề: `Tháng 1/2026` hoặc `Jan 2026`, bỏ năm thì là `Tháng 1` hoặc
+ * VI: `Jan`.
+ */
+export function formatMonth(month: string, locale: string, withYear: boolean) {
+   const [year, number] = month.split('-');
+   if (isVietnamese(locale)) return `Tháng ${Number(number)}${withYear ? `/${year}` : ''}`;
+   return new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      ...(withYear && { year: 'numeric' }),
+      timeZone: 'UTC',
+   }).format(new Date(`${month}-01T00:00:00Z`));
 }
 
 export function formatDate(value: string | null, locale: string, timezone: string) {

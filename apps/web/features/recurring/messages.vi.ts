@@ -31,7 +31,7 @@ export const messages = {
    'Schedule time zone': 'Múi giờ lịch',
    'IANA name, for example Asia/Ho_Chi_Minh': 'Tên IANA, ví dụ Asia/Ho_Chi_Minh',
    'Schedule start date': 'Ngày bắt đầu lịch',
-   'YYYY-MM-DD in the schedule time zone': 'YYYY-MM-DD theo múi giờ của lịch',
+   'In the schedule time zone': 'Theo múi giờ của lịch',
    'Schedule local time': 'Giờ địa phương của lịch',
    'HH:MM, 24-hour clock': 'HH:MM, định dạng 24 giờ',
    'Repeat frequency': 'Tần suất lặp',

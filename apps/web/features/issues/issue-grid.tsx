@@ -3,8 +3,7 @@
 import { Issue } from '@/types/issues';
 import { useIssueColumns } from './issue-columns';
 import { CalendarClock } from 'lucide-react';
-import { useAccountTime, useDayFormatter } from '@/features/shared/account-time';
-import { dayIn } from '@/features/shared/date-format';
+import { useDayFormatter, useDueToday } from '@/features/shared/account-time';
 import { cn } from '@/lib/utils';
 import { isOverdue } from './due-date';
 import Link from 'next/link';
@@ -31,10 +30,10 @@ type IssueGridProps = {
 
 /** Due date on a card, red once overdue; nothing without one. VI: Hạn xử lý trên thẻ, đỏ khi quá hạn; không có hạn thì không hiện. */
 function CardDueDate({ issue }: IssueGridProps) {
-   const { timezone } = useAccountTime();
+   const today = useDueToday();
    const formatDay = useDayFormatter();
    if (!issue.dueDate) return <span />;
-   const overdue = isOverdue(issue, dayIn(timezone));
+   const overdue = isOverdue(issue, today);
    const label = `${overdue ? 'Overdue' : 'Due date'}: ${formatDay(issue.dueDate)}`;
    return (
       <span

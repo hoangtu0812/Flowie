@@ -39,7 +39,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { useDueToday } from '@/features/shared/account-time';
 import { AssigneeUser } from '../assignee-user';
+import { isOverdue } from '../due-date';
 import { IssueDateCell } from '../issue-inline-cells';
 import type { User } from '@/types/users';
 import { IssueSearchDialog } from './issue-search-dialog';
@@ -126,14 +128,14 @@ const ProgressBadge = ({ items }: { items: SubIssue[] | undefined }) => {
 };
 
 // Past its end (target end, else due date) and still open. VI: Đã qua ngày kết thúc mà chưa xong.
-const isOverdue = (subIssue: SubIssue) => {
-   const end = subIssue.targetDate ?? subIssue.dueDate;
-   return (
-      Boolean(end) &&
-      !['completed', 'canceled'].includes(subIssue.status.category.toLowerCase()) &&
-      new Date(end as string) < new Date(new Date().toDateString())
+const isLate = (subIssue: SubIssue, today: string) =>
+   isOverdue(
+      {
+         dueDate: subIssue.targetDate ?? subIssue.dueDate ?? undefined,
+         status: { category: subIssue.status.category.toLowerCase() },
+      },
+      today
    );
-};
 
 /** Amber warning for a sub-issue outside the open issue's dates; keeps its column when hidden.
  * VI: Cảnh báo cam cho sub-issue nằm ngoài các ngày của issue đang mở; ẩn vẫn giữ chỗ cột. */
@@ -203,6 +205,7 @@ export function IssueSubIssues({
    } = useIssuesStore();
    const router = useRouter();
    const canEdit = useCanEditIssues();
+   const today = useDueToday();
    const [mode, setMode] = useState<'list' | 'timeline'>('list');
    const [pickerOpen, setPickerOpen] = useState(false);
    const [subIssues, setSubIssues] = useState<SubIssue[]>([]);
@@ -398,7 +401,7 @@ export function IssueSubIssues({
                         issueId={subIssue.id}
                         value={subIssue.targetDate?.slice(0, 10)}
                         kind="target"
-                        accent={isOverdue(subIssue)}
+                        accent={isLate(subIssue, today)}
                         onSave={(targetDate) =>
                            patchSubIssue(subIssue.id, { targetDate: targetDate ?? null })
                         }

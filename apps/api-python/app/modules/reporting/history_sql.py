@@ -1,11 +1,16 @@
-from ..work_items.issue_search import issue_scope
+from ..work_items.issue_search import DUE_PRESETS, issue_scope
 
 
 def scoped_sql(workspace, user, options):
     scope, params = issue_scope(workspace, user, options)
     return (
         """SELECT i.id,i.workspace_id,i.team_id,i.status_id,i.project_id,i.assignee_id,i.identifier,i.title,
-        i.issue_type,i.created_at,i.creator_id,i.due_date,i.start_date,i.estimated_effort,i.actual_effort,s.category::text AS category """
+        i.issue_type,i.created_at,i.creator_id,i.start_date,i.estimated_effort,i.actual_effort,s.category::text AS category,
+        """
+        # The "Overdue" filter's own rule, so a report never counts differently from the list.
+        # VI: Chính quy tắc của bộ lọc "Overdue", để báo cáo không bao giờ đếm khác danh sách.
+        + DUE_PRESETS["overdue"]
+        + " AS overdue "
         + scope,
         params,
     )

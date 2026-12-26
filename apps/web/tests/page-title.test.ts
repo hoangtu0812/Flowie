@@ -61,6 +61,8 @@ test('public pages, details and unknown paths', () => {
 
 test('every page has a title, and every label in it is translated', () => {
    const pages = (readdirSync('app', { recursive: true }) as string[])
+      // Windows lists them with backslashes. VI: Windows liệt kê bằng dấu gạch chéo ngược.
+      .map((file) => file.replaceAll('\\', '/'))
       .filter((file) => /(^|\/)page\.tsx$/.test(file) && !file.startsWith('preview/'))
       .map((file) => `/${file.replace(/\/?page\.tsx$/, '')}`)
       .map((path) => path.replace(/\/\[\[\.\.\..+?\]\]/, '').replace(/\[.+?\]/g, 'x1'));
