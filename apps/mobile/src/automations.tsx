@@ -7,14 +7,16 @@ import type { AutomationSummary, PhoneOpenOptions } from './protocol';
 import { call, isOld, refresh, toast, useStore } from './store';
 import { Text, TextInput } from './text';
 import { useColors } from './theme';
-import { AgentIcon, Button, Chip, Connection, Empty, Group, Icon, IconButton, PickRow, Screen, Segments, Sheet, SheetRow, Skeleton, Toggle, until, usePull } from './ui';
-import { t, w } from './words';
+import { ago, AgentIcon, Button, Chip, Connection, Empty, Group, Icon, IconButton, PickRow, Screen, Segments, Sheet, SheetRow, Skeleton, Toggle, until, usePull } from './ui';
+import { language, t, w } from './words';
 
 // An automation with its schedule and switch; the switch turns it on or off on the computer.
 // VI: Một automation kèm lịch và công tắc; công tắc bật hoặc tắt nó trên máy tính.
 function AutomationRow({ hostId, automation, first }: { hostId: string; automation: AutomationSummary; first: boolean }) {
    const { colors } = useColors();
    const [busy, setBusy] = useState(false);
+   const last = lastRunOf(automation);
+   const status = automation.lastRun?.status;
    const toggle = (on: boolean) => {
       setBusy(true);
       void call(hostId, 'mobile.setAutomation', automation.id, on)
@@ -32,12 +34,36 @@ function AutomationRow({ hostId, automation, first }: { hostId: string; automati
                {automation.name}
             </Text>
             <Text numberOfLines={2} style={{ color: colors.muted, fontSize: 14 }}>
-               {[automation.place || t('Home folder'), automation.describe, automation.enabled && automation.nextRunAt && t('next in {0}', until(automation.nextRunAt))].filter(Boolean).join(' · ')}
+               {[automation.place || t('Home folder'), (language() === 'vi' && automation.describeVi) || automation.describe, automation.enabled && automation.nextRunAt && t('next in {0}', until(automation.nextRunAt))].filter(Boolean).join(' · ')}
             </Text>
+            {!!last && <Text style={{ color: status === 'failed' ? colors.error : status === 'waiting' ? colors.attention : colors.muted, fontSize: 14 }}>{last}</Text>}
          </View>
          <Toggle accessibilityLabel={automation.name} value={automation.enabled} disabled={busy} onValueChange={toggle} />
       </View>
    );
+}
+
+// How the newest run went, in words. One from before that was kept, or in a word a newer computer uses, says nothing.
+// VI: Lần chạy mới nhất ra sao, bằng lời. Lần từ trước khi điều đó được giữ, hoặc mang từ mà máy đời mới hơn dùng, thì không nói gì.
+function lastRunOf({ lastRun }: AutomationSummary): string {
+   // Never "now ago". VI: Không bao giờ là "vừa xong trước".
+   const when = lastRun && ago(Math.min(lastRun.at, Date.now() - 60_000));
+   switch (lastRun?.status) {
+      case 'working':
+         return t('Working now');
+      case 'waiting':
+         return t('Waiting for you');
+      case 'finished':
+         return t('Last run finished {0} ago', when);
+      case 'stopped':
+         return t('Last run was stopped {0} ago', when);
+      case 'failed':
+         return t('Last run failed {0} ago', when);
+      case 'missed':
+         return t('Last run was missed {0} ago', when);
+      default:
+         return '';
+   }
 }
 
 const EVERY = [
@@ -88,7 +114,7 @@ function NewAutomationSheet({ open, close, hostId }: { open: boolean; close: () 
    const isOlder = !view?.automations;
    const places = isOlder
       ? (view?.bots ?? []).map(({ id, name }) => ({ id, name }))
-      : [{ id: 'home', name: t('Home folder') }, ...[...new Set(view.worktrees.filter(({ id, repo }) => repo && id !== DESK && !id.startsWith('bot::')).map(({ repo }) => repo))].sort().map((repo) => ({ id: repo, name: repo }))];
+      : [{ id: 'home', name: t('Home folder') }, ...[...new Set(view.worktrees.filter(({ id, repo }) => repo && id !== DESK).map(({ repo }) => repo))].sort().map((repo) => ({ id: repo, name: repo }))];
    const [agents, setAgents] = useState<PhoneOpenOptions['agents']>([]);
    const [step, setStep] = useState<'place' | 'agent'>();
    const [chosen, setChosen] = useState('');

@@ -13,8 +13,8 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { homeFiles, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, viewedBotHome, phoneNewChat, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
-const { audited } = require('../dist/mobile/server.js');
+const { homeFiles, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, viewedBotHome, phoneNewChat, phoneOpenTab, phoneCloseTab, phoneAutomations, phoneCreateAutomation, phoneSetAutomation } = require('../dist/mobile/phone.js');
+const { audited, logged } = require('../dist/mobile/server.js');
 const { Bots } = require('../dist/ai/bots.js');
 const { Automations, startOfBot } = require('../dist/ai/automations.js');
 const { mobileBots } = require('../dist/mobile/bot-summary.js');
@@ -294,14 +294,31 @@ test('automations from the phone keep their prompt on the computer and change on
    await assert.rejects(phoneSetAutomation(automations, made.id, 'false'), /true or false/);
    await assert.rejects(phoneSetAutomation(automations, made.id, { prompt: 'other' }), /true or false/);
    assert.equal(automations.list()[0].prompt, 'SECRET-PROMPT');
+   // The phone hears how the newest run went, not what it said. VI: Điện thoại biết lần chạy mới nhất ra sao, không biết nó đã nói gì.
+   const run = (at, status) => ({ id: `r${at}`, at, trigger: 'scheduled', status, error: 'SECRET-ERROR' });
+   const [told] = phoneAutomations([{ ...automations.list()[0], runs: [run(2, 'failed'), run(1, 'finished')] }]);
+   assert.deepEqual([told.lastRun, /SECRET/.test(JSON.stringify(told))], [{ at: 2, status: 'failed' }, false]);
+   assert.ok(!('lastRun' in phoneAutomations(automations.list())[0]));
    // The audit log keeps a prompt's length, not its words. VI: Nhật ký audit giữ độ dài của prompt, không giữ nội dung.
-   // Answers to several questions are cut like any other text. VI: Câu trả lời cho nhiều câu hỏi bị cắt như mọi chữ khác.
-   assert.equal(audited([{ answer: 'x'.repeat(4000) }, { skip: true }])[0].answer.length, 200);
+   assert.deepEqual(audited([{ answer: 'x'.repeat(4000) }, { skip: true }]), [{ answer: '4000 chars' }, { skip: true }]);
    // Answers to an agent's questions may be secret. VI: Câu trả lời cho câu hỏi của agent có thể là bí mật.
    assert.deepEqual(audited({ decision: 'allow', answers: { 'Which token?': 'SECRET' } }), { decision: 'allow', answers: '1 answers' });
-   const logged = JSON.stringify(['b1', { name: 'Morning', prompt: 'SECRET-PROMPT', every: 'daily' }].map(audited));
-   assert.ok(!logged.includes('SECRET-PROMPT'));
-   assert.match(logged, /13 chars/);
+   assert.deepEqual(logged('mobile.createAutomation', ['', { name: 'Morning', prompt: 'SECRET-PROMPT', every: 'daily' }]), ['', { name: '7 chars', prompt: '13 chars', every: 'daily' }]);
+   // Nothing a person types on the phone is in it; an id or a path is. VI: Không có gì người dùng gõ trên điện thoại nằm trong đó; id hay đường dẫn thì có.
+   for (const [method, ...args] of [
+      ['pty.write', 'id', 'TYPED'],
+      ['chat.message', 'id', 'TYPED', ['ref']],
+      ['chat.answer', 'id', 'one', { decision: 'deny', message: 'TYPED' }],
+      ['mobile.sessions', 'TYPED'],
+      ['mobile.files', 'id', 'TYPED'],
+      ['mobile.commit', 'id', 'TYPED', 'tree'],
+      ['rooms.post', 'id', 'talk', 'TYPED'],
+      ['bots.answer', 'id', 1, 'TYPED', 0, 2],
+      ['bots.answerQuestions', 'id', 1, [{ answer: 'TYPED' }], 2],
+   ]) {
+      const line = JSON.stringify(logged(method, args));
+      assert.ok(!line.includes('TYPED') && line.includes('5 chars') && (method === 'mobile.sessions' || line.includes('"id"')), line);
+   }
 });
 
 test('a phone stages and commits only what it was shown', async () => {
