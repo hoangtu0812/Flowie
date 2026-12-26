@@ -680,7 +680,14 @@ export class Orchestration {
       // Starting an agent follows the rules of `worker start`: allowed in Settings, not nested too deep, and never with
       // more permissions than the chat or terminal that asks. VI: Mở agent theo đúng quy tắc của `worker start`: được
       // VI: bật trong Settings, không lồng quá sâu, và không bao giờ có quyền rộng hơn chat hay terminal yêu cầu.
-      if (agent) {
+      const prompt = text(options.prompt);
+      // Refused before a worktree is made, so an answer that names one always means the agent began.
+      // VI: Từ chối trước khi tạo worktree, để câu trả lời có worktree luôn nghĩa là agent đã bắt đầu.
+      if (agent || prompt) {
+         if (!agent || !prompt) throw new Problem('--agent và --prompt đi cùng nhau.', '--agent and --prompt go together: the agent starts with the prompt. No worktree was made.');
+         if (!AGENTS.has(agent)) {
+            throw new Problem('Agent không hợp lệ.', `${agent} cannot be started in a new worktree: use claude, codex, antigravity or opencode, or leave out --agent. No worktree was made.`);
+         }
          this.enabled();
          this.depthUnder(caller);
       }
@@ -698,8 +705,7 @@ export class Orchestration {
             project: this.projectOf(caller),
          },
       ])) as Place;
-      const prompt = text(options.prompt);
-      if (agent && AGENTS.has(agent) && prompt) {
+      if (agent) {
          const chatId = randomUUID();
          this.host.openChat(chatId, place.id, agent, place.path, { permissionMode });
          this.host.emit('ai:orch:open', { worktreeId: place.id, chatId, agent });

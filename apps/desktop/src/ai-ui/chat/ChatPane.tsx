@@ -875,8 +875,13 @@ const RUN_SOURCES = {
 };
 // "opus · high · from this session": the source once when both share it, else after each. An older card has none.
 // VI: "opus · high · theo phiên này": nguồn ghi một lần khi cả hai giống nhau, không thì ghi sau mỗi thứ. Thẻ cũ không có nguồn.
-function startedWith({ model, effort, from }: Extract<ChatRecord, { kind: 'orchestration' }>, say: ReturnType<typeof useSay>) {
-   const source = from && say(RUN_SOURCES[from.model]);
+// The model goes by the name its chat gives it; an agent that does not say which one its default is, is named instead.
+// VI: Model mang tên mà chat của nó gọi; agent không cho biết mặc định của nó là model nào thì ghi tên agent.
+function startedWith({ agent, model: id, effort, from }: Extract<ChatRecord, { kind: 'orchestration' }>, say: ReturnType<typeof useSay>, chat?: ChatState) {
+   const known = id === 'default' && chat?.runs ? chat.runs : id;
+   const label = chat?.models.find(({ value }) => value === known)?.label.replace(/^Default · /, '');
+   const model = known !== 'default' ? (label ?? known) : label && label !== 'Default' ? label : say({ vi: `model mặc định của ${AGENT_NAMES[agent] ?? agent}`, en: `${AGENT_NAMES[agent] ?? agent}’s default model` });
+   const source = from && !(id === 'default' && from.model === 'default') && say(RUN_SOURCES[from.model]);
    const own = from && from.effort !== from.model && say(RUN_SOURCES[from.effort]);
    return (own ? [model, source, effort, own] : [model, effort, source]).filter(Boolean).join(' · ');
 }
@@ -888,6 +893,7 @@ function startedWith({ model, effort, from }: Extract<ChatRecord, { kind: 'orche
 function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'orchestration' }> }) {
    const [open, setOpen] = useState(record.event === 'update');
    const say = useSay();
+   const chat = useChats((chats) => (record.chatId ? chats[record.chatId]?.state : undefined));
    const label =
       record.event === 'started'
          ? 'Started worker'
@@ -918,7 +924,7 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
             )}
             {(record.model || record.effort) && (
                <span className="min-w-0 truncate text-xs text-muted-foreground" data-worker-model>
-                  {startedWith(record, say)}
+                  {startedWith(record, say, chat)}
                </span>
             )}
             <span className="ml-auto shrink-0 text-xs text-muted-foreground">

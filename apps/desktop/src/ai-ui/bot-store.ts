@@ -12,14 +12,18 @@ import type { AgentId, Tab } from '../ai/types';
 import type { RequestView, Worker } from '../ai/orchestration';
 import { api } from './api';
 import { useInbox } from './inbox';
+import { countUnread } from './run-tabs';
+import { takeRuns } from './runs';
 import { activateTab, AGENT_NAMES, closeDrawer, closeTab, frontTab, openActivity, openContentTab, patchTab, placeOf, saveSettings, say, selectWorktree, showProblem, useApp } from './store';
 
-export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; workers: Worker[]; requests: RequestView[]; rooms: RoomView[]; loaded: boolean }>(() => ({
+export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; damaged: string[]; workers: Worker[]; requests: RequestView[]; rooms: RoomView[]; loaded: boolean }>(() => ({
    // `bots` is what the app shows, empty while Settings › Bots is off; `all` is every bot kept.
    // VI: `bots` là những gì app hiện, rỗng khi Settings › Bot đang tắt; `all` là mọi bot đang giữ.
    bots: [],
    all: [],
    automations: [],
+   // Files of automations that could not be read (automations.ts, `damaged`). VI: Các file automation không đọc được (`damaged` trong automations.ts).
+   damaged: [],
    workers: [],
    // What bots asked each other, by request; cards read their state here. VI: Những gì các bot nhờ nhau; thẻ đọc trạng thái ở đây.
    requests: [],
@@ -37,6 +41,12 @@ export function useResults() {
    const tabs = useApp((state) => state.tabsByWorktree);
    const chats = new Set(workers.map(({ chatId }) => chatId));
    return results.filter(({ worktreeId, tabId }) => !chats.has(tabs[worktreeId]?.find(({ id }) => id === tabId)?.chatId ?? ''));
+}
+
+export function useUnread() {
+   const results = useResults();
+   const tabs = useApp((state) => state.tabsByWorktree);
+   return countUnread(results, Object.values(tabs).flat());
 }
 
 export const botsSettings = () => ({ ...BOTS_DEFAULTS, ...useApp.getState().settings?.bots });
@@ -61,10 +71,11 @@ export function refreshBots() {
       // The workers listed under a bot's chat are the daemon's orchestration records. VI: Worker liệt kê dưới chat của bot là bản ghi điều phối của daemon.
       // A daemon still at work from before an update knows no rooms; its bots show all the same.
       // VI: Daemon còn chạy việc từ trước bản cập nhật chưa biết phòng; các bot của nó vẫn phải hiện.
-      void Promise.all([api.bots.list(), api.automations.list(), api.workers(), api.requests(), api.rooms.list().catch(() => [])]).then(
-         ([all, automations, workers, requests, rooms]) => {
+      void Promise.all([api.bots.list(), api.automations.list(), api.workers(), api.requests(), api.rooms.list().catch(() => []), api.automations.damaged().catch(() => [])]).then(
+         ([all, automations, workers, requests, rooms, damaged]) => {
             const on = botsSettings().enabled;
-            useBots.setState({ bots: on ? all : [], all, automations, workers, requests, rooms: on ? rooms : [], loaded: true });
+            useBots.setState({ bots: on ? all : [], all, automations, damaged, workers, requests, rooms: on ? rooms : [], loaded: true });
+            takeRuns(automations);
          },
          () => {}
       );

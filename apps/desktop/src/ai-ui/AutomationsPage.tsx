@@ -16,16 +16,34 @@ import { AgentLogo, Button, cn, Dialog, IconButton, shortTimeAgo } from './ui';
 const HOME = { vi: 'Thư mục nhà', en: 'Home folder' };
 const field = 'h-8 rounded-md border border-border bg-transparent px-2 text-[13px]';
 
+// How a run stands and what began it. `started` is one from before that was kept. VI: Lần chạy đang ra sao và vì sao nó chạy. `started` là lần từ trước khi điều đó được giữ.
+const STATUS: Record<AutomationRun['status'], { vi: string; en: string }> = {
+   started: { vi: 'đã chạy', en: 'ran' },
+   working: { vi: 'đang làm', en: 'working' },
+   waiting: { vi: 'đang chờ bạn', en: 'waiting for you' },
+   finished: { vi: 'đã xong', en: 'finished' },
+   stopped: { vi: 'đã dừng', en: 'stopped' },
+   failed: { vi: 'bị lỗi', en: 'failed' },
+   missed: { vi: 'bị lỡ', en: 'missed' },
+};
+const TRIGGER: Record<AutomationRun['trigger'], { vi: string; en: string }> = {
+   scheduled: { vi: 'theo lịch', en: 'on schedule' },
+   manual: { vi: 'chạy tay', en: 'by hand' },
+   event: { vi: 'theo sự kiện', en: 'on an event' },
+};
+
 // Opens a run's chat, also one from while the window was closed. A run from when automations belonged to bots names no desk.
 // VI: Mở chat của một lần chạy, kể cả lần chạy lúc cửa sổ đóng. Lần chạy từ hồi automation còn thuộc về bot không nêu bàn nào.
 const opens = (run?: AutomationRun) => !!run?.chatId && !!run.worktreeId;
-const openRun = (name: string, { chatId, worktreeId, agent = 'claude' }: AutomationRun) =>
-   void showWorkerChat({ chatId: chatId!, worktreeId: worktreeId!, agent, name }).catch(showProblem);
+// An older one opened from the list stays until the person closes it. VI: Lần cũ mở từ danh sách thì ở lại tới khi người dùng đóng.
+const openRun = ({ id, name, runs }: AutomationView, { chatId, worktreeId, agent = 'claude', at }: AutomationRun) =>
+   void showWorkerChat({ chatId: chatId!, worktreeId: worktreeId!, agent, name, automation: at >= (runs[0]?.at ?? 0) ? id : undefined }).catch(showProblem);
 
 export function AutomationsPage() {
    const say = useSay();
    const lang = useApp((state) => state.lang);
    const automations = useBots((state) => state.automations);
+   const damaged = useBots((state) => state.damaged);
    const [editing, setEditing] = useState<AutomationView | 'new' | undefined>();
    const when = (at?: number) =>
       at ? new Date(at).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '—';
@@ -45,6 +63,14 @@ export function AutomationsPage() {
                en: 'An agent works on a schedule or when something happens on a pull request, even with the app closed, while the computer is on. Each run is a new chat.',
             })}
          </p>
+         {damaged.map((file) => (
+            <p key={file} role="alert" className="mt-3 mb-0 rounded-lg border border-destructive/40 bg-destructive/6 px-3 py-2 text-[13px] break-words text-destructive select-text" data-damaged>
+               {say({
+                  vi: `Flowie không đọc được một file automation, nên các automation trong đó không chạy. File còn nguyên ở ${file}. Hãy sửa hoặc dời file này để ẩn thông báo.`,
+                  en: `Flowie could not read a file of automations, so those in it do not run. The file is kept at ${file}. Repair it or move it away to hide this message.`,
+               })}
+            </p>
+         ))}
          <div className="mt-4 flex flex-col divide-y divide-border rounded-lg border border-border">
             {!automations.length && (
                <div className="p-4 text-[13px] text-muted-foreground">
@@ -66,7 +92,7 @@ export function AutomationsPage() {
                      <span className="truncate text-xs text-muted-foreground">
                         {say(automation.describe)}
                         {automation.schedule.kind !== 'event' && ` · ${say({ vi: 'lần tới', en: 'next' })} ${automation.enabled ? when(automation.nextRunAt) : '—'}`}
-                        {automation.runs[0] && ` · ${say({ vi: 'lần trước', en: 'last' })} ${shortTimeAgo(automation.runs[0].at)} (${automation.runs[0].status})`}
+                        {automation.runs[0] && ` · ${say({ vi: 'lần trước', en: 'last' })} ${shortTimeAgo(automation.runs[0].at)} (${say(STATUS[automation.runs[0].status])})`}
                      </span>
                      {automation.problem && <span className="truncate text-xs text-destructive" title={say(automation.problem)}>{say(automation.problem)}</span>}
                   </button>
@@ -75,7 +101,7 @@ export function AutomationsPage() {
                      className="flex max-w-40 shrink-0 items-center gap-1.5 text-xs text-muted-foreground enabled:hover:text-foreground"
                      disabled={!opens(automation.runs[0])}
                      title={say({ vi: 'Mở lần chạy gần nhất', en: 'Open the last run' })}
-                     onClick={() => openRun(automation.name, automation.runs[0])}
+                     onClick={() => openRun(automation, automation.runs[0])}
                   >
                      <AgentLogo agent={automation.agent} />
                      <span className="truncate">{placeName(automation) || say(HOME)}</span>
@@ -85,8 +111,8 @@ export function AutomationsPage() {
                      onClick={() =>
                         void api.automations.run(automation.id).then((run) => {
                            refreshBots();
-                           if (run.error) showProblem(new Error(run.error));
-                           else if (opens(run)) openRun(automation.name, run);
+                           if (run.error) showProblem(new Error(lang === 'vi' ? (run.errorVi ?? run.error) : run.error));
+                           else if (opens(run)) openRun(automation, run);
                         }, showProblem)
                      }
                   >
@@ -388,11 +414,11 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
                      disabled={!opens(run)}
                      onClick={() => {
                         onClose();
-                        openRun(old.name, run);
+                        openRun(old, run);
                      }}
                   >
-                     {new Date(run.at).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB')} · {run.trigger} · {run.status}
-                     {run.error && ` · ${run.error}`}
+                     {new Date(run.at).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB')} · {say(TRIGGER[run.trigger])} · {say(STATUS[run.status])}
+                     {run.error && ` · ${say({ vi: run.errorVi ?? run.error, en: run.error })}`}
                   </button>
                ))}
             </div>

@@ -34,8 +34,13 @@ export type AutomationRun = {
    chatId?: string;
    worktreeId?: string;
    agent?: AgentId;
-   status: 'started' | 'failed' | 'missed';
+   // `started` is one still going, which its chat then says more of: working or waiting (automations.ts, `view`).
+   // VI: `started` là lần chạy chưa xong, khi đó chat của nó cho biết rõ hơn: đang làm hay đang chờ (`view` trong automations.ts).
+   status: 'started' | 'working' | 'waiting' | 'finished' | 'stopped' | 'failed' | 'missed';
+   // It ended with nothing to tell (bot-types.ts `QUIET`). VI: Nó kết thúc mà không có gì để báo (`QUIET` trong bot-types.ts).
+   quiet?: true;
    error?: string;
+   errorVi?: string;
 };
 export type Automation = {
    id: string;

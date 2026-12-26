@@ -8,6 +8,7 @@ import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtemp } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
+import { appKeyOf } from './app-key.mjs';
 import { APP, openWorkspaceApp } from './workspace-app.mjs';
 import { callDaemon, until } from './wait.mjs';
 
@@ -115,4 +116,51 @@ test('one runs with the window closed, and its chat opens from the page afterwar
    await shown(/In .* now\./);
    assert.equal((await night()).runs.length, 1);
    assert.deepEqual((await kept('bots.json')).automations, saved);
+});
+test('runs from while the window was closed show themselves: what waits needs the person, what finished is unread, once an automation', async () => {
+   // Nothing in sight takes them, so they wait on the shelf unread. VI: Không ô nào đang thấy nhận chúng, nên chúng chờ trong khay, chưa đọc.
+   const bell = () => pane().getByRole('button', { name: /^Activity/ }).first();
+   const made = async (name, prompt) => (await daemon('automations.create', { name, prompt, schedule: { kind: 'daily', time: '09:00' }, project: work.repository })).id;
+   const [asks, hourly, quiet] = [await made('Asks first', 'write the notes'), await made('Every hour', 'where are you'), await made('Nothing new', 'say nothing')];
+   const runs = async (name) => (await kept('automations.json')).find((one) => one.name === name).runs;
+   await bell().click();
+   if (await pane().getByRole('button', { name: 'Mark all read' }).isEnabled()) await pane().getByRole('button', { name: 'Mark all read' }).click();
+   // The key comes from the app, which is closed then. VI: Khoá lấy từ app, lúc đó đã đóng.
+   const key = await appKeyOf(work.app);
+   await work.reopen(async () => {
+      for (const id of [asks, hourly, hourly, hourly, quiet]) await callDaemon(work.profile, { evaluate: async () => key }, 'automations.run', id);
+      await until('the runs that can end', async () => [...(await runs('Every hour')), ...(await runs('Nothing new'))].filter(({ status }) => status === 'finished').length === 4, 60_000);
+   });
+   work.pane.setDefaultTimeout(20_000);
+   await until('two on the bell', async () => (await pane().locator('[data-bell-count]').allInnerTexts())[0] === '2');
+   await pane().locator('[data-needs]').getByText('Asks first').waitFor();
+   await bell().click();
+   await pane().getByText('Claude Code · Asks first wants your approval').waitFor();
+   assert.equal(await pane().getByText('Claude Code finished · Every hour').count(), 3);
+   assert.equal(await pane().getByText(/Nothing new/).count(), 0, 'one with nothing to tell is only in its list');
+   await work.shot('automation-runs-after-closed');
+
+   await openPage();
+   await row('Asks first').getByText(/waiting for you/).waitFor();
+   await row('Every hour').getByText(/\(finished\)/).waitFor();
+   await work.theme('dark', 'vi');
+   await row('Asks first').getByText(/đang chờ bạn/).waitFor();
+   await work.shot('automation-status-dark-vi');
+   await work.theme('light');
+
+   // Read, the older ones leave their tabs; the one that waits and the newest stay. VI: Đọc rồi thì các lần cũ đóng tab; lần đang chờ và lần mới nhất ở lại.
+   await bell().click();
+   // The corner card of the waiting one lies over it. VI: Thẻ góc của lần đang chờ nằm đè lên nút này.
+   await pane().getByRole('button', { name: 'Mark all read' }).dispatchEvent('click');
+   const tabs = async () => (await kept('ai-workspace.json')).session.tabsByWorktree;
+   const named = async (name) => Object.values(await tabs()).flat().filter(({ customLabel }) => customLabel === name);
+   await until('the older tabs closed', async () => (await named('Every hour')).length === 1);
+   assert.equal((await named('Every hour'))[0].chatId, (await runs('Every hour'))[0].chatId);
+   assert.equal((await named('Asks first')).length, 1);
+   // A closed one does not come back, and opens from the list. VI: Lần đã đóng không quay lại, và mở được từ danh sách.
+   await openPage();
+   await row('Every hour').getByRole('button').first().click();
+   await pane().getByRole('dialog').getByText(/by hand · finished/).last().click();
+   await shown(/In .*\/checkout now\./);
+   await until('the older one stays open', async () => (await named('Every hour')).length === 2);
 });

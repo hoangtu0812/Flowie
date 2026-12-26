@@ -373,6 +373,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (channel === 'ai:chat:state') {
             changed();
             rooms.chatChanged(String(values[0]), values[1] as ChatState);
+            automations.chatChanged(String(values[0]));
             turnWatch(String(values[0]), (values[1] as { status?: string })?.status);
             orchestration.chatChanged(String(values[0]), values[1] as ChatState);
          }
@@ -474,6 +475,7 @@ function serve(home: string, appKey: string, pipe: string) {
       if (!busySince.delete(chatId)) return;
       bots?.turnEnded(chatId);
       noteResult(chatId);
+      automations.chatChanged(chatId, true);
       for (const done of turnWaiters.get(chatId) ?? []) done();
       turnWaiters.delete(chatId);
    }
@@ -561,6 +563,10 @@ function serve(home: string, appKey: string, pipe: string) {
          notify: (chatId, card, text) => chats.notify(chatId, card, text),
          emit: event,
          repos: () => savedWorkspace().repos ?? [],
+         chatOf: (chatId) => {
+            const state = chats.stateOf(chatId);
+            return state && { state, records: chats.recordsOf(chatId) };
+         },
          events: pullEvents,
          chainOf: (chatId) => orchestration.chainOf(chatId),
          runsWith: (options, agent, session) => orchestration.runsWith(options, agent, session),
@@ -958,6 +964,7 @@ function serve(home: string, appKey: string, pipe: string) {
       'bots.tidyNow': (botId) => bots.tidyNow(String(botId)),
       'bots.undoMemory': (botId, changeId) => bots.undoMemory(String(botId), String(changeId)),
       'automations.list': () => automations.list(),
+      'automations.damaged': () => automations.damaged(),
       'automations.create': (options) => automations.create(options ?? {}),
       'automations.update': (id, change) => automations.update(String(id), change ?? {}),
       'automations.remove': (id) => automations.remove(String(id)),

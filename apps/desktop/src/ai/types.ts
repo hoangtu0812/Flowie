@@ -130,6 +130,8 @@ export type Tab = {
    // An agent-session tab: its chat, whose id is also the agent's own session id.
    // VI: Tab agent-session: cuộc chat của nó, id cũng là id phiên của chính agent.
    chatId?: string;
+   // The automation whose run this chat is, while Flowie looks after its tab (ai-ui/runs.ts). VI: Automation mà chat này là một lần chạy, khi Flowie lo tab của nó (ai-ui/runs.ts).
+   automation?: string;
    // A bot or group chat tab: the chat or conversation open in it, and whether its column shows.
    // VI: Tab bot hoặc group chat: chat hay cuộc trò chuyện đang mở trong đó, và cột của nó có đang hiện không.
    shown?: string;

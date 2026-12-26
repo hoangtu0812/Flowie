@@ -32,19 +32,22 @@ function start({ bots, off = false, host = {} } = {}) {
    const opened = [];
    const told = [];
    const shown = [];
+   const chats = {};
    const automations = new Automations(
       join(dir, 'automations.json'),
       {
          openChat: (chatId, place, agent, folder, change, own) => opened.push({ chatId, place, agent, folder, change, own }),
          notify: async (chatId, card, text) => void told.push(text),
          emit: (channel, value) => channel === 'ai:orch:open' && shown.push(value),
+         // Working until a test says otherwise. VI: Đang làm cho tới khi test nói khác.
+         chatOf: (chatId) => (chatId in chats ? chats[chatId] : { state: { status: 'working' }, records: [] }),
          repos: () => [{ id: 'r', displayName: 'web', path: join(dir, 'web') }],
          runsWith: async ({ model, effort }, agent, session) => ({ ...(session?.agent === agent && !model ? { model: session.model, effort: session.effort } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}) }),
          ...host,
       },
       { file: botsFile, off }
    );
-   return { automations, opened, told, shown, file: join(dir, 'automations.json'), botsFile };
+   return { automations, opened, told, shown, chats, file: join(dir, 'automations.json'), botsFile };
 }
 const kept = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
@@ -96,10 +99,10 @@ test('a run of a bot’s automation works in that bot’s folder with what the b
    assert.equal(opened.length, 1);
    const { chatId, ...rest } = opened[0];
    assert.deepEqual(rest, { place: `r::${join(dir, 'web')}`, agent: 'codex', folder: join(dir, 'web'), change: { permissionMode: 'plan', model: 'gpt-6-sol', effort: 'high' }, own: join(dir, 'bots', 'nunu') });
-   assert.deepEqual(shown, [{ worktreeId: rest.place, chatId, agent: 'codex', worker: 'Report' }]);
+   assert.deepEqual(shown, [{ worktreeId: rest.place, chatId, agent: 'codex', worker: 'Report', automation: 'a1' }]);
    assert.match(told[0], /^Write it\n\n\[Flowie: this work began with Nunu.*SOUL\.md.*MEMORY\.md.* project it works on is in web\./);
    const [run] = automations.list()[0].runs;
-   assert.deepEqual([run.chatId, run.worktreeId, run.agent, run.status], [chatId, rest.place, 'codex', 'started']);
+   assert.deepEqual([run.chatId, run.worktreeId, run.agent, run.status], [chatId, rest.place, 'codex', 'working']);
 
    rmSync(join(dir, 'bots', 'nunu'), { recursive: true });
    assert.match((await automations.run('a1')).error, /folder .* is gone/);
@@ -113,7 +116,7 @@ test('a one-time automation whose time passed runs once, and stays listed for a 
    await automations.tick(now);
    assert.equal(opened.length, 1, 'a daily one missed long ago waits for its next time');
    const [once, daily] = automations.list();
-   assert.deepEqual([once.enabled, once.nextRunAt, once.runs.map(({ status }) => status)], [false, undefined, ['started', 'missed']]);
+   assert.deepEqual([once.enabled, once.nextRunAt, once.runs.map(({ status }) => status)], [false, undefined, ['working', 'missed']]);
    assert.deepEqual([daily.runs[0].status, daily.nextRunAt > now], ['missed', true]);
    await automations.tick(now + HOUR);
    assert.equal(opened.length, 1);
@@ -156,8 +159,89 @@ test('from a chat: it takes the chat’s place, agent and access, and never gets
    assert.equal((await run('edit', { id, enabled: 'false' })).permissionMode, 'bypassPermissions');
    assert.deepEqual((({ permissionMode, prompt }) => [permissionMode, prompt])(await run('edit', { id, prompt: 'other', permission: 'default' })), ['default', 'other']);
    // Nobody can tell this caller apart. VI: Không xác định được người gọi này.
-   for (const command of ['create', 'edit']) await assert.rejects(automations.command(`automations.${command}`, { id, name: 'n', prompt: 'p', every: 'daily' }), /in a chat or terminal of Flowie/);
+   for (const command of ['create', 'edit', 'run', 'remove']) await assert.rejects(automations.command(`automations.${command}`, { id, name: 'n', prompt: 'p', every: 'daily' }), /in a chat or terminal of Flowie/);
+   assert.equal((await automations.command('automations.list', {})).length, 3);
    assert.equal(automations.list().length, 3);
+});
+
+test('a chat neither runs an automation wider than itself, nor gets a wider one through an agent without its mode', async () => {
+   const { automations, opened } = start();
+   const chat = (permissionMode, agent = 'claude') => ({ agent, permissionMode });
+   const run = (command, options, from) => automations.command(`automations.${command}`, options, from, 'c9');
+   const { id: full } = await automations.create({ name: 'full', prompt: 'p', every: 'daily', permission: 'bypassPermissions' });
+   await assert.rejects(run('run', { id: full }, chat('default')), /more access \(bypassPermissions\) than this chat \(default\)/);
+   assert.deepEqual([opened.length, automations.list()[0].runs], [0, []]);
+   await run('run', { id: full }, chat('bypassPermissions'));
+   assert.equal(opened.length, 1);
+
+   // An agent the person added has no Plan and would ask instead, which may do more than plan.
+   // VI: Agent người dùng tự thêm không có Plan và sẽ hỏi thay, tức làm được nhiều hơn lập kế hoạch.
+   const plain = { name: 'n', prompt: 'p', every: 'daily' };
+   const wider = /more access \(default\) than this chat \(plan\)/;
+   await assert.rejects(run('create', { ...plain, agent: 'acp-mine' }, chat('plan')), wider);
+   await assert.rejects(run('create', plain, chat('plan', 'acp-mine')), wider);
+   const { id } = await run('create', plain, chat('plan'));
+   await assert.rejects(run('edit', { id, agent: 'acp-mine' }, chat('plan')), wider);
+   assert.deepEqual(automations.list().map(({ agent, permissionMode }) => [agent, permissionMode]), [['claude', 'bypassPermissions'], ['claude', 'plan']]);
+   assert.equal((await automations.update(id, { agent: 'acp-mine' })).permissionMode, 'default', 'the person may');
+});
+
+test('a run says how it stands, by its chat, and keeps how it ended', async () => {
+   const { automations, chats, file } = start();
+   const { id } = await automations.create({ name: 'n', prompt: 'p', every: 'daily' });
+   const { chatId } = await automations.run(id);
+   const now = () => automations.list()[0].runs[0];
+   const chat = (status, ...records) => void (chats[chatId] = { state: { status }, records });
+   const turn = (error) => ({ kind: 'turn', isError: error !== undefined, error: error || undefined });
+   chat('idle');
+   automations.chatChanged(chatId);
+   assert.equal(now().status, 'working', 'not begun yet');
+   chat('waiting');
+   assert.equal(now().status, 'waiting');
+   // Kept only once it ended, and what the person does in the chat afterwards is not the run's.
+   // VI: Chỉ được giữ khi đã kết thúc, và những gì người dùng làm trong chat sau đó không phải của lần chạy.
+   assert.equal(kept(file)[0].runs[0].status, 'started');
+   for (const [end, wanted] of [[undefined, 'finished'], ['', 'stopped'], ['Interrupted by the user.', 'stopped'], ['No quota.', 'failed']]) {
+      const { chatId: next } = await automations.run(id);
+      chats[next] = { state: { status: 'idle' }, records: [{ kind: 'text', text: '[quiet]' }, turn(end)] };
+      automations.chatChanged(next, true);
+      chats[next] = { state: { status: 'working' }, records: [] };
+      assert.deepEqual([now().status, now().quiet], [wanted, wanted === 'finished' ? true : undefined]);
+   }
+   const { chatId: cut } = await automations.run(id);
+   chats[cut] = { state: { status: 'idle' }, records: [] };
+   automations.chatChanged(cut, true);
+   assert.equal(now().status, 'stopped', 'stopped before its turn could end');
+
+   await automations.run(id);
+   assert.equal(start().automations.list()[0].runs[0].status, 'stopped', 'cut off with the daemon');
+});
+
+test('one with a schedule nobody can read is turned off alone, and damaged files are kept and named', async () => {
+   const { automations, file } = start({ bots: { bots: [bot()], automations: [old()] } });
+   const good = kept(file)[0];
+   writeFileSync(file, JSON.stringify([{ ...good, id: 'x', schedule: undefined }, { ...good, id: 'y', schedule: { kind: 'daily', time: 'noon' } }, { ...good, id: 'z' }]));
+   assert.deepEqual(automations.damaged(), []);
+   const again = start();
+   await again.automations.tick(50 * HOUR);
+   await again.automations.watch();
+   assert.equal(again.opened.length, 1);
+   const [x, y, z] = again.automations.list();
+   assert.deepEqual([x.enabled, y.enabled, z.enabled], [false, false, true]);
+   assert.match(y.problem.en, /schedule cannot be read: "noon" is not a time/);
+   assert.ok(x.describe.vi && x.problem.vi);
+   await assert.rejects(again.automations.update('y', { enabled: true }), /schedule is not valid/);
+   assert.equal((await again.automations.update('y', { every: 'daily', enabled: true })).problem, undefined);
+
+   writeFileSync(file, 'one');
+   assert.deepEqual(start().automations.damaged(), [`${file}.damaged`]);
+   writeFileSync(file, 'two');
+   start();
+   assert.equal(readFileSync(`${file}.damaged`, 'utf8'), 'one', 'the first is not lost to the second');
+   rmSync(file);
+   rmSync(`${file}.damaged`);
+   assert.deepEqual(start({ bots: '{' }).automations.damaged(), [join(dir, 'bots.json')], 'and one of bots, which stays as it is');
+   assert.equal(readFileSync(join(dir, 'bots.json'), 'utf8'), '{');
 });
 
 test('another place, agent or model for one that came from a bot', async () => {

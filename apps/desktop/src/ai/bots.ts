@@ -7,7 +7,7 @@
 // VI: Look around chỉ đọc để điền Suggestions cho chủ, và Tidy memory hằng đêm. Mọi thứ chạy trong daemon phiên,
 // VI: nên vẫn chạy khi app đóng.
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { BotMemory, checkTidy, looksSecret, MEMORY_HEADER, readTidyAnswer } from './bot-memory';
@@ -486,7 +486,14 @@ export class Bots {
             dismissed: saved.dismissed ?? [],
             automations: saved.automations ?? [],
          };
-      } catch {
+      } catch (cause) {
+         // The person's own data: one that cannot be read is kept beside before a new one is ever written.
+         // VI: Dữ liệu của người dùng: file không đọc được thì giữ một bản bên cạnh trước khi ghi file mới.
+         const aside = `${file}.damaged`;
+         if (existsSync(file) && !(existsSync(aside) && readFileSync(aside).equals(readFileSync(file)))) {
+            console.error('[daemon] bots.json is damaged; a copy is kept beside it:', cause);
+            copyFileSync(file, existsSync(aside) ? `${aside}-${Date.now()}` : aside);
+         }
          this.store = { bots: [], items: [], suggestions: [], offers: [], dismissed: [], automations: [] };
       }
       // A run cut off by a restart is not running any more. VI: Lượt chạy bị cắt do khởi động lại thì không còn chạy.

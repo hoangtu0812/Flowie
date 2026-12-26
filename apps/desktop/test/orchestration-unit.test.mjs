@@ -256,6 +256,11 @@ test('an agent started with a new worktree follows the rules of a worker', async
    await create(agent, { chatId: 'full' });
    assert.deepEqual(opened.map(({ mode }) => mode), ['plan', 'default', 'bypassPermissions']);
    for (const caller of [{ chatId: 'planning' }, { ptyId: 'p1' }]) await assert.rejects(create({ ...agent, permission: 'acceptEdits' }, caller), /cannot have more access/);
+   // One that would not start is refused, and no worktree is left behind. VI: Agent sẽ không chạy được thì bị từ chối, và không để lại worktree nào.
+   const before = asked.length;
+   await assert.rejects(create({ ...agent, agent: 'acp-mine' }, { chatId: 'full' }), /acp-mine cannot be started.*No worktree was made/);
+   for (const half of [{ agent: 'claude' }, { prompt: 'p' }]) await assert.rejects(create(half, { chatId: 'full' }), /--agent and --prompt go together/);
+   assert.equal(asked.length, before);
 
    // As deep as workers may nest: a worker of a worker starts nothing. VI: Sâu bằng mức worker được lồng: worker của worker không mở được gì.
    await run.run('worker.start', { task: 'a' }, { chatId: 'full' });

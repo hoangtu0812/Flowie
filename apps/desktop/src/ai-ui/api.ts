@@ -223,6 +223,7 @@ export const api = {
    },
    automations: {
       list: () => call<AutomationView[]>('bots:call', 'automations.list'),
+      damaged: () => call<string[]>('bots:call', 'automations.damaged'),
       create: (options: Record<string, unknown>) => call<AutomationView>('bots:call', 'automations.create', options),
       update: (id: string, change: Record<string, unknown>) =>
          call<AutomationView>('bots:call', 'automations.update', id, change),
