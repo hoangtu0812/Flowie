@@ -43,7 +43,7 @@ export function OpenSheet() {
    const [agents, setAgents] = useState<PhoneOpenOptions['agents'] | 'old' | 'failed'>();
    const busy = useRef(false);
    const [making, setMaking] = useState(false);
-   const places = [{ id: DESK, name: t('Shared desk') }, ...(view?.worktrees ?? []).filter(({ id }) => id !== DESK).map((tree) => ({ id: tree.id, name: placeName(tree) }))];
+   const places = [{ id: DESK, name: t('Shared desk') }, ...(view?.worktrees ?? []).filter(({ id }) => id !== DESK && !id.startsWith('bot::')).map((tree) => ({ id: tree.id, name: placeName(tree) }))];
    useEffect(() => {
       if (!opening) return;
       // The place it was asked for, else the one on screen, else the desk on the computer's screen. VI: Nơi được yêu cầu, không thì nơi đang xem, không nữa thì bàn đang hiện trên máy tính.

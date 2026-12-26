@@ -120,17 +120,12 @@ const ALLOWED = new Set([
    'pty.resize',
 ]);
 
-// How a call is written to the audit log: what a person typed, and an image's data, only by its length, and the answers to an
-// agent's questions only by their number, so the log never holds private words or a secret an agent asked for. TYPED says which
-// argument that is, WORDS which fields of an object; other text, such as an id or a path, is cut to 200 letters. A method that
-// takes typed words must be added here.
-// VI: Cách lời gọi được ghi vào nhật ký audit: những gì người dùng gõ, và dữ liệu ảnh, chỉ ghi độ dài, còn câu trả lời cho câu hỏi
-// VI: của agent chỉ ghi số lượng, để nhật ký không bao giờ chứa lời riêng tư hay thông tin bí mật mà agent hỏi. TYPED cho biết đó là
-// VI: đối số nào, WORDS là những trường nào của object; chữ khác, như id hay đường dẫn, cắt còn 200 ký tự. Method nhận chữ người dùng
-// VI: gõ thì phải thêm vào đây.
-const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.commit': 1, 'rooms.post': 2, 'bots.answer': 2 };
-const WORDS = new Set(['prompt', 'name', 'message', 'answer']);
-const lengthOf = (value: unknown) => `${String(value ?? '').length} chars`;
+// How a call's argument is written to the audit log: text cut to 200 letters, and inside an object a prompt (an
+// automation's) only by its length and the answers to an agent's questions only by their number, so the log never holds what a
+// schedule will ask or a secret an agent asked for.
+// VI: Cách đối số của lời gọi được ghi vào nhật ký audit: chữ cắt còn 200 ký tự, và trong object thì prompt (của
+// VI: automation) chỉ ghi độ dài và câu trả lời cho câu hỏi của agent chỉ ghi số lượng, để nhật ký không bao giờ chứa nội dung lịch
+// VI: sẽ yêu cầu hay thông tin bí mật mà agent hỏi.
 export function audited(arg: unknown): unknown {
    if (typeof arg === 'string') return arg.slice(0, 200);
    if (Array.isArray(arg)) return arg.map(audited);
@@ -138,12 +133,10 @@ export function audited(arg: unknown): unknown {
    return Object.fromEntries(
       Object.entries(arg).map(([key, value]) => [
          key,
-         WORDS.has(key) ? lengthOf(value) : key === 'answers' ? `${Object.keys(value ?? {}).length} answers` : audited(value),
+         key === 'prompt' ? `${String(value ?? '').length} chars` : key === 'answers' ? `${Object.keys(value ?? {}).length} answers` : audited(value),
       ])
    );
 }
-export const logged = (method: string, args: unknown[]) =>
-   method === 'chat.attach' ? [args[0], lengthOf(args[3])] : args.map((arg, at) => (at === TYPED[method] ? lengthOf(arg) : audited(arg)));
 
 export type MobileHost = {
    call(method: string, args: unknown[]): Promise<unknown>;
@@ -577,7 +570,12 @@ export class MobileServer {
          for (const id of more) this.tellTails(id, 0);
          return reply({ type: 'result', value: null });
       }
-      this.audit(device, 'call', { method, args: logged(method, args) });
+      // What was typed into a terminal and an image's data are not kept, only their length.
+      // VI: Nội dung gõ vào terminal và dữ liệu ảnh không lưu, chỉ độ dài.
+      this.audit(device, 'call', {
+         method,
+         args: method === 'pty.write' || method === 'chat.attach' ? [args[0], `${String(args[method === 'pty.write' ? 1 : 3] ?? '').length} chars`] : method === 'mobile.sessions' ? [`${String(args[0] ?? '').length} chars`] : args.map(audited),
+      });
       try {
          const run = () => this.host.call(method, args);
          reply({ type: 'result', value: (await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, run) : run())) ?? null });

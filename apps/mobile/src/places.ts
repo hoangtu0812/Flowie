@@ -213,13 +213,12 @@ export function askTitle(tool: string, target: string) {
 
 // What a request asks, in one line of a list, and who asks: the chat's own name when the computer lists it.
 // VI: Một yêu cầu hỏi gì, trên một dòng của danh sách, và ai hỏi: tên của chat khi máy tính có liệt kê nó.
-export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'bots' | 'running'>): { title: string; text: string } {
+export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'bots'>): { title: string; text: string } {
    if (need.kind === 'bot') return { title: need.bot, text: need.ask };
    if (need.kind === 'terminal') return { title: need.worktree, text: need.detail ? `Terminal · ${need.detail}` : t('Terminal agent needs approval') };
    const tab = view?.worktrees.flatMap(({ tabs }) => tabs).find(({ chatId }) => chatId === need.chatId);
    const title =
       (tab && tabTitle(tab)) ||
-      view?.running?.find(({ chatId }) => chatId === need.chatId)?.title ||
       view?.bots.flatMap(({ sessions }) => sessions ?? []).find(({ chatId }) => chatId === need.chatId)?.title ||
       need.worktree;
    if (need.tool === 'AskUserQuestion') return { title, text: t('Has a question') };
@@ -351,8 +350,10 @@ export function ranFor(ms: number) {
 // What each chat of a computer last said, from the turns Activity keeps. VI: Câu cuối của từng chat trên một máy, từ các lượt Activity giữ.
 export const lastWords = (earlier: ResultItem[] = []) => new Map([...earlier].reverse().map((result) => [result.chatId, result]));
 
-// A place in words. A repository's own folder has its name. VI: Tên một nơi. Thư mục của chính repository thì trùng tên với nó.
+// A place in words. The home of an old bot has no repository, and a repository's own folder has its name. VI: Tên một nơi. Nhà của bot cũ không thuộc repository nào, còn thư mục
+// VI: của chính repository thì trùng tên với nó.
 export const placeName = (tree: OverviewWorktree) => (tree.id === DESK ? tree.name : [...new Set([tree.repo, tree.branch || tree.name])].filter(Boolean).join(' · '));
+const isBotHome = (id: string) => id.startsWith('bot::');
 
 // One tab of the computer as the phone shows it, on a card or in a row: `route` is what a tap shows, `state` and `at` how it
 // stands, `last` what a chat said last. `crew` are the chats that work for it, `of` is who gave a worker its work and `waitsFor`
@@ -487,7 +488,7 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
       return {
          id,
          name: !tree || id === DESK ? t('Shared desk') : tree.repo || tree.name,
-         note: !tree || id === DESK ? '' : tree.branch || tree.name,
+         note: !tree || id === DESK ? '' : isBotHome(id) ? t('an old bot’s folder') : tree.branch || tree.name,
          shown: id === shown,
          front: tree?.front,
          cards,
@@ -558,9 +559,6 @@ export const runningOf = (hostId: string, view?: HomeView): Row[] =>
       return { key: 'chat:' + chatId, kind: 'chat', route: { name: 'session', hostId, worktreeId, tabId: chatId }, title: title || AGENT_NAMES[agent] || t('Chat'), place: where, state: status, chatId, agent, last, crew: [], of: from?.coordinator, waitsFor: from?.waitsFor };
    });
 
-// Those of them with no request on the screen already, which stands under their name. VI: Các chat trong số đó chưa có yêu cầu nào trên màn hình, vì yêu cầu đã mang tên của chúng.
-export const unasked = (running: Row[], needs: NeedItem[] = []) => running.filter((row) => !needs.some((need) => need.kind === 'approval' && need.chatId === row.chatId));
-
 // A worktree goes by its branch, but the main checkout of a repository by the repository: "main" is in every one of them.
 // VI: Worktree mang tên nhánh của nó, riêng thư mục chính của một repository thì mang tên repository: repository nào cũng có "main".
 export function projectWords({ name, repo, branch }: OverviewWorktree): [title: string, about: string] {
@@ -570,7 +568,7 @@ export function projectWords({ name, repo, branch }: OverviewWorktree): [title: 
 
 // The worktrees with nothing open, the ones used last first. VI: Các worktree không có gì đang mở, dùng gần đây nhất đứng trước.
 export const projectsOf = (view: HomeView) =>
-   view.worktrees.filter(({ id, tabs }) => id !== DESK && !tabs.some((tab) => (tab.kind === 'terminal' ? tab.ptyId : tab.kind !== 'chat' || tab.chatId))).sort((one, other) => (other.at ?? 0) - (one.at ?? 0));
+   view.worktrees.filter(({ id, tabs }) => id !== DESK && !isBotHome(id) && !tabs.some((tab) => (tab.kind === 'terminal' ? tab.ptyId : tab.kind !== 'chat' || tab.chatId))).sort((one, other) => (other.at ?? 0) - (one.at ?? 0));
 
 // The chats of bots, which an older computer lists apart from its tabs: here they are sessions like any other. A computer that lists its
 // sessions has them there. VI: Các chat của bot, thứ mà máy đời cũ liệt kê riêng ngoài các tab: ở đây chúng là phiên như mọi phiên khác. Máy đã
@@ -676,7 +674,7 @@ export function matches(query: string, ...texts: (string | undefined)[]) {
 // VI: Nơi tìm file: bàn đang hiện trên màn hình máy tính, không thì bàn đầu tiên có worktree, không nữa thì dự án dùng gần nhất. Bàn chung không
 // VI: có file. shortcut: mỗi lần một nơi; hỏi mọi worktree đang mở khi người dùng cần tìm ở các nơi khác.
 export function filePlace(view?: HomeView, desks: Desk[] = []): { id: string; name: string } | undefined {
-   const id = desks.find(({ id }) => id !== DESK)?.id;
+   const id = desks.find(({ id }) => id !== DESK && !isBotHome(id))?.id;
    const tree = view && (view.worktrees.find((one) => one.id === id) ?? projectsOf(view)[0]);
    return tree && { id: tree.id, name: placeName(tree) };
 }

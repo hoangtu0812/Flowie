@@ -15,7 +15,6 @@ import {
    ScrollView,
    StyleSheet,
    Switch,
-   TextInput as NativeInput,
    useWindowDimensions,
    View,
    type StyleProp,
@@ -852,13 +851,6 @@ export function Sheet({
    const { height } = useWindowDimensions();
    const [content, setContent] = useState(0);
    const long = !whole && !footer && content > LONG * height;
-   const list = useRef<ComponentRef<typeof ScrollView>>(null);
-   // The keyboard takes room from the list, and Android leaves the field that is typed in under the edge: it is brought into view.
-   // VI: Bàn phím lấy bớt chỗ của danh sách, và Android để ô đang gõ nằm dưới mép: đưa ô đó vào chỗ thấy được.
-   const showField = (room: number) => {
-      const inner = list.current?.getInnerViewRef();
-      if (inner) NativeInput.State.currentlyFocusedInput()?.measureLayout(inner, (_, y, __, tall) => list.current?.scrollTo({ y: Math.max(0, y + tall + 12 - room) }), () => {});
-   };
    return (
       <Overlay open={open} close={close} long={long}>
          {({ grip, hidden, turn, tall }) => (
@@ -881,7 +873,7 @@ export function Sheet({
                      <View style={{ minWidth: 8, flexGrow: 1, flexBasis: 0, alignItems: 'flex-end' }}>{right}</View>
                   </View>
                </View>
-               <ScrollView ref={list} onLayout={({ nativeEvent }) => showField(nativeEvent.layout.height)} keyboardShouldPersistTaps="handled" style={{ flexGrow: long ? 1 : 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: hidden }}>
+               <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: long ? 1 : 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: hidden }}>
                   <View onLayout={({ nativeEvent }) => setContent(nativeEvent.layout.height)}>{children}</View>
                </ScrollView>
                {footer}

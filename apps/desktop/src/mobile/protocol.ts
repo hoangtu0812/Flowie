@@ -219,22 +219,18 @@ export type BotItemSummary = {
    at: number;
 };
 // A scheduled prompt; `describe` is its schedule in words ("Every day at 08:00"), `place` the project or folder it runs
-// in, by name, and '' for the home folder. `lastRun` is how its newest run stands, `started` one from before that was kept. An
-// older desktop leaves out `describeVi`, `agent`, `place` and `lastRun`.
+// in, by name, and '' for the home folder. An older desktop leaves out `agent` and `place`.
 // VI: Prompt chạy theo lịch; `describe` là lịch viết bằng lời ("Every day at 08:00"), `place` là tên dự án hay thư mục nó
-// VI: chạy, '' là thư mục nhà. `lastRun` là tình trạng lần chạy mới nhất, `started` là lần từ trước khi điều đó được giữ. Desktop
-// VI: cũ hơn không gửi `describeVi`, `agent`, `place` và `lastRun`.
+// VI: chạy, '' là thư mục nhà. Desktop cũ hơn không gửi `agent` và `place`.
 export type AutomationSummary = {
    id: string;
    name: string;
    describe: string;
-   describeVi?: string;
    enabled: boolean;
    nextRunAt?: number;
    lastRunAt?: number;
    agent?: string;
    place?: string;
-   lastRun?: { at: number; status: 'started' | 'working' | 'waiting' | 'finished' | 'stopped' | 'failed' | 'missed' };
 };
 // What `mobile.usage(asked)` returns: each enabled agent's plan usage as Desktop's Usage pane reads it;
 // `asked` reads again sooner, as the pane's refresh does. `checkedAt` 0 means never read; `problem` says why the

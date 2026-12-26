@@ -3,7 +3,7 @@
 // các màn tên gì và một màn đứng ở đâu.
 import assert from 'node:assert/strict';
 import { setLanguage } from '../src/words.ts';
-import { automationsOf, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, cardLines, runningOf, unasked, worksOf, projectWords, noteWords } from '../src/places.ts';
+import { automationsOf, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, cardLines, runningOf, worksOf, projectWords, noteWords } from '../src/places.ts';
 
 // The desks: the one on the computer's screen, the shared desk, then the others with something open, and never a worktree with nothing
 // open. Workers stand under the chat that gave them work, wherever they are, and a tab outside the tiles is kept apart.
@@ -26,14 +26,14 @@ const view = {
          tabs: [chat('1', 'lead', { label: 'Lead' }), { id: '2', kind: 'terminal', ptyId: 'p1', label: '', status: 'running', agentState: 'blocked' }, { id: '3', kind: 'terminal', label: 'gone', status: 'ended' }, chat('4', 'w1', { status: 'working' }), { id: '5', kind: 'git', label: 'Git', status: 'idle' }, { id: '6', kind: 'file', path: 'src/a.ts', label: 'a.ts', status: 'idle' }, chat('7', 'w3'), { id: '11', kind: 'browser', path: 'http://localhost:3000', label: 'Shop', status: 'idle' }],
       },
       { id: 'desk', name: 'Shared desk', repo: 'Shared desk', tabs: [] },
-      { id: 'r::nunu', name: 'nunu', repo: 'Flowie', tabs: [{ id: '12', kind: 'terminal', ptyId: 'p2', label: '', status: 'running' }] },
+      { id: 'bot::nunu', name: 'Nunu', repo: '', tabs: [{ id: '12', kind: 'terminal', ptyId: 'p2', label: '', status: 'running' }] },
    ],
 };
 const desks = desksOf('h', view, new Map([['lead', { failed: true, at: 5, text: '**Said**  it' }]]));
 assert.deepEqual(desks.map(({ name, note, shown, cards, more }) => [name, note, shown, cards.map(({ title }) => title), more.map(({ title }) => title)]), [
    ['Flowie', 'main', true, ['Lead', 'Terminal', 'Git', 'a.ts'], ['Shop']],
    ['Flowie', 'fix', false, ['Claude Code'], []],
-   ['Flowie', 'nunu', false, ['Terminal'], []],
+   ['Nunu', 'an old bot’s folder', false, ['Terminal'], []],
 ]);
 const [lead, terminal] = desks[0].cards;
 assert.deepEqual(lead.crew.map(({ chatId, tree }) => [chatId, tree]), [['w2', 'r::b'], ['w1', 'r::a'], ['w3', 'r::a']]);
@@ -48,21 +48,17 @@ assert.deepEqual(automationsOf({ automations: [{ id: 'a', place: '' }], bots: [{
 assert.deepEqual(automationsOf({ bots: [{ name: 'Nunu', agent: 'codex', automations: [{ id: 'b' }] }, { name: 'Ben' }] }), [{ id: 'b', agent: 'codex', place: 'Nunu' }]);
 // With nothing open there is one empty desk to begin from, and an older computer shows each open tab. VI: Khi không mở gì vẫn có một bàn trống để bắt đầu, còn máy đời cũ thì hiện mọi tab đang mở.
 assert.deepEqual(desksOf('h', { needs: [], bots: [], worktrees: [view.worktrees[0]] }).map(({ id, cards, shown }) => [id, cards.length, shown]), [['desk', 0, false]]);
-assert.deepEqual(desksOf('h', { ...view, desks: { shown: 'desk' } }).map(({ id }) => id), ['r::b', 'r::a', 'r::nunu']);
+assert.deepEqual(desksOf('h', { ...view, desks: { shown: 'desk' } }).map(({ id }) => id), ['r::b', 'r::a', 'bot::nunu']);
 assert.equal(desksOf('h', { ...view, desks: undefined, workers: undefined, worktrees: [{ ...view.worktrees[3], tiles: undefined }] })[0].cards.length, 7);
 
 // Among the tabs in no tile, those that wait or work come first, then those that just ended a turn. VI: Trong các tab không nằm trong ô, thứ đang chờ hoặc đang làm việc đứng trước, rồi tới thứ vừa xong một lượt.
 const fold = desksOf('h', { needs: [], bots: [], workers: { k: { coordinator: 'Boss', chatId: 'c5' } }, worktrees: [{ id: 'r::a', name: 'a', repo: 'F', tiles: ['1'], tabs: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map((id, at) => chat(String(at + 1), id, id === 'c4' ? { status: 'working' } : {})) }, { id: 'r::b', name: 'b', repo: 'F', tabs: [chat('9', 'k', { status: 'waiting' })] }] }, new Map([['c3', { at: 1 }], ['c6', { at: 2 }]]))[0].more;
 assert.deepEqual([fold.map(({ chatId }) => chatId), worksOf(fold)], [['c5', 'c4', 'c6', 'c3', 'c2'], 1]);
 // A chat at work without a tab, under its own name. VI: Chat đang làm việc mà không có tab, mang tên của chính nó.
-const loose = { ...view, running: [{ chatId: 'n', worktreeId: 'desk', place: '~', title: '', agent: 'codex', status: 'working' }, { chatId: 'w9', worktreeId: 'r::nunu', place: 'Nunu', title: 'Checker', agent: 'claude', status: 'waiting' }] };
+const loose = { ...view, running: [{ chatId: 'n', worktreeId: 'desk', place: '~', title: '', agent: 'codex', status: 'working' }, { chatId: 'w9', worktreeId: 'bot::nunu', place: 'Nunu', title: 'Checker', agent: 'claude', status: 'waiting' }] };
 assert.deepEqual(runningOf('h', loose).map(({ title, place, state, route }) => [title, place, state, route.tabId]), [['Codex', 'Shared desk', 'working', 'n'], ['Checker', 'Nunu', 'waiting', 'w9']]);
-assert.equal(routeName({ name: 'session', hostId: 'h', worktreeId: 'r::nunu', tabId: 'w9' }, loose).title, 'Checker');
+assert.equal(routeName({ name: 'session', hostId: 'h', worktreeId: 'bot::nunu', tabId: 'w9' }, loose).title, 'Checker');
 assert.deepEqual(runningOf('h', view), []);
-// Its request goes by that name too, and then the list below leaves it out. VI: Yêu cầu của nó cũng mang tên đó, và khi đó danh sách bên dưới bỏ nó ra.
-const asks = { kind: 'approval', chatId: 'w9', worktree: 'checkout', tool: 'Bash', detail: 'ls' };
-assert.equal(needLine(asks, loose).title, 'Checker');
-assert.deepEqual(unasked(runningOf('h', loose), [asks]).map(({ chatId }) => chatId), ['n']);
 // "main" is in every repository, so those go by the repository. VI: Repository nào cũng có "main", nên các dòng đó mang tên repository.
 assert.deepEqual([{ name: 'shop', repo: 'Shop', branch: 'main' }, { name: 'Shop', repo: 'Shop', branch: 'dev' }, { name: 'Shop', repo: 'Shop' }, { name: 'wt', repo: 'Shop', branch: 'fix' }, { name: 'wt', repo: 'Shop' }].map(projectWords), [['Shop', 'main'], ['Shop', 'dev'], ['Shop', ''], ['fix', 'Shop'], ['wt', 'Shop']]);
 // The computer's own notes in the app's language, and nobody else's. VI: Ghi chú của chính máy tính theo ngôn ngữ của app, còn chữ của người khác thì giữ nguyên.
@@ -270,7 +266,7 @@ assert.ok(!matches('fix gone', 'Fix it'));
 
 // Files are looked for on the desk in front, else in the project used last. VI: File được tìm ở bàn đang ở trước, không thì ở dự án dùng gần nhất.
 assert.deepEqual(filePlace(view, desks), { id: 'r::a', name: 'Flowie · main' });
-assert.equal(filePlace(view, []).id, 'r::newer');
+assert.equal(filePlace(view, [desks[2]]).id, 'r::newer');
 assert.equal(filePlace(undefined, []), undefined);
 
 // A path from a terminal goes to the computer relative to its worktree. VI: Đường dẫn từ terminal gửi tới máy tính theo dạng tương đối với worktree.

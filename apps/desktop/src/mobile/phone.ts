@@ -12,11 +12,10 @@ import type { Automations, AutomationStart } from '../ai/automations';
 import type { Bots } from '../ai/bots';
 import type { RoomView } from '../ai/bot-types';
 import { plain } from '../ai-ui/chat/mentions';
-import { placeName, type AutomationView } from '../ai/schedule';
 import { commitDetails, commitDiff, history } from '../ai/history';
 import { openDiff } from '../ai/patch';
 import { commit, listFiles, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
-import type { AutomationSummary, OverviewTab, OverviewWorktree, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneOpenOptions } from './protocol';
+import type { OverviewTab, OverviewWorktree, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneOpenOptions } from './protocol';
 
 // Bound the disk walk for both repositories and ordinary folders so a large tree cannot stall the daemon.
 // VI: Giới hạn lượt duyệt đĩa cho cả repository và thư mục thường để cây thư mục lớn không làm daemon đứng.
@@ -385,13 +384,6 @@ export function phoneCloseTab(host: Pick<TabHost, 'attached' | 'tell'>, tabs: Ov
    host.tell('ai:orch:close', { tabId: tab.id, chatId: tab.chatId });
    return tab.id;
 }
-
-// Automations without their prompts or what their runs said. VI: Các automation, không kèm prompt hay lời của các lần chạy.
-export const phoneAutomations = (automations: AutomationView[]): AutomationSummary[] =>
-   automations.map((automation) => {
-      const { id, name, describe, enabled, nextRunAt, lastRunAt, agent, runs } = automation;
-      return { id, name, describe: describe.en, describeVi: describe.vi, enabled, nextRunAt, lastRunAt, agent, place: placeName(automation), ...(runs[0] && { lastRun: { at: runs[0].at, status: runs[0].status } }) };
-   });
 
 const EVERY = new Set(['daily', 'weekdays', 'hourly']);
 

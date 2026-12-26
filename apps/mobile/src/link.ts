@@ -28,8 +28,6 @@ export type Pairing = {
    public: string;
    pairedAt: number;
    lastSeen?: number;
-   // How many requests waited there when it was last heard. VI: Có bao nhiêu yêu cầu đang chờ ở đó khi nghe tin lần cuối.
-   waiting?: number;
 };
 
 // A new pairing from a scanned or pasted code, with fresh keys for this phone.

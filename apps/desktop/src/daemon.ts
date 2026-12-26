@@ -54,7 +54,7 @@ import type {
 } from './mobile/protocol';
 import { chatMood, type BotMood } from './ai-ui/bot-mood';
 import { runningStep } from './ai-ui/chat/activity';
-import { mobileBots } from './mobile/bot-summary';
+import { mobileBots, phoneAutomations } from './mobile/bot-summary';
 import { PhoneImages, withoutPaths } from './mobile/images';
 import { machineName, WorktreePulls } from './mobile/machine';
 import { continueOf, GoneFolders, lastLines, phoneSaid, phoneSessions, type Places } from './mobile/desk';
@@ -62,7 +62,7 @@ import { SessionReader } from './ai/session-reader';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { needApp, phoneAutomations, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneNewChat, phoneOpenTab, phoneRead, phoneRooms, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
+import { needApp, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneNewChat, phoneOpenTab, phoneRead, phoneRooms, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
 import { Bots, readsGuide, unwrapped } from './ai/bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
@@ -680,6 +680,8 @@ function serve(home: string, appKey: string, pipe: string) {
          return lastReply(records.slice(previous + 1));
       },
       hears: (ptyId) => agents.hears(ptyId),
+      // For the window only: a phone has no Workers tile. VI: Chỉ dành cho cửa sổ: điện thoại không có ô Workers.
+      saved: () => everyone({ type: 'event', channel: 'ai:workers:changed', values: [], order: { epoch, seq: ++made } }),
       typeInto: (ptyId, text) => ptys.write(ptyId, text),
       changed: () => stayOrLeave(),
       ask,

@@ -7,7 +7,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { until } from './wait.mjs';
+import { pressTile, until } from './wait.mjs';
 import { openWorkspaceApp } from './workspace-app.mjs';
 
 const CLAUDE = fileURLToPath(new URL('fixtures/fake-claude.mjs', import.meta.url));
@@ -56,8 +56,7 @@ test('a terminal kept in the corner goes on over another desk, takes no keys by 
    await tile('terminal').locator('.xterm-screen').click();
    await pane.keyboard.type(`node "${join(work.folder, 'counts.mjs').replaceAll('\\', '/')}"`);
    await pane.keyboard.press('Enter');
-   await tile('terminal').hover();
-   await tile('terminal').getByRole('button', { name: /^Keep in the corner/ }).click();
+   await pressTile(tile('terminal'), /^Keep in the corner/);
    // Its own tile is in sight, so there is one picture of it, not two. VI: Ô của nó đang hiện, nên chỉ có một hình của nó chứ không phải hai.
    assert.equal(await corner().count(), 0);
    await tile('terminal').getByRole('button', { name: /^Remove from the corner/ }).waitFor();

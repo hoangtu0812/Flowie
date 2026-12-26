@@ -291,13 +291,11 @@ export function watchNews(
 
 const saveHosts = () => SecureStore.setItemAsync(HOSTS_KEY, JSON.stringify(state.hosts));
 
-// Kept when a computer comes, when it goes, when the app leaves the screen, and when another number of requests waits there, for the
-// person who opens the app while it is away. Only the number is kept, never what they ask.
-// VI: Được lưu khi máy tính kết nối, khi nó mất kết nối, khi app rời màn hình, và khi số yêu cầu đang chờ ở đó thay đổi, cho người mở
-// VI: app lúc máy đang vắng. Chỉ lưu con số, không bao giờ lưu nội dung yêu cầu.
+// Kept when a computer comes, when it goes, and when the app leaves the screen, for the person who opens the app while it is away.
+// VI: Được lưu khi máy tính kết nối, khi nó mất kết nối, và khi app rời màn hình, cho người mở app lúc máy đang vắng.
 const seen = (ids: string[]) => {
    if (!ids.length) return;
-   set((now) => ({ hosts: now.hosts.map((one) => (ids.includes(one.id) ? { ...one, lastSeen: Date.now(), waiting: now.homes[one.id]?.needs.length ?? one.waiting } : one)) }));
+   set((now) => ({ hosts: now.hosts.map((one) => (ids.includes(one.id) ? { ...one, lastSeen: Date.now() } : one)) }));
    void saveHosts();
 };
 AppState.addEventListener('change', (now) => now === 'background' && seen(state.hosts.filter(({ id }) => state.status[id] === 'online').map(({ id }) => id)));
@@ -562,8 +560,9 @@ export function useNeeds() {
 export function useAway() {
    const hosts = useStore((now) => now.hosts);
    const status = useStore((now) => now.status);
+   const homes = useStore((now) => now.homes);
    return hosts.flatMap((host) => {
-      const count = host.waiting;
+      const count = homes[host.id]?.needs.length;
       return count && status[host.id] !== 'online' && status[host.id] !== 'refused' ? [{ id: host.id, name: hostName(host), count }] : [];
    });
 }
@@ -625,7 +624,6 @@ async function loadHome(hostId: string): Promise<void> {
       // The shared desk is named in the phone's language. VI: Bàn chung mang tên theo ngôn ngữ của điện thoại.
       for (const tree of view.worktrees) if (tree.id === DESK) tree.name = tree.repo = t('Shared desk');
       set((now) => ({ homes: { ...now.homes, [hostId]: view } }));
-      if (view.needs.length !== (state.hosts.find(({ id }) => id === hostId)?.waiting ?? 0)) seen([hostId]);
       onNews(hostId, before, view);
    } catch {
       // The link says it is offline by itself. VI: Kết nối tự báo mất mạng.
