@@ -45,13 +45,15 @@ let early: { id: string; data: string; sent?: number }[] = [];
 const show = (screen: Terminal, id: string, data: string) => screen.write(data, () => api.pty.read(id, data.length));
 const EXITED = '\r\n\x1b[2m[exited]\x1b[0m\r\n';
 
-// Gives a new screen what was kept for it past `sent`, the end of its replay. A daemon from before sends no count: nothing is given.
-// VI: Đưa cho màn hình mới phần đã giữ cho nó sau `sent`, chỗ replay kết thúc. Daemon bản cũ không gửi số đếm: không đưa gì.
-function giveEarly(screen: Terminal, id: string, sent = 0) {
+// Gives a new screen what was kept for it: all of a new shell's, whose replay holds none of it; of one that ran already, what came past
+// `sent`, the end of its replay. A daemon from before sends no count, so of those nothing is given.
+// VI: Đưa cho màn hình mới phần đã giữ cho nó: với shell mới là tất cả, vì replay không có gì trong đó; với terminal đã chạy từ trước thì
+// VI: chỉ phần sau `sent`, chỗ replay kết thúc. Daemon bản cũ không gửi số đếm nên trường hợp sau không đưa gì.
+function giveEarly(screen: Terminal, id: string, reattached: boolean, sent = 0) {
    const mine = early.filter((one) => one.id === id);
    early = early.filter((one) => one.id !== id);
    for (const one of mine) {
-      if ((one.sent ?? 0) > sent) show(screen, id, one.data);
+      if (!reattached || (one.sent ?? 0) > sent) show(screen, id, one.data);
       else api.pty.read(id, one.data.length);
    }
    if (ended.has(id)) screen.write(EXITED);
@@ -268,13 +270,15 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             folder: pendingStartupByTabId[tab.id]?.folder,
             agent: tab.launchAgent,
          })
-         .then(({ id, replay, sent, restored }) => {
+         .then(({ id, replay, sent, reattached, restored }) => {
+            // Closed before its shell had a name to be stopped by. VI: Đã bị đóng trước khi shell có tên để mà dừng.
+            if (!Object.values(useApp.getState().tabsByWorktree).flat().some((one) => one.id === tab.id)) return void api.pty.kill(id);
             ptyId = id;
             setEnded(!!restored && useApp.getState().lostAt === link);
             screens.set(id, screen);
             tabOf.set(id, tab.id);
             screen.write(replay ?? '', commands.goLive);
-            giveEarly(screen, id, sent);
+            giveEarly(screen, id, reattached, sent);
             setPtyId(tab.id, id);
             api.pty.resize(id, screen.cols, screen.rows);
          }, showProblem)

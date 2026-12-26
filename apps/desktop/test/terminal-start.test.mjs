@@ -9,17 +9,17 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, openMenu, tabRows, until } from './wait.mjs';
 
 let work, pane;
 const screen = async () => (await pane.locator('[data-tile][data-front]:visible .xterm-rows').innerText()).replaceAll('\n', ' ');
 const ticks = async () => [...(await screen()).matchAll(/tick (\d+)(?= )/g)].map(([, n]) => Number(n));
 
-// Holds the daemon's answer to the next `pty.spawn` until output with `words` (a pattern) came after it, and half a second more for
-// the window to get that output. `during`: the terminal prints while it is asked for, so the call leaves only after `words` came once.
-// VI: Giữ câu trả lời của daemon cho `pty.spawn` kế tiếp tới khi có output khớp `words` (một mẫu) đến sau nó, và thêm nửa giây để cửa sổ
+// Holds the daemon's answer to the next `pty.spawn` until output with `words` (a pattern) came after it, and `wait` ms more for the
+// window to get that output. `during`: the terminal prints while it is asked for, so the call leaves only after `words` came once.
+// VI: Giữ câu trả lời của daemon cho `pty.spawn` kế tiếp tới khi có output khớp `words` (một mẫu) đến sau nó, và thêm `wait` ms để cửa sổ
 // VI: nhận output đó. `during`: terminal in ra đúng lúc đang được hỏi, nên lời gọi chỉ đi sau khi `words` đã tới một lần.
-const answerLate = (words, during = false) => work.app.evaluate((_electron, { words, during }) => {
+const answerLate = (words, { during = false, wait = 500 } = {}) => work.app.evaluate((_electron, { words, during, wait }) => {
    const { Socket } = process.getBuiltinModule('node:net');
    const { write } = Socket.prototype;
    const printed = (line) => line.includes('"ai:pty:data"') && new RegExp(words).test(line);
@@ -52,7 +52,7 @@ const answerLate = (words, during = false) => work.app.evaluate((_electron, { wo
                   this.emit = emit;
                   emit.call(this, 'data', `${answer}\n${rest}`);
                   globalThis.answered = true;
-               }, 500);
+               }, wait);
             }
          }
          return true;
@@ -60,7 +60,7 @@ const answerLate = (words, during = false) => work.app.evaluate((_electron, { wo
       if (asked) write.apply(this, sent);
       return true;
    };
-}, { words, during });
+}, { words, during, wait });
 const answered = () => until('the answer came after the output', () => work.app.evaluate(() => globalThis.answered), 60_000);
 
 before(async () => {
@@ -95,7 +95,7 @@ test('a window that loads again misses nothing of a terminal that goes on printi
    await pane.keyboard.type(process.platform === 'win32' ? 'for($i=0;;$i++){ "tick $i "; Start-Sleep -Milliseconds 300 }' : 'i=0; while true; do echo "tick $i "; i=$((i+1)); sleep 0.3; done');
    await pane.keyboard.press('Enter');
    await until('it runs', async () => (await ticks()).length > 2);
-   await answerLate('tick ', true);
+   await answerLate('tick ', { during: true });
    await pane.reload();
    await answered();
    const from = (await until('the terminal is back', async () => ((await ticks()).length > 2 ? ticks() : undefined))).at(-1);
@@ -103,4 +103,20 @@ test('a window that loads again misses nothing of a terminal that goes on printi
    await pane.locator('[data-tile][data-front]:visible .xterm-screen').click({ position: { x: 20, y: 40 } });
    await pane.keyboard.press('Control+C');
    assert.deepEqual(seen, seen.map((_, at) => seen[0] + at));
+});
+
+test('a terminal closed before its shell has answered leaves no shell behind', async () => {
+   const running = async () => (await callDaemon(work.profile, work.app, 'sessions.processes')).roots.map(({ ptyId }) => ptyId);
+   const before = await running();
+   await answerLate('checkout.{0,20}[>%$#]', { wait: 5000 });
+   await openMenu(pane, 'New terminal');
+   await pane.keyboard.press('Enter');
+   await until('its shell', async () => (await running()).length === before.length + 1);
+   const row = tabRows(pane, 'terminal').nth(1);
+   await row.hover();
+   await row.getByRole('button', { name: /^Close/ }).click();
+   await until('the tab closed', async () => (await tabRows(pane, 'terminal').count()) === 1);
+   assert.equal(await work.app.evaluate(() => globalThis.answered), false, 'closed before the answer');
+   await answered();
+   await until('its shell stopped', async () => (await running()).join() === before.join());
 });
