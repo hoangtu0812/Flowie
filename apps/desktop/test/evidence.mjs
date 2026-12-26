@@ -60,6 +60,8 @@ if (_electron) {
       for (const stream of [mine.proc.stdout, mine.proc.stderr]) {
          stream?.on('data', (chunk) => mine.main.push(...String(chunk).split('\n')));
       }
+      // How it ended, for an app that is gone when its test fails. VI: App kết thúc ra sao, khi test hỏng mà app không còn nữa.
+      mine.proc.once('exit', (code, signal) => mine.main.push(`[evidence] ended ${Date.now() - mine.since} ms after its start: code ${code}, signal ${signal}`));
       launched.push(mine);
       return app;
    };

@@ -47,8 +47,8 @@ test('the old chats that hold something are listed, those of a group once, and n
    const { chats, bots } = oldBots(home);
    assert.equal(bots, 2);
    assert.deepEqual(
-      chats.map(({ chatId, agent, name, title, group }) => [chatId, agent, name, title, group]).sort(),
-      [['ann-home', 'codex', 'Ann', '', false], ['ann-side', 'codex', 'Ann', 'Release', false], ['talk-1', 'codex', 'Team', 'Menu', true]]
+      chats.map(({ chatId, agent, name, group }) => [chatId, agent, name, group]).sort(),
+      [['ann-home', 'codex', 'Ann', false], ['ann-side', 'codex', 'Ann · Release', false], ['talk-1', 'codex', 'Team · Menu', true]]
    );
    oldTalk(home, 'talk-1');
    withoutBots(home, { tabsByWorktree: { w: [{ id: 't', worktreeId: 'w', contentType: 'bot', path: 'ann' }] } });
@@ -74,6 +74,12 @@ test('a group chat reads as one chat: who said what, files and failures too, for
    assert.equal(records[0].attachments[0].name, 'a.png');
    assert.match(note, /group chat Team/);
    assert.equal(oldTalk(home, 'talk-2'), undefined, 'nothing was said there');
+   // One an older daemon saved empty is read again; one with words of its own is not. VI: Chat mà daemon cũ đã lưu trống thì được đọc lại; chat đã có nội dung riêng thì không.
+   const journal = (data) => writeFileSync(join(home, 'ai-chats', 'talk-1.json'), JSON.stringify(data));
+   journal({ chatId: 'talk-1', records: [] });
+   assert.equal(oldTalk(home, 'talk-1').records.length, 3);
+   journal({ chatId: 'talk-1', records: [{ kind: 'user', id: 'u', text: 'mine', at: 1 }] });
+   assert.equal(oldTalk(home, 'talk-1'), undefined);
 });
 
 test('saved tabs: a bot and a group chat become the chat they showed, in place; what holds nothing closes; terminals move to the shared desk', () => {
@@ -91,9 +97,12 @@ test('saved tabs: a bot and a group chat become the chat they showed, in place; 
    assert.deepEqual(Object.keys(tabsByWorktree).sort(), ['desk', 'w']);
    assert.deepEqual(
       tabsByWorktree.w.map(({ id, contentType, chatId, launchAgent, label }) => [id, contentType, chatId, launchAgent, label]),
-      [['t1', 'terminal', undefined, undefined, 't1'], ['t2', 'agent-session', 'ann-side', 'codex', 'Ann'], ['t3', 'agent-session', 'talk-1', 'codex', 'Team'], ['t8', 'file', undefined, undefined, 'a.md'], ['t9', 'agent-session', 'ann-home', 'codex', 'Ann']]
+      [['t1', 'terminal', undefined, undefined, 't1'], ['t2', 'agent-session', 'ann-side', 'codex', 'Ann · Release'], ['t3', 'agent-session', 'talk-1', 'codex', 'Team · Menu'], ['t8', 'file', undefined, undefined, 'a.md'], ['t9', 'agent-session', 'ann-home', 'codex', 'Ann']]
    );
    assert.deepEqual(tabsByWorktree.desk.map(({ id, worktreeId }) => [id, worktreeId]), [['d1', 'desk'], ['b1', 'desk']]);
+   // Back from an older version, where the bot was opened beside its chat: one tab for one chat. VI: Quay lại từ bản cũ, nơi bot được mở cạnh chat của nó: một chat một tab.
+   const twice = withoutBots(home, { tabsByWorktree: { w: [tab('t1', 'bot', 'ann')], x: [tab('t2', 'agent-session', undefined, { chatId: 'ann-home' })] } });
+   assert.deepEqual([twice.tabsByWorktree.w, twice.tabsByWorktree.x.length], [[], 1]);
    // Nothing of bots in it: the same object, untouched. VI: Không có gì của bot: trả lại đúng đối tượng đó.
    const plain = { tabsByWorktree: { w: [tab('t1', 'terminal')] } };
    assert.equal(withoutBots(home, plain), plain);

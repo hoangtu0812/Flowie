@@ -7,7 +7,7 @@
 // VI: trong daemon phiên nên vẫn chạy khi app đóng, và được giữ trong automations.json. Automation từng thuộc về bot nằm
 // VI: trong bots.json, file đó chỉ được đọc, một lần (`converted`).
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { modeFor } from './agent-settings';
@@ -18,7 +18,7 @@ import { MODES } from './orchestration';
 import { checkSchedule, describeSchedule, nextRun, ScheduleProblem, type Automation, type AutomationRun, type AutomationView, type PullEventKind, type Schedule } from './schedule';
 import { isQuiet, QUIET, runsBehind } from './turn';
 import { DESK, type AgentId, type ChatPermissionMode, type ChatRecord, type ChatState } from './types';
-import { writeWhole } from './whole-file';
+import { setAside, writeWhole } from './whole-file';
 import { worktreeId } from './workspaces';
 
 const MISSED_GRACE_MS = 60 * 60_000;
@@ -174,7 +174,7 @@ export class Automations {
             // Put aside and begun again empty: converting a second time would run again what already ran.
             // VI: Cất sang bên và bắt đầu lại từ rỗng: chuyển lần thứ hai sẽ chạy lại những gì đã chạy.
             console.error('[daemon] automations.json is damaged and was put aside:', cause);
-            renameSync(file, existsSync(`${file}.damaged`) ? `${file}.damaged-${Date.now()}` : `${file}.damaged`);
+            setAside(file);
             writeWhole(file, '[]');
          }
          return;

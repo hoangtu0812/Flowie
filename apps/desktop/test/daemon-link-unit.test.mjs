@@ -14,13 +14,21 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { killTree } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
+const exists = (pid) => {
+   try {
+      return process.kill(pid, 0);
+   } catch {
+      return false;
+   }
+};
 const FAKE = fileURLToPath(new URL('fixtures/fake-daemon.mjs', import.meta.url));
 const require = createRequire(import.meta.url);
 let folder;
 let files;
-let Daemon;
+let Daemon, chatsOf, callsOf;
 let profile;
 let made = 0;
 // A pretend Keychain, which answers at once unless a test makes it wait or refuse.
@@ -30,7 +38,7 @@ globalThis.keychain = {
    encryptStringAsync: async (text) => (await allowed(), Buffer.from(`sealed:${text}`)),
    decryptStringAsync: async (raw) => (await allowed(), { result: raw.toString().slice(7) }),
 };
-const pids = new Set();
+const pids = new Map();
 
 before(async () => {
    // Short: a Unix socket's path may hold about 100 characters. VI: Ngắn: đường dẫn Unix socket chỉ chứa khoảng 100 ký tự.
@@ -58,14 +66,12 @@ before(async () => {
       return require(outfile);
    };
    files = await bundle('daemon-file');
-   ({ Daemon } = await bundle('daemon-link'));
+   ({ Daemon, chatsOf, callsOf } = await bundle('daemon-link'));
 });
 after(async () => {
-   for (const pid of pids) {
-      try {
-         process.kill(pid, 'SIGKILL');
-      } catch {}
-   }
+   // By now most have ended and another program may have their number: only one still started for its profile is stopped.
+   // VI: Tới lúc này phần lớn đã kết thúc và chương trình khác có thể mang số của chúng: chỉ dừng tiến trình vẫn là của profile đó.
+   for (const [pid, of] of pids) if (exists(pid)) killTree(pid, of);
    await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
@@ -91,7 +97,7 @@ const heard = () => {
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
-   for (const { pid } of lines) pids.add(pid);
+   for (const { pid } of lines) pids.set(pid, profile);
    return lines;
 };
 function link() {
@@ -353,6 +359,28 @@ test('a busy daemon of another protocol is left alone, and "Stop all and quit" s
    await daemon.quit();
    assert.ok(heard().some(({ quitting }) => quitting));
    assert.equal(heard().filter(({ started }) => started).length, 1);
+});
+
+test('a busy daemon from before bots were taken out serves on, but gets no group chat and no new automation, which it would save wrongly', async () => {
+   const TALK = '50000000-0000-4000-8000-000000000003';
+   for (const [noBots, passes] of [[undefined, 0], [true, 3]]) {
+      fresh({ state: { ptys: [], working: 1, noBots } });
+      writeFileSync(join(profile, 'rooms.json'), JSON.stringify({ rooms: [{ id: 'team', name: 'Team', members: [], talks: [{ id: TALK, createdAt: 1, posts: [{ id: 'p', at: 1, text: 'hello' }] }] }] }));
+      const { daemon } = link();
+      const sent = (method) => heard().filter((one) => one.method === method).length;
+      await chatsOf(daemon).open('50000000-0000-4000-8000-000000000001', 'desk', 'claude');
+      assert.equal(sent('chat.open'), 1, 'an ordinary chat opens');
+      const pane = callsOf(daemon);
+      await pane.call('automations.update', ['a', { enabled: false }]);
+      assert.equal(sent('automations.update'), 1, 'on and off mean the same to both');
+      const [talk, ...automations] = await Promise.allSettled([chatsOf(daemon).open(TALK, 'desk', 'claude'), pane.call('automations.create', [{}]), pane.call('automations.update', ['a', { enabled: true, name: 'b' }]), pane.call('automations.editable', [])]);
+      assert.equal(sent('chat.open') - 1 + sent('automations.create') + sent('automations.update') - 1, passes);
+      assert.equal(sent('automations.editable'), 0, 'the app answers that itself');
+      assert.equal(talk.status, passes ? 'fulfilled' : 'rejected');
+      for (const { reason } of passes ? [] : [talk, ...automations]) assert.match(reason.en, /previous Flowie version still run/);
+      if (!passes) assert.match(talk.reason.en, /Nothing in this group chat is lost/);
+      await daemon.quit();
+   }
 });
 
 test('a running daemon that does not answer is not doubled', async () => {

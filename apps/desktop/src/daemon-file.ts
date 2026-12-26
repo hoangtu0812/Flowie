@@ -35,6 +35,9 @@ export type DaemonState = {
    inTerminals?: number;
    // Those there that wait for the person's answer in the middle of a turn. VI: Các agent ở đó đang chờ người dùng trả lời giữa lượt.
    askingInTerminals?: number;
+   // It knows that bots and group chats are chats now, and that an automation needs no bot; absent from an older daemon.
+   // VI: Nó biết bot và group chat giờ là chat, và automation không cần bot; daemon cũ không có.
+   noBots?: true;
 };
 
 type Lock = { pid: number; at: number; nonce: string };

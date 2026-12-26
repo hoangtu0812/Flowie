@@ -6,7 +6,7 @@ import { api } from './api';
 import { useUnread } from './automation-store';
 import { needsYou } from './inbox';
 import { hotkey, MAC } from './keys';
-import { useApp, useSay } from './store';
+import { openSettings, useApp, useSay } from './store';
 import { Dialog, IconButton, MenuItem, Popover } from './ui';
 import { useReports } from './workers';
 
@@ -38,7 +38,6 @@ export function GearMenu() {
    const view = useApp((state) => state.view);
    const update = useApp((state) => state.update);
    const [open, setOpen] = useState(false);
-   const [keys, setKeys] = useState(false);
    const [about, setAbout] = useState<{ version: string; packaged: boolean }>();
    useEffect(() => void api.app.about().then(setAbout), []);
    const pick = (act: () => void) => () => {
@@ -92,12 +91,12 @@ export function GearMenu() {
                   <UserRound />
                   {say({ vi: 'Tài khoản Flowie', en: 'Flowie account' })}
                </MenuItem>
-               <MenuItem role="menuitem" onClick={pick(() => useApp.setState({ view: 'settings' }))}>
+               <MenuItem role="menuitem" onClick={pick(() => openSettings())}>
                   <Settings />
                   {say({ vi: 'Cài đặt', en: 'Settings' })}
                </MenuItem>
                <hr className="my-1 border-border" />
-               <MenuItem role="menuitem" onClick={pick(() => setKeys(true))}>
+               <MenuItem role="menuitem" onClick={pick(() => useApp.setState({ shortcuts: true }))}>
                   <Keyboard />
                   {say({ vi: 'Phím tắt', en: 'Keyboard Shortcuts' })}
                </MenuItem>
@@ -149,15 +148,16 @@ export function GearMenu() {
                </MenuItem>
             </div>
          </Popover>
-         <ShortcutsDialog open={keys} onClose={() => setKeys(false)} />
       </span>
    );
 }
 
-// The keyboard shortcuts of AI Workspace and its chats, from the gear menu.
-// VI: Phím tắt của AI Workspace và các chat của nó, mở từ menu bánh răng.
-function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+// The keyboard shortcuts of AI Workspace and its chats, from the gear menu or the palette.
+// VI: Phím tắt của AI Workspace và các chat của nó, mở từ menu bánh răng hoặc bảng lệnh.
+export function Shortcuts() {
    const say = useSay();
+   const open = useApp((state) => !!state.shortcuts);
+   const onClose = () => useApp.setState({ shortcuts: false });
    const groups: [{ vi: string; en: string }, [string, { vi: string; en: string }][]][] = [
       [
          { vi: 'Cửa sổ', en: 'Window' },
