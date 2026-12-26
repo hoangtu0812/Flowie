@@ -180,6 +180,8 @@ export interface OrchestrationHost {
    note(chatId: string, card: ChatRecord): void;
    closeChat(chatId: string): void;
    chatAgent(chatId: string): AgentId | undefined;
+   // Where a chat that is not open stands. VI: Nơi của một chat không đang mở.
+   keptAt?(chatId: string): Worker['lead'];
    // What a chat runs with now; `runs` names the model behind `default` when it is known.
    // VI: Chat đang chạy bằng gì; `runs` là tên model đứng sau `default` khi đã biết.
    chatRuns?(chatId: string): { agent: AgentId; model: string; effort: string; runs?: string } | undefined;
@@ -306,6 +308,8 @@ export class Orchestration {
          const said = deaf
             ? this.untold(worker.coordinator).findLast(({ from, type, seen }) => from === worker.id && !seen && !type.startsWith('approval'))
             : undefined;
+         // A worker from before `lead` was kept. VI: Worker có từ trước khi `lead` được lưu.
+         if (said && chatId) worker.lead ??= this.host.keptAt?.(chatId);
          return said ? { ...worker, said: { type: said.type, text: said.text, at: said.at, own: said.own } } : worker;
       });
    }

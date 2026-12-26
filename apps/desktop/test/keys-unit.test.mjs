@@ -66,4 +66,6 @@ test('the usual way to open an agent comes before the other one, whatever its na
    const agents = [{ name: 'New Claude Code agent', word: 'Claude Code' }, { name: 'Claude Code in a terminal' }];
    for (const query of ['claude', 'Claude Code', 'new claude']) assert.equal(matching(agents, query)[0].name, 'New Claude Code agent', query);
    assert.equal(matching(agents, 'claude terminal')[0].name, 'Claude Code in a terminal');
+   const page = { name: 'Phím tắt', more: 'keyboard đường' };
+   for (const query of ['phim tat', 'PHÍM', 'duong']) assert.deepEqual(matching([page], query), [page], query);
 });

@@ -6,6 +6,7 @@ import { useMemo } from 'react';
 import { create } from 'zustand';
 import type { Shown } from '../ai/orchestration';
 import { DESK, type Tab } from '../ai/types';
+import { useAutomations } from './automation-store';
 import { api } from './api';
 import { frontTab, openContentTab, patchTab, selectWorktree, showFailure, showProblem, showWorkerChat, useApp } from './store';
 import { tabTitle } from './Tile';
@@ -36,7 +37,7 @@ function keepNames() {
    for (const key of [...workers.map(({ coordinator }) => coordinator), ...tiles.map(({ path }) => path!)]) {
       // One closed before its workers were read still has its name there. VI: Tab đã đóng trước khi các worker của nó được đọc thì tên vẫn còn ở đó.
       const tab = key in next ? undefined : (tabOf(key) ?? useApp.getState().closedTabs.findLast(({ chatId }) => key === `chat:${chatId}`));
-      const name = tab ? tabTitle(tab) : (next[key] ?? names[key]);
+      const name = tab ? tabTitle(tab) : (next[key] ?? names[key] ?? useAutomations.getState().old?.chats.find(({ chatId }) => key === `chat:${chatId}`)?.name);
       if (name) next[key] = name;
    }
    for (const { id, worktreeId, path, label } of tiles) if (next[path!] && label !== tileName(next[path!])) patchTab(worktreeId, id, { label: tileName(next[path!]) });

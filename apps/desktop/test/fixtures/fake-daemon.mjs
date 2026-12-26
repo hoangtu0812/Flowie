@@ -59,7 +59,7 @@ const server = createServer((socket) => {
          else if (message.method === 'quit') {
             log({ quitting: true });
             setTimeout(() => (log({ ended: true }), process.exit(0)), as.leaveMs ?? 0);
-         } else if (message.method?.startsWith('chat.'))
+         } else if (/^(chat|automations)\./.test(message.method))
             write({ type: 'result', id: message.id, value: null });
          else write({ type: 'error', id: message.id, error: { message: 'Unknown method.' } });
       }

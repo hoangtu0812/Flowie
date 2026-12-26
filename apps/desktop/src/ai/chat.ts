@@ -8,9 +8,9 @@
 // VI: Mỗi agent chạy sau một engine (chat-claude.ts điều khiển Claude Code qua Agent SDK, chat-codex.ts điều
 // VI: khiển `codex app-server`); file này giữ phần dùng chung: journal trên đĩa, hàng đợi, Stop, và việc
 // VI: chuyển một chat từ agent này sang agent khác.
-import { writeWhole } from './whole-file';
+import { setAside, writeWhole } from './whole-file';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { open as openToRead, readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -194,6 +194,30 @@ type Saved = Pick<
    records: ChatRecord[];
 };
 
+// Whether the journal in `file` holds a conversation: one with no records, or damaged, does not. VI: Journal trong `file` có cuộc trò chuyện không: không có record nào, hay hỏng, thì không.
+export function hasRecords(file: string) {
+   try {
+      return !!(JSON.parse(readFileSync(file, 'utf8')) as Partial<Saved> | null)?.records?.length;
+   } catch (cause) {
+      if (missing(cause) || cause instanceof SyntaxError) return false;
+      throw cause;
+   }
+}
+const missing = (cause: unknown) => (cause as NodeJS.ErrnoException)?.code === 'ENOENT';
+// A journal that cannot be understood is kept under another name before this chat writes its own, and the chat says where.
+// One that cannot be read now (another program holds it) is no such file: the chat then does not open, and can be tried again.
+// VI: Journal không hiểu được thì được giữ dưới tên khác trước khi chat này ghi journal của nó, và chat cho biết ở đâu. File lúc này
+// VI: chưa đọc được (chương trình khác đang giữ) thì không phải như vậy: chat khi đó không mở, và có thể thử lại.
+function savedIn(file: string): { saved: Partial<Saved>; lost?: ChatRecord } {
+   try {
+      return { saved: (JSON.parse(readFileSync(file, 'utf8')) ?? {}) as Partial<Saved> };
+   } catch (cause) {
+      if (missing(cause)) return { saved: {} };
+      if (!(cause instanceof SyntaxError)) throw cause;
+      const aside = setAside(file);
+      return { saved: {}, lost: { kind: 'notice', id: randomUUID(), tone: 'error', text: `Flowie không đọc được những gì đã lưu của chat này. File còn nguyên ở ${aside}\nFlowie could not read what was saved of this chat. The file is kept at ${aside}` } };
+   }
+}
 // Bots are gone (old-bots.ts), so what stood in a bot's home stands on the shared desk. VI: Bot không còn (old-bots.ts), nên thứ từng ở nhà của bot thì ở Bàn chung.
 const placeOf = (worktreeId: string) => (worktreeId.startsWith('bot::') ? DESK : worktreeId);
 
@@ -237,10 +261,15 @@ export class Chats {
       );
    }
 
-   // Whether a chat still has its conversation and session, open or saved.
-   // VI: Chat còn cuộc trò chuyện và phiên của nó hay không, đang mở hay đã lưu.
-   kept(chatId: string) {
-      return this.all.has(chatId) || existsSync(this.file(chatId));
+   // Where a chat stands and which agent it runs, by its journal, open or not. One a bot had stands on the shared desk.
+   // VI: Chat đứng ở đâu và chạy agent nào, theo journal của nó, dù đang mở hay không. Chat từng của một bot thì đứng ở Bàn chung.
+   keptAt(chatId: string) {
+      try {
+         const { worktreeId, agent } = JSON.parse(readFileSync(this.file(chatId), 'utf8')) as Partial<Saved>;
+         return typeof worktreeId === 'string' && isChatAgent(agent) ? { worktreeId: placeOf(worktreeId), agent } : undefined;
+      } catch {
+         return undefined;
+      }
    }
 
    // A chat id names a file, so only a UUID is accepted. VI: Id chat thành tên file nên chỉ nhận UUID.
@@ -264,16 +293,11 @@ export class Chats {
       let chat = this.all.get(chatId);
       if (!chat) {
          const file = this.file(chatId);
-         let saved: Partial<Saved> = {};
-         try {
-            saved = JSON.parse(readFileSync(file, 'utf8')) as Saved;
-         } catch {
-            // A new chat, or a damaged journal that starts again empty. VI: Chat mới, hoặc journal hỏng.
-         }
+         const { saved, lost } = savedIn(file);
          const runs = isChatAgent(saved.agent) ? saved.agent : agent;
          // A chat a bot had: it goes on as an ordinary one, in that bot's folder (old-bots.ts). VI: Chat từng có của một bot: đi tiếp như chat thường, trong thư mục của bot đó (old-bots.ts).
          const bot = saved.worktreeId?.startsWith('bot::') ? saved.worktreeId.slice(5) : undefined;
-         const records = Array.isArray(saved.records) ? saved.records : [];
+         const records = Array.isArray(saved.records) ? saved.records : lost ? [lost] : [];
          const start = Array.isArray(saved.records) ? {} : this.startOf(runs);
          chat = {
             state: {
@@ -466,14 +490,16 @@ export class Chats {
    // VI: nhắn đầu tiên resume nó; những gì đã nói được mang theo khi biết. Chat đã có thì không bao giờ bị ghi đè.
    // `copy`: the session may still be open elsewhere, so the chat gets a copy of it and neither writes the other's (Claude Code only).
    // VI: `copy`: phiên có thể vẫn đang mở ở nơi khác, nên chat nhận một bản sao và không bên nào ghi vào phiên của bên kia (chỉ Claude Code).
-   adopt(chatId: string, worktreeId: string, agent: ChatAgent, sessionId: string | undefined, records: ChatRecord[], note = 'Continued from the terminal.', copy = false) {
+   adopt(chatId: string, worktreeId: string, agent: ChatAgent, sessionId: string | undefined, records: ChatRecord[], note = 'Continued from the terminal.', copy = false, folder?: string) {
       const file = this.file(chatId);
-      if (this.all.has(chatId) || existsSync(file)) {
+      if (this.all.has(chatId) || hasRecords(file)) {
          throw new Problem('Cuộc chat này đã có.', 'This chat already exists.');
       }
+      const { lost } = savedIn(file);
       const saved: Saved = {
          chatId,
          worktreeId,
+         folder,
          agent,
          model: 'default',
          permissionMode: 'default',
@@ -484,7 +510,7 @@ export class Chats {
          started: !!sessionId && !copy,
          copies: copy ? sessionId : undefined,
          carry: !sessionId,
-         records: [...records, { kind: 'notice', id: randomUUID(), text: note, tone: 'info' }],
+         records: [...records, { kind: 'notice', id: randomUUID(), text: note, tone: 'info' }, ...(lost ? [lost] : [])],
       };
       writeWhole(file, JSON.stringify(saved));
       return this.open(chatId, worktreeId, agent);

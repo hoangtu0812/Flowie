@@ -30,6 +30,7 @@ import type { AgentAccount, AgentId, Settings, UsageAgent } from '../ai/types';
 import { api, RequestFailed } from './api';
 import {
    AGENT_NAMES,
+   openSettings,
    setDefaultAgent,
    setEffects,
    NOTICE_DEFAULTS,
@@ -44,10 +45,11 @@ import {
 import { AgentSettingsPage, AGENTS_TEXT } from './SettingsAgents';
 import { OrchestrationSettings, ORCHESTRATION_TEXT } from './SettingsOrchestration';
 import { Heading, withCode, type Words } from './settings-ui';
+import { plain } from './palette-match';
 import { AgentLogo, Button, cn, IconButton } from './ui';
 import { EffectsLayer, FrostDecoration, frostStyle, useFrost, useThemeEffects } from './effects';
 
-type SectionId = 'general' | 'agents' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
+export type SectionId = 'general' | 'agents' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
 
 // Every fixed label of every section, in both languages: the sections show these and search looks through these,
 // so whatever a person reads on a section, in either language, finds it.
@@ -211,14 +213,6 @@ const SECTIONS: {
    },
 ];
 
-// Accents and case do not count: "giao dien" finds "Giao diện". VI: Không tính dấu và hoa thường: "giao dien" tìm ra "Giao diện".
-const plain = (text: string) =>
-   text
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
-      .replace(/đ/g, 'd');
-
 const matches = (section: (typeof SECTIONS)[number], query: string) => {
    // Each word is looked for at the start of a word, or "hiệu ứng" would match "nhiều" and "dùng".
    // VI: Mỗi từ được tìm ở đầu một từ, nếu không "hiệu ứng" sẽ khớp với "nhiều" và "dùng".
@@ -233,7 +227,7 @@ const matches = (section: (typeof SECTIONS)[number], query: string) => {
 
 export function SettingsPage() {
    const say = useSay();
-   const [shown, setShown] = useState<SectionId>('general');
+   const shown = useApp((state) => state.section);
    const [query, setQuery] = useState('');
    const section = SECTIONS.find(({ id }) => id === shown)!;
    const found = query.trim() ? SECTIONS.filter((one) => matches(one, query)) : SECTIONS;
@@ -244,7 +238,7 @@ export function SettingsPage() {
       document.querySelector<HTMLElement>('[data-gear] button')?.focus();
    };
    const open = (id: SectionId) => {
-      setShown(id);
+      openSettings(id);
       setQuery('');
    };
    const row = (active: boolean) =>

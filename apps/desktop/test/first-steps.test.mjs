@@ -76,6 +76,7 @@ test('a request that comes up over a page stands below it, not on its buttons', 
       // With the form open both can be read and pressed. VI: Khi form mở, đọc và bấm được cả hai.
       await pane.getByRole('button', { name: 'New automation' }).click();
       const dialog = pane.getByRole('dialog');
+      await dialog.waitFor();
       const [asks, form] = [await card.boundingBox(), await dialog.boundingBox()];
       assert.ok(form.x + form.width <= asks.x || form.y >= asks.y + asks.height, 'they stand apart');
       await dialog.getByLabel('Name').fill('Half filled');

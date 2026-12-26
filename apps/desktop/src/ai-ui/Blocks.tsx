@@ -47,7 +47,7 @@ function anywhere(place: string): Block[] {
                  id: 'old-bots', group: 'now', name: say({ vi: 'Chat cũ với bot và nhóm…', en: 'Old chats with bots and groups…' }), what: say({ vi: 'Mở lại và nói tiếp như chat thường.', en: 'Open one again and go on as an ordinary chat.' }), icon: <History />,
                  ask: {
                     title: say({ vi: 'Mở lại chat nào?', en: 'Which old chat?' }),
-                    choices: () => old.map((chat) => ({ id: `old-bots:${chat.chatId}`, name: [chat.name, chat.title].filter(Boolean).join(' · '), what: [chat.group ? 'Group chat' : say({ vi: 'Chat với bot', en: 'Chat with a bot' }), shortTimeAgo(chat.at)].join(' · '), icon: <AgentLogo agent={chat.agent} />, run: () => void openOldChat(chat).catch(showProblem) })),
+                    choices: () => old.map((chat) => ({ id: `old-bots:${chat.chatId}`, name: chat.name, what: [chat.group ? 'Group chat' : say({ vi: 'Chat với bot', en: 'Chat with a bot' }), shortTimeAgo(chat.at)].join(' · '), icon: <AgentLogo agent={chat.agent} />, run: () => void openOldChat(chat).catch(showProblem) })),
                  },
               }),
            ]

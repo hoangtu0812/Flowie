@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const built = buildSync({ entryPoints: [fileURLToPath(new URL('../src/ai-ui/run-tabs.ts', import.meta.url))], bundle: true, format: 'cjs', write: false }).outputFiles[0].text;
 const module = { exports: {} };
 new Function('module', 'exports', built)(module, module.exports);
-const { countUnread, listed } = module.exports;
+const { countUnread, listed, told } = module.exports;
 
 const tab = (id, automation, createdAt) => ({ id, automation, createdAt });
 
@@ -22,6 +22,13 @@ test('the bell counts the unread runs of one automation once', () => {
    const closed = { ...result('a0'), run: { automation: 'a', chatId: 'c0' } };
    assert.equal(countUnread([result('a1'), closed], tabs), 1);
    assert.equal(countUnread([result('a1', true), closed], tabs), 1);
+});
+
+test('how a run ended is told once: not by a chat at work, not again after a result, but when the chat was only read', () => {
+   const results = [{ tabId: 'a1', at: 5 }];
+   for (const [state, tabId, at, expected] of [[undefined, 'b1', 5, false], ['working', 'b1', 5, true], ['waiting', 'b1', 5, true], ['failed', 'b1', 5, false], ['done', 'a1', 5, true], ['failed', 'a1', 6, false]]) {
+      assert.equal(told(state && { state }, results, tabId, at), expected, `${state} ${tabId} ${at}`);
+   }
 });
 
 test('of the runs without a tab Activity lists the newest unread one of each automation', () => {

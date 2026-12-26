@@ -96,6 +96,7 @@ function setup(modes = {}, pace = {}, seed) {
          opened.push({ chatId, worktreeId, mode, picked });
       },
       models: async (agent) => hooks.models?.[agent] ?? [],
+      keptAt: (chatId) => hooks.kept?.[chatId],
       message: async () => {},
       approval: (chatId, id) => (requests[id]?.state === 'pending' ? requests[id] : undefined),
       answer: (chatId, id, answer) => {
@@ -1168,6 +1169,14 @@ test('a report for a closed chat is shown to the person with where that chat sta
    run.chatOpened('lead');
    assert.equal(at().said, undefined);
    assert.equal(run.awaits('lead'), false);
+});
+
+test('a worker from before Flowie kept where its chat stands finds it by that chat’s journal', () => {
+   const worker = { id: 'w-old', name: 'old', agent: 'claude', worktreeId: 'r::/a', chatId: 'c-old', coordinator: 'chat:bot-chat', coordinatorName: 'Claude Code', depth: 1, task: 't', status: 'settled', startedAt: 1 };
+   const { run, hooks } = setup({}, {}, { workers: [worker], mail: [{ id: 'm', to: 'chat:bot-chat', from: 'w-old', type: 'done', text: 'Part done.', at: 1, wakes: true }] });
+   assert.deepEqual([run.shown()[0].said?.text, run.shown()[0].lead], ['Part done.', undefined], 'the chat is gone');
+   hooks.kept = { 'bot-chat': { worktreeId: 'desk', agent: 'codex' } };
+   assert.deepEqual(run.shown()[0].lead, { worktreeId: 'desk', agent: 'codex' });
 });
 
 test('mail that could not reach a chat is given to it when it opens, but never to a worker that has ended', async () => {

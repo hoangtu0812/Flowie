@@ -78,7 +78,11 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
          ...env,
       },
    });
+   // Kept from the start: an app that is gone cannot be asked for its process, and the clean-up still needs it.
+   // VI: Giữ từ lúc mở: app đã mất thì không hỏi được tiến trình của nó nữa, mà việc dọn dẹp vẫn cần.
+   let running;
    const found = async (app) => {
+      running = app.process();
       await until('the workspace opens', () => app.windows().some((window) => window.url().endsWith('ai.html')));
       const pane = app.windows().find((window) => window.url().endsWith('ai.html'));
       await pane.locator('[data-title-bar]').waitFor();
@@ -113,7 +117,7 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
          work.app = await launch();
          work.pane = await found(work.app);
       },
-      end: () => endApp({ profile, running: work.app.process(), server, folder }),
+      end: () => endApp({ profile, running, server, folder }),
    };
    await theme('light');
    await until('the pane in English', () => pane.evaluate(() => document.documentElement.lang === 'en'));
