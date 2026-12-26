@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie Desktop: an empty Automations page has three examples that fill in the form. (DTD-2125)
+- Flowie Desktop: an empty Automations page has three examples that fill in the form. (DTD-2125) (#622)
   VI: Flowie Desktop: trang Automations còn trống có ba ví dụ điền sẵn vào form.
 - Flowie Desktop: give work to a worker by hand, from a chat, the Workers tile or "Give work to a worker" in the command palette: what to do, agent, model, effort, and a new worktree or the current one; Ctrl Enter, or ⌘ Enter on macOS, starts it. It reports back to the chat you gave it from, under the same limits as a worker an agent starts. What you filled in is kept when you close the dialog with Escape or a press outside. (DTD-2123) (#615)
   VI: Flowie Desktop: tự giao việc cho worker, từ chat, ô Workers hoặc "Giao việc cho worker" trong bảng lệnh: việc cần làm, agent, model, effort, và worktree mới hay worktree hiện tại; Ctrl Enter, hoặc ⌘ Enter trên macOS, để giao. Worker báo lại cho chat bạn đã giao từ đó, với cùng giới hạn như worker do agent mở. Phần đã điền còn nguyên khi bạn đóng hộp thoại bằng Escape hoặc bấm ra ngoài.
@@ -112,7 +112,7 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- Flowie Desktop: adding a project takes you to its desk. The runs of one automation show the day and time they started in the list. In Vietnamese, Settings is "Cài đặt" everywhere. (DTD-2125)
+- Flowie Desktop: adding a project takes you to its desk. The runs of one automation show the day and time they started in the list. In Vietnamese, Settings is "Cài đặt" everywhere. (DTD-2125) (#622)
   VI: Flowie Desktop: thêm dự án xong là tới ngay bàn của nó. Các lần chạy của cùng một automation hiện ngày giờ bắt đầu trong danh sách. Giao diện tiếng Việt gọi Settings là "Cài đặt" ở mọi nơi.
 - Web: no form asks for `YYYY-MM-DD` any more. The audit log, the report filters, the start of a recurring schedule and the holidays of an SLA calendar take and show dates like the rest of Flowie. A reminder has a date and a 24-hour time, both in your account's time zone instead of the browser's. Call times in MCP logs follow your account, and months on the timelines follow your language. (DTD-2127) (#613)
   VI: Web: không còn ô nào bắt gõ `YYYY-MM-DD`. Nhật ký audit, bộ lọc báo cáo, ngày bắt đầu lịch lặp và ngày nghỉ của lịch SLA nhận và hiện ngày như mọi nơi khác trong Flowie. Nhắc việc có ô ngày và ô giờ 24 tiếng, đều theo múi giờ tài khoản thay vì của trình duyệt. Giờ của các lời gọi trong MCP logs theo tài khoản, và tháng trên timeline theo ngôn ngữ của bạn.
@@ -151,7 +151,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: a request that comes up over a page such as Automations stands below the page and no longer covers its buttons. A worker whose chat is closed shows the name of its model, not its id. Reports that waited for a chat name their workers and are shown formatted. The Workers tile no longer offers to give work by hand where it has no button for it. The buttons under a terminal, such as "Move to … desk", always take the press. (DTD-2125)
+- Flowie Desktop: a request that comes up over a page such as Automations stands below the page and no longer covers its buttons. A worker whose chat is closed shows the name of its model, not its id. Reports that waited for a chat name their workers and are shown formatted. The Workers tile no longer offers to give work by hand where it has no button for it. The buttons under a terminal, such as "Move to … desk", always take the press. (DTD-2125) (#622)
   VI: Flowie Desktop: yêu cầu hiện ra khi đang ở một trang như Automations nằm dưới trang, không che nút của trang nữa. Worker đã đóng chat hiện tên model thay vì mã. Báo cáo phải chờ chat thì nêu tên worker và hiện có định dạng. Ô Workers không còn mời tự giao việc ở chỗ không có nút. Các nút dưới terminal, như "Chuyển sang bàn …", luôn nhận cú bấm.
 - Flowie Desktop: a file being edited shows one Save button instead of two next to each other. (DTD-2124) (#617)
   VI: Flowie Desktop: file đang sửa hiện một nút Lưu thay vì hai nút cạnh nhau.
