@@ -271,8 +271,10 @@ export type HomeView = {
    host: string;
    worktrees: OverviewWorktree[];
    needs: NeedItem[];
-   // Empty since bots were taken out (DTD-2124). VI: Rỗng từ khi bot được bỏ (DTD-2124).
+   // Empty since bots were taken out (DTD-2124). Phones up to 0.16.0 read both: without `rooms` they ask for a newer Flowie Desktop.
+   // VI: Rỗng từ khi bot được bỏ (DTD-2124). Điện thoại tới bản 0.16.0 đọc cả hai: thiếu `rooms` thì chúng đòi Flowie Desktop mới hơn.
    bots: BotSummary[];
+   rooms?: never[];
    // Every automation (DTD-2122). `mobile.createAutomation('', { name, prompt, every, time,
    // project?, agent? })` makes one: `project` is a worktree's repo by name or path, or 'home'. An older
    // desktop leaves the list out and asks for a bot's id.
