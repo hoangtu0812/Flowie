@@ -54,7 +54,7 @@ import type {
 } from './mobile/protocol';
 import { chatMood, type BotMood } from './ai-ui/bot-mood';
 import { runningStep } from './ai-ui/chat/activity';
-import { mobileBots, phoneAutomations } from './mobile/bot-summary';
+import { mobileBots } from './mobile/bot-summary';
 import { PhoneImages, withoutPaths } from './mobile/images';
 import { machineName, WorktreePulls } from './mobile/machine';
 import { continueOf, GoneFolders, lastLines, phoneSaid, phoneSessions, type Places } from './mobile/desk';
@@ -62,7 +62,7 @@ import { SessionReader } from './ai/session-reader';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { needApp, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneNewChat, phoneOpenTab, phoneRead, phoneRooms, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
+import { needApp, phoneAutomations, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneNewChat, phoneOpenTab, phoneRead, phoneRooms, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
 import { Bots, readsGuide, unwrapped } from './ai/bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';

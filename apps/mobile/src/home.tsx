@@ -11,7 +11,7 @@ import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { FileRow, useFound } from './files';
 import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
 import { AwayNeeds, NeedRow } from './needs';
-import { filePlace, groupOf, matches, oldChats, placeName, projectsOf, projectWords, rowsOf, runningOf, worksOf, AGENT_NAMES, type Desk } from './places';
+import { filePlace, groupOf, matches, oldChats, placeName, projectsOf, projectWords, rowsOf, runningOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
 import { needKey, type OverviewWorktree, type PhoneSession } from './protocol';
 import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useStore } from './store';
 import { OldChatRow, SessionRow } from './sessions';
@@ -169,6 +169,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       void more();
    }, [live, online, hostId]);
    const running = runningOf(hostId, view);
+   const loose = unasked(running, view?.needs);
    const open = [...running, ...rowsOf(desks)];
    const works = open.some(({ state }) => groupOf(state) === 'working');
    useEffect(() => {
@@ -195,8 +196,11 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const foundSessions = useFoundSessions(hostId, words);
    const sessions = Array.isArray(kept) ? kept : [];
    // Those not shown above. One that goes on in a terminal outside Flowie comes first, whatever its folder. VI: Các phiên chưa hiện ở trên. Phiên đang chạy trong terminal ngoài Flowie đứng trước, bất kể thư mục nào.
-   const onScreen = new Set(open.map(({ chatId, tab }) => chatId ?? tab?.ptyId));
-   const isPast = (one: PhoneSession) => !one.open || !onScreen.has(one.open.chatId ?? one.open.ptyId);
+   const notIn = (rows: Row[]) => {
+      const ids = new Set(rows.map(({ chatId, tab }) => chatId ?? tab?.ptyId));
+      return (one: PhoneSession) => !one.open || !ids.has(one.open.chatId ?? one.open.ptyId);
+   };
+   const isPast = notIn(open);
    const recent = [...sessions.filter((one) => one.live && isPast(one)), ...sessions.filter((one) => one.known && !one.live && isPast(one))].slice(0, MOST_SESSIONS);
    const old = view ? oldChats(hostId, view) : [];
    const projects = view ? projectsOf(view) : [];
@@ -208,7 +212,8 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const found = () => {
       const tabs = open.filter((row) => matches(words, row.title, row.place, AGENT_NAMES[row.agent ?? '']));
       const past = old.filter((row) => matches(words, row.title, row.place, AGENT_NAMES[row.agent ?? ''])).slice(0, MOST_FOUND);
-      const others = (foundSessions ?? []).filter(isPast).slice(0, MOST_FOUND);
+      // One that is open but was found by what was said in it, not by its name, is listed too. VI: Phiên đang mở mà tìm thấy nhờ nội dung đã nói, không phải nhờ tên, cũng được liệt kê.
+      const others = (foundSessions ?? []).filter(notIn(tabs)).slice(0, MOST_FOUND);
       const trees = projects.filter((tree) => matches(words, placeName(tree), tree.name)).slice(0, MOST_FOUND);
       const paths = (Array.isArray(files) ? files : []).slice(0, MOST_FOUND);
       const isAsking = online && (!foundSessions || (!!place && !files));
@@ -247,11 +252,11 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
          )}
          <AwayNeeds />
          {!view && (status === 'connecting' || online) && !lost.current && <Skeleton />}
-         {!!running.length && (
+         {!!loose.length && (
             <View>
                <Title name={t('Running without a tab')} />
                <List>
-                  {running.map((row) => (
+                  {loose.map((row) => (
                      <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => show(row.route)} />
                   ))}
                </List>
