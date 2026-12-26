@@ -48,12 +48,10 @@ import type {
 } from '../ai/types';
 
 import type { AutomationRun, AutomationView } from '../ai/schedule';
-import type { Bot, BotChat, BotView, Room, RoomAnswers, RoomPost, RoomView } from '../ai/bot-types';
+import type { OldBots } from '../ai/old-bots';
 import type { Mark, PickedPage } from '../ai/page-notes';
 import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
-import type { BotTemplate } from '../ai/bot-templates';
-import type { RequestView, Shown } from '../ai/orchestration';
-import type { SharedNote } from '../ai/shared-notes';
+import type { Shown } from '../ai/orchestration';
 import type { HistorySession } from '../ai/session-history';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
 import type { ChatFile } from '../ai/chat-links';
@@ -74,23 +72,6 @@ async function call<T>(channel: string, ...values: unknown[]): Promise<T> {
    if (error) throw new RequestFailed(error);
    return value as T;
 }
-
-// What the New bot dialog sends. VI: Những gì hộp thoại New bot gửi đi.
-export type NewBotOptions = {
-   name: string;
-   agent?: AgentId;
-   purpose?: string;
-   model?: string;
-   effort?: string;
-   permissionMode?: ChatPermissionMode;
-   project?: string;
-   picture?: { mascot: number; color: string };
-   image?: string;
-   template?: string;
-   importFrom?: { app: string; path: string };
-   offer?: string;
-   lang?: 'vi' | 'en';
-};
 
 export const api = {
    repos: {
@@ -144,76 +125,17 @@ export const api = {
          call<void>('history:adopt', key, chatId, worktreeId, agent),
       openLog: (key: string) => call<void>('history:open-log', key),
    },
-   // Bots and their automations, run by the daemon. VI: Bot và automation của chúng, do daemon chạy.
+   // What bots and group chats left on this computer (old-bots.ts). VI: Những gì bot và group chat để lại trên máy này (old-bots.ts).
+   oldBots: () => call<OldBots>('old-bots'),
+   // The models each agent offers; the names are from when only bots had a dialog for one. VI: Các model mỗi agent có; tên gọi có từ hồi chỉ bot mới có hộp thoại này.
    bots: {
-      list: () => call<BotView[]>('bots:call', 'bots.list'),
-      // The bot this window shows, or none; its Files tab may read only that bot's home.
-      // VI: Bot cửa sổ này đang hiện, hoặc không; tab Files chỉ được đọc nhà của bot đó.
-      viewing: (botIds: string[]) => call<void>('bots:viewing', botIds),
-      // Answers carry the version (askedAt) of the questions shown, so a late or repeated send is refused.
-      // VI: Câu trả lời mang phiên bản (askedAt) của bộ câu đã hiện, để lần gửi trễ hay lặp bị từ chối.
-      answerQuestions: (botId: string, number: number, answers: ({ answer: string } | { skip: true })[], version: number) =>
-         call<void>('bots:call', 'bots.answerQuestions', botId, number, answers, version),
-      comment: (botId: string, number: number, text: string) => call<void>('bots:call', 'bots.comment', botId, number, text),
-      setItemStatus: (botId: string, number: number, status: string) =>
-         call<void>('bots:call', 'bots.setItemStatus', botId, number, status),
-      giveItem: (botId: string, number: number, toBotId: string, note?: string) =>
-         call<{ botId: string; number: number }>('bots:call', 'bots.giveItem', botId, number, toBotId, note),
-      create: (options: NewBotOptions) => call<Bot>('bots:call', 'bots.create', options),
       models: (agent?: AgentId) =>
          call<{ agent: AgentId; models: ChatModel[]; effort: string }[]>('bots:call', 'bots.models', agent),
-      templates: () => call<BotTemplate[]>('bots:call', 'bots.templates'),
-      importable: () => call<{ app: string; name: string; path: string }[]>('bots:call', 'bots.importable'),
-      pickFolder: () => call<string | undefined>('bots:pick-folder'),
-      update: (botId: string, change: Record<string, unknown>) =>
-         call<Bot>('bots:call', 'bots.update', botId, change),
-      setPicture: (botId: string, picture: { mascot: number; color: string; image?: string }) =>
-         call<void>('bots:call', 'bots.setPicture', botId, picture),
-      readDoc: (botId: string, file: string) => call<{ text: string; version: string }>('bots:call', 'bots.readDoc', botId, file),
-      writeDoc: (botId: string, file: string, text: string, version: string) =>
-         call<{ version: string; conflict?: boolean }>('bots:call', 'bots.writeDoc', botId, file, text, version),
-      remove: (botId: string) => call<void>('bots:call', 'bots.remove', botId),
-      newChat: (botId: string, title?: string) => call<BotChat>('bots:call', 'bots.newChat', botId, title),
-      closeChat: (botId: string, chatId: string) => call<void>('bots:call', 'bots.closeChat', botId, chatId),
-      answer: (botId: string, number: number, text: string, question?: number, version?: number) =>
-         call<void>('bots:call', 'bots.answer', botId, number, text, question, version),
-      startSuggestion: (id: string) =>
-         call<{ chatId: string }>('bots:call', 'bots.startSuggestion', id),
-      acceptOffer: (id: string, permissionMode: ChatPermissionMode) => call<Bot>('bots:call', 'bots.acceptOffer', id, permissionMode),
-      dismissOffer: (id: string) => call<void>('bots:call', 'bots.dismissOffer', id),
-      dismissSuggestion: (id: string) => call<void>('bots:call', 'bots.dismissSuggestion', id),
-      lookNow: (botId: string) => call<string>('bots:call', 'bots.lookNow', botId),
-      tidyNow: (botId: string) => call<string>('bots:call', 'bots.tidyNow', botId),
-      undoMemory: (botId: string, changeId: string) => call<void>('bots:call', 'bots.undoMemory', botId, changeId),
-      onChanged: (listen: () => void) => ipcRenderer.on('ai:bots:changed', () => listen()),
-   },
-   // Notes every bot shares (src/ai/shared-notes.ts). VI: Ghi chú mọi bot dùng chung (src/ai/shared-notes.ts).
-   notes: {
-      list: () => call<SharedNote[]>('bots:call', 'notes.list'),
-      read: (topic: string) => call<string>('bots:call', 'notes.read', topic),
-      remove: (topic: string) => call<void>('bots:call', 'notes.remove', topic),
-      openOwner: () => call<void>('notes:open-owner'),
-   },
-   // Group chats, run by the daemon (rooms.ts). VI: Group chat, do daemon chạy (rooms.ts).
-   rooms: {
-      list: () => call<RoomView[]>('bots:call', 'rooms.list'),
-      posts: (roomId: string, talkId: string) => call<RoomPost[]>('bots:call', 'rooms.posts', roomId, talkId),
-      steps: (roomId: string, talkId: string, postId: string) => call<ChatRecord[]>('bots:call', 'rooms.steps', roomId, talkId, postId),
-      create: (options: { name: string; members: string[]; answers: RoomAnswers; one?: string }) => call<Room>('bots:call', 'rooms.create', options),
-      update: (roomId: string, change: { name?: string; members?: string[]; answers?: RoomAnswers; one?: string }) => call<Room>('bots:call', 'rooms.update', roomId, change),
-      remove: (roomId: string) => call<void>('bots:call', 'rooms.remove', roomId),
-      newTalk: (roomId: string) => call<{ id: string }>('bots:call', 'rooms.newTalk', roomId),
-      closeTalk: (roomId: string, talkId: string) => call<void>('bots:call', 'rooms.closeTalk', roomId, talkId),
-      reopenTalk: (roomId: string, talkId: string) => call<void>('bots:call', 'rooms.reopenTalk', roomId, talkId),
-      removeTalk: (roomId: string, talkId: string) => call<void>('bots:call', 'rooms.removeTalk', roomId, talkId),
-      stop: (roomId: string, talkId: string, root: string) => call<void>('bots:call', 'rooms.stop', roomId, talkId, root),
-      post: (roomId: string, talkId: string, text: string, attachments: ChatAttachment[]) => call<RoomPost>('rooms:post', roomId, talkId, text, attachments),
    },
    workers: () => call<Shown[]>('bots:call', 'orch.workers'),
    onWorkers: (listen: () => void) => ipcRenderer.on('ai:workers:changed', () => listen()),
    // Runs a `flowie` command as the chat or terminal it names would (daemon.ts `orch.person`). VI: Chạy một lệnh `flowie` như chính chat hay terminal được nêu chạy (`orch.person` trong daemon.ts).
    asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'worker.seen' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('bots:call', 'orch.person', command, options, coordinator),
-   requests: () => call<RequestView[]>('bots:call', 'orch.requests'),
    // AI Workspace's themes, kept by the daemon (src/ai/themes.ts). VI: Theme của AI Workspace, do daemon giữ (src/ai/themes.ts).
    themes: {
       list: () => call<ThemeEntry[]>('bots:call', 'themes.list'),
@@ -232,6 +154,7 @@ export const api = {
          call<AutomationView>('bots:call', 'automations.update', id, change),
       remove: (id: string) => call<void>('bots:call', 'automations.remove', id),
       run: (id: string) => call<AutomationRun>('bots:call', 'automations.run', id),
+      onChanged: (listen: () => void) => ipcRenderer.on('ai:bots:changed', () => listen()),
    },
    mobile: {
       status: () => call<MobileStatus>('mobile:status'),
@@ -263,6 +186,8 @@ export const api = {
          cols: number;
          rows: number;
          command?: string;
+         // Where it starts, when not in the worktree's folder. VI: Nơi nó bắt đầu, khi không phải thư mục của worktree.
+         folder?: string;
          agent?: AgentId;
       }) => call<{ id: string; replay: string; reattached: boolean; restored?: boolean }>('pty:spawn', options),
       folder: (id: string) => call<string | undefined>('pty:folder', id),
@@ -346,8 +271,8 @@ export const api = {
    chat: {
       open: (chatId: string, worktreeId: string, agent?: AgentId) =>
          call<OpenedChat>('chat:open', chatId, worktreeId, agent),
-      send: (chatId: string, text: string, attachments?: ChatAttachment[], mentions?: string[]) =>
-         call<void>('chat:send', chatId, text, attachments ?? [], mentions ?? []),
+      send: (chatId: string, text: string, attachments?: ChatAttachment[]) =>
+         call<void>('chat:send', chatId, text, attachments ?? []),
       attach: (chatId: string, name: string, mime: string, base64: string) =>
          call<ChatAttachment>('chat:attach', chatId, name, mime, base64),
       attachmentData: (path: string, mime: string) => call<string>('chat:attachment', path, mime),
@@ -374,7 +299,6 @@ export const api = {
          ipcRenderer.on('ai:chat:state', (_event, chatId, state, order) => listen(chatId, state, order)),
    },
    app: {
-      host: () => call<string>('app:host'),
       // The app menu, from the title bar. VI: Menu của app, từ thanh tiêu đề.
       menu: (x: number, y: number) => ipcRenderer.send('app:menu', x, y),
       terminalHasKeys: (value: boolean) => ipcRenderer.send('app:terminal-has-keys', value),

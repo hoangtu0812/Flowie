@@ -7,8 +7,6 @@
 import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { Tab } from '../ai/types';
-import { BoardView } from './BoardView';
-import { BotPage } from './BotPage';
 import { BrowserView } from './BrowserView';
 import { ChatPane } from './chat/ChatPane';
 import { focusTile } from './tile-actions';
@@ -19,7 +17,6 @@ import { KeepRest } from './KeepRest';
 import { ProcessesView } from './ProcessesView';
 import { WorkersView } from './WorkersView';
 import { ChecksView } from './RightPanels';
-import { RoomPage } from './RoomPage';
 import { cornered, quoteInChat, useApp } from './store';
 import { TerminalPane } from './TerminalPane';
 import { InTile } from './Tile';
@@ -118,16 +115,10 @@ const Pane = memo(function Pane({ tab, visible, front }: { tab: Tab; visible: bo
                   <ProcessesView tab={tab} visible={visible} />
                ) : tab.contentType === 'workers' ? (
                   <WorkersView tab={tab} visible={visible} />
-               ) : tab.contentType === 'board' ? (
-                  <BoardView tab={tab} visible={visible} />
                ) : tab.contentType === 'browser' ? (
                   <BrowserView tab={tab} visible={visible} />
                ) : tab.contentType === 'diff' ? (
                   <DiffView tab={tab} onQuote={onQuote} visible={visible} />
-               ) : tab.contentType === 'bot' ? (
-                  <BotPage tab={tab} visible={visible} />
-               ) : tab.contentType === 'room' ? (
-                  <RoomPage tab={tab} visible={visible} />
                ) : null}
             </KeepRest>
          </InTile.Provider>

@@ -1,7 +1,7 @@
 // Agents a person adds in Settings › Agents (DTD-2014): any program that speaks the Agent Client Protocol, as a name and
-// the command that starts it. They run in chats only: not in terminals, not for bots or workers.
+// the command that starts it. They run in chats only: not in terminals, not for workers.
 // VI: Agent người dùng tự thêm trong Settings › Agent (DTD-2014): bất kỳ chương trình nào nói Agent Client Protocol, gồm tên
-// VI: và lệnh mở nó. Chúng chỉ chạy trong chat: không chạy trong terminal, không dùng cho bot hay worker.
+// VI: và lệnh mở nó. Chúng chỉ chạy trong chat: không chạy trong terminal, không dùng cho worker.
 // This file has no Node or DOM dependency: the daemon, the main process and the interface all load it.
 // VI: File này không phụ thuộc Node hay DOM: daemon, tiến trình chính và giao diện đều nạp nó.
 import type { AgentId, BuiltInAgent } from './types';

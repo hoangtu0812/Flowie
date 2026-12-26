@@ -156,7 +156,7 @@ test('a turn shows its commands as they run, and the card says what runs and for
    const actions = await chat().locator('[data-turn-actions]').count();
    await send('say nothing');
    await send('explain the marker');
-   await chat().getByText('The [quiet] marker keeps a bot silent.').waitFor();
+   await chat().getByText('The [quiet] marker keeps an answer out of sight.').waitFor();
    await chat().locator('[data-turn-actions]').nth(actions).waitFor();
    assert.equal(await chat().getByText('[quiet]', { exact: true }).count(), 0);
    assert.equal(await chat().locator('[data-turn-actions]').count(), actions + 1);

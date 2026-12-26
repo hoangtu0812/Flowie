@@ -1,8 +1,7 @@
-// What the list on the left is made of (DeskList.tsx): the bots and group chats, a project's line, and what a worktree shows and
-// can do. VI: Những phần làm nên danh sách bên trái (DeskList.tsx): các bot và group chat, dòng của một dự án, và những gì một worktree
+// What the list on the left is made of (DeskList.tsx): a project's line, and what a worktree shows and
+// can do. VI: Những phần làm nên danh sách bên trái (DeskList.tsx): dòng của một dự án, và những gì một worktree
 // VI: hiện cũng như làm được.
 import {
-   ChevronDown,
    ChevronRight,
    Ellipsis,
    Eraser,
@@ -14,10 +13,7 @@ import {
    Github,
    Globe,
    Plus,
-   Search,
    Trash2,
-   House,
-   MessageSquare,
    SlidersHorizontal,
    X,
 } from 'lucide-react';
@@ -27,18 +23,9 @@ import type { Repo, Tab, Worktree } from '../ai/types';
 import { api } from './api';
 import { usePrompts } from './commands';
 import { settleEdits } from './edits';
-import { closeTab, refresh, selectWorktree, setListing, showProblem, showWorkerChat, toggleFolded, useApp, useSay } from './store';
-import type { Worker } from '../ai/orchestration';
-import { waitsFor, workersUnder } from './worker-tree';
-import { useWorkers } from './workers';
-import { BotTile } from './BotTile';
-import { botMood } from './bot-mood';
-import { NewBotMenu } from './NewBot';
+import { closeTab, refresh, selectWorktree, setListing, showProblem, toggleFolded, useApp, useSay } from './store';
 import { CheckGlyph, checksSummary } from './RightPanels';
-import { showBot, showRoom, useBots, usePageInFront } from './bot-store';
-import { roomLine, RoomTiles, TalkTitle } from './RoomParts';
 import {
-   AgentLogo,
    Button,
    cn,
    Dialog,
@@ -46,15 +33,13 @@ import {
    MenuItem,
    MenuLabel,
    Popover,
-   shortTimeAgo,
-   StatusGlyph,
 } from './ui';
 
 export const addProject = () => api.repos.pick().then((repo) => repo && refresh()).catch(showProblem);
 
-// A section or project title that folds what is under it, as Orca's "Bots >" and "Projects >": the
+// A section or project title that folds what is under it, as Orca's "Projects >": the
 // chevron points right while folded and down while open, and the choice is kept with the listing.
-// VI: Tiêu đề nhóm hoặc dự án thu gọn phần bên dưới, như "Bots >" và "Projects >" của Orca: mũi tên chỉ
+// VI: Tiêu đề nhóm hoặc dự án thu gọn phần bên dưới, như "Projects >" của Orca: mũi tên chỉ
 // VI: sang phải khi thu gọn, xuống khi mở, và lựa chọn được lưu cùng listing.
 export function Fold({ id, folded, children }: { id: string; folded: boolean; children: React.ReactNode }) {
    return (
@@ -68,236 +53,6 @@ export function Fold({ id, folded, children }: { id: string; folded: boolean; ch
          {children}
          <ChevronRight className={cn('size-3 shrink-0', !folded && 'rotate-90')} />
       </button>
-   );
-}
-
-// Bots, after prototype v3: each bot's tile, name, a line of what it is doing and when it last spoke.
-// VI: Bots, theo prototype v3: ô chữ của mỗi bot, tên, một dòng việc nó đang làm và lần cuối nó nói.
-// A worker a bot's chat started, under that chat: live state, the agent's logo, its name and its project.
-// The state is the one the worker's chat tab already reports; a worker that said it is done shows done.
-// Click opens the worker's own chat.
-// VI: Worker mà chat của bot đã mở, nằm dưới chat đó: trạng thái trực tiếp, logo agent, tên và dự án của nó.
-// VI: Trạng thái là cái tab chat của worker đã báo; worker báo xong thì hiện xong. Bấm để mở chat của worker.
-function BotWorker({ worker, waits }: { worker: Worker; waits: string[] }) {
-   const say = useSay();
-   const tab = useApp((state) => (state.tabsByWorktree[worker.worktreeId] ?? []).find(({ chatId }) => chatId === worker.chatId));
-   const live = useApp((state) => (tab ? state.agentStatus[`${tab.id}:main`] : undefined));
-   // The project is the worktree id's repo, which the sidebar knows even for a hidden worktree.
-   // VI: Dự án là repo trong worktree id, sidebar biết cả khi worktree đang ẩn.
-   const project = useApp((state) => state.listings.find(({ repo }) => repo.id === worker.worktreeId.split('::')[0])?.repo.displayName);
-   const state = worker.status === 'settled' ? 'done' : waits.length ? 'inactive' : (live?.state ?? 'working');
-   return (
-      <button
-         type="button"
-         data-bot-worker={worker.id}
-         data-state={state}
-         onClick={() => void showWorkerChat(worker)}
-         className="flex w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-12 text-left text-[13px] hover:bg-foreground/6"
-      >
-         <StatusGlyph state={state} />
-         <AgentLogo agent={worker.agent} />
-         <span className="min-w-0 flex-1 truncate">
-            {worker.name}
-            {waits.length > 0 && <span className="text-muted-foreground"> · {say({ vi: 'Chờ', en: 'Waits for' })} {waits.join(', ')}</span>}
-         </span>
-         {project && <span className="max-w-[40%] shrink-0 truncate rounded bg-foreground/6 px-1.5 text-2xs text-muted-foreground">{project}</span>}
-      </button>
-   );
-}
-
-export function Bots() {
-   const say = useSay();
-   const bots = useBots((state) => state.bots);
-   const front = usePageInFront();
-   const workers = useWorkers((state) => state.workers);
-   const folded = useApp((state) => state.listing.folded.includes('bots'));
-   // Chats whose workers are folded away; open by default. VI: Chat có worker đang thu gọn; mặc định mở.
-   const [foldedChats, setFoldedChats] = useState<Set<string>>(new Set());
-   const toggleChat = (chatId: string) =>
-      setFoldedChats((now) => {
-         const next = new Set(now);
-         if (!next.delete(chatId)) next.add(chatId);
-         return next;
-      });
-   const [menu, setMenu] = useState(false);
-   // Bots found by name, as Orca's search beside "+". VI: Tìm bot theo tên, như ô tìm cạnh "+" của Orca.
-   const [query, setQuery] = useState<string>();
-   const has = ({ name }: { name: string }) => !query || name.toLowerCase().includes(query.toLowerCase());
-   const listed = bots.filter(has);
-   const rooms = useBots((state) => state.rooms);
-   return (
-      <div className="px-2" data-bots>
-         <div className="mt-2.5 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
-            {query === undefined ? (
-               <Fold id="bots" folded={folded}>
-                  Bots
-                  {/* Folded, the bots' tiles stay in the title, as Orca's; hidden from screen readers so the button's name stays "Bots".
-                      VI: Khi thu gọn, ô chữ của bot vẫn ở tiêu đề, như Orca; ẩn khỏi trình đọc màn hình để tên nút vẫn là "Bots". */}
-                  {folded && (
-                     <span aria-hidden="true" className="ml-1 flex min-w-0 gap-1 overflow-hidden">
-                        {bots.map((bot) => (
-                           <BotTile key={bot.id} name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" mood={botMood(bot)} />
-                        ))}
-                     </span>
-                  )}
-               </Fold>
-            ) : (
-               <input
-                  autoFocus
-                  value={query}
-                  aria-label={say({ vi: 'Tìm bot', en: 'Search bots' })}
-                  placeholder={say({ vi: 'Tìm bot…', en: 'Search bots…' })}
-                  onChange={(event) => setQuery(event.target.value)}
-                  onKeyDown={(event) => event.key === 'Escape' && setQuery(undefined)}
-                  className="mr-1 h-6 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none"
-               />
-            )}
-            <IconButton
-               label={say({ vi: 'Tìm bot', en: 'Search bots' })}
-               onClick={() => setQuery(query === undefined ? '' : undefined)}
-            >
-               <Search />
-            </IconButton>
-            <span className="relative">
-               <IconButton label={say({ vi: 'Bot hoặc nhóm mới', en: 'New bot or group' })} onClick={() => setMenu(true)}>
-                  <Plus />
-               </IconButton>
-               <Popover open={menu} onClose={() => setMenu(false)} className="top-7 left-0 w-auto">
-                  <NewBotMenu onClose={() => setMenu(false)} />
-               </Popover>
-            </span>
-         </div>
-         {/* A search shows its matches even while the section is folded. VI: Khi đang tìm, kết quả vẫn hiện dù nhóm thu gọn. */}
-         {/* Group chats come first, each with its conversations below. VI: Group chat đứng trước, bên dưới là các cuộc trò chuyện của nó. */}
-         {(query !== undefined || !folded) && rooms.filter(has).map((room) => {
-            const talks = [...room.talks].sort((one, other) => other.at - one.at);
-            const asking = talks.some(({ busy }) => busy.some(({ waiting }) => waiting));
-            // Closed conversations count for the line and its time, not for the list below.
-            // VI: Cuộc đã đóng được tính cho dòng và giờ của phòng, không nằm trong danh sách bên dưới.
-            const open = talks.filter(({ ended }) => !ended);
-            return (
-               <div key={room.id}>
-                  <button
-                     type="button"
-                     data-room-row={room.name}
-                     aria-current={front.room === room.id || undefined}
-                     onClick={() => showRoom(room.id)}
-                     className={cn(
-                        'flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left',
-                        front.room === room.id ? 'bg-sidebar-accent shadow-lift' : 'hover:bg-foreground/6'
-                     )}
-                  >
-                     <RoomTiles room={room} />
-                     <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="flex items-center gap-2">
-                           <span className="min-w-0 flex-1 truncate font-medium">{room.name}</span>
-                           <span className="text-2xs text-muted-foreground">{shortTimeAgo((talks.find(({ last }) => last) ?? talks[0])?.at)}</span>
-                        </span>
-                        <span className={cn('truncate text-xs', asking ? 'text-agent-question' : 'text-muted-foreground')}>{roomLine(talks, bots, say)}</span>
-                     </span>
-                  </button>
-                  {open.length > 1 &&
-                     open.slice(0, 4).map((talk) => (
-                        <button
-                           key={talk.id}
-                           type="button"
-                           data-room-talk={talk.id}
-                           onClick={() => showRoom(room.id, talk.id)}
-                           className={cn(
-                              'flex w-full items-center gap-2 rounded-md py-1 pr-2.5 pl-7 text-left text-[13px] hover:bg-foreground/6',
-                              front.talk === talk.id && 'font-medium'
-                           )}
-                        >
-                           <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
-                           <span className="min-w-0 flex-1 truncate"><TalkTitle talk={talk} /></span>
-                           <span className="text-2xs text-muted-foreground">{shortTimeAgo(talk.at)}</span>
-                        </button>
-                     ))}
-               </div>
-            );
-         })}
-         {(query !== undefined || !folded) && listed.map((bot) => {
-            const at = rooms.find(({ talks }) => talks.some(({ busy }) => busy.some(({ botId }) => botId === bot.id)));
-            const line = [
-               at ? say({ vi: `Đang làm trong ${at.name}`, en: `Working in ${at.name}` }) : '',
-               bot.needsYou ? `${bot.needsYou} needs you` : '',
-               bot.working && !at ? `${bot.working} working` : '',
-            ]
-               .filter(Boolean)
-               .join(' · ');
-            return (
-               <div key={bot.id}>
-               <button
-                  type="button"
-                  data-bot-row={bot.name}
-                  aria-current={front.bot === bot.id || undefined}
-                  onClick={() => showBot(bot.id)}
-                  className={cn(
-                     'flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left',
-                     front.bot === bot.id ? 'bg-sidebar-accent shadow-lift' : 'hover:bg-foreground/6'
-                  )}
-               >
-                  <BotTile
-                     name={bot.name}
-                     picture={bot.picture}
-                     url={bot.pictureUrl}
-                     size="size-5"
-                     mood={botMood(bot)}
-                     motion={botMood(bot) === 'working' ? 'live' : undefined}
-                  />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                     <span className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate font-medium">{bot.name}</span>
-                        <span className="text-2xs text-muted-foreground">{shortTimeAgo(bot.lastActivityAt)}</span>
-                     </span>
-                     <span className={cn('truncate text-xs', bot.needsYou ? 'text-agent-question' : 'text-muted-foreground')}>
-                        {[line, bot.lastText].filter(Boolean).join(' · ') || say({ vi: 'Chưa có gì', en: 'Nothing yet' })}
-                     </span>
-                  </span>
-               </button>
-               {bot.chats
-                  .filter(({ ended, kind }) => !ended && (kind === 'home' || kind === 'chat'))
-                  .slice(0, 4)
-                  .map((chat) => {
-                     const kids = workersUnder(workers, chat.chatId);
-                     const folded = foldedChats.has(chat.chatId);
-                     return (
-                        <div key={chat.chatId}>
-                           <div className="flex items-center rounded-md hover:bg-foreground/6">
-                              <button
-                                 type="button"
-                                 data-bot-chat={chat.chatId}
-                                 onClick={() => showBot(bot.id, chat.chatId)}
-                                 className="flex min-w-0 flex-1 items-center gap-2 py-1 pr-2.5 pl-7 text-left text-[13px]"
-                              >
-                                 {chat.kind === 'home' ? <House className="size-3.5 shrink-0" /> : <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />}
-                                 <span className={cn('min-w-0 flex-1 truncate', chat.kind === 'home' && 'font-medium')}>
-                                    {chat.kind === 'home' ? 'Home Chat' : chat.title}
-                                 </span>
-                                 {chat.kind === 'home' && <span className="text-2xs text-muted-foreground">{shortTimeAgo(bot.lastActivityAt)}</span>}
-                              </button>
-                              {kids.length > 0 && (
-                                 <button
-                                    type="button"
-                                    data-bot-workers-toggle={chat.chatId}
-                                    aria-expanded={!folded}
-                                    aria-label={say({ vi: `${kids.length} worker`, en: `${kids.length} workers` })}
-                                    onClick={() => toggleChat(chat.chatId)}
-                                    className="mr-1 flex h-5 items-center gap-0.5 rounded px-1 text-2xs text-muted-foreground hover:text-foreground"
-                                 >
-                                    {kids.length}
-                                    {folded ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
-                                 </button>
-                              )}
-                           </div>
-                           {!folded && kids.map((worker) => <BotWorker key={worker.id} worker={worker} waits={waitsFor(worker, workers)} />)}
-                        </div>
-                     );
-                  })}
-               </div>
-            );
-         })}
-      </div>
    );
 }
 

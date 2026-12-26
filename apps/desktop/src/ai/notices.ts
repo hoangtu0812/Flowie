@@ -1,12 +1,12 @@
 // The computer's own notifications for AI Workspace, after Orca's notification delivery service
 // (src/main/notifications/notification-delivery-service.ts): a new request for the person (a permission
-// card, a plan, an agent's question, a bot's question) and a finished or failed turn, as the person
+// card, a plan, an agent's question) and a finished or failed turn, as the person
 // chose in Settings. Nothing shows while a Flowie window has focus or in the quiet hours; notices that
-// come close together are gathered into one. Clicking one opens its chat, its bot, or Activity.
+// come close together are gathered into one. Clicking one opens its chat, or Activity.
 // VI: Thông báo của chính máy tính cho AI Workspace, theo dịch vụ gửi thông báo của Orca: yêu cầu mới cần người
-// VI: dùng (thẻ xin quyền, kế hoạch, câu hỏi của agent, câu hỏi của bot) và lượt đã xong hay bị lỗi, theo lựa chọn
+// VI: dùng (thẻ xin quyền, kế hoạch, câu hỏi của agent) và lượt đã xong hay bị lỗi, theo lựa chọn
 // VI: trong Settings. Không hiện gì khi cửa sổ Flowie đang được focus hay trong giờ yên lặng; các thông báo đến sát
-// VI: nhau được gộp làm một. Bấm vào thì mở chat, bot hoặc Activity tương ứng.
+// VI: nhau được gộp làm một. Bấm vào thì mở chat hoặc Activity tương ứng.
 import { appendFileSync } from 'node:fs';
 import { needKey, type NeedItem, type ResultItem } from '../mobile/protocol';
 import type { NoticeSettings } from './types';
@@ -17,7 +17,7 @@ export type { NoticeSettings };
 export const NOTICES: NoticeSettings = { needs: true, done: true, failed: true, quietFrom: '', quietTo: '' };
 
 // Where a click goes. VI: Nơi một cú bấm dẫn tới.
-export type Place = { worktreeId?: string; chatId?: string; tabId?: string; botId?: string; activity?: boolean };
+export type Place = { worktreeId?: string; chatId?: string; tabId?: string; activity?: boolean };
 export type Notice = { title: string; body: string; place: Place; kind: 'needs' | 'done' | 'failed' };
 
 const GATHER_MS = Number(process.env.FLOWIE_NOTIFY_GATHER_MS) || 1500;
@@ -56,7 +56,7 @@ export class Notices {
    // is already there without telling.
    // VI: Các yêu cầu đang chờ; chỉ yêu cầu chưa thấy trước đó thành thông báo. Lần gọi đầu chỉ ghi nhận những gì
    // VI: đã có mà không báo.
-   needs(all: NeedItem[]) {
+   needs(all: Exclude<NeedItem, { kind: 'bot' }>[]) {
       const keys = new Set(all.map(keyOf));
       const fresh = this.primed ? all.filter((need) => !this.known.has(keyOf(need))) : [];
       this.known = keys;
@@ -77,18 +77,11 @@ export class Notices {
                               : `${need.tool}${need.detail ? ` ${need.detail}` : ''}?`,
                     place: { worktreeId: need.worktreeId, chatId: need.chatId },
                  }
-               : need.kind === 'terminal'
-                 ? {
-                      kind: 'needs',
-                      title: `${agentName(need.agent)} cần bạn · ${need.worktree}`,
-                      body: need.detail || 'Agent trong terminal đang chờ duyệt.',
-                      place: { worktreeId: need.worktreeId, tabId: need.tabId },
-                   }
-                 : {
+               : {
                     kind: 'needs',
-                    title: `${need.bot} hỏi bạn`,
-                    body: need.ask,
-                    place: { botId: need.botId },
+                    title: `${agentName(need.agent)} cần bạn · ${need.worktree}`,
+                    body: need.detail || 'Agent trong terminal đang chờ duyệt.',
+                    place: { worktreeId: need.worktreeId, tabId: need.tabId },
                  }
          );
       }
@@ -101,11 +94,6 @@ export class Notices {
          body: item.text || (item.failed ? 'Lượt vừa rồi bị lỗi.' : 'Đã xong.'),
          place: { worktreeId: item.worktreeId, chatId: item.chatId },
       });
-   }
-
-   // Bots passed work on too many times, so one of them stopped and its owner should look. VI: Các bot chuyển việc cho nhau quá nhiều lần, nên một bot đã dừng và owner nên xem.
-   stopped(bot: { id: string; name: string }, body: string) {
-      this.add({ kind: 'needs', title: `${bot.name} cần bạn`, body, place: { botId: bot.id } });
    }
 
    // A phone was paired: told at once, whatever is turned off or in front, as the person may not be the one who did it.

@@ -5,8 +5,6 @@
 // VI: các tab, hiện trong các ô; tab terminal chạy một pty, và agent chạy trong terminal.
 // VI: Dùng chung cho tiến trình chính và giao diện, nên chỉ chứa dữ liệu thuần.
 
-import type { Chain } from './bot-types';
-
 export type Repo = {
    id: string;
    path: string;
@@ -100,15 +98,15 @@ export type AgentVersions = Partial<Record<AgentId, string>>;
 // VI: Điều agent cho biết về tài khoản của nó. `signedIn: null` nghĩa là chưa biết cho tới khi agent chạy.
 export type AgentAccount = { signedIn: boolean | null; plan?: string; mcp: boolean };
 
-export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'workers' | 'board' | 'browser' | 'bot' | 'room';
+export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'workers' | 'browser';
 // The desk that belongs to no project (DTD-2052): it stands where a worktree id does, so its tabs and tiles are kept like a
 // worktree's. Its terminals start in the home folder.
 // VI: Bàn không thuộc dự án nào (DTD-2052): đứng ở chỗ của mã worktree, nên tab và ô của nó được giữ như của một worktree.
 // VI: Terminal ở đây mở tại thư mục nhà.
 export const DESK = 'desk';
-// Whether an id names a project's worktree, not the shared desk or a bot's home. VI: Mã này có phải worktree của một dự án không, thay vì Bàn chung hay nhà của bot.
-export const inWorktree = (id: string) => id !== DESK && !id.startsWith('bot::');
-// The tabs opened by what they show; the `path` of a Board, a bot or a group chat tab is its id, of a Workers tab the chat or terminal it is about (none for all), a Browser tab's its address. VI: Các tab mở theo nội dung; `path` của tab Board, bot hay group chat là id của nó, của tab Workers là chat hay terminal mà nó nói về (không có thì là tất cả), của tab Trình duyệt là địa chỉ.
+// Whether an id names a project's worktree, not the shared desk. VI: Mã này có phải worktree của một dự án không, thay vì Bàn chung.
+export const inWorktree = (id: string) => id !== DESK;
+// The tabs opened by what they show; the `path` of a Workers tab is the chat or terminal it is about (none for all), a Browser tab's its address. VI: Các tab mở theo nội dung; `path` của tab Workers là chat hay terminal mà nó nói về (không có thì là tất cả), của tab Trình duyệt là địa chỉ.
 export type OpenedContent = Exclude<TabContent, 'terminal' | 'agent-session'>;
 
 export type Tab = {
@@ -132,15 +130,11 @@ export type Tab = {
    chatId?: string;
    // The automation whose run this chat is, while Flowie looks after its tab (ai-ui/runs.ts). VI: Automation mà chat này là một lần chạy, khi Flowie lo tab của nó (ai-ui/runs.ts).
    automation?: string;
-   // A bot or group chat tab: the chat or conversation open in it, and whether its column shows.
-   // VI: Tab bot hoặc group chat: chat hay cuộc trò chuyện đang mở trong đó, và cột của nó có đang hiện không.
-   shown?: string;
-   column?: boolean;
    createdAt: number;
 };
 
 // What a terminal tab runs when its pty first starts. VI: Lệnh tab terminal chạy khi pty khởi động lần đầu.
-export type PendingStartup = { command?: string; launchAgent?: AgentId };
+export type PendingStartup = { command?: string; folder?: string; launchAgent?: AgentId };
 
 export type AgentState = 'working' | 'blocked' | 'waiting' | 'done' | 'failed' | 'idle';
 
@@ -189,8 +183,7 @@ export type ProcessList = { rows: ProcessRow[]; totalMemory: number };
 export type WorkspaceSession = {
    activeWorktreeId: string | null;
    tabsByWorktree: Record<string, Tab[]>;
-   // The tab in front: that of the tile in front (tile-actions.ts), or the terminal a bot's page shows in place of its chat.
-   // VI: Tab ở trước: tab của ô đang ở trước (tile-actions.ts), hoặc terminal mà trang của bot đang hiện thay cho chat.
+   // The tab in front: that of the tile in front (tile-actions.ts). VI: Tab ở trước: tab của ô đang ở trước (tile-actions.ts).
    activeTabByWorktree: Record<string, string | null>;
    pendingStartupByTabId: Record<string, PendingStartup>;
    // The pty each terminal tab runs, to reattach after the interface reloads.
@@ -204,7 +197,6 @@ export type WorkspaceSession = {
 };
 
 import type { UpdatePolicy } from '../update-policy';
-import type { BotsSettings } from './bot-types';
 import type { AgentsSettings } from './agent-settings';
 import type { Kind } from './readable';
 
@@ -228,8 +220,9 @@ export type Settings = {
       autoClose: boolean;
       coordinatorApproves: boolean;
    };
-   // Settings › Bots; missing in files from before it existed. VI: Settings › Bot; không có trong file từ trước khi có trang này.
-   bots?: BotsSettings;
+   // From when there were bots (old-bots.ts), only read: with them off, their automations come over turned off.
+   // VI: Từ hồi còn bot (old-bots.ts), chỉ để đọc: khi bot đã tắt thì automation của chúng được chuyển sang ở trạng thái tắt.
+   bots?: { enabled?: boolean };
    // Settings › Agents; missing in files from before it existed. VI: Settings › Agent; không có trong file từ trước khi có trang này.
    agents?: AgentsSettings;
    // Which notifications the computer shows, and the quiet hours ("HH:MM", empty for none).
@@ -424,8 +417,6 @@ type RunSource = 'chosen' | 'session' | 'tier' | 'default';
 export type RunsFrom = { model: RunSource; effort: RunSource };
 export type ChatStatus = 'idle' | 'starting' | 'working' | 'waiting' | 'failed';
 
-export type Mention = { id: string; name: string };
-
 // The tokens a turn used (DTD-1829): read anew, read from the prompt cache, written to it, and written by the agent.
 // VI: Token một lượt đã dùng (DTD-1829): đọc mới, đọc từ prompt cache, ghi vào cache, và agent viết ra.
 export type TokenUse = { input: number; cacheRead: number; cacheWrite: number; output: number };
@@ -435,9 +426,7 @@ export const tokensOf = (use: TokenUse) => use.input + use.cacheRead + use.cache
 export type Spent = { turns: number; tokens: number; priced: number; costUsd: number };
 
 export type ChatRecord =
-   // `bots` are the bots the owner mentioned with `@`, which the chat's bot is told to ask (DTD-1873).
-   // VI: `bots` là các bot chủ nhắc bằng `@`, mà bot của chat được bảo đi hỏi (DTD-1873).
-   | { kind: 'user'; id: string; text: string; at: number; attachments?: ChatAttachment[]; bots?: Mention[] }
+   | { kind: 'user'; id: string; text: string; at: number; attachments?: ChatAttachment[] }
    | { kind: 'text'; id: string; text: string; parent?: string; done?: boolean }
    // A step's start and end, stamped by the chat (chat.ts), for "Thought for 2s" and a command's time.
    // VI: Lúc bắt đầu và kết thúc của một bước, do chat ghi (chat.ts), cho "Thought for 2s" và thời gian chạy lệnh.
@@ -501,31 +490,17 @@ export type ChatRecord =
         from?: RunsFrom;
         // The workers it starts after, by name. VI: Tên các worker mà nó bắt đầu sau.
         waitsFor?: string[];
-        // Mail between bots, and of what kind; `worker` then names the other bot. VI: Thư giữa các bot, và loại gì; khi đó `worker` là tên bot kia.
-        mail?: 'question' | 'handoff' | 'reply' | 'unanswered';
-        // That mail's request, whose state the card shows, and the other bot. VI: Yêu cầu của thư đó, để thẻ hiện trạng thái, và bot kia.
-        request?: string;
-        bot?: string;
+        // On a card from when bots wrote to each other: `worker` then names the other bot. VI: Trên thẻ từ hồi bot còn viết cho nhau: khi đó `worker` là tên bot kia.
+        mail?: string;
      }
-   // A bot's note in its chat: it was created, an automation or Look around started this run, or its
-   // owner answered an item. VI: Ghi chú của bot trong chat: bot vừa được tạo, automation hay Look around mở
-   // VI: lượt này, hoặc chủ bot trả lời một item.
+   // The automation that started this run (`automation`). Chats from when there were bots hold other events, whose text is shown.
+   // VI: Automation đã mở lượt này (`automation`). Chat từ hồi còn bot có các loại khác, được hiện bằng chữ của chúng.
    | {
         kind: 'bot';
         id: string;
-        event: 'created' | 'automation' | 'look' | 'tidy' | 'answer' | 'check' | 'offer' | 'asked' | 'given' | 'room';
+        event: string;
         text: string;
         at: number;
-        // The proposed bot an offer card shows. VI: Bot được đề xuất mà thẻ đề xuất hiện.
-        offer?: string;
-        // What this bot asked another (`asked`): the request, whose state the card shows, or why it was not sent.
-        // VI: Điều bot này nhờ bot khác (`asked`): yêu cầu, để thẻ hiện trạng thái, hoặc vì sao chưa gửi được.
-        asked?: { request?: string; type: 'question' | 'handoff'; bot: string; name: string; text: string; refused?: 'paused' | 'hops' };
-        // The item its owner gave it from another bot (`given`). VI: Item chủ giao cho nó từ bot khác (`given`).
-        given?: { number: number; title: string; from: Mention; note?: string };
-        // The chain of bot requests an automation was made in, or the owner's post a `room` turn works on.
-        // VI: Chuỗi yêu cầu giữa bot mà automation được tạo trong đó, hoặc bài của owner mà lượt `room` đang làm.
-        chain?: Chain;
      };
 
 export type ChatState = {
@@ -555,7 +530,7 @@ export type ChatState = {
    commands: string[];
    // `quiet` items come from orchestration and show as cards, not in the queue.
    // VI: Mục `quiet` đến từ điều phối và hiện thành thẻ, không nằm trong hàng đợi.
-   queued: { id: string; text: string; quiet?: boolean; attachments?: ChatAttachment[]; bots?: Mention[] }[];
+   queued: { id: string; text: string; quiet?: boolean; attachments?: ChatAttachment[] }[];
    // Background work the agent left running (a test run, a subagent), as Claude Code lists it; absent for
    // agents that do not say. Orchestration (orchestration.ts) treats a worker idle with work here as waiting.
    // VI: Việc nền agent để chạy (một lượt test, một subagent), theo danh sách Claude Code báo; không có với agent

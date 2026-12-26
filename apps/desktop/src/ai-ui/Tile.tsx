@@ -1,8 +1,6 @@
-// What a tab looks like as a tile (DTD-2021): its icon and title, and the bar at its top, which inside a bot's page is only the
-// pane's own toolbar.
-// VI: Một tab trông thế nào khi là ô (DTD-2021): icon và tiêu đề, và thanh trên cùng, thứ mà bên trong trang của bot chỉ là thanh công
-// VI: cụ của chính pane.
-import { Activity, Bot, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Kanban, Keyboard, ListChecks, Maximize2, MessagesSquare, Minimize2, Minus, Network, PictureInPicture2, SquareTerminal, X } from 'lucide-react';
+// What a tab looks like as a tile (DTD-2021): its icon and title, and the bar at its top.
+// VI: Một tab trông thế nào khi là ô (DTD-2021): icon và tiêu đề, và thanh trên cùng.
+import { Activity, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Keyboard, ListChecks, Maximize2, Minimize2, Minus, Network, PictureInPicture2, SquareTerminal, X } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
 import type { Tab, TabContent } from '../ai/types';
@@ -16,7 +14,7 @@ import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
 
 const ICONS: Record<Exclude<TabContent, 'agent-session'>, typeof X> = {
-   terminal: SquareTerminal, diff: FileDiff, file: FileCode2, git: GitBranch, checks: ListChecks, processes: Activity, workers: Network, board: Kanban, browser: Globe, bot: Bot, room: MessagesSquare,
+   terminal: SquareTerminal, diff: FileDiff, file: FileCode2, git: GitBranch, checks: ListChecks, processes: Activity, workers: Network, browser: Globe,
 };
 export function TabIcon({ tab, className = 'size-[15px]' }: { tab: Tab; className?: string }) {
    const Icon = tab.contentType === 'agent-session' ? undefined : ICONS[tab.contentType];
@@ -58,7 +56,7 @@ export function RenameBox({ tab, onDone, className }: { tab: Tab; onDone: () => 
    );
 }
 
-// The tab whose tile a pane is drawn in; none for a pane inside a bot's page. VI: Tab có ô mà pane đang được vẽ trong đó; pane bên trong trang của bot thì không có.
+// The tab whose tile a pane is drawn in; none for a panel in the right column. VI: Tab có ô mà pane đang được vẽ trong đó; bảng ở cột phải thì không có.
 export const InTile = createContext<Tab | undefined>(undefined);
 
 export const SHELVE_KEYS = MAC ? '⌥⌘S' : 'Ctrl Alt S';

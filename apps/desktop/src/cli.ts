@@ -15,14 +15,12 @@ import { placeName, type Automation } from './ai/schedule';
 // Also part of the guide `flowie skills get flowie-cli`. VI: Cũng là một phần của hướng dẫn `flowie skills get flowie-cli`.
 export const USAGE = `flowie — Flowie orchestration
 
-  flowie worker start --task "<task>" [--agent <claude|codex|antigravity|opencode>] [--worktree new-child|current|<id>] [--name <name>] [--model <id>] [--effort low|medium|high|xhigh|max] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--after <worker-id|name>]... [--join] [--no-mcp] [--keep-open] [--item <n>] [--request-id <id>]
+  flowie worker start --task "<task>" [--agent <claude|codex|antigravity|opencode>] [--worktree new-child|current|<id>] [--name <name>] [--model <id>] [--effort low|medium|high|xhigh|max] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--after <worker-id|name>]... [--join] [--no-mcp] [--keep-open] [--request-id <id>]
   flowie worker done --summary "<what you did>"
   flowie worker stop <worker-id|name>
   flowie worker approve <worker-id|name> <request-id> [--answer "<answer>"...] | deny <worker-id|name> <request-id> [--reason "<why>"]
   flowie worker list [--all]
   flowie send --to <worker-id|coordinator> [--type question|status|handoff] "<message>"
-  flowie send --to bot:<name|id> [--type question|handoff|status] --text "<message>"   (from a bot, or its worker)
-  flowie reply --id <request-id> --text "<answer>"
   flowie check [--wait]
   flowie inbox
   flowie worktree list | show [<id>] | rm <id> | prune --merged [--dry-run]
@@ -33,16 +31,7 @@ export const USAGE = `flowie — Flowie orchestration
   flowie skills list | get <orchestration|theme|flowie-cli|browser>
   flowie pair devices | revoke <device-id>
 
-Bots (inside a bot's chat):
-  flowie bot item add --title "<title>" --done-means "<when done>" [--description "<details>"] [--status planned|in-progress]
-  flowie bot item set <n> [--status planned|in-progress|waiting|needs-you] [--comment "<text>"] [--note "<what wakes you>"] [--ask "<question?>" --option "<label>"... --recommended <n> | --questions-file <questions.json>]
-  flowie bot item comment <n> --text "<text>" | done <n> [--note "<result>"] | cancel <n> --reason "<why>"
-  flowie bot item list [--all] | show <n>
-  flowie bot suggest --title "<title>" --why "<why>" --ask "<message>" [--link <url>]   (Look around only)
-  flowie bot create --offer --name "<name>" --purpose "<one line>" --does "<what it does>" --does-not "<what it never does>" [--hands-over "<to whom, and when>"] [--agent claude|codex|antigravity] [--model <id>] [--effort <level>] [--permission default|bypassPermissions] --project <name, path or none>
-  flowie bot memory forget --fact "<its words>"
-  flowie bot list | chats [--all] | new-chat
-  flowie notes index | read <topic> | add <topic> --file <note.md>   (topic: lessons/<name> or errors/<name>)
+Automations:
   flowie automations create --name "<name>" --prompt "<what to do>" (--every hourly|daily|weekdays|weekly [--time HH:MM] [--day 0-6] | --cron "<m h dom mon dow>" | --once --at <ISO time> | --on pr|check|comment --project <project>) [--project <name|path>|home] [--agent <agent>] [--model <id>] [--effort <level>] [--permission <mode>]
   flowie automations list | show <id> | edit <id> [...] | remove <id> | run <id> | runs <id>
 
@@ -50,13 +39,13 @@ AI Workspace theme (see: flowie skills get theme):
   flowie theme list | show [<id>] | set <id> --file <theme.json> [--apply] | apply <id> | reset | remove <id>
 
 Add --json for machine-readable output. Text with quotes, % or ! goes safest from a file:
---<option>-file <path>, for example --comment-file note.txt or --prompt-file task.md.`;
+--<option>-file <path>, for example --text-file note.txt or --task-file task.md.`;
 
 // "--name x" and "--name=x" become options; other words are positional. VI: "--name x" và "--name=x" thành tuỳ chọn.
 export function parse(argv: string[]) {
    const words: string[] = [];
    const options: Record<string, string | boolean | string[]> = {};
-   // A flag given twice, such as --option, keeps every value. VI: Cờ đưa hai lần, như --option, giữ mọi giá trị.
+   // A flag given twice, such as --answer, keeps every value. VI: Cờ đưa hai lần, như --answer, giữ mọi giá trị.
    const put = (key: string, value: string | boolean) => {
       const before = options[key];
       options[key] =
@@ -64,7 +53,7 @@ export function parse(argv: string[]) {
             ? value
             : [...(Array.isArray(before) ? before : [before]), value];
    };
-   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once', 'apply', 'merged', 'dry-run', 'offer', 'join', 'no-mcp']);
+   const flags = new Set(['keep-open', 'no-parent', 'wait', 'json', 'all', 'help', 'once', 'apply', 'merged', 'dry-run', 'join', 'no-mcp']);
    for (let at = 0; at < argv.length; at += 1) {
       const word = argv[at];
       if (!word.startsWith('--')) {
@@ -110,15 +99,8 @@ export function commandOf(words: string[], options: Record<string, string | bool
    if (first === 'pair' && (second === 'devices' || second === 'revoke')) {
       return { command: `pair.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    }
-   // `flowie bot item <verb> [<n>]`, `flowie bot memory forget`, `flowie bot <verb>`.
-   // VI: `flowie bot item <động từ> [<n>]`, `flowie bot memory forget`, `flowie bot <động từ>`.
-   if (first === 'bot' && second === 'item' && rest[0]) {
-      return { command: `bot.item.${rest[0]}`, options: { ...given, ...(rest[1] ? { id: rest[1] } : {}) } };
-   }
-   if (first === 'bot' && second === 'memory' && rest[0] === 'forget') {
-      return { command: 'bot.memory.forget', options: given };
-   }
-   if (first === 'bot' && second) return { command: `bot.${second}`, options: given };
+   // Commands from when there were bots; the daemon answers them in words. VI: Các lệnh từ hồi còn bot; daemon trả lời chúng bằng lời.
+   if (['bot', 'bots', 'notes', 'reply'].includes(first)) return { command: first, options: {} };
    if (first === 'automations' && second) {
       return {
          command: `automations.${second === 'show' ? 'runs' : second}`,
@@ -126,7 +108,7 @@ export function commandOf(words: string[], options: Record<string, string | bool
       };
    }
    if ((first === 'account' || first === 'repo' || first === 'skills') && second === 'list') return { command: `${first}.list`, options: given };
-   if ((first === 'theme' || first === 'notes') && second) {
+   if (first === 'theme' && second) {
       return { command: `${first}.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    }
    if (first === 'browser' && second) {
@@ -134,7 +116,7 @@ export function commandOf(words: string[], options: Record<string, string | bool
    }
    if (first === 'skills' && second === 'get')
       return { command: 'skills.get', options: { name: rest[0] } };
-   if (first === 'send' || first === 'reply')
+   if (first === 'send')
       return {
          command: first,
          options: { ...given, text: [second, ...rest].filter(Boolean).join(' ') || given.text },
@@ -192,7 +174,7 @@ function workerLines(one: Listed, all: Listed[]) {
    const waits = all.filter(({ id, summary, again }) => after.includes(String(id)) && (summary === undefined || again)).map(({ name }) => name);
    const state = waits.length ? `waits for ${waits.join(', ')}` : one.again ? `${one.status}, on more work` : one.summary === undefined ? one.status : 'done';
    return [
-      `${one.id} ${one.name} (${one.agent}${runsWords(one)}): ${state}${one.item ? `, item #${one.item}` : ''}`,
+      `${one.id} ${one.name} (${one.agent}${runsWords(one)}): ${state}`,
       `   worktree: ${one.worktreeId}`,
       `   task: ${short(one.task, 120)}`,
       ...(one.summary === undefined ? [] : [`   report: ${short(one.summary, 300)}`]),
@@ -221,7 +203,6 @@ function recent(all: Listed[], old: (one: Listed) => boolean) {
 }
 
 export function show(command: string, value: unknown): string {
-   if (command.startsWith('notes.')) return String(value);
    if (command.startsWith('browser.')) return (value as { text: string }).text;
    if (command === 'skills.get') return String((value as { guide: string }).guide);
    if (Array.isArray(value)) {
@@ -264,9 +245,7 @@ export function show(command: string, value: unknown): string {
       }
       return value
          .map((item: Record<string, unknown>) =>
-            'number' in item && 'status' in item
-               ? `#${item.number} [${item.status}${item.stale ? ', stale' : ''}] ${item.title}${item.ask ? `\n   asks: ${item.ask}` : ''}`
-               : 'text' in item
+            'text' in item
                ? `[${item.type}] from ${item.fromName} (${item.from}):\n${item.text}`
                : JSON.stringify(item)
          )

@@ -68,11 +68,11 @@ type Session = {
 export type KeySeal = { seal(text: string): Promise<string>; open(sealed: string): Promise<string | undefined> };
 
 // The methods a phone may call: the app's own for chats and terminals, plus the phone's own (mobile.*: overview,
-// usage, agent sessions with reading and continuing one, bringing a tab to the front, files of an open worktree or bot home, a worktree's changes with staging and committing, its commits, group chats, a bot's new chat, opening and closing a tab, and creating or switching an automation,
-// each narrowed in phone.ts). Every call is in the audit log.
+// usage, agent sessions with reading and continuing one, bringing a tab to the front, files of an open worktree, a worktree's changes with staging and committing, its commits, opening and closing a tab, and creating or switching an automation,
+// each narrowed in phone.ts). Those of bots and group chats are here so that phone app 0.16.0 is told in words that they are gone (daemon.ts). Every call is in the audit log.
 // VI: Các method điện thoại được gọi: chính các method của app cho chat và terminal, cộng các method riêng của điện
-// VI: thoại (mobile.*: tổng quan, usage, phiên agent cùng việc đọc và làm tiếp một phiên, đưa một tab lên trước, file của worktree đang mở hay nhà bot, thay đổi của worktree cùng stage và commit, các commit của nó, group chat, chat mới của bot, mở và đóng tab, và tạo hoặc bật tắt
-// VI: automation, mỗi cái được thu hẹp trong phone.ts). Mọi lời gọi đều có trong nhật ký audit.
+// VI: thoại (mobile.*: tổng quan, usage, phiên agent cùng việc đọc và làm tiếp một phiên, đưa một tab lên trước, file của worktree đang mở, thay đổi của worktree cùng stage và commit, các commit của nó, mở và đóng tab, và tạo hoặc bật tắt
+// VI: automation, mỗi cái được thu hẹp trong phone.ts). Method của bot và group chat có ở đây để app điện thoại 0.16.0 được báo bằng lời là chúng không còn (daemon.ts). Mọi lời gọi đều có trong nhật ký audit.
 const ALLOWED = new Set([
    'mobile.overview',
    'mobile.home',

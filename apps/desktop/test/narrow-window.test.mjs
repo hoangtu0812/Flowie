@@ -1,7 +1,7 @@
 // A narrow AI Workspace window (DTD-1970), as over Remote Desktop from a phone: the middle keeps the whole width, and
-// the sidebar, the right sidebar and a bot's column open over it, one at a time.
+// the sidebar and the right sidebar open over it, one at a time.
 // VI: Cửa sổ AI Workspace hẹp (DTD-1970), như khi mở qua Remote Desktop từ điện thoại: vùng giữa giữ trọn bề rộng, còn
-// VI: sidebar, sidebar phải và cột của bot mở nổi trên nó, mỗi lúc một cái.
+// VI: sidebar và sidebar phải mở nổi trên nó, mỗi lúc một cái.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -85,25 +85,6 @@ test('the right column floats, and opening one side closes the other', async () 
    // A press beside the drawer closes it. VI: Bấm ra ngoài ngăn kéo thì nó đóng.
    await pane.mouse.click(500, 400);
    await until('the drawer closed', async () => (await drawer().count()) === 0);
-});
-
-test('a bot opens on its chat, and its column floats over it', async () => {
-   await callDaemon(profile, app, 'bots.create', { name: 'Nunu', agent: 'claude' });
-   await pane.keyboard.press('Control+b');
-   await goToDesk(pane, 'Shared desk');
-   await until('the drawer closed', async () => (await drawer().count()) === 0);
-   await pane.keyboard.press('Control+b');
-   await drawer().getByText('Nunu', { exact: true }).first().click();
-   await until('the drawer closed', async () => (await drawer().count()) === 0);
-   const box = pane.locator('main textarea:visible').first();
-   await box.waitFor();
-   assert.ok((await box.boundingBox()).width > 300, 'the chat has the room');
-   await shot('bot');
-   await pane.keyboard.press('Control+l');
-   await pane.locator('[data-bot-home][data-floating]').waitFor();
-   await shot('bot-column');
-   await pane.keyboard.press('Control+l');
-   await until('the column closed', async () => (await pane.locator('[data-bot-home]').count()) === 0);
 });
 
 test('in a wide window again, the list stands beside the middle', async () => {

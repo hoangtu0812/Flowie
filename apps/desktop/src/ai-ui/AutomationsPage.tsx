@@ -8,7 +8,7 @@ import { chatStart, modeFor, START_PERMISSIONS } from '../ai/agent-settings';
 import { placeName, type AutomationRun, type AutomationView, type PullEventKind, type Schedule } from '../ai/schedule';
 import type { AgentId, ChatModel, ChatPermissionMode } from '../ai/types';
 import { api } from './api';
-import { refreshBots, useBots } from './bot-store';
+import { refreshAutomations, useAutomations, useUnreadRuns } from './automation-store';
 import { effortLabel, modesOf } from './chat/Composer';
 import { AGENT_NAMES, agentSettings, preferredAgent, showProblem, showWorkerChat, usableAgents, useApp, useSay } from './store';
 import { AgentLogo, Button, cn, Dialog, IconButton, shortTimeAgo } from './ui';
@@ -35,15 +35,15 @@ const TRIGGER: Record<AutomationRun['trigger'], { vi: string; en: string }> = {
 // Opens a run's chat, also one from while the window was closed. A run from when automations belonged to bots names no desk.
 // VI: Mở chat của một lần chạy, kể cả lần chạy lúc cửa sổ đóng. Lần chạy từ hồi automation còn thuộc về bot không nêu bàn nào.
 const opens = (run?: AutomationRun) => !!run?.chatId && !!run.worktreeId;
-// An older one opened from the list stays until the person closes it. VI: Lần cũ mở từ danh sách thì ở lại tới khi người dùng đóng.
-const openRun = ({ id, name, runs }: AutomationView, { chatId, worktreeId, agent = 'claude', at }: AutomationRun) =>
-   void showWorkerChat({ chatId: chatId!, worktreeId: worktreeId!, agent, name, automation: at >= (runs[0]?.at ?? 0) ? id : undefined }).catch(showProblem);
+// One opened by hand names no automation, so it stays until the person closes it. VI: Lần do người dùng tự mở không nêu automation, nên ở lại tới khi họ đóng.
+const openRun = ({ name }: AutomationView, { chatId, worktreeId, agent = 'claude' }: AutomationRun) =>
+   void showWorkerChat({ chatId: chatId!, worktreeId: worktreeId!, agent, name }).catch(showProblem);
 
 export function AutomationsPage() {
    const say = useSay();
    const lang = useApp((state) => state.lang);
-   const automations = useBots((state) => state.automations);
-   const damaged = useBots((state) => state.damaged);
+   const automations = useAutomations((state) => state.automations);
+   const damaged = useAutomations((state) => state.damaged);
    const [editing, setEditing] = useState<AutomationView | 'new' | undefined>();
    const when = (at?: number) =>
       at ? new Date(at).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '—';
@@ -84,7 +84,7 @@ export function AutomationsPage() {
                      aria-label={say({ vi: 'Bật', en: 'On' })}
                      checked={automation.enabled}
                      onChange={(event) =>
-                        void api.automations.update(automation.id, { enabled: event.target.checked }).then(refreshBots, showProblem)
+                        void api.automations.update(automation.id, { enabled: event.target.checked }).then(refreshAutomations, showProblem)
                      }
                   />
                   <button type="button" className="flex min-w-0 flex-1 flex-col text-left" onClick={() => setEditing(automation)}>
@@ -110,7 +110,7 @@ export function AutomationsPage() {
                      label={say({ vi: 'Chạy ngay', en: 'Run now' })}
                      onClick={() =>
                         void api.automations.run(automation.id).then((run) => {
-                           refreshBots();
+                           refreshAutomations();
                            if (run.error) showProblem(new Error(lang === 'vi' ? (run.errorVi ?? run.error) : run.error));
                            else if (opens(run)) openRun(automation, run);
                         }, showProblem)
@@ -122,7 +122,7 @@ export function AutomationsPage() {
                      label={say({ vi: 'Xoá', en: 'Delete' })}
                      onClick={() => {
                         if (confirm(say({ vi: `Xoá automation "${automation.name}"?`, en: `Delete automation "${automation.name}"?` }))) {
-                           void api.automations.remove(automation.id).then(refreshBots, showProblem);
+                           void api.automations.remove(automation.id).then(refreshAutomations, showProblem);
                         }
                      }}
                   >
@@ -153,6 +153,7 @@ const localInput = (at: number) => {
 
 function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new'; onClose: () => void }) {
    const say = useSay();
+   const unread = useUnreadRuns();
    const lang = useApp((state) => state.lang);
    const old = editing === 'new' ? undefined : editing;
    const agents = usableAgents({ agents: useApp((state) => state.agents), settings: useApp((state) => state.settings) }).filter(({ installed }) => installed);
@@ -217,7 +218,7 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
          ...(changed ? { agent: runs.agent, model: runs.model, ...(efforts.length ? { effort: runs.effort } : {}) } : {}),
       };
       const done = () => {
-         refreshBots();
+         refreshAutomations();
          onClose();
       };
       if (old) void api.automations.update(old.id, options).then(done, showProblem);
@@ -410,7 +411,8 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
                   <button
                      key={run.id}
                      type="button"
-                     className="text-left enabled:hover:text-foreground enabled:hover:underline"
+                     data-unread={unread.has(run.chatId)}
+                     className={cn('text-left enabled:hover:text-foreground enabled:hover:underline', unread.has(run.chatId) && 'font-medium text-foreground')}
                      disabled={!opens(run)}
                      onClick={() => {
                         onClose();
@@ -418,6 +420,7 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
                      }}
                   >
                      {new Date(run.at).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB')} · {say(TRIGGER[run.trigger])} · {say(STATUS[run.status])}
+                     {unread.has(run.chatId) && ` · ${say({ vi: 'chưa đọc', en: 'not read' })}`}
                      {run.error && ` · ${say({ vi: run.errorVi ?? run.error, en: run.error })}`}
                   </button>
                ))}

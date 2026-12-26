@@ -11,12 +11,12 @@ import { existsSync, readFileSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { modeFor } from './agent-settings';
-import { boundRepo, isQuiet, QUIET, runsBehind, type Bot, type Chain } from './bot-types';
 import { defaultEffort, isChatAgent, type ChatChange } from './chat';
 import { Problem } from './git';
 import type { PullEvent } from './hosting';
 import { MODES } from './orchestration';
 import { checkSchedule, describeSchedule, nextRun, ScheduleProblem, type Automation, type AutomationRun, type AutomationView, type PullEventKind, type Schedule } from './schedule';
+import { isQuiet, QUIET, runsBehind } from './turn';
 import { DESK, type AgentId, type ChatPermissionMode, type ChatRecord, type ChatState } from './types';
 import { writeWhole } from './whole-file';
 import { worktreeId } from './workspaces';
@@ -31,9 +31,32 @@ const MOST_SEEN = 2000;
 const DONE_KEPT_MS = 7 * 86_400_000;
 const EVENT_WORDS: Record<PullEventKind, string> = { pr: 'a new pull request', check: 'a failed check of a pull request', comment: "a new comment on your owner's pull request" };
 
-// What a new automation takes from whoever makes it: a chat, a terminal, a bot, or (in the app) nobody.
-// VI: Những gì automation mới lấy từ nơi tạo ra nó: một chat, terminal, bot, hoặc (trong app) không ai cả.
+// What a new automation takes from whoever makes it: a chat, a terminal, or (in the app) nobody.
+// VI: Những gì automation mới lấy từ nơi tạo ra nó: một chat, terminal, hoặc (trong app) không ai cả.
 export type AutomationStart = Pick<Automation, 'agent' | 'model' | 'effort' | 'permissionMode' | 'project' | 'folder' | 'botId' | 'botName'>;
+// The repo a saved project names. A path matches first: either slash and a trailing slash are ignored, letter case only on
+// Windows (`windows`), where the file system ignores it; elsewhere /src/App and /src/app are two folders. Otherwise the value is
+// a project name: exactly one repo with that spelling, else exactly one ignoring case. A name two repos share is 'ambiguous'.
+// VI: Repo mà một project đã lưu chỉ tới. Đường dẫn khớp trước: bỏ qua loại dấu gạch và gạch cuối, chỉ bỏ qua hoa thường trên
+// VI: Windows (`windows`), nơi hệ thống file bỏ qua nó; chỗ khác /src/App và /src/app là hai thư mục. Nếu không, giá trị là tên
+// VI: dự án: đúng một repo cùng cách viết, nếu không thì đúng một repo khi bỏ qua hoa thường. Tên hai repo cùng có là 'ambiguous'.
+function boundRepo<Repo extends { displayName: string; path: string }>(
+   repos: Repo[],
+   project: string | undefined,
+   windows: boolean
+): Repo | 'ambiguous' | undefined {
+   const saved = project?.trim();
+   if (!saved) return undefined;
+   const key = (path: string) => path.trim().replaceAll('\\', '/').replace(/\/+$/, '');
+   const byPath =
+      repos.find(({ path }) => key(path) === key(saved)) ??
+      (windows ? repos.find(({ path }) => key(path).toLowerCase() === key(saved).toLowerCase()) : undefined);
+   if (byPath) return byPath;
+   const exact = repos.filter(({ displayName }) => displayName.trim() === saved);
+   const named = exact.length ? exact : repos.filter(({ displayName }) => displayName.trim().toLowerCase() === saved.toLowerCase());
+   return named.length > 1 ? 'ambiguous' : named[0];
+}
+
 const PLAIN: AutomationStart = { agent: 'claude', permissionMode: 'default' };
 
 export type AutomationsHost = {
@@ -44,10 +67,10 @@ export type AutomationsHost = {
    repos(): { id: string; displayName: string; path: string }[];
    // What the pull requests of a project say now (hosting.ts). VI: Pull request của một dự án lúc này có gì (hosting.ts).
    events?(root: string, kind: PullEventKind): Promise<PullEvent[]>;
-   // The chain of bot requests a chat's turn belongs to (orchestration.ts). VI: Chuỗi yêu cầu giữa bot mà lượt của chat thuộc về (orchestration.ts).
-   chainOf?(chatId?: string): Chain | undefined;
    // What an open chat is doing and holds. VI: Một chat đang mở đang làm gì và có gì.
    chatOf?(chatId: string): { state: ChatState; records: ChatRecord[] } | undefined;
+   // Whether workers of a chat still run or have a report it has not read. VI: Worker của một chat còn chạy hay có báo cáo mà chat chưa đọc không.
+   awaits?(chatId: string): boolean;
    // The model and effort asked for, checked, and what the rest is taken from (orchestration.ts `runsWith`).
    // VI: Model và effort được yêu cầu, đã kiểm, và phần còn lại lấy theo đâu (`runsWith` trong orchestration.ts).
    runsWith(options: Record<string, unknown>, agent: AgentId, session?: { agent: AgentId; model: string; effort: string }): Promise<{ model?: string; effort?: string }>;
@@ -64,11 +87,14 @@ function onOrOff(value: unknown) {
 
 export const botsRoot = () => process.env.FLOWIE_BOTS_DIR || join(homedir(), '.flowie', 'bots');
 
+// The parts of a bot in bots.json that its automations need. VI: Các phần của một bot trong bots.json mà automation của nó cần.
+type Bot = { id: string; name: string; folder: string; agent: AgentId; model?: string; effort?: string; permissionMode?: ChatPermissionMode; project?: string; active?: boolean };
+
 // How a bot's automation runs without the bot: in its home folder, where its instructions and memory stay, with what it
 // ran with. Nothing set on the bot means the agent's own defaults and Ask, not what Settings › Agents says.
 // VI: Automation của bot chạy thế nào khi không còn bot: trong thư mục nhà của bot, nơi vẫn còn hướng dẫn và trí nhớ, với
 // VI: đúng những gì bot đã chạy. Bot không đặt gì nghĩa là mặc định của chính agent và quyền Ask, không phải Settings › Agents.
-export const startOfBot = (bot: Bot): AutomationStart => ({
+const startOfBot = (bot: Bot): AutomationStart => ({
    agent: bot.agent,
    model: bot.model || 'default',
    effort: bot.effort || defaultEffort(bot.agent),
@@ -117,7 +143,7 @@ function outcomeOf(chat?: { state: ChatState; records: ChatRecord[] }): Automati
 // VI: Một automation như trong file, được làm cho an toàn để dùng tiếp: lịch không đọc được chỉ tắt đúng automation đó, kèm lý
 // VI: do, và lần chạy bị cắt ngang khi daemon trước kết thúc là đã dừng.
 function readable(automation: Automation): Automation {
-   const runs = (automation.runs ?? []).map((run) => (run.status === 'started' && run.worktreeId ? { ...run, status: 'stopped' as const } : run));
+   const runs = (automation.runs ?? []).map((run) => (run.status === 'started' && run.worktreeId ? { ...run, status: 'stopped' as const, cut: true as const } : run));
    try {
       checkSchedule(automation.schedule);
       return { ...automation, runs };
@@ -186,17 +212,19 @@ export class Automations {
             return language === 'vi' ? 'Lịch không đọc được' : 'Unreadable schedule';
          }
       };
-      const runs = automation.runs.map((run) =>
-         run.status === 'started' && run.chatId && run.worktreeId ? { ...run, status: outcomeOf(this.host.chatOf?.(run.chatId)) ?? ('working' as const) } : run
-      );
+      const runs = automation.runs.map((run) => ({
+         ...run,
+         ...(run.status === 'started' && run.chatId && run.worktreeId ? { status: outcomeOf(this.host.chatOf?.(run.chatId)) ?? ('working' as const) } : {}),
+         ...(run.chatId && this.host.awaits?.(run.chatId) ? { workers: true as const } : {}),
+      }));
       return { ...automation, runs, describe: { vi: describe('vi'), en: describe('en') } };
    }
 
    // Files that could not be read, so what they held does not run: put aside here (`.damaged`), or bots.json, which stays as it is.
    // VI: Các file không đọc được, nên những gì trong đó không chạy: được cất sang bên ở đây (`.damaged`), hoặc bots.json, file đó giữ nguyên.
    damaged(): string[] {
-      const kept = [`${this.file}.damaged`, ...(this.bots ? [`${this.bots.file}.damaged`] : [])].filter((file) => existsSync(file));
-      return this.bots && !existsSync(this.file) && existsSync(this.bots.file) && !kept.includes(`${this.bots.file}.damaged`) ? [...kept, this.bots.file] : kept;
+      const kept = existsSync(`${this.file}.damaged`) ? [`${this.file}.damaged`] : [];
+      return this.bots && !existsSync(this.file) && existsSync(this.bots.file) ? [...kept, this.bots.file] : kept;
    }
 
    // A run's chat changed; `ended`: a turn in it just did, also one stopped before it could say so.
@@ -217,18 +245,18 @@ export class Automations {
       return this.all.map((automation) => this.view(automation));
    }
 
-   // `by` is the chat that asks through `flowie automations`, whose permissions are then the most it may give; the app and
+   // `byChat`: a chat asks through `flowie automations`, whose permissions are then the most it may give; the app and
    // the phone are the person and have no such limit.
-   // VI: `by` là chat yêu cầu qua `flowie automations`, khi đó quyền của nó là mức cao nhất được giao; app và điện thoại là
+   // VI: `byChat`: một chat yêu cầu qua `flowie automations`, khi đó quyền của nó là mức cao nhất được giao; app và điện thoại là
    // VI: chính người dùng nên không có giới hạn này.
-   async create(options: Record<string, unknown>, start: AutomationStart = PLAIN, by?: { chatId?: string }) {
+   async create(options: Record<string, unknown>, start: AutomationStart = PLAIN, byChat = false) {
       const name = clip(options.name, 120);
       const prompt = clip(options.prompt, 20_000);
       if (!name || !prompt) throw new Problem('Automation cần tên và nội dung.', 'An automation needs --name and --prompt.');
       const schedule = this.scheduleFrom(options);
       const place = this.placeFrom(options);
       const runs = await this.runsWith(options, start);
-      const permissionMode = this.permissionOf(runs.agent, options.permission, start.permissionMode, by && start.permissionMode);
+      const permissionMode = this.permissionOf(runs.agent, options.permission, start.permissionMode, byChat ? start.permissionMode : undefined);
       const automation: Automation = {
          id: randomUUID().slice(0, 8),
          ...start,
@@ -240,7 +268,6 @@ export class Automations {
          schedule,
          enabled: options.enabled === undefined || onOrOff(options.enabled),
          createdAt: Date.now(),
-         chain: this.host.chainOf?.(by?.chatId),
          runs: [],
       };
       automation.nextRunAt = nextRun(schedule, Date.now());
@@ -253,7 +280,7 @@ export class Automations {
    // that one does or turn it on, unless it narrows it to its own.
    // VI: `most` là chế độ quyền của chat yêu cầu. Nó tắt được một automation có quyền cao hơn, nhưng không đổi được việc của
    // VI: automation đó hay bật nó lên, trừ khi hạ quyền xuống bằng quyền của chính nó.
-   async update(id: string, change: Record<string, unknown>, by?: { chatId?: string; most: ChatPermissionMode }) {
+   async update(id: string, change: Record<string, unknown>, by?: { most: ChatPermissionMode }) {
       const automation = this.find(id);
       const next: Partial<Automation> = {};
       if (change.enabled !== undefined) next.enabled = onOrOff(change.enabled);
@@ -272,9 +299,6 @@ export class Automations {
       if (enabled) this.scheduleFrom({ schedule: next.schedule ?? automation.schedule });
       const before = JSON.stringify([automation.enabled, automation.schedule]);
       Object.assign(automation, next);
-      // Whoever changes it last says what it counts from; the owner, in the app, from nothing.
-      // VI: Ai đổi sau cùng quyết định nó đếm từ đâu; owner, trong app, thì từ đầu.
-      automation.chain = this.host.chainOf?.(by?.chatId);
       // Turned on again or waiting for something else: only what happens from now on counts.
       // VI: Bật lại hoặc chờ điều khác: chỉ tính những gì xảy ra từ lúc này.
       if (JSON.stringify([automation.enabled, automation.schedule]) !== before) automation.seen = automation.problem = undefined;
@@ -384,7 +408,7 @@ export class Automations {
       return lines.join('\n\n');
    }
 
-   async run(id: string, trigger: AutomationRun['trigger'] = 'manual', fromChatId?: string, facts?: PullEvent['facts']) {
+   async run(id: string, trigger: AutomationRun['trigger'] = 'manual', facts?: PullEvent['facts']) {
       const automation = this.find(id);
       const { agent, model, effort, permissionMode, folder, name } = automation;
       const run: AutomationRun = { id: randomUUID(), at: Date.now(), trigger, status: 'started' };
@@ -404,7 +428,7 @@ export class Automations {
          this.host.emit('ai:orch:open', { worktreeId: place, chatId, agent, worker: name, automation: id });
          await this.host.notify(
             chatId,
-            { kind: 'bot', id: randomUUID(), event: 'automation', text: name, at: run.at, chain: this.host.chainOf?.(fromChatId) ?? automation.chain },
+            { kind: 'bot', id: randomUUID(), event: 'automation', text: name, at: run.at },
             `${automation.prompt}\n\n${this.words(automation, facts)}`
          );
       } catch (cause) {
@@ -453,7 +477,7 @@ export class Automations {
                   const news = fresh.filter(({ facts }) => facts.pullRequest === number);
                   automation.seen = [...(automation.seen ?? []), ...news.map(({ key }) => key)].slice(-MOST_SEEN);
                   const comments = news.flatMap(({ facts }) => facts.comments ?? []);
-                  await this.run(automation.id, 'event', undefined, { ...news[0].facts, ...(comments.length ? { comments } : {}) });
+                  await this.run(automation.id, 'event', { ...news[0].facts, ...(comments.length ? { comments } : {}) });
                }
             } catch (cause) {
                automation.problem = { vi: (cause as Problem).vi ?? (cause as Error).message, en: (cause as Problem).en ?? (cause as Error).message };
@@ -498,7 +522,7 @@ export class Automations {
 
    // `start` is missing for a caller nobody can tell apart, which may then only look.
    // VI: `start` không có với người gọi không xác định được, khi đó chỉ được xem.
-   async command(command: string, options: Record<string, unknown>, start?: AutomationStart, chatId?: string) {
+   async command(command: string, options: Record<string, unknown>, start?: AutomationStart) {
       const id = String(options.id ?? '');
       const from = () => {
          if (start) return start;
@@ -508,9 +532,9 @@ export class Automations {
          case 'automations.list':
             return this.list();
          case 'automations.create':
-            return this.create(options, from(), { chatId });
+            return this.create(options, from(), true);
          case 'automations.edit':
-            return this.update(id, options, { chatId, most: from().permissionMode });
+            return this.update(id, options, { most: from().permissionMode });
          case 'automations.remove':
             from();
             this.remove(id);
@@ -518,7 +542,7 @@ export class Automations {
          case 'automations.run': {
             const { agent, permissionMode } = this.find(id);
             this.permissionOf(agent, undefined, permissionMode, from().permissionMode);
-            return this.run(id, 'manual', chatId);
+            return this.run(id);
          }
          case 'automations.runs':
             return this.view(this.find(id)).runs;

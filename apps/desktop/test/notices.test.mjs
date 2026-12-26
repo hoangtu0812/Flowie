@@ -1,11 +1,11 @@
 // Notifications end to end with the fake Claude Code: a permission request and a finished turn show
 // a notice while no Flowie window has focus, none while one has or in the quiet hours set in Settings,
-// and a click opens the chat or the bot. Notices go to FLOWIE_NOTIFY_LOG instead of being looked at.
+// and a click opens the chat. Notices go to FLOWIE_NOTIFY_LOG instead of being looked at.
 // The gathering, the quiet hours across midnight and the first look that tells nothing are checked
 // without the app.
 // VI: Thông báo từ đầu tới cuối với Claude Code giả: yêu cầu cấp quyền và lượt đã xong hiện thông báo khi không
 // VI: có cửa sổ Flowie nào được focus, không hiện khi có hoặc trong giờ yên lặng đặt ở Settings, và cú bấm mở đúng
-// VI: chat hay bot. Thông báo được ghi vào FLOWIE_NOTIFY_LOG để kiểm. Việc gộp, giờ yên lặng qua nửa đêm và lần
+// VI: chat. Thông báo được ghi vào FLOWIE_NOTIFY_LOG để kiểm. Việc gộp, giờ yên lặng qua nửa đêm và lần
 // VI: nhìn đầu không báo gì được kiểm mà không cần app.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -40,7 +40,7 @@ async function launch() {
          FAKE_CLAUDE_LOG: join(home, 'fake.log'),
          FLOWIE_MOBILE_PORT: String(PORT),
          FLOWIE_BOTS_DIR: join(home, 'bots'),
-         FLOWIE_BOT_TICK_MS: '1000',
+         FLOWIE_AUTOMATION_TICK_MS: '1000',
          FLOWIE_NOTIFY_LOG: join(home, 'notices.log'),
          FLOWIE_NOTIFY_GATHER_MS: '300',
          FLOWIE_NOTIFY_FOCUS: 'test',
@@ -234,15 +234,12 @@ test('quiet hours and switches in Settings stop notices', async () => {
    await shownChat().getByText('Done writing.').last().waitFor();
 });
 
-test('a click opens the chat, or the bot, in the app', async () => {
+test('a click opens the chat in the app', async () => {
    const request = (await logged()).find(({ title }) => title === 'Claude Code cần bạn · Say-hello');
    await pane.getByRole('button', { name: /^Activity/ }).click();
    await pane.locator('[data-activity]').waitFor();
    await daemonCall('notify.open', request.place);
    await shownChat().getByText(/Echo: Say hello/).waitFor();
-   const bot = await daemonCall('bots.create', { name: 'Nunu' });
-   await daemonCall('notify.open', { botId: bot.id });
-   await pane.locator('[data-bot="Nunu"]').waitFor();
    await daemonCall('notify.open', { activity: true });
    await pane.locator('[data-activity]').waitFor();
    await quit();

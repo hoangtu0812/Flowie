@@ -3,13 +3,12 @@
 // VI: Preload của pane: vẽ AI Workspace vào ai.html, nơi CSP không cho nạp hay chạy gì. Style được build
 // VI: sẵn và nhúng vào (scripts/build-ui.mjs).
 import css from 'ai-ui.css';
-import { listenToBots, openPlace, refreshBots } from './bot-store';
+import { listenToAutomations, openPlace, refreshAutomations } from './automation-store';
 import { createRoot } from 'react-dom/client';
 import { api } from './api';
 import { App } from './App';
 import { KeepRest } from './KeepRest';
 import { listenToBrowser, readAccess } from './browser';
-import { listenToRuns } from './runs';
 import { listenToTiles } from './tile-actions';
 import { listenForQuit } from './edits';
 import { addFonts } from './fonts';
@@ -60,9 +59,8 @@ api.app.on('app:keychain', (notice?: { vi: string; en: string }) => {
    keychain = notice;
 });
 listenToChats();
-listenToBots();
+listenToAutomations();
 listenToWorkers();
-listenToRuns();
 listenToBrowser();
 listenForQuit();
 let pendingPlace: unknown;
@@ -74,7 +72,7 @@ api.app.on('ai:sessions-gone', sessionsGone);
 api.app.on('ai:resync', (relinked) => {
    resync(relinked === true);
    readAccess();
-   refreshBots();
+   refreshAutomations();
    refreshWorkers();
    void loadTheme();
 });
@@ -82,12 +80,12 @@ api.app.on('ai:resync', (relinked) => {
 api.app.on('app:worktrees-changed', () => void refresh());
 api.app.on('app:worktrees-cleaning', (cleanStep) => useApp.setState({ cleanStep }));
 api.app.on('ai:orch:open', (open) => {
-   refreshBots();
+   refreshAutomations();
    refreshWorkers();
    void (open.ptyId ? openStartedTerminal(open) : openWorkerTab(open)).catch(showProblem);
 });
 api.app.on('ai:orch:close', ({ chatId, tabId }) => {
-   refreshBots();
+   refreshAutomations();
    refreshWorkers();
    closeWorkerTab(chatId, tabId);
 });
@@ -107,7 +105,7 @@ addEventListener('DOMContentLoaded', () => {
    listenToTiles();
    void load().then(() => {
       // Runs from while the window was closed need its tabs. VI: Các lần chạy lúc cửa sổ đóng cần các tab của nó.
-      refreshBots();
+      refreshAutomations();
       if (pendingPlace) openPlace(pendingPlace);
       pendingPlace = undefined;
    });

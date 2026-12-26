@@ -180,8 +180,6 @@ test('Create worktree with Claude opens a chat that streams the answer to the fi
       .getByText(/^Worked for|Echo/)
       .first()
       .waitFor();
-   // An ordinary agent chat has no bot picture (DTD-1733). VI: Chat agent thường không có ảnh bot (DTD-1733).
-   assert.equal(await chat().locator('[data-turn-picture], [data-bot-picture]').count(), 0);
 });
 
 test('a file edit waits for permission; Allow for this session lets it through', async () => {

@@ -5,7 +5,6 @@
 // VI: thay đổi theo khi tab được mở, chọn hay đóng, và tab của ô đang ở trước là tab đang ở trước của bàn đó.
 import type { Tab } from '../ai/types';
 import { api } from './api';
-import { useBots } from './bot-store';
 import { closeTab, frontTab, inSight, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, TWO, useApp } from './store';
 import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, show, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
 
@@ -46,17 +45,17 @@ function first(front: string | null | undefined, tabs: Tab[]): Tiles {
    return ids.length ? { root: grid(ids), active: ids[0]! } : emptyTiles(1);
 }
 
-// The places of the approved mockup: a change, a chat and Git above; a terminal, a board and the processes below.
-// VI: Các vị trí của mockup đã duyệt: một thay đổi, chat và Git ở trên; terminal, bảng việc và tiến trình ở dưới.
-const PLACES = ['change', 'chat', 'git', 'terminal', 'board', 'processes'] as const;
+// The places of the approved mockup: a change, a chat and Git above; a terminal and the processes below.
+// VI: Các vị trí của mockup đã duyệt: một thay đổi, chat và Git ở trên; terminal và tiến trình ở dưới.
+const PLACES = ['change', 'chat', 'git', 'terminal', 'processes'] as const;
 const spotOf = ({ contentType, launchAgent }: Tab): (typeof PLACES)[number] =>
    contentType === 'agent-session' || (contentType === 'terminal' && launchAgent) ? 'chat'
-      : contentType === 'git' || contentType === 'terminal' || contentType === 'board' || contentType === 'processes' ? contentType
+      : contentType === 'git' || contentType === 'terminal' || contentType === 'processes' ? contentType
          : 'change';
 
-// The full set of six, when asked for: the tabs already open keep their place and what is missing is opened next to them.
+// The full set of five, when asked for: the tabs already open keep their place and what is missing is opened next to them.
 // Nothing here sends an agent a message.
-// VI: Đủ bộ sáu ô, khi được yêu cầu: tab đang mở giữ vị trí của mình, thứ còn thiếu được mở thêm bên cạnh. Ở đây không gửi tin nhắn
+// VI: Đủ bộ năm ô, khi được yêu cầu: tab đang mở giữ vị trí của mình, thứ còn thiếu được mở thêm bên cạnh. Ở đây không gửi tin nhắn
 // VI: nào cho agent.
 export async function layOut(worktreeId: string) {
    // Which agents are installed is known a moment after the app starts. VI: Agent nào đã cài thì một lát sau khi mở app mới biết.
@@ -79,14 +78,12 @@ export async function layOut(worktreeId: string) {
    if (activeWorktreeId !== worktreeId) return;
    const agent = preferredAgent();
    const change = status?.unstaged[0] ?? status?.staged[0];
-   const bot = useBots.getState().bots[0];
    const open: Record<(typeof PLACES)[number], (() => unknown) | false | undefined> = {
       change: git && (() => openContentTab(worktreeId, change ? { contentType: 'diff', path: change.path, staged: !status!.unstaged.length } : { contentType: 'checks' })),
       // An agent that opens in a terminal would start right away, so it waits to be asked for. VI: Agent mở trong terminal sẽ chạy ngay, nên chờ người dùng tự mở.
       chat: agent && opensIn(agent) === 'chat' && (() => openAgent(worktreeId, { agent })),
       git: git && (() => openContentTab(worktreeId, { contentType: 'git' })),
       terminal: () => newTab(worktreeId),
-      board: bot && (() => openContentTab(worktreeId, { contentType: 'board', path: bot.id, label: bot.name })),
       processes: () => openContentTab(worktreeId, { contentType: 'processes' }),
    };
    await Promise.all(PLACES.filter((place) => missing.has(place)).map((place) => open[place] && open[place]())).catch(showProblem);

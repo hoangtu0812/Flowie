@@ -13,7 +13,6 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { isCustom, isCustomAgent, MOST_CUSTOM, type CustomAgent } from './custom-agent';
 import { AGENTS_DEFAULTS, AWAKE, CLI_UPDATES, OPENS, START_PERMISSIONS } from './agent-settings';
-import { BOTS_DEFAULTS } from './bot-types';
 import { Problem } from './git';
 import { KINDS } from './readable';
 import type { Settings } from './types';
@@ -31,7 +30,6 @@ const KNOWN = new Set<string>([
    'notifications',
    'effects',
    'readable',
-   'bots',
    'agents',
    'linkHosts',
 ]);
@@ -229,13 +227,6 @@ export async function checkSettingsChange(change: unknown, current: Settings): P
       refuse('Danh sách trang luôn mở chỉ bớt đi được.', 'Sites that always open can only be removed here.');
    }
    if ('agents' in given) checkAgents(given.agents);
-   if ('bots' in given) {
-      const bots = given.bots as Record<string, unknown> | null;
-      const keys = Object.keys(BOTS_DEFAULTS).sort().join();
-      if (!bots || typeof bots !== 'object' || Object.keys(bots).sort().join() !== keys || Object.values(bots).some((one) => typeof one !== 'boolean')) {
-         refuse('Cài đặt bot phải là bật hoặc tắt.', 'Bot settings must be on or off.');
-      }
-   }
    const prefix = out.branchPrefix ?? current.branchPrefix;
    const custom = out.branchPrefixCustom ?? current.branchPrefixCustom;
    if (prefix === 'custom' && !custom) {

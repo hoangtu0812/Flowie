@@ -75,7 +75,7 @@ function gate({ url = 'http://localhost:5173/', patience, during } = {}) {
    const seen = { asked: [], app: [], states: [] };
    let settle;
    const host = {
-      placeOf: (chatId) => ({ chat: { worktreeId: 'w', agent: 'claude' }, other: { worktreeId: 'w', agent: 'codex' }, bot: { worktreeId: 'bot::1', agent: 'claude' } })[chatId],
+      placeOf: (chatId) => ({ chat: { worktreeId: 'w', agent: 'claude' }, other: { worktreeId: 'w', agent: 'codex' }})[chatId],
       ask: (chatId, origin) => (seen.asked.push([chatId, origin]), new Promise((resolve) => (settle = resolve))),
       app: async (method, args) => {
          if (method === 'browser.page') return url;
@@ -149,12 +149,11 @@ test('Stop, or closing the chat, gives the agent nothing of the step that was ru
    }
 });
 
-test('pages elsewhere, bots, terminals and unknown commands are refused without asking the person', async () => {
+test('pages elsewhere, terminals and unknown commands are refused without asking the person', async () => {
    const one = gate({ url: 'https://example.com/a' });
    await assert.rejects(one.gate.run('browser.read', {}, 'chat'), /example\.com is not on this computer/);
    await assert.rejects(one.gate.run('browser.open', { id: 'https://example.com' }, 'chat'), /not on this computer/);
    await assert.rejects(one.gate.run('browser.open', { id: 'file:///etc/passwd' }, 'chat'), /Give an address/);
-   await assert.rejects(one.gate.run('browser.read', {}, 'bot'), /worktree's chat/);
    await assert.rejects(one.gate.run('browser.read', {}, undefined), /worktree's chat/);
    await assert.rejects(one.gate.run('browser.page', {}, 'chat'), /Unknown command/);
    await assert.rejects(gate({ url: null }).gate.run('browser.read', {}, 'chat'), /No page is open/);

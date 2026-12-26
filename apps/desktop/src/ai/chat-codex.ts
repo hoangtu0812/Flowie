@@ -15,7 +15,7 @@ import { findCodex } from './agent-path';
 import { pathOfPerson, withFlowie } from './agents';
 import { Connection } from './jsonrpc';
 import { ownChild, stopTree } from './process-tree';
-import type { ChatChange, ChatRules, Engine, Room } from './chat';
+import type { ChatChange, Engine, Room } from './chat';
 import { BROWSER_HINT, ORCHESTRATION_HINT, THEME_HINT } from './orchestration-guide';
 import { Problem } from './git';
 import { nodeOn } from './node-path';
@@ -73,21 +73,6 @@ export function codexPolicy(mode: ChatPermissionMode, cwd: string) {
             sandboxPolicy: { type: 'readOnly', networkAccess: false },
          };
    }
-}
-
-// A chat whose rules decide its requests (a bot's Look around or Tidy) asks for every command that is
-// not plainly safe, so each one reaches the rules, and runs read-only without network. Codex itself
-// runs the commands it deems safe (ls, cat…) without asking.
-// VI: Chat có luật quyết định yêu cầu (Look around hay Tidy của bot) xin phép mọi lệnh không hiển nhiên an toàn,
-// VI: để từng lệnh tới được luật, và chạy chỉ đọc, không mạng. Codex tự chạy các lệnh nó coi là an toàn (ls, cat…)
-// VI: mà không hỏi.
-export function guardedPolicy(rules: ChatRules, policy: ReturnType<typeof codexPolicy>): ReturnType<typeof codexPolicy> {
-   if (!rules.guard && !rules.noTools) return policy;
-   return {
-      approvalPolicy: 'untrusted',
-      sandbox: 'read-only',
-      sandboxPolicy: { type: 'readOnly', networkAccess: false },
-   };
 }
 
 // Codex's models, "Default" first with the name of the model it stands for: the one the person's config.toml sets, or
@@ -214,18 +199,6 @@ export class CodexEngine implements Engine {
 
    constructor(private readonly room: Room) {}
 
-   // Codex takes it into the turn it names, or refuses when that turn has ended. VI: Codex nhận vào đúng lượt được nêu, hoặc từ chối khi lượt đó đã xong.
-   async steer(text: string, id: string, attachments: ChatAttachment[] = []) {
-      if (!this.connection || !this.turnId) return false;
-      await this.connection.request('turn/steer', {
-         threadId: this.threadId,
-         clientUserMessageId: id,
-         expectedTurnId: this.turnId,
-         input: inputOf(text, attachments),
-      });
-      return true;
-   }
-
    async send(text: string, id: string, attachments: ChatAttachment[] = []) {
       await (this.starting ??= this.start().catch((cause: unknown) => {
          this.starting = undefined;
@@ -233,7 +206,7 @@ export class CodexEngine implements Engine {
       }));
       const { state } = this.room;
       const connection = this.connection!;
-      const policy = guardedPolicy(this.room.rules(), codexPolicy(this.room.rules().permissionMode ?? state.permissionMode, this.cwd));
+      const policy = codexPolicy(state.permissionMode, this.cwd);
       const model = state.model !== 'default' ? state.model : this.threadModel;
       const efforts = state.models.find(
          ({ value }) => value === (state.model === 'default' ? this.threadModel : state.model)
@@ -306,13 +279,11 @@ export class CodexEngine implements Engine {
          await handshake(connection);
          void codexModels(connection).then((models) => room.models(models), () => {});
          const { session, state } = room;
-         const rules = room.rules();
-         const policy = guardedPolicy(rules, codexPolicy(rules.permissionMode ?? state.permissionMode, cwd));
+         const policy = codexPolicy(state.permissionMode, cwd);
          const developerInstructions = [
             room.env().FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '',
             THEME_HINT,
             inWorktree(state.worktreeId) ? BROWSER_HINT : '',
-            rules.append ?? '',
          ]
             .filter(Boolean)
             .join('\n\n');
