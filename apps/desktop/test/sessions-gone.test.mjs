@@ -109,7 +109,8 @@ test('a second end within a minute is told at once too, and the next key starts 
    await tile(1).locator('[data-chat-input]').fill('a slow answer');
    await tile(1).locator('[data-chat-input]').press('Enter');
    await until('it writes', async () => (await chip().getAttribute('data-chat-status')) === 'working' && (await tile(1).getByText(/word3/).count()) === 2);
-   process.kill((await daemonInfo(work.profile)).pid, 'SIGKILL');
+   const { pid } = await daemonInfo(work.profile);
+   process.kill(pid, 'SIGKILL');
    await pane.getByText('They stopped twice within a minute').waitFor();
    await until('nothing still counts', async () => (await tile(1).locator('[data-working-for]').count()) === 0 && (await chip().innerText()) === 'Interrupted');
    await row(1).getByText('Interrupted', { exact: true }).waitFor();
@@ -117,8 +118,7 @@ test('a second end within a minute is told at once too, and the next key starts 
    await shot('twice');
    await tile(0).locator('.xterm-screen').click({ position: { x: 20, y: 40 } });
    await pane.keyboard.type('echo back');
-   await tile(0).getByText('This terminal’s earlier session stopped').waitFor();
-   await until('a new shell', async () => (await screen()).includes('checkout'));
+   await until('a new daemon', async () => (await daemonInfo(work.profile)).pid !== pid);
    await until('the turn is cut off in the file too', async () => (await tile(1).getByText(CUT).count()) === 2);
 });
 

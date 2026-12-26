@@ -3,7 +3,7 @@
 // VI: Mỗi profile một daemon, và kết nối của app tới nó (DTD-1786), không cần app: khoá chỉ bị lấy lại từ tiến trình đã được
 // VI: chứng minh là không còn, và kết nối thật nói chuyện với một daemon giả biết làm sai theo yêu cầu.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -120,11 +120,10 @@ test('one process takes a profile, also when many try to take over the lock of a
    assert.equal(await files.holderOf(profile), process.pid);
    assert.equal(await files.claim(profile), false, 'a live holder keeps it');
 
-   const { pid } = spawnSync(process.execPath, ['-e', '']);
    for (let round = 0; round < 10; round += 1) {
-      // A minute old: Windows soon gives the pid of a dead process to another, and one that started right after the lock counts as its holder.
-      // VI: Cũ một phút: Windows sớm giao pid của tiến trình đã chết cho tiến trình khác, và tiến trình mở ngay sau khoá được coi là đang giữ nó.
-      writeFileSync(lock(), JSON.stringify({ pid, at: Date.now() - 60_000, nonce: `dead-${round}` }));
+      // No system gives out a pid this high; one of a process that did end soon goes to another, which may count as the holder.
+      // VI: Không hệ thống nào cấp pid cao như vậy; pid của một tiến trình đã kết thúc thật sớm về tay tiến trình khác, có thể bị coi là đang giữ khoá.
+      writeFileSync(lock(), JSON.stringify({ pid: 0x7ffffffc, at: Date.now(), nonce: `dead-${round}` }));
       const claims = await Promise.all(Array.from({ length: 6 }, () => files.claim(profile)));
       assert.equal(claims.filter(Boolean).length, 1);
       assert.equal(await files.holderOf(profile), process.pid);
