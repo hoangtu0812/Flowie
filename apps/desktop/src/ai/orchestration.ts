@@ -17,7 +17,7 @@ import { resolve, sep } from 'node:path';
 import { nearestEffort, tierOf, tiersOf } from './accounts';
 import { Problem } from './git';
 import { BROWSER_TOOL } from './local-page';
-import { sanitizeWorktreeName } from './naming';
+import { nameOfTask, sanitizeWorktreeName } from './naming';
 import { GUIDES, workerPreamble } from './orchestration-guide';
 import type { ChatChange } from './chat';
 import type { Hears } from './terminal-agents';
@@ -88,7 +88,7 @@ export type Worker = {
    // VI: Bài của owner trong group chat mà nó được giao việc gần nhất (rooms.ts), để dừng bài đó thì nó kết thúc.
    root?: string;
 };
-export type Shown = Worker & { said?: Pick<Mail, 'type' | 'text' | 'at'> };
+export type Shown = Worker & { said?: Pick<Mail, 'type' | 'text' | 'at' | 'own'> };
 type Approval = Extract<ChatRecord, { kind: 'approval' }>;
 // Said done, with no new work handed to it since. VI: Đã báo xong, và từ đó chưa được giao thêm việc.
 const finished = ({ summary, again }: Worker) => summary !== undefined && !again;
@@ -117,6 +117,8 @@ export type Mail = {
    // VI: thể phải nghe điều người dùng đã xem.
    aside?: boolean;
    seen?: boolean;
+   // The worker's own last words, in mail Flowie wrote for it. VI: Lời cuối của chính worker, trong thư do Flowie viết thay nó.
+   own?: string;
    // The bot request this mail carries (its own id), answers or tells of, and the chain a turn it opens goes on with.
    // VI: Yêu cầu giữa bot mà thư này mang (chính id của nó), trả lời hay báo về, và chuỗi mà lượt nó mở ra tiếp tục.
    request?: string;
@@ -226,6 +228,8 @@ export interface OrchestrationHost {
    chatPermission?(chatId: string): ChatPermissionMode | undefined;
    // Whether an agent in a terminal would hear what is typed there now (terminal-agents.ts). VI: Agent trong terminal có nhận được chữ gõ vào đó lúc này không (terminal-agents.ts).
    hears?(ptyId: string): Hears;
+   // The records changed: a worker, or mail about one, which no chat's state tells. VI: Bản ghi đã đổi: một worker, hoặc thư về nó, điều mà trạng thái chat không báo.
+   saved?(): void;
    typeInto(ptyId: string, text: string): void;
    // How a chat's last turn ended: what the agent said, and the error when it failed (a dead provider, a usage
    // limit). VI: Lượt cuối của chat kết thúc thế nào: agent đã nói gì, và lỗi khi thất bại (provider chết, chạm giới hạn usage).
@@ -350,6 +354,7 @@ export class Orchestration {
 
    private save() {
       writeWhole(this.file, JSON.stringify(this.saved));
+      this.host.saved?.();
    }
 
    workers() {
@@ -365,7 +370,7 @@ export class Orchestration {
          const said = worker.coordinator.startsWith('pty:') && this.host.hears?.(worker.coordinator.slice(4)) !== 'later'
             ? this.untold(worker.coordinator).findLast(({ from, type, seen }) => from === worker.id && !seen && !type.startsWith('approval'))
             : undefined;
-         return said ? { ...worker, said: { type: said.type, text: said.text, at: said.at } } : worker;
+         return said ? { ...worker, said: { type: said.type, text: said.text, at: said.at, own: said.own } } : worker;
       });
    }
 
@@ -777,7 +782,7 @@ export class Orchestration {
          throw new Problem('--no-mcp chỉ dùng được với Claude Code.', '--no-mcp works with Claude Code only.');
       }
       const where = text(options.worktree) || 'new-child';
-      const name = text(options.name, 60) || task.split(/\s+/).slice(0, 4).join(' ');
+      const name = text(options.name, 60) || nameOfTask(task);
       const place = (
          where === 'new-child'
             ? await this.host.ask('worktree.create', [
@@ -799,9 +804,14 @@ export class Orchestration {
       const id = `w-${randomUUID().slice(0, 8)}`;
       const chatId = randomUUID();
       const coordinatorName = this.nameOf(caller);
+      // Two of one coordinator with the same first words are told apart by a number. VI: Hai worker của cùng coordinator có các từ đầu giống nhau được phân biệt bằng một số.
+      const called = (where === 'new-child' ? '' : sanitizeWorktreeName(name)) || place.name;
+      const taken = new Set(this.saved.workers.filter(({ coordinator }) => coordinator === keyOf(caller)).map(({ name }) => name.toLowerCase()));
+      let free = called;
+      for (let next = 2; taken.has(free.toLowerCase()); next += 1) free = `${called}-${next}`;
       const worker: Worker = {
          id,
-         name: text(options.name, 60) || (where === 'new-child' ? place.name : sanitizeWorktreeName(name) || place.name),
+         name: text(options.name, 60) || free,
          agent,
          worktreeId: place.id,
          chatId,
@@ -2200,7 +2210,9 @@ export class Orchestration {
       await this.report(
          worker,
          'turn_ended',
-         `The worker ended its turn without \`flowie worker done\`.${said ? ` Its last words:\n\n${said}` : ' It said nothing.'}`
+         `The worker ended its turn without \`flowie worker done\`.${said ? ` Its last words:\n\n${said}` : ' It said nothing.'}`,
+         undefined,
+         said
       );
    }
 
@@ -2235,11 +2247,11 @@ export class Orchestration {
    // VI: Thư từ worker tới coordinator mà Flowie viết thay worker; thư không giao được vẫn chưa đọc, chờ `flowie check`.
    // VI: Coordinator cũng là worker chỉ được đánh thức khi nó đang chạy với chat đang mở: báo cáo tự động không bao giờ mở
    // VI: lại worker cha đã bị dừng, đóng hay đã xong; chỉ thư do ai đó chủ động gửi mới làm vậy.
-   private async report(worker: Worker, type: string, text: string, about?: string) {
+   private async report(worker: Worker, type: string, text: string, about?: string, own?: string) {
       const parent = this.saved.workers.find(({ chatId }) => `chat:${chatId}` === worker.coordinator);
       const awake = !parent || (parent.status === 'running' && !!this.host.chatAgent(parent.chatId));
       try {
-         await this.post({ chatId: worker.chatId }, worker.coordinator, type, text, { wake: awake, wakes: true, must: true, about });
+         await this.post({ chatId: worker.chatId }, worker.coordinator, type, text, { wake: awake, wakes: true, must: true, about, ...(own ? { extra: { own } } : {}) });
       } catch {
          // Kept, unread. VI: Đã giữ, chưa đọc.
       }

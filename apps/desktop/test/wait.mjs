@@ -164,9 +164,9 @@ export async function openMenu(pane, words = '') {
 // Presses a button that a tile shows while it is pointed at. Tiles that still glide, or the computer's real pointer, can take that away
 // between the two, so it points and presses again. VI: Bấm một nút mà ô chỉ hiện khi được trỏ vào. Các ô còn đang trượt, hay con trỏ
 // VI: thật của máy, có thể làm mất trạng thái đó giữa hai bước, nên trỏ rồi bấm lại.
-export const pressTile = (tile, name) =>
+export const pressTile = (tile, name, at) =>
    until(`${name} pressed`, async () => {
-      await tile.hover();
+      await tile.hover(at);
       return tile.getByRole('button', { name }).click({ timeout: 2_000 }).then(() => true, () => false);
    });
 

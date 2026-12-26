@@ -1,7 +1,7 @@
 // The workers that chats and terminals started (`flowie worker start`), from the records the daemon already keeps.
-// A chat's state says when to read them again: a worker starts, reports and ends in a chat.
+// The daemon says when they change, and a chat's state does as well, for a daemon left running from an older Flowie.
 // VI: Các worker mà chat và terminal đã mở (`flowie worker start`), lấy từ bản ghi daemon đã giữ.
-// VI: Trạng thái chat cho biết khi nào đọc lại: worker mở, báo cáo và kết thúc đều ở trong một chat.
+// VI: Daemon báo khi chúng đổi, và trạng thái chat cũng báo, dành cho daemon còn chạy từ bản Flowie cũ hơn.
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import type { Shown } from '../ai/orchestration';
@@ -57,6 +57,7 @@ export function refreshWorkers() {
 }
 
 export function listenToWorkers() {
+   api.onWorkers(refreshWorkers);
    api.chat.onState(refreshWorkers);
    // A tab gets another name, and an agent in a terminal starts to listen, with no chat changing. VI: Tab đổi tên, hay agent trong terminal bắt đầu nghe, mà không chat nào đổi.
    useApp.subscribe((state, before) => {

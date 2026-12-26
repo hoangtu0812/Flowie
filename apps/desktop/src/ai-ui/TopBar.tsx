@@ -11,13 +11,11 @@ import { usePageInFront } from './bot-store';
 import { FlowieMark, useNeeds } from './Chrome';
 import { useDeskOpen, useDeskStates } from './Desks';
 import { splitTile, toggleOverview, zoomTile } from './tile-actions';
-import { needsYou } from './inbox';
 import { hotkey, MAC } from './keys';
 import { glide } from './motion';
 import { leftFloats, LIST, openContentTab, placeOf, selectWorktree, toggleRight, toggleSidebar, useApp, useSay } from './store';
 import { cn, IconButton, StatusGlyph } from './ui';
 import { sessionsText, UpdatePill, UsageBar, useSessions } from './UsageBar';
-import { useNest } from './workers';
 
 // The window's width, for the layouts that depend on it. VI: Bề rộng cửa sổ, cho các bố cục phụ thuộc vào nó.
 export function useWindowWidth() {
@@ -44,8 +42,6 @@ export function TopBar() {
    const place = useApp(placeOf);
    const listings = useApp((state) => state.listings);
    const isOpen = useDeskOpen();
-   const { nested } = useNest();
-   const statuses = useApp((state) => state.agentStatus);
    const tiles = useApp((state) => state.tiles[placeOf(state)]);
    const needs = useNeeds();
    const sessions = useSessions();
@@ -62,7 +58,6 @@ export function TopBar() {
       openContentTab(place, { contentType: 'processes' });
    };
    const deskState = useDeskStates();
-   const waiting = new Set(Object.values(statuses).filter((status) => needsYou(status) && !nested.has(status.tabId)).map(({ worktreeId }) => worktreeId));
    const worktrees = listings.flatMap(({ worktrees }) => worktrees).filter(({ id }) => isOpen(id));
    const strip = useRef<HTMLDivElement>(null);
    const head = useRef<HTMLDivElement>(null);
@@ -126,8 +121,8 @@ export function TopBar() {
                      {on && <span aria-hidden data-flip="pill" className="pointer-events-none absolute inset-0 -z-10 rounded-[9px] bg-foreground/10" />}
                      {one.id === DESK && <LayoutGrid className="size-4 shrink-0" />}
                      <span className="truncate">{one.displayName || one.name}</span>
-                     {!waiting.has(one.id) && state && state !== 'waiting' && <span role="img" aria-label={{ working: say({ vi: 'Agent đang làm', en: 'An agent is working' }), done: say({ vi: 'Agent đã xong', en: 'An agent has finished' }), failed: say({ vi: 'Agent gặp lỗi', en: 'An agent failed' }) }[state]} data-desk-state={state} className="inline-flex"><StatusGlyph state={state} /></span>}
-                     {waiting.has(one.id) && <span role="img" aria-label={say({ vi: 'Agent đang chờ bạn', en: 'An agent is waiting on you' })} data-waiting className="beat size-[7px] shrink-0 rounded-full bg-agent-question" />}
+                     {state && state !== 'waiting' && <span role="img" aria-label={{ working: say({ vi: 'Agent đang làm', en: 'An agent is working' }), done: say({ vi: 'Agent đã xong', en: 'An agent has finished' }), failed: say({ vi: 'Agent gặp lỗi', en: 'An agent failed' }) }[state]} data-desk-state={state} className="inline-flex"><StatusGlyph state={state} /></span>}
+                     {state === 'waiting' && <span role="img" aria-label={say({ vi: 'Agent đang chờ bạn', en: 'An agent is waiting on you' })} data-waiting className="beat size-[7px] shrink-0 rounded-full bg-agent-question" />}
                   </button>
                );
             })}

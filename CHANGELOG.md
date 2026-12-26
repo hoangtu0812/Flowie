@@ -153,6 +153,16 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: báo cáo của worker không bao giờ bị gõ vào terminal mà ở đó không có agent nào nghe được. Nó chỉ được gõ cho Claude Code hay Codex do Flowie mở, khi agent đang nghỉ và không có chữ gõ dở; nếu không, bạn thấy nó ở "Cần bạn" và trong ô Workers. Trước đây "run `flowie check`" kèm Enter bị gõ thẳng vào shell, nối vào sau chữ đang có.
 - Flowie Desktop: a worker started in an existing worktree is named after its task instead of the worktree, and a worker with its own worktree no longer adds an empty line to the list or a tab to the top bar before you open it. (DTD-2123) (#615)
   VI: Flowie Desktop: worker mở trong một worktree có sẵn được đặt tên theo việc của nó thay vì theo worktree, và worker có worktree riêng không còn thêm một dòng trống vào danh sách hay một tab lên thanh trên cùng khi bạn chưa mở nó.
+- Flowie Desktop: when a worker given work from a terminal stops without saying it is done, or shows nothing new for long, that reaches "Needs you" at once, and its line shows the worker's last words. Before, it could stay unseen until something else happened. (DTD-2123) (#618)
+  VI: Flowie Desktop: khi worker nhận việc từ terminal dừng mà chưa báo xong, hoặc lâu không có gì mới, điều đó hiện ngay ở "Cần bạn", và dòng của worker cho thấy lời cuối của nó. Trước đây có thể không thấy cho tới khi có việc khác xảy ra.
+- Flowie Desktop: a worker that waits for you shows on the tab of the desk that gave it work, and on the row above it when the workers are folded away, instead of a green tick there. (DTD-2123) (#618)
+  VI: Flowie Desktop: worker đang chờ bạn hiện trên tab của bàn đã giao việc cho nó, và trên dòng phía trên khi các worker được thu gọn, thay vì dấu xanh ở đó.
+- Flowie Desktop: the button that folds workers away stays where it is when you point at its row. Before, it could move aside and leave Close under the pointer. (DTD-2123) (#618)
+  VI: Flowie Desktop: nút thu gọn các worker đứng yên khi bạn trỏ vào dòng của nó. Trước đây nút này có thể dời đi, để lại nút Đóng ngay dưới con trỏ.
+- Flowie Desktop: a worker whose worktree you deleted in the app no longer offers Send and Open its chat. (DTD-2123) (#618)
+  VI: Flowie Desktop: worker có worktree đã bị bạn xoá trong app không còn hiện nút Gửi và Mở chat.
+- Flowie Desktop: a narrow Workers tile shows whose workers it holds, and a worker's name taken from its task has no loose word at the end and gets a number when another has the same name. (DTD-2123) (#618)
+  VI: Flowie Desktop: ô Workers hẹp cho biết worker trong đó của bên nào, và tên worker lấy từ việc được giao không còn từ lửng ở cuối, và có thêm số khi trùng tên với worker khác.
 - Flowie Desktop: a tile's zoom, shelf and close buttons come back as soon as the pointer moves in the tile, also after the computer wrongly reports that the pointer left. (DTD-2123) (#615)
   VI: Flowie Desktop: các nút phóng to, cất vào khay và đóng của một ô hiện lại ngay khi con trỏ di chuyển trong ô, kể cả sau khi máy báo nhầm là con trỏ đã rời đi.
 - Flowie Desktop: on a busy computer an agent that is slow to be identified is now looked at again, so an agent left over after a crash is still reported. (DTD-2123) (#615)

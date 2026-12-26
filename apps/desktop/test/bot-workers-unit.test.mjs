@@ -320,6 +320,9 @@ test('the list puts a live worker under the tab of its coordinator, and leaves i
    const { under, nested } = tree.nestedTabs(tabs, workers, { t4: 'p1' });
    assert.deepEqual(Object.fromEntries([...under].map(([id, kids]) => [id, kids.map(({ tab }) => tab.id)])), { t1: ['t2'], t2: ['t3'], t4: ['t5'] });
    assert.deepEqual([...nested].sort(), ['t2', 't3', 't5']);
+   // A row with those under it folded away stands for one that waits, however deep. VI: Dòng đang thu gọn đại diện cho worker đang chờ, dù nằm sâu bao nhiêu.
+   const waits = (id, waiting) => tree.waitsUnder(id, under, (tab) => (tab.id === waiting ? 'waiting' : 'done'));
+   assert.deepEqual([waits('t1', 't3'), waits('t1', 't2'), waits('t1', 't1'), waits('t3', 't2')], [true, true, false, false]);
    const order = (first) => tree.treeOf(workers, 'chat:main', first).map(({ worker, depth }) => [worker.id, depth]);
    assert.deepEqual(order(), [['w1', 0], ['w2', 1], ['w5', 0]]);
    assert.deepEqual(order(['w5']), [['w5', 0], ['w1', 0], ['w2', 1]], 'one that needs the person comes first');
@@ -335,6 +338,7 @@ test('a worker has one state, and one that waits for a stopped worker is known t
    assert.deepEqual(tree.stuckOn(next, [{ ...stopped, summary: 'ok' }, next]), []);
    assert.equal(tree.ownWords({ said: { type: 'question', text: 'Which port?' } }), 'Which port?');
    assert.equal(tree.ownWords({ said: { type: 'turn_ended', text: 'The worker ended its turn without `flowie worker done`.' } }), undefined);
+   assert.equal(tree.ownWords({ said: { type: 'turn_ended', text: 'The worker ended its turn.', own: 'Half way.' } }), 'Half way.');
    const state = (worker, live) => tree.workerState({ status: 'running', ...worker }, live, []);
    assert.equal(state({}, 'done'), 'inactive', 'a turn that ended is not a job done');
    assert.equal(state({ summary: 'ok' }, 'done'), 'done');

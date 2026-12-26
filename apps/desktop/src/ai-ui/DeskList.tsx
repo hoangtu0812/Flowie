@@ -25,7 +25,7 @@ import { cleanTitle } from './TerminalPane';
 import { RenameBox, TabIcon, useTabTitle } from './Tile';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
-import { stuckOn, waitsFor, type nestedTabs } from './worker-tree';
+import { stuckOn, waitsFor, waitsUnder, type nestedTabs } from './worker-tree';
 import { useNest, useReports, useWorkers } from './workers';
 
 const NO_TABS: Tab[] = [];
@@ -274,7 +274,8 @@ function Desk({ id, name, project, worktree }: { id: string; name: string; proje
 function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    const say = useSay();
    const on = useApp((state) => state.view === 'workspace' && placeOf(state) === tab.worktreeId && state.tiles[tab.worktreeId]?.active === tab.id);
-   const kids = useContext(Nest).under.get(tab.id);
+   const { under } = useContext(Nest);
+   const kids = under.get(tab.id);
    const workers = useWorkers((state) => state.workers);
    const worker = workers.find(({ chatId }) => chatId === tab.chatId);
    const waits = worker && waitsFor(worker, workers);
@@ -284,7 +285,8 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    const title = useTabTitle(tab);
    const command = useShells((shells) => (tab.launchAgent || tab.customLabel ? undefined : shells[tab.id]?.text));
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
-   const state = useStates()(tab);
+   const stateOf = useStates();
+   const state = folded && waitsUnder(tab.id, under, stateOf) ? 'waiting' : stateOf(tab);
    const unsaved = useEdits((edits) => isDirty(edits[tab.id]));
    const [naming, setNaming] = useState(false);
    const line = useRef<HTMLDivElement>(null);
@@ -333,13 +335,19 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
          )}
          {unsaved && <span role="img" aria-label={say({ vi: 'Chưa lưu', en: 'Unsaved' })} className="size-2 shrink-0 rounded-full bg-foreground" />}
          {kids && (
-            <button type="button" data-workers-fold aria-expanded={!folded} aria-label={say({ vi: `${kids.length} worker của ${name}`, en: `${kids.length} worker${kids.length === 1 ? '' : 's'} of ${name}` })} onClick={() => toggleFolded(foldId)} className="relative z-10 inline-flex h-5 shrink-0 items-center gap-0.5 rounded px-1 text-2xs tabular-nums text-muted-foreground hover:bg-foreground/10 hover:text-foreground group-hover/row:mr-5">
+            <button type="button" data-workers-fold aria-expanded={!folded} aria-label={say({ vi: `${kids.length} worker của ${name}`, en: `${kids.length} worker${kids.length === 1 ? '' : 's'} of ${name}` })} onClick={() => toggleFolded(foldId)} className="relative z-10 inline-flex h-5 shrink-0 items-center gap-0.5 rounded px-1 text-2xs tabular-nums text-muted-foreground hover:bg-foreground/10 hover:text-foreground">
                {kids.length}
                <ChevronRight className={cn('size-3 transition-transform motion-reduce:transition-none', !folded && 'rotate-90')} />
             </button>
          )}
-         {time && <span className={cn('shrink-0 text-2xs tabular-nums group-hover/row:hidden', working ? 'text-agent-working' : 'text-muted-foreground')}>{time}</span>}
-         {state && <span className="inline-flex shrink-0 group-hover/row:hidden"><StatusGlyph state={state} /></span>}
+         {/* Beside a fold button this keeps its room: that button would otherwise move as the pointer comes, and leave Close under it.
+             VI: Bên cạnh nút thu gọn thì phần này giữ nguyên chỗ: nếu không, nút đó sẽ dời đi khi con trỏ tới, để lại nút Đóng ngay dưới con trỏ. */}
+         {(!!kids || !!time || !!state) && (
+            <span className={cn('flex shrink-0 items-center gap-2', kids ? 'min-w-5 justify-end group-hover/row:invisible' : 'group-hover/row:hidden')}>
+               {time && <span className={cn('text-2xs tabular-nums', working ? 'text-agent-working' : 'text-muted-foreground')}>{time}</span>}
+               {state && <StatusGlyph state={state} />}
+            </span>
+         )}
          <button type="button" aria-label={say({ vi: `Đóng ${name}`, en: `Close ${name}` })} onClick={() => closeTab(tab)} className="absolute right-1 z-10 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3.5">
             <X />
          </button>
