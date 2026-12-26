@@ -2,7 +2,7 @@
 // lists, the first lines of a file, the address of a page. A chat that gives work to others has them in rows under it.
 // VI: Các ô của một bàn thành thẻ, mỗi thẻ hiện một ít nội dung: câu cuối của chat, các dòng cuối của terminal, các file Git liệt kê, các dòng
 // VI: đầu của file, địa chỉ của trang web. Chat giao việc cho chat khác thì có chúng thành từng dòng bên dưới.
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { AppState, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { growFrom } from './motion';
 import { base, groupOf, cardLines, problemText, sayOf, type Desk, type Row } from './places';
@@ -230,10 +230,13 @@ function Card({ hostId, row, width, wide, front, live }: { hostId: string; row: 
 
 export function Cards({ hostId, desk, live }: { hostId: string; desk: Desk; live: boolean }) {
    const [width, setWidth] = useState(0);
+   const place = useRef<ComponentRef<typeof View>>(null);
+   // Read before the first frame is drawn, or the list below jumps down as the cards come. VI: Đọc trước khi vẽ khung đầu tiên, nếu không danh sách bên dưới bị đẩy xuống lúc thẻ hiện ra.
+   useLayoutEffect(() => place.current?.measure((_x, _y, wide) => setWidth(wide)), []);
    // All in one list, each as wide as its place: a card that moves to another line stays the same card, with what it shows.
    // VI: Tất cả nằm trong một danh sách, mỗi thẻ rộng theo chỗ của nó: thẻ chuyển sang hàng khác vẫn là thẻ đó, cùng những gì đang hiện.
    return (
-      <View onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP }}>
+      <View ref={place} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP }}>
          {!!width &&
             cardLines(desk.cards, desk.front).flatMap((line) =>
                line.map((row) => (
