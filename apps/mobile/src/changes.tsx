@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { diffLines, noteText, type DiffLine } from './diff';
+import { problemText } from './places';
 import type { PhoneChange, PhoneChanges, PhoneCommitDetails, PhoneCommits } from './protocol';
 import { back, call, hostName, isOld, navigate, toast, useStore, type Route } from './store';
 import { Text, TextInput } from './text';
@@ -79,7 +80,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
          }
          return true;
       } catch (cause) {
-         const why = isOld(cause) ? t('Update Flowie Desktop on this computer to see changes here.') : (cause as Error).message;
+         const why = isOld(cause) ? t('Update Flowie Desktop on this computer to see changes here.') : problemText(cause);
          if (method === 'mobile.changes') setProblem(why);
          else toast(why);
          return false;
@@ -134,7 +135,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
       );
    return (
       <Screen
-         subtitle={[tree?.repo, view?.branch || tree?.branch].filter(Boolean).join(' · ')}
+         subtitle={[tree?.repo, view?.branch || tree?.branch || tree?.name].filter(Boolean).join(' · ') || undefined}
          right={tab === 'changes' ? <IconButton name="RefreshCw" label={t('Refresh')} disabled={!online} onPress={() => void run('mobile.changes')} /> : undefined}
          footer={
             tab === 'changes' && !!staged && (
@@ -217,7 +218,7 @@ function History({ hostId, worktreeId, online }: { hostId: string; worktreeId: s
             setRead(next);
             setProblem('');
          },
-         (cause: Error) => setProblem(isOld(cause) ? t('Update Flowie Desktop on this computer to see commits here.') : cause.message)
+         (cause) => setProblem(isOld(cause) ? t('Update Flowie Desktop on this computer to see commits here.') : problemText(cause))
       );
    useEffect(() => {
       if (online) void load();
@@ -263,7 +264,7 @@ export function Commit({ hostId, worktreeId, hash }: { hostId: string; worktreeI
             setCommit(next);
             setProblem('');
          },
-         (cause: Error) => setProblem(cause.message)
+         (cause) => setProblem(problemText(cause))
       );
    }, [online]);
    const [subject, ...rest] = (commit?.message ?? '').split('\n');
@@ -324,7 +325,7 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place, commit }
             setLines(diffLines(text));
             setProblem('');
          },
-         (cause: Error) => setProblem(cause.message)
+         (cause) => setProblem(problemText(cause))
       );
    }, [online]);
    const stage = async () => {
@@ -333,7 +334,7 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place, commit }
          await call(hostId, 'mobile.stage', worktreeId, [file.path], !staged);
          back();
       } catch (cause) {
-         toast((cause as Error).message);
+         toast(problemText(cause));
       } finally {
          setBusy(false);
       }
@@ -357,9 +358,12 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place, commit }
       <Screen
          page
          subtitle={
-            <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>
-               <Counts {...file} /> · {place}
-            </Text>
+            // Opened as a tile of the desk, its counts are not known. VI: Mở như một ô của bàn thì chưa biết các số đếm.
+            file.status ? (
+               <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>
+                  <Counts {...file} /> · {place}
+               </Text>
+            ) : undefined
          }
          right={commit ? undefined : <IconButton name={staged ? 'Minus' : 'Plus'} label={staged ? t('Unstage this file') : t('Stage this file')} disabled={busy || !online} onPress={() => void stage()} />}
          footer={

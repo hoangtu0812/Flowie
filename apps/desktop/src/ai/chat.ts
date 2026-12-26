@@ -11,7 +11,7 @@
 import { writeWhole } from './whole-file';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { open as openToRead, readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CLAUDE_MODELS, claudeCommands, ClaudeEngine, listClaudeModels } from './chat-claude';
@@ -117,7 +117,9 @@ export type TurnEnd = { ms: number; isError: boolean; error?: string; use?: Toke
 // The running count an agent keeps for its whole session. VI: Bộ đếm cộng dồn agent giữ cho cả phiên.
 // `forgets`: the agent cannot open the session again once it has stopped, so the chat brings the conversation to a new one.
 // VI: `forgets`: agent đã dừng thì không mở lại được phiên, nên chat mang cuộc trò chuyện sang phiên mới.
-export type Session = { id?: string; started: boolean; forgets?: boolean; counted?: TokenUse & { costUsd: number } };
+// `copies`: until it has started, the session this one begins as a copy of, which stays as it is.
+// VI: `copies`: khi chưa bắt đầu, đây là phiên mà phiên này sẽ sao chép lúc khởi đầu; phiên đó giữ nguyên.
+export type Session = { id?: string; started: boolean; copies?: string; forgets?: boolean; counted?: TokenUse & { costUsd: number } };
 
 // What an engine may do to its chat. VI: Những gì một engine được làm với chat của nó.
 export interface Room {
@@ -194,6 +196,7 @@ type Saved = Pick<
 > & {
    sessionId?: string;
    started: boolean;
+   copies?: string;
    forgets?: boolean;
    counted?: Session['counted'];
    spent?: Spent;
@@ -322,6 +325,7 @@ export class Chats {
                        ? chatId
                        : undefined,
                started: saved.started === true,
+               copies: typeof saved.copies === 'string' ? saved.copies : undefined,
                forgets: saved.forgets === true || undefined,
                counted: saved.counted,
             },
@@ -483,7 +487,9 @@ export class Chats {
    // message resumes it; what was said comes along when it is known. An existing chat is never written over.
    // VI: "Continue in chat": phiên đã chạy trong terminal trở thành phiên của chat này, coi như đã bắt đầu, nên tin
    // VI: nhắn đầu tiên resume nó; những gì đã nói được mang theo khi biết. Chat đã có thì không bao giờ bị ghi đè.
-   adopt(chatId: string, worktreeId: string, agent: ChatAgent, sessionId: string | undefined, records: ChatRecord[], note = 'Continued from the terminal.') {
+   // `copy`: the session may still be open elsewhere, so the chat gets a copy of it and neither writes the other's (Claude Code only).
+   // VI: `copy`: phiên có thể vẫn đang mở ở nơi khác, nên chat nhận một bản sao và không bên nào ghi vào phiên của bên kia (chỉ Claude Code).
+   adopt(chatId: string, worktreeId: string, agent: ChatAgent, sessionId: string | undefined, records: ChatRecord[], note = 'Continued from the terminal.', copy = false) {
       const file = this.file(chatId);
       if (this.all.has(chatId) || existsSync(file)) {
          throw new Problem('Cuộc chat này đã có.', 'This chat already exists.');
@@ -497,8 +503,9 @@ export class Chats {
          effort: defaultEffort(agent),
          // Without a session the conversation so far goes to the agent with the first message (a hand-off).
          // VI: Không có phiên thì cuộc trò chuyện tới giờ được gửi cho agent cùng tin nhắn đầu tiên (hand-off).
-         sessionId,
-         started: !!sessionId,
+         sessionId: copy ? randomUUID() : sessionId,
+         started: !!sessionId && !copy,
+         copies: copy ? sessionId : undefined,
          carry: !sessionId,
          records: [...records, { kind: 'notice', id: randomUUID(), text: note, tone: 'info' }],
       };
@@ -741,6 +748,7 @@ export class Chats {
       state.commands = commandsOf(to);
       chat.session.id = undefined;
       chat.session.started = false;
+      chat.session.copies = undefined;
       chat.session.forgets = undefined;
       chat.session.counted = undefined;
       chat.carry = chat.records.some((record) => record.kind === 'user');
@@ -912,6 +920,7 @@ export class Chats {
             state.runs = undefined;
             chat.session.id = undefined;
             chat.session.started = false;
+            chat.session.copies = undefined;
             chat.session.forgets = undefined;
             chat.session.counted = undefined;
          } else {
@@ -1056,6 +1065,32 @@ export class Chats {
             return [];
          }
       });
+   }
+
+   // The saved chat of each agent session, by the session's id, so one closed in Flowie comes back as the chat it was. Only the start of
+   // each journal is read: `flush` writes these fields before the records, and a journal can be megabytes.
+   // VI: Chat đã lưu của từng phiên agent, theo id phiên, để phiên đã đóng trong Flowie trở lại đúng là chat cũ. Chỉ đọc phần đầu mỗi
+   // VI: journal: `flush` ghi các trường này trước các bản ghi, và một journal có thể nặng hàng megabyte.
+   async bySession() {
+      const found = new Map<string, { chatId: string; worktreeId: string; agent: ChatAgent; at: number }>();
+      const buffer = Buffer.alloc(4096);
+      for (const name of await readdir(this.folder)) {
+         const chatId = name.replace(/\.json$/, '');
+         if (!ID.test(chatId)) continue;
+         const file = await openToRead(join(this.folder, name)).catch(() => undefined);
+         if (!file) continue;
+         const { bytesRead } = await file.read(buffer, 0, buffer.length, 0).catch(() => ({ bytesRead: 0 }));
+         const at = await file.stat().then(({ mtimeMs }) => mtimeMs, () => 0);
+         await file.close();
+         const head = buffer.toString('utf8', 0, bytesRead);
+         const field = (key: string) => {
+            const value = new RegExp(`"${key}":("(?:[^"\\\\]|\\\\.)*")`).exec(head)?.[1];
+            return value && (JSON.parse(value) as string);
+         };
+         const [sessionId, worktreeId, agent] = [field('sessionId'), field('worktreeId'), field('agent')];
+         if (sessionId && worktreeId && isChatAgent(agent)) found.set(sessionId, { chatId, worktreeId, agent, at });
+      }
+      return found;
    }
 
    // Chats in the middle of a turn, which quitting would cut off. VI: Chat đang giữa lượt, thoát sẽ cắt ngang.
@@ -1229,6 +1264,7 @@ export class Chats {
          effort,
          sessionId: chat.session.id,
          started: chat.session.started,
+         copies: chat.session.started ? undefined : chat.session.copies,
          forgets: chat.session.forgets,
          counted: chat.session.counted,
          spent: chat.state.spent,

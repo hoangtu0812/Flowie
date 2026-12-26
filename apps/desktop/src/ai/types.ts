@@ -196,6 +196,11 @@ export type WorkspaceSession = {
    // The pty each terminal tab runs, to reattach after the interface reloads.
    // VI: Pty mà mỗi tab terminal đang chạy, để gắn lại sau khi giao diện tải lại.
    ptyIdByTabId: Record<string, string>;
+   // The tiles of each desk in reading order, as tab ids, and the one in front: only for a phone, which reads them here also while the
+   // window is closed. The window keeps its own layout (store.ts) and an older one leaves this out.
+   // VI: Các ô của mỗi bàn theo thứ tự đọc, là id của tab, và ô ở trước: chỉ dành cho điện thoại, đọc ở đây cả khi cửa sổ đã đóng. Cửa
+   // VI: sổ giữ bố cục riêng của nó (store.ts), và cửa sổ cũ hơn không ghi phần này.
+   desks?: Record<string, { tiles: string[]; front: string }>;
 };
 
 import type { UpdatePolicy } from '../update-policy';

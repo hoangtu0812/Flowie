@@ -48,9 +48,15 @@ export type KeyPair = { secret: Uint8Array; public: Uint8Array };
 
 // What `mobile.overview` returns: worktrees with their open chats and terminals.
 // VI: Kết quả của `mobile.overview`: các worktree cùng chat và terminal đang mở.
+// A phone that asks for `desks` (below) also gets the tabs of the other kinds, with the file or the address they show in `path`, and what
+// a chat said last. VI: Điện thoại hỏi `desks` (bên dưới) còn nhận các tab loại khác, kèm file hoặc địa chỉ đang hiện trong `path`, và câu cuối của chat.
 export type OverviewTab = {
    id: string;
-   kind: 'chat' | 'terminal';
+   kind: 'chat' | 'terminal' | 'git' | 'diff' | 'file' | 'browser' | 'checks' | 'processes' | 'board';
+   path?: string;
+   staged?: boolean;
+   commit?: string;
+   last?: string;
    label: string;
    agent?: string;
    chatId?: string;
@@ -71,7 +77,32 @@ export type OverviewWorktree = {
    branch?: string;
    pr?: { number: number; state: 'open' | 'draft' | 'merged' | 'closed' };
    at?: number;
+   // The tabs its desk shows as tiles, in order, and the one in front; an older window has not said. VI: Các tab mà bàn của nó hiện thành ô,
+   // VI: theo thứ tự, và ô ở trước; cửa sổ cũ hơn thì chưa cho biết.
+   tiles?: string[];
+   front?: string;
 };
+
+// An agent session this computer keeps (`mobile.sessions(query)`), in Flowie or outside it; `how` it goes on is explained in desk.ts. `open`
+// is where it is open in Flowie now. `mobile.session(key)` returns what was said, and `mobile.continue(key, how)` opens it as a chat on the
+// computer and returns that chat; it is refused when `how` is no longer what the phone was told.
+// VI: Một phiên agent mà máy này giữ (`mobile.sessions(query)`), trong Flowie hoặc bên ngoài; `how` là cách làm tiếp, giải thích trong
+// VI: desk.ts. `open` là nơi nó đang mở trong Flowie. `mobile.session(key)` trả về những gì đã nói, còn `mobile.continue(key, how)` mở nó
+// VI: thành chat trên máy tính và trả về chat đó; lệnh bị từ chối khi `how` không còn đúng như điện thoại đã được báo.
+export type PhoneSession = {
+   key: string;
+   agent: string;
+   title: string;
+   place: string;
+   from: 'flowie' | 'bot' | 'outside';
+   known: boolean;
+   how: 'same' | 'copy' | 'new';
+   live: boolean;
+   last: string;
+   at: number;
+   open?: { worktreeId: string; chatId?: string; ptyId?: string };
+};
+export type PhoneSaid = { me: boolean; text: string };
 
 // What `mobile.openOptions` returns: the agents a new chat opened from the phone can run.
 // VI: Kết quả của `mobile.openOptions`: các agent mà chat mới mở từ điện thoại chạy được.
@@ -293,6 +324,13 @@ export type PhoneFolder = { entries: { name: string; folder?: boolean }[]; more?
 // VI: hành của máy ("HP ZBook … · Windows"); `doing` là bước đang chạy trong từng chat đang làm việc, theo id chat.
 // VI: Desktop cũ hơn không có các trường này.
 export type HomeView = {
+   // For a phone that asked with `{ desks: true }`: the desk on the computer's screen, while its window is open; the computer also answers
+   // the calls about sessions, `mobile.front` and `mobile.watch({ tails })`.
+   // VI: Cho điện thoại đã hỏi kèm `{ desks: true }`: bàn đang hiện trên màn hình máy tính, khi cửa sổ của nó đang mở; máy tính cũng trả lời
+   // VI: các lời gọi về phiên, `mobile.front` và `mobile.watch({ tails })`.
+   desks?: { shown?: string };
+   // Beside `desks`: the chats at work or waiting for the person that no tab shows. VI: Đi cùng `desks`: các chat đang làm việc hoặc đang chờ người dùng mà không tab nào hiện.
+   running?: { chatId: string; worktreeId: string; place: string; title: string; agent: string; status: string; last?: string }[];
    // The computer answers `mobile.changes` and the calls beside it. VI: Máy tính trả lời `mobile.changes` và các lời gọi cùng nhóm.
    changes?: boolean;
    // The computer answers `mobile.folder`. VI: Máy tính trả lời `mobile.folder`.

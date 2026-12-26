@@ -15,7 +15,7 @@ import { plain } from '../ai-ui/chat/mentions';
 import { commitDetails, commitDiff, history } from '../ai/history';
 import { openDiff } from '../ai/patch';
 import { commit, listFiles, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
-import type { OverviewTab, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneOpenOptions } from './protocol';
+import type { OverviewTab, OverviewWorktree, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneOpenOptions } from './protocol';
 
 // Bound the disk walk for both repositories and ordinary folders so a large tree cannot stall the daemon.
 // VI: Giới hạn lượt duyệt đĩa cho cả repository và thư mục thường để cây thư mục lớn không làm daemon đứng.
@@ -345,7 +345,7 @@ export type TabHost = {
    tell(channel: 'ai:orch:open' | 'ai:orch:close', value: Record<string, unknown>): void;
 };
 
-const needApp = (host: Pick<TabHost, 'attached'>) => {
+export const needApp = (host: Pick<TabHost, 'attached'>) => {
    if (!host.attached()) throw new Problem('Hãy mở Flowie trên máy tính để làm việc này.', 'Open Flowie on the computer to do this.');
 };
 
@@ -366,6 +366,15 @@ export async function phoneOpenTab(host: TabHost, place: unknown, kind: unknown)
    host.startChat(at, folder, chatId, agent);
    host.tell('ai:orch:open', { worktreeId: at, chatId, agent });
    return { chatId };
+}
+
+// Brings a tab to the front on the computer, for someone who walks back to it. VI: Đưa một tab lên trước trên máy tính, cho người đang quay lại máy.
+export function phoneFront(host: Pick<TabHost, 'attached'>, trees: OverviewWorktree[], place: unknown, tabId: unknown) {
+   needApp(host);
+   const tree = trees.find(({ id }) => id === place);
+   const tab = tree?.tabs.find(({ id }) => id === tabId);
+   if (!tree || !tab) throw new Problem('Tab này không còn nữa.', 'This tab is gone.');
+   return { worktreeId: tree.id, tabId: tab.id };
 }
 
 export function phoneCloseTab(host: Pick<TabHost, 'attached' | 'tell'>, tabs: OverviewTab[], tabId: unknown) {

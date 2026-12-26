@@ -16,6 +16,7 @@ import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { LostAnswer } from './link';
 import { press, typedChar, type Held } from './keys';
 import { openLink } from './links';
+import { chooseWords } from './overlay';
 import { isLocalAddress, TERM_LINK, underRoot } from './places';
 import { call, clearCommands, hostName, listen, rememberCommand, resynced, setSettings, toast, useStore, watch } from './store';
 import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
@@ -159,6 +160,10 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
       return () => closed.remove();
    }, []);
    const [selection, setSelection] = useState<Selection>();
+   useEffect(() => {
+      chooseWords(!!selection);
+      return () => chooseWords(false);
+   }, [selection]);
    const [link, setLink] = useState<string>();
    const [file, setFile] = useState<OpenFile>();
    const [query, setQuery] = useState('');
