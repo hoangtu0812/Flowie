@@ -110,7 +110,7 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- Flowie Desktop: the command palette finds Automations, Phone, Theme and Keyboard shortcuts, by the words of both languages. (DTD-2124)
+- Flowie Desktop: the command palette finds Automations, Phone, Theme and Keyboard shortcuts, by the words of both languages. (DTD-2124) (#621)
   VI: Flowie Desktop: bảng lệnh tìm được Automations, Điện thoại, Theme và Phím tắt, bằng chữ của cả hai ngôn ngữ.
 - Web: no form asks for `YYYY-MM-DD` any more. The audit log, the report filters, the start of a recurring schedule and the holidays of an SLA calendar take and show dates like the rest of Flowie. A reminder has a date and a 24-hour time, both in your account's time zone instead of the browser's. Call times in MCP logs follow your account, and months on the timelines follow your language. (DTD-2127) (#613)
   VI: Web: không còn ô nào bắt gõ `YYYY-MM-DD`. Nhật ký audit, bộ lọc báo cáo, ngày bắt đầu lịch lặp và ngày nghỉ của lịch SLA nhận và hiện ngày như mọi nơi khác trong Flowie. Nhắc việc có ô ngày và ô giờ 24 tiếng, đều theo múi giờ tài khoản thay vì của trình duyệt. Giờ của các lời gọi trong MCP logs theo tài khoản, và tháng trên timeline theo ngôn ngữ của bạn.
@@ -149,9 +149,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: opened after an update while agents or terminals of the version before still run, it keeps that work going. A group chat and a new automation then say what to do first, since that version would save them wrongly. (DTD-2124)
+- Flowie Desktop: opened after an update while agents or terminals of the version before still run, it keeps that work going. A group chat and a new automation then say what to do first, since that version would save them wrongly. (DTD-2124) (#621)
   VI: Flowie Desktop: mở sau khi cập nhật mà agent hay terminal của bản trước còn chạy thì việc đó vẫn chạy tiếp. Khi ấy group chat và automation mới nói rõ cần làm gì trước, vì bản trước sẽ lưu chúng sai.
-- Flowie Desktop: the report of a worker whose chat with a bot has no tab opens that chat. (DTD-2124)
+- Flowie Desktop: the report of a worker whose chat with a bot has no tab opens that chat. (DTD-2124) (#621)
   VI: Flowie Desktop: báo cáo của worker có chat với bot không còn tab nào thì mở lại chat đó.
 - Flowie Desktop: a file being edited shows one Save button instead of two next to each other. (DTD-2124) (#617)
   VI: Flowie Desktop: file đang sửa hiện một nút Lưu thay vì hai nút cạnh nhau.
