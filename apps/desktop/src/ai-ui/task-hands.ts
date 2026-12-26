@@ -1,0 +1,117 @@
+// Giving a Flowie task to an agent's session, and which session has which task (DTD-2132). The app only fills the message box: the
+// person reads it and presses Enter.
+// VI: Giao một task Flowie cho phiên của agent, và phiên nào đang giữ task nào (DTD-2132). App chỉ điền ô nhập: người dùng đọc lại
+// VI: rồi nhấn Enter.
+import { useEffect, useMemo } from 'react';
+import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
+import { DESK, type AgentId, type ChatTask, type FlowieTask, type Tab } from '../ai/types';
+import { api } from './api';
+import { goTo } from './Desks';
+import { addToBox, agentWord, boxes, linkOf, say, showFailure, showProblem, useApp, useChats, worktreeById } from './store';
+import { pasteInto } from './TerminalPane';
+
+type Words = { vi: string; en: string };
+export type HandedTask = Pick<FlowieTask, 'identifier' | 'title' | 'projectId'>;
+// The task in each chat's message box, not sent yet. VI: Task đang nằm trong ô nhập của từng chat, chưa gửi.
+export const usePicked = create<Record<string, (HandedTask & { warnings: Words[] }) | undefined>>(() => ({}));
+
+export type Holder = { tab: Tab; agent: AgentId; task: ChatTask };
+const useKnown = create<Record<string, ChatTask[]>>(() => ({}));
+const ACTIVE: ChatTask['state'][] = ['working', 'asks', 'queued'];
+const rank = ({ state }: ChatTask) => (ACTIVE.indexOf(state) + 4) % 4;
+
+function holdersOf(tabs: Tab[], tasks: (ChatTask[] | undefined)[]) {
+   const holders = new Map<string, Holder>();
+   tabs.forEach((tab, index) => {
+      for (const task of tasks[index] ?? []) {
+         const known = holders.get(task.id)?.task;
+         if (known && (rank(known) - rank(task) || (task.at ?? 0) - (known.at ?? 0)) <= 0) continue;
+         holders.set(task.id, { tab, agent: useChats.getState()[tab.chatId!]?.state.agent ?? tab.launchAgent ?? 'claude', task });
+      }
+   });
+   return holders;
+}
+const chatTabs = (tabsByWorktree: Record<string, Tab[]>) => Object.values(tabsByWorktree).flat().filter(({ chatId }) => chatId);
+const tasksOf = ({ chatId }: Tab) => {
+   const chat = useChats.getState()[chatId!];
+   return chat ? chat.state.tasks : useKnown.getState()[chatId!];
+};
+
+// Every task some open chat has, with that chat: the one at work on it first, otherwise the latest. Chats not opened since the app
+// started are asked about once. VI: Mọi task mà một chat đang mở có, kèm chat đó: chat đang làm nó đứng trước, không thì chat mới nhất.
+// VI: Chat chưa mở từ lúc app khởi động thì được hỏi một lần.
+export function useHolders() {
+   const tabs = useApp(useShallow((state) => chatTabs(state.tabsByWorktree)));
+   const live = useChats(useShallow((chats) => tabs.map(({ chatId }) => chats[chatId!]?.state)));
+   const known = useKnown();
+   const unread = tabs.flatMap(({ chatId }, index) => (live[index] || known[chatId!] ? [] : [chatId!])).join();
+   useEffect(() => {
+      if (!unread) return;
+      const ids = unread.split(',');
+      // An older daemon that still runs does not know the question; its chats then show no task. VI: Daemon cũ còn chạy không biết câu hỏi này; khi đó chat của nó không hiện task nào.
+      void api.chat.tasks(ids).catch(() => ({}) as Record<string, ChatTask[]>).then((found) => useKnown.setState(Object.fromEntries(ids.map((id) => [id, found[id] ?? []]))));
+   }, [unread]);
+   return useMemo(() => holdersOf(tabs, tabs.map(tasksOf)), [tabs, live, known]);
+}
+
+// The sessions a task can be given to: every chat, and the terminals an agent runs in. VI: Các phiên có thể nhận task: mọi chat, và các terminal có agent đang chạy.
+export const takesTasks = (tab: Tab) => !!tab.chatId || (tab.contentType === 'terminal' && !!(tab.launchAgent || useApp.getState().agentStatus[`${tab.id}:main`]));
+
+// What the person should know before this session gets this task. VI: Những điều người dùng nên biết trước khi phiên này nhận task này.
+export function warningsFor(task: HandedTask, tab: Tab): Words[] {
+   const { tabsByWorktree, listings } = useApp.getState();
+   const found: Words[] = [];
+   if (tab.worktreeId === DESK) found.push({ vi: 'Phiên ở bàn chung, không có mã nguồn của dự án.', en: 'This session is on the shared desk, without the project’s code.' });
+   else {
+      const repo = listings.find(({ repo }) => repo.id === worktreeById(tab.worktreeId)?.repoId)?.repo;
+      if (repo && task.projectId && linkOf(repo)?.projectId !== task.projectId) found.push({ vi: `Phiên này thuộc dự án khác: ${repo.displayName}.`, en: `This session belongs to another project: ${repo.displayName}.` });
+   }
+   const tabs = chatTabs(tabsByWorktree);
+   const holder = holdersOf(tabs, tabs.map(tasksOf)).get(task.identifier);
+   if (holder && holder.tab.id !== tab.id && rank(holder.task) < 3) found.push({ vi: 'Task đang do một phiên khác giữ.', en: 'Another session has this task.' });
+   return found;
+}
+
+const wordsFor = (identifier: string) => say({ vi: `Thực hiện task ${identifier}`, en: `Do task ${identifier}` });
+
+export function pickTask(task: HandedTask, tab: Tab) {
+   const chatId = tab.chatId!;
+   const agent = useChats.getState()[chatId]?.state.agent ?? tab.launchAgent ?? 'claude';
+   usePicked.setState({ [chatId]: { identifier: task.identifier, title: task.title, projectId: task.projectId, warnings: warningsFor(task, tab) } });
+   void api.flowie.reaches(agent, tab.worktreeId).then((reaches) => {
+      const picked = usePicked.getState()[chatId];
+      if (reaches !== false || picked?.identifier !== task.identifier) return;
+      const missing = { vi: `Không thấy MCP của Flowie trong cài đặt của ${agentWord(agent)}: agent chỉ có bản tóm tắt task.`, en: `Flowie’s MCP server is not in the settings of ${agentWord(agent)}: it gets the task’s brief only.` };
+      usePicked.setState({ [chatId]: { ...picked, warnings: [...picked.warnings, missing] } });
+   }, () => {});
+}
+
+const wait = async <T,>(what: () => T | undefined | false) => {
+   for (let tries = 0; tries < 60; tries++) {
+      const found = what();
+      if (found) return found;
+      await new Promise((done) => setTimeout(done, 50));
+   }
+   return undefined;
+};
+
+// Puts a task in a session's box and goes there. An agent in a terminal gets the words and the task's link typed, without Enter.
+// VI: Đưa task vào ô nhập của một phiên rồi tới đó. Agent trong terminal thì được gõ sẵn câu giao và link của task, không có Enter.
+export async function handTask(task: HandedTask, tab: Tab) {
+   goTo(tab.worktreeId, tab);
+   const words = wordsFor(task.identifier);
+   if (!tab.chatId) {
+      const { address, workspace } = useApp.getState().settings!.flowie!;
+      const typed = await wait(() => pasteInto(useApp.getState().ptyIdByTabId[tab.id], `${words}: ${address}/${workspace.slug}/issue/${task.identifier}`));
+      if (!typed) showFailure({ vi: 'Terminal này chưa sẵn sàng. Kéo task vào lại sau giây lát.', en: 'This terminal is not ready yet. Drag the task here again in a moment.' });
+      return;
+   }
+   const before = usePicked.getState()[tab.chatId];
+   pickTask(task, tab);
+   addToBox(tab.chatId, words, undefined, before && wordsFor(before.identifier));
+   (await wait(() => boxes.get(tab.chatId!)))?.('');
+}
+
+export const dropTask = ({ tab, agent, task }: Holder) =>
+   api.chat.dropTask(tab.chatId!, tab.worktreeId, agent, task.id).then(() => useKnown.setState({ [tab.chatId!]: (useKnown.getState()[tab.chatId!] ?? []).filter(({ id }) => id !== task.id) })).catch(showProblem);

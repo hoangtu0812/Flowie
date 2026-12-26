@@ -1,0 +1,195 @@
+// The Tasks tile in the real app against a stand-in Flowie (DTD-2132): the three views, the filters, a task's card, changes read by
+// themselves, the server gone and back, an old server, and many tasks at once.
+// VI: Ô Tasks trong app thật với một Flowie giả (DTD-2132): ba cách xem, bộ lọc, thẻ của task, tự đọc thay đổi, server mất rồi có
+// VI: lại, server cũ, và rất nhiều task cùng lúc.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fakeFlowie } from './fake-flowie.mjs';
+import { until } from './wait.mjs';
+import { openWorkspaceApp } from './workspace-app.mjs';
+
+const day = (from) => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000 + from * 86_400_000).toISOString().slice(0, 10);
+const STATUS = { Todo: 'UNSTARTED', 'In Progress': 'STARTED', 'Technical Review': 'STARTED', Done: 'COMPLETED' };
+const task = (number, title, statusName, more = {}) => ({
+   id: `i${number}`, identifier: `SH-${number}`, title, priority: 'MEDIUM', projectId: 'p1', teamId: 't1', assigneeId: null, statusName, category: STATUS[statusName], startDate: null, targetDate: null, dueDate: null,
+   updatedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, number)).toISOString(), ...more,
+});
+let work, flowie, tasks;
+const tile = () => work.pane.locator('[data-tasks]');
+const shownIds = () => tile().locator('[data-task]').evaluateAll((all) => all.map((one) => one.dataset.task).toSorted());
+const view = (name) => tile().getByRole('button', { name, exact: true }).click();
+const asked = (tool) => flowie.state.asked.filter((one) => one.tool === tool);
+
+before(async () => {
+   tasks = [
+      task(1, 'Sign in with a passkey', 'In Progress', { priority: 'HIGH', assigneeId: 'u1', startDate: `${day(-3)}T00:00:00.000Z`, targetDate: `${day(2)}T00:00:00.000Z`, dueDate: `${day(4)}T00:00:00.000Z` }),
+      task(2, 'Export the report as a spreadsheet', 'Todo', { priority: 'URGENT', assigneeId: 'u2', dueDate: `${day(-1)}T00:00:00.000Z` }),
+      task(3, 'Cart keeps its items', 'Todo', { startDate: day(3), dueDate: day(10) }),
+      task(4, 'Old login page is gone', 'Done'),
+      task(5, 'Search answers while typing', 'Technical Review', { startDate: day(-12), targetDate: day(-4) }),
+   ];
+   flowie = await fakeFlowie({
+      list_projects: () => ({ items: [{ id: 'p1', name: 'Shop', identifier: 'SH', teamId: 't1' }], nextCursor: null }),
+      get_project_repositories: () => ({ items: [] }),
+      list_issue_options: () => ({ statuses: Object.entries(STATUS).map(([name, category]) => ({ id: name, name, category })), labels: [], members: [{ id: 'u1', name: 'Minh' }, { id: 'u2', name: 'Lan' }] }),
+      search_issues: ({ category, updatedAfter, cursor, limit }) => {
+         const found = tasks.filter((one) => (!category || one.category === category) && (!updatedAfter || category || one.updatedAt >= updatedAfter));
+         const from = Number(cursor ?? 0);
+         return { items: found.slice(from, from + limit), nextCursor: from + limit < found.length ? String(from + limit) : null };
+      },
+      get_issue_context: ({ issueId }) => {
+         const { identifier, title, priority, statusName } = tasks.find((one) => one.identifier === issueId);
+         return { issue: { identifier, title, priority, statusId: statusName, teamId: 't1', description: 'People sign in **without** a password.' }, comments: { items: [] }, documents: { items: [] } };
+      },
+   });
+   work = await openWorkspaceApp({ make: (repository, git) => (git('commit', '-qm', 'first', '--allow-empty'), undefined), tabs: [{ contentType: 'tasks', label: 'Tasks' }] });
+   work.pane.setDefaultTimeout(15_000);
+});
+after(async () => {
+   await work?.end();
+   await flowie?.stop();
+});
+
+test('without a connection the tile leads to the settings, and without a link to the choice of a project', async () => {
+   await tile().getByText('Flowie is not connected').waitFor();
+   await tile().getByRole('button', { name: 'Open Flowie settings' }).click();
+   const settings = work.pane.locator('[data-settings]');
+   await settings.locator('[data-flowie-address]').fill(flowie.address);
+   await settings.locator('[data-flowie-token]').fill('token-one');
+   await settings.getByRole('button', { name: 'Check connection' }).click();
+   await settings.locator('[data-flowie-answer="good"]').waitFor();
+   await settings.getByRole('button', { name: 'Close' }).click();
+   await tile().getByText('This project is not linked').waitFor();
+   assert.equal(asked('search_issues').length, 0);
+   await tile().getByRole('button', { name: 'Link a project' }).click();
+   const dialog = work.pane.getByRole('dialog');
+   await dialog.getByRole('radio', { name: /Shop/ }).check();
+   await dialog.getByRole('button', { name: 'Link', exact: true }).click();
+   await dialog.waitFor({ state: 'detached' });
+   await tile().locator('[data-board]').waitFor();
+});
+
+test('the board has the team’s columns in order, without finished tasks until they are asked for', async () => {
+   assert.deepEqual(await tile().locator('[data-column]').evaluateAll((all) => all.map((one) => one.dataset.column)), ['Todo', 'In Progress', 'Technical Review']);
+   assert.deepEqual(await shownIds(), ['SH-1', 'SH-2', 'SH-3', 'SH-5']);
+   await tile().getByRole('status').filter({ hasText: '4 unfinished tasks' }).waitFor();
+   const late = tile().locator('[data-task="SH-2"]');
+   assert.match(await late.innerText(), /Urgent[\s\S]*Lan[\s\S]*Overdue/);
+   assert.equal(await late.locator('[data-late]').count(), 1);
+   assert.equal(await tile().locator('[data-task="SH-1"] [data-late]').count(), 0);
+   await work.shot('tasks-board');
+   await tile().getByRole('button', { name: 'Finished' }).click();
+   await tile().locator('[data-column="Done"] [data-task="SH-4"]').waitFor();
+   await tile().getByRole('button', { name: 'Finished' }).click();
+   await tile().locator('[data-column="Done"]').waitFor({ state: 'detached' });
+});
+
+test('search, mine and priority narrow the tasks, and no match offers to clear them', async () => {
+   const box = tile().getByRole('textbox', { name: 'Find an id or a title' });
+   await box.fill('sh-3');
+   await until('one task is found by its id', async () => (await shownIds()).join() === 'SH-3');
+   await box.fill('nothing like this');
+   await tile().getByRole('button', { name: 'Clear the filters' }).click();
+   await tile().getByRole('button', { name: 'Mine' }).click();
+   await until('only mine', async () => (await shownIds()).join() === 'SH-1');
+   await tile().getByRole('button', { name: 'Mine' }).click();
+   await tile().getByRole('combobox', { name: 'Priority' }).selectOption('URGENT');
+   await until('only the urgent', async () => (await shownIds()).join() === 'SH-2');
+   await tile().getByRole('combobox', { name: 'Priority' }).selectOption('');
+});
+
+test('the list groups by status, and a task opens its card and its page on the web', async () => {
+   await view('List');
+   await tile().locator('[data-list]').waitFor();
+   await work.shot('tasks-list');
+   await tile().locator('[data-task="SH-1"]').click();
+   const card = work.pane.locator('[data-task-card="SH-1"]');
+   await card.getByText('without', { exact: true }).waitFor();
+   assert.match(await card.innerText(), /SH-1 · In Progress · High[\s\S]*Minh/);
+   await work.shot('tasks-card');
+   await work.app.evaluate(({ shell }) => void (globalThis.opened = [], shell.openExternal = async (url) => void globalThis.opened.push(url)));
+   await card.getByRole('button', { name: 'Open on the web' }).click();
+   assert.deepEqual(await until('the page opens', () => work.app.evaluate(() => globalThis.opened.length && globalThis.opened)), [`${flowie.address}/team-one/issue/SH-1`]);
+   await card.getByRole('button', { name: 'Close' }).click();
+   await card.waitFor({ state: 'detached' });
+});
+
+test('the chart draws a bar from start to end, today in sight, and keeps tasks without dates below', async () => {
+   await view('Gantt');
+   const bar = tile().locator('[data-gantt] [data-from]');
+   await bar.first().waitFor();
+   assert.deepEqual((await bar.evaluateAll((all) => all.map(({ dataset }) => [dataset.task, dataset.from, dataset.to]))).toSorted(), [['SH-1', day(-3), day(2)], ['SH-3', day(3), day(10)], ['SH-5', day(-12), day(-4)]]);
+   assert.deepEqual(await tile().locator('[data-undated] [data-task]').evaluateAll((all) => all.map((one) => one.dataset.task)), ['SH-2']);
+   const width = async () => (await tile().locator('[data-task="SH-1"]').boundingBox()).width;
+   const month = await width();
+   await work.shot('tasks-gantt');
+   await tile().getByRole('combobox', { name: 'Time scale' }).selectOption('week');
+   await until('a week is wider', async () => (await width()) > month * 2);
+   await tile().getByRole('combobox', { name: 'Time scale' }).selectOption('month');
+});
+
+test('a change is read by itself, without reading every task again', async () => {
+   const before = asked('search_issues').length;
+   Object.assign(tasks[2], { title: 'Cart keeps its items for a week', statusName: 'In Progress', category: 'STARTED', updatedAt: '2026-01-02T00:00:00.000Z' });
+   await view('Board');
+   await new Promise((done) => setTimeout(done, 5_100));
+   await work.pane.evaluate(() => window.dispatchEvent(new Event('focus')));
+   await tile().locator('[data-column="In Progress"] [data-task="SH-3"]').filter({ hasText: 'for a week' }).waitFor();
+   const more = asked('search_issues').slice(before);
+   assert.equal(more.length, 1);
+   assert.deepEqual([more[0].args.category, more[0].args.updatedAfter], [undefined, tasks[4].updatedAt]);
+});
+
+test('with the server gone the last tasks stay and say when they were read, and trying again mends it', async () => {
+   await flowie.stop();
+   await tile().getByRole('button', { name: 'Read the tasks again' }).click();
+   const trouble = tile().getByRole('alert');
+   await trouble.filter({ hasText: 'Showing what was read at' }).waitFor();
+   assert.equal((await shownIds()).length, 4);
+   await work.shot('tasks-offline');
+   await flowie.start();
+   await trouble.getByRole('button', { name: 'Try again' }).click();
+   await trouble.waitFor({ state: 'detached' });
+   flowie.state.token = 'token-two';
+   await tile().getByRole('button', { name: 'Read the tasks again' }).click();
+   await trouble.getByRole('button', { name: 'Open Flowie settings' }).waitFor();
+   flowie.state.token = 'token-one';
+});
+
+test('a server without start dates is said, and what each project’s tile was set to outlives a restart', async () => {
+   for (const one of tasks) (delete one.startDate, delete one.targetDate);
+   await view('Gantt');
+   await tile().getByRole('button', { name: 'Read the tasks again' }).click();
+   await tile().getByRole('status').filter({ hasText: 'does not send start dates' }).waitFor();
+   assert.equal(await tile().locator('[data-undated] [data-task]').count(), 4);
+   await until('the tab is on disk', async () => (await readFile(join(work.profile, 'ai-workspace.json'), 'utf8')).includes('"tasks"'));
+   await work.reopen();
+   await work.theme('light');
+   await tile().locator('[data-gantt]').waitFor();
+});
+
+test('600 tasks scroll without holding the window', async () => {
+   tasks = Array.from({ length: 600 }, (_, index) => task(index + 1, `Task number ${index + 1} with a title of a usual length`, ['Todo', 'In Progress', 'Technical Review'][index % 3], { startDate: day(index % 60), targetDate: day((index % 60) + 5), assigneeId: 'u2' }));
+   await tile().getByRole('button', { name: 'Read the tasks again' }).click();
+   await tile().getByRole('status').filter({ hasText: '600 unfinished tasks' }).waitFor();
+   for (const [name, box] of [['List', '[data-list]'], ['Gantt', '[data-gantt]'], ['Board', '[data-column] > div']]) {
+      await view(name);
+      const worst = await tile().locator(box).first().evaluate(async (node) => {
+         const frame = () => new Promise((done) => requestAnimationFrame(done));
+         await frame();
+         let [last, longest] = [await frame(), 0];
+         for (let step = 0; step < 60; step++) {
+            node.scrollTop += 150;
+            const now = await frame();
+            [last, longest] = [now, Math.max(longest, now - last)];
+         }
+         return longest;
+      });
+      console.log(`${name}: longest frame ${Math.round(worst)} ms`);
+      // Far above a smooth frame, as test machines are shared; it catches a list laid out whole at each step.
+      // VI: Cao hơn nhiều so với khung hình mượt vì máy test dùng chung; đủ để bắt trường hợp dàn lại cả danh sách ở mỗi bước.
+      assert.ok(worst < 250, `${name} held the window for ${worst} ms`);
+   }
+});

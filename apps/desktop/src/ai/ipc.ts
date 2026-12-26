@@ -522,6 +522,10 @@ export function answerPane(
    handle('flowie:projects', () => flowie.listProjects());
    handle('flowie:repositories', (repoId) => flowie.repositoriesFor(text(repoId)));
    handle('flowie:link', (repoId, projectId) => flowie.link(text(repoId), projectId === null ? null : text(projectId)));
+   handle('flowie:tasks', (projectId, want) => flowie.tasks(text(projectId), { after: text(want?.after) || undefined, done: want?.done === true }));
+   handle('flowie:team', (teamId) => flowie.team(text(teamId)));
+   handle('flowie:reaches', async (agent, worktreeId) => flowie.reaches(text(agent, 64), worktreeId === DESK ? undefined : (await worktreeOf(worktreeId)).worktree.path));
+   handle('flowie:task', (identifier) => flowie.task(text(identifier)));
    // Where a token is made: the MCP page of the connected workspace, else the server's first page, which signs in first.
    // VI: Nơi tạo token: trang MCP của workspace đang kết nối, không thì trang đầu của server, nơi đăng nhập trước.
    handle('flowie:token-page', (typed) => {
@@ -604,9 +608,11 @@ export function answerPane(
          worktree.path
       );
    });
-   handle('chat:send', (chatId, message, attachments, now) =>
-      chats.message(text(chatId, 64), text(message, 100_000), kept.check(attachments), now === true)
+   handle('chat:send', (chatId, message, attachments, now, task) =>
+      chats.message(text(chatId, 64), text(message, 100_000), kept.check(attachments), now === true, text(task, 40) || undefined)
    );
+   handle('chat:tasks', (chatIds) => chats.tasks(Array.isArray(chatIds) ? chatIds.map((id) => text(id, 64)) : []));
+   handle('chat:drop-task', (chatId, worktreeId, agent, task) => chats.dropTask(text(chatId, 64), text(worktreeId, 4000), text(agent, 64) as AgentId, text(task, 40)));
    // A picked, dropped or pasted file, kept for the chat. VI: File đã chọn, kéo thả hay dán, được giữ cho chat.
    handle('chat:attach', (chatId, name, mime, base64) =>
       kept.save(text(chatId, 64), text(name, 200), text(mime, 100), text(base64, 20_000_000))

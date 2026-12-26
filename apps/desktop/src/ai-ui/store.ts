@@ -653,12 +653,15 @@ export const withFiles = new Set<string>();
 // The message box of each open chat, which takes words added to what is typed there.
 // VI: Ô nhập của mỗi chat đang mở, nhận thêm chữ vào phần đang gõ.
 // `kept`: files this chat has already, as those of a message taken back from the queue. VI: `kept`: file chat này đã có sẵn, như của tin lấy lại từ hàng đợi.
-export const boxes = new Map<string, (text: string, files?: File[], kept?: ChatAttachment[]) => void>();
-export function addToBox(chatId: string, text: string, files?: File[]) {
+// `instead`: the words these take the place of, when they are still there. VI: `instead`: phần chữ được thay bằng chữ này, nếu nó còn ở đó.
+export const boxes = new Map<string, (text: string, files?: File[], kept?: ChatAttachment[], instead?: string) => void>();
+export const joined = (typed: string, added: string, instead?: string) =>
+   instead && typed.includes(instead) ? typed.replace(instead, () => added) : !typed.trim() ? added || typed : added ? `${typed.trimEnd()}\n\n${added}` : typed;
+export function addToBox(chatId: string, text: string, files?: File[], instead?: string) {
    const box = boxes.get(chatId);
-   if (box) return box(text, files);
+   if (box) return box(text, files, undefined, instead);
    if (files) draftFiles.set(chatId, [...(draftFiles.get(chatId) ?? []), ...files]);
-   drafts.set(chatId, [drafts.get(chatId), text].filter(Boolean).join('\n\n'));
+   drafts.set(chatId, joined(drafts.get(chatId) ?? '', text, instead));
 }
 
 // Puts words in the box of the worktree's chat: the one in the tile in front, or in another, otherwise the newest, otherwise a new one.
@@ -869,7 +872,7 @@ export function useSay() {
 export const detailIn = (words: ReturnType<typeof useSay>, detail?: string) => (detail === CUT.en ? words(CUT) : detail);
 
 // The tabs named after what they are. VI: Các tab mang tên theo chính loại của chúng.
-const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', workers: 'Workers', diff: 'Diff', file: 'File', browser: 'Browser' };
+const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', workers: 'Workers', tasks: 'Tasks', diff: 'Diff', file: 'File', browser: 'Browser' };
 
 // Git and the browser are one tab per worktree, whatever commit or page they show. VI: Mỗi worktree có một tab Git và một tab trình duyệt, dù đang hiện commit hay trang nào.
 const sameContent = (one: Pick<Tab, 'contentType' | 'path' | 'staged' | 'commit'>, other: typeof one) =>

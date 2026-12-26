@@ -221,9 +221,9 @@ async function answerDaemon(method: string, args: unknown[]) {
       parentWorktreeId: worktree.parentWorktreeId,
    });
    const changed = () => pane?.webContents.send('app:worktrees-changed');
-   // The task for a chat's brief (DTD-1823): none while the app has no connection to Flowie; the agent reads it through MCP.
-   // VI: Task cho tóm tắt của chat (DTD-1823): không có khi app chưa kết nối Flowie; agent tự đọc qua MCP.
-   if (method === 'task.read') return undefined;
+   // The task for a chat's brief (DTD-1823): none, and nothing asked, while the app has no connection to Flowie.
+   // VI: Task cho tóm tắt của chat (DTD-1823): không có, và không hỏi gì, khi app chưa kết nối Flowie.
+   if (method === 'task.read') return connectedAddress() ? flowie!.task(String(args[0])) : undefined;
    if (method === 'worktree.list') return (await all()).map(place);
    if (method === 'worktree.merged') return (await listed.merged()).map(place);
    if (method === 'worktree.show') {

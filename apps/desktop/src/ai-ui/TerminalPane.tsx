@@ -30,6 +30,13 @@ import { followCursor } from './trail';
 // Every screen, by pty, to route output. VI: Mọi màn hình, theo pty, để chuyển output tới đúng chỗ.
 const screens = new Map<string, Terminal>();
 const ended = new Set<string>();
+// Types words into a running terminal as a paste, without Enter; false while its screen is not here. VI: Gõ chữ vào một terminal đang chạy như khi dán, không có Enter; false khi màn hình của nó chưa có.
+export function pasteInto(ptyId: string | undefined, text: string) {
+   const screen = ptyId && !ended.has(ptyId) ? screens.get(ptyId) : undefined;
+   screen?.paste(text);
+   screen?.focus();
+   return !!screen;
+}
 // The tab whose shell each pty is, to end what it was running. VI: Tab của mỗi pty, để kết thúc lệnh nó đang chạy.
 const tabOf = new Map<string, string>();
 let routed = false;

@@ -5,10 +5,14 @@
 // VI: đặt; token được niêm trong file riêng, cùng địa chỉ mà nó được cấp cho, và chỉ dùng cho địa chỉ đó: file cài đặt bị sửa,
 // VI: thứ agent ghi được, không thể đưa token đi nơi khác.
 import { readFileSync, rmSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { FlowieProblem, FlowieServer, flowieAddress, repositoryKey } from './flowie';
 import { git, Problem } from './git';
 import type { Store } from './store';
-import type { FlowieConnection, FlowieProject, FlowieRepository } from './types';
+import type { TaskFacts } from './task-brief';
+import type { FlowieCategory, FlowieConnection, FlowieProject, FlowieRepository, FlowieTask, FlowieTeam } from './types';
 import { writeWhole } from './whole-file';
 
 const NEEDED = ['context:read', 'projects:read', 'issues:read'];
@@ -17,12 +21,20 @@ const NEEDED = ['context:read', 'projects:read', 'issues:read'];
 // VI: Hỏi repository của bao nhiêu dự án: một kết nối được hỏi 60 lần mỗi phút.
 const MOST_ASKED = 20;
 
+const OPEN: FlowieCategory[] = ['TRIAGE', 'BACKLOG', 'UNSTARTED', 'STARTED'];
+const DONE: FlowieCategory[] = ['COMPLETED', 'CANCELED'];
+// How far back finished tasks go when they are shown. VI: Task đã xong được lấy lùi về bao xa khi cần hiện.
+const DONE_DAYS = 30;
+const MOST_COMMENTS = 3;
+const day = (value: unknown) => (typeof value === 'string' ? value.slice(0, 10) : value === null ? null : undefined);
+
 type Sealer = { seal: (text: string) => Promise<Buffer>; open: (sealed: Buffer) => Promise<string> };
 
 export class FlowieLink {
    private secret: Promise<{ address: string; token: string } | undefined> | undefined;
    private projects: FlowieProject[] = [];
    private readonly repositories = new Map<string, string[]>();
+   private readonly people = new Map<string, string>();
 
    constructor(
       private readonly store: Store,
@@ -85,6 +97,7 @@ export class FlowieLink {
       };
       this.secret = Promise.resolve({ address, token });
       this.repositories.clear();
+      this.people.clear();
       const sealed = await this.sealer.seal(JSON.stringify({ address, token })).then(
          (text) => (writeWhole(this.file, text, { mode: 0o600 }), true),
          // The old token must not come back at the next start. VI: Token cũ không được quay lại ở lần mở sau.
@@ -135,6 +148,65 @@ export class FlowieLink {
          })
       );
       return Object.fromEntries(answers.filter((one) => one !== undefined));
+   }
+
+   // A project's tasks: every one not finished, or those finished lately, or whatever changed since `after` (the newest
+   // `updatedAt` seen, in the server's own time). VI: Task của một dự án: mọi task chưa xong, hoặc task vừa xong gần đây, hoặc những gì
+   // VI: đã đổi từ `after` (`updatedAt` mới nhất đã thấy, theo giờ của chính server).
+   async tasks(projectId: string, want: { after?: string; done?: boolean }): Promise<FlowieTask[]> {
+      const server = await this.connected();
+      const since = new Date(Date.now() - DONE_DAYS * 86_400_000).toISOString();
+      const asked = want.after ? [{ updatedAfter: want.after }] : want.done ? DONE.map((category) => ({ category, updatedAfter: since })) : OPEN.map((category) => ({ category }));
+      const lists = await Promise.all(asked.map((filter) => server.all<FlowieTask>('search_issues', { projectId, ...filter })));
+      return lists.flat().map(({ id, identifier, title, priority, projectId, teamId, assigneeId, statusName, category, startDate, targetDate, dueDate, updatedAt }) => ({
+         id, identifier, title, priority, projectId, teamId, assigneeId, statusName, category, updatedAt,
+         startDate: day(startDate), targetDate: day(targetDate), dueDate: day(dueDate) ?? null,
+      }));
+   }
+
+   async team(teamId: string): Promise<FlowieTeam> {
+      const { statuses, members } = await (await this.connected()).call<FlowieTeam>('list_issue_options', { teamId });
+      for (const { id, name } of members) this.people.set(id, name);
+      return { statuses: statuses.map(({ name, category }) => ({ name, category })), members: members.map(({ id, name }) => ({ id, name })) };
+   }
+
+   // One task in full, for its card and for the brief an agent gets. VI: Một task đầy đủ, cho thẻ của nó và cho bản tóm tắt gửi agent.
+   async task(identifier: string): Promise<TaskFacts> {
+      type Context = {
+         issue: { identifier: string; title: string; description?: string | null; priority?: string; statusId?: string; teamId: string; parentIdentifier?: string | null };
+         comments?: { items?: { authorId?: string; createdAt: string; content: string }[] };
+         documents?: { items?: { id: string; title: string }[] };
+      };
+      const server = await this.connected();
+      const { issue, comments, documents } = await server.call<Context>('get_issue_context', { issueId: identifier, limit: MOST_COMMENTS });
+      const { statuses, members } = await server.call<{ statuses: { id: string; name: string }[]; members: { id: string; name: string }[] }>('list_issue_options', { teamId: issue.teamId });
+      for (const { id, name } of members) this.people.set(id, name);
+      return {
+         identifier: issue.identifier,
+         title: issue.title,
+         status: statuses.find(({ id }) => id === issue.statusId)?.name,
+         priority: issue.priority,
+         parent: issue.parentIdentifier ?? undefined,
+         description: issue.description ?? undefined,
+         // The server sends the newest first. VI: Server gửi mới nhất trước.
+         comments: (comments?.items ?? []).slice(0, MOST_COMMENTS).reverse().map(({ authorId, createdAt, content }) => ({ author: this.people.get(authorId ?? '') ?? 'someone', at: createdAt, text: content })),
+         documents: (documents?.items ?? []).map(({ id, title }) => ({ id, title })),
+      };
+   }
+
+   // Whether an agent has Flowie's MCP server in its own settings, so it can read more than the brief and report back. Undefined
+   // for agents whose settings are not known here.
+   // VI: Agent có MCP server của Flowie trong cài đặt riêng của nó không, để đọc được nhiều hơn bản tóm tắt và báo lại. Undefined với
+   // VI: agent mà ở đây không biết cài đặt của nó.
+   async reaches(agent: string, folder?: string): Promise<boolean | undefined> {
+      const files = {
+         claude: [join(process.env.CLAUDE_CONFIG_DIR || homedir(), '.claude.json'), ...(folder ? [join(folder, '.mcp.json')] : [])],
+         codex: [join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml')],
+      }[agent];
+      if (!files || !this.connection) return undefined;
+      const wanted = `${this.connection.address.replace(/^https?:/, '')}/mcp`.toLowerCase();
+      const texts = await Promise.all(files.map((file) => readFile(file, 'utf8').catch(() => '')));
+      return texts.some((text) => text.toLowerCase().includes(wanted));
    }
 
    private repo(repoId: string) {

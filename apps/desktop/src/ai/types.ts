@@ -101,7 +101,7 @@ export type AgentVersions = Partial<Record<AgentId, string>>;
 // VI: Điều agent cho biết về tài khoản của nó. `signedIn: null` nghĩa là chưa biết cho tới khi agent chạy.
 export type AgentAccount = { signedIn: boolean | null; plan?: string; mcp: boolean };
 
-export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'workers' | 'browser';
+export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'workers' | 'tasks' | 'browser';
 // The desk that belongs to no project (DTD-2052): it stands where a worktree id does, so its tabs and tiles are kept like a
 // worktree's. Its terminals start in the home folder.
 // VI: Bàn không thuộc dự án nào (DTD-2052): đứng ở chỗ của mã worktree, nên tab và ô của nó được giữ như của một worktree.
@@ -262,6 +262,27 @@ export type FlowieConnection = {
 export type FlowieProject = { id: string; name: string; identifier: string; teamId: string | null };
 // A Flowie project's repository against a folder's: the same, another one, or none set. VI: Repository của dự án Flowie so với của thư mục: trùng, khác, hoặc chưa khai.
 export type FlowieRepository = 'same' | 'other' | 'none';
+// A task as the Tasks tile lists it. Days are `YYYY-MM-DD`; `startDate` and `targetDate` are undefined, not null, from a server
+// that does not send them. VI: Một task như ô Tasks liệt kê. Ngày có dạng `YYYY-MM-DD`; `startDate` và `targetDate` là undefined,
+// VI: không phải null, khi server không gửi chúng.
+export type FlowieTask = {
+   id: string;
+   identifier: string;
+   title: string;
+   priority: 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+   projectId: string | null;
+   teamId: string;
+   assigneeId: string | null;
+   statusName: string;
+   category: FlowieCategory;
+   startDate?: string | null;
+   targetDate?: string | null;
+   dueDate: string | null;
+   updatedAt: string;
+};
+export type FlowieCategory = 'TRIAGE' | 'BACKLOG' | 'UNSTARTED' | 'STARTED' | 'COMPLETED' | 'CANCELED';
+// The statuses in the team's own order, and who can be assigned. VI: Các trạng thái theo đúng thứ tự của team, và những ai được giao việc.
+export type FlowieTeam = { statuses: { name: string; category: FlowieCategory }[]; members: { id: string; name: string }[] };
 
 export type NoticeSettings = {
    needs: boolean;
@@ -445,8 +466,9 @@ export const tokensOf = (use: TokenUse) => use.input + use.cacheRead + use.cache
 export type Spent = { turns: number; tokens: number; priced: number; costUsd: number };
 
 export type ChatRecord =
+   // `task`: the Flowie task it gives the agent, such as DTD-123. VI: `task`: task Flowie mà nó giao cho agent, như DTD-123.
    // `joined`: said while the agent worked, and taken into the turn that ran. VI: `joined`: nói lúc agent đang làm, và vào thẳng lượt đang chạy.
-   | { kind: 'user'; id: string; text: string; at: number; attachments?: ChatAttachment[]; joined?: true }
+   | { kind: 'user'; id: string; text: string; at: number; attachments?: ChatAttachment[]; joined?: true; task?: string }
    | { kind: 'text'; id: string; text: string; parent?: string; done?: boolean }
    // A step's start and end, stamped by the chat (chat.ts), for "Thought for 2s" and a command's time.
    // VI: Lúc bắt đầu và kết thúc của một bước, do chat ghi (chat.ts), cho "Thought for 2s" và thời gian chạy lệnh.
@@ -553,7 +575,9 @@ export type ChatState = {
    commands: string[];
    // `quiet` items come from orchestration and show as cards, not in the queue.
    // VI: Mục `quiet` đến từ điều phối và hiện thành thẻ, không nằm trong hàng đợi.
-   queued: { id: string; text: string; quiet?: boolean; attachments?: ChatAttachment[] }[];
+   queued: { id: string; text: string; quiet?: boolean; attachments?: ChatAttachment[]; task?: string }[];
+   // The Flowie tasks given to this chat, and how each stands (chat-tasks.ts). VI: Các task Flowie đã giao cho chat này, và từng task đang ra sao (chat-tasks.ts).
+   tasks?: ChatTask[];
    // Background work the agent left running (a test run, a subagent), as Claude Code lists it; absent for
    // agents that do not say. Orchestration (orchestration.ts) treats a worker idle with work here as waiting.
    // VI: Việc nền agent để chạy (một lượt test, một subagent), theo danh sách Claude Code báo; không có với agent
@@ -567,6 +591,9 @@ export type ChatState = {
    // What this chat's turns used together. VI: Các lượt của chat này cộng lại đã dùng bao nhiêu.
    spent?: Spent;
 };
+
+// `at`: since when it runs, or when its turn ended. VI: `at`: chạy từ lúc nào, hoặc lượt của nó kết thúc lúc nào.
+export type ChatTask = { id: string; state: 'queued' | 'working' | 'asks' | 'done' | 'failed' | 'stopped'; at?: number };
 
 export type ChatSnapshot = ChatState & { records: ChatRecord[] };
 // Where an event or a snapshot stands in the order one daemon made them (`made` in daemon.ts); absent from a

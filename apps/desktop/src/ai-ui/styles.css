@@ -618,6 +618,32 @@
 .tile[data-ask] {
    position: absolute;
 }
+/* A task its agent works on now: light that goes round its card, and across its bar. Still while the tile is out of sight.
+   VI: Task mà agent đang làm ngay lúc này: ánh sáng chạy quanh thẻ, và lướt qua thanh Gantt. Đứng yên khi không ai nhìn thấy ô. */
+.task-working {
+   border-color: transparent;
+   background: linear-gradient(var(--card), var(--card)) padding-box, conic-gradient(from var(--orbit), var(--border) 55%, var(--agent-working) 85%, var(--border)) border-box;
+   animation: orbit 2.4s linear infinite;
+}
+.task-streak::after {
+   content: '';
+   position: absolute;
+   inset: 0;
+   width: 40%;
+   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--agent-working) 38%, transparent), transparent);
+   animation: streak 2s linear infinite;
+}
+@keyframes streak {
+   from {
+      transform: translateX(-100%);
+   }
+   to {
+      transform: translateX(260%);
+   }
+}
+[data-still] :is(.task-working, .task-streak::after) {
+   animation-play-state: paused;
+}
 @media (prefers-reduced-motion: no-preference) {
    .pop-in {
       animation: pop-in 160ms var(--ease-out);
@@ -734,8 +760,15 @@
       animation: none !important;
    }
    [data-ask]::after,
+   .task-working,
    .beat {
       animation: none;
+   }
+   .task-working {
+      border-color: var(--agent-working);
+   }
+   .task-streak::after {
+      content: none;
    }
    .spring,
    .tile-ring {

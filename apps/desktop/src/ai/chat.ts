@@ -44,7 +44,8 @@ import type {
 import type { SessionRoot } from './processes';
 import { botsRoot } from './automations';
 import { CUT } from './turn';
-import { DESK, tokensOf } from './types';
+import { tasksIn } from './chat-tasks';
+import { DESK, tokensOf, type ChatTask } from './types';
 
 // Kept per chat on disk and in memory. VI: Giới hạn lưu cho mỗi chat trên đĩa và trong bộ nhớ.
 const MOST_RECORDS = 3000;
@@ -252,7 +253,7 @@ export class Chats {
       private readonly envOf: (state: ChatState) => Record<string, string> = () => ({}),
       private readonly rulesOf: (state: ChatState) => ChatRules = () => ({}),
       // The brief of the Flowie task the first message names, if any (DTD-1823). VI: Tóm tắt task Flowie mà tin đầu nhắc tới (DTD-1823).
-      private readonly briefOf?: (state: ChatState, text: string) => Promise<ChatBrief | undefined>,
+      private readonly briefOf?: (state: ChatState, text: string, task?: string) => Promise<ChatBrief | undefined>,
       // What a new chat starts with (Settings › Agents, DTD-1796); a chat that was saved keeps its own.
       // VI: Chat mới bắt đầu với gì (Settings › Agent, DTD-1796); chat đã lưu giữ lựa chọn của nó.
       private readonly startOf: (agent: ChatAgent) => { model?: string; effort?: string; permissionMode?: ChatPermissionMode } = () => ({}),
@@ -530,15 +531,17 @@ export class Chats {
    // turn that runs, where the agent can take it; otherwise it waits like the others.
    // VI: Tin nhắn gửi lúc agent đang làm nằm trong hàng đợi, như Orca, và được gửi sau lượt hiện tại. Có `now` thì tin vào
    // VI: thẳng lượt đang chạy, khi agent nhận được; không thì chờ như các tin khác.
-   async message(chatId: string, text: string, attachments: ChatAttachment[] = [], now = false) {
+   // `task`: the Flowie task this gives the agent. It always has a turn of its own, whose end is how the task is told to stand.
+   // VI: `task`: task Flowie mà tin này giao cho agent. Nó luôn có lượt riêng, vì lượt đó kết thúc ra sao cho biết task đang thế nào.
+   async message(chatId: string, text: string, attachments: ChatAttachment[] = [], now = false, task?: string) {
       const chat = this.chat(chatId);
       if (!text.trim() && !attachments.length) return;
       const rested = resting(chat);
-      if (now && (await this.join(chat, text, attachments))) return;
+      if (now && !task && (await this.join(chat, text, attachments))) return;
       if (resting(chat) && (rested || !stoppedLast(chat))) {
-         await this.deliver(chat, text, undefined, attachments);
+         await this.deliver(chat, text, undefined, attachments, undefined, undefined, task);
       } else {
-         chat.state.queued.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}) });
+         chat.state.queued.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}), ...(task && { task }) });
          this.publish(chat);
          this.save(chat);
       }
@@ -652,6 +655,36 @@ export class Chats {
       return holds === undefined ? 'unsure' : holds ? 'seen' : 'new';
    }
 
+   // The Flowie tasks of chats that may not be open, those from their journals. VI: Task Flowie của các chat có thể chưa mở, khi đó đọc từ journal.
+   tasksOf(chatIds: string[]): Record<string, ChatTask[]> {
+      return Object.fromEntries(
+         chatIds.flatMap((chatId) => {
+            const open = this.all.get(chatId);
+            if (open) return open.state.tasks ? [[chatId, open.state.tasks]] : [];
+            try {
+               const text = readFileSync(this.file(chatId), 'utf8');
+               // Most chats have none, and a long journal is slow to read as JSON. VI: Hầu hết chat không có task nào, và journal dài thì đọc JSON chậm.
+               if (!text.includes('"task":"')) return [];
+               const { records = [], queued = [] } = JSON.parse(text) as Partial<Saved>;
+               const tasks = tasksIn(records, { queued, status: 'idle' });
+               return tasks ? [[chatId, tasks]] : [];
+            } catch {
+               return [];
+            }
+         })
+      );
+   }
+
+   // Takes a task off this chat: what was said stays, a message that still waits for its turn goes. A turn that runs goes on.
+   // VI: Gỡ một task khỏi chat này: những gì đã nói vẫn còn, tin còn chờ tới lượt thì bỏ đi. Lượt đang chạy vẫn chạy tiếp.
+   dropTask(chatId: string, task: string) {
+      const chat = this.chat(chatId);
+      for (const record of chat.records) if (record.kind === 'user' && record.task === task) delete record.task;
+      chat.state.queued = chat.state.queued.filter((item) => item.task !== task);
+      this.publish(chat);
+      this.save(chat);
+   }
+
    agentOf(chatId: string) {
       return this.all.get(chatId)?.state.agent;
    }
@@ -682,11 +715,11 @@ export class Chats {
       const waiting = this.outcomes.get(id);
       this.cards.delete(id);
       this.outcomes.delete(id);
-      if (free) await this.deliver(chat, item.text, card, item.attachments, waiting?.done, waiting?.mails);
-      else if (!(await this.join(chat, item.text, item.attachments))) {
+      if (free) await this.deliver(chat, item.text, card, item.attachments, waiting?.done, waiting?.mails, item.task);
+      else if (item.task || !(await this.join(chat, item.text, item.attachments))) {
          // The turn may have ended while the agent was asked; when it was stopped, nothing starts by itself.
          // VI: Lượt có thể đã kết thúc trong lúc hỏi agent; nếu do bấm dừng thì không gì tự chạy.
-         if (resting(chat) && !stoppedLast(chat)) await this.deliver(chat, item.text, undefined, item.attachments);
+         if (resting(chat) && !stoppedLast(chat)) await this.deliver(chat, item.text, undefined, item.attachments, undefined, undefined, item.task);
          else {
             chat.state.queued.unshift(item);
             this.publish(chat);
@@ -702,7 +735,8 @@ export class Chats {
       card?: ChatRecord,
       attachments: ChatAttachment[] = [],
       done?: (delivered: boolean) => void,
-      mails: string[] = []
+      mails: string[] = [],
+      task?: string
    ) {
       // A turn that never showed whether it took its message has not. VI: Lượt chưa từng cho thấy đã nhận tin là chưa nhận.
       this.took(chat, false);
@@ -715,7 +749,7 @@ export class Chats {
       const id = randomUUID();
       this.add(
          chat,
-         card ?? { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}) }
+         card ?? { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}), ...(task && { task }) }
       );
       chat.state.status = chat.engine ? 'working' : 'starting';
       chat.state.turnStartedAt = Date.now();
@@ -726,14 +760,17 @@ export class Chats {
       let prompt = chat.carry ? carryOver(chat.records.slice(0, -1), text) : text;
       // A new chat's first message brings the brief of the task it names, when Flowie can read it in time.
       // VI: Tin đầu của chat mới mang theo tóm tắt task nó nhắc tới, khi Flowie đọc được kịp lúc.
-      if (this.briefOf && !chat.carry && !chat.session.started && chat.records.filter(({ kind }) => kind === 'user').length === 1) {
+      // A message that gives a task brings its brief at any time, and says so when it could not be read.
+      // VI: Tin giao một task mang theo tóm tắt của nó ở bất cứ lúc nào, và nói ra khi không đọc được.
+      if (this.briefOf && (task || (!chat.carry && !chat.session.started && chat.records.filter(({ kind }) => kind === 'user').length === 1))) {
          const brief = await Promise.race([
-            this.briefOf(chat.state, text).catch(() => undefined),
+            this.briefOf(chat.state, text, task).catch(() => undefined),
             new Promise<undefined>((resolve) => setTimeout(resolve, BRIEF_WAIT)),
          ]);
-         if (brief) {
-            prompt = `${prompt}\n\n${brief.text}`;
-            this.add(chat, { kind: 'notice', id: randomUUID(), text: brief.note, tone: 'info' });
+         if (brief) prompt = `${prompt}\n\n${brief.text}`;
+         const note = brief?.note ?? (task && `Flowie could not read ${task}, so its brief was not added.`);
+         if (note) {
+            this.add(chat, { kind: 'notice', id: randomUUID(), text: note, tone: 'info' });
             this.publish(chat);
          }
       }
@@ -832,7 +869,7 @@ export class Chats {
          const waiting = this.outcomes.get(next.id);
          this.cards.delete(next.id);
          this.outcomes.delete(next.id);
-         void this.deliver(chat, next.text, card, next.attachments, waiting?.done, waiting?.mails);
+         void this.deliver(chat, next.text, card, next.attachments, waiting?.done, waiting?.mails, next.task);
       }
    }
 
@@ -1263,6 +1300,7 @@ export class Chats {
          agent,
          models: known.get(agent) ?? JUST_DEFAULT,
       }));
+      state.tasks = tasksIn(chat.records, state);
    }
 
    private publish(chat: Chat) {

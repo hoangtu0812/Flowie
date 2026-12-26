@@ -75,7 +75,7 @@ test('with nothing open, the desk asks what to open and can be split at once', a
    await front().getByRole('heading', { name: 'What goes in this tile?' }).waitFor();
    assert.deepEqual(
       (await front().locator('[data-block]').evaluateAll((all) => all.map((one) => one.dataset.block.split(':')[0]))).filter((id) => id !== 'agent'),
-      ['terminal', 'processes', 'workers', 'git', 'diff', 'checks', 'file', 'browser']
+      ['terminal', 'processes', 'workers', 'tasks', 'git', 'diff', 'checks', 'file', 'browser']
    );
    // The full set belongs to a project. VI: Đủ bộ thì thuộc về một dự án.
    assert.deepEqual(await front().locator('[data-layout]').evaluateAll((all) => all.map((one) => one.dataset.layout)), ['2', '4', '6']);

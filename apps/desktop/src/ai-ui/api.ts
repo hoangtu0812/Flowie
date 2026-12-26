@@ -24,6 +24,9 @@ import type {
    FlowieConnection,
    FlowieProject,
    FlowieRepository,
+   ChatTask,
+   FlowieTask,
+   FlowieTeam,
    Spent,
    CreateWorktreeRequest,
    RemoveCheck,
@@ -53,6 +56,7 @@ import type {
 
 import type { AutomationRun, AutomationView } from '../ai/schedule';
 import type { FlowieTrouble } from '../ai/flowie';
+import type { TaskFacts } from '../ai/task-brief';
 import type { OldBots } from '../ai/old-bots';
 import type { Mark, PickedPage } from '../ai/page-notes';
 import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
@@ -95,6 +99,10 @@ export const api = {
       tokenPage: (address: string) => call<void>('flowie:token-page', address),
       projects: () => call<FlowieProject[]>('flowie:projects'),
       repositories: (repoId: string) => call<Record<string, FlowieRepository>>('flowie:repositories', repoId),
+      tasks: (projectId: string, want: { after?: string; done?: boolean } = {}) => call<FlowieTask[]>('flowie:tasks', projectId, want),
+      team: (teamId: string) => call<FlowieTeam>('flowie:team', teamId),
+      reaches: (agent: AgentId, worktreeId: string) => call<boolean | undefined>('flowie:reaches', agent, worktreeId),
+      task: (identifier: string) => call<TaskFacts>('flowie:task', identifier),
       link: (repoId: string, projectId: string | null) => call<void>('flowie:link', repoId, projectId),
    },
    worktrees: {
@@ -290,8 +298,10 @@ export const api = {
       open: (chatId: string, worktreeId: string, agent?: AgentId) =>
          call<OpenedChat>('chat:open', chatId, worktreeId, agent),
       // `now`: into the turn that runs, where the agent can take it. VI: `now`: vào thẳng lượt đang chạy, khi agent nhận được.
-      send: (chatId: string, text: string, attachments?: ChatAttachment[], now = false) =>
-         call<void>('chat:send', chatId, text, attachments ?? [], now),
+      send: (chatId: string, text: string, attachments?: ChatAttachment[], now = false, task?: string) =>
+         call<void>('chat:send', chatId, text, attachments ?? [], now, task),
+      tasks: (chatIds: string[]) => call<Record<string, ChatTask[]>>('chat:tasks', chatIds),
+      dropTask: (chatId: string, worktreeId: string, agent: AgentId, task: string) => call<void>('chat:drop-task', chatId, worktreeId, agent, task),
       attach: (chatId: string, name: string, mime: string, base64: string) =>
          call<ChatAttachment>('chat:attach', chatId, name, mime, base64),
       attachmentData: (path: string, mime: string) => call<string>('chat:attachment', path, mime),
