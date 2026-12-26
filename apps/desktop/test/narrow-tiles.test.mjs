@@ -31,6 +31,7 @@ before(async () => {
          { contentType: 'git', label: 'Git' },
          { contentType: 'checks', label: 'Checks' },
          { contentType: 'processes', label: 'Processes' },
+         { contentType: 'workers', label: 'Workers', path: 'chat:40000000-0000-4000-8000-000000000001' },
          { contentType: 'browser', path: 'http://localhost:1/', label: 'Browser' },
          chat('40000000-0000-4000-8000-000000000001'),
          { contentType: 'terminal', label: 'Server' },
@@ -44,7 +45,7 @@ after(() => work?.end());
 
 test('zoom, shelf and close can be pressed in every kind of tile, 200 to 520 px wide, in both languages', { timeout: 600_000 }, async () => {
    const wrong = [];
-   for (const kind of ['file readme.md', 'file readme.md source', 'file logo.svg', 'file logo.svg source', 'diff', 'git', 'checks', 'processes', 'browser', 'agent-session', 'terminal', 'bot chat', 'bot']) {
+   for (const kind of ['file readme.md', 'file readme.md source', 'file logo.svg', 'file logo.svg source', 'diff', 'git', 'checks', 'processes', 'workers', 'browser', 'agent-session', 'terminal', 'bot chat', 'bot']) {
       if (kind.startsWith('bot')) {
          await pane.locator('[data-bot-row="Nunu"]').click();
          if (kind === 'bot') await openColumn(pane);

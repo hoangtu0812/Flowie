@@ -18,6 +18,7 @@ import { ActivityPage, openNextWaiting } from './Activity';
 import { answerFront, ReplyCard } from './ReplyCard';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
+import { StartWorker } from './StartWorker';
 import { MAC, shortcutOf, type Shortcut } from './keys';
 import { BrowserStage } from './BrowserView';
 import { Palette } from './Palette';
@@ -219,6 +220,7 @@ export function App() {
             {showWork && worktree && rightOpen && <RightSidebar worktreeId={worktree.id} floating={rightFloats} />}
          </div>
          <CreateWorktree />
+         <StartWorker />
          <BrowserStage />
          <Overview />
          <Palette />

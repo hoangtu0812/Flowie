@@ -209,6 +209,8 @@ export const api = {
       post: (roomId: string, talkId: string, text: string, attachments: ChatAttachment[]) => call<RoomPost>('rooms:post', roomId, talkId, text, attachments),
    },
    workers: () => call<Worker[]>('bots:call', 'orch.workers'),
+   // Runs a `flowie` command as the chat or terminal it names would (daemon.ts `orch.person`). VI: Chạy một lệnh `flowie` như chính chat hay terminal được nêu chạy (`orch.person` trong daemon.ts).
+   asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('bots:call', 'orch.person', command, options, coordinator),
    requests: () => call<RequestView[]>('bots:call', 'orch.requests'),
    // AI Workspace's themes, kept by the daemon (src/ai/themes.ts). VI: Theme của AI Workspace, do daemon giữ (src/ai/themes.ts).
    themes: {

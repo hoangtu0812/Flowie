@@ -1,24 +1,10 @@
-// Which workers the sidebar lists under a bot's chat, from the orchestration records the daemon already
-// keeps (no second source of state): the ones that chat started with `flowie worker start`, as long as
-// they are working or have just said they are done.
-// VI: Worker nào sidebar liệt kê dưới chat của bot, lấy từ bản ghi điều phối mà daemon đã giữ (không dựng
-// VI: nguồn trạng thái thứ hai): những worker chat đó đã mở bằng `flowie worker start`, khi còn đang làm
-// VI: hoặc vừa báo xong.
+// What a bot's pages say about the workers its chats started, from the daemon's records (worker-tree.ts).
+// VI: Những gì các trang của bot nói về worker mà chat của nó đã mở, từ bản ghi của daemon (worker-tree.ts).
 import type { ItemComment } from '../ai/bot-types';
 import type { Worker } from '../ai/orchestration';
 
-export const workersUnder = (workers: Worker[], chatId: string) =>
-   workers.filter(
-      ({ coordinator, status }) =>
-         coordinator === `chat:${chatId}` && (status === 'running' || status === 'settled')
-   );
-
-// The names of the workers this one still waits for (--after): it has not started, so it is neither at work nor idle.
-// VI: Tên các worker mà worker này còn chờ (--after): nó chưa bắt đầu, nên không phải đang làm cũng không phải rảnh.
-export const waitsFor = ({ after, status }: Worker, workers: Worker[]) =>
-   status === 'running' && after
-      ? workers.filter(({ id, summary, again }) => after.includes(id) && (summary === undefined || again)).map(({ name }) => name)
-      : [];
+// For the phone's summary of a bot. VI: Cho bản tóm tắt bot trên điện thoại.
+export { workersUnder } from './worker-tree';
 
 type ChatRow = { chatId: string; title: string; preview?: string };
 
@@ -40,15 +26,6 @@ export function chatGroups<Chat extends ChatRow>(chats: Chat[], workers: Worker[
       return found.length ? [{ chat, workers: found }] : [];
    });
 }
-
-// How long a worker ran, as the Chats tab shows it: a running worker counts to now, even with a doneAt left from an
-// earlier finish (mail wakes a settled or ended worker without clearing it); a stopped one counts to doneAt, and one
-// stopped without doneAt has no known end, so no time.
-// VI: Worker đã chạy bao lâu, như tab Chats hiện: worker đang chạy tính tới hiện tại, kể cả khi còn doneAt từ lần xong
-// VI: trước (thư đánh thức worker đã xong hay đã kết thúc mà không xoá nó); worker đã dừng tính tới doneAt, và worker
-// VI: dừng mà không có doneAt thì không biết lúc kết thúc, nên không có thời gian.
-export const ranFor = ({ status, startedAt, doneAt }: Pick<Worker, 'status' | 'startedAt' | 'doneAt'>, now: number) =>
-   status === 'running' ? now - startedAt : doneAt === undefined ? undefined : doneAt - startedAt;
 
 // The workers on a bot item, as chips in its detail: those a chat of the bot (ended chats too) started with
 // `--item <n>`, oldest first. A worker from an older daemon has no item and shows on none.

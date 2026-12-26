@@ -15,6 +15,7 @@ import { ApprovalCard } from './chat/Approval';
 import { hotkey } from './keys';
 import { AGENT_NAMES, cornered, inSight, showProblem, useApp, useChats, useSay, worktreeById, type ChatView } from './store';
 import { AgentLogo, Button, cn, IconButton } from './ui';
+import { useWorkers } from './workers';
 
 const TYPING_MS = 1500;
 // A shortcut pressed for one card must not answer the next, which the person has not read. VI: Phím tắt bấm cho thẻ này không được trả lời thẻ kế tiếp mà người dùng chưa đọc.
@@ -77,7 +78,8 @@ export function ReplyCard() {
    const [typing, setTyping] = useState(false);
    const [words, setWords] = useState<Record<string, string>>({});
    const card = useRef<HTMLDivElement>(null);
-   const waiting = useWaiting().filter(({ key }) => !later.includes(key));
+   const answering = useWorkers((state) => state.answering);
+   const waiting = useWaiting().filter((one) => !later.includes(one.key) && !('chatId' in one && answering.includes(one.chatId)));
    const one = waiting[0];
    useEffect(() => {
       let timer: ReturnType<typeof setTimeout>;

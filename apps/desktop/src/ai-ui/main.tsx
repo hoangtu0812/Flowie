@@ -27,6 +27,7 @@ import {
 } from './store';
 import type { UpdateNotice } from '../ai/types';
 import { SPRING } from './motion';
+import { listenToWorkers, refreshWorkers } from './workers';
 import { listenToTheme, loadTheme, setPageDark } from './theme';
 
 // The app provides account language and the system color scheme; a custom theme can override the latter.
@@ -59,6 +60,7 @@ api.app.on('app:keychain', (notice?: { vi: string; en: string }) => {
 });
 listenToChats();
 listenToBots();
+listenToWorkers();
 listenToBrowser();
 listenForQuit();
 let pendingPlace: unknown;
@@ -71,6 +73,7 @@ api.app.on('ai:resync', (relinked) => {
    resync(relinked === true);
    readAccess();
    refreshBots();
+   refreshWorkers();
    void loadTheme();
 });
 // Worktrees and workers the `flowie` CLI made or ended. VI: Worktree và worker mà CLI `flowie` tạo hay kết thúc.
@@ -78,10 +81,12 @@ api.app.on('app:worktrees-changed', () => void refresh());
 api.app.on('app:worktrees-cleaning', (cleanStep) => useApp.setState({ cleanStep }));
 api.app.on('ai:orch:open', (open) => {
    refreshBots();
+   refreshWorkers();
    void (open.ptyId ? openStartedTerminal(open) : openWorkerTab(open)).catch(showProblem);
 });
 api.app.on('ai:orch:close', ({ chatId, tabId }) => {
    refreshBots();
+   refreshWorkers();
    closeWorkerTab(chatId, tabId);
 });
 

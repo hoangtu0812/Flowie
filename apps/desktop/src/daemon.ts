@@ -933,6 +933,18 @@ function serve(home: string, appKey: string, pipe: string) {
             Number.isFinite(lifetime) ? Number(lifetime) : undefined
          ),
       'mobile.revoke': (deviceId) => mobile!.revoke(String(deviceId)),
+      // The person in the app acts for a chat or terminal: the same commands its agent would run with `flowie`, so the limits on
+      // depth and access hold. Only the app can call this; an agent proves who it is (`verified`).
+      // VI: Người dùng trong app làm thay một chat hay terminal: đúng các lệnh mà agent của nó chạy bằng `flowie`, nên giới hạn độ
+      // VI: sâu và quyền vẫn giữ. Chỉ app gọi được; agent thì phải chứng minh mình là ai (`verified`).
+      'orch.person': (command, options, coordinator) => {
+         const [, kind, id] = /^(chat|pty):(.+)$/.exec(String(coordinator)) ?? [];
+         const worktreeId = kind === 'chat' ? chats.stateOf(id!)?.worktreeId : ptys.list().find((one) => one.id === id)?.worktreeId;
+         if (!kind || !['worker.start', 'worker.stop', 'send'].includes(String(command)) || (command === 'worker.start' && !worktreeId)) {
+            throw new Problem('Chat hay terminal này không còn mở.', 'That chat or terminal is no longer open.');
+         }
+         return orchestration.run(String(command), options ?? {}, { [kind === 'chat' ? 'chatId' : 'ptyId']: id, worktreeId });
+      },
       'orch.workers': () => orchestration.workers(),
       'orch.requests': () => orchestration.requests(),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),

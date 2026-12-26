@@ -16,7 +16,7 @@ import { build } from 'esbuild';
 let folder;
 let workspaces;
 let orchestration;
-let bots;
+let bots, tree;
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 
 async function bundle(entry, name) {
@@ -38,6 +38,7 @@ before(async () => {
    workspaces = await bundle('src/ai/workspaces.ts', 'workspaces');
    orchestration = await bundle('src/ai/orchestration.ts', 'orchestration');
    bots = await bundle('src/ai-ui/bot-workers.ts', 'bot-workers');
+   tree = await bundle('src/ai-ui/worker-tree.ts', 'worker-tree');
 });
 after(() => rm(folder, { recursive: true, force: true }));
 
@@ -164,9 +165,9 @@ test('the sidebar lists the workers a chat started that are working or just done
       worker('e', 'chat:other', 'running'),
       worker('f', 'pty:p1', 'running'),
    ];
-   assert.deepEqual(bots.workersUnder(all, 'home').map(({ id }) => id), ['a', 'b']);
-   assert.deepEqual(bots.workersUnder(all, 'other').map(({ id }) => id), ['e']);
-   assert.deepEqual(bots.workersUnder(all, 'none'), []);
+   assert.deepEqual(tree.workersUnder(all, 'home').map(({ id }) => id), ['a', 'b']);
+   assert.deepEqual(tree.workersUnder(all, 'other').map(({ id }) => id), ['e']);
+   assert.deepEqual(tree.workersUnder(all, 'none'), []);
 });
 
 test("the Chats tab lists every worker a chat started, newest first, and search narrows chats and workers", () => {
@@ -201,12 +202,12 @@ test("the Chats tab lists every worker a chat started, newest first, and search 
 test('a worker runs to now while running, even with an old doneAt, and to doneAt once stopped', () => {
    const now = 100_000;
    // Mail woke a settled worker: it runs again with the doneAt of its first finish. VI: Thư đánh thức worker đã xong: nó chạy lại với doneAt của lần xong đầu.
-   assert.equal(bots.ranFor({ status: 'running', startedAt: 10_000, doneAt: 20_000 }, now), 90_000);
-   assert.equal(bots.ranFor({ status: 'running', startedAt: 10_000 }, now), 90_000);
+   assert.equal(tree.ranFor({ status: 'running', startedAt: 10_000, doneAt: 20_000 }, now), 90_000);
+   assert.equal(tree.ranFor({ status: 'running', startedAt: 10_000 }, now), 90_000);
    for (const status of ['settled', 'ended', 'destroyed']) {
-      assert.equal(bots.ranFor({ status, startedAt: 10_000, doneAt: 25_000 }, now), 15_000, status);
+      assert.equal(tree.ranFor({ status, startedAt: 10_000, doneAt: 25_000 }, now), 15_000, status);
       // Stopped without doneAt: no known end, so no time. VI: Dừng mà không có doneAt: không biết lúc kết thúc, nên không có thời gian.
-      assert.equal(bots.ranFor({ status, startedAt: 10_000 }, now), undefined, status);
+      assert.equal(tree.ranFor({ status, startedAt: 10_000 }, now), undefined, status);
    }
 });
 
@@ -291,8 +292,33 @@ test('a worker started with --after waits for those that have not said done, by 
    const build = { id: 'w-1', name: 'build', status: 'running' };
    const schema = { id: 'w-2', name: 'schema', status: 'settled', summary: 'Done.' };
    const next = { id: 'w-3', name: 'next', status: 'running', after: ['w-1', 'w-2'] };
-   assert.deepEqual(bots.waitsFor(next, [build, schema, next]), ['build']);
-   assert.deepEqual(bots.waitsFor(next, [build, { ...schema, again: true }, next]), ['build', 'schema']);
-   assert.deepEqual(bots.waitsFor({ ...next, status: 'ended' }, [build, schema]), []);
-   assert.deepEqual(bots.waitsFor(build, [build, schema]), []);
+   assert.deepEqual(tree.waitsFor(next, [build, schema, next]), ['build']);
+   assert.deepEqual(tree.waitsFor(next, [build, { ...schema, again: true }, next]), ['build', 'schema']);
+   assert.deepEqual(tree.waitsFor({ ...next, status: 'ended' }, [build, schema]), []);
+   assert.deepEqual(tree.waitsFor(build, [build, schema]), []);
+});
+
+// In the list a worker stands under the tab that gave it work, a worker's worker too; with that tab closed it stays in its own place.
+// VI: Trong danh sách, worker nằm dưới tab đã giao việc cho nó, kể cả worker của worker; khi tab đó không mở thì worker ở lại chỗ cũ.
+test('the list puts a live worker under the tab of its coordinator, and leaves it where it is without one', () => {
+   const tabs = [
+      { id: 't1', contentType: 'agent-session', chatId: 'main' },
+      { id: 't2', contentType: 'agent-session', chatId: 'a' },
+      { id: 't3', contentType: 'agent-session', chatId: 'b' },
+      { id: 't4', contentType: 'terminal' },
+      { id: 't5', contentType: 'agent-session', chatId: 'c' },
+      { id: 't6', contentType: 'agent-session', chatId: 'd' },
+      { id: 't7', contentType: 'bot', path: 'main' },
+   ];
+   const workers = [
+      { id: 'w2', chatId: 'b', coordinator: 'chat:a', status: 'settled', startedAt: 2 },
+      { id: 'w1', chatId: 'a', coordinator: 'chat:main', status: 'running', startedAt: 1 },
+      { id: 'w3', chatId: 'c', coordinator: 'pty:p1', status: 'running', startedAt: 3 },
+      { id: 'w4', chatId: 'd', coordinator: 'chat:closed', status: 'running', startedAt: 4 },
+      { id: 'w5', chatId: 'gone', coordinator: 'chat:main', status: 'ended', startedAt: 5 },
+   ];
+   const { under, nested } = tree.nestedTabs(tabs, workers, { t4: 'p1' });
+   assert.deepEqual(Object.fromEntries([...under].map(([id, kids]) => [id, kids.map(({ tab }) => tab.id)])), { t1: ['t2'], t2: ['t3'], t4: ['t5'] });
+   assert.deepEqual([...nested].sort(), ['t2', 't3', 't5']);
+   assert.deepEqual(tree.treeOf(workers, 'chat:main').map(({ worker, depth }) => [worker.id, depth]), [['w1', 0], ['w2', 1], ['w5', 0]]);
 });

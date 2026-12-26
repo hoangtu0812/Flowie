@@ -8,18 +8,18 @@ import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { BOTS_DEFAULTS, type AutomationView, type BotsSettings, type BotView, type RoomView } from '../ai/bot-types';
 import type { AgentId, Tab } from '../ai/types';
-import type { RequestView, Worker } from '../ai/orchestration';
+import type { RequestView } from '../ai/orchestration';
 import { api } from './api';
 import { useInbox } from './inbox';
+import { useWorkers } from './workers';
 import { activateTab, AGENT_NAMES, closeDrawer, closeTab, frontTab, openActivity, openContentTab, patchTab, placeOf, saveSettings, say, selectWorktree, showProblem, useApp } from './store';
 
-export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; workers: Worker[]; requests: RequestView[]; rooms: RoomView[]; loaded: boolean }>(() => ({
+export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: AutomationView[]; requests: RequestView[]; rooms: RoomView[]; loaded: boolean }>(() => ({
    // `bots` is what the app shows, empty while Settings › Bots is off; `all` is every bot kept.
    // VI: `bots` là những gì app hiện, rỗng khi Settings › Bot đang tắt; `all` là mọi bot đang giữ.
    bots: [],
    all: [],
    automations: [],
-   workers: [],
    // What bots asked each other, by request; cards read their state here. VI: Những gì các bot nhờ nhau; thẻ đọc trạng thái ở đây.
    requests: [],
    rooms: [],
@@ -32,7 +32,7 @@ export const useBots = create<{ bots: BotView[]; all: BotView[]; automations: Au
 // VI: nó vẫn đánh dấu, và điều worker hỏi người dùng vẫn là việc cần làm.
 export function useResults() {
    const results = useInbox((state) => state.results);
-   const workers = useBots((state) => state.workers);
+   const workers = useWorkers((state) => state.workers);
    const tabs = useApp((state) => state.tabsByWorktree);
    const chats = new Set(workers.map(({ chatId }) => chatId));
    return results.filter(({ worktreeId, tabId }) => !chats.has(tabs[worktreeId]?.find(({ id }) => id === tabId)?.chatId ?? ''));
@@ -57,13 +57,12 @@ export function refreshBots() {
    if (timer) return;
    timer = setTimeout(() => {
       timer = undefined;
-      // The workers listed under a bot's chat are the daemon's orchestration records. VI: Worker liệt kê dưới chat của bot là bản ghi điều phối của daemon.
       // A daemon still at work from before an update knows no rooms; its bots show all the same.
       // VI: Daemon còn chạy việc từ trước bản cập nhật chưa biết phòng; các bot của nó vẫn phải hiện.
-      void Promise.all([api.bots.list(), api.automations.list(), api.workers(), api.requests(), api.rooms.list().catch(() => [])]).then(
-         ([all, automations, workers, requests, rooms]) => {
+      void Promise.all([api.bots.list(), api.automations.list(), api.requests(), api.rooms.list().catch(() => [])]).then(
+         ([all, automations, requests, rooms]) => {
             const on = botsSettings().enabled;
-            useBots.setState({ bots: on ? all : [], all, automations: on ? automations : [], workers, requests, rooms: on ? rooms : [], loaded: true });
+            useBots.setState({ bots: on ? all : [], all, automations: on ? automations : [], requests, rooms: on ? rooms : [], loaded: true });
          },
          () => {}
       );
