@@ -15,6 +15,7 @@ import {
    Clock,
    MessageSquareShare,
    Minus,
+   Network,
    Plus,
    RotateCcw,
    Settings2,
@@ -52,6 +53,8 @@ import {
    isOff,
 } from '../store';
 import { move } from '../motion';
+import { stuckOn, waitsFor, workerState } from '../worker-tree';
+import { openWorkers, startWorker, useWorkers } from '../workers';
 import { InTile, PaneBar } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
 import { shallow } from 'zustand/shallow';
@@ -452,33 +455,37 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
          )}
          {!!plan.length && <Plan steps={plan} working={working} asking={!!approval} />}
          {chat &&
-            state &&
-            (approval ? (
+            state && (
                <>
-                  {/* A request taller than its tile scrolls in place of reaching over the tile below. VI: Yêu cầu cao hơn ô thì cuộn, không tràn sang ô bên dưới. */}
-                  <div className="min-h-0 overflow-y-auto pt-px">
-                     <ApprovalCard
-                        key={approval.id}
-                        chatId={chatId}
-                        approval={approval}
-                        root={root}
-                        agentName={inTile ? agentWord(agent) : name}
-                     />
-                  </div>
-                  {/* As in the approved mockup, a tile keeps its box below the request; what is sent waits its turn.
-                      VI: Như mockup đã duyệt, ô vẫn giữ ô nhập dưới yêu cầu; thứ được gửi sẽ chờ tới lượt. */}
-                  {inTile && <Composer chatId={chatId} state={state} tab={tab} folded={folded} />}
+                  {approval ? (
+                     // A request taller than its tile scrolls in place of reaching over the tile below. VI: Yêu cầu cao hơn ô thì cuộn, không tràn sang ô bên dưới.
+                     <div className="min-h-0 overflow-y-auto pt-px">
+                        <ApprovalCard
+                           key={approval.id}
+                           chatId={chatId}
+                           approval={approval}
+                           root={root}
+                           agentName={inTile ? agentWord(agent) : name}
+                        />
+                     </div>
+                  ) : (
+                     <>
+                        <RunningWorkers records={records ?? []} tab={tab} />
+                        <WaitingFor chatId={chatId} />
+                     </>
+                  )}
+                  {/* As in the approved mockup, a tile keeps its box below the request; what is sent waits its turn. It is the same box
+                      before, during and after a request: a new one would drop what is being typed into it at that moment.
+                      VI: Như mockup đã duyệt, ô vẫn giữ ô nhập dưới yêu cầu; thứ được gửi sẽ chờ tới lượt. Trước, trong và sau yêu cầu
+                      VI: vẫn là đúng ô nhập đó: thay ô mới sẽ làm mất chữ đang được gõ vào lúc ấy. */}
+                  {(!approval || inTile) && (
+                     <div ref={dock} className={cn(ownBar && '@container', opening && 'is-opening')}>
+                        {ownBar && <Opening agent={agent} on={opening} visible={visible} />}
+                        <Composer chatId={chatId} state={state} tab={tab} folded={folded} opening={opening} front={front && visible} />
+                     </div>
+                  )}
                </>
-            ) : (
-               <>
-                  <RunningWorkers records={records ?? []} />
-                  <WaitingFor chatId={chatId} />
-                  <div ref={dock} className={cn(ownBar && '@container', opening && 'is-opening')}>
-                     {ownBar && <Opening agent={agent} on={opening} visible={visible} />}
-                     <Composer chatId={chatId} state={state} tab={tab} folded={folded} opening={opening} front={front && visible} />
-                  </div>
-               </>
-            ))}
+            )}
          {opening && <div className="min-h-0 flex-[0.75]" />}
          </OpenFile.Provider>
       </div>
@@ -486,7 +493,7 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
 }
 
 // The model and the effort of a chat, as its tile names them. VI: Model và effort của chat, như ô của nó ghi.
-function modelWords(state: ChatState) {
+export function modelWords(state: ChatState) {
    const model = state.models.find(({ value }) => value === state.model)?.label ?? state.model;
    const runs = state.model === 'default' && state.runs ? (state.models.find(({ value }) => value === state.runs)?.label ?? state.runs) : undefined;
    return [(runs ?? model).replace(/^Default · /, ''), effortLabel(state.effort).toLowerCase()].filter(Boolean).join(' · ');
@@ -948,7 +955,7 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
                {open ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
             </button>
          </div>
-         {record.event === 'started' && record.chatId && <WorkerNow chatId={record.chatId} waitsFor={record.waitsFor} />}
+         {record.event === 'started' && record.chatId && <WorkerNow chatId={record.chatId} />}
          {open && (
             <div className="text-[13px] whitespace-pre-wrap select-text">{record.text}</div>
          )}
@@ -968,29 +975,35 @@ const openTab = (tab: Tab) => {
 };
 
 // What a started worker is doing now, live, under its card. VI: Worker đã mở đang làm gì, trực tiếp, dưới thẻ của nó.
-function WorkerNow({ chatId, waitsFor }: { chatId: string; waitsFor?: string[] }) {
+function WorkerNow({ chatId }: { chatId: string }) {
    const say = useSay();
    const { status } = useWorker(chatId);
-   const working = status?.state === 'working';
+   const workers = useWorkers((state) => state.workers);
+   const worker = workers.find((one) => one.chatId === chatId);
+   const state = worker ? workerState(worker, status?.state, workers) : status?.state;
+   const working = state === 'working';
    useTicking(working);
    if (!status) return null;
    const now = Date.now();
-   const word =
-      status.state === 'working'
-         ? 'Working'
-         : status.state === 'blocked'
-           ? 'Waiting for you'
-           : status.state === 'failed'
-             ? 'Failed'
-             : status.state === 'done'
-               ? 'Done'
-               : waitsFor
-                 ? `Waits for ${waitsFor.join(', ')}`
-                 : 'Idle';
+   const waits = worker ? waitsFor(worker, workers) : [];
+   const stuck = worker ? stuckOn(worker, workers) : [];
+   const word = stuck.length
+      ? `Cannot start: ${stuck.join(', ')} stopped unfinished`
+      : waits.length
+        ? `Waits for ${waits.join(', ')}`
+        : working
+          ? 'Working'
+          : state === 'blocked' || state === 'waiting'
+            ? 'Waiting for you'
+            : state === 'failed'
+              ? 'Failed'
+              : state === 'done'
+                ? 'Done'
+                : 'Idle';
    return (
-      <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-worker-now={status.state}>
-         <StatusGlyph state={status.state} />
-         <span className={cn('shrink-0', status.state === 'blocked' && 'text-agent-question', status.state === 'failed' && 'text-destructive')}>{word}</span>
+      <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-worker-now={state}>
+         <StatusGlyph state={state} />
+         <span className={cn('min-w-0 truncate', (state === 'blocked' || state === 'waiting') && 'text-agent-question', state === 'failed' && 'text-destructive')}>{word}</span>
          {working && <span className="shrink-0 tabular-nums">{took(now - status.stateStartedAt)}</span>}
          {status.detail && <span className="min-w-0 truncate font-mono text-[12px]">· {detailIn(say, status.detail)}</span>}
          {working && !!status.since && <span className="shrink-0 tabular-nums">{took(now - status.since)}</span>}
@@ -1001,7 +1014,8 @@ function WorkerNow({ chatId, waitsFor }: { chatId: string; waitsFor?: string[] }
 // Orca's "N running" above the box: the workers this chat started that are still at it, each with what
 // it is doing now; one opens its chat. VI: "N running" của Orca phía trên ô nhập: các worker chat này đã mở và vẫn đang làm,
 // VI: mỗi worker kèm việc đang làm; bấm một worker để mở chat của nó.
-function RunningWorkers({ records }: { records: ChatRecord[] }) {
+function RunningWorkers({ records, tab }: { records: ChatRecord[]; tab: Tab }) {
+   const say = useSay();
    const ids = [...new Set(records.flatMap((record) => (record.kind === 'orchestration' && record.event === 'started' && record.chatId ? [record.chatId] : [])))];
    const tabs = useApp(useShallow((state) => Object.values(state.tabsByWorktree).flat().filter((tab) => tab.chatId && ids.includes(tab.chatId))));
    const statuses = useApp((state) => state.agentStatus);
@@ -1041,6 +1055,10 @@ function RunningWorkers({ records }: { records: ChatRecord[] }) {
                      {status!.detail && <span className="truncate pl-[34px] font-mono text-2xs text-muted-foreground">{status!.detail}</span>}
                   </button>
                ))}
+               <button type="button" onClick={() => (setOpen(false), openWorkers(tab.worktreeId, tab))} className="mt-0.5 flex items-center gap-2 rounded-lg border-t border-border px-2.5 py-1.5 text-left text-[13px] text-muted-foreground hover:bg-foreground/6 hover:text-foreground">
+                  <Network className="size-3.5" />
+                  {say({ vi: 'Xem tất cả trong ô Workers', en: 'See all in the Workers tile' })}
+               </button>
             </div>
          )}
       </div>
@@ -1058,7 +1076,8 @@ function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
    const installed = useApp((app) => app.agents);
    const settings = useApp((app) => app.settings);
    const view = useApp((app) => app.chatView);
-   const [menu, setMenu] = useState<'hand' | 'view' | null>(null);
+   const [menu, setMenu] = useState<'hand' | 'work' | 'view' | null>(null);
+   const given = useWorkers(({ workers }) => workers.filter(({ coordinator }) => coordinator === `chat:${chatId}`).length);
    const listed: AgentId[] = ['claude', 'codex', 'antigravity', 'opencode', ...installed.map(({ id }) => id).filter(isCustom)];
    const others = listed.filter(
       (one) => one !== (state.switchTo ?? state.agent) && !isOff({ settings }, one) && installed.find(({ id }) => id === one)?.installed !== false
@@ -1094,7 +1113,22 @@ function ChatToolbar({ chatId, state, tab, topInset, inBar }: {
                ))}
             </Popover>
          </span>
-         <span className={cn('flex items-center gap-0.5', inBar && 'tile-more')} data-open={menu === 'view' || undefined}>
+         <span className={cn('flex items-center gap-0.5', inBar && 'tile-more')} data-open={menu === 'view' || menu === 'work' || undefined}>
+         <span className="relative">
+            <IconButton label="Workers" className="size-7" onClick={() => setMenu('work')}>
+               <Network />
+            </IconButton>
+            <Popover open={menu === 'work'} onClose={() => setMenu(null)} className="top-8 right-0 w-60">
+               <MenuItem onClick={() => (setMenu(null), startWorker(tab))}>
+                  <Plus />
+                  {say({ vi: 'Giao việc cho worker…', en: 'Give work to a worker…' })}
+               </MenuItem>
+               <MenuItem hint={given || undefined} onClick={() => (setMenu(null), openWorkers(tab.worktreeId, tab))}>
+                  <Network />
+                  {say({ vi: 'Xem các worker của chat này', en: 'See this chat’s workers' })}
+               </MenuItem>
+            </Popover>
+         </span>
          <IconButton label="Continue in terminal" className="size-7" disabled={!state.canFork} onClick={fork}>
             <SquareTerminal />
          </IconButton>

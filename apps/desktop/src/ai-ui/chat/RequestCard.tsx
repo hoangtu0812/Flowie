@@ -9,6 +9,7 @@ import type { ChatRecord } from '../../ai/types';
 import { showBot, useBots } from '../bot-store';
 import { BotTile } from '../BotTile';
 import { showWorkerChat, useSay } from '../store';
+import { useWorkers } from '../workers';
 import { cn, IconButton, useTicking } from '../ui';
 import { Markdown } from './Markdown';
 
@@ -69,8 +70,8 @@ function State({ request, name, received }: { request: RequestView; name: string
 // Opens the other bot's chat of a request; a worker of that bot asked from its own tab. VI: Mở chat của bot kia trong yêu
 // VI: cầu; nếu bên hỏi là worker của bot đó thì mở tab của worker.
 function openOther(botId: string, chatId?: string) {
-   const { bots, workers } = useBots.getState();
-   const worker = workers.find((one) => one.chatId === chatId && one.status !== 'destroyed');
+   const { bots } = useBots.getState();
+   const worker = useWorkers.getState().workers.find((one) => one.chatId === chatId && one.status !== 'destroyed');
    if (worker) return void showWorkerChat(worker);
    if (bots.some(({ id }) => id === botId)) showBot(botId, chatId);
 }

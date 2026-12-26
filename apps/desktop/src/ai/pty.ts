@@ -47,6 +47,7 @@ export type KeptTerminal = {
 export type PtyWatch = {
    started?: (pty: { id: string; worktreeId: string; paneKey: string; agent?: AgentId }) => void;
    output?: (id: string, text: string) => void;
+   typed?: (id: string, text: string) => void;
    ended?: (id: string) => void;
    // The agent session a terminal runs, kept with its history. VI: Phiên agent terminal đang chạy, giữ cùng lịch sử.
    sessionOf?: (id: string) => { agent?: AgentId; sessionId?: string } | undefined;
@@ -256,7 +257,9 @@ export class Ptys {
    }
 
    write(id: string, data: unknown) {
-      if (typeof data === 'string') this.all.get(id)?.process.postMessage(data);
+      if (typeof data !== 'string') return;
+      this.watch.typed?.(id, data);
+      this.all.get(id)?.process.postMessage(data);
    }
 
    resize(id: string, cols: unknown, rows: unknown) {

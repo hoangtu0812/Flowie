@@ -2,7 +2,7 @@
 // pane's own toolbar.
 // VI: Một tab trông thế nào khi là ô (DTD-2021): icon và tiêu đề, và thanh trên cùng, thứ mà bên trong trang của bot chỉ là thanh công
 // VI: cụ của chính pane.
-import { Activity, Bot, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Kanban, Keyboard, ListChecks, Maximize2, MessagesSquare, Minimize2, Minus, PictureInPicture2, SquareTerminal, X } from 'lucide-react';
+import { Activity, Bot, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Kanban, Keyboard, ListChecks, Maximize2, MessagesSquare, Minimize2, Minus, Network, PictureInPicture2, SquareTerminal, X } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
 import type { Tab, TabContent } from '../ai/types';
@@ -16,17 +16,20 @@ import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
 
 const ICONS: Record<Exclude<TabContent, 'agent-session'>, typeof X> = {
-   terminal: SquareTerminal, diff: FileDiff, file: FileCode2, git: GitBranch, checks: ListChecks, processes: Activity, board: Kanban, browser: Globe, bot: Bot, room: MessagesSquare,
+   terminal: SquareTerminal, diff: FileDiff, file: FileCode2, git: GitBranch, checks: ListChecks, processes: Activity, workers: Network, board: Kanban, browser: Globe, bot: Bot, room: MessagesSquare,
 };
 export function TabIcon({ tab, className = 'size-[15px]' }: { tab: Tab; className?: string }) {
    const Icon = tab.contentType === 'agent-session' ? undefined : ICONS[tab.contentType];
    return !Icon || tab.launchAgent ? <AgentLogo agent={tab.launchAgent} className={className} /> : <Icon className={cn(className, 'shrink-0')} />;
 }
 
+// What a tab is called: as the person named it, else by its program. VI: Tên của tab: theo người dùng đặt, không thì theo chương trình trong đó.
+export const tabTitle = (tab: Tab, status = useApp.getState().agentStatus[`${tab.id}:main`], named = agentsOf(useApp.getState().settings).nameTabs) =>
+   tab.customLabel || (named && status && cleanTitle(status.title)) || tab.label;
 export function useTabTitle(tab: Tab) {
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
    const named = useApp((state) => agentsOf(state.settings).nameTabs);
-   return tab.customLabel || (named && status && cleanTitle(status.title)) || tab.label;
+   return tabTitle(tab, status, named);
 }
 
 // The box a tab's name turns into: Enter or leaving it keeps the name, Escape does not. VI: Ô nhập thay cho tên tab: Enter hoặc rời ô thì giữ tên mới, Escape thì không.

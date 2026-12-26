@@ -679,6 +679,8 @@ export const BOT_METHODS = new Set([
    'themes.remove',
    // The workers the CLI started, for the sidebar under the chat that started them. VI: Các worker CLI đã mở, hiện ở sidebar dưới chat đã mở chúng.
    'orch.workers',
+   // The person gives a worker out, messages it or stops it, as the chat it belongs to. VI: Người dùng giao việc cho worker, nhắn hay dừng nó, với tư cách chat mà nó thuộc về.
+   'orch.person',
    // What bots asked each other, for the cards in their chats. VI: Những gì các bot nhờ nhau, cho các thẻ trong chat của chúng.
    'orch.requests',
 ]);

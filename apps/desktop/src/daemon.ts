@@ -342,6 +342,7 @@ function serve(home: string, appKey: string, pipe: string) {
       {
          started: ({ id, worktreeId, paneKey, agent }) => agents.track(id, worktreeId, paneKey, agent),
          output: (id, text) => agents.output(id, text),
+         typed: (id, text) => agents.typed(id, text),
          ended: (id) => callers.revoke(`pty:${id}`),
          sessionOf: (id) => agents.sessionOf(id),
          prepare: (command) => (agentsSettings().hooks ? withHooks(command, hookFiles) : command),
@@ -678,6 +679,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const previous = records.findLastIndex((record, index) => index < latest && record.kind === 'turn');
          return lastReply(records.slice(previous + 1));
       },
+      hears: (ptyId) => agents.hears(ptyId),
       typeInto: (ptyId, text) => ptys.write(ptyId, text),
       changed: () => stayOrLeave(),
       ask,
@@ -894,7 +896,9 @@ function serve(home: string, appKey: string, pipe: string) {
          const caller = verified(given);
          // `flowie hook <agent>` from a terminal agent's hooks. VI: `flowie hook <agent>` từ hook của agent trong terminal.
          if (command === 'hook') {
-            return agents.hook(caller.ptyId, String(options?.agent ?? ''), (options?.payload ?? {}) as Record<string, unknown>);
+            const heard = agents.hook(caller.ptyId, String(options?.agent ?? ''), (options?.payload ?? {}) as Record<string, unknown>);
+            if (caller.ptyId) orchestration.tellTerminal(caller.ptyId);
+            return heard;
          }
          if (/^automations\./.test(String(command))) return automations.command(String(command), options ?? {}, startOfCaller(caller), caller.chatId);
          // `flowie bot …` and `flowie notes …` belong to the bots. VI: `flowie bot …` và `flowie notes …` thuộc về bot.
@@ -985,7 +989,19 @@ function serve(home: string, appKey: string, pipe: string) {
             Number.isFinite(lifetime) ? Number(lifetime) : undefined
          ),
       'mobile.revoke': (deviceId) => mobile!.revoke(String(deviceId)),
-      'orch.workers': () => orchestration.workers(),
+      // The person in the app acts for a chat or terminal: the same commands its agent would run with `flowie`, so the limits on
+      // depth and access hold. Only the app can call this; an agent proves who it is (`verified`).
+      // VI: Người dùng trong app làm thay một chat hay terminal: đúng các lệnh mà agent của nó chạy bằng `flowie`, nên giới hạn độ
+      // VI: sâu và quyền vẫn giữ. Chỉ app gọi được; agent thì phải chứng minh mình là ai (`verified`).
+      'orch.person': (command, options, coordinator) => {
+         const [, kind, id] = /^(chat|pty):(.+)$/.exec(String(coordinator)) ?? [];
+         const worktreeId = kind === 'chat' ? chats.stateOf(id!)?.worktreeId : ptys.list().find((one) => one.id === id)?.worktreeId;
+         if (!kind || !['worker.start', 'worker.stop', 'worker.seen', 'send'].includes(String(command)) || (command === 'worker.start' && !worktreeId)) {
+            throw new Problem('Chat hay terminal này không còn mở.', 'That chat or terminal is no longer open.');
+         }
+         return orchestration.run(String(command), options ?? {}, { [kind === 'chat' ? 'chatId' : 'ptyId']: id, worktreeId });
+      },
+      'orch.workers': () => orchestration.shown(),
       'orch.requests': () => orchestration.requests(),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),
       'worktree.busy': (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && busyIn(id)) : []),
@@ -1035,9 +1051,9 @@ function serve(home: string, appKey: string, pipe: string) {
          const desk = worktreeId === DESK;
          const isBot = desks && worktreeId.startsWith('bot::');
          const repo = desk ? undefined : (saved.repos ?? []).find(({ id }) => id === worktreeId.split('::')[0]);
-         // The shared desk also holds bots' and group chats' tiles, which a phone lists elsewhere.
-         // VI: Bàn chung còn chứa ô của bot và group chat, điện thoại đã liệt kê ở chỗ khác.
-         const open = tabs.filter((tab) => !closedByPhone.has(tab.id) && ((!desk && !isBot) || desks || tab.contentType === 'terminal' || tab.contentType === 'agent-session') && tab.contentType !== 'bot' && tab.contentType !== 'room');
+         // The shared desk also holds bots' and group chats' tiles, which a phone lists elsewhere; and a phone has no view of a Workers tile.
+         // VI: Bàn chung còn chứa ô của bot và group chat, điện thoại đã liệt kê ở chỗ khác; và điện thoại không có màn cho ô Workers.
+         const open = tabs.filter((tab) => !closedByPhone.has(tab.id) && ((!desk && !isBot) || desks || tab.contentType === 'terminal' || tab.contentType === 'agent-session') && tab.contentType !== 'bot' && tab.contentType !== 'room' && tab.contentType !== 'workers');
          if (desk || isBot ? !open.length : !repo || (!open.length && gone.has(pathOf(worktreeId)))) return [];
          return [
             {
@@ -1064,7 +1080,7 @@ function serve(home: string, appKey: string, pipe: string) {
                      ];
                   }
                   if (tab.contentType !== 'terminal') {
-                     if (!desks || tab.contentType === 'agent-session' || tab.contentType === 'bot' || tab.contentType === 'room') return [];
+                     if (!desks || tab.contentType === 'agent-session' || tab.contentType === 'bot' || tab.contentType === 'room' || tab.contentType === 'workers') return [];
                      // A phone gets no path of this computer, only one inside the worktree. VI: Điện thoại không nhận đường dẫn của máy này, chỉ nhận đường dẫn bên trong worktree.
                      const path = tab.path && isAbsolute(tab.path) ? basename(tab.path) : tab.path?.slice(0, 2000);
                      return [{ id: tab.id, kind: tab.contentType, label, path, staged: tab.staged, commit: tab.commit, status: '' }];

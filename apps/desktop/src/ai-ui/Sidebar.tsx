@@ -29,7 +29,8 @@ import { usePrompts } from './commands';
 import { settleEdits } from './edits';
 import { closeTab, refresh, selectWorktree, setListing, showProblem, showWorkerChat, toggleFolded, useApp, useSay } from './store';
 import type { Worker } from '../ai/orchestration';
-import { waitsFor, workersUnder } from './bot-workers';
+import { waitsFor, workersUnder } from './worker-tree';
+import { useWorkers } from './workers';
 import { BotTile } from './BotTile';
 import { botMood } from './bot-mood';
 import { NewBotMenu } from './NewBot';
@@ -108,7 +109,7 @@ export function Bots() {
    const say = useSay();
    const bots = useBots((state) => state.bots);
    const front = usePageInFront();
-   const workers = useBots((state) => state.workers);
+   const workers = useWorkers((state) => state.workers);
    const folded = useApp((state) => state.listing.folded.includes('bots'));
    // Chats whose workers are folded away; open by default. VI: Chat có worker đang thu gọn; mặc định mở.
    const [foldedChats, setFoldedChats] = useState<Set<string>>(new Set());

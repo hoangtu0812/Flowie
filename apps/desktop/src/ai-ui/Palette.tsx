@@ -226,6 +226,7 @@ function Opened() {
          file: say({ vi: 'tab file', en: 'file tab' }),
          checks: 'Checks',
          processes: 'Processes',
+         workers: 'Workers',
          board: 'Board',
          browser: say({ vi: 'trình duyệt', en: 'browser' }),
          bot: 'Bot',

@@ -8,6 +8,7 @@ import { needsYou } from './inbox';
 import { hotkey, MAC } from './keys';
 import { useApp, useSay } from './store';
 import { Dialog, IconButton, MenuItem, Popover } from './ui';
+import { useReports } from './workers';
 
 // The Flowie mark, drawn small. VI: Logo Flowie, vẽ nhỏ.
 export function FlowieMark() {
@@ -24,7 +25,7 @@ export function useNeeds() {
    const statuses = useApp((state) => state.agentStatus);
    const unread = useUnread();
    const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
-   return Object.values(statuses).filter(needsYou).length + unread + botNeeds;
+   return Object.values(statuses).filter(needsYou).length + unread + botNeeds + useReports().length;
 }
 
 // Orca's gear menu, at the foot of the list, kept to what Flowie has: the Flowie account and Settings; the

@@ -179,10 +179,14 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
       // At once: the buttons move those beside them, and a press can follow right after. VI: Ngay lập tức: các nút này đẩy những nút bên cạnh, và cú bấm có thể tới liền sau đó.
       const over = ({ target }: Event) => flushSync(() => setPointed((target as Element).closest<HTMLElement>('[data-tile]')?.dataset.tile));
       const gone = () => setPointed(undefined);
-      addEventListener('pointerover', over);
+      // Moving counts too: a page told by mistake that the pointer left hears no `pointerover` until it meets another element, and
+      // the buttons would stay away under a moving pointer.
+      // VI: Di chuyển cũng tính: khi trang bị báo nhầm là con trỏ đã rời đi, nó không nhận `pointerover` cho tới khi con trỏ gặp phần tử
+      // VI: khác, và các nút sẽ không hiện dù con trỏ đang di chuyển.
+      for (const name of ['pointerover', 'pointermove']) addEventListener(name, over);
       document.documentElement.addEventListener('pointerleave', gone);
       return () => {
-         removeEventListener('pointerover', over);
+         for (const name of ['pointerover', 'pointermove']) removeEventListener(name, over);
          document.documentElement.removeEventListener('pointerleave', gone);
       };
    }, [visible]);

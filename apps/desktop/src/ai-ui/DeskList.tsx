@@ -7,7 +7,7 @@
 // VI: ngăn kéo nổi trên các ô. Thứ tự là do người dùng chọn và không chạy theo việc của agent, còn việc cần người dùng có chỗ riêng
 // VI: ở phía trên, nên không gì tự dời dưới con trỏ.
 import { Bell, CalendarClock, ChevronRight, FolderPlus, GitFork, Pin, Plus, Smartphone, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CUT } from '../ai/turn';
 import { DESK, type RepoListing, type Tab, type Worktree } from '../ai/types';
 import { openAgent as openStatus, useTodos } from './Activity';
@@ -20,13 +20,17 @@ import { GearMenu, useNeeds } from './Chrome';
 import { isDirty, useEdits } from './edits';
 import { glide, move } from './motion';
 import { addProject, Bots, DeskMenu, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge } from './Sidebar';
-import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, selectWorktree, SLIM, togglePin, useApp, useSay } from './store';
+import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, selectWorktree, SLIM, toggleFolded, togglePin, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
 import { RenameBox, TabIcon, useTabTitle } from './Tile';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
+import { stuckOn, waitsFor, type nestedTabs } from './worker-tree';
+import { useNest, useReports, useWorkers } from './workers';
 
 const NO_TABS: Tab[] = [];
+// The tabs of workers, under the tab that gave them work. VI: Tab của các worker, nằm dưới tab đã giao việc cho chúng.
+const Nest = createContext<ReturnType<typeof nestedTabs>>({ under: new Map(), nested: new Set() });
 const ROW = 'relative flex h-[30px] w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px]';
 
 export function PinButton({ side, pinned, floating }: { side: 'left' | 'right'; pinned: boolean; floating: boolean }) {
@@ -49,6 +53,7 @@ export function DeskList({ floating }: { floating: boolean }) {
    const pinned = useApp((state) => state.columns.left.pinned);
    const botsOn = useApp((state) => state.settings?.bots?.enabled !== false);
    const needs = useNeeds();
+   const nest = useNest();
    const folded = listing.folded.includes('projects');
    const isOpen = ({ id }: Worktree) => id === place || !!open[id]?.length;
    const box = useRef<HTMLElement>(null);
@@ -107,12 +112,14 @@ export function DeskList({ floating }: { floating: boolean }) {
          <NeedsYou still={pointed} />
          <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
             {botsOn && <div className="-ml-2 [&>[data-bots]]:pr-0"><Bots /></div>}
+            <Nest.Provider value={nest}>
             <Desk id={DESK} name={say({ vi: 'Bàn chung', en: 'Shared desk' })} />
             {listings.flatMap(({ repo, worktrees }) =>
                family(inOrder(worktrees, { ...listing, hideMain: false }))
-                  .filter(isOpen)
+                  .filter(({ id }) => id === place || open[id]?.some((tab) => !nest.nested.has(tab.id)))
                   .map((one) => <Desk key={one.id} id={one.id} worktree={one} project={repo.displayName} name={nameOf(one, repo.displayName)} />)
             )}
+            </Nest.Provider>
             <div className="mt-4 flex h-7 items-center pl-2.5 text-xs text-muted-foreground">
                <Fold id="projects" folded={folded}>{say({ vi: 'Dự án', en: 'Projects' })}</Fold>
                <ListingOptions />
@@ -165,6 +172,7 @@ const Heading = ({ children }: { children: ReactNode }) => <div className="mt-3 
 function NeedsYou({ still }: { still: boolean }) {
    const say = useSay();
    const { todo, botTodo } = useTodos();
+   const reports = useReports();
    const bots = useBots((state) => state.bots);
    const tabs = useApp((state) => state.tabsByWorktree);
    const inner = useRef<HTMLDivElement>(null);
@@ -193,7 +201,7 @@ function NeedsYou({ still }: { still: boolean }) {
          <span className="shrink-0 text-xs text-[color-mix(in_oklab,var(--agent-question)_80%,var(--foreground))]">{chip}</span>
       </button>
    );
-   if (!still) shown.current = (!!todo.length || !!botTodo.length) && (
+   if (!still) shown.current = (!!todo.length || !!botTodo.length || !!reports.length) && (
       <section aria-label={say({ vi: 'Cần bạn', en: 'Needs you' })} className="px-2">
          <Heading>{say({ vi: 'Cần bạn', en: 'Needs you' })}</Heading>
          {todo.map((status) =>
@@ -206,6 +214,7 @@ function NeedsYou({ still }: { still: boolean }) {
                status.detail
             )
          )}
+         {reports.map(({ worker, said, words, open }) => row(`report:${worker.id}`, <AgentLogo agent={worker.agent} />, worker.name, said.type === 'question' ? say({ vi: 'hỏi bạn', en: 'asks you' }) : said.type === 'done' ? say({ vi: 'đã báo xong', en: 'reported' }) : say({ vi: 'có tin', en: 'has news' }), open, words))}
          {botTodo.map(({ key, botId, detail, offer, open }) => {
             const bot = bots.find(({ id }) => id === botId)!;
             return row(key, <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" />, detail, offer ? say({ vi: 'bot mới', en: 'new bot' }) : say({ vi: 'hỏi bạn', en: 'asks you' }), open, bot.name);
@@ -224,7 +233,7 @@ function Desk({ id, name, project, worktree }: { id: string; name: string; proje
    const say = useSay();
    const tabs = useApp((state) => state.tabsByWorktree[id]) ?? NO_TABS;
    const here = useApp((state) => state.view === 'workspace' && placeOf(state) === id);
-   const front = useApp((state) => state.tiles[id]?.active);
+   const { nested } = useContext(Nest);
    const state = useDeskStates()(id);
    const go = () => {
       goTo(id);
@@ -255,13 +264,23 @@ function Desk({ id, name, project, worktree }: { id: string; name: string; proje
                {(worktree || !!tabs.length) && <DeskMenu id={id} name={project ? `${project} · ${name}` : name} worktree={worktree} />}
             </span>
          </div>
-         {tabs.filter(({ contentType }) => contentType !== 'bot' && contentType !== 'room').map((tab) => <TabRow key={tab.id} tab={tab} on={here && tab.id === front} />)}
+         {tabs.filter(({ contentType }) => contentType !== 'bot' && contentType !== 'room').filter((tab) => !nested.has(tab.id)).map((tab) => <TabRow key={tab.id} tab={tab} />)}
       </section>
    );
 }
 
-function TabRow({ tab, on }: { tab: Tab; on: boolean }) {
+// A tab's line, then those of the workers it gave work to, wherever their worktree is; they fold away under it.
+// VI: Dòng của một tab, rồi tới dòng của các worker mà nó đã giao việc, dù worktree của chúng ở đâu; chúng thu gọn được dưới nó.
+function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    const say = useSay();
+   const on = useApp((state) => state.view === 'workspace' && placeOf(state) === tab.worktreeId && state.tiles[tab.worktreeId]?.active === tab.id);
+   const kids = useContext(Nest).under.get(tab.id);
+   const workers = useWorkers((state) => state.workers);
+   const worker = workers.find(({ chatId }) => chatId === tab.chatId);
+   const waits = worker && waitsFor(worker, workers);
+   const stuck = !!worker && stuckOn(worker, workers).length > 0;
+   const foldId = `workers:${tab.id}`;
+   const folded = useApp((state) => state.listing.folded.includes(foldId));
    const title = useTabTitle(tab);
    const command = useShells((shells) => (tab.launchAgent || tab.customLabel ? undefined : shells[tab.id]?.text));
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
@@ -276,10 +295,11 @@ function TabRow({ tab, on }: { tab: Tab; on: boolean }) {
    const working = status?.state === 'working';
    useTicking(working);
    const now = Date.now();
-   const time = !status ? '' : working ? took(now - status.stateStartedAt) : shortTimeAgo(status.stateStartedAt);
+   const time = !status || waits?.length ? '' : working ? took(now - status.stateStartedAt) : shortTimeAgo(status.stateStartedAt);
    const name = command || title;
    return (
-      <div ref={line} data-tab-row={tab.id} data-kind={tab.contentType} data-row-on={on || undefined} data-state={state} className={cn('list-row group/row isolate', ROW, on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
+      <>
+      <div ref={line} style={depth ? { paddingLeft: 10 + depth * 18 } : undefined} data-worker-row={depth || undefined} data-tab-row={tab.id} data-kind={tab.contentType} data-row-on={on || undefined} data-state={state} className={cn('list-row group/row isolate', ROW, on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
          {/* It slides over the rows, so it lets presses through: the second of a double click must reach its row. VI: Nó trượt trên các dòng nên cho cú bấm đi qua: cú thứ hai của bấm đúp phải tới được dòng của nó. */}
          {on && <span aria-hidden data-flip="row" className="pointer-events-none absolute inset-0 -z-10 rounded-lg bg-foreground/9" />}
          <TabIcon tab={tab} />
@@ -307,16 +327,25 @@ function TabRow({ tab, on }: { tab: Tab; on: boolean }) {
             >
                <span className="max-w-full shrink-0 truncate">{name}</span>
                {working && status.detail && <span className="min-w-0 truncate font-mono text-2xs text-muted-foreground">{status.detail}</span>}
+               {!!waits?.length && <span className="min-w-0 truncate text-2xs text-muted-foreground">{stuck ? say({ vi: 'Chưa bắt đầu được', en: 'Cannot start' }) : `${say({ vi: 'Chờ', en: 'Waits for' })} ${waits.join(', ')}`}</span>}
                {status?.detail === CUT.en && <span className="min-w-0 truncate text-2xs text-destructive" title={say(CUT)}>{say(CUT).split(':')[0]}</span>}
             </button>
          )}
          {unsaved && <span role="img" aria-label={say({ vi: 'Chưa lưu', en: 'Unsaved' })} className="size-2 shrink-0 rounded-full bg-foreground" />}
+         {kids && (
+            <button type="button" data-workers-fold aria-expanded={!folded} aria-label={say({ vi: `${kids.length} worker của ${name}`, en: `${kids.length} worker${kids.length === 1 ? '' : 's'} of ${name}` })} onClick={() => toggleFolded(foldId)} className="relative z-10 inline-flex h-5 shrink-0 items-center gap-0.5 rounded px-1 text-2xs tabular-nums text-muted-foreground hover:bg-foreground/10 hover:text-foreground group-hover/row:mr-5">
+               {kids.length}
+               <ChevronRight className={cn('size-3 transition-transform motion-reduce:transition-none', !folded && 'rotate-90')} />
+            </button>
+         )}
          {time && <span className={cn('shrink-0 text-2xs tabular-nums group-hover/row:hidden', working ? 'text-agent-working' : 'text-muted-foreground')}>{time}</span>}
          {state && <span className="inline-flex shrink-0 group-hover/row:hidden"><StatusGlyph state={state} /></span>}
          <button type="button" aria-label={say({ vi: `Đóng ${name}`, en: `Close ${name}` })} onClick={() => closeTab(tab)} className="absolute right-1 z-10 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3.5">
             <X />
          </button>
       </div>
+      {!folded && kids?.map(({ tab: one }) => <TabRow key={one.id} tab={one} depth={depth + 1} />)}
+      </>
    );
 }
 

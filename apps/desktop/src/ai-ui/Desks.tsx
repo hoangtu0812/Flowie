@@ -14,6 +14,8 @@ import { activateTab, closeTab, placeOf, selectWorktree, useApp, useSay } from '
 import { TabIcon, useTabTitle } from './Tile';
 import { beside, isEmpty, leaves, placed, type Rect } from './tiles';
 import { cn, StatusGlyph } from './ui';
+import { workerState } from './worker-tree';
+import { useNest, useWorkers } from './workers';
 
 type State = 'waiting' | 'failed' | 'done' | 'working';
 const LOUDEST: (State | undefined)[] = ['waiting', 'failed', 'done', 'working'];
@@ -28,7 +30,14 @@ function agentState(status: AgentStatus | undefined, results: InboxResult[], tab
 const useAgentStates = () => {
    const statuses = useApp((state) => state.agentStatus);
    const results = useInbox((inbox) => inbox.results);
-   return (tab: Tab) => agentState(statuses[`${tab.id}:main`], results, tab.id);
+   const workers = useWorkers((state) => state.workers);
+   return (tab: Tab): State | undefined => {
+      const status = statuses[`${tab.id}:main`];
+      const worker = tab.chatId && workers.find(({ chatId }) => chatId === tab.chatId);
+      if (!worker) return agentState(status, results, tab.id);
+      const state = workerState(worker, status?.state, workers);
+      return state === 'blocked' ? 'waiting' : state === 'inactive' || state === 'idle' ? undefined : state;
+   };
 };
 // A plain terminal's is that of its command. VI: Của terminal thường là trạng thái của lệnh trong đó.
 export const useStates = () => {
@@ -37,11 +46,24 @@ export const useStates = () => {
    return (tab: Tab) => ofAgent(tab) ?? (tab.launchAgent ? undefined : shells[tab.id]?.state);
 };
 
-// The one thing to know about each desk, for its tab. VI: Điều cần biết nhất về mỗi bàn, cho tab của nó.
+// The one thing to know about each desk, for its tab; a worker under the tab that gave it work shows there. VI: Điều cần biết nhất về mỗi bàn, cho tab của nó; worker nằm dưới tab đã giao việc cho nó thì hiện ở đó.
 export function useDeskStates() {
    const ofAgent = useAgentStates();
    const open = useApp((state) => state.tabsByWorktree);
-   return (place: string) => (open[place] ?? NO_TABS).map(ofAgent).toSorted((one, other) => rank(one) - rank(other))[0];
+   const { nested } = useNest();
+   return (place: string) => (open[place] ?? NO_TABS).filter(({ id }) => !nested.has(id)).map(ofAgent).toSorted((one, other) => rank(one) - rank(other))[0];
+}
+
+// Whether a desk has a tab of its own in the bar and in the overview: the one in sight, one with something open, or one the person
+// has been to. A worktree that only holds the chats of workers is reached from the lines under the chat that gave them work.
+// VI: Bàn có tab riêng trên thanh và trong toàn cảnh không: bàn đang xem, bàn đang mở gì đó, hoặc bàn người dùng đã từng vào.
+// VI: Worktree chỉ chứa chat của worker thì vào từ các dòng dưới chat đã giao việc.
+export function useDeskOpen() {
+   const here = useApp(placeOf);
+   const open = useApp((state) => state.tabsByWorktree);
+   const tiles = useApp((state) => state.tiles);
+   const { nested } = useNest();
+   return (id: string) => id === here || !!open[id]?.some((tab) => tiles[id] || !nested.has(tab.id));
 }
 
 function TabName({ tab }: { tab: Tab }) {
@@ -114,13 +136,13 @@ export function goTo(place: string, tab?: Tab) {
 function Opened() {
    const say = useSay();
    const here = useApp(placeOf);
-   const open = useApp((state) => state.tabsByWorktree);
+   const isOpen = useDeskOpen();
    const listings = useApp((state) => state.listings);
    const box = useRef<HTMLDivElement>(null);
    const desks = [
       { id: DESK, name: say({ vi: 'Bàn chung', en: 'Shared desk' }), about: say({ vi: 'Không thuộc dự án nào', en: 'In no project' }) },
       ...listings.flatMap(({ repo, worktrees }) =>
-         worktrees.filter(({ id }) => id === here || open[id]?.length).map((one) => ({ id: one.id, name: one.displayName || one.name, about: [repo.displayName, one.branch].filter(Boolean).join(' · ') }))
+         worktrees.filter(({ id }) => isOpen(id)).map((one) => ({ id: one.id, name: one.displayName || one.name, about: [repo.displayName, one.branch].filter(Boolean).join(' · ') }))
       ),
    ];
    useEffect(() => {

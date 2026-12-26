@@ -100,7 +100,7 @@ export type AgentVersions = Partial<Record<AgentId, string>>;
 // VI: Điều agent cho biết về tài khoản của nó. `signedIn: null` nghĩa là chưa biết cho tới khi agent chạy.
 export type AgentAccount = { signedIn: boolean | null; plan?: string; mcp: boolean };
 
-export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'board' | 'browser' | 'bot' | 'room';
+export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'workers' | 'board' | 'browser' | 'bot' | 'room';
 // The desk that belongs to no project (DTD-2052): it stands where a worktree id does, so its tabs and tiles are kept like a
 // worktree's. Its terminals start in the home folder.
 // VI: Bàn không thuộc dự án nào (DTD-2052): đứng ở chỗ của mã worktree, nên tab và ô của nó được giữ như của một worktree.
@@ -108,7 +108,7 @@ export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' 
 export const DESK = 'desk';
 // Whether an id names a project's worktree, not the shared desk or a bot's home. VI: Mã này có phải worktree của một dự án không, thay vì Bàn chung hay nhà của bot.
 export const inWorktree = (id: string) => id !== DESK && !id.startsWith('bot::');
-// The tabs opened by what they show; the `path` of a Board, a bot or a group chat tab is its id, a Browser tab's its address. VI: Các tab mở theo nội dung; `path` của tab Board, bot hay group chat là id của nó, của tab Trình duyệt là địa chỉ.
+// The tabs opened by what they show; the `path` of a Board, a bot or a group chat tab is its id, of a Workers tab the chat or terminal it is about (none for all), a Browser tab's its address. VI: Các tab mở theo nội dung; `path` của tab Board, bot hay group chat là id của nó, của tab Workers là chat hay terminal mà nó nói về (không có thì là tất cả), của tab Trình duyệt là địa chỉ.
 export type OpenedContent = Exclude<TabContent, 'terminal' | 'agent-session'>;
 
 export type Tab = {
