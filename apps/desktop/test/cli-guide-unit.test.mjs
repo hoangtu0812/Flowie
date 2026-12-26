@@ -54,13 +54,13 @@ test('the lists agents read are short: no whole briefs, no path twice, no old ma
    const workers = [
       { ...base, id: 'w-1', name: 'api', task: `Goal: build it\n${'x'.repeat(5000)}`, status: 'ended', summary: 'Built on branch api.' },
       { ...base, id: 'w-2', name: 'sql', model: 'sonnet', task: 'Do the SQL', after: ['w-1', 'w-3'], item: 3 },
-      { ...base, id: 'w-3', name: 'fix', task: 'Fix', summary: 'Fixed', again: true },
+      { ...base, id: 'w-3', name: 'fix', task: 'Fix', summary: 'Fixed', again: true, model: 'opus', effort: 'high', from: { model: 'session', effort: 'chosen' } },
    ];
    const listed = show('worker.list', workers);
    assert.ok(listed.length < 900, `${listed.length} letters`);
    assert.match(listed, /^w-1 api \(claude\): done\n   worktree: acme::C:\/w\/api\n   task: Goal: build it x+… \(--json has it all\)\n   report: Built on branch api\.$/m);
    assert.match(listed, /^w-2 sql \(claude sonnet\): waits for fix, item #3$/m);
-   assert.match(listed, /^w-3 fix \(claude\): running, on more work$/m);
+   assert.match(listed, /^w-3 fix \(claude opus from the session, effort high chosen\): running, on more work$/m);
 
    const chain = (first, second) =>
       show('worker.list', [
@@ -81,10 +81,10 @@ test('the lists agents read are short: no whole briefs, no path twice, no old ma
    ];
    assert.equal(show('worktree.list', trees), 'acme (main)\n   acme::C:/w/main\napi (me/api, under acme)\n   acme::C:/w/api');
 
-   const automation = { id: 'a-1', botId: 'b', botName: 'Nunu', name: 'Morning', prompt: `Look at the pull requests. ${'x'.repeat(900)}`, describe: { en: 'every day at 09:00' }, enabled: true, nextRunAt: 86_400_000, runs: Array.from({ length: 20 }, () => ({ id: 'r', at: 0, status: 'failed', error: 'no bot' })) };
+   const automation = { id: 'a-1', agent: 'claude', project: 'C:/src/web', name: 'Morning', prompt: `Look at the pull requests. ${'x'.repeat(900)}`, describe: { en: 'every day at 09:00' }, enabled: true, nextRunAt: 86_400_000, runs: Array.from({ length: 20 }, () => ({ id: 'r', at: 0, status: 'failed', error: 'no bot' })) };
    assert.match(
-      show('automations.list', [automation, { ...automation, id: 'a-2', enabled: false, runs: [] }]),
-      /^a-1 Morning \(Nunu\): every day at 09:00; next 1970-01-02T00:00:00.000Z; last failed 1970-01-01T00:00:00.000Z, no bot\n   prompt: Look at .{1,120}… \(--json has it all\)\na-2 Morning \(Nunu\): every day at 09:00; off\n/
+      show('automations.list', [automation, { ...automation, id: 'a-2', project: undefined, enabled: false, runs: [] }]),
+      /^a-1 Morning \(claude, in web\): every day at 09:00; next 1970-01-02T00:00:00.000Z; last failed 1970-01-01T00:00:00.000Z, no bot\n   prompt: Look at .{1,120}… \(--json has it all\)\na-2 Morning \(claude, in the home folder\): every day at 09:00; off\n/
    );
 
    const mail = Array.from({ length: 30 }, (_, at) => ({ id: `m-${at}`, type: 'status', from: 'w-1', fromName: 'api', text: `mail ${at}.`, read: at !== 2 }));

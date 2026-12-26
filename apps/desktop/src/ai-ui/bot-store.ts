@@ -6,7 +6,8 @@
 // VI: tối đa 300 ms một lần.
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
-import { BOTS_DEFAULTS, type AutomationView, type BotsSettings, type BotView, type RoomView } from '../ai/bot-types';
+import type { AutomationView } from '../ai/schedule';
+import { BOTS_DEFAULTS, type BotsSettings, type BotView, type RoomView } from '../ai/bot-types';
 import type { AgentId, Tab } from '../ai/types';
 import type { RequestView, Worker } from '../ai/orchestration';
 import { api } from './api';
@@ -63,7 +64,7 @@ export function refreshBots() {
       void Promise.all([api.bots.list(), api.automations.list(), api.workers(), api.requests(), api.rooms.list().catch(() => [])]).then(
          ([all, automations, workers, requests, rooms]) => {
             const on = botsSettings().enabled;
-            useBots.setState({ bots: on ? all : [], all, automations: on ? automations : [], workers, requests, rooms: on ? rooms : [], loaded: true });
+            useBots.setState({ bots: on ? all : [], all, automations, workers, requests, rooms: on ? rooms : [], loaded: true });
          },
          () => {}
       );

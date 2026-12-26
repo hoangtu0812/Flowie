@@ -452,7 +452,7 @@ test('a worker waiting on background tests is still woken after the app closes',
    await showLead('Background bg-late started.');
    // The coordinator's card says what it runs with, and that it is still at work. VI: Thẻ của coordinator cho biết nó chạy bằng gì, và nó vẫn đang làm.
    const card = coordinator().locator('[data-orchestration=started]', { hasText: 'bg-late' });
-   assert.equal(await card.locator('[data-worker-model]').innerText(), 'sonnet · low');
+   assert.equal(await card.locator('[data-worker-model]').innerText(), 'sonnet · low · chosen');
    await card.locator('[data-worker-now=working]', { hasText: 'In background: tests of bg-late' }).waitFor();
    const started = (await readFile(join(home, 'claude.log'), 'utf8')).split('\n').filter((line) => line.startsWith('argv '));
    assert.ok(started.some((line) => /"--model[=",]+sonnet"/.test(line) && /"--effort[=",]+low"/.test(line)), 'Claude Code was started with both');

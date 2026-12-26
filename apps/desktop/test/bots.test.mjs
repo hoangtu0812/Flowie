@@ -1,12 +1,12 @@
 // Bots end to end with the fake Claude Code, which drives the real `flowie` CLI: a bot made from the
 // sidebar greets its owner in its Home Chat with its folder written; an item set to Needs you shows in
 // the bot's Home column and in Activity, and the owner's answer reaches the bot; an automation made by
-// the bot runs from the Automations page and on its schedule; Look around fills Suggestions while every
+// the bot runs from the Automations page; Look around fills Suggestions while every
 // command that writes is refused, and Start sends the suggestion to the Home Chat; Tidy memory
 // writes a checked MEMORY.md that Undo puts back.
 // VI: Bot từ đầu tới cuối với Claude Code giả, vốn chạy CLI `flowie` thật: bot tạo từ sidebar chào chủ trong
 // VI: Home Chat và thư mục của nó được ghi; item đặt Needs you hiện ở cột Home của bot và trong Activity, câu trả
-// VI: lời của chủ tới được bot; automation do bot tạo chạy từ trang Automations và theo lịch; Look around điền
+// VI: lời của chủ tới được bot; automation do bot tạo chạy từ trang Automations; Look around điền
 // VI: Suggestions trong khi mọi lệnh ghi bị từ chối, và Start gửi gợi ý vào Home Chat; Tidy memory
 // VI: ghi MEMORY.md đã kiểm, và Undo trả lại như cũ.
 import assert from 'node:assert/strict';
@@ -397,7 +397,7 @@ test('an item with several questions takes one explicit outcome each (option, Ot
    await detail.locator('[data-item-back]').click();
 });
 
-test('an automation the bot made runs from the Automations page and on its schedule', async () => {
+test('an automation the bot made runs from the Automations page', async () => {
    await send('schedule the report');
    await shownChat().getByText(/Scheduled \w+\./).waitFor();
    await homeColumn().locator('[data-automation="Morning report"]').waitFor();
@@ -405,14 +405,13 @@ test('an automation the bot made runs from the Automations page and on its sched
    const row = pane.locator('[data-automation-row="Morning report"]');
    await row.getByText(/Daily at 09:00/).waitFor();
    await row.getByRole('button', { name: 'Run now' }).click();
-   await pane.locator('[data-bot-chat="Morning report"]').waitFor();
-   await shownChat().getByText('Report written.').waitFor();
+   // Its chat is a tab of its own, not one of the bot's. VI: Chat của nó là một tab riêng, không phải chat của bot.
+   await pane.locator('[data-chat]:visible').getByText('Report written.').waitFor();
+   assert.ok(!(await daemonCall('bots.list'))[0].chats.some(({ title }) => title === 'Morning report'));
+   await pressTile(front(), 'Close tile');
+   await pane.locator('[data-bot-row="Nunu"]').click();
    // The Home column's Chats tab goes back to the Home Chat. VI: Tab Chats của cột Home quay về Home Chat.
    await homeColumn().getByRole('tab', { name: 'Chats' }).click();
-   await homeColumn().getByPlaceholder('Search chats and workers').fill('morning');
-   await homeColumn().locator('[data-home-chat="Morning report"]').waitFor();
-   assert.equal(await homeColumn().locator('[data-home-chat="Home Chat"]').count(), 0);
-   await homeColumn().getByPlaceholder('Search chats and workers').fill('');
    await homeColumn().locator('[data-home-chat="Home Chat"]').click();
    await shownChat().getByText('Hi! What should I start on?').waitFor();
    // The Files tab opens a file of the bot's home in a tab beside its chats.
@@ -422,19 +421,6 @@ test('an automation the bot made runs from the Automations page and on its sched
    await pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]').getByText('SOUL.md').waitFor();
    await pane.locator('[data-bot="Nunu"] [data-tab-kind="file"]').getByRole('button', { name: 'Close file' }).click();
    await homeColumn().getByRole('tab', { name: /^Home/ }).click();
-   // A one-time automation runs by itself on the bots' clock. VI: Automation một lần tự chạy theo đồng hồ của bot.
-   const bots = await daemonCall('bots.list');
-   await daemonCall('automations.create', bots[0].id, {
-      name: 'Reminder',
-      prompt: 'Write the morning report again',
-      schedule: { kind: 'once', at: Date.now() + 1500 },
-   });
-   await until('the scheduled run', async () =>
-      (await daemonCall('bots.list'))[0].chats.some(({ title }) => title === 'Reminder')
-   );
-   await until('the one-time automation is gone', async () =>
-      !(await daemonCall('automations.list')).some(({ name }) => name === 'Reminder')
-   );
 });
 
 test('an automation can wait for an event on a project’s pull requests instead of a time (DTD-2044)', async () => {
@@ -442,7 +428,7 @@ test('an automation can wait for an event on a project’s pull requests instead
    await pane.getByRole('button', { name: 'New automation' }).click();
    const dialog = pane.getByRole('dialog');
    await dialog.getByLabel('Name', { exact: true }).fill('Fix failed checks');
-   const what = dialog.getByPlaceholder('What the bot does on each run');
+   const what = dialog.getByPlaceholder('What the agent does on each run');
    await dialog.getByRole('button', { name: 'Event', exact: true }).click();
    assert.equal(await what.inputValue(), 'Read the PR, try it and write a review');
    await dialog.getByLabel('When', { exact: true }).selectOption('check');

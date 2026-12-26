@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, opendir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, Problem } from '../ai/git';
+import type { Automations, AutomationStart } from '../ai/automations';
 import type { Bots } from '../ai/bots';
 import type { RoomView } from '../ai/bot-types';
 import { plain } from '../ai-ui/chat/mentions';
@@ -377,27 +378,30 @@ export function phoneCloseTab(host: Pick<TabHost, 'attached' | 'tell'>, tabs: Ov
 
 const EVERY = new Set(['daily', 'weekdays', 'hourly']);
 
-// An automation made from the phone's form: a name, a prompt and one of three schedules, nothing else; the answer
-// carries only its id.
-// VI: Automation tạo từ form của điện thoại: tên, prompt và một trong ba lịch, không gì khác; câu trả lời chỉ có id.
-export function phoneCreateAutomation(bots: Pick<Bots, 'createAutomation'>, botId: unknown, given: unknown) {
+// An automation made from the phone's form: a name, a prompt, one of three schedules, and where it runs and with which
+// agent when the form says so, nothing else; the answer carries only its id. `start` is the bot an older phone names.
+// VI: Automation tạo từ form của điện thoại: tên, prompt, một trong ba lịch, cùng nơi chạy và agent nếu form có nêu, không gì
+// VI: khác; câu trả lời chỉ có id. `start` là bot mà điện thoại cũ nêu.
+export async function phoneCreateAutomation(automations: Pick<Automations, 'create'>, start: AutomationStart | undefined, given: unknown) {
    const form = (given ?? {}) as Record<string, unknown>;
    const every = String(form.every ?? '');
    if (!EVERY.has(every)) throw new Problem('Lịch không hợp lệ.', 'The schedule is not valid.');
-   const { id } = bots.createAutomation(String(botId), {
+   const { id } = await automations.create({
       name: form.name,
       prompt: form.prompt,
       every,
       time: typeof form.time === 'string' ? form.time : undefined,
       minute: 0,
-   });
+      ...(typeof form.project === 'string' ? { project: form.project } : {}),
+      ...(typeof form.agent === 'string' ? { agent: form.agent } : {}),
+   }, start);
    return { id };
 }
 
 // Turns an automation on or off, and nothing else; the answer has no prompt.
 // VI: Bật hoặc tắt một automation, không làm gì khác; câu trả lời không có prompt.
-export function phoneSetAutomation(bots: Pick<Bots, 'updateAutomation'>, id: unknown, enabled: unknown) {
+export async function phoneSetAutomation(automations: Pick<Automations, 'update'>, id: unknown, enabled: unknown) {
    if (typeof enabled !== 'boolean') throw new Problem('Giá trị bật tắt không hợp lệ.', 'On or off must be true or false.');
-   const automation = bots.updateAutomation(String(id), { enabled });
+   const automation = await automations.update(String(id), { enabled });
    return { id: automation.id, enabled: automation.enabled, nextRunAt: automation.nextRunAt };
 }

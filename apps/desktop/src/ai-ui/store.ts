@@ -974,11 +974,12 @@ export async function openWorkerTab(open: {
 // VI: riêng nó), để chat của worker mở được cả từ đó thay vì ra màn hình chào; worktree đã mất thì báo ra.
 // VI: Chat chưa có tab ở đây (worker mở lúc pane đóng) được tạo tab.
 export async function showWorkerChat(chat: { worktreeId: string; chatId: string; agent: AgentId; name?: string }) {
-   if (!worktreeById(chat.worktreeId)) {
+   const gone = () => chat.worktreeId !== DESK && !worktreeById(chat.worktreeId);
+   if (gone()) {
       await api.repos.reveal(chat.worktreeId).catch(() => {});
       await refresh();
    }
-   if (!worktreeById(chat.worktreeId)) {
+   if (gone()) {
       return showFailure({
          vi: 'Worktree của worker không còn nữa.',
          en: "The worker's worktree is gone.",

@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop: an automation no longer needs a bot. Make one on the Automations page with a project or your home folder, an agent, a model, an effort and permissions of its own; each run is a new chat there, and a run from while the window was closed opens from the same page. An agent in any chat can make one with `flowie automations create`, never with more permissions than that chat has. The automations your bots had carry over once, turned on or off as they were, with the same schedule, agent, model and permissions, and go on working in the bot's folder until you choose another; one of a paused bot arrives turned off, and pausing or deleting a bot no longer stops its automations: turn them off on the Automations page. (DTD-2122) (#612)
+  VI: Flowie Desktop: automation không còn cần bot. Tạo ngay trong trang Automations với dự án hoặc thư mục nhà, agent, model, effort và quyền riêng; mỗi lần chạy là một chat mới ở đó, và lần chạy lúc cửa sổ đóng cũng mở được từ trang này. Agent trong mọi chat tạo được automation bằng `flowie automations create`, không bao giờ có quyền cao hơn chat đó. Automation của các bot được chuyển sang một lần, vẫn bật hay tắt như cũ, cùng lịch, agent, model và quyền, và vẫn làm trong thư mục của bot tới khi bạn chọn nơi khác; automation của bot đang tạm dừng thì chuyển sang ở trạng thái tắt, và tạm dừng hay xoá bot không còn dừng automation của nó: hãy tắt trong trang Automations.
 - Flowie Desktop 0.41.0: "split" in the command palette splits the tile in front, to the right or down. (DTD-2112) (#610)
   VI: Flowie Desktop 0.41.0: gõ "split" trong bảng lệnh để chia ô đang ở trước, sang phải hoặc xuống dưới.
 - Flowie Desktop 0.41.0: type once into several terminals. Press the keyboard button of a terminal, or "Type into every terminal in sight" in the command palette, and what you type goes to every marked terminal in sight; press a mark to leave one out. Terminals with an agent are out until you put them in, and several lines pasted, also with Ctrl V in PowerShell, are asked about first. While one terminal runs something, such as a prompt for a password, and another waits for a command, they do not get the same words, and the mark of the one left out says so; what you type into several gives none of them its name, also when a command starts only after typing together is off. It goes off when you go to another desk or page, zoom a tile or make the window too narrow for two; a terminal put on the shelf stops getting it. (DTD-2112) (#610)
@@ -92,6 +94,8 @@ pull request and commit references, which are for us.
 
 - Web: no form asks for `YYYY-MM-DD` any more. The audit log, the report filters, the start of a recurring schedule and the holidays of an SLA calendar take and show dates like the rest of Flowie. A reminder has a date and a 24-hour time, both in your account's time zone instead of the browser's. Call times in MCP logs follow your account, and months on the timelines follow your language. (DTD-2127) (#613)
   VI: Web: không còn ô nào bắt gõ `YYYY-MM-DD`. Nhật ký audit, bộ lọc báo cáo, ngày bắt đầu lịch lặp và ngày nghỉ của lịch SLA nhận và hiện ngày như mọi nơi khác trong Flowie. Nhắc việc có ô ngày và ô giờ 24 tiếng, đều theo múi giờ tài khoản thay vì của trình duyệt. Giờ của các lời gọi trong MCP logs theo tài khoản, và tháng trên timeline theo ngôn ngữ của bạn.
+- Flowie Desktop: a worker takes the agent, model and effort of the chat that starts it, in every chat, unless the chat names others. Another agent gets a model of the same tier and the nearest effort. The worker card and the answer of `flowie worker start` say which model and effort it runs with and where they came from: chosen, this session, the same tier, or the default. Started from a terminal, it runs as before. (DTD-2056) (#612)
+  VI: Flowie Desktop: worker dùng agent, model và effort của chat mở nó, ở mọi chat, trừ khi chat chọn cái khác. Agent khác thì nhận model cùng hạng và mức effort gần nhất. Thẻ worker và kết quả của `flowie worker start` cho biết nó chạy bằng model và effort nào, lấy từ đâu: được chọn, phiên này, cùng hạng, hoặc mặc định. Mở từ terminal thì như trước.
 - Flowie Desktop 0.41.0: a chat or terminal started by a worker or from the phone waits on the shelf with its state, instead of taking the front tile and the cursor from what you type. (DTD-2112) (#610)
   VI: Flowie Desktop 0.41.0: chat hoặc terminal do worker hay điện thoại mở nay chờ trong khay kèm trạng thái, không còn chiếm ô ở trước và con trỏ khi bạn đang gõ.
 - Flowie Desktop 0.41.0: the address of a browser tile is shown without "http://" or "https://" until you edit it. In a very narrow tile the buttons of a changed block no longer cover its header, and the names in Processes have room. (DTD-2112) (#610)
@@ -222,6 +226,11 @@ pull request and commit references, which are for us.
 
 - Flowie AI on the phone no longer has the Feed, the Bots, Agents, Usage and Automations tabs, the page of each computer with its search and Workspace options, or the tab panel on the right. The drawer replaces them: usage is the line at its foot, and automations are on each bot's page. (DTD-2108) (#605)
   VI: Flowie AI trên điện thoại bỏ Bảng tin, các tab Bot, Agent, Mức dùng và Tự động, trang riêng của từng máy cùng ô tìm và Tuỳ chọn worktree, và bảng tab bên phải. Ngăn kéo thay cho chúng: mức dùng là dòng ở chân ngăn kéo, lịch tự động nằm trong trang của từng bot.
+
+### Security
+
+- Flowie Desktop: an agent started with `flowie worktree create` never has more permissions than the chat or terminal that started it. (DTD-2122) (#612)
+  VI: Flowie Desktop: agent được mở bằng `flowie worktree create` không bao giờ có quyền cao hơn chat hay terminal đã mở nó.
 
 ## [0.32.0] — 2026-12-25 01:45 +07
 

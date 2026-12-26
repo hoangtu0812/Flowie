@@ -409,6 +409,12 @@ export type ChatEffort = string;
 export type ChatModel = { value: string; label: string; description?: string; efforts?: string[] };
 // "Default" with the model it stands for, when known. VI: "Default" kèm model mà nó chỉ, khi đã biết.
 export const defaultLabel = (model?: string) => (model ? `Default · ${model}` : 'Default');
+// Where a worker's model and effort came from: the command, the chat that started it (its own, or a model of the same
+// tier for another agent), or the agent's defaults.
+// VI: Model và effort của worker lấy từ đâu: từ lệnh, từ chat mở nó (đúng model đó, hoặc model cùng bậc khi khác agent),
+// VI: hay mặc định của agent.
+type RunSource = 'chosen' | 'session' | 'tier' | 'default';
+export type RunsFrom = { model: RunSource; effort: RunSource };
 export type ChatStatus = 'idle' | 'starting' | 'working' | 'waiting' | 'failed';
 
 export type Mention = { id: string; name: string };
@@ -481,9 +487,11 @@ export type ChatRecord =
         at: number;
         worktreeId?: string;
         chatId?: string;
-        // What a started worker was told to run with, when it was. VI: Model và effort được chọn cho worker, nếu có chọn.
+        // What a started worker runs with; an older card has them only when they were chosen.
+        // VI: Worker chạy bằng gì; thẻ cũ chỉ có khi chúng được chọn.
         model?: string;
         effort?: ChatEffort;
+        from?: RunsFrom;
         // The workers it starts after, by name. VI: Tên các worker mà nó bắt đầu sau.
         waitsFor?: string[];
         // Mail between bots, and of what kind; `worker` then names the other bot. VI: Thư giữa các bot, và loại gì; khi đó `worker` là tên bot kia.
@@ -516,6 +524,8 @@ export type ChatRecord =
 export type ChatState = {
    chatId: string;
    worktreeId: string;
+   // Where the agent works when that is not the worktree's folder (automations.ts). VI: Nơi agent làm việc khi khác thư mục của worktree (automations.ts).
+   folder?: string;
    agent: AgentId;
    status: ChatStatus;
    model: string;

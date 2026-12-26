@@ -47,7 +47,8 @@ import type {
    Undoable,
 } from '../ai/types';
 
-import type { AutomationRun, AutomationView, Bot, BotChat, BotView, Room, RoomAnswers, RoomPost, RoomView } from '../ai/bot-types';
+import type { AutomationRun, AutomationView } from '../ai/schedule';
+import type { Bot, BotChat, BotView, Room, RoomAnswers, RoomPost, RoomView } from '../ai/bot-types';
 import type { Mark, PickedPage } from '../ai/page-notes';
 import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
 import type { BotTemplate } from '../ai/bot-templates';
@@ -222,8 +223,7 @@ export const api = {
    },
    automations: {
       list: () => call<AutomationView[]>('bots:call', 'automations.list'),
-      create: (botId: string, options: Record<string, unknown>) =>
-         call<AutomationView>('bots:call', 'automations.create', botId, options),
+      create: (options: Record<string, unknown>) => call<AutomationView>('bots:call', 'automations.create', options),
       update: (id: string, change: Record<string, unknown>) =>
          call<AutomationView>('bots:call', 'automations.update', id, change),
       remove: (id: string) => call<void>('bots:call', 'automations.remove', id),
