@@ -1,6 +1,6 @@
 // What bots are, shared by the daemon (bots.ts) and the pane, with nothing that needs Node.
 // VI: Bot là gì, dùng chung cho daemon (bots.ts) và pane, không có gì cần Node.
-import type { Schedule } from './schedule';
+import type { AutomationView } from './schedule';
 import type { ChatAttachment, ChatPermissionMode, ChatState } from './types';
 
 // The agents a bot can run, as in chat.ts. VI: Các agent bot có thể chạy, như trong chat.ts.
@@ -45,9 +45,9 @@ export type Bot = {
    createdAt: number;
    homeTurns: number;
    itemsStaleDays: number;
-   // Off pauses everything the bot does by itself (Look around, memory upkeep, automations, the check on waiting
+   // Off pauses everything the bot does by itself (Look around, memory upkeep, the check on waiting
    // items); the owner can still chat with it and start any of them by hand. None is on, for bots saved before.
-   // VI: Tắt thì dừng mọi việc bot tự làm (Look around, dọn trí nhớ, automation, kiểm item đang chờ); chủ vẫn chat và
+   // VI: Tắt thì dừng mọi việc bot tự làm (Look around, dọn trí nhớ, kiểm item đang chờ); chủ vẫn chat và
    // VI: tự bấm chạy từng việc được. Không có là bật, cho bot lưu từ trước.
    active?: boolean;
    look: {
@@ -141,37 +141,6 @@ export type BotOffer = {
 // Its SOUL.md, also what the New bot dialog shows to edit. VI: SOUL.md của nó, cũng là phần hộp New bot hiện để sửa.
 export const identityOf = ({ purpose, does, doesNot, handsOver }: BotOffer) =>
    [purpose, `## What I do\n\n${does}`, `## What I do not do\n\n${doesNot}`, ...(handsOver ? [`## Who I hand over to\n\n${handsOver}`] : [])].join('\n\n');
-export type AutomationRun = {
-   id: string;
-   at: number;
-   trigger: 'scheduled' | 'manual' | 'event';
-   chatId?: string;
-   status: 'started' | 'failed' | 'missed';
-   error?: string;
-};
-export type Automation = {
-   id: string;
-   botId: string;
-   name: string;
-   prompt: string;
-   schedule: Schedule;
-   runsIn: 'new' | 'home';
-   enabled: boolean;
-   nextRunAt?: number;
-   lastRunAt?: number;
-   createdAt: number;
-   // Made in a turn another bot's request opened: its runs go on with that chain, so waiting a minute is no way around
-   // the limit. VI: Được tạo trong lượt do yêu cầu của bot khác mở: các lần chạy tiếp tục chuỗi đó, để chờ một phút không
-   // VI: phải là cách né giới hạn.
-   chain?: Chain;
-   runs: AutomationRun[];
-   // For one that waits for an event: what it already ran for or found when it began, and why the last look failed.
-   // VI: Cho automation chờ sự kiện: những gì nó đã chạy hoặc đã có lúc bắt đầu, và vì sao lần xem gần nhất lỗi.
-   seen?: string[];
-   problem?: { vi: string; en: string };
-};
-
-
 // A bot as the app lists it: its record and what is derived for the sidebar and its Home column.
 // VI: Bot như app liệt kê: bản ghi cùng những gì suy ra cho sidebar và cột Home.
 export type BotPicture = { mascot: number; color: string; image?: boolean };
@@ -203,7 +172,7 @@ export type BotView = Bot & {
    items: (BotItem & { stale: boolean })[];
    suggestions: Suggestion[];
    offers: BotOffer[];
-   automations: (Automation & { describe: { vi: string; en: string } })[];
+   automations: AutomationView[];
    lookNextAt?: number;
    memoryChanges: {
       id: string;
@@ -271,8 +240,6 @@ export type RoomView = Omit<Room, 'talks'> & {
    // VI: `busy` là từng thành viên đang trong lượt, kèm bài nó đang làm và nó có đang chờ owner không.
    talks: (Pick<RoomTalk, 'id' | 'title' | 'createdAt' | 'ended' | 'chats' | 'open'> & { busy: (RoomTalk['open'][number] & { waiting: boolean })[]; at: number; last?: { name?: string; text: string } })[];
 };
-export type AutomationView = Automation & { botName: string; describe: { vi: string; en: string } };
-
 // The repo a bot's saved project names, for the daemon (worktree.create) and the pane alike. A path matches first:
 // either slash and a trailing slash are ignored, letter case only on Windows (`windows`), where the file system
 // ignores it; elsewhere /src/App and /src/app are two folders. Otherwise the value is an older bot's project name

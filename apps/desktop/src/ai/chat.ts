@@ -57,7 +57,7 @@ export type ChatAgent = AgentId;
 const CHAT_AGENTS: BuiltInAgent[] = ['claude', 'codex', 'antigravity', 'opencode'];
 export const isChatAgent = (agent: unknown): agent is ChatAgent => CHAT_AGENTS.includes(agent as BuiltInAgent) || isCustom(agent);
 
-const defaultEffort = (agent: ChatAgent) => (agent === 'antigravity' ? 'high' : 'medium');
+export const defaultEffort = (agent: ChatAgent) => (agent === 'antigravity' ? 'high' : 'medium');
 
 // The models each agent last listed, shared by every chat so the switch menu can offer them.
 // VI: Model mỗi agent liệt kê gần nhất, dùng chung cho mọi chat để menu chuyển agent đưa ra được.
@@ -190,7 +190,7 @@ const MOST_SENT = 200;
 
 type Saved = Pick<
    ChatState,
-   'chatId' | 'worktreeId' | 'agent' | 'model' | 'runs' | 'permissionMode' | 'effort'
+   'chatId' | 'worktreeId' | 'folder' | 'agent' | 'model' | 'runs' | 'permissionMode' | 'effort'
 > & {
    sessionId?: string;
    started: boolean;
@@ -276,7 +276,8 @@ export class Chats {
    // Opens a chat from its journal, or starts an empty one with the agent its tab asked for. Nothing
    // runs until the first message.
    // VI: Mở chat từ journal, hoặc tạo chat trống với agent mà tab yêu cầu. Chưa chạy gì cho tới tin nhắn đầu.
-   open(chatId: string, worktreeId: string, agent: ChatAgent = 'claude'): ChatSnapshot {
+   // `folder` is where a new chat works when that is not its worktree's folder. VI: `folder` là nơi chat mới làm việc khi khác thư mục của worktree.
+   open(chatId: string, worktreeId: string, agent: ChatAgent = 'claude', folder?: string): ChatSnapshot {
       let chat = this.all.get(chatId);
       if (!chat) {
          const file = this.file(chatId);
@@ -293,6 +294,7 @@ export class Chats {
             state: {
                chatId,
                worktreeId: saved.worktreeId ?? worktreeId,
+               folder: saved.folder ?? (Array.isArray(saved.records) ? undefined : folder),
                agent: runs,
                status: 'idle',
                model: typeof saved.model === 'string' ? saved.model : (start.model ?? 'default'),
@@ -417,7 +419,7 @@ export class Chats {
          state: chat.state,
          records: chat.records,
          session: chat.session,
-         cwd: () => this.cwdOf(chat.state.worktreeId),
+         cwd: async () => chat.state.folder ?? this.cwdOf(chat.state.worktreeId),
          env: () => this.envOf(chat.state),
          rules: () => this.rulesOf(chat.state),
          // The agent's own record shows it took the message its turn opened with; a notice (an error the provider
@@ -948,6 +950,9 @@ export class Chats {
    forkCommand(chatId: string): { agent: ChatAgent; command: string } {
       const chat = this.chat(chatId);
       const { id, started } = chat.session;
+      // The terminal would open in the desk's folder, where the agent does not find this session.
+      // VI: Terminal sẽ mở ở thư mục của bàn, nơi agent không tìm thấy phiên này.
+      if (chat.state.folder) throw new Problem('Chat này chạy trong một thư mục riêng nên chỉ tiếp tục được ở đây.', 'This chat works in a folder of its own, so it goes on only here.');
       // OpenCode names its sessions `ses_…`. VI: OpenCode đặt tên phiên dạng `ses_…`.
       if (!id || !started || !(ID.test(id) || /^ses_[A-Za-z0-9]+$/.test(id))) {
          throw new Problem(
@@ -1210,12 +1215,13 @@ export class Chats {
    // Written whole through a temporary file, so a crash never leaves half a journal.
    // VI: Ghi trọn qua file tạm nên app sập không để lại journal dở dang.
    private flush(chat: Chat) {
-      const { chatId, worktreeId, agent, model, runs, permissionMode, effort } = chat.state;
+      const { chatId, worktreeId, folder, agent, model, runs, permissionMode, effort } = chat.state;
       clearTimeout(this.saveTimers.get(chatId));
       this.saveTimers.delete(chatId);
       const saved: Saved = {
          chatId,
          worktreeId,
+         folder,
          agent,
          model,
          runs,

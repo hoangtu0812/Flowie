@@ -5,14 +5,17 @@
 // VI: và hằng tuần vào một giờ địa phương, một dòng cron năm trường, hoặc chỉ một lần. Giờ là giờ địa phương của
 // VI: máy, đúng như người dùng đọc.
 
+import type { Chain } from './bot-types';
+import type { AgentId, ChatPermissionMode } from './types';
+
 export type Schedule =
    | { kind: 'hourly'; minute?: number }
    | { kind: 'daily' | 'weekdays'; time: string }
    | { kind: 'weekly'; time: string; day: number }
    | { kind: 'cron'; cron: string }
    | { kind: 'once'; at: number }
-   // Not a time: something that happened on a project's pull requests; `project` is its folder (bots.ts, `watch`).
-   // VI: Không phải giờ: điều xảy ra trên pull request của một dự án; `project` là thư mục của nó (bots.ts, `watch`).
+   // Not a time: something that happened on a project's pull requests; `project` is its folder (automations.ts, `watch`).
+   // VI: Không phải giờ: điều xảy ra trên pull request của một dự án; `project` là thư mục của nó (automations.ts, `watch`).
    | { kind: 'event'; event: PullEventKind; project: string };
 export type PullEventKind = 'pr' | 'check' | 'comment';
 const EVENTS: Record<PullEventKind, { vi: string; en: string }> = {
@@ -20,6 +23,63 @@ const EVENTS: Record<PullEventKind, { vi: string; en: string }> = {
    check: { vi: 'Khi check của PR bị lỗi', en: 'When a PR check fails' },
    comment: { vi: 'Khi có nhận xét mới trên PR của tôi', en: 'On a new comment on my PR' },
 };
+
+// An automation as automations.ts keeps it, and one of its runs. VI: Automation như automations.ts giữ, và một lần chạy của nó.
+export type AutomationRun = {
+   id: string;
+   at: number;
+   trigger: 'scheduled' | 'manual' | 'event';
+   // Its chat, the desk that stands on, and the agent; a run from when automations belonged to bots has only the chat.
+   // VI: Chat của nó, bàn chứa chat đó, và agent; lượt chạy từ hồi automation còn thuộc về bot chỉ có chat.
+   chatId?: string;
+   worktreeId?: string;
+   agent?: AgentId;
+   // `started` is one still going, which its chat then says more of: working or waiting (automations.ts, `view`).
+   // VI: `started` là lần chạy chưa xong, khi đó chat của nó cho biết rõ hơn: đang làm hay đang chờ (`view` trong automations.ts).
+   status: 'started' | 'working' | 'waiting' | 'finished' | 'stopped' | 'failed' | 'missed';
+   // It ended with nothing to tell (bot-types.ts `QUIET`). VI: Nó kết thúc mà không có gì để báo (`QUIET` trong bot-types.ts).
+   quiet?: true;
+   error?: string;
+   errorVi?: string;
+};
+export type Automation = {
+   id: string;
+   name: string;
+   prompt: string;
+   schedule: Schedule;
+   enabled: boolean;
+   // Where it runs: the project's folder, or the home folder with none. `folder` is the home of the bot it belonged to,
+   // where it goes on running; the project is then the one that bot worked on.
+   // VI: Nơi nó chạy: thư mục của dự án, không có thì là thư mục nhà. `folder` là thư mục nhà của bot từng có nó, nơi nó
+   // VI: tiếp tục chạy; khi đó dự án là dự án mà bot ấy làm.
+   project?: string;
+   folder?: string;
+   agent: AgentId;
+   // Without them, those of Settings › Agents. VI: Không có thì theo Settings › Agents.
+   model?: string;
+   effort?: string;
+   permissionMode: ChatPermissionMode;
+   // The bot it belonged to, for phones that still list automations by bot. VI: Bot từng có nó, cho điện thoại còn liệt kê automation theo bot.
+   botId?: string;
+   botName?: string;
+   nextRunAt?: number;
+   lastRunAt?: number;
+   createdAt: number;
+   // Made in a turn another bot's request opened: its runs go on with that chain, so waiting a minute is no way around
+   // the limit. VI: Được tạo trong lượt do yêu cầu của bot khác mở: các lần chạy tiếp tục chuỗi đó, để chờ một phút không
+   // VI: phải là cách né giới hạn.
+   chain?: Chain;
+   runs: AutomationRun[];
+   // For one that waits for an event: what it already ran for or found when it began, and why the last look failed.
+   // VI: Cho automation chờ sự kiện: những gì nó đã chạy hoặc đã có lúc bắt đầu, và vì sao lần xem gần nhất lỗi.
+   seen?: string[];
+   problem?: { vi: string; en: string };
+};
+export type AutomationView = Omit<Automation, 'seen'> & { describe: { vi: string; en: string } };
+
+// The project or folder an automation runs in, by its last part; '' is the home folder.
+// VI: Dự án hay thư mục automation chạy, theo phần cuối của đường dẫn; '' là thư mục nhà.
+export const placeName = ({ folder, project }: Pick<Automation, 'folder' | 'project'>) => (folder ?? project ?? '').split(/[\\/]/).filter(Boolean).at(-1) ?? '';
 
 const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 const MINUTE = 60_000;
