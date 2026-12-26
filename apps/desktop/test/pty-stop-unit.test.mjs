@@ -48,7 +48,7 @@ class Terminal extends EventEmitter {
       this.asked = [];
    }
    postMessage(message) {
-      this.asked.push(message?.end ? 'end' : 'message');
+      this.asked.push(message?.end ? 'end' : typeof message === 'number' ? message : 'message');
       if (message?.end && this.exits.end) setTimeout(() => this.emit('exit', 0), 10);
    }
    kill() {
@@ -77,6 +77,20 @@ test('an empty worktree id stops no terminal; a worktree id stops only its own, 
    assert.deepEqual(a.asked, ['end']);
    assert.deepEqual(b.asked, []);
    assert.deepEqual(ptys.running().map(({ id }) => id), ['pb']);
+});
+
+test('a screen that comes back lets a terminal go on that waited for the screen before, and reading twice adds nothing', async () => {
+   const flood = new Terminal({});
+   const ptys = terminals([['pf', 'r::/f', flood]]);
+   const pty = ptys.all.get('pf');
+   Object.assign(pty, { replay: ['words'], sent: 250_000, acked: 20_000 });
+   const { replay, sent, reattached } = await ptys.spawn({ ptyId: 'pf', worktreeId: 'r::/f' });
+   assert.deepEqual([replay, sent, reattached], ['words', 250_000, true]);
+   assert.deepEqual(flood.asked, [230_000]);
+   // The screen before had some of it on the way still. VI: Màn hình trước vẫn còn một phần đang trên đường.
+   ptys.read('pf', 5_000);
+   await ptys.spawn({ ptyId: 'pf', worktreeId: 'r::/f' });
+   assert.deepEqual([flood.asked, pty.sent - pty.acked], [[230_000], 0]);
 });
 
 test('the wait for a shell to exit leaves no timer behind', async () => {
