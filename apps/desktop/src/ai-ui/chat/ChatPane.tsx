@@ -72,6 +72,7 @@ import { Plan } from './Plan';
 import { TurnUse } from './Use';
 import { typedOf } from '../../ai/command-block';
 import { activeWallpaperOpacity } from '../../ai/theme-format';
+import { written, type Written } from '../../ai/written';
 import { Markdown, OpenFile, RunCommand } from './Markdown';
 import { describeTool, DOING, ToolRow } from './tools';
 
@@ -455,15 +456,23 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
    );
 }
 
-// The models an agent offers, asked once: a worker whose chat is closed has only the id of its model, such as "sonnet".
-// VI: Các model một agent có, chỉ hỏi một lần: worker có chat đã đóng chỉ còn id của model, như "sonnet".
+// See written.ts. VI: Xem written.ts.
+const AsWritten = ({ parts }: { parts: Written[] }) =>
+   parts.map((part, index) =>
+      typeof part === 'string' ? part
+      : part.as === 'bold' ? <b key={index} className="font-semibold"><AsWritten parts={part.parts} /></b>
+      : <code key={index} className={cn('bg-foreground/8 font-mono text-[12px]', part.as === 'block' ? 'my-1 block rounded-lg px-3 py-2' : 'rounded px-1 py-px')}>{part.text}</code>
+   );
+
+// The models an agent offers, asked until there is an answer: a worker whose chat is closed has only the id of its model, such as "sonnet".
+// VI: Các model một agent có, hỏi tới khi có câu trả lời: worker có chat đã đóng chỉ còn id của model, như "sonnet".
 const useModels = create<Partial<Record<AgentId, ChatModel[]>>>(() => ({}));
 export function useOffered(agent: AgentId, needed = true) {
    const models = useModels((all) => all[agent]);
    useEffect(() => {
       if (!needed || useModels.getState()[agent]) return;
       useModels.setState({ [agent]: [] });
-      void api.bots.models(agent).then(([one]) => useModels.setState({ [agent]: one?.models ?? [] }), () => {});
+      void api.bots.models(agent).then(([one]) => useModels.setState({ [agent]: one?.models.length ? one.models : undefined }), () => useModels.setState({ [agent]: undefined }));
    }, [agent, needed]);
    return models ?? [];
 }
@@ -892,7 +901,7 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
          </div>
          {record.event === 'started' && record.chatId && <WorkerNow chatId={record.chatId} />}
          {open && (
-            <div className="text-[13px] select-text"><Markdown text={record.text} /></div>
+            <div className="text-[13px] break-words whitespace-pre-wrap select-text"><AsWritten parts={written(record.text)} /></div>
          )}
       </div>
    );

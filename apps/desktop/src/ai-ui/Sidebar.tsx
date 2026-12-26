@@ -37,12 +37,18 @@ import {
 
 // A project just added is where the person wants to be: its desk, empty, offers what to open first.
 // VI: Dự án vừa thêm là nơi người dùng muốn tới: bàn của nó, còn trống, gợi ý mở gì trước.
-export const addProject = () => api.repos.pick().then(async (repo) => {
+// Reading a project can take a while: whoever went on to something else meanwhile, such as a half-filled form, stays there.
+// VI: Đọc một dự án có thể lâu: ai đã sang việc khác trong lúc đó, như một form điền dở, thì ở nguyên đó.
+const here = () => {
+   const { view, activeWorktreeId } = useApp.getState();
+   return document.querySelector('[aria-modal]') ? undefined : `${view} ${activeWorktreeId}`;
+};
+export const addProject = (from = here()) => api.repos.pick().then(async (repo) => {
    if (!repo) return;
    await refresh();
    const own = allWorktrees().filter(({ repoId }) => repoId === repo.id);
    const main = own.find(({ isMainWorktree }) => isMainWorktree) ?? own[0];
-   if (main) selectWorktree(main.id);
+   if (main && from && from === here()) selectWorktree(main.id);
 }).catch(showProblem);
 
 // A section or project title that folds what is under it, as Orca's "Projects >": the

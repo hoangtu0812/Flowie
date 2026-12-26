@@ -747,3 +747,30 @@
       transition: none !important;
    }
 }
+
+/* While a dialog is open over a page, the request below that page stands above the dim layer, and the dialog keeps to the room left
+   of it, or under it where the window is narrow: both can be read, and neither covers the other's buttons.
+   VI: Khi có hộp thoại mở đè lên trang, yêu cầu ở dưới trang nằm trên lớp mờ, còn hộp thoại ở phần trống bên trái nó, hoặc bên dưới nó khi
+   VI: cửa sổ hẹp: đọc được cả hai, và không cái nào che nút của cái kia. */
+body:has(> [data-dim]) [data-reply-card='under'] {
+   position: fixed;
+   z-index: 60;
+   top: 52px;
+   right: 14px;
+   margin: 0;
+   max-height: calc(100vh - 66px);
+}
+body:has([data-reply-card='under']) > [data-dim] {
+   padding: 0 408px 0 14px;
+}
+@media (max-width: 1000px) {
+   body:has(> [data-dim]) [data-reply-card='under'] {
+      max-height: 40vh;
+   }
+   body:has([data-reply-card='under']) > [data-dim] {
+      padding: calc(40vh + 66px) 14px 14px;
+   }
+   body:has([data-reply-card='under']) > [data-dim] [aria-modal] {
+      max-height: calc(60vh - 80px);
+   }
+}
