@@ -21,9 +21,9 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie Desktop: Settings › Flowie connects the app to a Flowie server with its address and the token of an MCP connection. It is optional: without it the app asks no server anything. The token is encrypted on the computer and is sent to that address only; links to Flowie open on the connected server. (DTD-2132)
+- Flowie Desktop: Settings › Flowie connects the app to a Flowie server with its address and the token of an MCP connection. It is optional: without it the app asks no server anything. The token is encrypted on the computer and is sent to that address only; links to Flowie open on the connected server. (DTD-2132) (#628)
   VI: Flowie Desktop: Settings › Flowie kết nối app với một server Flowie bằng địa chỉ và token của một kết nối MCP. Không bắt buộc: chưa kết nối thì app không gọi server nào. Token được mã hoá trên máy và chỉ gửi tới địa chỉ đó; link Flowie mở đúng server đã kết nối.
-- Flowie Desktop: a project on the computer can be linked to its Flowie project, from its menu, from Settings › Flowie, or when it is added. The app points out the Flowie project with the same repository; you confirm. (DTD-2132)
+- Flowie Desktop: a project on the computer can be linked to its Flowie project, from its menu, from Settings › Flowie, or when it is added. The app points out the Flowie project with the same repository; you confirm. (DTD-2132) (#628)
   VI: Flowie Desktop: liên kết dự án trên máy với dự án Flowie từ menu của dự án, từ Settings › Flowie, hoặc lúc thêm dự án. App chỉ ra dự án Flowie có cùng repository, bạn là người xác nhận.
 - Flowie Desktop 0.43.0: say something to an agent while it works, change a message that is still waiting, and see at the end of each turn what it changed. (DTD-1665) (#624)
   VI: Flowie Desktop 0.43.0: nói thêm với agent khi nó đang làm, sửa tin còn đang chờ, và xem cuối mỗi lượt nó đã đổi những gì.
