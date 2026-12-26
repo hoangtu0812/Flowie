@@ -1,9 +1,9 @@
 // What a shell prints before the window knows which terminal it belongs to still reaches the screen, in the real app (DTD-2123).
-// The order is forced, not timed: the daemon's answer to `pty.spawn` and the output that follows it arrive in one piece, as they
-// do when the app is busy while a shell starts.
-// VI: Những gì shell in ra trước khi cửa sổ biết nó thuộc terminal nào vẫn lên màn hình, trong app thật (DTD-2123). Thứ tự được ép,
-// VI: không dựa vào thời gian: câu trả lời của daemon cho `pty.spawn` và output theo sau tới cùng một lúc, như khi app đang bận
-// VI: trong lúc shell khởi động.
+// The daemon's answer to `pty.spawn` is made to reach the window after the output that follows it, as it can when the app is busy while
+// a shell starts and both come to it in one piece.
+// VI: Những gì shell in ra trước khi cửa sổ biết nó thuộc terminal nào vẫn lên màn hình, trong app thật (DTD-2123). Câu trả lời của
+// VI: daemon cho `pty.spawn` được đưa tới cửa sổ sau output theo sau nó, như có thể xảy ra khi app đang bận trong lúc shell khởi động
+// VI: và cả hai tới app cùng một lúc.
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -15,40 +15,53 @@ let work, pane;
 const screen = async () => (await pane.locator('[data-tile][data-front]:visible .xterm-rows').innerText()).replaceAll('\n', ' ');
 const ticks = async () => [...(await screen()).matchAll(/tick (\d+)(?= )/g)].map(([, n]) => Number(n));
 
-// Holds what the daemon says from the next `pty.spawn` on, until its answer and the output `words` (a pattern) after it are there, and hands it
-// over at once. `during`: the terminal prints while it is asked for, so the call leaves only after `words` came once more.
-// VI: Giữ lại những gì daemon nói từ `pty.spawn` kế tiếp, tới khi có câu trả lời và output `words` (một mẫu) sau nó, rồi đưa ra cùng lúc.
-// VI: `during`: terminal in ra đúng lúc đang được hỏi, nên lời gọi chỉ đi sau khi `words` tới thêm một lần.
-const inOnePiece = (words, during = false) => work.app.evaluate((_electron, { words, during }) => {
+// Holds the daemon's answer to the next `pty.spawn` until output with `words` (a pattern) came after it, and half a second more for
+// the window to get that output. `during`: the terminal prints while it is asked for, so the call leaves only after `words` came once.
+// VI: Giữ câu trả lời của daemon cho `pty.spawn` kế tiếp tới khi có output khớp `words` (một mẫu) đến sau nó, và thêm nửa giây để cửa sổ
+// VI: nhận output đó. `during`: terminal in ra đúng lúc đang được hỏi, nên lời gọi chỉ đi sau khi `words` đã tới một lần.
+const answerLate = (words, during = false) => work.app.evaluate((_electron, { words, during }) => {
    const { Socket } = process.getBuiltinModule('node:net');
-   const write = Socket.prototype.write;
+   const { write } = Socket.prototype;
    const printed = (line) => line.includes('"ai:pty:data"') && new RegExp(words).test(line);
-   globalThis.inOnePiece = false;
+   globalThis.answered = false;
    Socket.prototype.write = function (...sent) {
       if (!String(sent[0]).includes('"method":"pty.spawn"')) return write.apply(this, sent);
       Socket.prototype.write = write;
       const { emit } = this;
-      let held = '';
+      let rest = '';
+      let answer;
       let asked = !during;
+      let after = false;
       this.emit = (name, ...values) => {
          if (name !== 'data') return emit.call(this, name, ...values);
-         held += values[0];
-         const lines = held.split('\n').slice(0, -1);
-         if (!asked && lines.some(printed)) {
-            asked = true;
-            write.apply(this, sent);
+         const lines = (rest + values[0]).split('\n');
+         rest = lines.pop();
+         for (const line of lines) {
+            if (!answer && line.includes('"type":"result"') && line.includes('"replay"')) {
+               answer = line;
+               continue;
+            }
+            emit.call(this, 'data', `${line}\n`);
+            if (!printed(line)) continue;
+            if (!asked) {
+               asked = true;
+               write.apply(this, sent);
+            } else if (answer && !after) {
+               after = true;
+               setTimeout(() => {
+                  this.emit = emit;
+                  emit.call(this, 'data', `${answer}\n${rest}`);
+                  globalThis.answered = true;
+               }, 500);
+            }
          }
-         const answer = lines.findIndex((line) => line.includes('"type":"result"') && line.includes('"replay"'));
-         if (answer < 0 || !lines.slice(answer).some(printed)) return true;
-         this.emit = emit;
-         globalThis.inOnePiece = true;
-         return emit.call(this, 'data', held);
+         return true;
       };
       if (asked) write.apply(this, sent);
       return true;
    };
 }, { words, during });
-const handedOver = () => until('the answer and the output came in one piece', () => work.app.evaluate(() => globalThis.inOnePiece), 60_000);
+const answered = () => until('the answer came after the output', () => work.app.evaluate(() => globalThis.answered), 60_000);
 
 before(async () => {
    work = await openWorkspaceApp({
@@ -69,10 +82,11 @@ after(() => work?.end());
 // VI: Như lúc app mở: ô giữ nguyên cỡ, vì cỡ mới khiến shell vẽ lại dấu nhắc và che mất chỗ bị rơi.
 test('a terminal shows its prompt although the app was busy while its shell started', async () => {
    const { roots } = await callDaemon(work.profile, work.app, 'sessions.processes');
-   await callDaemon(work.profile, work.app, 'pty.kill', roots[0].ptyId);
-   await inOnePiece('checkout ?[>%$#]');
+   // A busy computer can take longer than one try allows. VI: Máy bận có thể cần lâu hơn thời gian của một lần thử.
+   await until('the old shell stopped', () => callDaemon(work.profile, work.app, 'pty.kill', roots[0].ptyId).then(() => true, () => false));
+   await answerLate('checkout.{0,20}[>%$#]');
    await pane.reload();
-   await handedOver();
+   await answered();
    await until('the prompt', async () => (await screen()).includes('checkout'), 10_000);
 });
 
@@ -81,9 +95,9 @@ test('a window that loads again misses nothing of a terminal that goes on printi
    await pane.keyboard.type(process.platform === 'win32' ? 'for($i=0;;$i++){ "tick $i "; Start-Sleep -Milliseconds 300 }' : 'i=0; while true; do echo "tick $i "; i=$((i+1)); sleep 0.3; done');
    await pane.keyboard.press('Enter');
    await until('it runs', async () => (await ticks()).length > 2);
-   await inOnePiece('tick ', true);
+   await answerLate('tick ', true);
    await pane.reload();
-   await handedOver();
+   await answered();
    const from = (await until('the terminal is back', async () => ((await ticks()).length > 2 ? ticks() : undefined))).at(-1);
    const seen = await until('it goes on', async () => ((await ticks()).at(-1) > from + 3 ? ticks() : undefined));
    await pane.locator('[data-tile][data-front]:visible .xterm-screen').click({ position: { x: 20, y: 40 } });
