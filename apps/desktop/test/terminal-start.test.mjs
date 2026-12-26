@@ -9,20 +9,20 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { openWorkspaceApp } from './workspace-app.mjs';
-import { openMenu, until } from './wait.mjs';
+import { callDaemon, until } from './wait.mjs';
 
 let work, pane;
 const screen = async () => (await pane.locator('[data-tile][data-front]:visible .xterm-rows').innerText()).replaceAll('\n', ' ');
 const ticks = async () => [...(await screen()).matchAll(/tick (\d+)(?= )/g)].map(([, n]) => Number(n));
 
-// Holds what the daemon says from the next `pty.spawn` on, until its answer and the output `words` after it are there, and hands it
+// Holds what the daemon says from the next `pty.spawn` on, until its answer and the output `words` (a pattern) after it are there, and hands it
 // over at once. `during`: the terminal prints while it is asked for, so the call leaves only after `words` came once more.
-// VI: Giữ lại những gì daemon nói từ `pty.spawn` kế tiếp, tới khi có câu trả lời và output `words` sau nó, rồi đưa ra cùng lúc.
+// VI: Giữ lại những gì daemon nói từ `pty.spawn` kế tiếp, tới khi có câu trả lời và output `words` (một mẫu) sau nó, rồi đưa ra cùng lúc.
 // VI: `during`: terminal in ra đúng lúc đang được hỏi, nên lời gọi chỉ đi sau khi `words` tới thêm một lần.
 const inOnePiece = (words, during = false) => work.app.evaluate((_electron, { words, during }) => {
    const { Socket } = process.getBuiltinModule('node:net');
    const write = Socket.prototype.write;
-   const printed = (line) => line.includes('"ai:pty:data"') && line.includes(words);
+   const printed = (line) => line.includes('"ai:pty:data"') && new RegExp(words).test(line);
    globalThis.inOnePiece = false;
    Socket.prototype.write = function (...sent) {
       if (!String(sent[0]).includes('"method":"pty.spawn"')) return write.apply(this, sent);
@@ -65,10 +65,13 @@ before(async () => {
 });
 after(() => work?.end());
 
-test('a new terminal shows its prompt although the app was busy while the shell started', async () => {
-   await inOnePiece('checkout');
-   await openMenu(pane, 'New terminal');
-   await pane.keyboard.press('Enter');
+// As when the app opens: the tile keeps its size, for a new size makes the shell draw its prompt again and hides the loss.
+// VI: Như lúc app mở: ô giữ nguyên cỡ, vì cỡ mới khiến shell vẽ lại dấu nhắc và che mất chỗ bị rơi.
+test('a terminal shows its prompt although the app was busy while its shell started', async () => {
+   const { roots } = await callDaemon(work.profile, work.app, 'sessions.processes');
+   await callDaemon(work.profile, work.app, 'pty.kill', roots[0].ptyId);
+   await inOnePiece('checkout ?[>%$#]');
+   await pane.reload();
    await handedOver();
    await until('the prompt', async () => (await screen()).includes('checkout'), 10_000);
 });
