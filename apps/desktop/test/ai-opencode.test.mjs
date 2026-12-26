@@ -221,6 +221,23 @@ test('a file write shows its diff; Allow for this session writes it, Deny with w
    );
 });
 
+// The box is the same one before, during and after a request, so nothing typed at that moment is lost. The person's own key is
+// what brings the request; the answer comes from elsewhere, as from the phone.
+// VI: Ô nhập vẫn là một trước, trong và sau yêu cầu, nên không mất chữ nào gõ đúng lúc đó. Phím của người dùng làm yêu cầu hiện
+// VI: ra; câu trả lời đến từ nơi khác, như từ điện thoại.
+test('a request that comes and goes while the person types takes no letters', async () => {
+   await send('edit once more');
+   const card = pane.getByText(/wants to edit notes.md/);
+   await card.waitFor();
+   await pane.keyboard.type('and then ');
+   const id = await chat().locator('[data-approval]').getAttribute('data-approval');
+   await callDaemon(profile, app, 'chat.answer', await chat().getAttribute('data-chat'), id, { decision: 'deny' });
+   await card.waitFor({ state: 'detached' });
+   await pane.keyboard.type('run nothing');
+   assert.equal(await input().inputValue(), 'and then run nothing');
+   await input().fill('');
+});
+
 test('model, effort and the permission modes reach OpenCode; no Auto; a mode change restarts it on the same session', async () => {
    await pane
       .getByRole('button', { name: /Default/ })

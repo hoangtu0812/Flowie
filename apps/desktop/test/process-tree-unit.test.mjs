@@ -447,7 +447,9 @@ test('the journal names an agent while it runs and forgets it when it exits', as
    const read = () => JSON.parse(readFileSync(journal.file, 'utf8'));
    assert.deepEqual(read().children, []);
    const agent = sleeper();
-   ownChild(agent);
+   // A busy computer gives no answer the first time. VI: Máy đang bận thì lần đầu không có câu trả lời.
+   let asked = 0;
+   ownChild(agent, (pids) => (asked++ ? identities(pids) : Promise.resolve(new Map())));
    await until('agent in the journal', () => read().children.some(({ pid }) => pid === agent.pid), 15_000);
    agent.kill('SIGKILL');
    await until('agent out of the journal', () => read().children.length === 0, 15_000);

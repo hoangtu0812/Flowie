@@ -126,8 +126,13 @@ export async function newWorktree(pane) {
 // VI: Mở cột phải của một worktree và ghim nó, để nó đứng cạnh các ô khi đủ chỗ và không che ô nào.
 export async function openRight(pane) {
    const right = pane.locator('[data-right-sidebar]');
-   if (!(await right.count())) await pane.locator('[data-title-bar]').getByRole('button', { name: /^Files, search, Git/ }).click();
-   await right.waitFor();
+   // After a restart a pinned column comes back by itself, and a press at that moment closes it: then it is pressed again.
+   // VI: Sau khi mở lại app, cột đã ghim tự hiện lại, và cú bấm đúng lúc đó sẽ đóng nó: khi đó bấm lại.
+   await until('the right column', async () => {
+      if (await right.count()) return true;
+      await pane.locator('[data-title-bar]').getByRole('button', { name: /^Files, search, Git/ }).click();
+      return right.waitFor({ timeout: 1000 }).then(() => true, () => false);
+   });
    const pin = right.getByRole('button', { name: 'Pin beside the tiles' });
    if (await pin.count()) await pin.click();
 }

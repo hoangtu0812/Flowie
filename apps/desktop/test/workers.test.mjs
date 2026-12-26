@@ -158,7 +158,7 @@ test('the keys, a narrow tile and the palette', async () => {
    }
    await work.app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(1280, 800));
    // All of them, from the palette, with the chat they belong to over them. VI: Tất cả, từ bảng lệnh, với chat mà chúng thuộc về ở phía trên.
-   await pane.keyboard.press('Control+k');
+   await pane.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
    await pane.getByRole('combobox', { name: 'Command palette' }).fill('give work');
    await pane.keyboard.press('Enter');
    await pane.getByText('Go to a chat or terminal first').waitFor();

@@ -454,33 +454,37 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
          )}
          {!!plan.length && <Plan steps={plan} working={working} asking={!!approval} />}
          {chat &&
-            state &&
-            (approval ? (
+            state && (
                <>
-                  {/* A request taller than its tile scrolls in place of reaching over the tile below. VI: Yêu cầu cao hơn ô thì cuộn, không tràn sang ô bên dưới. */}
-                  <div className="min-h-0 overflow-y-auto pt-px">
-                     <ApprovalCard
-                        key={approval.id}
-                        chatId={chatId}
-                        approval={approval}
-                        root={root}
-                        agentName={inTile ? agentWord(agent) : name}
-                     />
-                  </div>
-                  {/* As in the approved mockup, a tile keeps its box below the request; what is sent waits its turn.
-                      VI: Như mockup đã duyệt, ô vẫn giữ ô nhập dưới yêu cầu; thứ được gửi sẽ chờ tới lượt. */}
-                  {inTile && <Composer chatId={chatId} state={state} tab={tab} folded={folded} />}
+                  {approval ? (
+                     // A request taller than its tile scrolls in place of reaching over the tile below. VI: Yêu cầu cao hơn ô thì cuộn, không tràn sang ô bên dưới.
+                     <div className="min-h-0 overflow-y-auto pt-px">
+                        <ApprovalCard
+                           key={approval.id}
+                           chatId={chatId}
+                           approval={approval}
+                           root={root}
+                           agentName={inTile ? agentWord(agent) : name}
+                        />
+                     </div>
+                  ) : (
+                     <>
+                        <RunningWorkers records={records ?? []} tab={tab} />
+                        <WaitingFor chatId={chatId} />
+                     </>
+                  )}
+                  {/* As in the approved mockup, a tile keeps its box below the request; what is sent waits its turn. It is the same box
+                      before, during and after a request: a new one would drop what is being typed into it at that moment.
+                      VI: Như mockup đã duyệt, ô vẫn giữ ô nhập dưới yêu cầu; thứ được gửi sẽ chờ tới lượt. Trước, trong và sau yêu cầu
+                      VI: vẫn là đúng ô nhập đó: thay ô mới sẽ làm mất chữ đang được gõ vào lúc ấy. */}
+                  {(!approval || inTile) && (
+                     <div ref={dock} className={cn(ownBar && '@container', opening && 'is-opening')}>
+                        {ownBar && <Opening agent={agent} on={opening} visible={visible} />}
+                        <Composer chatId={chatId} state={state} tab={tab} folded={folded} opening={opening} front={front && visible} />
+                     </div>
+                  )}
                </>
-            ) : (
-               <>
-                  <RunningWorkers records={records ?? []} tab={tab} />
-                  <WaitingFor chatId={chatId} />
-                  <div ref={dock} className={cn(ownBar && '@container', opening && 'is-opening')}>
-                     {ownBar && <Opening agent={agent} on={opening} visible={visible} />}
-                     <Composer chatId={chatId} state={state} tab={tab} folded={folded} opening={opening} front={front && visible} />
-                  </div>
-               </>
-            ))}
+            )}
          {opening && <div className="min-h-0 flex-[0.75]" />}
          </OpenFile.Provider>
       </div>

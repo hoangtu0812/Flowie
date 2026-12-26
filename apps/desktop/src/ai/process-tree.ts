@@ -258,6 +258,17 @@ export function identities(pids: number[]): Promise<Map<number, Identity>> {
    });
 }
 
+// Reads again a little later when `wanted` is missing: on a busy computer PowerShell can run out of time, and what is not read
+// then would never be in the journal. VI: Đọc lại sau một lúc khi thiếu `wanted`: trên máy đang bận, PowerShell có thể hết giờ, và
+// VI: thứ không đọc được lúc đó sẽ không bao giờ có trong journal.
+async function identitiesWith(wanted: number, pids: number[], read = identities) {
+   for (let left = 2; ; left--) {
+      const found = await read(pids);
+      if (found.has(wanted) || !left || !exists(wanted)) return found;
+      await delay(2_000);
+   }
+}
+
 const same = (a: Identity, b: Identity | undefined) =>
    !!b && a.pid === b.pid && a.startedAt === b.startedAt && a.name === b.name && a.pgid === b.pgid &&
    a.sid === b.sid && (!WINDOWS || a.ppid === b.ppid);
@@ -454,7 +465,7 @@ export async function sweepOrphans(folder: string, options: Sweep) {
       .filter((one): one is { file: string; journal: Journal } => !!one.journal && sameHome(one.journal.home, home));
    const pids = [self];
    for (const { journal } of journals) pids.push(journal.owner.pid, ...journal.children.map(({ pid }) => pid));
-   const now = await read(pids);
+   const now = await identitiesWith(self, pids, read);
    // This process unreadable means nothing else can be proven either. VI: Không đọc được chính mình thì cũng không chứng minh được gì khác.
    const me = now.get(self);
    if (!me || !fine(me, false) || me.pid !== self) throw new Error('Process identities cannot be read.');
@@ -510,7 +521,7 @@ export function journalChildren(home: string) {
 
 // Record only a verified direct child. Keep the record if tree shutdown failed or the group outlived its leader.
 // VI: Chỉ ghi tiến trình con trực tiếp đã xác minh. Giữ bản ghi nếu dừng cây thất bại hoặc nhóm còn sống sau trưởng nhóm.
-export function ownChild(child: ChildProcess) {
+export function ownChild(child: ChildProcess, read = identities) {
    const pid = child.pid;
    if (!safePid(pid)) return;
    let forget = () => {};
@@ -526,7 +537,7 @@ export function ownChild(child: ChildProcess) {
       // VI: ps trên macOS báo theo giây. Ghi tiến trình con vẫn còn thuộc daemon sau khi giây khởi động đã qua.
       if (process.platform === 'darwin') await delay(1_100);
       if (ended()) return;
-      const found = (await identities([pid])).get(pid);
+      const found = (await identitiesWith(pid, [pid], read)).get(pid);
       if (!found || ended() || !fine(found) || found.ppid !== own.journal.owner.pid) return;
       const save = () => {
          try {

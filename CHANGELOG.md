@@ -129,6 +129,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: what you type in a chat's message box is no longer lost when its agent asks for approval at that moment, or when the request is answered. The box used to be replaced by a new one, which did not have the keys. (DTD-2123) (#615)
+  VI: Flowie Desktop: chữ bạn đang gõ trong ô nhắn của chat không còn bị mất khi agent xin duyệt đúng lúc đó, hoặc khi yêu cầu được trả lời. Trước đây ô nhắn bị thay bằng ô mới, và ô mới không nhận bàn phím.
+- Flowie Desktop: on a busy computer an agent that is slow to be identified is now looked at again, so an agent left over after a crash is still reported. (DTD-2123) (#615)
+  VI: Flowie Desktop: trên máy đang bận, agent chưa nhận dạng được ngay sẽ được đọc lại, nên agent còn sót sau một lần sập vẫn được báo.
 - Flowie Desktop: quitting while Git still works, such as a commit whose hook is slow or a clean-up of merged worktrees, no longer loses that work without a word: the app waits for it, and when it takes more than a moment says what it waits for and lets you quit now or stay. (DTD-2119) (#611)
   VI: Flowie Desktop: thoát khi Git còn đang chạy, như commit có hook chậm hoặc việc dọn các worktree đã merge, không còn làm mất việc đó mà không báo: app chờ cho xong, và nếu lâu thì nói đang chờ gì, cho bạn thoát ngay hoặc ở lại.
 - Flowie Desktop: while you type into several terminals, a terminal that was busy when the line began says "Left out for now" until that line ends. It used to say "Gets what you type" as soon as it was free, while the rest of the line still did not reach it. (DTD-2119) (#611)
