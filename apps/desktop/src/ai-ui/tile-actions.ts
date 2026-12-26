@@ -213,21 +213,21 @@ export function cornerTab(id: string) {
    if (!place) return;
    const { top, left } = useApp.getState().corner ?? {};
    leaveCorner();
-   const from = useApp.getState().tiles[place];
+   const before = useApp.getState().tiles[place]?.root;
    shelveTile(place, id);
-   useApp.setState({ corner: { id, top, left, from } });
+   const after = useApp.getState().tiles[place]?.root;
+   useApp.setState({ corner: { id, top, left, from: before && after && { before, after } } });
 }
-// Back to its desk: where it was, while that desk's other tiles are as they were, otherwise where a tab just opened would go.
-// VI: Trở về bàn của nó: đúng chỗ cũ khi các ô khác của bàn vẫn như lúc đi, không thì vào chỗ mà một tab vừa mở sẽ vào.
+// Back to its desk: where it was, while nobody changed that desk's tiles, otherwise where a tab just opened would go.
+// VI: Trở về bàn của nó: đúng chỗ cũ khi chưa ai đổi các ô của bàn, không thì vào chỗ mà một tab vừa mở sẽ vào.
 export function leaveCorner() {
    const { corner } = useApp.getState();
    const place = corner && deskOf(corner.id);
    if (!place) return;
    useApp.setState({ corner: undefined });
    const { id, from } = corner;
-   const others = (tiles: Tiles) => leaves(tiles.root).filter((one) => one !== id && !isEmpty(one)).sort().join();
    setTiles(place, (tiles) =>
-      from && leaves(from.root).includes(id) && others(from) === others(tiles) ? { root: from.root, active: id } : show(tiles, id, { isDocument: () => false, box: room.box })
+      from?.after === tiles.root ? { root: from.before, active: id } : show(tiles, id, { isDocument: () => false, box: room.box })
    );
 }
 // The key: what is in the corner goes back, otherwise the tile in front goes there. VI: Phím tắt: thứ ở góc trở về, không thì ô đang ở trước vào góc.

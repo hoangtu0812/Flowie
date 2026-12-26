@@ -121,6 +121,7 @@ test('GitHub Actions: what runs now comes first, a job holds its steps, and a st
          ],
       },
       logs: { 41: 'test\tSet up job\t\ufeff2026-12-25T01:00:00.1234567Z ready\ntest\tRun tests\t2026-12-25T01:00:01.1234567Z ##[error]expected 1\n', 43: 'test\tUNKNOWN STEP\t2026-12-25T01:00:00.1234567Z all of it\n' },
+      jobLogs: { 44: '2026-12-25T01:00:00.1234567Z ended before its run\n' },
    }));
    const { pipelineLog, pipelinesOf, pipelineSteps } = require('../dist/ai/hosting.js');
    const found = await pipelinesOf(work, 25);
@@ -137,4 +138,5 @@ test('GitHub Actions: what runs now comes first, a job holds its steps, and a st
    ]);
    assert.deepEqual((await pipelineLog(work, '', 4, 41, 'Run tests')).lines, ['##[error]expected 1']);
    assert.deepEqual((await pipelineLog(work, '', 4, 43, 'Run tests')).lines, ['all of it']);
+   assert.deepEqual((await pipelineLog(work, '', 4, 44, 'Run tests')).lines, ['ended before its run']);
 });

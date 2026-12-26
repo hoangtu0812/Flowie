@@ -72,7 +72,13 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
 } else if (args[0] === 'run' && args[1] === 'view' && args.includes('--json')) {
    console.log(JSON.stringify({ jobs: state.jobs[args[2]] }));
 } else if (args[0] === 'run' && args[1] === 'view' && args.includes('--log')) {
+   if (!state.logs[flag('--job')]) {
+      console.error('run 4 is still in progress; logs will be available when it is complete');
+      process.exit(1);
+   }
    process.stdout.write(state.logs[flag('--job')]);
+} else if (args[0] === 'api' && /actions\/jobs\/\d+\/logs$/.test(args[1])) {
+   process.stdout.write(state.jobLogs[/(\d+)\/logs$/.exec(args[1])[1]]);
 } else if (args[0] === 'run' && args[1] === 'view') {
    process.stdout.write(state.log ?? '');
 } else if (args[0] === 'api') {

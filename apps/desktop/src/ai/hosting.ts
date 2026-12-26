@@ -523,7 +523,11 @@ export async function pipelineLog(root: string, project: string, run: number, lo
    if ((await hostingOf(root)) === 'github') {
       // Each line is "job, tab, step, tab, words". When gh cannot tell the steps apart, the whole job is shown.
       // VI: Mỗi dòng là "job, tab, bước, tab, nội dung". Khi gh không tách được các bước, cả job được hiện.
-      const all = (await call('gh', root, ['run', 'view', '--job', String(log), '--log'])).split('\n');
+      // `run view` refuses the log of an ended job while another job of its run goes on; the job's own log has no step names.
+      // VI: `run view` từ chối log của job đã xong khi job khác trong lượt còn chạy; log riêng của job thì không có tên bước.
+      const all = (
+         await call('gh', root, ['run', 'view', '--job', String(log), '--log']).catch(() => call('gh', root, ['api', `repos/{owner}/{repo}/actions/jobs/${log}/logs`]))
+      ).split('\n');
       const own = all.filter((line) => line.split('\t', 2)[1] === step);
       text = (own.length ? own : all).join('\n');
    } else text = (await azureRest<{ value: string[] }>(root, 'build', 'logs', [...ofRun(project, run), `logId=${log}`])).value.join('\n');

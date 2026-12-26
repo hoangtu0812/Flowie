@@ -111,8 +111,15 @@ function Run({ worktreeId, run, asked, hosting, onBack }: { worktreeId: string; 
    // A run can have many jobs of many steps, so a job shows its steps when it is the only one, still runs or failed, or was pressed.
    // VI: Một lượt có thể có nhiều job với nhiều bước, nên job hiện các bước khi nó là job duy nhất, đang chạy, bị lỗi, hoặc đã được bấm.
    const alone = steps?.filter(({ kind }) => kind === 'job').length === 1;
-   const isOpen = ({ id, state }: PipelineStep) => unfolded[id] ?? (alone || state === 'pending' || state === 'failure');
+   // A job can end well with a step that failed. VI: Job vẫn có thể đạt dù một bước bị lỗi.
+   const withFailure = new Set<string>();
    let job: PipelineStep | undefined;
+   for (const step of steps ?? []) {
+      if (step.kind !== 'step') job = step;
+      else if (job && step.state === 'failure') withFailure.add(job.id);
+   }
+   const isOpen = ({ id, state }: PipelineStep) => unfolded[id] ?? (alone || state === 'pending' || state === 'failure' || withFailure.has(id));
+   job = undefined;
    const rows = steps?.flatMap((step, index) => {
       if (step.kind !== 'step') job = step.kind === 'job' ? step : undefined;
       if (step.kind === 'step' && job && !isOpen(job)) return [];
@@ -146,7 +153,7 @@ function Run({ worktreeId, run, asked, hosting, onBack }: { worktreeId: string; 
                >
                   <CheckGlyph state={step.state} />
                   <span className={cn('min-w-0 flex-1 truncate', step.state === 'skipped' && 'text-muted-foreground')}>{step.name}</span>
-                  <span className="shrink-0 font-normal text-muted-foreground">{step.tookMs ? took(step.tookMs) : step.state === 'skipped' ? say({ vi: 'bỏ qua', en: 'skipped' }) : step.state === 'pending' && step.kind === 'job' ? say({ vi: 'đang chạy', en: 'running' }) : ''}</span>
+                  <span className="shrink-0 font-normal text-muted-foreground">{step.tookMs ? took(step.tookMs) : step.state === 'skipped' ? say({ vi: 'bỏ qua', en: 'skipped' }) : step.state === 'pending' && step.kind === 'job' ? (folds ? say({ vi: 'đang chạy', en: 'running' }) : say({ vi: 'đang chờ', en: 'waiting' })) : ''}</span>
                   <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', !step.log && !folds && 'invisible', (folds ? isOpen(step) : open === step.id) && 'rotate-90')} />
                </button>
                {open === step.id && step.log && <Log worktreeId={worktreeId} run={run} log={step.log} name={step.name} />}

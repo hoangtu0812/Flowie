@@ -29,8 +29,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: nút bút chì trên tin đang chờ đưa chữ và file của tin về lại ô nhắn.
 - Flowie Desktop: a turn that changed files ends with one card, "N files changed" with the lines added and removed; it opens to each file and its changes. Changes made by shell commands are not counted. (DTD-1665) (#624)
   VI: Flowie Desktop: lượt có đổi file kết thúc bằng một thẻ "N file đã đổi" kèm số dòng thêm và bớt; mở ra từng file và phần thay đổi. Thay đổi do lệnh shell tạo ra không được tính.
-- Flowie Desktop: Checks lists the GitHub Actions runs of the repository, the running ones first, as it does for Azure Pipelines. A run opens to its jobs, a job to its steps, and a step to its log. (DTD-2130) (#624)
-  VI: Flowie Desktop: Checks liệt kê các lần chạy GitHub Actions của repository, lần đang chạy đứng trước, giống như với Azure Pipelines. Bấm vào một lần chạy để xem các job, vào job để xem các bước, và vào bước để xem log.
+- Flowie Desktop: Checks lists the GitHub Actions runs of the repository, the running ones first, as it does for Azure Pipelines. A run opens to its jobs, a job to its steps, and a step to its log. The log is there once its job has ended. (DTD-2130) (#624)
+  VI: Flowie Desktop: Checks liệt kê các lần chạy GitHub Actions của repository, lần đang chạy đứng trước, giống như với Azure Pipelines. Bấm vào một lần chạy để xem các job, vào job để xem các bước, và vào bước để xem log. Log có khi job chạy xong.
 
 ### Fixed
 

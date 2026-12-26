@@ -34,7 +34,7 @@ import { settleEdits, useEdits } from './edits';
 import { CUT } from '../ai/turn';
 import { forgetResults, needsYou, noteStatus } from './inbox';
 import { readSession } from './old-session';
-import { across, isEmpty, leaves, readTree, TILE, type Tiles } from './tiles';
+import { across, isEmpty, leaves, readTree, TILE, type LayoutNode, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -84,9 +84,9 @@ type State = WorkspaceSession & {
    overview: boolean;
    // Which tabs of each desk show and where (tile-actions.ts), kept on this computer. VI: Những tab đang hiện của mỗi bàn và vị trí của chúng (tile-actions.ts), lưu trên máy này.
    tiles: Record<string, Tiles>;
-   // The one agent or terminal kept in a corner in place of its tile (Corner.tsx). `front`: it has the keys; `from`: the tiles it left. No restart keeps these two.
-   // VI: Agent hoặc terminal duy nhất được giữ ở góc thay cho ô của nó (Corner.tsx). `front`: nó đang nhận phím; `from`: các ô nó vừa rời. Hai thứ này không được lưu qua lần mở lại.
-   corner?: { id: string; top?: boolean; left?: boolean; front?: boolean; from?: Tiles };
+   // The one agent or terminal kept in a corner in place of its tile (Corner.tsx). `front`: it has the keys; `from`: its desk's tiles before and after it left. No restart keeps these two.
+   // VI: Agent hoặc terminal duy nhất được giữ ở góc thay cho ô của nó (Corner.tsx). `front`: nó đang nhận phím; `from`: các ô của bàn trước và sau khi nó rời đi. Hai thứ này không được lưu qua lần mở lại.
+   corner?: { id: string; top?: boolean; left?: boolean; front?: boolean; from?: { before: LayoutNode; after: LayoutNode } };
    // Typing once into several terminals: the desk it is for and the terminals that get it. Never kept after a restart, and off as soon as
    // that desk is not in sight (tile-actions.ts). VI: Gõ một lần vào nhiều terminal: bàn áp dụng và các terminal nhận chữ. Không bao giờ lưu
    // VI: qua lần mở lại, và tắt ngay khi bàn đó không còn hiện (tile-actions.ts).
