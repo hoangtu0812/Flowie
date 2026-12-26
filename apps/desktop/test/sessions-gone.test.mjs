@@ -106,9 +106,9 @@ test('the window says by itself that the sessions stopped, and nothing cut off r
 });
 
 test('a second end within a minute is told at once too, and the next key starts the sessions again', async () => {
-   await tile(1).locator('[data-chat-input]').fill('a slow answer');
+   await tile(1).locator('[data-chat-input]').fill('one more slow answer');
    await tile(1).locator('[data-chat-input]').press('Enter');
-   await until('it writes', async () => (await chip().getAttribute('data-chat-status')) === 'working' && (await tile(1).getByText(/word3/).count()) === 2);
+   await until('it writes', async () => (await chip().getAttribute('data-chat-status')) === 'working' && /one more slow answer[^]*word3/.test(await tile(1).innerText()));
    const { pid } = await daemonInfo(work.profile);
    process.kill(pid, 'SIGKILL');
    await pane.getByText('They stopped twice within a minute').waitFor();
