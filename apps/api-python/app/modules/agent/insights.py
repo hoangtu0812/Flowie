@@ -7,17 +7,16 @@ from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.errors import ApiError
 from ..teams.insights_api import (
-    hcm_today,
     workload_report,
 )
+from ..work_items.issue_search import account_today
 from .ask import InsightTool
 from .intents import (
     DEADLINE_LISTED_ISSUES,
@@ -57,7 +56,7 @@ from .queries import (
 async def _overdue_issue_insight(
     db: AsyncSession, workspace_id: str, user_id: str, *, team_ids: list[str] | None = None
 ) -> ReadOnlyInsight:
-    today = datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date()
+    today = await account_today(db, user_id)
     params = {'workspace_id': workspace_id, 'user_id': user_id, 'today': today, 'team_ids': team_ids}
     summary = await db.execute(
         OVERDUE_ISSUE_INSIGHT_SELECT_ISSUES,
@@ -128,7 +127,7 @@ async def _deadline_insight(db: AsyncSession, workspace_id: str, user_id: str, m
     VI: là thành viên. Số liệu lấy từ SQL nên câu trả lời không phụ thuộc provider; danh sách chỉ
     VI: nêu issue đến hạn hôm nay, có giới hạn để câu trả lời dễ đọc.
     """
-    today = datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date()
+    today = await account_today(db, user_id)
     window_end = today + timedelta(days=DEADLINE_WINDOW_DAYS)
     scope = await _team_scope(db, workspace_id, user_id, message)
     params = {
@@ -188,7 +187,7 @@ async def _workload_insight(db: AsyncSession, workspace_id: str, user_id: str, *
 
     Numbers come from SQL via team_insights; the agent only phrases them.
     """
-    today = hcm_today()
+    today = (await account_today(db, user_id)).isoformat()
     teams = await db.execute(
         WORKLOAD_INSIGHT_SELECT_TEAMS,
         {'workspace_id': workspace_id, 'user_id': user_id, 'team_ids': team_ids},
@@ -291,7 +290,7 @@ def _project_delivery_reason(row: dict[str, Any], today: date) -> tuple[str, lis
 
 
 async def _project_delivery_insight(db: AsyncSession, workspace_id: str, user_id: str, *, team_ids: list[str] | None = None) -> ReadOnlyInsight:
-    today = datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date()
+    today = await account_today(db, user_id)
     result = await db.execute(
         PROJECT_DELIVERY_INSIGHT_SELECT_PROJECTS,
         {'workspace_id': workspace_id, 'user_id': user_id, 'today': today, 'team_ids': team_ids},
@@ -338,7 +337,7 @@ async def _project_delivery_insight(db: AsyncSession, workspace_id: str, user_id
 
 
 async def _stale_issue_insight(db: AsyncSession, workspace_id: str, user_id: str, *, team_ids: list[str] | None = None) -> ReadOnlyInsight:
-    today = datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date()
+    today = await account_today(db, user_id)
     stale_since = today - timedelta(days=14)
     result = await db.execute(
         STALE_ISSUE_INSIGHT_SELECT_ISSUES,
@@ -368,7 +367,7 @@ async def _stale_issue_insight(db: AsyncSession, workspace_id: str, user_id: str
 
 
 async def _initiative_delivery_insight(db: AsyncSession, workspace_id: str, user_id: str) -> ReadOnlyInsight:
-    today = datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date()
+    today = await account_today(db, user_id)
     result = await db.execute(
         INITIATIVE_DELIVERY_INSIGHT_SELECT_INITIATIVES,
         {'workspace_id': workspace_id, 'user_id': user_id},

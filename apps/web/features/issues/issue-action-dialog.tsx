@@ -32,7 +32,10 @@ import {
 } from '@/components/ui/select';
 import { type IssueActionKind, useIssueActionDialogStore } from '@/store/issue-action-dialog-store';
 import { useIssuesStore } from '@/store/issues-store';
+import { parseInstant } from '@/lib/time';
 import { authenticatedFetch } from '@/lib/workspaces';
+import { useAccountTime } from '@/features/shared/account-time';
+import { wallClock, wallClockInstant } from '@/features/shared/date-format';
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -79,6 +82,10 @@ export function IssueActionDialog() {
       retryIssues,
    } = useIssuesStore();
    const [value, setValue] = useState('');
+   // A reminder is a day plus a 24-hour clock, both in the account's time zone.
+   // VI: Nhắc việc gồm ngày và giờ 24 tiếng, đều theo múi giờ của tài khoản.
+   const [time, setTime] = useState('');
+   const { timezone } = useAccountTime();
    const [saving, setSaving] = useState(false);
    // Archiving sub-issues along with the parent is opt-in for every dialog opening.
    // VI: Archive kèm sub-issue là lựa chọn chủ động, đặt lại mỗi lần mở hộp thoại.
@@ -100,16 +107,14 @@ export function IssueActionDialog() {
       if (kind === 'rename') setValue(issue.title);
       else if (kind === 'due-date') setValue(issue.dueDate?.slice(0, 10) ?? '');
       else if (kind === 'reminder') {
-         const date = issue.reminderAt ? new Date(issue.reminderAt) : undefined;
-         const local = date
-            ? new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
-                 .toISOString()
-                 .slice(0, 16)
-            : '';
-         setValue(local);
+         const [day, clock] = issue.reminderAt
+            ? wallClock(timezone, parseInstant(issue.reminderAt)).split('T')
+            : ['', '09:00'];
+         setValue(day);
+         setTime(clock);
       } else setValue('');
       setError(undefined);
-   }, [issue, kind]);
+   }, [issue, kind, timezone]);
 
    const submit = async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
@@ -125,7 +130,7 @@ export function IssueActionDialog() {
          if (kind === 'reminder') {
             if (!value) await setIssueReminder(issue.id, undefined);
             else {
-               const remindAt = new Date(value);
+               const remindAt = wallClockInstant(`${value}T${time}`, timezone);
                if (Number.isNaN(remindAt.getTime()) || remindAt.getTime() <= Date.now()) {
                   throw new Error('Choose a valid future time.');
                }
@@ -258,12 +263,12 @@ export function IssueActionDialog() {
                      <div className="space-y-2">
                         <Label htmlFor="issue-action-value">
                            {kind === 'reminder'
-                              ? 'Reminder time'
+                              ? 'Reminder date'
                               : kind === 'due-date'
                                 ? 'Due date'
                                 : 'Title'}
                         </Label>
-                        {kind === 'due-date' ? (
+                        {kind === 'due-date' || kind === 'reminder' ? (
                            <DateInput
                               id="issue-action-value"
                               value={value}
@@ -273,15 +278,32 @@ export function IssueActionDialog() {
                         ) : (
                            <Input
                               id="issue-action-value"
-                              type={kind === 'reminder' ? 'datetime-local' : 'text'}
                               value={value}
                               onChange={(event) => setValue(event.target.value)}
                               autoFocus
                            />
                         )}
+                        {kind === 'reminder' && (
+                           <>
+                              <Label htmlFor="issue-action-time">Reminder time</Label>
+                              <Input
+                                 id="issue-action-time"
+                                 value={time}
+                                 onChange={(event) => setTime(event.target.value)}
+                                 required={Boolean(value)}
+                                 pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
+                                 title="HH:MM, 24-hour clock"
+                                 placeholder="HH:MM"
+                                 aria-describedby="issue-action-zone"
+                              />
+                              <p id="issue-action-zone" className="text-xs text-muted-foreground">
+                                 24-hour clock, {timezone}.
+                              </p>
+                           </>
+                        )}
                         {(kind === 'reminder' || kind === 'due-date') && (
                            <p className="text-xs text-muted-foreground">
-                              Leave empty to clear the current value.
+                              Leave the date empty to clear the current value.
                            </p>
                         )}
                      </div>

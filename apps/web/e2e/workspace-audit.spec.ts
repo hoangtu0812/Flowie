@@ -64,9 +64,18 @@ test('audit filters, recovery and scoped CSV download use real events', async ({
       const csv = Buffer.concat(chunks).toString('utf8');
       expect(csv).toContain(document.id);
       expect(csv).not.toContain('Private body must not be exported');
-      await page.getByLabel('From date (UTC)', { exact: true }).fill('2026-02-30');
+      // The shared date field refuses a day that does not exist; an inverted range stays a message.
+      // VI: Ô ngày dùng chung từ chối ngày không tồn tại; khoảng ngày ngược vẫn báo bằng câu chữ.
+      const from = page.getByLabel('From date (UTC)', { exact: true });
+      await from.fill('2026-02-30');
+      await expect(from).toHaveAttribute('aria-invalid', 'true');
+      await from.fill('2099-01-31');
+      await from.blur();
+      await expect(from).toHaveValue('Jan 31, 2099');
       await page.getByRole('button', { name: 'Apply audit filters', exact: true }).click();
-      await expect(page.getByRole('alert').filter({ hasText: 'Use valid dates' })).toBeVisible();
+      await expect(
+         page.getByRole('alert').filter({ hasText: 'on or after the start date' })
+      ).toBeVisible();
    } finally {
       await context.request.delete(
          `${api}/documents/${document.id}?workspaceId=${fixture.workspace_id}`

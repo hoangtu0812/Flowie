@@ -6,6 +6,8 @@ export const messages = {
    'Reference:': 'Mã tham chiếu:',
    'Try again': 'Thử lại',
    'Return home': 'Về trang chủ',
+   'This page could not open': 'Không mở được trang này',
+   'Try loading the page again or return home.': 'Hãy thử tải lại trang hoặc quay về trang chủ.',
    'Page not found': 'Không tìm thấy trang',
    'Check the address, or go back to your workspace.':
       'Kiểm tra lại địa chỉ, hoặc quay về workspace của bạn.',

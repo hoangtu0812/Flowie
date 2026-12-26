@@ -1,3 +1,5 @@
+import { formatMonth } from '../../../features/shared/date-format';
+
 /**
  * Shared geometry for every timeline view: a fixed, deterministic date range
  * mapped to pixels. Keeping it in one module means the Projects timeline and
@@ -30,16 +32,20 @@ export interface MonthCell {
    label: string;
 }
 
-export const MONTHS: MonthCell[] = [];
+/** First day of every month of the range. VI: Ngày đầu của mọi tháng trong khoảng. */
+const MONTHS: Date[] = [];
 for (let index = 0; ; index++) {
    const date = new Date(Date.UTC(2020, index, 1));
    if (date.getTime() > RANGE_END) break;
-   MONTHS.push({
-      key: date.toISOString().slice(0, 7),
-      label:
-         date.getUTCMonth() === 0
-            ? `${date.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })} ${date.getUTCFullYear()}`
-            : date.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }),
+   MONTHS.push(date);
+}
+
+/** Month headings in the account's language; January also carries the year.
+ * VI: Tiêu đề tháng theo ngôn ngữ của tài khoản; tháng 1 kèm theo năm. */
+export function monthCells(locale: string): MonthCell[] {
+   return MONTHS.map((date) => {
+      const key = date.toISOString().slice(0, 7);
+      return { key, label: formatMonth(key, locale, date.getUTCMonth() === 0) };
    });
 }
 

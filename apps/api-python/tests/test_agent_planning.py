@@ -226,7 +226,7 @@ class AgentPlanningTests(unittest.TestCase):
             {'identifier': 'DTD-2', 'title': 'B', 'team': 'DTD', 'project': None, 'assignee': None, 'status': 'Todo', 'priority': 'NONE', 'due_date': today},
             {'identifier': 'DTD-3', 'title': 'C', 'team': 'DTD', 'project': None, 'assignee': None, 'status': 'Todo', 'priority': 'NONE', 'due_date': today + timedelta(days=2)},
         ]
-        results = [SimpleNamespace(mappings=lambda rows=rows: SimpleNamespace(all=lambda: rows)) for rows in (teams, issues)]
+        results = [SimpleNamespace(scalar_one=lambda: today)] + [SimpleNamespace(mappings=lambda rows=rows: SimpleNamespace(all=lambda: rows)) for rows in (teams, issues)]
         db = SimpleNamespace(execute=AsyncMock(side_effect=results))
 
         insight = asyncio.run(_deadline_insight(db, 'workspace-1', 'user-1'))  # type: ignore[arg-type]  # a stub stands in for AsyncSession / VI: stub thay cho AsyncSession
