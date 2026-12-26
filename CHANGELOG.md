@@ -123,6 +123,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop: quitting while Git still works, such as a commit whose hook is slow, no longer loses that work without a word: the app waits for it, and when it takes more than a moment says what it waits for and lets you quit now or stay. (DTD-2119)
+  VI: Desktop: thoát khi Git còn đang chạy, như commit có hook chậm, không còn làm mất việc đó mà không báo: app chờ cho xong, và nếu lâu thì nói đang chờ gì, cho bạn thoát ngay hoặc ở lại.
 - Desktop: while you type into several terminals, a terminal that was busy when the line began says "Left out for now" until that line ends. It used to say "Gets what you type" as soon as it was free, while the rest of the line still did not reach it. (DTD-2119)
   VI: Desktop: khi gõ vào nhiều terminal, terminal đang bận lúc bắt đầu dòng ghi "Tạm bỏ qua" tới hết dòng đó. Trước đây nó ghi "Nhận chữ bạn gõ" ngay khi rảnh, trong khi phần còn lại của dòng vẫn không tới nó.
 - Desktop: the lists that stand on command results in a terminal no longer pile up when the same command ran several times and the width changes, such as when a tile is zoomed: each result has its own list in its own place, or its text as it was printed. (DTD-2119)

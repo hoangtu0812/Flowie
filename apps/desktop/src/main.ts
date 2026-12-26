@@ -6,7 +6,7 @@ import { cancelRestart, checkNow, versionItems, watchUpdates } from './updates';
 import { chatWebUrl } from './ai/chat-links';
 import { letGoOfPrograms } from './ai/process-tree';
 import {
-   askUnsaved, attachWorkspace, endInTime, isPane, keepLinkHost, leaveDaemon, linkHosts, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, updatePolicy,
+   askUnsaved, attachWorkspace, endInTime, gitDone, isPane, keepLinkHost, leaveDaemon, linkHosts, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, updatePolicy,
 } from './workspace';
 
 // Only the address of the links the app opens in the browser. The app itself never connects to this server: agents reach
@@ -276,6 +276,10 @@ if (app.requestSingleInstanceLock()) {
       if (answer === 'stay') return cancelRestart();
       asking = true;
       void Promise.resolve().then(async () => {
+         if (!(await gitDone())) {
+            asking = false;
+            return cancelRestart();
+         }
          // Before the daemon is asked: one that does not answer is waited for much longer. VI: Đặt trước khi hỏi daemon: daemon không trả lời sẽ bị chờ lâu hơn nhiều.
          setTimeout(() => app.exit(0), 15_000).unref();
          if (answer === 'stop') await stopDaemon();

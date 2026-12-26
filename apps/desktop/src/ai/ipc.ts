@@ -71,6 +71,26 @@ async function attempt<T>(act: () => Promise<T> | T): Promise<{ value?: T; error
    }
 }
 
+// What changes a repository, and its name in a question. Quitting in the middle of one would lose it without a word: Git ends with the app.
+// VI: Những việc làm thay đổi repository, và tên của nó trong câu hỏi. Thoát giữa chừng sẽ mất việc đó mà không ai biết: Git kết thúc cùng app.
+const GIT_WRITES: Record<string, string> = {
+   'git:commit': 'commit',
+   'git:push': 'push',
+   'git:pull': 'pull',
+   'git:stage': 'stage',
+   'git:unstage': 'unstage',
+   'git:discard': 'discard',
+   'git:rows': 'stage',
+   'git:undo': 'undo',
+   'git:create-pr': 'pull request',
+   'git:merge-pr': 'merge',
+   'worktrees:create': 'worktree',
+   'worktrees:remove': 'worktree',
+};
+const writing = new Map<Promise<unknown>, string>();
+// Undefined when none runs. A new one may start while the others are waited for. VI: Undefined khi không có việc nào. Việc mới có thể bắt đầu trong lúc chờ.
+export const gitWriting = () => (writing.size ? { what: [...new Set(writing.values())].join(', '), done: Promise.allSettled(writing.keys()) } : undefined);
+
 async function sizeOf(folder: string) {
    const files = await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => []);
    const sizes = await Promise.all(files.map((file) => (file.isFile() ? stat(nodeJoin(file.parentPath, file.name)).then(({ size }) => size, () => 0) : 0)));
@@ -106,7 +126,15 @@ export function answerPane(
    const { ipc } = contents;
    const kept = new Attachments(nodeJoin(electronApp.getPath('userData'), 'ai-attachments'));
    const handle = (channel: string, act: (...values: any[]) => unknown) =>
-      ipc.handle(channel, (_event, ...values) => attempt(async () => act(...values)));
+      ipc.handle(channel, (_event, ...values) => {
+         const answer = attempt(async () => act(...values));
+         const what = GIT_WRITES[channel];
+         if (what) {
+            writing.set(answer, what);
+            void answer.finally(() => writing.delete(answer));
+         }
+         return answer;
+      });
 
    handle('repos:list', () => workspaces.list());
    handle('repos:pick', async () => {
