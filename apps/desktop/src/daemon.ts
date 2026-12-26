@@ -37,7 +37,8 @@ import { CallerTokens } from './ai/caller-token';
 import { Chats, isChatAgent, type ChatChange, type ChatRules } from './ai/chat';
 import { defaultBaseRef, git, listWorktrees, Problem } from './ai/git';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
-import { Orchestration } from './ai/orchestration';
+import { Automations, botsRoot, startOfBot, type AutomationStart } from './ai/automations';
+import { Orchestration, type Caller } from './ai/orchestration';
 import { endTreesNow, journalChildren, letGoOfPrograms } from './ai/process-tree';
 import { Ptys } from './ai/pty';
 import type { Sessions } from './ai/processes';
@@ -53,7 +54,7 @@ import type {
 } from './mobile/protocol';
 import { chatMood, type BotMood } from './ai-ui/bot-mood';
 import { runningStep } from './ai-ui/chat/activity';
-import { mobileBots } from './mobile/bot-summary';
+import { mobileBots, phoneAutomations } from './mobile/bot-summary';
 import { PhoneImages, withoutPaths } from './mobile/images';
 import { machineName, WorktreePulls } from './mobile/machine';
 import { continueOf, GoneFolders, lastLines, phoneSaid, phoneSessions, type Places } from './mobile/desk';
@@ -62,7 +63,7 @@ import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
 import { needApp, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneNewChat, phoneOpenTab, phoneRead, phoneRooms, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
-import { Bots, botsRoot, readsGuide, unwrapped } from './ai/bots';
+import { Bots, readsGuide, unwrapped } from './ai/bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
@@ -374,6 +375,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (channel === 'ai:chat:state') {
             changed();
             rooms.chatChanged(String(values[0]), values[1] as ChatState);
+            automations.chatChanged(String(values[0]));
             turnWatch(String(values[0]), (values[1] as { status?: string })?.status);
             orchestration.chatChanged(String(values[0]), values[1] as ChatState);
          }
@@ -475,6 +477,7 @@ function serve(home: string, appKey: string, pipe: string) {
       if (!busySince.delete(chatId)) return;
       bots?.turnEnded(chatId);
       noteResult(chatId);
+      automations.chatChanged(chatId, true);
       for (const done of turnWaiters.get(chatId) ?? []) done();
       turnWaiters.delete(chatId);
    }
@@ -542,14 +545,49 @@ function serve(home: string, appKey: string, pipe: string) {
          const image = nativeImage.createFromBuffer(bytes);
          return image.isEmpty() ? undefined : (image.getSize().width > 256 ? image.resize({ width: 256 }) : image).toPNG();
       },
-      chainOf: (chatId) => orchestration.chainOf(chatId),
       botGone: (botId, why) => orchestration.botGone(botId, why),
       note: (chatId, card) => chats.note(chatId, card),
       repos: () => savedWorkspace().repos ?? [],
-      events: pullEvents,
+      automationsOf: (botId) => automations.list().filter((one) => one.botId === botId),
+      automate: (bot, options) => automations.create(options, startOfBot(bot)),
       pickedModel: (options, agent) => orchestration.pickedModel(options, agent),
       roomWords: (chatId) => rooms.preamble(chatId, orchestrationSettings().enabled),
    });
+   const automations: Automations = new Automations(
+      join(home, 'automations.json'),
+      {
+         openChat: (chatId, place, agent, folder, change, own) => {
+            notRemoving(place);
+            folders.set(place, folder);
+            chats.open(chatId, place, agent, own);
+            void chats.configure(chatId, change);
+         },
+         notify: (chatId, card, text) => chats.notify(chatId, card, text),
+         emit: event,
+         repos: () => savedWorkspace().repos ?? [],
+         chatOf: (chatId) => {
+            const state = chats.stateOf(chatId);
+            return state && { state, records: chats.recordsOf(chatId) };
+         },
+         events: pullEvents,
+         chainOf: (chatId) => orchestration.chainOf(chatId),
+         runsWith: (options, agent, session) => orchestration.runsWith(options, agent, session),
+      },
+      { file: join(home, 'bots.json'), off: !botsSettings().enabled }
+   );
+   // What an automation made by a chat takes from it; a terminal gives only its project (automations.ts). None for a caller
+   // nobody can tell apart, which may be a chat with less access than it says.
+   // VI: Những gì automation do một chat tạo lấy từ chat đó; terminal chỉ cho biết dự án của nó (automations.ts). Không có gì
+   // VI: cho người gọi không xác định được, vì đó có thể là một chat có quyền thấp hơn điều nó khai.
+   const startOfCaller = ({ chatId, ptyId, worktreeId }: Caller): AutomationStart | undefined => {
+      const state = chatId ? chats.stateOf(chatId) : undefined;
+      const place = state?.worktreeId ?? worktreeId ?? '';
+      const project = savedWorkspace().repos?.find(({ id }) => id === place.split('::')[0])?.path;
+      const bot = bots.kept().find(({ folder }) => place === `bot::${folder}`);
+      if (!state) return ptyId ? { agent: 'claude', permissionMode: 'default', project } : undefined;
+      const { switchTo, agent, model, effort, permissionMode, folder } = state;
+      return { ...(bot ? startOfBot(bot) : { project, folder }), agent: switchTo ?? agent, model, effort, permissionMode };
+   };
    // Bots switched off in Settings are paused, whatever each one says. VI: Bot bị tắt trong Settings đều là đang tạm dừng, dù từng bot ghi gì.
    const botsNow = () => (botsSettings().enabled ? bots.kept() : bots.kept().map((bot) => ({ ...bot, active: false })));
    // Group chats (rooms.ts). VI: Các group chat (rooms.ts).
@@ -572,8 +610,11 @@ function serve(home: string, appKey: string, pipe: string) {
       stopChain: (root) => orchestration.stopChain(root),
       changed: () => event('ai:bots:changed'),
    });
-   // The bots' clock. VI: Đồng hồ của bot.
-   setInterval(() => void bots.tick(), Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
+   // The clock of bots and automations. VI: Đồng hồ của bot và automation.
+   setInterval(() => {
+      void bots.tick();
+      automations.tick().catch((cause: unknown) => console.error('[daemon] automations:', cause));
+   }, Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
 
    // Deletes finished bot workspaces when Settings says so; the app owns worktrees, so nothing happens while it is closed.
    // VI: Xóa workspace bot đã xong khi Settings bật; app giữ worktree nên app đóng thì không làm gì.
@@ -601,6 +642,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const chat = chats.stateOf(chatId);
          return chat?.worktreeId === worktreeId && ((chat.status !== 'idle' && chat.status !== 'failed') || runsBehind(chat));
       });
+   const tiers = () => readTiers(join(dirname(themesRoot()), 'model-tiers.json'));
    const orchestration = new Orchestration(join(home, 'orchestration.json'), {
       openChat,
       models: async (agent) => (await chats.models(agent))[0]?.models ?? [],
@@ -615,6 +657,12 @@ function serve(home: string, appKey: string, pipe: string) {
       note: (chatId, card) => chats.note(chatId, card),
       closeChat: (chatId) => chats.close(chatId),
       chatAgent: (chatId) => chats.agentOf(chatId),
+      // An agent switched to but not started yet already owns the chat's model. VI: Agent vừa chuyển sang mà chưa chạy đã là chủ của model trong chat.
+      chatRuns: (chatId) => {
+         const state = chats.stateOf(chatId);
+         return state && { agent: state.switchTo ?? state.agent, model: state.model, effort: state.effort, runs: state.switchTo ? undefined : state.runs };
+      },
+      tiers,
       chatPermission: (chatId) => chats.stateOf(chatId)?.permissionMode,
       // A chat that failed outside a turn (its agent's process died) has its error in the last error notice.
       // VI: Chat thất bại ngoài lượt (tiến trình agent chết) có lỗi nằm ở thông báo lỗi cuối cùng.
@@ -848,8 +896,9 @@ function serve(home: string, appKey: string, pipe: string) {
          if (command === 'hook') {
             return agents.hook(caller.ptyId, String(options?.agent ?? ''), (options?.payload ?? {}) as Record<string, unknown>);
          }
-         // `flowie bot …`, `flowie automations …` and `flowie notes …` belong to the bots. VI: `flowie bot …`, `flowie automations …` và `flowie notes …` thuộc về bot.
-         if (/^(bot|automations|notes)\./.test(String(command))) {
+         if (/^automations\./.test(String(command))) return automations.command(String(command), options ?? {}, startOfCaller(caller), caller.chatId);
+         // `flowie bot …` and `flowie notes …` belong to the bots. VI: `flowie bot …` và `flowie notes …` thuộc về bot.
+         if (/^(bot|notes)\./.test(String(command))) {
             return bots.run(String(command), options ?? {}, caller.chatId);
          }
          if (/^theme\./.test(String(command))) return themes.run(String(command), options ?? {});
@@ -916,11 +965,12 @@ function serve(home: string, appKey: string, pipe: string) {
       'bots.lookNow': (botId) => bots.lookNow(String(botId)),
       'bots.tidyNow': (botId) => bots.tidyNow(String(botId)),
       'bots.undoMemory': (botId, changeId) => bots.undoMemory(String(botId), String(changeId)),
-      'automations.list': () => bots.allAutomations(),
-      'automations.create': (botId, options) => bots.createAutomation(String(botId), options ?? {}),
-      'automations.update': (id, change) => bots.updateAutomation(String(id), change ?? {}),
-      'automations.remove': (id) => bots.removeAutomation(String(id)),
-      'automations.run': (id) => bots.runAutomation(String(id)),
+      'automations.list': () => automations.list(),
+      'automations.damaged': () => automations.damaged(),
+      'automations.create': (options) => automations.create(options ?? {}),
+      'automations.update': (id, change) => automations.update(String(id), change ?? {}),
+      'automations.remove': (id) => automations.remove(String(id)),
+      'automations.run': (id) => automations.run(String(id)),
       'themes.list': () => themes.list(),
       'themes.active': () => themes.active(),
       'themes.save': (id, value) => themes.save(String(id ?? ''), value),
@@ -1219,14 +1269,14 @@ function serve(home: string, appKey: string, pipe: string) {
    // `flowie account list`; slow agents are asked together. VI: `flowie account list`; các agent chậm được hỏi cùng lúc.
    const accounts = async () => {
       const [found, used] = await Promise.all([detectAgents(), phoneUsage(false)]);
-      const tiers = readTiers(join(dirname(themesRoot()), 'model-tiers.json'));
+      const chosen = tiers();
       return Promise.all(
          found.map(async (info) =>
             accountOf(
                info,
                info.installed ? ((await chats.models(info.id))[0]?.models ?? []) : [],
                used.find(({ agent }) => agent === info.id),
-               tiers
+               chosen
             )
          )
       );
@@ -1242,16 +1292,16 @@ function serve(home: string, appKey: string, pipe: string) {
          })
       );
    // Chats at work that no tab shows: a worker or an automation started while the window is closed, or a bot's own chat. Each is
-   // called by its worker's or bot's name, else by what it was asked first.
+   // called by the name of its worker, automation or bot, else by what it was asked first.
    // VI: Các chat đang làm việc mà không tab nào hiện: worker hay lịch tự động bắt đầu khi cửa sổ đã đóng, hoặc chat riêng của bot. Mỗi chat
-   // VI: mang tên của worker hay của bot, không có thì là điều được hỏi đầu tiên.
+   // VI: mang tên của worker, lịch tự động hay bot của nó, không có thì là điều được hỏi đầu tiên.
    const running = (worktrees: OverviewWorktree[]): NonNullable<HomeView['running']> => {
       const tabbed = new Set(worktrees.flatMap(({ tabs }) => tabs.map(({ chatId }) => chatId)));
       return chats.openIds().flatMap((chatId) => {
          const state = chats.stateOf(chatId);
          if (!state || tabbed.has(chatId) || state.status === 'idle' || state.status === 'failed') return [];
          const asked = chats.recordsOf(chatId).find((record) => record.kind === 'user');
-         const title = orchestration.workers().find((worker) => worker.chatId === chatId)?.name ?? bots.list().find(({ homeChatId }) => homeChatId === chatId)?.name ?? (asked?.kind === 'user' ? asked.text.trim().split('\n')[0].slice(0, 80) : '');
+         const title = orchestration.workers().find((worker) => worker.chatId === chatId)?.name ?? automations.list().find(({ runs }) => runs.some((run) => run.chatId === chatId))?.name ?? bots.list().find(({ homeChatId }) => homeChatId === chatId)?.name ?? (asked?.kind === 'user' ? asked.text.trim().split('\n')[0].slice(0, 80) : '');
          return [{ chatId, worktreeId: state.worktreeId, place: placeOf(state.worktreeId), title, agent: state.agent, status: state.status, last: lastSaid(chatId) }];
       });
    };
@@ -1281,6 +1331,7 @@ function serve(home: string, appKey: string, pipe: string) {
          host: hostname(),
          worktrees,
          needs: needs(),
+         automations: phoneAutomations(automations.list()),
          bots: mobileBots(botsSettings().enabled ? bots.list() : [], heldPictures, moodOf, orchestration.workers()),
          sessions: ptys.list().filter(({ alive }) => alive).length + working(),
       };
@@ -1466,10 +1517,10 @@ function serve(home: string, appKey: string, pipe: string) {
    function stayOrLeave() {
       clearTimeout(leaving);
       if (shuttingDown) return;
-      // With mobile on, the daemon stays for the phone; with anything scheduled, for the bots.
-      // VI: Bật mobile thì daemon ở lại cho điện thoại; có gì hẹn giờ thì ở lại cho bot.
+      // With mobile on, the daemon stays for the phone; with anything scheduled, for that.
+      // VI: Bật mobile thì daemon ở lại cho điện thoại; có gì hẹn giờ thì ở lại vì nó.
       const phones = mobile?.status();
-      if ((phones?.enabled && !phones.paused) || bots.scheduled()) return;
+      if ((phones?.enabled && !phones.paused) || bots.scheduled() || automations.scheduled()) return;
       const busy = ptys.list().some(({ alive }) => alive) || working() > 0 || orchestration.pending();
       if (!busy && !watchers().length) leaving = setTimeout(leave, LINGER);
    }
@@ -1634,8 +1685,13 @@ function serve(home: string, appKey: string, pipe: string) {
             closedByPhone.add(phoneCloseTab(tabHost, tabs, args[1]));
             return;
          }
-         if (method === 'mobile.createAutomation') return phoneCreateAutomation(bots, args[0], args[1]);
-         if (method === 'mobile.setAutomation') return phoneSetAutomation(bots, args[0], args[1]);
+         if (method === 'mobile.createAutomation') {
+            // Phone app 0.16.0 makes one for a bot, and names it. VI: App điện thoại 0.16.0 tạo cho một bot, và nêu bot đó.
+            const bot = args[0] ? bots.kept().find(({ id }) => id === args[0]) : undefined;
+            if (args[0] && !bot) throw new Problem('Không có bot này.', 'There is no such bot.');
+            return phoneCreateAutomation(automations, bot && startOfBot(bot), args[1]);
+         }
+         if (method === 'mobile.setAutomation') return phoneSetAutomation(automations, args[0], args[1]);
          if (method === 'pty.history') return ptys.history(String(args[0]));
          if (method === 'chat.open') {
             const [chatId, worktreeId, agent] = args as [string, string, AgentId];

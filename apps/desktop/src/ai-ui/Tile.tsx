@@ -10,7 +10,7 @@ import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, she
 import { MAC } from './keys';
 import { glide } from './motion';
 import { renameTab, useApp, useSay } from './store';
-import { apart, usePrompts } from './commands';
+import { leftOut, useLines, usePrompts } from './commands';
 import { cleanTitle } from './TerminalPane';
 import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
@@ -74,7 +74,8 @@ export function TypedMark({ id }: { id: string }) {
    const gets = useApp((state) => state.together?.ids.includes(id));
    // The one in front runs something while this one waits, or the other way round (commands.ts). VI: Ô ở trước đang chạy gì đó còn ô này đang chờ, hoặc ngược lại (commands.ts).
    const front = useApp((state) => state.tiles[state.together?.place ?? '']?.active);
-   const skipped = usePrompts((prompts) => !!gets && !!front && apart(front, id, prompts));
+   const lines = useLines();
+   const skipped = usePrompts((prompts) => !!gets && !!front && leftOut(front, id, prompts, lines));
    const words = skipped ? say({ vi: 'Tạm bỏ qua', en: 'Left out for now' }) : gets ? say({ vi: 'Nhận chữ bạn gõ', en: 'Gets what you type' }) : say({ vi: 'Không nhận', en: 'Does not get it' });
    return (
       <button

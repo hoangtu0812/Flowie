@@ -14,12 +14,13 @@ import { writeWhole } from './whole-file';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
+import { nearestEffort, tierOf, tiersOf } from './accounts';
 import { Problem } from './git';
 import { BROWSER_TOOL } from './local-page';
 import { GUIDES, workerPreamble } from './orchestration-guide';
 import type { ChatChange } from './chat';
 import { MOST_HOPS, type Bot, type Chain } from './bot-types';
-import type { AgentId, CancelReason, ChatAnswer, ChatModel, ChatPermissionMode, ChatRecord, ChatState, Settings } from './types';
+import type { AgentId, CancelReason, ChatAnswer, ChatModel, ChatPermissionMode, ChatRecord, ChatState, RunsFrom, Settings } from './types';
 
 const AGENTS = new Set<AgentId>(['claude', 'codex', 'antigravity', 'opencode']);
 const NAMES: Record<AgentId, string> = {
@@ -29,7 +30,7 @@ const NAMES: Record<AgentId, string> = {
    opencode: 'OpenCode',
 };
 // Permission modes from the narrowest to the widest. VI: Các chế độ quyền từ hẹp nhất tới rộng nhất.
-const MODES: ChatPermissionMode[] = ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'];
+export const MODES: ChatPermissionMode[] = ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'];
 // How long `flowie check --wait` waits for mail. VI: `flowie check --wait` chờ thư bao lâu.
 const WAIT = 10 * 60_000;
 // How much mail is kept, in pieces and in characters: the whole mailbox is written on every change.
@@ -67,10 +68,10 @@ export type Worker = {
    // as a chip. VI: Item của bot mà worker làm (`--item <n>`), chỉ với worker do chat của bot mở; chi tiết item
    // VI: hiện nó thành một chip.
    item?: number;
-   // Chosen with --model and --effort; without them the agent's own defaults count.
-   // VI: Chọn bằng --model và --effort; không chọn thì dùng mặc định của agent.
+   // What it was started with, and where each came from (`runsWith`). VI: Những gì nó được mở với, và mỗi thứ lấy từ đâu (`runsWith`).
    model?: string;
    effort?: string;
+   from?: RunsFrom;
    startedAt: number;
    doneAt?: number;
    // Workers it starts after (--after), by id; gone once it has its task. VI: Các worker mà nó chờ (--after), theo id; hết khi nó đã nhận việc.
@@ -206,6 +207,11 @@ export interface OrchestrationHost {
    note(chatId: string, card: ChatRecord): void;
    closeChat(chatId: string): void;
    chatAgent(chatId: string): AgentId | undefined;
+   // What a chat runs with now; `runs` names the model behind `default` when it is known.
+   // VI: Chat đang chạy bằng gì; `runs` là tên model đứng sau `default` khi đã biết.
+   chatRuns?(chatId: string): { agent: AgentId; model: string; effort: string; runs?: string } | undefined;
+   // The person's own model for each tier (accounts.ts `readTiers`). VI: Model người dùng tự chọn cho từng bậc (`readTiers` trong accounts.ts).
+   tiers?(): unknown;
    // The permission mode a chat runs with now (for a bot's chat, the bot's). VI: Chế độ quyền chat đang chạy (chat của bot thì là của bot).
    chatPermission?(chatId: string): ChatPermissionMode | undefined;
    typeInto(ptyId: string, text: string): void;
@@ -660,7 +666,32 @@ export class Orchestration {
       }
    }
 
+   // How deep something started by this caller is; past the limit of Settings › Orchestration it is refused.
+   // VI: Thứ do người gọi này mở nằm sâu tầng mấy; quá giới hạn trong Settings › Orchestration thì bị từ chối.
+   private depthUnder(caller: Caller) {
+      const most = this.host.settings().depth;
+      const depth = (this.workerOf(caller)?.depth ?? 0) + 1;
+      if (depth > most) throw new Problem(`Worker chỉ được lồng tối đa ${most} tầng.`, `Workers may nest at most ${most} deep.`);
+      return depth;
+   }
+
    private async createWorktree(options: Record<string, unknown>, caller: Caller) {
+      const agent = text(options.agent) as AgentId;
+      // Starting an agent follows the rules of `worker start`: allowed in Settings, not nested too deep, and never with
+      // more permissions than the chat or terminal that asks. VI: Mở agent theo đúng quy tắc của `worker start`: được
+      // VI: bật trong Settings, không lồng quá sâu, và không bao giờ có quyền rộng hơn chat hay terminal yêu cầu.
+      const prompt = text(options.prompt);
+      // Refused before a worktree is made, so an answer that names one always means the agent began.
+      // VI: Từ chối trước khi tạo worktree, để câu trả lời có worktree luôn nghĩa là agent đã bắt đầu.
+      if (agent || prompt) {
+         if (!agent || !prompt) throw new Problem('--agent và --prompt đi cùng nhau.', '--agent and --prompt go together: the agent starts with the prompt. No worktree was made.');
+         if (!AGENTS.has(agent)) {
+            throw new Problem('Agent không hợp lệ.', `${agent} cannot be started in a new worktree: use claude, codex, antigravity or opencode, or leave out --agent. No worktree was made.`);
+         }
+         this.enabled();
+         this.depthUnder(caller);
+      }
+      const permissionMode = agent ? this.permissionOf(options, caller) : undefined;
       const parent = this.parentOf(options, caller);
       // `from` is where the command ran (a bot's home belongs to no project), `parent` what --parent
       // named, `project` the one attached to the bot; the app takes the first that leads to a project.
@@ -674,11 +705,9 @@ export class Orchestration {
             project: this.projectOf(caller),
          },
       ])) as Place;
-      const agent = text(options.agent) as AgentId;
-      const prompt = text(options.prompt);
-      if (agent && AGENTS.has(agent) && prompt) {
+      if (agent) {
          const chatId = randomUUID();
-         this.host.openChat(chatId, place.id, agent, place.path);
+         this.host.openChat(chatId, place.id, agent, place.path, { permissionMode });
          this.host.emit('ai:orch:open', { worktreeId: place.id, chatId, agent });
          await this.host.message(chatId, prompt);
       }
@@ -687,22 +716,18 @@ export class Orchestration {
 
    private async startWorker(options: Record<string, unknown>, caller: Caller) {
       this.enabled();
-      const settings = this.host.settings();
-      const self = this.workerOf(caller);
-      const depth = (self?.depth ?? 0) + 1;
-      if (depth > settings.depth) {
-         throw new Problem(
-            `Worker chỉ được lồng tối đa ${settings.depth} tầng.`,
-            `Workers may nest at most ${settings.depth} deep.`
-         );
-      }
-      const agent = (text(options.agent) || 'claude') as AgentId;
+      const depth = this.depthUnder(caller);
+      const running = caller.chatId ? this.host.chatRuns?.(caller.chatId) : undefined;
+      // A worker cannot be an agent the person added, so a chat of one starts workers as a terminal does.
+      // VI: Worker không thể là agent người dùng tự thêm, nên chat của agent đó mở worker như terminal.
+      const session = running && AGENTS.has(running.agent) ? running : undefined;
+      const agent = (text(options.agent) || session?.agent || 'claude') as AgentId;
       if (!AGENTS.has(agent)) throw new Problem('Agent không hợp lệ.', `Unknown agent: ${agent}`);
       const task = text(options.task);
       if (!task) throw new Problem('Thiếu --task.', 'A worker needs --task.');
       const permissionMode = this.permissionOf(options, caller);
       const item = this.itemOf(options, caller);
-      const picked = await this.pickedModel(options, agent);
+      const { from, ...picked } = await this.runsWith(options, agent, session);
       const after = this.afterOf(options, caller);
       if (options.noMcp === true && agent !== 'claude') {
          throw new Problem('--no-mcp chỉ dùng được với Claude Code.', '--no-mcp works with Claude Code only.');
@@ -745,6 +770,7 @@ export class Orchestration {
          ...(where === 'new-child' ? { ownWorktree: true } : {}),
          ...(item ? { item } : {}),
          ...picked,
+         from,
          ...(after.length ? { after } : {}),
          ...(options.join === true ? { join: true } : {}),
          ...(options.noMcp === true ? { noMcp: true } : {}),
@@ -755,6 +781,12 @@ export class Orchestration {
       this.save();
       const waitsFor = this.leftOf(worker).map(({ name }) => name);
       this.host.openChat(chatId, place.id, agent, place.path, { permissionMode, ...picked });
+      // What was left to the defaults is now known from its chat. VI: Phần để mặc định nay đã biết từ chat của nó.
+      const opened = this.host.chatRuns?.(chatId);
+      worker.model ??= opened?.model;
+      worker.effort ??= opened?.effort;
+      this.save();
+      const runs = { model: worker.model, effort: worker.effort, from };
       this.host.emit('ai:orch:open', { worktreeId: place.id, chatId, agent, worker: worker.name });
       if (caller.chatId) {
          this.host.note(caller.chatId, {
@@ -767,7 +799,7 @@ export class Orchestration {
             at: Date.now(),
             worktreeId: place.id,
             chatId,
-            ...picked,
+            ...runs,
             ...(waitsFor.length ? { waitsFor } : {}),
          });
       }
@@ -776,7 +808,7 @@ export class Orchestration {
       if (!left.length) await this.begin(worker);
       else for (const one of left) if (one.status === 'ended' || one.status === 'destroyed') await this.blocked(one);
       return {
-         worker: { id, name: worker.name, agent, worktreeId: place.id, worktree: place.name, ...picked, ...(left.length ? { waitsFor: left.map(({ name }) => name) } : {}) },
+         worker: { id, name: worker.name, agent, worktreeId: place.id, worktree: place.name, ...runs, ...(left.length ? { waitsFor: left.map(({ name }) => name) } : {}) },
          ...(known
             ? { note: `${known.name} (${known.id}) already finished work in this worktree and remembers what it read. For the next follow-up, \`flowie send --to ${known.id} --type handoff\` costs far less than a new worker.` }
             : {}),
@@ -887,20 +919,57 @@ export class Orchestration {
       }
    }
 
+   // What a worker runs with. What the command names counts first. The rest comes from the chat that starts it: with the
+   // same agent, the model and effort that chat has now, its `default` included, since a chat opened without one takes the
+   // default of Settings › Agents instead; with another agent, the model of the same tier and the nearest effort that
+   // model has. A terminal, or a model of no known tier, leaves the agent's defaults. An effort belongs to its model, so
+   // --model alone does not take the chat's effort.
+   // VI: Worker chạy bằng gì. Những gì lệnh nêu tính trước. Phần còn lại lấy từ chat mở nó: cùng agent thì là model và
+   // VI: effort chat đó đang dùng, kể cả `default`, vì chat mở mà không có model sẽ lấy mặc định của Settings › Agents; khác
+   // VI: agent thì là model cùng bậc và effort gần nhất model đó có. Terminal, hoặc model không rõ bậc, thì để mặc định của
+   // VI: agent. Effort đi theo model, nên chỉ có --model thì không lấy effort của chat.
+   async runsWith(options: Record<string, unknown>, agent: AgentId, session?: { agent: AgentId; model: string; effort: string; runs?: string }) {
+      let taken: { model?: string; effort?: string } = {};
+      let source: RunsFrom['model'] = 'default';
+      if (session && options.model === undefined) {
+         if (session.agent === agent) {
+            taken = { model: session.model, effort: session.effort };
+            source = 'session';
+         } else {
+            const [own, offered] = await Promise.all([this.host.models?.(session.agent), this.host.models?.(agent)]);
+            const tiers = this.host.tiers?.();
+            const tier = tierOf(session.agent, own ?? [], session.model, tiers, session.runs);
+            const model = tier && tiersOf(agent, offered ?? [], tiers)?.[tier];
+            if (model) {
+               taken = { model, effort: nearestEffort(session.effort, offered?.find(({ value }) => value === model)?.efforts) };
+               source = 'tier';
+            }
+         }
+      }
+      const picked = await this.pickedModel(options, agent, taken.model);
+      const from: RunsFrom = {
+         model: picked.model ? 'chosen' : source,
+         effort: picked.effort ? 'chosen' : taken.effort ? source : 'default',
+      };
+      const { model = taken.model, effort = taken.effort } = picked;
+      return { ...(model ? { model } : {}), ...(effort ? { effort } : {}), from };
+   }
+
    // --model and --effort, checked against what the agent offers before anything is made, so a wrong name comes back
    // with the choices instead of as a worker that fails. An agent that lists nothing (not installed, signed out) is not
    // guessed about; Claude Code also takes its short names and full model ids, which its list leaves out.
    // VI: --model và --effort, được kiểm theo những gì agent có trước khi tạo bất cứ gì, để tên sai được trả về kèm các lựa
    // VI: chọn thay vì thành một worker lỗi. Agent không liệt kê gì (chưa cài, chưa đăng nhập) thì không đoán; Claude Code
    // VI: còn nhận tên ngắn và id model đầy đủ, vốn không có trong danh sách của nó.
-   async pickedModel(options: Record<string, unknown>, agent: AgentId): Promise<{ model?: string; effort?: string }> {
+   // `taken` is the model it runs when --model names none. VI: `taken` là model nó chạy khi không có --model.
+   async pickedModel(options: Record<string, unknown>, agent: AgentId, taken = 'default'): Promise<{ model?: string; effort?: string }> {
       const model = text(options.model, 200);
       const effort = text(options.effort, 20);
       if (options.model !== undefined && !model) throw new Problem('Thiếu tên model sau --model.', '--model needs a model.');
       if (options.effort !== undefined && !effort) throw new Problem('Thiếu mức sau --effort.', '--effort needs a level.');
       if (!model && !effort) return {};
       const models = (await this.host.models?.(agent)) ?? [];
-      const listed = models.find(({ value }) => value === (model || 'default'));
+      const listed = models.find(({ value }) => value === (model || taken));
       if (model && !listed && models.length > 1 && !(agent === 'claude' && /^(opus|sonnet|haiku|claude-[\w.[\]-]+)$/.test(model))) {
          const choices = models.map(({ value }) => value).join(', ');
          throw new Problem(`${agent} không có model ${model}. Chọn: ${choices}.`, `${agent} has no model ${model}. Choose from: ${choices}.`);

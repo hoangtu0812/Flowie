@@ -9,6 +9,7 @@ import { api } from './api';
 import { App } from './App';
 import { KeepRest } from './KeepRest';
 import { listenToBrowser, readAccess } from './browser';
+import { listenToRuns } from './runs';
 import { listenToTiles } from './tile-actions';
 import { listenForQuit } from './edits';
 import { addFonts } from './fonts';
@@ -20,6 +21,7 @@ import {
    openWorkerTab,
    refresh,
    resync,
+   sessionsGone,
    showFailure,
    showProblem,
    useApp,
@@ -58,6 +60,7 @@ api.app.on('app:keychain', (notice?: { vi: string; en: string }) => {
 });
 listenToChats();
 listenToBots();
+listenToRuns();
 listenToBrowser();
 listenForQuit();
 let pendingPlace: unknown;
@@ -65,6 +68,7 @@ api.app.on('app:open-place', (place) => {
    if (useApp.getState().loaded) openPlace(place);
    else pendingPlace = place;
 });
+api.app.on('ai:sessions-gone', sessionsGone);
 api.app.on('ai:resync', (relinked) => {
    resync(relinked === true);
    readAccess();
@@ -97,6 +101,8 @@ addEventListener('DOMContentLoaded', () => {
    );
    listenToTiles();
    void load().then(() => {
+      // Runs from while the window was closed need its tabs. VI: Các lần chạy lúc cửa sổ đóng cần các tab của nó.
+      refreshBots();
       if (pendingPlace) openPlace(pendingPlace);
       pendingPlace = undefined;
    });

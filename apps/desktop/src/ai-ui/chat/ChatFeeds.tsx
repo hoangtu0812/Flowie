@@ -9,7 +9,7 @@
 // VI: đây được theo dõi qua sự kiện của daemon (listenToChats trong store.ts) mà không mở nó, nên không gì chạy trong thư mục của nó.
 import { useEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { runsBehind } from '../../ai/bot-types';
+import { isQuiet, runsBehind } from '../../ai/bot-types';
 import type { ChatRecord, Tab } from '../../ai/types';
 import { setAgentStatus, useApp, useChats, worktreeById } from '../store';
 import { firstAsk, runningStep } from './activity';
@@ -45,11 +45,15 @@ function Feed({ tab }: { tab: Tab }) {
       const detail = step ? `${DOING[step.verb] ?? step.verb} ${step.target}`.trim() : status.detail;
       const since = running?.startedAt;
       const asked = firstAsk(records);
-      const title = asked ? chatTitle(asked) : '';
+      // A run is known by its automation. VI: Một lần chạy được biết theo automation của nó.
+      const title = (tab.automation && tab.customLabel) || (asked ? chatTitle(asked) : '');
+      // Its last words were that there is nothing to tell, so it is no news. VI: Lời cuối của nó là không có gì để báo, nên không phải tin mới.
+      const words = records.findLast((record) => record.kind === 'text' && !record.parent);
+      const now = status.state === 'done' && words?.kind === 'text' && isQuiet(words.text) ? 'idle' : status.state;
       // Working counts from the turn's start; otherwise from when the last turn ended.
       // VI: Đang làm thì tính từ lúc lượt bắt đầu; không thì từ lúc lượt cuối kết thúc.
       const startedAt = status.state === 'working' ? ((runsBehind(state) ? end?.at : state.turnStartedAt) ?? Date.now()) : (end?.at ?? Date.now());
-      const key = JSON.stringify([status.state, detail, since, title, state.agent, startedAt]);
+      const key = JSON.stringify([now, detail, since, title, state.agent, startedAt]);
       if (key === last.current) return;
       last.current = key;
       setAgentStatus({
@@ -57,13 +61,13 @@ function Feed({ tab }: { tab: Tab }) {
          tabId: tab.id,
          worktreeId: tab.worktreeId,
          agent: state.agent,
-         state: status.state,
+         state: now,
          title,
          detail,
          since,
          stateStartedAt: startedAt,
          updatedAt: Date.now(),
       });
-   }, [chat]);
+   }, [chat, tab.customLabel]);
    return null;
 }

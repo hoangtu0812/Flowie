@@ -39,6 +39,30 @@ export function tiersOf(agent: AgentId, models: ChatModel[], chosen: unknown): P
    return Object.fromEntries(TIERS.map((tier, index) => [tier, (below = found[index] ?? below)]));
 }
 
+// The tier a model stands for: where the person put it, else the first whose name fits its id or label. The agent's
+// `default` counts as the model it stands for: `runs` when the chat knows it, else what its label or description names.
+// VI: Bậc của một model: chỗ người dùng đã xếp nó, không thì bậc đầu tiên có tên khớp id hoặc nhãn của nó. `default` của
+// VI: agent tính theo model mà nó chỉ: `runs` khi chat biết, không thì tên trong nhãn hoặc mô tả của nó.
+export function tierOf(agent: AgentId, models: ChatModel[], model: string, chosen: unknown, runs?: string): Tier | undefined {
+   const name = model === 'default' && runs ? runs : model;
+   const own = (chosen && typeof chosen === 'object' ? (chosen as Record<string, unknown>)[agent] : undefined) as Record<string, unknown> | undefined;
+   const listed = models.find(({ value }) => value === name);
+   const words = [name, listed?.label, name === 'default' ? listed?.description : undefined].filter((one) => one !== undefined);
+   return TIERS.find((tier) => own?.[tier] === name) ?? TIERS.find((tier) => words.some((word) => NAMES[agent]?.[tier].test(word)));
+}
+
+// Every level an agent may list, least thinking first. VI: Mọi mức mà một agent có thể liệt kê, ít suy nghĩ nhất đứng trước.
+const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+// The offered level closest to the one asked for, the lower of two equally close; none when nothing offered is known.
+// VI: Mức có sẵn gần mức được hỏi nhất, hai mức cách đều thì lấy mức thấp; không có gì quen thuộc thì không trả về.
+export function nearestEffort(effort: string, offered: string[] = []): string | undefined {
+   if (offered.includes(effort)) return effort;
+   const at = EFFORTS.indexOf(effort);
+   if (at < 0) return undefined;
+   const away = (one: string) => Math.abs(EFFORTS.indexOf(one) - at);
+   return EFFORTS.filter((one) => offered.includes(one)).toSorted((one, other) => away(one) - away(other))[0];
+}
+
 export function readTiers(file: string): unknown {
    try {
       return JSON.parse(readFileSync(file, 'utf8'));

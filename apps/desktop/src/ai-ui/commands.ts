@@ -31,7 +31,12 @@ export const usePrompts = create<Record<string, boolean>>(() => ({}));
 const RUNS = 500;
 // One waits at its prompt while the other runs something, perhaps asking for a password: they are not to get the same words.
 // VI: Một bên chờ ở dấu nhắc còn bên kia đang chạy gì đó, có thể đang hỏi mật khẩu: hai bên không được nhận cùng một chữ.
-export const apart = (one: string, other: string, prompts = usePrompts.getState()) => one in prompts && other in prompts && prompts[one] !== prompts[other];
+const apart = (one: string, other: string, prompts = usePrompts.getState()) => one in prompts && other in prompts && prompts[one] !== prompts[other];
+// The terminals that the line being typed in each terminal leaves out. Chosen as the line begins and kept to its end, so none gets half a line; the
+// marks on the tiles read the same choice. VI: Các terminal mà dòng đang gõ trong mỗi terminal bỏ qua. Chọn lúc bắt đầu dòng và giữ tới hết dòng, để
+// VI: không terminal nào nhận nửa dòng; nhãn trên các ô đọc đúng lựa chọn này.
+export const useLines = create<Record<string, string[] | undefined>>(() => ({}));
+export const leftOut = (one: string, other: string, prompts = usePrompts.getState(), lines = useLines.getState()) => lines[one]?.includes(other) ?? apart(one, other, prompts);
 export const terminalCommands = new Map<string, Commands>();
 
 export function followCommands(screen: Terminal, tabId: string, typedTogether: (tabId: string) => boolean | undefined) {
@@ -55,11 +60,23 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       return printed.replace(/\s/g, '').includes(text.split(' ')[0]!);
    };
 
+   // Windows can print the screen again on other rows after a change of size, and a mark made before it may be left on a row that is
+   // empty or holds other words: it is drawn only beside the line of its command.
+   // VI: Sau khi đổi cỡ, Windows có thể in lại màn hình ở hàng khác, và dấu có từ trước có thể nằm lại trên hàng trống hay hàng có chữ
+   // VI: khác: dấu chỉ được vẽ khi đứng cạnh đúng dòng lệnh của nó.
+   let sizes = 0;
+   const onItsLine = ({ at, from, text: typed }: Command) => {
+      let said = '';
+      for (let row = at.line; row <= from.line; row++) said += text(row);
+      return !!text(at.line).trim() && bare(said).includes(bare(typed.split('\n')[0]!));
+   };
+
    const mark = (command: Command) => {
+      const made = sizes;
       const drawn = screen.registerDecoration({ marker: command.at, layer: 'top' });
       drawn?.onRender((place) => {
          const width = place.closest<HTMLElement>('.xterm-screen')?.clientWidth ?? 0;
-         place.classList.add('command-mark');
+         place.classList.toggle('command-mark', made === sizes || onItsLine(command));
          place.dataset.command = command.code && !stopped(command.code) ? 'failed' : 'done';
          place.style.setProperty('--row', `${width}px`);
          const words = [codeWords(command.code), command.took && command.took >= 1000 ? took(command.took) : ''].filter(Boolean).join('  ');
@@ -139,33 +156,102 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       const read = readResult(command.text, words(lines), command.code);
       return read && placed(command, { read, said: bare(words(lines)), skip: bare(words(lines.slice(0, read.from))).length }, lines[read.from]!.row, lines.at(-1)!.row);
    };
-   const find = (command: Command, { read, said, skip }: Read) => {
-      for (let away = 0; away <= 2 * screen.rows; away++) {
-         for (const from of away ? [command.from.line - away, command.from.line + away] : [command.from.line]) {
-            let start: number | undefined;
-            let at = 0;
-            for (let row = from; row < screen.buffer.normal.length; row++) {
-               const words = bare(text(row));
-               if (row === from && !words) break;
-               if (at >= skip && words) start ??= row;
-               if (!said.startsWith(words, at)) break;
-               at += words.length;
-               if (at === said.length) return start === undefined ? undefined : placed(command, { read, said, skip }, start, row);
-            }
+   // The rows of a result: its command, its first, the one after it, and the first and last of its list. VI: Các hàng của một kết quả: lệnh, hàng đầu, hàng ngay sau nó, và hàng đầu, hàng cuối của danh sách.
+   type Place = { at: number; from: number; to: number; start: number; last: number };
+   // Every place that holds a result right under its command, away from the rows that others have. The line of the command is asked for too,
+   // as the same text may have been printed by something else. VI: Mọi chỗ chứa một kết quả ngay dưới lệnh của nó, trừ các hàng kết quả khác đang
+   // VI: có. Đòi cả dòng lệnh, vì cùng chữ đó có thể do thứ khác in ra.
+   const places = (command: Command, { said, skip }: Read, first: number, last: number, words: (row: number) => string, free: (from: number, to: number) => boolean) => {
+      const typed = bare(command.text.split('\n').at(-1)!);
+      // The row where the line of the command starts. VI: Hàng mà dòng lệnh bắt đầu.
+      const lineAbove = (from: number) => {
+         let said = '';
+         for (let row = from - 1; row >= Math.max(0, from - 2 - Math.ceil(command.text.length / screen.cols)); row--) {
+            said = words(row) + said;
+            if (!said.includes(typed)) continue;
+            while (screen.buffer.normal.getLine(row)?.isWrapped) row--;
+            return row;
+         }
+      };
+      const found: Place[] = [];
+      for (let from = Math.max(0, first); from <= last; from++) {
+         if (!words(from)) continue;
+         let start: number | undefined;
+         let at = 0;
+         for (let row = from; row < screen.buffer.normal.length && said.startsWith(words(row), at); row++) {
+            if (at >= skip && words(row)) start ??= row;
+            at += words(row).length;
+            if (at < said.length) continue;
+            const at0 = start === undefined || !free(start, row + 1) ? undefined : lineAbove(from);
+            if (at0 === undefined) break;
+            found.push({ at: at0, from, to: row + 1, start: start!, last: row });
+            from = row;
+            break;
+         }
+      }
+      return found;
+   };
+   // Puts every result in its place, all of them together: one place has one result. Those of the same text (`git status` run again) can only be
+   // told apart by their order, so when one of them has moved they are all placed anew, the last in the last place. The longest text goes
+   // first, as a shorter one may be part of it. A result without a place of its own is not drawn: the text stays as it was printed.
+   // VI: Đặt mọi kết quả vào chỗ của nó, làm cùng một lượt: mỗi chỗ chỉ có một kết quả. Những kết quả cùng chữ (`git status` chạy lại) chỉ phân
+   // VI: biệt được theo thứ tự, nên khi một cái đã dời thì đặt lại cả nhóm, cái cuối vào chỗ cuối. Chữ dài hơn được đặt trước, vì chữ ngắn hơn có thể
+   // VI: là một phần của nó. Kết quả không có chỗ riêng thì không vẽ: chữ giữ nguyên như lúc in.
+   let moved = true;
+   const measured = (command: Command) => {
+      if (results.has(command) || command.from.isDisposed) return;
+      results.set(command, measure(command));
+      moved = true;
+   };
+   // The marks go with the text they belong to: one left on a row that goes away at the next width would take its command with it.
+   // VI: Các dấu đi theo chữ của chúng: dấu nằm lại trên hàng sẽ mất ở bề rộng kế tiếp thì kéo theo cả lệnh của nó.
+   const anchor = (command: Command, { at, from, to }: Place) => {
+      if (command.at.line === at && command.from.line === from && command.to?.line === to) return;
+      const raw = useRaw.getState()[command.at.id];
+      const { baseY, cursorY } = screen.buffer.normal;
+      for (const marker of [command.at, command.from, command.to]) marker?.dispose();
+      const [atRow, fromRow, toRow] = [at, from, to].map((row) => screen.registerMarker(row - baseY - cursorY));
+      Object.assign(command, { at: atRow, from: fromRow, to: toRow, end: 0 });
+      if (raw) showRaw(command, true);
+      mark(command);
+   };
+   const move = () => void (moved = true);
+   const watched = [screen.onWriteParsed(move), screen.onResize(() => (sizes++, move()))];
+   const settle = () => {
+      if (!moved || screen.buffer.active.type !== 'normal') return;
+      moved = false;
+      const every = kept().flatMap((command) => {
+         const read = results.get(command);
+         return read ? [{ command, read, top: command.from.line + read.top }] : [];
+      });
+      type One = (typeof every)[number];
+      const meet = (one: { top: number; read: Read }, from: number, to: number) => one.top - one.read.above < to && from < one.top + one.read.rows;
+      const still = ({ read, top }: One) => read.cols === screen.cols && text(top) === read.first && text(top + read.rows - 1) === read.last;
+      const groups = Map.groupBy(every, ({ command, read }) => `${command.text}\n${read.said}`);
+      const there = every.filter(still);
+      const lost = [...groups.values()].filter((group) => group.some((one) => !there.includes(one) || there.some((other) => other !== one && meet(other, one.top - one.read.above, one.top + one.read.rows))));
+      if (!lost.length) return;
+      const taken: { top: number; read: Read }[] = there.filter((one) => !lost.some((group) => group.includes(one)));
+      const read: string[] = [];
+      const words = (row: number) => (read[row] ??= bare(text(row)));
+      for (const group of lost.sort(([one], [other]) => other!.read.said.length - one!.read.said.length)) {
+         const lines = group.map(({ command }) => command.from.line);
+         const found = places(group[0]!.command, group[0]!.read, Math.min(...lines) - 2 * screen.rows, Math.max(...lines) + 2 * screen.rows, words, (from, to) => !taken.some((one) => meet(one, from, to)));
+         for (const { command, read } of group.toReversed()) {
+            const place = found.pop();
+            if (place) anchor(command, place);
+            const now = place ? placed(command, read, place.start, place.last) : { ...read, cols: 0 };
+            results.set(command, now);
+            if (place) taken.push({ top: command.from.line + now.top, read: now });
          }
       }
    };
    const result = (command: Command): Result | undefined => {
+      measured(command);
+      settle();
       if (command.from.isDisposed) return undefined;
-      if (!results.has(command)) results.set(command, measure(command));
-      let found = results.get(command);
-      if (!found) return undefined;
-      const top = command.from.line + found.top;
-      if (found.cols !== screen.cols || text(top) !== found.first || text(top + found.rows - 1) !== found.last) {
-         found = find(command, found);
-         if (found) results.set(command, found);
-      }
-      return found?.layout && { command, read: found.read, layout: found.layout, top: command.from.line + found.top, rows: found.rows, above: found.above };
+      const found = results.get(command);
+      return found?.layout && found.cols === screen.cols ? { command, read: found.read, layout: found.layout, top: command.from.line + found.top, rows: found.rows, above: found.above } : undefined;
    };
    return {
       goLive: () => void (live = true),
@@ -183,10 +269,14 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       results: () => {
          const { type, viewportY: top } = screen.buffer.active;
          if (type !== 'normal') return [];
-         return kept().filter(({ at, to }) => to!.line >= top && at.line < top + screen.rows).flatMap((command) => result(command) ?? []);
+         const inSight = () => kept().filter(({ at, to }) => to!.line >= top && at.line < top + screen.rows);
+         inSight().forEach(measured);
+         settle();
+         return inSight().flatMap((command) => result(command) ?? []);
       },
       stop: () => {
          heard.dispose();
+         for (const one of watched) one.dispose();
          clearTimeout(starting);
          usePrompts.setState((all) => Object.fromEntries(Object.entries(all).filter(([id]) => id !== tabId)), true);
          forget();

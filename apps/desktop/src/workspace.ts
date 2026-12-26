@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { join, parse } from 'node:path';
 import { app, dialog, Menu, nativeTheme, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
-import { answerPane } from './ai/ipc';
+import { answerPane, gitWriting } from './ai/ipc';
 import { Usage } from './ai/usage';
 import { Store } from './ai/store';
 import { boundRepo } from './ai/bot-types';
@@ -336,6 +336,33 @@ export function askUnsaved() {
    if (!unsaved || !contents) return false;
    showWindow();
    contents.send('app:ask-unsaved');
+   return true;
+}
+
+// Waits for the Git writes of the window, as a commit whose hook is slow. A short one is not spoken of; for a longer one the person
+// sees what is waited for, and may quit at once or stay. The question goes away by itself when Git is done. False: they stay.
+// VI: Chờ các thao tác ghi Git của cửa sổ, như commit có hook chậm. Việc ngắn thì không nói gì; lâu hơn thì người dùng thấy đang chờ gì, và
+// VI: có thể thoát ngay hoặc ở lại. Câu hỏi tự mất khi Git xong. False: họ ở lại.
+const GIT_SHORT = 1500;
+export async function gitDone() {
+   for (let now = gitWriting(), quiet = true; now; now = gitWriting(), quiet = false) {
+      if (quiet && (await Promise.race([now.done.then(() => true), new Promise((resolve) => setTimeout(resolve, GIT_SHORT, false))]))) continue;
+      const over = new AbortController();
+      let done = false;
+      void now.done.then(() => ((done = true), over.abort()));
+      showWindow();
+      const asked: Electron.MessageBoxOptions = {
+         type: 'question',
+         message: 'Git đang chạy, Flowie sẽ thoát khi xong / Git is at work, Flowie quits when it is done',
+         detail: `Đang chạy: ${now.what}. Thoát ngay có thể làm mất việc này. / Running: ${now.what}. Quitting now may lose it.`,
+         buttons: ['Thoát ngay / Quit now', 'Ở lại / Stay'],
+         defaultId: 1,
+         cancelId: 1,
+         signal: over.signal,
+      };
+      const { response } = await (window && !window.isDestroyed() ? dialog.showMessageBox(window, asked) : dialog.showMessageBox(asked));
+      if (!done) return response === 0;
+   }
    return true;
 }
 

@@ -271,6 +271,25 @@ test("after Stop's fallback the next turn's queue goes on as usual", async () =>
 // VI: Daemon dừng đột ngột, như khi bị kill: một Chats mới đọc những gì Chats cũ để lại trên đĩa.
 const journal = (chatId) => JSON.parse(readFileSync(join(folder, 'journals', `${chatId}.json`), 'utf8'));
 
+// A daemon that dies right after a turn must not leave it as one that never ended. VI: Daemon chết ngay sau một lượt không được để lượt đó như chưa hề kết thúc.
+test('the end of a turn is on disk as soon as the chat says that it is over', async () => {
+   const { chats: open, release, sent } = held();
+   release();
+   const chatId = crypto.randomUUID();
+   open.open(chatId, 'wt', 'claude');
+   let saved;
+   sent.push = (event) => {
+      const over = event[0] === 'ai:chat:state' && event[2].status === 'idle' && open.recordsOf(chatId).some(({ kind }) => kind === 'turn');
+      if (over) setImmediate(() => (saved ??= existsSync(join(folder, 'journals', `${chatId}.json`)) ? journal(chatId) : {}));
+      return Array.prototype.push.call(sent, event);
+   };
+   await open.message(chatId, 'hello');
+   await until('the end', () => saved, 20_000);
+   assert.equal(saved.turnStartedAt, undefined);
+   assert.equal(saved.records?.at(-1).kind, 'turn');
+   open.close(chatId);
+});
+
 test('queued messages survive a closed tab and a new daemon with their cards; mail stays with its sender', async () => {
    const { open, chatId, outcomes, tell } = opened();
    await open.message(chatId, 'slow');

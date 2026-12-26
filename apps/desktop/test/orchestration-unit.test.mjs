@@ -128,6 +128,8 @@ function setup(modes = {}, pace = {}, seed) {
       },
       chatAgent: (chatId) => (open.has(chatId) ? 'claude' : undefined),
       chatPermission: (chatId) => modes[chatId],
+      chatRuns: (chatId) => hooks.runs?.[chatId],
+      tiers: () => hooks.tiers,
       turnOf: (chatId) => turns[chatId] ?? { reply: '', failed: false },
       changed: () => (changes.count += 1),
       typeInto() {},
@@ -185,6 +187,96 @@ test('--model and --effort reach the worker, and what the agent does not offer i
       [{ model: 'claude-opus-5-5[1m]', effort: 'high' }, { model: 'sonnet' }, { effort: 'medium' }, { model: 'some/model', effort: 'max' }, {}]
    );
    assert.equal(run.workers()[0].effort, 'high', 'kept with the worker');
+});
+
+// A codex and a claude list as the agents give them. VI: Danh sách codex và claude như các agent trả về.
+const LISTS = {
+   claude: [{ value: 'default', label: 'Default', description: 'Opus 5.5', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }, ...['opus', 'sonnet', 'haiku'].map((value) => ({ value, label: value, efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }))],
+   codex: [{ value: 'default', label: 'Default · Terra', efforts: ['medium'] }, ...['gpt-6-sol', 'gpt-6-terra', 'gpt-6-luna'].map((value) => ({ value, label: value, efforts: ['minimal', 'low', 'medium', 'high'] }))],
+};
+
+test('a worker takes the agent, model and effort the chat that starts it has now', async () => {
+   const { run, opened, noted, hooks } = setup();
+   hooks.models = LISTS;
+   hooks.runs = { lead: { agent: 'claude', model: 'opus', effort: 'xhigh' } };
+   const start = async (options, caller = { chatId: 'lead' }) => (await run.run('worker.start', { task: 'x', ...options }, caller)).worker;
+   const of = ({ agent, model, effort, from }) => [agent, model, effort, from.model, from.effort];
+
+   assert.deepEqual(of(await start({})), ['claude', 'opus', 'xhigh', 'session', 'session']);
+   assert.deepEqual(opened.at(-1).picked, { model: 'opus', effort: 'xhigh' });
+   assert.deepEqual([noted.at(-1).card.model, noted.at(-1).card.effort, noted.at(-1).card.from], ['opus', 'xhigh', { model: 'session', effort: 'session' }]);
+   // Changed in the chat since, also to the agent's own default. VI: Đã đổi trong chat từ lúc đó, kể cả về mặc định của agent.
+   hooks.runs.lead = { agent: 'claude', model: 'default', effort: 'low' };
+   assert.deepEqual(of(await start({})), ['claude', 'default', 'low', 'session', 'session']);
+   // What the command names counts, and is still checked. VI: Những gì lệnh nêu thì được tính, và vẫn được kiểm.
+   assert.deepEqual(of(await start({ effort: 'max' })), ['claude', 'default', 'max', 'session', 'chosen']);
+   assert.deepEqual(of(await start({ model: 'haiku' })), ['claude', 'haiku', undefined, 'chosen', 'default']);
+   await assert.rejects(start({ model: 'gpt-6-sol' }), /claude has no model/);
+
+   // A codex chat starts codex workers; a terminal, and a chat of an added agent, start claude ones as before.
+   // VI: Chat codex mở worker codex; terminal, và chat của agent tự thêm, vẫn mở worker claude như trước.
+   hooks.runs = { lead: { agent: 'codex', model: 'gpt-6-sol', effort: 'high' }, added: { agent: 'acp-x', model: 'm', effort: 'high' } };
+   assert.deepEqual(of(await start({})), ['codex', 'gpt-6-sol', 'high', 'session', 'session']);
+   for (const caller of [{ ptyId: 'p1' }, { chatId: 'added' }]) {
+      assert.deepEqual(of(await start({}, caller)), ['claude', undefined, undefined, 'default', 'default']);
+      assert.deepEqual(opened.at(-1).picked, {});
+   }
+});
+
+test('a worker of another agent takes its model of the same tier and the nearest effort', async () => {
+   const { run, opened, hooks } = setup();
+   hooks.models = LISTS;
+   const start = async (runs, options) => {
+      hooks.runs = { lead: runs };
+      const { model, effort, from } = (await run.run('worker.start', { task: 'x', ...options }, { chatId: 'lead' })).worker;
+      return [model, effort, from.model, from.effort];
+   };
+   const codex = { agent: 'codex' };
+   assert.deepEqual(await start({ agent: 'claude', model: 'opus', effort: 'max' }, codex), ['gpt-6-sol', 'high', 'tier', 'tier']);
+   assert.deepEqual(await start({ agent: 'claude', model: 'claude-haiku-4-5', effort: 'low' }, codex), ['gpt-6-luna', 'low', 'tier', 'tier']);
+   // `default` is the model it stands for. VI: `default` tính theo model mà nó chỉ.
+   assert.deepEqual(await start({ agent: 'claude', model: 'default', effort: 'medium' }, codex), ['gpt-6-sol', 'medium', 'tier', 'tier']);
+   assert.deepEqual(await start({ agent: 'codex', model: 'default', runs: 'gpt-6-luna', effort: 'minimal' }, { agent: 'claude' }), ['haiku', 'low', 'tier', 'tier']);
+   assert.deepEqual(await start({ agent: 'claude', model: 'opus', effort: 'max' }, { ...codex, effort: 'low' }), ['gpt-6-sol', 'low', 'tier', 'chosen']);
+   // The person's own tiers come first. VI: Bậc do người dùng xếp được tính trước.
+   hooks.tiers = { claude: { cheap: 'opus' }, codex: { cheap: 'gpt-6-terra' } };
+   assert.deepEqual(await start({ agent: 'claude', model: 'opus', effort: 'high' }, codex), ['gpt-6-terra', 'high', 'tier', 'tier']);
+   // No tier can be told: the agent's defaults. VI: Không biết bậc nào: mặc định của agent.
+   assert.deepEqual(await start({ agent: 'claude', model: 'mystery', effort: 'high' }, codex), [undefined, undefined, 'default', 'default']);
+   assert.deepEqual(await start({ agent: 'claude', model: 'opus', effort: 'high' }, { agent: 'opencode' }), [undefined, undefined, 'default', 'default']);
+   assert.deepEqual(opened.at(-1).picked, {});
+});
+
+test('an agent started with a new worktree follows the rules of a worker', async () => {
+   const { run, opened, asked, hooks } = setup({ asks: 'default', planning: 'plan', full: 'bypassPermissions' });
+   const create = (options, caller) => run.run('worktree.create', { name: 'x', ...options }, caller);
+   const agent = { agent: 'claude', prompt: 'p' };
+   await create(agent, { chatId: 'planning' });
+   await create(agent, { ptyId: 'p1' });
+   await create(agent, { chatId: 'full' });
+   assert.deepEqual(opened.map(({ mode }) => mode), ['plan', 'default', 'bypassPermissions']);
+   for (const caller of [{ chatId: 'planning' }, { ptyId: 'p1' }]) await assert.rejects(create({ ...agent, permission: 'acceptEdits' }, caller), /cannot have more access/);
+   // One that would not start is refused, and no worktree is left behind. VI: Agent sẽ không chạy được thì bị từ chối, và không để lại worktree nào.
+   const before = asked.length;
+   await assert.rejects(create({ ...agent, agent: 'acp-mine' }, { chatId: 'full' }), /acp-mine cannot be started.*No worktree was made/);
+   for (const half of [{ agent: 'claude' }, { prompt: 'p' }]) await assert.rejects(create(half, { chatId: 'full' }), /--agent and --prompt go together/);
+   assert.equal(asked.length, before);
+
+   // As deep as workers may nest: a worker of a worker starts nothing. VI: Sâu bằng mức worker được lồng: worker của worker không mở được gì.
+   await run.run('worker.start', { task: 'a' }, { chatId: 'full' });
+   const first = opened.at(-1).chatId;
+   await create(agent, { chatId: first });
+   await run.run('worker.start', { task: 'b' }, { chatId: first });
+   const second = { chatId: opened.at(-1).chatId };
+   await assert.rejects(create(agent, second), /nest at most 2 deep/);
+
+   hooks.settings = { enabled: false };
+   const [chats, made] = [opened.length, asked.length];
+   await assert.rejects(create(agent, { chatId: 'asks' }), /Orchestration is turned off/);
+   assert.deepEqual([opened.length, asked.length], [chats, made], 'nothing was made');
+   // Without an agent it only makes the worktree, as before. VI: Không có agent thì chỉ tạo worktree, như trước.
+   for (const caller of [{ chatId: 'asks' }, second]) assert.match((await create({}, caller)).id, /^r::/);
+   assert.equal(opened.length, chats);
 });
 
 test('--permission never widens access: an Ask chat, a Plan chat and a terminal are refused', async () => {
