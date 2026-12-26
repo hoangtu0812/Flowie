@@ -292,7 +292,8 @@ export function Dialog({
       const take = () => own.contains(document.activeElement) || own.focus({ preventScroll: true });
       take();
       const behind = ({ target }: Event) => {
-         if (!document.getElementById('root')!.contains(target as Node)) return;
+         // A request beside the dialog can be answered in words too. VI: Yêu cầu nằm cạnh hộp thoại cũng trả lời được bằng chữ.
+         if (!document.getElementById('root')!.contains(target as Node) || (target as Element).closest('[data-reply-card=under]')) return;
          next = target as HTMLElement;
          take();
       };
@@ -338,6 +339,7 @@ export function Dialog({
    // Beside the app and not in the tile that asks, which would cut it to its own box. VI: Nằm cạnh app chứ không trong ô đang hỏi, vì ô sẽ cắt nó theo khung của mình.
    return createPortal(
       <div
+         data-dim={bare ? undefined : ''}
          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45"
          onMouseDown={(event) => event.target === event.currentTarget && onClose()}
       >

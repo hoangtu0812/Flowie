@@ -1627,7 +1627,18 @@ export class Orchestration {
                `\n### ${mail.from.startsWith('w-') ? `Worker ${mail.fromName}` : `From ${mail.fromName}`} (${mail.from}) [${mail.type}]\n\n${wordsOf(mail)}\n\n(Flowie mail ${mail.id})`
          ),
       ].join('\n');
-      const card: ChatRecord = { kind: 'orchestration', id: randomUUID(), event: 'update', worker: 'Flowie', agent: this.host.chatAgent(chatId) ?? 'claude', text, at: Date.now() };
+      // The person reads who wrote and what, as with mail that came at once; the words around it are for the agent.
+      // VI: Người dùng đọc ai viết và viết gì, như với thư tới ngay; phần chữ bao quanh là cho agent.
+      const names = [...new Set(held.map(({ fromName }) => fromName))];
+      const card: ChatRecord = {
+         kind: 'orchestration',
+         id: randomUUID(),
+         event: held.some(({ from }) => from.startsWith('w-')) ? 'update' : 'task',
+         worker: names.join(', '),
+         agent: this.saved.workers.find(({ id }) => id === held[0]!.from)?.agent ?? this.host.chatAgent(chatId) ?? 'claude',
+         text: held.map((mail) => `${names.length > 1 ? `**${mail.fromName}**\n\n` : ''}${mail.text}`).join('\n\n'),
+         at: Date.now(),
+      };
       this.hand(chatId, held, card, text).catch(() => {
          // Refused: they wait unread for the next turn. VI: Bị từ chối: chúng chờ chưa đọc tới lượt sau.
       });
