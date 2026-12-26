@@ -16,7 +16,7 @@ import { api } from './api';
 import { took } from './chat/activity';
 import { Landscape } from './chat/Opening';
 import { codeWords, commandForAgent, stopped } from './command-words';
-import { apart, followCommands, showRaw, terminalCommands, useRaw, type Command, type Commands } from './commands';
+import { followCommands, leftOut, showRaw, terminalCommands, useLines, useRaw, type Command, type Commands } from './commands';
 import { terminalSearch } from './Find';
 import { Results, useReadable } from './Results';
 import { MAC } from './keys';
@@ -60,8 +60,8 @@ function others(tabId: string) {
    });
 }
 
-// Of those, the ones that get a line begun now. VI: Trong số đó, những terminal nhận dòng bắt đầu gõ lúc này.
-const getters = (tabId: string) => others(tabId).filter(({ id }) => !apart(tabId, id));
+// Of those, the ones that get what is typed now. VI: Trong số đó, những terminal nhận chữ gõ lúc này.
+const getters = (tabId: string) => others(tabId).filter(({ id }) => !leftOut(tabId, id));
 
 // The terminals whose words went to several, and whether that line is still open. The shell tells of a command later than it was
 // typed, when typing together may be off already, and those words name no tab. A line begun in one terminal alone ends it.
@@ -193,21 +193,20 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
 
       const paneKey = `${tab.id}:main`;
       let ptyId: string | undefined;
-      let left: Set<string> | undefined;
       screen.onData((data) => {
          if (!ptyId) return;
          if (data.includes('\r')) setEnded(false);
          api.pty.write(ptyId, data);
          if (relayed(data, screen.modes) === undefined) return;
-         // Chosen as a line begins and kept to its end, so none gets half a line. VI: Chọn lúc bắt đầu dòng và giữ tới hết dòng, để không terminal nào nhận nửa dòng.
-         left ??= new Set(others(tab.id).flatMap(({ id }) => (apart(tab.id, id) ? id : [])));
-         const to = others(tab.id).filter(({ id }) => !left!.has(id));
+         const all = others(tab.id);
+         const to = getters(tab.id);
+         if (all.length && !useLines.getState()[tab.id]) useLines.setState({ [tab.id]: all.filter((one) => !to.some(({ id }) => id === one.id)).map(({ id }) => id) });
          for (const { pty, screen: other } of to) api.pty.write(pty, relayed(data, other.modes)!);
          const over = /[\r\x03]/.test(data);
          if (to.length) for (const id of [tab.id, ...to.map((one) => one.id)]) shared.set(id, !over);
          else if (shared.get(tab.id) === false) shared.delete(tab.id);
          else if (over && shared.has(tab.id)) shared.set(tab.id, false);
-         if (over) left = undefined;
+         if (over) useLines.setState({ [tab.id]: undefined });
       });
       screen.onResize(({ cols, rows }) => ptyId && api.pty.resize(ptyId, cols, rows));
       screen.textarea?.addEventListener('focus', () => api.app.terminalHasKeys(true));
@@ -255,6 +254,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          setShell(undefined);
          terminalCommands.delete(tab.id);
          shared.delete(tab.id);
+         useLines.setState({ [tab.id]: undefined });
          if (ptyId) screens.delete(ptyId);
          terminalSearch.delete(tab.id);
          screen.dispose();

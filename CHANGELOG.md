@@ -123,6 +123,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop: while you type into several terminals, a terminal that was busy when the line began says "Left out for now" until that line ends. It used to say "Gets what you type" as soon as it was free, while the rest of the line still did not reach it. (DTD-2119)
+  VI: Desktop: khi gõ vào nhiều terminal, terminal đang bận lúc bắt đầu dòng ghi "Tạm bỏ qua" tới hết dòng đó. Trước đây nó ghi "Nhận chữ bạn gõ" ngay khi rảnh, trong khi phần còn lại của dòng vẫn không tới nó.
 - Desktop: the lists that stand on command results in a terminal no longer pile up when the same command ran several times and the width changes, such as when a tile is zoomed: each result has its own list in its own place, or its text as it was printed. (DTD-2119)
   VI: Desktop: các danh sách nằm trên kết quả lệnh trong terminal không còn chồng lên nhau khi cùng một lệnh chạy nhiều lần rồi đổi bề rộng, như khi phóng to ô: mỗi kết quả có danh sách riêng ở đúng chỗ của nó, hoặc giữ nguyên chữ như lúc in.
 - Desktop: when the background process that runs terminals and chats stops while the app is open, the app connects to a new one at once and says that the sessions stopped, instead of showing work that is over for as long as nothing is pressed. A reply that was cut off reads as interrupted in the chat, the list, Activity and on the phone, never as finished, and a terminal says that its earlier session is gone. (DTD-2119)

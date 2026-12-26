@@ -31,7 +31,12 @@ export const usePrompts = create<Record<string, boolean>>(() => ({}));
 const RUNS = 500;
 // One waits at its prompt while the other runs something, perhaps asking for a password: they are not to get the same words.
 // VI: Một bên chờ ở dấu nhắc còn bên kia đang chạy gì đó, có thể đang hỏi mật khẩu: hai bên không được nhận cùng một chữ.
-export const apart = (one: string, other: string, prompts = usePrompts.getState()) => one in prompts && other in prompts && prompts[one] !== prompts[other];
+const apart = (one: string, other: string, prompts = usePrompts.getState()) => one in prompts && other in prompts && prompts[one] !== prompts[other];
+// The terminals that the line being typed in each terminal leaves out. Chosen as the line begins and kept to its end, so none gets half a line; the
+// marks on the tiles read the same choice. VI: Các terminal mà dòng đang gõ trong mỗi terminal bỏ qua. Chọn lúc bắt đầu dòng và giữ tới hết dòng, để
+// VI: không terminal nào nhận nửa dòng; nhãn trên các ô đọc đúng lựa chọn này.
+export const useLines = create<Record<string, string[] | undefined>>(() => ({}));
+export const leftOut = (one: string, other: string, prompts = usePrompts.getState(), lines = useLines.getState()) => lines[one]?.includes(other) ?? apart(one, other, prompts);
 export const terminalCommands = new Map<string, Commands>();
 
 export function followCommands(screen: Terminal, tabId: string, typedTogether: (tabId: string) => boolean | undefined) {
