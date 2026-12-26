@@ -442,7 +442,7 @@ export function Settings() {
                      </Chip>
                   ))}
                </Segments>
-               <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('For this app only. What agents write and what the computer answers stay as they are.')}</Text>
+               <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('For this app only. What agents write stays as it is.')}</Text>
             </View>
             <Problems />
          </ScrollView>

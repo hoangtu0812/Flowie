@@ -157,8 +157,8 @@ pull request and commit references, which are for us.
   VI: Web: "Remind me" đã lưu được nhắc việc. Trước đây máy chủ từ chối mọi nhắc việc đặt trên web, chỉ hiện một thông báo ngắn.
 - Web: the screen shown when a page breaks follows your language and theme. (DTD-2127) (#613)
   VI: Web: màn hình hiện ra khi một trang bị lỗi theo đúng ngôn ngữ và giao diện của bạn.
-- Flowie AI: code inside bold words is drawn as code, and what the computer says about a problem or a continued session is in the app's language. (DTD-2120) (#614)
-  VI: Flowie AI: mã nằm trong chữ đậm được vẽ thành mã, và những gì máy tính báo về một lỗi hay một phiên được làm tiếp thì theo ngôn ngữ của app.
+- Flowie AI: code inside bold words is drawn as code, and what the computer says about a problem or a continued session is in the app's language, as Settings now says. (DTD-2120) (#614)
+  VI: Flowie AI: mã nằm trong chữ đậm được vẽ thành mã, và những gì máy tính báo về một lỗi hay một phiên được làm tiếp thì theo ngôn ngữ của app, đúng như Cài đặt nay ghi.
 - Flowie Desktop: an error of the system no longer tells a paired phone the full path of a file. (DTD-2120) (#614)
   VI: Flowie Desktop: lỗi của hệ thống không còn báo cho điện thoại đã ghép đường dẫn đầy đủ của file.
 - Desktop tests: the phone's terminal test no longer fails on a busy machine, where a finger that rested too long throws nothing. (DTD-2120) (#614)

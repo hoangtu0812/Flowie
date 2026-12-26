@@ -496,8 +496,8 @@ export const VI: Record<string, string> = {
    Light: 'Sáng',
    Dark: 'Tối',
    Language: 'Ngôn ngữ',
-   'For this app only. What agents write and what the computer answers stay as they are.':
-      'Chỉ áp dụng cho app này. Nội dung agent viết và máy tính trả lời được giữ nguyên.',
+   'For this app only. What agents write stays as it is.':
+      'Chỉ áp dụng cho app này. Nội dung agent viết được giữ nguyên.',
    Problems: 'Sự cố',
    'Recorded errors': 'Lỗi đã ghi',
    'No errors recorded.': 'Chưa ghi lỗi nào.',
