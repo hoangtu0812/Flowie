@@ -108,6 +108,11 @@ export class Daemon {
    private heardAt = 0;
    private askedAt?: number;
    private pulse?: NodeJS.Timeout;
+   // The process this app is linked to, and the one it lost while something ran in it.
+   // VI: Tiến trình app đang kết nối, và tiến trình đã mất khi trong đó còn thứ đang chạy.
+   private pid?: number;
+   private lost?: number;
+   private triedAt = 0;
    // The key of the daemon this app started or linked to. VI: Khoá của daemon mà app này đã mở hoặc đã kết nối.
    private key?: string;
    // The key could not be read, so the daemon that runs cannot be reached. VI: Không đọc được khoá nên không tới được daemon đang chạy.
@@ -203,8 +208,8 @@ export class Daemon {
                clearTimeout(timer);
                if (!welcomed) return resolve(false);
                if (this.socket !== socket) return;
-               // The daemon went away: what waited fails, and the next call links again.
-               // VI: Daemon đã mất: việc đang chờ thì lỗi, và lần gọi sau sẽ kết nối lại.
+               // The daemon went away: what waited fails, and it is linked to again at once.
+               // VI: Daemon đã mất: việc đang chờ thì lỗi, và kết nối lại ngay.
                if (!this.stopped) recordCrash(home(), 'sessions', app.getVersion(), { gone: 'connection closed' });
                this.socket = undefined;
                this.linking = undefined;
@@ -213,7 +218,9 @@ export class Daemon {
                for (const [, wait] of this.waiting)
                   wait.reject(new Error('The session daemon stopped.'));
                this.waiting.clear();
+               if (this.running().length || this.state.working) this.lost = this.pid;
                this.state = { ptys: [], working: 0 };
+               this.linkAgain();
             });
             socket.on('data', (chunk: string) => {
                this.heardAt = Date.now();
@@ -235,6 +242,7 @@ export class Daemon {
                      welcomed = true;
                      clearTimeout(timer);
                      this.socket = socket;
+                     this.pid = file.pid;
                      this.last = undefined;
                      resolve({
                         version: String(message.version),
@@ -294,6 +302,20 @@ export class Daemon {
       this.onEvent('ai:resync', [relinked]);
    }
 
+   // Waiting for the next call would leave the window showing work that is over, for as long as nothing is pressed. One that ends
+   // again within a minute is left to the next call, so a daemon that cannot stay up is not started for ever.
+   // VI: Nếu chờ lời gọi kế tiếp thì cửa sổ vẫn hiện việc đã chết, chừng nào chưa ai bấm gì. Daemon lại chết trong vòng một phút thì để
+   // VI: lời gọi kế tiếp lo, để daemon không sống nổi không bị mở lại mãi.
+   private linkAgain() {
+      if (this.stopped || Date.now() - this.triedAt < 60_000) return;
+      this.triedAt = Date.now();
+      void this.ready().catch((cause: unknown) => {
+         if (this.lost === undefined || this.stopped) return;
+         const { vi, en } = cause instanceof Problem ? cause : { vi: String(cause), en: String(cause) };
+         this.onEvent('ai:sessions-gone', [{ vi, en }]);
+      });
+   }
+
    private async link() {
       const again = this.linked;
       await this.find();
@@ -301,6 +323,10 @@ export class Daemon {
       if (!again) return;
       // Opened first, so a message on its way to one finds it. VI: Mở lại trước, để tin nhắn đang chờ gửi tới chat thấy nó.
       await Promise.all([...this.chats.values()].map((args) => this.request('chat.open', args).catch(() => {})));
+      // Another process has none of what ran in the one before; the same one, linked to again, still has it all.
+      // VI: Tiến trình khác không có gì của tiến trình trước; còn vẫn tiến trình đó, chỉ kết nối lại, thì vẫn giữ đủ.
+      if (this.lost !== undefined && this.lost !== this.pid) this.onEvent('ai:sessions-gone', []);
+      this.lost = undefined;
       this.resync(true);
    }
 
@@ -507,7 +533,7 @@ export async function reserveWorktree(daemon: Daemon, worktreeId: string, idleOn
 export function terminalsOf(daemon: Daemon) {
    return {
       spawn: (options: SpawnOptions) =>
-         daemon.call<{ id: string; replay: string; reattached: boolean }>('pty.spawn', options),
+         daemon.call<{ id: string; replay: string; reattached: boolean; restored?: boolean }>('pty.spawn', options),
       write: (id: string, data: unknown) => daemon.tell('pty.write', id, data),
       resize: (id: string, cols: unknown, rows: unknown) =>
          daemon.tell('pty.resize', id, cols, rows),

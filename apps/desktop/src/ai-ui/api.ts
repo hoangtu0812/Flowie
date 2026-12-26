@@ -260,7 +260,7 @@ export const api = {
          rows: number;
          command?: string;
          agent?: AgentId;
-      }) => call<{ id: string; replay: string; reattached: boolean }>('pty:spawn', options),
+      }) => call<{ id: string; replay: string; reattached: boolean; restored?: boolean }>('pty:spawn', options),
       folder: (id: string) => call<string | undefined>('pty:folder', id),
       move: (id: string, worktreeId: string) => call<void>('pty:move', id, worktreeId),
       agents: () => call<AgentStatus[]>('pty:agents'),
@@ -415,6 +415,7 @@ export const api = {
             | 'app:worktrees-changed'
             | 'app:worktrees-cleaning'
             | 'ai:resync'
+            | 'ai:sessions-gone'
             | 'ai:orch:open'
             | 'ai:orch:close',
          listen: (value: any) => void

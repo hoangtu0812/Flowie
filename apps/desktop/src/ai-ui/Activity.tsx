@@ -5,6 +5,7 @@
 // VI: (agent đang chờ bạn) ở trên "Earlier" (kết quả); bấm một dòng thì mở tab agent đó và đánh dấu đã đọc.
 // VI: "Mark all read" không đụng tới to-do, vì chúng chỉ hết khi được trả lời.
 import { useState } from 'react';
+import { CUT } from '../ai/turn';
 import type { AgentStatus } from '../ai/types';
 import {
    clearResults,
@@ -14,7 +15,7 @@ import {
    nextWaiting,
    type InboxResult,
 } from './inbox';
-import { AGENT_NAMES, activateTab, openActivity, selectWorktree, useApp, useSay, worktreeById } from './store';
+import { AGENT_NAMES, activateTab, detailIn, openActivity, selectWorktree, useApp, useSay, worktreeById } from './store';
 import { AgentLogo, Button, cn, shortTimeAgo, StatusGlyph } from './ui';
 import { showBot, useBots, useResults } from './bot-store';
 
@@ -242,6 +243,7 @@ function TodoRow({ status }: { status: AgentStatus }) {
 }
 
 function ResultRow({ result }: { result: InboxResult }) {
+   const say = useSay();
    const name = result.agent ? AGENT_NAMES[result.agent] : 'Agent';
    return (
       <Row
@@ -249,9 +251,9 @@ function ResultRow({ result }: { result: InboxResult }) {
          title={
             result.kind === 'done'
                ? `${name} finished${result.title ? ` · ${result.title}` : ''}`
-               : `${name} · Last turn failed${result.title ? ` · ${result.title}` : ''}`
+               : `${result.detail === CUT.en ? say({ vi: `${name} bị ngắt`, en: `${name} was interrupted` }) : `${name} · Last turn failed`}${result.title ? ` · ${result.title}` : ''}`
          }
-         detail={result.detail}
+         detail={detailIn(say, result.detail)}
          place={placeOf(result.worktreeId)}
          at={result.at}
          unread={!result.read}

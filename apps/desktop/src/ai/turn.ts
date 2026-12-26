@@ -5,6 +5,10 @@
 import { QUIET } from './bot-types';
 import type { ChatRecord } from './types';
 
+// The error of a turn that the end of its session cut off, as chat.ts writes it in the record; the window shows it in both languages.
+// VI: Lỗi của lượt bị ngắt vì phiên của nó kết thúc, như chat.ts ghi vào bản ghi; cửa sổ hiện nó bằng cả hai ngôn ngữ.
+export const CUT = { vi: 'Bị ngắt: phiên đã dừng trước khi lượt này xong.', en: 'Interrupted: the session stopped before this turn ended.' };
+
 // The records of the turn that the `turn` record with this id ended, or of the one running now; neither includes that
 // record. A room's post always opens a turn, so what a turn cut off by a restart left before it is not part of this one.
 // Nothing when the record is no longer kept.

@@ -226,6 +226,53 @@ test('chats open in this app are opened again before anything else after another
    await daemon.quit();
 });
 
+test('a daemon that ends by itself is told of once, without a call; the same one, or one that had nothing to lose, is not', async () => {
+   const busy = { state: { ptys: [{ id: 'p', worktreeId: 'w', paneKey: 'k', alive: true }], working: 1 } };
+   fresh(busy);
+   const { daemon, events, resyncs } = link();
+   const told = () => events.filter(([channel]) => channel === 'ai:sessions-gone').map(([, values]) => values);
+   const starts = () => heard().filter(({ started }) => started);
+   await daemon.ready();
+   await assert.rejects(daemon.call('drop'), /stopped/);
+   await until('linked again', () => resyncs().length === 1);
+   assert.deepEqual(told(), [], 'the same daemon still has everything');
+   await daemon.quit();
+   assert.deepEqual(told(), [], 'the person stopped them');
+
+   fresh(busy);
+   const second = link();
+   const toldNow = () => second.events.filter(([channel]) => channel === 'ai:sessions-gone').map(([, values]) => values);
+   await second.daemon.ready();
+   process.kill(starts()[0].pid, 'SIGKILL');
+   await until('told', () => second.resyncs().length === 1);
+   assert.deepEqual(toldNow(), [[]]);
+   assert.ok(second.events.findIndex(([channel]) => channel === 'ai:sessions-gone') < second.events.findIndex(([channel]) => channel === 'ai:resync'), 'before the pane reads again');
+   // Again within a minute: left to the next call, which tells of it too. VI: Lại chết trong một phút: để lời gọi kế tiếp lo, và nó cũng báo.
+   process.kill(starts()[1].pid, 'SIGKILL');
+   await sleep(1500);
+   assert.equal(starts().length, 2);
+   await second.daemon.ready();
+   assert.deepEqual(toldNow(), [[], []]);
+   await second.daemon.quit();
+
+   fresh();
+   const idle = link();
+   await idle.daemon.ready();
+   process.kill(starts()[0].pid, 'SIGKILL');
+   await until('a new one', () => idle.resyncs().length === 1);
+   assert.equal(idle.events.filter(([channel]) => channel === 'ai:sessions-gone').length, 0);
+   await idle.daemon.quit();
+
+   fresh({ ...busy, ends: 0 });
+   const broken = link();
+   await broken.daemon.ready();
+   play({ ...busy, ends: 9 });
+   process.kill(starts()[0].pid, 'SIGKILL');
+   await until('the failure', () => broken.events.some(([channel]) => channel === 'ai:sessions-gone'), 15_000);
+   assert.match(broken.events.find(([channel]) => channel === 'ai:sessions-gone')[1][0].en, /did not start/);
+   broken.daemon.disconnect();
+});
+
 test('a long call to a live daemon is waited for; a daemon that says nothing fails it', async () => {
    fresh();
    const { daemon } = link();

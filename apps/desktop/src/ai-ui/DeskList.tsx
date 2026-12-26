@@ -8,6 +8,7 @@
 // VI: ở phía trên, nên không gì tự dời dưới con trỏ.
 import { Bell, CalendarClock, ChevronRight, FolderPlus, GitFork, Pin, Plus, Smartphone, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { CUT } from '../ai/turn';
 import { DESK, type RepoListing, type Tab, type Worktree } from '../ai/types';
 import { openAgent as openStatus, useTodos } from './Activity';
 import { useBots } from './bot-store';
@@ -306,6 +307,7 @@ function TabRow({ tab, on }: { tab: Tab; on: boolean }) {
             >
                <span className="max-w-full shrink-0 truncate">{name}</span>
                {working && status.detail && <span className="min-w-0 truncate font-mono text-2xs text-muted-foreground">{status.detail}</span>}
+               {status?.detail === CUT.en && <span className="min-w-0 truncate text-2xs text-destructive" title={say(CUT)}>{say(CUT).split(':')[0]}</span>}
             </button>
          )}
          {unsaved && <span role="img" aria-label={say({ vi: 'Chưa lưu', en: 'Unsaved' })} className="size-2 shrink-0 rounded-full bg-foreground" />}

@@ -9,7 +9,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
-import { Check, Copy, FileText, FolderOpen, ListTree, MessageSquareShare, MessageSquareText, X } from 'lucide-react';
+import { Check, Copy, FileText, FolderOpen, ListTree, MessageSquareShare, MessageSquareText, Unplug, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Tab } from '../ai/types';
 import { api } from './api';
@@ -109,6 +109,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
    const [folder, setFolder] = useState<string>();
+   const [ended, setEnded] = useState(false);
    const [pointed, setPointed] = useState<Pointed>();
    const [shell, setShell] = useState<{ screen: Terminal; commands: Commands }>();
    // Another link to the daemon starts the screen again from what the terminal has. VI: Kết nối lại với daemon thì mở lại màn hình từ những gì terminal đang có.
@@ -195,6 +196,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       let left: Set<string> | undefined;
       screen.onData((data) => {
          if (!ptyId) return;
+         if (data.includes('\r')) setEnded(false);
          api.pty.write(ptyId, data);
          if (relayed(data, screen.modes) === undefined) return;
          // Chosen as a line begins and kept to its end, so none gets half a line. VI: Chọn lúc bắt đầu dòng và giữ tới hết dòng, để không terminal nào nhận nửa dòng.
@@ -233,8 +235,9 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             command: ptyIdByTabId[tab.id] ? undefined : pendingStartupByTabId[tab.id]?.command,
             agent: tab.launchAgent,
          })
-         .then(({ id, replay }) => {
+         .then(({ id, replay, restored }) => {
             ptyId = id;
+            setEnded(!!restored && useApp.getState().lostAt === link);
             screens.set(id, screen);
             tabOf.set(id, tab.id);
             screen.write(replay ?? '', commands.goLive);
@@ -289,6 +292,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          <Landscape visible={visible} className="bottom-0 opacity-30 [--clear:0px_0px_at_0_0]!" />
          {visible && shell && <Results tab={tab} {...shell} />}
          {visible && pointed && <CommandTools tab={tab} pointed={pointed} commands={terminalCommands.get(tab.id)} onDone={() => terminal.current?.focus()} />}
+         {ended && <Ended onDone={() => (setEnded(false), terminal.current?.focus())} />}
          <Elsewhere tab={tab} visible={visible} said={folder} onMoved={() => terminal.current?.focus()} />
          <ContinueInChat tab={tab} />
          <AskPaste tabId={tab.id} paste={paste} onDone={() => (setPaste(undefined), terminal.current?.focus())} onPaste={(text) => terminal.current?.paste(text)} />
@@ -421,6 +425,21 @@ function Elsewhere({ tab, visible, said, onMoved }: { tab: Tab; visible: boolean
             {known ? say({ vi: `Chuyển sang bàn ${name}`, en: `Move to ${name}’s desk` }) : say({ vi: `Thêm dự án ${name} và chuyển sang`, en: `Add ${name} and move there` })}
          </button>
          <IconButton label={say({ vi: 'Ở lại đây', en: 'Stay here' })} onClick={() => setQuiet(name)} className="size-7 shrink-0"><X /></IconButton>
+      </div>
+   );
+}
+
+// After the daemon ended by itself: the prompt that is back is not the one that was there. Said here too, as Windows clears the screen when
+// a shell starts, so the line that the terminal itself has about it is out of sight. Gone with the first command.
+// VI: Sau khi daemon tự kết thúc: dấu nhắc trở lại không phải dấu nhắc trước đó. Nói cả ở đây, vì Windows xoá màn hình khi shell mở, nên
+// VI: dòng mà chính terminal ghi về việc này bị khuất. Mất đi khi chạy lệnh đầu tiên.
+function Ended({ onDone }: { onDone: () => void }) {
+   const say = useSay();
+   return (
+      <div data-ended className="-mx-1 mt-1 flex min-h-9 shrink-0 items-center gap-2 rounded-lg border border-border bg-foreground/4 pr-1 pl-2.5 text-[13px]">
+         <Unplug className="size-[14px] shrink-0 text-destructive" />
+         <span role="status" className="min-w-0 flex-1 py-1.5">{say({ vi: 'Phiên trước của terminal này đã dừng. Cuộn lên để xem những gì nó đã in.', en: 'This terminal’s earlier session stopped. Scroll up for what it printed.' })}</span>
+         <IconButton label={say({ vi: 'Đóng', en: 'Dismiss' })} onClick={onDone} className="size-7 shrink-0"><X /></IconButton>
       </div>
    );
 }

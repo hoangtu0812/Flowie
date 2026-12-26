@@ -10,7 +10,7 @@
 // VI: chuyển một chat từ agent này sang agent khác.
 import { writeWhole } from './whole-file';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -43,6 +43,7 @@ import type {
    TokenUse,
 } from './types';
 import type { SessionRoot } from './processes';
+import { CUT } from './turn';
 import { tokensOf } from './types';
 
 // Kept per chat on disk and in memory. VI: Giới hạn lưu cho mỗi chat trên đĩa và trong bộ nhớ.
@@ -200,6 +201,8 @@ type Saved = Pick<
    // Messages still waiting, with the card one shows as. VI: Các tin còn đang chờ, kèm thẻ mà tin đó hiện ra.
    queued?: (ChatState['queued'][number] & { card?: ChatRecord })[];
    sent?: string[];
+   // When the turn that ran as this was written began. VI: Lúc lượt đang chạy khi ghi file này bắt đầu.
+   turnStartedAt?: number;
    records: ChatRecord[];
 };
 
@@ -341,6 +344,12 @@ export class Chats {
             } else if (record.kind === 'text' || record.kind === 'thinking' || record.kind === 'tool') {
                record.done = true;
             }
+         }
+         // A turn that ran when the file was last written never ended: without its end it would read as one that did.
+         // VI: Lượt đang chạy khi file được ghi lần cuối thì chưa hề kết thúc: thiếu phần kết, nó sẽ bị đọc như lượt đã xong.
+         if (typeof saved.turnStartedAt === 'number') {
+            const at = Math.round(statSync(file).mtimeMs);
+            records.push({ kind: 'turn', id: randomUUID(), ms: Math.max(0, at - saved.turnStartedAt), isError: true, error: CUT.en, at });
          }
          this.all.set(chatId, chat);
       }
@@ -855,6 +864,7 @@ export class Chats {
          chat.state.status = 'idle';
          chat.state.turnStartedAt = undefined;
          this.publish(chat);
+         this.save(chat);
       }, 3000);
    }
 
@@ -1215,6 +1225,7 @@ export class Chats {
             .filter(({ id }) => !this.outcomes.has(id))
             .map((item) => ({ ...item, card: this.cards.get(item.id) })),
          sent: chat.sent,
+         turnStartedAt: chat.state.turnStartedAt,
          records: chat.records,
       };
       const file = this.file(chatId);

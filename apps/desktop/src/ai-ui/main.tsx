@@ -20,6 +20,7 @@ import {
    openWorkerTab,
    refresh,
    resync,
+   sessionsGone,
    showFailure,
    showProblem,
    useApp,
@@ -65,6 +66,7 @@ api.app.on('app:open-place', (place) => {
    if (useApp.getState().loaded) openPlace(place);
    else pendingPlace = place;
 });
+api.app.on('ai:sessions-gone', sessionsGone);
 api.app.on('ai:resync', (relinked) => {
    resync(relinked === true);
    readAccess();

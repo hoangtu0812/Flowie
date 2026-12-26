@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../../ai/custom-agent';
+import { CUT } from '../../ai/turn';
 import { DESK, type AgentId, type AgentState, type ChatRecord, type ChatState, type ChatStatus, type Tab } from '../../ai/types';
 import { api } from '../api';
 import {
@@ -45,6 +46,7 @@ import {
    showWorkerChat,
    useApp,
    useChats,
+   detailIn,
    useSay,
    worktreeById,
    isOff,
@@ -353,7 +355,7 @@ export function ChatPane({ tab, visible, bot, front = true }: { tab: Tab; visibl
                <AgentLogo agent={agent} className="size-[17px]" />
                <strong className="shrink-0 text-sm font-medium text-foreground" title={tab.customLabel ?? tab.label}>{agentWord(agent)}</strong>
                <span className="min-w-0 flex-1 truncate">{state && modelWords(state)}</span>
-               <StatusChip state={status?.state ?? 'idle'} since={state?.turnStartedAt} />
+               <StatusChip state={status?.state ?? 'idle'} since={state?.turnStartedAt} cut={wasCut(chat?.records)} />
                {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} inBar />}
             </PaneBar>
          )}
@@ -490,7 +492,13 @@ function modelWords(state: ChatState) {
    return [(runs ?? model).replace(/^Default · /, ''), effortLabel(state.effort).toLowerCase()].filter(Boolean).join(' · ');
 }
 
-export function StatusChip({ state, since }: { state: AgentState; since?: number }) {
+// Whether the newest turn was cut off by the end of its session. VI: Lượt mới nhất có bị ngắt vì phiên của nó kết thúc không.
+export const wasCut = (records?: ChatRecord[]) => {
+   const end = records?.findLast((record) => record.kind === 'turn');
+   return end?.kind === 'turn' && end.error === CUT.en;
+};
+
+export function StatusChip({ state, since, cut }: { state: AgentState; since?: number; cut?: boolean }) {
    const say = useSay();
    const asks = state === 'blocked' || state === 'waiting';
    const look = asks ? 'bg-agent-question/14 text-agent-question' : state === 'working' ? 'bg-hot/15 text-hot' : state === 'failed' ? 'bg-destructive/14 text-destructive' : 'bg-foreground/8';
@@ -500,7 +508,7 @@ export function StatusChip({ state, since }: { state: AgentState; since?: number
          {asks ? say({ vi: 'Cần bạn', en: 'Needs you' })
             : state === 'working' ? `${say({ vi: 'Đang làm', en: 'Working' })}${since ? ` ${took(Date.now() - since)}` : ''}`
                : state === 'done' ? say({ vi: 'Xong', en: 'Done' })
-                  : state === 'failed' ? say({ vi: 'Lỗi', en: 'Failed' })
+                  : state === 'failed' ? (cut ? say({ vi: 'Bị ngắt', en: 'Interrupted' }) : say({ vi: 'Lỗi', en: 'Failed' }))
                      : say({ vi: 'Rảnh', en: 'Idle' })}
       </span>
    );
@@ -537,6 +545,7 @@ function DrawTurn({
    approvalPending: boolean;
    behind: boolean;
 }) {
+   const say = useSay();
    const [open, setOpen] = useState(false);
    const { user, work, end } = turn;
    const sent = user?.text ? splitNotes(user.text) : undefined;
@@ -635,7 +644,7 @@ function DrawTurn({
          {open && <Work records={folded} root={root} />}
          <Work records={shown} root={root} />
          {end?.isError && end.error && (
-            <div className="text-[13px] text-muted-foreground">{end.error}</div>
+            <div className="text-[13px] text-muted-foreground">{detailIn(say, end.error)}</div>
          )}
          {end && (!end.isError || end.use) && <TurnActions turn={turn} chatId={chatId} bot={!!bot} />}
       </div>
@@ -939,6 +948,7 @@ const openTab = (tab: Tab) => {
 
 // What a started worker is doing now, live, under its card. VI: Worker đã mở đang làm gì, trực tiếp, dưới thẻ của nó.
 function WorkerNow({ chatId, waitsFor }: { chatId: string; waitsFor?: string[] }) {
+   const say = useSay();
    const { status } = useWorker(chatId);
    const working = status?.state === 'working';
    useTicking(working);
@@ -961,7 +971,7 @@ function WorkerNow({ chatId, waitsFor }: { chatId: string; waitsFor?: string[] }
          <StatusGlyph state={status.state} />
          <span className={cn('shrink-0', status.state === 'blocked' && 'text-agent-question', status.state === 'failed' && 'text-destructive')}>{word}</span>
          {working && <span className="shrink-0 tabular-nums">{took(now - status.stateStartedAt)}</span>}
-         {status.detail && <span className="min-w-0 truncate font-mono text-[12px]">· {status.detail}</span>}
+         {status.detail && <span className="min-w-0 truncate font-mono text-[12px]">· {detailIn(say, status.detail)}</span>}
          {working && !!status.since && <span className="shrink-0 tabular-nums">{took(now - status.since)}</span>}
       </div>
    );
