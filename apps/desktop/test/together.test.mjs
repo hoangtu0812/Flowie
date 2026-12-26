@@ -123,7 +123,7 @@ test('a password typed at a prompt of one terminal reaches no other, and words t
    await line(0, WINDOWS ? 'Start-Sleep 4' : 'sleep 4');
    await line(0, 'echo typed-ahead');
    await pressTile(tile(0), 'Stop typing into several terminals');
-   await until('it ran late', async () => (await tile(1).locator('.xterm-rows').innerText()).split('typed-ahead').length > 2);
+   await until('it ran late', async () => (await screen(1)).split('typed-ahead').length > 2);
    assert.doesNotMatch((await names()).join(), /typed-ahead/);
    await line(0, WINDOWS ? '$x = Read-Host -AsSecureString asks' : 'printf asks; read -s x');
    await until('it asks', async () => /asks:?\s*$/.test((await screen(0)).trimEnd()));
@@ -137,6 +137,27 @@ test('a password typed at a prompt of one terminal reaches no other, and words t
    await until('both again', async () => (await has('after-it')) === '110');
    assert.equal(await has('hunter2'), '000');
    assert.doesNotMatch((await names()).join(), /hunter2|after-it/);
+});
+
+test('a terminal that is done in the middle of a line is still left out of it, and its mark says so', async () => {
+   await even('on,on,off');
+   await tile(1).locator('[data-typed-mark]').click();
+   await line(1, WINDOWS ? 'Start-Sleep 3' : 'sleep 3');
+   await tile(1).locator('[data-typed-mark]').click();
+   await tile(0).locator('.xterm-screen').click({ position: { x: 20, y: 80 } });
+   await even('on,left,off');
+   await pane.keyboard.type('echo kept-');
+   await until('it is done', async () => /checkout\S*( [%$#])?$/.test((await screen(1)).trimEnd()));
+   await pane.waitForTimeout(500);
+   assert.equal(await marks(), 'on,left,off');
+   await pane.keyboard.type('half');
+   assert.equal(await marks(), 'on,left,off');
+   await until('here only', async () => (await has('half')) === '100');
+   await pane.keyboard.press('Enter');
+   await even('on,on,off');
+   await line(0, 'echo next-line');
+   await until('in both', async () => (await has('next-line')) === '110');
+   assert.equal(await has('kept-'), '100');
 });
 
 test('it ends when the desk, the page or the tiles change', async () => {

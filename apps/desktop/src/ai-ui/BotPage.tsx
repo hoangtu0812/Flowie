@@ -14,7 +14,7 @@ import { BotTile } from './BotTile';
 import { FileView } from './FileView';
 import { api } from './api';
 import { refreshBots, showRoom, useBots } from './bot-store';
-import { ChatPane, StatusChip } from './chat/ChatPane';
+import { ChatPane, StatusChip, wasCut } from './chat/ChatPane';
 import { activateTab, addToBox, closeTab, patchTab, showProblem, useApp, useChats, useSay } from './store';
 import { TerminalPane } from './TerminalPane';
 import { InTile, PaneBar } from './Tile';
@@ -225,9 +225,11 @@ export function BotPage({ tab, visible }: { tab: Tab; visible: boolean }) {
 function ChatChip({ chatId }: { chatId: string }) {
    const state = useChats((chats) => chats[chatId]?.state);
    const spoke = useChats((chats) => !!chats[chatId]?.records.length);
+   const cut = useChats((chats) => wasCut(chats[chatId]?.records));
    useTicking(state?.status === 'working');
    if (!state) return null;
-   return <StatusChip state={state.status === 'starting' ? 'working' : state.status === 'idle' && spoke ? 'done' : state.status} since={state.turnStartedAt} />;
+   const rest = cut ? 'failed' : spoke ? 'done' : 'idle';
+   return <StatusChip state={state.status === 'starting' ? 'working' : state.status === 'idle' ? rest : state.status} since={state.turnStartedAt} cut={cut} />;
 }
 
 // A bot's or room's page as a tile: a bar of its own, and what is inside is not drawn as tiles in a tile.

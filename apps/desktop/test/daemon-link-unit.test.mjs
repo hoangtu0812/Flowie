@@ -3,7 +3,7 @@
 // VI: Mỗi profile một daemon, và kết nối của app tới nó (DTD-1786), không cần app: khoá chỉ bị lấy lại từ tiến trình đã được
 // VI: chứng minh là không còn, và kết nối thật nói chuyện với một daemon giả biết làm sai theo yêu cầu.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -37,6 +37,7 @@ before(async () => {
    folder = await realpath(await mkdtemp(join(tmpdir(), 'fl-')));
    process.env.FLOWIE_DAEMON_SILENT_MS = '600';
    process.env.FLOWIE_DAEMON_START_MS = '1500';
+   process.env.FLOWIE_DAEMON_AGAIN_MS = '6000';
    const electron = join(folder, 'electron.cjs');
    writeFileSync(
       electron,
@@ -119,9 +120,10 @@ test('one process takes a profile, also when many try to take over the lock of a
    assert.equal(await files.holderOf(profile), process.pid);
    assert.equal(await files.claim(profile), false, 'a live holder keeps it');
 
-   const { pid } = spawnSync(process.execPath, ['-e', '']);
    for (let round = 0; round < 10; round += 1) {
-      writeFileSync(lock(), JSON.stringify({ pid, at: Date.now(), nonce: `dead-${round}` }));
+      // No system gives out a pid this high; one of a process that did end soon goes to another, which may count as the holder.
+      // VI: Không hệ thống nào cấp pid cao như vậy; pid của một tiến trình đã kết thúc thật sớm về tay tiến trình khác, có thể bị coi là đang giữ khoá.
+      writeFileSync(lock(), JSON.stringify({ pid: 0x7ffffffc, at: Date.now(), nonce: `dead-${round}` }));
       const claims = await Promise.all(Array.from({ length: 6 }, () => files.claim(profile)));
       assert.equal(claims.filter(Boolean).length, 1);
       assert.equal(await files.holderOf(profile), process.pid);
@@ -224,6 +226,62 @@ test('chats open in this app are opened again before anything else after another
       ]
    );
    await daemon.quit();
+});
+
+test('a daemon that ends by itself is told of once, without a call; the same one, or one that had nothing to lose, is not', async () => {
+   const busy = { state: { ptys: [{ id: 'p', worktreeId: 'w', paneKey: 'k', alive: true }], working: 1 } };
+   fresh(busy);
+   const { daemon, events, resyncs } = link();
+   const told = () => events.filter(([channel]) => channel === 'ai:sessions-gone').map(([, values]) => values);
+   const starts = () => heard().filter(({ started }) => started);
+   await daemon.ready();
+   await assert.rejects(daemon.call('drop'), /stopped/);
+   await until('linked again', () => resyncs().length === 1);
+   assert.deepEqual(told(), [], 'the same daemon still has everything');
+   await daemon.quit();
+   assert.deepEqual(told(), [], 'the person stopped them');
+
+   fresh(busy);
+   const second = link();
+   const toldNow = () => second.events.filter(([channel]) => channel === 'ai:sessions-gone').map(([, values]) => values);
+   await second.daemon.ready();
+   process.kill(starts()[0].pid, 'SIGKILL');
+   await until('told', () => second.resyncs().length === 1);
+   assert.deepEqual(toldNow(), [[]]);
+   assert.ok(second.events.findIndex(([channel]) => channel === 'ai:sessions-gone') < second.events.findIndex(([channel]) => channel === 'ai:resync'), 'before the pane reads again');
+   // Again too soon: said at once, and started when the time is over. VI: Lại chết quá sớm: báo ngay, và mở lại khi hết thời gian chờ.
+   process.kill(starts()[1].pid, 'SIGKILL');
+   await until('told of the second', () => toldNow().length === 2);
+   assert.match(toldNow()[1][0].en, /twice within a minute/);
+   assert.equal(starts().length, 2);
+   await until('started by itself', () => second.resyncs().length === 2, 15_000);
+   assert.deepEqual(toldNow()[2], []);
+   // And once more: only the next call starts one. VI: Thêm lần nữa: chỉ lời gọi kế tiếp mới mở.
+   process.kill(starts()[2].pid, 'SIGKILL');
+   await until('told of the third', () => toldNow().length === 4);
+   assert.match(toldNow()[3][0].en, /keep stopping/);
+   await sleep(7000);
+   assert.equal(starts().length, 3);
+   await second.daemon.ready();
+   assert.equal(starts().length, 4);
+   await second.daemon.quit();
+
+   fresh();
+   const idle = link();
+   await idle.daemon.ready();
+   process.kill(starts()[0].pid, 'SIGKILL');
+   await until('a new one', () => idle.resyncs().length === 1);
+   assert.equal(idle.events.filter(([channel]) => channel === 'ai:sessions-gone').length, 0);
+   await idle.daemon.quit();
+
+   fresh({ ...busy, ends: 0 });
+   const broken = link();
+   await broken.daemon.ready();
+   play({ ...busy, ends: 9 });
+   process.kill(starts()[0].pid, 'SIGKILL');
+   await until('the failure', () => broken.events.some(([channel]) => channel === 'ai:sessions-gone'), 15_000);
+   assert.match(broken.events.find(([channel]) => channel === 'ai:sessions-gone')[1][0].en, /did not start/);
+   broken.daemon.disconnect();
 });
 
 test('a long call to a live daemon is waited for; a daemon that says nothing fails it', async () => {

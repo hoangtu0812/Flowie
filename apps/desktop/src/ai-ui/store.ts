@@ -30,7 +30,8 @@ import type {
 } from '../ai/types';
 import { api, RequestFailed, type Failure } from './api';
 import { settleEdits, useEdits } from './edits';
-import { forgetResults, noteStatus } from './inbox';
+import { CUT } from '../ai/turn';
+import { forgetResults, needsYou, noteStatus } from './inbox';
 import { readSession } from './old-session';
 import { across, leaves, readTree, TILE, type Tiles } from './tiles';
 
@@ -53,6 +54,9 @@ type State = WorkspaceSession & {
    loaded: boolean;
    // How often the app linked to the daemon again. VI: Số lần app kết nối lại với daemon.
    link: number;
+   // The link after which the terminals are new, as the daemon that had them before ended by itself.
+   // VI: Lần kết nối mà từ đó terminal là cái mới, vì daemon giữ chúng trước đó đã tự kết thúc.
+   lostAt?: number;
    listings: RepoListing[];
    agents: AgentInfo[];
    agentVersions: AgentVersions;
@@ -810,6 +814,10 @@ export function useSay() {
    return (words: { vi: string; en: string }) => words[lang];
 }
 
+// What an agent's state says of itself is English and shown as it is, except how a session that ended cut a turn off.
+// VI: Dòng chữ kèm trạng thái của agent là tiếng Anh và hiện nguyên văn, trừ câu nói lượt bị ngắt do phiên kết thúc.
+export const detailIn = (words: ReturnType<typeof useSay>, detail?: string) => (detail === CUT.en ? words(CUT) : detail);
+
 // The tabs named after what they are. VI: Các tab mang tên theo chính loại của chúng.
 const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', board: 'Board', diff: 'Diff', file: 'File', browser: 'Browser', bot: 'Bot', room: 'Group chat' };
 
@@ -931,6 +939,39 @@ export function resync(relinked: boolean) {
    }
    void api.pty.agents().then((all) => all.forEach(setAgentStatus), () => {});
    if (relinked) set((state) => ({ link: state.link + 1 }));
+}
+
+// The daemon ended by itself with work in it. What was at work is shown as cut off from here on, before a new daemon says that it
+// is at rest, which would read as finished; a chat is read again from its file once there is one. `failure` says why there is none yet.
+// VI: Daemon tự kết thúc khi còn việc đang chạy. Từ đây mọi việc đang làm hiện là bị ngắt, trước khi daemon mới nói rằng nó đang nghỉ,
+// VI: vốn sẽ bị đọc như đã xong; chat được đọc lại từ file khi đã có daemon mới. `failure` cho biết vì sao chưa có.
+export function sessionsGone(failure?: { vi: string; en: string }) {
+   const at = Date.now();
+   for (const [chatId, { state, records, ...chat }] of Object.entries(useChats.getState())) {
+      if (state.status === 'idle' || state.status === 'failed') continue;
+      const ended = records.map((record): ChatRecord => (record.kind === 'approval' ? (record.state === 'pending' ? { ...record, state: 'cancelled', reason: 'restarted' } : record) : 'done' in record ? { ...record, done: true } : record));
+      useChats.setState({
+         [chatId]: {
+            ...chat,
+            state: { ...state, status: 'idle', turnStartedAt: undefined },
+            records: [...ended, { kind: 'turn', id: crypto.randomUUID(), ms: at - (state.turnStartedAt ?? at), isError: true, error: CUT.en, at }],
+         },
+      });
+   }
+   for (const status of Object.values(get().agentStatus)) {
+      if (status.state === 'working' || needsYou(status)) setAgentStatus({ ...status, state: 'failed', detail: CUT.en, since: undefined, stateStartedAt: at, updatedAt: at });
+   }
+   set((state) => ({ lostAt: state.link + 1 }));
+   if (failure) {
+      return showFailure({
+         vi: `Flowie mất kết nối với các phiên đang chạy. ${failure.vi}`,
+         en: `Flowie lost the sessions that were running. ${failure.en}`,
+      });
+   }
+   showFailure({
+      vi: 'Các phiên đã dừng đột ngột. Những gì đang chạy trong terminal đã kết thúc và câu trả lời đang viết dở bị ngắt. Terminal được mở lại với phiên mới.',
+      en: 'The sessions stopped unexpectedly. What ran in the terminals has ended, and replies being written were cut off. The terminals are open again with a new session.',
+   });
 }
 
 export function listenToChats() {
