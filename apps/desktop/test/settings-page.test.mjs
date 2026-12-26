@@ -29,11 +29,11 @@ const settings = () => pane.locator('[data-settings]');
 const section = (id) => settings().locator(`[data-settings-section="${id}"]`);
 const crumb = () => settings().locator('[data-breadcrumb]');
 // By place, not by name: the name follows the app's language. VI: Theo vị trí, không theo tên: tên đổi theo ngôn ngữ app.
-const search = () => settings().locator('nav[aria-label="Settings"] input');
+const search = () => settings().locator('nav').first().locator('input');
 const sidebar = () => pane.locator('[data-desk-list]:visible');
 const openSettings = async () => {
-   await pane.getByRole('button', { name: 'Settings menu' }).click();
-   await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+   await pane.locator('[data-gear] button').first().click();
+   await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: /^(Settings|Cài đặt)$/ }).click();
    await settings().waitFor();
 };
 const resize = (width, height) =>

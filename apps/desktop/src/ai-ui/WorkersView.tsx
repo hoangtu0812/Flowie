@@ -11,7 +11,7 @@ import type { ChatRecord, Tab } from '../ai/types';
 import { api } from './api';
 import { ApprovalCard, askWords } from './chat/Approval';
 import { took } from './chat/activity';
-import { modelWords } from './chat/ChatPane';
+import { modelName, modelWords, useOffered } from './chat/ChatPane';
 import { effortLabel } from './chat/Composer';
 import { PaneBar, tabTitle } from './Tile';
 import { agentWord, detailIn, showProblem, showWorkerChat, useApp, useChats, useSay, worktreeById } from './store';
@@ -126,8 +126,8 @@ export function WorkersView({ tab, visible }: { tab: Tab; visible: boolean }) {
                <div className="flex flex-col items-start gap-3 px-4 pt-4 text-muted-foreground">
                   <p className="m-0">
                      {say({
-                        vi: 'Chưa có worker nào. Agent trong chat tự giao việc khi bạn bảo nó chia việc, hoặc bạn tự giao. Worker làm trong worktree riêng và báo lại cho chat đã giao.',
-                        en: 'No workers yet. The agent in a chat gives work out when you ask it to split a job, or you do it yourself. A worker has its own worktree and reports to the chat that started it.',
+                        vi: `Chưa có worker nào. Agent trong chat tự giao việc khi bạn bảo nó chia việc${from ? ', hoặc bạn tự giao' : ''}. Worker làm trong worktree riêng và báo lại cho chat đã giao.`,
+                        en: `No workers yet. The agent in a chat gives work out when you ask it to split a job${from ? ', or you do it yourself' : ''}. A worker has its own worktree and reports to the chat that started it.`,
                      })}
                   </p>
                   {from && <Button className="h-auto min-h-8 py-1 text-left" onClick={() => startWorker(from)}><Plus className="size-4 shrink-0" />{say({ vi: 'Giao việc cho worker', en: 'Give work to a worker' })}</Button>}
@@ -177,7 +177,8 @@ function Row({ worker, depth, open, visible, onToggle }: Under & { open: boolean
                     ? detailIn(say, live?.detail) || say({ vi: 'Lỗi', en: 'Failed' })
                     : say({ vi: 'Đang nghỉ, chưa báo xong', en: 'Idle, has not said it is done' });
    const ran = waits.length ? undefined : ranFor(worker, Date.now());
-   const model = chat ? modelWords(chat.state) : [worker.model, worker.effort && effortLabel(worker.effort).toLowerCase()].filter(Boolean).join(' · ');
+   const offered = useOffered(worker.agent);
+   const model = chat ? modelWords(chat.state) : [worker.model && modelName(worker.model, offered), worker.effort && effortLabel(worker.effort).toLowerCase()].filter(Boolean).join(' · ');
    // What it asks stands under its line without a press. The card in the corner, which would lie over this tile, steps aside only
    // while the first answer to it is really in sight.
    // VI: Điều nó hỏi nằm ngay dưới dòng, không cần bấm. Thẻ ở góc, vốn sẽ che ô này, chỉ nhường chỗ khi nút trả lời đầu tiên của

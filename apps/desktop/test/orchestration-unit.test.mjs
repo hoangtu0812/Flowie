@@ -796,6 +796,9 @@ for (const parentEnds of ['stopped', 'settled']) {
       await until('the handed reports', async () => handed().length);
       assert.match(handed()[0].text, /Worker child .*\[turn_ended\][\s\S]*Child stopped halfway/);
       assert.doesNotMatch(handed()[0].text, /From another lead/);
+      assert.deepEqual([handed()[0].card.event, handed()[0].card.worker], ['update', 'child']);
+      assert.match(handed()[0].card.text, /Child stopped halfway/);
+      assert.doesNotMatch(handed()[0].card.text, /While you were not running|###|Flowie mail/);
       const after = await mail();
       assert.equal(after.find(({ type }) => type === 'turn_ended').read, true);
       assert.equal(after.find(({ text }) => text === 'From another lead.').read, false);

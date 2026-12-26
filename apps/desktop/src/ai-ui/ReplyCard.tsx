@@ -48,7 +48,9 @@ export function answerFront(decision: ChatAnswer['decision']) {
    api.chat.answer(chatId, approval.id, { decision }).catch(showProblem);
 }
 
-export function ReplyCard() {
+// `under`: below a page (Settings, Automations…), which gets lower for it, so the card covers none of the page's own buttons.
+// VI: `under`: nằm dưới một trang (Settings, Automations…), trang thấp lại nhường chỗ, nên thẻ không che nút nào của trang.
+export function ReplyCard({ under }: { under: boolean }) {
    const say = useSay();
    const [later, setLater] = useState<string[]>([]);
    const [typing, setTyping] = useState(false);
@@ -87,7 +89,8 @@ export function ReplyCard() {
          data-reply-card
          inert={typing}
          className={cn(
-            'fixed top-[52px] right-3.5 z-40 flex max-h-[calc(100vh-100px)] w-[380px] max-w-[calc(100vw-28px)] flex-col gap-2.5 overflow-auto rounded-xl border border-agent-question/50 bg-[color-mix(in_oklab,var(--agent-question)_7%,var(--background))] px-3.5 py-3 text-[13px] shadow-floating transition-[translate,opacity] duration-200 motion-reduce:transition-none',
+            'z-40 flex w-[380px] max-w-[calc(100vw-28px)] flex-col gap-2.5 overflow-auto rounded-xl border border-agent-question/50 bg-[color-mix(in_oklab,var(--agent-question)_7%,var(--background))] px-3.5 py-3 text-[13px] shadow-floating transition-[translate,opacity] duration-200 motion-reduce:transition-none',
+            under ? 'mr-2.5 mb-2.5 max-h-[45vh] shrink-0 self-end' : 'fixed top-[52px] right-3.5 max-h-[calc(100vh-100px)]',
             typing && '-translate-y-2 opacity-0'
          )}
       >

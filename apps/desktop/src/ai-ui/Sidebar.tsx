@@ -23,7 +23,7 @@ import type { Repo, Tab, Worktree } from '../ai/types';
 import { api } from './api';
 import { usePrompts } from './commands';
 import { settleEdits } from './edits';
-import { closeTab, refresh, selectWorktree, setListing, showProblem, toggleFolded, useApp, useSay } from './store';
+import { allWorktrees, closeTab, refresh, selectWorktree, setListing, showProblem, toggleFolded, useApp, useSay } from './store';
 import { CheckGlyph, checksSummary } from './RightPanels';
 import {
    Button,
@@ -35,7 +35,15 @@ import {
    Popover,
 } from './ui';
 
-export const addProject = () => api.repos.pick().then((repo) => repo && refresh()).catch(showProblem);
+// A project just added is where the person wants to be: its desk, empty, offers what to open first.
+// VI: Dự án vừa thêm là nơi người dùng muốn tới: bàn của nó, còn trống, gợi ý mở gì trước.
+export const addProject = () => api.repos.pick().then(async (repo) => {
+   if (!repo) return;
+   await refresh();
+   const own = allWorktrees().filter(({ repoId }) => repoId === repo.id);
+   const main = own.find(({ isMainWorktree }) => isMainWorktree) ?? own[0];
+   if (main) selectWorktree(main.id);
+}).catch(showProblem);
 
 // A section or project title that folds what is under it, as Orca's "Projects >": the
 // chevron points right while folded and down while open, and the choice is kept with the listing.

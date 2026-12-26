@@ -1008,12 +1008,18 @@ export function listenToChats() {
 
 // A worker the daemon started gets its chat tab in its worktree, without taking the person there.
 // VI: Worker do daemon mở có tab chat trong worktree của nó, mà không đưa người dùng tới đó.
+// The runs of one automation share its name, so each is told by its time, first, where a narrow list does not cut it off.
+// VI: Các lần chạy của một automation cùng tên, nên mỗi lần được phân biệt bằng giờ, đặt ở đầu, chỗ danh sách hẹp không cắt mất.
+export const runName = (name: string, at: number) =>
+   `${new Date(at).toLocaleString(get().lang === 'vi' ? 'vi-VN' : 'en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${name}`;
+
 export async function openWorkerTab(open: {
    worktreeId: string;
    chatId: string;
    agent: AgentId;
    worker?: string;
    automation?: string;
+   at?: number;
 }) {
    await refresh();
    const known = Object.values(get().tabsByWorktree)
@@ -1021,7 +1027,7 @@ export async function openWorkerTab(open: {
       .some(({ chatId }) => chatId === open.chatId);
    if (known) return;
    const { activeWorktreeId } = get();
-   newChatTab(open.worktreeId, { agent: open.agent, chatId: open.chatId, label: open.worker, automation: open.automation, behind: true });
+   newChatTab(open.worktreeId, { agent: open.agent, chatId: open.chatId, label: open.worker && open.at ? runName(open.worker, open.at) : open.worker, automation: open.automation, behind: true });
    if (activeWorktreeId !== open.worktreeId) set({ activeWorktreeId });
 }
 

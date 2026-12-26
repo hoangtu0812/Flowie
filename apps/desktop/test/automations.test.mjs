@@ -21,7 +21,7 @@ const openPage = () => pane().getByRole('button', { name: 'Automations', exact: 
 const shown = (words) => pane().locator('[data-chat]:visible').getByText(words).first().waitFor();
 const daemon = (method, ...args) => callDaemon(work.profile, work.app, method, ...args);
 const kept = async (name) => JSON.parse(await readFile(join(work.profile, name), 'utf8'));
-const named = async (name) => Object.values((await kept('ai-workspace.json')).session.tabsByWorktree).flat().filter(({ customLabel }) => customLabel === name);
+const named = async (name) => Object.values((await kept('ai-workspace.json')).session.tabsByWorktree).flat().filter(({ customLabel }) => customLabel?.replace(/^.* · /, '') === name);
 
 before(async () => {
    // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
@@ -184,6 +184,8 @@ test('an older run leaves its tab only when a newer one opens, and never one in 
    await shown(/In .*\/checkout now\./);
    const second = await next();
    assert.deepEqual(await open(), [first, second], 'the first stands in a tile');
+   // Told apart by the time each started. VI: Phân biệt bằng giờ mỗi lần bắt đầu.
+   for (const { customLabel } of await named('Side by side')) assert.match(customLabel, /^\d\d\/\d\d,? \d\d:\d\d · Side by side$/);
    const third = await next();
    await until('the second gone', async () => (await open()).join() === [first, third].join());
    // Reading one, and time, close nothing. VI: Đọc một lần chạy, hay thời gian trôi qua, không đóng gì.
@@ -253,7 +255,7 @@ test('a run stays while a worker it started is out, and gets its report; with it
    await until('the report read once it is open again', () => told(fourth));
    await until('its tab, under its name', async () => (await open()).includes(fourth));
    await pane().mouse.move(700, 300);
-   await shown(/While you were not running/);
+   await pane().locator('[data-orchestration=update]:visible', { hasText: 'part-two' }).waitFor();
    await news.waitFor({ state: 'detached' });
    await daemon('orch.person', 'worker.stop', { id: (await worker('part-two')).id }, `chat:${fourth}`);
 });
