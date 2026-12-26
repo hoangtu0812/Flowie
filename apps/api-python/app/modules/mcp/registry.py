@@ -83,7 +83,7 @@ DEFINITIONS = (
     ),
     ToolDefinition(
         "get_my_access",
-        "Inspect this connection and its effective access limits.",
+        "Inspect this connection, whose it is (userId, userName) and its effective access limits.",
         c.EmptyInput,
         "context:read",
         "access",
@@ -118,7 +118,7 @@ DEFINITIONS = (
     ),
     ToolDefinition(
         "search_issues",
-        "Search tasks and bugs by project, label, sub project, milestone, state, assignee and dates. noProject=true returns only issues filed under no project (team-level work); a connection bound to projects never sees those. hasParent=false returns only top-level issues, hasParent=true only sub-issues, and parentIssueId (id or identifier) only the direct sub-issues of that issue. Each item names its parent (parentIssueId, parentIdentifier; null when it has none this connection can read) and its subIssueCount.",
+        "Search tasks and bugs by project, label, sub project, milestone, state, assignee and dates. noProject=true returns only issues filed under no project (team-level work); a connection bound to projects never sees those. hasParent=false returns only top-level issues, hasParent=true only sub-issues, and parentIssueId (id or identifier) only the direct sub-issues of that issue. Each item names its parent (parentIssueId, parentIdentifier; null when it has none this connection can read) and its subIssueCount, and carries startDate, targetDate and dueDate (null when not set).",
         c.SearchIssuesInput,
         "issues:read",
         "issues",

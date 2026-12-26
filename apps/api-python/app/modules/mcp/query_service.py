@@ -473,6 +473,7 @@ class QueryService:
             f"""SELECT i.id,i.identifier,i.title,i.priority,i.issue_type AS "issueType",i.severity,
             i.project_id AS "projectId",i.team_id AS "teamId",i.assignee_id AS "assigneeId",
             i.status_id AS "statusId",s.name AS "statusName",s.category,i.version,
+            i.start_date AS "startDate",i.target_date AS "targetDate",
             i.due_date AS "dueDate",i.updated_at AS "updatedAt",
             parent.id AS "parentIssueId",parent.identifier AS "parentIdentifier",
             (SELECT COUNT(*) FROM issues child WHERE child.parent_issue_id=i.id

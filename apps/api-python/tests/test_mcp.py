@@ -454,6 +454,23 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 )
         rows = await self.call("search_issues", projectId=self.project)
         self.assertEqual([item["id"] for item in rows["items"]], [self.issue["id"]])
+        # A timeline is drawn from the list alone, so each item carries its plan dates.
+        # VI: Timeline được vẽ chỉ từ danh sách, nên mỗi item phải có các ngày của kế hoạch.
+        dates = ("startDate", "targetDate", "dueDate")
+        self.assertEqual([rows["items"][0][name] for name in dates], [None, None, None])
+        await self.call(
+            "update_issue",
+            issueId=self.issue["id"],
+            idempotencyKey=cuid(),
+            expectedVersion=rows["items"][0]["version"],
+            startDate="2026-12-27",
+            targetDate="2026-12-29",
+            dueDate="2026-12-31",
+        )
+        item = (await self.call("search_issues", projectId=self.project))["items"][0]
+        self.assertEqual(
+            [str(item[name])[:10] for name in dates], ["2026-12-27", "2026-12-29", "2026-12-31"]
+        )
         with self.assertRaises(ApiError) as error:
             await self.call("get_issue", issueId=self.other_issue["id"])
         self.assertEqual(error.exception.status_code, 404)
@@ -3118,7 +3135,10 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (await self.call("get_issue", issueKey=self.issue["identifier"]))["id"], self.issue["id"]
         )
-        self.assertIn("scopes", await self.call("get_my_access", random_string="x"))
+        access = await self.call("get_my_access", random_string="x")
+        self.assertIn("scopes", access)
+        self.assertEqual(access["userId"], self.principal.user["id"])
+        self.assertTrue(access["userName"])
         with self.assertRaises(ApiError) as low:
             await self.call("get_issue_context", issueId=self.issue["id"], limit=0)
         self.assertEqual(low.exception.status_code, 400)
