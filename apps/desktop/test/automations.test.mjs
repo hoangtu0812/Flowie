@@ -21,7 +21,7 @@ const openPage = () => pane().getByRole('button', { name: 'Automations', exact: 
 const shown = (words) => pane().locator('[data-chat]:visible').getByText(words).first().waitFor();
 const daemon = (method, ...args) => callDaemon(work.profile, work.app, method, ...args);
 const kept = async (name) => JSON.parse(await readFile(join(work.profile, name), 'utf8'));
-const named = async (name) => Object.values((await kept('ai-workspace.json')).session.tabsByWorktree).flat().filter(({ customLabel }) => customLabel === name);
+const named = async (name) => Object.values((await kept('ai-workspace.json')).session.tabsByWorktree).flat().filter(({ customLabel }) => customLabel?.replace(/^.* · /, '') === name);
 
 before(async () => {
    // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
@@ -136,13 +136,13 @@ test('runs from while the window was closed show themselves: what waits needs th
    await until('two on the bell', async () => (await pane().locator('[data-bell-count]').allInnerTexts())[0] === '2');
    await pane().locator('[data-needs]').getByText('Asks first').waitFor();
    await bell().click();
-   await pane().getByText('Claude Code · Asks first wants your approval').waitFor();
+   await pane().getByText(/Claude Code · .*\d\d:\d\d · Asks first wants your approval/).waitFor();
    // Of three finished ones the newest keeps its tab, though none was read; the others are one line. VI: Trong ba lần đã xong, lần mới
    // VI: nhất giữ tab, dù chưa lần nào được đọc; các lần kia gộp một dòng.
    await until('one tab for them', async () => (await named('Every hour')).length === 1);
    assert.equal((await named('Every hour'))[0].chatId, (await runs('Every hour'))[0].chatId);
    assert.equal((await named('Asks first')).length, 1);
-   await until('one line for the older ones', async () => (await pane().getByText('Claude Code finished · Every hour').count()) === 2);
+   await until('one line for the older ones', async () => (await pane().getByText(/Claude Code finished · (.*\d\d:\d\d · )?Every hour/).count()) === 2);
    assert.equal((await pane().locator('[data-bell-count]').allInnerTexts())[0], '2');
    assert.equal(await pane().getByText(/Nothing new/).count(), 0, 'one with nothing to tell is only in its list');
    await work.shot('automation-runs-after-closed');
@@ -184,6 +184,8 @@ test('an older run leaves its tab only when a newer one opens, and never one in 
    await shown(/In .*\/checkout now\./);
    const second = await next();
    assert.deepEqual(await open(), [first, second], 'the first stands in a tile');
+   // Told apart by the time each started. VI: Phân biệt bằng giờ mỗi lần bắt đầu.
+   for (const { customLabel } of await named('Side by side')) assert.match(customLabel, /^\d\d\/\d\d,? \d\d:\d\d · Side by side$/);
    const third = await next();
    await until('the second gone', async () => (await open()).join() === [first, third].join());
    // Reading one, and time, close nothing. VI: Đọc một lần chạy, hay thời gian trôi qua, không đóng gì.
@@ -253,7 +255,7 @@ test('a run stays while a worker it started is out, and gets its report; with it
    await until('the report read once it is open again', () => told(fourth));
    await until('its tab, under its name', async () => (await open()).includes(fourth));
    await pane().mouse.move(700, 300);
-   await shown(/While you were not running/);
+   await pane().locator('[data-orchestration=update]:visible', { hasText: 'part-two' }).waitFor();
    await news.waitFor({ state: 'detached' });
    await daemon('orch.person', 'worker.stop', { id: (await worker('part-two')).id }, `chat:${fourth}`);
 });

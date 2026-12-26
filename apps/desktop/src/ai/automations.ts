@@ -425,7 +425,7 @@ export class Automations {
          Object.assign(run, { chatId, worktreeId: place, agent });
          this.save();
          this.host.openChat(chatId, place, agent, root, { permissionMode, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }, folder);
-         this.host.emit('ai:orch:open', { worktreeId: place, chatId, agent, worker: name, automation: id });
+         this.host.emit('ai:orch:open', { worktreeId: place, chatId, agent, worker: name, automation: id, at: run.at });
          await this.host.notify(
             chatId,
             { kind: 'bot', id: randomUUID(), event: 'automation', text: name, at: run.at },

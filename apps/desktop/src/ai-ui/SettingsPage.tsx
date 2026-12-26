@@ -241,7 +241,7 @@ export function SettingsPage() {
    // VI: Về workspace, focus bàn phím trở lại nút bánh răng đã mở Settings: danh sách chứa nút này được vẽ trước.
    const close = () => {
       flushSync(() => useApp.setState({ view: 'workspace' }));
-      document.querySelector<HTMLElement>('button[aria-label="Settings menu"]')?.focus();
+      document.querySelector<HTMLElement>('[data-gear] button')?.focus();
    };
    const open = (id: SectionId) => {
       setShown(id);
@@ -256,7 +256,7 @@ export function SettingsPage() {
    return (
       <div className="flex min-w-0 flex-1" data-settings>
          <nav
-            aria-label="Settings"
+            aria-label={say({ vi: 'Cài đặt', en: 'Settings' })}
             className="flex w-[200px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border px-2 py-2.5"
          >
             <button type="button" className={row(false)} onClick={close}>
@@ -326,7 +326,7 @@ export function SettingsPage() {
          <div className="flex min-w-0 flex-1 flex-col">
             <header className="flex h-11 shrink-0 items-center gap-1.5 px-5 text-[13px]">
                <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5" data-breadcrumb>
-                  <span className="text-muted-foreground">Settings</span>
+                  <span className="text-muted-foreground">{say({ vi: 'Cài đặt', en: 'Settings' })}</span>
                   <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
                   <span className="truncate font-medium">{say(section.title)}</span>
                </nav>

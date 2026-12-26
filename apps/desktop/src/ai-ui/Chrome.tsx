@@ -71,9 +71,9 @@ export function GearMenu() {
    };
    const outside = <ExternalLink className="size-3!" />;
    return (
-      <span ref={anchor} className="relative" onKeyDown={move}>
+      <span ref={anchor} data-gear className="relative" onKeyDown={move}>
          <IconButton
-            label="Settings menu"
+            label={say({ vi: 'Menu cài đặt', en: 'Settings menu' })}
             active={open || view === 'settings'}
             expanded={open}
             className="size-8"
@@ -87,14 +87,14 @@ export function GearMenu() {
             anchor={anchor}
             className="right-0 bottom-9 max-h-[calc(100vh-4rem)] w-60 overflow-y-auto"
          >
-            <div ref={list} role="menu" aria-label="Settings menu" data-gear-menu>
+            <div ref={list} role="menu" aria-label={say({ vi: 'Menu cài đặt', en: 'Settings menu' })} data-gear-menu>
                <MenuItem role="menuitem" onClick={pick(() => api.app.openPage('account'))} hint={outside}>
                   <UserRound />
                   {say({ vi: 'Tài khoản Flowie', en: 'Flowie account' })}
                </MenuItem>
                <MenuItem role="menuitem" onClick={pick(() => useApp.setState({ view: 'settings' }))}>
                   <Settings />
-                  Settings
+                  {say({ vi: 'Cài đặt', en: 'Settings' })}
                </MenuItem>
                <hr className="my-1 border-border" />
                <MenuItem role="menuitem" onClick={pick(() => setKeys(true))}>

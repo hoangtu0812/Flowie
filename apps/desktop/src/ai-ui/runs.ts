@@ -10,7 +10,7 @@ import type { AutomationView } from '../ai/schedule';
 import { CUT } from '../ai/turn';
 import { DESK, type AgentState, type Tab } from '../ai/types';
 import { forgetResults, keepRun, needsYou, noteRun, useInbox } from './inbox';
-import { closeTab, cornered, draftFiles, drafts, meetRun, metRuns, newChatTab, openChat, setAgentStatus, useApp, useChats, withFiles, worktreeById } from './store';
+import { closeTab, cornered, draftFiles, drafts, meetRun, metRuns, newChatTab, openChat, runName, setAgentStatus, useApp, useChats, withFiles, worktreeById } from './store';
 import { leaves } from './tiles';
 
 const allTabs = () => Object.values(useApp.getState().tabsByWorktree).flat();
@@ -36,7 +36,7 @@ export function takeRuns(automations: AutomationView[]) {
          const followed = newest.get(automation) !== chatId;
          if (followed && status === 'finished' && !workers) noteRun({ worktreeId, agent, title: name, at, run: { automation, chatId } });
          if (!followed || going(status) || workers || status === 'failed' || cut) {
-            tab = newChatTab(worktreeId, { agent, chatId, label: name, automation, behind: true });
+            tab = newChatTab(worktreeId, { agent, chatId, label: runName(name, at), automation, behind: true });
             // From working, so that what its chat says once read is news, as if this window had been open. VI: Bắt đầu từ đang làm, để điều chat
             // VI: cho biết khi được đọc là tin mới, như thể cửa sổ này vẫn mở.
             say(tab, 'working');

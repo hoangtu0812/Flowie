@@ -39,7 +39,7 @@ before(async () => {
    await build({ entryPoints: ['src/cli.ts'], bundle: true, format: 'cjs', platform: 'node', outfile: join(folder, 'cli.cjs'), logLevel: 'silent' });
    cli = createRequire(import.meta.url)(join(folder, 'cli.cjs'));
 });
-after(() => rm(folder, { recursive: true, force: true }));
+after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
 
 // An orchestration whose host records what it was asked to do. Chats are open from when they start until
 // they close; `failing(true)` makes delivering to any chat fail.
@@ -796,6 +796,9 @@ for (const parentEnds of ['stopped', 'settled']) {
       await until('the handed reports', async () => handed().length);
       assert.match(handed()[0].text, /Worker child .*\[turn_ended\][\s\S]*Child stopped halfway/);
       assert.doesNotMatch(handed()[0].text, /From another lead/);
+      assert.deepEqual([handed()[0].card.event, handed()[0].card.worker], ['update', 'child']);
+      assert.match(handed()[0].card.text, /Child stopped halfway/);
+      assert.doesNotMatch(handed()[0].card.text, /While you were not running|###|Flowie mail/);
       const after = await mail();
       assert.equal(after.find(({ type }) => type === 'turn_ended').read, true);
       assert.equal(after.find(({ text }) => text === 'From another lead.').read, false);

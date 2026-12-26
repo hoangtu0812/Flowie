@@ -10,7 +10,7 @@ import type { AgentId, ChatModel, ChatPermissionMode } from '../ai/types';
 import { api } from './api';
 import { refreshAutomations, useAutomations, useUnreadRuns } from './automation-store';
 import { effortLabel, modesOf } from './chat/Composer';
-import { AGENT_NAMES, agentSettings, preferredAgent, showProblem, showWorkerChat, usableAgents, useApp, useSay } from './store';
+import { AGENT_NAMES, agentSettings, preferredAgent, runName, showProblem, showWorkerChat, usableAgents, useApp, useSay } from './store';
 import { AgentLogo, Button, cn, Dialog, IconButton, shortTimeAgo } from './ui';
 
 const HOME = { vi: 'Thư mục nhà', en: 'Home folder' };
@@ -36,15 +36,15 @@ const TRIGGER: Record<AutomationRun['trigger'], { vi: string; en: string }> = {
 // VI: Mở chat của một lần chạy, kể cả lần chạy lúc cửa sổ đóng. Lần chạy từ hồi automation còn thuộc về bot không nêu bàn nào.
 const opens = (run?: AutomationRun) => !!run?.chatId && !!run.worktreeId;
 // One opened by hand names no automation, so it stays until the person closes it. VI: Lần do người dùng tự mở không nêu automation, nên ở lại tới khi họ đóng.
-const openRun = ({ name }: AutomationView, { chatId, worktreeId, agent = 'claude' }: AutomationRun) =>
-   void showWorkerChat({ chatId: chatId!, worktreeId: worktreeId!, agent, name }).catch(showProblem);
+const openRun = ({ name }: AutomationView, { chatId, worktreeId, agent = 'claude', at }: AutomationRun) =>
+   void showWorkerChat({ chatId: chatId!, worktreeId: worktreeId!, agent, name: runName(name, at) }).catch(showProblem);
 
 export function AutomationsPage() {
    const say = useSay();
    const lang = useApp((state) => state.lang);
    const automations = useAutomations((state) => state.automations);
    const damaged = useAutomations((state) => state.damaged);
-   const [editing, setEditing] = useState<AutomationView | 'new' | undefined>();
+   const [editing, setEditing] = useState<AutomationView | Example | 'new' | undefined>();
    const when = (at?: number) =>
       at ? new Date(at).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '—';
    return (
@@ -74,7 +74,12 @@ export function AutomationsPage() {
          <div className="mt-4 flex flex-col divide-y divide-border rounded-lg border border-border">
             {!automations.length && (
                <div className="p-4 text-[13px] text-muted-foreground">
-                  {say({ vi: 'Chưa có automation nào.', en: 'No automations yet.' })}
+                  {say({ vi: 'Chưa có automation nào. Bắt đầu từ một ví dụ, rồi sửa trước khi lưu:', en: 'No automations yet. Start from an example, and change it before you save:' })}
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                     {EXAMPLES.map((one) => (
+                        <Button key={one.name.en} onClick={() => setEditing(one)}>{say(one.name)}</Button>
+                     ))}
+                  </div>
                </div>
             )}
             {automations.map((automation) => (
@@ -137,6 +142,12 @@ export function AutomationsPage() {
 }
 
 type Kind = Exclude<Schedule['kind'], 'event'>;
+type Example = { name: { vi: string; en: string }; prompt: { vi: string; en: string }; kind: Kind; time?: string };
+const EXAMPLES: Example[] = [
+   { name: { vi: 'Tóm tắt buổi sáng', en: 'Morning summary' }, prompt: { vi: 'Tóm tắt các commit từ hôm qua và những việc còn dở.', en: 'Sum up the commits since yesterday and what is still open.' }, kind: 'weekdays' },
+   { name: { vi: 'Kiểm tra thư viện hằng tuần', en: 'Weekly dependency check' }, prompt: { vi: 'Tìm thư viện đã cũ hoặc có lỗ hổng bảo mật và đề xuất nên cập nhật gì trước. Không sửa gì.', en: 'Find dependencies that are out of date or have known security problems, and say which to update first. Change nothing.' }, kind: 'weekly' },
+   { name: { vi: 'Chạy test mỗi tối', en: 'Nightly tests' }, prompt: { vi: 'Chạy bộ test. Nếu có test hỏng, tìm nguyên nhân và báo lại, không sửa.', en: 'Run the tests. If any fail, find out why and report it, without fixing it.' }, kind: 'daily', time: '21:00' },
+];
 // What the agent is asked to do on each event, until the person writes something else. VI: Việc giao cho agent ở mỗi sự kiện, tới khi người dùng viết khác.
 const EVENTS: { value: PullEventKind; vi: string; en: string; ask: { vi: string; en: string } }[] = [
    { value: 'pr', vi: 'Có PR mới', en: 'A new PR', ask: { vi: 'Đọc PR, chạy thử và viết nhận xét', en: 'Read the PR, try it and write a review' } },
@@ -151,11 +162,12 @@ const localInput = (at: number) => {
    return date.toISOString().slice(0, 16);
 };
 
-function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new'; onClose: () => void }) {
+function AutomationDialog({ editing, onClose }: { editing: AutomationView | Example | 'new'; onClose: () => void }) {
    const say = useSay();
    const unread = useUnreadRuns();
    const lang = useApp((state) => state.lang);
-   const old = editing === 'new' ? undefined : editing;
+   const example = editing !== 'new' && 'kind' in editing ? editing : undefined;
+   const old = editing === 'new' || 'kind' in editing ? undefined : editing;
    const agents = usableAgents({ agents: useApp((state) => state.agents), settings: useApp((state) => state.settings) }).filter(({ installed }) => installed);
    const start = (agent: AgentId) => {
       const { model = 'default', effort, permissionMode } = chatStart(agentSettings(), agent);
@@ -173,9 +185,10 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
    const models = list?.agent === runs.agent ? list.models : [];
    const efforts = (models.find(({ value }) => value === runs.model) ?? models[0])?.efforts ?? [];
    // `kept`: the folder of the bot it came from, until another place is chosen. VI: `kept`: thư mục của bot mà nó đến từ đó, tới khi chọn nơi khác.
-   const [place, setPlace] = useState(old?.folder ? 'kept' : (old?.project ?? 'home'));
-   const [name, setName] = useState(old?.name ?? '');
-   const [prompt, setPrompt] = useState(old?.prompt ?? '');
+   // An example is work on a project, so it asks for one: nothing is chosen yet. VI: Ví dụ là việc trên một dự án nên hỏi dự án: chưa chọn gì.
+   const [place, setPlace] = useState(old?.folder ? 'kept' : example ? '' : (old?.project ?? 'home'));
+   const [name, setName] = useState(old?.name ?? (example ? say(example.name) : ''));
+   const [prompt, setPrompt] = useState(old?.prompt ?? (example ? say(example.prompt) : ''));
    const listings = useApp((state) => state.listings);
    const waits = old?.schedule.kind === 'event' ? old.schedule : undefined;
    const [byEvent, setByEvent] = useState(!!waits);
@@ -186,8 +199,8 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
    const propose = (next?: PullEventKind) => {
       if (!prompt.trim() || EVENTS.some(({ ask }) => ask.vi === prompt || ask.en === prompt)) setPrompt(next ? say(EVENTS.find(({ value }) => value === next)!.ask) : '');
    };
-   const [kind, setKind] = useState<Kind>(old && old.schedule.kind !== 'event' ? old.schedule.kind : 'daily');
-   const [time, setTime] = useState(old && 'time' in old.schedule ? old.schedule.time : '09:00');
+   const [kind, setKind] = useState<Kind>(old && old.schedule.kind !== 'event' ? old.schedule.kind : (example?.kind ?? 'daily'));
+   const [time, setTime] = useState(old && 'time' in old.schedule ? old.schedule.time : (example?.time ?? '09:00'));
    const [day, setDay] = useState(old?.schedule.kind === 'weekly' ? old.schedule.day : 1);
    const [minute, setMinute] = useState(old?.schedule.kind === 'hourly' ? (old.schedule.minute ?? 0) : 0);
    const [cron, setCron] = useState(old?.schedule.kind === 'cron' ? old.schedule.cron : '0 9 * * 1-5');
@@ -258,7 +271,7 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
                      onClick={() => {
                         setByEvent(one);
                         propose(one ? event : undefined);
-                        if (one && place === 'home') setPlace(project);
+                        if (one && (!place || place === 'home')) setPlace(project);
                      }}
                      className={cn('h-7 px-3', byEvent === one ? 'bg-foreground/12 text-foreground' : 'text-muted-foreground hover:bg-foreground/6')}
                   >
@@ -349,8 +362,9 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
                      {old.project ? ` · ${placeName({ project: old.project })}` : ''}
                   </option>
                )}
+               {!place && <option value="">{say({ vi: 'Chọn dự án…', en: 'Choose a project…' })}</option>}
                <option value="home">{say(HOME)}</option>
-               {place !== 'kept' && place !== 'home' && !listings.some(({ repo }) => repo.path === place) && <option value={place}>{place}</option>}
+               {place && place !== 'kept' && place !== 'home' && !listings.some(({ repo }) => repo.path === place) && <option value={place}>{place}</option>}
                {listings.map(({ repo }) => (
                   <option key={repo.id} value={repo.path}>
                      {repo.displayName}
@@ -377,7 +391,7 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
                   setRuns({ ...runs, model: target.value, effort: runs.effort && offered && !offered.includes(runs.effort) ? undefined : runs.effort });
                }}
             >
-               {!models.some(({ value }) => value === runs.model) && <option value={runs.model ?? ''}>{runs.model ?? say({ vi: 'Theo Settings › Agents', en: 'As in Settings › Agents' })}</option>}
+               {!models.some(({ value }) => value === runs.model) && <option value={runs.model ?? ''}>{runs.model ?? say({ vi: 'Theo Cài đặt › Agents', en: 'As in Settings › Agents' })}</option>}
                {models.map(({ value, label }) => (
                   <option key={value} value={value}>
                      {label}
@@ -428,7 +442,7 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
          )}
          <div className="flex justify-end gap-2">
             <Button onClick={onClose}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
-            <Button primary disabled={!name.trim() || !prompt.trim() || (byEvent && !project)} onClick={save}>
+            <Button primary disabled={!name.trim() || !prompt.trim() || !place || (byEvent && !project)} onClick={save}>
                {say({ vi: 'Lưu', en: 'Save' })}
             </Button>
          </div>

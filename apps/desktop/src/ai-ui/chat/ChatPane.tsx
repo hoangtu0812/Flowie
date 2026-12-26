@@ -31,7 +31,7 @@ import {
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../../ai/custom-agent';
 import { CUT } from '../../ai/turn';
-import { DESK, type AgentId, type AgentState, type ChatRecord, type ChatState, type Tab } from '../../ai/types';
+import { DESK, type AgentId, type AgentState, type ChatModel, type ChatRecord, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
 import {
    AGENT_NAMES,
@@ -57,6 +57,7 @@ import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, startWorker, useWorkers } from '../workers';
 import { PaneBar } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
+import { create } from 'zustand';
 import { shallow } from 'zustand/shallow';
 import { useShallow } from 'zustand/react/shallow';
 import { ApprovalCard } from './Approval';
@@ -71,6 +72,7 @@ import { Plan } from './Plan';
 import { TurnUse } from './Use';
 import { typedOf } from '../../ai/command-block';
 import { activeWallpaperOpacity } from '../../ai/theme-format';
+import { written, type Written } from '../../ai/written';
 import { Markdown, OpenFile, RunCommand } from './Markdown';
 import { describeTool, DOING, ToolRow } from './tools';
 
@@ -454,6 +456,28 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
    );
 }
 
+// See written.ts. VI: Xem written.ts.
+const AsWritten = ({ parts }: { parts: Written[] }) =>
+   parts.map((part, index) =>
+      typeof part === 'string' ? part
+      : part.as === 'bold' ? <b key={index} className="font-semibold"><AsWritten parts={part.parts} /></b>
+      : <code key={index} className={cn('bg-foreground/8 font-mono text-[12px]', part.as === 'block' ? 'my-1 block rounded-lg px-3 py-2' : 'rounded px-1 py-px')}>{part.text}</code>
+   );
+
+// The models an agent offers, asked until there is an answer: a worker whose chat is closed has only the id of its model, such as "sonnet".
+// VI: Các model một agent có, hỏi tới khi có câu trả lời: worker có chat đã đóng chỉ còn id của model, như "sonnet".
+const useModels = create<Partial<Record<AgentId, ChatModel[]>>>(() => ({}));
+export function useOffered(agent: AgentId, needed = true) {
+   const models = useModels((all) => all[agent]);
+   useEffect(() => {
+      if (!needed || useModels.getState()[agent]) return;
+      useModels.setState({ [agent]: [] });
+      void api.bots.models(agent).then(([one]) => useModels.setState({ [agent]: one?.models.length ? one.models : undefined }), () => useModels.setState({ [agent]: undefined }));
+   }, [agent, needed]);
+   return models ?? [];
+}
+export const modelName = (id: string, models: ChatModel[]) => (models.find(({ value }) => value === id)?.label ?? id).replace(/^Default · /, '');
+
 // The model and the effort of a chat, as its tile names them. VI: Model và effort của chat, như ô của nó ghi.
 export function modelWords(state: ChatState) {
    const model = state.models.find(({ value }) => value === state.model)?.label ?? state.model;
@@ -810,9 +834,9 @@ const RUN_SOURCES = {
 // VI: "opus · high · theo phiên này": nguồn ghi một lần khi cả hai giống nhau, không thì ghi sau mỗi thứ. Thẻ cũ không có nguồn.
 // The model goes by the name its chat gives it; an agent that does not say which one its default is, is named instead.
 // VI: Model mang tên mà chat của nó gọi; agent không cho biết mặc định của nó là model nào thì ghi tên agent.
-function startedWith({ agent, model: id, effort, from }: Extract<ChatRecord, { kind: 'orchestration' }>, say: ReturnType<typeof useSay>, chat?: ChatState) {
-   const known = id === 'default' && chat?.runs ? chat.runs : id;
-   const label = chat?.models.find(({ value }) => value === known)?.label.replace(/^Default · /, '');
+function startedWith({ agent, model: id, effort, from }: Extract<ChatRecord, { kind: 'orchestration' }>, say: ReturnType<typeof useSay>, models: ChatModel[], runs?: string) {
+   const known = id === 'default' && runs ? runs : id;
+   const label = models.find(({ value }) => value === known)?.label.replace(/^Default · /, '');
    const model = known !== 'default' ? (label ?? known) : label && label !== 'Default' ? label : say({ vi: `model mặc định của ${AGENT_NAMES[agent] ?? agent}`, en: `${AGENT_NAMES[agent] ?? agent}’s default model` });
    const source = from && !(id === 'default' && from.model === 'default') && say(RUN_SOURCES[from.model]);
    const own = from && from.effort !== from.model && say(RUN_SOURCES[from.effort]);
@@ -827,6 +851,7 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
    const [open, setOpen] = useState(record.event === 'update');
    const say = useSay();
    const chat = useChats((chats) => (record.chatId ? chats[record.chatId]?.state : undefined));
+   const offered = useOffered(record.agent, !chat && !!record.model);
    const label =
       record.mail
          ? 'Message from'
@@ -859,7 +884,7 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
             )}
             {(record.model || record.effort) && (
                <span className="min-w-0 truncate text-xs text-muted-foreground" data-worker-model>
-                  {startedWith(record, say, chat)}
+                  {startedWith(record, say, chat?.models ?? offered, chat?.runs)}
                </span>
             )}
             <span className="ml-auto shrink-0 text-xs text-muted-foreground">
@@ -876,7 +901,7 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
          </div>
          {record.event === 'started' && record.chatId && <WorkerNow chatId={record.chatId} />}
          {open && (
-            <div className="text-[13px] whitespace-pre-wrap select-text">{record.text}</div>
+            <div className="text-[13px] break-words whitespace-pre-wrap select-text"><AsWritten parts={written(record.text)} /></div>
          )}
       </div>
    );
