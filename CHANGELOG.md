@@ -123,6 +123,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop: the lists that stand on command results in a terminal no longer pile up when the same command ran several times and the width changes, such as when a tile is zoomed: each result has its own list in its own place, or its text as it was printed. (DTD-2119)
+  VI: Desktop: các danh sách nằm trên kết quả lệnh trong terminal không còn chồng lên nhau khi cùng một lệnh chạy nhiều lần rồi đổi bề rộng, như khi phóng to ô: mỗi kết quả có danh sách riêng ở đúng chỗ của nó, hoặc giữ nguyên chữ như lúc in.
 - Desktop: when the background process that runs terminals and chats stops while the app is open, the app connects to a new one at once and says that the sessions stopped, instead of showing work that is over for as long as nothing is pressed. A reply that was cut off reads as interrupted in the chat, the list, Activity and on the phone, never as finished, and a terminal says that its earlier session is gone. (DTD-2119)
   VI: Desktop: khi tiến trình nền chạy terminal và chat bị dừng trong lúc app đang mở, app kết nối ngay với tiến trình mới và báo rằng các phiên đã dừng, thay vì vẫn hiện việc đã chết chừng nào chưa ai bấm gì. Câu trả lời bị ngắt hiện là bị ngắt trong chat, danh sách, Activity và trên điện thoại, không bao giờ là đã xong, và terminal nói rằng phiên trước của nó không còn.
 - Flowie Desktop 0.41.0: a pull can be undone when a file was changed and put back as it was, and another Git at work is no longer reported as a change of yours. (DTD-2112) (#610)
