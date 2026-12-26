@@ -24,6 +24,8 @@ const start = async () => {
    await pressTile(tile(0), 'Type into every terminal in sight');
    await until('the marks', async () => (await marks()).split(',').length === 3);
 };
+// On a slow computer a shell may still be busy with the last command, and is then left out of the next line. VI: Trên máy chậm, shell có thể còn bận với lệnh trước, khi đó nó bị bỏ qua ở dòng kế tiếp.
+const even = (all) => until('all at their prompt', async () => (await marks()) === all);
 const shot = async (name) => {
    if (!process.env.FLOWIE_SHOTS) return;
    await pane.waitForTimeout(600);
@@ -57,8 +59,10 @@ test('what is typed in one goes to the marked ones, and only to them', async () 
    // The agent's terminal is left out. VI: Terminal của agent không nhận.
    assert.equal(await tile(2).locator('[data-typed-mark]').getAttribute('data-typed-mark'), 'off');
    assert.equal(await tile(0).locator('[data-typed-mark]').innerText(), 'Gets what you type');
+   await even('on,on,off');
    await line(0, 'echo both-of-them');
    await until('it ran in both', async () => (await has('both-of-them')) === '110');
+   await even('on,on,off');
    // The arrows bring back the same command everywhere. VI: Phím mũi tên gọi lại cùng một lệnh ở mọi nơi.
    await pane.keyboard.press('ArrowUp');
    await pane.keyboard.type('-again');
@@ -69,6 +73,7 @@ test('what is typed in one goes to the marked ones, and only to them', async () 
    await line(2, 'echo only-here');
    await until('there only', async () => (await has('only-here')) === '001');
    await tile(2).locator('[data-typed-mark]').click();
+   await even('on,on,on');
    await line(1, 'echo all-three');
    await until('in all', async () => (await has('all-three')) === '111');
    await tile(2).locator('[data-typed-mark]').click();
@@ -79,6 +84,7 @@ test('several lines are asked about before they reach a shell that would run eac
    await tile(0).locator('.xterm-screen').click({ position: { x: 20, y: 80 } });
    // By the key: PowerShell would read the clipboard by itself, in each terminal and unasked. VI: Bằng phím: PowerShell sẽ tự đọc clipboard, ở từng terminal và không hỏi.
    await work.app.evaluate(({ clipboard }) => clipboard.writeText('echo first-line\necho second-line'));
+   await even('on,on,off');
    await pane.keyboard.press('Control+V');
    const question = pane.getByRole('dialog').filter({ hasText: 'Paste 2 lines into 2 terminals?' });
    await question.waitFor();
@@ -109,6 +115,7 @@ test('a password typed at a prompt of one terminal reaches no other, and words t
    const names = () => pane.locator('[data-tab-row]').allInnerTexts();
    assert.doesNotMatch((await names()).join(), /all-three|both-of-them|second-line/);
    // The shell gets to the second command only after typing together is off. VI: Shell chỉ tới lệnh thứ hai sau khi đã tắt gõ chung.
+   await even('on,on,off');
    await line(0, WINDOWS ? 'Start-Sleep 4' : 'sleep 4');
    await line(0, 'echo typed-ahead');
    await pressTile(tile(0), 'Stop typing into several terminals');

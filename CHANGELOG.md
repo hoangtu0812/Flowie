@@ -111,8 +111,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop 0.41.0 on Windows: the app ends at once when you quit. It could stay for up to half a minute, out of sight and in the way of opening it again, while an agent it had asked for its usage was slow to answer. (DTD-2112) (#610)
-  VI: Flowie Desktop 0.41.0 trên Windows: thoát thì app kết thúc ngay. Trước đây nó có thể nằm lại tới nửa phút, không ai thấy và chặn lần mở sau, khi một agent đang được hỏi mức dùng trả lời chậm.
+- Flowie Desktop 0.41.0: a pull can be undone when a file was changed and put back as it was, and another Git at work is no longer reported as a change of yours. (DTD-2112) (#610)
+  VI: Flowie Desktop 0.41.0: hoàn tác được lần pull khi một file đã sửa rồi trả lại như cũ, và Git khác đang chạy không còn bị báo là thay đổi của bạn.
+- Flowie Desktop 0.41.0: the app is gone within about five seconds when you quit. It could stay for up to half a minute, out of sight and in the way of opening it again, for instance while an agent it had asked for its usage was slow to answer. (DTD-2112) (#610)
+  VI: Flowie Desktop 0.41.0: thoát thì app kết thúc hẳn trong khoảng năm giây. Trước đây nó có thể nằm lại tới nửa phút, không ai thấy và chặn lần mở sau, ví dụ khi một agent đang được hỏi mức dùng trả lời chậm.
 - Flowie Desktop 0.41.0: when the process that keeps your terminals and chats ends while it starts, Flowie starts it again by itself, up to three times, and otherwise says with which code it ended instead of only "The session daemon did not start"; the reason is also in Settings › General › Recorded errors. "Stop all and quit" now ends within 15 seconds even when that process no longer answers. (DTD-2112) (#610)
   VI: Flowie Desktop 0.41.0: khi tiến trình giữ terminal và chat của bạn tự kết thúc lúc đang khởi động, Flowie tự mở lại nó, tối đa ba lần; nếu vẫn không được thì báo mã kết thúc thay vì chỉ "Không mở được daemon phiên"; lý do cũng có trong Settings › Chung › Lỗi đã ghi. "Dừng hết và thoát" nay xong trong vòng 15 giây kể cả khi tiến trình đó không còn trả lời.
 - Flowie Desktop 0.41.0: a question asked from inside a tile covers the whole window and has the keyboard, so nothing you type meanwhile runs in the terminal behind it, and Escape closes it. (DTD-2112) (#610)

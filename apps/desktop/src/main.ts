@@ -6,7 +6,7 @@ import { cancelRestart, checkNow, versionItems, watchUpdates } from './updates';
 import { chatWebUrl } from './ai/chat-links';
 import { letGoOfPrograms } from './ai/process-tree';
 import {
-   askUnsaved, attachWorkspace, endWhileAsked, isPane, keepLinkHost, leaveDaemon, linkHosts, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, updatePolicy,
+   askUnsaved, attachWorkspace, endInTime, isPane, keepLinkHost, leaveDaemon, linkHosts, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, updatePolicy,
 } from './workspace';
 
 // Only the address of the links the app opens in the browser. The app itself never connects to this server: agents reach
@@ -280,12 +280,14 @@ if (app.requestSingleInstanceLock()) {
          setTimeout(() => app.exit(0), 15_000).unref();
          if (answer === 'stop') await stopDaemon();
          quitting = true;
+         // What the page kept, such as the layout, is on disk before the process may be ended from outside. VI: Những gì trang đã lưu, như bố cục, nằm trên đĩa trước khi tiến trình có thể bị kết thúc từ bên ngoài.
+         session.defaultSession.flushStorageData();
          app.quit();
       });
    });
    app.on('will-quit', leaveDaemon);
-   app.on('quit', endWhileAsked);
    app.on('quit', letGoOfPrograms);
+   app.on('quit', endInTime);
    // A page or a helper process that ended by itself; the pane loads again (workspace.ts).
    // VI: Trang hoặc tiến trình phụ tự kết thúc; pane sẽ tải lại (workspace.ts).
    const ended = ({ reason, exitCode, type = 'page' }: { reason: string; exitCode: number; type?: string }) => {

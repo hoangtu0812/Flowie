@@ -115,8 +115,6 @@ export class Daemon {
    // The key is not on disk (yet), so the next start of the app could not reach this daemon.
    // VI: Khoá chưa có trên đĩa, nên lần mở app sau sẽ không tới được daemon này.
    unsaved = false;
-   // The Keychain has not answered yet. VI: Keychain chưa trả lời.
-   asking = false;
    state: DaemonState = { ptys: [], working: 0 };
 
    constructor(
@@ -130,7 +128,6 @@ export class Daemon {
 
    private async keychain<T>(work: Promise<T>) {
       const slow = setTimeout(() => this.onKeychain('asking'), ASKING);
-      this.asking = true;
       try {
          const value = await work;
          this.onKeychain('done');
@@ -140,7 +137,6 @@ export class Daemon {
          throw cause;
       } finally {
          clearTimeout(slow);
-         this.asking = false;
       }
    }
 

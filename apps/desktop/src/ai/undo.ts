@@ -79,7 +79,11 @@ export async function undoLast(root: string, said: { kind: unknown; what: unknow
       if (before.head) await git(root, 'update-ref', '-m', 'flowie: undo commit', 'HEAD', before.head, after.head);
       else await git(root, 'update-ref', '-d', 'HEAD', after.head);
    } else if (kept.kind === 'pull') {
-      await git(root, 'reset', '--keep', before.head).catch(() => {
+      // Git goes by the time of a file here, so one changed and put back would count as changed. VI: Ở đây Git xét theo giờ của file, nên file sửa rồi trả lại như cũ sẽ bị coi là đã đổi.
+      await git(root, 'update-index', '-q', '--refresh').catch(() => {});
+      await git(root, 'reset', '--keep', before.head).catch((error: Error) => {
+         // Another git at work, as an agent's, is no change of the person's. VI: Git khác đang chạy, như của agent, không phải là thay đổi của người dùng.
+         if (error.message.includes('index.lock')) throw error;
          throw new Problem('Chưa hoàn tác lần pull: file bạn đã sửa sau đó cũng là file mà lần pull đã đổi. Commit hoặc cất thay đổi đó đi rồi thử lại. Chưa đổi gì.', 'The pull was not undone: you have since changed a file that it changed too. Commit or put away that change, then try again. Nothing was changed.');
       });
    }

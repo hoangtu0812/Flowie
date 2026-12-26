@@ -4,7 +4,7 @@
 // VI: chọn đã cũ thì không làm gì, và hoàn tác không bao giờ đè lên việc mới hơn.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, statSync, chmodSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, utimesSync, existsSync, statSync, chmodSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -303,7 +303,9 @@ test('pull only goes forward, and a pushed commit is not undone', async () => {
    writeFileSync(join(two, 'a.txt'), 'mine\n');
    await assert.rejects(undoLast(two, await undoOf(two)), /The pull was not undone: you have since changed a file/);
    assert.equal(readFileSync(join(two, 'a.txt'), 'utf8'), 'mine\n');
+   // Put back as it was, but with another time: that is no change. VI: Trả lại như cũ nhưng giờ khác: đó không phải là thay đổi.
    writeFileSync(join(two, 'a.txt'), 'two\n');
+   utimesSync(join(two, 'a.txt'), new Date(2020, 1, 1), new Date(2020, 1, 1));
    await undoLast(two, await undoOf(two));
    assert.equal(head(), 'first');
    assert.equal(readFileSync(join(two, 'a.txt'), 'utf8'), 'one\n');
