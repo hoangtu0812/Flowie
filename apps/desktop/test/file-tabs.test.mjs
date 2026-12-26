@@ -118,7 +118,7 @@ test('a file that changed on disk is not written over; compare, then overwrite',
    const box = code.getByRole('textbox');
    await box.fill('// mine\n');
    await writeFile(join(work.repository, 'settings.ts'), '// an agent\n');
-   await button('settings.ts', 'Save Ctrl S').or(button('settings.ts', 'Save ⌘S')).click();
+   await button('settings.ts', 'Save (Ctrl S)').or(button('settings.ts', 'Save (⌘S)')).click();
    await code.getByRole('alert').getByText('This file changed on disk').waitFor();
    assert.equal(await onDisk('settings.ts'), '// an agent\n');
    await button('settings.ts', 'Compare').click();

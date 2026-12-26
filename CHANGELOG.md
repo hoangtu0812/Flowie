@@ -147,6 +147,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: a file being edited shows one Save button instead of two next to each other. (DTD-2124) (#617)
+  VI: Flowie Desktop: file đang sửa hiện một nút Lưu thay vì hai nút cạnh nhau.
 - Flowie Desktop: a worker's report for a chat that was closed stands under Needs you. A click opens that chat again, which gets the report and goes on. (DTD-2124) (#617)
   VI: Flowie Desktop: báo cáo của worker cho một chat đã đóng hiện ở Cần bạn. Bấm vào thì chat đó mở lại, nhận báo cáo và làm tiếp.
 - Flowie Desktop: a run of an automation keeps its tab while a worker it started still runs or its report is not read. (DTD-2124) (#617)
