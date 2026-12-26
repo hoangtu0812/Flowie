@@ -220,14 +220,15 @@ export type BotItemSummary = {
 };
 // A scheduled prompt; `describe` is its schedule in words ("Every day at 08:00"), `place` the project or folder it runs
 // in, by name, and '' for the home folder. `lastRun` is how its newest run stands, `started` one from before that was kept. An
-// older desktop leaves out `agent`, `place` and `lastRun`.
+// older desktop leaves out `describeVi`, `agent`, `place` and `lastRun`.
 // VI: Prompt chạy theo lịch; `describe` là lịch viết bằng lời ("Every day at 08:00"), `place` là tên dự án hay thư mục nó
 // VI: chạy, '' là thư mục nhà. `lastRun` là tình trạng lần chạy mới nhất, `started` là lần từ trước khi điều đó được giữ. Desktop
-// VI: cũ hơn không gửi `agent`, `place` và `lastRun`.
+// VI: cũ hơn không gửi `describeVi`, `agent`, `place` và `lastRun`.
 export type AutomationSummary = {
    id: string;
    name: string;
    describe: string;
+   describeVi?: string;
    enabled: boolean;
    nextRunAt?: number;
    lastRunAt?: number;

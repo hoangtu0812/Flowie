@@ -83,7 +83,7 @@ test('a bot sends its open items, its twenty latest closed ones, its automations
    assert.equal(summary.items.length, 21);
    assert.deepEqual(summary.items[0], { number: 1, title: '#1', status: 'needs_you', at: 5 });
    assert.deepEqual(summary.items.slice(1, 3).map(({ number }) => number), [26, 25]);
-   assert.deepEqual(summary.automations, [{ id: 'a1', name: 'Morning', describe: 'Every day at 08:00', enabled: true, nextRunAt: 7, lastRunAt: undefined, agent: 'codex', place: 'web' }]);
+   assert.deepEqual(summary.automations, [{ id: 'a1', name: 'Morning', describe: 'Every day at 08:00', describeVi: 'Mỗi ngày', enabled: true, nextRunAt: 7, lastRunAt: undefined, agent: 'codex', place: 'web' }]);
    assert.ok(!JSON.stringify(summary).includes('secret prompt'));
    assert.deepEqual(summary.suggestions, [{ id: 's1', title: 'Fix', why: 'Because', link: 'https://dev.azure.com/x' }]);
    assert.equal(summary.lookedAt, 3);

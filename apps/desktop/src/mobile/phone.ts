@@ -390,7 +390,7 @@ export function phoneCloseTab(host: Pick<TabHost, 'attached' | 'tell'>, tabs: Ov
 export const phoneAutomations = (automations: AutomationView[]): AutomationSummary[] =>
    automations.map((automation) => {
       const { id, name, describe, enabled, nextRunAt, lastRunAt, agent, runs } = automation;
-      return { id, name, describe: describe.en, enabled, nextRunAt, lastRunAt, agent, place: placeName(automation), ...(runs[0] && { lastRun: { at: runs[0].at, status: runs[0].status } }) };
+      return { id, name, describe: describe.en, describeVi: describe.vi, enabled, nextRunAt, lastRunAt, agent, place: placeName(automation), ...(runs[0] && { lastRun: { at: runs[0].at, status: runs[0].status } }) };
    });
 
 const EVERY = new Set(['daily', 'weekdays', 'hourly']);
