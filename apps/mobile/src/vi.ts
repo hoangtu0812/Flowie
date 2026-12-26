@@ -566,7 +566,6 @@ export const VI: Record<string, string> = {
    All: 'Tất cả',
    'Computers, usage and settings': 'Các máy tính, mức sử dụng và cài đặt',
    'Search tabs, sessions, files': 'Tìm tab, phiên, file',
-   'On the desk of': 'Trên bàn của',
    Tab: 'Tab',
    'an old bot’s folder': 'thư mục của bot cũ',
    'Starts after: {0}': 'Bắt đầu sau: {0}',

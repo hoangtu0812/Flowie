@@ -16,10 +16,11 @@ function Standing({ hostId, row }: { hostId: string; row: Row }) {
    const { colors } = useColors();
    const since = useStore((state) => state.started[hostId]?.[row.chatId ?? '']);
    const group = groupOf(row.state);
+   const word = row.state === 'ended' ? t('Ended') : ago(row.at);
    return (
       <>
          {row.kind === 'chat' || row.kind === 'terminal' ? <Dot color={stateColor(row.state)} live={group === 'working'} /> : null}
-         {group === 'working' ? since ? <Ran since={since} /> : null : <Text style={{ fontSize: 13, color: colors.muted }}>{row.state === 'ended' ? t('Ended') : ago(row.at)}</Text>}
+         {group === 'working' ? !!since && <Ran since={since} /> : !!word && <Text style={{ fontSize: 13, color: colors.muted }}>{word}</Text>}
       </>
    );
 }

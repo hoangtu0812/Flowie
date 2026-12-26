@@ -2,7 +2,7 @@
 // where one stands. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): màn đầu tiên liệt kê gì,
 // các màn tên gì và một màn đứng ở đâu.
 import assert from 'node:assert/strict';
-import { askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, wideCards } from '../src/places.ts';
+import { askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, cardLines } from '../src/places.ts';
 
 // The desks: the one on the computer's screen, the shared desk, then the others with something open, and never a worktree with nothing
 // open. Workers stand under the chat that gave them work, wherever they are, and a tab outside the tiles is kept apart.
@@ -47,12 +47,12 @@ assert.deepEqual(desksOf('h', { needs: [], bots: [], worktrees: [view.worktrees[
 assert.deepEqual(desksOf('h', { ...view, desks: { shown: 'desk' } }).map(({ id }) => id), ['desk', 'r::b', 'r::a', 'bot::nunu']);
 assert.equal(desksOf('h', { ...view, desks: undefined, workers: undefined, worktrees: [{ ...view.worktrees[3], tiles: undefined }] })[0].cards.length, 7);
 
-// What a card says, and which cards are wide. VI: Một thẻ nói gì, và thẻ nào rộng.
+// What a card says, and which cards stand side by side. VI: Một thẻ nói gì, và những thẻ nào đứng cạnh nhau.
 assert.deepEqual([lead, terminal, ...lead.crew.slice(0, 2)].map((row) => sayOf(row, view)), [{ text: 'Said it', step: undefined }, { text: 'rm x', asks: true }, { text: 'Starts after: w1' }, { text: '', step: 'Editing a.ts' }]);
 assert.equal(plainWords('## Done\n- see [the log](http://x) and `a.ts`\n```ts\nx\n```'), 'Done see the log and a.ts x');
 const cards = (...kinds) => kinds.map((kind, id) => ({ tab: { id: String(id) }, crew: kind === 'lead' ? [{}] : [] }));
-const wide = (list, front) => [...wideCards(list, front)].map(({ tab }) => tab.id).sort().join('');
-assert.deepEqual([wide(cards('a')), wide(cards('a', 'b')), wide(cards('a', 'b', 'c')), wide(cards('a', 'b', 'c'), '2'), wide(cards('a', 'b', 'c'), '1'), wide(cards('a', 'lead', 'b', 'c'))], ['0', '', '0', '2', '0', '01']);
+const lines = (list, front) => cardLines(list, front).map((line) => line.map(({ tab }) => tab.id).join('')).join(' ');
+assert.deepEqual([lines([]), lines(cards('a')), lines(cards('a', 'b')), lines(cards('a', 'b', 'c')), lines(cards('a', 'b', 'c'), '2'), lines(cards('a', 'b', 'c'), '1'), lines(cards('a', 'lead', 'b', 'c'))], ['', '0', '01', '0 12', '01 2', '0 12', '0 1 23']);
 
 // Where a screen stands and what is beside it. VI: Một màn đứng ở đâu và bên cạnh có gì.
 const session = (worktreeId, tabId) => ({ name: 'session', hostId: 'h', worktreeId, tabId });

@@ -1279,7 +1279,7 @@ function serve(home: string, appKey: string, pipe: string) {
       const ids = new Set([...repos.map(({ id, path }) => `${id}::${path}`), ...Object.keys(session?.tabsByWorktree ?? {}), ...Object.keys(worktreeMeta)]);
       const worktrees = [...ids].flatMap((id) => {
          const repo = repos.find((one) => id.startsWith(`${one.id}::`));
-         return repo ? [{ id, path: pathOf(id), name: `${repo.displayName} · ${pulls.get(id)?.branch ?? basename(pathOf(id))}` }] : [];
+         return repo ? [{ id, path: pathOf(id), name: [...new Set([repo.displayName, pulls.get(id)?.branch ?? basename(pathOf(id))])].join(' · ') }] : [];
       });
       await gone.look(worktrees.map(({ path }) => path));
       const saved = await chats.bySession();

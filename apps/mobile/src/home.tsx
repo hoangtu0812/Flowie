@@ -100,8 +100,8 @@ function ProjectRow({ hostId, tree, hasGit }: { hostId: string; tree: OverviewWo
    return (
       <ListRow
          icon={null}
-         title={tree.repo}
-         about={tree.branch || tree.name}
+         title={tree.branch || tree.name}
+         about={tree.repo}
          right={
             <View style={{ flexDirection: 'row' }}>
                {hasGit && <IconButton name="GitBranch" quiet label={`${t('Git')}, ${name}`} onPress={() => navigate({ name: 'changes', ...at })} />}
@@ -184,7 +184,8 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const recent = sessions.filter((one) => one.known && !sessionRoute(hostId, one)).slice(0, MOST_SESSIONS);
    const old = view ? oldChats(hostId, view) : [];
    const projects = view ? projectsOf(view) : [];
-   const isEmpty = !!view && !desks.some(({ cards }) => cards.length) && !recent.length && !old.length;
+   // Not before the sessions came, or the list would fold again under the finger. VI: Không tính trước khi các phiên tới, kẻo danh sách lại gập ngay dưới ngón tay.
+   const isEmpty = !!view && !!kept && !desks.some(({ cards }) => cards.length) && !recent.length && !old.length;
    const isOpen = unfolded ?? isEmpty;
    const projectRows = (list: OverviewWorktree[]) => list.map((tree) => <ProjectRow key={tree.id} hostId={hostId} tree={tree} hasGit={!!view?.changes} />);
 

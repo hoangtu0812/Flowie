@@ -350,8 +350,9 @@ export function ranFor(ms: number) {
 // What each chat of a computer last said, from the turns Activity keeps. VI: Câu cuối của từng chat trên một máy, từ các lượt Activity giữ.
 export const lastWords = (earlier: ResultItem[] = []) => new Map([...earlier].reverse().map((result) => [result.chatId, result]));
 
-// A place in words. The home of an old bot has no repository. VI: Tên một nơi. Nhà của bot cũ không thuộc repository nào.
-export const placeName = (tree: OverviewWorktree) => (tree.id === DESK ? tree.name : [tree.repo, tree.branch || tree.name].filter(Boolean).join(' · '));
+// A place in words. The home of an old bot has no repository, and a repository's own folder has its name. VI: Tên một nơi. Nhà của bot cũ không thuộc repository nào, còn thư mục
+// VI: của chính repository thì trùng tên với nó.
+export const placeName = (tree: OverviewWorktree) => (tree.id === DESK ? tree.name : [...new Set([tree.repo, tree.branch || tree.name])].filter(Boolean).join(' · '));
 const isBotHome = (id: string) => id.startsWith('bot::');
 
 // One tab of the computer as the phone shows it, on a card or in a row: `route` is what a tap shows, `state` and `at` how it
@@ -497,21 +498,23 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
 // Every open tab once, for a search and for lists of chats. VI: Mỗi tab đang mở một lần, cho tìm kiếm và cho các danh sách chat.
 export const rowsOf = (desks: Desk[]) => desks.flatMap(({ cards, more }) => [...cards, ...more].flatMap((row) => [row, ...row.crew]));
 
-// Which cards take the whole width: one with workers, and one of any run of others that is odd in number, so no card has a hole beside it. That one
-// is the tile in front where it fits. VI: Thẻ nào chiếm cả bề ngang: thẻ có worker, và một thẻ trong mỗi dãy thẻ khác có số lẻ, để không thẻ nào có
-// VI: chỗ trống bên cạnh. Thẻ đó là ô đang ở trước nếu vừa chỗ.
-export function wideCards(cards: Row[], front?: string) {
-   const wide = new Set(cards.filter(({ crew }) => crew.length));
-   for (let from = 0; from < cards.length; from++) {
-      if (wide.has(cards[from])) continue;
+// The lines the cards of a desk stand in, two to a line. One with workers has a line of its own, and so has one of any run of others that is odd in
+// number, so no card has a hole beside it: the tile in front where it fits, else the first.
+// VI: Các hàng thẻ của một bàn, mỗi hàng hai thẻ. Thẻ có worker đứng một mình một hàng, và mỗi dãy thẻ khác có số lẻ cũng có một thẻ như vậy, để
+// VI: không thẻ nào có chỗ trống bên cạnh: ô đang ở trước nếu vừa chỗ, không thì thẻ đầu tiên.
+export function cardLines(cards: Row[], front?: string): Row[][] {
+   const lines: Row[][] = [];
+   for (let from = 0; from < cards.length; ) {
       let to = from;
       while (to < cards.length && !cards[to].crew.length) to++;
       const run = cards.slice(from, to);
       const at = run.findIndex(({ tab }) => tab?.id === front);
-      if (run.length % 2) wide.add(run[at > 0 && at % 2 === 0 ? at : 0]);
+      const alone = run.length % 2 ? (at > 0 && at % 2 === 0 ? at : 0) : -1;
+      for (let one = 0; one < run.length; one += one === alone ? 1 : 2) lines.push(run.slice(one, one === alone ? one + 1 : one + 2));
+      if (to < cards.length) lines.push([cards[to++]]);
       from = to;
    }
-   return wide;
+   return lines;
 }
 
 // Words an agent wrote, on one line of a card, without the marks of Markdown. VI: Chữ agent viết, trên một dòng của thẻ, không kèm dấu của Markdown.

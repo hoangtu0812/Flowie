@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { AppState, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { growFrom } from './motion';
-import { base, groupOf, problemText, sayOf, wideCards, type Desk, type Row } from './places';
+import { base, groupOf, cardLines, problemText, sayOf, type Desk, type Row } from './places';
 import type { PhoneChanges } from './protocol';
 import { askClose, call, closeTab, listen, show, useStore, watch } from './store';
 import { TabRow } from './tab-row';
@@ -173,7 +173,7 @@ function OtherInside({ row, lines }: Inside) {
 
 const INSIDE: Partial<Record<Row['kind'], (props: Inside) => ReactNode>> = { chat: ChatInside, terminal: TerminalInside, git: GitInside, file: FileInside, browser: PageInside };
 
-function Card({ hostId, row, wide, front, live }: { hostId: string; row: Row; wide: boolean; front: boolean; live: boolean }) {
+function Card({ hostId, row, width, wide, front, live }: { hostId: string; row: Row; width: number; wide: boolean; front: boolean; live: boolean }) {
    const { colors } = useColors();
    const { fontScale } = useWindowDimensions();
    const box = useRef<ComponentRef<typeof View>>(null);
@@ -191,7 +191,7 @@ function Card({ hostId, row, wide, front, live }: { hostId: string; row: Row; wi
       });
    };
    return (
-      <View ref={box} collapsable={false} style={{ flexBasis: wide ? '100%' : '46%', flexGrow: 1, flexShrink: 1, minWidth: 0, borderRadius: 17, borderWidth: 1, borderColor: ring ?? colors.border, overflow: 'hidden', backgroundColor: colors.card }}>
+      <View ref={box} collapsable={false} style={{ width, borderRadius: 17, borderWidth: 1, borderColor: ring ?? colors.border, overflow: 'hidden', backgroundColor: colors.card }}>
          <Pressable
             android_ripple={{ color: colors.border }}
             accessibilityRole="button"
@@ -225,12 +225,17 @@ function Card({ hostId, row, wide, front, live }: { hostId: string; row: Row; wi
 }
 
 export function Cards({ hostId, desk, live }: { hostId: string; desk: Desk; live: boolean }) {
-   const wide = wideCards(desk.cards, desk.front);
+   const [width, setWidth] = useState(0);
+   // All in one list, each as wide as its place: a card that moves to another line stays the same card, with what it shows.
+   // VI: Tất cả nằm trong một danh sách, mỗi thẻ rộng theo chỗ của nó: thẻ chuyển sang hàng khác vẫn là thẻ đó, cùng những gì đang hiện.
    return (
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP }}>
-         {desk.cards.map((row) => (
-            <Card key={row.key} hostId={hostId} row={row} wide={wide.has(row)} front={desk.shown && desk.front === row.tab?.id} live={live} />
-         ))}
+      <View onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GAP }}>
+         {!!width &&
+            cardLines(desk.cards, desk.front).flatMap((line) =>
+               line.map((row) => (
+                  <Card key={row.key} hostId={hostId} row={row} width={line.length === 1 ? width : (width - GAP) / 2 - 0.1} wide={line.length === 1} front={desk.shown && desk.front === row.tab?.id} live={live} />
+               ))
+            )}
       </View>
    );
 }
