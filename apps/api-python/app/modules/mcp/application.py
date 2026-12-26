@@ -13,7 +13,7 @@ from ...core.clock import utcnow
 from ...core.errors import ApiError
 from ...core.identifiers import cuid
 from ..intake.files import discard_files
-from ..teams.insights_api import hcm_today
+from ..work_items.issue_search import account_today
 from .command_service import CommandService
 from .commands import (
     AUDIT_INSERT_AUDIT_LOGS,
@@ -252,10 +252,11 @@ class ToolApplication:
             data.pop("parent", None)
             data.pop("duplicateOfId", None)
             sent = set(payload.model_fields_set) - {"idempotencyKey", "expectedVersion", "issueId"}
+            today = await account_today(db, principal.user["id"])
             data = {
                 **compact_issue(data, sent),
                 **({"commentId": data["commentId"]} if "commentId" in data else {}),
-                "planningWarnings": planning_warnings(data, hcm_today()),
+                "planningWarnings": planning_warnings(data, today.isoformat()),
             }
         elif tool.name in {"add_comment", "update_comment"}:
             data = compact_comment(data)

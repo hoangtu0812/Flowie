@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatDate, formatDay, parseDay, reportWeekStart } from '../features/shared/date-format';
+import {
+   formatDate,
+   formatDay,
+   parseDay,
+   reportWeekStart,
+   wallClock,
+   wallClockInstant,
+} from '../features/shared/date-format';
 import { messageText } from '../features/shared/messages';
 import { initialAssignee } from '../features/issues/create-defaults';
 test('account formatting separates date-only values from instants across timezones', () => {
@@ -34,6 +41,18 @@ test('a calendar day reads the same everywhere and a typed day comes back unchan
    assert.equal(parseDay('2026-12-04', 'vi-VN'), '2026-12-04');
    for (const text of ['', '4/12', '4/12/20', '31/02/2026', '15/13/2026', 'abc', '01/01/0026'])
       assert.equal(parseDay(text, 'vi-VN'), undefined);
+});
+test('a wall clock and its instant convert both ways in any time zone', () => {
+   for (const [zone, wall, instant] of [
+      ['Asia/Ho_Chi_Minh', '2026-12-26T06:30', '2026-12-25T23:30:00.000Z'],
+      ['America/New_York', '2026-03-08T01:30', '2026-03-08T06:30:00.000Z'],
+      ['America/New_York', '2026-03-08T03:30', '2026-03-08T07:30:00.000Z'],
+      ['UTC', '2026-12-26T00:00', '2026-12-26T00:00:00.000Z'],
+   ]) {
+      assert.equal(wallClockInstant(wall, zone).toISOString(), instant);
+      assert.equal(wallClock(zone, new Date(instant)), wall);
+   }
+   assert.ok(Number.isNaN(wallClockInstant('2026-12-26T', 'UTC').getTime()));
 });
 test('UI interpolation preserves user text without recursively translating it', () => {
    const text = { 'Archived {title}': 'Đã lưu trữ {title}' };

@@ -90,6 +90,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Web: no form asks for `YYYY-MM-DD` any more. The audit log, the report filters, the start of a recurring schedule and the holidays of an SLA calendar take and show dates like the rest of Flowie. A reminder has a date and a 24-hour time, both in your account's time zone instead of the browser's. Call times in MCP logs follow your account, and months on the timelines follow your language. (DTD-2127)
+  VI: Web: không còn ô nào bắt gõ `YYYY-MM-DD`. Nhật ký audit, bộ lọc báo cáo, ngày bắt đầu lịch lặp và ngày nghỉ của lịch SLA nhận và hiện ngày như mọi nơi khác trong Flowie. Nhắc việc có ô ngày và ô giờ 24 tiếng, đều theo múi giờ tài khoản thay vì của trình duyệt. Giờ của các lời gọi trong MCP logs theo tài khoản, và tháng trên timeline theo ngôn ngữ của bạn.
 - Flowie Desktop 0.41.0: a chat or terminal started by a worker or from the phone waits on the shelf with its state, instead of taking the front tile and the cursor from what you type. (DTD-2112) (#610)
   VI: Flowie Desktop 0.41.0: chat hoặc terminal do worker hay điện thoại mở nay chờ trong khay kèm trạng thái, không còn chiếm ô ở trước và con trỏ khi bạn đang gõ.
 - Flowie Desktop 0.41.0: the address of a browser tile is shown without "http://" or "https://" until you edit it. In a very narrow tile the buttons of a changed block no longer cover its header, and the names in Processes have room. (DTD-2112) (#610)
@@ -123,6 +125,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Web and API: an issue due today is no longer counted as overdue from 07:00 on the dashboard and in reports. They now count exactly what the "Overdue" filter finds, from the day after the due date in your account's time zone, or Vietnam's when none is set; team workload, Flowie Agent, MCP, issue cards and sub-issues use that same day. Digests and the dispatcher keep Vietnam's day. Rebuild `api` and `web`; there is no migration. (DTD-2127)
+  VI: Web và API: việc hạn hôm nay không còn bị tính quá hạn từ 7 giờ sáng ở dashboard và báo cáo. Hai nơi này nay đếm đúng những việc bộ lọc "Quá hạn" tìm ra, tính từ ngày sau hạn theo múi giờ tài khoản, chưa đặt thì theo giờ Việt Nam; khối lượng của team, Flowie Agent, MCP, thẻ công việc và sub-issue dùng cùng ngày đó. Digest và dispatcher giữ ngày Việt Nam. Rebuild `api` và `web`; không có migration.
+- Web: "Remind me" saves the reminder. The server used to refuse every reminder set on the web, with only a short notice. (DTD-2127)
+  VI: Web: "Remind me" đã lưu được nhắc việc. Trước đây máy chủ từ chối mọi nhắc việc đặt trên web, chỉ hiện một thông báo ngắn.
+- Web: the screen shown when a page breaks follows your language and theme. (DTD-2127)
+  VI: Web: màn hình hiện ra khi một trang bị lỗi theo đúng ngôn ngữ và giao diện của bạn.
 - Flowie Desktop 0.41.0: a pull can be undone when a file was changed and put back as it was, and another Git at work is no longer reported as a change of yours. (DTD-2112) (#610)
   VI: Flowie Desktop 0.41.0: hoàn tác được lần pull khi một file đã sửa rồi trả lại như cũ, và Git khác đang chạy không còn bị báo là thay đổi của bạn.
 - Flowie Desktop 0.41.0: the app is gone within about five seconds when you quit. It could stay for up to half a minute, out of sight and in the way of opening it again, for instance while an agent it had asked for its usage was slow to answer. (DTD-2112) (#610)

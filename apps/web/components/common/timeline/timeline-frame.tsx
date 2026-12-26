@@ -1,6 +1,6 @@
 'use client';
 
-import { useDayFormatter } from '@/features/shared/account-time';
+import { useAccountTime, useDayFormatter } from '@/features/shared/account-time';
 import { Button } from '@/components/ui/button';
 import {
    DropdownMenu,
@@ -10,12 +10,12 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { Check, ChevronDown } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
    BIWEEKLY_DATES,
    dateAtOffset,
-   MONTHS,
+   monthCells,
    monthWidthOf,
    offsetFor,
    offsetForTime,
@@ -59,6 +59,8 @@ export function TimelineFrame({
    const [zoom, setZoom] = useState<TimelineZoom>(defaultZoom);
    const [todayIso, setTodayIso] = useState<string | null>(null);
    const formatDay = useDayFormatter();
+   const { locale } = useAccountTime();
+   const months = useMemo(() => monthCells(locale), [locale]);
    const scrollRef = useRef<HTMLDivElement>(null);
 
    const monthWidth = monthWidthOf(zoom);
@@ -149,7 +151,7 @@ export function TimelineFrame({
                {/* Month scale: month names, weekly ticks and date labels */}
                <div className="sticky top-0 z-20 border-b bg-container select-none">
                   <div className="relative flex">
-                     {MONTHS.map((month) => (
+                     {months.map((month) => (
                         <div
                            key={month.key}
                            style={{ width: monthWidth }}
@@ -196,7 +198,7 @@ export function TimelineFrame({
 
                {/* Month grid lines */}
                <div className="absolute inset-0 top-7 flex pointer-events-none">
-                  {MONTHS.map((month) => (
+                  {months.map((month) => (
                      <div
                         key={month.key}
                         style={{ width: monthWidth }}

@@ -12,6 +12,8 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { TextArea } from '@astryxdesign/core/TextArea';
 import { Selector } from '@astryxdesign/core/Selector';
 import { MultiSelector } from '@astryxdesign/core/MultiSelector';
+import { DateField } from '@/components/common/date-field';
+import { dayIn, formatDate } from '@/features/shared/date-format';
 import { authenticatedFetch } from '@/lib/workspaces';
 import { responseData } from '@/lib/http';
 import { recurringApi, type Schedule, type ScheduleRule, type RecurringTemplate } from './types';
@@ -43,7 +45,7 @@ export function ScheduleEditor({
    const [rule, setRule] = useState<ScheduleRule>(
       schedule?.rule ?? {
          timezone: accountTime.timezone,
-         startDate: new Date().toISOString().slice(0, 10),
+         startDate: dayIn(accountTime.timezone),
          time: '09:00',
          frequency: 'WEEKLY',
          interval: 1,
@@ -225,12 +227,13 @@ export function ScheduleEditor({
             />
          </HStack>
          <HStack gap={3} wrap="wrap">
-            <TextInput
+            <DateField
                label={tx('Schedule start date')}
-               description={tx('YYYY-MM-DD in the schedule time zone')}
+               description={tx('In the schedule time zone')}
+               required
                value={rule.startDate}
                onChange={(startDate) => changeRule({ startDate })}
-               isDisabled={busy}
+               disabled={busy}
             />
             <TextInput
                label={tx('Schedule local time')}
@@ -307,7 +310,8 @@ export function ScheduleEditor({
          />
          {!!occurrences.length && (
             <Text role="status">
-               {tx('Next occurrences (UTC):')} {occurrences.join(' · ')}
+               {tx('Next occurrences (UTC):')}{' '}
+               {occurrences.map((at) => formatDate(at, accountTime.locale, 'UTC')).join(' · ')}
             </Text>
          )}
          <TextInput

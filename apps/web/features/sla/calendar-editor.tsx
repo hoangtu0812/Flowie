@@ -3,6 +3,8 @@ import { useWeekdayLabel } from '@/features/shared/enum-labels';
 import { useMessages } from '@/features/shared/use-messages';
 import { messages } from '@/features/sla/messages.vi';
 
+import { useAccountTime } from '@/features/shared/account-time';
+import { formatDay, parseDay } from '@/features/shared/date-format';
 import { useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
@@ -25,7 +27,10 @@ export function CalendarEditor({
    const tx = useMessages(messages);
    const weekdayLabel = useWeekdayLabel();
 
-   const [holidays, setHolidays] = useState(value.holidays.join('\n'));
+   const { locale } = useAccountTime();
+   const [holidays, setHolidays] = useState(() =>
+      value.holidays.map((day) => formatDay(day, locale)).join('\n')
+   );
    const changeWindow = (index: number, values: Partial<WorkingWindow>) =>
       onChange({
          ...value,
@@ -96,9 +101,22 @@ export function CalendarEditor({
             value={holidays}
             onChange={(text) => {
                setHolidays(text);
-               onChange({ ...value, holidays: text.split(/[\s,]+/).filter(Boolean) });
+               // A line that is not a day goes out as typed, so the server names it on save.
+               // VI: Dòng không phải ngày được gửi nguyên văn, để máy chủ báo đúng dòng đó khi lưu.
+               onChange({
+                  ...value,
+                  holidays: text
+                     .split('\n')
+                     .map((line) => parseDay(line, locale) ?? line.trim())
+                     .filter(Boolean),
+               });
             }}
-            description={tx('One YYYY-MM-DD date per line. These dates have no working hours.')}
+            description={tx(
+               'One date per line, like {example}. These dates have no working hours.',
+               {
+                  example: formatDay('2026-12-23', locale),
+               }
+            )}
             rows={4}
             width="100%"
             isDisabled={disabled}
