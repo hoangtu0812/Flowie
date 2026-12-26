@@ -223,7 +223,8 @@ export class ClaudeEngine implements Engine {
                ? { effort: state.effort as 'low' | 'medium' | 'high' | 'xhigh' | 'max' }
                : {}),
             // The session id is given on the first start and resumed after. VI: Id phiên đưa vào lần đầu, sau đó resume.
-            ...(session.started ? { resume: session.id } : { sessionId: session.id }),
+            // A copy is made of the other session, under this chat's own id. VI: Bản sao được tạo từ phiên kia, dưới id riêng của chat này.
+            ...(session.started ? { resume: session.id } : { sessionId: session.id, ...(session.copies ? { resume: session.copies, forkSession: true } : {}) }),
             canUseTool: (toolName, input, options) =>
                new Promise<PermissionResult>((resolve) => {
                   const id = options.toolUseID || randomUUID();

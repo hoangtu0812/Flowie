@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, utimes, writeFile } from 'node:fs/promises';
 import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -41,6 +41,7 @@ async function launch() {
          FAKE_CLAUDE_LOG: join(home, 'fake.log'),
          FLOWIE_MOBILE_PORT: String(PORT),
          FLOWIE_BOTS_DIR: join(home, 'bots'),
+         FLOWIE_HISTORY_HOME: join(home, 'history-home'),
          // Someone is at the computer. VI: Đang có người ngồi ở máy.
          FLOWIE_IDLE_SECONDS: '1',
          // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
@@ -570,6 +571,67 @@ test('the phone opens a terminal and an agent on the shared desk and in a worktr
    await assert.rejects(paired.call('mobile.closeTab', 'desk', 'gone'), /tab/);
 });
 
+// The phone's first screen (DTD-2120): the desk as the window has it, and the sessions of this computer.
+// VI: Màn đầu tiên của điện thoại (DTD-2120): bàn đúng như cửa sổ đang có, và các phiên của máy này.
+test('the phone sees the desk on the computer with its tiles, the last lines of a terminal, and brings a tab to the front', async () => {
+   const homeOf = async () => paired.call('mobile.home', undefined, { desks: true });
+   const older = await paired.call('mobile.home');
+   assert.equal(older.desks, undefined);
+   assert.equal(older.worktrees.some((one) => 'tiles' in one), false, 'an older phone gets what it always got');
+   const shellPlace = (await homeOf()).worktrees.find(({ name }) => name === 'Shell-work').id;
+   const shell = async () => (await homeOf()).worktrees.find(({ id }) => id === shellPlace);
+   await until('its tiles', async () => (await shell()).tiles?.includes(paired.shell.id));
+   assert.equal((await shell()).front, paired.shell.id);
+   const chat = (await homeOf()).worktrees.find(({ id }) => id === paired.worktree).tabs.find(({ chatId }) => chatId === paired.chat.chatId);
+   assert.ok(chat.last, 'what the chat said last');
+
+   await paired.call('mobile.watch', { ptys: [], chats: [], tails: [paired.shell.ptyId] });
+   await paired.call('pty.write', paired.shell.ptyId, 'echo seen-on-the-card\r');
+   await until('the last lines', () => paired.events.some(({ channel, values }) => channel === 'mobile:tail' && values[0] === paired.shell.ptyId && values[1].some((line) => line.trim() === 'seen-on-the-card')));
+
+   for (const place of [paired.worktree, shellPlace]) {
+      const tab = (await homeOf()).worktrees.find(({ id }) => id === place).tabs[0];
+      await paired.call('mobile.front', place, tab.id);
+      await until('the desk on the screen', async () => (await homeOf()).desks.shown === place);
+   }
+   await assert.rejects(paired.call('mobile.front', paired.worktree, 'gone'), /gone/);
+});
+
+test('the phone finds a session of this computer, reads it and goes on with it as a chat', async () => {
+   const at = join(home, 'history-home', '.claude', 'projects', 'acme');
+   await mkdir(at, { recursive: true });
+   const write = (sessionId, cwd, words, when) => {
+      const base = { cwd, sessionId, isSidechain: false, timestamp: when.toISOString() };
+      const file = join(at, `${sessionId}.jsonl`);
+      return writeFile(file, [{ ...base, type: 'user', message: { role: 'user', content: words } }, { ...base, type: 'assistant', message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: `About ${words}` }] } }].map((one) => `${JSON.stringify(one)}\n`).join('')).then(() => utimes(file, when, when));
+   };
+   const hourAgo = new Date(Date.now() - 3_600_000);
+   const [ours, away, fresh] = ['1', '2', '3'].map((n) => `${n.repeat(8)}-2222-4333-8444-555555555555`);
+   await write(ours, folder, 'the VAT rounding', hourAgo);
+   await write(away, join(home, 'secret-place', 'diary'), 'my diary', hourAgo);
+   await write(fresh, folder, 'the open one', new Date());
+   const sessions = await paired.call('mobile.sessions', '');
+   assert.doesNotMatch(JSON.stringify(sessions), /secret-place/);
+   const by = (words) => sessions.find(({ title }) => title.includes(words));
+   assert.deepEqual([by('VAT').how, by('VAT').known, by('diary').how, by('diary').known, by('diary').place, by('open one').how], ['same', true, 'new', false, 'diary', 'copy']);
+   assert.deepEqual((await paired.call('mobile.sessions', 'diary')).map(({ key }) => key), [by('diary').key]);
+   assert.deepEqual(await paired.call('mobile.session', by('VAT').key), [{ me: true, text: 'the VAT rounding' }, { me: false, text: 'About the VAT rounding' }]);
+   await assert.rejects(paired.call('mobile.session', 'claude:no-such'), /no longer there/);
+   await assert.rejects(paired.call('mobile.continue', by('VAT').key, 'copy'), /just changed/);
+
+   const { worktreeId, chatId } = await paired.call('mobile.continue', by('VAT').key, 'same');
+   assert.equal(worktreeId, paired.worktree);
+   await until('its tab in the window', async () => (await paired.call('mobile.home', undefined, { desks: true })).worktrees.find(({ id }) => id === worktreeId).tabs.some((tab) => tab.chatId === chatId));
+   await paired.call('mobile.watch', { ptys: [], chats: [chatId] });
+   await paired.call('chat.message', chatId, 'and once more');
+   await until('the answer', () => paired.events.some(({ channel, values }) => channel === 'ai:chat:record' && values[0] === chatId && /and once more/.test(values[1]?.text ?? '')));
+   // Asked again, it is the chat that is open now. VI: Hỏi lại thì đó là chat đang mở.
+   assert.equal((await paired.call('mobile.continue', by('VAT').key, 'same')).chatId, chatId);
+   const desk = await paired.call('mobile.continue', by('diary').key, 'new');
+   assert.equal(desk.worktreeId, 'desk');
+   await until('it on the desk', async () => (await paired.call('mobile.overview')).find(({ id }) => id === 'desk')?.tabs.some((tab) => tab.chatId === desk.chatId));
+});
+
 test('a spent ticket, a stranger and an altered or replayed frame are refused', async () => {
    const spent = await phone(offer);
    assert.equal(spent.refused, 4000);
@@ -612,6 +674,10 @@ test('revoking the phone cuts it off, and the audit log keeps calls but not what
    const log = await audit();
    assert.match(log, /"event":"paired"/);
    assert.match(log, /"method":"pty.write".*"24 chars"/);
+   for (const method of ['mobile.front', 'mobile.sessions', 'mobile.session', 'mobile.continue']) assert.ok(log.includes(`"method":"${method}"`), method);
+   assert.match(log, /"method":"mobile.watch".*"tails"/);
+   // What was searched for is private too. VI: Điều đã tìm cũng là riêng tư.
+   assert.doesNotMatch(log, /"diary"/);
    assert.doesNotMatch(log, /typed-on-the-phone/);
    const status = await daemonCall('mobile.status');
    assert.equal(status.devices.length, 0);

@@ -86,8 +86,8 @@ test('a slow phone skips streams, gets small events, and is told to read again o
    const server = new MobileServer(home, { call: async () => null }, keys);
    const sent = [];
    const socket = { OPEN: 1, readyState: 1, bufferedAmount: 0, send: (frame) => sent.push(frame) };
-   const watching = { socket, channel: { seal: (message) => message }, device: { id: 'a' }, watch: new Set(['pty:p1']), dropped: new Set() };
-   const older = { socket: { ...socket, send: () => sent.push('older') }, channel: { seal: (m) => m }, device: { id: 'b' }, dropped: new Set() };
+   const watching = { socket, channel: { seal: (message) => message }, device: { id: 'a' }, watch: new Set(['pty:p1']), tails: new Map(), dropped: new Set() };
+   const older = { socket: { ...socket, send: () => sent.push('older') }, channel: { seal: (m) => m }, device: { id: 'b' }, tails: new Map(), dropped: new Set() };
    server.sessions.add(watching);
    server.event('ai:pty:data', ['p1', 'one']);
    server.event('ai:pty:data', ['p2', 'not watched']);
@@ -114,6 +114,38 @@ test('a slow phone skips streams, gets small events, and is told to read again o
    sent.length = 0;
    server.event('ai:pty:data', ['p9', 'x']);
    assert.deepEqual(sent, ['older']);
+});
+
+// The last lines on a phone's first screen (DTD-2120). VI: Các dòng cuối trên màn đầu tiên của điện thoại (DTD-2120).
+test("a phone hears a terminal's last lines while it shows them, seldom, only when they differ, and that is written down", async () => {
+   const at = await mkdtemp(join(tmpdir(), 'flowie-tails-'));
+   let lines = ['one'];
+   const server = new MobileServer(at, { call: async () => null, tail: () => lines }, keys);
+   const sent = [];
+   const session = { socket: { OPEN: 1, readyState: 1, bufferedAmount: 0, send: (one) => sent.push(one) }, channel: { seal: (one) => one }, device: { id: 'a', name: 'Phone' }, watch: new Set(), tails: new Map(), dropped: new Set() };
+   server.sessions.add(session);
+   const watch = (tails) => server.call(session, { type: 'call', id: 1, method: 'mobile.watch', args: [{ ptys: [], chats: [], tails }] });
+   const heard = () => sent.filter(({ channel }) => channel === 'mobile:tail').map(({ values }) => values);
+   const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+   server.event('ai:pty:data', ['p1', 'x']);
+   await watch(['p1']);
+   await later(100);
+   assert.deepEqual(heard(), [['p1', ['one']]]);
+   // Much printed at once is told once, and the same lines not at all. VI: In nhiều một lúc chỉ báo một lần, và các dòng y như cũ thì không báo.
+   lines = ['two'];
+   for (let n = 0; n < 50; n++) server.event('ai:pty:data', ['p1', 'x']);
+   await later(1700);
+   server.event('ai:pty:data', ['p1', 'x']);
+   await later(1700);
+   assert.deepEqual(heard().slice(1), [['p1', ['two']]]);
+   await watch(['p1']);
+   await watch([]);
+   lines = ['three'];
+   server.event('ai:pty:data', ['p1', 'x']);
+   await later(1700);
+   assert.equal(heard().length, 2);
+   const log = (await readFile(join(at, 'mobile-audit.log'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+   assert.deepEqual(log.map(({ method, args }) => [method, args]), [['mobile.watch', [{ tails: ['p1'] }]]]);
 });
 
 test('a message a phone sends again with the same id is done once, unless it failed', async () => {

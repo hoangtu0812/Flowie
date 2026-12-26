@@ -32,7 +32,7 @@ import { api, RequestFailed, type Failure } from './api';
 import { settleEdits, useEdits } from './edits';
 import { forgetResults, noteStatus } from './inbox';
 import { readSession } from './old-session';
-import { across, leaves, readTree, TILE, type Tiles } from './tiles';
+import { across, isEmpty, leaves, readTree, TILE, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -462,19 +462,24 @@ export async function load() {
    // later, and at once on quit.
    // VI: Gửi mỗi khi phần tab đổi, như session patch của Orca; tiến trình chính ghi xuống chậm một chút, và
    // VI: ghi ngay khi thoát.
-   useApp.subscribe((state, before) => {
-      const keys = [
-         'activeWorktreeId',
-         'tabsByWorktree',
-         'activeTabByWorktree',
-         'pendingStartupByTabId',
-         'ptyIdByTabId',
-      ] as const;
-      if (keys.every((key) => state[key] === before[key])) return;
+   const keys = [
+      'activeWorktreeId',
+      'tabsByWorktree',
+      'activeTabByWorktree',
+      'pendingStartupByTabId',
+      'ptyIdByTabId',
+   ] as const;
+   const send = () => {
       // As it is now: a listener called before this one may have changed it further. VI: Đúng như lúc này: listener được gọi trước có thể đã đổi thêm.
       const now = get();
-      api.session.set(Object.fromEntries(keys.map((key) => [key, now[key]])) as WorkspaceSession);
+      const desks = Object.fromEntries(Object.entries(now.tiles).map(([id, { root, active }]) => [id, { tiles: leaves(root).filter((one) => !isEmpty(one)), front: active }]));
+      api.session.set({ ...(Object.fromEntries(keys.map((key) => [key, now[key]])) as WorkspaceSession), desks });
+   };
+   useApp.subscribe((state, before) => {
+      if (state.tiles !== before.tiles || keys.some((key) => state[key] !== before[key])) send();
    });
+   // A session saved by an older version has no desks yet. One that could not be read is not written over. VI: Phiên do bản cũ lưu chưa có `desks`. Phiên không đọc được thì không ghi đè.
+   if (session && !session.desks) send();
 }
 
 // The agent Create worktree and the New menu offer first. VI: Agent mà Create worktree và menu Mới đưa ra trước.

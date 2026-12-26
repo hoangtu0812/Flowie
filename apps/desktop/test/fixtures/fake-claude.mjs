@@ -112,7 +112,8 @@ const flag = (name) => {
    return at >= 0 ? argv[at + 1] : undefined;
 };
 const resumed = flag('--resume') !== undefined;
-const session = flag('--resume') ?? flag('--session-id') ?? randomUUID();
+// With --fork-session the copy gets its own id. VI: Có --fork-session thì bản sao có id riêng.
+const session = (argv.includes('--fork-session') ? undefined : flag('--resume')) ?? flag('--session-id') ?? randomUUID();
 let mode = flag('--permission-mode') ?? 'default';
 let model = flag('--model') ?? 'default';
 let effort = flag('--effort') ?? 'high';
