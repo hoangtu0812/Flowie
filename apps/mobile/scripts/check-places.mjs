@@ -44,7 +44,7 @@ assert.deepEqual(leadOf(view, 'w3'), { worktreeId: 'r::a', tabId: 'lead' });
 assert.equal(leadOf({ ...view, workers: { a: { coordinator: 'b', chatId: 'b' }, b: { coordinator: 'a', chatId: 'a' } } }, 'a'), undefined);
 // With nothing open there is one empty desk to begin from, and an older computer shows each open tab. VI: Khi không mở gì vẫn có một bàn trống để bắt đầu, còn máy đời cũ thì hiện mọi tab đang mở.
 assert.deepEqual(desksOf('h', { needs: [], bots: [], worktrees: [view.worktrees[0]] }).map(({ id, cards, shown }) => [id, cards.length, shown]), [['desk', 0, false]]);
-assert.deepEqual(desksOf('h', { ...view, desks: { shown: 'desk' } }).map(({ id }) => id), ['desk', 'r::b', 'r::a', 'bot::nunu']);
+assert.deepEqual(desksOf('h', { ...view, desks: { shown: 'desk' } }).map(({ id }) => id), ['r::b', 'r::a', 'bot::nunu']);
 assert.equal(desksOf('h', { ...view, desks: undefined, workers: undefined, worktrees: [{ ...view.worktrees[3], tiles: undefined }] })[0].cards.length, 7);
 
 // What a card says, and which cards stand side by side. VI: Một thẻ nói gì, và những thẻ nào đứng cạnh nhau.

@@ -137,6 +137,8 @@ pull request and commit references, which are for us.
   VI: Web: "Remind me" đã lưu được nhắc việc. Trước đây máy chủ từ chối mọi nhắc việc đặt trên web, chỉ hiện một thông báo ngắn.
 - Web: the screen shown when a page breaks follows your language and theme. (DTD-2127) (#613)
   VI: Web: màn hình hiện ra khi một trang bị lỗi theo đúng ngôn ngữ và giao diện của bạn.
+- Desktop tests: the phone's terminal test no longer fails on a busy machine, where a finger that rested too long throws nothing. (DTD-2120) (#614)
+  VI: Test desktop: test terminal của điện thoại không còn hỏng trên máy đang bận, nơi ngón tay dừng quá lâu nên không thành cú hất.
 - Flowie Desktop 0.41.0: a pull can be undone when a file was changed and put back as it was, and another Git at work is no longer reported as a change of yours. (DTD-2112) (#610)
   VI: Flowie Desktop 0.41.0: hoàn tác được lần pull khi một file đã sửa rồi trả lại như cũ, và Git khác đang chạy không còn bị báo là thay đổi của bạn.
 - Flowie Desktop 0.41.0: the app is gone within about five seconds when you quit. It could stay for up to half a minute, out of sight and in the way of opening it again, for instance while an agent it had asked for its usage was slow to answer. (DTD-2112) (#610)

@@ -489,8 +489,10 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
          more: own.filter((row) => !cards.includes(row)),
       };
    };
-   const all = view.worktrees.map((tree) => desk(tree.id, tree)).filter(({ cards, shown: isShown }) => cards.length || isShown);
-   if (!all.length || (shown === DESK && !all.some(({ id }) => id === DESK))) all.push({ ...desk(DESK), shown: shown === DESK });
+   const every = view.worktrees.map((tree) => desk(tree.id, tree));
+   const all = every.filter(({ cards }) => cards.length);
+   // With nothing open anywhere, one empty desk stands for the place to begin. VI: Khi chưa mở gì ở đâu, một bàn trống là chỗ để bắt đầu.
+   if (!all.length) all.push(every.find(({ shown: isShown }) => isShown) ?? desk(DESK));
    const first = ({ id, shown: isShown }: Desk) => (isShown ? 0 : id === DESK ? 1 : 2);
    return all.sort((one, other) => first(one) - first(other));
 }
