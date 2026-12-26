@@ -38,13 +38,13 @@ import type {
    ChatSnapshot,
    ChatState,
    ChatStatus,
-   Mention,
    Spent,
    TokenUse,
 } from './types';
 import type { SessionRoot } from './processes';
+import { botsRoot } from './automations';
 import { CUT } from './turn';
-import { tokensOf } from './types';
+import { DESK, tokensOf } from './types';
 
 // Kept per chat on disk and in memory. VI: Giới hạn lưu cho mỗi chat trên đĩa và trong bộ nhớ.
 const MOST_RECORDS = 3000;
@@ -83,31 +83,19 @@ export type ChatChange = {
    agent?: AgentId;
 };
 
-// What a chat's owner adds to how it runs, as a bot does (bots.ts): words joined to the agent's system
-// prompt, a decision on each permission request made without the person, the person's own allow rules left
-// out so nothing passes the decision, and a run with no tools at all.
-// VI: Những gì chủ của chat thêm vào cách nó chạy, như bot (bots.ts): lời nối vào system prompt của agent, quyết
-// VI: định cho mỗi yêu cầu cấp quyền mà không cần người dùng, bỏ quy tắc allow riêng của người dùng để không gì
-// VI: vượt qua quyết định đó, và lượt chạy không có tool nào.
 // What goes after a first message (DTD-1823): the text the agent reads and the note the chat shows.
 // VI: Phần đi sau tin nhắn đầu (DTD-1823): văn bản agent đọc và dòng ghi chú chat hiện ra.
 export type ChatBrief = { text: string; note: string };
 // How long a first message waits for its brief before it goes without one. VI: Tin đầu chờ tóm tắt bao lâu trước khi gửi không có nó.
 const BRIEF_WAIT = 15_000;
 
+// What the daemon adds to how a chat runs. VI: Những gì daemon thêm vào cách một chat chạy.
 export type ChatRules = {
-   append?: string;
-   // true allows, a string refuses with that reason, undefined asks the person.
-   // VI: true là cho phép, chuỗi là từ chối với lý do đó, undefined là hỏi người dùng.
-   guard?: (toolName: string, input: Record<string, unknown>) => true | string | undefined;
    // Requests allowed without asking, beside what the chat's own mode allows; anything else goes its usual way.
    // VI: Các yêu cầu được cho phép mà không hỏi, ngoài những gì chế độ của chat cho phép; mọi thứ khác đi như thường.
    allow?: (toolName: string, input: Record<string, unknown>) => boolean;
-   ownSettingsOnly?: boolean;
-   noTools?: boolean;
    // The person's MCP servers stay out, which spares their share of every request (DTD-1827). VI: Bỏ MCP server của người dùng, đỡ phần token của chúng trong mọi yêu cầu (DTD-1827).
    noMcp?: boolean;
-   permissionMode?: ChatPermissionMode;
    // A worker's chat: its coordinator writes the next message, so guessing one for the person is wasted.
    // VI: Chat của worker: agent điều phối viết tin tiếp theo, nên đoán giúp người dùng là phí.
    worker?: boolean;
@@ -155,9 +143,6 @@ export interface Room {
 export interface Engine {
    // Starts the agent when it is not running, then sends the message. VI: Mở agent nếu chưa chạy rồi gửi tin.
    send(text: string, id: string, attachments?: ChatAttachment[]): Promise<void>;
-   // Gives a message to the turn that runs now, read at the agent's next step; false when it cannot take it.
-   // VI: Đưa tin vào lượt đang chạy, agent đọc ở bước kế tiếp; false khi không nhận được.
-   steer?(text: string, id: string, attachments?: ChatAttachment[]): Promise<boolean>;
    answer(approvalId: string, answer: ChatAnswer): void;
    stop(): Promise<void>;
    configure(change: ChatChange): Promise<void>;
@@ -209,10 +194,8 @@ type Saved = Pick<
    records: ChatRecord[];
 };
 
-// What the agent is told beside the words of a message that mentions bots (DTD-1873); ids, as names may repeat.
-// VI: Điều agent được dặn thêm cạnh lời của tin có nhắc bot (DTD-1873); dùng id, vì tên có thể trùng.
-const mentionNote = (bots: Mention[] = []) =>
-   bots.map(({ id, name }) => `\n\n[Flowie: "@${name}" is another bot your owner wants you to ask. Run \`flowie send --to bot:${id} --type question --text "<everything it needs to know>"\` (--type handoff to give it the work), then end your turn; its answer wakes you.]`).join('');
+// Bots are gone (old-bots.ts), so what stood in a bot's home stands on the shared desk. VI: Bot không còn (old-bots.ts), nên thứ từng ở nhà của bot thì ở Bàn chung.
+const placeOf = (worktreeId: string) => (worktreeId.startsWith('bot::') ? DESK : worktreeId);
 
 export class Chats {
    private readonly all = new Map<string, Chat>();
@@ -236,12 +219,9 @@ export class Chats {
       private readonly rulesOf: (state: ChatState) => ChatRules = () => ({}),
       // The brief of the Flowie task the first message names, if any (DTD-1823). VI: Tóm tắt task Flowie mà tin đầu nhắc tới (DTD-1823).
       private readonly briefOf?: (state: ChatState, text: string) => Promise<ChatBrief | undefined>,
-      // Whether a chat's working agent reads what is sent at once instead of after its turn (DTD-1797).
-      // VI: Agent đang làm của chat có đọc tin ngay thay vì sau lượt không (DTD-1797).
-      private readonly steers: (state: ChatState) => boolean = () => false,
       // What a new chat starts with (Settings › Agents, DTD-1796); a chat that was saved keeps its own.
       // VI: Chat mới bắt đầu với gì (Settings › Agent, DTD-1796); chat đã lưu giữ lựa chọn của nó.
-      private readonly startOf: (agent: ChatAgent, worktreeId: string) => { model?: string; effort?: string; permissionMode?: ChatPermissionMode } = () => ({}),
+      private readonly startOf: (agent: ChatAgent) => { model?: string; effort?: string; permissionMode?: ChatPermissionMode } = () => ({}),
       // The agents the person added, as they are now. VI: Các agent người dùng tự thêm, như hiện tại.
       private readonly customs: () => CustomAgent[] = () => []
    ) {
@@ -291,13 +271,15 @@ export class Chats {
             // A new chat, or a damaged journal that starts again empty. VI: Chat mới, hoặc journal hỏng.
          }
          const runs = isChatAgent(saved.agent) ? saved.agent : agent;
+         // A chat a bot had: it goes on as an ordinary one, in that bot's folder (old-bots.ts). VI: Chat từng có của một bot: đi tiếp như chat thường, trong thư mục của bot đó (old-bots.ts).
+         const bot = saved.worktreeId?.startsWith('bot::') ? saved.worktreeId.slice(5) : undefined;
          const records = Array.isArray(saved.records) ? saved.records : [];
-         const start = Array.isArray(saved.records) ? {} : this.startOf(runs, worktreeId);
+         const start = Array.isArray(saved.records) ? {} : this.startOf(runs);
          chat = {
             state: {
                chatId,
-               worktreeId: saved.worktreeId ?? worktreeId,
-               folder: saved.folder ?? (Array.isArray(saved.records) ? undefined : folder),
+               worktreeId: bot ? placeOf(worktreeId) : (saved.worktreeId ?? placeOf(worktreeId)),
+               folder: saved.folder ?? (bot ? join(botsRoot(), bot) : Array.isArray(saved.records) ? undefined : folder),
                agent: runs,
                status: 'idle',
                model: typeof saved.model === 'string' ? saved.model : (start.model ?? 'default'),
@@ -348,6 +330,7 @@ export class Chats {
                record.state = 'cancelled';
                record.reason = 'restarted';
             } else if (record.kind === 'text' || record.kind === 'thinking' || record.kind === 'tool') {
+               if (record.kind === 'tool' && !record.done) record.isError = true;
                record.done = true;
             }
          }
@@ -359,12 +342,6 @@ export class Chats {
          }
          this.all.set(chatId, chat);
       }
-      // A bot's chat runs with the bot's permissions whatever the chat saved (bots.ts rulesOf), so its
-      // permission menu shows them, also after the bot's permissions change.
-      // VI: Chat của bot chạy với quyền của bot bất kể chat đã lưu gì (rulesOf trong bots.ts), nên menu quyền của
-      // VI: nó hiện đúng quyền đó, kể cả sau khi quyền của bot đổi.
-      const forced = this.rulesOf(chat.state).permissionMode;
-      if (forced && MODES.has(forced)) chat.state.permissionMode = forced;
       this.refresh(chat);
       void this.askModels('claude', async () => homedir());
       void this.askModels('codex', async () => homedir());
@@ -463,11 +440,11 @@ export class Chats {
       };
    }
 
-   // The models to choose from before any chat exists (the New bot dialog), the same lists a chat's model menu
+   // The models to choose from before any chat exists (the dialogs that start one), the same lists a chat's model menu
    // shows. With no agent, every agent's list as known now, at once, so a slow agent never holds the others back.
    // With an agent (anything else from the pane is read as no agent), that agent is asked as askModels does in the
    // home folder and its list comes back when the ask ends, at most a minute later: agy alone may take 40 seconds.
-   // VI: Các model để chọn trước khi có chat nào (hộp thoại New bot), cùng danh sách mà menu model của chat hiện.
+   // VI: Các model để chọn trước khi có chat nào (các hộp thoại mở chat), cùng danh sách mà menu model của chat hiện.
    // VI: Không có agent thì trả ngay danh sách đang biết của mọi agent, để agent chậm không giữ chân agent khác. Có
    // VI: agent (giá trị khác từ pane coi như không có) thì hỏi agent đó như askModels trong thư mục nhà và trả danh
    // VI: sách khi việc hỏi xong, chậm nhất sau một phút: riêng agy có thể mất 40 giây.
@@ -515,21 +492,13 @@ export class Chats {
 
    // A message sent while the agent works waits in the queue, as in Orca, and goes after the turn.
    // VI: Tin nhắn gửi lúc agent đang làm nằm trong hàng đợi, như Orca, và được gửi sau lượt hiện tại.
-   async message(chatId: string, text: string, attachments: ChatAttachment[] = [], bots: Mention[] = []) {
+   async message(chatId: string, text: string, attachments: ChatAttachment[] = []) {
       const chat = this.chat(chatId);
       if (!text.trim() && !attachments.length) return;
-      if (chat.state.status === 'working' && !chat.state.queued.length && !chat.state.switchTo && this.steers(chat.state)) {
-         const id = randomUUID();
-         // Refused, as when the turn just ended: sent the usual way. VI: Bị từ chối, như khi lượt vừa xong: gửi theo cách thường.
-         if (await chat.engine?.steer?.(text + mentionNote(bots), id, attachments).catch(() => false)) {
-            this.add(chat, { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}), ...(bots.length ? { bots } : {}) });
-            return;
-         }
-      }
       if (chat.state.status === 'idle' || chat.state.status === 'failed') {
-         await this.deliver(chat, text, undefined, attachments, undefined, undefined, bots);
+         await this.deliver(chat, text, undefined, attachments);
       } else {
-         chat.state.queued.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}), ...(bots.length ? { bots } : {}) });
+         chat.state.queued.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}) });
          this.publish(chat);
          this.save(chat);
       }
@@ -653,8 +622,8 @@ export class Chats {
       const waiting = this.outcomes.get(id);
       this.cards.delete(id);
       this.outcomes.delete(id);
-      if (free) await this.deliver(chat, item.text, card, item.attachments, waiting?.done, waiting?.mails, item.bots);
-      else await this.message(chatId, item.text, item.attachments, item.bots);
+      if (free) await this.deliver(chat, item.text, card, item.attachments, waiting?.done, waiting?.mails);
+      else await this.message(chatId, item.text, item.attachments);
    }
 
    private async deliver(
@@ -663,8 +632,7 @@ export class Chats {
       card?: ChatRecord,
       attachments: ChatAttachment[] = [],
       done?: (delivered: boolean) => void,
-      mails: string[] = [],
-      bots: Mention[] = []
+      mails: string[] = []
    ) {
       // A turn that never showed whether it took its message has not. VI: Lượt chưa từng cho thấy đã nhận tin là chưa nhận.
       this.took(chat, false);
@@ -677,7 +645,7 @@ export class Chats {
       const id = randomUUID();
       this.add(
          chat,
-         card ?? { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}), ...(bots.length ? { bots } : {}) }
+         card ?? { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}) }
       );
       chat.state.status = chat.engine ? 'working' : 'starting';
       chat.state.turnStartedAt = Date.now();
@@ -685,7 +653,7 @@ export class Chats {
       this.publish(chat);
       // The first message to a new agent brings the conversation so far, as Orca's handoff does.
       // VI: Tin nhắn đầu tiên tới agent mới mang theo cuộc trò chuyện trước đó, như handoff của Orca.
-      let prompt = (chat.carry ? carryOver(chat.records.slice(0, -1), text) : text) + mentionNote(bots);
+      let prompt = chat.carry ? carryOver(chat.records.slice(0, -1), text) : text;
       // A new chat's first message brings the brief of the task it names, when Flowie can read it in time.
       // VI: Tin đầu của chat mới mang theo tóm tắt task nó nhắc tới, khi Flowie đọc được kịp lúc.
       if (this.briefOf && !chat.carry && !chat.session.started && chat.records.filter(({ kind }) => kind === 'user').length === 1) {
@@ -761,7 +729,7 @@ export class Chats {
    // VI: dùng đã bấm Stop.
    private ended(chat: Chat, end: TurnEnd) {
       clearTimeout(chat.stopTimer);
-      this.finish(chat);
+      this.finish(chat, !end.isError);
       // A turn that ends cleanly took its message even if the agent said nothing; one that ends in an error before
       // the agent showed anything (a usage limit, Stop) did not. VI: Lượt kết thúc không lỗi là đã nhận tin dù agent không
       // VI: nói gì; lượt kết thúc lỗi trước khi agent hiện gì (chạm giới hạn usage, Stop) là chưa nhận.
@@ -794,7 +762,7 @@ export class Chats {
          const waiting = this.outcomes.get(next.id);
          this.cards.delete(next.id);
          this.outcomes.delete(next.id);
-         void this.deliver(chat, next.text, card, next.attachments, waiting?.done, waiting?.mails, next.bots);
+         void this.deliver(chat, next.text, card, next.attachments, waiting?.done, waiting?.mails);
       }
    }
 
@@ -1088,7 +1056,7 @@ export class Chats {
             return value && (JSON.parse(value) as string);
          };
          const [sessionId, worktreeId, agent] = [field('sessionId'), field('worktreeId'), field('agent')];
-         if (sessionId && worktreeId && isChatAgent(agent)) found.set(sessionId, { chatId, worktreeId, agent, at });
+         if (sessionId && worktreeId && isChatAgent(agent)) found.set(sessionId, { chatId, worktreeId: placeOf(worktreeId), agent, at });
       }
       return found;
    }
@@ -1122,7 +1090,7 @@ export class Chats {
 
    // Closes what the agent left unfinished, so the next reply is not written over it.
    // VI: Đóng những gì agent để dở, để câu trả lời kế tiếp không ghi đè lên nó.
-   private finish(chat: Chat) {
+   private finish(chat: Chat, clean = false) {
       for (const record of chat.records) {
          if (record.kind === 'approval' && this.own.has(record.id)) this.settle(chat, record.id, 'cancelled', undefined, 'turnEnded');
          if (
@@ -1130,6 +1098,8 @@ export class Chats {
             !record.done
          ) {
             record.done = true;
+            // A step cut off did not do what it says; its late result, if any, puts that right. VI: Bước bị ngắt chưa làm điều nó ghi; kết quả tới trễ, nếu có, sẽ sửa lại.
+            if (record.kind === 'tool' && !clean) record.isError = true;
             this.changed(chat, record);
          }
       }
@@ -1174,24 +1144,18 @@ export class Chats {
          chat.records.splice(0, chat.records.length - MOST_RECORDS);
       }
       this.save(chat);
-      let decided: true | string | undefined;
+      let decided = false;
       // A request the chat's rules decide is answered at once, whatever the engine.
       // VI: Yêu cầu mà luật của chat quyết định thì được trả lời ngay, bất kể engine nào.
       // Flowie's own always wait for the person. VI: Yêu cầu của chính Flowie luôn chờ người dùng.
       if (record.kind === 'approval' && record.state === 'pending' && !this.own.has(record.id)) {
-         const { guard, allow } = this.rulesOf(chat.state);
-         const input = record.input as Record<string, unknown>;
-         decided = guard ? guard(record.toolName, input) : allow?.(record.toolName, input) || undefined;
-         if (decided !== undefined) {
+         decided = this.rulesOf(chat.state).allow?.(record.toolName, record.input) ?? false;
+         if (decided) {
             this.deciding.add(chat.state.chatId);
             setImmediate(() => {
                this.deciding.delete(chat.state.chatId);
                try {
-                  this.answer(
-                     chat.state.chatId,
-                     record.id,
-                     decided === true ? { decision: 'allow' } : { decision: 'deny', message: decided }
-                  );
+                  this.answer(chat.state.chatId, record.id, { decision: 'allow' });
                } catch {
                   // The request ended meanwhile. VI: Yêu cầu đã kết thúc trong lúc đó.
                }
@@ -1199,7 +1163,7 @@ export class Chats {
          }
       }
       // A decided one is shown with its answer, so its card does not flash. VI: Yêu cầu đã có quyết định chỉ hiện cùng câu trả lời, để thẻ của nó không nháy lên.
-      if (decided === undefined) this.send('ai:chat:record', chat.state.chatId, record);
+      if (!decided) this.send('ai:chat:record', chat.state.chatId, record);
    }
 
    // Streaming text changes many times a second; the pane is told at most every 50 ms per record.

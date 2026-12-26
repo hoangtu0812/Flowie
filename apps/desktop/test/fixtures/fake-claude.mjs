@@ -9,7 +9,6 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline';
 
 const argv = process.argv.slice(2);
@@ -125,8 +124,6 @@ const out = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const answers = new Map();
 let initialized = false;
-// What the SDK adds to the system prompt, sent with initialize. VI: Phần SDK thêm vào system prompt, gửi kèm initialize.
-let appended = '';
 let interrupted = false;
 let turns = Promise.resolve();
 
@@ -270,7 +267,6 @@ const background = (tasks) => out({ type: 'system', subtype: 'background_tasks_c
 // The tokens and cost of the whole process so far, as Claude Code reports them beside each turn's own `usage`.
 // VI: Token và chi phí của cả tiến trình tới giờ, như Claude Code báo cạnh `usage` của riêng từng lượt.
 let ended = 0;
-let midTurn;
 async function turn(prompt) {
    interrupted = false;
    const started = Date.now();
@@ -295,9 +291,6 @@ async function turn(prompt) {
          skills: [],
       });
    }
-   // A bot: its first greeting, an item that needs the owner, an automation, Look around and Tidy
-   // memory, each through the real `flowie` CLI. VI: Bot: lời chào đầu, item cần chủ, automation, Look
-   // VI: around và Tidy memory, mỗi việc qua CLI `flowie` thật.
    // Answers with code blocks, for the Run and Copy buttons of the chat (DTD-1734). `show the commands`
    // says them at once; `write the commands slowly` streams one block, so a test can look at the
    // chat while the answer is still being written.
@@ -375,171 +368,7 @@ async function turn(prompt) {
       // VI: Link có mã phần trăm hỏng vẽ thành chữ thường và trang vẫn đứng (DTD-1793).
       await say('[bad one](#flowie-file=%FF) [bad two](#flowie-file=%E0%A4%A) [bad three](#flowie-file=%) [bad drive](C:/x%FF.md) [bad url](file:///%FF)\n\nStill here.');
    } else if (/^explain the marker/.test(prompt)) {
-      await say('The [quiet] marker keeps a bot silent.');
-   } else if (/you were just created/.test(prompt)) {
-      log(`bot-prompt ${/You are \S+, a bot that runs in Flowie/.test(appended) ? 'appended' : 'missing'}`);
-      // What a template or an import adds to the first message. VI: Phần template hay import thêm vào tin nhắn đầu.
-      log(`bot-first ${JSON.stringify(prompt.split('\n\n').slice(1))}`);
-      await say('Hi! What should I start on?');
-   } else if (/\[Flowie: "@/.test(prompt)) {
-      // Bots its owner mentioned (DTD-1873): asks each by the id it was given. VI: Các bot chủ nhắc (DTD-1873): hỏi từng bot theo id được cho.
-      for (const [, name, id] of prompt.matchAll(/"@(.+?)" is another bot.*?--to bot:(\S+)/g)) {
-         log(`mentioned ${name} ${id}`);
-         try {
-            flowie('send', '--to', `bot:${id}`, '--type', 'question', '--text', prompt.split('\n')[0]);
-            await say(`Asked ${name}.`);
-         } catch {
-            await say(`Could not ask ${name}.`);
-         }
-      }
-   } else if (/^\[Flowie: .*in the group chat/.test(prompt)) {
-      // A post in a group chat (DTD-1874): the test writes what each bot does for the words it is asked, first match wins.
-      // VI: Bài trong group chat (DTD-1874): test ghi bot làm gì với lời được nhờ, luật khớp đầu tiên thắng.
-      const asked = prompt.split(/\nWhat (?:your owner wrote:|.*? asks of you\..*)\n/).at(-1);
-      const file = `${process.env.FAKE_CLAUDE_LOG}.rooms.json`;
-      const rule = (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []).find(({ on }) => asked.includes(on)) ?? { say: `Heard: ${asked}` };
-      log(`room ${JSON.stringify({ session, resumed, prompt })}`);
-      const answer = rule.command ? await useTool('Bash', { command: rule.command }) : undefined;
-      // Commands that take `ms` and words in between, one after another (DTD-2050). VI: Các lệnh chạy trong `ms` và lời nói xen giữa, lần lượt (DTD-2050).
-      for (const step of rule.steps ?? []) if (!interrupted) await (step.run ? ranCommand(step.run, step.ms ?? 0, step.failed) : say(step.say));
-      if (rule.running) void ranCommand(rule.running, 600_000);
-      while (rule.running && !interrupted) await wait(50);
-      if (!interrupted) await say(answer?.behavior === 'deny' ? 'Not allowed.' : rule.say, rule.slow);
-   } else if (/^\[Flowie: your owner gave you item/.test(prompt)) {
-      log(`given ${JSON.stringify(prompt)}`);
-      const number = /item #(\d+)/.exec(prompt)[1];
-      flowie('bot', 'item', 'set', number, '--comment', 'Taking it from here.');
-      await say(`On item #${number}.`);
-   } else if (/^ask Ben:/.test(prompt)) {
-      // Mail between bots (DTD-1872): asking runs a command, as a real agent does, so it goes through the chat's rules.
-      // VI: Thư giữa các bot (DTD-1872): hỏi là chạy một lệnh, như agent thật, nên đi qua luật của chat.
-      const asked = prompt.slice('ask Ben:'.length).trim();
-      const answer = await useTool('Bash', { command: `flowie send --to bot:Ben --type question --text "${asked}"` });
-      if (answer.behavior === 'allow') flowie('send', '--to', 'bot:Ben', '--type', 'question', '--text', asked);
-      log(`between ask ${mode} ${answer.behavior}`);
-      await say('Asked Ben.');
-   } else if (/^Question from bot Ann:/.test(prompt)) {
-      log(`between asked ${mode}`);
-      // Until the test lets it answer. VI: Tới khi test cho trả lời.
-      while (/hold on/.test(prompt) && !existsSync(`${process.env.FAKE_CLAUDE_LOG}.go`)) await wait(50);
-      const quiet = /keep quiet/.test(prompt);
-      if (!quiet) flowie('reply', '--id', /flowie reply --id (\S+)/.exec(prompt)[1], '--text', 'Dev runs since 9.');
-      await say(quiet ? 'I would rather not say.' : 'Answered Ann.');
-   } else if (/^(Answer|No answer) from bot Ben:/.test(prompt)) {
-      await say(`Ben is heard: ${prompt.split('\n')[2]}`);
-   } else if (/^offer a bot:/.test(prompt)) {
-      // A new bot for the owner to decide on (DTD-1814). VI: Bot mới để chủ quyết định (DTD-1814).
-      const name = prompt.slice('offer a bot:'.length).trim();
-      const full = /^Runner/.test(name) ? ['--permission', 'bypassPermissions', '--model', 'sonnet', '--effort', 'low'] : [];
-      flowie('bot', 'create', '--offer', '--name', name, '--purpose', 'Keeps the tests of acme-web green.', '--does', 'Runs the tests every night and says which ones broke, with the commit that did it.', '--does-not', 'Never changes code and never pushes.', '--hands-over', 'Nunu, when a test has failed twice.', '--project', 'acme-web', ...full);
-      await say(`Offered ${name}.`);
-   } else if (/^Flowie: Your owner (approved|declined)/.test(prompt)) {
-      await say(`Heard: ${/approved|declined/.exec(prompt)[0]}.`);
-   } else if (/^track the deploy/.test(prompt)) {
-      flowie('bot', 'item', 'add', '--title', 'Deploy dev to 90.53', '--done-means', 'Dev runs on 90.53');
-      flowie('bot', 'item', 'set', '1', '--status', 'needs-you', '--ask', 'Deploy now?', '--option', 'Yes', '--option', 'Later', '--recommended', '1');
-      await say('Tracked as #1.');
-   } else if (/^track the build/.test(prompt)) {
-      // An item waiting on something else, with a description, a note and a comment that carry a link (DTD-1738).
-      // VI: Một việc chờ thứ khác, có mô tả, note và comment mang link (DTD-1738).
-      flowie('bot', 'item', 'add', '--title', 'Ship the build to the review server and tell the team', '--done-means', 'The build runs on review', '--description', 'Build **v2** and push it.', '--status', 'in-progress');
-      flowie('bot', 'item', 'set', '2', '--status', 'waiting', '--note', 'PR https://example.com/pull/7 to be merged\nthen deploy', '--comment', 'Opened https://example.com/pull/7');
-      await say('Tracked the build.');
-   } else if (/^report on the deploy/.test(prompt)) {
-      // A long comment on item #1 with a link to a file of the bot's home and one out of it (DTD-1793).
-      // VI: Ghi chú dài trên item #1 có link tới file trong nhà bot và một link ra ngoài (DTD-1793).
-      // The same file by an absolute path and by a file: URL, as the bot's home is written on this computer.
-      // VI: Cùng file đó qua đường dẫn tuyệt đối và URL file:, theo cách nhà của bot được viết trên máy này.
-      const { home } = JSON.parse(flowie('bot', 'list', '--json')).find(({ name }) => name === 'Nunu');
-      const soul = join(home, 'SOUL.md');
-      const long = Array.from({ length: 8 }, (_, line) => `Line ${line + 1} of the deploy report.`).join('\n\n');
-      flowie(
-         'bot', 'item', 'comment', '1', '--text',
-         `${long}\n\nSee [SOUL.md](SOUL.md) and [the other bot](../other/SOUL.md), [by path](<${soul.replaceAll('\\', '/')}>) and [by URL](${pathToFileURL(soul).href}).`
-      );
-      await say('Reported.');
-   } else if (/^finish the build/.test(prompt)) {
-      // Closes item #2, for the Home column's Closed group (DTD-1776). VI: Đóng việc #2, cho nhóm Đã đóng ở cột Home (DTD-1776).
-      flowie('bot', 'item', 'done', '2', '--note', 'Shipped.');
-      await say('Build finished.');
-   } else if (/^ask three questions/.test(prompt)) {
-      // An item with three questions from a file, and a file the CLI refuses (DTD-1793).
-      // VI: Item có ba câu hỏi từ file, và một file CLI từ chối (DTD-1793).
-      flowie('bot', 'item', 'add', '--title', 'Clean up the backlog', '--done-means', 'Old tasks are closed');
-      const { number } = JSON.parse(flowie('bot', 'item', 'list', '--json')).find(({ title }) => title === 'Clean up the backlog');
-      const file = join(tmpdir(), `questions-${randomUUID()}.json`);
-      writeFileSync(file, JSON.stringify([
-         { question: 'Close the stale tasks?', options: ['Yes, close them', 'No, keep them'], recommended: 1 },
-         { question: 'Which project first?', options: ['AI Platform', 'Flowie'] },
-         { question: 'Tell the team?', options: ['Yes', 'No'] },
-      ]));
-      try {
-         flowie('bot', 'item', 'set', String(number), '--questions', '[1]');
-         log('questions-bad accepted');
-      } catch (error) {
-         log(`questions-bad ${String(error.stderr ?? error.message).replace(/\s+/g, ' ')}`);
-      }
-      flowie('bot', 'item', 'set', String(number), '--status', 'needs-you', '--questions-file', file);
-      await say(`Asked #${number}.`);
-   } else if (/^ask one question/.test(prompt)) {
-      flowie('bot', 'item', 'add', '--title', 'Ship the release', '--done-means', 'The release is out');
-      const { number } = JSON.parse(flowie('bot', 'item', 'list', '--json')).find(({ title }) => title === 'Ship the release');
-      flowie('bot', 'item', 'set', String(number), '--status', 'needs-you', '--ask', 'Ship it now?', '--option', 'Ship', '--option', 'Wait', '--recommended', '1');
-      await say(`Asked #${number}.`);
-   } else if (/your owner answered (?:the \d+ questions you asked on )?item #(\d+)/.test(prompt)) {
-      const number = /your owner answered (?:the \d+ questions you asked on )?item #(\d+)/.exec(prompt)[1];
-      const answer = /<<<\n([\s\S]*?)\n>>>/.exec(prompt)?.[1] ?? '';
-      log(`answered #${number} ${JSON.stringify(answer)}`);
-      await say(`Thanks, got "${answer}".`);
-   } else if (/^schedule the report/.test(prompt)) {
-      const made = JSON.parse(flowie('automations', 'create', '--name', 'Morning report', '--prompt', 'Write the morning report', '--every', 'daily', '--time', '09:00', '--json'));
-      await say(`Scheduled ${made.id}.`);
-   } else if (/^Write the morning report/.test(prompt)) {
-      await say('Report written.');
-   } else if (/^Look around:/.test(prompt)) {
-      flowie('bot', 'suggest', '--title', 'Review PR #12', '--why', 'It waits on you since Monday.', '--ask', 'Review PR #12 with me');
-      flowie('bot', 'suggest', '--title', 'Update DTD-1553', '--why', 'Its status is old.', '--ask', 'Update DTD-1553 on Flowie');
-      const read = await useTool('Bash', { command: 'git status' });
-      const push = await useTool('Bash', { command: 'git push origin main' });
-      const sneak = await useTool('Bash', { command: 'git status && rm -rf .' });
-      log(`look ${read.behavior} ${push.behavior} ${push.message ?? ''} ${sneak.behavior}`);
-      await say('[quiet]');
-   } else if (/^Tidy-up:/.test(prompt)) {
-      const now = new Date();
-      const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      const current = /## Current MEMORY\.md\n([\s\S]*?)\n\n## Your chats/.exec(prompt)?.[1] ?? '';
-      const head = current.split('\n').filter((line) => !line.startsWith('- '));
-      const facts = current.split('\n').filter((line) => line.startsWith('- '));
-      const next = [...head, `- ${day} Owner deploys dev to 90.53 before testing`, ...facts].join('\n');
-      await say(`BEGIN MEMORY.md\n${next}\nEND MEMORY.md\nBEGIN memory/deploys.md\n- ${day} Dev server is 192.168.90.53\nEND memory/deploys.md`);
-   } else if (/^make a worktree with no project/.test(prompt)) {
-      // A bot with no project attached: the CLI says how to fix it. VI: Bot chưa gắn dự án: CLI nói cách sửa.
-      try {
-         flowie('worktree', 'create', '--name', 'nope');
-         log('no-project created');
-      } catch (error) {
-         log(`no-project ${String(error.stderr ?? error.message).replace(/\s+/g, ' ')}`);
-      }
-      await say('Tried.');
-   } else if (/^start a bot worker/.test(prompt)) {
-      const made = JSON.parse(flowie('worktree', 'create', '--name', 'bot-tree', '--json'));
-      // An item the bot does not have is refused; item #1 takes the worker (DTD-1793).
-      // VI: Item bot không có bị từ chối; item #1 nhận worker (DTD-1793).
-      try {
-         flowie('worker', 'start', '--agent', 'claude', '--name', 'no-item', '--task', 'Nothing', '--item', '99', '--json');
-         log('bot-item-99 started');
-      } catch (error) {
-         log(`bot-item-99 ${String(error.stderr ?? error.message).replace(/\s+/g, ' ')}`);
-      }
-      const started = JSON.parse(
-         flowie('worker', 'start', '--agent', 'claude', '--name', 'bot-part', '--task', 'Build the bot part', '--item', '1', '--json')
-      );
-      log(`bot-worker ${made.name} ${started.worker.worktree}`);
-      await say('Bot worker started.');
-   } else if (/^start a found worker/.test(prompt)) {
-      const found = JSON.parse(flowie('worktree', 'list', '--json')).find(({ name }) => name === 'found-wt');
-      flowie('worker', 'start', '--agent', 'claude', '--name', 'found-part', '--task', 'Build in found', '--worktree', found.id, '--json');
-      await say('Found worker started.');
+      await say('The [quiet] marker keeps an answer out of sight.');
    } else if (/\[approval\]/.test(prompt) || /^approve the last request/.test(prompt)) {
       // Told of a worker's request, the coordinator tries to approve it; `approve the last request` tries again.
       // VI: Được báo yêu cầu của worker, coordinator thử duyệt; `approve the last request` thử lại.
@@ -593,11 +422,6 @@ async function turn(prompt) {
          child();
          log('subagent frames sent');
       };
-   } else if (/work in steps/.test(prompt)) {
-      await say('Step one.');
-      const told = await Promise.race([new Promise((resolve) => (midTurn = resolve)), wait(5000)]);
-      midTurn = undefined;
-      await say(`Step two, told: ${told ?? 'nothing'}.`);
    } else if (/^report progress/.test(prompt)) {
       // A long tool that prints nothing and only sends heartbeats. VI: Tool chạy lâu không in gì, chỉ gửi nhịp.
       for (let beat = 1; beat <= 3; beat += 1) {
@@ -745,7 +569,6 @@ for await (const line of createInterface({ input: process.stdin })) {
       const { subtype } = message.request;
       if (subtype === 'initialize') {
          suggests = message.request.promptSuggestions === true;
-         appended = message.request.appendSystemPrompt ?? '';
          reply(message.request_id, {
             commands: [{ name: 'review', description: 'Review the changes', argumentHint: '' }],
             agents: [],
@@ -791,12 +614,6 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       // Says nothing and ignores Stop. VI: Không nói gì và bỏ qua Stop.
       if (/^hang forever/.test(text)) continue;
-      // Read by the turn that works in steps, as Claude Code reads a message between two tools (DTD-1797).
-      // VI: Được lượt đang làm từng bước đọc, như Claude Code đọc tin giữa hai tool (DTD-1797).
-      if (midTurn) {
-         midTurn(text);
-         continue;
-      }
       turns = turns.then(() => turn(text));
    }
 }

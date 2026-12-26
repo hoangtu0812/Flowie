@@ -11,7 +11,7 @@ import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const { claudeCredentials, Usage } = require('../dist/ai/usage.js');
-const { isQuiet } = require('../dist/ai/bot-types.js');
+const { isQuiet } = require('../dist/ai/turn.js');
 
 const root = mkdtempSync(join(tmpdir(), 'flowie-usage-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -96,6 +96,6 @@ test('[quiet] alone is silence; text that only contains it is an ordinary answer
    assert.equal(isQuiet('[quiet]'), true);
    assert.equal(isQuiet('  [quiet]\n'), true);
    assert.equal(isQuiet('Nothing new. [quiet]'), false);
-   assert.equal(isQuiet('The [quiet] marker is for bots'), false);
+   assert.equal(isQuiet('The [quiet] marker is for automations'), false);
    assert.equal(isQuiet(''), false);
 });

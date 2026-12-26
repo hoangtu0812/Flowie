@@ -10,7 +10,7 @@ import { money, short } from './activity';
 
 type End = Extract<ChatRecord, { kind: 'turn' }>;
 
-export function TurnUse({ end, chatId, bot }: { end: End; chatId: string; bot: boolean }) {
+export function TurnUse({ end, chatId }: { end: End; chatId: string }) {
    const say = useSay();
    const lang = useApp((state) => state.lang);
    const spent = useChats((chats) => chats[chatId]?.state.spent);
@@ -35,12 +35,7 @@ export function TurnUse({ end, chatId, bot }: { end: End; chatId: string; bot: b
    const totals: [string, string][] = [];
    if (spent) totals.push([say({ vi: `Cả chat (${spent.turns} lượt)`, en: `This chat (turns: ${spent.turns})` }), total(spent)]);
    if (around && around.chats > 1) {
-      totals.push([
-         bot
-            ? say({ vi: `Cả bot (${around.chats} chat)`, en: `This bot (chats: ${around.chats})` })
-            : say({ vi: `Cả worktree (${around.chats} chat)`, en: `This worktree (chats: ${around.chats})` }),
-         total(around),
-      ]);
+      totals.push([say({ vi: `Cả worktree (${around.chats} chat)`, en: `This worktree (chats: ${around.chats})` }), total(around)]);
    }
    const wide = around ?? spent;
    const line = [

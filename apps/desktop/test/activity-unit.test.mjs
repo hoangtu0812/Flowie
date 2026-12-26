@@ -67,7 +67,4 @@ test('tasks stay in view while updates fold', () => {
    const event = (id, kind) => ({ kind: 'orchestration', id, event: kind, worker: 'w', agent: 'claude', text: id, at: 1 });
    assert.deepEqual(activity.groupWork([event('t1', 'task'), event('t2', 'task')]).map(({ kind }) => kind), ['one', 'one']);
    assert.deepEqual(activity.groupWork([event('u1', 'update'), event('u2', 'update')]).map(({ kind }) => kind), ['updates']);
-   // What bots ask each other never folds (DTD-1873). VI: Việc các bot nhờ nhau không bao giờ bị gộp (DTD-1873).
-   const asked = { kind: 'bot', id: 'a', event: 'asked', text: 'Asked Ben: hi', at: 1 };
-   assert.deepEqual(activity.groupWork([asked, { ...asked, id: 'b' }, { ...event('q', 'update'), mail: 'question' }, { ...event('r', 'update'), mail: 'reply' }]).map(({ kind }) => kind), ['one', 'one', 'one', 'one']);
 });

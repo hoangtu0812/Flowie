@@ -76,9 +76,9 @@ const modelsOf = (models: ModelInfo[]): ChatModel[] =>
    models.map(({ value, displayName, description }) => ({ value, label: displayName, description, efforts: EFFORTS }));
 
 // The models Claude Code offers, read from a session that is started, asked and closed without a prompt, so
-// a list with versions ("Opus 5.5") is there before any chat has run, as in the New bot dialog.
+// a list with versions ("Opus 5.5") is there before any chat has run, as in the dialogs that start one.
 // VI: Các model Claude Code đưa ra, đọc từ một phiên được mở, hỏi rồi đóng mà không gửi prompt nào, để có danh
-// VI: sách kèm phiên bản ("Opus 5.5") trước khi chat nào chạy, như trong hộp thoại New bot.
+// VI: sách kèm phiên bản ("Opus 5.5") trước khi chat nào chạy, như trong các hộp thoại mở chat.
 // Its commands come from the same session and are kept here, so `/` offers them in a chat that has not run; the chat's own
 // session then tells its project's too. VI: Lệnh của nó lấy từ cùng phiên đó và giữ ở đây, để `/` gợi ý được trong chat chưa chạy;
 // VI: sau đó phiên riêng của chat cho biết thêm lệnh của dự án.
@@ -136,14 +136,6 @@ export class ClaudeEngine implements Engine {
 
    constructor(private readonly room: Room) {}
 
-   // Claude Code reads a message that comes during a turn between two steps; one too late opens the next turn (`resumed`).
-   // VI: Claude Code đọc tin tới giữa lượt vào lúc giữa hai bước; tin tới quá muộn thì mở lượt kế tiếp (`resumed`).
-   async steer(text: string, id: string, attachments: ChatAttachment[] = []) {
-      if (!this.query) return false;
-      await this.send(text, id, attachments);
-      return true;
-   }
-
    async send(text: string, id: string, attachments: ChatAttachment[] = []) {
       if (!this.query) await this.start();
       const images = attachments.filter(isImage);
@@ -184,7 +176,7 @@ export class ClaudeEngine implements Engine {
       const inbox = new Inbox();
       const { session, state } = room;
       const rules = room.rules();
-      const append = [env.FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '', THEME_HINT, rules.noTools ? '' : TODO_HINT, inWorktree(room.state.worktreeId) ? BROWSER_HINT : '', rules.append ?? '']
+      const append = [env.FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '', THEME_HINT, TODO_HINT, inWorktree(room.state.worktreeId) ? BROWSER_HINT : '']
          .filter(Boolean)
          .join('\n\n');
       session.id ??= randomUUID();
@@ -205,16 +197,13 @@ export class ClaudeEngine implements Engine {
             includePartialMessages: true,
             // Made from the turn's own prompt cache, and left out where the person turned them off in Claude Code.
             // VI: Tạo từ chính prompt cache của lượt, và không có khi người dùng đã tắt trong Claude Code.
-            promptSuggestions: !rules.noTools && !rules.worker,
+            promptSuggestions: !rules.worker,
             // The orchestration hint joins Claude Code's own prompt when Flowie allows workers.
             // VI: Gợi ý điều phối được nối vào prompt của Claude Code khi Flowie cho phép worker.
             systemPrompt: { type: 'preset', preset: 'claude_code', ...(append ? { append } : {}) },
-            // A run whose requests Flowie decides ignores the person's allow rules, which would pass it by.
-            // VI: Lượt chạy do Flowie quyết định yêu cầu thì bỏ qua quy tắc allow của người dùng, vốn sẽ vượt qua nó.
-            settingSources: rules.ownSettingsOnly ? [] : ['user', 'project', 'local'],
-            ...(rules.noTools ? { tools: [] } : {}),
+            settingSources: ['user', 'project', 'local'],
             ...(rules.noMcp ? { strictMcpConfig: true } : {}),
-            permissionMode: rules.permissionMode ?? state.permissionMode,
+            permissionMode: state.permissionMode,
             // Lets the person switch to Full access later; the mode itself stays theirs to choose.
             // VI: Cho phép người dùng chuyển sang Full access sau; chế độ vẫn do họ chọn.
             allowDangerouslySkipPermissions: true,

@@ -5,7 +5,6 @@
 // VI: và hằng tuần vào một giờ địa phương, một dòng cron năm trường, hoặc chỉ một lần. Giờ là giờ địa phương của
 // VI: máy, đúng như người dùng đọc.
 
-import type { Chain } from './bot-types';
 import type { AgentId, ChatPermissionMode } from './types';
 
 export type Schedule =
@@ -37,8 +36,12 @@ export type AutomationRun = {
    // `started` is one still going, which its chat then says more of: working or waiting (automations.ts, `view`).
    // VI: `started` là lần chạy chưa xong, khi đó chat của nó cho biết rõ hơn: đang làm hay đang chờ (`view` trong automations.ts).
    status: 'started' | 'working' | 'waiting' | 'finished' | 'stopped' | 'failed' | 'missed';
-   // It ended with nothing to tell (bot-types.ts `QUIET`). VI: Nó kết thúc mà không có gì để báo (`QUIET` trong bot-types.ts).
+   // It ended with nothing to tell (turn.ts `QUIET`). VI: Nó kết thúc mà không có gì để báo (`QUIET` trong turn.ts).
    quiet?: true;
+   // Stopped by the end of the daemon it ran in, not by the person. VI: Bị dừng vì daemon chạy nó đã kết thúc, không phải do người dùng.
+   cut?: true;
+   // Workers it gave work to still run, or a report for it is not read (only in `view`). VI: Worker nó giao việc còn chạy, hoặc có báo cáo cho nó chưa được đọc (chỉ có trong `view`).
+   workers?: true;
    error?: string;
    errorVi?: string;
 };
@@ -65,10 +68,6 @@ export type Automation = {
    nextRunAt?: number;
    lastRunAt?: number;
    createdAt: number;
-   // Made in a turn another bot's request opened: its runs go on with that chain, so waiting a minute is no way around
-   // the limit. VI: Được tạo trong lượt do yêu cầu của bot khác mở: các lần chạy tiếp tục chuỗi đó, để chờ một phút không
-   // VI: phải là cách né giới hạn.
-   chain?: Chain;
    runs: AutomationRun[];
    // For one that waits for an event: what it already ran for or found when it began, and why the last look failed.
    // VI: Cho automation chờ sự kiện: những gì nó đã chạy hoặc đã có lúc bắt đầu, và vì sao lần xem gần nhất lỗi.

@@ -2,11 +2,11 @@
 // leaves half of it. On Windows the rename fails while another process has the file open for a
 // moment (the app, the daemon or a reader); it is tried again, and as a last resort the file is
 // written in place rather than the change being lost. It never writes through a link: an agent can put one in a
-// folder Flowie writes to (a bot's home), and that would change a file somewhere else.
+// folder Flowie writes to (its themes), and that would change a file somewhere else.
 // VI: Ghi trọn một file: ghi file tạm trước rồi đổi tên đè lên file cũ, để có sập cũng không để lại nửa file.
 // VI: Trên Windows việc đổi tên lỗi khi tiến trình khác đang mở file trong chốc lát (app, daemon hay người đọc);
 // VI: nó được thử lại, và cuối cùng thì ghi thẳng vào file thay vì để mất thay đổi. Nó không bao giờ ghi qua một liên kết:
-// VI: agent có thể đặt liên kết trong thư mục Flowie ghi vào (nhà của bot), và như vậy sẽ làm đổi một file ở nơi khác.
+// VI: agent có thể đặt liên kết trong thư mục Flowie ghi vào (theme của nó), và như vậy sẽ làm đổi một file ở nơi khác.
 import { randomUUID } from 'node:crypto';
 import { lstatSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 

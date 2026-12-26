@@ -226,9 +226,8 @@ function Details({ usage, left }: { usage: ProviderUsage; left: boolean }) {
    );
 }
 
-// The sessions running: each terminal, and each chat that is working or waiting, bots' chats included; they go on after the app
-// closes.
-// VI: Số phiên đang chạy: mỗi terminal, và mỗi chat đang làm hay đang chờ, gồm cả chat của bot; chúng vẫn chạy sau khi đóng app.
+// The sessions running: each terminal, and each chat that is working or waiting; they go on after the app closes.
+// VI: Số phiên đang chạy: mỗi terminal, và mỗi chat đang làm hay đang chờ; chúng vẫn chạy sau khi đóng app.
 export function useSessions() {
    const statuses = useApp((state) => state.agentStatus);
    const terminals = useApp((state) => Object.keys(state.ptyIdByTabId).length);
@@ -236,7 +235,7 @@ export function useSessions() {
    // VI: Lấy nguyên danh sách tab rồi tính id chat ở đây, để selector giữ ổn định.
    const tabs = useApp((state) => state.tabsByWorktree);
    const chats = new Set(Object.values(tabs).flat().filter(({ contentType }) => contentType === 'agent-session').map(({ id }) => id));
-   const busy = Object.values(statuses).filter(({ tabId, state }) => (chats.has(tabId) || tabId.startsWith('bot-tab-')) && (state === 'working' || state === 'blocked')).length;
+   const busy = Object.values(statuses).filter(({ tabId, state }) => chats.has(tabId) && (state === 'working' || state === 'blocked')).length;
    return terminals + busy;
 }
 export const sessionsText = (sessions: number) => ({ vi: `${sessions} phiên chạy · vẫn chạy khi đóng app`, en: `${sessions} running · keeps running when the app closes` });

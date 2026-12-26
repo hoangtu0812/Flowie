@@ -3,7 +3,7 @@
 // VI: Tab diff (DTD-2012): thay đổi của một file, hoặc một commit đã làm gì với nó. Thay đổi chưa commit được stage, bỏ stage
 // VI: hay huỷ theo khối hoặc theo dòng đang chọn; ghi chú trên dòng gom ở đây tới khi cùng đưa vào ô nhập của một chat.
 import { FileDiff as FileDiffIcon, MessageSquareShare, RefreshCw } from 'lucide-react';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CodeLine } from '../ai/quote';
 import type { FileDiff, LinesAction, Tab } from '../ai/types';
 import { api } from './api';
@@ -11,7 +11,7 @@ import { CodeRows, diffLines, QuoteButton, reasonOf } from './CodeView';
 import { dropNotes, isAt, isViewed, notesText, rowOf, saveNote, setViewed, useReview, type Note } from './review';
 import { chatFor, quoteInChat, receiver, showFailure, useApp, useSay } from './store';
 import { UndoButton } from './RightPanels';
-import { InTile, PaneBar, Views } from './Tile';
+import { PaneBar, Views } from './Tile';
 import { Button, cn, IconButton } from './ui';
 
 const MOST_SENT = 50_000;
@@ -29,7 +29,6 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const [busy, setBusy] = useState(false);
    // The note being written, on a row. VI: Ghi chú đang viết, trên một hàng.
    const [writing, setWriting] = useState<{ row: number; note?: Note }>();
-   const inTile = !!useContext(InTile);
    // 'new' hides the lines taken out. VI: 'new' ẩn các dòng bị bỏ.
    const [shows, setShows] = useState<'unified' | 'new'>('unified');
    const body = useRef<HTMLDivElement>(null);
@@ -146,7 +145,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
          onProblem={setProblem}
          more={(rows) => actions(changed(rows), { vi: 'dòng đã chọn', en: 'selected lines' })}
          nothing={
-            inTile && !commit && !!lines?.length && (
+            !commit && !!lines?.length && (
                <Button disabled className="h-[30px]"><span title={say({ vi: 'Bôi chọn các dòng trong diff trước', en: 'Select lines in the diff first' })}>{staged ? say({ vi: 'Bỏ stage dòng', en: 'Unstage lines' }) : say({ vi: 'Stage dòng', en: 'Stage lines' })}</span></Button>
             )
          }
@@ -172,32 +171,21 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
          className="@container absolute inset-0 flex flex-col bg-background"
          style={{ visibility: visible ? 'visible' : 'hidden' }}
       >
-         {inTile ? (
-            <PaneBar named={false}>
-               <FileDiffIcon className="size-[18px] shrink-0 text-hot" />
-               <strong title={path} dir="rtl" className="min-w-0 truncate text-sm font-medium text-foreground"><bdi>{path}</bdi></strong>
-               <span className="shrink-0 text-[13px]" title={where}>
-                  {!!added && <span className="text-added">+{added}</span>} {!!removed && <span className="text-removed">−{removed}</span>}
-               </span>
-               {(staged || commit) && <span className="min-w-0 shrink-9 truncate font-mono">{commit ? commit.slice(0, 9) : 'staged'}</span>}
-               <span className="flex-1" />
-               <span className="contents @max-[330px]/tile:hidden">{undo}</span>
-               <span className="contents @max-[300px]/tile:hidden">
-                  <Views value={shows} options={[['unified', 'Unified'], ['new', say({ vi: 'File mới', en: 'New file' })]]} onChange={setShows} />
-               </span>
-            </PaneBar>
-         ) : (
-            <PaneBar>
-               <span className="min-w-24 flex-1 truncate font-mono" title={path}>{path}{where}</span>
-               <SendNotes worktreeId={worktreeId} />
-               {picked}
-               {viewedBox}
-               {undo}
-               {reload}
-            </PaneBar>
-         )}
+         <PaneBar named={false}>
+            <FileDiffIcon className="size-[18px] shrink-0 text-hot" />
+            <strong title={path} dir="rtl" className="min-w-0 truncate text-sm font-medium text-foreground"><bdi>{path}</bdi></strong>
+            <span className="shrink-0 text-[13px]" title={where}>
+               {!!added && <span className="text-added">+{added}</span>} {!!removed && <span className="text-removed">−{removed}</span>}
+            </span>
+            {(staged || commit) && <span className="min-w-0 shrink-9 truncate font-mono">{commit ? commit.slice(0, 9) : 'staged'}</span>}
+            <span className="flex-1" />
+            <span className="contents @max-[330px]/tile:hidden">{undo}</span>
+            <span className="contents @max-[300px]/tile:hidden">
+               <Views value={shows} options={[['unified', 'Unified'], ['new', say({ vi: 'File mới', en: 'New file' })]]} onChange={setShows} />
+            </span>
+         </PaneBar>
          {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[13px] text-destructive">{problem}</p>}
-         <div data-find className={cn('min-h-0 flex-1 overflow-auto font-mono text-[12px] select-text', inTile ? 'py-1.5 leading-[21px] [&_[data-kind=hunk]]:bg-foreground/4' : 'py-2 leading-5', shows === 'new' && inTile && '[&_[data-kind=del]]:hidden')}>
+         <div data-find className={cn('min-h-0 flex-1 overflow-auto py-1.5 font-mono text-[12px] leading-[21px] select-text [&_[data-kind=hunk]]:bg-foreground/4', shows === 'new' && '[&_[data-kind=del]]:hidden')}>
             {!!lost.length && (
                <div className="px-3 pb-2 font-sans">
                   <p className="m-0 text-muted-foreground">{say({ vi: 'Ghi chú trên các dòng không còn trong diff:', en: 'Notes on lines that are no longer in the diff:' })}</p>
@@ -213,13 +201,11 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
             )}
             {lines && <CodeRows path={path} lines={lines} diff visible={visible} body={body} onNote={onNote} under={under as Map<number, ReactNode>} hunk={commit ? undefined : hunk} />}
          </div>
-         {inTile && (
-            <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2.5">
-               <SendNotes worktreeId={worktreeId} inTile />
-               {picked}
-               <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">{viewedBox}{reload}</span>
-            </div>
-         )}
+         <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2.5">
+            <SendNotes worktreeId={worktreeId} inTile />
+            {picked}
+            <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">{viewedBox}{reload}</span>
+         </div>
       </div>
    );
 }

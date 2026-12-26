@@ -188,9 +188,9 @@ export async function push(root: string) {
 }
 
 // The folder's files for `@` mentions, relative with `/`: git's tracked and untracked-but-not-ignored files,
-// or, in a folder outside git such as a bot's home, every file under it without the dot folders.
+// or, in a folder outside git, every file under it without the dot folders.
 // VI: Các file của thư mục cho `@` nhắc file, đường dẫn tương đối dùng `/`: file git theo dõi và file mới không bị
-// VI: ignore, hoặc, ở thư mục ngoài git như nhà của bot, mọi file bên trong trừ các thư mục bắt đầu bằng dấu chấm.
+// VI: ignore, hoặc, ở thư mục ngoài git, mọi file bên trong trừ các thư mục bắt đầu bằng dấu chấm.
 export async function listFiles(root: string) {
    const listed = await git(root, 'ls-files', '-co', '--exclude-standard', '-z').catch(async () => {
       const entries = await readdir(root, { recursive: true, withFileTypes: true });

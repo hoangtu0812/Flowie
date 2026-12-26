@@ -5,7 +5,6 @@ import { app, dialog, Menu, nativeTheme, session, WebContentsView, type BaseWind
 import { answerPane, gitWriting } from './ai/ipc';
 import { Usage } from './ai/usage';
 import { Store } from './ai/store';
-import { boundRepo } from './ai/bot-types';
 import { originRepo, Workspaces } from './ai/workspaces';
 import { Problem } from './ai/git';
 import { AgentCare } from './agent-care';
@@ -13,7 +12,7 @@ import { agentsOf } from './ai/agent-settings';
 import { drawDiagram } from './diagram';
 import { answerBrowser } from './browser';
 import { allowGuests } from './guests';
-import { botsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
+import { callsOf, chatsOf, Daemon, mobileOf, reserveWorktree, terminalsOf } from './daemon-link';
 import { liveContents } from './live';
 import type { ChatState, UpdateNotice } from './ai/types';
 import { cancelRestart, checkNow, downloadAvailable, isAgreed, isRestarting, keepRunning, relaunch, restart, restartNow, restartWhenIdle, showUpdatesIn, updateStatus } from './updates';
@@ -176,7 +175,7 @@ function model() {
       ptys: terminalsOf(daemon),
       chats: chatsOf(daemon),
       mobile: mobileOf(daemon),
-      bots: botsOf(daemon),
+      calls: callsOf(daemon),
       usage,
       care,
    };
@@ -206,39 +205,23 @@ async function answerDaemon(method: string, args: unknown[]) {
    // VI: Task cho tóm tắt của chat (DTD-1823): không có khi app chưa kết nối Flowie; agent tự đọc qua MCP.
    if (method === 'task.read') return undefined;
    if (method === 'worktree.list') return (await all()).map(place);
-   if (method === 'worktree.merged') return (await listed.merged(args[0] === true)).map(place);
+   if (method === 'worktree.merged') return (await listed.merged()).map(place);
    if (method === 'worktree.show') {
       const found = (await all()).find(({ id }) => id === args[0]);
       if (!found) throw new Problem('Không có worktree này.', 'There is no such worktree.');
       return place(found);
    }
    if (method === 'worktree.create') {
-      const { from, name, parent, project } = (args[0] ?? {}) as {
-         from?: string;
-         name?: string;
-         parent?: string;
-         project?: string;
-      };
+      const { from, name, parent } = (args[0] ?? {}) as { from?: string; name?: string; parent?: string };
       const known = await all();
-      const repoId = originRepo(known, listed.repos(), { from, parent, project });
-      if (!repoId && boundRepo(listed.repos(), project, process.platform === 'win32') === 'ambiguous') {
-         throw new Problem(
-            `Có nhiều dự án tên "${project}" trong Flowie. Hãy chọn lại đúng dự án ở Settings của bot › Bound project, hoặc truyền --parent <id worktree>.`,
-            `More than one project in Flowie is named "${project}". Choose the right one in the bot's Settings › Bound project, or pass --parent <worktree id>.`
-         );
-      }
+      const repoId = originRepo(known, { from, parent });
       if (!repoId) {
          throw new Problem(
-            project
-               ? `Không tìm thấy dự án "${project}" của bot trong Flowie. Hãy gắn lại dự án ở trang Bot › Project, hoặc truyền --parent <id worktree>.`
-               : 'Không biết tạo worktree trong dự án nào. Hãy truyền --parent <id worktree> (xem `flowie worktree list`), hoặc gắn dự án cho bot ở trang Bot › Project.',
-            project
-               ? `The bot's project "${project}" is not in Flowie. Attach a project again on the Bot page › Project, or pass --parent <worktree id>.`
-               : 'Which project the worktree belongs to is unknown. Pass --parent <worktree id> (see `flowie worktree list`), or attach a project to the bot on the Bot page › Project.'
+            'Không biết tạo worktree trong dự án nào. Hãy truyền --parent <id worktree> (xem `flowie worktree list`).',
+            'Which project the worktree belongs to is unknown. Pass --parent <worktree id> (see `flowie worktree list`).'
          );
       }
-      // Only a worktree Flowie lists can be a parent; a bot's home is not one.
-      // VI: Chỉ worktree Flowie liệt kê mới làm cha được; nhà của bot thì không.
+      // Only a worktree Flowie lists can be a parent. VI: Chỉ worktree Flowie liệt kê mới làm cha được.
       const parentId = parent && known.some(({ id }) => id === parent) ? parent : undefined;
       const created = await listed.create({
          repoId,
@@ -251,7 +234,6 @@ async function answerDaemon(method: string, args: unknown[]) {
    if (method === 'worktree.remove') {
       const id = String(args[0] ?? '');
       const merged = args[2] === true;
-      const unused = args[3] === true;
       // Only a worktree listed under exactly this id, the one orchestration checked, before anything stops.
       // VI: Chỉ worktree được liệt kê đúng id này, id mà điều phối đã kiểm tra, trước khi dừng bất cứ gì.
       if (!(await all()).some((one) => one.id === id)) {
@@ -259,7 +241,7 @@ async function answerDaemon(method: string, args: unknown[]) {
       }
       // A prune of merged worktrees checks git before anything stops, and again under the reservation.
       // VI: Lần dọn worktree đã merge kiểm tra git trước khi dừng bất cứ gì, và lại lần nữa khi đã giữ chỗ.
-      if (merged && !(await listed.isMerged(id, true, unused))) {
+      if (merged && !(await listed.isMerged(id, true))) {
          throw new Problem('Worktree này không còn ở trạng thái đã merge.', 'This worktree is no longer merged and clean.');
       }
       // The ticket of the `flowie worktree rm|prune` that asked, checked again by the daemon as it reserves.
@@ -267,7 +249,7 @@ async function answerDaemon(method: string, args: unknown[]) {
       const ticket = typeof args[1] === 'string' ? args[1] : undefined;
       await reserveWorktree(daemon!, id, merged, ticket);
       try {
-         const removed = await listed.remove(id, false, { merged, unused });
+         const removed = await listed.remove(id, false, { merged });
          changed();
          return removed;
       } finally {
@@ -372,9 +354,9 @@ export function mayQuit(): 'quit' | 'stop' | 'stay' {
    const count = daemon.running().length;
    const talking = daemon.state.working;
    if (!count && !talking) {
-      // The macOS installer waits until no copy of Flowie runs, and a daemon kept for the phone or scheduled bots
+      // The macOS installer waits until no copy of Flowie runs, and a daemon kept for the phone or automations
       // would hold it forever; the new app starts the daemon again (DTD-1818).
-      // VI: Bộ cài macOS chờ tới khi không còn bản Flowie nào chạy, daemon giữ lại cho điện thoại hay bot hẹn giờ sẽ
+      // VI: Bộ cài macOS chờ tới khi không còn bản Flowie nào chạy, daemon giữ lại cho điện thoại hay automation sẽ
       // VI: giữ nó mãi; app mới sẽ mở lại daemon (DTD-1818).
       // Nor is one kept that the next start could not reach. VI: Daemon mà lần mở sau không tới được cũng không giữ lại.
       if (isRestarting() || daemon.unsaved) return 'stop';

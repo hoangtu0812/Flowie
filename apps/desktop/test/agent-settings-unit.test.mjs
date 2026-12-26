@@ -40,7 +40,7 @@ after(async () => {
 });
 
 const settings = (change = {}) => ({ ...all.AGENTS_DEFAULTS, ...change });
-const chats = (name, of) => new all.Chats(join(folder, name), () => {}, async () => folder, undefined, undefined, undefined, undefined, (agent) => all.chatStart(of(), agent));
+const chats = (name, of) => new all.Chats(join(folder, name), () => {}, async () => folder, undefined, undefined, undefined, (agent) => all.chatStart(of(), agent));
 
 test('a new Claude chat starts on Sonnet with medium effort and asks; another agent keeps its own model', () => {
    const run = chats('fresh', () => settings());

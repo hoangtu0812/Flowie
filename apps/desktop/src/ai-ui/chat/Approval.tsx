@@ -5,12 +5,11 @@
 // VI: this session hoặc Deny, hoặc lời bảo agent làm khác đi. Kế hoạch có Approve plan / Keep planning;
 // VI: câu hỏi từ agent có các lựa chọn của nó.
 import { Camera, Globe, ListChecks, Lock, MessageCircleQuestion, MousePointer2, ShieldQuestion } from 'lucide-react';
-import { useContext, useState } from 'react';
+import { useState } from 'react';
 import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
 import type { ChatAnswer, ChatRecord } from '../../ai/types';
 import { showProblem, useSay } from '../store';
 import { api } from '../api';
-import { InTile } from '../Tile';
 import { Button, cn } from '../ui';
 import { Markdown } from './Markdown';
 import { describeTool, ToolDetail } from './tools';
@@ -51,7 +50,6 @@ export function ApprovalCard({
    floating?: boolean;
 }) {
    const say = useSay();
-   const inTile = !!useContext(InTile) && !floating;
    const [note, setNote] = useState('');
    const [busy, setBusy] = useState(false);
    const [picked, setPicked] = useState<Record<string, string[]>>({});
@@ -75,7 +73,7 @@ export function ApprovalCard({
    const { toolName, input } = approval;
    const frame = floating
       ? 'flex flex-col gap-2.5'
-      : cn('mx-auto mb-3 flex max-w-[var(--chat-width)] flex-col gap-2.5 rounded-xl border border-agent-question/50 px-3.5 py-3', inTile ? 'w-[calc(100%-28px)] bg-agent-question/9' : 'w-[calc(100%-44px)] bg-agent-question/6');
+      : 'mx-auto mb-3 flex w-[calc(100%-28px)] max-w-[var(--chat-width)] flex-col gap-2.5 rounded-xl border border-agent-question/50 bg-agent-question/9 px-3.5 py-3';
 
    if (toolName === 'ExitPlanMode') {
       return (
@@ -284,7 +282,7 @@ export function ApprovalCard({
    }
 
    const { verb, target } = describeTool(toolName, input, root);
-   const title = !inTile
+   const title = floating
       ? say(askWords(approval, root))
       : toolName === 'Bash'
         ? say({ vi: `${agentName} muốn chạy một lệnh`, en: `${agentName} wants to run a command` })
@@ -294,7 +292,7 @@ export function ApprovalCard({
    return (
       <div className={frame} data-approval={approval.id} data-ask={!floating || undefined}>
          <div className="flex items-center gap-2 font-semibold">
-            {!inTile && <ShieldQuestion className="size-4 text-agent-question" />}
+            {floating && <ShieldQuestion className="size-4 text-agent-question" />}
             <span className="min-w-0 truncate">{title}</span>
          </div>
          {approval.description && approval.description !== verb && (

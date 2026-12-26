@@ -1,0 +1,72 @@
+// Reads one shell command an agent wants to run, for the rules that let some of Flowie's own through without asking (daemon.ts).
+// VI: Đọc một lệnh shell mà agent muốn chạy, cho các luật cho một số lệnh của chính Flowie đi qua mà không hỏi (daemon.ts).
+import { parse } from '../cli';
+
+// Whether a shell would run or read more than the one command it seems to be: chaining, redirection, `(…)`, and a
+// substitution, which works inside double quotes too. A quote behind a backslash, a “curly” quote on Windows (PowerShell
+// takes it for a plain one) and a quote left open are refused, as the shell would see other words than this does.
+// `strict` also refuses variables. VI: Shell có chạy hay đọc nhiều hơn đúng một lệnh trông thấy không: lệnh nối, chuyển
+// VI: hướng, `(…)`, và thay thế lệnh, thứ chạy cả trong dấu nháy kép. Dấu nháy sau gạch ngược, dấu nháy “cong” trên Windows
+// VI: (PowerShell coi như nháy thường) và dấu nháy chưa đóng bị từ chối, vì shell sẽ hiểu các từ khác với ở đây. `strict` từ
+// VI: chối cả biến.
+function runsMore(command: string, strict = false) {
+   if (process.platform === 'win32' && /[\u2018-\u201e]/.test(command)) return true;
+   let quote = '';
+   for (let at = 0; at < command.length; at += 1) {
+      const char = command[at];
+      const next = command[at + 1] ?? '';
+      if (quote === "'") {
+         if (char === quote) quote = '';
+         continue;
+      }
+      if (char === '`' || (char === '\\' && /["'\\\n]/.test(next)) || (char === '$' && (strict || /[({[]/.test(next)))) return true;
+      if (quote) {
+         if (char === quote) quote = '';
+      } else if (char === '"' || char === "'") quote = char;
+      else if (/[;&|<>()\r\n]/.test(char)) return true;
+   }
+   return !!quote;
+}
+
+// The command inside `/bin/zsh -lc '…'`, as Codex shows the commands it wants to run. VI: Lệnh nằm trong `/bin/zsh -lc '…'`, cách Codex hiện lệnh nó muốn chạy.
+export function unwrapped(command: string) {
+   const [shell, flag, inner, ...more] = runsMore(command) ? [] : wordsOf(command);
+   return inner && !more.length && /(^|\/)(zsh|bash|sh)$/.test(shell) && /^-l?c$/.test(flag) ? inner : command;
+}
+
+// Flowie's own guides, which any agent may read without asking: the text ships with the app, and a worker told to read one
+// would otherwise stop there until somebody came. It takes one plain command and nothing else the shell would run or expand.
+// VI: Hướng dẫn của chính Flowie, agent nào cũng đọc được mà không cần hỏi: chữ đi kèm app, và nếu không thì worker được dặn đọc
+// VI: sẽ dừng ở đó tới khi có người vào. Chỉ nhận đúng một lệnh thường, không có gì khác để shell chạy hay khai triển.
+export function readsGuide(toolName: string, input: Record<string, unknown>) {
+   if (toolName !== 'Bash') return false;
+   const command = unwrapped(String(input.command ?? '').trim());
+   if (runsMore(command, true) || !/^[\p{L}\p{N} :.,@/+=_-]*$/u.test(command.replace(/"[^"]*"|'[^']*'/g, ''))) return false;
+   const [program, ...args] = wordsOf(command);
+   const { words, options } = parse(args);
+   if (program !== 'flowie' || words[0] !== 'skills' || Object.keys(options).some((key) => key !== 'json')) return false;
+   return (words[1] === 'get' && words.length === 3) || (words[1] === 'list' && words.length === 2);
+}
+
+// The command's words with their quotes taken off. VI: Các từ của lệnh, đã bỏ dấu nháy.
+function wordsOf(command: string) {
+   const words: string[] = [];
+   let word = '';
+   let quote = '';
+   let started = false;
+   for (const char of command) {
+      if (quote) {
+         if (char === quote) quote = '';
+         else word += char;
+      } else if (char === '"' || char === "'") {
+         quote = char;
+         started = true;
+      } else if (/\s/.test(char)) {
+         if (started || word) words.push(word);
+         word = '';
+         started = false;
+      } else word += char;
+   }
+   if (started || word) words.push(word);
+   return words;
+}

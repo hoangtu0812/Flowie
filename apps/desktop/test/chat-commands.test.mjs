@@ -1,17 +1,16 @@
 // Run and Copy on the code blocks of a chat answer (DTD-1734), end to end with the fake Claude Code: a
-// shell block runs in a terminal tab of the worktree, or of the bot's home for a bot's chat, line by line
-// in order; Copy is on every block; Run is only on the shell blocks that are what they look like, and
+// shell block runs in a terminal tab of the worktree, line by line in order; Copy is on every block; Run is only on the shell blocks that are what they look like, and
 // not while the answer is still being written nor in the plan card. On CI this runs on macOS (zsh) and
 // on Windows (PowerShell), which is where both shells are tried.
 // VI: Chạy và Sao chép trên khối code của câu trả lời trong chat (DTD-1734), từ đầu tới cuối với Claude Code
-// VI: giả: khối shell chạy trong tab terminal của worktree, hoặc của thư mục nhà bot với chat của bot, từng
-// VI: dòng theo thứ tự; Sao chép có ở mọi khối; Chạy chỉ có ở khối shell đúng như chữ hiện ra, và không có khi
+// VI: giả: khối shell chạy trong tab terminal của worktree, từng dòng theo thứ tự (trong thư mục
+// VI: riêng của chat khi chat có: old-bots.test.mjs); Sao chép có ở mọi khối; Chạy chỉ có ở khối shell đúng như chữ hiện ra, và không có khi
 // VI: câu trả lời còn đang viết, cũng không có trong thẻ kế hoạch. Trên CI test này chạy ở macOS (zsh) và
 // VI: Windows (PowerShell), là nơi thử cả hai shell.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -20,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { freePort } from './free-port.mjs';
 import { endApp } from './stop-daemon.mjs';
-import { goToDesk, newWorktree, showTab, tabRows, until } from './wait.mjs';
+import { newWorktree, showTab, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -50,15 +49,6 @@ async function launch() {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
       view.send('app:theme', { scheme: 'dark', lang: 'en' });
    });
-}
-
-async function quit() {
-   // "Stop all and quit": these tests want every session to end with the app.
-   // VI: "Dừng hết và thoát": các test này muốn mọi phiên kết thúc cùng app.
-   await app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 1));
-   const ended = once(running, 'exit');
-   await app.evaluate(({ app: electron }) => void setTimeout(() => electron.quit()));
-   await ended;
 }
 
 const shownChat = () => pane.locator('[data-chat]:visible').first();
@@ -221,52 +211,4 @@ test('the plan in an approval card can be copied but not run', async () => {
    await shownChat().getByText('Plan approved.').waitFor();
    // Once answered, the card is a plain record. VI: Khi đã trả lời, thẻ chỉ còn là bản ghi.
    assert.equal(await run('mv old.txt new.txt').count(), 0);
-});
-
-test("Run in a bot's chat opens a terminal in the bot's home, and the person sees it", async () => {
-   await goToDesk(pane, 'Shared desk');
-   await pane.locator('[data-bots] button[aria-label="New bot or group"]').click();
-   // The submenu is opened and chosen from with the keyboard: on a runner the real pointer sits outside the window, so a mouse
-   // event into the menu is followed by a mouse-leave that closes it. VI: Mở và chọn submenu bằng bàn phím: trên runner con trỏ thật nằm ngoài cửa sổ, nên chuột vào menu bị theo sau bởi mouse-leave làm menu đóng.
-   await pane.getByRole('button', { name: 'New bot', exact: true }).press('Enter');
-   await pane.getByRole('button', { name: 'Start from scratch' }).press('Enter');
-   const dialog = pane.locator('[data-new-bot]');
-   await dialog.getByLabel('Name').fill('Nunu');
-   await dialog.getByLabel('Name').press('Control+Enter');
-   await pane.locator('[data-bot="Nunu"]').waitFor();
-   await shownChat().getByText('Hi! What should I start on?').waitFor();
-   await send('show the commands');
-   await shownChat().getByText('Done.', { exact: true }).waitFor();
-   await shownChat().locator('[data-turn-actions]').nth(1).waitFor();
-   assert.equal(await run('echo first >> order.txt').count(), 1);
-   assert.equal(await run('echo two-lines').count(), 0);
-
-   await run('pwd >> where.txt').click();
-   const bot = pane.locator('[data-bot="Nunu"]');
-   await bot.locator('[data-tab-kind="terminal"]').waitFor();
-   await bot.locator('.xterm').first().waitFor({ state: 'visible' });
-   const botHome = join(home, 'bots', 'nunu');
-   // where.txt in the bot's home, with anything in it, shows the terminal opened there; its text is not compared, as Windows
-   // PowerShell writes `pwd` as a table cut to the terminal's width. On a miss the error carries what the terminal shows.
-   // VI: where.txt nằm trong nhà bot và có nội dung là đủ chứng minh terminal mở ở đó; không so chữ vì Windows PowerShell ghi `pwd`
-   // thành bảng cắt theo độ rộng terminal. Khi hụt, lỗi kèm nội dung terminal đang hiện.
-   await until('where.txt written in the bot home', async () => (await lines(join(botHome, 'where.txt'))).length > 0).catch(
-      async (error) => {
-         const shown = await bot.locator('.xterm').first().innerText().catch((cause) => `(unreadable: ${cause.message})`);
-         const files = await readdir(botHome).catch((cause) => `(unreadable: ${cause.message})`);
-         throw new Error(`${error.message}\nterminal shows:\n${shown}\nfiles in ${botHome}: ${JSON.stringify(files)}`);
-      }
-   );
-   // The chat is still there under its tab; the terminal tab closes. VI: Chat vẫn ở tab của nó; tab terminal đóng được.
-   await bot.locator('[data-bot-chat="Home"]').click();
-   await shownChat().getByText('Done.', { exact: true }).waitFor();
-   await bot.getByRole('button', { name: 'Close terminal' }).click();
-   assert.equal(await bot.locator('[data-tab-kind="terminal"]').count(), 0);
-
-   // The multi-line block runs in order in the bot's home as well. VI: Khối nhiều dòng cũng chạy đúng thứ tự trong nhà bot.
-   await run('echo first >> order.txt').click();
-   await until('three lines in order', async () => (await lines(join(botHome, 'order.txt'))).length >= 3);
-   await new Promise((resolve) => setTimeout(resolve, 3000));
-   assert.deepEqual(await lines(join(botHome, 'order.txt')), ['first', 'second', 'third']);
-   await quit();
 });

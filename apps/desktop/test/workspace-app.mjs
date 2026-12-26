@@ -4,10 +4,10 @@
 // VI: `tabs` là các tab mở sẵn, tab đầu ở phía trước.
 // `seed(profile, worktreeId)` writes more of the profile first. VI: `seed(profile, worktreeId)` ghi thêm vào profile trước khi mở.
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { freePort } from './free-port.mjs';
@@ -15,6 +15,18 @@ import { endApp, letGo } from './stop-daemon.mjs';
 import { tabRows, until } from './wait.mjs';
 
 export const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
+
+// The environment in which Claude Code is found, and is the stand-in; an agent gets a card only when `claude --version` answers.
+// VI: Môi trường mà ở đó tìm thấy Claude Code, và đó là bản giả; agent chỉ có thẻ khi `claude --version` trả lời.
+export async function claudeOnPath(folder) {
+   const fake = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
+   if (process.platform === 'win32') await writeFile(join(folder, 'claude.cmd'), `@node "${fake}" %*\r\n`);
+   else {
+      await writeFile(join(folder, 'claude'), `#!/bin/sh\nexec node "${fake}" "$@"\n`);
+      await chmod(join(folder, 'claude'), 0o755);
+   }
+   return { FLOWIE_CLAUDE_PATH: fake, PATH: `${folder}${delimiter}${process.env.PATH}` };
+}
 
 // What a process that does not end waits for, where the system can tell. VI: Tiến trình không chịu kết thúc đang chờ gì, ở nơi hệ thống cho biết.
 function stuckAt(pid) {

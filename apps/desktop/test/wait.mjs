@@ -137,14 +137,6 @@ export async function openRight(pane) {
    if (await pin.count()) await pin.click();
 }
 
-// Opens the column of the bot or group chat in front, which its tile starts without. VI: Mở cột của bot hoặc group chat đang ở trước, lúc đầu ô của nó không có cột này.
-export async function openColumn(pane) {
-   const tile = pane.locator('[data-tile][data-front]:visible');
-   const column = tile.locator('[data-bot-home], [data-room-column]');
-   if (!(await column.count())) await tile.getByRole('button', { name: 'Toggle the right column' }).click();
-   await column.waitFor();
-}
-
 // The list on the left (DeskList.tsx): the line of a desk, or of a worktree nothing is open in, by its name, and the rows of the
 // open tabs, by what they show and their name. A row is there whether its tab is in a tile or on the shelf.
 // VI: Danh sách bên trái (DeskList.tsx): dòng của một bàn, hoặc của worktree chưa mở gì, theo tên, và các dòng của tab đang mở, theo
@@ -170,6 +162,6 @@ export const pressTile = (tile, name, at) =>
       return tile.getByRole('button', { name }).click({ timeout: 2_000 }).then(() => true, () => false);
    });
 
-// What the bell counts: agents waiting on the person, results not seen and what the bots ask; '' for none.
-// VI: Con số trên chuông: agent đang chờ, kết quả chưa xem và điều bot hỏi; '' khi không có gì.
+// What the bell counts: agents waiting on the person and results not seen; '' for none.
+// VI: Con số trên chuông: agent đang chờ và kết quả chưa xem; '' khi không có gì.
 export const bellCount = async (pane) => (await pane.locator('[data-bell-count]').allInnerTexts()).join('').trim();

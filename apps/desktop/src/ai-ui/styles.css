@@ -44,7 +44,6 @@
    --shadow-floating: 0 1px 2px rgb(0 0 0 / 0.06), 0 16px 40px -12px rgb(0 0 0 / 0.3);
    /* The row or segment that is chosen: a sheet lifted off the frame, never a wash of colour.
       VI: Dòng hay đoạn đang chọn: một tấm nhấc khỏi khung, không bao giờ là một lớp màu. */
-   --shadow-lift: 0 0 0 1px var(--border), 0 1px 2px rgb(0 0 0 / 0.05);
 }
 
 /* A custom theme (DTD-1783, src/ai/theme-format.ts) sets these same variables on <html>; what it leaves out comes
@@ -259,179 +258,6 @@
    -webkit-app-region: no-drag;
 }
 
-/* Bot pictures (mascots.tsx): a badge for the mood, and the movement of the mascot. Only a run in progress
-   moves for as long as it runs (data-motion="live"); a turn that just ended moves once ("once"); the rest
-   stand still. With reduced motion nothing moves, and the face and the badge still tell the moods apart.
-   VI: Ảnh bot (mascots.tsx): huy hiệu trạng thái, và chuyển động của mascot. Chỉ lượt đang chạy mới chuyển động suốt lúc
-   VI: chạy (data-motion="live"); lượt vừa xong chuyển động một lần ("once"); còn lại đứng yên. Khi giảm chuyển động thì
-   VI: không gì chuyển động, nét mặt và huy hiệu vẫn phân biệt được các trạng thái. */
-.bm-badge {
-   position: absolute;
-   right: -14%;
-   bottom: -14%;
-   width: 42%;
-   height: 42%;
-   min-width: 9px;
-   min-height: 9px;
-   overflow: visible;
-}
-.bm-disc {
-   stroke: var(--background);
-   stroke-width: 1.5;
-}
-.bm-glyph-line {
-   stroke: #fff;
-}
-.bm-glyph-fill,
-.bm-dot {
-   fill: #fff;
-}
-[data-mood='thinking'] .bm-disc {
-   fill: var(--unread);
-}
-[data-mood='working'] .bm-disc {
-   fill: var(--agent-working);
-}
-[data-mood='working'] .bm-glyph-line {
-   stroke: #3a2c00;
-}
-[data-mood='waiting'] .bm-disc {
-   fill: var(--agent-question);
-}
-[data-mood='done'] .bm-disc {
-   fill: var(--agent-done);
-}
-[data-mood='failed'] .bm-disc {
-   fill: #e5383b;
-}
-/* The person's own image has no face: a colored ring says the same. VI: Ảnh riêng không có mặt: vòng màu nói điều tương tự. */
-[data-bot-picture='image'][data-mood='thinking'] .bm-pic {
-   box-shadow: 0 0 0 1.5px var(--unread);
-}
-[data-bot-picture='image'][data-mood='working'] .bm-pic {
-   box-shadow: 0 0 0 1.5px var(--agent-working);
-}
-[data-bot-picture='image'][data-mood='waiting'] .bm-pic {
-   box-shadow: 0 0 0 1.5px var(--agent-question);
-}
-[data-bot-picture='image'][data-mood='failed'] .bm-pic {
-   box-shadow: 0 0 0 1.5px #e5383b;
-}
-.bm-all {
-   transform-box: fill-box;
-   transform-origin: 50% 100%;
-}
-.bm-spin {
-   transform-box: fill-box;
-   transform-origin: 50% 50%;
-}
-@keyframes bm-sway {
-   0%,
-   100% {
-      transform: rotate(-4deg);
-   }
-   50% {
-      transform: rotate(4deg);
-   }
-}
-@keyframes bm-type {
-   0%,
-   100% {
-      transform: translateY(0) scale(1, 1);
-   }
-   50% {
-      transform: translateY(-1.6px) scale(1.025, 0.975);
-   }
-}
-@keyframes bm-hop {
-   0%,
-   60%,
-   100% {
-      transform: translateY(0) scale(1, 1);
-   }
-   14% {
-      transform: translateY(0) scale(1.07, 0.92);
-   }
-   30% {
-      transform: translateY(-4px) scale(0.96, 1.05);
-   }
-   46% {
-      transform: translateY(0) scale(1.05, 0.94);
-   }
-}
-@keyframes bm-shake {
-   0%,
-   100% {
-      transform: translateX(0);
-   }
-   20% {
-      transform: translateX(-2px);
-   }
-   40% {
-      transform: translateX(2px);
-   }
-   60% {
-      transform: translateX(-1.5px);
-   }
-   80% {
-      transform: translateX(1px);
-   }
-}
-@keyframes bm-blink {
-   0%,
-   100% {
-      opacity: 0.3;
-   }
-   50% {
-      opacity: 1;
-   }
-}
-@keyframes bm-ring {
-   0%,
-   100% {
-      box-shadow: 0 0 0 1.5px var(--agent-working);
-   }
-   50% {
-      box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent-working) 40%, transparent);
-   }
-}
-[data-motion='live'][data-mood='thinking'] .bm-all {
-   animation: bm-sway 2.6s ease-in-out infinite;
-}
-[data-motion='live'][data-mood='working'] .bm-all {
-   animation: bm-type 0.55s ease-in-out infinite;
-}
-[data-motion='live'][data-mood='waiting'] .bm-all {
-   animation: bm-hop 1.5s ease-out infinite;
-}
-[data-motion='once'][data-mood='done'] .bm-all {
-   animation: bm-hop 0.8s ease-out 1;
-}
-[data-motion='once'][data-mood='failed'] .bm-all {
-   animation: bm-shake 0.5s ease-in-out 1;
-}
-[data-motion='live'][data-mood='thinking'] .bm-dot:nth-child(1) {
-   animation: bm-blink 1.2s ease-in-out infinite;
-}
-[data-motion='live'][data-mood='thinking'] .bm-dot:nth-child(2) {
-   animation: bm-blink 1.2s ease-in-out 0.2s infinite;
-}
-[data-motion='live'][data-mood='thinking'] .bm-dot:nth-child(3) {
-   animation: bm-blink 1.2s ease-in-out 0.4s infinite;
-}
-[data-motion='live'][data-mood='working'] .bm-spin {
-   animation: spin 0.9s linear infinite;
-}
-[data-motion='live'][data-bot-picture='image'][data-mood='working'] .bm-pic {
-   animation: bm-ring 1.4s ease-in-out infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-   [data-bot-picture] *,
-   [data-bot-picture] {
-      animation: none !important;
-   }
-}
-
 /* Frost uses the chat's background over a blurred backdrop. The ledges sit outside the text area and the
    crystals share the corner tint, so FROST in theme-format.ts can check contrast on both layers together.
    VI: Kính mờ dùng màu nền chat trên lớp nền làm mờ. Hai gờ nằm ngoài vùng chữ và bông tuyết dùng màu sương ở góc,
@@ -500,8 +326,7 @@
    border-end-start-radius: inherit;
    border-end-end-radius: inherit;
 }
-/* A bot's tile has terminals of its own, each a pane inside. VI: Ô của bot có terminal riêng, mỗi cái là một pane bên trong. */
-.tile [data-pane]:not([data-page]):has(.xterm) {
+.tile [data-pane]:has(.xterm) {
    padding: 16px 18px 12px;
 }
 .tile [data-floating] {
@@ -835,11 +660,6 @@
       opacity: 0.35;
       transform: scale(0.75);
    }
-}
-/* A bot in front is marked as every other line of the list. VI: Bot đang ở trước được đánh dấu như mọi dòng khác của danh sách. */
-[data-desk-list] .shadow-lift {
-   background: color-mix(in srgb, var(--foreground) 9%, transparent);
-   box-shadow: none;
 }
 /* A line of the list that has just come makes its own room, so the ones below glide down instead of jumping.
    VI: Dòng mới có của danh sách tự mở chỗ cho mình, nên các dòng bên dưới trượt xuống thay vì nhảy. */

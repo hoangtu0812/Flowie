@@ -621,55 +621,15 @@ export function mobileOf(daemon: Daemon) {
 
 export type PaneMobile = ReturnType<typeof mobileOf>;
 
-// The bot and automation methods the pane may call. VI: Các method bot và automation pane được gọi.
-export const BOT_METHODS = new Set([
-   'bots.list',
-   'bots.create',
+// The daemon's own methods the pane may call, beside chats, terminals and phones. VI: Các method riêng của daemon mà pane được gọi, ngoài chat, terminal và điện thoại.
+const PANE_METHODS = new Set([
    'bots.models',
-   'bots.templates',
-   'bots.importable',
-   'bots.update',
-   'bots.setPicture',
-   'bots.readDoc',
-   'bots.writeDoc',
-   'bots.remove',
-   'bots.newChat',
-   'bots.closeChat',
-   'bots.answer',
-   'bots.setItemStatus',
-   'bots.answerQuestions',
-   'bots.comment',
-   'bots.giveItem',
-   'bots.startSuggestion',
-   'bots.acceptOffer',
-   'bots.dismissOffer',
-   'bots.dismissSuggestion',
-   'bots.lookNow',
-   'bots.tidyNow',
-   'bots.undoMemory',
-   // Group chats; a post goes its own way (`post`), as its files are checked first. VI: Group chat; bài đăng đi đường riêng (`post`), vì file của nó được kiểm trước.
-   'rooms.list',
-   'rooms.posts',
-   'rooms.steps',
-   'rooms.create',
-   'rooms.update',
-   'rooms.remove',
-   'rooms.newTalk',
-   'rooms.closeTalk',
-   'rooms.reopenTalk',
-   'rooms.removeTalk',
-   'rooms.stop',
    'automations.list',
    'automations.damaged',
    'automations.create',
    'automations.update',
    'automations.remove',
    'automations.run',
-   // The bots' shared notes, for Settings › Bots. VI: Ghi chú chung của bot, cho Settings › Bot.
-   'notes.list',
-   'notes.read',
-   'notes.remove',
-   'notes.ownerFile',
    // AI Workspace's themes, for Settings › Appearance. VI: Theme của AI Workspace, cho Settings › Giao diện.
    'themes.list',
    'themes.active',
@@ -681,16 +641,13 @@ export const BOT_METHODS = new Set([
    'orch.workers',
    // The person gives a worker out, messages it or stops it, as the chat it belongs to. VI: Người dùng giao việc cho worker, nhắn hay dừng nó, với tư cách chat mà nó thuộc về.
    'orch.person',
-   // What bots asked each other, for the cards in their chats. VI: Những gì các bot nhờ nhau, cho các thẻ trong chat của chúng.
-   'orch.requests',
 ]);
-export function botsOf(daemon: Daemon) {
+export function callsOf(daemon: Daemon) {
    return {
       call: (method: string, args: unknown[]) => {
-         if (!BOT_METHODS.has(method)) return Promise.reject(new Error('Unknown method.'));
+         if (!PANE_METHODS.has(method)) return Promise.reject(new Error('Unknown method.'));
          return daemon.call(method, ...args);
       },
-      post: (roomId: string, talkId: string, text: string, attachments: ChatAttachment[]) => daemon.call('rooms.post', roomId, talkId, text, attachments),
    };
 }
-export type PaneBots = ReturnType<typeof botsOf>;
+export type PaneCalls = ReturnType<typeof callsOf>;

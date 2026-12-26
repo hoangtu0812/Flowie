@@ -1,8 +1,8 @@
-// What `flowie account list` tells a bot before it hands out work: which agents this computer has, the plan each is
+// What `flowie account list` tells an agent before it hands out work: which agents this computer has, the plan each is
 // signed in on, the models and efforts it offers, how much of its plan is used and when that resets, and which model
 // stands for each of four tiers. Built from what the usage bar and the model menu already read, field by field, so
 // nothing of a sign-in beyond the plan's name (no email, token or key) can reach the output.
-// VI: Những gì `flowie account list` cho bot biết trước khi chia việc: máy này có agent nào, mỗi agent đăng nhập gói gì,
+// VI: Những gì `flowie account list` cho agent biết trước khi chia việc: máy này có agent nào, mỗi agent đăng nhập gói gì,
 // VI: model và effort nào chọn được, đã dùng bao nhiêu phần gói và khi nào hồi, và model nào ứng với mỗi bậc trong bốn bậc.
 // VI: Dựng từ những gì thanh usage và menu model đã đọc, từng trường một, nên không gì của đăng nhập ngoài tên gói (email,
 // VI: token hay khoá) có thể ra tới đầu ra.

@@ -1,16 +1,16 @@
-// Giving work out and following it (DTD-2123), by the click path from a first start with no bot and nothing open: a chat is opened,
+// Giving work out and following it (DTD-2123), by the click path from a first start with nothing open: a chat is opened,
 // two workers get work from it, they stand under it in the list and in its Workers tile, one's request is answered there, it is
 // sent a message, stopped, and opened again. A narrow tile, both languages and the keys come after.
-// VI: Giao việc và theo dõi (DTD-2123), theo đúng đường bấm từ lần mở đầu tiên, không có bot và chưa mở gì: mở một chat, giao việc
+// VI: Giao việc và theo dõi (DTD-2123), theo đúng đường bấm từ lần mở đầu tiên, khi chưa mở gì: mở một chat, giao việc
 // VI: cho hai worker từ chat đó, chúng nằm dưới chat trong danh sách và trong ô Workers của nó, yêu cầu của một worker được trả lời ở
 // VI: đó, worker được nhắn, bị dừng rồi mở lại. Sau đó là ô hẹp, hai ngôn ngữ và bàn phím.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { APP, openWorkspaceApp } from './workspace-app.mjs';
+import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 import { callDaemon, goToDesk, openMenu, pressTile, tabRows, until } from './wait.mjs';
 
 let work, pane, bin;
@@ -50,14 +50,8 @@ const shots = async (name) => {
 before(async () => {
    // The agent found on the machine is the stand-in. VI: Agent tìm thấy trên máy là bản giả.
    bin = await mkdtemp(join(tmpdir(), 'flowie-workers-'));
-   const fake = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
-   if (process.platform === 'win32') await writeFile(join(bin, 'claude.cmd'), `@node "${fake}" %*\r\n`);
-   else {
-      await writeFile(join(bin, 'claude'), `#!/bin/sh\nexec node "${fake}" "$@"\n`);
-      await chmod(join(bin, 'claude'), 0o755);
-   }
    work = await openWorkspaceApp({
-      env: { FLOWIE_CLAUDE_PATH: fake, FLOWIE_WORKER_CLOSE_MS: '4000', PATH: `${bin}${delimiter}${process.env.PATH}` },
+      env: { ...(await claudeOnPath(bin)), FLOWIE_WORKER_CLOSE_MS: '4000' },
       settings: { defaultAgent: 'claude', usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
@@ -74,7 +68,6 @@ after(async () => {
 });
 
 test('a chat gives work to two workers, and both stand under it', async () => {
-   // Nothing asks for a bot: the empty tile opens the chat. VI: Không gì đòi có bot: ô trống mở ra chat.
    await pane.locator('[data-block="agent:claude"]').click();
    await chat().locator('[data-chat-input]').waitFor();
    await fromChat('Give work to a worker…');
@@ -86,7 +79,6 @@ test('a chat gives work to two workers, and both stand under it', async () => {
    const [first] = (await saved()).workers;
    assert.match(first.coordinator, /^chat:/);
    assert.equal(first.ownWorktree, true);
-   assert.equal(await pane.locator('[data-bots] [data-bot]').count(), 0);
 
    // The line above the message box leads to the tile. VI: Dòng phía trên ô nhắn dẫn tới ô Workers.
    await chat().getByRole('button', { name: '1 running' }).click();
