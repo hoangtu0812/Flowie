@@ -135,7 +135,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
       );
    return (
       <Screen
-         subtitle={[tree?.repo, view?.branch || tree?.branch].filter(Boolean).join(' · ') || undefined}
+         subtitle={[tree?.repo, view?.branch || tree?.branch || tree?.name].filter(Boolean).join(' · ') || undefined}
          right={tab === 'changes' ? <IconButton name="RefreshCw" label={t('Refresh')} disabled={!online} onPress={() => void run('mobile.changes')} /> : undefined}
          footer={
             tab === 'changes' && !!staged && (

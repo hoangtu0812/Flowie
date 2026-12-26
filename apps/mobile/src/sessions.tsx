@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react';
 import { FlatList, View } from 'react-native';
 import { Markdown } from './markdown';
-import { sessionRoute } from './places';
+import { oldChats, sessionRoute, type Row } from './places';
 import type { PhoneSaid, PhoneSession } from './protocol';
 import { call, loadSessions, navigate, openPlace, refresh, show, toast, useStore } from './store';
-import { ListRow } from './tab-row';
+import { ListRow, TabRow } from './tab-row';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, ago, Button, Chip, Connection, Dot, Empty, Screen, Segments, Skeleton, usePull } from './ui';
@@ -34,17 +34,21 @@ export function SessionRow({ hostId, session }: { hostId: string; session: Phone
    );
 }
 
+// A chat of a bot on an older computer, which cannot list its sessions. VI: Chat của bot trên máy đời cũ, vốn chưa liệt kê được các phiên của mình.
+export const OldChatRow = ({ hostId, row }: { hostId: string; row: Row }) => <TabRow hostId={hostId} row={row} place={row.place === row.title ? undefined : row.place} onPress={() => show(row.route)} />;
+
 export function Sessions({ hostId }: { hostId: string }) {
    const { colors } = useColors();
    const all = useStore((state) => state.sessions[hostId]);
+   const view = useStore((state) => state.homes[hostId]);
    const online = useStore((state) => state.status[hostId] === 'online');
    const [agent, setAgent] = useState('all');
    const pull = usePull(() => loadSessions(hostId));
    useEffect(() => {
       if (online) void loadSessions(hostId);
    }, [online]);
-   const list = Array.isArray(all) ? all : [];
-   const agents = [...new Set(list.map((one) => one.agent))];
+   const list: (PhoneSession | Row)[] = Array.isArray(all) ? all : view ? oldChats(hostId, view) : [];
+   const agents = [...new Set(list.map((one) => one.agent ?? ''))];
    return (
       <Screen>
          <Connection hostId={hostId} />
@@ -64,7 +68,7 @@ export function Sessions({ hostId }: { hostId: string }) {
             keyExtractor={({ key }) => key}
             refreshControl={pull}
             contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16 }}
-            renderItem={({ item }) => <SessionRow hostId={hostId} session={item} />}
+            renderItem={({ item }) => ('crew' in item ? <OldChatRow hostId={hostId} row={item} /> : <SessionRow hostId={hostId} session={item} />)}
             ListEmptyComponent={all ? <Empty title={t('No sessions')} /> : online ? <Skeleton /> : <View style={{ backgroundColor: colors.bg }} />}
          />
       </Screen>

@@ -93,15 +93,19 @@ function ChatInside({ hostId, row, lines }: Inside) {
    );
 }
 
+// The last lines of each terminal, kept because the computer sends them again only once they change. VI: Các dòng cuối của từng terminal, được giữ lại vì máy tính chỉ gửi lại khi chúng đổi.
+const tails = new Map<string, string[]>();
 function TerminalInside({ hostId, row, live, lines: most }: Inside) {
    const view = useStore((state) => state.homes[hostId]);
    const ptyId = row.tab?.ptyId;
-   const [lines, setLines] = useState<string[]>([]);
+   const [lines, setLines] = useState(tails.get(ptyId ?? '') ?? []);
    const asked = live && !!view?.desks && !!ptyId;
    useEffect(() => {
       if (!asked) return;
       const end = listen(hostId, (channel, values) => {
-         if (channel === 'mobile:tail' && values[0] === ptyId && Array.isArray(values[1])) setLines(values[1] as string[]);
+         if (channel !== 'mobile:tail' || values[0] !== ptyId || !Array.isArray(values[1])) return;
+         tails.set(ptyId, values[1] as string[]);
+         setLines(values[1] as string[]);
       });
       const stop = watch(hostId, 'tail', ptyId);
       return () => {

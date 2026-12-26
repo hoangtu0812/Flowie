@@ -68,7 +68,12 @@ function pageOf(route: Route) {
 // VI: Trên màn hình rộng, màn đầu tiên đứng cạnh cửa sổ, và chỗ của nó trong cửa sổ chỉ còn một lời gợi ý.
 function FirstScreen({ hostId }: { hostId: string }) {
    const live = useStore((state) => state.stack.length === 1);
-   return useWide() ? <Empty title={t('Choose something on the left')} /> : <Home hostId={hostId} live={live} />;
+   if (!useWide()) return <Home hostId={hostId} live={live} />;
+   return (
+      <View style={{ flex: 1, justifyContent: 'center' }}>
+         <Empty title={t('Choose something on the left')} />
+      </View>
+   );
 }
 // Drawn again only for another route: the pages over it change nothing in it.
 // VI: Chỉ vẽ lại khi là route khác: các trang nằm trên không làm nó thay đổi gì.

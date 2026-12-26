@@ -14,7 +14,7 @@ import { NeedRow } from './needs';
 import { filePlace, groupOf, matches, oldChats, placeName, projectsOf, rowsOf, sessionRoute, AGENT_NAMES, type Desk } from './places';
 import { needKey, type OverviewWorktree, type PhoneSession } from './protocol';
 import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useStore } from './store';
-import { SessionRow } from './sessions';
+import { OldChatRow, SessionRow } from './sessions';
 import { ListRow, TabRow } from './tab-row';
 import { Text } from './text';
 import { useColors } from './theme';
@@ -191,7 +191,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
 
    const found = () => {
       const open = rowsOf(desks).filter((row) => matches(words, row.title, row.place, AGENT_NAMES[row.agent ?? '']));
-      const past = old.filter((row) => matches(words, row.title, row.place, AGENT_NAMES[row.agent ?? '']));
+      const past = old.filter((row) => matches(words, row.title, row.place, AGENT_NAMES[row.agent ?? ''])).slice(0, MOST_FOUND);
       const others = (foundSessions ?? []).filter((one) => !sessionRoute(hostId, one)).slice(0, MOST_FOUND);
       const trees = projects.filter((tree) => matches(words, placeName(tree), tree.name)).slice(0, MOST_FOUND);
       const paths = (Array.isArray(files) ? files : []).slice(0, MOST_FOUND);
@@ -206,7 +206,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       return (
          <>
             {part(t('Open now'), open.map((row) => <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => (endSearch(), show(row.route))} />))}
-            {part(t('Sessions'), [...past.map((row) => <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => show(row.route)} />), ...others.map((one) => <SessionRow key={one.key} hostId={hostId} session={one} />)])}
+            {part(t('Sessions'), [...past.map((row) => <OldChatRow key={row.key} hostId={hostId} row={row} />), ...others.map((one) => <SessionRow key={one.key} hostId={hostId} session={one} />)])}
             {part(t('Projects'), projectRows(trees))}
             {part(t('Files in {0}', place?.name), paths.map((path) => <FileRow key={path} path={path} onPress={() => place && openFile(hostId, place.id, path, setFile)} />))}
             {isAsking ? <Skeleton rows={2} /> : !open.length && !past.length && !others.length && !trees.length && !paths.length && <Text style={{ paddingHorizontal: 6, paddingVertical: 24, fontSize: 15, color: colors.muted }}>{t('Nothing found')}</Text>}
@@ -238,7 +238,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                <Title
                   name={t('Recent sessions')}
                   right={
-                     sessions.length > recent.length && (
+                     (sessions.length > recent.length || old.length > MOST_SESSIONS) && (
                         <Pressable accessibilityRole="button" accessibilityLabel={t('All sessions')} onPress={() => navigate({ name: 'sessions', hostId })} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 6, marginVertical: -8 }}>
                            <Text style={{ fontSize: 14, fontWeight: '500', color: colors.muted }}>{t('All')}</Text>
                            <Icon name="ChevronRight" size={16} color={colors.muted} />
@@ -251,8 +251,8 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                      {recent.map((one) => (
                         <SessionRow key={one.key} hostId={hostId} session={one} />
                      ))}
-                     {old.map((row) => (
-                        <TabRow key={row.key} hostId={hostId} row={row} place={row.place === row.title ? undefined : row.place} onPress={() => show(row.route)} />
+                     {old.slice(0, MOST_SESSIONS).map((row) => (
+                        <OldChatRow key={row.key} hostId={hostId} row={row} />
                      ))}
                   </List>
                )}
