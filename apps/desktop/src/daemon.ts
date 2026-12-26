@@ -340,6 +340,7 @@ function serve(home: string, appKey: string, pipe: string) {
       {
          started: ({ id, worktreeId, paneKey, agent }) => agents.track(id, worktreeId, paneKey, agent),
          output: (id, text) => agents.output(id, text),
+         typed: (id, text) => agents.typed(id, text),
          ended: (id) => callers.revoke(`pty:${id}`),
          sessionOf: (id) => agents.sessionOf(id),
          prepare: (command) => (agentsSettings().hooks ? withHooks(command, hookFiles) : command),
@@ -676,6 +677,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const previous = records.findLastIndex((record, index) => index < latest && record.kind === 'turn');
          return lastReply(records.slice(previous + 1));
       },
+      hears: (ptyId) => agents.hears(ptyId),
       typeInto: (ptyId, text) => ptys.write(ptyId, text),
       changed: () => stayOrLeave(),
       ask,
@@ -892,7 +894,9 @@ function serve(home: string, appKey: string, pipe: string) {
          const caller = verified(given);
          // `flowie hook <agent>` from a terminal agent's hooks. VI: `flowie hook <agent>` từ hook của agent trong terminal.
          if (command === 'hook') {
-            return agents.hook(caller.ptyId, String(options?.agent ?? ''), (options?.payload ?? {}) as Record<string, unknown>);
+            const heard = agents.hook(caller.ptyId, String(options?.agent ?? ''), (options?.payload ?? {}) as Record<string, unknown>);
+            if (caller.ptyId) orchestration.tellTerminal(caller.ptyId);
+            return heard;
          }
          if (/^automations\./.test(String(command))) return automations.command(String(command), options ?? {}, startOfCaller(caller), caller.chatId);
          // `flowie bot …` and `flowie notes …` belong to the bots. VI: `flowie bot …` và `flowie notes …` thuộc về bot.
@@ -990,12 +994,12 @@ function serve(home: string, appKey: string, pipe: string) {
       'orch.person': (command, options, coordinator) => {
          const [, kind, id] = /^(chat|pty):(.+)$/.exec(String(coordinator)) ?? [];
          const worktreeId = kind === 'chat' ? chats.stateOf(id!)?.worktreeId : ptys.list().find((one) => one.id === id)?.worktreeId;
-         if (!kind || !['worker.start', 'worker.stop', 'send'].includes(String(command)) || (command === 'worker.start' && !worktreeId)) {
+         if (!kind || !['worker.start', 'worker.stop', 'worker.seen', 'send'].includes(String(command)) || (command === 'worker.start' && !worktreeId)) {
             throw new Problem('Chat hay terminal này không còn mở.', 'That chat or terminal is no longer open.');
          }
          return orchestration.run(String(command), options ?? {}, { [kind === 'chat' ? 'chatId' : 'ptyId']: id, worktreeId });
       },
-      'orch.workers': () => orchestration.workers(),
+      'orch.workers': () => orchestration.shown(),
       'orch.requests': () => orchestration.requests(),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),
       'worktree.busy': (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && busyIn(id)) : []),

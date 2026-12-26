@@ -89,6 +89,67 @@ test('Claude Code’s hooks outrank what the screen says, and carry the session'
    assert.equal(agents.sessionOf('p1').sessionId, session);
 });
 
+// Mail may be typed only to an agent known to be at rest with nothing in its message box (DTD-2123): never into a shell, an agent
+// that ended, a request, or words half typed.
+// VI: Thư chỉ được gõ cho agent chắc chắn đang nghỉ và ô nhắn trống (DTD-2123): không bao giờ vào shell, vào agent đã kết thúc, vào
+// VI: một yêu cầu đang chờ, hay vào sau chữ gõ dở.
+test('a terminal hears typed words only through an agent at rest with nothing half typed', () => {
+   const { agents, last } = watch();
+   const mark = (body) => agents.output('p1', `\x1b]133;${body}\x07`);
+   const hook = (hook_event_name, more) => agents.hook('p1', 'claude', { hook_event_name, ...more });
+   const type = (...keys) => keys.forEach((one) => agents.typed('p1', one));
+   const hears = () => agents.hears('p1');
+   agents.track('p1', 'w', 'tab:main', 'claude');
+   assert.equal(hears(), 'none', 'a shell');
+   mark('A');
+   assert.equal(hears(), 'none', 'a shell at its prompt');
+   mark('C;cmdline=npm test');
+   assert.equal(hears(), 'none', 'a command that is no agent');
+   mark('D;0');
+   mark('A');
+   type('c', 'l', '\r');
+   mark('C;cmdline=claude');
+   agents.output('p1', '\x1b]0;✳ Claude\x07');
+   assert.equal(hears(), 'none', 'an agent whose hooks are not heard may be asking something');
+   hook('SessionStart');
+   assert.equal(hears(), 'yes');
+   // Focus, the mouse and answers to the program's questions are no keys. VI: Focus, chuột và lời đáp cho chương trình không phải phím.
+   type('\x1b[I', '\x1b[O', '\x1b[<0;12;5M', '\x1b[?62;4c', '\x1b[12;40R', '\x1b]11;rgb:0000/0000/0000\x1b\\');
+   assert.equal(hears(), 'yes');
+   type('h', 'i');
+   assert.equal(hears(), 'typing');
+   type('\r');
+   assert.equal(hears(), 'typing', 'sent, and not taken yet');
+   hook('UserPromptSubmit', { prompt: 'hi' });
+   assert.equal(hears(), 'later');
+   hook('PermissionRequest', { tool_name: 'Edit', tool_input: { file_path: 'a.ts' } });
+   type('1');
+   assert.equal(hears(), 'later', 'an answer to its request is no message');
+   hook('PostToolUse', { tool_name: 'Edit' });
+   type('n', 'e');
+   assert.equal(hears(), 'typing', 'half typed during a turn');
+   hook('Stop');
+   assert.equal(hears(), 'typing', 'and still there when the turn ends');
+   // A paste with a line break in it, and a new line made with Alt+Enter, send nothing. VI: Dán chữ có xuống dòng, và xuống dòng bằng Alt+Enter, không gửi gì.
+   type('\x1b[200~a\rb\x1b[201~', '\x1b\r');
+   hook('UserPromptSubmit', { prompt: 'x' });
+   hook('Stop');
+   assert.equal(hears(), 'typing');
+   type('\r');
+   hook('UserPromptSubmit', { prompt: 'new' });
+   hook('Stop');
+   assert.equal(hears(), 'yes');
+   // It ended by itself, then one that was stopped. VI: Nó tự kết thúc, rồi tới một agent bị dừng.
+   hook('SessionEnd');
+   assert.equal(hears(), 'none');
+   mark('C;cmdline=claude');
+   hook('UserPromptSubmit', { prompt: 'again' });
+   assert.equal(hears(), 'later');
+   mark('A');
+   assert.equal(hears(), 'none');
+   assert.equal(last().state, 'idle');
+});
+
 test('Codex’s notify ends the turn and gives the thread id', () => {
    const { agents, last } = watch();
    agents.track('p1', 'w', 'tab:main', 'codex');

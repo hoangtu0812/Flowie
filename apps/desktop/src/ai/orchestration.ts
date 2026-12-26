@@ -1,12 +1,12 @@
 // Orchestration in the session daemon, after Orca's (src/main/runtime/orchestration/*): an agent
 // starts workers — each a chat of the agent it names, usually in a child worktree — and they talk by
-// mail. A worker's mail wakes its coordinator: a chat gets it whole as its next message, a terminal is
-// told to run `flowie check`. Agents never poll. A worker ends three ways: settled (it said done),
+// mail. A worker's mail wakes its coordinator: a chat gets it whole as its next message, an agent at
+// rest in a terminal is told to run `flowie check`. Agents never poll. A worker ends three ways: settled (it said done),
 // ended (its chat closed; mail opens it again) or destroyed (its worktree is gone). Everything is kept
 // in orchestration.json, written whole, so a restarted daemon knows its workers.
 // VI: Điều phối trong daemon phiên, theo Orca: một agent mở worker — mỗi worker là một chat của agent được
 // VI: chỉ định, thường ở worktree con — và chúng trao đổi bằng thư. Thư của worker đánh thức agent điều phối:
-// VI: chat nhận nguyên thư làm tin nhắn kế tiếp, terminal được bảo chạy `flowie check`. Agent không bao giờ hỏi
+// VI: chat nhận nguyên thư làm tin nhắn kế tiếp, agent đang nghỉ trong terminal được bảo chạy `flowie check`. Agent không bao giờ hỏi
 // VI: vòng. Worker kết thúc theo ba cách: settled (đã báo xong), ended (chat đã đóng; thư sẽ mở lại) hoặc
 // VI: destroyed (worktree đã mất). Mọi thứ lưu trong orchestration.json, ghi trọn, để daemon mở lại vẫn biết
 // VI: các worker của nó.
@@ -17,8 +17,10 @@ import { resolve, sep } from 'node:path';
 import { nearestEffort, tierOf, tiersOf } from './accounts';
 import { Problem } from './git';
 import { BROWSER_TOOL } from './local-page';
+import { sanitizeWorktreeName } from './naming';
 import { GUIDES, workerPreamble } from './orchestration-guide';
 import type { ChatChange } from './chat';
+import type { Hears } from './terminal-agents';
 import { MOST_HOPS, type Bot, type Chain } from './bot-types';
 import type { AgentId, CancelReason, ChatAnswer, ChatModel, ChatPermissionMode, ChatRecord, ChatState, RunsFrom, Settings } from './types';
 
@@ -86,6 +88,7 @@ export type Worker = {
    // VI: Bài của owner trong group chat mà nó được giao việc gần nhất (rooms.ts), để dừng bài đó thì nó kết thúc.
    root?: string;
 };
+export type Shown = Worker & { said?: Pick<Mail, 'type' | 'text' | 'at'> };
 type Approval = Extract<ChatRecord, { kind: 'approval' }>;
 // Said done, with no new work handed to it since. VI: Đã báo xong, và từ đó chưa được giao thêm việc.
 const finished = ({ summary, again }: Worker) => summary !== undefined && !again;
@@ -107,6 +110,13 @@ export type Mail = {
    hold?: boolean;
    // The worker's request this mail tells of. VI: Yêu cầu của worker mà thư này báo.
    about?: string;
+   // The agent in the terminal it is for was told of it. VI: Agent trong terminal nhận thư đã được báo về nó.
+   told?: boolean;
+   // No agent was in that terminal when it came, so it is the person's alone; and an agent there may still have to hear what the
+   // person has seen. VI: Lúc thư tới không có agent nào trong terminal đó, nên thư chỉ dành cho người dùng; còn agent ở đó vẫn có
+   // VI: thể phải nghe điều người dùng đã xem.
+   aside?: boolean;
+   seen?: boolean;
    // The bot request this mail carries (its own id), answers or tells of, and the chain a turn it opens goes on with.
    // VI: Yêu cầu giữa bot mà thư này mang (chính id của nó), trả lời hay báo về, và chuỗi mà lượt nó mở ra tiếp tục.
    request?: string;
@@ -214,6 +224,8 @@ export interface OrchestrationHost {
    tiers?(): unknown;
    // The permission mode a chat runs with now (for a bot's chat, the bot's). VI: Chế độ quyền chat đang chạy (chat của bot thì là của bot).
    chatPermission?(chatId: string): ChatPermissionMode | undefined;
+   // Whether an agent in a terminal would hear what is typed there now (terminal-agents.ts). VI: Agent trong terminal có nhận được chữ gõ vào đó lúc này không (terminal-agents.ts).
+   hears?(ptyId: string): Hears;
    typeInto(ptyId: string, text: string): void;
    // How a chat's last turn ended: what the agent said, and the error when it failed (a dead provider, a usage
    // limit). VI: Lượt cuối của chat kết thúc thế nào: agent đã nói gì, và lỗi khi thất bại (provider chết, chạm giới hạn usage).
@@ -342,6 +354,34 @@ export class Orchestration {
 
    workers() {
       return this.saved.workers;
+   }
+
+   // The workers as the app shows them. `said` is what one told a terminal that has not heard it: no agent is there to read it, or
+   // it cannot be told now, so the person reads it instead.
+   // VI: Các worker như app hiện chúng. `said` là điều worker báo cho một terminal chưa biết: ở đó không có agent để đọc, hoặc
+   // VI: lúc này chưa báo được, nên người dùng đọc thay.
+   shown(): Shown[] {
+      return this.saved.workers.map((worker) => {
+         const said = worker.coordinator.startsWith('pty:') && this.host.hears?.(worker.coordinator.slice(4)) !== 'later'
+            ? this.untold(worker.coordinator).findLast(({ from, type, seen }) => from === worker.id && !seen && !type.startsWith('approval'))
+            : undefined;
+         return said ? { ...worker, said: { type: said.type, text: said.text, at: said.at } } : worker;
+      });
+   }
+
+   private untold = (coordinator: string) =>
+      this.saved.mail.filter((mail) => mail.to === coordinator && mail.wakes && !mail.hold && !mail.told && !mail.read && !this.sending.has(mail.id));
+
+   // Tells the agent in a terminal to read its mail, once for all that waits: when mail comes, and again when the agent's turn
+   // ends. Nothing is ever typed into a shell, or after words the person has half typed.
+   // VI: Bảo agent trong terminal đọc thư, một lần cho mọi thư đang chờ: khi thư tới, và lần nữa khi lượt của agent kết thúc.
+   // VI: Không bao giờ gõ gì vào shell, hay vào sau chữ người dùng đang gõ dở.
+   tellTerminal(ptyId: string) {
+      const mail = this.untold(`pty:${ptyId}`).filter(({ aside }) => !aside);
+      if (!mail.length || this.host.hears?.(ptyId) !== 'yes') return;
+      this.host.typeInto(ptyId, 'run `flowie check`\r');
+      for (const one of mail) one.told = true;
+      this.save();
    }
 
    requests(): RequestView[] {
@@ -639,6 +679,10 @@ export class Orchestration {
             return this.workerDone(options, caller);
          case 'worker.stop':
             return this.stopWorker(options, caller);
+         // The person has read what a worker told a terminal. VI: Người dùng đã đọc điều worker báo cho terminal.
+         case 'worker.seen':
+            for (const mail of this.untold(keyOf(caller))) if (mail.from === options.id) mail[mail.aside ? 'read' : 'seen'] = true;
+            return this.save();
          case 'worker.approve':
          case 'worker.deny':
             return this.answerWorker(command === 'worker.approve', options, caller);
@@ -757,7 +801,7 @@ export class Orchestration {
       const coordinatorName = this.nameOf(caller);
       const worker: Worker = {
          id,
-         name: text(options.name, 60) || place.name,
+         name: text(options.name, 60) || (where === 'new-child' ? place.name : sanitizeWorktreeName(name) || place.name),
          agent,
          worktreeId: place.id,
          chatId,
@@ -1757,9 +1801,10 @@ export class Orchestration {
          return;
       }
       if (mail.to.startsWith('pty:')) {
-         // A terminal agent is told to read its mail. VI: Agent trong terminal được bảo đọc thư.
-         this.host.typeInto(mail.to.slice(4), 'run `flowie check`\r');
-         return;
+         const ptyId = mail.to.slice(4);
+         if ((this.host.hears?.(ptyId) ?? 'none') === 'none') mail.aside = true;
+         this.tellTerminal(ptyId);
+         return this.save();
       }
       if (!mail.to.startsWith('chat:')) return;
       const chatId = mail.to.slice(5);

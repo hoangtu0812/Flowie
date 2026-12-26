@@ -18,6 +18,10 @@ const ORDER: AgentState[] = ['blocked', 'working', 'failed', 'done', 'idle'];
 // VI: Id phiên được gõ vào lệnh, nên chỉ cho qua các ký tự này.
 const SESSION = /^[\w-]{6,128}$/;
 
+// What a terminal program is told without a key being pressed: focus, the mouse, and answers to its questions.
+// VI: Những gì chương trình trong terminal được báo mà không có phím nào được bấm: focus, chuột, và lời đáp cho câu nó hỏi.
+const REPORTS = /\x1b\[(?:[IO]|<[\d;]*[Mm]|M[\s\S]{3}|[?>][\d;]*[cu]|\??[\d;]*(?:[nR]|\$y))|\x1b[\]P][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+
 type Entry = {
    ptyId: string;
    worktreeId: string;
@@ -34,8 +38,18 @@ type Entry = {
    // The start of an escape sequence cut by the end of a chunk. VI: Đầu một chuỗi escape bị cắt ở cuối khúc output.
    rest: string;
    last?: AgentStatus;
+   // Whether the shell runs a command (it marks where one starts and ends), and whether an agent's hook was heard from inside it.
+   // VI: Shell có đang chạy một lệnh không (nó đánh dấu lệnh bắt đầu và kết thúc), và đã nghe hook của agent từ trong lệnh đó chưa.
+   runs?: boolean;
+   agentIn?: boolean;
+   // Keys the person pressed, counted: all of them, up to the last Enter, and up to the last the agent took as a message.
+   // VI: Số phím người dùng đã bấm: tất cả, tính tới Enter cuối, và tính tới lần cuối agent nhận thành tin nhắn.
+   keys: number;
+   entered: number;
+   taken: number;
 };
 
+export type Hears = 'yes' | 'later' | 'typing' | 'none';
 export type HookPayload = Record<string, unknown>;
 
 const short = (value: unknown, most = 160) =>
@@ -87,7 +101,7 @@ export class TerminalAgents {
    ) {}
 
    track(ptyId: string, worktreeId: string, paneKey: string, agent?: AgentId) {
-      this.all.set(ptyId, { ptyId, worktreeId, paneKey, agent, records: new Map(), title: '', detail: '', rest: '' });
+      this.all.set(ptyId, { ptyId, worktreeId, paneKey, agent, records: new Map(), title: '', detail: '', rest: '', keys: 0, entered: 0, taken: 0 });
       if (agent) this.publish(this.all.get(ptyId)!);
    }
 
@@ -100,6 +114,31 @@ export class TerminalAgents {
 
    forget(ptyId: string) {
       this.all.delete(ptyId);
+   }
+
+   // What the person types in a terminal. An answer to the agent's own request leaves nothing in its message box.
+   // VI: Những gì người dùng gõ trong terminal. Trả lời yêu cầu của agent không để lại gì trong ô nhắn của nó.
+   typed(ptyId: string, data: string) {
+      const entry = this.all.get(ptyId);
+      const keys = data.replace(REPORTS, '');
+      if (!entry || !keys || (entry.agentIn && entry.hooked === 'blocked')) return;
+      entry.keys += 1;
+      if (keys.endsWith('\r') && !keys.endsWith('\x1b\r')) entry.entered = entry.keys;
+   }
+
+   // Whether words typed into this terminal now would reach an agent that is at rest with an empty message box: `yes`; `later`,
+   // as it is in a turn and nothing is half typed; `typing`, as the person may have words there, which an Enter would send; or
+   // `none`: a shell, an agent that ended, or one Flowie hears nothing from.
+   // VI: Chữ gõ vào terminal này lúc này có tới một agent đang nghỉ với ô nhắn trống không: `yes`; `later`, vì nó đang trong lượt
+   // VI: và không có gì gõ dở; `typing`, vì người dùng có thể có chữ ở đó, mà một Enter sẽ gửi đi; hoặc `none`: là shell, agent đã
+   // VI: kết thúc, hay agent mà Flowie không nghe được gì.
+   hears(ptyId: string): Hears {
+      const entry = this.all.get(ptyId);
+      if (!entry?.agentIn) return 'none';
+      if (entry.keys > Math.max(entry.entered, entry.taken)) return 'typing';
+      const { state } = entry.last ?? {};
+      if (state === 'working' || state === 'blocked') return 'later';
+      return entry.keys === entry.taken ? 'yes' : 'typing';
    }
 
    sessionOf(ptyId: string) {
@@ -119,7 +158,14 @@ export class TerminalAgents {
       entry.rest = rest;
       if (!found.length) return;
       for (const { code, body } of found) {
-         if (code === 7501) this.osc(entry, body);
+         // The shell's own marks (OSC 133): C as a command starts, D as it ends, A at the prompt.
+         // VI: Dấu của chính shell (OSC 133): C khi lệnh bắt đầu, D khi kết thúc, A ở dấu nhắc.
+         if (code === 133) {
+            entry.runs = body.startsWith('C');
+            // An agent that crashed or was stopped says nothing itself. VI: Agent bị lỗi hay bị dừng thì tự nó không báo gì.
+            if (entry.agentIn) [entry.hooked, entry.detail] = ['idle', ''];
+            entry.agentIn = false;
+         } else if (code === 7501) this.osc(entry, body);
          else if (code === 0 || code === 2) {
             entry.title = body;
             if (/^[◐◑◒◓⠀-⣿]/.test(body)) entry.titled = 'working';
@@ -151,9 +197,11 @@ export class TerminalAgents {
       if (SESSION.test(session)) entry.sessionId = session;
       if (typeof payload.transcript_path === 'string') entry.transcript = payload.transcript_path;
       if (agent === 'claude' || agent === 'codex') entry.agent ??= agent;
+      entry.agentIn = !!entry.runs && payload.hook_event_name !== 'SessionEnd';
       if (agent === 'codex') {
          // Codex's notify comes when a turn ends. VI: notify của Codex tới khi một lượt kết thúc.
          if (payload.type === 'agent-turn-complete') {
+            entry.taken = entry.entered;
             entry.records.clear();
             entry.titled = 'done';
             entry.detail = '';
@@ -161,6 +209,7 @@ export class TerminalAgents {
          return this.publish(entry), true;
       }
       const event = String(payload.hook_event_name ?? '');
+      if (event === 'SessionStart' || event === 'UserPromptSubmit') entry.taken = entry.entered;
       if (event === 'SessionStart') {
          entry.hooked ??= 'idle';
       } else if (event === 'UserPromptSubmit') {

@@ -132,7 +132,8 @@ function setup(modes = {}, pace = {}, seed) {
       tiers: () => hooks.tiers,
       turnOf: (chatId) => turns[chatId] ?? { reply: '', failed: false },
       changed: () => (changes.count += 1),
-      typeInto() {},
+      hears: (ptyId) => hooks.hears?.[ptyId] ?? 'none',
+      typeInto: (ptyId, words) => (hooks.typed ??= []).push([ptyId, words]),
       emit: (channel, value) => emitted.push({ channel, value }),
       liveIn: (worktreeId) => ({
          chats: [...open].filter((chatId) => opened.find((one) => one.chatId === chatId)?.worktreeId === worktreeId),
@@ -926,6 +927,53 @@ test('a full mailbox drops read mail first and never mail that still has to wake
    const unread = await run.run('check', {}, { ptyId: 'p1' });
    assert.deepEqual(unread.map(({ text }) => text), ['Nobody saw this yet.', 'New.']);
    assert.equal((await run.run('inbox', {}, { ptyId: 'p1' })).length, 2000);
+});
+
+// DTD-2123: a terminal gets words typed only when its agent hears them; until then, or for ever in a shell, the report is the person's.
+// VI: DTD-2123: terminal chỉ được gõ chữ vào khi agent của nó nghe được; trước đó, hay mãi mãi với shell, báo cáo là của người dùng.
+test('a report is typed to an agent at rest, once, and is shown to the person when none can hear it', async () => {
+   const { run, hooks } = setup();
+   hooks.hears = { p1: 'none', p2: 'later' };
+   hooks.typed = [];
+   const start = async (ptyId, name) => {
+      const { worker } = await run.run('worker.start', { task: 'a part', name }, { ptyId });
+      return { id: worker.id, tell: (type, text) => run.run('send', { to: 'coordinator', type, text }, { chatId: run.workers().find(({ id }) => id === worker.id).chatId }) };
+   };
+   const said = (id) => run.shown().find((one) => one.id === id).said?.text;
+
+   const shell = await start('p1', 'for-shell');
+   await shell.tell('question', 'Which port?');
+   assert.deepEqual(hooks.typed, []);
+   assert.equal(said(shell.id), 'Which port?');
+   // An agent started there later was never part of it. VI: Agent mở ở đó sau này không liên quan tới nó.
+   hooks.hears.p1 = 'yes';
+   run.tellTerminal('p1');
+   assert.deepEqual(hooks.typed, []);
+   await run.run('worker.seen', { id: shell.id }, { ptyId: 'p1' });
+   assert.equal(said(shell.id), undefined);
+
+   const agent = await start('p2', 'for-agent');
+   await agent.tell('status', 'Half way.');
+   assert.deepEqual([hooks.typed, said(agent.id)], [[], undefined], 'its turn is not over');
+   hooks.hears.p2 = 'typing';
+   run.tellTerminal('p2');
+   assert.deepEqual([hooks.typed, said(agent.id)], [[], 'Half way.'], 'words are half typed there');
+   // What the person has seen its agent still has to hear. VI: Điều người dùng đã xem thì agent vẫn phải được nghe.
+   await run.run('worker.seen', { id: agent.id }, { ptyId: 'p2' });
+   assert.equal(said(agent.id), undefined);
+   await agent.tell('status', 'Nearly there.');
+   hooks.hears.p2 = 'yes';
+   run.tellTerminal('p2');
+   run.tellTerminal('p2');
+   assert.deepEqual([hooks.typed, said(agent.id)], [[['p2', 'run `flowie check`\r']], undefined], 'told once, of both');
+   assert.deepEqual((await run.run('check', {}, { ptyId: 'p2' })).map(({ text }) => text), ['Half way.', 'Nearly there.']);
+});
+
+test('a worker started in the worktree itself is named by its task, as one with its own worktree is', async () => {
+   const { run } = setup();
+   const here = await run.run('worker.start', { task: 'Sửa màn hình đăng nhập cho đúng', worktree: 'current' }, { ptyId: 'p1', worktreeId: 'r::/idle' });
+   assert.equal(here.worker.name, 'Sửa-màn-hình-đăng');
+   assert.equal((await run.run('worker.start', { task: '???', worktree: 'current' }, { ptyId: 'p1', worktreeId: 'r::/idle' })).worker.name, 'r::/idle');
 });
 
 test("a coordinator's message given back by Stop reaches the worker with its next turn, once taken", async () => {
