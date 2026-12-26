@@ -575,7 +575,7 @@ export async function reserveWorktree(daemon: Daemon, worktreeId: string, idleOn
 export function terminalsOf(daemon: Daemon) {
    return {
       spawn: (options: SpawnOptions) =>
-         daemon.call<{ id: string; replay: string; reattached: boolean; restored?: boolean }>('pty.spawn', options),
+         daemon.call<{ id: string; replay: string; sent?: number; reattached: boolean; restored?: boolean }>('pty.spawn', options),
       write: (id: string, data: unknown) => daemon.tell('pty.write', id, data),
       resize: (id: string, cols: unknown, rows: unknown) =>
          daemon.tell('pty.resize', id, cols, rows),

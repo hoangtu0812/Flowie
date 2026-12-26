@@ -73,7 +73,7 @@ before(async () => {
          });
          for (const [chatId, asked, answer] of [[HOME, 'hello Ann', 'Hello from the home chat.'], [SIDE, 'write the notes', 'The notes are written.'], [COSTS, 'add up the costs', 'A worker is on it.']]) {
             await json(join('ai-chats', `${chatId}.json`), { chatId, worktreeId: 'bot::ann', agent: 'claude', permissionMode: 'default', started: false,
-               records: [{ kind: 'user', id: `${chatId}-1`, text: asked, at: 1 }, { kind: 'text', id: `${chatId}-2`, text: answer, done: true }] });
+               records: [{ kind: 'user', id: `${chatId}-1`, text: asked, at: 1 }, { kind: 'text', id: `${chatId}-2`, text: answer, done: true }, { kind: 'turn', id: `${chatId}-3`, ms: 1000, isError: false, at: 2 }] });
          }
          // The group was opened once by a daemon of the version before, which saved it as an empty chat. VI: Nhóm từng được daemon của bản trước mở, và bị lưu thành một chat trống.
          await json(join('ai-chats', `${TALK}.json`), { chatId: TALK, worktreeId, agent: 'claude', permissionMode: 'default', started: false, records: [] });
@@ -189,7 +189,7 @@ test('after a restart it stays so: no notice, the same chats, and old chats in t
 });
 
 test('the palette finds the pages of the menus by the words of both languages', async () => {
-   const places = { automations: '[data-automations]', phone: '[data-mobile-page]', theme: '[data-settings-page=appearance]', shortcuts: '[role=dialog]:has-text("Ctrl")' };
+   const places = { automations: '[data-automations]', phone: '[data-mobile-page]', theme: '[data-settings-page=appearance]', shortcuts: '[role=dialog]:has-text("Reopen closed tab")' };
    for (const [words, place] of [['automation', 'automations'], ['tự động', 'automations'], ['phone', 'phone'], ['điện thoại', 'phone'], ['theme', 'theme'], ['giao diện', 'theme'], ['shortcuts', 'shortcuts'], ['phím tắt', 'shortcuts']]) {
       await pane.keyboard.press(`${KEY}+k`);
       await pane.getByRole('combobox', { name: 'Command palette' }).fill(words);
