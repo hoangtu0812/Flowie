@@ -217,7 +217,8 @@ function Message({ worker }: { worker: Worker }) {
       setBusy(true);
       try {
          await api.asCoordinator('send', { to: worker.id, type: worker.summary === undefined ? 'status' : 'handoff', text }, worker.coordinator);
-         box.current!.value = '';
+         // The line may have been folded, or more typed, while it went. VI: Trong lúc gửi, dòng có thể đã gập lại, hoặc đã có chữ mới.
+         if (box.current?.value.trim() === text) box.current.value = '';
       } catch (cause) {
          showProblem(cause);
       } finally {

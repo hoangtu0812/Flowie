@@ -9,6 +9,7 @@ import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type ChatModel, type Tab } from '../ai/types';
 import { api, RequestFailed } from './api';
 import { effortLabel } from './chat/Composer';
+import { MAC } from './keys';
 import { AGENT_NAMES, allWorktrees, isGit, preferredAgent, useApp, useChats, useSay, useUsableAgents, worktreeById } from './store';
 import { useTabTitle } from './Tile';
 import { AgentLogo, Button, Dialog, IconButton } from './ui';
@@ -147,7 +148,7 @@ function Form({ from }: { from: Tab }) {
             <Button onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
             <Button primary type="submit" disabled={busy || !places.length}>
                {busy ? say({ vi: 'Đang mở worker…', en: 'Starting…' }) : say({ vi: 'Giao việc', en: 'Start worker' })}
-               <span className="font-mono text-2xs opacity-60">Ctrl ↵</span>
+               <span className="font-mono text-2xs opacity-60">{MAC ? '⌘↵' : 'Ctrl ↵'}</span>
             </Button>
          </div>
       </form>
