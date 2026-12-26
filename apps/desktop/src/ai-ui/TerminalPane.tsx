@@ -288,7 +288,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          style={{ visibility: visible ? 'visible' : 'hidden' }}
          onMouseLeave={() => setPointed(undefined)}
       >
-         <div ref={holder} className="min-h-0 w-full flex-1 bg-background" />
+         {/* Cut here too, for the lines that come and go below. VI: Cắt cả ở đây, vì các dòng hiện ra rồi mất đi ở bên dưới. */}
+         <div ref={holder} className="min-h-0 w-full flex-1 overflow-clip bg-background" />
          {/* Over the screen, faint, as xterm paints its own background. VI: Phủ nhạt lên màn hình, vì xterm tự tô nền. */}
          <Landscape visible={visible} className="bottom-0 opacity-30 [--clear:0px_0px_at_0_0]!" />
          {visible && shell && <Results tab={tab} {...shell} />}

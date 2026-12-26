@@ -151,8 +151,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: a request that comes up over a page such as Automations stands below the page and no longer covers its buttons. A worker whose chat is closed shows the name of its model, not its id. Reports that waited for a chat name their workers and are shown formatted. The Workers tile no longer offers to give work by hand where it has no button for it. (DTD-2125)
-  VI: Flowie Desktop: yêu cầu hiện ra khi đang ở một trang như Automations nằm dưới trang, không che nút của trang nữa. Worker đã đóng chat hiện tên model thay vì mã. Báo cáo phải chờ chat thì nêu tên worker và hiện có định dạng. Ô Workers không còn mời tự giao việc ở chỗ không có nút.
+- Flowie Desktop: a request that comes up over a page such as Automations stands below the page and no longer covers its buttons. A worker whose chat is closed shows the name of its model, not its id. Reports that waited for a chat name their workers and are shown formatted. The Workers tile no longer offers to give work by hand where it has no button for it. The buttons under a terminal, such as "Move to … desk", always take the press. (DTD-2125)
+  VI: Flowie Desktop: yêu cầu hiện ra khi đang ở một trang như Automations nằm dưới trang, không che nút của trang nữa. Worker đã đóng chat hiện tên model thay vì mã. Báo cáo phải chờ chat thì nêu tên worker và hiện có định dạng. Ô Workers không còn mời tự giao việc ở chỗ không có nút. Các nút dưới terminal, như "Chuyển sang bàn …", luôn nhận cú bấm.
 - Flowie Desktop: a file being edited shows one Save button instead of two next to each other. (DTD-2124) (#617)
   VI: Flowie Desktop: file đang sửa hiện một nút Lưu thay vì hai nút cạnh nhau.
 - Flowie Desktop: a worker's report for a chat that was closed stands under Needs you. A click opens that chat again, which gets the report and goes on. (DTD-2124) (#617)
