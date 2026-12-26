@@ -72,6 +72,9 @@ test('what is typed in one goes to the marked ones, and only to them', async () 
    // Typed in one left out, it stays there. VI: Gõ ở terminal không nhận thì chỉ ở đó.
    await line(2, 'echo only-here');
    await until('there only', async () => (await has('only-here')) === '001');
+   // Its mark would say "on" at once, but a shell still busy with that line is left out of the next one.
+   // VI: Dấu của nó sẽ báo "on" ngay, nhưng shell còn bận với dòng đó thì bị bỏ qua ở dòng kế tiếp.
+   await until('back at its prompt', async () => /[>$%#]\s*$/.test(await screen(2)));
    await tile(2).locator('[data-typed-mark]').click();
    await even('on,on,on');
    await line(1, 'echo all-three');
