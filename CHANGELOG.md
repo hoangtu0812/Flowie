@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop 0.42.0: give work to other agents from any chat or terminal and follow it in the list, on the desk and in the Workers tile; bots and group chats are gone, their conversations stay as ordinary chats. Flowie AI 0.17.0 shows your desks and sessions with it. (DTD-2121)
+  VI: Flowie Desktop 0.42.0: giao việc cho agent khác từ chat hay terminal bất kỳ, theo dõi ngay trong danh sách, trên bàn và ở ô Workers; bot và group chat không còn, các cuộc trò chuyện của chúng thành chat thường. Flowie AI 0.17.0 hiện các bàn và phiên của bạn cùng bản này.
 - Flowie Desktop: an empty Automations page has three examples that fill in the form and ask for a project. (DTD-2125) (#622)
   VI: Flowie Desktop: trang Automations còn trống có ba ví dụ điền sẵn vào form và hỏi dự án.
 - Flowie Desktop: give work to a worker by hand, from a chat, the Workers tile or "Give work to a worker" in the command palette: what to do, agent, model, effort, and a new worktree or the current one; Ctrl Enter, or ⌘ Enter on macOS, starts it. It reports back to the chat you gave it from, under the same limits as a worker an agent starts. What you filled in is kept when you close the dialog with Escape or a press outside. (DTD-2123) (#615)
