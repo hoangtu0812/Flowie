@@ -6,7 +6,7 @@ import { stat } from 'node:fs/promises';
 import { basename, parse, resolve } from 'node:path';
 import type { HistorySession } from '../ai/session-history';
 import { DESK, type ChatRecord } from '../ai/types';
-import { plain as folded } from '../ai-ui/chat/mentions';
+import { plain as folded } from './phone';
 import type { PhoneSaid, PhoneSession } from './protocol';
 
 const MOST_READ = 20_000;
@@ -102,7 +102,7 @@ export class GoneFolders {
 // ---- Agent sessions. VI: Phiên agent.
 
 export type Places = {
-   // The worktrees Flowie knows, and the folder that holds the homes of bots. VI: Các worktree mà Flowie biết, và thư mục chứa nhà của các bot.
+   // The worktrees Flowie knows, and the folder with the homes of the bots there once were. VI: Các worktree mà Flowie biết, và thư mục chứa nhà của các bot từng có.
    worktrees: { id: string; path: string; name: string }[];
    botsRoot: string;
    // What is open in Flowie now, and the chats it saved, both by the agent's session id. VI: Những gì đang mở trong Flowie, và các chat đã lưu, đều theo id phiên của agent.
@@ -142,7 +142,7 @@ export function continueOf({ agent, sessionId, cwd = '', updatedAt }: HistorySes
       live,
       place: kept && how === 'same' ? kept.worktreeId : (around?.id ?? DESK),
       chatId: kept && how === 'same' ? kept.chatId : undefined,
-      name: around?.name ?? (chat?.worktreeId === DESK ? '' : basename(cwd.replaceAll('\\', '/'))),
+      name: around?.name ?? (chat?.worktreeId === DESK && !isBot ? '' : basename(cwd.replaceAll('\\', '/'))),
       from: (isBot ? 'bot' : chat ? 'flowie' : 'outside') as PhoneSession['from'],
       known: !!(around || chat || isBot),
    };

@@ -3,7 +3,7 @@
 import { BookOpen, ExternalLink, Github, Keyboard, MessageSquareText, RefreshCw, RotateCcw, ScrollText, Settings, UserRound, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from './api';
-import { useBots, useUnread } from './bot-store';
+import { useUnread } from './automation-store';
 import { needsYou } from './inbox';
 import { hotkey, MAC } from './keys';
 import { useApp, useSay } from './store';
@@ -24,8 +24,7 @@ export function FlowieMark() {
 export function useNeeds() {
    const statuses = useApp((state) => state.agentStatus);
    const unread = useUnread();
-   const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
-   return Object.values(statuses).filter(needsYou).length + unread + botNeeds + useReports().length;
+   return Object.values(statuses).filter(needsYou).length + unread + useReports().length;
 }
 
 // Orca's gear menu, at the foot of the list, kept to what Flowie has: the Flowie account and Settings; the
@@ -178,7 +177,7 @@ function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void
          { vi: 'Các ô', en: 'Tiles' },
          [
             ['/', { vi: 'Đổi nội dung ô đang chọn', en: 'Change what the tile in front shows' }],
-            [MAC ? '⌥ ⌘ G R N T K A C B O' : 'Ctrl Alt G R N T K A C B O', { vi: 'Mở Git, Diff, agent, terminal, Board, Processes, Checks, trình duyệt, file', en: 'Open Git, Diff, an agent, a terminal, Board, Processes, Checks, a browser, a file' }],
+            [MAC ? '⌥ ⌘ G R N T A C B O' : 'Ctrl Alt G R N T A C B O', { vi: 'Mở Git, Diff, agent, terminal, Processes, Checks, trình duyệt, file', en: 'Open Git, Diff, an agent, a terminal, Processes, Checks, a browser, a file' }],
             [MAC ? '⌥ ⌘ S' : 'Ctrl Alt S', { vi: 'Cất ô vào khay, chương trình vẫn chạy', en: 'Put the tile on the shelf, still running' }],
             [MAC ? '⌥ ⌘ P' : 'Ctrl Alt P', { vi: 'Giữ agent hoặc terminal ở góc khi sang bàn khác, hoặc bỏ khỏi góc', en: 'Keep the agent or terminal in the corner on other desks, or remove it' }],
             ['Ctrl Shift O', { vi: 'Toàn cảnh các bàn', en: 'All desks at a glance' }],

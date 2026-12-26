@@ -3,7 +3,7 @@
 // VI: Khung mà người dùng gặp đầu tiên, trong app thật (DTD-2109): các ô mà không cần dự án, danh sách bên trái với những gì đang mở,
 // VI: được ghim hoặc là ngăn kéo, cột phải, mức dùng gói và số phiên đang chạy ở thanh trên, và những gì các bản cũ đã lưu.
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -103,27 +103,23 @@ test('the list, the columns and the top bar', async (t) => {
          { contentType: 'agent-session', chatId, launchAgent: 'claude', label: 'Weekly report' },
          { contentType: 'git', label: 'Git' },
       ],
+      // A second chat, on the shared desk. VI: Chat thứ hai, ở Bàn chung.
       seed: async (profile) => {
-         const folder = join(profile, 'ann');
-         const home = '40000000-0000-4000-8000-000000000002';
-         await mkdir(folder);
-         await writeFile(join(profile, 'bots.json'), JSON.stringify({
-            bots: [{ id: 'ann', name: 'Ann', folder, agent: 'claude', active: false, homeChatId: home, chats: [{ chatId: home, title: 'Home', kind: 'home', createdAt: Date.now() }], createdAt: 1, homeTurns: 0, itemsStaleDays: 7, look: { on: false, every: '4h', weekdaysOnly: false, focus: '', failures: 0 }, tidy: { on: false, at: '02:00', failures: 0 } }],
-            items: [], rooms: [],
-         }));
-         await writeFile(join(profile, 'rooms.json'), JSON.stringify({ rooms: [{ id: 'team', name: 'Team', members: ['ann'], answers: 'mentioned', createdAt: 1, talks: [{ id: 'first', title: '', createdAt: 1, chats: {}, read: {}, open: [], posts: [] }] }] }));
+         const file = join(profile, 'ai-workspace.json');
+         const saved = JSON.parse(await readFile(file, 'utf8'));
+         saved.session.tabsByWorktree.desk = [{ id: 'ann', worktreeId: 'desk', contentType: 'agent-session', chatId: '40000000-0000-4000-8000-000000000002', launchAgent: 'claude', label: 'Ann', customLabel: null, createdAt: 1 }];
+         await writeFile(file, JSON.stringify(saved));
       },
    });
    try {
       pane().setDefaultTimeout(15_000);
       await list().waitFor();
       await until('three tiles', async () => (await tiles().count()) === 3);
-      // The bots are read after the desks. VI: Các bot được đọc sau các bàn.
       await list().getByRole('button', { name: /Ann/ }).first().waitFor();
 
       await t.test('what is open, in the approved order; a click brings its tile to the front', async () => {
          const text = await list().innerText();
-         const order = ['Ann', 'Shared desk', 'Checkout', 'Weekly report', 'Projects'].map((one) => text.indexOf(one));
+         const order = ['Shared desk', 'Ann', 'Checkout', 'Weekly report', 'Projects'].map((one) => text.indexOf(one));
          assert.ok(order.every((at, index) => at >= 0 && (!index || at > order[index - 1])), `out of order: ${text}`);
          await row('Weekly report').click();
          await until('the chat in front', async () => (await pane().locator('[data-tile][data-front]:visible').getAttribute('data-tab-kind')) === 'agent-session');
@@ -154,12 +150,6 @@ test('the list, the columns and the top bar', async (t) => {
             const item = await boxOf(menu.locator('button', { hasText: name }).first());
             await pane().mouse.click(item.x + item.width / 2, item.y + item.height / 2);
          };
-         await list().getByRole('button', { name: 'New bot or group' }).click();
-         await pressItem('New group chat');
-         await pane().getByRole('dialog').waitFor();
-         await pane().keyboard.press('Escape');
-         await pane().getByRole('dialog').waitFor({ state: 'detached' });
-
          await list().getByRole('button', { name: 'Display options' }).click();
          await pressItem('By name');
          await menu.getByRole('button', { name: 'By name ✓' }).waitFor();
@@ -250,7 +240,7 @@ test('the list, the columns and the top bar', async (t) => {
          await work.reopen();
          pane().setDefaultTimeout(15_000);
          await list().waitFor();
-         await until('every tab still open', async () => (await list().locator('[data-tab-row]').count()) === 4);
+         await until('every tab still open', async () => (await list().locator('[data-tab-row]').count()) === 5);
          await until('the sessions still running', async () => Number(await pane().locator('[data-sessions]').getAttribute('data-sessions')) >= 1);
          assert.deepEqual((await saved()).columns.right, { pinned: true, open: true });
          await resize(1600);
@@ -262,17 +252,21 @@ test('the list, the columns and the top bar', async (t) => {
       await t.test('unpinned, the list is a drawer that closes after a choice; pinned, it stays', async () => {
          // Two presses 300 ms apart on a tab out of the front, while the mark behind the row in front still slides over.
          // VI: Hai cú bấm cách nhau 300 ms trên tab không ở trước, khi dấu nền của dòng ở trước còn đang trượt tới.
-         const pressTwice = async (name) => {
-            const { x, y, height } = await boxOf(row(name));
-            const pressed = Date.now();
-            await pane().mouse.click(x + 60, y + height / 2);
-            // The first press has done its work, however slow the computer is. VI: Cú đầu đã có tác dụng, dù máy chậm tới đâu.
-            await list().locator('[data-tab-row][data-row-on]', { hasText: name }).waitFor();
-            await pane().waitForTimeout(Math.max(0, pressed + 300 - Date.now()));
-            await pane().mouse.down({ clickCount: 2 });
-            await pane().mouse.up({ clickCount: 2 });
-            await list().getByRole('textbox', { name: 'Tab name' }).press('Escape');
-         };
+         // The drawer waits half a second for the second press; a slow computer that misses it opens the drawer and tries again.
+         // VI: Ngăn kéo chờ cú bấm thứ hai nửa giây; máy chậm lỡ mất thì mở lại ngăn kéo rồi thử lại.
+         const pressTwice = (name) =>
+            until(`two presses rename ${name}`, async () => {
+               if (!(await list().count())) await button(/^List:/).click();
+               const { x, y, height } = await boxOf(row(name));
+               const pressed = Date.now();
+               await pane().mouse.click(x + 60, y + height / 2);
+               // The first press has done its work, however slow the computer is. VI: Cú đầu đã có tác dụng, dù máy chậm tới đâu.
+               await list().locator('[data-tab-row][data-row-on]', { hasText: name }).waitFor({ timeout: 2000 }).catch(() => {});
+               await pane().waitForTimeout(Math.max(0, pressed + 300 - Date.now()));
+               await pane().mouse.down({ clickCount: 2 });
+               await pane().mouse.up({ clickCount: 2 });
+               return list().getByRole('textbox', { name: 'Tab name' }).press('Escape', { timeout: 2000 }).then(() => true, () => false);
+            });
          await list().getByRole('button', { name: 'Unpin, show only when opened' }).click();
          assert.equal(await pane().locator('[data-drawer]').count(), 1);
          await shot('drawer');
@@ -306,9 +300,9 @@ test('the list, the columns and the top bar', async (t) => {
          await row('Git').getByRole('button').first().click();
          assert.equal(await list().count(), 1);
          await list().getByRole('button', { name: /Ann/ }).first().click();
-         await pane().locator('[data-tile][data-tab-kind="bot"]:visible').getByRole('textbox').first().waitFor();
-         assert.equal(await list().count(), 1, 'a bot opens beside a pinned list');
-         await shot('bot');
+         await pane().locator('[data-tile][data-tab-kind="agent-session"]:visible').getByRole('textbox').first().waitFor();
+         assert.equal(await list().count(), 1, 'a chat of another desk opens beside a pinned list');
+         await shot('other-desk');
       });
 
       await t.test('what is typed goes to the chat just picked in the floating list, by mouse or by Enter', async () => {
@@ -348,7 +342,7 @@ test('the list, the columns and the top bar', async (t) => {
          await pane().keyboard.type('nowhere');
          assert.deepEqual(await values(), ['by Enter', 'by mouse!']);
          // Closed without a choice, the keys go back. VI: Đóng mà không chọn thì bàn phím trở lại chỗ cũ.
-         await box('Ann').click();
+         await box('Monthly report').click();
          for (const leave of [() => pane().keyboard.press('Escape'), () => pane().mouse.click(900, 400), () => pane().keyboard.press(`${KEY}+b`)]) {
             await pane().keyboard.press(`${KEY}+b`);
             await until('the keys in the list', () => list().evaluate((one) => one.contains(document.activeElement)));
@@ -356,16 +350,8 @@ test('the list, the columns and the top bar', async (t) => {
             await list().waitFor({ state: 'detached' });
             await pane().keyboard.type('.');
          }
-         assert.deepEqual(await values(), ['by Enter...', 'by mouse!']);
-         for (const name of ['Ann', 'Monthly report']) await box(name).fill('');
-         // With a group chat in front the list opens on its row. VI: Khi group chat ở trước, danh sách mở ra ở dòng của nó.
-         await button(/^List:/).click();
-         await list().locator('[data-room-row="Team"]').click();
-         await list().waitFor({ state: 'detached' });
-         await button(/^List:/).click();
-         await until('the keys on the row of the group', () => list().evaluate(() => document.activeElement.dataset.roomRow === 'Team'));
-         await row('Git').getByRole('button').first().click();
-         await list().waitFor({ state: 'detached' });
+         assert.deepEqual(await values(), ['by Enter', 'by mouse!...']);
+         await box('Monthly report').fill('');
          await button(/^List:/).click();
          await list().getByRole('button', { name: 'Pin beside the tiles' }).click();
       });

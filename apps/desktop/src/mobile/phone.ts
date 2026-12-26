@@ -1,22 +1,22 @@
 // What a paired phone may do beyond the app's own methods, each narrowed to what the phone's screens need:
-// list and read the files of a worktree or a bot's home without leaving it, start a bot's chat with the bot's
-// agent, and create or switch an automation without reading or rewriting its prompt.
+// list and read the files of a worktree without leaving it, open and close a tab, and create or switch an automation
+// without reading or rewriting its prompt.
 // VI: Những gì điện thoại đã ghép đôi được làm ngoài các method của app, mỗi việc thu hẹp đúng mức màn điện thoại cần:
-// VI: liệt kê và đọc file của worktree hay nhà của bot mà không ra ngoài, mở chat của bot bằng agent của bot, và tạo hoặc
-// VI: bật tắt automation mà không đọc hay viết lại prompt của nó.
+// VI: liệt kê và đọc file của worktree mà không ra ngoài, mở và đóng tab, và tạo hoặc bật tắt automation mà không đọc hay
+// VI: viết lại prompt của nó.
 import { randomUUID } from 'node:crypto';
 import { lstat, opendir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, Problem } from '../ai/git';
-import type { Automations, AutomationStart } from '../ai/automations';
-import type { Bots } from '../ai/bots';
-import type { RoomView } from '../ai/bot-types';
-import { plain } from '../ai-ui/chat/mentions';
+import type { Automations } from '../ai/automations';
 import { placeName, type AutomationView } from '../ai/schedule';
 import { commitDetails, commitDiff, history } from '../ai/history';
 import { openDiff } from '../ai/patch';
-import { commit, listFiles, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
+import { commit, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
 import type { AutomationSummary, OverviewTab, OverviewWorktree, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneOpenOptions } from './protocol';
+
+// Without accents or case, so "soat" finds "Soát". VI: Bỏ dấu và hoa thường, để "soat" tìm ra "Soát".
+export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
 
 // Bound the disk walk for both repositories and ordinary folders so a large tree cannot stall the daemon.
 // VI: Giới hạn lượt duyệt đĩa cho cả repository và thư mục thường để cây thư mục lớn không làm daemon đứng.
@@ -25,13 +25,13 @@ const DEEPEST = 8;
 const MOST_RESULTS = 50;
 const MOST_ENTRIES = 1000;
 
-// Files that usually hold secrets are never listed or read on a phone or in a bot's Files tab: env files under any of their names
+// Files that usually hold secrets are never listed or read on a phone: env files under any of their names
 // (.env.local, prod.env, env.production, .envrc; an .example, .sample, .template, .dist or .defaults stays), keys, certificates and their
 // stores, credentials and secrets kept as data (not source code such as credentials.ts, nor the words of a page in a folder of
 // translations), Terraform's variables and state, the login files of
 // npm, PyPI, git, netrc, PostgreSQL, Apache, Vault and Codex (auth.json at the top or in a dot folder; elsewhere it is an ordinary file), and everything inside .git (its config may hold a token), .ssh, .gnupg,
 // .docker, .kube and .aws. A backup counts as the file it was made from. A folder is tested with a `/` at its end.
-// VI: File thường chứa bí mật không bao giờ được liệt kê hay đọc trên điện thoại hay ở tab Files của bot: file env dưới mọi tên của nó
+// VI: File thường chứa bí mật không bao giờ được liệt kê hay đọc trên điện thoại: file env dưới mọi tên của nó
 // VI: (.env.local, prod.env, env.production, .envrc; giữ lại .example, .sample, .template, .dist và .defaults), khoá, chứng thư và kho chứng thư, credentials
 // VI: và secrets ở dạng dữ liệu (không tính mã nguồn như credentials.ts, hay chữ của một trang trong thư mục bản dịch), biến và state của Terraform, file đăng nhập của npm, PyPI, git,
 // VI: netrc, PostgreSQL, Apache, Vault và Codex (auth.json ở thư mục gốc hoặc trong thư mục bắt đầu bằng dấu chấm; ở nơi khác là file thường), và mọi thứ trong .git (config có thể chứa token), .ssh, .gnupg, .docker, .kube và .aws.
@@ -139,10 +139,10 @@ async function walk(root: string, tracked: Set<string> | undefined, matches: (fi
 }
 
 // One folder of the root for the phone's tree: its folders, then its files, by name. Links, what git ignores, and what usually
-// holds secrets are left out; outside git, as in a bot's home, so are names that start with a dot. `more` says the folder has
+// holds secrets are left out; outside git so are names that start with a dot. `more` says the folder has
 // entries past the limit.
 // VI: Một thư mục trong thư mục gốc cho cây file trên điện thoại: thư mục trước, file sau, theo tên. Bỏ các liên kết, thứ git
-// VI: ignore và thứ thường chứa bí mật; ngoài git, như nhà của bot, bỏ cả tên bắt đầu bằng dấu chấm. `more` cho biết thư mục còn
+// VI: ignore và thứ thường chứa bí mật; ngoài git thì bỏ cả tên bắt đầu bằng dấu chấm. `more` cho biết thư mục còn
 // VI: mục vượt giới hạn.
 export async function phoneFolder(root: string, folder: string): Promise<PhoneFolder> {
    if (folder) await phonePath(root, folder);
@@ -295,43 +295,6 @@ export async function phoneCommitDiff(root: string, hash: string, path: string) 
    return text;
 }
 
-// The files of a bot's home for Desktop's Files tab: the folder's own list without the files that usually hold
-// secrets; each is then opened with phoneRead, so the tab keeps the phone's root and secret rules.
-// VI: Các file trong nhà của bot cho tab Files của Desktop: danh sách của chính thư mục, bỏ các file thường chứa bí
-// VI: mật; mỗi file sau đó được mở bằng phoneRead, nên tab giữ đúng quy tắc thư mục gốc và bí mật của điện thoại.
-export const homeFiles = async (home: string) => (await listFiles(home)).filter((file) => !isSecret(file));
-
-// The home a Files request may use: only the home of a bot open in the window, as the main process recorded
-// them by bot id, and only when the request names that same bot ("bot::<folder>"). The folder in the request is only
-// compared, never used as a path, so a window with bot A open cannot list or read bot B's home.
-// VI: Thư mục nhà mà một yêu cầu Files được dùng: chỉ nhà của bot đang mở trong cửa sổ, do tiến trình chính ghi theo id
-// VI: bot, và chỉ khi yêu cầu nêu đúng bot đó ("bot::<thư mục>"). Thư mục trong yêu cầu chỉ để so, không bao giờ
-// VI: dùng làm đường dẫn, nên cửa sổ đang mở bot A không liệt kê hay đọc được nhà của bot B.
-export function viewedBotHome(bots: { id: string; folder: string; home: string }[], viewing: string[], id: string) {
-   const bot = bots.find((one) => viewing.includes(one.id) && `bot::${one.folder}` === id);
-   if (!bot) {
-      throw new Problem('Chỉ xem được file của bot đang mở.', "Only the files of the bot you have open can be shown.");
-   }
-   return bot.home;
-}
-
-// The phone's rooms list open conversations only, since it has no history of closed ones. A room with none open keeps its
-// latest, so it can still be read; writing there opens it again (daemon.ts, `rooms.post`).
-// VI: Phòng trên điện thoại chỉ liệt kê cuộc đang mở, vì điện thoại không có lịch sử các cuộc đã đóng. Phòng không còn cuộc nào
-// VI: đang mở thì giữ cuộc mới nhất để vẫn đọc được; viết vào đó thì mở lại nó (daemon.ts, `rooms.post`).
-export const phoneRooms = (rooms: RoomView[]) =>
-   rooms.map((room) => {
-      const open = room.talks.filter(({ ended }) => !ended);
-      return { ...room, talks: open.length ? open : room.talks.toSorted((one, other) => other.at - one.at).slice(0, 1) };
-   });
-
-// A new chat of a bot, opened on the computer with the bot's agent, model and effort before the phone opens it.
-// VI: Chat mới của bot, được mở trên máy với agent, model và effort của bot trước khi điện thoại mở nó.
-export async function phoneNewChat(bots: Pick<Bots, 'startChat'>, botId: unknown) {
-   const chat = await bots.startChat(String(botId), 'Chat');
-   return { chatId: chat.chatId };
-}
-
 // A tab opened or closed from a phone (DTD-2079). The window owns the tabs, so Flowie must be open on the computer: it
 // is told to add the tab of what is started here, and to close one. `folder` knows only the shared desk and listed
 // worktrees.
@@ -396,10 +359,10 @@ export const phoneAutomations = (automations: AutomationView[]): AutomationSumma
 const EVERY = new Set(['daily', 'weekdays', 'hourly']);
 
 // An automation made from the phone's form: a name, a prompt, one of three schedules, and where it runs and with which
-// agent when the form says so, nothing else; the answer carries only its id. `start` is the bot an older phone names.
+// agent when the form says so, nothing else; the answer carries only its id.
 // VI: Automation tạo từ form của điện thoại: tên, prompt, một trong ba lịch, cùng nơi chạy và agent nếu form có nêu, không gì
-// VI: khác; câu trả lời chỉ có id. `start` là bot mà điện thoại cũ nêu.
-export async function phoneCreateAutomation(automations: Pick<Automations, 'create'>, start: AutomationStart | undefined, given: unknown) {
+// VI: khác; câu trả lời chỉ có id.
+export async function phoneCreateAutomation(automations: Pick<Automations, 'create'>, given: unknown) {
    const form = (given ?? {}) as Record<string, unknown>;
    const every = String(form.every ?? '');
    if (!EVERY.has(every)) throw new Problem('Lịch không hợp lệ.', 'The schedule is not valid.');
@@ -411,7 +374,7 @@ export async function phoneCreateAutomation(automations: Pick<Automations, 'crea
       minute: 0,
       ...(typeof form.project === 'string' ? { project: form.project } : {}),
       ...(typeof form.agent === 'string' ? { agent: form.agent } : {}),
-   }, start);
+   });
    return { id };
 }
 

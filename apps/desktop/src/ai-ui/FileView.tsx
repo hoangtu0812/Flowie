@@ -3,7 +3,7 @@
 // VI: Tab file (DTD-2015): code tô màu và sửa nhanh, Markdown vẽ như trong chat, ảnh, và PDF trong một trang riêng. Lưu không
 // VI: bao giờ đè lên file đã đổi trong lúc đó, ví dụ do agent.
 import { Code, ExternalLink, Eye, FileCode2, Pencil, RefreshCw, Save, Scan, Search } from 'lucide-react';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CodeLine } from '../ai/quote';
 import type { OpenedFile, Tab } from '../ai/types';
 import { api } from './api';
@@ -13,7 +13,7 @@ import { changeEdit, dropEdit, isDirty, saveEdit, setEdit, useEdits } from './ed
 import { Guest } from './Guest';
 import { Explorer } from './RightPanels';
 import { findInTab, isGit, showProblem, useSay } from './store';
-import { InTile, PaneBar, Views } from './Tile';
+import { PaneBar, Views } from './Tile';
 import { cn, IconButton } from './ui';
 
 const CHECKER = { background: 'repeating-conic-gradient(color-mix(in srgb, var(--foreground) 7%, transparent) 0 25%, transparent 0 50%) 0 0 / 20px 20px' };
@@ -22,25 +22,6 @@ const sizeOf = (bytes: number) => (bytes < 1000 ? `${bytes} B` : bytes < 1_000_0
 const numbered = (text: string): CodeLine[] => text.split('\n').map((line, index) => ({ kind: 'same', text: line, now: index + 1 }));
 
 const barButton = 'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border px-2 font-medium text-foreground hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50';
-
-function Choice<T extends string>({ value, options, onChange }: { value: T; options: [T, string, ReactNode?][]; onChange: (value: T) => void }) {
-   if (useContext(InTile)) return <Views value={value} options={options} onChange={onChange} />;
-   return (
-      <span className="inline-flex shrink-0 overflow-hidden rounded-md border border-border">
-         {options.map(([one, label]) => (
-            <button
-               key={one}
-               type="button"
-               aria-pressed={one === value}
-               onClick={() => onChange(one)}
-               className={cn('h-[22px] px-2 hover:bg-foreground/8 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring', one === value && 'bg-pill-active text-foreground')}
-            >
-               {label}
-            </button>
-         ))}
-      </span>
-   );
-}
 
 export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean; onQuote: (quote: string) => void }) {
    const say = useSay();
@@ -139,17 +120,15 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    );
    const dirty = isDirty(edit);
    const preview = drawable && !source && !edit;
-   const inTile = !!useContext(InTile);
-   const marks = useMarks(tab.worktreeId, inTile && visible);
+   const marks = useMarks(tab.worktreeId, visible);
    const icon = 'size-7 [&_svg]:size-[17px]';
 
    return (
       <div data-file={path} data-pane={tab.id} className="@container absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
-         <PaneBar named={false} className="h-8 flex-nowrap! py-0">
-            {inTile && <FileCode2 className="size-[18px] shrink-0 text-hot" />}
-            {inTile && <strong title={path} dir="rtl" className="min-w-0 truncate text-sm font-medium text-foreground"><bdi>{path}</bdi></strong>}
+         <PaneBar named={false}>
+            <FileCode2 className="size-[18px] shrink-0 text-hot" />
+            <strong title={path} dir="rtl" className="min-w-0 truncate text-sm font-medium text-foreground"><bdi>{path}</bdi></strong>
             <span className="min-w-0 flex-1 truncate font-mono">
-               {!inTile && path}
                {file && file.kind !== 'text' && ` · ${natural ? `${natural} · ` : ''}${sizeOf(file.size)}`}
             </span>
             {edit ? (
@@ -158,38 +137,29 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                   <button type="button" className={barButton} disabled={busy} onClick={leave}>
                      {dirty ? say({ vi: 'Bỏ thay đổi', en: 'Discard' }) : say({ vi: 'Xong', en: 'Done' })}
                   </button>
-                  <button type="button" className={cn(barButton, inTile && 'hidden', 'border-transparent bg-primary text-primary-foreground hover:bg-primary/90')} disabled={busy || !dirty || edit.conflict !== undefined} onClick={() => write()}>
-                     {say({ vi: 'Lưu', en: 'Save' })} <kbd className="font-mono opacity-70">{save}</kbd>
-                  </button>
-                  {inTile && <IconButton label={say({ vi: `Lưu (${save})`, en: `Save (${save})` })} className={icon} disabled={busy || !dirty || edit.conflict !== undefined} onClick={() => write()}><Save /></IconButton>}
+                  <IconButton label={say({ vi: `Lưu (${save})`, en: `Save (${save})` })} className={icon} disabled={busy || !dirty || edit.conflict !== undefined} onClick={() => write()}><Save /></IconButton>
                </>
             ) : (
                <>
                   <span className="contents @max-[300px]/tile:hidden">
                      {drawable && (file?.kind === 'text' || file?.kind === 'picture') && (
-                        <Choice
+                        <Views
                            value={source ? 'source' : 'preview'}
                            options={[['preview', say({ vi: 'Xem trước', en: 'Preview' }), <Eye />], ['source', say({ vi: 'Mã nguồn', en: 'Source' }), <Code />]]}
                            onChange={(value) => setSource(value === 'source')}
                         />
                      )}
                      {file?.kind === 'picture' && (
-                        <Choice value={fit} options={[['fit', say({ vi: 'Vừa khung', en: 'Fit' }), <Scan />], ['full', '100%']]} onChange={setFit} />
+                        <Views value={fit} options={[['fit', say({ vi: 'Vừa khung', en: 'Fit' }), <Scan />], ['full', '100%']]} onChange={setFit} />
                      )}
                      {file?.kind === 'pdf' && outside}
                      {file?.kind === 'text' && !preview && (
                         <QuoteButton body={body} tab={tab} lines={lines} visible={visible} onQuote={onQuote} onProblem={setProblem} />
                      )}
                   </span>
-                  {inTile && file?.kind === 'text' && <IconButton label={say({ vi: 'Tìm trong file này', en: 'Find in this file' })} className={cn(icon, '@max-[330px]/tile:hidden')} onClick={findInTab}><Search /></IconButton>}
-                  {inTile && file?.kind === 'text' && file.editable && <IconButton label={say({ vi: 'Sửa', en: 'Edit' })} className={icon} onClick={() => void begin()}><Pencil /></IconButton>}
-                  {!inTile && file?.kind === 'text' && file.editable && (
-                     <button type="button" className={barButton} onClick={() => void begin()}>
-                        <Pencil className="size-3" />
-                        {say({ vi: 'Sửa', en: 'Edit' })}
-                     </button>
-                  )}
-                  <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={load} className={cn('size-6', inTile && 'tile-more @max-[420px]/tile:hidden')}>
+                  {file?.kind === 'text' && <IconButton label={say({ vi: 'Tìm trong file này', en: 'Find in this file' })} className={cn(icon, '@max-[330px]/tile:hidden')} onClick={findInTab}><Search /></IconButton>}
+                  {file?.kind === 'text' && file.editable && <IconButton label={say({ vi: 'Sửa', en: 'Edit' })} className={icon} onClick={() => void begin()}><Pencil /></IconButton>}
+                  <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={load} className="tile-more size-6 @max-[420px]/tile:hidden">
                      <RefreshCw />
                   </IconButton>
                </>
@@ -212,7 +182,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
          )}
          <div className="flex min-h-0 flex-1">
          {/* The files beside it when the tile is wide enough, as in the mockup. VI: Các file ở bên cạnh khi ô đủ rộng, như mockup. */}
-         {inTile && visible && (
+         {visible && (
             <nav aria-label={say({ vi: 'Các file', en: 'Files' })} className="hidden w-[190px] shrink-0 border-r border-border px-1.5 text-[13px] @[560px]:flex">
                <Explorer worktreeId={tab.worktreeId} current={path} marks={marks} />
             </nav>

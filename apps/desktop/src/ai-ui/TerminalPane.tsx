@@ -232,6 +232,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             cols: screen.cols,
             rows: screen.rows,
             command: ptyIdByTabId[tab.id] ? undefined : pendingStartupByTabId[tab.id]?.command,
+            folder: pendingStartupByTabId[tab.id]?.folder,
             agent: tab.launchAgent,
          })
          .then(({ id, replay, restored }) => {
@@ -341,11 +342,9 @@ function CommandTools({ tab, pointed: { command, top }, commands, onDone }: { ta
                {raw ? <ListTree /> : <FileText />}
             </IconButton>
          )}
-         {!tab.worktreeId.startsWith('bot::') && (
-            <IconButton label={say({ vi: `Đưa lệnh và kết quả cho ${receiver(tab.worktreeId)}`, en: `Give the command and its output to ${receiver(tab.worktreeId)}` })} className="size-5 [&_svg]:size-3.5" onClick={() => sendCommand(tab, commands, command)}>
-               <MessageSquareText />
-            </IconButton>
-         )}
+         <IconButton label={say({ vi: `Đưa lệnh và kết quả cho ${receiver(tab.worktreeId)}`, en: `Give the command and its output to ${receiver(tab.worktreeId)}` })} className="size-5 [&_svg]:size-3.5" onClick={() => sendCommand(tab, commands, command)}>
+            <MessageSquareText />
+         </IconButton>
       </div>
    );
 }
@@ -371,10 +370,9 @@ function Elsewhere({ tab, visible, said, onMoved }: { tab: Tab; visible: boolean
    const [unknown, setUnknown] = useState<{ folder: string; name?: string }>();
    const [quiet, setQuiet] = useState<string>();
    const [busy, setBusy] = useState(false);
-   const ours = !tab.worktreeId.startsWith('bot::');
    useEffect(() => {
       // Only where the system can tell; on Windows the prompt has said it. VI: Chỉ ở nơi hệ thống cho biết; trên Windows dấu nhắc đã báo.
-      if (!visible || !ours || !ptyId || navigator.userAgent.includes('Windows')) return;
+      if (!visible || !ptyId || navigator.userAgent.includes('Windows')) return;
       let timer: ReturnType<typeof setTimeout>;
       let gone = false;
       const ask = async () => {
@@ -390,8 +388,8 @@ function Elsewhere({ tab, visible, said, onMoved }: { tab: Tab; visible: boolean
          gone = true;
          clearTimeout(timer);
       };
-   }, [visible, ours, ptyId]);
-   const folder = ours ? (said ?? asked) : undefined;
+   }, [visible, ptyId]);
+   const folder = said ?? asked;
    const known = folder ? worktreeOf(folder) : undefined;
    useEffect(() => {
       if (!folder || known) return setUnknown(undefined);

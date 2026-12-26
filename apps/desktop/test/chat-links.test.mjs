@@ -10,17 +10,16 @@ import { _electron } from '@playwright/test';
 import { flowieServer } from './flowie-server.mjs';
 import { freePort } from './free-port.mjs';
 import { endApp } from './stop-daemon.mjs';
-import { openColumn, until } from './wait.mjs';
+import { until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const windows = process.platform === 'win32';
 const server = flowieServer();
 const worktreeChat = '10000000-0000-4000-8000-000000000001';
-const botChat = '10000000-0000-4000-8000-000000000002';
 const inline = (path) => '\x60' + path + '\x60';
 const fileText = Array.from({ length: 100 }, (_, index) => 'Contents of row ' + (index + 1)).join('\n');
 const chat = (pane, id) => pane.locator('[data-chat="' + id + '"]');
-let app, pane, profile, folder, repository, botHome, pptx, pdf, legacy, script, missing, knownUrl;
+let app, pane, profile, folder, repository, pptx, pdf, legacy, script, missing, knownUrl;
 
 async function saveJson(path, data) {
    await writeFile(path, JSON.stringify(data));
@@ -36,10 +35,8 @@ before(async () => {
    folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-chat-links-')));
    repository = join(folder, 'checkout');
    profile = join(folder, 'profile');
-   const bots = join(folder, 'bots');
-   botHome = join(bots, 'link-bot');
    const journals = join(profile, 'ai-chats');
-   await Promise.all([repository, botHome, journals].map((dir) => mkdir(dir, { recursive: true })));
+   await Promise.all([repository, journals].map((dir) => mkdir(dir, { recursive: true })));
    execFileSync('git', ['init', '-q', '-b', 'main', repository]);
    pptx = join(folder, 'Slide deck.pptx');
    pdf = join(folder, 'review.pdf');
@@ -48,8 +45,6 @@ before(async () => {
    legacy = join(folder, 'legacy.doc');
    await Promise.all([
       writeFile(join(repository, 'notes.txt'), fileText),
-      writeFile(join(botHome, 'bot-notes.txt'), fileText),
-      writeFile(join(botHome, 'deck.pptx'), 'slide fixture'),
       writeFile(pptx, 'slide fixture'),
       writeFile(pdf, 'pdf fixture'),
       writeFile(legacy, 'legacy fixture'),
@@ -71,19 +66,6 @@ before(async () => {
          activeTabByWorktree: { [worktreeId]: tab.id },
       },
    });
-   await saveJson(join(profile, 'bots.json'), {
-      bots: [{
-         id: 'link-bot', name: 'Link Bot', folder: 'link-bot', agent: 'claude', homeChatId: botChat,
-         createdAt: 1, active: false, homeTurns: 0, itemsStaleDays: 5,
-         chats: [{ chatId: botChat, title: 'Home', kind: 'home', createdAt: 1 }],
-         look: { on: false, every: 'every-4h', weekdaysOnly: true, focus: '', failures: 0 },
-         tidy: { on: false, at: '03:00', failures: 0 },
-      }],
-      items: [{
-         botId: 'link-bot', number: 1, title: 'Check links', status: 'working', createdAt: 1, updatedAt: 1,
-         comments: [{ at: 1, by: 'bot', text: 'Timeline file: ' + inline('./bot-notes.txt:62:9') }],
-      }],
-   });
    const worktreeReply = [
       'Open ./notes.txt:72:3 or ' + inline(join(repository, 'notes.txt') + ':13'),
       'Files: ' + inline(pptx) + ', ' + (windows ? inline('~/review.pdf') : inline(pdf)) + ', ' + inline(script) + ', ' + inline(missing) + ', ' + inline(legacy) + ', folder ' + inline(folder),
@@ -92,18 +74,13 @@ before(async () => {
       '[email](mailto:user@example.test) [file scheme](' + pathToFileURL(pdf).href + ') [script scheme](javascript:alert%281%29)',
       '\x60\x60\x60txt\n./inside-a-fence.txt\n\x60\x60\x60',
    ].join('\n\n');
-   for (const [chatId, scope, text] of [
-      [tab.chatId, worktreeId, worktreeReply],
-      [botChat, 'bot::link-bot', 'Bot file: ' + inline(join(botHome, 'bot-notes.txt') + ':24') + ', deck: ' + inline(join(botHome, 'deck.pptx'))],
-   ]) {
-      await saveJson(join(journals, chatId + '.json'), {
-         chatId, worktreeId: scope, agent: 'claude', permissionMode: 'default', started: false,
-         records: [
-            { kind: 'user', id: 'user', text: 'Where are the files?', at: 1 },
-            { kind: 'text', id: 'reply', text, done: true },
-         ],
-      });
-   }
+   await saveJson(join(journals, tab.chatId + '.json'), {
+      chatId: tab.chatId, worktreeId, agent: 'claude', permissionMode: 'default', started: false,
+      records: [
+         { kind: 'user', id: 'user', text: 'Where are the files?', at: 1 },
+         { kind: 'text', id: 'reply', text: worktreeReply, done: true },
+      ],
+   });
    const isolatedWindows = windows ? {
       HOME: folder,
       USERPROFILE: folder,
@@ -111,7 +88,7 @@ before(async () => {
    } : {};
    app = await _electron.launch({
       args: [APP, '--user-data-dir=' + profile],
-      env: { ...process.env, ...isolatedWindows, FLOWIE_DESKTOP_URL: flowie, FLOWIE_BOTS_DIR: bots, FLOWIE_MOBILE_PORT: String(await freePort()) },
+      env: { ...process.env, ...isolatedWindows, FLOWIE_DESKTOP_URL: flowie, FLOWIE_BOTS_DIR: join(folder, 'bots'), FLOWIE_MOBILE_PORT: String(await freePort()) },
    });
    await until('workspace opens', () => app.windows().some((window) => window.url().endsWith('ai.html')));
    pane = app.windows().find((window) => window.url().endsWith('ai.html'));
@@ -230,21 +207,4 @@ test('the configured host opens directly, unfamiliar hosts ask first and can be 
    await clickFile(view, 'unfamiliar');
    await until('confirmed HTTP opened', () => app.evaluate(() => globalThis.chatLinks.web.length === 4));
    assert.equal(await app.evaluate(() => globalThis.chatLinks.web.at(-1)), 'http://example.test/a');
-});
-
-test('bot replies and item timeline comments open files in the bot scope', async () => {
-   await pane.keyboard.press('Control+b');
-   await pane.locator('[data-bot-row="Link Bot"]').click();
-   // A deck in the bot home cannot be drawn as text, so it opens with its default app (the DTD-1809 report).
-   // VI: Slide trong nhà bot không hiện được dạng chữ nên mở bằng ứng dụng mặc định (trường hợp báo lỗi DTD-1809).
-   await fileMenu(join(botHome, 'deck.pptx'), join(botHome, 'deck.pptx'), ['Open with default app', 'Show in folder', 'Copy path'], 'open', chat(pane, botChat));
-   await until('deck opened', () => app.evaluate(() => globalThis.chatLinks.opened.length === 3));
-   assert.equal(await app.evaluate(() => globalThis.chatLinks.opened.at(-1)), join(botHome, 'deck.pptx'));
-   await clickFile(chat(pane, botChat), join(botHome, 'bot-notes.txt') + ':24');
-   await pane.locator('[data-target-line="24"]:visible').waitFor();
-   await openColumn(pane);
-   await pane.locator('[data-item="1"]').click();
-   await clickFile(pane.locator('[data-item-entry="bot"]'), './bot-notes.txt:62:9');
-   await pane.locator('[data-target-line="62"]:visible').waitFor();
-   assert.equal(await pane.locator('[data-bot="Link Bot"] [data-tab-kind="file"]').count(), 1);
 });

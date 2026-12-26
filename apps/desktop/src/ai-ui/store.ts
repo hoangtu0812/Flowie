@@ -6,7 +6,6 @@
 // VI: được lưu thành phiên và có lại sau khi mở lại app.
 import { create } from 'zustand';
 import { chatFeed, upsert, type ChatView } from './chat-feed';
-import type { NewBotState } from './NewBot';
 import { agentsOf, type AgentsSettings } from '../ai/agent-settings';
 import { isCustom } from '../ai/custom-agent';
 import type { ActiveTheme } from '../ai/theme-format';
@@ -103,8 +102,6 @@ type State = WorkspaceSession & {
    // VI: Hai cột. Cột được ghim đứng cạnh các ô, và `open` là lúc rời đi người dùng để nó mở hay ẩn; cột khác là
    // VI: ngăn kéo nổi trên các ô. `sidebarOpen` và `rightOpen` là thứ đang hiện, kể cả khi cửa sổ hẹp tự đóng cột.
    columns: Record<Side, { pinned: boolean; open: boolean }>;
-   // The bot whose own Settings show in its column. VI: Bot đang hiện Settings riêng trong cột của nó.
-   botSettings?: string;
    create: { open: boolean; repoId?: string; parentWorktreeId?: string; baseRef?: string };
    removing?: string;
    // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
@@ -121,20 +118,12 @@ type State = WorkspaceSession & {
    // VI: Bản cập nhật Flowie ở thanh trên, và câu hỏi Khởi động lại hay Để sau.
    update: UpdateStatus;
    askRestart?: UpdateNotice;
-   // How the sidebar lists worktrees, kept on this computer. `folded` holds the folded sections ('bots',
-   // 'projects') and project repo ids, as Orca keeps its folded groups across restarts.
-   // VI: Cách sidebar liệt kê worktree, lưu trên máy này. `folded` giữ các nhóm đang thu gọn ('bots', 'projects')
+   // How the sidebar lists worktrees, kept on this computer. `folded` holds the folded section
+   // 'projects' and project repo ids, as Orca keeps its folded groups across restarts.
+   // VI: Cách sidebar liệt kê worktree, lưu trên máy này. `folded` giữ nhóm 'projects' đang thu gọn
    // VI: và repo id của dự án đang thu gọn, như Orca giữ nhóm thu gọn qua lần mở app.
    listing: { sort: 'default' | 'recent' | 'name'; hideMain: boolean; folded: string[] };
    chatView: ChatLook;
-   // The item a bot's column opens next (`showItem`). VI: Item mà cột của bot sẽ mở tiếp (`showItem`).
-   botItem?: { botId: string; number: number };
-   // The New bot dialog. VI: Hộp thoại Bot mới.
-   newBot?: NewBotState;
-   // The bot whose running part a group chat's conversation scrolls to once it is drawn, and the New group chat dialog.
-   // VI: Bot mà cuộc trò chuyện của group chat cuộn tới phần đang chạy của nó khi đã vẽ xong, và hộp thoại Group chat mới.
-   roomBotId?: { talkId: string; botId: string };
-   newRoom?: boolean;
    // What the pane last read about each worktree's pull request. VI: Những gì pane đọc gần nhất về pull request của mỗi worktree.
    pullRequests: Record<string, PullRequestView>;
 };
@@ -264,11 +253,8 @@ export const useApp = create<State>(() => ({
 const set = useApp.setState;
 const get = useApp.getState;
 
-// Ctrl+L and the button of the top bar: the bot or group chat in front shows or hides its own column, anything else the one of
-// the desk. VI: Ctrl+L và nút trên thanh trên: bot hay group chat đang ở trước ẩn hiện cột của chính nó, còn lại là cột của bàn.
+// Ctrl+L and the button of the top bar. VI: Ctrl+L và nút trên thanh trên.
 export function toggleRight() {
-   const tab = frontTab();
-   if (tab?.contentType === 'bot' || tab?.contentType === 'room') return patchTab(tab.worktreeId, tab.id, { column: !tab.column });
    const { view, activeWorktreeId, rightOpen } = get();
    // A page and the shared desk have none, and must not leave one open for the next desk. VI: Trang và Bàn chung không có cột này, và không được để nó mở sẵn cho bàn kế tiếp.
    if (view === 'workspace' && activeWorktreeId) showColumn('right', !rightOpen);
@@ -314,10 +300,10 @@ export const togglePin = (side: Side) => set(({ columns }) => ({ columns: { ...c
 // VI: bấm đúp, cú đó đổi tên tab và giữ ngăn kéo mở (`keepDrawer`).
 let closing: ReturnType<typeof setTimeout> | undefined;
 export const keepDrawer = () => clearTimeout(closing);
-// The keys leave the list as soon as something in it is picked, and go to what was picked: the message box of a chat or group,
-// or a terminal. Any other tile takes none, so nothing typed can reach the chat that was in front before. A tile of another desk
+// The keys leave the list as soon as something in it is picked, and go to what was picked: the message box of a chat, or a
+// terminal. Any other tile takes none, so nothing typed can reach the chat that was in front before. A tile of another desk
 // may still have to be drawn, so its box is looked for during a second, unless something else takes the keys first.
-// VI: Bàn phím rời danh sách ngay khi chọn một thứ trong đó, và sang thứ vừa chọn: ô nhắn của chat hay group, hoặc terminal. Ô loại
+// VI: Bàn phím rời danh sách ngay khi chọn một thứ trong đó, và sang thứ vừa chọn: ô nhắn của chat, hoặc terminal. Ô loại
 // VI: khác thì không nhận phím, nên chữ gõ ra không thể rơi vào chat ở trước lúc nãy. Ô của bàn khác có thể còn phải vẽ, nên tìm ô
 // VI: nhập của nó trong một giây, trừ khi thứ khác nhận bàn phím trước.
 function keysToPicked() {
@@ -330,9 +316,10 @@ export function keysToFront(had: HTMLElement) {
    const look = () => {
       if (document.activeElement !== document.body) return;
       const front = get().tiles[placeOf(get())!]?.active;
-      const box = [...document.querySelectorAll<HTMLElement>(`[data-tile="${front}"] :is(.composer textarea, [data-room-box], .xterm-helper-textarea)`)].find((one) => one.checkVisibility());
-      if (box) box.focus({ preventScroll: true });
-      else if (performance.now() < last) requestAnimationFrame(look);
+      const box = [...document.querySelectorAll<HTMLElement>(`[data-tile="${front}"] :is(.composer textarea, .xterm-helper-textarea)`)].find((one) => one.checkVisibility());
+      box?.focus({ preventScroll: true });
+      // One not drawn yet does not take them, so it is asked again. VI: Ô chưa vẽ xong thì chưa nhận, nên hỏi lại.
+      if (document.activeElement === document.body && performance.now() < last) requestAnimationFrame(look);
    };
    // After the click is done with, when what it picked is in front. VI: Sau khi xử lý xong cú bấm, lúc thứ được chọn đã ở trước.
    queueMicrotask(look);
@@ -596,10 +583,11 @@ export async function newTab(
       agent,
       prompt,
       command: given,
+      folder,
       id = uid(),
       ptyId,
       behind,
-   }: { agent?: AgentId; prompt?: string; command?: string; id?: string; ptyId?: string; behind?: boolean } = {}
+   }: { agent?: AgentId; prompt?: string; command?: string; folder?: string; id?: string; ptyId?: string; behind?: boolean } = {}
 ) {
    // A given command, such as a chat's fork, is typed as it is. VI: Lệnh được đưa sẵn, như fork của chat, gõ nguyên văn.
    const command = given ?? (agent ? await api.agents.startupCommand(agent, prompt) : undefined);
@@ -616,7 +604,7 @@ export async function newTab(
       ...withTab(state, tab, behind),
       // Set with the tab, so its pane joins this shell instead of starting another. VI: Đặt cùng tab, để pane nối vào shell này thay vì mở shell khác.
       ptyIdByTabId: ptyId ? { ...state.ptyIdByTabId, [tab.id]: ptyId } : state.ptyIdByTabId,
-      pendingStartupByTabId: command ? { ...state.pendingStartupByTabId, [tab.id]: { command, launchAgent: agent } } : state.pendingStartupByTabId,
+      pendingStartupByTabId: command ? { ...state.pendingStartupByTabId, [tab.id]: { command, folder, launchAgent: agent } } : state.pendingStartupByTabId,
    }));
    return tab;
 }
@@ -624,6 +612,8 @@ export async function newTab(
 // Words a new chat opens with in its box, not sent, by chat. VI: Chữ điền sẵn trong ô nhập của chat mới, chưa gửi, theo chat.
 export const drafts = new Map<string, string>();
 export const draftFiles = new Map<string, File[]>();
+// Chats whose message box holds files or notes, attached and not sent. VI: Các chat mà ô nhắn đang giữ file hoặc ghi chú, đã đính kèm mà chưa gửi.
+export const withFiles = new Set<string>();
 // The message box of each open chat, which takes words added to what is typed there.
 // VI: Ô nhập của mỗi chat đang mở, nhận thêm chữ vào phần đang gõ.
 export const boxes = new Map<string, (text: string, files?: File[]) => void>();
@@ -682,7 +672,6 @@ export function newChatTab(
       automation,
       createdAt: Date.now(),
    };
-   if (automation) meetRun(chatId);
    if (draft) drafts.set(chatId, draft);
    set((state) => ({
       ...withTab(state, tab, behind),
@@ -721,24 +710,22 @@ export function meetRun(...chatIds: string[]) {
 const MOST_CLOSED = 20;
 
 // Brings a tab to the front of its desk; the tiles follow (tile-actions.ts). VI: Đưa một tab lên trước ở bàn của nó; các ô thay đổi theo (tile-actions.ts).
-// Null is for a bot's page, which then shows its chat again. VI: Null là cho trang của bot, khi đó nó hiện lại chat.
-export const activateTab = (worktreeId: string, tabId: string | null) =>
+export const activateTab = (worktreeId: string, tabId: string) =>
    set((state) =>
-      tabId === null || state.tabsByWorktree[worktreeId]?.some(({ id }) => id === tabId) ? { activeTabByWorktree: { ...state.activeTabByWorktree, [worktreeId]: tabId } } : {}
+      state.tabsByWorktree[worktreeId]?.some(({ id }) => id === tabId) ? { activeTabByWorktree: { ...state.activeTabByWorktree, [worktreeId]: tabId } } : {}
    );
 
 // `byPerson` is false when the app closes a tab itself, which "Reopen closed tab" then leaves out.
 // VI: `byPerson` là false khi chính app đóng tab; "Mở lại tab vừa đóng" khi đó bỏ qua tab này.
 export function closeTab(tab: Tab, byPerson = true) {
    if (useEdits.getState()[tab.id]) return void settleEdits([tab.id]).then((settled) => settled && closeTab(tab, byPerson));
-   // A closed terminal has ended, so there is nothing to bring back; a bot's chats are listed on its page, and a bot or a
-   // group chat has one tab only, which it may have again elsewhere.
-   // VI: Terminal đã đóng là đã kết thúc nên không có gì để mở lại; chat của bot có danh sách ở trang của bot, còn bot hay
-   // VI: group chat chỉ có một tab, và tab đó có thể đã mở lại ở nơi khác.
-   if (byPerson && !['terminal', 'bot', 'room'].includes(tab.contentType) && !tab.worktreeId.startsWith('bot::')) {
+   // A closed terminal has ended, so there is nothing to bring back. VI: Terminal đã đóng là đã kết thúc nên không có gì để mở lại.
+   if (byPerson && tab.contentType !== 'terminal') {
       set(({ closedTabs }) => ({ closedTabs: [...closedTabs, tab].slice(-MOST_CLOSED) }));
    }
-   forgetResults(({ tabId }) => tabId === tab.id);
+   forgetResults(({ tabId, run }) => tabId === tab.id && !run);
+   // A run whose tab was closed does not come back. VI: Lần chạy đã đóng tab thì không quay lại.
+   if (tab.automation && tab.chatId) meetRun(tab.chatId);
    const ptyId = get().ptyIdByTabId[tab.id];
    if (ptyId) void api.pty.kill(ptyId);
    if (tab.chatId) {
@@ -751,10 +738,7 @@ export function closeTab(tab: Tab, byPerson = true) {
       }, true);
    }
    set((state) => {
-      const tabs = state.tabsByWorktree[tab.worktreeId] ?? [];
-      const left = tabs.filter(({ id }) => id !== tab.id);
-      // The tiles say what comes to the front of a desk; a bot's page goes to the terminal before. VI: Các ô quyết định thứ lên trước ở một bàn; trang của bot chuyển sang terminal đứng trước.
-      const next = tab.worktreeId.startsWith('bot::') ? left[Math.max(0, tabs.findIndex(({ id }) => id === tab.id) - 1)]?.id : undefined;
+      const left = (state.tabsByWorktree[tab.worktreeId] ?? []).filter(({ id }) => id !== tab.id);
       const { [tab.id]: _pty, ...ptyIdByTabId } = state.ptyIdByTabId;
       const { [tab.id]: _pending, ...pendingStartupByTabId } = state.pendingStartupByTabId;
       const agentStatus = Object.fromEntries(
@@ -762,9 +746,10 @@ export function closeTab(tab: Tab, byPerson = true) {
       );
       return {
          tabsByWorktree: { ...state.tabsByWorktree, [tab.worktreeId]: left },
+         // The tiles say what comes to the front of a desk. VI: Các ô quyết định thứ lên trước ở một bàn.
          activeTabByWorktree:
             state.activeTabByWorktree[tab.worktreeId] === tab.id
-               ? { ...state.activeTabByWorktree, [tab.worktreeId]: next ?? null }
+               ? { ...state.activeTabByWorktree, [tab.worktreeId]: null }
                : state.activeTabByWorktree,
          ptyIdByTabId,
          pendingStartupByTabId,
@@ -847,7 +832,7 @@ export function useSay() {
 export const detailIn = (words: ReturnType<typeof useSay>, detail?: string) => (detail === CUT.en ? words(CUT) : detail);
 
 // The tabs named after what they are. VI: Các tab mang tên theo chính loại của chúng.
-const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', workers: 'Workers', board: 'Board', diff: 'Diff', file: 'File', browser: 'Browser', bot: 'Bot', room: 'Group chat' };
+const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', workers: 'Workers', diff: 'Diff', file: 'File', browser: 'Browser' };
 
 // Git and the browser are one tab per worktree, whatever commit or page they show. VI: Mỗi worktree có một tab Git và một tab trình duyệt, dù đang hiện commit hay trang nào.
 const sameContent = (one: Pick<Tab, 'contentType' | 'path' | 'staged' | 'commit'>, other: typeof one) =>
@@ -860,6 +845,10 @@ export const patchTab = (worktreeId: string, id: string, change: Partial<Tab>) =
          [worktreeId]: (state.tabsByWorktree[worktreeId] ?? []).map((tab) => (tab.id === id ? { ...tab, ...change } : tab)),
       },
    }));
+
+// A run the person opened or wrote in is an ordinary chat of theirs from then on, which nothing closes for them (runs.ts).
+// VI: Lần chạy mà người dùng đã mở hay viết vào thì từ đó là chat thường của họ, không gì đóng hộ nữa (runs.ts).
+export const ownRun = (tab: Tab) => tab.automation && patchTab(tab.worktreeId, tab.id, { automation: undefined });
 
 export const isGit = (worktreeId: string) => {
    const repoId = worktreeById(worktreeId)?.repoId;
@@ -926,8 +915,7 @@ export async function openChat(chatId: string, worktreeId: string, agent?: Agent
 // A chat tab is named after the agent it runs, which changes when the chat switches agent.
 // VI: Tab chat mang tên agent nó chạy, tên đổi khi chat chuyển agent.
 export function nameChatTab(tab: Tab, agent: AgentId) {
-   // A bot's chat has no tab of its own. VI: Chat của bot không có tab riêng.
-   if (tab.launchAgent === agent || tab.worktreeId.startsWith('bot::')) return;
+   if (tab.launchAgent === agent) return;
    set((state) => ({
       tabsByWorktree: {
          ...state.tabsByWorktree,
@@ -977,7 +965,7 @@ export function sessionsGone(failure?: { vi: string; en: string }) {
    const at = Date.now();
    for (const [chatId, { state, records, ...chat }] of Object.entries(useChats.getState())) {
       if (state.status === 'idle' || state.status === 'failed') continue;
-      const ended = records.map((record): ChatRecord => (record.kind === 'approval' ? (record.state === 'pending' ? { ...record, state: 'cancelled', reason: 'restarted' } : record) : 'done' in record ? { ...record, done: true } : record));
+      const ended = records.map((record): ChatRecord => (record.kind === 'approval' ? (record.state === 'pending' ? { ...record, state: 'cancelled', reason: 'restarted' } : record) : record.kind === 'tool' && !record.done ? { ...record, done: true, isError: true } : 'done' in record ? { ...record, done: true } : record));
       useChats.setState({
          [chatId]: {
             ...chat,
@@ -1043,7 +1031,7 @@ export async function openWorkerTab(open: {
 // VI: Mở một tab chat lên màn hình. Worktree mà người dùng chọn giữ ẩn được liệt kê lại cho việc này (chỉ
 // VI: riêng nó), để chat của worker mở được cả từ đó thay vì ra màn hình chào; worktree đã mất thì báo ra.
 // VI: Chat chưa có tab ở đây (worker mở lúc pane đóng) được tạo tab.
-export async function showWorkerChat(chat: { worktreeId: string; chatId: string; agent: AgentId; name?: string; automation?: string }) {
+export async function showWorkerChat(chat: { worktreeId: string; chatId: string; agent: AgentId; name?: string }) {
    const gone = () => chat.worktreeId !== DESK && !worktreeById(chat.worktreeId);
    if (gone()) {
       await api.repos.reveal(chat.worktreeId).catch(() => {});
@@ -1057,8 +1045,10 @@ export async function showWorkerChat(chat: { worktreeId: string; chatId: string;
    }
    const find = () =>
       (get().tabsByWorktree[chat.worktreeId] ?? []).find(({ chatId }) => chatId === chat.chatId);
-   if (!find()) newChatTab(chat.worktreeId, { agent: chat.agent, chatId: chat.chatId, label: chat.name, automation: chat.automation });
+   if (!find()) newChatTab(chat.worktreeId, { agent: chat.agent, chatId: chat.chatId, label: chat.name });
+   forgetResults(({ run }) => run?.chatId === chat.chatId);
    const tab = find();
+   if (tab) ownRun(tab);
    selectWorktree(chat.worktreeId);
    if (tab) activateTab(tab.worktreeId, tab.id);
 }

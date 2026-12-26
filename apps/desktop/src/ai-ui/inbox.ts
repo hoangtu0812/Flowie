@@ -21,6 +21,9 @@ export type InboxResult = {
    detail?: string;
    at: number;
    read: boolean;
+   // Of an automation's run whose tab was closed for it (runs.ts): not read yet, and opened from Activity or the automation's list.
+   // VI: Của một lần chạy automation đã được đóng tab hộ (runs.ts): còn chưa đọc, và mở từ Activity hoặc danh sách của automation.
+   run?: { automation: string; chatId: string };
 };
 
 const KEY = 'flowie.ai.inbox';
@@ -107,6 +110,18 @@ export function markAllRead() {
 
 export function clearResults() {
    useInbox.setState({ results: [] });
+}
+
+// The unread result of a run outlives its tab. VI: Kết quả chưa đọc của một lần chạy còn lại sau khi tab của nó đóng.
+export function keepRun(tabId: string, run: NonNullable<InboxResult['run']>) {
+   useInbox.setState(({ results }) => ({ results: results.map((one) => (one.tabId === tabId && !one.read ? { ...one, run } : one)) }));
+}
+
+// A run that finished with no window to see it and had another after it: unread, without a tab.
+// VI: Một lần chạy đã xong khi không có cửa sổ nào thấy, và đã có lần khác theo sau: chưa đọc, không có tab.
+export function noteRun(result: Pick<InboxResult, 'worktreeId' | 'agent' | 'title' | 'at'> & Required<Pick<InboxResult, 'run'>>) {
+   const id = `run:${result.run.chatId}`;
+   useInbox.setState(({ results }) => ({ results: [{ ...result, id, paneKey: id, tabId: id, kind: 'done' as const, read: false }, ...results].slice(0, MOST) }));
 }
 
 // A closed tab or a removed worktree takes its results along. VI: Tab đã đóng hay worktree đã xoá mang theo kết quả của nó.

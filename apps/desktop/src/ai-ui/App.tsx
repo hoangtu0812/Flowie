@@ -17,6 +17,7 @@ import type { RemoveCheck } from '../ai/types';
 import { ActivityPage, openNextWaiting } from './Activity';
 import { answerFront, ReplyCard } from './ReplyCard';
 import { api } from './api';
+import { useAutomations } from './automation-store';
 import { CreateWorktree } from './CreateWorktree';
 import { StartWorker } from './StartWorker';
 import { MAC, shortcutOf, type Shortcut } from './keys';
@@ -27,8 +28,6 @@ import { Checks, Explorer, SourceControl } from './RightPanels';
 import { SessionHistory } from './SessionHistory';
 import { MobileDialog } from './MobileDialog';
 import { AutomationsPage } from './AutomationsPage';
-import { NewBotFlow } from './NewBot';
-import { NewRoom } from './NewRoom';
 import { SettingsPage } from './SettingsPage';
 import { editsIn, settleEdits, UnsavedChanges } from './edits';
 import {
@@ -38,12 +37,10 @@ import {
    forgetWorktree,
    leftCramped,
    leftFloats,
-   newTab,
    refresh,
    reopenTab,
    rightCramped,
    searchInFiles,
-   selectWorktree,
    showColumn,
    placeOf,
    showProblem,
@@ -136,10 +133,8 @@ export function App() {
    const place = useApp(placeOf);
    // The desk in sight and every one with tabs. A new array each time would redraw for ever; useShallow compares the ids.
    // VI: Bàn đang xem và mọi bàn có tab. Mỗi lần một mảng mới sẽ vẽ lại mãi; useShallow so sánh từng mã.
-   // A bot's terminals are drawn by the bot's page, so no workbench is mounted for "bot::<folder>".
-   // VI: Terminal của bot do trang bot vẽ, nên không gắn workbench nào cho "bot::<thư mục>".
    const opened = useApp(
-      useShallow((state) => [...new Set([...Object.keys(state.tabsByWorktree), placeOf(state)])].filter((id) => !id.startsWith('bot::')).sort())
+      useShallow((state) => [...new Set([...Object.keys(state.tabsByWorktree), placeOf(state)])].sort())
    );
    const theme = useApp((state) => state.theme);
    const dark = useApp((state) => state.dark);
@@ -227,12 +222,11 @@ export function App() {
          <RemoveWorktree />
          <CleanUpMerged />
          <MobileDialog />
-         <NewBotFlow />
-         <NewRoom />
          <ChatFeeds />
          <UnsavedChanges />
          <ReplyCard />
          <Problem />
+         <BotsGone />
          <RestartToUpdate />
       </div>
    );
@@ -538,6 +532,38 @@ function RestartToUpdate() {
             </>
          )}
       </Dialog>
+   );
+}
+
+// Said once on a computer that had bots or group chats: they were taken out, what goes on by itself, and where the rest is.
+// It waits for any problem on show, whose place it takes.
+// VI: Báo một lần trên máy từng có bot hay group chat: chúng đã được bỏ, điều gì tự chạy tiếp, và phần còn lại ở đâu. Nó chờ lỗi
+// VI: đang hiện, nếu có, vì nằm đúng chỗ đó.
+const TOLD = 'flowie.bots-gone';
+function BotsGone() {
+   const say = useSay();
+   const old = useAutomations((state) => state.old);
+   const [told, setTold] = useState(() => !!localStorage.getItem(TOLD));
+   const busy = useApp((state) => !!state.problem || !state.loaded);
+   if (told || busy || !old || !(old.bots || old.chats.length)) return null;
+   const done = () => {
+      localStorage.setItem(TOLD, '1');
+      setTold(true);
+   };
+   return (
+      <div role="status" data-bots-gone className="fixed right-4 bottom-8 z-50 flex max-w-[420px] items-start gap-3 rounded-lg border border-border bg-popover px-4 py-3 shadow-floating">
+         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+            <b className="font-semibold">{say({ vi: 'Flowie không còn bot và group chat', en: 'Bots and group chats are gone from Flowie' })}</b>
+            <span>{say({ vi: 'Automation của bot tự chạy tiếp, trong trang Automations. Chat cũ mở lại được như chat thường: tìm "chat cũ" trong bảng lệnh.', en: 'Automations of your bots go on by themselves, on the Automations page. Old chats open again as ordinary chats: search for "old chats" in the command palette.' })}</span>
+            <span className="text-xs break-all text-muted-foreground">{say({ vi: `File của bot vẫn ở ${old.folder}`, en: `The bots’ files are still in ${old.folder}` })}</span>
+            {!!old.chats.length && (
+               <Button className="h-7" onClick={() => (done(), useApp.setState({ palette: { ask: 'old-bots' } }))}>{say({ vi: 'Mở một chat cũ', en: 'Open an old chat' })}</Button>
+            )}
+         </div>
+         <IconButton label={say({ vi: 'Đóng', en: 'Close' })} onClick={done}>
+            <X />
+         </IconButton>
+      </div>
    );
 }
 

@@ -3,12 +3,6 @@
 import type { Shown, Worker } from '../ai/orchestration';
 import type { AgentState, Tab } from '../ai/types';
 
-export const workersUnder = (workers: Worker[], chatId: string) =>
-   workers.filter(
-      ({ coordinator, status }) =>
-         coordinator === `chat:${chatId}` && (status === 'running' || status === 'settled')
-   );
-
 // The names of the workers this one still waits for (--after): it has not started, so it is neither at work nor idle.
 // VI: Tên các worker mà worker này còn chờ (--after): nó chưa bắt đầu, nên không phải đang làm cũng không phải rảnh.
 export const waitsFor = ({ after, status }: Worker, workers: Worker[]) =>
@@ -34,7 +28,7 @@ export function workerState(worker: Shown, live: AgentState | undefined, workers
 
 // What the worker wrote itself. The rest Flowie writes to an agent, with commands to run next, which its line says better.
 // VI: Lời do chính worker viết. Phần còn lại là Flowie viết cho agent, kèm lệnh cần chạy tiếp, dòng của worker nói rõ hơn.
-export const ownWords = ({ said }: Shown) => (said && ['question', 'status', 'handoff', 'done'].includes(said.type) ? said.text : undefined);
+export const ownWords = ({ said }: Shown) => said?.own ?? (said && ['question', 'status', 'handoff', 'done'].includes(said.type) ? said.text : undefined);
 
 // How long a worker ran: a running worker counts to now, even with a doneAt left from an earlier finish (mail wakes a
 // settled or ended worker without clearing it); a stopped one counts to doneAt, and one stopped without doneAt has no known
@@ -83,3 +77,8 @@ export function nestedTabs(tabs: Tab[], workers: Worker[], ptys: Record<string, 
    }
    return { under, nested: new Set([...under.values()].flat().map(({ tab }) => tab.id)) };
 }
+
+// Whether a worker under this tab, however deep, waits for the person: where its own row is out of sight, the tab stands for it.
+// VI: Có worker nào nằm dưới tab này, dù sâu bao nhiêu, đang chờ người dùng không: ở nơi không thấy dòng của nó thì tab này đại diện.
+export const waitsUnder = (id: string, under: ReturnType<typeof nestedTabs>['under'], stateOf: (tab: Tab) => string | undefined): boolean =>
+   !!under.get(id)?.some(({ tab }) => stateOf(tab) === 'waiting' || waitsUnder(tab.id, under, stateOf));

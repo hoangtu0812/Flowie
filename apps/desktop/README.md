@@ -64,7 +64,7 @@ installer is built: / Muốn thử một bản sửa trên cả Windows và macO
 nhiều lần. Mọi lỗi đều tính, và không build bộ cài:
 
 ```bash
-gh workflow run desktop-installers.yml --ref <branch> -f files="test/bots.test.mjs test/desk-list.test.mjs" -f repeat=5
+gh workflow run desktop-installers.yml --ref <branch> -f files="test/automations.test.mjs test/desk-list.test.mjs" -f repeat=5
 ```
 
 ## Installers / Bộ cài

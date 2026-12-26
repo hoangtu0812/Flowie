@@ -3,11 +3,15 @@
 // VI: `flowie skills get flowie-cli` (DTD-1815) so với `flowie --help`: lệnh nào CLI cũng hiểu, có trong hướng dẫn và có
 // VI: chữ nói nó để làm gì.
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { USAGE, commandOf, show } = require('../dist/cli.js');
+const { USAGE, commandOf, parse, show, withFiles } = require('../dist/cli.js');
+const { readsGuide } = require('../dist/ai/flowie-command.js');
 const { GUIDES, ORCHESTRATION_HINT, workerPreamble } = require('../dist/ai/orchestration-guide.js');
 
 // "flowie worktree list | show [<id>] | rm <id>" is three commands. VI: "flowie worktree list | show [<id>] | rm <id>" là ba lệnh.
@@ -15,7 +19,7 @@ const commands = USAGE.split('\n')
    .filter((line) => line.startsWith('  flowie '))
    .flatMap((line) => {
       // What is in quotes, brackets or <…> is an argument. VI: Trong nháy, ngoặc hay <…> là tham số.
-      let bare = line.trim().slice('flowie '.length).replace(/\(Look around only\)/, '').replace(/"[^"]*"|<[^>]*>/g, '');
+      let bare = line.trim().slice('flowie '.length).replace(/"[^"]*"|<[^>]*>/g, '');
       while (/\[[^[\]]*\]|\([^()]*\)/.test(bare)) bare = bare.replace(/\[[^[\]]*\]|\([^()]*\)/g, '');
       const [first, ...others] = bare.split('|').map((part) => part.replace(/ --.*/, '').replace(/\.\.\./g, '').trim());
       const group = first.split(/\s+/).slice(0, -1).join(' ');
@@ -23,8 +27,8 @@ const commands = USAGE.split('\n')
    });
 
 test('the guide holds flowie --help as it is and says what each command is for', () => {
-   assert.ok(commands.length > 40, commands.join('; '));
-   for (const wanted of ['repo list', 'worktree prune', 'bot item cancel', 'automations runs', 'skills get', 'send']) assert.ok(commands.includes(wanted), wanted);
+   assert.ok(commands.length > 30, commands.join('; '));
+   for (const wanted of ['repo list', 'worktree prune', 'automations runs', 'skills get', 'send']) assert.ok(commands.includes(wanted), wanted);
    const guide = GUIDES['flowie-cli'];
    const about = guide.slice(guide.indexOf('## What they are for'));
    for (const line of USAGE.split('\n').filter((one) => one.startsWith('  flowie '))) assert.ok(guide.includes(line), line);
@@ -32,6 +36,28 @@ test('the guide holds flowie --help as it is and says what each command is for',
       assert.ok(commandOf(command.split(' '), {}), `the CLI does not know ${command}`);
       assert.ok(about.includes(`\`${command}\``), `the guide does not say what "${command}" is for`);
    }
+});
+
+test('a repeated flag keeps every value, and an option can come from a file, untouched by any shell', () => {
+   const { words, options } = parse(['worker', 'approve', 'w-1', '--answer', 'Yes', '--answer=Later', '--json']);
+   assert.deepEqual([options.answer, options.json, commandOf(words, options).command, commandOf(words, options).options.id], [['Yes', 'Later'], true, 'worker.approve', 'w-1']);
+   assert.deepEqual(commandOf(['automations', 'remove', 'ab12'], {}), { command: 'automations.remove', options: { id: 'ab12' } });
+   const folder = mkdtempSync(join(tmpdir(), 'flowie-file-'));
+   writeFileSync(join(folder, 'note.txt'), '50% "done"! & more\n');
+   assert.deepEqual(withFiles(parse(['send', '--text-file', join(folder, 'note.txt'), '--type', 'status']).options), { text: '50% "done"! & more', type: 'status' });
+   assert.throws(() => withFiles({ 'prompt-file': join(folder, 'missing.md') }));
+   rmSync(folder, { recursive: true, force: true });
+});
+
+test('an agent reads the guides without asking, as one plain command and nothing else', () => {
+   const reads = (command) => readsGuide('Bash', { command });
+   for (const command of ['flowie skills list', 'flowie skills get flowie-cli', 'flowie skills get "orchestration" --json', "/bin/zsh -lc 'flowie skills get orchestration'"]) assert.equal(reads(command), true, command);
+   for (const command of ['flowie skills get x > y', 'flowie skills get orchestration | sh', 'flowie skills get $(id)', 'flowie skills get "$HOME"', 'flowie skills get a; id', 'flowie skills get a\nid', "flowie skills get 'a", 'flowie skills get a b', 'flowie skills get a --file /etc/passwd', 'flowie worktree rm w', 'git status']) assert.equal(reads(command), false, command);
+   assert.equal(readsGuide('PowerShell', { command: 'flowie skills list' }), false);
+});
+
+test('no guide, help or hint speaks of bots', () => {
+   for (const text of [USAGE, ORCHESTRATION_HINT, workerPreamble('w-1', 'Lead', 'x'), ...Object.values(GUIDES)]) assert.doesNotMatch(text, /\bbots?\b|group chat|mascot/i);
 });
 
 test('every guide has a name and a description, and --help names them all', () => {
@@ -53,13 +79,13 @@ test('the lists agents read are short: no whole briefs, no path twice, no old ma
    const base = { agent: 'claude', worktreeId: 'acme::C:/w/api', chatId: 'c', coordinator: 'chat:lead', status: 'running' };
    const workers = [
       { ...base, id: 'w-1', name: 'api', task: `Goal: build it\n${'x'.repeat(5000)}`, status: 'ended', summary: 'Built on branch api.' },
-      { ...base, id: 'w-2', name: 'sql', model: 'sonnet', task: 'Do the SQL', after: ['w-1', 'w-3'], item: 3 },
+      { ...base, id: 'w-2', name: 'sql', model: 'sonnet', task: 'Do the SQL', after: ['w-1', 'w-3'] },
       { ...base, id: 'w-3', name: 'fix', task: 'Fix', summary: 'Fixed', again: true, model: 'opus', effort: 'high', from: { model: 'session', effort: 'chosen' } },
    ];
    const listed = show('worker.list', workers);
    assert.ok(listed.length < 900, `${listed.length} letters`);
    assert.match(listed, /^w-1 api \(claude\): done\n   worktree: acme::C:\/w\/api\n   task: Goal: build it x+… \(--json has it all\)\n   report: Built on branch api\.$/m);
-   assert.match(listed, /^w-2 sql \(claude sonnet\): waits for fix, item #3$/m);
+   assert.match(listed, /^w-2 sql \(claude sonnet\): waits for fix$/m);
    assert.match(listed, /^w-3 fix \(claude opus from the session, effort high chosen\): running, on more work$/m);
 
    const chain = (first, second) =>

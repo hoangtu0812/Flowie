@@ -1,22 +1,17 @@
 // What a tile can show (DTD-2021, DTD-2052): the menu an empty tile offers, also the first commands of the palette. One entry
-// each, so the two never differ. Something of a project, opened where there is none, asks which project first; a bot, a group
-// chat and a board ask which one.
+// each, so the two never differ. Something of a project, opened where there is none, asks which project first.
 // VI: Một ô có thể hiện những gì (DTD-2021, DTD-2052): menu ở ô trống, cũng là các lệnh đầu của bảng lệnh. Mỗi thứ một mục, để
-// VI: hai nơi không bao giờ khác nhau. Thứ thuộc dự án mà mở ở nơi không có dự án thì hỏi dự án nào trước; bot, group chat và
-// VI: board thì hỏi cái nào.
-import { Activity, ArrowLeft, Bot, CircleCheck, FileCode2, FileDiff, Folder, FolderPlus, GitBranch, Globe, House, Kanban, MessagesSquare, Network, Plus, SquareTerminal } from 'lucide-react';
+// VI: hai nơi không bao giờ khác nhau. Thứ thuộc dự án mà mở ở nơi không có dự án thì hỏi dự án nào trước.
+import { Activity, ArrowLeft, CircleCheck, FileCode2, FileDiff, Folder, FolderPlus, GitBranch, Globe, History, House, Network, SquareTerminal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type Worktree } from '../ai/types';
 import { api } from './api';
-import { botsSettings, openPage, useBots } from './bot-store';
-import { BotTile } from './BotTile';
+import { openOldChat, useAutomations } from './automation-store';
 import { focusTile, layEmpty, layOut, openIntoTile } from './tile-actions';
 import { MAC } from './keys';
-import { openNewBot } from './NewBot';
-import { roomLine, RoomTiles } from './RoomParts';
 import { AGENT_NAMES, agentWord, allWorktrees, isGit, isOff, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, refresh, say, selectWorktree, showFailure, showProblem, useApp, useSay, worktreeById } from './store';
-import { AgentLogo } from './ui';
+import { AgentLogo, shortTimeAgo } from './ui';
 import { openWorkers, startWorkerHere } from './workers';
 
 // `stays`: the menu waits for its answer, such as a project being added. VI: `stays`: menu chờ kết quả của nó, như khi đang thêm dự án.
@@ -40,39 +35,23 @@ const asking = (block: Omit<Block, 'run'>): Block => ({ ...block, run: () => use
 
 // What needs no project. VI: Những thứ không cần dự án.
 function anywhere(place: string): Block[] {
-   const { bots, rooms } = useBots.getState();
-   const newBot: Choice = { id: 'new-bot', name: say({ vi: 'Bot mới', en: 'New bot' }), what: say({ vi: 'Đặt tên, chọn agent và việc của bot.', en: 'Give it a name, an agent and its work.' }), icon: <Plus />, run: () => openNewBot({ step: 'form' }) };
-   const newRoom: Choice = { id: 'new-room', name: say({ vi: 'Group chat mới', en: 'New group chat' }), what: say({ vi: 'Chọn các bot trong nhóm.', en: 'Choose the bots in it.' }), icon: <Plus />, run: () => useApp.setState({ newRoom: true }) };
-   const perBot = (kind: 'bot' | 'board') => () =>
-      bots.map((bot) => ({
-         id: `${kind}:${bot.id}`,
-         name: bot.name,
-         what: bot.about || AGENT_NAMES[bot.agent],
-         icon: <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-6" />,
-         run: () => (kind === 'bot' ? openPage('bot', bot.id, bot.name, { place }) : openContentTab(place, { contentType: 'board', path: bot.id, label: bot.name })),
-      }));
-   const board = { id: 'board', card: 'Board', letter: 'K', group: 'now', icon: <Kanban />, what: say({ vi: 'Việc của bot, dạng bảng.', en: 'A bot’s tasks, as a board.' }) } as const;
-   const [only] = bots.length === 1 ? perBot('board')() : [];
+   const old = useAutomations.getState().old?.chats ?? [];
    return [
-      ...(botsSettings().enabled
-         ? [
-              asking({ id: 'bot', card: 'Bot', group: 'now', name: say({ vi: 'Mở một bot…', en: 'Open a bot…' }), what: say({ vi: 'Nói chuyện với một bot.', en: 'Talk to one bot.' }), icon: <Bot />, ask: { title: say({ vi: 'Mở bot nào?', en: 'Which bot?' }), choices: () => [...perBot('bot')(), newBot] } }),
-              asking({
-                 id: 'room', card: 'Group chat', group: 'now', name: say({ vi: 'Mở một group chat…', en: 'Open a group chat…' }), what: say({ vi: 'Nhiều bot cùng làm một việc.', en: 'Several bots on one job.' }), icon: <MessagesSquare />,
-                 ask: {
-                    title: say({ vi: 'Mở nhóm nào?', en: 'Which group chat?' }),
-                    choices: () => [...rooms.map((room) => ({ id: `room:${room.id}`, name: room.name, what: roomLine(room.talks, bots, say), icon: <RoomTiles room={room} size="size-6" />, run: () => openPage('room', room.id, room.name, { place }) })), newRoom],
-                 },
-              }),
-              only
-                 ? { ...board, name: `Board: ${only.name}`, run: only.run }
-                 : asking({ ...board, name: say({ vi: 'Mở board của một bot…', en: 'Open a bot’s board…' }), ask: { title: say({ vi: 'Board của bot nào?', en: 'Whose board?' }), choices: () => [...perBot('board')(), newBot] } }),
-           ]
-         : []),
       { id: 'terminal', card: 'Terminal', letter: 'T', group: 'now', name: say({ vi: 'Terminal mới', en: 'New terminal' }), what: place === DESK ? say({ vi: 'Shell ở thư mục nhà.', en: 'Your shell, in the home folder.' }) : say({ vi: 'Shell ngay trong worktree.', en: 'Your shell, in this worktree.' }), icon: <SquareTerminal />, run: () => void newTab(place).catch(showProblem) },
       { id: 'processes', card: 'Processes', letter: 'A', group: 'now', name: 'Processes', what: say({ vi: 'CPU, bộ nhớ, token.', en: 'CPU, memory, tokens.' }), icon: <Activity />, run: () => openContentTab(place, { contentType: 'processes' }) },
       { id: 'workers', card: 'Workers', group: 'now', name: 'Workers', what: say({ vi: 'Việc agent đã giao cho agent khác.', en: 'Work agents gave to other agents.' }), icon: <Network />, run: () => openWorkers(place) },
       { id: 'start-worker', group: 'now', name: say({ vi: 'Giao việc cho worker…', en: 'Give work to a worker…' }), what: say({ vi: 'Nó báo lại cho chat hoặc terminal đang ở trước.', en: 'It reports to the chat or terminal in front.' }), icon: <Network />, run: startWorkerHere },
+      ...(old.length
+         ? [
+              asking({
+                 id: 'old-bots', group: 'now', name: say({ vi: 'Chat cũ với bot và nhóm…', en: 'Old chats with bots and groups…' }), what: say({ vi: 'Mở lại và nói tiếp như chat thường.', en: 'Open one again and go on as an ordinary chat.' }), icon: <History />,
+                 ask: {
+                    title: say({ vi: 'Mở lại chat nào?', en: 'Which old chat?' }),
+                    choices: () => old.map((chat) => ({ id: `old-bots:${chat.chatId}`, name: [chat.name, chat.title].filter(Boolean).join(' · '), what: [chat.group ? 'Group chat' : say({ vi: 'Chat với bot', en: 'Chat with a bot' }), shortTimeAgo(chat.at)].join(' · '), icon: <AgentLogo agent={chat.agent} />, run: () => void openOldChat(chat).catch(showProblem) })),
+                 },
+              }),
+           ]
+         : []),
    ];
 }
 
@@ -194,11 +173,11 @@ const whichProject = (block: Block): Block =>
 
 const blocksOf = (place: string): Block[] => [...anywhere(place), ...(place === DESK ? inProject(DESK).map(whichProject) : inProject(place))];
 
-// For a search: each bot, group chat and board by its own name too. VI: Để tìm: thêm từng bot, group chat và board theo tên của chính nó.
+// For a search: each old chat by its own name too. VI: Để tìm: thêm từng chat cũ theo tên của chính nó.
 export const named = (blocks: Block[]): Block[] =>
    blocks.flatMap((block) =>
       block.ask && block.group === 'now'
-         ? [block, ...block.ask.choices().filter(({ id }) => id.startsWith(`${block.id}:`)).map((one): Block => ({ ...one, group: 'now', name: `${block.card}: ${one.name}` }))]
+         ? [block, ...block.ask.choices().filter(({ id }) => id.startsWith(`${block.id}:`)).map((one): Block => ({ ...one, group: 'now', hint: 'chat' }))]
          : [block]
    );
 
@@ -212,11 +191,10 @@ async function openChange(worktreeId: string) {
 export function useBlocks(place: string | null): Block[] {
    const agents = useApp((state) => state.agents);
    const settings = useApp((state) => state.settings);
-   const bots = useBots((state) => state.bots);
-   const rooms = useBots((state) => state.rooms);
+   const old = useAutomations((state) => state.old);
    const listings = useApp((state) => state.listings);
    const lang = useApp((state) => state.lang);
-   return useMemo(() => (place ? blocksOf(place) : []), [place, agents, settings, bots, rooms, listings, lang]);
+   return useMemo(() => (place ? blocksOf(place) : []), [place, agents, settings, old, listings, lang]);
 }
 
 // A block's own key opens it from any desk. VI: Phím riêng của một khối mở nó từ bất kỳ bàn nào.
@@ -316,7 +294,7 @@ export function Blocks({ worktreeId, tile, alone }: { worktreeId: string; tile: 
                      <section aria-label={say({ vi: 'Bố cục mẫu', en: 'Layouts' })}>
                         <h3 className="m-0 px-1 pb-1.5 text-[13px] font-medium text-muted-foreground">{say({ vi: 'Bố cục mẫu', en: 'Layouts' })}</h3>
                         <div className="flex flex-wrap gap-2">
-                           {[...LAYOUTS, ...(worktreeId === DESK ? [] : [['full', LAYOUTS[2][1]] as const])].map(([count, lines]) => (
+                           {[...LAYOUTS, ...(worktreeId === DESK ? [] : [['full', 'M7.7 1v7M14.3 1v7M11 8v7M1 8h20'] as const])].map(([count, lines]) => (
                               <button
                                  key={count}
                                  type="button"
@@ -328,7 +306,7 @@ export function Blocks({ worktreeId, tile, alone }: { worktreeId: string; tile: 
                                     <rect x="1" y="1" width="20" height="14" rx="2" />
                                     <path d={lines} />
                                  </svg>
-                                 {count === 'full' ? say({ vi: 'Đủ bộ 6 ô', en: 'Full set of 6' }) : say({ vi: `${count} ô trống`, en: `${count} empty tiles` })}
+                                 {count === 'full' ? say({ vi: 'Đủ bộ 5 ô', en: 'Full set of 5' }) : say({ vi: `${count} ô trống`, en: `${count} empty tiles` })}
                               </button>
                            ))}
                         </div>

@@ -39,7 +39,7 @@ async function launch(env = {}) {
          FAKE_CLAUDE_LOG: join(home, 'fake.log'),
          FLOWIE_MOBILE_PORT: String(PORT),
          FLOWIE_BOTS_DIR: join(home, 'bots'),
-         FLOWIE_BOT_TICK_MS: '1000',
+         FLOWIE_AUTOMATION_TICK_MS: '1000',
          FLOWIE_NOTIFY_LOG: join(home, 'notices.log'),
          FLOWIE_NOTIFY_GATHER_MS: '300',
          FLOWIE_NOTIFY_FOCUS: 'test',

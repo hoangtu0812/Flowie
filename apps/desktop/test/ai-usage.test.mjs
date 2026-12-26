@@ -305,7 +305,7 @@ test("an agent's details list every window, the plan and when they were read", a
    await pane.keyboard.press('Escape');
 });
 
-test('`flowie account list` gives a bot the plans, quota, models and tiers, and nothing else of a sign-in', async () => {
+test('`flowie account list` gives an agent the plans, quota, models and tiers, and nothing else of a sign-in', async () => {
    await mkdir(join(home, 'dot-flowie'), { recursive: true });
    await writeFile(join(home, 'dot-flowie', 'model-tiers.json'), JSON.stringify({ codex: { cheap: 'gpt-mini', strongest: 'gpt-fake' } }));
    const shim = join(profile, 'bin', process.platform === 'win32' ? 'flowie.cmd' : 'flowie');

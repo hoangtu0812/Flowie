@@ -10,7 +10,8 @@ import { createRequire } from 'node:module';
 import { afterEach, beforeEach, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { Automations, startOfBot } = require('../dist/ai/automations.js');
+const { Automations } = require('../dist/ai/automations.js');
+const { checkSchedule, nextRun, parseCron } = require('../dist/ai/schedule.js');
 const HOUR = 3_600_000;
 
 let dir;
@@ -50,6 +51,25 @@ function start({ bots, off = false, host = {} } = {}) {
    return { automations, opened, told, shown, chats, file: join(dir, 'automations.json'), botsFile };
 }
 const kept = (file) => JSON.parse(readFileSync(file, 'utf8'));
+
+const local = (text) => new Date(text).getTime();
+test('presets, cron and one-time schedules find their next local run', () => {
+   // Monday 15 March 2027, 10:30 local. VI: Thứ Hai 15/3/2027, 10:30 giờ địa phương.
+   const monday = local('2027-03-15T10:30:00');
+   assert.equal(nextRun({ kind: 'daily', time: '09:00' }, monday), local('2027-03-16T09:00:00'));
+   assert.equal(nextRun({ kind: 'daily', time: '11:00' }, monday), local('2027-03-15T11:00:00'));
+   assert.equal(nextRun({ kind: 'hourly', minute: 15 }, monday), local('2027-03-15T11:15:00'));
+   // Friday evening waits for Monday. VI: Tối thứ Sáu chờ tới thứ Hai.
+   assert.equal(nextRun({ kind: 'weekdays', time: '09:00' }, local('2027-03-19T18:00:00')), local('2027-03-22T09:00:00'));
+   assert.equal(nextRun({ kind: 'weekly', time: '08:00', day: 0 }, monday), local('2027-03-21T08:00:00'));
+   assert.equal(nextRun({ kind: 'cron', cron: '*/20 9-17 * * 1-5' }, monday), local('2027-03-15T10:40:00'));
+   assert.equal(nextRun({ kind: 'cron', cron: '0 0 29 2 *' }, monday), local('2028-02-29T00:00:00'));
+   assert.equal(nextRun({ kind: 'once', at: monday + 5000 }, monday), monday + 5000);
+   assert.equal(nextRun({ kind: 'once', at: monday - 5000 }, monday), undefined);
+   assert.throws(() => checkSchedule({ kind: 'daily', time: '25:00' }));
+   assert.throws(() => parseCron('61 * * * *'));
+   assert.throws(() => parseCron('* * *'));
+});
 
 test('automations of bots are taken over once, as they ran, and bots.json is not touched', async () => {
    const saved = { bots: [bot(), bot({ id: 'b2', folder: 'bo', name: 'Bo', agent: 'claude', model: undefined, effort: undefined, permissionMode: undefined, project: 'web', active: false })], items: [], automations: [old(), old({ id: 'a2', botId: 'b2', seen: ['k'] }), old({ id: 'a3', enabled: false }), old({ id: 'a4', botId: 'gone' })] };
@@ -214,7 +234,8 @@ test('a run says how it stands, by its chat, and keeps how it ended', async () =
    assert.equal(now().status, 'stopped', 'stopped before its turn could end');
 
    await automations.run(id);
-   assert.equal(start().automations.list()[0].runs[0].status, 'stopped', 'cut off with the daemon');
+   const { status, cut: byDaemon } = start().automations.list()[0].runs[0];
+   assert.deepEqual([status, byDaemon], ['stopped', true], 'cut off with the daemon');
 });
 
 test('one with a schedule nobody can read is turned off alone, and damaged files are kept and named', async () => {
@@ -255,7 +276,6 @@ test('another place, agent or model for one that came from a bot', async () => {
    await assert.rejects(automations.update('a1', { agent: 'gpt' }), /Unknown agent/);
    // Only Claude Code has Auto. VI: Chỉ Claude Code có Auto.
    assert.equal((await automations.update('a1', { agent: 'codex', permission: 'auto' })).permissionMode, 'default');
-   assert.equal(startOfBot(bot()).folder, join(dir, 'bots', 'nunu'));
 });
 
 test('an event automation runs once per event, starts from what is already there, and loses nothing over its limit (DTD-2044)', async () => {

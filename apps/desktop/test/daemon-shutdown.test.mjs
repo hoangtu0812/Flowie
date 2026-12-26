@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -196,9 +196,13 @@ test('a daemon that cannot start, or cannot write as it leaves, still ends', asy
    await until('daemon.json', () => existsSync(file));
    const app = link(JSON.parse(readFileSync(file, 'utf8')).pipe, key);
    await app.welcomed;
-   rmSync(join(home, 'bots.json'), { force: true });
-   mkdirSync(join(home, 'bots.json', 'in-the-way'), { recursive: true });
+   // A chat whose words are still to be written. VI: Một chat còn chữ chưa ghi xuống.
+   const id = randomUUID();
+   await app.call('chat.open', id, 'work', 'codex', home);
+   rmSync(join(home, 'ai-chats'), { recursive: true, force: true });
+   writeFileSync(join(home, 'ai-chats'), 'in the way');
+   void app.call('chat.message', id, 'hello', []).catch(() => {});
    void app.call('quit').catch(() => {});
-   await until('the daemon that cannot write bots.json gone', () => over(daemon), 15_000);
+   await until('the daemon that cannot write its chats gone', () => over(daemon), 15_000);
    assert.equal(existsSync(file), false);
 });

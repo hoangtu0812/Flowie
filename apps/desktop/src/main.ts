@@ -49,11 +49,11 @@ function openLink(link: string) {
       try {
          const place = JSON.parse(decodeURIComponent(encoded));
          if (!place || typeof place !== 'object' || Array.isArray(place)) return;
-         const { worktreeId, chatId, tabId, botId, activity } = place;
-         if ([worktreeId, chatId, tabId, botId].some((id) => id !== undefined && typeof id !== 'string')) return;
-         if (activity === true || botId || worktreeId) {
+         const { worktreeId, chatId, tabId, activity } = place;
+         if ([worktreeId, chatId, tabId].some((id) => id !== undefined && typeof id !== 'string')) return;
+         if (activity === true || worktreeId) {
             showMainWindow();
-            openPlace({ worktreeId, chatId, tabId, botId, activity: activity === true });
+            openPlace({ worktreeId, chatId, tabId, activity: activity === true });
          }
       } catch {
          // Invalid notification links are ignored. VI: Link thông báo sai định dạng được bỏ qua.
@@ -104,9 +104,9 @@ function createTray() {
    tray.on('right-click', openMenu);
 }
 
-// A link from the pane (chat, bot, Markdown, terminal, pull request): a flowie:// page, or a plain web address by the
+// A link from the pane (chat, Markdown, terminal, pull request): a flowie:// page, or a plain web address by the
 // rule in addresses.ts, asking with the whole address shown. Every Flowie page opens in the system browser, like any site.
-// VI: Link từ pane (chat, bot, Markdown, terminal, pull request): trang flowie://, hoặc địa chỉ web thường theo quy tắc ở
+// VI: Link từ pane (chat, Markdown, terminal, pull request): trang flowie://, hoặc địa chỉ web thường theo quy tắc ở
 // VI: addresses.ts, khi hỏi thì hiện đủ địa chỉ. Mọi trang Flowie mở bằng trình duyệt hệ thống như mọi trang khác.
 async function openFromPane(link: string, language: 'en' | 'vi') {
    if (/^flowie:/i.test(link)) return openLink(link);

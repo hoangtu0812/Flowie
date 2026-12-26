@@ -1,8 +1,7 @@
-// Orca's Activity panel, Mobile page and bot search (DTD-1708): the bell opens Activity in the sidebar
-// column while the worktree stays, Mobile is a page with the paired phones and a way to pair one, and
-// the bots can be found by name.
-// VI: Panel Activity, trang Mobile và ô tìm bot của Orca (DTD-1708): chuông mở Activity ở cột sidebar trong khi worktree vẫn
-// VI: giữ nguyên, Mobile là một trang có các điện thoại đã ghép đôi và cách ghép thêm, và tìm được bot theo tên.
+// Orca's Activity panel and Mobile page (DTD-1708): the bell opens Activity in the sidebar column while the worktree stays, and
+// Mobile is a page with the paired phones and a way to pair one.
+// VI: Panel Activity và trang Mobile của Orca (DTD-1708): chuông mở Activity ở cột sidebar trong khi worktree vẫn giữ nguyên, và
+// VI: Mobile là một trang có các điện thoại đã ghép đôi và cách ghép thêm.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -37,7 +36,7 @@ async function launch() {
          FLOWIE_MOBILE_PORT: String(PORT),
          FLOWIE_BOTS_DIR: join(home, 'bots'),
          FLOWIE_IMPORT_HOME: join(home, 'import-home'),
-         FLOWIE_BOT_TICK_MS: '1000',
+         FLOWIE_AUTOMATION_TICK_MS: '1000',
          // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
          PATH: `${bin}${delimiter}${process.env.PATH}`,
       },
@@ -131,24 +130,9 @@ after(() => endApp({ profile, running, server, folder: home }));
 // VI: Gọi daemon như app, để bật mobile và tạo mã ghép đôi.
 const daemonCall = (method, ...args) => callDaemon(profile, app, method, ...args);
 
-
-const botHome = () => join(home, 'bots', 'nunu');
-const homeColumn = () => pane.locator('[data-bot-home]');
-
-
-test('Activity and Mobile are pages, and bots are found by name', async () => {
+test('Activity and Mobile are pages', async () => {
    await launch();
    await pane.getByText('acme-web', { exact: true }).first().waitFor();
-   await daemonCall('bots.create', { name: 'Nunu' });
-   await daemonCall('bots.create', { name: 'Pip' });
-   await pane.locator('[data-bot-row="Pip"]').waitFor();
-   await pane.getByRole('button', { name: 'Search bots' }).click();
-   await pane.getByRole('textbox', { name: 'Search bots' }).fill('nu');
-   await until('only Nunu', async () => (await pane.locator('[data-bot-row]').count()) === 1);
-   await pane.locator('[data-bot-row="Nunu"]').waitFor();
-   await pane.getByRole('textbox', { name: 'Search bots' }).press('Escape');
-   await until('both bots', async () => (await pane.locator('[data-bot-row]').count()) === 2);
-
    await pane.getByRole('button', { name: 'Activity', exact: true }).click();
    await pane.locator('main [data-activity]').getByText('You’re all caught up').waitFor();
    await goToDesk(pane, 'Shared desk');

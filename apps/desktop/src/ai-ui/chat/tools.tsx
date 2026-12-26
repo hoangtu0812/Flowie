@@ -23,12 +23,11 @@ import {
    Wrench,
    type LucideIcon,
 } from 'lucide-react';
-import { useContext, useState } from 'react';
+import { useState } from 'react';
 import type { ChatRecord } from '../../ai/types';
 import { diffCounts } from '../../ai/diff';
 import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
 import { say } from '../store';
-import { InTile } from '../Tile';
 import { cn } from '../ui';
 import { pageStep, took } from './activity';
 import { AttachmentChip } from './Attachment';
@@ -55,7 +54,6 @@ export type ToolSummary = {
    target: string;
    added?: number;
    removed?: number;
-   mono?: boolean;
 };
 
 // A step in the browser tab, by what it did there; its answer names the button or field (src/browser.ts).
@@ -109,11 +107,11 @@ export function describeTool(name: string, input: Input, root?: string, result?:
       // Claude Code runs commands with PowerShell on Windows. VI: Claude Code chạy lệnh bằng PowerShell trên Windows.
       case 'Bash':
       case 'PowerShell':
-         return { icon: SquareTerminal, verb: 'Ran', target: str(input.command), mono: true };
+         return { icon: SquareTerminal, verb: 'Ran', target: str(input.command) };
       case 'Grep':
-         return { icon: Search, verb: 'Searched', target: str(input.pattern), mono: true };
+         return { icon: Search, verb: 'Searched', target: str(input.pattern) };
       case 'Glob':
-         return { icon: FolderSearch, verb: 'Listed', target: str(input.pattern), mono: true };
+         return { icon: FolderSearch, verb: 'Listed', target: str(input.pattern) };
       case 'WebFetch':
          return { icon: Globe, verb: 'Fetched', target: str(input.url) };
       case 'WebSearch':
@@ -281,9 +279,9 @@ export function ToolDetail({ name, input, root }: { name: string; input: Input; 
    );
 }
 
-// A tool still running, or waiting for the person's answer, reads in the present: "Writing notes.md",
-// not "Wrote notes.md" before anything was written.
-// VI: Tool đang chạy, hoặc đang chờ người dùng trả lời, được ghi ở thì hiện tại: "Writing notes.md", chứ không
+// A tool still running, waiting for the person's answer, refused or cut off reads in the present: "Writing notes.md",
+// not "Wrote notes.md" when nothing was written.
+// VI: Tool đang chạy, đang chờ người dùng trả lời, bị từ chối hay bị ngắt được ghi ở thì hiện tại: "Writing notes.md", chứ không
 // VI: phải "Wrote notes.md" khi chưa ghi gì.
 export const DOING: Record<string, string> = {
    Read: 'Reading',
@@ -306,11 +304,9 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
       target,
       added,
       removed,
-      mono,
    } = describeTool(tool.name, tool.input, root, tool.result);
-   // In a tile a finished step carries a check and its file in the mode's blue, as in the mockup. VI: Trong ô, bước đã xong có dấu tích và tên file màu xanh của chế độ, như mockup.
-   const inTile = !!useContext(InTile);
-   const Mark = inTile && !tool.isError ? CircleCheck : Icon;
+   // A finished step carries a check and its file in the mode's blue, as in the mockup. VI: Bước đã xong có dấu tích và tên file màu xanh của chế độ, như mockup.
+   const Mark = tool.isError ? Icon : CircleCheck;
    const shot = tool.done && !tool.isError && pageStep(tool) === 'shot' ? tool.result?.trim().split('\n').at(-1) : undefined;
    return (
       <div className="flex flex-col gap-1.5">
@@ -320,30 +316,27 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
             className="group/tool flex min-w-0 items-center gap-2 text-left text-[13px] text-muted-foreground"
          >
             {tool.done ? (
-               <Mark className={cn('size-[15px] shrink-0', tool.isError ? 'text-destructive' : inTile && 'text-added')} />
+               <Mark className={cn('size-[15px] shrink-0', tool.isError ? 'text-destructive' : 'text-added')} />
             ) : (
                <span className="inline-flex size-[15px] shrink-0 items-center justify-center">
                   <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
                </span>
             )}
-            <span className="shrink-0">{tool.done ? verb : (DOING[verb] ?? verb)}</span>
+            <span className="shrink-0">{tool.done && !tool.isError ? verb : (DOING[verb] ?? verb)}</span>
             {target && (
                <b
-                  className={cn(
-                     'min-w-0 truncate font-normal',
-                     inTile ? 'font-mono text-[12px] text-hot' : 'text-foreground',
-                     mono && 'font-mono text-[12px]'
-                  )}
+                  className="min-w-0 truncate font-mono text-[12px] font-normal text-hot"
                >
                   {target}
                </b>
             )}
-            {inTile && <span className="flex-1" />}
-            {!!added && <span className="shrink-0 text-added">+{added}</span>}
-            {!!removed && <span className="shrink-0 text-removed">−{removed}</span>}
+            {tool.done && tool.isError && <span className="shrink-0 text-destructive">{tool.result ? say({ vi: 'không được', en: 'failed' }) : say({ vi: 'chưa xong', en: 'not finished' })}</span>}
+            <span className="flex-1" />
+            {!tool.isError && !!added && <span className="shrink-0 text-added">+{added}</span>}
+            {!tool.isError && !!removed && <span className="shrink-0 text-removed">−{removed}</span>}
             {/* How long it ran, or has run so far; unknown when it was cut short. VI: Đã chạy bao lâu, hoặc tới giờ đã chạy bao lâu; không rõ khi bị ngắt. */}
             {!!tool.startedAt && (!!tool.endedAt || !tool.done) && (
-               <span className={cn('shrink-0 pl-2 text-2xs text-muted-foreground tabular-nums', !inTile && 'ml-auto')} data-took>
+               <span className="shrink-0 pl-2 text-2xs text-muted-foreground tabular-nums" data-took>
                   {took((tool.endedAt ?? Date.now()) - tool.startedAt)}
                </span>
             )}

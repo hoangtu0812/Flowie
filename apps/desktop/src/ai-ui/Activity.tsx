@@ -15,9 +15,9 @@ import {
    nextWaiting,
    type InboxResult,
 } from './inbox';
-import { AGENT_NAMES, activateTab, detailIn, openActivity, selectWorktree, useApp, useSay, worktreeById } from './store';
+import { AGENT_NAMES, activateTab, detailIn, openActivity, selectWorktree, showProblem, showWorkerChat, useApp, useSay, worktreeById } from './store';
 import { AgentLogo, Button, cn, shortTimeAgo, StatusGlyph } from './ui';
-import { showBot, useBots, useResults } from './bot-store';
+import { useResults } from './automation-store';
 import { useReports } from './workers';
 
 type Filter = 'needs' | 'done' | 'failed' | 'all';
@@ -34,13 +34,6 @@ export function openNextWaiting() {
 
 // Opens the agent's worktree and tab. VI: Mở worktree và tab của agent.
 export function openAgent(worktreeId: string, tabId: string) {
-   // A bot's chat opens on the bot's page. VI: Chat của bot mở trên trang của bot.
-   if (worktreeId.startsWith('bot::')) {
-      const bot = useBots.getState().bots.find(({ folder }) => `bot::${folder}` === worktreeId);
-      if (bot) showBot(bot.id, tabId.replace(/^bot-tab-/, ''));
-      markTabRead(tabId);
-      return;
-   }
    selectWorktree(worktreeId);
    activateTab(worktreeId, tabId);
    markTabRead(tabId);
@@ -48,9 +41,6 @@ export function openAgent(worktreeId: string, tabId: string) {
 
 // The worktree and its project, as the row's last line. VI: Worktree và dự án của nó, ở dòng cuối.
 function placeOf(worktreeId: string) {
-   if (worktreeId.startsWith('bot::')) {
-      return useBots.getState().bots.find(({ folder }) => `bot::${folder}` === worktreeId)?.name ?? '';
-   }
    const worktree = worktreeById(worktreeId);
    if (!worktree) return '';
    const listing = useApp.getState().listings.find(({ repo }) => repo.id === worktree.repoId);
@@ -59,40 +49,21 @@ function placeOf(worktreeId: string) {
       .join(' · ');
 }
 
-// What waits on the person: agents asking for an answer or a permission, and what bots ask or offer.
-// VI: Những gì đang chờ người dùng: agent hỏi hay xin quyền, và điều bot hỏi hoặc đề xuất.
+// What waits on the person: agents asking for an answer or a permission. VI: Những gì đang chờ người dùng: agent hỏi hay xin quyền.
 export function useTodos() {
    const statuses = useApp((state) => state.agentStatus);
-   const bots = useBots((state) => state.bots);
-   // Items a bot set to Needs you, as prototype v3's "Nunu · Waiting for your answer".
-   // VI: Item mà bot đặt Needs you, như "Nunu · Waiting for your answer" của prototype v3.
-   const botTodo = bots.flatMap((bot) => {
-      const placeOf = (chatId?: string) => {
-         const title = bot.chats.find((one) => one.chatId === chatId)?.title ?? 'Home';
-         return title === 'Home' ? 'Home Chat' : title;
-      };
-      return [
-         ...bot.offers
-            .filter(({ status }) => status === 'open')
-            .map(({ id, name, chatId, createdAt }) => ({ key: id, botId: bot.id, open: () => showBot(bot.id), offer: true, title: `${bot.name} · Offers a new bot`, detail: name, place: placeOf(chatId), at: createdAt })),
-         ...bot.items
-            .filter(({ status }) => status === 'needs_you')
-            .map((item) => ({ key: `${bot.id}#${item.number}`, botId: bot.id, open: () => showBot(bot.id), offer: false, title: `${bot.name} · Waiting for your answer`, detail: item.ask ?? item.title, place: placeOf(item.chatId), at: item.updatedAt })),
-      ];
-   });
-   const todo = Object.values(statuses)
+   return Object.values(statuses)
       .filter(needsYou)
       .sort((a, b) => b.stateStartedAt - a.stateStartedAt);
-   return { todo, botTodo };
 }
 
 export function ActivityPage() {
    const say = useSay();
    const [filter, setFilter] = useState<Filter>('all');
    const results = useResults();
-   const { todo, botTodo } = useTodos();
+   const todo = useTodos();
    const reports = useReports();
-   const waiting = todo.length + botTodo.length + reports.length;
+   const waiting = todo.length + reports.length;
    const earlier = results.filter(
       ({ kind }) => filter === 'all' || (filter !== 'needs' && kind === filter)
    );
@@ -147,9 +118,6 @@ export function ActivityPage() {
             {showTodo && !!waiting && (
                <>
                   <Heading>To do</Heading>
-                  {botTodo.map(({ key, botId, offer, open, ...row }) => (
-                     <Row key={key} {...row} unread onClick={open} />
-                  ))}
                   {reports.map(({ worker, said, words, open }) => (
                      <Row key={worker.id} agent={worker.agent} title={worker.name} detail={words} place={placeOf(worker.worktreeId)} at={said.at} unread onClick={open} />
                   ))}
@@ -263,7 +231,7 @@ function ResultRow({ result }: { result: InboxResult }) {
          place={placeOf(result.worktreeId)}
          at={result.at}
          unread={!result.read}
-         onClick={() => openAgent(result.worktreeId, result.tabId)}
+         onClick={() => (result.run && result.agent ? void showWorkerChat({ worktreeId: result.worktreeId, chatId: result.run.chatId, agent: result.agent, name: result.title }).catch(showProblem) : openAgent(result.worktreeId, result.tabId))}
       />
    );
 }

@@ -77,6 +77,17 @@ function segment(input: string) {
 // One folder-safe name; '' when nothing usable is left. VI: Một tên dùng được làm thư mục; rỗng nếu không còn gì.
 export const sanitizeWorktreeName = (input: string) => segment(input.replaceAll('/', '-'));
 
+// Words that say nothing at the end of a name. VI: Những từ đứng cuối tên thì không nói lên điều gì.
+const LOOSE = new Set(['', ...'a an the and or of to in on at by for from with as into is are that which của và hoặc hay cho với trong ngoài ở để theo từ tới đến bằng tại vào về là khi thì mà các những một'.split(' ')]);
+
+// What a worker is called by its task: the first four words, less the loose ones at the end.
+// VI: Tên của worker theo việc được giao: bốn từ đầu, bỏ các từ lửng ở cuối.
+export function nameOfTask(task: string) {
+   const words = task.normalize('NFC').trim().split(/\s+/).slice(0, 4);
+   while (words.length > 1 && LOOSE.has(words.at(-1)!.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))) words.pop();
+   return words.join(' ');
+}
+
 // A branch keeps its `/` parts, each made safe. VI: Nhánh giữ các phần ngăn bởi `/`, từng phần được làm sạch.
 export const sanitizeBranchName = (input: string) =>
    input.split('/').map(segment).filter(Boolean).join('/');

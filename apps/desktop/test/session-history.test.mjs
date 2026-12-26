@@ -39,7 +39,7 @@ async function launch() {
          FLOWIE_MOBILE_PORT: String(PORT),
          FLOWIE_BOTS_DIR: join(home, 'bots'),
          FLOWIE_HISTORY_HOME: join(home, 'history-home'),
-         FLOWIE_BOT_TICK_MS: '1000',
+         FLOWIE_AUTOMATION_TICK_MS: '1000',
          // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
          PATH: `${bin}${delimiter}${process.env.PATH}`,
       },
@@ -141,8 +141,6 @@ after(() => endApp({ profile, running, server, folder: home }));
 const daemonCall = (method, ...args) => callDaemon(profile, app, method, ...args);
 
 
-const botHome = () => join(home, 'bots', 'nunu');
-const homeColumn = () => pane.locator('[data-bot-home]');
 
 
 const CLAUDE_ID = '11111111-2222-4333-8444-555555555555';

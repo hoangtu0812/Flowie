@@ -1,13 +1,13 @@
 // The workers that chats and terminals started (`flowie worker start`), from the records the daemon already keeps.
-// A chat's state says when to read them again: a worker starts, reports and ends in a chat.
+// The daemon says when they change, and a chat's state does as well, for a daemon left running from an older Flowie.
 // VI: Các worker mà chat và terminal đã mở (`flowie worker start`), lấy từ bản ghi daemon đã giữ.
-// VI: Trạng thái chat cho biết khi nào đọc lại: worker mở, báo cáo và kết thúc đều ở trong một chat.
+// VI: Daemon báo khi chúng đổi, và trạng thái chat cũng báo, dành cho daemon còn chạy từ bản Flowie cũ hơn.
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import type { Shown } from '../ai/orchestration';
-import type { Tab } from '../ai/types';
+import { DESK, type Tab } from '../ai/types';
 import { api } from './api';
-import { frontTab, openContentTab, patchTab, selectWorktree, showFailure, useApp } from './store';
+import { frontTab, openContentTab, patchTab, selectWorktree, showFailure, showProblem, showWorkerChat, useApp } from './store';
 import { tabTitle } from './Tile';
 import { coordinatorOf, nestedTabs, ownWords } from './worker-tree';
 
@@ -34,7 +34,8 @@ function keepNames() {
    const tiles = Object.values(useApp.getState().tabsByWorktree).flat().filter(({ contentType, path }) => contentType === 'workers' && path);
    const next: typeof names = {};
    for (const key of [...workers.map(({ coordinator }) => coordinator), ...tiles.map(({ path }) => path!)]) {
-      const tab = key in next ? undefined : tabOf(key);
+      // One closed before its workers were read still has its name there. VI: Tab đã đóng trước khi các worker của nó được đọc thì tên vẫn còn ở đó.
+      const tab = key in next ? undefined : (tabOf(key) ?? useApp.getState().closedTabs.findLast(({ chatId }) => key === `chat:${chatId}`));
       const name = tab ? tabTitle(tab) : (next[key] ?? names[key]);
       if (name) next[key] = name;
    }
@@ -57,6 +58,7 @@ export function refreshWorkers() {
 }
 
 export function listenToWorkers() {
+   api.onWorkers(refreshWorkers);
    api.chat.onState(refreshWorkers);
    // A tab gets another name, and an agent in a terminal starts to listen, with no chat changing. VI: Tab đổi tên, hay agent trong terminal bắt đầu nghe, mà không chat nào đổi.
    useApp.subscribe((state, before) => {
@@ -73,14 +75,28 @@ export function useNest() {
    return useMemo(() => nestedTabs(Object.values(tabs).flat(), workers, ptys), [tabs, workers, ptys]);
 }
 
-// What workers told an open terminal that has no agent to hear it: it is for the person. VI: Điều worker báo cho một terminal đang mở mà không có agent để nghe: đó là việc của người dùng.
+// What workers told an open terminal that has no agent to hear it, or a chat that is closed: it is for the person. Such a chat is
+// opened again, and then it gets the report and goes on; one that is gone leaves the words in the Workers tile.
+// VI: Điều worker báo cho một terminal đang mở mà không có agent để nghe, hoặc cho một chat đã đóng: đó là việc của người dùng. Chat
+// VI: như vậy được mở lại, rồi nhận báo cáo và làm tiếp; chat không còn nữa thì lời báo vẫn đọc được trong ô Workers.
 export function useReports() {
    const workers = useWorkers((state) => state.workers);
    useApp((state) => state.tabsByWorktree);
    return workers.flatMap((worker) => {
-      const { said } = worker;
-      const tab = said && tabOf(worker.coordinator);
-      return tab ? [{ worker, said, words: ownWords(worker), open: () => (selectWorktree(tab.worktreeId), openWorkers(tab.worktreeId, tab, worker.id)) }] : [];
+      const { said, lead, coordinator } = worker;
+      const [kind, chatId] = [coordinator.slice(0, 5), coordinator.slice(5)];
+      if (!said || (kind !== 'chat:' && !tabOf(coordinator))) return [];
+      const open = async () => {
+         if (kind === 'chat:' && lead) {
+            await showWorkerChat({ ...lead, chatId, name: useWorkers.getState().names[coordinator] ?? worker.coordinatorName });
+            if (tabOf(coordinator)) return;
+         }
+         const tab = tabOf(coordinator);
+         const place = tab?.worktreeId ?? useApp.getState().activeWorktreeId ?? DESK;
+         selectWorktree(place);
+         openWorkers(place, tab, worker.id);
+      };
+      return [{ worker, said, words: ownWords(worker), open: () => void open().catch(showProblem) }];
    });
 }
 

@@ -1,8 +1,8 @@
-// The list on the left (DTD-2109), after the approved plan: what needs the person, the bots and group chats, the
-// shared desk and each worktree with its open tabs, then the projects with the worktrees nothing is open in. Pinned it stands
+// The list on the left (DTD-2109), after the approved plan: what needs the person, the shared
+// desk and each worktree with its open tabs, then the projects with the worktrees nothing is open in. Pinned it stands
 // beside the tiles; otherwise it is a drawer over them. The order is the one the person chose and never follows what the
 // agents do, and what needs the person has a place of its own above it, so nothing moves under the pointer.
-// VI: Danh sách bên trái (DTD-2109), theo kế hoạch đã chọn: việc cần người dùng, các bot và group chat, Bàn chung
+// VI: Danh sách bên trái (DTD-2109), theo kế hoạch đã chọn: việc cần người dùng, Bàn chung
 // VI: và từng worktree với các tab đang mở, rồi các dự án với những worktree chưa mở gì. Được ghim thì đứng cạnh các ô, không thì là
 // VI: ngăn kéo nổi trên các ô. Thứ tự là do người dùng chọn và không chạy theo việc của agent, còn việc cần người dùng có chỗ riêng
 // VI: ở phía trên, nên không gì tự dời dưới con trỏ.
@@ -11,21 +11,19 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { CUT } from '../ai/turn';
 import { DESK, type RepoListing, type Tab, type Worktree } from '../ai/types';
 import { openAgent as openStatus, useTodos } from './Activity';
-import { useBots } from './bot-store';
-import { BotTile } from './BotTile';
 import { took } from './chat/activity';
 import { useShells } from './commands';
 import { goTo, useDeskStates, useStates } from './Desks';
 import { GearMenu, useNeeds } from './Chrome';
 import { isDirty, useEdits } from './edits';
 import { glide, move } from './motion';
-import { addProject, Bots, DeskMenu, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge } from './Sidebar';
+import { addProject, DeskMenu, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge } from './Sidebar';
 import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, selectWorktree, SLIM, toggleFolded, togglePin, useApp, useSay } from './store';
 import { cleanTitle } from './TerminalPane';
 import { RenameBox, TabIcon, useTabTitle } from './Tile';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
-import { stuckOn, waitsFor, type nestedTabs } from './worker-tree';
+import { stuckOn, waitsFor, waitsUnder, type nestedTabs } from './worker-tree';
 import { useNest, useReports, useWorkers } from './workers';
 
 const NO_TABS: Tab[] = [];
@@ -51,7 +49,6 @@ export function DeskList({ floating }: { floating: boolean }) {
    const listing = useApp((state) => state.listing);
    const front = useApp((state) => state.tiles[placeOf(state)]?.active);
    const pinned = useApp((state) => state.columns.left.pinned);
-   const botsOn = useApp((state) => state.settings?.bots?.enabled !== false);
    const needs = useNeeds();
    const nest = useNest();
    const folded = listing.folded.includes('projects');
@@ -89,10 +86,9 @@ export function DeskList({ floating }: { floating: boolean }) {
          if (aside.contains(document.activeElement)) before?.focus({ preventScroll: true });
       };
    }, [floating]);
-   // Only the mark behind the row in front slides; the rows stay where they are. A bot or group chat in front has its line above
-   // the desks, and with an empty tile in front the desk's own line comes in sight.
-   // VI: Chỉ dấu nền của dòng đang ở trước trượt đi; các dòng đứng yên. Bot hay group chat đang ở trước có dòng nằm phía trên các bàn,
-   // VI: còn khi ô ở trước để trống thì dòng của chính bàn đó được đưa vào tầm nhìn.
+   // Only the mark behind the row in front slides; the rows stay where they are. With an empty tile in
+   // front the desk's own line comes in sight.
+   // VI: Chỉ dấu nền của dòng đang ở trước trượt đi; các dòng đứng yên. Khi ô ở trước để trống thì dòng của chính bàn đó được đưa vào tầm nhìn.
    useLayoutEffect(() => {
       (list.current!.querySelector('[data-row-on]') ?? list.current!.querySelector('[aria-current]'))?.scrollIntoView({ block: 'nearest' });
       pill.current = glide(list.current!, pill.current);
@@ -111,7 +107,6 @@ export function DeskList({ floating }: { floating: boolean }) {
       <aside ref={box} data-desk-list aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className="relative z-10 mr-0.5 flex w-[266px] shrink-0 flex-col bg-shell-frame">
          <NeedsYou still={pointed} />
          <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
-            {botsOn && <div className="-ml-2 [&>[data-bots]]:pr-0"><Bots /></div>}
             <Nest.Provider value={nest}>
             <Desk id={DESK} name={say({ vi: 'Bàn chung', en: 'Shared desk' })} />
             {listings.flatMap(({ repo, worktrees }) =>
@@ -171,9 +166,8 @@ const Heading = ({ children }: { children: ReactNode }) => <div className="mt-3 
 // VI: giữ nguyên cho tới khi con trỏ rời đi: không để một dòng trượt mất dưới cú bấm.
 function NeedsYou({ still }: { still: boolean }) {
    const say = useSay();
-   const { todo, botTodo } = useTodos();
+   const todo = useTodos();
    const reports = useReports();
-   const bots = useBots((state) => state.bots);
    const tabs = useApp((state) => state.tabsByWorktree);
    const inner = useRef<HTMLDivElement>(null);
    const [height, setHeight] = useState<number>();
@@ -201,7 +195,7 @@ function NeedsYou({ still }: { still: boolean }) {
          <span className="shrink-0 text-xs text-[color-mix(in_oklab,var(--agent-question)_80%,var(--foreground))]">{chip}</span>
       </button>
    );
-   if (!still) shown.current = (!!todo.length || !!botTodo.length || !!reports.length) && (
+   if (!still) shown.current = (!!todo.length || !!reports.length) && (
       <section aria-label={say({ vi: 'Cần bạn', en: 'Needs you' })} className="px-2">
          <Heading>{say({ vi: 'Cần bạn', en: 'Needs you' })}</Heading>
          {todo.map((status) =>
@@ -215,10 +209,6 @@ function NeedsYou({ still }: { still: boolean }) {
             )
          )}
          {reports.map(({ worker, said, words, open }) => row(`report:${worker.id}`, <AgentLogo agent={worker.agent} />, worker.name, said.type === 'question' ? say({ vi: 'hỏi bạn', en: 'asks you' }) : said.type === 'done' ? say({ vi: 'đã báo xong', en: 'reported' }) : say({ vi: 'có tin', en: 'has news' }), open, words))}
-         {botTodo.map(({ key, botId, detail, offer, open }) => {
-            const bot = bots.find(({ id }) => id === botId)!;
-            return row(key, <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} size="size-4" />, detail, offer ? say({ vi: 'bot mới', en: 'new bot' }) : say({ vi: 'hỏi bạn', en: 'asks you' }), open, bot.name);
-         })}
       </section>
    );
    return (
@@ -228,7 +218,7 @@ function NeedsYou({ still }: { still: boolean }) {
    );
 }
 
-// A desk's line and its open tabs. A bot or group chat has its line above, wherever its tile is. VI: Dòng của một bàn và các tab đang mở ở đó. Bot hay group chat có dòng riêng ở trên, dù ô của nó ở đâu.
+// A desk's line and its open tabs. VI: Dòng của một bàn và các tab đang mở ở đó.
 function Desk({ id, name, project, worktree }: { id: string; name: string; project?: string; worktree?: Worktree }) {
    const say = useSay();
    const tabs = useApp((state) => state.tabsByWorktree[id]) ?? NO_TABS;
@@ -264,7 +254,7 @@ function Desk({ id, name, project, worktree }: { id: string; name: string; proje
                {(worktree || !!tabs.length) && <DeskMenu id={id} name={project ? `${project} · ${name}` : name} worktree={worktree} />}
             </span>
          </div>
-         {tabs.filter(({ contentType }) => contentType !== 'bot' && contentType !== 'room').filter((tab) => !nested.has(tab.id)).map((tab) => <TabRow key={tab.id} tab={tab} />)}
+         {tabs.filter((tab) => !nested.has(tab.id)).map((tab) => <TabRow key={tab.id} tab={tab} />)}
       </section>
    );
 }
@@ -274,7 +264,8 @@ function Desk({ id, name, project, worktree }: { id: string; name: string; proje
 function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    const say = useSay();
    const on = useApp((state) => state.view === 'workspace' && placeOf(state) === tab.worktreeId && state.tiles[tab.worktreeId]?.active === tab.id);
-   const kids = useContext(Nest).under.get(tab.id);
+   const { under } = useContext(Nest);
+   const kids = under.get(tab.id);
    const workers = useWorkers((state) => state.workers);
    const worker = workers.find(({ chatId }) => chatId === tab.chatId);
    const waits = worker && waitsFor(worker, workers);
@@ -284,7 +275,8 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    const title = useTabTitle(tab);
    const command = useShells((shells) => (tab.launchAgent || tab.customLabel ? undefined : shells[tab.id]?.text));
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
-   const state = useStates()(tab);
+   const stateOf = useStates();
+   const state = folded && waitsUnder(tab.id, under, stateOf) ? 'waiting' : stateOf(tab);
    const unsaved = useEdits((edits) => isDirty(edits[tab.id]));
    const [naming, setNaming] = useState(false);
    const line = useRef<HTMLDivElement>(null);
@@ -333,13 +325,19 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
          )}
          {unsaved && <span role="img" aria-label={say({ vi: 'Chưa lưu', en: 'Unsaved' })} className="size-2 shrink-0 rounded-full bg-foreground" />}
          {kids && (
-            <button type="button" data-workers-fold aria-expanded={!folded} aria-label={say({ vi: `${kids.length} worker của ${name}`, en: `${kids.length} worker${kids.length === 1 ? '' : 's'} of ${name}` })} onClick={() => toggleFolded(foldId)} className="relative z-10 inline-flex h-5 shrink-0 items-center gap-0.5 rounded px-1 text-2xs tabular-nums text-muted-foreground hover:bg-foreground/10 hover:text-foreground group-hover/row:mr-5">
+            <button type="button" data-workers-fold aria-expanded={!folded} aria-label={say({ vi: `${kids.length} worker của ${name}`, en: `${kids.length} worker${kids.length === 1 ? '' : 's'} of ${name}` })} onClick={() => toggleFolded(foldId)} className="relative z-10 inline-flex h-5 shrink-0 items-center gap-0.5 rounded px-1 text-2xs tabular-nums text-muted-foreground hover:bg-foreground/10 hover:text-foreground">
                {kids.length}
                <ChevronRight className={cn('size-3 transition-transform motion-reduce:transition-none', !folded && 'rotate-90')} />
             </button>
          )}
-         {time && <span className={cn('shrink-0 text-2xs tabular-nums group-hover/row:hidden', working ? 'text-agent-working' : 'text-muted-foreground')}>{time}</span>}
-         {state && <span className="inline-flex shrink-0 group-hover/row:hidden"><StatusGlyph state={state} /></span>}
+         {/* Beside a fold button this keeps its room: that button would otherwise move as the pointer comes, and leave Close under it.
+             VI: Bên cạnh nút thu gọn thì phần này giữ nguyên chỗ: nếu không, nút đó sẽ dời đi khi con trỏ tới, để lại nút Đóng ngay dưới con trỏ. */}
+         {(!!kids || !!time || !!state) && (
+            <span className={cn('flex shrink-0 items-center gap-2', kids ? 'min-w-5 justify-end group-hover/row:invisible' : 'group-hover/row:hidden')}>
+               {time && <span className={cn('text-2xs tabular-nums', working ? 'text-agent-working' : 'text-muted-foreground')}>{time}</span>}
+               {state && <StatusGlyph state={state} />}
+            </span>
+         )}
          <button type="button" aria-label={say({ vi: `Đóng ${name}`, en: `Close ${name}` })} onClick={() => closeTab(tab)} className="absolute right-1 z-10 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3.5">
             <X />
          </button>

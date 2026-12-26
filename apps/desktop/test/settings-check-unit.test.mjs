@@ -52,9 +52,6 @@ test('only known settings, given whole, with their exact types', async () => {
    // Theme effects (DTD-1795): on or off, nothing else. VI: Hiệu ứng theme (DTD-1795): bật hoặc tắt, không gì khác.
    assert.deepEqual(await checkSettingsChange({ effects: false }, current), { effects: false });
    await refused(checkSettingsChange({ effects: 'off' }, current), /Theme effects/);
-   // Settings › Bots (DTD-1797): every key, each on or off. VI: Settings › Bot (DTD-1797): đủ khóa, mỗi khóa bật hoặc tắt.
-   const bots = { enabled: true, askAgent: false, queue: true, cleanup: false };
-   assert.deepEqual(await checkSettingsChange({ bots }, current), { bots });
    const kept = { ...current, linkHosts: ['a.test', 'b.test'] };
    assert.deepEqual(await checkSettingsChange({ linkHosts: ['b.test'] }, kept), { linkHosts: ['b.test'] });
    for (const bad of [['c.test'], 'a.test', null]) await refused(checkSettingsChange({ linkHosts: bad }, kept), /only be removed/);
@@ -63,7 +60,7 @@ test('only known settings, given whole, with their exact types', async () => {
    for (const bad of [null, {}, { ...agents, permission: 'bypassPermissions' }, { ...agents, each: { claude: { permission: 'bypassPermissions' } } }, { ...agents, each: { gemini: {} } }, { ...agents, each: null }, { ...agents, awake: 'on' }, { ...agents, more: 1 }]) {
       await refused(checkSettingsChange({ agents: bad }, current), /agent settings/);
    }
-   for (const bad of [null, {}, { ...bots, queue: 'yes' }, { ...bots, more: true }]) await refused(checkSettingsChange({ bots: bad }, current), /Bot settings/);
+   await refused(checkSettingsChange({ bots: { enabled: true } }, current), /Unknown settings: bots/);
 });
 
 test('update settings: Off, Check or Install, and a delay of 0, 1, 3 or 7 days, with nothing else', async () => {

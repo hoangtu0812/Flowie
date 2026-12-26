@@ -37,14 +37,14 @@ import { CallerTokens } from './ai/caller-token';
 import { Chats, isChatAgent, type ChatChange, type ChatRules } from './ai/chat';
 import { defaultBaseRef, git, listWorktrees, Problem } from './ai/git';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
-import { Automations, botsRoot, startOfBot, type AutomationStart } from './ai/automations';
+import { Automations, botsRoot, type AutomationStart } from './ai/automations';
 import { Orchestration, type Caller } from './ai/orchestration';
 import { endTreesNow, journalChildren, letGoOfPrograms } from './ai/process-tree';
 import { Ptys } from './ai/pty';
 import type { Sessions } from './ai/processes';
 import { claudeTranscript } from './ai/adopt';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
-import { DESK, inWorktree, type AgentId, type ChatState, type Settings, type Tab, type WorkspaceSession } from './ai/types';
+import { DESK, inWorktree, type AgentId, type ChatState, type Settings, type WorkspaceSession } from './ai/types';
 import type {
    HomeView,
    NeedItem,
@@ -52,9 +52,7 @@ import type {
    OverviewWorktree,
    ResultItem,
 } from './mobile/protocol';
-import { chatMood, type BotMood } from './ai-ui/bot-mood';
 import { runningStep } from './ai-ui/chat/activity';
-import { mobileBots } from './mobile/bot-summary';
 import { PhoneImages, withoutPaths } from './mobile/images';
 import { machineName, WorktreePulls } from './mobile/machine';
 import { continueOf, GoneFolders, lastLines, phoneSaid, phoneSessions, type Places } from './mobile/desk';
@@ -62,17 +60,16 @@ import { SessionReader } from './ai/session-reader';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { needApp, phoneAutomations, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneNewChat, phoneOpenTab, phoneRead, phoneRooms, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
-import { Bots, readsGuide, unwrapped } from './ai/bots';
+import { needApp, phoneAutomations, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneOpenTab, phoneRead, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
+import { readsGuide, unwrapped } from './ai/flowie-command';
+import { oldTalk, withoutBots } from './ai/old-bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
-import { Rooms } from './ai/rooms';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
 import { AGENTS_DEFAULTS, agentsOf, chatStart } from './ai/agent-settings';
-import { BOTS_DEFAULTS, isQuiet, runsBehind, type BotsSettings } from './ai/bot-types';
-import { BOT_TEMPLATES } from './ai/bot-templates';
+import { isQuiet, runsBehind } from './ai/turn';
 import type { ChatRecord } from './ai/types';
 import { writeWhole } from './ai/whole-file';
 import { recordCrash } from './crash-log';
@@ -214,25 +211,14 @@ function serve(home: string, appKey: string, pipe: string) {
       }
       return lastAgents;
    };
-   // Settings › Bots, read the same way. VI: Settings › Bot, đọc cùng cách.
-   let lastBots = BOTS_DEFAULTS;
-   const botsSettings = (): BotsSettings => {
-      try {
-         const saved = JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as { settings?: { bots?: Partial<BotsSettings> } };
-         lastBots = { ...BOTS_DEFAULTS, ...saved.settings?.bots };
-      } catch {
-         // Kept as it was. VI: Giữ như cũ.
-      }
-      return lastBots;
-   };
    // Who a `flowie` command comes from is only believed with the token this daemon gave that chat or
    // terminal in FLOWIE_CALLER_TOKEN: the CLI token in daemon.json is the same for every agent, and
    // FLOWIE_CHAT_ID is only an environment variable, so without it an agent could name another chat
-   // (a Full access bot) to start Full access workers or stop that chat's workers. A token lives in this
+   // (one with Full access) to start Full access workers or stop that chat's workers. A token lives in this
    // process only, from when its chat or terminal opens until it closes (caller-token.ts).
    // VI: Lệnh `flowie` đến từ ai chỉ được tin khi kèm token daemon này đã cấp cho chat hay terminal đó qua
    // VI: FLOWIE_CALLER_TOKEN: token CLI trong daemon.json giống nhau cho mọi agent, còn FLOWIE_CHAT_ID chỉ là biến môi
-   // VI: trường, nên không có nó agent có thể khai tên chat khác (một bot Full access) để mở worker Full access hay
+   // VI: trường, nên không có nó agent có thể khai tên chat khác (một chat Full access) để mở worker Full access hay
    // VI: dừng worker của chat đó. Token chỉ nằm trong tiến trình này, từ lúc chat hay terminal của nó mở tới lúc đóng
    // VI: (caller-token.ts).
    const callers = new CallerTokens();
@@ -288,20 +274,6 @@ function serve(home: string, appKey: string, pipe: string) {
    const event = (channel: string, ...values: unknown[]) => {
       everyone({ type: 'event', channel, values, order: { epoch, seq: ++made } });
       mobile?.event(channel, values.map((value) => withoutPaths(value)));
-      if (channel === 'ai:bots:changed') checkNeeds();
-   };
-
-   const moodOf = (chatId: string) => chatMood(chats.recordsOf(chatId), chats.stateOf(chatId));
-   // A bot goes from thinking to working inside one turn, which no other event tells a phone's bot list.
-   // VI: Bot chuyển từ suy nghĩ sang làm việc ngay trong một lượt, mà không sự kiện nào khác báo cho danh sách bot trên
-   // VI: điện thoại.
-   const moods = new Map<string, BotMood>();
-   const tellMood = (chatId: string) => {
-      if (!mobile || !chats.stateOf(chatId)?.worktreeId.startsWith('bot::')) return;
-      const mood = moodOf(chatId);
-      if (moods.get(chatId) === mood) return;
-      moods.set(chatId, mood);
-      mobile.event('ai:bots:changed', []);
    };
 
    // Chats in a turn, or whose background work still runs. A worker's background work is left to `pending`, which stops
@@ -368,22 +340,17 @@ function serve(home: string, appKey: string, pipe: string) {
             orchestration.approvalChanged(String(values[0]), record);
          }
          if (channel === 'ai:chat:record') {
-            tellMood(String(values[0]));
-            orchestration.recordAdded(String(values[0]), values[1] as ChatRecord);
-            rooms.recordAdded(String(values[0]), values[1] as ChatRecord);
             orchestration.chatActive(String(values[0]));
          }
          if (channel === 'ai:chat:state') {
             changed();
-            rooms.chatChanged(String(values[0]), values[1] as ChatState);
             automations.chatChanged(String(values[0]));
             turnWatch(String(values[0]), (values[1] as { status?: string })?.status);
             orchestration.chatChanged(String(values[0]), values[1] as ChatState);
          }
       },
       async (worktreeId) => {
-         // A bot's chats run in its home folder. VI: Chat của bot chạy trong thư mục nhà của nó.
-         const folder = folders.get(worktreeId) ?? bots?.folderOf(worktreeId);
+         const folder = folders.get(worktreeId);
          if (!folder) throw new Problem('Worktree này đã mất.', 'This worktree is gone.');
          return folder;
       },
@@ -396,12 +363,12 @@ function serve(home: string, appKey: string, pipe: string) {
             readsGuide(toolName, input) ||
             !!browserStep(toolName, unwrapped(String(input.command ?? '').trim())) ||
             (toolName === 'Read' && shots.has(`${state.chatId} ${input.file_path}`));
-         return { allow, noMcp: worker?.noMcp === true, worker: !!worker, ...bots?.rulesOf(state) };
+         return { allow, noMcp: worker?.noMcp === true, worker: !!worker };
       },
       // The task a new chat's first message names, or else its worktree's branch; the app answers what it can
-      // read of it, nothing while it has no connection to Flowie, and a bot's chats or the shared desk's get none (DTD-1823).
+      // read of it, nothing while it has no connection to Flowie, and the shared desk's get none (DTD-1823).
       // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app trả lời phần nó
-      // VI: đọc được, không có gì khi chưa kết nối Flowie, và chat của bot hay ở Bàn chung không có (DTD-1823).
+      // VI: đọc được, không có gì khi chưa kết nối Flowie, và chat ở Bàn chung không có (DTD-1823).
       async ({ worktreeId }, text) => {
          const cwd = folders.get(worktreeId);
          if (!cwd || !inWorktree(worktreeId)) return undefined;
@@ -413,9 +380,7 @@ function serve(home: string, appKey: string, pipe: string) {
          const note = `Flowie added the brief of ${facts.identifier}${files.length ? ` with ${files.length} likely files` : ''}.`;
          return { text: briefText(facts, files), note };
       },
-      ({ worktreeId }) => worktreeId.startsWith('bot::') && !botsSettings().queue,
-      // A bot has its own model and permissions. VI: Bot có model và quyền riêng.
-      (agent, worktreeId) => (worktreeId.startsWith('bot::') ? {} : chatStart(agentsSettings(), agent)),
+      (agent) => chatStart(agentsSettings(), agent),
       () => agentsSettings().custom
    );
    // Agents a crashed or killed daemon left running are reported in this daemon's log, and this daemon's agents are
@@ -467,25 +432,20 @@ function serve(home: string, appKey: string, pipe: string) {
       chats.open(chatId, worktreeId, agent);
       if (change) void chats.configure(chatId, change);
    };
-   // Who waits for a chat's turn to end, and whether the chat was busy since. VI: Ai chờ lượt của chat kết thúc, và chat đã bận chưa.
+   // Chats in a turn whose end has not been told yet. VI: Các chat đang trong lượt mà việc kết thúc chưa được báo.
    const busySince = new Set<string>();
-   const turnWaiters = new Map<string, (() => void)[]>();
    function turnWatch(chatId: string, status?: string) {
       if (status && status !== 'idle' && status !== 'failed') {
          busySince.add(chatId);
          return;
       }
       if (!busySince.delete(chatId)) return;
-      bots?.turnEnded(chatId);
       noteResult(chatId);
       automations.chatChanged(chatId, true);
-      for (const done of turnWaiters.get(chatId) ?? []) done();
-      turnWaiters.delete(chatId);
    }
    const lastReply = (records: ChatRecord[]) => {
       let start = records.length;
-      // What the bot asked another in the middle of a turn opens none. VI: Việc bot nhờ bot khác ở giữa lượt không mở lượt nào.
-      const opens = (record: ChatRecord) => ['user', 'bot', 'orchestration'].includes(record.kind) && !(record.kind === 'bot' && record.event === 'asked');
+      const opens = (record: ChatRecord) => ['user', 'bot', 'orchestration'].includes(record.kind);
       while (start > 0 && !opens(records[start - 1])) start -= 1;
       const after = records.slice(start);
       const turn = after.filter((record) => record.kind === 'turn').at(-1);
@@ -500,60 +460,6 @@ function serve(home: string, appKey: string, pipe: string) {
          error: turn?.kind === 'turn' ? turn.error : undefined,
       };
    };
-   // What was said in a chat after a time, as plain lines. VI: Những gì đã nói trong chat sau một thời điểm, thành dòng chữ.
-   const transcript = (chatId: string, since: number) => {
-      let at = 0;
-      let last = 0;
-      const lines: string[] = [];
-      for (const record of chats.recordsOf(chatId)) {
-         if ('at' in record && typeof record.at === 'number') at = record.at;
-         if (at <= since) continue;
-         if (record.kind === 'user') lines.push(`You: ${record.text}`);
-         else if (record.kind === 'text' && !record.parent && !isQuiet(record.text)) {
-            lines.push(`Bot: ${record.text}`);
-         } else continue;
-         last = Math.max(last, at);
-      }
-      return { text: lines.join('\n'), last };
-   };
-   const bots: Bots = new Bots(join(home, 'bots.json'), {
-      openChat: (chatId, worktreeId, agent) => void chats.open(chatId, worktreeId, agent),
-      message: (chatId, text) => chats.message(chatId, text),
-      notify: (chatId, card, text) => chats.notify(chatId, card, text),
-      waitTurn: (chatId, ms) =>
-         new Promise((resolve) => {
-            const finish = () => {
-               clearTimeout(timer);
-               resolve(lastReply(chats.recordsOf(chatId)));
-            };
-            const timer = setTimeout(() => {
-               void chats.stop(chatId).catch(() => {});
-               resolve({ reply: '', failed: true, error: 'The run took too long.' });
-            }, ms);
-            turnWaiters.set(chatId, [...(turnWaiters.get(chatId) ?? []), finish]);
-         }),
-      stateOf: (chatId) => chats.stateOf(chatId),
-      transcript,
-      closeChat: (chatId) => {
-         chats.close(chatId);
-         orchestration.chatClosed(chatId);
-      },
-      configure: (chatId, change) => chats.configure(chatId, change),
-      emit: event,
-      orchestration: () => orchestrationSettings().enabled,
-      enabled: () => botsSettings().enabled,
-      picture: (bytes) => {
-         const image = nativeImage.createFromBuffer(bytes);
-         return image.isEmpty() ? undefined : (image.getSize().width > 256 ? image.resize({ width: 256 }) : image).toPNG();
-      },
-      botGone: (botId, why) => orchestration.botGone(botId, why),
-      note: (chatId, card) => chats.note(chatId, card),
-      repos: () => savedWorkspace().repos ?? [],
-      automationsOf: (botId) => automations.list().filter((one) => one.botId === botId),
-      automate: (bot, options) => automations.create(options, startOfBot(bot)),
-      pickedModel: (options, agent) => orchestration.pickedModel(options, agent),
-      roomWords: (chatId) => rooms.preamble(chatId, orchestrationSettings().enabled),
-   });
    const automations: Automations = new Automations(
       join(home, 'automations.json'),
       {
@@ -570,11 +476,11 @@ function serve(home: string, appKey: string, pipe: string) {
             const state = chats.stateOf(chatId);
             return state && { state, records: chats.recordsOf(chatId) };
          },
+         awaits: (chatId) => orchestration.awaits(chatId),
          events: pullEvents,
-         chainOf: (chatId) => orchestration.chainOf(chatId),
          runsWith: (options, agent, session) => orchestration.runsWith(options, agent, session),
       },
-      { file: join(home, 'bots.json'), off: !botsSettings().enabled }
+      { file: join(home, 'bots.json'), off: savedWorkspace().settings?.bots?.enabled === false }
    );
    // What an automation made by a chat takes from it; a terminal gives only its project (automations.ts). None for a caller
    // nobody can tell apart, which may be a chat with less access than it says.
@@ -584,44 +490,14 @@ function serve(home: string, appKey: string, pipe: string) {
       const state = chatId ? chats.stateOf(chatId) : undefined;
       const place = state?.worktreeId ?? worktreeId ?? '';
       const project = savedWorkspace().repos?.find(({ id }) => id === place.split('::')[0])?.path;
-      const bot = bots.kept().find(({ folder }) => place === `bot::${folder}`);
       if (!state) return ptyId ? { agent: 'claude', permissionMode: 'default', project } : undefined;
       const { switchTo, agent, model, effort, permissionMode, folder } = state;
-      return { ...(bot ? startOfBot(bot) : { project, folder }), agent: switchTo ?? agent, model, effort, permissionMode };
+      return { project, folder, agent: switchTo ?? agent, model, effort, permissionMode };
    };
-   // Bots switched off in Settings are paused, whatever each one says. VI: Bot bị tắt trong Settings đều là đang tạm dừng, dù từng bot ghi gì.
-   const botsNow = () => (botsSettings().enabled ? bots.kept() : bots.kept().map((bot) => ({ ...bot, active: false })));
-   // Group chats (rooms.ts). VI: Các group chat (rooms.ts).
-   const rooms: Rooms = new Rooms(join(home, 'rooms.json'), {
-      bots: botsNow,
-      newChat: (botId, title) => bots.newChat(botId, 'room', title).chatId,
-      closeChat: (botId, chatId) => {
-         const bot = bots.kept().find(({ id }) => id === botId);
-         if (!bot) return;
-         orchestration.moveHome(chatId, bot.homeChatId);
-         bots.closeChat(botId, chatId);
-      },
-      reopenChat: (botId, chatId, used) => (!used || chats.kept(chatId)) && bots.reopenChat(botId, chatId),
-      open: (chatId) => bots.openFor(chatId),
-      notify: (chatId, card, text, attachments) => chats.notify(chatId, card, text, undefined, [], attachments),
-      stop: (chatId) => chats.stop(chatId),
-      stateOf: (chatId) => chats.stateOf(chatId),
-      recordsOf: (chatId) => chats.recordsOf(chatId),
-      rootOf: (chatId) => orchestration.chainOf(chatId)?.root,
-      stopChain: (root) => orchestration.stopChain(root),
-      changed: () => event('ai:bots:changed'),
-   });
-   // The clock of bots and automations. VI: Đồng hồ của bot và automation.
+   // The clock of automations. VI: Đồng hồ của automation.
    setInterval(() => {
-      void bots.tick();
       automations.tick().catch((cause: unknown) => console.error('[daemon] automations:', cause));
-   }, Number(process.env.FLOWIE_BOT_TICK_MS) || 30_000).unref();
-
-   // Deletes finished bot workspaces when Settings says so; the app owns worktrees, so nothing happens while it is closed.
-   // VI: Xóa workspace bot đã xong khi Settings bật; app giữ worktree nên app đóng thì không làm gì.
-   setInterval(() => {
-      if (botsSettings().cleanup) void orchestration.cleanUpBots().catch(() => {});
-   }, Number(process.env.FLOWIE_BOT_CLEANUP_MS) || 30 * 60_000).unref();
+   }, Number(process.env.FLOWIE_AUTOMATION_TICK_MS) || 30_000).unref();
 
    // AI Workspace's theme (DTD-1783): changed by `flowie theme …`, Settings or a hand edit; the pane reads the
    // theme in use again on each event, so a wallpaper is never sent to phones with it.
@@ -680,23 +556,13 @@ function serve(home: string, appKey: string, pipe: string) {
          return lastReply(records.slice(previous + 1));
       },
       hears: (ptyId) => agents.hears(ptyId),
+      // For the window only: a phone has no Workers tile. VI: Chỉ dành cho cửa sổ: điện thoại không có ô Workers.
+      saved: () => everyone({ type: 'event', channel: 'ai:workers:changed', values: [], order: { epoch, seq: ++made } }),
       typeInto: (ptyId, text) => ptys.write(ptyId, text),
       changed: () => stayOrLeave(),
       ask,
       emit: event,
       settings: orchestrationSettings,
-      usedAt: (worktreeId) => savedWorkspace().worktreeMeta?.[worktreeId]?.lastActivityAt,
-      projectOf: (worktreeId) => bots.projectOf(worktreeId),
-      hasItem: (chatId, worktreeId, number) => bots.hasItem(chatId, worktreeId, number),
-      bots: botsNow,
-      roomOf: (chatId) => rooms.mailOf(chatId),
-      stopped: (root) => rooms.stopped(root),
-      reached: (chatId, botId, passed, byWorker) => rooms.reached(chatId, botId, passed, byWorker),
-      openBot: (chatId) => bots.openFor(chatId),
-      tellOwner: (chatId, bot, said) => {
-         notices.stopped(bot, said.vi);
-         if (chats.stateOf(chatId)) chats.note(chatId, { kind: 'notice', id: randomUUID(), text: said.en, tone: 'info' });
-      },
       liveIn: (worktreeId) => ({
          chats: chats.openIds().filter((chatId) => chats.stateOf(chatId)?.worktreeId === worktreeId),
          ptys: ptys.running(worktreeId).map(({ id }) => id),
@@ -731,27 +597,24 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: Mở chat mà một màn hình đang hiện; chat trước đó chưa mở thì sau đó nhận các thư đang chờ nó.
    const openTab = (chatId: string, worktreeId: string, agent: AgentId) => {
       const fresh = !chats.stateOf(chatId);
-      const snapshot = chats.open(chatId, worktreeId, agent);
+      // A group chat from when there were bots becomes a chat the first time it is opened. VI: Group chat từ hồi còn bot thành một chat khi được mở lần đầu.
+      const talk = fresh && !chats.kept(chatId) ? oldTalk(home, chatId) : undefined;
+      if (talk) folders.set(DESK, homedir());
+      const snapshot = talk ? chats.adopt(chatId, DESK, talk.agent, undefined, talk.records, talk.note) : chats.open(chatId, worktreeId, agent);
       if (fresh) setImmediate(() => orchestration.chatOpened(chatId));
       return snapshot;
    };
 
    // The methods a client may call, and nothing else. VI: Các method client được gọi, ngoài ra không gì khác.
    const methods: Record<string, (...args: any[]) => unknown> = {
-      // A bot's terminal opens in the bot's home, whatever folder the caller names.
-      // VI: Terminal của bot mở trong thư mục nhà của bot, bất kể bên gọi nêu thư mục nào.
       // A terminal that was still starting when its worktree got reserved is stopped again at once.
       // VI: Terminal còn đang mở khi worktree của nó bị giữ chỗ thì bị dừng lại ngay.
       'pty.spawn': async (options) => {
          notRemoving(options?.worktreeId);
-         const botHome = String(options?.worktreeId).startsWith('bot::') ? bots.folderOf(options.worktreeId) : undefined;
-         if (String(options?.worktreeId).startsWith('bot::') && !botHome) {
-            throw new Problem('Bot này không còn nữa.', 'This bot is gone.');
-         }
          const place = String(options?.worktreeId);
          starting.set(place, (starting.get(place) ?? 0) + 1);
          const opened = await ptys
-            .spawn(botHome ? { ...options, cwd: botHome } : options)
+            .spawn(options)
             .finally(() => (starting.get(place) === 1 ? starting.delete(place) : starting.set(place, starting.get(place)! - 1)));
          if (removing.has(place)) {
             await ptys.kill(opened.id);
@@ -766,13 +629,13 @@ function serve(home: string, appKey: string, pipe: string) {
          agents.forget(String(id));
          return ptys.kill(id);
       },
-      // A terminal that goes on in another worktree, so removing the one it left does not end it. A bot's stays its own.
-      // VI: Terminal chạy tiếp ở worktree khác, để việc xoá worktree cũ không dừng nó. Terminal của bot thì ở lại với bot.
+      // A terminal that goes on in another worktree, so removing the one it left does not end it.
+      // VI: Terminal chạy tiếp ở worktree khác, để việc xoá worktree cũ không dừng nó.
       'pty.move': (ptyId, worktreeId) => {
          const from = ptys.list().find(({ id }) => id === ptyId)?.worktreeId;
          notRemoving(from);
          notRemoving(worktreeId);
-         if (!from || [from, String(worktreeId)].some((id) => id.startsWith('bot::')) || !ptys.move(String(ptyId), String(worktreeId))) {
+         if (!from || !ptys.move(String(ptyId), String(worktreeId))) {
             throw new Problem('Terminal này không chuyển đi được vì nó đã dừng.', 'This terminal cannot move because it has ended.');
          }
          agents.move(String(ptyId), String(worktreeId));
@@ -848,7 +711,7 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       // After a worktree was removed, when Settings › Agents deletes its chats too. VI: Sau khi xóa worktree, khi Settings › Agent xóa cả chat của nó.
       'chat.forgetWorktree': (worktreeId) => {
-         if (typeof worktreeId !== 'string' || !worktreeId || worktreeId.startsWith('bot::') || !agentsSettings().deleteChats) return;
+         if (typeof worktreeId !== 'string' || !worktreeId || !agentsSettings().deleteChats) return;
          for (const chatId of chats.forgetWorktree(worktreeId)) rmSync(join(home, 'ai-attachments', chatId), { recursive: true, force: true });
       },
       'worktree.release': (worktreeId) => void removing.delete(String(worktreeId)),
@@ -873,10 +736,10 @@ function serve(home: string, appKey: string, pipe: string) {
          // VI: Chép ngay lúc này, đúng như tại số này, không phải như lúc câu trả lời được ghi.
          return { ...structuredClone(openTab(chatId, worktreeId, agent)), order: { epoch, seq: made } };
       },
-      'chat.message': (chatId, text, attachments, mentions) => {
+      'chat.message': (chatId, text, attachments) => {
          browser.messaged(String(chatId));
          notRemoving(chats.stateOf(String(chatId))?.worktreeId);
-         return chats.message(chatId, text, Array.isArray(attachments) ? attachments : [], bots.mentioned(String(chatId), mentions));
+         return chats.message(chatId, text, Array.isArray(attachments) ? attachments : []);
       },
       'chat.unqueue': (chatId, id, sendNow) => chats.unqueue(chatId, id, sendNow),
       'chat.answer': (chatId, approvalId, answer) => chats.answer(chatId, approvalId, answer),
@@ -900,11 +763,7 @@ function serve(home: string, appKey: string, pipe: string) {
             if (caller.ptyId) orchestration.tellTerminal(caller.ptyId);
             return heard;
          }
-         if (/^automations\./.test(String(command))) return automations.command(String(command), options ?? {}, startOfCaller(caller), caller.chatId);
-         // `flowie bot …` and `flowie notes …` belong to the bots. VI: `flowie bot …` và `flowie notes …` thuộc về bot.
-         if (/^(bot|notes)\./.test(String(command))) {
-            return bots.run(String(command), options ?? {}, caller.chatId);
-         }
+         if (/^automations\./.test(String(command))) return automations.command(String(command), options ?? {}, startOfCaller(caller));
          if (/^theme\./.test(String(command))) return themes.run(String(command), options ?? {});
          if (/^browser\./.test(String(command))) return browser.run(String(command), options ?? {}, caller.chatId);
          // Reads this computer only, so any caller may ask. VI: Chỉ đọc máy này, nên ai gọi cũng được.
@@ -919,56 +778,9 @@ function serve(home: string, appKey: string, pipe: string) {
       'app.focus': (on) => void (appFocused = on === true),
       // What a notification's click does, for the app and for tests. VI: Việc cú bấm thông báo làm, cho app và cho test.
       'notify.open': (place) => openPlace((place ?? {}) as Place),
-      'bots.list': () => bots.list(),
-      // The shared notes, for Settings › Bots. VI: Ghi chú chung, cho Settings › Bot.
-      'notes.list': () => bots.shared.list(),
-      'notes.read': (topic) => bots.shared.read(String(topic)),
-      'notes.remove': (topic) => bots.shared.remove(String(topic)),
-      'notes.ownerFile': () => bots.shared.ownerFile(),
-      'bots.create': (options) => bots.create(options ?? {}),
-      // What the New bot dialog offers. VI: Những gì hộp thoại New bot đưa ra.
+      // The models each agent offers, for the dialogs that start one; the name is from when only bots had one.
+      // VI: Các model mỗi agent có, cho các hộp thoại mở agent; tên này có từ hồi chỉ bot mới có hộp thoại đó.
       'bots.models': (agent) => chats.models(agent),
-      'bots.templates': () => BOT_TEMPLATES,
-      'bots.importable': () => bots.importable(),
-      'bots.update': (botId, change) => {
-         if (change?.name !== undefined) rooms.mayRename(botId, change.name);
-         return bots.update(botId, change);
-      },
-      'bots.setPicture': (botId, picture) => bots.setPicture(botId, picture),
-      'bots.readDoc': (botId, file) => bots.readDoc(botId, file),
-      'bots.writeDoc': (botId, file, text, version) => bots.writeDoc(botId, file, text, version),
-      'bots.remove': (botId) => {
-         rooms.botRemoved(String(botId));
-         bots.remove(String(botId));
-      },
-      'rooms.list': () => rooms.list(),
-      'rooms.posts': (roomId, talkId) => rooms.posts(roomId, talkId),
-      'rooms.steps': (roomId, talkId, postId) => rooms.steps(roomId, talkId, postId),
-      'rooms.create': (options) => rooms.create(options),
-      'rooms.update': (roomId, change) => rooms.update(roomId, change),
-      'rooms.remove': (roomId) => rooms.remove(roomId),
-      'rooms.newTalk': (roomId) => rooms.newTalk(roomId),
-      'rooms.closeTalk': (roomId, talkId) => rooms.closeTalk(roomId, talkId),
-      'rooms.reopenTalk': (roomId, talkId) => rooms.reopenTalk(roomId, talkId),
-      'rooms.removeTalk': (roomId, talkId) => rooms.removeTalk(roomId, talkId),
-      'rooms.post': (roomId, talkId, text, attachments) => rooms.post(roomId, talkId, text, Array.isArray(attachments) ? attachments : []),
-      'rooms.stop': (roomId, talkId, root) => rooms.stop(roomId, talkId, root),
-      'bots.newChat': (botId, title) => bots.newChat(String(botId), 'chat', String(title ?? 'Chat')),
-      'bots.closeChat': (botId, chatId) => bots.closeChat(String(botId), String(chatId)),
-      // Passed as sent: Bots checks every type and range itself, so nothing is coerced on the way (DTD-1793).
-      // VI: Chuyển nguyên như đã gửi: Bots tự kiểm mọi kiểu và khoảng, nên không gì bị ép kiểu dọc đường (DTD-1793).
-      'bots.answer': (botId, number, text, question, version) => bots.answer(botId, number, text, question, version),
-      'bots.comment': (botId, number, text) => bots.comment(botId, number, text),
-      'bots.answerQuestions': (botId, number, answers, version) => bots.answerQuestions(botId, number, answers, version),
-      'bots.setItemStatus': (botId, number, status) => bots.setItemStatus(botId, number, status),
-      'bots.giveItem': (botId, number, toBotId, note) => bots.giveItem(botId, number, toBotId, note),
-      'bots.startSuggestion': (id) => bots.startSuggestion(String(id)),
-      'bots.acceptOffer': (id, permissionMode) => bots.acceptOffer(id, permissionMode),
-      'bots.dismissOffer': (id) => bots.dismissOffer(id),
-      'bots.dismissSuggestion': (id) => bots.dismissSuggestion(String(id)),
-      'bots.lookNow': (botId) => bots.lookNow(String(botId)),
-      'bots.tidyNow': (botId) => bots.tidyNow(String(botId)),
-      'bots.undoMemory': (botId, changeId) => bots.undoMemory(String(botId), String(changeId)),
       'automations.list': () => automations.list(),
       'automations.damaged': () => automations.damaged(),
       'automations.create': (options) => automations.create(options ?? {}),
@@ -1002,7 +814,6 @@ function serve(home: string, appKey: string, pipe: string) {
          return orchestration.run(String(command), options ?? {}, { [kind === 'chat' ? 'chatId' : 'ptyId']: id, worktreeId });
       },
       'orch.workers': () => orchestration.shown(),
-      'orch.requests': () => orchestration.requests(),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),
       'worktree.busy': (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && busyIn(id)) : []),
       state,
@@ -1017,11 +828,12 @@ function serve(home: string, appKey: string, pipe: string) {
       repos?: { id: string; displayName: string; path: string; kind?: string; worktreeBaseRef?: string }[];
       session?: Partial<WorkspaceSession>;
       worktreeMeta?: Record<string, { lastActivityAt?: number }>;
-      settings?: { usage?: Partial<Record<string, boolean>> };
+      settings?: { usage?: Partial<Record<string, boolean>>; bots?: { enabled?: boolean } };
    };
-   const savedWorkspace = (): Saved => {
+   function savedWorkspace(): Saved {
       try {
-         return JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as Saved;
+         const saved = JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as Saved;
+         return { ...saved, session: saved.session && withoutBots(home, saved.session) };
       } catch {
          return {};
       }
@@ -1041,25 +853,22 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: Các thư mục đã bị xoá kể từ lần cuối worktree của chúng được mở. Điện thoại hỏi lại trang chính khi phát hiện thư mục đã mất.
    const gone = new GoneFolders(() => mobile?.event('mobile:changed', []));
    const pathOf = (worktreeId: string) => worktreeId.slice(worktreeId.indexOf('::') + 2);
-   // `desks` is for a phone that knows them (protocol.ts): every kind of tab, the tiles of each desk, and the folders of bots with something open.
-   // VI: `desks` dành cho điện thoại hiểu chúng (protocol.ts): mọi loại tab, các ô của từng bàn, và thư mục của bot còn thứ đang mở.
+   // `desks` is for a phone that knows them (protocol.ts): every kind of tab but Workers, which it does not know, and the tiles of each desk.
+   // VI: `desks` dành cho điện thoại hiểu chúng (protocol.ts): mọi loại tab trừ Workers, loại nó không biết, và các ô của từng bàn.
    const overview = (desks = false): OverviewWorktree[] => {
       const saved = savedWorkspace();
       const live = new Map(ptys.list().map((pty) => [pty.id, pty]));
       const ptyIds = saved.session?.ptyIdByTabId ?? {};
       return Object.entries(saved.session?.tabsByWorktree ?? {}).flatMap(([worktreeId, tabs]) => {
          const desk = worktreeId === DESK;
-         const isBot = desks && worktreeId.startsWith('bot::');
          const repo = desk ? undefined : (saved.repos ?? []).find(({ id }) => id === worktreeId.split('::')[0]);
-         // The shared desk also holds bots' and group chats' tiles, which a phone lists elsewhere; and a phone has no view of a Workers tile.
-         // VI: Bàn chung còn chứa ô của bot và group chat, điện thoại đã liệt kê ở chỗ khác; và điện thoại không có màn cho ô Workers.
-         const open = tabs.filter((tab) => !closedByPhone.has(tab.id) && ((!desk && !isBot) || desks || tab.contentType === 'terminal' || tab.contentType === 'agent-session') && tab.contentType !== 'bot' && tab.contentType !== 'room' && tab.contentType !== 'workers');
-         if (desk || isBot ? !open.length : !repo || (!open.length && gone.has(pathOf(worktreeId)))) return [];
+         const open = tabs.filter((tab) => !closedByPhone.has(tab.id) && tab.contentType !== 'workers' && (!desk || desks || tab.contentType === 'terminal' || tab.contentType === 'agent-session'));
+         if (desk ? !open.length : !repo || (!open.length && gone.has(pathOf(worktreeId)))) return [];
          return [
             {
                id: worktreeId,
-               name: isBot ? placeOf(worktreeId) : repo ? basename(worktreeId.slice(repo.id.length + 2)) : 'Desk',
-               repo: isBot ? '' : (repo?.displayName ?? 'Desk'),
+               name: repo ? basename(worktreeId.slice(repo.id.length + 2)) : 'Desk',
+               repo: repo?.displayName ?? 'Desk',
                ...(desks && { tiles: saved.session?.desks?.[worktreeId]?.tiles.filter((id) => open.some((tab) => tab.id === id)), front: saved.session?.desks?.[worktreeId]?.front }),
                ...pulls.get(worktreeId),
                at: saved.worktreeMeta?.[worktreeId]?.lastActivityAt,
@@ -1080,7 +889,7 @@ function serve(home: string, appKey: string, pipe: string) {
                      ];
                   }
                   if (tab.contentType !== 'terminal') {
-                     if (!desks || tab.contentType === 'agent-session' || tab.contentType === 'bot' || tab.contentType === 'room' || tab.contentType === 'workers') return [];
+                     if (!desks || tab.contentType === 'agent-session' || tab.contentType === 'workers') return [];
                      // A phone gets no path of this computer, only one inside the worktree. VI: Điện thoại không nhận đường dẫn của máy này, chỉ nhận đường dẫn bên trong worktree.
                      const path = tab.path && isAbsolute(tab.path) ? basename(tab.path) : tab.path?.slice(0, 2000);
                      return [{ id: tab.id, kind: tab.contentType, label, path, staged: tab.staged, commit: tab.commit, status: '' }];
@@ -1109,13 +918,10 @@ function serve(home: string, appKey: string, pipe: string) {
       return record?.kind === 'text' ? record.text.trim().slice(0, 300) : undefined;
    };
 
-   // The name a phone shows for a chat's place: a worktree's folder, a bot's name, or the home folder for the shared desk.
-   // VI: Tên điện thoại hiện cho nơi của chat: thư mục worktree, tên bot, hoặc thư mục nhà với Bàn chung.
+   // The name a phone shows for a chat's place: a worktree's folder, or the home folder for the shared desk.
+   // VI: Tên điện thoại hiện cho nơi của chat: thư mục worktree, hoặc thư mục nhà với Bàn chung.
    const placeOf = (worktreeId: string) => {
       if (worktreeId === DESK) return '~';
-      if (worktreeId.startsWith('bot::')) {
-         return bots.list().find(({ folder }) => `bot::${folder}` === worktreeId)?.name ?? 'Bot';
-      }
       return basename(worktreeId.split('::').slice(1).join('::')) || worktreeId;
    };
    // Turns that ended lately, newest first, for the phone's Activity.
@@ -1125,8 +931,8 @@ function serve(home: string, appKey: string, pipe: string) {
       const state = chats.stateOf(chatId);
       if (!state) return;
       const end = lastReply(chats.recordsOf(chatId));
-      // A bot that chose to stay silent leaves no result and no notice, unless the turn failed.
-      // VI: Bot chọn im lặng thì không có kết quả và không có thông báo, trừ khi lượt bị lỗi.
+      // An agent that chose to stay silent leaves no result and no notice, unless the turn failed.
+      // VI: Agent chọn im lặng thì không có kết quả và không có thông báo, trừ khi lượt bị lỗi.
       if (end.quiet && !end.failed && state.status !== 'failed') return;
       const item: ResultItem = {
          chatId,
@@ -1137,19 +943,16 @@ function serve(home: string, appKey: string, pipe: string) {
          text: (end.failed ? end.error || 'The turn failed.' : end.reply).replace(/\s+/g, ' ').trim().slice(0, 240),
          at: Date.now(),
       };
-      // A room's owner is told once, when the last bot has answered the post. VI: Owner của phòng được báo một lần, khi bot cuối cùng đã trả lời bài.
-      const goesOn = rooms.goesOn(chatId);
-      if (!goesOn) notices.result(item);
+      notices.result(item);
       // The coordinator reports for its workers. VI: Agent điều phối báo thay cho worker của nó.
       if (orchestration.workers().some((worker) => worker.chatId === chatId)) return;
       results.unshift(item);
       results.splice(50);
-      if (!goesOn) mobile?.event('mobile:result', [item]);
+      mobile?.event('mobile:result', [item]);
    }
-   // Every request waiting for the person, in any open chat, and every bot question.
-   // VI: Mọi yêu cầu đang chờ người dùng, trong mọi chat đang mở, và mọi câu hỏi của bot.
-   const needs = (): NeedItem[] => {
-      const found: NeedItem[] = [];
+   // Every request waiting for the person, in any open chat or terminal. VI: Mọi yêu cầu đang chờ người dùng, trong mọi chat hay terminal đang mở.
+   const needs = () => {
+      const found: Exclude<NeedItem, { kind: 'bot' }>[] = [];
       for (const chatId of chats.openIds()) {
          const state = chats.stateOf(chatId);
          if (!state) continue;
@@ -1182,31 +985,6 @@ function serve(home: string, appKey: string, pipe: string) {
             detail: (status.detail ?? status.title ?? '').slice(0, 400),
             at: status.stateStartedAt,
          });
-      }
-      for (const bot of botsSettings().enabled ? bots.list() : []) {
-         for (const item of bot.items) {
-            if (item.status !== 'needs_you') continue;
-            found.push({
-               kind: 'bot',
-               botId: bot.id,
-               bot: bot.name,
-               chatId: item.chatId ?? bot.homeChatId,
-               number: item.number,
-               title: item.title,
-               ask: item.ask ?? item.title,
-               options: (item.options ?? []).map((option) => option.split('|')[0].trim()),
-               recommended: item.recommended,
-               // Which question the phone shows, of how many, and the version it saw, sent back with the answer.
-               // VI: Điện thoại đang hiện câu nào, trong bao nhiêu câu, và phiên bản nó đã thấy, gửi lại kèm câu trả lời.
-               question: Math.max(0, (item.questions ?? []).findIndex(({ answer, skipped }) => answer === undefined && !skipped)),
-               questions: Math.max(1, item.questions?.length ?? 0),
-               version: item.askedAt ?? 0,
-               ...((item.questions?.length ?? 0) > 1
-                  ? { asks: item.questions!.map(({ text, options, recommended }) => ({ text, options: (options ?? []).map((option) => option.split('|')[0].trim()), recommended })) }
-                  : {}),
-               at: item.updatedAt,
-            });
-         }
       }
       return found.sort((a, b) => b.at - a.at);
    };
@@ -1307,23 +1085,23 @@ function serve(home: string, appKey: string, pipe: string) {
             return [[chatId, { tool: step.name, target: String(file_path ?? notebook_path ?? command ?? pattern ?? url ?? query ?? '').slice(0, 200) }]];
          })
       );
-   // Chats at work that no tab shows: a worker or an automation started while the window is closed, or a bot's own chat. Each is
-   // called by the name of its worker, automation or bot, else by what it was asked first.
-   // VI: Các chat đang làm việc mà không tab nào hiện: worker hay lịch tự động bắt đầu khi cửa sổ đã đóng, hoặc chat riêng của bot. Mỗi chat
-   // VI: mang tên của worker, lịch tự động hay bot của nó, không có thì là điều được hỏi đầu tiên.
+   // Chats at work that no tab shows: a worker or an automation started while the window is closed. Each is
+   // called by the name of its worker or automation, else by what it was asked first.
+   // VI: Các chat đang làm việc mà không tab nào hiện: worker hay lịch tự động bắt đầu khi cửa sổ đã đóng. Mỗi chat
+   // VI: mang tên của worker hoặc lịch tự động của nó, không có thì là điều được hỏi đầu tiên.
    const running = (worktrees: OverviewWorktree[]): NonNullable<HomeView['running']> => {
       const tabbed = new Set(worktrees.flatMap(({ tabs }) => tabs.map(({ chatId }) => chatId)));
       return chats.openIds().flatMap((chatId) => {
          const state = chats.stateOf(chatId);
          if (!state || tabbed.has(chatId) || state.status === 'idle' || state.status === 'failed') return [];
          const asked = chats.recordsOf(chatId).find((record) => record.kind === 'user');
-         const title = orchestration.workers().find((worker) => worker.chatId === chatId)?.name ?? automations.list().find(({ runs }) => runs.some((run) => run.chatId === chatId))?.name ?? bots.list().find(({ homeChatId }) => homeChatId === chatId)?.name ?? (asked?.kind === 'user' ? asked.text.trim().split('\n')[0].slice(0, 80) : '');
+         const title = orchestration.workers().find((worker) => worker.chatId === chatId)?.name ?? automations.list().find(({ runs }) => runs.some((run) => run.chatId === chatId))?.name ?? (asked?.kind === 'user' ? asked.text.trim().split('\n')[0].slice(0, 80) : '');
          return [{ chatId, worktreeId: state.worktreeId, place: placeOf(state.worktreeId), title, agent: state.agent, status: state.status, last: lastSaid(chatId) }];
       });
    };
-   const homeView = (heldPictures?: unknown, desks = false): HomeView => {
+   const homeView = (desks = false): HomeView => {
       const worktrees = overview(desks);
-      const folders = worktrees.filter(({ id }) => id !== DESK && !id.startsWith('bot::')).map(({ id }) => ({ id, path: pathOf(id) }));
+      const folders = worktrees.filter(({ id }) => id !== DESK).map(({ id }) => ({ id, path: pathOf(id) }));
       pulls.update(folders);
       return {
          ...(desks && { desks: { shown: watchers().length ? (savedWorkspace().session?.activeWorktreeId ?? DESK) : undefined }, running: running(worktrees) }),
@@ -1343,12 +1121,13 @@ function serve(home: string, appKey: string, pipe: string) {
                return [chatId, { coordinator: coordinatorName, chatId: from?.chatId, worktreeId: from?.worktreeId, ...(waits.length ? { waitsFor: waits } : {}) }];
             })
          ),
-         rooms: botsSettings().enabled ? phoneRooms(rooms.list()) : [],
          host: hostname(),
          worktrees,
          needs: needs(),
          automations: phoneAutomations(automations.list()),
-         bots: mobileBots(botsSettings().enabled ? bots.list() : [], heldPictures, moodOf, orchestration.workers()),
+         // Phones up to 0.16.0 expect the bots there once were. VI: Điện thoại tới bản 0.16.0 vẫn chờ danh sách bot từng có.
+         bots: [],
+         rooms: [],
          sessions: ptys.list().filter(({ alive }) => alive).length + working(),
       };
    };
@@ -1536,7 +1315,7 @@ function serve(home: string, appKey: string, pipe: string) {
       // With mobile on, the daemon stays for the phone; with anything scheduled, for that.
       // VI: Bật mobile thì daemon ở lại cho điện thoại; có gì hẹn giờ thì ở lại vì nó.
       const phones = mobile?.status();
-      if ((phones?.enabled && !phones.paused) || bots.scheduled() || automations.scheduled()) return;
+      if ((phones?.enabled && !phones.paused) || automations.scheduled()) return;
       const busy = ptys.list().some(({ alive }) => alive) || working() > 0 || orchestration.pending();
       if (!busy && !watchers().length) leaving = setTimeout(leave, LINGER);
    }
@@ -1552,7 +1331,7 @@ function serve(home: string, appKey: string, pipe: string) {
       server.close();
       // A step that fails, as on a full disk, never keeps the daemon: it no longer listens but would still hold the profile.
       // VI: Bước nào lỗi, như khi đầy đĩa, cũng không giữ daemon lại: nó không còn nghe nhưng vẫn sẽ chiếm profile.
-      for (const step of [() => bots.flush(), () => rooms.flush(), () => ptys.flush(), () => mobile?.close(), () => chats.closeAll()]) {
+      for (const step of [() => ptys.flush(), () => mobile?.close(), () => chats.closeAll()]) {
          try {
             step();
          } catch (cause) {
@@ -1647,7 +1426,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (method === 'mobile.home') {
             const desks = (args[1] as { desks?: unknown } | undefined)?.desks === true;
             await gone.look(overview().flatMap(({ id }) => (id === DESK ? [] : [pathOf(id)])));
-            return homeView(args[0], desks);
+            return homeView(desks);
          }
          if (method === 'mobile.sessions') return phoneSessions(await reader.list(), await sessionPlaces(), String(args[0] ?? '').slice(0, 200));
          if (method === 'mobile.session') {
@@ -1659,13 +1438,13 @@ function serve(home: string, appKey: string, pipe: string) {
          if (method === 'mobile.front') return event('ai:notify:open', phoneFront(tabHost, overview(true), args[0], args[1]));
          if (method === 'mobile.activity') return { todo: needs(), earlier: results };
          if (method === 'mobile.usage') return phoneUsage(args[0]);
-         // A phone names a worktree by id; only a worktree the app has open (as the overview lists it) or a bot's home
-         // is a root it may list or read, whatever repository id the rest of the id starts with.
-         // VI: Điện thoại nêu worktree bằng id; chỉ worktree app đang mở (như phần tổng quan liệt kê) hoặc nhà của bot mới là
+         // A phone names a worktree by id; only a worktree the app has open (as the overview lists it) is a
+         // root it may list or read, whatever repository id the rest of the id starts with.
+         // VI: Điện thoại nêu worktree bằng id; chỉ worktree app đang mở (như phần tổng quan liệt kê) mới là
          // VI: thư mục gốc được liệt kê hay đọc, bất kể phần còn lại của id bắt đầu bằng repository nào.
          if (method === 'mobile.files' || method === 'mobile.folder' || method === 'mobile.readFile') {
             const worktreeId = String(args[0] ?? '');
-            const root = bots.folderOf(worktreeId) ?? (overview().some(({ id }) => id === worktreeId) ? worktreePath(worktreeId) : undefined);
+            const root = overview().some(({ id }) => id === worktreeId) ? worktreePath(worktreeId) : undefined;
             if (!root) throw new Problem('Không có worktree này.', 'There is no such worktree.');
             if (method === 'mobile.files') return phoneFiles(root, String(args[1] ?? '').slice(0, 200));
             return (method === 'mobile.folder' ? phoneFolder : phoneRead)(root, String(args[1] ?? '').slice(0, 2000));
@@ -1683,16 +1462,10 @@ function serve(home: string, appKey: string, pipe: string) {
             if (method === 'mobile.stage') return phoneStage(root, args[1], args[2] === true);
             return phoneCommit(root, String(args[1] ?? '').slice(0, 20_000), args[2]);
          }
-         // A phone's post is words only: a file named by a phone would be read from this computer's disk.
-         // VI: Bài của điện thoại chỉ có chữ: file do điện thoại nêu tên sẽ bị đọc từ đĩa của máy tính này.
-         if (method === 'rooms.posts') return rooms.posts(args[0], args[1]).map((post) => withoutPaths(post));
-         if (method === 'rooms.post') {
-            // A closed conversation is on the phone only when none is open (phoneRooms); writing in it opens it again, as on Desktop.
-            // VI: Cuộc đã đóng chỉ có trên điện thoại khi không cuộc nào đang mở (phoneRooms); viết vào đó thì mở lại, như trên Desktop.
-            rooms.reopenTalk(args[0], args[1]);
-            return rooms.post(args[0], args[1], args[2]);
+         // Phone app 0.16.0 still offers what bots did, for one it opened before this. VI: App điện thoại 0.16.0 vẫn có những việc của bot, cho bot nó mở từ trước.
+         if (/^(rooms|bots)\./.test(method) || method === 'mobile.newChat' || (method === 'mobile.createAutomation' && args[0])) {
+            throw new Problem('Flowie không còn bot và group chat. Hãy cập nhật app điện thoại.', 'Flowie has no bots or group chats any more. Update the phone app.');
          }
-         if (method === 'mobile.newChat') return phoneNewChat(bots, args[0]);
          if (method === 'mobile.openOptions') return { agents: await phoneAgents() };
          if (method === 'mobile.openTab') return phoneOpenTab(tabHost, args[0], args[1]);
          if (method === 'mobile.closeTab') {
@@ -1701,25 +1474,21 @@ function serve(home: string, appKey: string, pipe: string) {
             closedByPhone.add(phoneCloseTab(tabHost, tabs, args[1]));
             return;
          }
-         if (method === 'mobile.createAutomation') {
-            // Phone app 0.16.0 makes one for a bot, and names it. VI: App điện thoại 0.16.0 tạo cho một bot, và nêu bot đó.
-            const bot = args[0] ? bots.kept().find(({ id }) => id === args[0]) : undefined;
-            if (args[0] && !bot) throw new Problem('Không có bot này.', 'There is no such bot.');
-            return phoneCreateAutomation(automations, bot && startOfBot(bot), args[1]);
-         }
+         if (method === 'mobile.createAutomation') return phoneCreateAutomation(automations, args[1]);
          if (method === 'mobile.setAutomation') return phoneSetAutomation(automations, args[0], args[1]);
          if (method === 'pty.history') return ptys.history(String(args[0]));
          if (method === 'chat.open') {
-            const [chatId, worktreeId, agent] = args as [string, string, AgentId];
+            const [chatId, asked, agent] = args as [string, string, AgentId];
+            // A chat a bot had stands on the shared desk now. VI: Chat từng có của bot nay ở Bàn chung.
+            const worktreeId = asked.startsWith('bot::') ? DESK : asked;
             notRemoving(worktreeId);
-            // A bot's chat runs in the bot's home, which the daemon knows. VI: Chat của bot chạy trong nhà của bot, daemon biết chỗ đó.
             // The shared desk's chats run in the home folder: one still open, or one the window has a tab for.
             // VI: Chat ở Bàn chung chạy trong thư mục nhà: chat còn đang mở, hoặc chat cửa sổ còn tab.
             if (worktreeId === DESK) {
                const known = chats.stateOf(chatId)?.worktreeId === DESK || overview().some(({ id, tabs }) => id === DESK && tabs.some((tab) => tab.chatId === chatId));
                if (!known) throw new Problem('Chat này không còn nữa.', 'This chat is gone.');
                folders.set(DESK, homedir());
-            } else if (!worktreeId.startsWith('bot::') || !bots.folderOf(worktreeId)) {
+            } else {
                folders.set(worktreeId, worktreePath(worktreeId));
             }
             return withoutPaths(openTab(chatId, worktreeId, agent));

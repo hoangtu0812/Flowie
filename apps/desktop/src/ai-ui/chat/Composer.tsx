@@ -4,9 +4,6 @@
 // VI: Ô nhập của Orca: Enter để gửi, Shift+Enter xuống dòng; `/` gợi ý lệnh của agent và `@` gợi ý file
 // VI: trong worktree. Bên dưới: chế độ quyền (kèm Plan), model và effort, và nút Gửi, thành Stop khi agent
 // VI: đang làm. Tin nhắn gửi lúc agent đang làm được xếp hàng.
-// In a bot's chat `@` offers the other bots above the files (DTD-1873); a picked one shows as a chip and this chat's bot
-// is told to ask it. VI: Trong chat của bot, `@` gợi ý các bot khác phía trên file (DTD-1873); bot đã chọn hiện thành nhãn và
-// VI: bot của chat này được bảo đi hỏi nó.
 import {
    ArrowUp,
    Check,
@@ -23,21 +20,16 @@ import {
    X,
 } from 'lucide-react';
 import { agentsOf } from '../../ai/agent-settings';
-import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import type { Mention } from '../../ai/types';
 import { AttachmentChip, NoteNumber, useAttached } from './Attachment';
 import { isCustom } from '../../ai/custom-agent';
 import { defaultLabel, DESK, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
-import { maySwitch, refreshBots, useBots } from '../bot-store';
 import { folders } from '../Blocks';
-import { BotTile } from '../BotTile';
-import { plain, splitMentions, stillNamed } from './mentions';
-import { addToBox, AGENT_NAMES, agentWord, boxes, closeTab, draftFiles, drafts, newChatTab, selectWorktree, showFailure, showProblem, useApp, useSay, worktreeById, isOff } from '../store';
+import { addToBox, AGENT_NAMES, agentWord, boxes, closeTab, draftFiles, drafts, newChatTab, selectWorktree, showFailure, showProblem, useApp, useSay, withFiles, worktreeById, isOff } from '../store';
 import { MOST_NOTES, withNotes } from '../../ai/page-notes';
 import { setNotes, useNotes } from '../browser';
-import { InTile } from '../Tile';
 import { AgentLogo, cn, countOf, MenuItem, MenuLabel, Popover } from '../ui';
 import { shown } from '../UsageBar';
 import { SantaHat } from '@flowie/themes/seasonal';
@@ -119,15 +111,8 @@ const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 // The word being typed at the caret when it starts with `/` (at the start) or `@`.
 // VI: Từ đang gõ tại con trỏ khi nó bắt đầu bằng `/` (ở đầu) hoặc `@`.
-// With `picked` (a bot's chat) a name after `@` may hold spaces, and one already picked is not looked up again.
-// VI: Khi có `picked` (chat của bot), tên sau `@` được có khoảng trắng, và tên đã chọn thì không tìm lại.
-function tokenAt(text: string, caret: number, picked?: Mention[]) {
+function tokenAt(text: string, caret: number) {
    const before = text.slice(0, caret);
-   const named = picked && /(^|\s)@([^@\n]{0,60})$/.exec(before);
-   if (named) {
-      const start = caret - named[2].length - 1;
-      return splitMentions(before.slice(start), picked)[0]?.name ? undefined : { sign: '@', word: named[2], start };
-   }
    const match = /(^|\s)([/@])([^\s]*)$/.exec(before);
    if (!match) return undefined;
    const [, , sign, word] = match;
@@ -165,7 +150,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
    const frost = useFrost();
    const hat = useThemeEffects().seasonal?.hat;
    const [text, setText] = useState(() => drafts.get(chatId) ?? '');
-   // What is typed stays when the box is drawn again elsewhere, as when a bot's page becomes a tile. VI: Chữ đang gõ còn nguyên khi ô nhập được vẽ lại ở nơi khác, như khi trang bot thành ô.
+   // What is typed stays when the box is drawn again elsewhere, as when its folder changes. VI: Chữ đang gõ còn nguyên khi ô nhập được vẽ lại ở nơi khác, như khi đổi thư mục.
    useEffect(() => void (text ? drafts.set(chatId, text) : drafts.delete(chatId)), [chatId, text]);
    // Lines picked in a file or diff tab join what is typed, and the box is ready for the question about them.
    // VI: Các dòng chọn trong tab file hoặc diff được thêm vào phần đang gõ, và ô nhập sẵn sàng cho câu hỏi về chúng.
@@ -197,6 +182,8 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       if (files) void attach(files);
    }, [chatId]);
    const notes = useNotes(chatId);
+   const holds = !!(attached.length || notes.length);
+   useEffect(() => void (holds ? withFiles.add(chatId) : withFiles.delete(chatId)), [chatId, holds]);
    const picker = useRef<HTMLInputElement>(null);
    const [caret, setCaret] = useState(0);
    const [menu, setMenu] = useState<'mode' | 'model' | 'folder' | null>(null);
@@ -205,12 +192,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
    const box = useRef<HTMLTextAreaElement>(null);
    const working = state.status !== 'idle' && state.status !== 'failed';
    const settings = useApp((app) => app.settings);
-   const bots = useBots((state) => state.bots);
-   const own = tab.worktreeId.startsWith('bot::') ? bots.find(({ folder }) => `bot::${folder}` === tab.worktreeId) : undefined;
-   const others = useMemo(() => (own && settings?.orchestration.enabled ? bots.filter(({ id }) => id !== own.id) : []), [bots, own?.id, settings?.orchestration.enabled]);
-   // The bots picked with `@`, kept by id for as long as the text names them. VI: Các bot đã chọn bằng `@`, giữ theo id chừng nào chữ còn nhắc.
-   const [asking, setAsking] = useState<Mention[]>([]);
-   const token = tokenAt(text, caret, others.length ? asking : undefined);
+   const token = tokenAt(text, caret);
 
    useEffect(() => {
       if (token?.sign === '@' && !files) {
@@ -218,7 +200,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       }
    }, [token?.sign, files, state.worktreeId]);
 
-   const suggestions = useMemo((): { label: string; insert: string; bot?: (typeof others)[number] }[] => {
+   const suggestions = useMemo((): { label: string; insert: string }[] => {
       if (!token) return [];
       const word = token.word.toLowerCase();
       if (token.sign === '/') {
@@ -227,16 +209,11 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
             .slice(0, 12)
             .map((command) => ({ label: `/${command}`, insert: `/${command} ` }));
       }
-      return [
-         ...others.filter(({ name }) => plain(name).includes(plain(word))).map((bot) => ({ label: bot.name, insert: `@${bot.name} `, bot })),
-         ...(files ?? [])
-            .filter((file) => file.toLowerCase().includes(word))
-            .slice(0, 12)
-            .map((file) => ({ label: file, insert: `@${file} ` })),
-      ];
-   }, [token?.sign, token?.word, state.commands, files, others]);
-   // A paused bot is shown but cannot be picked. VI: Bot đang tạm dừng vẫn hiện nhưng không chọn được.
-   const options = suggestions.filter(({ bot }) => bot?.active !== false);
+      return (files ?? [])
+         .filter((file) => file.toLowerCase().includes(word))
+         .slice(0, 12)
+         .map((file) => ({ label: file, insert: `@${file} ` }));
+   }, [token?.sign, token?.word, state.commands, files]);
 
    useEffect(() => setPick(0), [token?.sign, token?.word]);
 
@@ -247,18 +224,14 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       area.style.height = folded ? '24px' : `${Math.min(area.scrollHeight, 220)}px`;
    }, [text, folded]);
 
-   const write = (next: string, picked = asking) => {
-      setText(next);
-      setAsking(stillNamed(next, picked));
-   };
-   const complete = ({ insert, bot }: (typeof suggestions)[number]) => {
+   const complete = ({ insert }: (typeof suggestions)[number]) => {
       if (!token) return;
       const next = text.slice(0, token.start) + insert + text.slice(caret);
       const at = token.start + insert.length;
       // Drawn and placed at once: moved a frame later, the caret would jump back under the next letters typed.
       // VI: Vẽ và đặt con trỏ ngay: nếu dời sang khung hình sau, con trỏ nhảy ngược khi người dùng đã gõ tiếp.
       flushSync(() => {
-         write(next, bot ? [...asking.filter(({ id }) => id !== bot.id), { id: bot.id, name: bot.name }] : asking);
+         setText(next);
          setCaret(at);
       });
       box.current?.setSelectionRange(at, at);
@@ -272,38 +245,27 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       const asked = /^\/(?:model|effort)$|^\/model (\S+)$/.exec(message);
       const named = asked?.[1] && models.find(({ value }) => value === asked[1]);
       if (asked && (!asked[1] || named) && !attached.length && !notes.length) {
-         write('');
+         setText('');
          setCaret(0);
          return named ? configure({ model: named.value }) : setMenu('model');
       }
       const files = [...attached.map(({ file }) => file), ...notes.flatMap(({ file }) => file ?? [])];
       if (files.length > MOST_NOTES) return showFailure({ vi: `Tối đa ${MOST_NOTES} file mỗi tin nhắn, tính cả ảnh của ghi chú.`, en: `At most ${MOST_NOTES} files a message, the pictures of notes included.` });
-      write('');
+      setText('');
       setCaret(0);
       setAttached([]);
       setNotes(chatId, []);
-      api.chat.send(chatId, withNotes(message, notes), files, asking.map(({ id }) => id)).catch((cause) => {
+      api.chat.send(chatId, withNotes(message, notes), files).catch((cause) => {
          // Not sent, as when the daemon has just died: the words and files go back in the box.
          // VI: Chưa gửi được, như khi daemon vừa chết: chữ và file trở lại ô nhập.
          showProblem(cause);
          setAttached((since) => [...attached, ...since]);
          setNotes(chatId, notes);
-         setAsking(asking);
          if (message) addToBox(chatId, message);
       });
    };
 
-   // In a bot's Home Chat another agent becomes the bot's own, after asking (DTD-1797). VI: Trong Home Chat của bot, agent khác thành agent của chính bot, sau khi hỏi (DTD-1797).
-   const bot = useBots(({ all }) => all.find(({ homeChatId }) => homeChatId === chatId));
-   const pickModel = (agent: AgentId, model: string) => {
-      if (agent === state.agent) return configure(state.switchTo ? { agent, model } : { model });
-      if (bot && agent !== bot.agent && agent !== 'opencode' && !isCustom(agent)) {
-         setMenu(null);
-         if (!maySwitch(bot, agent)) return;
-         void api.bots.update(bot.id, { agent, model: model === 'default' ? '' : model, effort: '' }).then(refreshBots, showProblem);
-      }
-      configure({ agent, model });
-   };
+   const pickModel = (agent: AgentId, model: string) => configure(agent !== state.agent || state.switchTo ? { agent, model } : { model });
 
    const configure = (change: Parameters<typeof api.chat.configure>[1]) => {
       setMenu(null);
@@ -328,7 +290,6 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
 
    // The agent the next message goes to, and its models. VI: Agent nhận tin nhắn kế tiếp, và model của nó.
    const next = state.switchTo ?? state.agent;
-   const inTile = !!useContext(InTile);
    const modes = modesOf(next);
    const mode = modes[state.permissionMode];
    const ModeIcon = mode.icon;
@@ -346,7 +307,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
 
 
    return (
-      <div className={cn("mx-auto max-w-[var(--chat-width)]", inTile ? "mb-2.5 w-[calc(100%-20px)]" : "mb-2 w-[calc(100%-44px)]", hat && "pt-8")}>
+      <div className={cn("mx-auto mb-2.5 w-[calc(100%-20px)] max-w-[var(--chat-width)]", hat && "pt-8")}>
       <div
          className={cn('composer relative rounded-xl border border-border px-3 pt-2.5 pb-2', folded && 'composer-folded', frost ? 'composer-frost' : 'bg-foreground/3')}
          data-composer-frost={frost ? true : undefined}
@@ -375,52 +336,21 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
          )}
          {!!suggestions.length && (
             <div className="absolute right-0 bottom-full left-0 z-30 mb-1.5 max-h-64 overflow-auto rounded-lg border border-border bg-popover p-1 shadow-floating backdrop-blur-xl">
-               {suggestions.map((one, index) => {
-                  const { label, bot } = one;
-                  const at = options.indexOf(one);
-                  const heading = others.length > 0 && token?.sign === '@' && (index === 0 || !bot !== !suggestions[index - 1].bot);
-                  return (
-                     <Fragment key={bot?.id ?? label}>
-                        {heading && <MenuLabel>{bot ? 'Bot' : 'File'}</MenuLabel>}
-                        <button
-                           type="button"
-                           disabled={at < 0}
-                           ref={at === pick ? (node) => node?.scrollIntoView({ block: 'nearest' }) : undefined}
-                           data-suggest={bot ? 'bot' : token?.sign === '@' ? 'file' : 'command'}
-                           onMouseDown={(event) => {
-                              event.preventDefault();
-                              complete(one);
-                           }}
-                           className={cn(
-                              'w-full rounded-md px-2 py-1 text-left',
-                              bot ? 'flex items-center gap-2 text-[13px]' : 'block truncate font-mono text-[12px]',
-                              at < 0 ? 'opacity-55' : at === pick ? 'bg-foreground/10' : 'hover:bg-foreground/6'
-                           )}
-                        >
-                           {bot && <BotTile name={bot.name} picture={bot.picture} url={bot.pictureUrl} />}
-                           {bot ? <span className="max-w-[60%] shrink-0 truncate">{label}</span> : label}
-                           {bot && (
-                              <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
-                                 {at < 0 ? say({ vi: 'Đang tạm dừng', en: 'Paused' }) : bot.about}
-                              </span>
-                           )}
-                        </button>
-                     </Fragment>
-                  );
-               })}
-            </div>
-         )}
-         {!!asking.length && (
-            <div className="flex flex-wrap gap-1.5 pb-1.5" data-will-ask>
-               {asking.map(({ id, name }) => {
-                  const bot = bots.find((one) => one.id === id);
-                  return (
-                     <span key={id} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border py-0.5 pr-2.5 pl-1 text-xs">
-                        <BotTile name={name} picture={bot?.picture} url={bot?.pictureUrl} size="size-4" />
-                        <span className="truncate">{say({ vi: `Sẽ hỏi ${name}`, en: `Will ask ${name}` })}</span>
-                     </span>
-                  );
-               })}
+               {suggestions.map((one, at) => (
+                  <button
+                     key={one.label}
+                     type="button"
+                     ref={at === pick ? (node) => node?.scrollIntoView({ block: 'nearest' }) : undefined}
+                     data-suggest={token?.sign === '@' ? 'file' : 'command'}
+                     onMouseDown={(event) => {
+                        event.preventDefault();
+                        complete(one);
+                     }}
+                     className={cn('block w-full truncate rounded-md px-2 py-1 text-left font-mono text-[12px]', at === pick ? 'bg-foreground/10' : 'hover:bg-foreground/6')}
+                  >
+                     {one.label}
+                  </button>
+               ))}
             </div>
          )}
          {!!notes.length && (
@@ -493,28 +423,28 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                void attach(files);
             }}
             onChange={(event) => {
-               write(event.target.value);
+               setText(event.target.value);
                setCaret(event.target.selectionStart);
             }}
             onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
             onKeyDown={(event) => {
                // Not while an input method is still composing a word. VI: Không khi bộ gõ còn đang ghép chữ.
-               if (options.length && !event.nativeEvent.isComposing) {
+               if (suggestions.length && !event.nativeEvent.isComposing) {
                   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                      event.preventDefault();
                      const step = event.key === 'ArrowDown' ? 1 : -1;
-                     setPick((pick + step + options.length) % options.length);
+                     setPick((pick + step + suggestions.length) % suggestions.length);
                      return;
                   }
                   if (event.key === 'Enter' || event.key === 'Tab') {
                      event.preventDefault();
-                     complete(options[pick] ?? options[0]);
+                     complete(suggestions[pick] ?? suggestions[0]);
                      return;
                   }
                }
                if (guess && event.key === 'Tab' && !event.shiftKey) {
                   event.preventDefault();
-                  write(guess);
+                  setText(guess);
                   setCaret(guess.length);
                   return;
                }
@@ -523,15 +453,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                   send();
                }
             }}
-            placeholder={
-               guess
-                  ? `${guess}  (Tab)`
-                  : inTile
-                    ? say({ vi: `Nhắn ${own?.name ?? agentWord(next)}, @ để nhắc file`, en: `Message ${own?.name ?? agentWord(next)}, @ to mention files` })
-                  : others.length
-                    ? say({ vi: 'Hỏi gì cũng được, @ để nhắc bot hoặc file, / cho lệnh', en: 'Ask anything, @ to mention bots or files, / for commands' })
-                    : say({ vi: 'Hỏi gì cũng được, @ để nhắc file, / cho lệnh', en: 'Ask anything, @ to mention files, / for commands' })
-            }
+            placeholder={guess ? `${guess}  (Tab)` : say({ vi: `Nhắn ${agentWord(next)}, @ để nhắc file`, en: `Message ${agentWord(next)}, @ to mention files` })}
             className="block min-h-10 w-full resize-none border-0 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground"
          />
          <div data-composer-tools className="flex items-center gap-1 pt-1">
@@ -596,48 +518,46 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                   )}
                </Popover>
             </div>
-            {inTile && !own && (
-               <TileFacts tab={tab} agent={next} folder={state.folder}>
-                  {opening && (
-                     <span className="relative min-w-0">
-                        <button
-                           type="button"
-                           data-folder
-                           disabled={!!(attached.length || notes.length)}
-                           aria-expanded={menu === 'folder'}
-                           aria-label={say({ vi: 'Đổi thư mục', en: 'Change folder' })}
-                           title={attached.length || notes.length ? say({ vi: 'Bỏ file và ghi chú đính kèm rồi mới đổi được thư mục', en: 'Remove the attached files and notes to change the folder' }) : say({ vi: 'Đổi thư mục', en: 'Change folder' })}
-                           onClick={() => setMenu('folder')}
-                           className="inline-flex h-[26px] max-w-full items-center gap-1.5 rounded-md px-1.5 text-foreground hover:bg-foreground/6 disabled:opacity-45 [&>svg]:shrink-0"
-                        >
-                           <Folder className="size-[14px]" />
-                           <span className="hidden truncate @md:inline">{folderName(tab)}</span>
-                           <ChevronDown className="size-3 @max-[320px]/tile:hidden" />
-                        </button>
-                        <Popover open={menu === 'folder'} onClose={() => setMenu(null)} className="bottom-8 left-0 max-h-72 w-72 overflow-y-auto">
-                           <MenuLabel>{say({ vi: 'Agent làm việc ở đâu?', en: 'Where does the agent work?' })}</MenuLabel>
-                           {menu === 'folder' &&
-                              folders(moveTo).map(({ id, name, what, icon, run }) => (
-                                 <div key={id} data-folder-choice={id}>
-                                    <MenuItem onClick={run}>
-                                       {icon}
-                                       <span className="flex min-w-0 flex-col">
-                                          <span className="truncate">{name}</span>
-                                          <span className="truncate text-xs text-muted-foreground">{what}</span>
-                                       </span>
-                                       {id === (tab.worktreeId === DESK ? 'home' : tab.worktreeId) && <Check className="ml-auto" />}
-                                    </MenuItem>
-                                 </div>
-                              ))}
-                        </Popover>
-                     </span>
-                  )}
-               </TileFacts>
-            )}
+            <TileFacts tab={tab} agent={next} folder={state.folder}>
+               {opening && (
+                  <span className="relative min-w-0">
+                     <button
+                        type="button"
+                        data-folder
+                        disabled={!!(attached.length || notes.length)}
+                        aria-expanded={menu === 'folder'}
+                        aria-label={say({ vi: 'Đổi thư mục', en: 'Change folder' })}
+                        title={attached.length || notes.length ? say({ vi: 'Bỏ file và ghi chú đính kèm rồi mới đổi được thư mục', en: 'Remove the attached files and notes to change the folder' }) : say({ vi: 'Đổi thư mục', en: 'Change folder' })}
+                        onClick={() => setMenu('folder')}
+                        className="inline-flex h-[26px] max-w-full items-center gap-1.5 rounded-md px-1.5 text-foreground hover:bg-foreground/6 disabled:opacity-45 [&>svg]:shrink-0"
+                     >
+                        <Folder className="size-[14px]" />
+                        <span className="hidden truncate @md:inline">{folderName(tab)}</span>
+                        <ChevronDown className="size-3 @max-[320px]/tile:hidden" />
+                     </button>
+                     <Popover open={menu === 'folder'} onClose={() => setMenu(null)} className="bottom-8 left-0 max-h-72 w-72 overflow-y-auto">
+                        <MenuLabel>{say({ vi: 'Agent làm việc ở đâu?', en: 'Where does the agent work?' })}</MenuLabel>
+                        {menu === 'folder' &&
+                           folders(moveTo).map(({ id, name, what, icon, run }) => (
+                              <div key={id} data-folder-choice={id}>
+                                 <MenuItem onClick={run}>
+                                    {icon}
+                                    <span className="flex min-w-0 flex-col">
+                                       <span className="truncate">{name}</span>
+                                       <span className="truncate text-xs text-muted-foreground">{what}</span>
+                                    </span>
+                                    {id === (tab.worktreeId === DESK ? 'home' : tab.worktreeId) && <Check className="ml-auto" />}
+                                 </MenuItem>
+                              </div>
+                           ))}
+                     </Popover>
+                  </span>
+               )}
+            </TileFacts>
             <span className="ml-auto" />
             {state.cacheUntil && !working && agentsOf(settings).cacheTimer && <CacheTimer until={state.cacheUntil} />}
-            {inTile && !!state.spent?.tokens && <span title={say({ vi: 'Token chat này đã dùng', en: 'Tokens this chat has used' })} className="shrink-0 px-1 font-mono text-[12px] text-muted-foreground @max-[380px]/tile:hidden">{countOf(state.spent.tokens)}</span>}
-            <div className={cn('relative min-w-0', inTile && !own && '-order-1')}>
+            {!!state.spent?.tokens && <span title={say({ vi: 'Token chat này đã dùng', en: 'Tokens this chat has used' })} className="shrink-0 px-1 font-mono text-[12px] text-muted-foreground @max-[380px]/tile:hidden">{countOf(state.spent.tokens)}</span>}
+            <div className="relative -order-1 min-w-0">
                <button
                   type="button"
                   title={modelLabel}
@@ -646,14 +566,13 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                >
                   <AgentLogo agent={next} className="size-[14px]" />
                   {/* A narrow tile names the model only in its bar. VI: Ô hẹp chỉ ghi tên model trên thanh của nó. */}
-                  <span className={cn('truncate @max-[320px]/tile:sr-only', inTile && (own ? 'sr-only' : '@max-lg:sr-only'))}>{modelLabel}</span>
-                  {efforts.length > 0 && !inTile && <span className="text-muted-foreground @max-[380px]/tile:hidden">{effortLabel(state.effort)}</span>}
+                  <span className="truncate @max-lg:sr-only @max-[320px]/tile:sr-only">{modelLabel}</span>
                   <ChevronDown className="size-3 @max-[320px]/tile:hidden" />
                </button>
                <Popover
                   open={menu === 'model'}
                   onClose={() => setMenu(null)}
-                  className={cn('bottom-8 w-72 overflow-y-auto', inTile && !own ? 'left-0' : 'right-0')}
+                  className="bottom-8 left-0 w-72 overflow-y-auto"
                >
                   {/* Picking another agent's model moves the chat to that agent, as in Orca's
                       harness switch. VI: Chọn model của agent khác thì chuyển chat sang agent đó, như
