@@ -106,6 +106,8 @@ type State = WorkspaceSession & {
    columns: Record<Side, { pinned: boolean; open: boolean }>;
    create: { open: boolean; repoId?: string; parentWorktreeId?: string; baseRef?: string };
    removing?: string;
+   // The worktree whose branch is being chosen (SwitchBranch.tsx). VI: Worktree đang được chọn nhánh (SwitchBranch.tsx).
+   switching?: string;
    // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
    // project whose "Clean up merged worktrees" dialog is open.
    // VI: Worktree đã merge vào nhánh mặc định của dự án, không có gì để mất và không worker nào chạy, và dự án đang mở
@@ -389,7 +391,15 @@ export const worktreeById = (id: string | null | undefined) =>
 export async function refresh() {
    try {
       const listings = await api.repos.list();
+      const branches = new Map(get().listings.flatMap(({ worktrees }) => worktrees.map(({ id, branch }) => [id, branch])));
       set({ listings });
+      // On another branch the pull request and the merged mark are another's. VI: Sang nhánh khác thì pull request và dấu đã merge là của nhánh khác.
+      const moved = listings.flatMap(({ worktrees }) => worktrees).filter(({ id, branch }) => branches.has(id) && branches.get(id) !== branch);
+      for (const { id } of moved) {
+         set(({ pullRequests: { [id]: _old, ...pullRequests }, merged }) => ({ pullRequests, merged: merged.filter((one) => one !== id) }));
+         void loadPullRequest(id).catch(() => {});
+      }
+      if (moved.length) void checkMerged();
       const known = new Set(listings.flatMap(({ worktrees }) => worktrees.map(({ id }) => id)));
       const { activeWorktreeId } = get();
       if (activeWorktreeId && !known.has(activeWorktreeId)) set({ activeWorktreeId: null });

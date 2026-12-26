@@ -2,14 +2,14 @@
 // fetching, pulling and pushing the branch. Drawn after the approved mockup.
 // VI: Tab Git (DTD-2012): các commit của repository thành sơ đồ kèm nhánh và tag, nội dung một commit thay đổi, cùng fetch,
 // VI: pull và push nhánh. Vẽ theo mockup đã duyệt.
-import { Check, Copy, Download, GitBranch, GitFork, Globe, RefreshCw, Search, Tag, Upload, X } from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, GitBranch, GitFork, Globe, RefreshCw, Search, Tag, Upload, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Commit, CommitDetails, SourceStatus, Tab } from '../ai/types';
 import { api } from './api';
 import { reasonOf } from './CodeView';
 import { graphOf, type GraphRow } from './graph';
 import { UndoButton } from './RightPanels';
-import { openContentTab, patchTab, showProblem, useApp, useSay, worktreeById } from './store';
+import { openContentTab, patchTab, refresh, showProblem, useApp, useSay, worktreeById } from './store';
 import { PaneBar } from './Tile';
 import { cn, IconButton, shortTimeAgo } from './ui';
 
@@ -153,6 +153,8 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
          const [read, state] = await Promise.all([api.git.history(worktreeId, most, known), api.git.status(worktreeId)]);
          setProblem('');
          setStatus((before) => (JSON.stringify(before) === JSON.stringify(state) ? before : state));
+         // Switched in a terminal or by an agent: the list on the left follows. VI: Vừa được chuyển trong terminal hoặc bởi agent: danh sách bên trái đổi theo.
+         if (state.branch !== worktreeById(worktreeId)?.branch) void refresh();
          setNow(Date.now());
          if (!read.commits) return;
          version.current = { most, is: read.version };
@@ -220,6 +222,7 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
       await load();
       setBusy('');
    };
+   const merged = useApp((state) => state.merged.includes(worktreeId) || state.pullRequests[worktreeId]?.pr?.state === 'merged');
    const chosenAt = shown.findIndex(({ hash }) => hash === chosen);
    const action = 'size-7 [&_svg]:size-[17px]';
    const place = [status?.ahead && `↑${status.ahead}`, status?.behind && `↓${status.behind}`].filter(Boolean).join(' ');
@@ -227,9 +230,12 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
       <div data-pane={tab.id} data-git className="@container absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          <PaneBar named={false} className="min-h-10 flex-nowrap gap-1.5 py-1">
             <GitBranch className="size-3.5 shrink-0" data-tile-icon />
-            <b data-tile-name title={status?.branch} className="min-w-0 truncate font-medium text-foreground">{status?.branch || 'HEAD'}</b>
+            <button type="button" data-tile-name title={say({ vi: `${status?.branch || 'HEAD'} · bấm để chuyển nhánh`, en: `${status?.branch || 'HEAD'} · press to switch branch` })} onClick={() => useApp.setState({ switching: worktreeId })} className="flex min-w-0 items-center gap-0.5 rounded font-medium text-foreground hover:text-hot">
+               <span className="min-w-0 truncate">{status?.branch || 'HEAD'}</span>
+               <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+            </button>
             <span className="min-w-0 flex-1 truncate whitespace-nowrap" title={say({ vi: '↑ chưa push, ↓ chưa pull', en: '↑ not pushed, ↓ not pulled' })}>
-               {place || (status?.hasUpstream ? say({ vi: 'đã đồng bộ', en: 'up to date' }) : '')}
+               {place || (merged ? say({ vi: 'đã merge', en: 'merged' }) : status?.hasUpstream ? say({ vi: 'đã đồng bộ', en: 'up to date' }) : '')}
             </span>
             <IconButton label={say({ vi: 'Tìm commit', en: 'Find a commit' })} active={searching} className={cn(action, '@max-[300px]/tile:hidden')} onClick={() => (setSearching(!searching), setQuery(''))}>
                <Search />

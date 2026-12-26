@@ -12,7 +12,7 @@ import { after, test } from 'node:test';
 
 const load = createRequire(import.meta.url);
 const { applyRows, openDiff } = load('../dist/ai/patch.js');
-const { commitDetails, commitDiff, history, pull } = load('../dist/ai/history.js');
+const { branchesOf, commitDetails, commitDiff, history, pull, switchBranch } = load('../dist/ai/history.js');
 const { undoable, undoLast, undoOf } = load('../dist/ai/undo.js');
 const { commit, discard, stage, sourceStatus } = load('../dist/ai/source.js');
 const folder = mkdtempSync(join(tmpdir(), 'flowie-git-work-'));
@@ -333,4 +333,39 @@ test('the mark of a change moves with its content', async () => {
    assert.notEqual(await mark(), first);
    await stage(root, ['a.txt']);
    assert.ok((await sourceStatus(root, 'main')).staged[0].mark);
+});
+
+test('switching goes to the newest main branch, another branch or a new one, and never with changes not committed', async () => {
+   const one = repository('switch');
+   one.put('a.txt', 'one\n');
+   one.save('first');
+   const origin = join(folder, 'switch-origin.git');
+   execFileSync('git', ['clone', '-q', '--bare', one.root, origin]);
+   one.git('remote', 'add', 'origin', origin);
+   one.git('push', '-q', '-u', 'origin', 'main');
+   one.git('switch', '-q', '-c', 'old');
+   // Main moves on elsewhere. VI: Nhánh chính đi tiếp ở nơi khác.
+   const other = join(folder, 'switch-other');
+   execFileSync('git', ['clone', '-q', origin, other]);
+   writeFileSync(join(other, 'b.txt'), 'two\n');
+   for (const args of [['config', 'user.name', 'Test'], ['config', 'user.email', 't@example.com'], ['add', '-A'], ['commit', '-q', '-m', 'second'], ['push', '-q']]) execFileSync('git', ['-C', other, ...args]);
+   const at = () => [one.git('branch', '--show-current').trim(), one.git('log', '-1', '--format=%s').trim()];
+   assert.deepEqual({ ...(await branchesOf(one.root, 'origin/main')), names: [] }, { base: 'origin/main', main: 'main', names: [] });
+   assert.deepEqual((await branchesOf(one.root, 'main')).main, 'main');
+
+   one.put('a.txt', 'mine\n');
+   await assert.rejects(switchBranch(one.root, 'main', 'origin/main', false), /1 file is not committed/);
+   assert.deepEqual([at(), one.read('a.txt')], [['old', 'first'], 'mine\n']);
+   one.git('checkout', '-q', '--', 'a.txt');
+   one.put('notes.txt', 'not in Git\n');
+
+   await switchBranch(one.root, 'fresh', 'origin/main', true);
+   assert.deepEqual(at(), ['fresh', 'second']);
+   await assert.rejects(switchBranch(one.root, 'old', 'origin/main', true), /already exists/);
+   await assert.rejects(switchBranch(one.root, '--detach', 'origin/main', false), /Not a valid branch name/);
+   await switchBranch(one.root, 'old', 'origin/main', false);
+   assert.deepEqual(at(), ['old', 'first']);
+   await switchBranch(one.root, 'main', 'origin/main', false);
+   assert.deepEqual(at(), ['main', 'second']);
+   assert.equal(one.read('notes.txt'), 'not in Git\n');
 });

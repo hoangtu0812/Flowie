@@ -327,6 +327,7 @@ export type LinesAction = 'stage' | 'unstage' | 'discard';
 
 export type CommitRef = { name: string; kind: 'head' | 'branch' | 'remote' | 'tag' };
 export type Commit = { hash: string; parents: string[]; author: string; at: number; refs: CommitRef[]; subject: string };
+export type Branches = { base: string; main: string; names: string[] };
 export type History = { version: string; commits?: Commit[]; more?: boolean };
 export type CommitDetails = {
    hash: string;

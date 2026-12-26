@@ -31,6 +31,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: lượt có đổi file kết thúc bằng một thẻ "N file đã đổi" kèm số dòng thêm và bớt; mở ra từng file và phần thay đổi. Thay đổi do lệnh shell tạo ra không được tính.
 - Flowie Desktop: Checks lists the GitHub Actions runs of the repository, the running ones first, as it does for Azure Pipelines. A run opens to its jobs, a job to its steps, and a step to its log. The log is there once its job has ended. (DTD-2130) (#624)
   VI: Flowie Desktop: Checks liệt kê các lần chạy GitHub Actions của repository, lần đang chạy đứng trước, giống như với Azure Pipelines. Bấm vào một lần chạy để xem các job, vào job để xem các bước, và vào bước để xem log. Log có khi job chạy xong.
+- Flowie Desktop: switch branch in the app. Press the name of the branch in the Git tile, "Switch branch" in the command palette or in the merged mark of the list: the main branch at its newest, any other branch, or a new one from the newest main branch. Changes not committed stop it, and it says when terminals or chats run on that desk. (DTD-2133) (#624)
+  VI: Flowie Desktop: chuyển nhánh ngay trong app. Bấm tên nhánh ở ô Git, hoặc "Chuyển nhánh" trong bảng lệnh hay ở dấu đã merge của danh sách: nhánh chính bản mới nhất, nhánh bất kỳ, hoặc nhánh mới từ nhánh chính mới nhất. Còn thay đổi chưa commit thì không chuyển, và app báo khi có terminal hoặc chat đang chạy ở bàn đó.
 
 ### Fixed
 
@@ -40,6 +42,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: nút góc màn hình thu agent hoặc terminal vào góc ngay khi bấm, kể cả trên bàn của nó; bấm lại phím tắt hoặc nút × ở góc thì nó về đúng chỗ cũ. Trước đây không thấy gì cho tới khi bạn sang bàn khác.
 - Flowie AI (next version): on the phone, a message sent into a running turn no longer hides what the turn said and changed before it. (DTD-1665) (#624)
   VI: Flowie AI (bản kế tiếp): trên điện thoại, tin gửi vào lượt đang chạy không còn làm mất những gì lượt đó đã nói và đã đổi trước tin.
+- Flowie Desktop: the list on the left, the pull request and the merged mark follow a branch that was switched in a terminal or by an agent. (DTD-2133) (#624)
+  VI: Flowie Desktop: danh sách bên trái, pull request và dấu đã merge đổi theo khi nhánh được chuyển trong terminal hoặc bởi agent.
 
 ### Changed
 

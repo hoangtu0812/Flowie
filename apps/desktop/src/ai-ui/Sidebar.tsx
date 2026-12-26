@@ -7,6 +7,7 @@ import {
    Eraser,
    FolderGit2,
    FolderOpen,
+   GitBranch,
    GitFork,
    GitMerge,
    GitPullRequest,
@@ -222,7 +223,7 @@ const closeAll = async (tabs: Tab[]) => {
 // say. A command counts from its first moment here; `usePrompts` learns of it half a second later.
 // VI: Các tab mà việc đóng sẽ làm dừng: agent trong terminal, chat đang làm, và terminal đang chạy lệnh hoặc shell không báo. Ở đây
 // VI: lệnh được tính ngay từ lúc bắt đầu; `usePrompts` nửa giây sau mới biết.
-const running = (tabs: Tab[]) => {
+export const running = (tabs: Tab[]) => {
    const { agentStatus } = useApp.getState();
    return tabs.filter(({ id, contentType, launchAgent }) =>
       contentType === 'terminal'
@@ -474,6 +475,10 @@ export function MergedMark({ worktreeId, safe }: { worktreeId: string; safe: boo
                   })}
                </p>
             )}
+            <MenuItem onClick={() => (setOpen(false), useApp.setState({ switching: worktreeId }))}>
+               <GitBranch />
+               {say({ vi: 'Chuyển nhánh…', en: 'Switch branch…' })}
+            </MenuItem>
          </Popover>
       </span>
    );

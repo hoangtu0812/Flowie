@@ -32,7 +32,7 @@ import { isChatAgent } from './chat';
 import { oldBots, withoutBots } from './old-bots';
 import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
-import { commitDetails, commitDiff, fetchAll, history as commitHistory, pull } from './history';
+import { branchesOf, commitDetails, commitDiff, fetchAll, history as commitHistory, pull, switchBranch } from './history';
 import { applyRows, openDiff } from './patch';
 import { searchFiles } from './search';
 import { undoable, undoLast, undoOf } from './undo';
@@ -75,6 +75,7 @@ const GIT_WRITES: Record<string, string> = {
    'git:commit': 'commit',
    'git:push': 'push',
    'git:pull': 'pull',
+   'git:switch': 'switch',
    'git:stage': 'stage',
    'git:unstage': 'unstage',
    'git:discard': 'discard',
@@ -298,6 +299,15 @@ export function answerPane(
    handle('git:pull', async (id) => {
       const root = (await worktreeOf(id)).worktree.path;
       return undoable(root, { kind: 'pull', what: '' }, [], () => pull(root));
+   });
+   const baseOf = async (id: unknown) => {
+      const { repo, worktree } = await worktreeOf(id);
+      return [worktree.path, repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path))] as const;
+   };
+   handle('git:branches', async (id) => branchesOf(...(await baseOf(id))));
+   handle('git:switch', async (id, name, create) => {
+      const [root, base] = await baseOf(id);
+      return switchBranch(root, text(name, 250), base, create === true);
    });
    const whole = (list: string[]) => (list.length === 1 ? list[0] : `${list.length} files`);
    handle('git:stage', async (id, list) => {

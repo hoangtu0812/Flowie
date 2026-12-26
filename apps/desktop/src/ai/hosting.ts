@@ -525,8 +525,13 @@ export async function pipelineLog(root: string, project: string, run: number, lo
       // VI: Mỗi dòng là "job, tab, bước, tab, nội dung". Khi gh không tách được các bước, cả job được hiện.
       // `run view` refuses the log of an ended job while another job of its run goes on; the job's own log has no step names.
       // VI: `run view` từ chối log của job đã xong khi job khác trong lượt còn chạy; log riêng của job thì không có tên bước.
+      // A new gh prints a log with colours only when told to, and an older one does not know that word. The colours are taken off below.
+      // VI: gh mới chỉ in log có màu khi được bảo, còn gh cũ không biết từ đó. Màu được bỏ ở dưới.
+      const ofJob = ['api', `repos/{owner}/{repo}/actions/jobs/${log}/logs`];
       const all = (
-         await call('gh', root, ['run', 'view', '--job', String(log), '--log']).catch(() => call('gh', root, ['api', `repos/{owner}/{repo}/actions/jobs/${log}/logs`]))
+         await call('gh', root, ['run', 'view', '--job', String(log), '--log'])
+            .catch(() => call('gh', root, [...ofJob, '--allow-escape-sequences']))
+            .catch(() => call('gh', root, ofJob))
       ).split('\n');
       const own = all.filter((line) => line.split('\t', 2)[1] === step);
       text = (own.length ? own : all).join('\n');

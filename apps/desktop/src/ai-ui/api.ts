@@ -4,6 +4,7 @@
 // VI: bại thì ném ra Failure, để nơi gọi hiện lỗi ngay tại chỗ.
 import { ipcRenderer } from 'electron';
 import type {
+   Branches,
    AgentAccount,
    AgentId,
    MobileStatus,
@@ -225,6 +226,8 @@ export const api = {
       commitDiff: (id: string, hash: string, path: string, from?: string) => call<string>('git:commit-diff', id, hash, path, from),
       fetch: (id: string) => call<void>('git:fetch', id),
       pull: (id: string) => call<void>('git:pull', id),
+      branches: (id: string) => call<Branches>('git:branches', id),
+      switchBranch: (id: string, name: string, create: boolean) => call<void>('git:switch', id, name, create),
       mergeWays: (id: string) => call<('merge' | 'squash' | 'rebase')[]>('git:merge-ways', id),
       mergePullRequest: (id: string, head: string, how: string) => call<PullRequestView>('git:merge-pr', id, head, how),
       rerunChecks: (id: string) => call<PullRequestView>('git:rerun', id),
