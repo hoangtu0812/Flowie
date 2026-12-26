@@ -249,6 +249,23 @@ test('a daemon that starts slowly is waited for while its process runs; one that
    heard();
 });
 
+test('a daemon that ends before it answers is started again; after three it says with which code', async () => {
+   fresh({ ends: 2 });
+   const third = link();
+   await third.daemon.ready();
+   assert.equal(heard().filter(({ started }) => started).length, 3);
+   assert.match(readFileSync(join(profile, 'crashes.log'), 'utf8'), /ended before it answered, code 7/);
+   await third.daemon.quit();
+
+   fresh({ ends: 3 });
+   const { daemon } = link();
+   await assert.rejects(daemon.ready(), /did not start\. Its process ended by itself 3 times \(code 7\)/);
+   // The next call, as "Try again" makes, starts once more. VI: Lời gọi sau, như của "Thử lại", mở thêm lần nữa.
+   await daemon.ready();
+   assert.equal(heard().filter(({ started }) => started).length, 4);
+   await daemon.quit();
+});
+
 test('a new daemon starts only once the old process is gone', async () => {
    for (const lockless of [false, true]) {
       fresh({ version: '0.9.0', leaveMs: 1500, lockless });

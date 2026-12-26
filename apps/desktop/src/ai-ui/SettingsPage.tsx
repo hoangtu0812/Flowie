@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
+import { KINDS } from '../ai/readable';
 import { themeVars, type ThemeEffects, type ThemeEntry } from '../ai/theme-format';
 import type { AgentAccount, AgentId, Settings, UsageAgent } from '../ai/types';
 import { api, RequestFailed } from './api';
@@ -112,6 +113,9 @@ const TEXT = {
       themeEffects: { vi: 'Hiệu ứng theme', en: 'Theme effects' },
       snowOrRain: { vi: 'Tuyết/mưa rơi sau chat và khung nhập kính mờ của theme đang dùng. Tự tắt khi hệ thống bật giảm chuyển động.', en: 'Snow or rain behind chats and the frosted composer of the theme in use. Off when the system asks for reduced motion.' },
       noEffects: { vi: 'Theme đang dùng không có hiệu ứng; thử theme Winter.', en: 'The theme in use has no effects; try Winter.' },
+      commandResults: { vi: 'Kết quả lệnh dễ đọc', en: 'Command results as lists' },
+      commandResultsAbout: { vi: 'Terminal hiện kết quả của các lệnh này thành danh sách ngắn. Chữ gốc luôn xem và chép được; bỏ chọn thì chỉ có chữ gốc.', en: 'The terminal shows what these commands print as a short list. The raw text can always be shown and copied; cleared, there is only the raw text.' },
+      testRuns: { vi: 'Lệnh test', en: 'Test runs' },
       frostOff: { vi: 'Khung nhập kính mờ đang tắt: chữ của theme này sẽ dưới 4.5:1 trên kính.', en: 'The frosted composer is off: this theme’s text would fall below 4.5:1 on the glass.' },
    },
    usage: {
@@ -642,6 +646,7 @@ function AppearanceSettings() {
    const active = useApp((state) => state.theme?.id);
    const themeEffects = useApp((state) => state.theme?.effects);
    const effectsOn = useApp((state) => state.settings?.effects !== false);
+   const readable = useApp((state) => state.settings?.readable);
    const effects = useThemeEffects();
    const frost = useFrost();
    const [entries, setEntries] = useState<ThemeEntry[]>([]);
@@ -728,6 +733,18 @@ function AppearanceSettings() {
                   )}
                />
             </button>
+         </div>
+         <div className={row} data-command-results>
+            <div className="min-w-[180px] flex-1 basis-full">
+               <b>{say(TEXT.appearance.commandResults)}</b>
+               <div className="text-xs text-muted-foreground">{say(TEXT.appearance.commandResultsAbout)}</div>
+            </div>
+            {KINDS.map((kind) => (
+               <label key={kind} className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={readable?.[kind] !== false} onChange={(event) => void saveSettings({ readable: { ...readable, [kind]: event.target.checked } }).catch(showProblem)} />
+                  {{ status: 'git status', log: 'git log', types: 'tsc', lint: 'eslint', tests: say(TEXT.appearance.testRuns) }[kind]}
+               </label>
+            ))}
          </div>
          {entries.map((entry) => (
             <div key={entry.id} className={row} data-theme-row={entry.id}>

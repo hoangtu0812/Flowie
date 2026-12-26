@@ -2,14 +2,15 @@
 // pane's own toolbar.
 // VI: Một tab trông thế nào khi là ô (DTD-2021): icon và tiêu đề, và thanh trên cùng, thứ mà bên trong trang của bot chỉ là thanh công
 // VI: cụ của chính pane.
-import { Activity, Bot, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Kanban, ListChecks, Maximize2, MessagesSquare, Minimize2, Minus, SquareTerminal, X } from 'lucide-react';
+import { Activity, Bot, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Kanban, Keyboard, ListChecks, Maximize2, MessagesSquare, Minimize2, Minus, PictureInPicture2, SquareTerminal, X } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
 import type { Tab, TabContent } from '../ai/types';
-import { closeTile, focusTile, shelveTile, zoomTile } from './tile-actions';
+import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, shelveTile, toggleTogether, zoomTile } from './tile-actions';
 import { MAC } from './keys';
 import { glide } from './motion';
 import { renameTab, useApp, useSay } from './store';
+import { apart, usePrompts } from './commands';
 import { cleanTitle } from './TerminalPane';
 import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
@@ -58,10 +59,46 @@ export function RenameBox({ tab, onDone, className }: { tab: Tab; onDone: () => 
 export const InTile = createContext<Tab | undefined>(undefined);
 
 export const SHELVE_KEYS = MAC ? '⌥⌘S' : 'Ctrl Alt S';
+export const CORNER_KEYS = MAC ? '⌥⌘P' : 'Ctrl Alt P';
+export const CORNER = {
+   keep: { vi: 'Giữ ở góc màn hình', en: 'Keep in the corner' },
+   leave: { vi: 'Bỏ khỏi góc', en: 'Remove from the corner' },
+};
+export const TOGETHER = {
+   start: { vi: 'Gõ vào mọi terminal đang hiện', en: 'Type into every terminal in sight' },
+   stop: { vi: 'Thôi gõ vào nhiều terminal', en: 'Stop typing into several terminals' },
+};
+// Says whether a terminal gets what is typed, and changes it. The keys stay in the terminal. VI: Cho biết terminal có nhận chữ đang gõ không, và đổi được điều đó. Bàn phím vẫn ở terminal.
+export function TypedMark({ id }: { id: string }) {
+   const say = useSay();
+   const gets = useApp((state) => state.together?.ids.includes(id));
+   // The one in front runs something while this one waits, or the other way round (commands.ts). VI: Ô ở trước đang chạy gì đó còn ô này đang chờ, hoặc ngược lại (commands.ts).
+   const front = useApp((state) => state.tiles[state.together?.place ?? '']?.active);
+   const skipped = usePrompts((prompts) => !!gets && !!front && apart(front, id, prompts));
+   const words = skipped ? say({ vi: 'Tạm bỏ qua', en: 'Left out for now' }) : gets ? say({ vi: 'Nhận chữ bạn gõ', en: 'Gets what you type' }) : say({ vi: 'Không nhận', en: 'Does not get it' });
+   return (
+      <button
+         type="button"
+         data-typed-mark={skipped ? 'left' : gets ? 'on' : 'off'}
+         aria-pressed={gets}
+         title={skipped ? say({ vi: 'Một terminal đang chạy lệnh, có thể đang hỏi mật khẩu, còn terminal kia đang chờ lệnh', en: 'One of the two runs something, which may be asking for a password, while the other waits for a command' }) : gets ? say({ vi: 'Nhận mọi chữ bạn gõ, kể cả mật khẩu. Bấm để terminal này không nhận nữa', en: 'It gets all you type, passwords too. Press to leave this terminal out' }) : say({ vi: 'Bấm để terminal này cũng nhận', en: 'Press to include this terminal' })}
+         onMouseDown={(event) => event.preventDefault()}
+         onClick={() => getsTyped(id)}
+         className={cn('inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium [&_svg]:size-3.5', skipped ? 'border-agent-question border-dashed bg-background text-agent-question' : gets ? 'border-transparent bg-agent-question text-background' : 'border-border bg-background text-muted-foreground')}
+      >
+         <Keyboard />
+         <span className="@max-[380px]/tile:sr-only">{words}</span>
+      </button>
+   );
+}
 // `grip` is where a tile without a bar is taken to be moved. VI: `grip` là chỗ cầm để dời một ô không có thanh.
 export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: string; grip?: boolean }) {
    const say = useSay();
    const zoomed = useApp((state) => state.tiles[worktreeId]?.zoom);
+   const runs = useApp((state) => canCorner(state.tabsByWorktree[worktreeId]?.find((tab) => tab.id === id)));
+   const shells = useApp((state) => canTogether(state) && state.tabsByWorktree[worktreeId]?.find((tab) => tab.id === id)?.contentType === 'terminal');
+   const typing = useApp((state) => !!state.together);
+   const kept = useApp((state) => state.corner?.id === id);
    return (
       <span data-tile-buttons className="tile-more flex shrink-0 items-center">
          {grip && !zoomed && (
@@ -79,6 +116,21 @@ export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: 
          >
             {zoomed ? <Minimize2 /> : <Maximize2 />}
          </IconButton>
+         {shells && (
+            <span className="contents @max-[260px]/tile:hidden" onMouseDown={(event) => event.preventDefault()}>
+               <IconButton label={say(typing ? TOGETHER.stop : TOGETHER.start)} active={typing} className="size-6" onClick={toggleTogether}>
+                  <Keyboard />
+               </IconButton>
+            </span>
+         )}
+         {/* A narrow tile has the key and the palette for it. VI: Ô hẹp thì dùng phím tắt và bảng lệnh. */}
+         {runs && (
+            <span className="contents @max-[260px]/tile:hidden">
+               <IconButton label={`${say(kept ? CORNER.leave : CORNER.keep)} (${CORNER_KEYS})`} active={kept} className="size-6" onClick={() => cornerTab(id)}>
+                  <PictureInPicture2 />
+               </IconButton>
+            </span>
+         )}
          {!isEmpty(id) && (
             <IconButton label={say({ vi: `Cất vào khay, vẫn chạy tiếp (${SHELVE_KEYS})`, en: `Put on the shelf, still running (${SHELVE_KEYS})` })} className="size-6" onClick={() => shelveTile(worktreeId, id)}>
                <Minus />

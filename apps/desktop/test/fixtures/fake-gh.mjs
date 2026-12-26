@@ -3,16 +3,20 @@
 // given. VI: Bản giả của GitHub CLI: `gh pr list` trả lời từ file trạng thái (rỗng tới khi có pull request, sau
 // VI: đó là pull request đó cùng các check test chọn), và `gh pr create` ghi lại những gì nó nhận.
 // `gh pr merge` and `gh run rerun` are recorded too. VI: `gh pr merge` và `gh run rerun` cũng được ghi lại.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
 const file = process.env.FAKE_GH_STATE;
+// Another call can be writing it: read again until it is whole. VI: Lệnh gọi khác có thể đang ghi: đọc lại tới khi trọn vẹn.
 const state = (() => {
-   try {
-      return JSON.parse(readFileSync(file, 'utf8'));
-   } catch {
-      return { created: [] };
+   for (let turn = 0; turn < 20 && existsSync(file); turn += 1) {
+      try {
+         return JSON.parse(readFileSync(file, 'utf8'));
+      } catch {
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+      }
    }
+   return { created: [] };
 })();
 const flag = (name) => args[args.indexOf(name) + 1];
 

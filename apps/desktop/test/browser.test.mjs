@@ -46,7 +46,12 @@ const send = async (...lines) => {
    await box.press('Enter');
 };
 const ran = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter((line) => line.startsWith('ran ')).map((line) => JSON.parse(line.slice(4)));
-const results = async (count) => (await until(`${count} commands run`, async () => ((await ran()).length >= count ? ran() : undefined))).slice(-1)[0];
+// Says where the message went when its commands never ran. VI: Nói tin nhắn đã đi đâu khi các lệnh của nó không chạy.
+const stuck = async (cause) => {
+   const saved = await readFile(join(work.profile, 'ai-chats', `${chatId}.json`), 'utf8').then(JSON.parse, () => ({}));
+   throw new Error(`${cause.message}; in the box: ${JSON.stringify(await chat.locator('textarea').inputValue())}; queued: ${JSON.stringify(saved.queued)}; last: ${JSON.stringify(saved.records?.slice(-3))}`.slice(0, 1500));
+};
+const results = async (count) => (await until(`${count} commands run`, async () => ((await ran()).length >= count ? ran() : undefined)).catch(stuck)).slice(-1)[0];
 let done = 0;
 // Runs the lines and gives what each printed. VI: Chạy các dòng và trả về điều mỗi dòng in ra.
 const run = async (...lines) => {
@@ -251,6 +256,9 @@ test('the address box opens pages, the phone size narrows the page, and a server
    await address.fill('localhost:1');
    await address.press('Enter');
    await page().getByText('localhost:1 did not answer').waitFor();
+   assert.equal(await address.inputValue(), 'localhost:1/');
+   await address.focus();
+   assert.equal(await address.inputValue(), 'http://localhost:1/', 'whole while it is edited');
    await address.fill('file:///etc/passwd');
    await address.press('Enter');
    await pane.getByText('This is not a web address.').waitFor();

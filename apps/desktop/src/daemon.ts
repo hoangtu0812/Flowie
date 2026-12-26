@@ -38,7 +38,7 @@ import { Chats, isChatAgent, type ChatChange, type ChatRules } from './ai/chat';
 import { defaultBaseRef, git, listWorktrees, Problem } from './ai/git';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Orchestration } from './ai/orchestration';
-import { endTreesNow, journalChildren } from './ai/process-tree';
+import { endTreesNow, journalChildren, letGoOfPrograms } from './ai/process-tree';
 import { Ptys } from './ai/pty';
 import type { Sessions } from './ai/processes';
 import { claudeTranscript } from './ai/adopt';
@@ -72,6 +72,7 @@ import { BOTS_DEFAULTS, isQuiet, runsBehind, type BotsSettings } from './ai/bot-
 import { BOT_TEMPLATES } from './ai/bot-templates';
 import type { ChatRecord } from './ai/types';
 import { writeWhole } from './ai/whole-file';
+import { recordCrash } from './crash-log';
 import { claim, clearSocket, daemonFile, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
 // Left with nothing running and nobody connected, the daemon waits this long before it ends.
@@ -161,6 +162,9 @@ export function runDaemon(home: string) {
 // VI: Daemon không khởi động được phải kết thúc: nếu không nó vẫn chiếm profile mà không nghe.
 function notStarted(cause: unknown) {
    console.error('[daemon] not started:', cause);
+   // An installed copy prints nowhere, so the reason goes to the profile's crashes.log too; the daemon's own data is a folder in it.
+   // VI: Bản đã cài không in ra đâu, nên lý do cũng vào crashes.log của profile; dữ liệu riêng của daemon là một thư mục trong đó.
+   recordCrash(dirname(app.getPath('userData')), 'sessions', app.getVersion(), { cause });
    app.exit(1);
 }
 
@@ -1400,6 +1404,7 @@ function serve(home: string, appKey: string, pipe: string) {
             // Electron ends only after the Keychain call does, and nobody may be there to answer it. All is written by now.
             // VI: Electron chỉ kết thúc sau khi lời gọi Keychain xong, mà có thể không ai trả lời. Tới đây mọi thứ đã được ghi.
             if (mobile?.asking) process.kill(process.pid, 'SIGKILL');
+            letGoOfPrograms();
             app.exit(0);
          }
       }, 200);

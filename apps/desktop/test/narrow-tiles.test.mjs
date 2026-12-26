@@ -69,10 +69,11 @@ test('zoom, shelf and close can be pressed in every kind of tile, 200 to 520 px 
          const point = () => tile.hover({ position: { x: 60, y: 23 } });
          await point();
          if (process.env.FLOWIE_SHOTS) await tile.screenshot({ path: join(process.env.FLOWIE_SHOTS, `narrow-${kind}-${lang}-${width}.png`) });
-         // A picture taken or a new language can tell the page that the pointer left. VI: Chụp hình hay đổi ngôn ngữ có thể báo cho trang là con trỏ đã rời đi.
-         await point();
+         // A picture taken, a new language or the computer's real pointer can tell the page that the pointer left: then it points again.
+         // VI: Chụp hình, đổi ngôn ngữ hay con trỏ thật của máy có thể báo cho trang là con trỏ đã rời đi: khi đó trỏ lại.
          wrong.push(
-            ...(await tile.evaluate((node, [kind, lang, width]) => {
+            ...(await until(`${kind} is pointed at`, async () => (await point(), tile.evaluate((node, [kind, lang, width]) => {
+               if (!node.matches('[data-pointed]')) return undefined;
                const { left, right } = node.getBoundingClientRect();
                const shown = [...node.querySelectorAll(':is([data-tile-bar], [data-tile-buttons], [data-composer-tools], [role=tablist]) :is(button, input, [data-may])')].filter((one) => one.checkVisibility({ opacityProperty: true }) && one.getBoundingClientRect().width > 1);
                const bad = shown.flatMap((one) => {
@@ -88,9 +89,10 @@ test('zoom, shelf and close can be pressed in every kind of tile, 200 to 520 px 
                   return clear ? [] : [`${name}: covered`];
                });
                const own = shown.filter((one) => one.closest('[data-tile-buttons]')).length;
-               if (own !== 3) bad.push(`${own} buttons`);
+               // What runs can go to the corner too, where there is room. VI: Thứ đang chạy còn đưa được vào góc, khi đủ chỗ.
+               if (own !== (width > 260 && /^(?:agent-session|terminal)$/.test(kind) ? 4 : 3)) bad.push(`${own} buttons`);
                return bad.map((one) => `${kind} ${lang} ${width}: ${one}`);
-            }, [kind, lang, width]))
+            }, [kind, lang, width]))))
          );
       }
       await tile.getByRole('button', { name: 'Leave zoom' }).click();

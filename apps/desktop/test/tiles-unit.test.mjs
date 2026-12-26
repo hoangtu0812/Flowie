@@ -55,6 +55,19 @@ test('a new tab splits the tile in front along its longer side until there are s
    assert.ok(!leaves(now.root).includes('f'));
 });
 
+test('a tile made by itself never needs more room abreast than there is', () => {
+   const row = (first, second, ratio) => ({ type: 'split', direction: 'horizontal', first, second, ratio });
+   const leaf = (id) => ({ type: 'leaf', id });
+   const room = { left: 0, top: 0, width: 1000, height: 500 };
+   // The front tile is the largest, and wide: cut in two it would be the fourth. VI: Ô ở trước là lớn nhất và rộng: cắt đôi nó thì thành ô thứ tư.
+   const three = { root: row(leaf('a'), row(leaf('b'), leaf('c'), 0.5), 0.6), active: 'a' };
+   const four = show(three, 'd', { isDocument, box: room });
+   assert.deepEqual([across(four.root), leaves(four.root).length, four.active], [3, 4, 'd']);
+   assert.equal(across(show(three, 'd', { isDocument, box: { ...room, width: 1300 } }).root), 4, 'where four fit');
+   // Three flat ones: the tab takes the place of the front one. VI: Ba ô dẹt: tab chiếm chỗ của ô ở trước.
+   assert.deepEqual(leaves(show(three, 'd', { isDocument, box: { ...room, height: 150 } }).root), ['d', 'b', 'c']);
+});
+
 test('an empty tile, the tile asked for and another document are filled before a new tile is made', () => {
    const empty = { root: splitLeaf(grid(['a']), 'a', 'vertical', 'empty:1'), active: 'empty:1' };
    assert.deepEqual(leaves(show(empty, 'b', { isDocument, box }).root), ['a', 'b']);

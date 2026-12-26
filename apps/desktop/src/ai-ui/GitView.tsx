@@ -244,7 +244,7 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
                <Upload className={cn(busy === 'push' && 'animate-pulse')} />
                {!!status?.ahead && <span className="text-[13px] font-medium text-hot">{status.ahead}</span>}
             </IconButton>
-            <span className="contents @max-[300px]/tile:hidden">{status?.undo && <UndoButton undo={status.undo} disabled={!!busy} onUndo={() => void act('undo', () => api.git.undo(worktreeId))} />}</span>
+            <span className="contents @max-[300px]/tile:hidden">{status?.undo && <UndoButton undo={status.undo} disabled={!!busy} onUndo={() => void act('undo', () => api.git.undo(worktreeId, status.undo!))} />}</span>
             <IconButton
                label={say({ vi: 'Tạo worktree từ commit đang chọn', en: 'New worktree from the chosen commit' })}
                className={cn(action, '@max-[300px]/tile:hidden')}

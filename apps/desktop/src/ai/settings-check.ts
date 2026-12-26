@@ -15,6 +15,7 @@ import { isCustom, isCustomAgent, MOST_CUSTOM, type CustomAgent } from './custom
 import { AGENTS_DEFAULTS, AWAKE, CLI_UPDATES, OPENS, START_PERMISSIONS } from './agent-settings';
 import { BOTS_DEFAULTS } from './bot-types';
 import { Problem } from './git';
+import { KINDS } from './readable';
 import type { Settings } from './types';
 import { UPDATE_BEHAVIORS, UPDATE_DELAYS } from '../update-policy';
 
@@ -29,6 +30,7 @@ const KNOWN = new Set<string>([
    'orchestration',
    'notifications',
    'effects',
+   'readable',
    'bots',
    'agents',
    'linkHosts',
@@ -214,6 +216,12 @@ export async function checkSettingsChange(change: unknown, current: Settings): P
    if ('updates' in given) out.updates = checkUpdates(given.updates);
    if ('effects' in given && typeof given.effects !== 'boolean') {
       refuse('Hiệu ứng theme phải là bật hoặc tắt.', 'Theme effects must be on or off.');
+   }
+   if ('readable' in given) {
+      const kinds: unknown = given.readable;
+      if (!kinds || typeof kinds !== 'object' || Object.entries(kinds).some(([kind, on]) => !(KINDS as readonly string[]).includes(kind) || typeof on !== 'boolean')) {
+         refuse('Mỗi loại kết quả lệnh phải là bật hoặc tắt.', 'Each kind of command result must be on or off.');
+      }
    }
    // Hosts are added only by the app's own question (main.ts); here they can only be taken away.
    // VI: Host chỉ được thêm từ chính câu hỏi của app (main.ts); ở đây chỉ bỏ đi được.

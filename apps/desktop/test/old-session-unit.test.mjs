@@ -45,10 +45,16 @@ test('at most six tiles: the others stay open, and the tab in front is never one
       const three = readSession(inW(ids, groups, layout, 'g1'), {}).tiles.w.root;
       assert.ok(abreast(three) <= 3 && leaves(three).length > groups.length, JSON.stringify(three));
    }
+   // Four groups abreast, as narrow as they come: three even tiles, and the rest on the shelf. VI: Bốn nhóm nằm ngang, hẹp tới đâu cũng vậy: ba ô đều nhau, phần còn lại vào khay.
+   const four = readSession(inW(ids.slice(0, 4), ids.slice(0, 4).map((id) => group(`g-${id}`, id)), split('horizontal', leaf('g-t0'), split('horizontal', leaf('g-t1'), split('horizontal', leaf('g-t2'), leaf('g-t3'), 0.5), 0.3), 0.7), 'g-t3'), {});
+   assert.equal(abreast(four.tiles.w.root), 3);
+   assert.equal(four.tiles.w.active, 't3');
+   assert.deepEqual([four.tiles.w.root.ratio, four.tiles.w.root.second.ratio].map((ratio) => ratio.toFixed(2)), ['0.33', '0.50']);
+   assert.equal(four.tabsByWorktree.w.length, 4);
    // Eight groups side by side. VI: Tám nhóm nằm cạnh nhau.
    const layout = ids.slice(0, 8).reduce((node, id) => (node ? split('horizontal', node, leaf(`g-${id}`)) : leaf(`g-${id}`)), undefined);
    const many = readSession(inW(ids, ids.slice(0, 8).map((id) => group(`g-${id}`, id)), layout, 'g-t7'), {});
-   assert.equal(leaves(many.tiles.w.root).length, 6);
+   assert.equal(abreast(many.tiles.w.root), 3);
    assert.equal(many.tiles.w.active, 't7');
    assert.ok(leaves(many.tiles.w.root).includes('t7'));
 });

@@ -25,7 +25,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Repo, Tab, Worktree } from '../ai/types';
 import { api } from './api';
-import { useShells } from './commands';
+import { usePrompts } from './commands';
 import { settleEdits } from './edits';
 import { closeTab, refresh, selectWorktree, setListing, showProblem, showWorkerChat, toggleFolded, useApp, useSay } from './store';
 import type { Worker } from '../ai/orchestration';
@@ -452,10 +452,9 @@ const closeAll = async (tabs: Tab[]) => {
 // say. VI: Các tab mà việc đóng sẽ làm dừng: agent trong terminal, chat đang làm, và terminal đang chạy lệnh hoặc shell không báo.
 const running = (tabs: Tab[]) => {
    const { agentStatus } = useApp.getState();
-   const shells = useShells.getState();
    return tabs.filter(({ id, contentType, launchAgent }) =>
       contentType === 'terminal'
-         ? launchAgent || agentStatus[`${id}:main`] || shells[id]?.state === 'working' || !shells[id]
+         ? launchAgent || agentStatus[`${id}:main`] || !usePrompts.getState()[id]
          : contentType === 'agent-session' && ['working', 'blocked', 'waiting'].includes(agentStatus[`${id}:main`]?.state ?? '')
    );
 };

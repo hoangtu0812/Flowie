@@ -32,7 +32,7 @@ import { api, RequestFailed, type Failure } from './api';
 import { settleEdits, useEdits } from './edits';
 import { forgetResults, noteStatus } from './inbox';
 import { readSession } from './old-session';
-import { across, leaves, readTree, type Tiles } from './tiles';
+import { across, leaves, readTree, TILE, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -79,6 +79,13 @@ type State = WorkspaceSession & {
    overview: boolean;
    // Which tabs of each desk show and where (tile-actions.ts), kept on this computer. VI: Những tab đang hiện của mỗi bàn và vị trí của chúng (tile-actions.ts), lưu trên máy này.
    tiles: Record<string, Tiles>;
+   // The one agent or terminal kept in a corner while no tile in sight shows it (Corner.tsx). `front`: it has the keys, which no restart keeps.
+   // VI: Agent hoặc terminal duy nhất được giữ ở góc khi không ô nào đang thấy hiện nó (Corner.tsx). `front`: nó đang nhận phím, và không được lưu qua lần mở lại.
+   corner?: { id: string; top?: boolean; left?: boolean; front?: boolean };
+   // Typing once into several terminals: the desk it is for and the terminals that get it. Never kept after a restart, and off as soon as
+   // that desk is not in sight (tile-actions.ts). VI: Gõ một lần vào nhiều terminal: bàn áp dụng và các terminal nhận chữ. Không bao giờ lưu
+   // VI: qua lần mở lại, và tắt ngay khi bàn đó không còn hiện (tile-actions.ts).
+   together?: { place: string; ids: string[] };
    // The tab whose find box is open; `asked` grows each time the shortcut is pressed. VI: Tab đang mở ô tìm; `asked` tăng mỗi lần bấm phím tắt.
    finding?: { tabId: string; asked: number };
    rightPanel: 'files' | 'search' | 'scm' | 'checks' | 'agents';
@@ -192,7 +199,7 @@ const COLUMNS: State['columns'] = { left: { pinned: true, open: true }, right: {
 // before that, so their tabs are laid out anew (old-session.ts).
 // VI: `developer: false` do một bản còn bố cục khác ghi, và người dùng đang dùng bố cục đó: ô lưu kèm là từ trước nữa, nên tab của
 // VI: họ được xếp lại (old-session.ts).
-function readLayout(): Pick<State, 'tiles' | 'columns'> {
+function readLayout(): Pick<State, 'tiles' | 'columns' | 'corner'> {
    try {
       const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<State> & { developer?: boolean };
       const tiles = Object.entries(saved.developer === false ? {} : (saved.tiles ?? {})).flatMap(([id, one]): [string, Tiles][] => {
@@ -203,14 +210,15 @@ function readLayout(): Pick<State, 'tiles' | 'columns'> {
          const { pinned, open } = { ...COLUMNS[side], ...saved.columns?.[side] };
          return { pinned: pinned === true, open: open === true };
       };
-      return { tiles: Object.fromEntries(tiles), columns: { left: column('left'), right: column('right') } };
+      const { id, top, left } = saved.corner ?? {};
+      return { tiles: Object.fromEntries(tiles), columns: { left: column('left'), right: column('right') }, ...(typeof id === 'string' && { corner: { id, top: top === true, left: left === true } }) };
    } catch {
       return { tiles: {}, columns: COLUMNS };
    }
 }
-export function saveLayout({ tiles, columns }: Pick<State, 'tiles' | 'columns'>) {
+export function saveLayout({ tiles, columns, corner }: Pick<State, 'tiles' | 'columns' | 'corner'>) {
    try {
-      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, columns }));
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, columns, corner: corner && { ...corner, front: undefined } }));
    } catch {
       // It lasts until the app closes. VI: Giữ tới khi đóng app.
    }
@@ -270,7 +278,6 @@ export const LIST = 268;
 export const RIGHT = 340;
 export const MIDDLE = 420;
 export const TWO = 740;
-const TILE = 320;
 // What the tiles need beside a column. It follows the widest desk, not the one in sight, so going from desk to desk never
 // makes a column come and go. VI: Bề rộng các ô cần khi đứng cạnh một cột. Tính theo bàn rộng nhất, không theo bàn đang xem, nên
 // VI: đi từ bàn này sang bàn khác không làm cột lúc hiện lúc ẩn.
@@ -311,7 +318,9 @@ export const keepDrawer = () => clearTimeout(closing);
 // VI: nhập của nó trong một giây, trừ khi thứ khác nhận bàn phím trước.
 function keysToPicked() {
    const had = document.activeElement as HTMLElement | null;
-   if (!had?.closest('[data-desk-list]')) return;
+   if (had?.closest('[data-desk-list]')) keysToFront(had);
+}
+export function keysToFront(had: HTMLElement) {
    had.blur();
    const last = performance.now() + 1000;
    const look = () => {
@@ -337,6 +346,18 @@ export function closeDrawer(soon = false) {
 // The desk in sight: the worktree chosen, otherwise the one that belongs to no project.
 // VI: Bàn đang xem: worktree đã chọn, không thì bàn không thuộc dự án nào.
 export const placeOf = ({ activeWorktreeId }: Pick<State, 'activeWorktreeId'>) => activeWorktreeId ?? DESK;
+
+// Whether a tile in sight shows a tab. VI: Có ô nào đang thấy hiện một tab hay không.
+export function inSight(state: Pick<State, 'view' | 'activeWorktreeId' | 'tiles'>, worktreeId: string, tabId: string) {
+   const tiles = state.view === 'workspace' && placeOf(state) === worktreeId ? state.tiles[worktreeId] : undefined;
+   return !!tiles && (tiles.zoom ? tiles.active === tabId : leaves(tiles.root).includes(tabId));
+}
+// The tab the corner shows now: the one kept there, unless a tile in sight has it. VI: Tab mà góc đang hiện: tab được giữ ở đó, trừ khi một ô đang thấy đã có nó.
+export function cornered(state: State) {
+   const { corner } = state;
+   const tab = corner && Object.values(state.tabsByWorktree).flat().find(({ id }) => id === corner.id);
+   return tab && !inSight(state, tab.worktreeId, tab.id) ? tab : undefined;
+}
 
 // The tab of the tile in front; none on a page such as Settings, or in an empty tile. VI: Tab của ô đang ở trước; không có khi đang ở trang như Settings, hoặc ở ô trống.
 export function frontTab() {
@@ -549,10 +570,13 @@ export function preferredAgent(): AgentId | undefined {
 
 export const selectWorktree = (worktreeId: string | null) => set({ activeWorktreeId: worktreeId === DESK ? null : worktreeId, view: 'workspace' });
 
-// The state with one more tab, in front of its desk unless `front` says which one is. VI: Trạng thái thêm một tab, đứng trước bàn của nó trừ khi `front` nói là tab nào.
-const withTab = (state: State, tab: Tab, front: string | null = tab.id) => ({
+// The state with one more tab, in front of its desk. `behind`: what is in front stays there, and the tab waits on the shelf; it is for tabs the
+// person at this window did not open, which must not take the keys from what they type in. An empty tile in front is still filled.
+// VI: Trạng thái thêm một tab, đứng trước bàn của nó. `behind`: thứ đang ở trước ở nguyên đó, còn tab chờ trong khay; dành cho tab mà
+// VI: người ngồi trước cửa sổ này không tự mở, không được giành bàn phím khỏi chỗ họ đang gõ. Ô trống ở trước thì vẫn được điền.
+const withTab = (state: State, tab: Tab, behind = false) => ({
    tabsByWorktree: { ...state.tabsByWorktree, [tab.worktreeId]: [...(state.tabsByWorktree[tab.worktreeId] ?? []), tab] },
-   activeTabByWorktree: { ...state.activeTabByWorktree, [tab.worktreeId]: front },
+   activeTabByWorktree: { ...state.activeTabByWorktree, [tab.worktreeId]: (behind && state.activeTabByWorktree[tab.worktreeId]) || tab.id },
 });
 
 // A terminal tab, with an agent started in it when one is asked for, as Orca's launch in a tab.
@@ -565,7 +589,8 @@ export async function newTab(
       command: given,
       id = uid(),
       ptyId,
-   }: { agent?: AgentId; prompt?: string; command?: string; id?: string; ptyId?: string } = {}
+      behind,
+   }: { agent?: AgentId; prompt?: string; command?: string; id?: string; ptyId?: string; behind?: boolean } = {}
 ) {
    // A given command, such as a chat's fork, is typed as it is. VI: Lệnh được đưa sẵn, như fork của chat, gõ nguyên văn.
    const command = given ?? (agent ? await api.agents.startupCommand(agent, prompt) : undefined);
@@ -579,7 +604,7 @@ export async function newTab(
       createdAt: Date.now(),
    };
    set((state) => ({
-      ...withTab(state, tab),
+      ...withTab(state, tab, behind),
       // Set with the tab, so its pane joins this shell instead of starting another. VI: Đặt cùng tab, để pane nối vào shell này thay vì mở shell khác.
       ptyIdByTabId: ptyId ? { ...state.ptyIdByTabId, [tab.id]: ptyId } : state.ptyIdByTabId,
       pendingStartupByTabId: command ? { ...state.pendingStartupByTabId, [tab.id]: { command, launchAgent: agent } } : state.pendingStartupByTabId,
@@ -633,7 +658,8 @@ export function newChatTab(
       chatId = crypto.randomUUID(),
       label,
       draft,
-   }: { agent?: AgentId; prompt?: string; chatId?: string; label?: string; draft?: string } = {}
+      behind,
+   }: { agent?: AgentId; prompt?: string; chatId?: string; label?: string; draft?: string; behind?: boolean } = {}
 ) {
    const tab: Tab = {
       id: uid(),
@@ -647,7 +673,7 @@ export function newChatTab(
    };
    if (draft) drafts.set(chatId, draft);
    set((state) => ({
-      ...withTab(state, tab),
+      ...withTab(state, tab, behind),
       pendingStartupByTabId: prompt?.trim() ? { ...state.pendingStartupByTabId, [tab.id]: { command: prompt, launchAgent: agent } } : state.pendingStartupByTabId,
    }));
    return tab;
@@ -836,7 +862,7 @@ export function openContentTab(
       location,
       createdAt: Date.now(),
    };
-   set((state) => withTab(state, tab, (behind && state.activeTabByWorktree[worktreeId]) || tab.id));
+   set((state) => withTab(state, tab, behind));
 }
 
 // Open chats as the main process reports them: their state and their records in order.
@@ -937,7 +963,7 @@ export async function openWorkerTab(open: {
       .some(({ chatId }) => chatId === open.chatId);
    if (known) return;
    const { activeWorktreeId } = get();
-   newChatTab(open.worktreeId, { agent: open.agent, chatId: open.chatId, label: open.worker });
+   newChatTab(open.worktreeId, { agent: open.agent, chatId: open.chatId, label: open.worker, behind: true });
    if (activeWorktreeId !== open.worktreeId) set({ activeWorktreeId });
 }
 
@@ -970,7 +996,7 @@ export async function showWorkerChat(chat: { worktreeId: string; chatId: string;
 // VI: điện thoại đã ghép đôi: shell đã chạy, cửa sổ chỉ thêm tab cho nó.
 export async function openStartedTerminal({ worktreeId, tabId, ptyId }: { worktreeId: string; tabId: string; ptyId: string }) {
    await refresh();
-   await newTab(worktreeId, { id: tabId, ptyId });
+   await newTab(worktreeId, { id: tabId, ptyId, behind: true });
 }
 
 // Closes the tab of an ended worker's chat, or the tab a phone closed. VI: Đóng tab chat của worker đã kết thúc, hoặc tab điện thoại đã đóng.

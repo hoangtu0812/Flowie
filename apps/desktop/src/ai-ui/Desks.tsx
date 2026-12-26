@@ -51,7 +51,7 @@ function TabName({ tab }: { tab: Tab }) {
 }
 
 // The tabs of a desk that no tile shows; files and diffs, which pile up, come last. VI: Các tab của bàn mà không ô nào hiện; file và diff hay dồn lại nên đứng cuối.
-function useShelved(place: string) {
+export function useShelved(place: string) {
    const tabs = useApp((state) => state.tabsByWorktree[place]) ?? NO_TABS;
    const tiles = useApp((state) => state.tiles[place]);
    const stateOf = useStates();

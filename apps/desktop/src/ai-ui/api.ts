@@ -44,6 +44,7 @@ import type {
    ReviewNote,
    AgentStatus,
    ChatModel,
+   Undoable,
 } from '../ai/types';
 
 import type { AutomationRun, AutomationView, Bot, BotChat, BotView, Room, RoomAnswers, RoomPost, RoomView } from '../ai/bot-types';
@@ -287,7 +288,7 @@ export const api = {
          call<FileDiff>('git:diff', id, path, staged),
       rows: (id: string, path: string, action: LinesAction, version: string, rows: number[]) =>
          call<void>('git:rows', id, path, action, version, rows),
-      undo: (id: string) => call<void>('git:undo', id),
+      undo: (id: string, { kind, what }: Undoable) => call<void>('git:undo', id, kind, what),
       history: (id: string, most: number, known?: string) => call<History>('git:history', id, most, known),
       commitDetails: (id: string, hash: string) => call<CommitDetails>('git:commit-details', id, hash),
       commitDiff: (id: string, hash: string, path: string, from?: string) => call<string>('git:commit-diff', id, hash, path, from),

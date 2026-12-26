@@ -393,9 +393,10 @@ test('Windows: a file another program holds refuses the cleanup with that progra
    // VI: Index được ghi sau a.txt đủ lâu, để status tin dấu thời gian và không cần mở file.
    await new Promise((resolve) => setTimeout(resolve, 1500));
    git(merged.path, 'update-index', '--really-refresh');
+   // Refused while the check below has the file open for a moment, so it tries again. VI: Bị từ chối khi bước kiểm tra bên dưới đang mở file trong chốc lát, nên thử lại.
    const holder = spawn(
       'powershell.exe',
-      ['-NoProfile', '-Command', "$f = [IO.File]::Open($env:HELD, 'Open', 'Read', 'None'); Start-Sleep 60"],
+      ['-NoProfile', '-Command', "while (!$f) { try { $f = [IO.File]::Open($env:HELD, 'Open', 'Read', 'None') } catch { Start-Sleep -Milliseconds 30 } }; Start-Sleep 60"],
       { env: { ...process.env, HELD: file }, stdio: 'ignore', windowsHide: true }
    );
    try {
@@ -406,7 +407,7 @@ test('Windows: a file another program holds refuses the cleanup with that progra
          } catch {
             break;
          }
-         assert.ok(tries < 100, 'the holder never opened the file');
+         assert.ok(tries < 300, 'the holder never opened the file');
          await new Promise((resolve) => setTimeout(resolve, 100));
       }
       await assert.rejects(workspaces.remove(merged.id, false, { merged: true }), (error) => {
@@ -441,7 +442,7 @@ test('round 3, 2 (Windows): a file in node_modules held without delete sharing r
    writeFileSync(file, 'x\n');
    const holder = spawn(
       'powershell.exe',
-      ['-NoProfile', '-Command', "$f = [IO.File]::Open($env:LOCKFILE, 'Open', 'Read', 'Read'); Start-Sleep 60"],
+      ['-NoProfile', '-Command', "while (!$f) { try { $f = [IO.File]::Open($env:LOCKFILE, 'Open', 'Read', 'Read') } catch { Start-Sleep -Milliseconds 30 } }; Start-Sleep 60"],
       { env: { ...process.env, LOCKFILE: file }, stdio: 'ignore', windowsHide: true }
    );
    try {
@@ -451,7 +452,7 @@ test('round 3, 2 (Windows): a file in node_modules held without delete sharing r
          } catch {
             break;
          }
-         assert.ok(tries < 100, 'the holder never opened the file');
+         assert.ok(tries < 300, 'the holder never opened the file');
          await new Promise((resolve) => setTimeout(resolve, 100));
       }
       assert.equal(await workspaces.isMerged(merged.id), true);

@@ -10,6 +10,7 @@ import { api } from './api';
 import { CodeRows, diffLines, QuoteButton, reasonOf } from './CodeView';
 import { dropNotes, isAt, isViewed, notesText, rowOf, saveNote, setViewed, useReview, type Note } from './review';
 import { chatFor, quoteInChat, receiver, showFailure, useApp, useSay } from './store';
+import { UndoButton } from './RightPanels';
 import { InTile, PaneBar, Views } from './Tile';
 import { Button, cn, IconButton } from './ui';
 
@@ -42,7 +43,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       return read.then(
          (next) => {
             setProblem('');
-            setDiff((before) => (before?.text === next.text && before.mark === (next as FileDiff).mark ? before : next));
+            setDiff((before) => (before?.text === next.text && before.mark === (next as FileDiff).mark && before.undo?.kind === (next as FileDiff).undo?.kind && before.undo?.what === (next as FileDiff).undo?.what ? before : next));
          },
          (cause) => setProblem(reasonOf(cause))
       );
@@ -56,15 +57,10 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       return () => clearInterval(timer);
    }, [visible, tab.id]);
 
-   const apply = async (action: LinesAction, rows: number[]) => {
-      if (busy || !diff?.version) return;
-      if (
-         action === 'discard' &&
-         !confirm(say({ vi: `Huỷ ${rows.length} dòng thay đổi của ${path}?`, en: `Discard ${rows.length} changed line${rows.length === 1 ? '' : 's'} of ${path}?` }))
-      ) return;
+   const act = async (work: () => Promise<unknown>) => {
       setBusy(true);
       try {
-         await api.git.rows(worktreeId, path, action, diff.version, rows);
+         await work();
          getSelection()?.removeAllRanges();
          await load();
       } catch (cause) {
@@ -73,6 +69,15 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       } finally {
          setBusy(false);
       }
+   };
+   const apply = async (action: LinesAction, rows: number[]) => {
+      if (busy || !diff?.version) return;
+      const { version } = diff;
+      if (
+         action === 'discard' &&
+         !confirm(say({ vi: `Huỷ ${rows.length} dòng thay đổi của ${path}?`, en: `Discard ${rows.length} changed line${rows.length === 1 ? '' : 's'} of ${path}?` }))
+      ) return;
+      await act(() => api.git.rows(worktreeId, path, action, version, rows));
    };
    const actions = (rows: number[], what: { vi: string; en: string }): ReactNode =>
       !commit && !!rows.length && (
@@ -159,6 +164,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       </IconButton>
    );
 
+   const undo = !commit && diff?.undo && <UndoButton undo={diff.undo} disabled={busy} onUndo={() => void act(() => api.git.undo(worktreeId, diff.undo!))} />;
    return (
       <div
          data-pane={tab.id}
@@ -175,6 +181,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                </span>
                {(staged || commit) && <span className="min-w-0 shrink-9 truncate font-mono">{commit ? commit.slice(0, 9) : 'staged'}</span>}
                <span className="flex-1" />
+               <span className="contents @max-[330px]/tile:hidden">{undo}</span>
                <span className="contents @max-[300px]/tile:hidden">
                   <Views value={shows} options={[['unified', 'Unified'], ['new', say({ vi: 'File mới', en: 'New file' })]]} onChange={setShows} />
                </span>
@@ -185,6 +192,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                <SendNotes worktreeId={worktreeId} />
                {picked}
                {viewedBox}
+               {undo}
                {reload}
             </PaneBar>
          )}

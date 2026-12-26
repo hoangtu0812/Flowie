@@ -19,7 +19,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { deskLine, goToDesk, newWorktree, showTab, tabRows, until } from './wait.mjs';
+import { deskLine, goToDesk, newWorktree, pressTile, showTab, tabRows, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE_CODEX = join(APP, 'test', 'fixtures', 'fake-codex.mjs');
@@ -212,10 +212,14 @@ test('each worker reports done and wakes the coordinator with its update', async
    assert.equal(mail.filter(({ type }) => type === 'done').length, 2);
    // Activity leaves the workers' results to the coordinator, though the app keeps them for the worktree cards.
    // VI: Activity để agent điều phối báo kết quả của worker, dù app vẫn giữ chúng cho thẻ worktree.
+   let said = '';
    const kept = await until('the results of all three', async () => {
       const results = await pane.evaluate(() => JSON.parse(localStorage.getItem('flowie.ai.inbox') ?? '[]'));
-      return new Set(results.map(({ worktreeId }) => worktreeId)).size === 3 && results;
-   });
+      const from = new Set(results.map(({ worktreeId }) => worktreeId));
+      // Says which one is missing. VI: Nói rõ thiếu kết quả nào.
+      if (from.size !== 3) said = [...from].join();
+      return from.size === 3 && results;
+   }).catch((cause) => Promise.reject(new Error(`${cause.message}: only ${said}`)));
    const own = kept.filter(({ worktreeId }) => worktreeId.endsWith('Lead-the-work'));
    assert.equal(own.length, 1);
    await pane.getByRole('button', { name: /^Activity/ }).first().click();
@@ -339,11 +343,11 @@ test('Settings › Orchestration checks the real skill, and a How to use it card
    await page.getByRole('button', { name: /Run a phased workflow/ }).click();
    await page.waitFor({ state: 'detached' });
    await until('the new chat', async () => (await pane.locator('[data-chat]').count()) === chats + 1);
-   const front = pane.locator('[data-tile][data-front]');
+   const front = pane.locator('[data-tile][data-front]:visible');
    const box = front.locator('[data-chat-input]');
    assert.match(await box.inputValue(), /^Do \[the goal\] in phases.*flowie skills get orchestration/s);
    assert.equal(await front.locator('[data-working-for], [data-turn-head]').count(), 0);
-   await front.getByRole('button', { name: 'Close tile' }).click();
+   await pressTile(front, 'Close tile');
    await until('the chat closed', async () => (await pane.locator('[data-chat]').count()) === chats);
    // The coordinator's chat is in front again. VI: Chat của agent điều phối lại hiện ra.
    await input().waitFor();

@@ -16,6 +16,16 @@ import { tabRows, until } from './wait.mjs';
 
 export const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 
+// What a process that does not end waits for, where the system can tell. VI: Tiến trình không chịu kết thúc đang chờ gì, ở nơi hệ thống cho biết.
+function stuckAt(pid) {
+   if (process.platform !== 'darwin') return '';
+   try {
+      return `\n${execFileSync('/usr/bin/sample', [String(pid), '1', '-mayDie'], { encoding: 'utf8', timeout: 20_000 }).split('\n').slice(0, 120).join('\n')}`;
+   } catch (error) {
+      return ` (sample: ${error.message})`;
+   }
+}
+
 export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {}, seed }) {
    const folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-tools-')));
    const repository = join(folder, 'checkout');
@@ -80,7 +90,7 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
          // The app ends itself after 15 s at most; one still there is said, not waited for until the whole run is cut.
          // VI: App tự kết thúc sau tối đa 15 giây; còn đó thì báo ra, không chờ tới khi cả lượt chạy bị cắt.
          const ended = new Promise((done, fail) => {
-            const late = setTimeout(() => fail(new Error('the app did not quit within 30 s')), 30_000);
+            const late = setTimeout(() => fail(new Error(`the app did not quit within 30 s${stuckAt(work.app.process().pid)}`)), 30_000);
             work.app.process().once('exit', () => (clearTimeout(late), done()));
          });
          await work.app.evaluate(({ app }) => void setTimeout(() => app.quit()));

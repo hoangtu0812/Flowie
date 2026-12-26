@@ -115,6 +115,8 @@ async function turn(thread, turnId, params) {
 
    // A dispatched worker reports done with the real `flowie` CLI. VI: Worker được giao việc báo xong bằng CLI `flowie` thật.
    if (/You are a dispatched worker/.test(text)) {
+      // It works for a moment, as a real one does: the window lists the worktrees before it opens the worker's tab. VI: Nó làm việc một lúc như worker thật: cửa sổ đọc danh sách worktree rồi mới mở tab của worker.
+      if (/Do the SQL part/.test(text)) await sleep(1500);
       const out = execFileSync(
          'node',
          [process.env.FLOWIE_CLI, 'worker', 'done', '--summary', 'SQL part done.'],

@@ -85,7 +85,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
    const owner = chosen && tabOf(chosen);
    const parent = chosen && list?.rows.find(({ pid }) => pid === chosen.ppid);
    // A narrow tile keeps the names readable and leaves the tokens out. VI: Ô hẹp giữ tên đọc được và bỏ cột token.
-   const grid = 'grid grid-cols-[18px_minmax(0,1fr)_72px_72px_64px] items-center gap-2 px-3.5 @max-sm:grid-cols-[18px_minmax(0,1fr)_56px_64px] @max-sm:[&>:nth-child(5)]:hidden';
+   const grid = 'grid grid-cols-[18px_minmax(0,1fr)_72px_72px_64px] items-center gap-2 px-3.5 @max-sm:grid-cols-[18px_minmax(0,1fr)_56px_64px] @max-sm:[&>:nth-child(5)]:hidden @max-[260px]/tile:grid-cols-[18px_minmax(0,1fr)_56px]! @max-[260px]/tile:[&>:nth-child(4)]:hidden';
    const column = (key: Sort, label: string) => (
       <button type="button" aria-pressed={sort === key} onClick={() => setSort(key)} className={cn('flex items-center justify-end gap-0.5 hover:text-foreground', sort === key && 'font-semibold text-foreground')}>
          {label}

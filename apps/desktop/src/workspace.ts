@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, parse } from 'node:path';
 import { app, dialog, Menu, nativeTheme, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
 import { answerPane } from './ai/ipc';
 import { Usage } from './ai/usage';
@@ -407,13 +407,20 @@ export function leaveDaemon() {
    keeping = false;
 }
 
-// The process ends only after the Keychain call does, so with the question still on the screen Flowie would stay, out
-// of sight, and keep the next one from opening. It gets three seconds to end by itself.
-// VI: Tiến trình chỉ kết thúc sau khi lời gọi Keychain xong, nên nếu câu hỏi còn trên màn hình thì Flowie sẽ nằm lại mà không
-// VI: ai thấy, và chặn lần mở sau. Nó có ba giây để tự kết thúc.
-export function endWhileAsked() {
-   if (process.platform !== 'darwin' || !daemon?.asking) return;
-   spawn('/bin/sh', ['-c', `sleep 3; kill -9 ${process.pid}`], { detached: true, stdio: 'ignore' }).unref();
+// Flowie's code is over by now, but the process ends only once what the system still does for it has ended: a question of the Keychain
+// on the screen, or on Windows something that took up to half a minute. Flowie would stay, out of sight, and keep the next one from
+// opening. It gets five seconds to end by itself; then a small program from outside ends it, and only it: never one that started later.
+// VI: Mã của Flowie lúc này đã chạy xong, nhưng tiến trình chỉ kết thúc khi việc hệ thống còn làm cho nó đã xong: câu hỏi của Keychain trên
+// VI: màn hình, hoặc trên Windows là một việc có khi mất tới nửa phút. Flowie sẽ nằm lại mà không ai thấy, và chặn lần mở sau. Nó có năm
+// VI: giây để tự kết thúc; sau đó một chương trình nhỏ bên ngoài kết thúc nó, và chỉ nó: không bao giờ là tiến trình mở sau.
+export function endInTime() {
+   const [file, args] =
+      process.platform === 'win32'
+         ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$p = Get-Process -Id ${process.pid}; if (([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds() -lt ${Date.now()} -and !$p.WaitForExit(5000)) { $p.Kill() }`]]
+         : ['/bin/sh', ['-c', `sleep 5; kill -9 ${process.pid}`]];
+   // Not in the app's own folder, which an update replaces. Detached, PowerShell has no console and leaves at once; as it is, Windows ends it with the app.
+   // VI: Không nằm trong thư mục của app, vì bản cập nhật sẽ thay thư mục đó. Nếu tách rời thì PowerShell không có console và thoát ngay; để như vầy thì Windows kết thúc nó cùng với app.
+   spawn(file as string, args as string[], { cwd: parse(process.execPath).root, detached: process.platform !== 'win32', stdio: 'ignore', windowsHide: true }).on('error', () => {}).unref();
 }
 
 // Stops every terminal and chat and the daemon, then closes the pipe so a slow daemon cannot hold the exit.

@@ -1,20 +1,20 @@
 // The command palette (DTD-2013), Ctrl/⌘ K: one box to go to a worktree, a tab or a file, or to run
 // a command.
 // VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
-import { ArrowRight, Copy, FileCode2, FileSearch, FolderGit2, Layers, MessageSquareText, Minus, PanelLeft, Plus, Search, Settings, Undo2 } from 'lucide-react';
+import { ArrowRight, Columns2, Copy, FileCode2, FileSearch, FileText, FolderGit2, Keyboard, Layers, MessageSquareText, Minus, PanelLeft, PictureInPicture2, Plus, Rows2, Search, Settings, Undo2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TabContent } from '../ai/types';
 import { openNextWaiting } from './Activity';
 import { api } from './api';
 import { blockKey, named, useBlocks, useGroups, type Block, type Choice } from './Blocks';
-import { openIntoTile, shelveFront, toggleOverview } from './tile-actions';
+import { canCorner, canTogether, cornerFront, openIntoTile, shelveFront, splitTile, toggleOverview, toggleTogether } from './tile-actions';
 import { needsYou } from './inbox';
 import { hotkey } from './keys';
 import { matching } from './palette-match';
 import { activateTab, allWorktrees, frontTab, openContentTab, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
-import { terminalCommands } from './commands';
+import { showRaw, terminalCommands, useRaw } from './commands';
 import { sendCommand } from './TerminalPane';
-import { SHELVE_KEYS, TabIcon } from './Tile';
+import { CORNER, CORNER_KEYS, SHELVE_KEYS, TabIcon, TOGETHER } from './Tile';
 import { cn, Dialog } from './ui';
 
 type Entry = { id: string; name: string; more?: string; word?: string; hint?: string; icon: ReactNode; run: () => void };
@@ -247,15 +247,25 @@ function Opened() {
       const front = frontTab();
       const shell = front && terminalCommands.get(front.id);
       const last = shell?.last();
+      const list = last && shell!.result(last);
       return [
          ...blocks,
          ...(front && shell && last
             ? [
                  { id: 'copy-output', name: say({ vi: 'Chép kết quả lệnh vừa chạy', en: 'Copy the last command’s output' }), hint: last.text.slice(0, 40), icon: <Copy />, run: () => void navigator.clipboard.writeText(shell.output(last)).catch(showProblem) },
                  { id: 'send-output', name: say({ vi: `Đưa lệnh vừa chạy cho ${receiver(front.worktreeId)}`, en: `Give the last command to ${receiver(front.worktreeId)}` }), hint: last.text.slice(0, 40), icon: <MessageSquareText />, run: () => sendCommand(front, shell, last) },
+                 ...(list && state.settings?.readable?.[list.read.kind] !== false ? [{ id: 'raw-output', name: useRaw.getState()[last.at.id] ? say({ vi: 'Xem lệnh vừa chạy dạng dễ đọc', en: 'Show the last command as a list' }) : say({ vi: 'Xem chữ gốc của lệnh vừa chạy', en: 'Show the last command’s raw text' }), hint: last.text.slice(0, 40), icon: <FileText />, run: () => showRaw(last, !useRaw.getState()[last.at.id]) }] : []),
               ]
             : []),
          ...(front ? [{ id: 'shelve', name: say({ vi: 'Cất ô vào khay', en: 'Put the tile on the shelf' }), hint: SHELVE_KEYS, icon: <Minus />, run: shelveFront }] : []),
+         ...(state.corner || canCorner(front) ? [{ id: 'corner', name: say(state.corner && (!canCorner(front) || state.corner.id === front!.id) ? CORNER.leave : CORNER.keep), hint: CORNER_KEYS, icon: <PictureInPicture2 />, run: cornerFront }] : []),
+         ...(desk && canTogether(state) ? [{ id: 'together', name: say(state.together ? TOGETHER.stop : TOGETHER.start), icon: <Keyboard />, run: toggleTogether }] : []),
+         ...(desk
+            ? [
+                 { id: 'split-right', name: say({ vi: 'Chia ô sang phải', en: 'Split the tile to the right' }), more: 'split', icon: <Columns2 />, run: () => splitTile('horizontal') },
+                 { id: 'split-down', name: say({ vi: 'Chia ô xuống dưới', en: 'Split the tile down' }), more: 'split', icon: <Rows2 />, run: () => splitTile('vertical') },
+              ]
+            : []),
          { id: 'overview', name: say({ vi: 'Toàn cảnh các bàn', en: 'All desks at a glance' }), hint: hotkey('Ctrl Shift O'), icon: <Layers />, run: toggleOverview },
          ...(worktreeId ? [{ id: 'search', name: say({ vi: 'Tìm trong file', en: 'Search in files' }), hint: hotkey('Ctrl Shift F'), icon: <FileSearch />, run: () => searchInFiles() }] : []),
          { id: 'worktree', name: say({ vi: 'Tạo worktree', en: 'New worktree' }), hint: hotkey('Ctrl N'), icon: <Plus />, run: () => useApp.setState({ create: { open: true } }) },
@@ -264,7 +274,7 @@ function Opened() {
          { id: 'sidebar', name: say({ vi: 'Ẩn/hiện danh sách bên trái', en: 'Toggle the list on the left' }), more: 'sidebar', hint: hotkey('Ctrl B'), icon: <PanelLeft />, run: toggleSidebar },
          { id: 'settings', name: say({ vi: 'Cài đặt', en: 'Settings' }), icon: <Settings />, run: () => useApp.setState({ view: 'settings' }) },
       ];
-   }, [blocks, state.closedTabs.length, worktreeId, state.lang]);
+   }, [blocks, state.closedTabs.length, state.corner, worktreeId, state.lang]);
 
    const typed = query.trim();
    const found = [...matching(places, typed), ...(typed ? matching(fileEntries, typed, MOST_FILES) : [])];

@@ -6,6 +6,7 @@ import { CircleCheck, CircleHelp } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { AgentId, AgentState } from '../ai/types';
 import { AGENT_MARKS } from './agent-marks';
+import { createPortal } from 'react-dom';
 import { useApp } from './store';
 
 export const cn = clsx;
@@ -278,6 +279,39 @@ export function Dialog({
    role?: 'dialog' | 'alertdialog';
 }) {
    const hat = useApp((state) => state.settings?.effects !== false && state.theme?.effects?.seasonal?.hat === true);
+   const box = useRef<HTMLDivElement>(null);
+   // The keys belong to the question while it is open, whatever tile asked it: a terminal behind it must run nothing. They go back after, as if it had never been there.
+   // VI: Bàn phím thuộc về câu hỏi khi nó đang mở, dù ô nào hỏi: terminal phía sau không được chạy gì. Xong thì trả lại.
+   useEffect(() => {
+      if (!open) return;
+      const before = document.activeElement as HTMLElement | null;
+      const own = box.current!;
+      // Who gets the keys after: what they were taken from, or what asked for them last, as the terminal that asked does while it closes.
+      // VI: Ai nhận lại phím: thứ đã bị lấy phím, hoặc thứ xin phím sau cùng, như terminal đã hỏi khi câu hỏi đang đóng.
+      let next = own.contains(before) ? null : before;
+      const take = () => own.contains(document.activeElement) || own.focus({ preventScroll: true });
+      take();
+      const behind = ({ target }: Event) => {
+         if (!document.getElementById('root')!.contains(target as Node)) return;
+         next = target as HTMLElement;
+         take();
+      };
+      const round = (event: KeyboardEvent) => {
+         if (event.key !== 'Tab') return;
+         const all = [...own.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter((one) => one.tabIndex >= 0 && !one.matches(':disabled') && one.checkVisibility());
+         const [first, last] = [all[0], all.at(-1)];
+         if (event.shiftKey ? document.activeElement !== first && document.activeElement !== own : document.activeElement !== last) return;
+         event.preventDefault();
+         (event.shiftKey ? last : first)?.focus();
+      };
+      addEventListener('focusin', behind);
+      own.addEventListener('keydown', round);
+      return () => {
+         removeEventListener('focusin', behind);
+         own.removeEventListener('keydown', round);
+         if (next?.isConnected && (document.activeElement === document.body || own.contains(document.activeElement))) next.focus({ preventScroll: true });
+      };
+   }, [open]);
    useEffect(() => {
       if (!open) return;
       const escape = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
@@ -287,9 +321,12 @@ export function Dialog({
    if (!open) return null;
    const dialog = (
       <div
+         ref={box}
          role={role}
+         aria-modal
+         tabIndex={-1}
          className={cn(
-            'pop-in pointer-events-auto flex max-h-[90vh] flex-col rounded-2xl border border-border bg-card shadow-floating',
+            'pop-in pointer-events-auto flex outline-none max-h-[90vh] flex-col rounded-2xl border border-border bg-card shadow-floating',
             // A bare dialog lets its pickers float outside it, as Orca's do. VI: Hộp thoại bare cho bộ chọn nổi ra ngoài, như của Orca.
             bare ? 'overflow-visible p-0' : 'gap-4 overflow-auto p-6',
             width
@@ -298,7 +335,8 @@ export function Dialog({
          {children}
       </div>
    );
-   return (
+   // Beside the app and not in the tile that asks, which would cut it to its own box. VI: Nằm cạnh app chứ không trong ô đang hỏi, vì ô sẽ cắt nó theo khung của mình.
+   return createPortal(
       <div
          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45"
          onMouseDown={(event) => event.target === event.currentTarget && onClose()}
@@ -311,7 +349,8 @@ export function Dialog({
                {dialog}
             </div>
          ) : dialog}
-      </div>
+      </div>,
+      document.body
    );
 }
 
@@ -320,6 +359,7 @@ export function Button({
    onClick,
    primary,
    disabled,
+   autoFocus,
    type = 'button',
    className,
    pressed,
@@ -329,6 +369,7 @@ export function Button({
    primary?: boolean;
    pressed?: boolean;
    disabled?: boolean;
+   autoFocus?: boolean;
    type?: 'button' | 'submit';
    className?: string;
 }) {
@@ -336,6 +377,7 @@ export function Button({
       <button
          type={type}
          disabled={disabled}
+         autoFocus={autoFocus}
          aria-pressed={pressed}
          onClick={onClick}
          className={cn(

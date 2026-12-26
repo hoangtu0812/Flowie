@@ -13,8 +13,7 @@ import { showBot, useBots } from './bot-store';
 import { BotTile } from './BotTile';
 import { ApprovalCard } from './chat/Approval';
 import { hotkey } from './keys';
-import { AGENT_NAMES, placeOf, showProblem, useApp, useChats, useSay, worktreeById, type ChatView } from './store';
-import { leaves } from './tiles';
+import { AGENT_NAMES, cornered, inSight, showProblem, useApp, useChats, useSay, worktreeById, type ChatView } from './store';
 import { AgentLogo, Button, cn, IconButton } from './ui';
 
 const TYPING_MS = 1500;
@@ -30,11 +29,9 @@ function useWaiting() {
    const chats = useChats();
    const bots = useBots((state) => state.bots);
    const rooms = useBots((state) => state.rooms);
-   const { tabsByWorktree, activeWorktreeId, tiles, view } = useApp();
-   const seen = (worktreeId: string, tabId: string) => {
-      const tile = view === 'workspace' && placeOf({ activeWorktreeId }) === worktreeId ? tiles[worktreeId] : undefined;
-      return !!tile && (tile.zoom ? tile.active === tabId : leaves(tile.root).includes(tabId));
-   };
+   const app = useApp();
+   const { tabsByWorktree } = app;
+   const seen = (worktreeId: string, tabId: string) => inSight(app, worktreeId, tabId) || cornered(app)?.id === tabId;
    const inTabs = Object.values(tabsByWorktree).flat().flatMap((tab) => {
       const chat = tab.chatId ? chats[tab.chatId] : undefined;
       const approval = chat && pendingIn(chat);
@@ -90,10 +87,14 @@ export function ReplyCard() {
          clearTimeout(timer);
          timer = setTimeout(() => setTyping(false), TYPING_MS);
       };
-      addEventListener('input', typed, true);
+      // Heard after React, not in the capture phase: a state set before React hears of the typing makes it draw at once, with
+      // any redraw still waiting, and that writes the old text back into the box being typed in.
+      // VI: Nghe sau React, không ở pha capture: đổi state trước khi React biết có chữ gõ khiến nó vẽ ngay, kèm mọi lần vẽ còn
+      // VI: chờ, và lần vẽ đó ghi chữ cũ đè lên ô đang gõ.
+      addEventListener('input', typed);
       return () => {
          clearTimeout(timer);
-         removeEventListener('input', typed, true);
+         removeEventListener('input', typed);
       };
    }, []);
    const approval = one && 'approval' in one ? one : undefined;

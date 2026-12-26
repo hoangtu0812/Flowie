@@ -23,7 +23,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
-import { callDaemon, openColumn, until } from './wait.mjs';
+import { callDaemon, openColumn, pressTile, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -156,13 +156,7 @@ const botHome = () => join(home, 'bots', 'nunu');
 const removeBots = async (ids) => {
    for (const id of ids) await daemonCall('bots.remove', id);
    const dead = pane.locator('[data-tile]:visible', { hasText: 'There is no such bot.' });
-   for (let left = await dead.waitFor({ timeout: 2000 }).then(() => dead.count(), () => dead.count()); left; left = await dead.count()) {
-      // The real pointer of the computer can take the hover away between the two. VI: Con trỏ thật của máy có thể làm mất hover giữa hai bước.
-      await until('a dead tile closed', async () => {
-         await dead.first().hover();
-         return dead.first().getByRole('button', { name: 'Close tile' }).click({ timeout: 2000 }).then(() => true, () => false);
-      });
-   }
+   for (let left = await dead.waitFor({ timeout: 2000 }).then(() => dead.count(), () => dead.count()); left; left = await dead.count()) await pressTile(dead.first(), 'Close tile');
 };
 const homeColumn = () => front().locator('[data-bot-home]');
 const shownChat = () => front().locator('[data-chat]:visible').first();
@@ -622,8 +616,7 @@ test("a half-written answer stays with its bot, not on another bot's item with t
    assert.equal(await homeColumn().locator('[data-needs-you="1"]').getByPlaceholder('Answer…').inputValue(), '');
    // The page itself never scrolls, whatever a tile holds. VI: Bản thân trang không bao giờ cuộn, dù ô chứa gì.
    assert.equal(await pane.evaluate(() => document.documentElement.scrollHeight), await pane.evaluate(() => innerHeight));
-   await front().hover();
-   await front().getByRole('button', { name: 'Close tile' }).click();
+   await pressTile(front(), 'Close tile');
    await pane.locator('[data-bot-row="Nunu"]').click();
    await pane.locator('[data-bot="Nunu"]').waitFor();
 });

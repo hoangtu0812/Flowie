@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { until } from './wait.mjs';
+import { pressTile, until } from './wait.mjs';
 import { openWorkspaceApp } from './workspace-app.mjs';
 
 const WINDOWS = process.platform === 'win32';
@@ -79,8 +79,12 @@ test('each command has a mark for how it ended, and its output can be copied who
    await tools.getByText('exit 3').waitFor();
    await shot('commands');
    await tile('git').hover();
-   await tile('terminal').locator('.xterm-rows').getByText('xin chào').first().hover({ force: true });
-   await tools.getByRole('button', { name: 'Copy the command’s output' }).click();
+   // The real pointer of a computer can tell the window that it left, which takes the buttons away: point again.
+   // VI: Con trỏ thật của máy có thể báo cho cửa sổ là nó đã rời đi, và các nút biến mất: trỏ lại lần nữa.
+   await until('copied', async () => {
+      await tile('terminal').locator('.xterm-rows').getByText('xin chào').first().hover({ force: true });
+      return tools.getByRole('button', { name: 'Copy the command’s output' }).click({ timeout: 2_000 }).then(() => true, () => false);
+   });
    await until('the output, whole', async () => (await clipboard()).replaceAll('\r', '') === `${'one line that is quite long, '.repeat(9)}the end\nxin chào`);
 });
 
@@ -104,8 +108,7 @@ test('a tile put on the shelf keeps running, says what it runs, and comes back a
    await type(script('counts.mjs'));
    await until('it counts', async () => (await counted()) > 0);
    const before = await counted();
-   await tile('terminal').hover();
-   await tile('terminal').getByRole('button', { name: /Put on the shelf/ }).click();
+   await pressTile(tile('terminal'), /Put on the shelf/);
    await until('two tiles', async () => (await kinds()) === 'git,processes');
    await until('the command on the shelf', async () => (await shelf().count()) === 1 && /counts\.mjs/.test(await shelf().innerText()));
    assert.equal(await shelf().getAttribute('data-state'), 'working');
@@ -197,4 +200,33 @@ test('a terminal printing on another desk shows nothing over this one', async ()
    await pane.locator('[data-worktree-tab]', { hasText: 'Checkout' }).click();
    await tile('terminal').locator('.xterm-screen').click();
    await pane.keyboard.press('Control+C');
+   // What is typed before the shell reads again is lost. VI: Chữ gõ trước khi shell đọc lại thì mất.
+   await until('the prompt', async () => /checkout\s?[>%$#]\s*$/.test(await screen()));
+});
+
+test('a chat or terminal opened from elsewhere waits on the shelf, and the typing goes on where it was', async () => {
+   await tile('terminal').locator('.xterm-screen').click();
+   await pane.keyboard.type('echo be');
+   const before = await kinds();
+   // As the phone or a coordinator does. VI: Như điện thoại hoặc coordinator vẫn làm.
+   await work.app.evaluate(({ webContents }, open) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('ai:orch:open', open), { worktreeId: work.worktreeId, chatId: '60000000-0000-4000-8000-000000000001', agent: 'claude' });
+   await until('it is on the shelf', async () => (await shelf().count()) === 1);
+   await pane.keyboard.type('fore-and-after');
+   await pane.keyboard.press('Enter');
+   await until('one command', async () => (await screen()).split('before-and-after').length >= 3);
+   assert.equal(await kinds(), before);
+   await shelf().getByRole('button', { name: /^Close/ }).click({ force: true });
+   await until('gone', async () => (await shelf().count()) === 0);
+});
+
+test('the palette splits the tile in front', async () => {
+   const count = await pane.locator('[data-tile]:visible').count();
+   await tile('git').click({ position: { x: 8, y: 60 } });
+   await pane.keyboard.press(`${OWN}+k`);
+   await pane.getByRole('combobox', { name: 'Command palette' }).fill('split');
+   await pane.getByRole('option', { name: 'Split the tile down' }).waitFor();
+   await pane.getByRole('option', { name: 'Split the tile to the right' }).click();
+   await until('one more', async () => (await pane.locator('[data-tile]:visible').count()) === count + 1);
+   await pressTile(pane.locator('[data-tile][data-front]:visible'), 'Close tile');
+   await until('as before', async () => (await pane.locator('[data-tile]:visible').count()) === count);
 });

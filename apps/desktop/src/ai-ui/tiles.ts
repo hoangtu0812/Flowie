@@ -11,6 +11,11 @@ export type Tiles = { root: LayoutNode; active: string; zoom?: boolean };
 export const MOST_TILES = 6;
 export const GAP = 8;
 
+// The least width of a tile among three or more abreast. VI: Bề rộng tối thiểu của một ô khi có từ ba ô nằm ngang.
+export const TILE = 320;
+// A wide tile lower than this is not cut into one above the other. VI: Ô rộng mà thấp hơn mức này thì không cắt thành ô trên ô dưới.
+const LOW = 360;
+
 const leaf = (id: string): LayoutNode => ({ type: 'leaf', id });
 export const isEmpty = (id: string) => id.startsWith('empty:');
 // How many tiles stand side by side in the widest row. VI: Hàng rộng nhất có mấy ô đứng cạnh nhau.
@@ -159,7 +164,12 @@ export function show(tiles: Tiles, id: string, { into, isDocument, box }: { into
    // The front tile, unless another is clearly larger. VI: Ô ở trước, trừ khi có ô khác lớn hơn hẳn.
    const largest = ids.reduce((best, one) => (area(one) > area(best) * 1.1 ? one : best), at);
    const { width, height } = rects.get(largest)!;
-   return { root: splitLeaf(tiles.root, largest, width >= height ? 'horizontal' : 'vertical', id), active: id };
+   if (width < height) return { root: splitLeaf(tiles.root, largest, 'vertical', id), active: id };
+   // Never more abreast than fit: tiles that need more room than there is would close the pinned list by themselves.
+   // VI: Không bao giờ nhiều ô nằm ngang hơn chỗ cho phép: các ô cần nhiều chỗ hơn hiện có sẽ tự làm danh sách đang ghim đóng lại.
+   const beside = splitLeaf(tiles.root, largest, 'horizontal', id);
+   if (across(beside) <= Math.max(across(tiles.root), 2, Math.floor(box.width / TILE))) return { root: beside, active: id };
+   return { root: height < LOW ? replaceLeaf(tiles.root, at, leaf(id)) : splitLeaf(tiles.root, largest, 'vertical', id), active: id };
 }
 
 // The tile next to `from` on one side, for the arrow keys. VI: Ô kế bên `from` ở một phía, cho các phím mũi tên.

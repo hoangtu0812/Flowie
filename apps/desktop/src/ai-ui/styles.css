@@ -523,6 +523,26 @@
    background: var(--background);
    border-radius: 12px 12px 0 0;
 }
+/* Gets what is typed in the others; one left out for now has no ring. VI: Nhận chữ gõ ở các ô khác; ô tạm bỏ qua thì không có viền. */
+.tile[data-typed]:not(:has([data-typed-mark='left'])) {
+   box-shadow: 0 0 0 2px var(--agent-question);
+}
+.tile[data-typed]::after {
+   opacity: 0 !important;
+}
+/* What is kept in the corner has the corner's own bar. VI: Thứ được giữ ở góc dùng thanh riêng của góc. */
+.tile[data-corner] {
+   box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--foreground) 16%, var(--background)),
+      0 16px 40px -12px rgb(0 0 0 / 0.4);
+}
+[data-corner] [data-tile-bar] {
+   display: none;
+}
+[data-corner] [data-pane] {
+   border-start-start-radius: 0;
+   border-start-end-radius: 0;
+}
 /* The menu of an empty tile fits itself to the tile, both ways: a small one keeps the names only.
    VI: Menu của ô trống tự vừa với ô theo cả hai chiều: ô nhỏ thì chỉ giữ tên. */
 .menu {
@@ -677,7 +697,7 @@
    pointer-events: none;
    transition: opacity 240ms;
 }
-.tile:not([data-front], [data-ask], :focus-within)::after {
+.tile:not([data-front], [data-ask], [data-corner], :focus-within)::after {
    opacity: 0.26;
 }
 .opening {

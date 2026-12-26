@@ -14,6 +14,14 @@ import { openRight, tabRows, until } from './wait.mjs';
 let work, pane, git, state, answer = true, asked = '';
 const tab = (kind) => tabRows(pane, kind);
 const diff = () => pane.locator('[data-diff]:visible');
+// Git takes the file away for a moment as it writes it anew. VI: Git bỏ file đi một lúc khi ghi lại nó.
+const total = () => {
+   try {
+      return readFileSync(join(work.repository, 'total.ts'), 'utf8');
+   } catch {
+      return undefined;
+   }
+};
 const line = (text) => diff().locator('[data-row]', { hasText: text });
 
 before(async () => {
@@ -118,10 +126,21 @@ test('a block and a picked line are staged; a line is discarded after a question
    assert.match(readFileSync(join(work.repository, 'total.ts'), 'utf8'), /line5 = 55/);
    answer = true;
    await diff().getByRole('button', { name: 'Discard selected lines' }).click();
-   await until('discarded', () => !/line5 = 55/.test(readFileSync(join(work.repository, 'total.ts'), 'utf8')));
+   await until('discarded', () => !/line5 = 55/.test(total() ?? 'line5 = 55'));
    assert.match(readFileSync(join(work.repository, 'total.ts'), 'utf8'), /line25 = 2525/);
-   await pane.getByRole('button', { name: 'Undo discarding total.ts' }).first().click();
-   await until('back', () => /line5 = 55/.test(readFileSync(join(work.repository, 'total.ts'), 'utf8')));
+   // It says what it will undo first, and Cancel does nothing. VI: Nói trước sẽ hoàn tác gì, và Cancel thì không làm gì.
+   const undo = diff().getByRole('button', { name: 'Undo discarding total.ts' });
+   await undo.click();
+   const asks = diff().getByRole('alertdialog', { name: 'Undo' });
+   await asks.getByText('Undo discarding total.ts?').waitFor();
+   await asks.getByText('What was discarded comes back into the file.').waitFor();
+   await work.shot('diff-undo');
+   await asks.getByRole('button', { name: 'Cancel' }).click();
+   await asks.waitFor({ state: 'detached' });
+   assert.doesNotMatch(readFileSync(join(work.repository, 'total.ts'), 'utf8'), /line5 = 55/);
+   await undo.click();
+   await asks.getByRole('button', { name: 'Undo', exact: true }).click();
+   await until('back', () => /line5 = 55/.test(total()));
 });
 
 test('Viewed holds until the file changes', async () => {
@@ -169,7 +188,14 @@ test('fetch and pull bring in new commits, and undo takes the pull back', async 
    await view.getByText('↓1').waitFor();
    await view.getByRole('button', { name: 'Pull' }).click();
    await until('pulled', () => git('log', '-1', '--format=%s') === 'from someone else');
-   await view.getByRole('button', { name: 'Undo the pull' }).click();
+   // From the keyboard, in the list of commits. VI: Bằng bàn phím, trong danh sách commit.
+   // It is there while the pull still reads what came, and can be pressed after that. VI: Nút có ngay khi pull còn đang đọc phần mới về, và bấm được sau đó.
+   await until('undo can be pressed', () => view.getByRole('button', { name: 'Undo the pull' }).isEnabled());
+   await view.getByRole('listbox').first().focus();
+   await pane.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+   await view.getByText('Undo the pull?').waitFor();
+   await work.shot('git-undo');
+   await pane.keyboard.press('Enter');
    await until('taken back', () => git('log', '-1', '--format=%s') === 'merge the side');
 });
 
