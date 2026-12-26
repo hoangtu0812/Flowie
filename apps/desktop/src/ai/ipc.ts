@@ -14,6 +14,8 @@ import { isAbsolute, join as nodeJoin } from 'node:path';
 import { homedir } from 'node:os';
 import { detectAgents, inspectAgent, skillRuns, startupCommand } from './agents';
 import { defaultBaseRef, Problem } from './git';
+import { FlowieProblem, flowieAddress, type FlowieTrouble } from './flowie';
+import type { FlowieLink } from './flowie-link';
 import { endProcess, folderOf, listProcesses } from './processes';
 import {
    commit,
@@ -58,13 +60,13 @@ import type { Workspaces } from './workspaces';
 
 const AGENT_IDS = new Set(['claude', 'codex', 'antigravity', 'opencode']);
 
-export type Failure = { vi?: string; en?: string; detail?: string };
+export type Failure = { vi?: string; en?: string; detail?: string; flowie?: FlowieTrouble };
 
 async function attempt<T>(act: () => Promise<T> | T): Promise<{ value?: T; error?: Failure }> {
    try {
       return { value: await act() };
    } catch (cause) {
-      if (cause instanceof Problem) return { error: { vi: cause.vi, en: cause.en } };
+      if (cause instanceof Problem) return { error: { vi: cause.vi, en: cause.en, ...(cause instanceof FlowieProblem && { flowie: cause.kind }) } };
       return { error: { detail: (cause as Error).message } };
    }
 }
@@ -112,6 +114,7 @@ export function answerPane(
       mobile,
       calls,
       care,
+      flowie,
    }: {
       workspaces: Workspaces;
       store: Store;
@@ -121,6 +124,7 @@ export function answerPane(
       mobile: PaneMobile;
       calls: PaneCalls;
       care: AgentCare;
+      flowie: FlowieLink;
    }
 ) {
    const { ipc } = contents;
@@ -509,6 +513,21 @@ export function answerPane(
       // A provider turned on is read at once; one turned off leaves the bar. VI: Bật thì đọc ngay; tắt thì rời thanh.
       if (change.usage) void usage.refresh();
       if (change.agents) care.stayAwake();
+   });
+
+   // Settings › Flowie and the projects' links (flowie-link.ts). The token goes in here and never comes out.
+   // VI: Settings › Flowie và liên kết của các dự án (flowie-link.ts). Token chỉ đi vào đây, không bao giờ đi ra.
+   handle('flowie:connect', (address, token) => flowie.connect(text(address, 2000), text(token, 2000)));
+   handle('flowie:disconnect', () => flowie.disconnect());
+   handle('flowie:projects', () => flowie.listProjects());
+   handle('flowie:repositories', (repoId) => flowie.repositoriesFor(text(repoId)));
+   handle('flowie:link', (repoId, projectId) => flowie.link(text(repoId), projectId === null ? null : text(projectId)));
+   // Where a token is made: the MCP page of the connected workspace, else the server's first page, which signs in first.
+   // VI: Nơi tạo token: trang MCP của workspace đang kết nối, không thì trang đầu của server, nơi đăng nhập trước.
+   handle('flowie:token-page', (typed) => {
+      const address = flowieAddress(text(typed, 2000));
+      const slug = flowie.connection?.address === address && flowie.connection.workspace.slug;
+      return shell.openExternal(slug ? `${address}/${encodeURIComponent(slug)}/settings/mcp` : address);
    });
 
    // A terminal starts in the folder of a worktree the app lists, never in a folder the pane names.

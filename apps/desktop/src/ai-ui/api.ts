@@ -21,6 +21,9 @@ import type {
    ChatOrder,
    ChatState,
    Diagram,
+   FlowieConnection,
+   FlowieProject,
+   FlowieRepository,
    Spent,
    CreateWorktreeRequest,
    RemoveCheck,
@@ -49,6 +52,7 @@ import type {
 } from '../ai/types';
 
 import type { AutomationRun, AutomationView } from '../ai/schedule';
+import type { FlowieTrouble } from '../ai/flowie';
 import type { OldBots } from '../ai/old-bots';
 import type { Mark, PickedPage } from '../ai/page-notes';
 import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
@@ -57,7 +61,7 @@ import type { HistorySession } from '../ai/session-history';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
 import type { ChatFile } from '../ai/chat-links';
 
-export type Failure = { vi?: string; en?: string; detail?: string };
+export type Failure = { vi?: string; en?: string; detail?: string; flowie?: FlowieTrouble };
 
 export class RequestFailed extends Error {
    constructor(readonly failure: Failure) {
@@ -83,6 +87,15 @@ export const api = {
       remove: (repoId: string) => call<void>('repos:remove', repoId),
       hideFound: (repoId: string) => call<void>('repos:hide-found', repoId),
       reveal: (worktreeId: string) => call<void>('repos:reveal', worktreeId),
+   },
+   // The connected Flowie (flowie-link.ts). The token goes one way: in. VI: Flowie đang kết nối (flowie-link.ts). Token chỉ đi một chiều: vào.
+   flowie: {
+      connect: (address: string, token: string) => call<{ connection: FlowieConnection; sealed: boolean }>('flowie:connect', address, token),
+      disconnect: () => call<void>('flowie:disconnect'),
+      tokenPage: (address: string) => call<void>('flowie:token-page', address),
+      projects: () => call<FlowieProject[]>('flowie:projects'),
+      repositories: (repoId: string) => call<Record<string, FlowieRepository>>('flowie:repositories', repoId),
+      link: (repoId: string, projectId: string | null) => call<void>('flowie:link', repoId, projectId),
    },
    worktrees: {
       suggestName: (repoId: string) => call<string>('worktrees:suggest-name', repoId),

@@ -10,7 +10,7 @@ import { api } from './api';
 import { openOldChat, useAutomations } from './automation-store';
 import { focusTile, layEmpty, layOut, openIntoTile } from './tile-actions';
 import { MAC } from './keys';
-import { AGENT_NAMES, agentWord, allWorktrees, isGit, isOff, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, refresh, say, selectWorktree, showFailure, showProblem, useApp, useSay, worktreeById } from './store';
+import { addRepo, AGENT_NAMES, agentWord, allWorktrees, isGit, isOff, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, say, selectWorktree, showFailure, showProblem, useApp, useSay, worktreeById } from './store';
 import { AgentLogo, shortTimeAgo } from './ui';
 import { openWorkers, startWorkerHere } from './workers';
 
@@ -140,9 +140,8 @@ export const folders = (go: (place: string) => void): Choice[] => [
    {
       id: 'other', name: say({ vi: 'Thư mục khác…', en: 'Another folder…' }), what: say({ vi: 'Chọn trên máy; thư mục này thành một dự án.', en: 'Choose it on this computer; it becomes a project.' }), icon: <FolderPlus />,
       run: () =>
-         void api.repos.pick().then(async (repo) => {
+         void addRepo().then((repo) => {
             if (!repo) return;
-            await refresh();
             const there = own().find((one) => one.repoId === repo.id && one.isMainWorktree) ?? own().find((one) => one.repoId === repo.id);
             if (there) go(there.id);
          }).catch(showProblem),
@@ -166,7 +165,7 @@ const whichProject = (block: Block): Block =>
                      inProject(one.id).find(({ id }) => id === block.id)?.run();
                   },
                })),
-            { id: 'add-project', name: say({ vi: 'Thêm dự án…', en: 'Add a project…' }), what: say({ vi: 'Chọn một thư mục trên máy.', en: 'Choose a folder on this computer.' }), icon: <FolderPlus />, stays: true, run: () => void api.repos.pick().then((repo) => repo && refresh(), showProblem) },
+            { id: 'add-project', name: say({ vi: 'Thêm dự án…', en: 'Add a project…' }), what: say({ vi: 'Chọn một thư mục trên máy.', en: 'Choose a folder on this computer.' }), icon: <FolderPlus />, stays: true, run: () => void addRepo().catch(showProblem) },
          ],
       },
    });

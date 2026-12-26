@@ -22,7 +22,7 @@ import { Results, useReadable } from './Results';
 import { MAC } from './keys';
 import { Button, cn, Dialog, IconButton } from './ui';
 import { moveTerminal } from './tile-actions';
-import { continueInChat, quoteInChat, receiver, refresh, setPtyId, showProblem, useApp, useSay } from './store';
+import { addRepo, continueInChat, quoteInChat, receiver, setPtyId, showProblem, useApp, useSay } from './store';
 import { kebab, TERMINAL_TOKENS } from '../ai/theme-format';
 import { relayed } from './together';
 import { followCursor } from './trail';
@@ -440,7 +440,7 @@ function Elsewhere({ tab, visible, said, onMoved }: { tab: Tab; visible: boolean
    const name = known ? known.displayName || known.name : unknown && unknown.folder === folder ? unknown.name : undefined;
    if (!folder || !name || known?.id === tab.worktreeId || quiet === name) return null;
    const go = async () => {
-      if (!known) await api.repos.add(folder).then(refresh);
+      if (!known) await addRepo(folder);
       const there = known ?? worktreeOf(folder);
       if (!there) return;
       await moveTerminal(tab, there.id);

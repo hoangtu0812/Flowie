@@ -31,6 +31,7 @@ import { AutomationsPage } from './AutomationsPage';
 import { SettingsPage } from './SettingsPage';
 import { editsIn, settleEdits, UnsavedChanges } from './edits';
 import { SwitchBranch } from './SwitchBranch';
+import { LinkProject } from './LinkProject';
 import { Shortcuts } from './Chrome';
 import {
    checkMerged,
@@ -227,6 +228,7 @@ export function App() {
          <Palette />
          <RemoveWorktree />
          <SwitchBranch />
+         <LinkProject />
          <CleanUpMerged />
          <MobileDialog />
          <ChatFeeds />

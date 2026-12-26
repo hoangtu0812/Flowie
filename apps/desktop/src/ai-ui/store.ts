@@ -19,6 +19,7 @@ import type {
    ChatRecord,
    ChatState,
    OpenedContent,
+   Repo,
    RepoListing,
    Tab,
    ProviderUsage,
@@ -108,6 +109,9 @@ type State = WorkspaceSession & {
    removing?: string;
    // The worktree whose branch is being chosen (SwitchBranch.tsx). VI: Worktree đang được chọn nhánh (SwitchBranch.tsx).
    switching?: string;
+   // The project whose Flowie project is being chosen (LinkProject.tsx); `added` when it was just added.
+   // VI: Dự án đang được chọn dự án Flowie (LinkProject.tsx); `added` khi vừa được thêm.
+   linking?: { repoId: string; added?: boolean };
    // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
    // project whose "Clean up merged worktrees" dialog is open.
    // VI: Worktree đã merge vào nhánh mặc định của dự án, không có gì để mất và không worker nào chạy, và dự án đang mở
@@ -522,6 +526,23 @@ export async function setNoticeSettings(change: Partial<NonNullable<Settings['no
 // and leaves the settings as they were.
 // VI: Lưu một thay đổi qua bước kiểm tra của main, rồi hiện cài đặt đúng như main đã lưu. Thay đổi bị từ chối ném ra lý do
 // VI: và giữ nguyên cài đặt cũ.
+// Settings as main has them now. VI: Cài đặt như main đang giữ lúc này.
+export const loadSettings = () => api.settings.get().then((settings) => set({ settings }), showProblem);
+
+// The Flowie project a folder's project is, while the server it was linked on is the connected one.
+// VI: Dự án Flowie của dự án trên máy, khi server lúc liên kết đúng là server đang kết nối.
+export const linkOf = (repo: Repo, connection = get().settings?.flowie) => (repo.flowie && repo.flowie.address === connection?.address ? repo.flowie : undefined);
+
+// Adds the folder the person picks, or `folder`, as a project; with Flowie connected it asks which Flowie project that is.
+// VI: Thêm thư mục người dùng chọn, hoặc `folder`, làm dự án; khi đã kết nối Flowie thì hỏi đó là dự án Flowie nào.
+export async function addRepo(folder?: string) {
+   const repo = folder ? await api.repos.add(folder) : await api.repos.pick();
+   if (!repo) return undefined;
+   await refresh();
+   if (get().settings?.flowie && !linkOf(repo)) set({ linking: { repoId: repo.id, added: true } });
+   return repo;
+}
+
 export async function saveSettings(change: Partial<Settings>) {
    await api.settings.set(change);
    set({ settings: await api.settings.get() });

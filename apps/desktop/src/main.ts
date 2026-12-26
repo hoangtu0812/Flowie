@@ -6,16 +6,15 @@ import { cancelRestart, checkNow, versionItems, watchUpdates } from './updates';
 import { chatWebUrl } from './ai/chat-links';
 import { letGoOfPrograms } from './ai/process-tree';
 import {
-   askUnsaved, attachWorkspace, endInTime, gitDone, isPane, keepLinkHost, leaveDaemon, linkHosts, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, updatePolicy,
+   askUnsaved, attachWorkspace, connectedAddress, endInTime, gitDone, isPane, keepLinkHost, leaveDaemon, linkHosts, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, updatePolicy,
 } from './workspace';
 
-// Only the address of the links the app opens in the browser. The app itself never connects to this server: agents reach
-// Flowie through its MCP server.
-// VI: Chỉ là địa chỉ của các link app mở trong trình duyệt. Bản thân app không bao giờ kết nối tới server này: agent dùng
-// VI: Flowie qua MCP server của nó.
-const FLOWIE = new URL(
-   (!app.isPackaged && process.env.FLOWIE_DESKTOP_URL) || 'https://poc-dtd.bsr.com.vn/flowie'
-);
+// The address of the links the app opens in the browser: the Flowie the person connected (Settings › Flowie), else this one,
+// which the app never asks anything.
+// VI: Địa chỉ của các link app mở trong trình duyệt: Flowie mà người dùng đã kết nối (Settings › Flowie), không thì địa chỉ này,
+// VI: nơi app không bao giờ hỏi gì.
+const DEFAULT_FLOWIE = (!app.isPackaged && process.env.FLOWIE_DESKTOP_URL) || 'https://poc-dtd.bsr.com.vn/flowie';
+const flowie = () => new URL(connectedAddress() ?? DEFAULT_FLOWIE);
 
 // This must match the installer shortcut for Windows to attribute update and AI notifications to Flowie.
 // VI: Tên này phải khớp shortcut của bộ cài để Windows gán thông báo cập nhật và AI cho Flowie.
@@ -60,7 +59,7 @@ function openLink(link: string) {
       }
       return;
    }
-   const url = linkedPage(link, FLOWIE);
+   const url = linkedPage(link, flowie());
    if (url) openOutside(url);
 }
 
@@ -111,7 +110,7 @@ function createTray() {
 async function openFromPane(link: string, language: 'en' | 'vi') {
    if (/^flowie:/i.test(link)) return openLink(link);
    const url = chatWebUrl(link);
-   const rule = url && linkRule(url, FLOWIE, linkHosts());
+   const rule = url && linkRule(url, flowie(), linkHosts());
    if (!url || !rule || rule === 'refuse') return;
    if (rule !== 'open') {
       const vi = language === 'vi';
@@ -139,16 +138,16 @@ async function openFromPane(link: string, language: 'en' | 'vi') {
 // in the browser, which has its own sign-in.
 // VI: App không giữ phiên đăng nhập Flowie nên không biết workspace: tài khoản, góp ý và hướng dẫn mở trang chủ Flowie
 // VI: trong trình duyệt, nơi có phiên đăng nhập riêng.
-const MENU_PAGES: Record<string, string> = {
-   account: FLOWIE.href,
-   feedback: FLOWIE.href,
-   guide: FLOWIE.href,
+const MENU_PAGES: Record<string, string | undefined> = {
+   account: undefined,
+   feedback: undefined,
+   guide: undefined,
    'whats-new': 'https://github.com/hoangtu0812/Flowie/blob/main/CHANGELOG.md',
    github: 'https://github.com/hoangtu0812/Flowie',
 };
 
 function openMenuPage(name: unknown) {
-   if (typeof name === 'string' && Object.hasOwn(MENU_PAGES, name)) openOutside(MENU_PAGES[name]);
+   if (typeof name === 'string' && Object.hasOwn(MENU_PAGES, name)) openOutside(MENU_PAGES[name] ?? flowie().href);
 }
 
 function openMainWindow() {

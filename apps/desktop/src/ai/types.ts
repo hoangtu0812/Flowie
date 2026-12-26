@@ -17,6 +17,9 @@ export type Repo = {
    worktreeBaseRef?: string;
    // Worktrees found on disk the person chose to keep hidden. VI: Worktree tìm thấy mà người dùng chọn ẩn.
    hiddenWorktreePaths?: string[];
+   // The Flowie project it is, on the server at `address`; it counts only while that server is the connected one.
+   // VI: Dự án Flowie tương ứng, trên server ở `address`; chỉ có hiệu lực khi đang kết nối đúng server đó.
+   flowie?: { address: string; projectId: string; name: string; identifier: string; teamId: string | null };
 };
 
 export type WorktreeMeta = {
@@ -243,7 +246,22 @@ export type Settings = {
    // Hosts whose links open without asking, added from that question (main.ts); Settings › General only removes them.
    // VI: Các host có liên kết được mở không cần hỏi, thêm từ chính câu hỏi đó (main.ts); Settings › Chung chỉ bỏ đi được.
    linkHosts?: string[];
+   // The Flowie server the person connected (flowie-link.ts), never its token; missing when there is none, and then the app
+   // asks Flowie nothing. VI: Server Flowie người dùng đã kết nối (flowie-link.ts), không bao giờ có token; thiếu nghĩa là chưa
+   // VI: kết nối, và khi đó app không hỏi Flowie gì.
+   flowie?: FlowieConnection;
 };
+
+// `person` is missing when the server does not say whose token it is. VI: Thiếu `person` khi server không cho biết token của ai.
+export type FlowieConnection = {
+   address: string;
+   workspace: { id: string; name: string; slug: string };
+   person?: { id: string; name: string };
+};
+// `teamId` is null for a project open to every team. VI: `teamId` là null với dự án mở cho mọi team.
+export type FlowieProject = { id: string; name: string; identifier: string; teamId: string | null };
+// A Flowie project's repository against a folder's: the same, another one, or none set. VI: Repository của dự án Flowie so với của thư mục: trùng, khác, hoặc chưa khai.
+export type FlowieRepository = 'same' | 'other' | 'none';
 
 export type NoticeSettings = {
    needs: boolean;
