@@ -77,13 +77,13 @@ test("a bot lists its open chats and their running workers, as Desktop's sidebar
 test('a bot sends its open items, its twenty latest closed ones, its automations and when it last looked', () => {
    const item = (number, status, at) => ({ number, title: `#${number}`, status, updatedAt: at, closedAt: status === 'done' ? at : undefined, comments: [] });
    const items = [item(1, 'needs_you', 5), ...Array.from({ length: 25 }, (_, index) => item(index + 2, 'done', index))];
-   const automations = [{ id: 'a1', name: 'Morning', prompt: 'secret prompt', describe: { vi: 'Mỗi ngày', en: 'Every day at 08:00' }, enabled: true, nextRunAt: 7, runs: [] }];
+   const automations = [{ id: 'a1', name: 'Morning', prompt: 'secret prompt', describe: { vi: 'Mỗi ngày', en: 'Every day at 08:00' }, enabled: true, nextRunAt: 7, runs: [], agent: 'codex', project: 'C:\\src\\web' }];
    const suggestions = [{ id: 's1', title: 'Fix', why: 'Because', link: 'https://dev.azure.com/x', ask: 'internal' }];
    const [summary] = mobileBots([{ ...bot, items, automations, suggestions, look: { lastRunAt: 3 } }], []);
    assert.equal(summary.items.length, 21);
    assert.deepEqual(summary.items[0], { number: 1, title: '#1', status: 'needs_you', at: 5 });
    assert.deepEqual(summary.items.slice(1, 3).map(({ number }) => number), [26, 25]);
-   assert.deepEqual(summary.automations, [{ id: 'a1', name: 'Morning', describe: 'Every day at 08:00', enabled: true, nextRunAt: 7, lastRunAt: undefined }]);
+   assert.deepEqual(summary.automations, [{ id: 'a1', name: 'Morning', describe: 'Every day at 08:00', enabled: true, nextRunAt: 7, lastRunAt: undefined, agent: 'codex', place: 'web' }]);
    assert.ok(!JSON.stringify(summary).includes('secret prompt'));
    assert.deepEqual(summary.suggestions, [{ id: 's1', title: 'Fix', why: 'Because', link: 'https://dev.azure.com/x' }]);
    assert.equal(summary.lookedAt, 3);

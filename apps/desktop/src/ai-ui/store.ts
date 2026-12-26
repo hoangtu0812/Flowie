@@ -662,8 +662,9 @@ export function newChatTab(
       chatId = crypto.randomUUID(),
       label,
       draft,
+      automation,
       behind,
-   }: { agent?: AgentId; prompt?: string; chatId?: string; label?: string; draft?: string; behind?: boolean } = {}
+   }: { agent?: AgentId; prompt?: string; chatId?: string; label?: string; draft?: string; automation?: string; behind?: boolean } = {}
 ) {
    const tab: Tab = {
       id: uid(),
@@ -673,8 +674,10 @@ export function newChatTab(
       customLabel: label ?? null,
       launchAgent: agent,
       chatId,
+      automation,
       createdAt: Date.now(),
    };
+   if (automation) meetRun(chatId);
    if (draft) drafts.set(chatId, draft);
    set((state) => ({
       ...withTab(state, tab, behind),
@@ -688,6 +691,26 @@ export function clearPendingStartup(tabId: string) {
       const { [tabId]: _done, ...pendingStartupByTabId } = state.pendingStartupByTabId;
       return { pendingStartupByTabId };
    });
+}
+
+// The runs of automations this window has shown, by chat, so one whose tab was closed does not come back. Only the newest are kept.
+// VI: Các lần chạy của automation mà cửa sổ này đã hiện, theo chat, để lần đã đóng tab không quay lại. Chỉ giữ các lần mới nhất.
+const MET = 'flowie.ai.runs';
+export const metRuns = new Set<string>();
+try {
+   for (const chatId of JSON.parse(localStorage.getItem(MET) ?? '[]') as string[]) metRuns.add(chatId);
+} catch {
+   // Nothing readable was kept. VI: Không giữ được gì đọc được.
+}
+export function meetRun(...chatIds: string[]) {
+   const fresh = chatIds.filter((chatId) => !metRuns.has(chatId));
+   if (!fresh.length) return;
+   for (const chatId of fresh) metRuns.add(chatId);
+   try {
+      localStorage.setItem(MET, JSON.stringify([...metRuns].slice(-5000)));
+   } catch {
+      // Storage full or blocked: known until the window closes. VI: Bộ nhớ đầy hay bị chặn: vẫn biết tới khi đóng cửa sổ.
+   }
 }
 
 const MOST_CLOSED = 20;
@@ -997,6 +1020,7 @@ export async function openWorkerTab(open: {
    chatId: string;
    agent: AgentId;
    worker?: string;
+   automation?: string;
 }) {
    await refresh();
    const known = Object.values(get().tabsByWorktree)
@@ -1004,7 +1028,7 @@ export async function openWorkerTab(open: {
       .some(({ chatId }) => chatId === open.chatId);
    if (known) return;
    const { activeWorktreeId } = get();
-   newChatTab(open.worktreeId, { agent: open.agent, chatId: open.chatId, label: open.worker, behind: true });
+   newChatTab(open.worktreeId, { agent: open.agent, chatId: open.chatId, label: open.worker, automation: open.automation, behind: true });
    if (activeWorktreeId !== open.worktreeId) set({ activeWorktreeId });
 }
 
@@ -1014,12 +1038,13 @@ export async function openWorkerTab(open: {
 // VI: Mở một tab chat lên màn hình. Worktree mà người dùng chọn giữ ẩn được liệt kê lại cho việc này (chỉ
 // VI: riêng nó), để chat của worker mở được cả từ đó thay vì ra màn hình chào; worktree đã mất thì báo ra.
 // VI: Chat chưa có tab ở đây (worker mở lúc pane đóng) được tạo tab.
-export async function showWorkerChat(chat: { worktreeId: string; chatId: string; agent: AgentId; name?: string }) {
-   if (!worktreeById(chat.worktreeId)) {
+export async function showWorkerChat(chat: { worktreeId: string; chatId: string; agent: AgentId; name?: string; automation?: string }) {
+   const gone = () => chat.worktreeId !== DESK && !worktreeById(chat.worktreeId);
+   if (gone()) {
       await api.repos.reveal(chat.worktreeId).catch(() => {});
       await refresh();
    }
-   if (!worktreeById(chat.worktreeId)) {
+   if (gone()) {
       return showFailure({
          vi: 'Worktree của worker không còn nữa.',
          en: "The worker's worktree is gone.",
@@ -1027,7 +1052,7 @@ export async function showWorkerChat(chat: { worktreeId: string; chatId: string;
    }
    const find = () =>
       (get().tabsByWorktree[chat.worktreeId] ?? []).find(({ chatId }) => chatId === chat.chatId);
-   if (!find()) newChatTab(chat.worktreeId, { agent: chat.agent, chatId: chat.chatId, label: chat.name });
+   if (!find()) newChatTab(chat.worktreeId, { agent: chat.agent, chatId: chat.chatId, label: chat.name, automation: chat.automation });
    const tab = find();
    selectWorktree(chat.worktreeId);
    if (tab) activateTab(tab.worktreeId, tab.id);
