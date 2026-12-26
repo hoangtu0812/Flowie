@@ -147,6 +147,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: a terminal opened while the app was busy could stay blank on macOS until a key was pressed, because the first words of its shell came before the window knew which terminal they belonged to. They are now kept and shown, and a terminal that prints while the window loads again loses nothing. (DTD-2123)
+  VI: Flowie Desktop: trên macOS, terminal mở lúc app đang bận có thể trống trơn cho tới khi bấm phím, vì những chữ đầu tiên của shell tới trước khi cửa sổ biết chúng thuộc terminal nào. Nay chúng được giữ lại và hiện ra, và terminal đang in trong lúc cửa sổ tải lại không mất chữ nào.
 - Flowie Desktop: what you type in a chat's message box is no longer lost when its agent asks for approval at that moment, or when the request is answered. The box used to be replaced by a new one, which did not have the keys. (DTD-2123) (#615)
   VI: Flowie Desktop: chữ bạn đang gõ trong ô nhắn của chat không còn bị mất khi agent xin duyệt đúng lúc đó, hoặc khi yêu cầu được trả lời. Trước đây ô nhắn bị thay bằng ô mới, và ô mới không nhận bàn phím.
 - Flowie Desktop: a worker's report is never typed into a terminal where no agent can hear it. It is typed only to Claude Code or Codex started by Flowie, once the agent is at rest and nothing is half typed; otherwise you find it under "Needs you" and in the Workers tile. Before, "run `flowie check`" and Enter went into the shell, after whatever was typed there. (DTD-2123) (#615)
