@@ -147,6 +147,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: a terminal opened while the app was busy could stay blank on macOS until a key was pressed, because the first words of its shell came before the window knew which terminal they belonged to. They are now kept and shown, and a terminal that prints while the window loads again loses nothing and no longer stops for good when it was printing a lot. A terminal closed while it was still starting leaves no shell running. (DTD-2123) (#619)
+  VI: Flowie Desktop: trên macOS, terminal mở lúc app đang bận có thể trống trơn cho tới khi bấm phím, vì những chữ đầu tiên của shell tới trước khi cửa sổ biết chúng thuộc terminal nào. Nay chúng được giữ lại và hiện ra, và terminal đang in trong lúc cửa sổ tải lại không mất chữ nào và không còn đứng hẳn khi đang in rất nhiều. Terminal bị đóng lúc còn đang khởi động không để lại shell chạy ngầm.
 - Flowie Desktop: a file being edited shows one Save button instead of two next to each other. (DTD-2124) (#617)
   VI: Flowie Desktop: file đang sửa hiện một nút Lưu thay vì hai nút cạnh nhau.
 - Flowie Desktop: a worker's report for a chat that was closed stands under Needs you. A click opens that chat again, which gets the report and goes on. (DTD-2124) (#617)

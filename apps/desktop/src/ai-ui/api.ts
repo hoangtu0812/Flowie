@@ -189,7 +189,7 @@ export const api = {
          // Where it starts, when not in the worktree's folder. VI: Nơi nó bắt đầu, khi không phải thư mục của worktree.
          folder?: string;
          agent?: AgentId;
-      }) => call<{ id: string; replay: string; reattached: boolean; restored?: boolean }>('pty:spawn', options),
+      }) => call<{ id: string; replay: string; sent?: number; reattached: boolean; restored?: boolean }>('pty:spawn', options),
       folder: (id: string) => call<string | undefined>('pty:folder', id),
       move: (id: string, worktreeId: string) => call<void>('pty:move', id, worktreeId),
       agents: () => call<AgentStatus[]>('pty:agents'),
@@ -202,8 +202,9 @@ export const api = {
          ipcRenderer.send('pty:resize', id, cols, rows),
       read: (id: string, count: number) => ipcRenderer.send('pty:read', id, count),
       kill: (id: string) => call<void>('pty:kill', id),
-      onData: (listen: (id: string, data: string) => void) =>
-         ipcRenderer.on('ai:pty:data', (_event, id, data) => listen(id, data)),
+      // `sent`: how much the terminal has printed in all, this piece included. VI: `sent`: tổng số chữ terminal đã in, tính cả đoạn này.
+      onData: (listen: (id: string, data: string, sent?: number) => void) =>
+         ipcRenderer.on('ai:pty:data', (_event, id, data, sent) => listen(id, data, sent)),
       onExit: (listen: (id: string, code: number) => void) =>
          ipcRenderer.on('ai:pty:exit', (_event, id, code) => listen(id, code)),
    },
