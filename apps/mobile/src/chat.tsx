@@ -8,18 +8,17 @@
 import * as Clipboard from 'expo-clipboard';
 import { createContext, memo, useCallback, useContext, useMemo, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, View, type FlatListProps } from 'react-native';
-import { BotPicture, MOODS, moodWord } from './bot-picture';
 import { DraftImages, ImagePlace, SendingMessages, SentFiles, useSending } from './chat-images';
 import { ChatChips, ChatSheets, SwitchNote, type ChatChange, type ChatMenu, type ChatOptions } from './chat-options';
 import { addImages, changeImage, keptImages, MOST_IMAGES, retryLost, thumbnail } from './images';
 import { LostAnswer } from './link';
-import { CLOSED, type BotSummary, type PhoneAttachment } from './protocol';
+import { CLOSED, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
 import { askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useStore, watch } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, stateColor, useCalm } from './ui';
+import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, moodColor, moodWord, stateColor, useCalm } from './ui';
 import { locale, many, t } from './words';
 
 type Record =
@@ -485,13 +484,11 @@ export function Chat({
    chatId,
    worktreeId,
    agent,
-   bot,
 }: {
    hostId: string;
    chatId: string;
    worktreeId: string;
    agent?: string;
-   bot?: BotSummary;
 }) {
    const { colors } = useColors();
    const [records, setRecords] = useState<Record[]>([]);
@@ -814,7 +811,6 @@ export function Chat({
    };
    const plan = pending?.toolName === 'ExitPlanMode';
    const calm = useCalm(pending?.id);
-   const taken = useStore((state) => state.taken);
    const configure = (change: ChatChange) => run('chat.configure', change);
    return (
       <ImagePlace.Provider value={imagePlace}>
@@ -848,7 +844,7 @@ export function Chat({
                         <Button label={t('Try again')} onPress={() => setAttempt(attempt + 1)} />
                      </Empty>
                   ) : pending || sending.length ? undefined : state ? (
-                     <Empty title={bot ? t('Ask {0} anything', bot.name) : t('Start a conversation')}>{t('Type a message below.')}</Empty>
+                     <Empty title={t('Start a conversation')}>{t('Type a message below.')}</Empty>
                   ) : cut ? (
                      <Empty title={t('Not connected')}>{t('This chat shows here once the computer can be reached.')}</Empty>
                   ) : (
@@ -865,7 +861,7 @@ export function Chat({
                   else if (up) follow.current = false;
                   setAway(!follow.current);
                }}
-               contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12 + taken, gap: 12 }}
+               contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, gap: 12 }}
                onContentSizeChange={(_, height) => {
                   place.current.content = height;
                   measured.current = filled;
@@ -876,24 +872,14 @@ export function Chat({
                   stick();
                }}
                ListFooterComponent={
-                  sending.length || ((working || bot) && !pending) ? (
+                  sending.length || (working && !pending) ? (
                      <View style={{ gap: 12 }}>
                         <SendingMessages messages={sending} />
-                        {(working || bot) && !pending && (
+                        {working && !pending && (
                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-                              {bot ? (
-                                 <BotPicture
-                                    bot={bot}
-                                    size={32}
-                                    mood={mood}
-                                    motion={working ? 'live' : mood === 'done' || mood === 'failed' ? 'once' : undefined}
-                                    under={colors.page}
-                                 />
-                              ) : (
-                                 <AgentIcon agent={state?.agent ?? agent} />
-                              )}
-                              <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>{bot?.name ?? name}</Text>
-                              <Dot color={MOODS[mood][1]} />
+                              <AgentIcon agent={state?.agent ?? agent} />
+                              <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>{name}</Text>
+                              <Dot color={moodColor(mood)} live />
                               <Text style={{ color: colors.muted, fontSize: 14 }}>
                                  {moodWord(mood)}
                                  {working && asked ? (
@@ -1086,7 +1072,7 @@ export function Chat({
                   }
                   stop={working ? () => run('chat.stop') : undefined}
                   suggestion={working ? undefined : state?.suggestion}
-                  placeholder={working ? t('Queue a follow-up…') : bot ? t('Message {0}', bot.name) : t('Message, @file or /command')}
+                  placeholder={working ? t('Queue a follow-up…') : t('Message, @file or /command')}
                   caret={(where) => {
                      setCaret(where);
                      setMoveCaret(undefined);

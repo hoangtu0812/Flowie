@@ -1,23 +1,23 @@
-// The phone app's screens: pairing a computer, a chat, a terminal, a bot, and settings.
-// VI: Các màn của app điện thoại: ghép đôi máy tính, một chat, một terminal, một bot, và cài đặt.
+// The phone app's screens: pairing a computer, a chat, a terminal, and settings.
+// VI: Các màn của app điện thoại: ghép đôi máy tính, một chat, một terminal, và cài đặt.
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, Linking, Platform, Pressable, ScrollView, View } from 'react-native';
 import { expo } from '../app.json';
-import { BotPicture, moodWord } from './bot-picture';
 import { Chat } from './chat';
-import { download, statusColor, statusLine } from './drawer';
+import { useSpot } from './desks';
 import { asText, clearErrors, errors, shareErrors } from './errors';
+import { download, statusColor, statusLine } from './hosts';
 import { LOCK_AFTER, turnLock } from './lock';
 import { Markdown } from './markdown';
-import { startChat } from './open';
-import { botMood, DESK } from './places';
-import { checkUpdate, forget, hostName, navigate, openDrawer, openNew, openPlace, pair, reconnect, rename, setSettings, showHost, toast, useStore, useWide } from './store';
+import { DESK } from './places';
+import { checkUpdate, forget, hostName, navigate, pair, reconnect, rename, setSettings, showHost, toast, useStore } from './store';
 import { Terminal } from './terminal';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
-import { AgentIcon, ago, Button, Chip, Connection, Disclosure, Dot, Empty, Group, Icon, IconButton, OptionRow, Screen, Section, Segments, Sheet, SheetRow, Skeleton, Toggle, type MenuItem } from './ui';
-import { language, locale, t, w } from './words';
+import { Crew } from './tiles';
+import { ago, Button, Chip, Connection, Disclosure, Dot, Empty, Group, Icon, IconButton, OptionRow, Screen, Section, Segments, Sheet, SheetRow, Toggle } from './ui';
+import { language, locale, t } from './words';
 
 // ---- Pairing. VI: Ghép đôi.
 
@@ -192,128 +192,34 @@ function HostMenu({ hostId, open, close }: { hostId?: string; open: boolean; clo
    );
 }
 
-// ---- A worktree: its chats and terminals. VI: Một worktree: các chat và terminal của nó.
+// ---- What is open on a desk. VI: Những gì đang mở trên một bàn.
 
-// A chat of a worktree or of a bot, with the chat that gave it its work one tap away. VI: Một chat của worktree hoặc của bot, kèm chat đã giao việc cho nó cách một lần chạm.
+// A chat, with the ones that work for it above its messages. VI: Một chat, với các chat làm việc cho nó ở trên các tin nhắn.
 export function Session({ hostId, worktreeId, tabId }: { hostId: string; worktreeId: string; tabId?: string }) {
-   const { colors } = useColors();
-   const worktree = useStore((state) => state.homes[hostId]?.worktrees.find(({ id }) => id === worktreeId));
-   const bots = useStore((state) => state.homes[hostId]?.bots);
-   const changes = useStore((state) => state.homes[hostId]?.changes);
-   const chats = (worktree?.tabs ?? []).filter(({ kind }) => kind === 'chat');
-   // A chat opened from Activity may have no tab any more: it still opens, not the first tab in its place.
-   // VI: Chat mở từ Activity có thể không còn tab: vẫn mở đúng chat đó, không thay bằng tab đầu tiên.
-   const current = tabId ? chats.find(({ chatId }) => chatId === tabId) : chats[0];
-   const chatId = current?.chatId ?? tabId;
-   const session = (bots ?? []).flatMap((bot) => bot.sessions ?? []).find((one) => one.chatId === chatId);
-   // A bot's chat not listed yet (one just started from the phone) runs with its bot's agent.
-   // VI: Chat của bot chưa có trong danh sách (vừa mở từ điện thoại) chạy bằng agent của bot.
-   const owner = (bots ?? []).find(({ folder }) => worktreeId === 'bot::' + folder);
-   const agent = current?.agent ?? session?.agent ?? owner?.agent;
-   const from = useStore((state) => (chatId ? state.homes[hostId]?.workers?.[chatId] : undefined));
-   const fromPlace = useStore((state) => state.homes[hostId]?.worktrees.find(({ id }) => id === from?.worktreeId)?.name);
+   const route = useMemo(() => ({ name: 'session' as const, hostId, worktreeId, tabId }), [hostId, worktreeId, tabId]);
+   const spot = useSpot(route);
+   const view = useStore((state) => state.homes[hostId]);
+   // A chat opened from a notification may have no tab any more: it still opens. One an older computer keeps for a bot runs with that bot's agent.
+   // VI: Chat mở từ thông báo có thể không còn tab: vẫn mở được. Chat mà máy đời cũ giữ cho bot thì chạy bằng agent của bot đó.
+   const chatId = tabId ?? spot?.row.chatId;
+   const old = view?.bots.find(({ folder }) => worktreeId === 'bot::' + folder);
+   const agent = spot?.row.agent ?? old?.sessions?.find((one) => one.chatId === chatId)?.agent ?? old?.agent;
    return (
-      <Screen
-         page
-         lead={<AgentIcon agent={agent} size={16} />}
-         menu={
-            owner
-               ? [itemsOf(hostId, owner.id), { icon: 'Plus', label: t('New chat with {0}', owner.name), onPress: () => void startChat(hostId, owner) }]
-               : worktree
-                 ? projectMenu(hostId, worktreeId, changes, chatId)
-                 : []
-         }
-      >
+      <Screen page>
          <Connection hostId={hostId} />
-         {from && (
-            <Pressable
-               android_ripple={{ color: colors.border }}
-               accessibilityRole="button"
-               accessibilityLabel={t('Worker of {0}', from.coordinator)}
-               disabled={!from.chatId}
-               onPress={() => openPlace(hostId, from.worktreeId ?? '', from.chatId)}
-               style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 16, borderBottomWidth: 1, borderColor: colors.border }}
-            >
-               <Icon name="Bot" size={16} color={colors.muted} />
-               <Text numberOfLines={1} style={{ flex: 1, color: colors.muted, fontSize: 14 }}>
-                  {t('Worker of')} <Text style={{ color: colors.text, fontWeight: '600' }}>{from.coordinator}</Text>
-                  {from.waitsFor ? ` · ${t('Waits for {0}', from.waitsFor.join(', '))}` : fromPlace ? ` · ${fromPlace}` : ''}
-               </Text>
-               {!!from.chatId && <Icon name="ChevronRight" size={16} color={colors.muted} />}
-            </Pressable>
-         )}
-         {chatId ? (
-            <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={worktreeId} agent={agent} />
-         ) : (
-            <Empty title={t('No chats in this worktree')}>{t('Tap + to open one.')}</Empty>
-         )}
+         {!!spot?.row.crew.length && <Crew hostId={hostId} row={spot.row} />}
+         {chatId ? <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={worktreeId} agent={agent} /> : <Empty title={t('No chats in this worktree')}>{t('Tap + to open one.')}</Empty>}
       </Screen>
    );
 }
-
-// What ⋯ offers in a worktree: its changes and its files, over the tab so Back returns to it. The shared desk has neither.
-// VI: Những gì ⋯ đưa ra trong một worktree: thay đổi và file của nó, đặt trên tab để Back quay lại đúng tab. Bàn chung không có.
-const projectMenu = (hostId: string, worktreeId: string, changes?: boolean, chatId?: string): MenuItem[] =>
-   worktreeId === DESK
-      ? []
-      : [
-           ...(changes ? [{ icon: 'GitBranch' as const, label: t('Changes and commits'), onPress: () => navigate({ name: 'changes', hostId, worktreeId, chatId }) }] : []),
-           { icon: 'Folder', label: t('Project files'), onPress: () => navigate({ name: 'files', hostId, worktreeId }) },
-        ];
-const itemsOf = (hostId: string, botId: string): MenuItem => ({ icon: 'ListChecks', label: t('Items, chats and files'), onPress: () => navigate({ name: 'botPage', hostId, botId }) });
 
 export function TerminalScreen({ hostId, ptyId }: { hostId: string; ptyId: string }) {
    const [finding, setFinding] = useState(false);
    const tree = useStore((state) => state.homes[hostId]?.worktrees.find(({ tabs }) => tabs.some((tab) => tab.ptyId === ptyId)));
-   const changes = useStore((state) => state.homes[hostId]?.changes);
    return (
-      <Screen page menu={[{ icon: 'Search', label: t('Find in output'), onPress: () => setFinding(true) }, ...(tree ? projectMenu(hostId, tree.id, changes) : [])]}>
+      <Screen page menu={[{ icon: 'Search', label: t('Find in output'), onPress: () => setFinding(true) }]}>
          <Connection hostId={hostId} />
          <Terminal hostId={hostId} ptyId={ptyId} worktreeId={tree && tree.id !== DESK ? tree.id : undefined} finding={finding} closeFind={() => setFinding(false)} />
-      </Screen>
-   );
-}
-
-// Shown for a computer until something of it is opened. VI: Hiện cho một máy tới khi có thứ gì đó của nó được mở.
-export function Start({ hostId }: { hostId: string }) {
-   const wide = useWide();
-   return (
-      <Screen>
-         <Connection hostId={hostId} />
-         <Empty title={t('Nothing open')}>
-            {!wide && <Button wide variant="primary" label={t('Choose a tab')} onPress={openDrawer} />}
-            <Button wide variant="secondary" label={t('Open new')} onPress={() => openNew()} />
-         </Empty>
-      </Screen>
-   );
-}
-
-// ---- A bot. VI: Một bot.
-
-export function Bot({ hostId, botId }: { hostId: string; botId: string }) {
-   const view = useStore((state) => state.homes[hostId]);
-   const bot = view?.bots.find(({ id }) => id === botId);
-   if (!bot) {
-      return (
-         <Screen page>
-            <Connection hostId={hostId} />
-            {view ? <Empty title={t('Bot not found')} /> : <Skeleton />}
-         </Screen>
-      );
-   }
-   const waiting = view!.needs.filter((need) => need.kind === 'bot' && need.botId === botId).length;
-   return (
-      <Screen
-         page
-         lead={<BotPicture bot={bot} size={20} />}
-         subtitle={t('Home · {0}', moodWord(botMood(bot)))}
-         menu={[
-            { ...itemsOf(hostId, botId), about: waiting ? t(waiting === 1 ? w('{0} needs you') : w('{0} need you'), waiting) : undefined },
-            { icon: 'Plus', label: t('New chat with {0}', bot.name), onPress: () => void startChat(hostId, bot) },
-         ]}
-      >
-         <Connection hostId={hostId} />
-         <Chat key={bot.homeChatId} hostId={hostId} chatId={bot.homeChatId} worktreeId={'bot::' + bot.folder} agent={bot.agent} bot={bot} />
       </Screen>
    );
 }

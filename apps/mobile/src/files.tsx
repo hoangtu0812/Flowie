@@ -1,11 +1,11 @@
-// The files of a bot's home or a worktree, only to read: a tree, folder by folder (`mobile.folder`), which gives way to what a
+// The files of a worktree, only to read: a tree, folder by folder (`mobile.folder`), which gives way to what a
 // search by name finds (`mobile.files`). An older Flowie Desktop has no tree and lists the first names instead.
-// VI: Các file trong nhà của bot hoặc của một worktree, chỉ để đọc: cây file mở từng thư mục (`mobile.folder`), nhường chỗ cho kết
+// VI: Các file của một worktree, chỉ để đọc: cây file mở từng thư mục (`mobile.folder`), nhường chỗ cho kết
 // VI: quả khi tìm theo tên (`mobile.files`). Flowie Desktop cũ chưa có cây file thì liệt kê các tên đầu tiên.
 import { useEffect, useState } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
 import { FileSheet, openFile, type OpenFile } from './file-sheet';
-import { base, filePlace, newestOnly, treeLines, type TreeLine } from './places';
+import { base, newestOnly, problemText, routeName, treeLines, type TreeLine } from './places';
 import type { PhoneFolder } from './protocol';
 import { call, isOld, useStore } from './store';
 import { Text } from './text';
@@ -100,7 +100,7 @@ function Tree({ hostId, worktreeId, read }: { hostId: string; worktreeId: string
    const load = (path: string) =>
       call<PhoneFolder>(hostId, 'mobile.folder', worktreeId, path).then(
          (folder) => setHeld((now) => ({ ...now, [path]: folder })),
-         (cause: Error) => setHeld((now) => ({ ...now, [path]: now[path] ?? cause.message }))
+         (cause) => setHeld((now) => ({ ...now, [path]: now[path] ?? problemText(cause) }))
       );
    const loadAll = () => Promise.all(['', ...open].map(load));
    const pull = usePull(loadAll);
@@ -126,7 +126,7 @@ function Tree({ hostId, worktreeId, read }: { hostId: string; worktreeId: string
 export function Files({ hostId, worktreeId }: { hostId: string; worktreeId: string }) {
    const { colors } = useColors();
    const known = useStore((state) => !!state.homes[hostId]);
-   const place = useStore((state) => filePlace({ name: 'files', hostId, worktreeId }, state.homes[hostId])?.name);
+   const place = useStore((state) => routeName({ name: 'files', hostId, worktreeId }, state.homes[hostId]).place);
    const hasTree = useStore((state) => !!state.homes[hostId]?.folders);
    const [query, setQuery] = useState('');
    const [file, setFile] = useState<OpenFile>();

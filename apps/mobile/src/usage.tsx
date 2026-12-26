@@ -1,5 +1,5 @@
-// A computer's plan usage, agent by agent: its page, and the one line of it at the foot of the drawer.
-// VI: Mức dùng gói trên một máy, theo từng agent: trang của nó, và một dòng ở chân ngăn kéo.
+// A computer's plan usage, agent by agent: its page, and the one line of it in the sheet of computers.
+// VI: Mức dùng gói trên một máy, theo từng agent: trang của nó, và một dòng trong bảng các máy tính.
 import { useEffect } from 'react';
 import { ScrollView, View } from 'react-native';
 import type { PhoneUsage } from './protocol';
