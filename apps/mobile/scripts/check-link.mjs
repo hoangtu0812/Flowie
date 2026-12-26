@@ -38,7 +38,6 @@ globalThis.WebSocket = class {
       Object.assign(this, { url, dead: false, free: 0 });
       sockets.push(this);
       if (net.reach) setTimeout(() => this.closed || this.onopen?.(), 50);
-      if (net.none) setTimeout(() => (this.onerror?.({ message: 'failed to connect to /10.0.0.2 (port 1): connect failed: ENETUNREACH (Network is unreachable)' }), this.onclose?.({ code: 1006 })), 50);
    }
    say(frame, after = 0.05) {
       this.free = Math.max(this.free, Date.now()) + after * 1000;
@@ -78,7 +77,7 @@ const start = async (given = {}) => {
    net = { reach: true, greets: true, answers: () => 0.05, ...given };
    const keys = newKeyPair();
    const seen = [];
-   const link = new Link({ endpoints: ['ws://desk'], desktopKey: toBase64(desk.public), secret: toBase64(keys.secret), public: toBase64(keys.public) }, () => {}, (status, noNetwork) => (seen.push(status), (net.said = noNetwork)));
+   const link = new Link({ endpoints: ['ws://desk'], desktopKey: toBase64(desk.public), secret: toBase64(keys.secret), public: toBase64(keys.public) }, () => {}, (status) => seen.push(status));
    const first = link.connect();
    await pass(1);
    return { link, seen, first };
@@ -150,18 +149,6 @@ const outcome = (call) => {
    Object.assign(net, { reach: true, greets: true });
    await pass(12);
    assert.equal(seen.at(-1), 'online');
-   link.close();
-}
-// A phone without any network is told apart from a computer that is away. VI: Điện thoại không có mạng được phân biệt với máy tính đang vắng.
-{
-   const { link, seen } = await start({ reach: false, none: true });
-   assert.deepEqual([seen.at(-1), net.said], ['offline', true]);
-   net.none = false;
-   await pass(15);
-   assert.deepEqual([seen.at(-1) === 'online', net.said], [false, false]);
-   net.reach = true;
-   await pass(12);
-   assert.deepEqual([seen.at(-1), net.said], ['online', false]);
    link.close();
 }
 console.log('ok: link');

@@ -76,21 +76,19 @@ export class Link {
    private cuts = 0;
    private cutAt = 0;
    status: LinkStatus = 'offline';
-   // The phone itself had no way out in the last attempt. VI: Chính điện thoại không có đường ra mạng trong lần thử gần nhất.
-   private noWay = false;
 
    constructor(
       private readonly pairing: Pairing,
       private readonly onEvent: (channel: string, values: unknown[]) => void,
-      private readonly onStatus: (status: LinkStatus, noNetwork: boolean) => void
+      private readonly onStatus: (status: LinkStatus) => void
    ) {}
 
    // A closed link says nothing more: another one may already speak for the same computer.
    // VI: Kết nối đã đóng thì không báo gì nữa: có thể một kết nối khác đã thay nó cho cùng máy tính đó.
-   private set(status: LinkStatus, cutOff = false) {
+   private set(status: LinkStatus) {
       if (this.stopped) return;
       this.status = status;
-      this.onStatus(status, cutOff);
+      this.onStatus(status);
    }
 
    // Tries each address until one welcomes this phone. VI: Thử từng địa chỉ tới khi có địa chỉ chào điện thoại này.
@@ -98,17 +96,15 @@ export class Link {
       this.stopped = false;
       clearTimeout(this.retry);
       this.set('connecting');
-      let cutOff = true;
       for (const endpoint of this.pairing.endpoints) {
          const outcome = await this.attempt(endpoint, ticket);
          if (outcome === 'welcome' || this.stopped) return outcome;
-         cutOff &&= this.noWay;
          if (outcome === 'refused') {
             this.set('refused');
             return outcome;
          }
       }
-      this.set('offline', cutOff);
+      this.set('offline');
       this.later();
       return 'unreachable';
    }
@@ -119,11 +115,8 @@ export class Link {
    }
 
    private attempt(endpoint: string, ticket?: string) {
-      this.noWay = false;
       return new Promise<Outcome>((resolve) => {
          const socket = new WebSocket(endpoint);
-         // Android names the reason when it has no route at all, which a computer that sleeps never causes. VI: Android nêu lý do khi không có đường mạng nào, điều mà một máy tính đang ngủ không bao giờ gây ra.
-         socket.onerror = (event) => (this.noWay = /ENETUNREACH|network is unreachable/i.test(String((event as { message?: string } | undefined)?.message)));
          const ephemeral = newKeyPair();
          const nonce = randomBytes(16);
          let welcomed = false;

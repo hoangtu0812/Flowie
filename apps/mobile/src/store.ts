@@ -6,6 +6,7 @@
 // VI: của state, không tạo object mới, để React chỉ vẽ lại khi có thay đổi thật.
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
+import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from 'expo-network';
 import { AppState, useWindowDimensions } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
 import { DESK, draftsToKeep, leadOf, parsed, sharedImages, tabOf } from './places';
@@ -88,7 +89,7 @@ type State = {
    hosts: Pairing[];
    status: Record<string, LinkStatus>;
    homes: Record<string, HomeView | undefined>;
-   // The phone itself has no network, as the last attempt to connect found. VI: Chính điện thoại không có mạng, theo lần thử kết nối gần nhất.
+   // The phone itself has no network, as Android says. VI: Chính điện thoại không có mạng, theo lời Android.
    noNetwork: boolean;
    activity: Record<string, { todo: NeedItem[]; earlier: ResultItem[] } | undefined>;
    // A computer's plan usage, or `old` when its Flowie Desktop has no `mobile.usage` yet.
@@ -299,6 +300,12 @@ const seen = (ids: string[]) => {
 };
 AppState.addEventListener('change', (now) => now === 'background' && seen(state.hosts.filter(({ id }) => state.status[id] === 'online').map(({ id }) => id)));
 
+// Asked of the system: a failed connection reads the same whether the phone or the computer is the one that is away.
+// VI: Hỏi hệ thống: một kết nối hỏng thì đọc giống hệt nhau, dù bên vắng mặt là điện thoại hay máy tính.
+const heard = ({ isConnected }: NetworkState) => state.noNetwork !== (isConnected === false) && set({ noNetwork: isConnected === false });
+addNetworkStateListener(heard);
+void getNetworkStateAsync().then(heard, () => {});
+
 export const hostName = (host?: Pairing) => host?.label || host?.name || '';
 
 function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
@@ -332,9 +339,9 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
          }
          for (const listen of listeners.get(pairing.id) ?? []) listen(channel, values);
       },
-      (status, noNetwork) => {
+      (status) => {
          if (state.status[pairing.id] === 'online') seen([pairing.id]);
-         set((now) => ({ status: { ...now.status, [pairing.id]: status }, ...(status !== 'connecting' && { noNetwork }) }));
+         set((now) => ({ status: { ...now.status, [pairing.id]: status } }));
          if (status === 'online') {
             // Turns may have ended and begun unseen. VI: Có thể đã có lượt kết thúc và bắt đầu mà điện thoại không thấy.
             set(({ started }) => ({ started: { ...started, [pairing.id]: undefined } }));
