@@ -49,6 +49,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: Processes tính CPU theo phần của cả máy, giống Task Manager, nên không còn vượt 100%.
 - Flowie Desktop: Checks shows a pull request only while it is open or a draft, and keeps its list of checks folded unless one failed. (DTD-2130) (#624)
   VI: Flowie Desktop: Checks chỉ hiện pull request khi nó đang mở hoặc là bản nháp, và gập danh sách check của nó lại trừ khi có check bị lỗi.
+- Flowie AI 0.18.0 for Android downloads its update itself, shows how far it is, checks the file against the hash GitHub publishes and opens Android's installer; "Download in the browser" stays in Settings. Android asks once to let Flowie AI install apps. People on 0.17.0 or older install 0.18.0 from the browser once more. (DTD-2128) (#625)
+  VI: Flowie AI 0.18.0 cho Android tự tải bản cập nhật, hiện tiến độ, đối chiếu file với mã băm GitHub công bố rồi mở trình cài đặt của Android; mục "Tải bằng trình duyệt" vẫn có trong Cài đặt. Android hỏi một lần để cho phép Flowie AI cài ứng dụng. Người đang dùng 0.17.0 trở về trước cài 0.18.0 qua trình duyệt thêm một lần.
 
 ## [0.33.0] — 2026-12-26 22:15 +07
 

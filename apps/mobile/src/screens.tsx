@@ -7,11 +7,11 @@ import { expo } from '../app.json';
 import { Chat } from './chat';
 import { useSpot } from './desks';
 import { asText, clearErrors, errors, shareErrors } from './errors';
-import { download, statusColor, statusLine } from './hosts';
+import { statusColor, statusLine } from './hosts';
 import { LOCK_AFTER, turnLock } from './lock';
 import { Markdown } from './markdown';
 import { DESK } from './places';
-import { checkUpdate, forget, hostName, navigate, pair, reconnect, rename, setSettings, showHost, toast, useStore } from './store';
+import { checkUpdate, downloadInBrowser, forget, hostName, installUpdate, navigate, pair, reconnect, rename, setSettings, showHost, toast, useStore } from './store';
 import { Terminal } from './terminal';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
@@ -231,6 +231,7 @@ function AppUpdate() {
    const { colors } = useColors();
    const { found, checkedAt, failed } = useStore((state) => state.update);
    const checking = useStore((state) => state.checking);
+   const fetching = useStore((state) => state.fetching);
    const [notes, setNotes] = useState(false);
    const state = checking
       ? t('Checking…')
@@ -254,7 +255,8 @@ function AppUpdate() {
             {found && (
                <>
                   {!!found.notes && <OptionRow label={t("What's new in {0}", found.version)} onPress={() => setNotes(true)} />}
-                  <LinkRow label={t('Download update')} onPress={() => download(found.url)} />
+                  <LinkRow label={fetching === undefined ? t('Download and install') : t('Downloading… {0}%', fetching)} disabled={fetching !== undefined} onPress={() => void installUpdate()} />
+                  <LinkRow label={t('Download in the browser')} onPress={() => downloadInBrowser(found.url)} />
                </>
             )}
             <LinkRow label={t('Check for updates')} disabled={checking} onPress={() => void checkUpdate(true)} />
