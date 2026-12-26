@@ -48,6 +48,7 @@ export type KeptTerminal = {
 export type PtyWatch = {
    started?: (pty: { id: string; worktreeId: string; paneKey: string; agent?: AgentId }) => void;
    output?: (id: string, text: string) => void;
+   typed?: (id: string, text: string) => void;
    ended?: (id: string) => void;
    // The agent session a terminal runs, kept with its history. VI: Phiên agent terminal đang chạy, giữ cùng lịch sử.
    sessionOf?: (id: string) => { agent?: AgentId; sessionId?: string } | undefined;
@@ -66,6 +67,8 @@ type Pty = {
    replay: string[];
    size: number;
    alive: boolean;
+   // The height of its screen, for the last lines a phone shows. VI: Chiều cao màn hình của nó, cho các dòng cuối mà điện thoại hiện.
+   rows: number;
    // Characters printed, and how many of them were read. VI: Số ký tự đã in, và bao nhiêu đã được đọc.
    sent: number;
    acked: number;
@@ -223,6 +226,7 @@ export class Ptys {
          replay: restored ? [restored] : [],
          size: restored.length,
          alive: true,
+         rows: options.rows,
          sent: 0,
          acked: 0,
       };
@@ -254,12 +258,17 @@ export class Ptys {
    }
 
    write(id: string, data: unknown) {
-      if (typeof data === 'string') this.all.get(id)?.process.postMessage(data);
+      if (typeof data !== 'string') return;
+      this.watch.typed?.(id, data);
+      this.all.get(id)?.process.postMessage(data);
    }
 
    resize(id: string, cols: unknown, rows: unknown) {
       const fine = (value: unknown) => Number.isInteger(value) && (value as number) > 0;
-      if (fine(cols) && fine(rows)) this.all.get(id)?.process.postMessage({ cols, rows });
+      const pty = this.all.get(id);
+      if (!pty || !fine(cols) || !fine(rows)) return;
+      pty.rows = rows as number;
+      pty.process.postMessage({ cols, rows });
    }
 
    // The screen read this many characters; the terminal may print more. VI: Màn hình đã đọc chừng này ký tự.
@@ -285,6 +294,8 @@ export class Ptys {
       const pty = this.all.get(id);
       return pty ? { alive: pty.alive, replay: pty.replay.join('') } : { alive: false, replay: '' };
    }
+
+   rowsOf = (id: string) => this.all.get(id)?.rows ?? 24;
 
    // What a client needs to know about each terminal. VI: Điều client cần biết về từng terminal.
    // Every running terminal, for the Processes tab. VI: Mọi terminal đang chạy, cho tab Processes.

@@ -8,13 +8,15 @@ import { randomUUID } from 'node:crypto';
 import { lstat, opendir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, Problem } from '../ai/git';
+import type { Automations, AutomationStart } from '../ai/automations';
 import type { Bots } from '../ai/bots';
 import type { RoomView } from '../ai/bot-types';
 import { plain } from '../ai-ui/chat/mentions';
+import { placeName, type AutomationView } from '../ai/schedule';
 import { commitDetails, commitDiff, history } from '../ai/history';
 import { openDiff } from '../ai/patch';
 import { commit, listFiles, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
-import type { OverviewTab, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneOpenOptions } from './protocol';
+import type { AutomationSummary, OverviewTab, OverviewWorktree, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneOpenOptions } from './protocol';
 
 // Bound the disk walk for both repositories and ordinary folders so a large tree cannot stall the daemon.
 // VI: Giới hạn lượt duyệt đĩa cho cả repository và thư mục thường để cây thư mục lớn không làm daemon đứng.
@@ -344,7 +346,7 @@ export type TabHost = {
    tell(channel: 'ai:orch:open' | 'ai:orch:close', value: Record<string, unknown>): void;
 };
 
-const needApp = (host: Pick<TabHost, 'attached'>) => {
+export const needApp = (host: Pick<TabHost, 'attached'>) => {
    if (!host.attached()) throw new Problem('Hãy mở Flowie trên máy tính để làm việc này.', 'Open Flowie on the computer to do this.');
 };
 
@@ -367,6 +369,15 @@ export async function phoneOpenTab(host: TabHost, place: unknown, kind: unknown)
    return { chatId };
 }
 
+// Brings a tab to the front on the computer, for someone who walks back to it. VI: Đưa một tab lên trước trên máy tính, cho người đang quay lại máy.
+export function phoneFront(host: Pick<TabHost, 'attached'>, trees: OverviewWorktree[], place: unknown, tabId: unknown) {
+   needApp(host);
+   const tree = trees.find(({ id }) => id === place);
+   const tab = tree?.tabs.find(({ id }) => id === tabId);
+   if (!tree || !tab) throw new Problem('Tab này không còn nữa.', 'This tab is gone.');
+   return { worktreeId: tree.id, tabId: tab.id };
+}
+
 export function phoneCloseTab(host: Pick<TabHost, 'attached' | 'tell'>, tabs: OverviewTab[], tabId: unknown) {
    needApp(host);
    const tab = tabs.find(({ id }) => id === tabId);
@@ -375,29 +386,39 @@ export function phoneCloseTab(host: Pick<TabHost, 'attached' | 'tell'>, tabs: Ov
    return tab.id;
 }
 
+// Automations without their prompts or what their runs said. VI: Các automation, không kèm prompt hay lời của các lần chạy.
+export const phoneAutomations = (automations: AutomationView[]): AutomationSummary[] =>
+   automations.map((automation) => {
+      const { id, name, describe, enabled, nextRunAt, lastRunAt, agent, runs } = automation;
+      return { id, name, describe: describe.en, describeVi: describe.vi, enabled, nextRunAt, lastRunAt, agent, place: placeName(automation), ...(runs[0] && { lastRun: { at: runs[0].at, status: runs[0].status } }) };
+   });
+
 const EVERY = new Set(['daily', 'weekdays', 'hourly']);
 
-// An automation made from the phone's form: a name, a prompt and one of three schedules, nothing else; the answer
-// carries only its id.
-// VI: Automation tạo từ form của điện thoại: tên, prompt và một trong ba lịch, không gì khác; câu trả lời chỉ có id.
-export function phoneCreateAutomation(bots: Pick<Bots, 'createAutomation'>, botId: unknown, given: unknown) {
+// An automation made from the phone's form: a name, a prompt, one of three schedules, and where it runs and with which
+// agent when the form says so, nothing else; the answer carries only its id. `start` is the bot an older phone names.
+// VI: Automation tạo từ form của điện thoại: tên, prompt, một trong ba lịch, cùng nơi chạy và agent nếu form có nêu, không gì
+// VI: khác; câu trả lời chỉ có id. `start` là bot mà điện thoại cũ nêu.
+export async function phoneCreateAutomation(automations: Pick<Automations, 'create'>, start: AutomationStart | undefined, given: unknown) {
    const form = (given ?? {}) as Record<string, unknown>;
    const every = String(form.every ?? '');
    if (!EVERY.has(every)) throw new Problem('Lịch không hợp lệ.', 'The schedule is not valid.');
-   const { id } = bots.createAutomation(String(botId), {
+   const { id } = await automations.create({
       name: form.name,
       prompt: form.prompt,
       every,
       time: typeof form.time === 'string' ? form.time : undefined,
       minute: 0,
-   });
+      ...(typeof form.project === 'string' ? { project: form.project } : {}),
+      ...(typeof form.agent === 'string' ? { agent: form.agent } : {}),
+   }, start);
    return { id };
 }
 
 // Turns an automation on or off, and nothing else; the answer has no prompt.
 // VI: Bật hoặc tắt một automation, không làm gì khác; câu trả lời không có prompt.
-export function phoneSetAutomation(bots: Pick<Bots, 'updateAutomation'>, id: unknown, enabled: unknown) {
+export async function phoneSetAutomation(automations: Pick<Automations, 'update'>, id: unknown, enabled: unknown) {
    if (typeof enabled !== 'boolean') throw new Problem('Giá trị bật tắt không hợp lệ.', 'On or off must be true or false.');
-   const automation = bots.updateAutomation(String(id), { enabled });
+   const automation = await automations.update(String(id), { enabled });
    return { id: automation.id, enabled: automation.enabled, nextRunAt: automation.nextRunAt };
 }

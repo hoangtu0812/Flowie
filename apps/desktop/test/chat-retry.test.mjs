@@ -84,12 +84,13 @@ test('a chat that could not open says so, and Try again opens it with its first 
    });
    stopDaemon(profile);
    await pane.keyboard.press('Control+Enter');
-   await chat.getByText('The session daemon did not start.').waitFor();
+   // Or "stopped", when the chat was asked for just before it ended. VI: Hoặc "stopped", khi chat được yêu cầu ngay trước khi nó kết thúc.
+   await chat.getByText(/The session daemon (?:did not start|stopped)\./).waitFor();
    await app.evaluate(() => globalThis.allowDaemon());
    await until('the chat', async () => {
       const again = chat.getByRole('button', { name: 'Try again' });
       if (await again.count()) await again.click();
       return (await chat.getByText(/Echo: Checks/).count()) === 1;
    });
-   assert.equal(await chat.getByText('The session daemon did not start.').count(), 0);
+   assert.equal(await chat.getByText(/The session daemon (?:did not start|stopped)\./).count(), 0);
 });

@@ -1,0 +1,350 @@
+// The first screen of a computer (DTD-2120): what needs you, every desk with something open and its tiles as cards, the sessions to go on
+// with, and at the end the projects with nothing open. Everything open is one tap away. A search takes the place of all that.
+// VI: Màn đầu tiên của một máy (DTD-2120): việc cần bạn, mọi bàn có thứ đang mở với các ô của nó thành thẻ, các phiên để làm tiếp, và cuối cùng
+// VI: là các dự án không có gì đang mở. Mọi thứ đang mở đều cách một lần chạm. Khi tìm kiếm thì kết quả thay chỗ tất cả.
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { AppState, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Cards } from './cards';
+import { useDesks } from './desks';
+import { FileSheet, openFile, type OpenFile } from './file-sheet';
+import { FileRow, useFound } from './files';
+import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
+import { AwayNeeds, NeedRow } from './needs';
+import { filePlace, groupOf, matches, oldChats, placeName, projectsOf, projectWords, rowsOf, runningOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
+import { needKey, type OverviewWorktree, type PhoneSession } from './protocol';
+import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useStore } from './store';
+import { OldChatRow, SessionRow } from './sessions';
+import { ListRow, TabRow } from './tab-row';
+import { Text } from './text';
+import { STATE, useColors } from './theme';
+import { Button, Connection, Dot, Icon, IconButton, NeedsButton, SearchField, Skeleton, usePull } from './ui';
+import { t } from './words';
+
+const MOST_SESSIONS = 4;
+const MOST_FOUND = 8;
+// While something shown works, its computer is asked again this often, so the step it is at stays true.
+// VI: Khi thứ đang hiện có việc đang chạy, máy của nó được hỏi lại theo nhịp này để bước đang làm luôn đúng.
+const STEP_MS = 8000;
+
+function Title({ name, note, right }: { name: string; note?: string; right?: ReactNode }) {
+   const { colors } = useColors();
+   return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, marginTop: 12, paddingHorizontal: 4, paddingTop: 6 }}>
+         <Text accessibilityRole="header" numberOfLines={1} style={{ flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>
+            {name}
+            {!!note && <Text style={{ fontWeight: '400', color: colors.muted }}>{'  ' + note}</Text>}
+         </Text>
+         {right}
+      </View>
+   );
+}
+
+function List({ children }: { children: ReactNode }) {
+   const { colors } = useColors();
+   return <View style={{ padding: 4, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>{children}</View>;
+}
+
+// One desk: its tiles, then a line that opens the tabs that are in no tile. An empty one says how to begin.
+// VI: Một bàn: các ô của nó, rồi một dòng mở ra các tab không nằm trong ô nào. Bàn trống thì chỉ cách bắt đầu.
+function DeskPart({ hostId, desk, live }: { hostId: string; desk: Desk; live: boolean }) {
+   const { colors } = useColors();
+   const [all, setAll] = useState(false);
+   const working = worksOf(desk.more);
+   return (
+      <View>
+         <Title
+            name={desk.name}
+            note={desk.note}
+            right={
+               desk.shown && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                     <Icon name="Monitor" size={14} color={colors.added} />
+                     <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.added }}>{t('On its screen')}</Text>
+                  </View>
+               )
+            }
+         />
+         {desk.cards.length ? (
+            <Cards hostId={hostId} desk={desk} live={live} />
+         ) : (
+            <View style={{ gap: 12, paddingHorizontal: 16, paddingVertical: 18, borderRadius: 18, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border }}>
+               <View>
+                  <Text style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>{t('Nothing is open on this desk')}</Text>
+                  <Text style={{ fontSize: 14.5, lineHeight: 21, color: colors.muted }}>{t('Go on with a session below, or open something new. It opens on the computer too.')}</Text>
+               </View>
+               <Button wide variant="primary" label={t('Open new')} onPress={() => openNew(desk.id)} />
+            </View>
+         )}
+         {!!desk.more.length && (
+            <>
+               <Pressable accessibilityRole="button" accessibilityState={{ expanded: all }} onPress={() => setAll(!all)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 4 }}>
+                  <Text style={{ fontSize: 14, color: colors.muted }}>{desk.more.length === 1 ? t('1 more tab, not in a tile') : t('{0} more tabs, not in a tile', desk.more.length)}</Text>
+                  {!!working && (
+                     <>
+                        <Dot color={STATE.working} live={live} />
+                        <Text style={{ fontSize: 14, color: colors.text }}>{t('{0} working', working)}</Text>
+                     </>
+                  )}
+                  <Icon name={all ? 'ChevronDown' : 'ChevronRight'} size={16} color={colors.muted} />
+               </Pressable>
+               {all && (
+                  <List>
+                     {desk.more.map((row) => (
+                        <TabRow key={row.key} hostId={hostId} row={row} onPress={() => show(row.route)} />
+                     ))}
+                  </List>
+               )}
+            </>
+         )}
+      </View>
+   );
+}
+
+function ProjectRow({ hostId, tree, hasGit }: { hostId: string; tree: OverviewWorktree; hasGit: boolean }) {
+   const name = placeName(tree);
+   const at = { hostId, worktreeId: tree.id };
+   const [title, about] = projectWords(tree);
+   return (
+      <ListRow
+         icon={null}
+         title={title}
+         about={about}
+         right={
+            <View style={{ flexDirection: 'row' }}>
+               {hasGit && <IconButton name="GitBranch" quiet label={`${t('Git')}, ${name}`} onPress={() => navigate({ name: 'changes', ...at })} />}
+               <IconButton name="Folder" quiet label={`${t('Files')}, ${name}`} onPress={() => navigate({ name: 'files', ...at })} />
+               <IconButton name="Plus" quiet label={t('Open new in {0}', name)} onPress={() => openNew(tree.id)} />
+            </View>
+         }
+      />
+   );
+}
+
+// The sessions a search finds, asked when the typing rests; undefined while on their way. VI: Các phiên mà lần tìm thấy, hỏi khi ngừng gõ; là undefined khi đang tải.
+function useFoundSessions(hostId: string, words: string) {
+   const [found, setFound] = useState<{ words: string; list: PhoneSession[] }>();
+   useEffect(() => {
+      if (!words) return;
+      let mine = true;
+      const timer = setTimeout(
+         () =>
+            call<PhoneSession[]>(hostId, 'mobile.sessions', words).then(
+               (list) => mine && setFound({ words, list }),
+               (cause) => mine && isOld(cause) && setFound({ words, list: [] })
+            ),
+         250
+      );
+      return () => {
+         mine = false;
+         clearTimeout(timer);
+      };
+   }, [hostId, words]);
+   return found?.words === words ? found.list : undefined;
+}
+
+export function Home({ hostId, live }: { hostId: string; live: boolean }) {
+   const { colors } = useColors();
+   const insets = useSafeAreaInsets();
+   const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
+   const status = useStore((state) => state.status[hostId]);
+   const view = useStore((state) => state.homes[hostId]);
+   const kept = useStore((state) => state.sessions[hostId]);
+   const needs = useNeeds();
+   const desks = useDesks(hostId);
+   const [choosing, setChoosing] = useState(false);
+   const [query, setQuery] = useState('');
+   const [file, setFile] = useState<OpenFile>();
+   const [unfolded, setUnfolded] = useState<boolean>();
+   const words = query.trim();
+   const online = status === 'online';
+   // The trying goes on by itself, so what is said about it stays while it does. VI: Việc thử lại tự tiếp diễn, nên phần nói về nó ở lại trong lúc đó.
+   const lost = useRef(false);
+   lost.current = status === 'offline' || (lost.current && status === 'connecting');
+   const more = () => Promise.all([loadActivity(hostId).catch(() => {}), loadSessions(hostId), loadUsage(hostId)]);
+   const pull = usePull(() => Promise.all([reload(hostId), more()]));
+   useEffect(() => {
+      if (!live || !online) return;
+      refresh(hostId, 0);
+      void more();
+   }, [live, online, hostId]);
+   const running = runningOf(hostId, view);
+   const loose = unasked(running, view?.needs);
+   const open = [...running, ...rowsOf(desks)];
+   const works = open.some(({ state }) => groupOf(state) === 'working');
+   useEffect(() => {
+      if (!live || !works) return;
+      const timer = setInterval(() => AppState.currentState === 'active' && refresh(hostId, 0), STEP_MS);
+      return () => clearInterval(timer);
+   }, [live, works, hostId]);
+   const endSearch = () => {
+      setQuery('');
+      Keyboard.dismiss();
+   };
+   // Back takes the search away before it leaves the app. VI: Back bỏ phần tìm kiếm trước khi rời app.
+   useEffect(() => {
+      if (!query || !live) return;
+      const handler = BackHandler.addEventListener('hardwareBackPress', () => {
+         endSearch();
+         return true;
+      });
+      return () => handler.remove();
+   }, [!query, live]);
+
+   const place = filePlace(view, desks);
+   const files = useFound(hostId, words ? place?.id : undefined, words);
+   const foundSessions = useFoundSessions(hostId, words);
+   const sessions = Array.isArray(kept) ? kept : [];
+   // Those not shown above. One that goes on in a terminal outside Flowie comes first, whatever its folder. VI: Các phiên chưa hiện ở trên. Phiên đang chạy trong terminal ngoài Flowie đứng trước, bất kể thư mục nào.
+   const notIn = (rows: Row[]) => {
+      const ids = new Set(rows.map(({ chatId, tab }) => chatId ?? tab?.ptyId));
+      return (one: PhoneSession) => !one.open || !ids.has(one.open.chatId ?? one.open.ptyId);
+   };
+   const isPast = notIn(open);
+   const recent = [...sessions.filter((one) => one.live && isPast(one)), ...sessions.filter((one) => one.known && !one.live && isPast(one))].slice(0, MOST_SESSIONS);
+   const old = view ? oldChats(hostId, view) : [];
+   const projects = view ? projectsOf(view) : [];
+   // Not before the sessions came, or the list would fold again under the finger. VI: Không tính trước khi các phiên tới, kẻo danh sách lại gập ngay dưới ngón tay.
+   const isEmpty = !!view && !!kept && !open.length && !recent.length && !old.length;
+   const isOpen = unfolded ?? isEmpty;
+   const projectRows = (list: OverviewWorktree[]) => list.map((tree) => <ProjectRow key={tree.id} hostId={hostId} tree={tree} hasGit={!!view?.changes} />);
+
+   const found = () => {
+      const tabs = open.filter((row) => matches(words, row.title, row.place, AGENT_NAMES[row.agent ?? '']));
+      const past = old.filter((row) => matches(words, row.title, row.place, AGENT_NAMES[row.agent ?? ''])).slice(0, MOST_FOUND);
+      // One that is open but was found by what was said in it, not by its name, is listed too. VI: Phiên đang mở mà tìm thấy nhờ nội dung đã nói, không phải nhờ tên, cũng được liệt kê.
+      const others = (foundSessions ?? []).filter(notIn(tabs)).slice(0, MOST_FOUND);
+      const trees = projects.filter((tree) => matches(words, placeName(tree), tree.name)).slice(0, MOST_FOUND);
+      const paths = (Array.isArray(files) ? files : []).slice(0, MOST_FOUND);
+      const isAsking = online && (!foundSessions || (!!place && !files));
+      const part = (title: string, rows: ReactNode[]) =>
+         !!rows.length && (
+            <View>
+               <Title name={title} />
+               <List>{rows}</List>
+            </View>
+         );
+      return (
+         <>
+            {part(t('Open now'), tabs.map((row) => <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => (endSearch(), show(row.route))} />))}
+            {part(t('Sessions'), [...past.map((row) => <OldChatRow key={row.key} hostId={hostId} row={row} />), ...others.map((one) => <SessionRow key={one.key} hostId={hostId} session={one} />)])}
+            {part(t('Projects'), projectRows(trees))}
+            {part(t('Files in {0}', place?.name), paths.map((path) => <FileRow key={path} path={path} onPress={() => place && openFile(hostId, place.id, path, setFile)} />))}
+            {isAsking ? <Skeleton rows={2} /> : !tabs.length && !past.length && !others.length && !trees.length && !paths.length && <Text style={{ paddingHorizontal: 6, paddingVertical: 24, fontSize: 15, color: colors.muted }}>{t('Nothing found')}</Text>}
+         </>
+      );
+   };
+
+   const everything = () => (
+      <>
+         <UpdateCard />
+         {(status !== 'connecting' || lost.current) && (
+            <View style={{ marginHorizontal: -16 }}>
+               <Connection hostId={hostId} />
+            </View>
+         )}
+         {!!needs.length && (
+            <View style={{ marginTop: 4, padding: 4, borderRadius: 18, backgroundColor: colors.attention + '1f' }}>
+               {needs.map(({ hostId: from, need, place: at }) => (
+                  <NeedRow key={`${from}:${needKey(need)}`} hostId={from} need={need} place={at} />
+               ))}
+            </View>
+         )}
+         <AwayNeeds />
+         {!view && (status === 'connecting' || online) && !lost.current && <Skeleton />}
+         {!!loose.length && (
+            <View>
+               <Title name={t('Running without a tab')} />
+               <List>
+                  {loose.map((row) => (
+                     <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => show(row.route)} />
+                  ))}
+               </List>
+            </View>
+         )}
+         {desks.map((desk) => (
+            <DeskPart key={desk.id} hostId={hostId} desk={desk} live={live} />
+         ))}
+         {(!!recent.length || !!old.length || !!sessions.length) && (
+            <View>
+               <Title
+                  name={t('Recent sessions')}
+                  right={
+                     (sessions.length > recent.length || old.length > MOST_SESSIONS) && (
+                        <Pressable accessibilityRole="button" accessibilityLabel={t('All sessions')} onPress={() => navigate({ name: 'sessions', hostId })} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 6, marginVertical: -8 }}>
+                           <Text style={{ fontSize: 14, fontWeight: '500', color: colors.muted }}>{t('All')}</Text>
+                           <Icon name="ChevronRight" size={16} color={colors.muted} />
+                        </Pressable>
+                     )
+                  }
+               />
+               {!!(recent.length || old.length) && (
+                  <List>
+                     {recent.map((one) => (
+                        <SessionRow key={one.key} hostId={hostId} session={one} />
+                     ))}
+                     {old.slice(0, MOST_SESSIONS).map((row) => (
+                        <OldChatRow key={row.key} hostId={hostId} row={row} />
+                     ))}
+                  </List>
+               )}
+            </View>
+         )}
+         {!!projects.length && (
+            <View>
+               <Pressable accessibilityRole="button" accessibilityState={{ expanded: isOpen }} onPress={() => setUnfolded(!isOpen)} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48, marginTop: 12, paddingHorizontal: 4 }}>
+                  <Text style={{ flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>
+                     {t('Projects')}
+                     <Text style={{ fontWeight: '400', color: colors.muted }}>{'  ' + projects.length}</Text>
+                  </Text>
+                  <Icon name={isOpen ? 'ChevronDown' : 'ChevronRight'} size={18} color={colors.muted} />
+               </Pressable>
+               {isOpen && <List>{projectRows(projects)}</List>}
+            </View>
+         )}
+      </>
+   );
+
+   const list = useRef<ComponentRef<typeof ScrollView>>(null);
+   useEffect(() => list.current?.scrollTo({ y: 0, animated: false }), [!words]);
+   if (!host) return null;
+   return (
+      <KeyboardAvoidingView enabled={Platform.OS === 'android'} behavior="padding" style={{ flex: 1, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: colors.bg }}>
+         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingHorizontal: 8 }}>
+            <Pressable
+               android_ripple={{ color: colors.border }}
+               accessibilityRole="button"
+               accessibilityLabel={`${hostName(host)}, ${statusLine(status)}`}
+               accessibilityHint={t('Computers, usage and settings')}
+               onPress={() => setChoosing(true)}
+               style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 6, borderRadius: 14, overflow: 'hidden' }}
+            >
+               <View style={{ width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary }}>
+                  <Text style={{ color: colors.onPrimary, fontSize: 17, fontWeight: '600' }}>{hostName(host).charAt(0).toUpperCase()}</Text>
+               </View>
+               <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={{ fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.text }}>
+                     {hostName(host)}
+                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                     <Dot color={statusColor(status)} size={7} live={status === 'connecting'} />
+                     <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, color: colors.muted }}>
+                        {statusLine(status)}
+                     </Text>
+                  </View>
+               </View>
+            </Pressable>
+            <NeedsButton />
+            <IconButton name="Plus" size={23} label={t('Open new')} onPress={() => openNew()} />
+         </View>
+         <View style={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 8 }}>
+            <SearchField label={t('Search tabs, sessions, files')} value={query} change={setQuery} />
+         </View>
+         <ScrollView ref={list} style={{ flex: 1 }} refreshControl={pull} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: insets.bottom + 28 }}>
+            {words ? found() : everything()}
+         </ScrollView>
+         <HostsSheet open={choosing} close={() => setChoosing(false)} current={hostId} />
+         <FileSheet file={file} close={() => setFile(undefined)} />
+      </KeyboardAvoidingView>
+   );
+}

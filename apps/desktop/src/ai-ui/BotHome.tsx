@@ -50,7 +50,9 @@ import { api } from './api';
 import { partitionBotItems, projectMonogram, questionsOf, repoLabel, shortSchedule, waitingOn } from './bot-items';
 import { botMood } from './bot-mood';
 import { leavePage, refreshBots, showItem, useBots } from './bot-store';
-import { chatGroups, givenWorkers, itemTimeline, ranFor, waitsFor, type ItemEntry } from './bot-workers';
+import { chatGroups, givenWorkers, itemTimeline, type ItemEntry } from './bot-workers';
+import { ranFor, waitsFor } from './worker-tree';
+import { useWorkers } from './workers';
 import { took } from './chat/activity';
 import { OfferRow } from './OfferCard';
 import { Explorer } from './RightPanels';
@@ -870,7 +872,7 @@ function ItemDetail({
    onClose: () => void;
 }) {
    const say = useSay();
-   const workers = useBots((state) => state.workers);
+   const workers = useWorkers((state) => state.workers);
    const bots = useBots((state) => state.bots);
    const [menu, setMenu] = useState(false);
    const [expanded, setExpanded] = useState<Record<number, boolean>>({});
@@ -1430,7 +1432,7 @@ function Connectors({ bot }: { bot: BotView }) {
 // VI: mọi worker chat đó đã mở cùng trạng thái và thời gian chạy; worker đang chạy tính tới hiện tại.
 function Chats({ bot, onChat }: { bot: BotView; onChat: (chatId: string) => void }) {
    const say = useSay();
-   const workers = useBots((state) => state.workers);
+   const workers = useWorkers((state) => state.workers);
    const [query, setQuery] = useState('');
    const [folded, setFolded] = useState<Record<string, boolean>>({});
    const [all, setAll] = useState<Record<string, boolean>>({});

@@ -100,7 +100,7 @@ export type AgentVersions = Partial<Record<AgentId, string>>;
 // VI: Điều agent cho biết về tài khoản của nó. `signedIn: null` nghĩa là chưa biết cho tới khi agent chạy.
 export type AgentAccount = { signedIn: boolean | null; plan?: string; mcp: boolean };
 
-export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'board' | 'browser' | 'bot' | 'room';
+export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'workers' | 'board' | 'browser' | 'bot' | 'room';
 // The desk that belongs to no project (DTD-2052): it stands where a worktree id does, so its tabs and tiles are kept like a
 // worktree's. Its terminals start in the home folder.
 // VI: Bàn không thuộc dự án nào (DTD-2052): đứng ở chỗ của mã worktree, nên tab và ô của nó được giữ như của một worktree.
@@ -108,7 +108,7 @@ export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' 
 export const DESK = 'desk';
 // Whether an id names a project's worktree, not the shared desk or a bot's home. VI: Mã này có phải worktree của một dự án không, thay vì Bàn chung hay nhà của bot.
 export const inWorktree = (id: string) => id !== DESK && !id.startsWith('bot::');
-// The tabs opened by what they show; the `path` of a Board, a bot or a group chat tab is its id, a Browser tab's its address. VI: Các tab mở theo nội dung; `path` của tab Board, bot hay group chat là id của nó, của tab Trình duyệt là địa chỉ.
+// The tabs opened by what they show; the `path` of a Board, a bot or a group chat tab is its id, of a Workers tab the chat or terminal it is about (none for all), a Browser tab's its address. VI: Các tab mở theo nội dung; `path` của tab Board, bot hay group chat là id của nó, của tab Workers là chat hay terminal mà nó nói về (không có thì là tất cả), của tab Trình duyệt là địa chỉ.
 export type OpenedContent = Exclude<TabContent, 'terminal' | 'agent-session'>;
 
 export type Tab = {
@@ -130,6 +130,8 @@ export type Tab = {
    // An agent-session tab: its chat, whose id is also the agent's own session id.
    // VI: Tab agent-session: cuộc chat của nó, id cũng là id phiên của chính agent.
    chatId?: string;
+   // The automation whose run this chat is, while Flowie looks after its tab (ai-ui/runs.ts). VI: Automation mà chat này là một lần chạy, khi Flowie lo tab của nó (ai-ui/runs.ts).
+   automation?: string;
    // A bot or group chat tab: the chat or conversation open in it, and whether its column shows.
    // VI: Tab bot hoặc group chat: chat hay cuộc trò chuyện đang mở trong đó, và cột của nó có đang hiện không.
    shown?: string;
@@ -194,6 +196,11 @@ export type WorkspaceSession = {
    // The pty each terminal tab runs, to reattach after the interface reloads.
    // VI: Pty mà mỗi tab terminal đang chạy, để gắn lại sau khi giao diện tải lại.
    ptyIdByTabId: Record<string, string>;
+   // The tiles of each desk in reading order, as tab ids, and the one in front: only for a phone, which reads them here also while the
+   // window is closed. The window keeps its own layout (store.ts) and an older one leaves this out.
+   // VI: Các ô của mỗi bàn theo thứ tự đọc, là id của tab, và ô ở trước: chỉ dành cho điện thoại, đọc ở đây cả khi cửa sổ đã đóng. Cửa
+   // VI: sổ giữ bố cục riêng của nó (store.ts), và cửa sổ cũ hơn không ghi phần này.
+   desks?: Record<string, { tiles: string[]; front: string }>;
 };
 
 import type { UpdatePolicy } from '../update-policy';
@@ -409,6 +416,12 @@ export type ChatEffort = string;
 export type ChatModel = { value: string; label: string; description?: string; efforts?: string[] };
 // "Default" with the model it stands for, when known. VI: "Default" kèm model mà nó chỉ, khi đã biết.
 export const defaultLabel = (model?: string) => (model ? `Default · ${model}` : 'Default');
+// Where a worker's model and effort came from: the command, the chat that started it (its own, or a model of the same
+// tier for another agent), or the agent's defaults.
+// VI: Model và effort của worker lấy từ đâu: từ lệnh, từ chat mở nó (đúng model đó, hoặc model cùng bậc khi khác agent),
+// VI: hay mặc định của agent.
+type RunSource = 'chosen' | 'session' | 'tier' | 'default';
+export type RunsFrom = { model: RunSource; effort: RunSource };
 export type ChatStatus = 'idle' | 'starting' | 'working' | 'waiting' | 'failed';
 
 export type Mention = { id: string; name: string };
@@ -481,9 +494,11 @@ export type ChatRecord =
         at: number;
         worktreeId?: string;
         chatId?: string;
-        // What a started worker was told to run with, when it was. VI: Model và effort được chọn cho worker, nếu có chọn.
+        // What a started worker runs with; an older card has them only when they were chosen.
+        // VI: Worker chạy bằng gì; thẻ cũ chỉ có khi chúng được chọn.
         model?: string;
         effort?: ChatEffort;
+        from?: RunsFrom;
         // The workers it starts after, by name. VI: Tên các worker mà nó bắt đầu sau.
         waitsFor?: string[];
         // Mail between bots, and of what kind; `worker` then names the other bot. VI: Thư giữa các bot, và loại gì; khi đó `worker` là tên bot kia.
@@ -516,6 +531,8 @@ export type ChatRecord =
 export type ChatState = {
    chatId: string;
    worktreeId: string;
+   // Where the agent works when that is not the worktree's folder (automations.ts). VI: Nơi agent làm việc khi khác thư mục của worktree (automations.ts).
+   folder?: string;
    agent: AgentId;
    status: ChatStatus;
    model: string;

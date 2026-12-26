@@ -112,7 +112,8 @@ const flag = (name) => {
    return at >= 0 ? argv[at + 1] : undefined;
 };
 const resumed = flag('--resume') !== undefined;
-const session = flag('--resume') ?? flag('--session-id') ?? randomUUID();
+// With --fork-session the copy gets its own id. VI: Có --fork-session thì bản sao có id riêng.
+const session = (argv.includes('--fork-session') ? undefined : flag('--resume')) ?? flag('--session-id') ?? randomUUID();
 let mode = flag('--permission-mode') ?? 'default';
 let model = flag('--model') ?? 'default';
 let effort = flag('--effort') ?? 'high';
@@ -638,6 +639,9 @@ async function turn(prompt) {
       // Not the word "write": the coordinator is told this, and would ask to write a file itself.
       // VI: Tránh chữ "write": coordinator được báo câu này và sẽ tự xin ghi file.
       await say(answer.behavior === 'allow' ? 'Held file made.' : 'Held file refused.');
+   } else if (/You are a dispatched worker[\s\S]*ask which port/.test(prompt)) {
+      flowie('send', '--to', 'coordinator', '--type', 'question', '--text', 'Which port should it use?');
+      await say('Asked.');
    } else if (/You are a dispatched worker/.test(prompt)) {
       // As in fake-codex.mjs: it works for a moment. VI: Như trong fake-codex.mjs: nó làm việc một lúc.
       if (/Build the API part/.test(prompt)) await wait(1500);

@@ -9,14 +9,14 @@ import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
-import { Check, Copy, FileText, FolderOpen, ListTree, MessageSquareShare, MessageSquareText, X } from 'lucide-react';
+import { Check, Copy, FileText, FolderOpen, ListTree, MessageSquareShare, MessageSquareText, Unplug, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { took } from './chat/activity';
 import { Landscape } from './chat/Opening';
 import { codeWords, commandForAgent, stopped } from './command-words';
-import { apart, followCommands, showRaw, terminalCommands, useRaw, type Command, type Commands } from './commands';
+import { followCommands, leftOut, showRaw, terminalCommands, useLines, useRaw, type Command, type Commands } from './commands';
 import { terminalSearch } from './Find';
 import { Results, useReadable } from './Results';
 import { MAC } from './keys';
@@ -60,8 +60,8 @@ function others(tabId: string) {
    });
 }
 
-// Of those, the ones that get a line begun now. VI: Trong số đó, những terminal nhận dòng bắt đầu gõ lúc này.
-const getters = (tabId: string) => others(tabId).filter(({ id }) => !apart(tabId, id));
+// Of those, the ones that get what is typed now. VI: Trong số đó, những terminal nhận chữ gõ lúc này.
+const getters = (tabId: string) => others(tabId).filter(({ id }) => !leftOut(tabId, id));
 
 // The terminals whose words went to several, and whether that line is still open. The shell tells of a command later than it was
 // typed, when typing together may be off already, and those words name no tab. A line begun in one terminal alone ends it.
@@ -109,6 +109,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
    const [folder, setFolder] = useState<string>();
+   const [ended, setEnded] = useState(false);
    const [pointed, setPointed] = useState<Pointed>();
    const [shell, setShell] = useState<{ screen: Terminal; commands: Commands }>();
    // Another link to the daemon starts the screen again from what the terminal has. VI: Kết nối lại với daemon thì mở lại màn hình từ những gì terminal đang có.
@@ -192,20 +193,20 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
 
       const paneKey = `${tab.id}:main`;
       let ptyId: string | undefined;
-      let left: Set<string> | undefined;
       screen.onData((data) => {
          if (!ptyId) return;
+         if (data.includes('\r')) setEnded(false);
          api.pty.write(ptyId, data);
          if (relayed(data, screen.modes) === undefined) return;
-         // Chosen as a line begins and kept to its end, so none gets half a line. VI: Chọn lúc bắt đầu dòng và giữ tới hết dòng, để không terminal nào nhận nửa dòng.
-         left ??= new Set(others(tab.id).flatMap(({ id }) => (apart(tab.id, id) ? id : [])));
-         const to = others(tab.id).filter(({ id }) => !left!.has(id));
+         const all = others(tab.id);
+         const to = getters(tab.id);
+         if (all.length && !useLines.getState()[tab.id]) useLines.setState({ [tab.id]: all.filter((one) => !to.some(({ id }) => id === one.id)).map(({ id }) => id) });
          for (const { pty, screen: other } of to) api.pty.write(pty, relayed(data, other.modes)!);
          const over = /[\r\x03]/.test(data);
          if (to.length) for (const id of [tab.id, ...to.map((one) => one.id)]) shared.set(id, !over);
          else if (shared.get(tab.id) === false) shared.delete(tab.id);
          else if (over && shared.has(tab.id)) shared.set(tab.id, false);
-         if (over) left = undefined;
+         if (over) useLines.setState({ [tab.id]: undefined });
       });
       screen.onResize(({ cols, rows }) => ptyId && api.pty.resize(ptyId, cols, rows));
       screen.textarea?.addEventListener('focus', () => api.app.terminalHasKeys(true));
@@ -233,8 +234,9 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             command: ptyIdByTabId[tab.id] ? undefined : pendingStartupByTabId[tab.id]?.command,
             agent: tab.launchAgent,
          })
-         .then(({ id, replay }) => {
+         .then(({ id, replay, restored }) => {
             ptyId = id;
+            setEnded(!!restored && useApp.getState().lostAt === link);
             screens.set(id, screen);
             tabOf.set(id, tab.id);
             screen.write(replay ?? '', commands.goLive);
@@ -252,6 +254,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          setShell(undefined);
          terminalCommands.delete(tab.id);
          shared.delete(tab.id);
+         useLines.setState({ [tab.id]: undefined });
          if (ptyId) screens.delete(ptyId);
          terminalSearch.delete(tab.id);
          screen.dispose();
@@ -289,6 +292,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          <Landscape visible={visible} className="bottom-0 opacity-30 [--clear:0px_0px_at_0_0]!" />
          {visible && shell && <Results tab={tab} {...shell} />}
          {visible && pointed && <CommandTools tab={tab} pointed={pointed} commands={terminalCommands.get(tab.id)} onDone={() => terminal.current?.focus()} />}
+         {ended && <Ended onDone={() => (setEnded(false), terminal.current?.focus())} />}
          <Elsewhere tab={tab} visible={visible} said={folder} onMoved={() => terminal.current?.focus()} />
          <ContinueInChat tab={tab} />
          <AskPaste tabId={tab.id} paste={paste} onDone={() => (setPaste(undefined), terminal.current?.focus())} onPaste={(text) => terminal.current?.paste(text)} />
@@ -421,6 +425,21 @@ function Elsewhere({ tab, visible, said, onMoved }: { tab: Tab; visible: boolean
             {known ? say({ vi: `Chuyển sang bàn ${name}`, en: `Move to ${name}’s desk` }) : say({ vi: `Thêm dự án ${name} và chuyển sang`, en: `Add ${name} and move there` })}
          </button>
          <IconButton label={say({ vi: 'Ở lại đây', en: 'Stay here' })} onClick={() => setQuiet(name)} className="size-7 shrink-0"><X /></IconButton>
+      </div>
+   );
+}
+
+// After the daemon ended by itself: the prompt that is back is not the one that was there. Said here too, as Windows clears the screen when
+// a shell starts, so the line that the terminal itself has about it is out of sight. Gone with the first command.
+// VI: Sau khi daemon tự kết thúc: dấu nhắc trở lại không phải dấu nhắc trước đó. Nói cả ở đây, vì Windows xoá màn hình khi shell mở, nên
+// VI: dòng mà chính terminal ghi về việc này bị khuất. Mất đi khi chạy lệnh đầu tiên.
+function Ended({ onDone }: { onDone: () => void }) {
+   const say = useSay();
+   return (
+      <div data-ended className="-mx-1 mt-1 flex min-h-9 shrink-0 items-center gap-2 rounded-lg border border-border bg-foreground/4 pr-1 pl-2.5 text-[13px]">
+         <Unplug className="size-[14px] shrink-0 text-destructive" />
+         <span role="status" className="min-w-0 flex-1 py-1.5">{say({ vi: 'Phiên trước của terminal này đã dừng. Cuộn lên để xem những gì nó đã in.', en: 'This terminal’s earlier session stopped. Scroll up for what it printed.' })}</span>
+         <IconButton label={say({ vi: 'Đóng', en: 'Dismiss' })} onClick={onDone} className="size-7 shrink-0"><X /></IconButton>
       </div>
    );
 }

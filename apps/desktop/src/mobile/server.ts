@@ -43,6 +43,7 @@ const MOST_UNFINISHED = 50;
 // VI: được bỏ qua chờ điện thoại theo kịp; dưới mức thấp, điện thoại được báo đọc lại.
 const HIGH_WATER = 2 * 1024 * 1024;
 const LOW_WATER = 256 * 1024;
+const TAIL_MS = 1500;
 
 export type Device = { id: string; name: string; key: string; pairedAt: number; lastSeen?: number };
 // `sealed` is the desktop's private key sealed with safeStorage; `secret` is the plain key an older version
@@ -56,6 +57,8 @@ type Session = {
    channel: Channel;
    device: Device;
    watch?: Set<string>;
+   // The terminals whose last lines it shows on its first screen, with the lines it has. VI: Các terminal mà màn đầu tiên của nó hiện các dòng cuối, kèm các dòng nó đã có.
+   tails: Map<string, string>;
    dropped: Set<string>;
 };
 // Seals the private key with the system's keychain (Electron's safeStorage in the daemon). Both reject when the
@@ -65,10 +68,10 @@ type Session = {
 export type KeySeal = { seal(text: string): Promise<string>; open(sealed: string): Promise<string | undefined> };
 
 // The methods a phone may call: the app's own for chats and terminals, plus the phone's own (mobile.*: overview,
-// usage, files of an open worktree or bot home, a worktree's changes with staging and committing, its commits, group chats, a bot's new chat, opening and closing a tab, and creating or switching an automation,
+// usage, agent sessions with reading and continuing one, bringing a tab to the front, files of an open worktree or bot home, a worktree's changes with staging and committing, its commits, group chats, a bot's new chat, opening and closing a tab, and creating or switching an automation,
 // each narrowed in phone.ts). Every call is in the audit log.
 // VI: Các method điện thoại được gọi: chính các method của app cho chat và terminal, cộng các method riêng của điện
-// VI: thoại (mobile.*: tổng quan, usage, file của worktree đang mở hay nhà bot, thay đổi của worktree cùng stage và commit, các commit của nó, group chat, chat mới của bot, mở và đóng tab, và tạo hoặc bật tắt
+// VI: thoại (mobile.*: tổng quan, usage, phiên agent cùng việc đọc và làm tiếp một phiên, đưa một tab lên trước, file của worktree đang mở hay nhà bot, thay đổi của worktree cùng stage và commit, các commit của nó, group chat, chat mới của bot, mở và đóng tab, và tạo hoặc bật tắt
 // VI: automation, mỗi cái được thu hẹp trong phone.ts). Mọi lời gọi đều có trong nhật ký audit.
 const ALLOWED = new Set([
    'mobile.overview',
@@ -76,6 +79,10 @@ const ALLOWED = new Set([
    'mobile.activity',
    'mobile.watch',
    'mobile.usage',
+   'mobile.sessions',
+   'mobile.session',
+   'mobile.continue',
+   'mobile.front',
    'mobile.files',
    'mobile.folder',
    'mobile.readFile',
@@ -113,12 +120,17 @@ const ALLOWED = new Set([
    'pty.resize',
 ]);
 
-// How a call's argument is written to the audit log: text cut to 200 letters, and inside an object a prompt (an
-// automation's) only by its length and the answers to an agent's questions only by their number, so the log never holds what a
-// schedule will ask or a secret an agent asked for.
-// VI: Cách đối số của lời gọi được ghi vào nhật ký audit: chữ cắt còn 200 ký tự, và trong object thì prompt (của
-// VI: automation) chỉ ghi độ dài và câu trả lời cho câu hỏi của agent chỉ ghi số lượng, để nhật ký không bao giờ chứa nội dung lịch
-// VI: sẽ yêu cầu hay thông tin bí mật mà agent hỏi.
+// How a call is written to the audit log: what a person typed, and an image's data, only by its length, and the answers to an
+// agent's questions only by their number, so the log never holds private words or a secret an agent asked for. TYPED says which
+// argument that is, WORDS which fields of an object; other text, such as an id or a path, is cut to 200 letters. A method that
+// takes typed words must be added here.
+// VI: Cách lời gọi được ghi vào nhật ký audit: những gì người dùng gõ, và dữ liệu ảnh, chỉ ghi độ dài, còn câu trả lời cho câu hỏi
+// VI: của agent chỉ ghi số lượng, để nhật ký không bao giờ chứa lời riêng tư hay thông tin bí mật mà agent hỏi. TYPED cho biết đó là
+// VI: đối số nào, WORDS là những trường nào của object; chữ khác, như id hay đường dẫn, cắt còn 200 ký tự. Method nhận chữ người dùng
+// VI: gõ thì phải thêm vào đây.
+const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.commit': 1, 'rooms.post': 2, 'bots.answer': 2 };
+const WORDS = new Set(['prompt', 'name', 'message', 'answer']);
+const lengthOf = (value: unknown) => `${String(value ?? '').length} chars`;
 export function audited(arg: unknown): unknown {
    if (typeof arg === 'string') return arg.slice(0, 200);
    if (Array.isArray(arg)) return arg.map(audited);
@@ -126,15 +138,18 @@ export function audited(arg: unknown): unknown {
    return Object.fromEntries(
       Object.entries(arg).map(([key, value]) => [
          key,
-         key === 'prompt' ? `${String(value ?? '').length} chars` : key === 'answers' ? `${Object.keys(value ?? {}).length} answers` : audited(value),
+         WORDS.has(key) ? lengthOf(value) : key === 'answers' ? `${Object.keys(value ?? {}).length} answers` : audited(value),
       ])
    );
 }
+export const logged = (method: string, args: unknown[]) =>
+   method === 'chat.attach' ? [args[0], lengthOf(args[3])] : args.map((arg, at) => (at === TYPED[method] ? lengthOf(arg) : audited(arg)));
 
 export type MobileHost = {
    call(method: string, args: unknown[]): Promise<unknown>;
    // A phone not known before was paired. VI: Một điện thoại chưa từng biết vừa được ghép.
    paired?(name: string): void;
+   tail?(ptyId: string): string[];
 };
 
 // The addresses a phone can reach: Tailscale (100.64.0.0/10) first, then the local network.
@@ -344,6 +359,7 @@ export class MobileServer {
    // VI: Sự kiện của daemon tới điện thoại, đã niêm: sự kiện nhỏ tới mọi điện thoại, luồng dữ liệu tới điện thoại đang
    // VI: xem nó, và không gửi thêm khi kết nối của điện thoại đang tụt lại.
    event(channel: string, values: unknown[]) {
+      if (channel === 'ai:pty:data') this.tellTails(String(values[0]));
       const stream = MobileServer.streamOf(channel, values);
       for (const session of this.sessions) {
          const { socket } = session;
@@ -359,6 +375,25 @@ export class MobileServer {
          }
          socket.send(session.channel.seal({ type: 'event', channel, values }));
       }
+   }
+
+   // The last lines of a terminal, to each phone that shows them, a moment after it printed: however much it prints, a phone hears of it at
+   // most every TAIL_MS, and only when the lines differ. VI: Các dòng cuối của một terminal, tới từng điện thoại đang hiện chúng, một lúc sau khi nó in:
+   // VI: dù in nhiều tới đâu, điện thoại chỉ được báo nhiều nhất mỗi TAIL_MS một lần, và chỉ khi các dòng đã khác.
+   private readonly tailTimers = new Map<string, NodeJS.Timeout>();
+   private tellTails(ptyId: string, wait = TAIL_MS) {
+      if (this.tailTimers.has(ptyId) || ![...this.sessions].some(({ tails }) => tails.has(ptyId))) return;
+      const tell = () => {
+         this.tailTimers.delete(ptyId);
+         const lines = this.host.tail?.(ptyId) ?? [];
+         const now = JSON.stringify(lines);
+         for (const { socket, channel, tails } of this.sessions) {
+            if (!tails.has(ptyId) || tails.get(ptyId) === now || socket.readyState !== socket.OPEN || socket.bufferedAmount > HIGH_WATER) continue;
+            tails.set(ptyId, now);
+            socket.send(channel.seal({ type: 'event', channel: 'mobile:tail', values: [ptyId, lines] }));
+         }
+      };
+      this.tailTimers.set(ptyId, setTimeout(tell, wait).unref());
    }
 
    // Too many handshakes from one address in a minute, or too many unfinished, are turned away.
@@ -514,7 +549,7 @@ export class MobileServer {
       }
       device.lastSeen = Date.now();
       this.save();
-      const session: Session = { socket, channel, device, dropped: new Set() };
+      const session: Session = { socket, channel, device, tails: new Map(), dropped: new Set() };
       this.sessions.add(session);
       done(session);
       this.audit(device, 'connected', { address });
@@ -548,23 +583,27 @@ export class MobileServer {
       }
       // What the phone looks at now: at most 50 terminals and 50 chats. VI: Những gì điện thoại đang xem: tối đa 50 terminal và 50 chat.
       if (method === 'mobile.watch') {
-         const given = (args[0] ?? {}) as { ptys?: unknown; chats?: unknown };
+         const given = (args[0] ?? {}) as { ptys?: unknown; chats?: unknown; tails?: unknown };
          const ids = (list: unknown) => (Array.isArray(list) ? list : []).filter((id) => typeof id === 'string').slice(0, 50) as string[];
          session.watch = new Set([...ids(given.ptys).map((id) => `pty:${id}`), ...ids(given.chats).map((id) => `chat:${id}`)]);
+         // The last lines are part of the terminal, so seeing them is written down as opening it is.
+         // VI: Các dòng cuối là một phần của terminal, nên việc xem chúng được ghi lại như khi mở terminal.
+         const tails = ids(given.tails);
+         const more = tails.filter((id) => !session.tails.has(id));
+         session.tails = new Map(tails.map((id) => [id, session.tails.get(id) ?? '']));
+         if (more.length) this.audit(device, 'call', { method, args: [{ tails: more }] });
+         for (const id of more) this.tellTails(id, 0);
          return reply({ type: 'result', value: null });
       }
-      // What was typed into a terminal and an image's data are not kept, only their length.
-      // VI: Nội dung gõ vào terminal và dữ liệu ảnh không lưu, chỉ độ dài.
-      this.audit(device, 'call', {
-         method,
-         args: method === 'pty.write' || method === 'chat.attach' ? [args[0], `${String(args[method === 'pty.write' ? 1 : 3] ?? '').length} chars`] : args.map(audited),
-      });
+      this.audit(device, 'call', { method, args: logged(method, args) });
       try {
          const run = () => this.host.call(method, args);
          reply({ type: 'result', value: (await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, run) : run())) ?? null });
       } catch (cause) {
-         const error = cause as { vi?: string; en?: string; message?: string };
-         reply({ type: 'error', error: { vi: error.vi, en: error.en, message: error.en ?? error.message } });
+         const error = cause as { vi?: string; en?: string; message?: string; code?: string; syscall?: string };
+         // The system's own words name the full path of a file here; its code says enough. VI: Lời báo của hệ thống nêu cả đường dẫn file trên máy này; mã lỗi là đủ.
+         const { vi, en } = error.syscall ? { vi: `Máy tính không làm được việc này (${error.code}).`, en: `The computer could not do this (${error.code}).` } : error;
+         reply({ type: 'error', error: { vi, en, message: en ?? error.message } });
       }
    }
 

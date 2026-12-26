@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Pressable, StyleSheet, useWindowDimensions, type GestureResponderHandlers } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { mayMove } from './bot-motion';
+import { mayMove } from './motion';
 import { settle } from './places';
 import { clearToast, useStore } from './store';
 import { Text } from './text';
@@ -34,6 +34,11 @@ let uncoveredAt = 0;
 export const uncovered = () => void (uncoveredAt = performance.now());
 export const uncoveredSince = () => uncoveredAt;
 export const panelOpen = () => panels > 0;
+// Words are being chosen on the screen with the finger, which must not turn the page meanwhile.
+// VI: Đang dùng ngón tay chọn chữ trên màn hình, nên trong lúc đó không được lật trang.
+let choosing = false;
+export const chooseWords = (on: boolean) => void (choosing = on);
+export const choosesWords = () => choosing;
 export function usePanel(open: boolean) {
    useEffect(() => {
       if (!open) return;
@@ -53,7 +58,7 @@ export function usePanel(open: boolean) {
 // VI: này sang nấc kia. Chỉ vị trí thay đổi, kích thước thì không, nên bảng theo ngón tay mượt; `hidden` là phần nằm dưới mép
 // VI: màn hình, được danh sách bù lại ở cuối. Bàn phím cần hết chỗ nên nâng bảng lên. `children` còn nhận handler của phần dùng
 // VI: để kéo. Nội dung hiện gần nhất được giữ trong lúc bảng rời đi.
-export const TALL = 0.88;
+const TALL = 0.88;
 const LOW = 0.55;
 // A panel or a message on a tablet is no wider than this. VI: Bảng hay dòng thông báo trên máy tính bảng không rộng quá mức này.
 const WIDEST = 640;

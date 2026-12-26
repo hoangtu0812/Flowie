@@ -4,7 +4,7 @@
 // VI: Một ô có thể hiện những gì (DTD-2021, DTD-2052): menu ở ô trống, cũng là các lệnh đầu của bảng lệnh. Mỗi thứ một mục, để
 // VI: hai nơi không bao giờ khác nhau. Thứ thuộc dự án mà mở ở nơi không có dự án thì hỏi dự án nào trước; bot, group chat và
 // VI: board thì hỏi cái nào.
-import { Activity, ArrowLeft, Bot, CircleCheck, FileCode2, FileDiff, Folder, FolderPlus, GitBranch, Globe, House, Kanban, MessagesSquare, Plus, SquareTerminal } from 'lucide-react';
+import { Activity, ArrowLeft, Bot, CircleCheck, FileCode2, FileDiff, Folder, FolderPlus, GitBranch, Globe, House, Kanban, MessagesSquare, Network, Plus, SquareTerminal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type Worktree } from '../ai/types';
@@ -17,6 +17,7 @@ import { openNewBot } from './NewBot';
 import { roomLine, RoomTiles } from './RoomParts';
 import { AGENT_NAMES, agentWord, allWorktrees, isGit, isOff, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, refresh, say, selectWorktree, showFailure, showProblem, useApp, useSay, worktreeById } from './store';
 import { AgentLogo } from './ui';
+import { openWorkers, startWorkerHere } from './workers';
 
 // `stays`: the menu waits for its answer, such as a project being added. VI: `stays`: menu chờ kết quả của nó, như khi đang thêm dự án.
 export type Choice = { id: string; name: string; what: string; icon: ReactNode; run: () => void; stays?: boolean };
@@ -70,6 +71,8 @@ function anywhere(place: string): Block[] {
          : []),
       { id: 'terminal', card: 'Terminal', letter: 'T', group: 'now', name: say({ vi: 'Terminal mới', en: 'New terminal' }), what: place === DESK ? say({ vi: 'Shell ở thư mục nhà.', en: 'Your shell, in the home folder.' }) : say({ vi: 'Shell ngay trong worktree.', en: 'Your shell, in this worktree.' }), icon: <SquareTerminal />, run: () => void newTab(place).catch(showProblem) },
       { id: 'processes', card: 'Processes', letter: 'A', group: 'now', name: 'Processes', what: say({ vi: 'CPU, bộ nhớ, token.', en: 'CPU, memory, tokens.' }), icon: <Activity />, run: () => openContentTab(place, { contentType: 'processes' }) },
+      { id: 'workers', card: 'Workers', group: 'now', name: 'Workers', what: say({ vi: 'Việc agent đã giao cho agent khác.', en: 'Work agents gave to other agents.' }), icon: <Network />, run: () => openWorkers(place) },
+      { id: 'start-worker', group: 'now', name: say({ vi: 'Giao việc cho worker…', en: 'Give work to a worker…' }), what: say({ vi: 'Nó báo lại cho chat hoặc terminal đang ở trước.', en: 'It reports to the chat or terminal in front.' }), icon: <Network />, run: startWorkerHere },
    ];
 }
 

@@ -674,6 +674,10 @@ ENFORCE_START_GATE_SELECT_ISSUE_STATUSES = text(
 )
 
 
+def account_today_select_sql(today) -> TextClause:
+    return text("SELECT " + today)
+
+
 def search_page_select_sql(sql) -> TextClause:
     return text("SELECT i.status_id,COUNT(*) " + sql + " GROUP BY i.status_id")
 

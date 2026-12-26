@@ -9,6 +9,7 @@ import { api } from './api';
 import { App } from './App';
 import { KeepRest } from './KeepRest';
 import { listenToBrowser, readAccess } from './browser';
+import { listenToRuns } from './runs';
 import { listenToTiles } from './tile-actions';
 import { listenForQuit } from './edits';
 import { addFonts } from './fonts';
@@ -20,12 +21,14 @@ import {
    openWorkerTab,
    refresh,
    resync,
+   sessionsGone,
    showFailure,
    showProblem,
    useApp,
 } from './store';
 import type { UpdateNotice } from '../ai/types';
 import { SPRING } from './motion';
+import { listenToWorkers, refreshWorkers } from './workers';
 import { listenToTheme, loadTheme, setPageDark } from './theme';
 
 // The app provides account language and the system color scheme; a custom theme can override the latter.
@@ -58,6 +61,8 @@ api.app.on('app:keychain', (notice?: { vi: string; en: string }) => {
 });
 listenToChats();
 listenToBots();
+listenToWorkers();
+listenToRuns();
 listenToBrowser();
 listenForQuit();
 let pendingPlace: unknown;
@@ -65,10 +70,12 @@ api.app.on('app:open-place', (place) => {
    if (useApp.getState().loaded) openPlace(place);
    else pendingPlace = place;
 });
+api.app.on('ai:sessions-gone', sessionsGone);
 api.app.on('ai:resync', (relinked) => {
    resync(relinked === true);
    readAccess();
    refreshBots();
+   refreshWorkers();
    void loadTheme();
 });
 // Worktrees and workers the `flowie` CLI made or ended. VI: Worktree và worker mà CLI `flowie` tạo hay kết thúc.
@@ -76,10 +83,12 @@ api.app.on('app:worktrees-changed', () => void refresh());
 api.app.on('app:worktrees-cleaning', (cleanStep) => useApp.setState({ cleanStep }));
 api.app.on('ai:orch:open', (open) => {
    refreshBots();
+   refreshWorkers();
    void (open.ptyId ? openStartedTerminal(open) : openWorkerTab(open)).catch(showProblem);
 });
 api.app.on('ai:orch:close', ({ chatId, tabId }) => {
    refreshBots();
+   refreshWorkers();
    closeWorkerTab(chatId, tabId);
 });
 
@@ -97,6 +106,8 @@ addEventListener('DOMContentLoaded', () => {
    );
    listenToTiles();
    void load().then(() => {
+      // Runs from while the window was closed need its tabs. VI: Các lần chạy lúc cửa sổ đóng cần các tab của nó.
+      refreshBots();
       if (pendingPlace) openPlace(pendingPlace);
       pendingPlace = undefined;
    });

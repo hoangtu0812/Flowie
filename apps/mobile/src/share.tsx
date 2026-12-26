@@ -4,15 +4,13 @@
 // VI: các màn, nên khi app đang khoá thì ảnh chờ sau khoá.
 import { Image, ScrollView, View } from 'react-native';
 import { addShared, MOST_IMAGES } from './images';
-import { drawerSections } from './places';
+import { desksOf, oldChats, rowsOf } from './places';
 import { endSharing, hostName, show, useStore } from './store';
-import { TabLine } from './tab-line';
+import { TabRow } from './tab-row';
 import { Text } from './text';
 import { useColors } from './theme';
 import { Heading, Sheet } from './ui';
 import { t } from './words';
-
-const NONE = new Map();
 
 export function ShareSheet() {
    const { colors } = useColors();
@@ -22,18 +20,14 @@ export function ShareSheet() {
    const status = useStore((state) => state.status);
    const homes = useStore((state) => state.homes);
    const online = hosts.filter(({ id }) => status[id] === 'online' && homes[id]);
-   // Only chats take images: group chats and terminals do not. VI: Chỉ chat nhận ảnh: group chat và terminal thì không.
+   // Only chats take images: terminals do not. VI: Chỉ chat nhận ảnh: terminal thì không.
    const places = online
       .filter(({ id }) => homes[id]!.images)
-      .flatMap((host) =>
-         drawerSections(host.id, homes[host.id]!, NONE).map(({ key, title, rows }) => ({
-            key: `${host.id}:${key}`,
-            hostId: host.id,
-            title: hosts.length > 1 ? `${title} · ${hostName(host)}` : title,
-            rows: rows.filter(({ route }) => route.name === 'bot' || route.name === 'session'),
-         }))
-      )
-      .filter(({ rows }) => rows.length);
+      .flatMap((host) => {
+         const view = homes[host.id]!;
+         const rows = [...rowsOf(desksOf(host.id, view)), ...oldChats(host.id, view)].filter(({ route }) => route.name === 'session');
+         return rows.length ? [{ hostId: host.id, title: hostName(host), rows }] : [];
+      });
    return (
       <Sheet title={t('Send to a chat')} open={!!shared} close={endSharing}>
          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 16, paddingBottom: 8 }}>
@@ -50,16 +44,16 @@ export function ShareSheet() {
             ))}
          </ScrollView>
          {!!shared && shared.length > MOST_IMAGES && <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 19, paddingHorizontal: 16, paddingBottom: 8 }}>{t('A message takes at most {0} images, so only the first {0} are here.', MOST_IMAGES)}</Text>}
-         {places.map(({ key, hostId, title, rows }) => (
-            <View key={key}>
-               <Heading list title={title} />
+         {places.map(({ hostId, title, rows }) => (
+            <View key={hostId}>
+               {hosts.length > 1 && <Heading list title={title} />}
                <View style={{ paddingHorizontal: 8 }}>
                   {rows.map((row) => (
-                     <TabLine
+                     <TabRow
                         key={row.key}
                         hostId={hostId}
-                        row={{ ...row, under: false }}
-                        live
+                        row={row}
+                        place={row.place}
                         onPress={() => {
                            endSharing();
                            show(row.route);

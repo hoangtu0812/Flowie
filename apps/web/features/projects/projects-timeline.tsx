@@ -1,6 +1,6 @@
 'use client';
 
-import { useDayFormatter, type DayFormatter } from '@/features/shared/account-time';
+import { useAccountTime, useDayFormatter, type DayFormatter } from '@/features/shared/account-time';
 import { CapacityRing } from '@/features/cycles/capacity-ring';
 import { IssuePeekPanel } from '@/features/issues/issue-peek-panel';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -20,7 +20,7 @@ import { useProjectsDisplayStore } from '@/store/projects-display-store';
 import {
    BIWEEKLY_DATES,
    LIST_WIDTH,
-   MONTHS,
+   monthCells,
    offsetFor,
    offsetForTime,
    monthWidthOf,
@@ -30,7 +30,7 @@ import {
    type TimelineZoom,
 } from '@/components/common/timeline/timeline-scale';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Plus } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ProjectPeekPanel } from './project-peek-panel';
 import { ProjectGroup } from './projects';
@@ -313,6 +313,8 @@ function TimelineBar({
  */
 export default function ProjectsTimeline({ groups, onProjectChanged }: ProjectsTimelineProps) {
    const formatDay = useDayFormatter();
+   const { locale } = useAccountTime();
+   const months = useMemo(() => monthCells(locale), [locale]);
    const { showProjectList, showWeekNumbers, displayProperties } = useProjectsDisplayStore();
    const [todayIso, setTodayIso] = useState<string | null>(null);
    const [viewport, setViewport] = useState<Viewport | null>(null);
@@ -545,7 +547,7 @@ export default function ProjectsTimeline({ groups, onProjectChanged }: ProjectsT
                {/* Month scale: month names, weekly ticks and date labels */}
                <div className="sticky top-0 z-20 border-b border-border/60 bg-container select-none">
                   <div className="relative flex">
-                     {MONTHS.map((month) => (
+                     {months.map((month) => (
                         <div
                            key={month.key}
                            style={{ width: monthWidth }}
@@ -594,7 +596,7 @@ export default function ProjectsTimeline({ groups, onProjectChanged }: ProjectsT
 
                {/* Month grid lines */}
                <div className="absolute inset-0 top-7 flex pointer-events-none">
-                  {MONTHS.map((month) => (
+                  {months.map((month) => (
                      <div
                         key={month.key}
                         style={{ width: monthWidth }}

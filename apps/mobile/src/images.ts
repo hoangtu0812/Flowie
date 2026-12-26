@@ -7,7 +7,7 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { Alert, Linking } from 'react-native';
-import type { DrawerRow } from './places';
+import type { Row } from './places';
 import type { PhoneAttachment } from './protocol';
 import { call, changeDraft, getState, type DraftImage, toast } from './store';
 import { t } from './words';
@@ -130,11 +130,10 @@ function waiting(hostId: string, chatId: string, given: { uri: string; fileName?
 // Images shared from another app. The computer takes images only for a chat that is open there, and this one may not be yet;
 // when it cannot be opened, each image says why. VI: Ảnh chia sẻ từ app khác. Máy tính chỉ nhận ảnh cho chat đang mở ở đó, mà
 // VI: chat này có thể chưa mở; không mở được thì từng ảnh ghi lý do.
-export async function addShared(hostId: string, { route, chatId, agent, bot }: DrawerRow, uris: string[]) {
-   const worktreeId = bot ? 'bot::' + bot.folder : route.name === 'session' ? route.worktreeId : undefined;
-   if (!chatId || !worktreeId) return;
+export async function addShared(hostId: string, { route, chatId, agent }: Row, uris: string[]) {
+   if (!chatId || route.name !== 'session') return;
    const added = waiting(hostId, chatId, uris.map((uri) => ({ uri })));
-   await call(hostId, 'chat.open', chatId, worktreeId, agent ?? bot?.agent ?? 'claude').catch(() => {});
+   await call(hostId, 'chat.open', chatId, route.worktreeId, agent ?? 'claude').catch(() => {});
    for (const image of added) upload(hostId, chatId, image);
 }
 

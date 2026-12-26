@@ -48,6 +48,8 @@ const START = Number(process.env.FLOWIE_DAEMON_START_MS) || 15_000;
 // VI: Việc này an toàn: chỉ một daemon giữ được profile (`claim`), và daemon đã kết thúc không giữ gì.
 const STARTS = 3;
 const START_AGAIN = 1000;
+// A daemon that ends again this soon after it was started again is not started at once. VI: Daemon lại kết thúc sớm hơn mức này sau khi được mở lại thì không được mở ngay.
+const AGAIN = Number(process.env.FLOWIE_DAEMON_AGAIN_MS) || 60_000;
 // Windows' own codes are known by their hexadecimal form, as 0xC0000142. VI: Mã của Windows được biết theo dạng thập lục phân, như 0xC0000142.
 const codeOf = ({ exitCode, signalCode }: ChildProcess) => signalCode ?? (Number(exitCode) > 0xffff ? `0x${exitCode!.toString(16).toUpperCase()}` : String(exitCode));
 
@@ -108,6 +110,12 @@ export class Daemon {
    private heardAt = 0;
    private askedAt?: number;
    private pulse?: NodeJS.Timeout;
+   // The process this app is linked to, and the one it lost while something ran in it.
+   // VI: Tiến trình app đang kết nối, và tiến trình đã mất khi trong đó còn thứ đang chạy.
+   private pid?: number;
+   private lost?: number;
+   private triedAt = 0;
+   private postponed = false;
    // The key of the daemon this app started or linked to. VI: Khoá của daemon mà app này đã mở hoặc đã kết nối.
    private key?: string;
    // The key could not be read, so the daemon that runs cannot be reached. VI: Không đọc được khoá nên không tới được daemon đang chạy.
@@ -203,8 +211,8 @@ export class Daemon {
                clearTimeout(timer);
                if (!welcomed) return resolve(false);
                if (this.socket !== socket) return;
-               // The daemon went away: what waited fails, and the next call links again.
-               // VI: Daemon đã mất: việc đang chờ thì lỗi, và lần gọi sau sẽ kết nối lại.
+               // The daemon went away: what waited fails, and it is linked to again at once.
+               // VI: Daemon đã mất: việc đang chờ thì lỗi, và kết nối lại ngay.
                if (!this.stopped) recordCrash(home(), 'sessions', app.getVersion(), { gone: 'connection closed' });
                this.socket = undefined;
                this.linking = undefined;
@@ -213,7 +221,9 @@ export class Daemon {
                for (const [, wait] of this.waiting)
                   wait.reject(new Error('The session daemon stopped.'));
                this.waiting.clear();
+               if (this.running().length || this.state.working) this.lost = this.pid;
                this.state = { ptys: [], working: 0 };
+               this.linkAgain();
             });
             socket.on('data', (chunk: string) => {
                this.heardAt = Date.now();
@@ -235,6 +245,7 @@ export class Daemon {
                      welcomed = true;
                      clearTimeout(timer);
                      this.socket = socket;
+                     this.pid = file.pid;
                      this.last = undefined;
                      resolve({
                         version: String(message.version),
@@ -294,11 +305,54 @@ export class Daemon {
       this.onEvent('ai:resync', [relinked]);
    }
 
+   // Waiting for the next call would leave the window showing work that is over, for as long as nothing is pressed. When it ends
+   // again within a minute the window is told at once, and it is started when the minute is over or with the next call; if that one
+   // ends as soon, only with the next call, so a daemon that cannot stay up is not started for ever.
+   // VI: Nếu chờ lời gọi kế tiếp thì cửa sổ vẫn hiện việc đã chết, chừng nào chưa ai bấm gì. Daemon lại chết trong vòng một phút thì cửa
+   // VI: sổ được báo ngay, và daemon được mở khi hết phút đó hoặc khi có lời gọi kế tiếp; nếu lần đó cũng chết sớm như vậy thì chỉ còn
+   // VI: chờ lời gọi kế tiếp, để daemon không sống nổi không bị mở lại mãi.
+   private linkAgain(postponed = false) {
+      if (this.stopped || this.linking) return;
+      const wait = this.triedAt + AGAIN - Date.now();
+      if (wait > 0) {
+         const more = !this.postponed;
+         this.postponed = true;
+         if (more) setTimeout(() => this.linkAgain(true), wait).unref();
+         void this.tellLost(more);
+         return;
+      }
+      this.postponed = postponed;
+      this.triedAt = Date.now();
+      void this.ready().catch((cause: unknown) => {
+         if (this.lost === undefined || this.stopped) return;
+         const { vi, en } = cause instanceof Problem ? cause : { vi: String(cause), en: String(cause) };
+         this.onEvent('ai:sessions-gone', [{ vi, en }]);
+      });
+   }
+
+   // Only once the process is gone: a link that broke by itself leaves everything running.
+   // VI: Chỉ báo khi tiến trình đã mất hẳn: kết nối tự đứt thì mọi thứ vẫn còn chạy.
+   private async tellLost(more: boolean) {
+      const { lost } = this;
+      if (lost === undefined || !(await gone(lost)) || this.linking || this.stopped) return;
+      this.onEvent('ai:sessions-gone', [
+         more
+            ? { vi: 'Chúng dừng hai lần trong một phút. Flowie sẽ mở phiên mới trong vòng một phút, hoặc ngay khi bạn làm gì đó.', en: 'They stopped twice within a minute. Flowie opens new ones within a minute, or as soon as you do something.' }
+            : { vi: 'Chúng liên tục tự dừng. Flowie sẽ mở phiên mới khi bạn làm gì đó.', en: 'They keep stopping. Flowie opens new ones as soon as you do something.' },
+      ]);
+   }
+
    private async link() {
       const again = this.linked;
       await this.find();
       this.linked = true;
       if (!again) return;
+      // Another process has none of what ran in the one before; the same one, linked to again, still has it all. Told before any chat
+      // is open in it, whose first state, at rest, would read as the end of a turn that was cut off.
+      // VI: Tiến trình khác không có gì của tiến trình trước; còn vẫn tiến trình đó, chỉ kết nối lại, thì vẫn giữ đủ. Báo trước khi mở chat
+      // VI: nào trong đó, vì trạng thái đầu tiên của chat là đang nghỉ và sẽ bị đọc như lượt bị ngắt đã xong.
+      if (this.lost !== undefined && this.lost !== this.pid) this.onEvent('ai:sessions-gone', []);
+      this.lost = undefined;
       // Opened first, so a message on its way to one finds it. VI: Mở lại trước, để tin nhắn đang chờ gửi tới chat thấy nó.
       await Promise.all([...this.chats.values()].map((args) => this.request('chat.open', args).catch(() => {})));
       this.resync(true);
@@ -507,7 +561,7 @@ export async function reserveWorktree(daemon: Daemon, worktreeId: string, idleOn
 export function terminalsOf(daemon: Daemon) {
    return {
       spawn: (options: SpawnOptions) =>
-         daemon.call<{ id: string; replay: string; reattached: boolean }>('pty.spawn', options),
+         daemon.call<{ id: string; replay: string; reattached: boolean; restored?: boolean }>('pty.spawn', options),
       write: (id: string, data: unknown) => daemon.tell('pty.write', id, data),
       resize: (id: string, cols: unknown, rows: unknown) =>
          daemon.tell('pty.resize', id, cols, rows),
@@ -606,6 +660,7 @@ export const BOT_METHODS = new Set([
    'rooms.removeTalk',
    'rooms.stop',
    'automations.list',
+   'automations.damaged',
    'automations.create',
    'automations.update',
    'automations.remove',
@@ -624,6 +679,8 @@ export const BOT_METHODS = new Set([
    'themes.remove',
    // The workers the CLI started, for the sidebar under the chat that started them. VI: Các worker CLI đã mở, hiện ở sidebar dưới chat đã mở chúng.
    'orch.workers',
+   // The person gives a worker out, messages it or stops it, as the chat it belongs to. VI: Người dùng giao việc cho worker, nhắn hay dừng nó, với tư cách chat mà nó thuộc về.
+   'orch.person',
    // What bots asked each other, for the cards in their chats. VI: Những gì các bot nhờ nhau, cho các thẻ trong chat của chúng.
    'orch.requests',
 ]);

@@ -47,11 +47,12 @@ import type {
    Undoable,
 } from '../ai/types';
 
-import type { AutomationRun, AutomationView, Bot, BotChat, BotView, Room, RoomAnswers, RoomPost, RoomView } from '../ai/bot-types';
+import type { AutomationRun, AutomationView } from '../ai/schedule';
+import type { Bot, BotChat, BotView, Room, RoomAnswers, RoomPost, RoomView } from '../ai/bot-types';
 import type { Mark, PickedPage } from '../ai/page-notes';
 import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
 import type { BotTemplate } from '../ai/bot-templates';
-import type { RequestView, Worker } from '../ai/orchestration';
+import type { RequestView, Shown } from '../ai/orchestration';
 import type { SharedNote } from '../ai/shared-notes';
 import type { HistorySession } from '../ai/session-history';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
@@ -208,7 +209,9 @@ export const api = {
       stop: (roomId: string, talkId: string, root: string) => call<void>('bots:call', 'rooms.stop', roomId, talkId, root),
       post: (roomId: string, talkId: string, text: string, attachments: ChatAttachment[]) => call<RoomPost>('rooms:post', roomId, talkId, text, attachments),
    },
-   workers: () => call<Worker[]>('bots:call', 'orch.workers'),
+   workers: () => call<Shown[]>('bots:call', 'orch.workers'),
+   // Runs a `flowie` command as the chat or terminal it names would (daemon.ts `orch.person`). VI: Chạy một lệnh `flowie` như chính chat hay terminal được nêu chạy (`orch.person` trong daemon.ts).
+   asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'worker.seen' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('bots:call', 'orch.person', command, options, coordinator),
    requests: () => call<RequestView[]>('bots:call', 'orch.requests'),
    // AI Workspace's themes, kept by the daemon (src/ai/themes.ts). VI: Theme của AI Workspace, do daemon giữ (src/ai/themes.ts).
    themes: {
@@ -222,8 +225,8 @@ export const api = {
    },
    automations: {
       list: () => call<AutomationView[]>('bots:call', 'automations.list'),
-      create: (botId: string, options: Record<string, unknown>) =>
-         call<AutomationView>('bots:call', 'automations.create', botId, options),
+      damaged: () => call<string[]>('bots:call', 'automations.damaged'),
+      create: (options: Record<string, unknown>) => call<AutomationView>('bots:call', 'automations.create', options),
       update: (id: string, change: Record<string, unknown>) =>
          call<AutomationView>('bots:call', 'automations.update', id, change),
       remove: (id: string) => call<void>('bots:call', 'automations.remove', id),
@@ -260,7 +263,7 @@ export const api = {
          rows: number;
          command?: string;
          agent?: AgentId;
-      }) => call<{ id: string; replay: string; reattached: boolean }>('pty:spawn', options),
+      }) => call<{ id: string; replay: string; reattached: boolean; restored?: boolean }>('pty:spawn', options),
       folder: (id: string) => call<string | undefined>('pty:folder', id),
       move: (id: string, worktreeId: string) => call<void>('pty:move', id, worktreeId),
       agents: () => call<AgentStatus[]>('pty:agents'),
@@ -415,6 +418,7 @@ export const api = {
             | 'app:worktrees-changed'
             | 'app:worktrees-cleaning'
             | 'ai:resync'
+            | 'ai:sessions-gone'
             | 'ai:orch:open'
             | 'ai:orch:close',
          listen: (value: any) => void

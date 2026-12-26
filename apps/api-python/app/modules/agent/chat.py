@@ -7,9 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
 from typing import Any, Literal, cast
-from zoneinfo import ZoneInfo
 
 from fastapi import Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -24,9 +22,7 @@ from ..ai.calls import (
     ToolsUnsupported,
 )
 from ..identity.password_reset import limit_request
-from ..teams.insights_api import (
-    hcm_today,
-)
+from ..work_items.issue_search import account_today
 from ..work_items.issue_secrets.blocks import redact_description
 from ..work_items.issue_secrets.session import secret_unlocked
 from .ask import answer_with_tools, asker_principal, run_tool, tool_specs
@@ -207,7 +203,7 @@ async def _portfolio_facts(db: AsyncSession, workspace_id: str, user_id: str, sc
     VI: Khi ``scope_text`` nêu tên một số team của người dùng ("DTD"), mọi nguồn được thu hẹp vào các
     VI: team đó và ``teamScope`` liệt kê tên; nếu không, số liệu gồm mọi team của người dùng.
     """
-    today = datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).date()
+    today = await account_today(db, user_id)
     scope = await _team_scope(db, workspace_id, user_id, scope_text)
     team_ids = [team['id'] for team in scope] or None
     counts = await _issue_count_insight(db, workspace_id, user_id, team_ids=team_ids)
@@ -399,8 +395,8 @@ async def _ask_turn(
         raise
     await limit_request(db, settings.auth_jwt_secret, 'agent-ai', user['id'], AGENT_HOURLY_LIMIT)
     principal = asker_principal(workspace_id, {'id': user['id'], 'name': user.get('name') or ''})
-    today = hcm_today()
-    system_prompt = f"{ASK_PROMPT}\nToday in Asia/Ho_Chi_Minh is {today}. The asker is {user.get('name') or 'unknown'} (user id {user['id']})."
+    today = await account_today(db, user['id'])
+    system_prompt = f"{ASK_PROMPT}\nToday is {today} in the asker's time zone. The asker is {user.get('name') or 'unknown'} (user id {user['id']})."
     history: list[dict[str, Any]] = [
         {'role': row['role'].lower(), 'content': row['content']} for row in reversed(recent[:ASK_HISTORY_LIMIT])
     ]

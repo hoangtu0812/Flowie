@@ -183,7 +183,7 @@ test('a bot’s board shows its items in columns, picked from the grid "/" opens
    await pane.evaluate(() => document.activeElement?.blur());
    await pane.keyboard.press('/');
    const box = pane.locator('[role=dialog] input');
-   assert.deepEqual(await pane.locator('[data-launcher] [data-card]').evaluateAll((all) => all.map((one) => one.dataset.card.split(':')[0])), ['bot', 'room', 'board', 'terminal', 'processes', 'agent', 'git', 'diff', 'checks', 'file', 'browser']);
+   assert.deepEqual(await pane.locator('[data-launcher] [data-card]').evaluateAll((all) => all.map((one) => one.dataset.card.split(':')[0])), ['bot', 'room', 'board', 'terminal', 'processes', 'workers', 'agent', 'git', 'diff', 'checks', 'file', 'browser']);
    await settled();
    await work.shot('dev-launcher');
    await box.fill('Board Ann');

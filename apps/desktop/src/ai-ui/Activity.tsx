@@ -5,6 +5,7 @@
 // VI: (agent đang chờ bạn) ở trên "Earlier" (kết quả); bấm một dòng thì mở tab agent đó và đánh dấu đã đọc.
 // VI: "Mark all read" không đụng tới to-do, vì chúng chỉ hết khi được trả lời.
 import { useState } from 'react';
+import { CUT } from '../ai/turn';
 import type { AgentStatus } from '../ai/types';
 import {
    clearResults,
@@ -14,9 +15,10 @@ import {
    nextWaiting,
    type InboxResult,
 } from './inbox';
-import { AGENT_NAMES, activateTab, openActivity, selectWorktree, useApp, useSay, worktreeById } from './store';
+import { AGENT_NAMES, activateTab, detailIn, openActivity, selectWorktree, useApp, useSay, worktreeById } from './store';
 import { AgentLogo, Button, cn, shortTimeAgo, StatusGlyph } from './ui';
 import { showBot, useBots, useResults } from './bot-store';
+import { useReports } from './workers';
 
 type Filter = 'needs' | 'done' | 'failed' | 'all';
 
@@ -89,6 +91,8 @@ export function ActivityPage() {
    const [filter, setFilter] = useState<Filter>('all');
    const results = useResults();
    const { todo, botTodo } = useTodos();
+   const reports = useReports();
+   const waiting = todo.length + botTodo.length + reports.length;
    const earlier = results.filter(
       ({ kind }) => filter === 'all' || (filter !== 'needs' && kind === filter)
    );
@@ -96,14 +100,14 @@ export function ActivityPage() {
    const chips: { key: Filter; label: string; glyph?: 'blocked' | 'done' | 'failed' }[] = [
       {
          key: 'needs',
-         label: `Needs you${todo.length + botTodo.length ? ` ${todo.length + botTodo.length}` : ''}`,
+         label: `Needs you${waiting ? ` ${waiting}` : ''}`,
          glyph: 'blocked',
       },
       { key: 'done', label: 'Done', glyph: 'done' },
       { key: 'failed', label: 'Failed', glyph: 'failed' },
       { key: 'all', label: 'All' },
    ];
-   const empty = !(showTodo && todo.length + botTodo.length) && !earlier.length;
+   const empty = !(showTodo && waiting) && !earlier.length;
    return (
       <div className="absolute inset-0 flex flex-col" data-activity>
          <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3.5">
@@ -140,11 +144,14 @@ export function ActivityPage() {
                   </button>
                ))}
             </div>
-            {showTodo && !!(todo.length + botTodo.length) && (
+            {showTodo && !!waiting && (
                <>
                   <Heading>To do</Heading>
                   {botTodo.map(({ key, botId, offer, open, ...row }) => (
                      <Row key={key} {...row} unread onClick={open} />
+                  ))}
+                  {reports.map(({ worker, said, words, open }) => (
+                     <Row key={worker.id} agent={worker.agent} title={worker.name} detail={words} place={placeOf(worker.worktreeId)} at={said.at} unread onClick={open} />
                   ))}
                   {todo.map((status) => (
                      <TodoRow key={status.paneKey} status={status} />
@@ -242,6 +249,7 @@ function TodoRow({ status }: { status: AgentStatus }) {
 }
 
 function ResultRow({ result }: { result: InboxResult }) {
+   const say = useSay();
    const name = result.agent ? AGENT_NAMES[result.agent] : 'Agent';
    return (
       <Row
@@ -249,9 +257,9 @@ function ResultRow({ result }: { result: InboxResult }) {
          title={
             result.kind === 'done'
                ? `${name} finished${result.title ? ` · ${result.title}` : ''}`
-               : `${name} · Last turn failed${result.title ? ` · ${result.title}` : ''}`
+               : `${result.detail === CUT.en ? say({ vi: `${name} bị ngắt`, en: `${name} was interrupted` }) : `${name} · Last turn failed`}${result.title ? ` · ${result.title}` : ''}`
          }
-         detail={result.detail}
+         detail={detailIn(say, result.detail)}
          place={placeOf(result.worktreeId)}
          at={result.at}
          unread={!result.read}

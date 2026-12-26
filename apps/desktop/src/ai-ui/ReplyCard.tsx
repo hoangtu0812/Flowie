@@ -15,6 +15,7 @@ import { ApprovalCard } from './chat/Approval';
 import { hotkey } from './keys';
 import { AGENT_NAMES, cornered, inSight, showProblem, useApp, useChats, useSay, worktreeById, type ChatView } from './store';
 import { AgentLogo, Button, cn, IconButton } from './ui';
+import { useWorkers } from './workers';
 
 const TYPING_MS = 1500;
 // A shortcut pressed for one card must not answer the next, which the person has not read. VI: Phím tắt bấm cho thẻ này không được trả lời thẻ kế tiếp mà người dùng chưa đọc.
@@ -29,6 +30,7 @@ function useWaiting() {
    const chats = useChats();
    const bots = useBots((state) => state.bots);
    const rooms = useBots((state) => state.rooms);
+   const workers = useWorkers((state) => state.workers);
    const app = useApp();
    const { tabsByWorktree } = app;
    const seen = (worktreeId: string, tabId: string) => inSight(app, worktreeId, tabId) || cornered(app)?.id === tabId;
@@ -37,7 +39,7 @@ function useWaiting() {
       const approval = chat && pendingIn(chat);
       if (!approval || seen(tab.worktreeId, tab.id)) return [];
       const worktree = worktreeById(tab.worktreeId);
-      return [{ key: approval.id, chatId: tab.chatId!, approval, agent: chat.state.agent, who: worktree?.displayName || worktree?.name || (tab.worktreeId === DESK ? say({ vi: 'Bàn chung', en: 'Shared desk' }) : ''), root: worktree?.path, open: () => openAgent(tab.worktreeId, tab.id) }];
+      return [{ key: approval.id, chatId: tab.chatId!, approval, agent: chat.state.agent, who: (workers.some(({ chatId }) => chatId === tab.chatId) && tab.customLabel) || worktree?.displayName || worktree?.name || (tab.worktreeId === DESK ? say({ vi: 'Bàn chung', en: 'Shared desk' }) : ''), root: worktree?.path, open: () => openAgent(tab.worktreeId, tab.id) }];
    });
    // The bots and group chats in sight; their column is not always open. VI: Các bot và group chat đang hiện; cột của chúng không phải lúc nào cũng mở.
    const pages = Object.values(tabsByWorktree).flat().filter((tab) => (tab.contentType === 'bot' || tab.contentType === 'room') && seen(tab.worktreeId, tab.id));
@@ -77,7 +79,8 @@ export function ReplyCard() {
    const [typing, setTyping] = useState(false);
    const [words, setWords] = useState<Record<string, string>>({});
    const card = useRef<HTMLDivElement>(null);
-   const waiting = useWaiting().filter(({ key }) => !later.includes(key));
+   const answering = useWorkers((state) => state.answering);
+   const waiting = useWaiting().filter((one) => !later.includes(one.key) && !('chatId' in one && answering.includes(one.chatId)));
    const one = waiting[0];
    useEffect(() => {
       let timer: ReturnType<typeof setTimeout>;

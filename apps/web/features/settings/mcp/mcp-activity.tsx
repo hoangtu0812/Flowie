@@ -20,6 +20,7 @@ import {
    type McpConnection,
 } from '@/lib/mcp';
 import { parseInstant, relativeTime } from '@/lib/time';
+import { useDateFormatter } from '@/features/shared/account-time';
 import { describeAuditEvent } from './audit-event';
 
 export const ALL = 'all';
@@ -211,7 +212,7 @@ export function McpActivity({
 /** VI: Một dòng Call log thu gọn: chấm trạng thái, tên tool, người gọi, giờ, thời lượng, mã. */
 function CallRow({ event }: { event: McpAudit }) {
    const { label, outcome } = describeAuditEvent(event.action);
-   const at = parseInstant(event.createdAt);
+   const formatDate = useDateFormatter();
    const { statusCode, message, durationMs } = event.metadata;
    return (
       <HStack gap={3} vAlign="center" className="min-w-0">
@@ -227,7 +228,10 @@ function CallRow({ event }: { event: McpAudit }) {
             <Text type="supporting" color="secondary" className="break-words">
                {event.connectionName ?? 'Removed connection'}
                {event.actorName && ` · ${event.actorName}`} ·{' '}
-               <time dateTime={at.toISOString()} title={at.toLocaleString()}>
+               <time
+                  dateTime={parseInstant(event.createdAt).toISOString()}
+                  title={formatDate(event.createdAt)}
+               >
                   {relativeTime(event.createdAt)}
                </time>
                {durationMs != null && ` · ${durationMs} ms`}
@@ -240,9 +244,10 @@ function CallRow({ event }: { event: McpAudit }) {
 
 function CallDetails({ event }: { event: McpAudit }) {
    const { label, outcome } = describeAuditEvent(event.action);
+   const formatDate = useDateFormatter();
    const meta = event.metadata;
    const rows: [string, string | number | undefined | null][] = [
-      ['Time', parseInstant(event.createdAt).toLocaleString()],
+      ['Time', formatDate(event.createdAt)],
       ['Caller', event.actorName],
       ['Connection', event.connectionName ?? 'Removed connection'],
       ['Tool', meta.tool ?? label],

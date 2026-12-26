@@ -91,3 +91,84 @@ test('one date format per language, in the field, the list and the panel', async
       await context.request.delete(`${api}/issues/${issue.id}?workspaceId=${fixture.workspace_id}`);
    }
 });
+
+test('no form asks for YYYY-MM-DD, and a reminder keeps the account time zone', async ({
+   page,
+   context,
+}, testInfo) => {
+   await page.goto('/auth/login');
+   await page.getByLabel('Email', { exact: true }).fill(fixture.email);
+   await page.getByLabel('Password', { exact: true }).fill(fixture.password);
+   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+   await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/`));
+   // The fixture account is shared, so its settings are answered to this page only. The account is
+   // in Vietnam while the browser is in Los Angeles.
+   // VI: Tài khoản fixture dùng chung nên thiết lập chỉ trả cho riêng trang này. Tài khoản ở Việt
+   // VI: Nam còn trình duyệt ở Los Angeles.
+   await page.route('**/users/me/ui-preferences', async (route) => {
+      if (route.request().method() !== 'GET') return route.fulfill({ json: { data: {} } });
+      const body = await (await route.fetch()).json();
+      Object.assign(body.data.values, { locale: 'vi', timezone: 'Asia/Ho_Chi_Minh' });
+      await route.fulfill({ json: body });
+   });
+   const day = /^\d{2}\/\d{2}\/\d{4}$/;
+   const shot = (name: string) =>
+      page.screenshot({ path: testInfo.outputPath(`${name}.png`), animations: 'disabled' });
+
+   await page.goto(`/${fixture.slug}/settings/audit`);
+   await expect(page.getByLabel('From date (UTC)', { exact: true })).toHaveValue(day);
+   await shot('audit');
+
+   await page.goto(`/${fixture.slug}/reports`);
+   await expect(page.getByLabel('Ngày bắt đầu báo cáo', { exact: true })).toHaveValue(day);
+   await shot('reports');
+
+   await page.goto(`/${fixture.slug}/settings/recurring`);
+   await page.getByRole('button', { name: 'Lịch định kỳ mới', exact: true }).click();
+   await expect(page.getByLabel('Ngày bắt đầu lịch', { exact: true })).toHaveValue(day);
+   await shot('schedule');
+
+   await page.goto(`/${fixture.slug}/project/${fixture.projectId}/timeline`);
+   await expect(page.getByText('Tháng 1/2026', { exact: true })).toHaveCount(1);
+   await shot('timeline');
+
+   const created = await context.request.post(`${api}/issues`, {
+      data: {
+         workspaceId: fixture.workspace_id,
+         teamId: fixture.team_id,
+         title: `Reminder ${Date.now()}`,
+      },
+   });
+   expect(created.ok(), await created.text()).toBeTruthy();
+   const issue = (await created.json()).data;
+   // The server takes reminders up to a year ahead. 06:30 in Vietnam is 23:30 UTC the day before.
+   // VI: Máy chủ nhận nhắc việc trong vòng một năm. 06:30 ở Việt Nam là 23:30 UTC hôm trước.
+   const utcDay = (days: number) =>
+      new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+   const remindOn = utcDay(3).split('-').reverse().join('/');
+   try {
+      const open = async () => {
+         await page.goto(`/${fixture.slug}/team/GEN/all`);
+         await page.getByRole('link', { name: issue.title }).first().click({ button: 'right' });
+         await page.getByRole('menuitem', { name: /Remind me/ }).click();
+         await expect(page.getByRole('dialog')).toBeVisible();
+      };
+      const time = page.getByLabel('Reminder time', { exact: true });
+      await open();
+      await page.getByLabel('Reminder date', { exact: true }).fill(remindOn);
+      await time.fill('6:30');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await time.fill('06:30');
+      await shot('reminder');
+      const saved = page.waitForRequest((request) => request.url().includes('/reminder?'));
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      expect((await saved).postData()).toContain(`${utcDay(2)}T23:30:00.000Z`);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await open();
+      await expect(page.getByLabel('Reminder date', { exact: true })).toHaveValue(remindOn);
+      await expect(time).toHaveValue('06:30');
+   } finally {
+      await context.request.delete(`${api}/issues/${issue.id}?workspaceId=${fixture.workspace_id}`);
+   }
+});

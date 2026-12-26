@@ -111,7 +111,7 @@ def workflow_report_select_sql(ctes) -> TextClause:
             COUNT(*) FILTER(WHERE category='STARTED') AS wip,
             COUNT(*) FILTER(WHERE category='COMPLETED') AS completed,
             COUNT(*) FILTER(WHERE category='CANCELED') AS canceled,
-            COUNT(*) FILTER(WHERE category NOT IN ('COMPLETED','CANCELED') AND due_date<:now) AS overdue,
+            COUNT(*) FILTER(WHERE overdue) AS overdue,
             COUNT(*) FILTER(WHERE created_at>=:start AND created_at<:until AND created_at<=:now) AS created_in_range,
             COALESCE(SUM(estimated_effort),0) AS estimated_effort,COALESCE(SUM(actual_effort),0) AS actual_effort
         FROM scoped

@@ -1510,7 +1510,7 @@ export const useIssuesStore = create<IssuesState>((set, get) => ({
                ? {
                     method: 'POST',
                     headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify({ remindAt }),
+                    body: JSON.stringify({ workspaceId, remindAt }),
                  }
                : { method: 'DELETE' }
          );

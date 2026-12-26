@@ -44,6 +44,31 @@ test('an unknown address uses the account language and theme and leads home', as
    await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/`));
 });
 
+test('a page that breaks while rendering says so in the account language and theme', async ({
+   page,
+}) => {
+   await signIn(page);
+   await page.evaluate(
+      (id) =>
+         localStorage.setItem(
+            `flowie:shared-theme:${id}`,
+            JSON.stringify({ themeId: 'flowie-winter' })
+         ),
+      fixture.userId
+   );
+   await inVietnamese(page);
+   await page.route('**/reports/dashboard?**', (route) =>
+      route.fulfill({ json: { data: { summary: null } } })
+   );
+   await page.goto(`/${fixture.slug}/dashboard`);
+   await expect(page.getByRole('heading', { name: 'Không mở được trang này' })).toBeVisible();
+   await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'flowie-winter');
+   await page.screenshot({ path: 'test-results/error-vi.png', animations: 'disabled' });
+   await page.unroute('**/reports/dashboard?**');
+   await page.getByRole('button', { name: 'Thử lại' }).click();
+   await expect(page.getByRole('heading', { name: 'Không mở được trang này' })).toHaveCount(0);
+});
+
 test('a missing issue leads back to the list, a failed request can be retried', async ({
    page,
 }) => {

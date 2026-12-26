@@ -5,52 +5,38 @@
 // `selectable` lets words be selected in place; in a chat a long press opens the message's sheet instead.
 // VI: `selectable` cho chọn chữ ngay tại chỗ; trong chat thì nhấn giữ mở bảng của tin nhắn.
 import { ScrollView, View } from 'react-native';
-import { blocksOf } from './blocks';
+import { blocksOf, spansOf } from './blocks';
 import { Diagram } from './diagram';
 import { openLink } from './links';
 import { Text } from './text';
 import { MONO, useColors } from './theme';
 
-function Inline({ text, color, selectable }: { text: string; color: string; selectable?: boolean }) {
+function Spans({ text }: { text: string }) {
    const { colors } = useColors();
-   const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\[[^\]]+\]\([^)]+\))/g);
-   return (
-      <Text style={{ color, fontSize: 16, lineHeight: 24 }} selectable={selectable}>
-         {parts.map((part, index) => {
-            if (/^`[^`]+`$/.test(part)) {
-               return (
-                  <Text key={index} style={{ fontFamily: MONO, fontSize: 14, backgroundColor: colors.subtle }}>
-                     {part.slice(1, -1)}
-                  </Text>
-               );
-            }
-            if (/^\*\*[^*]+\*\*$/.test(part)) {
-               return (
-                  <Text key={index} style={{ fontWeight: '600' }}>
-                     {part.slice(2, -2)}
-                  </Text>
-               );
-            }
-            if (/^\*[^*]+\*$/.test(part)) {
-               return (
-                  <Text key={index} style={{ fontStyle: 'italic' }}>
-                     {part.slice(1, -1)}
-                  </Text>
-               );
-            }
-            const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(part);
-            if (link) {
-               return (
-                  <Text key={index} accessibilityRole="link" style={{ color: colors.link, textDecorationLine: 'underline' }} onPress={() => openLink(link[2])}>
-                     {link[1]}
-                  </Text>
-               );
-            }
-            return part;
-         })}
-      </Text>
+   return spansOf(text).map(({ kind, text: words, to }, index) =>
+      kind === 'text' ? (
+         words
+      ) : kind === 'code' ? (
+         <Text key={index} style={{ fontFamily: MONO, fontSize: 14, backgroundColor: colors.subtle }}>
+            {words}
+         </Text>
+      ) : kind === 'link' ? (
+         <Text key={index} accessibilityRole="link" style={{ color: colors.link, textDecorationLine: 'underline' }} onPress={() => openLink(to!)}>
+            <Spans text={words} />
+         </Text>
+      ) : (
+         <Text key={index} style={kind === 'bold' ? { fontWeight: '600' } : { fontStyle: 'italic' }}>
+            <Spans text={words} />
+         </Text>
+      )
    );
 }
+
+const Inline = ({ text, color, selectable }: { text: string; color: string; selectable?: boolean }) => (
+   <Text style={{ color, fontSize: 16, lineHeight: 24 }} selectable={selectable}>
+      <Spans text={text} />
+   </Text>
+);
 
 export function Markdown({ text, selectable }: { text: string; selectable?: boolean }) {
    const { colors } = useColors();
@@ -61,7 +47,7 @@ export function Markdown({ text, selectable }: { text: string; selectable?: bool
                case 'heading':
                   return (
                      <Text key={index} style={{ color: colors.text, fontWeight: '600', letterSpacing: -0.2, fontSize: block.level <= 2 ? 20 : 17, lineHeight: block.level <= 2 ? 26 : 24 }}>
-                        {block.text}
+                        <Spans text={block.text} />
                      </Text>
                   );
                case 'list':

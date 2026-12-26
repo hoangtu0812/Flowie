@@ -3,6 +3,7 @@ import { botMood, type BotMood } from '../ai-ui/bot-mood';
 import { workersUnder } from '../ai-ui/bot-workers';
 import type { BotView } from '../ai/bot-types';
 import type { Worker } from '../ai/orchestration';
+import { phoneAutomations } from './phone';
 import { isBotImage, type BotItemSummary, type BotSummary } from './protocol';
 
 // Project only public fields. The folder is the stable bot slug used in chat ids, never the home path.
@@ -67,14 +68,7 @@ export function mobileBots(
          picture: { mascot: picture?.mascot ?? 0, color: picture?.color ?? '#cfe3f7' },
          suggestions: bot.suggestions.map(({ id, title, why, link }) => ({ id, title, why, link })),
          items: phoneItems(bot.items ?? []),
-         automations: (bot.automations ?? []).map(({ id, name, describe, enabled, nextRunAt, lastRunAt }) => ({
-            id,
-            name,
-            describe: describe.en,
-            enabled,
-            nextRunAt,
-            lastRunAt,
-         })),
+         automations: phoneAutomations(bot.automations ?? []),
          lookedAt: bot.look?.lastRunAt,
          sessions: [
             ...bot.chats.filter(({ ended, kind }) => !ended && kind === 'home'),

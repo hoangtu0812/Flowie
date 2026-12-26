@@ -23,7 +23,7 @@ reading in your own worktree stay with you.
 
 ## Start workers
 
-    flowie worker start --worktree new-child --name <short-name> --agent <claude|codex|antigravity|opencode> --task "<task>" --request-id <id>
+    flowie worker start --worktree new-child --name <short-name> --task "<task>" --request-id <id>
 
 - \`--worktree new-child\` makes a worktree under yours; \`current\` shares yours; or pass a worktree id
   from \`flowie worktree list\`.
@@ -34,9 +34,12 @@ reading in your own worktree stay with you.
 - Pick a fresh \`--request-id\` for each start. If a start fails, do not retry with a new id: rerun
   with the same id or tell the user.
 - Add \`--keep-open\` when the user wants to keep working in the worker's chat afterwards.
-- Add \`--model <id>\` and \`--effort low|medium|high|xhigh|max\` when the user asks for a model or the task needs
-  more or less thinking; without them the agent's defaults count. Each agent has its own: a wrong one is refused
-  with the choices. Work that needs a given model can so go to a
+- A worker runs with the agent, model and effort your chat runs with now. Add
+  \`--agent claude|codex|antigravity|opencode\` for another agent: it then takes that agent's model of the same tier.
+  Add \`--model <id>\` and \`--effort low|medium|high|xhigh|max\` when the user asks for a model or the task needs more
+  or less thinking than yours: simple work costs less on a cheaper model. Each agent has its own: a wrong one is
+  refused with the choices. The answer says what the worker runs with and why (\`from\`: chosen, session, tier or
+  default). Work that needs a given model can so go to a
   worker the user can see, instead of a subagent inside your own chat.
 - Add \`--join\` to each of several workers when you can only go on once all are done: their done reports then
   come as one message after the last, instead of one turn of yours each. Questions, failures and stops still
@@ -353,6 +356,13 @@ Work in other agents (read \`flowie skills get orchestration\` first):
 - \`worktree create\` makes a worktree, \`worktree rm\` removes one, \`worktree prune\` removes merged ones
   (\`--dry-run\` first).
 
+Later and repeated work, from any chat:
+- \`automations create\`: a prompt run on a schedule or on a pull request event, each time in a new chat. It runs in this
+  chat's project with its agent, model and permissions unless you name others (\`--project home\` for the home folder),
+  and never with more permissions than this chat.
+- \`automations list\`, \`automations show\`, \`automations edit\`, \`automations remove\`, \`automations run\`,
+  \`automations runs\`: what is scheduled, changing it, and how it went.
+
 Your own work as a bot:
 - \`bot item add\`, \`bot item set\`, \`bot item comment\`, \`bot item done\`, \`bot item cancel\`, \`bot item list\`,
   \`bot item show\`: what your owner follows. Status \`needs-you\` with \`--ask\` asks your owner.
@@ -363,8 +373,6 @@ Your own work as a bot:
 - \`bot list\`: the bots here. \`bot chats\`: your chats. \`bot new-chat\`: opens another of your chats.
 - \`notes index\`, \`notes read\`, \`notes add\`: notes all bots here share: what the owner likes (\`owner\`), checked
   lessons and errors already met. Read what touches your work first; add at most 2 a turn, first line the point.
-- \`automations create\`, \`automations list\`, \`automations show\`, \`automations edit\`, \`automations remove\`,
-  \`automations run\`, \`automations runs\`: later and repeated work, and how it went.
 
 The app itself:
 - \`theme list\`, \`theme show\`, \`theme set\`, \`theme apply\`, \`theme reset\`, \`theme remove\`: how it looks.

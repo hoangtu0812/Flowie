@@ -30,9 +30,10 @@ import type {
 } from '../ai/types';
 import { api, RequestFailed, type Failure } from './api';
 import { settleEdits, useEdits } from './edits';
-import { forgetResults, noteStatus } from './inbox';
+import { CUT } from '../ai/turn';
+import { forgetResults, needsYou, noteStatus } from './inbox';
 import { readSession } from './old-session';
-import { across, leaves, readTree, TILE, type Tiles } from './tiles';
+import { across, isEmpty, leaves, readTree, TILE, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -53,6 +54,9 @@ type State = WorkspaceSession & {
    loaded: boolean;
    // How often the app linked to the daemon again. VI: Số lần app kết nối lại với daemon.
    link: number;
+   // The link after which the terminals are new, as the daemon that had them before ended by itself.
+   // VI: Lần kết nối mà từ đó terminal là cái mới, vì daemon giữ chúng trước đó đã tự kết thúc.
+   lostAt?: number;
    listings: RepoListing[];
    agents: AgentInfo[];
    agentVersions: AgentVersions;
@@ -462,19 +466,24 @@ export async function load() {
    // later, and at once on quit.
    // VI: Gửi mỗi khi phần tab đổi, như session patch của Orca; tiến trình chính ghi xuống chậm một chút, và
    // VI: ghi ngay khi thoát.
-   useApp.subscribe((state, before) => {
-      const keys = [
-         'activeWorktreeId',
-         'tabsByWorktree',
-         'activeTabByWorktree',
-         'pendingStartupByTabId',
-         'ptyIdByTabId',
-      ] as const;
-      if (keys.every((key) => state[key] === before[key])) return;
+   const keys = [
+      'activeWorktreeId',
+      'tabsByWorktree',
+      'activeTabByWorktree',
+      'pendingStartupByTabId',
+      'ptyIdByTabId',
+   ] as const;
+   const send = () => {
       // As it is now: a listener called before this one may have changed it further. VI: Đúng như lúc này: listener được gọi trước có thể đã đổi thêm.
       const now = get();
-      api.session.set(Object.fromEntries(keys.map((key) => [key, now[key]])) as WorkspaceSession);
+      const desks = Object.fromEntries(Object.entries(now.tiles).map(([id, { root, active }]) => [id, { tiles: leaves(root).filter((one) => !isEmpty(one)), front: active }]));
+      api.session.set({ ...(Object.fromEntries(keys.map((key) => [key, now[key]])) as WorkspaceSession), desks });
+   };
+   useApp.subscribe((state, before) => {
+      if (state.tiles !== before.tiles || keys.some((key) => state[key] !== before[key])) send();
    });
+   // A session saved by an older version has no desks yet. One that could not be read is not written over. VI: Phiên do bản cũ lưu chưa có `desks`. Phiên không đọc được thì không ghi đè.
+   if (session && !session.desks) send();
 }
 
 // The agent Create worktree and the New menu offer first. VI: Agent mà Create worktree và menu Mới đưa ra trước.
@@ -658,8 +667,9 @@ export function newChatTab(
       chatId = crypto.randomUUID(),
       label,
       draft,
+      automation,
       behind,
-   }: { agent?: AgentId; prompt?: string; chatId?: string; label?: string; draft?: string; behind?: boolean } = {}
+   }: { agent?: AgentId; prompt?: string; chatId?: string; label?: string; draft?: string; automation?: string; behind?: boolean } = {}
 ) {
    const tab: Tab = {
       id: uid(),
@@ -669,8 +679,10 @@ export function newChatTab(
       customLabel: label ?? null,
       launchAgent: agent,
       chatId,
+      automation,
       createdAt: Date.now(),
    };
+   if (automation) meetRun(chatId);
    if (draft) drafts.set(chatId, draft);
    set((state) => ({
       ...withTab(state, tab, behind),
@@ -684,6 +696,26 @@ export function clearPendingStartup(tabId: string) {
       const { [tabId]: _done, ...pendingStartupByTabId } = state.pendingStartupByTabId;
       return { pendingStartupByTabId };
    });
+}
+
+// The runs of automations this window has shown, by chat, so one whose tab was closed does not come back. Only the newest are kept.
+// VI: Các lần chạy của automation mà cửa sổ này đã hiện, theo chat, để lần đã đóng tab không quay lại. Chỉ giữ các lần mới nhất.
+const MET = 'flowie.ai.runs';
+export const metRuns = new Set<string>();
+try {
+   for (const chatId of JSON.parse(localStorage.getItem(MET) ?? '[]') as string[]) metRuns.add(chatId);
+} catch {
+   // Nothing readable was kept. VI: Không giữ được gì đọc được.
+}
+export function meetRun(...chatIds: string[]) {
+   const fresh = chatIds.filter((chatId) => !metRuns.has(chatId));
+   if (!fresh.length) return;
+   for (const chatId of fresh) metRuns.add(chatId);
+   try {
+      localStorage.setItem(MET, JSON.stringify([...metRuns].slice(-5000)));
+   } catch {
+      // Storage full or blocked: known until the window closes. VI: Bộ nhớ đầy hay bị chặn: vẫn biết tới khi đóng cửa sổ.
+   }
 }
 
 const MOST_CLOSED = 20;
@@ -810,8 +842,12 @@ export function useSay() {
    return (words: { vi: string; en: string }) => words[lang];
 }
 
+// What an agent's state says of itself is English and shown as it is, except how a session that ended cut a turn off.
+// VI: Dòng chữ kèm trạng thái của agent là tiếng Anh và hiện nguyên văn, trừ câu nói lượt bị ngắt do phiên kết thúc.
+export const detailIn = (words: ReturnType<typeof useSay>, detail?: string) => (detail === CUT.en ? words(CUT) : detail);
+
 // The tabs named after what they are. VI: Các tab mang tên theo chính loại của chúng.
-const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', board: 'Board', diff: 'Diff', file: 'File', browser: 'Browser', bot: 'Bot', room: 'Group chat' };
+const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', workers: 'Workers', board: 'Board', diff: 'Diff', file: 'File', browser: 'Browser', bot: 'Bot', room: 'Group chat' };
 
 // Git and the browser are one tab per worktree, whatever commit or page they show. VI: Mỗi worktree có một tab Git và một tab trình duyệt, dù đang hiện commit hay trang nào.
 const sameContent = (one: Pick<Tab, 'contentType' | 'path' | 'staged' | 'commit'>, other: typeof one) =>
@@ -933,6 +969,39 @@ export function resync(relinked: boolean) {
    if (relinked) set((state) => ({ link: state.link + 1 }));
 }
 
+// The daemon ended by itself with work in it. What was at work is shown as cut off from here on, before a new daemon says that it
+// is at rest, which would read as finished; a chat is read again from its file once there is one. `failure` says why there is none yet.
+// VI: Daemon tự kết thúc khi còn việc đang chạy. Từ đây mọi việc đang làm hiện là bị ngắt, trước khi daemon mới nói rằng nó đang nghỉ,
+// VI: vốn sẽ bị đọc như đã xong; chat được đọc lại từ file khi đã có daemon mới. `failure` cho biết vì sao chưa có.
+export function sessionsGone(failure?: { vi: string; en: string }) {
+   const at = Date.now();
+   for (const [chatId, { state, records, ...chat }] of Object.entries(useChats.getState())) {
+      if (state.status === 'idle' || state.status === 'failed') continue;
+      const ended = records.map((record): ChatRecord => (record.kind === 'approval' ? (record.state === 'pending' ? { ...record, state: 'cancelled', reason: 'restarted' } : record) : 'done' in record ? { ...record, done: true } : record));
+      useChats.setState({
+         [chatId]: {
+            ...chat,
+            state: { ...state, status: 'idle', turnStartedAt: undefined },
+            records: [...ended, { kind: 'turn', id: crypto.randomUUID(), ms: at - (state.turnStartedAt ?? at), isError: true, error: CUT.en, at }],
+         },
+      });
+   }
+   for (const status of Object.values(get().agentStatus)) {
+      if (status.state === 'working' || needsYou(status)) setAgentStatus({ ...status, state: 'failed', detail: CUT.en, since: undefined, stateStartedAt: at, updatedAt: at });
+   }
+   set((state) => ({ lostAt: state.link + 1 }));
+   if (failure) {
+      return showFailure({
+         vi: `Flowie mất kết nối với các phiên đang chạy. ${failure.vi}`,
+         en: `Flowie lost the sessions that were running. ${failure.en}`,
+      });
+   }
+   showFailure({
+      vi: 'Các phiên đã dừng đột ngột. Những gì đang chạy trong terminal đã kết thúc và câu trả lời đang viết dở bị ngắt. Terminal được mở lại với phiên mới.',
+      en: 'The sessions stopped unexpectedly. What ran in the terminals has ended, and replies being written were cut off. The terminals are open again with a new session.',
+   });
+}
+
 export function listenToChats() {
    // A chat not opened here is still followed from what the daemon says, with the records from then on.
    // VI: Chat chưa mở ở đây vẫn được theo dõi từ những gì daemon báo, với các bản ghi từ lúc đó trở đi.
@@ -956,6 +1025,7 @@ export async function openWorkerTab(open: {
    chatId: string;
    agent: AgentId;
    worker?: string;
+   automation?: string;
 }) {
    await refresh();
    const known = Object.values(get().tabsByWorktree)
@@ -963,7 +1033,7 @@ export async function openWorkerTab(open: {
       .some(({ chatId }) => chatId === open.chatId);
    if (known) return;
    const { activeWorktreeId } = get();
-   newChatTab(open.worktreeId, { agent: open.agent, chatId: open.chatId, label: open.worker, behind: true });
+   newChatTab(open.worktreeId, { agent: open.agent, chatId: open.chatId, label: open.worker, automation: open.automation, behind: true });
    if (activeWorktreeId !== open.worktreeId) set({ activeWorktreeId });
 }
 
@@ -973,12 +1043,13 @@ export async function openWorkerTab(open: {
 // VI: Mở một tab chat lên màn hình. Worktree mà người dùng chọn giữ ẩn được liệt kê lại cho việc này (chỉ
 // VI: riêng nó), để chat của worker mở được cả từ đó thay vì ra màn hình chào; worktree đã mất thì báo ra.
 // VI: Chat chưa có tab ở đây (worker mở lúc pane đóng) được tạo tab.
-export async function showWorkerChat(chat: { worktreeId: string; chatId: string; agent: AgentId; name?: string }) {
-   if (!worktreeById(chat.worktreeId)) {
+export async function showWorkerChat(chat: { worktreeId: string; chatId: string; agent: AgentId; name?: string; automation?: string }) {
+   const gone = () => chat.worktreeId !== DESK && !worktreeById(chat.worktreeId);
+   if (gone()) {
       await api.repos.reveal(chat.worktreeId).catch(() => {});
       await refresh();
    }
-   if (!worktreeById(chat.worktreeId)) {
+   if (gone()) {
       return showFailure({
          vi: 'Worktree của worker không còn nữa.',
          en: "The worker's worktree is gone.",
@@ -986,7 +1057,7 @@ export async function showWorkerChat(chat: { worktreeId: string; chatId: string;
    }
    const find = () =>
       (get().tabsByWorktree[chat.worktreeId] ?? []).find(({ chatId }) => chatId === chat.chatId);
-   if (!find()) newChatTab(chat.worktreeId, { agent: chat.agent, chatId: chat.chatId, label: chat.name });
+   if (!find()) newChatTab(chat.worktreeId, { agent: chat.agent, chatId: chat.chatId, label: chat.name, automation: chat.automation });
    const tab = find();
    selectWorktree(chat.worktreeId);
    if (tab) activateTab(tab.worktreeId, tab.id);

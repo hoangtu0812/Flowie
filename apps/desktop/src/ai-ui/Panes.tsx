@@ -17,6 +17,7 @@ import { FileView } from './FileView';
 import { GitView } from './GitView';
 import { KeepRest } from './KeepRest';
 import { ProcessesView } from './ProcessesView';
+import { WorkersView } from './WorkersView';
 import { ChecksView } from './RightPanels';
 import { RoomPage } from './RoomPage';
 import { cornered, quoteInChat, useApp } from './store';
@@ -115,6 +116,8 @@ const Pane = memo(function Pane({ tab, visible, front }: { tab: Tab; visible: bo
                   <ChecksView tab={tab} visible={visible} />
                ) : tab.contentType === 'processes' ? (
                   <ProcessesView tab={tab} visible={visible} />
+               ) : tab.contentType === 'workers' ? (
+                  <WorkersView tab={tab} visible={visible} />
                ) : tab.contentType === 'board' ? (
                   <BoardView tab={tab} visible={visible} />
                ) : tab.contentType === 'browser' ? (

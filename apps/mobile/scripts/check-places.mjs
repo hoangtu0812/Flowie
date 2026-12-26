@@ -1,51 +1,119 @@
-// Checks src/places.ts with Node's TypeScript stripping (Node 22.18+): what the drawer lists, what screens are called and
-// where a chat opens. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): ngăn kéo liệt kê gì,
-// các màn tên gì và chat mở ở đâu.
+// Checks src/places.ts with Node's TypeScript stripping (Node 22.18+): what the first screen lists, what screens are called and
+// where one stands. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): màn đầu tiên liệt kê gì,
+// các màn tên gì và một màn đứng ở đâu.
 import assert from 'node:assert/strict';
-import { askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, chatPlace, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, drawerSections, ranFor, routeName, tabOf, mentionAt, newestTalk, roomOf, roomText, settle, sharedImages, filePlace, foundRows, isRowOf, matches, treeLines, underRoot, isThere, tabName } from '../src/places.ts';
+import { setLanguage } from '../src/words.ts';
+import { automationsOf, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, cardLines, runningOf, unasked, worksOf, projectWords, noteWords } from '../src/places.ts';
 
-const bots = [{ id: 'b1', folder: 'nunu', homeChatId: 'home' }];
-assert.deepEqual(chatPlace(bots, 'bot::nunu'), { botId: 'b1' });
-assert.deepEqual(chatPlace(bots, 'bot::nunu', 'home'), { botId: 'b1' });
-assert.deepEqual(chatPlace(bots, 'bot::nunu', 'sub'), { worktreeId: 'bot::nunu', tabId: 'sub' });
-assert.deepEqual(chatPlace(bots, 'bot::gone', 'x'), { worktreeId: 'bot::gone', tabId: 'x' });
-assert.deepEqual(chatPlace(bots, 'repo::C:/w', 'c'), { worktreeId: 'repo::C:/w', tabId: 'c' });
-
-// The drawer: bots with their other chats, groups, the shared desk, then the worktrees in the computer's order. A chat that
-// is a tab is listed once, a terminal shows its agent's state, and only a worktree has Git.
-// VI: Ngăn kéo: các bot kèm chat khác của chúng, các nhóm, Bàn chung, rồi các worktree theo thứ tự của máy. Chat đã là một tab
-// chỉ xuất hiện một lần, terminal hiện trạng thái của agent trong nó, và chỉ worktree mới có Git.
+// The desks: the one on the computer's screen, the shared desk, then the others with something open, and never a worktree with nothing
+// open. Workers stand under the chat that gave them work, wherever they are, and a tab outside the tiles is kept apart.
+// VI: Các bàn: bàn đang hiện trên màn hình máy tính, Bàn chung, rồi các bàn khác có thứ đang mở, và không bao giờ có worktree chưa mở gì. Worker
+// VI: đứng dưới chat đã giao việc cho nó, dù ở đâu, và tab ngoài các ô được để riêng.
+const chat = (id, chatId, more) => ({ id, kind: 'chat', chatId, label: '', status: 'idle', agent: 'claude', ...more });
 const view = {
    changes: true,
-   needs: [],
-   bots: [{ id: 'b1', name: 'Nunu', folder: 'nunu', homeChatId: 'home', suggestions: [], sessions: [{ chatId: 'own', worktreeId: 'bot::nunu', title: 'Own', state: 'working', agent: 'codex' }, { chatId: 'c1', worktreeId: 'r::a', title: 'Listed below', state: 'idle' }] }],
-   rooms: [{ id: 'g', name: 'Crew', members: ['b1'], talks: [{ id: 't', at: 7, title: '', busy: [{ botId: 'b1', root: 'x' }], open: [], chats: { b1: 'in-room' } }] }],
+   desks: { shown: 'r::a' },
+   needs: [{ kind: 'terminal', tabId: '2', worktree: 'a', worktreeId: 'r::a', ptyId: 'p1', detail: 'rm x' }],
+   doing: { w1: { tool: 'Edit', target: 'C:/w/a.ts' } },
+   workers: { w1: { coordinator: 'Lead', chatId: 'lead' }, w2: { coordinator: 'Lead', chatId: 'lead', waitsFor: ['w1'] }, w3: { coordinator: 'One', chatId: 'w1' }, x: { coordinator: 'Gone', chatId: 'gone' } },
+   bots: [],
    worktrees: [
-      { id: 'r::a', name: 'a', repo: 'Flowie', branch: 'main', pr: { number: 9, state: 'merged' }, tabs: [{ id: '1', kind: 'chat', chatId: 'c1', label: 'Fix it', status: 'idle', agent: 'claude' }, { id: '2', kind: 'terminal', ptyId: 'p1', label: '', status: 'running', agentState: 'blocked' }, { id: '3', kind: 'terminal', label: 'gone', status: 'ended' }] },
-      { id: 'desk', name: 'Shared desk', repo: 'Shared desk', tabs: [{ id: '4', kind: 'chat', chatId: 'c2', label: 'Claude Code', status: 'working', agent: 'claude' }] },
+      { id: 'r::old', name: 'old', repo: 'Flowie', at: 1, tabs: [] },
+      { id: 'r::b', name: 'b', repo: 'Flowie', branch: 'fix', tabs: [chat('8', 'w2', { label: 'Second', status: 'working' }), chat('9', 'x')] },
+      { id: 'r::newer', name: 'newer', repo: 'Flowie', at: 2, tabs: [{ id: '10', kind: 'terminal', label: 'gone', status: 'ended' }] },
+      {
+         id: 'r::a', name: 'a', repo: 'Flowie', branch: 'main', front: '2', tiles: ['1', '2', '5', '6'],
+         tabs: [chat('1', 'lead', { label: 'Lead' }), { id: '2', kind: 'terminal', ptyId: 'p1', label: '', status: 'running', agentState: 'blocked' }, { id: '3', kind: 'terminal', label: 'gone', status: 'ended' }, chat('4', 'w1', { status: 'working' }), { id: '5', kind: 'git', label: 'Git', status: 'idle' }, { id: '6', kind: 'file', path: 'src/a.ts', label: 'a.ts', status: 'idle' }, chat('7', 'w3'), { id: '11', kind: 'browser', path: 'http://localhost:3000', label: 'Shop', status: 'idle' }],
+      },
+      { id: 'desk', name: 'Shared desk', repo: 'Shared desk', tabs: [] },
+      { id: 'r::nunu', name: 'nunu', repo: 'Flowie', tabs: [{ id: '12', kind: 'terminal', ptyId: 'p2', label: '', status: 'running' }] },
    ],
 };
-const drawn = drawerSections('h', view, new Map([['c1', { failed: true, at: 5 }]]));
-assert.deepEqual(drawn.map(({ title, note, rows }) => [title, note, rows.map((row) => [row.title, row.state])]), [
-   ['Bots', undefined, [['Nunu', 'idle'], ['Own', 'working']]],
-   ['Group chats', undefined, [['Crew', 'working']]],
-   ['Shared desk', undefined, [['Claude Code', 'working']]],
-   ['Flowie · main', 'PR 9 merged', [['Fix it', 'failed'], ['Terminal', 'waiting'], ['Git', '']]],
+const desks = desksOf('h', view, new Map([['lead', { failed: true, at: 5, text: '**Said**  it' }]]));
+assert.deepEqual(desks.map(({ name, note, shown, cards, more }) => [name, note, shown, cards.map(({ title }) => title), more.map(({ title }) => title)]), [
+   ['Flowie', 'main', true, ['Lead', 'Terminal', 'Git', 'a.ts'], ['Shop']],
+   ['Flowie', 'fix', false, ['Claude Code'], []],
+   ['Flowie', 'nunu', false, ['Terminal'], []],
 ]);
-assert.equal(drawn[1].rows[0].chatId, 'in-room');
-assert.deepEqual(drawn[3].rows.map(({ route }) => route.name), ['session', 'terminal', 'changes']);
-assert.deepEqual(drawerSections('h', { ...view, changes: undefined }, new Map())[3].rows.length, 2);
+const [lead, terminal] = desks[0].cards;
+assert.deepEqual(lead.crew.map(({ chatId, tree }) => [chatId, tree]), [['w2', 'r::b'], ['w1', 'r::a'], ['w3', 'r::a']]);
+assert.deepEqual([lead.state, terminal.state], ['failed', 'waiting']);
+assert.deepEqual(desks[0].cards.map(({ route }) => route.name), ['session', 'terminal', 'changes', 'file']);
+assert.deepEqual(rowsOf(desks).map(({ tab }) => tab.id), ['1', '8', '4', '7', '2', '5', '6', '11', '9', '12']);
+assert.deepEqual(projectsOf(view).map(({ id }) => id), ['r::newer', 'r::old']);
+assert.deepEqual(leadOf(view, 'w3'), { worktreeId: 'r::a', tabId: 'lead' });
+assert.equal(leadOf({ ...view, workers: { a: { coordinator: 'b', chatId: 'b' }, b: { coordinator: 'a', chatId: 'a' } } }, 'a'), undefined);
+// Automations stand on their own; an older computer still keeps them under its bots. VI: Lịch tự động đứng riêng; máy đời cũ vẫn giữ chúng dưới từng bot.
+assert.deepEqual(automationsOf({ automations: [{ id: 'a', place: '' }], bots: [{ name: 'Nunu', agent: 'codex', automations: [{ id: 'a' }] }] }), [{ id: 'a', place: '' }]);
+assert.deepEqual(automationsOf({ bots: [{ name: 'Nunu', agent: 'codex', automations: [{ id: 'b' }] }, { name: 'Ben' }] }), [{ id: 'b', agent: 'codex', place: 'Nunu' }]);
+// With nothing open there is one empty desk to begin from, and an older computer shows each open tab. VI: Khi không mở gì vẫn có một bàn trống để bắt đầu, còn máy đời cũ thì hiện mọi tab đang mở.
+assert.deepEqual(desksOf('h', { needs: [], bots: [], worktrees: [view.worktrees[0]] }).map(({ id, cards, shown }) => [id, cards.length, shown]), [['desk', 0, false]]);
+assert.deepEqual(desksOf('h', { ...view, desks: { shown: 'desk' } }).map(({ id }) => id), ['r::b', 'r::a', 'r::nunu']);
+assert.equal(desksOf('h', { ...view, desks: undefined, workers: undefined, worktrees: [{ ...view.worktrees[3], tiles: undefined }] })[0].cards.length, 7);
+
+// Among the tabs in no tile, those that wait or work come first, then those that just ended a turn. VI: Trong các tab không nằm trong ô, thứ đang chờ hoặc đang làm việc đứng trước, rồi tới thứ vừa xong một lượt.
+const fold = desksOf('h', { needs: [], bots: [], workers: { k: { coordinator: 'Boss', chatId: 'c5' } }, worktrees: [{ id: 'r::a', name: 'a', repo: 'F', tiles: ['1'], tabs: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map((id, at) => chat(String(at + 1), id, id === 'c4' ? { status: 'working' } : {})) }, { id: 'r::b', name: 'b', repo: 'F', tabs: [chat('9', 'k', { status: 'waiting' })] }] }, new Map([['c3', { at: 1 }], ['c6', { at: 2 }]]))[0].more;
+assert.deepEqual([fold.map(({ chatId }) => chatId), worksOf(fold)], [['c5', 'c4', 'c6', 'c3', 'c2'], 1]);
+// A chat at work without a tab, under its own name. VI: Chat đang làm việc mà không có tab, mang tên của chính nó.
+const loose = { ...view, running: [{ chatId: 'n', worktreeId: 'desk', place: '~', title: '', agent: 'codex', status: 'working' }, { chatId: 'w9', worktreeId: 'r::nunu', place: 'Nunu', title: 'Checker', agent: 'claude', status: 'waiting' }] };
+assert.deepEqual(runningOf('h', loose).map(({ title, place, state, route }) => [title, place, state, route.tabId]), [['Codex', 'Shared desk', 'working', 'n'], ['Checker', 'Nunu', 'waiting', 'w9']]);
+assert.equal(routeName({ name: 'session', hostId: 'h', worktreeId: 'r::nunu', tabId: 'w9' }, loose).title, 'Checker');
+assert.deepEqual(runningOf('h', view), []);
+// Its request goes by that name too, and then the list below leaves it out. VI: Yêu cầu của nó cũng mang tên đó, và khi đó danh sách bên dưới bỏ nó ra.
+const asks = { kind: 'approval', chatId: 'w9', worktree: 'checkout', tool: 'Bash', detail: 'ls' };
+assert.equal(needLine(asks, loose).title, 'Checker');
+assert.deepEqual(unasked(runningOf('h', loose), [asks]).map(({ chatId }) => chatId), ['n']);
+// "main" is in every repository, so those go by the repository. VI: Repository nào cũng có "main", nên các dòng đó mang tên repository.
+assert.deepEqual([{ name: 'shop', repo: 'Shop', branch: 'main' }, { name: 'Shop', repo: 'Shop', branch: 'dev' }, { name: 'Shop', repo: 'Shop' }, { name: 'wt', repo: 'Shop', branch: 'fix' }, { name: 'wt', repo: 'Shop' }].map(projectWords), [['Shop', 'main'], ['Shop', 'dev'], ['Shop', ''], ['fix', 'Shop'], ['wt', 'Shop']]);
+// The computer's own notes in the app's language, and nobody else's. VI: Ghi chú của chính máy tính theo ngôn ngữ của app, còn chữ của người khác thì giữ nguyên.
+setLanguage('vi');
+assert.deepEqual(['Resumed from the session history.', 'A copy of the session. Anything.', 'A new chat with what was said in Claude Code.', 'Handed off from Codex.', 'Flowie added the brief of FL-1 with 3 likely files.', 'Flowie added the brief of FL-1.', 'Codex reported an error.'].map(noteWords), ['Tiếp tục từ lịch sử phiên.', 'Bản sao của phiên. Phiên gốc giữ nguyên.', 'Chat mới, mang theo những gì đã nói trong Claude Code.', 'Nhận tiếp từ Codex.', 'Flowie đã thêm tóm tắt của FL-1 kèm 3 file có thể liên quan.', 'Flowie đã thêm tóm tắt của FL-1.', 'Codex reported an error.']);
+setLanguage('en');
+
+// What a card says, and which cards stand side by side. VI: Một thẻ nói gì, và những thẻ nào đứng cạnh nhau.
+assert.deepEqual([lead, terminal, ...lead.crew.slice(0, 2)].map((row) => sayOf(row, view)), [{ text: 'Said it', step: undefined }, { text: 'rm x', asks: true }, { text: 'Starts after: w1' }, { text: '', step: 'Editing a.ts' }]);
+assert.equal(plainWords('## Done\n- see [the log](http://x) and `a.ts`\n```ts\nx\n```'), 'Done see the log and a.ts x');
+const cards = (...kinds) => kinds.map((kind, id) => ({ tab: { id: String(id) }, crew: kind === 'lead' ? [{}] : [] }));
+const lines = (list, front) => cardLines(list, front).map((line) => line.map(({ tab }) => tab.id).join('')).join(' ');
+assert.deepEqual([lines([]), lines(cards('a')), lines(cards('a', 'b')), lines(cards('a', 'b', 'c')), lines(cards('a', 'b', 'c'), '2'), lines(cards('a', 'b', 'c'), '1'), lines(cards('a', 'lead', 'b', 'c'))], ['', '0', '01', '0 12', '01 2', '0 12', '0 1 23']);
+
+// Where a screen stands and what is beside it. VI: Một màn đứng ở đâu và bên cạnh có gì.
+const session = (worktreeId, tabId) => ({ name: 'session', hostId: 'h', worktreeId, tabId });
+const beside = (route) => {
+   const spot = spotOf(desks, route, view);
+   return spot && [spot.row.title, spot.lead?.title, spot.among.length];
+};
+assert.deepEqual(beside(session('r::a', 'lead')), ['Lead', undefined, 4]);
+assert.deepEqual(beside(session('r::b', 'w2')), ['Second', 'Lead', 3]);
+assert.deepEqual(beside({ name: 'tile', hostId: 'h', worktreeId: 'r::a', tabId: '11' }), ['Shop', undefined, 0]);
+assert.equal(beside({ name: 'sessions', hostId: 'h' }), undefined);
+assert.equal(beside(session('r::a', 'gone')), undefined);
 
 // A screen's name: the tab's own, its agent's, or what the route knew before the computer listed it.
 // VI: Tên của một màn: tên của tab, tên agent của nó, hoặc những gì route biết trước khi máy tính liệt kê nó.
-const session = (worktreeId, tabId) => ({ name: 'session', hostId: 'h', worktreeId, tabId });
-assert.deepEqual(routeName(session('r::a', 'c1'), view), { title: 'Fix it', place: 'Flowie · main' });
-assert.deepEqual(routeName(session('r::a'), view), { title: 'Fix it', place: 'Flowie · main' });
-assert.deepEqual(routeName(session('bot::nunu', 'own'), view), { title: 'Own', place: 'Nunu' });
+assert.deepEqual(routeName(session('r::a', 'lead'), view), { title: 'Lead', place: 'Flowie · main' });
+assert.deepEqual(routeName(session('r::a'), view), { title: 'Lead', place: 'Flowie · main' });
 assert.deepEqual(routeName(session('r::a', 'new')), { title: 'Chat', place: '' });
 assert.deepEqual(routeName({ name: 'terminal', hostId: 'h', ptyId: 'new', title: 'Flowie · main' }, view), { title: 'Terminal', place: 'Flowie · main' });
 assert.equal(tabOf({ name: 'terminal', hostId: 'h', ptyId: 'p1', title: '' }, view).tab.id, '2');
-assert.equal(tabOf({ name: 'bot', hostId: 'h', botId: 'b1' }, view), undefined);
+assert.equal(tabOf({ name: 'files', hostId: 'h', worktreeId: 'r::a' }, view), undefined);
+
+// The chats of the bots of an older computer, which are not tabs, are sessions here. A computer that lists its sessions has them there.
+// VI: Chat của các bot trên máy đời cũ, vốn không phải là tab, ở đây là phiên. Máy đã liệt kê các phiên của mình thì có chúng trong đó.
+const old = { needs: [], worktrees: [{ id: 'r::a', name: 'a', repo: 'r', tabs: [chat('1', 'c1')] }], bots: [{ id: 'b1', name: 'Nunu', folder: 'nunu', homeChatId: 'home', lastActivityAt: 3, lastText: 'Hi', sessions: [{ chatId: 'own', worktreeId: 'bot::nunu', title: 'Own', state: 'working', agent: 'codex', at: 9 }, { chatId: 'c1', worktreeId: 'r::a', title: 'Listed above', state: 'idle', at: 1 }] }] };
+assert.deepEqual(oldChats('h', old).map(({ title, place, state, route }) => [title, place, state, route.worktreeId, route.tabId]), [['Own', 'Nunu', 'working', 'bot::nunu', 'own'], ['Nunu', 'Nunu', 'idle', 'bot::nunu', 'home']]);
+assert.deepEqual(oldChats('h', { ...old, desks: {} }), []);
+assert.deepEqual(routeName(session('bot::nunu', 'own'), old), { title: 'Own', place: 'Nunu' });
+
+// A session that is open goes to its tab. VI: Phiên đang mở thì đi tới tab của nó.
+assert.equal(sessionRoute('h', { place: 'p' }), undefined);
+assert.equal(sessionRoute('h', { place: 'p', open: { worktreeId: 'r::a', ptyId: 'p1' } }).name, 'terminal');
+assert.deepEqual(sessionRoute('h', { place: 'p', open: { worktreeId: 'r::a', chatId: 'c' } }), session('r::a', 'c'));
+
+// Git's own words for a folder that is gone never reach a person. VI: Lời của chính Git về một thư mục đã mất không bao giờ tới người dùng.
+assert.equal(problemText(new Error("fatal: cannot change to 'C:/x': No such file or directory")), 'This project’s folder is no longer on the computer.');
+assert.equal(problemText(new Error('ENOENT: no such file or directory, open x'), true), 'This file is no longer on the computer.');
+assert.equal(problemText(new Error('Too large')), 'Too large');
 
 // Tabs of one place that would read the same are numbered, and an ended one does not count.
 // VI: Các tab cùng một nơi mà đọc giống nhau thì được đánh số, và tab đã kết thúc không được tính.
@@ -55,12 +123,6 @@ assert.deepEqual([0, 2, 3].map((at) => tabName(twins, twins.tabs[at])), ['Termin
 // VI: Khi tab đầu đóng, các tab khác giữ số của mình, và tab mới lấy số còn trống.
 const later = { tabs: [...twins.tabs.slice(2), { ...twins.tabs[0], id: 'new' }] };
 assert.deepEqual(later.tabs.map((tab) => tabName(later, tab)), ['Terminal 2', 'Terminal 3', 'Terminal']);
-
-// What the phone remembered is still on the computer or not. VI: Thứ điện thoại đã nhớ có còn trên máy tính hay không.
-const there = (route) => isThere({ hostId: 'h', ...route }, view);
-assert.deepEqual([session('r::a', 'c1'), session('bot::nunu', 'own'), { name: 'terminal', ptyId: 'p1' }, { name: 'bot', botId: 'b1' }, { name: 'room', roomId: 'g' }, { name: 'changes', worktreeId: 'r::a' }, { name: 'files', worktreeId: 'bot::nunu' }, { name: 'start' }].map(there), Array(8).fill(true));
-assert.deepEqual([session('r::a', 'gone'), session('bot::nunu', 'gone'), { name: 'terminal', ptyId: 'gone' }, { name: 'bot', botId: 'gone' }, { name: 'room', roomId: 'gone' }, { name: 'files', worktreeId: 'gone' }].map(there), Array(6).fill(false));
-assert.deepEqual(drawn.flatMap(({ rows }) => rows).filter((row) => isRowOf(row, session('bot::nunu', 'own'), view)).map(({ title }) => title), ['Own']);
 assert.deepEqual([14_900, 240_000, 3_780_000, -5].map(ranFor), ['14s', '4m', '1h 3m', '0s']);
 
 // @ and / as Desktop's composer reads them. VI: @ và / như ô nhập của Desktop đọc.
@@ -191,24 +253,6 @@ assert.deepEqual(parsed('[1]', true), [1]);
 assert.deepEqual(parsed('{"a":1}'), { a: 1 });
 for (const bad of [null, '', '{', 'null', '"x"', '[1]']) assert.equal(parsed(bad), undefined);
 assert.equal(parsed('{}', true), undefined);
-// Group chats: the newest conversation, the room of a member's chat, its line, and the name being typed.
-// VI: Group chat: cuộc trò chuyện mới nhất, phòng của chat thành viên, dòng của nó, và tên đang gõ.
-const talk = (id, at, more) => ({ id, title: '', at, chats: { b1: `${id}-b1` }, open: [], busy: [], ...more });
-const group = (...talks) => ({ id: 'r', name: 'Release', members: ['b1'], answers: 'mentioned', talks });
-const people = [{ id: 'b1', name: 'Em bé Nu' }];
-const still = group(talk('old', 1), talk('new', 2, { last: { text: 'hi' } }));
-assert.equal(newestTalk(still).id, 'new');
-assert.equal(roomOf([still], 'old-b1').talk.id, 'old');
-assert.equal(roomOf([still], undefined), undefined);
-assert.equal(roomOf(undefined, 'old-b1'), undefined);
-assert.deepEqual(roomText(still, people), { text: 'You: hi', state: 'idle' });
-const at = (waiting) => ({ busy: [{ botId: 'b1', root: 'p', waiting }] });
-assert.deepEqual(roomText(group(talk('a', 1, at(false))), people), { text: 'Em bé Nu working', state: 'working' });
-assert.deepEqual(roomText(group(talk('a', 1, at(true)), talk('b', 2, at(false))), people), { text: 'Em bé Nu needs your approval', state: 'waiting' });
-assert.deepEqual(mentionAt('ask @em bé', 10), { word: 'em bé', start: 4 });
-assert.deepEqual(mentionAt('@', 1), { word: '', start: 0 });
-assert.equal(mentionAt('mail a@b', 8), undefined);
-
 const found = (line) => line.match(new RegExp(TERM_LINK, 'g')) ?? [];
 assert.deepEqual(found('  at src/cart/total.ts:42 (1 failed)'), ['src/cart/total.ts:42']);
 assert.deepEqual(found('Local: http://localhost:5173/, docs https://vite.dev/guide.'), ['http://localhost:5173/', 'https://vite.dev/guide']);
@@ -219,31 +263,15 @@ assert.equal(isLocalAddress('http://127.0.0.1'), true);
 assert.equal(isLocalAddress('http://localhost.evil.com/'), false);
 assert.equal(isLocalAddress('http://localhost@evil.com/'), false);
 
-// Search: every word counts, in any case and with or without Vietnamese accents, and a tab is found by its place or agent too.
-// VI: Tìm kiếm: mọi từ đều tính, không phân biệt hoa thường và dấu tiếng Việt, và tab còn được tìm theo nơi mở hoặc agent.
+// Search: every word counts, in any case and with or without Vietnamese accents.
+// VI: Tìm kiếm: mọi từ đều tính, không phân biệt hoa thường và dấu tiếng Việt.
 assert.ok(matches('bao CAO', 'Báo cáo tuần') && matches('đang', 'dang') && matches('dang', 'Đang mở') && matches('  main fix ', 'Fix it', undefined, 'Flowie · main'));
 assert.ok(!matches('fix gone', 'Fix it'));
-const names = (query) => foundRows(drawn, query).map(({ row, place }) => [row.title, place]);
-assert.deepEqual(names('fix'), [['Fix it', 'Flowie · main']]);
-assert.deepEqual(names('codex'), [['Own', 'Bots']]);
-assert.deepEqual(names('git flowie'), [['Git', 'Flowie · main']]);
-assert.equal(foundRows(drawn, 'own')[0].row.under, false);
 
-// Which row a screen is, for the drawer and for the card in the corner. VI: Màn đang xem là dòng nào, cho ngăn kéo và cho thẻ ở góc.
-const rowsOf = (route) => drawn.flatMap(({ rows }) => rows).filter((row) => isRowOf(row, route, view)).map(({ title }) => title);
-assert.deepEqual(rowsOf({ name: 'session', hostId: 'h', worktreeId: 'r::a', tabId: 'c1' }), ['Fix it']);
-assert.deepEqual(rowsOf({ name: 'session', hostId: 'h', worktreeId: 'bot::nunu', tabId: 'own' }), ['Own']);
-assert.deepEqual(rowsOf({ name: 'bot', hostId: 'h', botId: 'b1' }), ['Nunu']);
-assert.deepEqual(rowsOf({ name: 'changes', hostId: 'h', worktreeId: 'r::a' }), ['Git']);
-assert.deepEqual(rowsOf({ name: 'terminal', hostId: 'h', ptyId: 'p1', title: '' }).length, 1);
-
-// Files are looked for where the person is, and never on the shared desk. VI: File được tìm ở nơi người dùng đang đứng, và không bao giờ ở Bàn chung.
-const placeOf = (route) => filePlace({ hostId: 'h', ...route }, view)?.id;
-assert.equal(placeOf({ name: 'bot', botId: 'b1' }), 'bot::nunu');
-assert.equal(placeOf({ name: 'session', worktreeId: 'bot::nunu', tabId: 'own' }), 'bot::nunu');
-assert.equal(placeOf({ name: 'terminal', ptyId: 'p1', title: '' }), 'r::a');
-assert.equal(placeOf({ name: 'session', worktreeId: 'desk', tabId: 'c2' }), 'r::a');
-assert.equal(filePlace({ name: 'start', hostId: 'h' }, undefined), undefined);
+// Files are looked for on the desk in front, else in the project used last. VI: File được tìm ở bàn đang ở trước, không thì ở dự án dùng gần nhất.
+assert.deepEqual(filePlace(view, desks), { id: 'r::a', name: 'Flowie · main' });
+assert.equal(filePlace(view, []).id, 'r::newer');
+assert.equal(filePlace(undefined, []), undefined);
 
 // A path from a terminal goes to the computer relative to its worktree. VI: Đường dẫn từ terminal gửi tới máy tính theo dạng tương đối với worktree.
 assert.equal(underRoot('r::C:/work/app', 'c:\\Work\\app\\src\\a.ts'), 'src/a.ts');

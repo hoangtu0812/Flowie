@@ -21,6 +21,7 @@ import { TurnView, Work } from './chat/ChatPane';
 import { modesOf } from './chat/Composer';
 import { Markdown } from './chat/Markdown';
 import { AnswerChoices, answersLabel, membersOf, roomLine, RoomTiles, TalkTitle, type TalkView } from './RoomParts';
+import { useWorkers } from './workers';
 import { AGENT_NAMES, drafts, openChat, patchTab, showProblem, showWorkerChat, useApp, useChats, useSay } from './store';
 import { Button, cn, Dialog, IconButton, MenuItem, MenuLabel, Popover, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 
@@ -235,7 +236,7 @@ function Closed({ room, side, anchor, onOpen, onClose }: { room: RoomView; side?
 function Talk({ room, talk }: { room: RoomView; talk: TalkView }) {
    const say = useSay();
    const all = useBots((state) => state.all);
-   const workers = useBots((state) => state.workers);
+   const workers = useWorkers((state) => state.workers);
    const link = useApp((state) => state.link);
    const [posts, setPosts] = useState<RoomPost[]>();
    // The conversation as it was when the posts were read, so a bot's running part goes in the same step as its post comes.

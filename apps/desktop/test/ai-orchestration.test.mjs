@@ -196,8 +196,8 @@ test('a Claude coordinator starts a Claude and a Codex worker through the flowie
       ['api-part', 'claude'],
       ['sql-part', 'codex'],
    ]);
-   // Each has a line of its own, marked as made from another worktree. VI: Mỗi worktree con có dòng riêng, có dấu là tạo từ worktree khác.
-   for (const name of ['api-part', 'sql-part']) await deskLine(pane, name).getByLabel('Child worktree').waitFor();
+   // Each has one line, under the chat that started it. VI: Mỗi worker có một dòng, dưới chat đã mở nó.
+   for (const name of ['api-part', 'sql-part']) await tabRows(pane, 'agent-session', name).waitFor();
 });
 
 test('each worker reports done and wakes the coordinator with its update', async () => {
@@ -228,7 +228,7 @@ test('each worker reports done and wakes the coordinator with its update', async
 });
 
 test('a worker chat shows its task from the coordinator, and settled workers close by themselves', async () => {
-   await goToDesk(pane, 'api-part');
+   await showTab(pane, 'agent-session', 'api-part');
    await pane
       .locator('[data-chat]:visible [data-orchestration=task]', { hasText: 'Build the API part' })
       .waitFor();
@@ -452,7 +452,7 @@ test('a worker waiting on background tests is still woken after the app closes',
    await showLead('Background bg-late started.');
    // The coordinator's card says what it runs with, and that it is still at work. VI: Thẻ của coordinator cho biết nó chạy bằng gì, và nó vẫn đang làm.
    const card = coordinator().locator('[data-orchestration=started]', { hasText: 'bg-late' });
-   assert.equal(await card.locator('[data-worker-model]').innerText(), 'sonnet · low');
+   assert.equal(await card.locator('[data-worker-model]').innerText(), 'Sonnet 5.5 · low · chosen');
    await card.locator('[data-worker-now=working]', { hasText: 'In background: tests of bg-late' }).waitFor();
    const started = (await readFile(join(home, 'claude.log'), 'utf8')).split('\n').filter((line) => line.startsWith('argv '));
    assert.ok(started.some((line) => /"--model[=",]+sonnet"/.test(line) && /"--effort[=",]+low"/.test(line)), 'Claude Code was started with both');

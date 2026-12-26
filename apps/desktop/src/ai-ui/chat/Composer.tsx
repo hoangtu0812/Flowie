@@ -597,7 +597,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                </Popover>
             </div>
             {inTile && !own && (
-               <TileFacts tab={tab} agent={next}>
+               <TileFacts tab={tab} agent={next} folder={state.folder}>
                   {opening && (
                      <span className="relative min-w-0">
                         <button
@@ -742,16 +742,17 @@ const folderName = ({ worktreeId }: Tab) => {
    return worktree ? worktree.displayName || worktree.name : '~';
 };
 // `children`: the button that changes the folder, in place of its name. VI: `children`: nút đổi thư mục, thay cho tên thư mục.
-function TileFacts({ tab, agent, children }: { tab: Tab; agent: AgentId; children: ReactNode }) {
+// `folder`: one of the chat's own, other than its desk's. VI: `folder`: thư mục riêng của chat, khác thư mục của bàn.
+function TileFacts({ tab, agent, folder, children }: { tab: Tab; agent: AgentId; folder?: string; children: ReactNode }) {
    const say = useSay();
    const usage = useApp((state) => state.usage.find((one) => one.agent === agent));
    const left = useApp((state) => state.settings?.usage?.show === 'left');
    return (
       <span className="flex min-w-0 items-center gap-3 px-1.5 text-[13px] text-muted-foreground" data-tile-facts>
          {children || (
-            <span className="hidden min-w-0 items-center gap-1.5 @md:inline-flex" title={worktreeById(tab.worktreeId)?.path ?? say({ vi: 'Thư mục nhà', en: 'Home folder' })}>
+            <span className="hidden min-w-0 items-center gap-1.5 @md:inline-flex" title={folder ?? worktreeById(tab.worktreeId)?.path ?? say({ vi: 'Thư mục nhà', en: 'Home folder' })}>
                <Folder className="size-[14px] shrink-0" />
-               <span className="truncate">{folderName(tab)}</span>
+               <span className="truncate">{folder?.split(/[\\/]/).pop() || folderName(tab)}</span>
             </span>
          )}
          {(['session', 'weekly'] as const).map((key) => {

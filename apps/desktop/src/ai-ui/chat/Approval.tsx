@@ -25,6 +25,17 @@ type Question = {
    secret?: boolean;
 };
 
+const EDITS = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Patch'];
+// What a request asks, in one line, as its card is headed. VI: Yêu cầu hỏi gì, trong một dòng, đúng như tiêu đề thẻ của nó.
+export function askWords({ toolName, input, title }: Approval, root?: string): { vi: string; en: string } {
+   const { target } = describeTool(toolName, input, root);
+   if (toolName === 'ExitPlanMode') return { vi: 'Duyệt kế hoạch?', en: 'Ready to start?' };
+   if (toolName === 'Bash') return { vi: 'Chạy lệnh này?', en: 'Run a command?' };
+   if (EDITS.includes(toolName)) return { vi: `Sửa ${target}?`, en: `Edit ${target}?` };
+   const said = toolName === 'AskUserQuestion' ? (input.questions as Question[] | undefined)?.[0]?.question : title;
+   return said ? { vi: said, en: said } : { vi: `Dùng ${toolName}?`, en: `Use ${toolName}?` };
+}
+
 export function ApprovalCard({
    chatId,
    approval,
@@ -71,7 +82,7 @@ export function ApprovalCard({
          <div className={frame} data-approval={approval.id} data-ask={!floating || undefined}>
             <div className="flex items-center gap-2 font-semibold">
                <ListChecks className="size-4 text-agent-question" />
-               {say({ vi: 'Duyệt kế hoạch?', en: 'Ready to start?' })}
+               {say(askWords(approval))}
             </div>
             <div className="max-h-72 overflow-auto rounded-lg border border-border bg-background px-3 py-2 text-[13px]">
                <Markdown text={String(input.plan ?? '')} />
@@ -273,12 +284,13 @@ export function ApprovalCard({
    }
 
    const { verb, target } = describeTool(toolName, input, root);
-   const title =
-      toolName === 'Bash'
-         ? inTile ? say({ vi: `${agentName} muốn chạy một lệnh`, en: `${agentName} wants to run a command` }) : say({ vi: 'Chạy lệnh này?', en: 'Run a command?' })
-         : ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Patch'].includes(toolName)
-           ? inTile ? say({ vi: `${agentName} muốn sửa ${target}`, en: `${agentName} wants to edit ${target}` }) : say({ vi: `Sửa ${target}?`, en: `Edit ${target}?` })
-           : approval.title || say({ vi: `Dùng ${toolName}?`, en: `Use ${toolName}?` });
+   const title = !inTile
+      ? say(askWords(approval, root))
+      : toolName === 'Bash'
+        ? say({ vi: `${agentName} muốn chạy một lệnh`, en: `${agentName} wants to run a command` })
+        : EDITS.includes(toolName)
+          ? say({ vi: `${agentName} muốn sửa ${target}`, en: `${agentName} wants to edit ${target}` })
+          : approval.title || say({ vi: `Dùng ${toolName}?`, en: `Use ${toolName}?` });
    return (
       <div className={frame} data-approval={approval.id} data-ask={!floating || undefined}>
          <div className="flex items-center gap-2 font-semibold">

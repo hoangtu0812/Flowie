@@ -10,11 +10,12 @@
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
+import { placeName, type Automation } from './ai/schedule';
 
 // Also part of the guide `flowie skills get flowie-cli`. VI: Cũng là một phần của hướng dẫn `flowie skills get flowie-cli`.
 export const USAGE = `flowie — Flowie orchestration
 
-  flowie worker start --agent <claude|codex|antigravity|opencode> --task "<task>" [--worktree new-child|current|<id>] [--name <name>] [--model <id>] [--effort low|medium|high|xhigh|max] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--after <worker-id|name>]... [--join] [--no-mcp] [--keep-open] [--item <n>] [--request-id <id>]
+  flowie worker start --task "<task>" [--agent <claude|codex|antigravity|opencode>] [--worktree new-child|current|<id>] [--name <name>] [--model <id>] [--effort low|medium|high|xhigh|max] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--after <worker-id|name>]... [--join] [--no-mcp] [--keep-open] [--item <n>] [--request-id <id>]
   flowie worker done --summary "<what you did>"
   flowie worker stop <worker-id|name>
   flowie worker approve <worker-id|name> <request-id> [--answer "<answer>"...] | deny <worker-id|name> <request-id> [--reason "<why>"]
@@ -42,7 +43,7 @@ Bots (inside a bot's chat):
   flowie bot memory forget --fact "<its words>"
   flowie bot list | chats [--all] | new-chat
   flowie notes index | read <topic> | add <topic> --file <note.md>   (topic: lessons/<name> or errors/<name>)
-  flowie automations create --name "<name>" --prompt "<what to do>" (--every hourly|daily|weekdays|weekly [--time HH:MM] [--day 0-6] | --cron "<m h dom mon dow>" | --once --at <ISO time> | --on pr|check|comment --project <project>) [--runs-in new|home]
+  flowie automations create --name "<name>" --prompt "<what to do>" (--every hourly|daily|weekdays|weekly [--time HH:MM] [--day 0-6] | --cron "<m h dom mon dow>" | --once --at <ISO time> | --on pr|check|comment --project <project>) [--project <name|path>|home] [--agent <agent>] [--model <id>] [--effort <level>] [--permission <mode>]
   flowie automations list | show <id> | edit <id> [...] | remove <id> | run <id> | runs <id>
 
 AI Workspace theme (see: flowie skills get theme):
@@ -177,13 +178,21 @@ const short = (text: unknown, most: number) => {
 };
 
 type Listed = Record<string, unknown>;
+const SOURCES: Record<string, string> = { chosen: 'chosen', session: 'from the session', tier: 'same tier', default: 'default' };
+// " opus from the session, effort high chosen"; a worker from before sources were kept has none.
+// VI: " opus from the session, effort high chosen"; worker từ trước khi giữ nguồn thì không có nguồn.
+function runsWords({ model, effort, from }: Listed) {
+   const { model: ofModel, effort: ofEffort } = (from ?? {}) as Record<string, string | undefined>;
+   const source = (one?: string) => (one ? ` ${SOURCES[one] ?? one}` : '');
+   return `${model ? ` ${model}${source(ofModel)}` : ''}${effort ? `, effort ${effort}${source(ofEffort)}` : ''}`;
+}
 function workerLines(one: Listed, all: Listed[]) {
    // Only those not done yet, as the app shows it. VI: Chỉ những worker chưa xong, như app hiện.
    const after = one.status === 'running' ? ((one.after as string[] | undefined) ?? []) : [];
    const waits = all.filter(({ id, summary, again }) => after.includes(String(id)) && (summary === undefined || again)).map(({ name }) => name);
    const state = waits.length ? `waits for ${waits.join(', ')}` : one.again ? `${one.status}, on more work` : one.summary === undefined ? one.status : 'done';
    return [
-      `${one.id} ${one.name} (${one.agent}${one.model ? ` ${one.model}` : ''}): ${state}${one.item ? `, item #${one.item}` : ''}`,
+      `${one.id} ${one.name} (${one.agent}${runsWords(one)}): ${state}${one.item ? `, item #${one.item}` : ''}`,
       `   worktree: ${one.worktreeId}`,
       `   task: ${short(one.task, 120)}`,
       ...(one.summary === undefined ? [] : [`   report: ${short(one.summary, 300)}`]),
@@ -195,7 +204,7 @@ function automationLines(one: Listed) {
    const next = !one.enabled ? 'off' : one.nextRunAt ? `next ${new Date(Number(one.nextRunAt)).toISOString()}` : (one.schedule as { kind?: string })?.kind === 'event' ? ((one.problem as { en: string } | undefined)?.en ?? 'asked every 5 minutes') : 'no next run';
    const last = (one.runs as { at: number; status: string; error?: string }[] | undefined)?.[0];
    return [
-      `${one.id} ${one.name} (${one.botName || 'no bot'}): ${(one.describe as { en: string }).en}; ${next}${last ? `; last ${last.status} ${new Date(last.at).toISOString()}${last.error ? `, ${short(last.error, 120)}` : ''}` : ''}`,
+      `${one.id} ${one.name} (${one.agent}, in ${placeName(one as Pick<Automation, 'folder' | 'project'>) || 'the home folder'}): ${(one.describe as { en: string }).en}; ${next}${last ? `; last ${last.status} ${new Date(last.at).toISOString()}${last.error ? `, ${short(last.error, 120)}` : ''}` : ''}`,
       `   prompt: ${short(one.prompt, 120)}`,
    ].join('\n');
 }

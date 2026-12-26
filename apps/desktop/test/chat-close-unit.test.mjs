@@ -102,6 +102,34 @@ for (const agent of ['claude', 'codex']) {
    });
 }
 
+// A session that may still be open elsewhere goes on in a copy (DTD-2120): Claude Code copies it once, under the chat's own id, and
+// then resumes the copy; and the chat's file tells which session it holds.
+// VI: Phiên có thể vẫn đang mở ở nơi khác được làm tiếp trong bản sao (DTD-2120): Claude Code sao chép nó một lần, dưới id riêng của chat, rồi
+// VI: resume bản sao; và file của chat cho biết nó giữ phiên nào.
+test('a copy of a session is made once and then goes on as itself', async () => {
+   const { chats: open, release, sent } = held();
+   release();
+   const [chatId, session] = [crypto.randomUUID(), crypto.randomUUID()];
+   const starts = () => readFileSync(join(folder, 'claude.log'), 'utf8').split('\n').filter((line) => line.startsWith('argv') && line.includes('--resume')).map((line) => JSON.parse(line.slice(5)));
+   const value = (argv, name) => argv.find((one) => one.startsWith(`${name}=`))?.slice(name.length + 1) ?? argv[argv.indexOf(name) + 1];
+   const before = starts().length;
+   open.adopt(chatId, 'wt', 'claude', session, [{ kind: 'user', id: 'u', text: 'sessionId":"not this one' }], 'A copy.', true);
+   const copy = (await open.bySession()).entries().find(([, one]) => one.chatId === chatId)[0];
+   assert.notEqual(copy, session);
+   const answered = () => states(sent, chatId).filter(({ status }) => status === 'idle').length;
+   await open.message(chatId, 'go on');
+   await until('the first turn', async () => starts().length > before && answered() > 0 && open.stateOf(chatId).status === 'idle');
+   open.close(chatId);
+   open.open(chatId, 'wt', 'claude');
+   await open.message(chatId, 'and on');
+   await until('the second start', async () => starts().length > before + 1);
+   const [first, second] = starts().slice(before);
+   assert.deepEqual([value(first, '--resume'), first.includes('--fork-session'), value(first, '--session-id')], [session, true, copy]);
+   assert.deepEqual([value(second, '--resume'), second.includes('--fork-session')], [copy, false]);
+   assert.equal((await open.bySession()).get(copy).worktreeId, 'wt');
+   open.close(chatId);
+});
+
 // A Claude chat's frames as orchestration reads them (DTD-1784). VI: Frame của chat Claude theo cách điều phối đọc (DTD-1784).
 const states = (sent, chatId) => sent.filter(([channel, id]) => channel === 'ai:chat:state' && id === chatId).map(([, , state]) => state);
 
@@ -242,6 +270,25 @@ test("after Stop's fallback the next turn's queue goes on as usual", async () =>
 // The daemon ends without a word, as when it is killed: a new Chats reads what the old one left on disk.
 // VI: Daemon dừng đột ngột, như khi bị kill: một Chats mới đọc những gì Chats cũ để lại trên đĩa.
 const journal = (chatId) => JSON.parse(readFileSync(join(folder, 'journals', `${chatId}.json`), 'utf8'));
+
+// A daemon that dies right after a turn must not leave it as one that never ended. VI: Daemon chết ngay sau một lượt không được để lượt đó như chưa hề kết thúc.
+test('the end of a turn is on disk as soon as the chat says that it is over', async () => {
+   const { chats: open, release, sent } = held();
+   release();
+   const chatId = crypto.randomUUID();
+   open.open(chatId, 'wt', 'claude');
+   let saved;
+   sent.push = (event) => {
+      const over = event[0] === 'ai:chat:state' && event[2].status === 'idle' && open.recordsOf(chatId).some(({ kind }) => kind === 'turn');
+      if (over) setImmediate(() => (saved ??= existsSync(join(folder, 'journals', `${chatId}.json`)) ? journal(chatId) : {}));
+      return Array.prototype.push.call(sent, event);
+   };
+   await open.message(chatId, 'hello');
+   await until('the end', () => saved, 20_000);
+   assert.equal(saved.turnStartedAt, undefined);
+   assert.equal(saved.records?.at(-1).kind, 'turn');
+   open.close(chatId);
+});
 
 test('queued messages survive a closed tab and a new daemon with their cards; mail stays with its sender', async () => {
    const { open, chatId, outcomes, tell } = opened();

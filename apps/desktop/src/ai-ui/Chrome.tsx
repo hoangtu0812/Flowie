@@ -3,11 +3,12 @@
 import { BookOpen, ExternalLink, Github, Keyboard, MessageSquareText, RefreshCw, RotateCcw, ScrollText, Settings, UserRound, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api } from './api';
-import { useBots, useResults } from './bot-store';
+import { useBots, useUnread } from './bot-store';
 import { needsYou } from './inbox';
 import { hotkey, MAC } from './keys';
 import { useApp, useSay } from './store';
 import { Dialog, IconButton, MenuItem, Popover } from './ui';
+import { useReports } from './workers';
 
 // The Flowie mark, drawn small. VI: Logo Flowie, vẽ nhỏ.
 export function FlowieMark() {
@@ -22,9 +23,9 @@ export function FlowieMark() {
 // VI: Số Orca đặt trên Activity: việc đang chờ bạn cộng kết quả chưa xem.
 export function useNeeds() {
    const statuses = useApp((state) => state.agentStatus);
-   const unread = useResults().filter(({ read }) => !read).length;
+   const unread = useUnread();
    const botNeeds = useBots((state) => state.bots.reduce((sum, bot) => sum + bot.needsYou, 0));
-   return Object.values(statuses).filter(needsYou).length + unread + botNeeds;
+   return Object.values(statuses).filter(needsYou).length + unread + botNeeds + useReports().length;
 }
 
 // Orca's gear menu, at the foot of the list, kept to what Flowie has: the Flowie account and Settings; the

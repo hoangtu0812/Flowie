@@ -9,7 +9,7 @@ import { openNextWaiting } from './Activity';
 import { api } from './api';
 import { usePageInFront } from './bot-store';
 import { FlowieMark, useNeeds } from './Chrome';
-import { useDeskStates } from './Desks';
+import { useDeskOpen, useDeskStates } from './Desks';
 import { splitTile, toggleOverview, zoomTile } from './tile-actions';
 import { needsYou } from './inbox';
 import { hotkey, MAC } from './keys';
@@ -17,6 +17,7 @@ import { glide } from './motion';
 import { leftFloats, LIST, openContentTab, placeOf, selectWorktree, toggleRight, toggleSidebar, useApp, useSay } from './store';
 import { cn, IconButton, StatusGlyph } from './ui';
 import { sessionsText, UpdatePill, UsageBar, useSessions } from './UsageBar';
+import { useNest } from './workers';
 
 // The window's width, for the layouts that depend on it. VI: Bề rộng cửa sổ, cho các bố cục phụ thuộc vào nó.
 export function useWindowWidth() {
@@ -42,7 +43,8 @@ export function TopBar() {
    const view = useApp((state) => state.view);
    const place = useApp(placeOf);
    const listings = useApp((state) => state.listings);
-   const open = useApp((state) => state.tabsByWorktree);
+   const isOpen = useDeskOpen();
+   const { nested } = useNest();
    const statuses = useApp((state) => state.agentStatus);
    const tiles = useApp((state) => state.tiles[placeOf(state)]);
    const needs = useNeeds();
@@ -60,8 +62,8 @@ export function TopBar() {
       openContentTab(place, { contentType: 'processes' });
    };
    const deskState = useDeskStates();
-   const waiting = new Set(Object.values(statuses).filter(needsYou).map(({ worktreeId }) => worktreeId));
-   const worktrees = listings.flatMap(({ worktrees }) => worktrees).filter(({ id }) => id === place || open[id]?.length);
+   const waiting = new Set(Object.values(statuses).filter((status) => needsYou(status) && !nested.has(status.tabId)).map(({ worktreeId }) => worktreeId));
+   const worktrees = listings.flatMap(({ worktrees }) => worktrees).filter(({ id }) => isOpen(id));
    const strip = useRef<HTMLDivElement>(null);
    const head = useRef<HTMLDivElement>(null);
    const free = useRef<HTMLSpanElement>(null);

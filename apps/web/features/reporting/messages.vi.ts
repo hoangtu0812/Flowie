@@ -36,9 +36,9 @@ export const messages = {
    'Enter a valid IANA timezone before choosing a date preset.':
       'Nhập múi giờ IANA hợp lệ trước khi chọn khoảng ngày có sẵn.',
    'Report from date': 'Ngày bắt đầu báo cáo',
-   'YYYY-MM-DD, inclusive': 'YYYY-MM-DD, gồm cả ngày này',
+   'Inclusive': 'Gồm cả ngày này',
    'Report to date': 'Ngày kết thúc báo cáo',
-   'YYYY-MM-DD, inclusive; at most 366 days': 'YYYY-MM-DD, gồm cả ngày này; tối đa 366 ngày',
+   'Inclusive; at most 366 days': 'Gồm cả ngày này; tối đa 366 ngày',
    'Report timezone': 'Múi giờ báo cáo',
    'Report week starts': 'Ngày đầu tuần báo cáo',
    'Monday': 'Thứ Hai',

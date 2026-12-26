@@ -6,7 +6,7 @@ import { Button } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Text } from '@astryxdesign/core/Text';
 import { Selector } from '@astryxdesign/core/Selector';
-import { TextInput } from '@astryxdesign/core/TextInput';
+import { DateField } from '@/components/common/date-field';
 import { DesignSurface } from '@/components/common/design-surface';
 import { authenticatedFetch, loadCurrentWorkspaceMembership } from '@/lib/workspaces';
 import { responseData } from '@/lib/http';
@@ -49,14 +49,6 @@ function filterQuery(workspace: string, filters: Filters) {
       ['source', filters.source],
    ])
       if (value !== 'all') query.set(key, value);
-   for (const value of [filters.from, filters.through]) {
-      if (
-         !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-         Number.isNaN(Date.parse(value + 'T00:00:00Z')) ||
-         new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) !== value
-      )
-         throw new Error('Use valid dates in YYYY-MM-DD format.');
-   }
    if (filters.from > filters.through)
       throw new Error('The end date must be on or after the start date.');
    const end = new Date(filters.through + 'T00:00:00Z');
@@ -233,19 +225,17 @@ function AuditCenter({ workspace }: { workspace: string }) {
                            label: value === 'all' ? 'All sources' : value,
                         }))}
                      />
-                     <TextInput
+                     <DateField
                         label="From date (UTC)"
-                        placeholder="YYYY-MM-DD"
-                        size="sm"
                         width={140}
+                        required
                         value={draft.from}
                         onChange={(from) => setDraft({ ...draft, from })}
                      />
-                     <TextInput
+                     <DateField
                         label="Through date (UTC)"
-                        placeholder="YYYY-MM-DD"
-                        size="sm"
                         width={140}
+                        required
                         value={draft.through}
                         onChange={(through) => setDraft({ ...draft, through })}
                      />
