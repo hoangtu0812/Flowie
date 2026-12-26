@@ -151,6 +151,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: the orchestration test no longer fails on Windows when its temporary folder is let go late. (DTD-2125) (#622)
+  VI: Flowie Desktop: test điều phối không còn hỏng trên Windows khi thư mục tạm của nó được nhả ra muộn.
 - Flowie Desktop: a request that comes up over a page such as Automations stands below the page, on its left, and no longer covers its buttons. A worker whose chat is closed shows the name of its model, not its id. Reports that waited for a chat name their workers and are shown formatted. The Workers tile no longer offers to give work by hand where it has no button for it. The buttons under a terminal, such as "Move to … desk", always take the press. (DTD-2125) (#622)
   VI: Flowie Desktop: yêu cầu hiện ra khi đang ở một trang như Automations nằm dưới trang, ở bên trái, không che nút của trang nữa. Worker đã đóng chat hiện tên model thay vì mã. Báo cáo phải chờ chat thì nêu tên worker và hiện có định dạng. Ô Workers không còn mời tự giao việc ở chỗ không có nút. Các nút dưới terminal, như "Chuyển sang bàn …", luôn nhận cú bấm.
 - Flowie Desktop: a terminal opened while the app was busy could stay blank on macOS until a key was pressed, because the first words of its shell came before the window knew which terminal they belonged to. They are now kept and shown, and a terminal that prints while the window loads again loses nothing and no longer stops for good when it was printing a lot. A terminal closed while it was still starting leaves no shell running. (DTD-2123) (#619)

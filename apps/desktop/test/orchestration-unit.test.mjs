@@ -39,7 +39,7 @@ before(async () => {
    await build({ entryPoints: ['src/cli.ts'], bundle: true, format: 'cjs', platform: 'node', outfile: join(folder, 'cli.cjs'), logLevel: 'silent' });
    cli = createRequire(import.meta.url)(join(folder, 'cli.cjs'));
 });
-after(() => rm(folder, { recursive: true, force: true }));
+after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
 
 // An orchestration whose host records what it was asked to do. Chats are open from when they start until
 // they close; `failing(true)` makes delivering to any chat fail.
