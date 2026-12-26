@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { APP, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, goToDesk, openMenu, tabRows, until } from './wait.mjs';
+import { callDaemon, goToDesk, openMenu, pressTile, tabRows, until } from './wait.mjs';
 
 let work, pane, bin;
 const saved = async () => JSON.parse(await readFile(join(work.profile, 'orchestration.json'), 'utf8'));
@@ -33,8 +33,7 @@ const start = (options, coordinator) => callDaemon(work.profile, work.app, 'orch
 const row = (name) => tabRows(pane, 'agent-session', name).first();
 const card = () => pane.locator('[data-reply-card]');
 async function fromChat(item) {
-   await chat().locator('[data-chat-toolbar]').hover();
-   await chat().getByRole('button', { name: 'Workers', exact: true }).click();
+   await pressTile(chat(), /^Workers$/);
    await pane.getByRole('button', { name: item }).click();
 }
 const shots = async (name) => {
@@ -201,6 +200,17 @@ test('the dialog keeps what was filled in, and a worker started here is named by
    await dialog().getByRole('button', { name: 'Cancel' }).click();
 });
 
+test('once its worktree is deleted from its line, a worker offers no message and no chat', async () => {
+   const name = 'Write-the-second-part';
+   if ((await line(name).locator('[data-worker-head]').getAttribute('aria-expanded')) !== 'true') await line(name).locator('[data-worker-head]').click();
+   await line(name).getByRole('button', { name: 'Open its chat' }).waitFor();
+   await line(name).getByRole('button', { name: 'Delete its worktree…' }).click();
+   await pane.getByRole('button', { name: 'Delete', exact: true }).click();
+   for (const gone of ['Open its chat', 'Send', 'Delete its worktree…']) await line(name).getByRole('button', { name: gone }).waitFor({ state: 'detached' });
+   await line(name).getByText('Its task').waitFor();
+   await line(name).locator('[data-worker-head]').click();
+});
+
 test('a worker that waits for one stopped unfinished says so and can be started', async () => {
    const { coordinator } = (await saved()).workers[0];
    const { worker: held } = await start({ task: 'hold for approval', name: 'schema', worktree: 'current' }, coordinator);
@@ -286,11 +296,17 @@ test('a plain terminal is never typed into: what its worker says is for the pers
    await palette('give work');
    await dialog().getByText('The result shows in this terminal’s Workers tile').waitFor();
    await give('ask which port to use', 'Here in Checkout');
-   const name = 'ask-which-port-to';
+   const name = 'ask-which-port';
    await needs(name).waitFor();
    assert.match(await needs(name).innerText(), /asks you/);
    assert.match(await screen(), /echo half *$/);
    await shots('terminal');
+   // Folded away, it still shows on the row above it. VI: Khi thu gọn, nó vẫn hiện ở dòng phía trên.
+   const above = tabRows(pane, 'terminal').filter({ has: pane.locator('[data-workers-fold]') });
+   await above.locator('[data-workers-fold]').click();
+   await until('its terminal shows it', async () => (await above.getAttribute('data-state')) === 'waiting');
+   await shots('folded');
+   await above.locator('[data-workers-fold]').click();
    await needs(name).click();
    await line(name).getByText('Asks you', { exact: true }).waitFor();
    assert.equal(await step(name), 'Needs you: Which port should it use?');
@@ -300,7 +316,16 @@ test('a plain terminal is never typed into: what its worker says is for the pers
    await line(name).hover();
    await line(name).getByLabel(`Message ${name}`).fill('8080');
    await pane.keyboard.press('Enter');
+   await line(name).locator('[data-worker-head]').click();
+   // Its turn ends without a report: that is said by itself, with nothing else happening. VI: Lượt của nó kết thúc mà không báo gì: điều đó tự hiện ra, không cần gì khác xảy ra.
+   await needs(name).getByText('has news').waitFor();
+   await needs(name).click();
+   await line(name).getByText('Its last words', { exact: true }).waitFor();
+   await line(name).getByText(/8080/).first().waitFor();
+   // The list on the left holds still under the pointer. VI: Danh sách bên trái đứng yên khi con trỏ ở trên.
+   await line(name).hover();
    await needs(name).waitFor({ state: 'detached' });
+   await shots('last-words');
    await tabRows(pane, 'terminal').first().getByRole('button').first().click();
    assert.match(await screen(), /echo half *$/);
 });

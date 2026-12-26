@@ -665,6 +665,8 @@ function serve(home: string, appKey: string, pipe: string) {
          return lastReply(records.slice(previous + 1));
       },
       hears: (ptyId) => agents.hears(ptyId),
+      // For the window only: a phone has no Workers tile. VI: Chỉ dành cho cửa sổ: điện thoại không có ô Workers.
+      saved: () => everyone({ type: 'event', channel: 'ai:workers:changed', values: [], order: { epoch, seq: ++made } }),
       typeInto: (ptyId, text) => ptys.write(ptyId, text),
       changed: () => stayOrLeave(),
       ask,

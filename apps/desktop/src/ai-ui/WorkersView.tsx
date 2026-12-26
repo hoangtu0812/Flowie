@@ -89,9 +89,11 @@ export function WorkersView({ tab, visible }: { tab: Tab; visible: boolean }) {
    return (
       <div data-pane={tab.id} data-workers className="absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          <PaneBar named={false}>
-            <Network className="size-[17px] shrink-0 text-hot @max-[260px]/tile:hidden" />
-            <strong className="shrink-0 text-sm font-medium text-foreground">Workers</strong>
-            <span className="min-w-0 flex-1 truncate @max-[260px]/tile:hidden" data-workers-count>
+            <Network className="size-[17px] shrink-0 text-hot @max-[220px]/tile:hidden" />
+            {/* A narrow tile has room for one of the two, and whose workers these are tells two tiles apart.
+                VI: Ô hẹp chỉ đủ chỗ cho một trong hai, và tên bên giao việc mới phân biệt được hai ô. */}
+            <strong className={cn('shrink-0 text-sm font-medium text-foreground', tab.path && nameOf(tab.path) && '@max-[300px]/tile:sr-only')}>Workers</strong>
+            <span className="min-w-0 flex-1 truncate @max-[300px]/tile:text-foreground" data-workers-count>
                {[
                   tab.path && nameOf(tab.path),
                   !!asking && say({ vi: `${asking} cần bạn`, en: `${asking} need${asking === 1 ? 's' : ''} you` }),
@@ -243,7 +245,8 @@ function Row({ worker, depth, open, visible, onToggle }: Under & { open: boolean
          {open && (
             <div style={{ paddingLeft: indent.paddingLeft + 20 }} className="flex flex-col gap-2.5 pt-1 pr-3.5 pb-3" data-worker-more>
                {done && !!worker.summary && <Words title={say({ vi: 'Đã báo', en: 'Reported' })} text={worker.summary} />}
-               {!!said && said.type !== 'done' && !!ownWords({ ...worker, said }) && <Words title={said.type === 'question' ? say({ vi: 'Hỏi bạn', en: 'Asks you' }) : say({ vi: 'Tin mới', en: 'News' })} text={said.text} />}
+               {!!said && said.type !== 'done' && !!ownWords({ ...worker, said }) && <Words title={said.type === 'question' ? say({ vi: 'Hỏi bạn', en: 'Asks you' }) : said.own ? say({ vi: 'Lời cuối của nó', en: 'Its last words' }) : say({ vi: 'Tin mới', en: 'News' })} text={ownWords({ ...worker, said })!} />}
+               {said?.type === 'stalled' && state === 'working' && <Words title={say({ vi: 'Tin mới', en: 'News' })} text={say({ vi: 'Lâu rồi chưa có gì mới. Nó có thể đang chạy một lệnh dài, hoặc bị kẹt.', en: 'Nothing new for a while. It may be running a long command, or be stuck.' })} />}
                <Words title={say({ vi: 'Việc được giao', en: 'Its task' })} text={worker.task} />
                {worker.status !== 'destroyed' && <Message worker={worker} onSent={() => worker.said && seen()} />}
                {asking ? (

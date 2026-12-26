@@ -14,7 +14,7 @@ import { activateTab, closeTab, placeOf, selectWorktree, useApp, useSay } from '
 import { TabIcon, useTabTitle } from './Tile';
 import { beside, isEmpty, leaves, placed, type Rect } from './tiles';
 import { cn, StatusGlyph } from './ui';
-import { workerState } from './worker-tree';
+import { waitsUnder, workerState } from './worker-tree';
 import { useNest, useWorkers } from './workers';
 
 type State = 'waiting' | 'failed' | 'done' | 'working';
@@ -50,8 +50,12 @@ export const useStates = () => {
 export function useDeskStates() {
    const ofAgent = useAgentStates();
    const open = useApp((state) => state.tabsByWorktree);
-   const { nested } = useNest();
-   return (place: string) => (open[place] ?? NO_TABS).filter(({ id }) => !nested.has(id)).map(ofAgent).toSorted((one, other) => rank(one) - rank(other))[0];
+   const { nested, under } = useNest();
+   return (place: string) =>
+      (open[place] ?? NO_TABS)
+         .filter(({ id }) => !nested.has(id))
+         .map((tab) => (waitsUnder(tab.id, under, ofAgent) ? 'waiting' : ofAgent(tab)))
+         .toSorted((one, other) => rank(one) - rank(other))[0];
 }
 
 // Whether a desk has a tab of its own in the bar and in the overview: the one in sight, one with something open, or one the person

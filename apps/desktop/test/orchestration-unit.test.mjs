@@ -973,6 +973,13 @@ test('a worker started in the worktree itself is named by its task, as one with 
    const { run } = setup();
    const here = await run.run('worker.start', { task: 'Sửa màn hình đăng nhập cho đúng', worktree: 'current' }, { ptyId: 'p1', worktreeId: 'r::/idle' });
    assert.equal(here.worker.name, 'Sửa-màn-hình-đăng');
+   // No loose word at the end, and a number for the second of the same name. VI: Không có từ lửng ở cuối, và tên thứ hai trùng thì có số.
+   const called = async (task) => (await run.run('worker.start', { task, worktree: 'current' }, { ptyId: 'p1', worktreeId: 'r::/idle' })).worker.name;
+   assert.equal(await called('Fix the header of the page'), 'Fix-the-header');
+   assert.equal(await called('Fix the header and the footer'), 'Fix-the-header-2');
+   assert.equal(await called('Viết bài kiểm tra cho trang chủ'), 'Viết-bài-kiểm-tra');
+   assert.equal(await called('Rà lại các của'), 'Rà-lại');
+   assert.equal(await called('the'), 'the');
    assert.equal((await run.run('worker.start', { task: '???', worktree: 'current' }, { ptyId: 'p1', worktreeId: 'r::/idle' })).worker.name, 'r::/idle');
 });
 

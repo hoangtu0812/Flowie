@@ -158,7 +158,7 @@ function model() {
    }
    const settings = store;
    // The setting is read by the daemon, which holds the chats. VI: Daemon, nơi giữ các chat, đọc cài đặt này.
-   workspaces.removed = (id) => daemon!.call('chat.forgetWorktree', id);
+   workspaces.removed = (id) => Promise.all([daemon!.call('orch.forgetWorktree', id), daemon!.call('chat.forgetWorktree', id)]);
    care ??= new AgentCare(
       () => agentsOf(settings.get().settings),
       () => !!daemon && daemon.state.working + (daemon.state.inTerminals ?? 0) > 0,
@@ -268,7 +268,6 @@ async function answerDaemon(method: string, args: unknown[]) {
       await reserveWorktree(daemon!, id, merged, ticket);
       try {
          const removed = await listed.remove(id, false, { merged, unused });
-         await daemon!.call('orch.forgetWorktree', id).catch(() => {});
          changed();
          return removed;
       } finally {

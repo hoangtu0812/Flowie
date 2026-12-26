@@ -169,21 +169,18 @@ test('it ends when the desk, the page or the tiles change', async () => {
    await until('here only', async () => (await has('after-the-desk')) === '100');
    await start();
    await pressTile(tile(1), 'Zoom tile');
-   await tile(1).hover();
-   await tile(1).getByRole('button', { name: 'Leave zoom' }).click();
+   await pressTile(tile(1), 'Leave zoom');
    await tile(0).waitFor();
    assert.equal(await marks(), '');
    await start();
    // One put on the shelf stops getting it. VI: Terminal được cất vào khay thì thôi nhận.
-   await tile(1).hover();
-   await tile(1).getByRole('button', { name: /^Put on the shelf/ }).click();
+   await pressTile(tile(1), /^Put on the shelf/);
    await line(0, 'echo without-it');
    await until('here only', async () => (await screen(0)).includes('without-it'));
    await pane.locator('[data-shelf]:visible [data-shelved]').getByRole('button').first().click();
    await tile(1).waitFor();
    assert.equal(await tile(1).locator('[data-typed-mark]').getAttribute('data-typed-mark'), 'off');
    assert.equal((await screen(1)).includes('without-it'), false);
-   await tile(0).hover();
-   await tile(0).getByRole('button', { name: 'Stop typing into several terminals' }).click();
+   await pressTile(tile(0), 'Stop typing into several terminals');
    assert.equal(await marks(), '');
 });

@@ -210,6 +210,7 @@ export const api = {
       post: (roomId: string, talkId: string, text: string, attachments: ChatAttachment[]) => call<RoomPost>('rooms:post', roomId, talkId, text, attachments),
    },
    workers: () => call<Shown[]>('bots:call', 'orch.workers'),
+   onWorkers: (listen: () => void) => ipcRenderer.on('ai:workers:changed', () => listen()),
    // Runs a `flowie` command as the chat or terminal it names would (daemon.ts `orch.person`). VI: Chạy một lệnh `flowie` như chính chat hay terminal được nêu chạy (`orch.person` trong daemon.ts).
    asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'worker.seen' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('bots:call', 'orch.person', command, options, coordinator),
    requests: () => call<RequestView[]>('bots:call', 'orch.requests'),

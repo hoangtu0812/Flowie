@@ -7,7 +7,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { callDaemon, openColumn, showTab, until } from './wait.mjs';
+import { callDaemon, openColumn, pressTile, showTab, until } from './wait.mjs';
 import { openWorkspaceApp } from './workspace-app.mjs';
 
 const CLAUDE = fileURLToPath(new URL('fixtures/fake-claude.mjs', import.meta.url));
@@ -55,14 +55,8 @@ test('zoom, shelf and close can be pressed in every kind of tile, 200 to 520 px 
       // It slides into place first, and a slow machine may still move it out from under the pointer: then it is pointed at again.
       // VI: Ô trượt vào chỗ trước đã, và máy chậm có thể vẫn đang dời nó khỏi con trỏ: khi đó trỏ lại.
       await pane.waitForTimeout(700);
-      // The computer's real pointer can also tell the page that the pointer left between pointing and pressing: then both are done again.
-      // VI: Con trỏ thật của máy cũng có thể báo cho trang là con trỏ đã rời đi, giữa lúc trỏ và lúc bấm: khi đó làm lại cả hai.
-      const press = (name) => until(`${kind}: ${name}`, async () => {
-         await tile.hover({ position: { x: 60, y: 23 } });
-         if (await tile.evaluate((node) => !node.getAnimations().length && node.matches('[data-pointed]'))) return tile.getByRole('button', { name }).click({ timeout: 1000 }).then(() => true, () => false);
-      });
       // Zoomed, so a wider tile meets neither a neighbour nor the window's edge. VI: Phóng to, để ô rộng ra không chạm ô bên cạnh hay mép cửa sổ.
-      await press('Zoom tile');
+      await pressTile(tile, 'Zoom tile', { position: { x: 60, y: 23 } });
       // It grows from under a clip, which hides its right side until it is done. VI: Ô lớn dần dưới một vùng cắt, vùng này che phía phải tới khi xong.
       await until(`${kind} is zoomed`, () => tile.evaluate((node) => !node.getAnimations().length));
       if (kind.startsWith('file')) await tile.getByRole('button', { name: kind.endsWith('source') ? 'Source' : 'Preview' }).click();
@@ -102,7 +96,7 @@ test('zoom, shelf and close can be pressed in every kind of tile, 200 to 520 px 
             }, [kind, lang, width]))))
          );
       }
-      await press('Leave zoom');
+      await pressTile(tile, 'Leave zoom', { position: { x: 60, y: 23 } });
    }
    assert.deepEqual(wrong, []);
 });
@@ -116,6 +110,21 @@ test('a tile told the pointer left shows its buttons again as the pointer moves 
    await until('it is not', async () => !(await pointed()));
    await tile.hover({ position: { x: 61, y: 23 } });
    await until('it is again', pointed);
+});
+
+test('a narrow Workers tile says whose workers it shows', async () => {
+   await showTab(pane, 'workers');
+   const tile = pane.locator('[data-tile][data-tab-kind="workers"][data-front]');
+   const name = tile.locator('[data-workers-count]');
+   for (const width of [300, 245]) {
+      await tile.evaluate((node, width) => (node.style.width = `${width}px`), width);
+      await tile.hover({ position: { x: 60, y: 23 } });
+      await pane.waitForTimeout(150);
+      assert.match(await name.innerText(), /^Weekly report/);
+      const { width: room } = await name.boundingBox();
+      assert.ok(room > 70, `${room} px for the name at ${width}`);
+      if (process.env.FLOWIE_SHOTS) await tile.screenshot({ path: join(process.env.FLOWIE_SHOTS, `workers-whose-${width}.png`) });
+   }
 });
 
 test('what a narrow browser tile has no room for is in its menu', async () => {
