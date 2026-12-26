@@ -51,9 +51,10 @@ test('zoom, shelf and close can be pressed in every kind of tile, 200 to 520 px 
       } else await showTab(pane, kind.split(' ')[0], kind.split(' ')[1]);
       const tile = pane.locator(`[data-tile][data-tab-kind="${kind.split(' ')[0]}"][data-front]`);
       await tile.waitFor();
-      // It slides into place first. VI: Ô trượt vào chỗ trước đã.
+      // It slides into place first, and a slow machine may still move it out from under the pointer: then it is pointed at again.
+      // VI: Ô trượt vào chỗ trước đã, và máy chậm có thể vẫn đang dời nó khỏi con trỏ: khi đó trỏ lại.
       await pane.waitForTimeout(700);
-      await tile.hover({ position: { x: 60, y: 23 } });
+      await until(`${kind} is pointed at`, async () => (await tile.hover({ position: { x: 60, y: 23 } }), tile.evaluate((node) => !node.getAnimations().length && node.matches('[data-pointed]'))));
       // Zoomed, so a wider tile meets neither a neighbour nor the window's edge. VI: Phóng to, để ô rộng ra không chạm ô bên cạnh hay mép cửa sổ.
       await tile.getByRole('button', { name: 'Zoom tile' }).click();
       // It grows from under a clip, which hides its right side until it is done. VI: Ô lớn dần dưới một vùng cắt, vùng này che phía phải tới khi xong.

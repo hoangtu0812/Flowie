@@ -60,11 +60,23 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       return printed.replace(/\s/g, '').includes(text.split(' ')[0]!);
    };
 
+   // Windows can print the screen again on other rows after a change of size, and a mark made before it may be left on a row that is
+   // empty or holds other words: it is drawn only beside the line of its command.
+   // VI: Sau khi đổi cỡ, Windows có thể in lại màn hình ở hàng khác, và dấu có từ trước có thể nằm lại trên hàng trống hay hàng có chữ
+   // VI: khác: dấu chỉ được vẽ khi đứng cạnh đúng dòng lệnh của nó.
+   let sizes = 0;
+   const onItsLine = ({ at, from, text: typed }: Command) => {
+      let said = '';
+      for (let row = at.line; row <= from.line; row++) said += text(row);
+      return !!text(at.line).trim() && bare(said).includes(bare(typed.split('\n')[0]!));
+   };
+
    const mark = (command: Command) => {
+      const made = sizes;
       const drawn = screen.registerDecoration({ marker: command.at, layer: 'top' });
       drawn?.onRender((place) => {
          const width = place.closest<HTMLElement>('.xterm-screen')?.clientWidth ?? 0;
-         place.classList.add('command-mark');
+         place.classList.toggle('command-mark', made === sizes || onItsLine(command));
          place.dataset.command = command.code && !stopped(command.code) ? 'failed' : 'done';
          place.style.setProperty('--row', `${width}px`);
          const words = [codeWords(command.code), command.took && command.took >= 1000 ? took(command.took) : ''].filter(Boolean).join('  ');
@@ -204,7 +216,7 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       mark(command);
    };
    const move = () => void (moved = true);
-   const watched = [screen.onWriteParsed(move), screen.onResize(move)];
+   const watched = [screen.onWriteParsed(move), screen.onResize(() => (sizes++, move()))];
    const settle = () => {
       if (!moved || screen.buffer.active.type !== 'normal') return;
       moved = false;

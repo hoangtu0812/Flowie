@@ -941,23 +941,33 @@ export function resync(relinked: boolean) {
    if (relinked) set((state) => ({ link: state.link + 1 }));
 }
 
-// The daemon ended by itself with work in it. The chats read from their files that their turn was cut off; an agent in a terminal
-// only starts again, so it is told here, before its hooks say that it is idle, which would read as finished.
-// VI: Daemon tự kết thúc khi còn việc đang chạy. Các chat đọc từ file của mình rằng lượt bị ngắt; agent trong terminal thì chỉ mở lại,
-// VI: nên báo ở đây, trước khi hook của nó nói rằng nó đang nghỉ, vốn sẽ bị đọc như đã xong.
+// The daemon ended by itself with work in it. What was at work is shown as cut off from here on, before a new daemon says that it
+// is at rest, which would read as finished; a chat is read again from its file once there is one. `failure` says why there is none yet.
+// VI: Daemon tự kết thúc khi còn việc đang chạy. Từ đây mọi việc đang làm hiện là bị ngắt, trước khi daemon mới nói rằng nó đang nghỉ,
+// VI: vốn sẽ bị đọc như đã xong; chat được đọc lại từ file khi đã có daemon mới. `failure` cho biết vì sao chưa có.
 export function sessionsGone(failure?: { vi: string; en: string }) {
+   const at = Date.now();
+   for (const [chatId, { state, records, ...chat }] of Object.entries(useChats.getState())) {
+      if (state.status === 'idle' || state.status === 'failed') continue;
+      const ended = records.map((record): ChatRecord => (record.kind === 'approval' ? (record.state === 'pending' ? { ...record, state: 'cancelled', reason: 'restarted' } : record) : 'done' in record ? { ...record, done: true } : record));
+      useChats.setState({
+         [chatId]: {
+            ...chat,
+            state: { ...state, status: 'idle', turnStartedAt: undefined },
+            records: [...ended, { kind: 'turn', id: crypto.randomUUID(), ms: at - (state.turnStartedAt ?? at), isError: true, error: CUT.en, at }],
+         },
+      });
+   }
+   for (const status of Object.values(get().agentStatus)) {
+      if (status.state === 'working' || needsYou(status)) setAgentStatus({ ...status, state: 'failed', detail: CUT.en, since: undefined, stateStartedAt: at, updatedAt: at });
+   }
+   set((state) => ({ lostAt: state.link + 1 }));
    if (failure) {
       return showFailure({
          vi: `Flowie mất kết nối với các phiên đang chạy. ${failure.vi}`,
          en: `Flowie lost the sessions that were running. ${failure.en}`,
       });
    }
-   const terminals = new Set(Object.values(get().tabsByWorktree).flat().flatMap(({ id, contentType }) => (contentType === 'terminal' ? id : [])));
-   for (const status of Object.values(get().agentStatus)) {
-      if (terminals.has(status.tabId) && (status.state === 'working' || needsYou(status)))
-         setAgentStatus({ ...status, state: 'failed', detail: CUT.en, since: undefined, stateStartedAt: Date.now(), updatedAt: Date.now() });
-   }
-   set((state) => ({ lostAt: state.link + 1 }));
    showFailure({
       vi: 'Các phiên đã dừng đột ngột. Những gì đang chạy trong terminal đã kết thúc và câu trả lời đang viết dở bị ngắt. Terminal được mở lại với phiên mới.',
       en: 'The sessions stopped unexpectedly. What ran in the terminals has ended, and replies being written were cut off. The terminals are open again with a new session.',

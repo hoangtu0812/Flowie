@@ -37,6 +37,7 @@ before(async () => {
    folder = await realpath(await mkdtemp(join(tmpdir(), 'fl-')));
    process.env.FLOWIE_DAEMON_SILENT_MS = '600';
    process.env.FLOWIE_DAEMON_START_MS = '1500';
+   process.env.FLOWIE_DAEMON_AGAIN_MS = '6000';
    const electron = join(folder, 'electron.cjs');
    writeFileSync(
       electron,
@@ -249,12 +250,21 @@ test('a daemon that ends by itself is told of once, without a call; the same one
    await until('told', () => second.resyncs().length === 1);
    assert.deepEqual(toldNow(), [[]]);
    assert.ok(second.events.findIndex(([channel]) => channel === 'ai:sessions-gone') < second.events.findIndex(([channel]) => channel === 'ai:resync'), 'before the pane reads again');
-   // Again within a minute: left to the next call, which tells of it too. VI: Lại chết trong một phút: để lời gọi kế tiếp lo, và nó cũng báo.
+   // Again too soon: said at once, and started when the time is over. VI: Lại chết quá sớm: báo ngay, và mở lại khi hết thời gian chờ.
    process.kill(starts()[1].pid, 'SIGKILL');
-   await sleep(1500);
+   await until('told of the second', () => toldNow().length === 2);
+   assert.match(toldNow()[1][0].en, /twice within a minute/);
    assert.equal(starts().length, 2);
+   await until('started by itself', () => second.resyncs().length === 2, 15_000);
+   assert.deepEqual(toldNow()[2], []);
+   // And once more: only the next call starts one. VI: Thêm lần nữa: chỉ lời gọi kế tiếp mới mở.
+   process.kill(starts()[2].pid, 'SIGKILL');
+   await until('told of the third', () => toldNow().length === 4);
+   assert.match(toldNow()[3][0].en, /keep stopping/);
+   await sleep(7000);
+   assert.equal(starts().length, 3);
    await second.daemon.ready();
-   assert.deepEqual(toldNow(), [[], []]);
+   assert.equal(starts().length, 4);
    await second.daemon.quit();
 
    fresh();

@@ -129,6 +129,14 @@ test('the same command three times keeps one list on each result when the width 
       const boxes = (await list('status').evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })))).sort((a, b) => a.top - b.top);
       assert.ok(boxes.length, `lists at ${width}`);
       for (const [index, box] of boxes.entries()) assert.ok(!index || box.top >= boxes[index - 1].bottom - 1, `one list on each at ${width}: ${JSON.stringify(boxes)}`);
+      // A mark stands only where a prompt starts. VI: Dấu chỉ đứng ở chỗ một dấu nhắc bắt đầu.
+      await until(`no lone mark at ${width}`, () => terminal().evaluate((tile) => {
+         const rows = [...tile.querySelectorAll('.xterm-rows > div')];
+         return [...tile.querySelectorAll('.command-mark')].filter((one) => one.checkVisibility()).every((mark) => {
+            const { top } = mark.getBoundingClientRect();
+            return /^PS |[$%#]/.test(rows.find((row) => Math.abs(row.getBoundingClientRect().top - top) < 4)?.textContent ?? '');
+         });
+      }), 5000);
       await shot(`three-${width}`);
    }
    // Windows prints its screen again after a narrow one, without what no longer fitted, so the first may be gone. VI: Windows in lại màn hình sau khi hẹp, bỏ phần không còn vừa, nên kết quả đầu có thể đã mất.

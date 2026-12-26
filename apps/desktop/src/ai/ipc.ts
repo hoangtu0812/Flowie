@@ -86,6 +86,7 @@ const GIT_WRITES: Record<string, string> = {
    'git:merge-pr': 'merge',
    'worktrees:create': 'worktree',
    'worktrees:remove': 'worktree',
+   'worktrees:prune-merged': 'worktree',
 };
 const writing = new Map<Promise<unknown>, string>();
 // Undefined when none runs. A new one may start while the others are waited for. VI: Undefined khi không có việc nào. Việc mới có thể bắt đầu trong lúc chờ.

@@ -769,7 +769,13 @@ export class Chats {
       chat.state.status = 'idle';
       chat.state.turnStartedAt = undefined;
       this.publish(chat);
-      this.save(chat);
+      // Written now: a daemon that ends before the timer would leave this turn as one that never ended.
+      // VI: Ghi ngay: daemon chết trước khi hết giờ chờ sẽ để lại lượt này như chưa hề kết thúc.
+      try {
+         this.flush(chat);
+      } catch {
+         this.save(chat);
+      }
       const next = chat.holdQueue ? undefined : chat.state.queued.shift();
       if (chat.holdQueue) this.stopped(chat);
       if (next) {

@@ -36,7 +36,9 @@ before(async () => {
          { contentType: 'agent-session', chatId: '50000000-0000-4000-8000-000000002119', launchAgent: 'claude', label: 'Chat' },
          { contentType: 'terminal', label: 'Agent' },
       ],
-      env: { FLOWIE_CLAUDE_PATH: join(APP, 'test', 'fixtures', 'fake-claude.mjs') },
+      // However slow the machine is, the second end comes too soon after the first. VI: Máy chậm tới đâu thì lần chết thứ hai vẫn là quá sớm sau lần đầu.
+      env: { FLOWIE_CLAUDE_PATH: join(APP, 'test', 'fixtures', 'fake-claude.mjs'), FLOWIE_DAEMON_AGAIN_MS: '600000' },
+      settings: { usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
          git('add', '-A');
@@ -54,6 +56,18 @@ test('the window says by itself that the sessions stopped, and nothing cut off r
    await pane.keyboard.type(process.platform === 'win32' ? 'for($i=0;;$i++){ "tick $i"; Start-Sleep -Milliseconds 300 }' : 'i=0; while true; do echo tick $i; i=$((i+1)); sleep 0.3; done');
    await pane.keyboard.press('Enter');
    await until('it runs', async () => /tick 2/.test(await screen()));
+   // A turn that did finish comes first: its end must not be taken for the end of the one cut off.
+   // VI: Trước đó có một lượt đã xong thật: phần kết của nó không được bị hiểu là phần kết của lượt bị ngắt.
+   await tile(1).locator('[data-chat-input]').fill('hello');
+   await tile(1).locator('[data-chat-input]').press('Enter');
+   await until('the first turn is over', async () => /Echo: hello/.test(await tile(1).innerText()) && (await chip().getAttribute('data-chat-status')) === 'done');
+   // The window reads its chats again late, so what the new daemon says of them comes first.
+   // VI: Cửa sổ đọc lại các chat muộn, nên điều daemon mới nói về chúng tới trước.
+   await work.app.evaluate(({ webContents }) => {
+      const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+      const send = view.send.bind(view);
+      view.send = (channel, ...values) => (channel === 'ai:resync' ? void setTimeout(() => send(channel, ...values), 1500) : send(channel, ...values));
+   });
    await tile(1).locator('[data-chat-input]').fill('a slow answer');
    await tile(1).locator('[data-chat-input]').press('Enter');
    await tile(1).getByText(/word3/).waitFor();
@@ -91,13 +105,30 @@ test('the window says by itself that the sessions stopped, and nothing cut off r
    assert.equal(await tile(2).locator('[data-ended]').count(), 1);
 });
 
+test('a second end within a minute is told at once too, and the next key starts the sessions again', async () => {
+   await tile(1).locator('[data-chat-input]').fill('a slow answer');
+   await tile(1).locator('[data-chat-input]').press('Enter');
+   await until('it writes', async () => (await chip().getAttribute('data-chat-status')) === 'working' && (await tile(1).getByText(/word3/).count()) === 2);
+   process.kill((await daemonInfo(work.profile)).pid, 'SIGKILL');
+   await pane.getByText('They stopped twice within a minute').waitFor();
+   await until('nothing still counts', async () => (await tile(1).locator('[data-working-for]').count()) === 0 && (await chip().innerText()) === 'Interrupted');
+   await row(1).getByText('Interrupted', { exact: true }).waitFor();
+   assert.equal((await results()).find(({ tabId }) => tabId === 'tab-1').detail, CUT);
+   await shot('twice');
+   await tile(0).locator('.xterm-screen').click({ position: { x: 20, y: 40 } });
+   await pane.keyboard.type('echo back');
+   await tile(0).getByText('This terminal’s earlier session stopped').waitFor();
+   await until('a new shell', async () => (await screen()).includes('checkout'));
+   await until('the turn is cut off in the file too', async () => (await tile(1).getByText(CUT).count()) === 2);
+});
+
 test('after a quit the turn still reads as interrupted, and nothing says that sessions stopped', async () => {
    await work.app.evaluate(({ dialog }) => void (dialog.showMessageBoxSync = () => 0));
    await work.reopen();
    pane = work.pane;
    pane.setDefaultTimeout(15_000);
    await work.theme('light');
-   await tile(1).getByText(CUT).waitFor();
+   await tile(1).getByText(CUT).last().waitFor();
    await until('the chip', async () => (await chip().innerText()) === 'Interrupted');
    assert.equal(await notice().count(), 0);
    assert.equal(await pane.locator('[data-ended]').count(), 0);
