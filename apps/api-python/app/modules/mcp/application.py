@@ -168,6 +168,10 @@ class ToolApplication:
             return {
                 "connectionId": principal.connection_id,
                 "workspaceId": principal.workspace_id,
+                # Whose connection it is, so a client can tell which tasks are its person's own.
+                # VI: Kết nối của ai, để client biết task nào là của chính người đó.
+                "userId": principal.user["id"],
+                "userName": principal.user["name"],
                 "scopes": sorted(principal.scopes),
                 "teamIds": principal.team_ids,
                 "projectIds": principal.project_ids,

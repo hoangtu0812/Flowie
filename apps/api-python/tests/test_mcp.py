@@ -3135,7 +3135,10 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (await self.call("get_issue", issueKey=self.issue["identifier"]))["id"], self.issue["id"]
         )
-        self.assertIn("scopes", await self.call("get_my_access", random_string="x"))
+        access = await self.call("get_my_access", random_string="x")
+        self.assertIn("scopes", access)
+        self.assertEqual(access["userId"], self.principal.user["id"])
+        self.assertTrue(access["userName"])
         with self.assertRaises(ApiError) as low:
             await self.call("get_issue_context", issueId=self.issue["id"], limit=0)
         self.assertEqual(low.exception.status_code, 400)

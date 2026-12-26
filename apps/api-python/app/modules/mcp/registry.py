@@ -83,7 +83,7 @@ DEFINITIONS = (
     ),
     ToolDefinition(
         "get_my_access",
-        "Inspect this connection and its effective access limits.",
+        "Inspect this connection, whose it is (userId, userName) and its effective access limits.",
         c.EmptyInput,
         "context:read",
         "access",
