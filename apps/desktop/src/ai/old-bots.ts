@@ -75,9 +75,10 @@ export function oldBots(home: string): OldBots {
 }
 
 // What was said in a group chat, for the chat that takes its place: the person's posts, and each bot's words led by its name.
-// Nothing once that chat holds something. An empty one does not count: an older daemon may have saved it so.
+// Nothing once that chat holds something. An empty one does not count: an older daemon may have saved it so. Nor does one that
+// cannot be understood: `Chats.adopt` keeps that file aside.
 // VI: Những gì đã nói trong group chat, cho chat thay chỗ nó: bài của người dùng, và lời của từng bot có tên đứng đầu. Không có gì
-// VI: khi chat đó đã có nội dung. Chat trống thì không tính: daemon cũ có thể đã lưu nó như vậy.
+// VI: khi chat đó đã có nội dung. Chat trống thì không tính: daemon cũ có thể đã lưu nó như vậy. File không hiểu được cũng không tính: `Chats.adopt` cất file đó sang bên.
 export function oldTalk(home: string, chatId: string) {
    const all = kept(home);
    for (const room of all.rooms) {

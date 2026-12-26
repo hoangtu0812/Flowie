@@ -102,6 +102,33 @@ for (const agent of ['claude', 'codex']) {
    });
 }
 
+// What was said is never written over because it could not be read: a journal that cannot be understood is kept under another name, and
+// the chat says where; one that cannot be read now does not open. VI: Những gì đã nói không bao giờ bị ghi đè chỉ vì không đọc được: journal
+// VI: không hiểu được thì được giữ dưới tên khác, và chat cho biết ở đâu; journal lúc này chưa đọc được thì chat không mở.
+test('a damaged journal is kept aside before its chat writes one, whether the chat opens empty or takes over a group chat', async () => {
+   const { chats: open } = held();
+   const words = '{"chatId":"x","records":[{"kind":"user","text":"my own wo';
+   const journals = join(folder, 'journals');
+   const [opened, adopted, busy, empty] = [1, 2, 3, 4].map(() => crypto.randomUUID());
+   const file = (id) => join(journals, `${id}.json`);
+   for (const id of [opened, adopted]) writeFileSync(file(id), words);
+   assert.match(open.open(opened, 'wt', 'claude').records.map(({ text }) => text).join(), /could not read what was saved[^]*\.damaged/);
+   const { records } = open.adopt(adopted, 'desk', 'claude', undefined, [{ kind: 'user', id: 'u', text: 'the post' }], 'A group.', false, folder);
+   assert.equal(records[0].text, 'the post');
+   assert.match(records.at(-1).text, /\.damaged/);
+   assert.equal(open.stateOf(adopted).folder, folder);
+   for (const id of [opened, adopted]) assert.equal(readFileSync(`${file(id)}.damaged`, 'utf8'), words);
+   // A folder in the file's place stands for one that cannot be read. VI: Thư mục nằm ở chỗ của file đại diện cho file không đọc được.
+   mkdirSync(file(busy));
+   assert.throws(() => open.open(busy, 'wt', 'claude'));
+   assert.throws(() => open.adopt(busy, 'desk', 'claude', undefined, []));
+   // One with no records is taken over as it is. VI: Journal không có record nào thì được thay luôn.
+   writeFileSync(file(empty), '{"records":[]}');
+   open.adopt(empty, 'desk', 'claude', undefined, [{ kind: 'user', id: 'u', text: 'the post' }]);
+   assert.equal(existsSync(`${file(empty)}.damaged`), false);
+   for (const id of [opened, adopted, empty]) open.close(id);
+});
+
 // A session that may still be open elsewhere goes on in a copy (DTD-2120): Claude Code copies it once, under the chat's own id, and
 // then resumes the copy; and the chat's file tells which session it holds.
 // VI: Phiên có thể vẫn đang mở ở nơi khác được làm tiếp trong bản sao (DTD-2120): Claude Code sao chép nó một lần, dưới id riêng của chat, rồi

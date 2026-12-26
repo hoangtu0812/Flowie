@@ -8,9 +8,17 @@
 // VI: nó được thử lại, và cuối cùng thì ghi thẳng vào file thay vì để mất thay đổi. Nó không bao giờ ghi qua một liên kết:
 // VI: agent có thể đặt liên kết trong thư mục Flowie ghi vào (theme của nó), và như vậy sẽ làm đổi một file ở nơi khác.
 import { randomUUID } from 'node:crypto';
-import { lstatSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
 const pause = new Int32Array(new SharedArrayBuffer(4));
+
+// Renames a file that cannot be understood, so that what is written in its place loses nothing, and says its new name.
+// VI: Đổi tên một file không hiểu được, để thứ ghi vào chỗ nó không làm mất gì, và cho biết tên mới của nó.
+export function setAside(file: string) {
+   const aside = existsSync(`${file}.damaged`) ? `${file}.damaged-${Date.now()}` : `${file}.damaged`;
+   renameSync(file, aside);
+   return aside;
+}
 
 // `flush` waits for the disk to have it. `guard` runs before every try and stops the write by throwing; with it the
 // file is never written in place, since nothing can be checked while that happens.

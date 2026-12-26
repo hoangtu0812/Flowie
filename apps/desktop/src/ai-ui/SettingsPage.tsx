@@ -45,6 +45,7 @@ import {
 import { AgentSettingsPage, AGENTS_TEXT } from './SettingsAgents';
 import { OrchestrationSettings, ORCHESTRATION_TEXT } from './SettingsOrchestration';
 import { Heading, withCode, type Words } from './settings-ui';
+import { plain } from './palette-match';
 import { AgentLogo, Button, cn, IconButton } from './ui';
 import { EffectsLayer, FrostDecoration, frostStyle, useFrost, useThemeEffects } from './effects';
 
@@ -211,14 +212,6 @@ const SECTIONS: {
       page: () => <UsageSettings />,
    },
 ];
-
-// Accents and case do not count: "giao dien" finds "Giao diện". VI: Không tính dấu và hoa thường: "giao dien" tìm ra "Giao diện".
-const plain = (text: string) =>
-   text
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
-      .replace(/đ/g, 'd');
 
 const matches = (section: (typeof SECTIONS)[number], query: string) => {
    // Each word is looked for at the start of a word, or "hiệu ứng" would match "nhiều" and "dùng".

@@ -10,6 +10,7 @@ import type { AutomationView } from '../ai/schedule';
 import { CUT } from '../ai/turn';
 import { DESK, type AgentState, type Tab } from '../ai/types';
 import { forgetResults, keepRun, needsYou, noteRun, useInbox } from './inbox';
+import { told } from './run-tabs';
 import { closeTab, cornered, draftFiles, drafts, meetRun, metRuns, newChatTab, openChat, setAgentStatus, useApp, useChats, withFiles, worktreeById } from './store';
 import { leaves } from './tiles';
 
@@ -58,7 +59,7 @@ export function takeRuns(automations: AutomationView[]) {
       } else if (tab && (fresh || metRuns.has(`going:${chatId}`)) && !metRuns.has(`ended:${chatId}`)) {
          // Seen at work and ended with no window to see it, also cut off with the daemon: news once. The person's own stop is none.
          // VI: Từng thấy đang làm và đã kết thúc khi không có cửa sổ nào thấy, kể cả bị ngắt cùng daemon: là tin mới một lần. Người dùng tự dừng thì không.
-         if (!statusOfTab(tab) && !quiet && (status !== 'stopped' || cut)) {
+         if (!told(statusOfTab(tab), useInbox.getState().results, tab.id, at) && !quiet && (status !== 'stopped' || cut)) {
             say(tab, 'working');
             say(tab, status === 'finished' ? 'done' : 'failed', cut ? CUT.en : undefined);
          }

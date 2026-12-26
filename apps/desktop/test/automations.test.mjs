@@ -17,6 +17,10 @@ const TOMORROW = Date.now() + 86_400_000;
 let work, saved;
 const pane = () => work.pane;
 const row = (name) => pane().locator(`[data-automation-row="${name}"]`);
+const openForm = async (name) => {
+   await row(name).getByRole('button').first().click();
+   await pane().getByRole('dialog').waitFor();
+};
 const openPage = () => pane().getByRole('button', { name: 'Automations', exact: true }).first().click();
 const shown = (words) => pane().locator('[data-chat]:visible').getByText(words).first().waitFor();
 const daemon = (method, ...args) => callDaemon(work.profile, work.app, method, ...args);
@@ -61,7 +65,7 @@ test('an automation of a bot goes on as it was, in the folder of the bot, and op
    assert.deepEqual([one.enabled, one.nextRunAt, one.model, one.effort, one.permissionMode, one.botName], [true, TOMORROW, 'opus', 'high', 'plan', 'Nunu']);
    assert.deepEqual((await kept('bots.json')).automations, saved);
 
-   await row('Morning report').getByRole('button').first().click();
+   await openForm('Morning report');
    const dialog = pane().getByRole('dialog');
    assert.equal(await dialog.getByLabel('Runs in').locator('option:checked').innerText().then((words) => words.trim()), 'Nunu’s folder');
    await dialog.getByLabel('Model').locator('option[value="opus"]').waitFor({ state: 'attached' });
@@ -91,6 +95,14 @@ test('a new one needs no bot: it runs in the project chosen, with the agent, mod
    await pane().waitForTimeout(400);
    await work.shot('automation-new-dark-vi');
    await work.theme('light');
+   // What Save refuses is said in the form, which stays as it was filled in. VI: Điều Save từ chối được nói ngay trong form, và form giữ nguyên những gì đã điền.
+   const kind = dialog.locator('select:has(option[value=cron])');
+   await kind.selectOption('cron');
+   await dialog.locator('input.font-mono').fill('9 o’clock');
+   await dialog.getByRole('button', { name: 'Save' }).click();
+   await dialog.getByRole('alert').getByText(/cron/i).waitFor();
+   await work.shot('automation-refused');
+   await kind.selectOption('daily');
    await dialog.getByRole('button', { name: 'Save' }).click();
    await row('Look at the code').getByText('Checkout', { exact: false }).first().waitFor();
    await work.shot('automations-page');
@@ -156,14 +168,14 @@ test('runs from while the window was closed show themselves: what waits needs th
    await work.theme('light');
 
    // Its list says which were not read; one opened from there is read, and stays. VI: Danh sách của nó ghi lần nào chưa đọc; lần mở từ đó thì đã đọc, và ở lại.
-   await row('Every hour').getByRole('button').first().click();
+   await openForm('Every hour');
    const list = pane().getByRole('dialog').getByText(/by hand · finished/);
    assert.deepEqual((await list.allInnerTexts()).map((text) => text.endsWith('not read')), [true, true, true]);
    await work.shot('automation-not-read');
    await list.last().click();
    await shown(/In .*\/checkout now\./);
    await openPage();
-   await row('Every hour').getByRole('button').first().click();
+   await openForm('Every hour');
    assert.deepEqual((await list.allInnerTexts()).map((text) => text.endsWith('not read')), [true, true, false]);
    await pane().getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
    await until('the older one stays open', async () => (await named('Every hour')).length === 2);
@@ -285,7 +297,7 @@ test('a run that waited when the sessions ended is news once, and one whose proj
    await pane().getByText(/Claude Code .* · Cut off/).first().waitFor();
    await work.shot('automation-cut-off');
    await openPage();
-   await row('Cut off').getByRole('button').first().click();
+   await openForm('Cut off');
    await pane().getByRole('dialog').getByText(/by hand · stopped.*not read/).waitFor();
    await pane().getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
    await pane().getByRole('button', { name: /^Activity/ }).first().click();
@@ -294,7 +306,7 @@ test('a run that waited when the sessions ended is news once, and one whose proj
    work.pane.setDefaultTimeout(20_000);
    await pane().waitForTimeout(2000);
    await openPage();
-   await row('Cut off').getByRole('button').first().click();
+   await openForm('Cut off');
    assert.equal(await pane().getByRole('dialog').getByText(/not read/).count(), 0, 'news once');
    await pane().getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
    await row('Cut off').getByTitle('Open the last run').click();

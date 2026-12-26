@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
@@ -170,6 +170,8 @@ test('a group chat goes on as one chat whose agent has read what was said', asyn
    await until('an answer', async () => (await chat(TALK).locator('[data-turn-actions]').count()) > 0);
    const journal = JSON.parse(await until('its own journal', () => readFile(join(work.profile, 'ai-chats', `${TALK}.json`), 'utf8').catch(() => '')));
    assert.ok(journal.records.some(({ text }) => text === '**Ann**\n\nThe menu is fixed.'));
+   // Its tab is in a project, its agent is not, and the chat says where it works. VI: Tab của nó nằm trong một dự án, agent thì không, và chat nói rõ nó làm việc ở đâu.
+   assert.equal(await chat(TALK).locator('[data-tile-facts]').getByTitle(homedir(), { exact: true }).count(), 1);
    await shots('group');
 });
 
@@ -190,7 +192,7 @@ test('after a restart it stays so: no notice, the same chats, and old chats in t
 
 test('the palette finds the pages of the menus by the words of both languages', async () => {
    const places = { automations: '[data-automations]', phone: '[data-mobile-page]', theme: '[data-settings-page=appearance]', shortcuts: '[role=dialog]:has-text("Reopen closed tab")' };
-   for (const [words, place] of [['automation', 'automations'], ['tự động', 'automations'], ['phone', 'phone'], ['điện thoại', 'phone'], ['theme', 'theme'], ['giao diện', 'theme'], ['shortcuts', 'shortcuts'], ['phím tắt', 'shortcuts']]) {
+   for (const [words, place] of [['automation', 'automations'], ['tự động', 'automations'], ['phone', 'phone'], ['điện thoại', 'phone'], ['theme', 'theme'], ['giao diện', 'theme'], ['shortcuts', 'shortcuts'], ['phím tắt', 'shortcuts'], ['phim tat', 'shortcuts']]) {
       await pane.keyboard.press(`${KEY}+k`);
       await pane.getByRole('combobox', { name: 'Command palette' }).fill(words);
       await pane.keyboard.press('Enter');
@@ -198,6 +200,16 @@ test('the palette finds the pages of the menus by the words of both languages', 
       await pane.locator(places[place]).first().waitFor();
       if (place === 'shortcuts') await pane.keyboard.press('Escape');
    }
+   // The old chats are found from a page that is no desk too. VI: Chat cũ cũng tìm được từ một trang không phải bàn.
+   await pane.keyboard.press(`${KEY}+k`);
+   await pane.getByRole('combobox', { name: 'Command palette' }).fill('automations');
+   await pane.keyboard.press('Enter');
+   await pane.locator('[data-automations]').waitFor();
+   await pane.keyboard.press(`${KEY}+k`);
+   await pane.getByRole('combobox', { name: 'Command palette' }).fill('old chats');
+   await pane.locator('[role=dialog] [role=option]', { hasText: 'Old chats with bots' }).click();
+   await pane.getByRole('dialog').getByText('Ann · Release notes').click();
+   await chat(SIDE).getByText('The notes are written.').waitFor();
 });
 
 test('nothing the bots left was changed, moved or deleted, and the page had no error', async () => {

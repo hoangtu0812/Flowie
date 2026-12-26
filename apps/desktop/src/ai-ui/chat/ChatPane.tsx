@@ -55,6 +55,7 @@ import {
 import { move } from '../motion';
 import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, startWorker, useWorkers } from '../workers';
+import { reasonOf } from '../CodeView';
 import { PaneBar } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
 import { shallow } from 'zustand/shallow';
@@ -216,10 +217,7 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
 
    const open = () => {
       setFailed('');
-      openChat(chatId, tab.worktreeId, tab.launchAgent).catch((cause) => {
-         setFailed(String((cause as Error).message ?? cause));
-         showProblem(cause);
-      });
+      openChat(chatId, tab.worktreeId, tab.launchAgent).catch((cause) => setFailed(reasonOf(cause)));
    };
    useEffect(open, [chatId, tab.worktreeId]);
 

@@ -110,8 +110,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- Flowie Desktop: the command palette finds Automations, Phone, Theme and Keyboard shortcuts, by the words of both languages. (DTD-2124) (#621)
-  VI: Flowie Desktop: bảng lệnh tìm được Automations, Điện thoại, Theme và Phím tắt, bằng chữ của cả hai ngôn ngữ.
+- Flowie Desktop: the command palette finds Automations, Phone, Theme and Keyboard shortcuts, by the words of both languages, with or without accents, and the old chats from every page. (DTD-2124) (#621)
+  VI: Flowie Desktop: bảng lệnh tìm được Automations, Điện thoại, Theme và Phím tắt, bằng chữ của cả hai ngôn ngữ, có dấu hay không, và tìm được chat cũ từ mọi trang.
 - Web: no form asks for `YYYY-MM-DD` any more. The audit log, the report filters, the start of a recurring schedule and the holidays of an SLA calendar take and show dates like the rest of Flowie. A reminder has a date and a 24-hour time, both in your account's time zone instead of the browser's. Call times in MCP logs follow your account, and months on the timelines follow your language. (DTD-2127) (#613)
   VI: Web: không còn ô nào bắt gõ `YYYY-MM-DD`. Nhật ký audit, bộ lọc báo cáo, ngày bắt đầu lịch lặp và ngày nghỉ của lịch SLA nhận và hiện ngày như mọi nơi khác trong Flowie. Nhắc việc có ô ngày và ô giờ 24 tiếng, đều theo múi giờ tài khoản thay vì của trình duyệt. Giờ của các lời gọi trong MCP logs theo tài khoản, và tháng trên timeline theo ngôn ngữ của bạn.
 - Flowie Desktop: a worker takes the agent, model and effort of the chat that starts it, in every chat, unless the chat names others. Another agent gets a model of the same tier and the nearest effort. The worker card and the answer of `flowie worker start` say which model and effort it runs with and where they came from: chosen, this session, the same tier, or the default. Started from a terminal, it runs as before. (DTD-2056) (#612)
@@ -149,8 +149,14 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: opened after an update while agents or terminals of the version before still run, it keeps that work going. A group chat and a new automation then say what to do first, since that version would save them wrongly. (DTD-2124) (#621)
-  VI: Flowie Desktop: mở sau khi cập nhật mà agent hay terminal của bản trước còn chạy thì việc đó vẫn chạy tiếp. Khi ấy group chat và automation mới nói rõ cần làm gì trước, vì bản trước sẽ lưu chúng sai.
+- Flowie Desktop: opened after an update while agents or terminals of the version before still run, it keeps that work going. A group chat, a new automation and a change to one then say what to do first, since that version would save them wrongly; nothing in them is lost. (DTD-2124) (#621)
+  VI: Flowie Desktop: mở sau khi cập nhật mà agent hay terminal của bản trước còn chạy thì việc đó vẫn chạy tiếp. Khi ấy group chat, automation mới và việc sửa automation nói rõ cần làm gì trước, vì bản trước sẽ lưu chúng sai; không có gì bị mất.
+- Flowie Desktop: a chat whose saved file cannot be understood no longer writes over that file. The file is kept beside it under another name, and the chat says where. (DTD-2124) (#621)
+  VI: Flowie Desktop: chat có file lưu không hiểu được thì không còn ghi đè lên file đó. File được giữ ngay bên cạnh dưới tên khác, và chat cho biết ở đâu.
+- Flowie Desktop: an automation's run that was cut off while its project was away is always told in Activity once the project is back. (DTD-2124) (#621)
+  VI: Flowie Desktop: lần chạy của automation bị ngắt lúc dự án của nó không có ở đây thì luôn được báo trong Activity khi dự án trở lại.
+- Flowie Desktop: what Save refuses in an automation's form is said in the form, not behind it, and a chat that could not be opened says why once, in the language of the app. (DTD-2124) (#621)
+  VI: Flowie Desktop: điều nút Lưu từ chối trong form automation được nói ngay trong form, không nằm phía sau, và chat không mở được nói lý do một lần, bằng ngôn ngữ của app.
 - Flowie Desktop: the report of a worker whose chat with a bot has no tab opens that chat. (DTD-2124) (#621)
   VI: Flowie Desktop: báo cáo của worker có chat với bot không còn tab nào thì mở lại chat đó.
 - Flowie Desktop: a terminal opened while the app was busy could stay blank on macOS until a key was pressed, because the first words of its shell came before the window knew which terminal they belonged to. They are now kept and shown, and a terminal that prints while the window loads again loses nothing and no longer stops for good when it was printing a lot. A terminal closed while it was still starting leaves no shell running. (DTD-2123) (#619)

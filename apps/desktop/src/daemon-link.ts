@@ -513,12 +513,13 @@ export class Daemon {
    // the same files another way, is refused here and works once a daemon of this version has taken its place.
    // VI: Daemon cũ giữ các agent và terminal đang chạy, và phục vụ chúng như trước. Việc nào nó sẽ lưu sai, vì nó đọc cùng những
    // VI: file đó theo cách khác, thì bị từ chối ở đây, và làm được khi daemon của phiên bản này đã thay nó.
-   async knowsNoBots() {
+   // `kept` says what is not lost by it. VI: `kept` cho biết điều gì không bị mất.
+   async knowsNoBots(kept = { vi: '', en: '' }) {
       await this.ready();
       if (this.state.noBots) return;
       throw new Problem(
-         'Agent hoặc terminal của bản Flowie trước vẫn đang chạy. Khi chúng đã xong thì thoát Flowie, hoặc chọn dừng hết khi thoát, rồi mở lại để dùng phần này.',
-         'Agents or terminals of the previous Flowie version still run. Quit Flowie once they have ended, or choose to stop them as you quit, then open it again to use this.'
+         'Agent hoặc terminal của bản Flowie trước vẫn đang chạy. Khi chúng đã xong thì thoát Flowie, hoặc chọn dừng hết khi thoát, rồi mở lại để dùng phần này.' + kept.vi,
+         'Agents or terminals of the previous Flowie version still run. Quit Flowie once they have ended, or choose to stop them as you quit, then open it again to use this.' + kept.en
       );
    }
 
@@ -597,7 +598,7 @@ export function terminalsOf(daemon: Daemon) {
 export function chatsOf(daemon: Daemon) {
    return {
       open: async (chatId: string, worktreeId: string, agent: AgentId, folder?: string) => {
-         if (oldTalk(home(), chatId)) await daemon.knowsNoBots();
+         if (oldTalk(home(), chatId)) await daemon.knowsNoBots({ vi: ' Group chat này không mất gì.', en: ' Nothing in this group chat is lost.' });
          return daemon.call<OpenedChat>('chat.open', chatId, worktreeId, agent, folder);
       },
       message: (chatId: string, text: string, attachments: ChatAttachment[] = [], mentions: string[] = []) =>
@@ -661,8 +662,12 @@ const PANE_METHODS = new Set([
 export function callsOf(daemon: Daemon) {
    return {
       call: async (method: string, args: unknown[]) => {
+         // Asked before the form opens: whether an automation can be made or changed now. VI: Được hỏi trước khi mở form: lúc này có tạo hay sửa được automation không.
+         if (method === 'automations.editable') return daemon.knowsNoBots();
          if (!PANE_METHODS.has(method)) throw new Error('Unknown method.');
-         if (method === 'automations.create') await daemon.knowsNoBots();
+         // On or off means the same to both versions. VI: Bật hay tắt thì hai phiên bản hiểu như nhau.
+         const onlyOnOff = method === 'automations.update' && Object.keys((args[1] ?? {}) as object).join() === 'enabled';
+         if (method === 'automations.create' || (method === 'automations.update' && !onlyOnOff)) await daemon.knowsNoBots();
          return daemon.call(method, ...args);
       },
    };

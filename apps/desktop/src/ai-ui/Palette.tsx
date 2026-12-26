@@ -239,8 +239,9 @@ function Opened() {
       }));
       return [...worktrees, ...tabs];
    }, [state.listings, state.agentStatus, state.activeWorktreeId, state.tabsByWorktree, desk, state.lang]);
-   const menu = useBlocks(desk);
-   const blocks = useMemo(() => named(menu), [menu]);
+   const menu = useBlocks(placeOf(state));
+   // On a page that is no desk, only the old chats: they open on one by themselves. VI: Ở trang không phải bàn thì chỉ có chat cũ: chúng tự mở trên một bàn.
+   const blocks = useMemo(() => named(desk ? menu : menu.filter(({ id }) => id === 'old-bots')), [menu, desk]);
    const commands: Entry[] = useMemo(() => {
       const front = frontTab();
       const shell = front && terminalCommands.get(front.id);

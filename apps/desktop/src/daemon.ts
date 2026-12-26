@@ -599,9 +599,10 @@ function serve(home: string, appKey: string, pipe: string) {
    const openTab = (chatId: string, worktreeId: string, agent: AgentId) => {
       const fresh = !chats.stateOf(chatId);
       // A group chat from when there were bots becomes a chat the first time it is opened. VI: Group chat từ hồi còn bot thành một chat khi được mở lần đầu.
+      // Its agent works in the home folder; in a project's tab the chat says so. VI: Agent của nó làm việc trong thư mục nhà; ở tab của một dự án thì chat nói rõ điều đó.
       const talk = fresh ? oldTalk(home, chatId) : undefined;
       if (talk) folders.set(DESK, homedir());
-      const snapshot = talk ? chats.adopt(chatId, DESK, talk.agent, undefined, talk.records, talk.note) : chats.open(chatId, worktreeId, agent);
+      const snapshot = talk ? chats.adopt(chatId, DESK, talk.agent, undefined, talk.records, talk.note, false, worktreeId === DESK ? undefined : homedir()) : chats.open(chatId, worktreeId, agent);
       if (fresh) setImmediate(() => orchestration.chatOpened(chatId));
       return snapshot;
    };

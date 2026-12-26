@@ -8,6 +8,7 @@ import { chatStart, modeFor, START_PERMISSIONS } from '../ai/agent-settings';
 import { placeName, type AutomationRun, type AutomationView, type PullEventKind, type Schedule } from '../ai/schedule';
 import type { AgentId, ChatModel, ChatPermissionMode } from '../ai/types';
 import { api } from './api';
+import { reasonOf } from './CodeView';
 import { refreshAutomations, useAutomations, useUnreadRuns } from './automation-store';
 import { effortLabel, modesOf } from './chat/Composer';
 import { AGENT_NAMES, agentSettings, preferredAgent, showProblem, showWorkerChat, usableAgents, useApp, useSay } from './store';
@@ -45,6 +46,9 @@ export function AutomationsPage() {
    const automations = useAutomations((state) => state.automations);
    const damaged = useAutomations((state) => state.damaged);
    const [editing, setEditing] = useState<AutomationView | 'new' | undefined>();
+   // A daemon of the version before may still be at work: it reads automations another way, and its own name no agent.
+   // VI: Daemon của bản trước có thể còn chạy: nó đọc automation theo cách khác, và automation của nó không nêu agent.
+   const edit = (one: AutomationView | 'new') => void api.automations.editable().then(() => setEditing(one), showProblem);
    const when = (at?: number) =>
       at ? new Date(at).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '—';
    return (
@@ -52,7 +56,7 @@ export function AutomationsPage() {
          <div className="flex items-center gap-2">
             <CalendarClock className="size-5" />
             <h1 className="m-0 flex-1 text-xl font-semibold">Automations</h1>
-            <Button primary onClick={() => setEditing('new')}>
+            <Button primary onClick={() => edit('new')}>
                <Plus className="size-4" />
                {say({ vi: 'Automation mới', en: 'New automation' })}
             </Button>
@@ -87,7 +91,7 @@ export function AutomationsPage() {
                         void api.automations.update(automation.id, { enabled: event.target.checked }).then(refreshAutomations, showProblem)
                      }
                   />
-                  <button type="button" className="flex min-w-0 flex-1 flex-col text-left" onClick={() => setEditing(automation)}>
+                  <button type="button" className="flex min-w-0 flex-1 flex-col text-left" onClick={() => edit(automation)}>
                      <span className="truncate font-medium">{automation.name}</span>
                      <span className="truncate text-xs text-muted-foreground">
                         {say(automation.describe)}
@@ -164,6 +168,7 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
    const [runs, setRuns] = useState<{ agent: AgentId; model?: string; effort?: string; permission: ChatPermissionMode }>(() =>
       old ? { agent: old.agent, model: old.model, effort: old.effort, permission: old.permissionMode } : start(preferredAgent() ?? 'claude')
    );
+   const [problem, setProblem] = useState('');
    const [list, setList] = useState<{ agent: AgentId; models: ChatModel[]; effort: string }>();
    useEffect(() => {
       let open = true;
@@ -221,8 +226,8 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
          refreshAutomations();
          onClose();
       };
-      if (old) void api.automations.update(old.id, options).then(done, showProblem);
-      else void api.automations.create(options).then(done, showProblem);
+      if (old) void api.automations.update(old.id, options).then(done, (cause) => setProblem(reasonOf(cause)));
+      else void api.automations.create(options).then(done, (cause) => setProblem(reasonOf(cause)));
    };
    const kinds: { value: Kind; vi: string; en: string }[] = [
       { value: 'hourly', vi: 'Hằng giờ', en: 'Hourly' },
@@ -426,6 +431,7 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | 'new
                ))}
             </div>
          )}
+         {problem && <p role="alert" className="m-0 text-[13px] text-destructive">{problem}</p>}
          <div className="flex justify-end gap-2">
             <Button onClick={onClose}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
             <Button primary disabled={!name.trim() || !prompt.trim() || (byEvent && !project)} onClick={save}>
