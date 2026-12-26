@@ -1127,7 +1127,6 @@ function serve(home: string, appKey: string, pipe: string) {
          automations: phoneAutomations(automations.list()),
          // Phones up to 0.16.0 expect the bots there once were. VI: Điện thoại tới bản 0.16.0 vẫn chờ danh sách bot từng có.
          bots: [],
-         rooms: [],
          sessions: ptys.list().filter(({ alive }) => alive).length + working(),
       };
    };
