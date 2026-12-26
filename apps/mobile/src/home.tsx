@@ -11,7 +11,7 @@ import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { FileRow, useFound } from './files';
 import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
 import { AwayNeeds, NeedRow } from './needs';
-import { filePlace, groupOf, matches, oldChats, placeName, projectsOf, projectWords, rowsOf, runningOf, worksOf, AGENT_NAMES, type Desk } from './places';
+import { filePlace, groupOf, matches, oldChats, placeName, projectsOf, projectWords, rowsOf, runningOf, unasked, worksOf, AGENT_NAMES, type Desk } from './places';
 import { needKey, type OverviewWorktree, type PhoneSession } from './protocol';
 import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useStore } from './store';
 import { OldChatRow, SessionRow } from './sessions';
@@ -169,6 +169,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       void more();
    }, [live, online, hostId]);
    const running = runningOf(hostId, view);
+   const loose = unasked(running, view?.needs);
    const open = [...running, ...rowsOf(desks)];
    const works = open.some(({ state }) => groupOf(state) === 'working');
    useEffect(() => {
@@ -247,11 +248,11 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
          )}
          <AwayNeeds />
          {!view && (status === 'connecting' || online) && !lost.current && <Skeleton />}
-         {!!running.length && (
+         {!!loose.length && (
             <View>
                <Title name={t('Running without a tab')} />
                <List>
-                  {running.map((row) => (
+                  {loose.map((row) => (
                      <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => show(row.route)} />
                   ))}
                </List>
