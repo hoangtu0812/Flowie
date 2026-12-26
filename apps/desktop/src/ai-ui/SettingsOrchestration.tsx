@@ -37,7 +37,7 @@ export const ORCHESTRATION_TEXT = {
    closeSettledWorkers: { vi: 'Tự đóng worker đã xong', en: 'Close settled workers' },
    closesAWorkerS: { vi: 'Đóng chat của worker 2 phút sau khi xong, trừ khi chọn Keep open. Có thêm việc thì đếm lại.', en: 'Closes a worker’s chat 2 minutes after it is done, unless it was started with Keep open. More work starts the count again.' },
    letTheCoordinatorAnswer: { vi: 'Cho agent điều phối duyệt quyền của worker', en: 'Let the coordinator answer its workers’ permission requests' },
-   youStillSeeAllow: { vi: 'Bạn vẫn thấy Allow/Deny; ai trả lời trước thì tính. Cho phép cả phiên và duyệt kế hoạch luôn cần bạn.', en: 'You still see Allow/Deny; the first answer counts. Allowing for the session and approving a plan always need you.' },
+   youStillSeeAllow: { vi: 'Bạn vẫn thấy Cho phép/Từ chối; ai trả lời trước thì tính. Cho phép cả phiên và duyệt kế hoạch luôn cần bạn.', en: 'You still see Allow/Deny; the first answer counts. Allowing for the session and approving a plan always need you.' },
    howTo: { vi: 'Cách dùng', en: 'How to use it' },
    howToAbout: { vi: 'Bấm một thẻ để mở chat với yêu cầu mẫu viết sẵn. Bạn sửa rồi mới gửi.', en: 'A card opens a chat with a sample request filled in. You edit it, then send it.' },
    noWorktree: { vi: 'Mở một worktree trong sidebar trước.', en: 'Open a worktree in the sidebar first.' },

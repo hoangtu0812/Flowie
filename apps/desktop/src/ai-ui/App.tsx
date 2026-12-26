@@ -194,9 +194,10 @@ export function App() {
                   <DeskList floating={floating} />
                </div>
             )}
+            <div className="flex min-w-0 flex-1 flex-col">
             <main
                className={cn(
-                  'relative mr-2.5 mb-2.5 flex min-w-0 flex-1',
+                  'relative mr-2.5 mb-2.5 flex min-h-0 min-w-0 flex-1',
                   !(sidebarOpen && !floating && view !== 'settings') && 'ml-2.5',
                   !showWork && 'overflow-hidden rounded-xl border border-border bg-background'
                )}
@@ -212,6 +213,8 @@ export function App() {
                {view === 'mobile' && <MobilePage />}
                {view === 'automations' && <AutomationsPage />}
             </main>
+            <ReplyCard under={!showWork} />
+            </div>
             {showWork && worktree && rightOpen && <RightSidebar worktreeId={worktree.id} floating={rightFloats} />}
          </div>
          <CreateWorktree />
@@ -224,7 +227,6 @@ export function App() {
          <MobileDialog />
          <ChatFeeds />
          <UnsavedChanges />
-         <ReplyCard />
          <Problem />
          <BotsGone />
          <RestartToUpdate />

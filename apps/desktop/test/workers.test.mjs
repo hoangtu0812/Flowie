@@ -135,6 +135,7 @@ test('from its line a worker is answered, sent a message, stopped and opened aga
 
    await line(name).getByRole('button', { name: 'Stop', exact: true }).click();
    await until('it ended', async () => (await named(name)).status === 'ended');
+   await until('its model by name', async () => /Sonnet 5\.5/.test(await line(name).innerText()));
    await until('its line says so', async () => (await step(name)) === 'Stopped before it said it was done');
    assert.equal(await tabRows(pane, 'agent-session', name).count(), 0, 'its tab is closed');
 
@@ -249,6 +250,8 @@ test('stopping a worker asks about those it gave work to', async () => {
 test('a request out of sight has its card, and is first in the tile once the pointer is away', async () => {
    const { coordinator } = (await saved()).workers[0];
    await work.app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(1280, 420));
+   // Later the pointer would be left outside the lower window, and off the list. VI: Nếu không chờ, con trỏ sẽ nằm ngoài cửa sổ đã thấp đi, và ngoài danh sách.
+   await until('the low window', () => pane.evaluate(() => innerHeight === 420));
    // The one that asked before has its answer. VI: Worker đã hỏi trước đó được trả lời.
    const list = workers().locator('[data-workers-list]');
    await line('child-of-lead-one').getByRole('button', { name: 'Allow', exact: true }).click();

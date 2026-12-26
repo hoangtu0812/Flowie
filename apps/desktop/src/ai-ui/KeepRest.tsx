@@ -29,7 +29,7 @@ function Failed({ whole, again }: { whole?: boolean; again: () => void }) {
             </b>
             <p className="m-0 max-w-[420px] text-muted-foreground">
                {say({
-                  vi: 'Terminal và agent vẫn chạy. Lỗi đã được ghi trên máy này; lưu file ở Settings › Chung.',
+                  vi: 'Terminal và agent vẫn chạy. Lỗi đã được ghi trên máy này; lưu file ở Cài đặt › Chung.',
                   en: 'Terminals and agents still run. The error was recorded on this computer; save the file from Settings › General.',
                })}
             </p>

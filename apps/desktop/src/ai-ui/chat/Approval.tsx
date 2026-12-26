@@ -87,10 +87,10 @@ export function ApprovalCard({
             </div>
             <div className="flex flex-wrap gap-2">
                <Button primary disabled={busy} onClick={() => void answer('allow')}>
-                  Approve plan
+                  {say({ vi: 'Duyệt kế hoạch', en: 'Approve plan' })}
                </Button>
                <Button disabled={busy} onClick={() => void answer('deny')}>
-                  Keep planning
+                  {say({ vi: 'Lập kế hoạch tiếp', en: 'Keep planning' })}
                </Button>
             </div>
             <NoteBox
@@ -301,13 +301,13 @@ export function ApprovalCard({
          <ToolDetail name={toolName} input={input} root={root} />
          <div className="flex flex-wrap gap-2">
             <Button primary disabled={busy} onClick={() => void answer('allow')}>
-               Allow
+               {say({ vi: 'Cho phép', en: 'Allow' })}
             </Button>
             <Button disabled={busy} onClick={() => void answer('allow-session')}>
-               Allow for this session
+               {say({ vi: 'Cho phép cả phiên này', en: 'Allow for this session' })}
             </Button>
             <Button disabled={busy} onClick={() => void answer('deny')}>
-               Deny
+               {say({ vi: 'Từ chối', en: 'Deny' })}
             </Button>
          </div>
          <NoteBox

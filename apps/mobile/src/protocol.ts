@@ -108,8 +108,8 @@ export type PhoneSaid = { me: boolean; text: string };
 // VI: Kết quả của `mobile.openOptions`: các agent mà chat mới mở từ điện thoại chạy được.
 export type PhoneOpenOptions = { agents: { id: string; name: string }[] };
 
-// What needs the person: a permission request in any open chat, or a bot's question.
-// VI: Những gì cần người dùng: yêu cầu cấp quyền trong chat đang mở, hoặc câu hỏi của bot.
+// What needs the person: a permission request in any open chat, or a question of a bot of Flowie Desktop 0.41.0 or older.
+// VI: Những gì cần người dùng: yêu cầu cấp quyền trong chat đang mở, hoặc câu hỏi của bot trên Flowie Desktop 0.41.0 hoặc cũ hơn.
 export type NeedItem =
    | {
         kind: 'approval';
@@ -166,57 +166,21 @@ export type ResultItem = {
    text: string;
    at: number;
 };
-// Protocol v1 peers may omit pictures. Accept only inline PNGs (at most 384 KiB encoded,
-// 512 px per side) so the image loader never opens a path or fetches a remote resource.
-// VI: Thiết bị giao thức v1 có thể thiếu ảnh. Chỉ nhận PNG nhúng (tối đa 384 KiB sau mã hoá,
-// mỗi chiều 512 px) để bộ tải ảnh không mở đường dẫn hay truy cập tài nguyên từ xa.
-export function isBotImage(url: unknown): url is string {
-   if (typeof url !== 'string' || url.length > 384 * 1024 || !/^data:image\/png;base64,iVBORw0KGgoAAAANSUhEUg[A-Za-z0-9+/]+={0,2}$/.test(url)) return false;
-   const bytes = fromBase64(url.slice(22, 54));
-   if (bytes.length < 24) return false;
-   const header = new DataView(bytes.buffer);
-   const width = header.getUint32(16);
-   const height = header.getUint32(20);
-   return width > 0 && width <= 512 && height > 0 && height <= 512;
-}
-
-// `mobile.home` takes the ids of the pictures the phone already holds. A phone that sends no list (an
-// older app) gets no images at all; one that does gets each image once, then only its `pictureId`.
-// VI: `mobile.home` nhận id của các ảnh điện thoại đã có. Điện thoại không gửi danh sách (app cũ) thì không nhận
-// VI: ảnh nào; điện thoại có gửi thì nhận mỗi ảnh một lần, sau đó chỉ nhận `pictureId`.
-// `mood` is what the bot's picture shows; an older desktop leaves it out and the counts tell.
-// VI: `mood` là trạng thái mà ảnh bot thể hiện; desktop cũ hơn không gửi thì suy ra từ các số đếm.
+// A bot of Flowie Desktop 0.41.0 or older, as far as this app reads it; newer ones have none. `mood` is how its Home Chat stands, and
+// `sessions` its other open chats and the workers they started. An older desktop may leave out what is optional.
+// VI: Một bot của Flowie Desktop 0.41.0 hoặc cũ hơn, chỉ gồm phần app này đọc; bản mới hơn không còn bot. `mood` là tình trạng Home Chat
+// VI: của nó, `sessions` là các chat đang mở khác và các worker mà chúng đã mở. Desktop cũ hơn có thể không gửi các trường tuỳ chọn.
 export type BotSummary = {
-   mood?: 'idle' | 'thinking' | 'working' | 'waiting' | 'done' | 'failed';
-   picture?: { mascot: number; color: string };
-   pictureId?: string;
-   pictureUrl?: string;
-   waiting?: number;
    id: string;
    name: string;
    folder: string;
    agent: string;
    homeChatId: string;
-   needsYou: number;
-   working: number;
+   mood?: string;
    lastText: string;
    lastActivityAt: number;
-   suggestions: { id: string; title: string; why: string; link?: string }[];
-   sessions?: BotSession[];
-   // The bot's open items and its latest closed ones, its automations, and when it last looked for suggestions.
-   // An older desktop sends none of them.
-   // VI: Các item đang mở và các item đóng gần nhất của bot, các automation, và lần cuối bot đi tìm gợi ý.
-   // VI: Desktop cũ hơn không gửi các trường này.
-   items?: BotItemSummary[];
+   sessions?: { chatId: string; worktreeId: string; title: string; agent: string; state: string; at: number }[];
    automations?: AutomationSummary[];
-   lookedAt?: number;
-};
-// `at` is when an open item last changed, or when a closed one closed. VI: `at` là lúc item mở đổi lần cuối, hoặc lúc item đóng.
-export type BotItemSummary = {
-   number: number;
-   title: string;
-   status: 'planned' | 'working' | 'waiting' | 'needs_you' | 'done' | 'canceled';
-   at: number;
 };
 // A scheduled prompt; `describe` is its schedule in words ("Every day at 08:00"), `place` the project or folder it runs
 // in, by name, and '' for the home folder. `lastRun` is how its newest run stands, `started` one from before that was kept. An
@@ -249,19 +213,6 @@ export type PhoneUsage = {
    problem?: string;
    checkedAt: number;
 };
-// A chat of a bot, or a worker one of its chats started, as Desktop's sidebar lists them under the bot. `state` is a
-// `mood`; `at` is when the chat began, or when the worker began or said it was done. An older desktop sends none.
-// VI: Một chat của bot, hoặc worker do một chat của nó mở, như sidebar Desktop liệt kê dưới bot. `state` là một `mood`;
-// VI: `at` là lúc chat bắt đầu, hoặc lúc worker bắt đầu hay báo xong. Desktop cũ hơn không gửi trường này.
-export type BotSession = {
-   chatId: string;
-   worktreeId: string;
-   title: string;
-   agent: string;
-   state: string;
-   at: number;
-   worker?: boolean;
-};
 // A file of a chat message as the phone sees it: `ref` names it in calls about that chat. A desktop that
 // cannot take images sends none. `chat.attach(chatId, name, upload, part, last)` keeps an image: its base64
 // comes in parts under one `upload` id, so no frame holds up the phone, and the last part returns this;
@@ -285,40 +236,8 @@ export type PhoneCommit = { hash: string; author: string; at: number; subject: s
 export type PhoneCommits = { commits: PhoneCommit[]; more: boolean };
 export type PhoneCommitDetails = { hash: string; author: string; at: number; message: string; files: PhoneChange[]; hidden: number; more?: boolean };
 
-// A group chat (rooms.ts), as the desktop lists it: `chats` is each member's own chat in a conversation, `open` the turns given
-// or running, `busy` those running now. The posts come with `rooms.posts(roomId, talkId)`, without the paths of their files;
-// `rooms.post(roomId, talkId, text)` posts, `rooms.stop(roomId, talkId, root)` ends all the work of one post of the owner, and
-// `rooms.newTalk(roomId)` begins a conversation.
-// VI: Một group chat (rooms.ts), như desktop liệt kê: `chats` là chat riêng của từng thành viên trong cuộc trò chuyện, `open` là
-// VI: các lượt đã giao hay đang chạy, `busy` là các lượt đang chạy. Bài đăng lấy bằng `rooms.posts(roomId, talkId)`, không kèm
-// VI: đường dẫn file; `rooms.post(roomId, talkId, text)` đăng bài, `rooms.stop(roomId, talkId, root)` dừng mọi việc của một bài
-// VI: của owner, và `rooms.newTalk(roomId)` mở cuộc trò chuyện mới.
-export type PhoneTalk = {
-   id: string;
-   title: string;
-   at: number;
-   chats: Record<string, string>;
-   open: { botId: string; root: string }[];
-   busy: { botId: string; root: string; waiting: boolean }[];
-   last?: { name?: string; text: string };
-};
-export type PhoneRoom = { id: string; name: string; members: string[]; answers: 'mentioned' | 'one' | 'all'; one?: string; talks: PhoneTalk[] };
-export type PhonePost = {
-   id: string;
-   at: number;
-   root: string;
-   botId?: string;
-   name?: string;
-   text: string;
-   error?: string;
-   attachments?: PhoneAttachment[];
-   woke?: { botId: string; name: string; refused?: 'paused' | 'hops' }[];
-   stopped?: string[];
-   cut?: string[];
-};
-
-// One folder of a worktree or a bot's home (`mobile.folder`): folders first; `more` when it holds more than is sent.
-// VI: Một thư mục của worktree hoặc nhà của bot (`mobile.folder`): thư mục đứng trước; `more` khi còn nhiều hơn phần được gửi.
+// One folder of a worktree (`mobile.folder`): folders first; `more` when it holds more than is sent.
+// VI: Một thư mục của worktree (`mobile.folder`): thư mục đứng trước; `more` khi còn nhiều hơn phần được gửi.
 export type PhoneFolder = { entries: { name: string; folder?: boolean }[]; more?: boolean };
 
 // What `mobile.home` returns. `images` says the desktop takes images from a phone; `machine` is the computer's
@@ -349,17 +268,18 @@ export type HomeView = {
    // VI: Ai giao việc cho chat của từng worker, theo chat của worker: chỉ có id khi chat đó còn mở, và các worker nó
    // VI: còn chờ trước khi bắt đầu. Desktop cũ không gửi.
    workers?: Record<string, { coordinator: string; chatId?: string; worktreeId?: string; waitsFor?: string[] }>;
-   // An older desktop leaves it out. VI: Desktop cũ hơn không gửi.
-   rooms?: PhoneRoom[];
    host: string;
    worktrees: OverviewWorktree[];
    needs: NeedItem[];
+   // Empty since bots were taken out (DTD-2124). Phones up to 0.16.0 read both: without `rooms` they ask for a newer Flowie Desktop.
+   // VI: Rỗng từ khi bot được bỏ (DTD-2124). Điện thoại tới bản 0.16.0 đọc cả hai: thiếu `rooms` thì chúng đòi Flowie Desktop mới hơn.
    bots: BotSummary[];
-   // Every automation, with or without a bot (DTD-2122). `mobile.createAutomation('', { name, prompt, every, time,
-   // project?, agent? })` makes one that needs no bot: `project` is a worktree's repo by name or path, or 'home'. An older
+   rooms?: never[];
+   // Every automation (DTD-2122). `mobile.createAutomation('', { name, prompt, every, time,
+   // project?, agent? })` makes one: `project` is a worktree's repo by name or path, or 'home'. An older
    // desktop leaves the list out and asks for a bot's id.
-   // VI: Mọi automation, có bot hay không (DTD-2122). `mobile.createAutomation('', { name, prompt, every, time, project?,
-   // VI: agent? })` tạo automation không cần bot: `project` là tên hay đường dẫn dự án, hoặc 'home'. Desktop cũ hơn không gửi
+   // VI: Mọi automation (DTD-2122). `mobile.createAutomation('', { name, prompt, every, time, project?,
+   // VI: agent? })` tạo một automation: `project` là tên hay đường dẫn dự án, hoặc 'home'. Desktop cũ hơn không gửi
    // VI: danh sách này và đòi id của bot.
    automations?: AutomationSummary[];
    sessions: number;
