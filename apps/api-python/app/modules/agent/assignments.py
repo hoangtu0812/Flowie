@@ -19,8 +19,8 @@ from ..ai.calls import (
 )
 from ..teams.insights_api import (
     assignment_suggestions,
-    hcm_today,
 )
+from ..work_items.issue_search import account_today
 from .models import ProgressReporter
 from .planning import _persist_chat_turn, _persist_turn, _workspace_catalog
 from .providers import UNTRUSTED_FACTS_RULE, _configured_provider
@@ -122,7 +122,8 @@ async def _assignment_turn(
             progress=progress,
         )
     await progress({'id': 'assignment.suggest', 'label': f"Scoring unassigned work in {team['name']}", 'state': 'running', 'orb': 'solving'})
-    plan = await assignment_suggestions(db, team['id'], workspace_id, hcm_today(), ASSIGNMENT_LIMIT)
+    today = (await account_today(db, user['id'])).isoformat()
+    plan = await assignment_suggestions(db, team['id'], workspace_id, today, ASSIGNMENT_LIMIT)
     await progress({'id': 'assignment.suggest', 'label': 'Assignment draft ready', 'state': 'completed', 'orb': 'solving'})
     if not plan['suggestions']:
         return await _persist_chat_turn(

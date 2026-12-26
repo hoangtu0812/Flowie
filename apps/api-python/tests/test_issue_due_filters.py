@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -12,7 +13,13 @@ from app.core.clock import utcnow
 from app.core.config import _async_database_url
 from app.core.errors import ApiError
 from app.core.identifiers import cuid
+from app.modules.agent.ask import asker_principal, run_tool
+from app.modules.agent.insights import _deadline_insight, _overdue_issue_insight
 from app.modules.identity.auth import create_workspace_bootstrap
+from app.modules.reporting.contracts import WorkflowReport
+from app.modules.reporting.dashboard import dashboard_report
+from app.modules.reporting.repository import workflow_report, workload_page
+from app.modules.teams.insights_api import team_workload
 from app.modules.work_items.issue_search import filter_sql, search_page
 
 
@@ -175,6 +182,49 @@ async def verify():
             # VI: Hai múi giờ này cách nhau 25 giờ nên không bao giờ cùng một ngày.
             for zone in ("Pacific/Kiritimati", "Pacific/Pago_Pago"):
                 await add(zone, today_in(zone))
+
+            # Dashboard, reports, the team's workload and the Agent count what the filter finds.
+            # VI: Dashboard, báo cáo, khối lượng của team và Agent đếm đúng số bộ lọc tìm ra.
+            async def overdue_counts():
+                await db.execute(
+                    text("UPDATE issues SET assignee_id=:u WHERE workspace_id=:w"),
+                    {"u": user, "w": workspace},
+                )
+                person = {"id": user, "name": "Due owner"}
+                report = WorkflowReport(fromDate=today, toDate=today)
+                insight = await _deadline_insight(db, workspace, user)
+                found_by_mcp = json.loads(
+                    await run_tool(
+                        db,
+                        SimpleNamespace(mcp_tool_timeout_seconds=15, auth_jwt_secret="secret"),
+                        asker_principal(workspace, person),
+                        (),
+                        "search_issues",
+                        {"overdue": True, "limit": 50},
+                    )
+                )
+                return {
+                    "filter": len(await due("is", "overdue")),
+                    "report": (await workflow_report(db, workspace, person, report))["data"]["summary"]["overdue"],
+                    "dashboard": (await dashboard_report(db, workspace, person, report))["data"]["summary"]["overdue"],
+                    "report workload": sum(
+                        row["overdue"]
+                        for row in (await workload_page(db, workspace, person, report, "secret"))["data"]
+                    ),
+                    "team workload": sum(
+                        row["overdueCount"]
+                        for row in (await team_workload(team, workspace, person, db))["data"]["members"]
+                    ),
+                    "agent overdue": (await _overdue_issue_insight(db, workspace, user))["data"]["total"],
+                    "agent deadlines": insight["data"]["overdue"],
+                    "MCP search": len(found_by_mcp["items"]),
+                }
+
+            for zone in (None, "Pacific/Kiritimati", "Pacific/Pago_Pago"):
+                await prefer(timezone=zone)
+                counts = await overdue_counts()
+                assert set(counts.values()) == {counts["filter"]}, (zone, counts)
+
             await prefer(timezone="Pacific/Kiritimati")
             assert "Pacific/Kiritimati" in await due("is", "today")
             assert "Pacific/Pago_Pago" in await due("is", "overdue")

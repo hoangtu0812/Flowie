@@ -37,7 +37,7 @@ async def workload_page(db, workspace, user, query, secret, *, cursor=None, limi
         + """), grouped AS (
         SELECT COALESCE(start_date::date-((EXTRACT(ISODOW FROM start_date)::int-1-:week_start+7)%7),DATE '0001-01-01') AS week,
             COALESCE('u:'||assignee_id,'none') AS key,assignee_id,COUNT(*) AS count,COALESCE(SUM(estimated_effort),0) AS estimated_effort,
-            COUNT(*) FILTER(WHERE estimated_effort IS NULL) AS missing_estimates,COUNT(*) FILTER(WHERE due_date<:now) AS overdue
+            COUNT(*) FILTER(WHERE estimated_effort IS NULL) AS missing_estimates,COUNT(*) FILTER(WHERE overdue) AS overdue
         FROM scoped WHERE category NOT IN ('COMPLETED','CANCELED') AND (start_date IS NULL OR start_date::date BETWEEN :from_date AND :to_date)
         GROUP BY week,assignee_id
     ) """

@@ -23,6 +23,7 @@ from ...core.errors import ApiError
 from ...core.utc_responses import UtcAPIRouter as APIRouter
 from ...db.session import get_session
 from ..identity.auth import current_user
+from ..work_items.issue_search import account_today
 from .commands import (
     SEND_DIGEST_FOR_WORKSPACE_UPDATE_DISCORD_WEBHOOKS,
 )
@@ -589,7 +590,8 @@ async def team_workload(
     db: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     await _member_access(db, workspaceId, user["id"])
-    return {"data": await workload_report(db, team_id, workspaceId, hcm_today())}
+    today = (await account_today(db, user["id"])).isoformat()
+    return {"data": await workload_report(db, team_id, workspaceId, today)}
 
 
 @router.get("/{team_id}/assignment-suggestions")
@@ -601,10 +603,9 @@ async def team_assignment_suggestions(
     db: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     await _member_access(db, workspaceId, user["id"])
+    today = (await account_today(db, user["id"])).isoformat()
     return {
-        "data": await assignment_suggestions(
-            db, team_id, workspaceId, hcm_today(), limit
-        )
+        "data": await assignment_suggestions(db, team_id, workspaceId, today, limit)
     }
 
 

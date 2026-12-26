@@ -11,6 +11,7 @@ from ...core.errors import ApiError
 from ...core.pagination import CursorCodec, literal_search
 from .issue_queries import _issue_rows
 from .queries import (
+    account_today_select_sql,
     search_page_select_sql,
     search_page_select_sql_2,
     search_page_select_sql_3,
@@ -71,6 +72,20 @@ NORMALIZED = "".join(
 )
 VIETNAMESE += VIETNAMESE.upper()
 NORMALIZED += NORMALIZED
+
+
+async def account_today(db: AsyncSession, user_id: str) -> date:
+    """The day it is for this account, the one the "Overdue" filter compares due dates with.
+
+    Anything counting overdue issues for a signed-in person uses it, so every count matches the
+    filter. Digests and dispatcher runs have no single reader and keep Vietnam's day (`hcm_today`).
+    VI: Ngày hiện tại của tài khoản này, là ngày mà bộ lọc "Overdue" đem so với hạn. Mọi nơi đếm
+    VI: issue quá hạn cho một người đang đăng nhập đều dùng nó để khớp với bộ lọc. Digest và lượt
+    VI: chạy dispatcher không có một người đọc cụ thể nên giữ ngày Việt Nam (`hcm_today`).
+    """
+    return (
+        await db.execute(account_today_select_sql(TODAY), {"user": user_id})
+    ).scalar_one()
 
 
 class IssueFilter(BaseModel):
