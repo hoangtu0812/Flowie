@@ -9,7 +9,7 @@ import type { PhoneOpenOptions } from './protocol';
 import { call, endOpening, hostOf, isOld, openPlace, refresh, show, toast, useStore } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
-import { AgentIcon, Icon, IconButton, Sheet, SheetRow, type IconName } from './ui';
+import { AgentIcon, Icon, IconButton, PickRow, Sheet, SheetRow, type IconName } from './ui';
 import { t } from './words';
 
 function Tile({ icon, label, disabled, onPress }: { icon: IconName; label: string; disabled?: boolean; onPress: () => void }) {
@@ -106,21 +106,7 @@ export function OpenSheet() {
             list.map((agent) => <SheetRow key={agent.id} icon={<AgentIcon agent={agent.id} size={24} />} label={agent.name} onPress={() => void make(agent.id)} />)
          ) : (
             <View style={{ gap: 12, paddingHorizontal: 16 }}>
-               <Pressable
-                  android_ripple={{ color: colors.border }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${t('Where to open')} ${place}`}
-                  onPress={() => setStep('place')}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, paddingHorizontal: 6, borderRadius: 14, overflow: 'hidden' }}
-               >
-                  <View style={{ flex: 1 }}>
-                     <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{t('Where to open')}</Text>
-                     <Text numberOfLines={1} ellipsizeMode="middle" style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>
-                        {place}
-                     </Text>
-                  </View>
-                  <Icon name="ChevronRight" size={18} color={colors.muted} />
-               </Pressable>
+               <PickRow label={t('Where to open')} value={place} onPress={() => setStep('place')} />
                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   <Tile icon="MessageSquare" label={t('Agent')} disabled={!list.length} onPress={() => (list.length === 1 ? void make(list[0].id) : setStep('agent'))} />
                   <Tile icon="SquareTerminal" label={t('Terminal')} disabled={!Array.isArray(agents)} onPress={() => void make('terminal')} />

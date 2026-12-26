@@ -2,7 +2,7 @@
 // where one stands. VI: Kiểm tra src/places.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): màn đầu tiên liệt kê gì,
 // các màn tên gì và một màn đứng ở đâu.
 import assert from 'node:assert/strict';
-import { askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, cardLines } from '../src/places.ts';
+import { automationsOf, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, cardLines } from '../src/places.ts';
 
 // The desks: the one on the computer's screen, the shared desk, then the others with something open, and never a worktree with nothing
 // open. Workers stand under the chat that gave them work, wherever they are, and a tab outside the tiles is kept apart.
@@ -42,6 +42,9 @@ assert.deepEqual(rowsOf(desks).map(({ tab }) => tab.id), ['1', '8', '4', '7', '2
 assert.deepEqual(projectsOf(view).map(({ id }) => id), ['r::newer', 'r::old']);
 assert.deepEqual(leadOf(view, 'w3'), { worktreeId: 'r::a', tabId: 'lead' });
 assert.equal(leadOf({ ...view, workers: { a: { coordinator: 'b', chatId: 'b' }, b: { coordinator: 'a', chatId: 'a' } } }, 'a'), undefined);
+// Automations stand on their own; an older computer still keeps them under its bots. VI: Lịch tự động đứng riêng; máy đời cũ vẫn giữ chúng dưới từng bot.
+assert.deepEqual(automationsOf({ automations: [{ id: 'a', place: '' }], bots: [{ name: 'Nunu', agent: 'codex', automations: [{ id: 'a' }] }] }), [{ id: 'a', place: '' }]);
+assert.deepEqual(automationsOf({ bots: [{ name: 'Nunu', agent: 'codex', automations: [{ id: 'b' }] }, { name: 'Ben' }] }), [{ id: 'b', agent: 'codex', place: 'Nunu' }]);
 // With nothing open there is one empty desk to begin from, and an older computer shows each open tab. VI: Khi không mở gì vẫn có một bàn trống để bắt đầu, còn máy đời cũ thì hiện mọi tab đang mở.
 assert.deepEqual(desksOf('h', { needs: [], bots: [], worktrees: [view.worktrees[0]] }).map(({ id, cards, shown }) => [id, cards.length, shown]), [['desk', 0, false]]);
 assert.deepEqual(desksOf('h', { ...view, desks: { shown: 'desk' } }).map(({ id }) => id), ['r::b', 'r::a', 'bot::nunu']);

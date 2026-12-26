@@ -4,7 +4,7 @@
 // VI: Các quy tắc điện thoại dùng để đọc trang chính của máy, không phụ thuộc React Native để scripts/check-places.mjs kiểm thử
 // VI: được bằng Node: màn đầu tiên hiện những bàn nào với những ô nào, ai làm việc cho ai, một màn tên gì và cạnh nó là gì, và
 // VI: những chat cũ nào mà máy đời cũ còn liệt kê.
-import type { HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneSession, ResultItem } from './protocol';
+import type { AutomationSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneSession, ResultItem } from './protocol';
 import type { Route, Tab } from './store';
 import { many, t, w } from './words.ts';
 
@@ -497,6 +497,11 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
    return all.sort((one, other) => first(one) - first(other));
 }
 
+// The automations of a computer, each with where it runs. An older computer keeps them under its bots, and a new one there needs a bot.
+// VI: Các lịch tự động của một máy, kèm nơi chạy. Máy đời cũ giữ chúng dưới từng bot, và lịch mới ở đó cần một bot.
+export const automationsOf = ({ automations, bots }: Pick<HomeView, 'automations' | 'bots'>): AutomationSummary[] =>
+   automations ?? bots.flatMap((bot) => (bot.automations ?? []).map((automation) => ({ ...automation, agent: bot.agent, place: bot.name })));
+
 // Every open tab once, for a search and for lists of chats. VI: Mỗi tab đang mở một lần, cho tìm kiếm và cho các danh sách chat.
 export const rowsOf = (desks: Desk[]) => desks.flatMap(({ cards, more }) => [...cards, ...more].flatMap((row) => [row, ...row.crew]));
 
@@ -702,6 +707,8 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
          return { title: base(route.file.path), place: open ? placeName(open.tree) : '' };
       case 'usage':
          return { title: t('Usage'), place: '' };
+      case 'automations':
+         return { title: t('Automations'), place: '' };
       case 'settings':
          return { title: t('Settings'), place: '' };
       case 'pair':

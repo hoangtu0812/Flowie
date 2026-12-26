@@ -63,6 +63,7 @@ export function HostsSheet({ open, close, current }: { open: boolean; close: () 
          <SheetRow icon={mark('Plus')} label={t('Pair a computer')} onPress={go(() => navigate({ name: 'pair' }))} />
          <View style={{ height: 1, marginHorizontal: 16, marginVertical: 4, backgroundColor: colors.border }} />
          <SheetRow icon={mark('Gauge')} label={t('Usage')} about={usageLine(usage) === t('Usage') ? undefined : usageLine(usage)} onPress={go(() => navigate({ name: 'usage', hostId: current }))} />
+         <SheetRow icon={mark('Zap')} label={t('Automations')} onPress={go(() => navigate({ name: 'automations', hostId: current }))} />
          <SheetRow icon={mark('Settings')} label={t('Settings')} onPress={go(() => navigate({ name: 'settings' }))} />
       </Sheet>
    );

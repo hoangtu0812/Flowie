@@ -218,8 +218,10 @@ export type BotItemSummary = {
    status: 'planned' | 'working' | 'waiting' | 'needs_you' | 'done' | 'canceled';
    at: number;
 };
-// A bot's scheduled prompt; `describe` is its schedule in words ("Every day at 08:00").
-// VI: Prompt chạy theo lịch của bot; `describe` là lịch viết bằng lời ("Every day at 08:00").
+// A scheduled prompt; `describe` is its schedule in words ("Every day at 08:00"), `place` the project or folder it runs
+// in, by name, and '' for the home folder. An older desktop leaves out `agent` and `place`.
+// VI: Prompt chạy theo lịch; `describe` là lịch viết bằng lời ("Every day at 08:00"), `place` là tên dự án hay thư mục nó
+// VI: chạy, '' là thư mục nhà. Desktop cũ hơn không gửi `agent` và `place`.
 export type AutomationSummary = {
    id: string;
    name: string;
@@ -227,6 +229,8 @@ export type AutomationSummary = {
    enabled: boolean;
    nextRunAt?: number;
    lastRunAt?: number;
+   agent?: string;
+   place?: string;
 };
 // What `mobile.usage(asked)` returns: each enabled agent's plan usage as Desktop's Usage pane reads it;
 // `asked` reads again sooner, as the pane's refresh does. `checkedAt` 0 means never read; `problem` says why the
@@ -345,6 +349,13 @@ export type HomeView = {
    worktrees: OverviewWorktree[];
    needs: NeedItem[];
    bots: BotSummary[];
+   // Every automation, with or without a bot (DTD-2122). `mobile.createAutomation('', { name, prompt, every, time,
+   // project?, agent? })` makes one that needs no bot: `project` is a worktree's repo by name or path, or 'home'. An older
+   // desktop leaves the list out and asks for a bot's id.
+   // VI: Mọi automation, có bot hay không (DTD-2122). `mobile.createAutomation('', { name, prompt, every, time, project?,
+   // VI: agent? })` tạo automation không cần bot: `project` là tên hay đường dẫn dự án, hoặc 'home'. Desktop cũ hơn không gửi
+   // VI: danh sách này và đòi id của bot.
+   automations?: AutomationSummary[];
    sessions: number;
 };
 

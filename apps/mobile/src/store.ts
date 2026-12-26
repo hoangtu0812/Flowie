@@ -37,6 +37,7 @@ export type Route =
    | { name: 'sessions'; hostId: string }
    | { name: 'read'; hostId: string; session: PhoneSession }
    | { name: 'usage'; hostId: string }
+   | { name: 'automations'; hostId: string }
    | { name: 'pair'; code?: string }
    | { name: 'commit'; hostId: string; worktreeId: string; hash: string }
    | { name: 'settings' };

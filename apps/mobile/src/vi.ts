@@ -361,6 +361,28 @@ export const VI: Record<string, string> = {
    'No files': 'Chưa có file',
    'No matching files in {0}': 'Không có file nào khớp trong {0}',
 
+   // Automations. VI: Lịch tự động.
+   Automations: 'Lịch tự động',
+   'New automation': 'Lịch tự động mới',
+   'No automations yet': 'Chưa có lịch tự động',
+   'An automation asks an agent for the same thing on a schedule, also while the phone is away.': 'Lịch tự động giao cho agent cùng một việc theo giờ đã hẹn, cả khi điện thoại không kết nối.',
+   'Home folder': 'Thư mục nhà',
+   'Where it runs': 'Chạy ở đâu',
+   Bot: 'Bot',
+   'What to ask the agent': 'Yêu cầu agent làm gì',
+   'What should the agent do?': 'Agent cần làm gì?',
+   'next in {0}': 'lần tới sau {0}',
+   'Every day': 'Mỗi ngày',
+   Weekdays: 'Ngày làm việc',
+   'Every hour': 'Mỗi giờ',
+   Name: 'Tên',
+   Create: 'Tạo',
+   'Time, hours and minutes': 'Giờ và phút',
+   'Could not change the automation: {0}': 'Không đổi được lịch tự động: {0}',
+   'Could not create the automation: {0}': 'Không tạo được lịch tự động: {0}',
+   'Update Flowie Desktop on this computer to change automations.': 'Hãy cập nhật Flowie Desktop trên máy tính này để đổi lịch tự động.',
+   'Update Flowie Desktop on this computer to create automations.': 'Hãy cập nhật Flowie Desktop trên máy tính này để tạo lịch tự động.',
+
    // Usage. VI: Mức dùng.
    'Refresh usage': 'Tải lại mức dùng',
    'Not signed in': 'Chưa đăng nhập',

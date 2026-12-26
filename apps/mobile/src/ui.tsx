@@ -951,6 +951,28 @@ export function Skeleton({ rows = 4 }: { rows?: number }) {
 }
 
 // A row of a sheet. `checked` marks the current one of a choice. VI: Một dòng của bảng. `checked` đánh dấu dòng đang chọn.
+// What is chosen now in a sheet; a tap goes to the choices. VI: Lựa chọn hiện tại trong một bảng; chạm để tới danh sách lựa chọn.
+export function PickRow({ label, value, onPress }: { label: string; value: string; onPress: () => void }) {
+   const { colors } = useColors();
+   return (
+      <Pressable
+         android_ripple={{ color: colors.border }}
+         accessibilityRole="button"
+         accessibilityLabel={`${label} ${value}`}
+         onPress={onPress}
+         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, paddingHorizontal: 6, borderRadius: 14, overflow: 'hidden' }}
+      >
+         <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{label}</Text>
+            <Text numberOfLines={1} ellipsizeMode="middle" style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>
+               {value}
+            </Text>
+         </View>
+         <Icon name="ChevronRight" size={18} color={colors.muted} />
+      </Pressable>
+   );
+}
+
 export function SheetRow({
    icon,
    label,

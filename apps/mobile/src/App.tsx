@@ -28,6 +28,7 @@ import { useColors } from './theme';
 import { FilePage, TilePage } from './tiles';
 import { Empty, Here } from './ui';
 import { Usage } from './usage';
+import { Automations } from './automations';
 import { t } from './words';
 
 function pageOf(route: Route) {
@@ -42,6 +43,8 @@ function pageOf(route: Route) {
          return <Read hostId={route.hostId} session={route.session} />;
       case 'usage':
          return <Usage hostId={route.hostId} />;
+      case 'automations':
+         return <Automations hostId={route.hostId} />;
       case 'files':
          return <FilesScreen hostId={route.hostId} worktreeId={route.worktreeId} />;
       case 'session':
