@@ -28,7 +28,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { homedir, hostname } from 'node:os';
-import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { app, nativeImage, Notification, powerMonitor, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
@@ -66,6 +66,7 @@ import { oldTalk, withoutBots } from './ai/old-bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
+import { cliRuntime, cmdShim } from './ai/node-path';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
 import { AGENTS_DEFAULTS, agentsOf, chatStart } from './ai/agent-settings';
@@ -102,34 +103,17 @@ const ORCHESTRATION: Settings['orchestration'] = {
    coordinatorApproves: false,
 };
 
-// The `flowie` command agents run: a shim beside the daemon that starts cli.js with Node. In the
-// installed app cli.js sits outside the archive, where Node can read it.
-// VI: Lệnh `flowie` agent chạy: một shim cạnh daemon mở cli.js bằng Node. Trong bản cài, cli.js nằm ngoài
-// VI: gói nén để Node đọc được.
-// What runs cli.js: Node when the person has it, which starts fastest, or else Flowie itself with
-// --flowie-cli (entry.ts), so `flowie`, the agent hooks and Codex's notify work on a computer without
-// Node. FLOWIE_CLI_RUNTIME=app chooses Flowie (tests do).
-// VI: Thứ chạy cli.js: Node nếu người dùng có, mở nhanh nhất, không thì chính Flowie với --flowie-cli (entry.ts),
-// VI: nên `flowie`, hook của agent và notify của Codex chạy được trên máy không có Node. FLOWIE_CLI_RUNTIME=app chọn
-// VI: Flowie (test làm vậy).
-export function cliRuntime(cli: string) {
-   const windows = process.platform === 'win32';
-   const node = (process.env.PATH ?? '')
-      .split(delimiter)
-      .some((folder) => folder && existsSync(join(folder, windows ? 'node.exe' : 'node')));
-   if (node && process.env.FLOWIE_CLI_RUNTIME !== 'app') return ['node', cli];
-   return [process.execPath, ...(app.isPackaged ? [] : [app.getAppPath()]), '--flowie-cli', '--'];
-}
-
+// The `flowie` command agents run: a shim beside the daemon that starts cli.js.
+// VI: Lệnh `flowie` agent chạy: một shim cạnh daemon mở cli.js.
 function writeShims(home: string) {
    const bin = join(home, 'bin');
-   const cli = join(__dirname, 'cli.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
-   const runtime = cliRuntime(cli);
+   const { cli, runtime } = cliRuntime();
    const quoted = runtime.map((part) => (/^[\w.-]+$/.test(part) ? part : `"${part}"`)).join(' ');
    mkdirSync(bin, { recursive: true });
-   writeFileSync(join(bin, 'flowie.cmd'), `@${quoted} %*\r\n`);
+   const shim = cmdShim(runtime);
+   writeFileSync(join(bin, 'flowie.cmd'), shim.text);
    writeFileSync(join(bin, 'flowie'), `#!/bin/sh\nexec ${quoted} "$@"\n`, { mode: 0o755 });
-   return { bin, cli, runtime };
+   return { bin, cli, runtime, env: shim.env };
 }
 
 export function runDaemon(home: string) {
@@ -237,6 +221,7 @@ function serve(home: string, appKey: string, pipe: string) {
    const flowieEnv = (extra: Record<string, string>) => ({
       FLOWIE_BIN: shims.bin,
       FLOWIE_CLI: shims.cli,
+      ...shims.env,
       FLOWIE_HOME: home,
       ...(orchestrationSettings().enabled ? { FLOWIE_ORCHESTRATION: '1' } : {}),
       ...extra,
@@ -1423,6 +1408,7 @@ function serve(home: string, appKey: string, pipe: string) {
    // A phone calls the app's chat and terminal methods, plus its own two.
    // VI: Điện thoại gọi các method chat và terminal của app, cộng hai method riêng.
    const startMobile = () => new MobileServer(home, {
+      paired: (name) => notices.paired(name),
       call: async (method, args) => {
          if (method === 'mobile.overview') return overview();
          if (method === 'mobile.home') {

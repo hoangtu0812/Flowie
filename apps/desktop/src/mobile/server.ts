@@ -147,6 +147,8 @@ export const logged = (method: string, args: unknown[]) =>
 
 export type MobileHost = {
    call(method: string, args: unknown[]): Promise<unknown>;
+   // A phone not known before was paired. VI: Một điện thoại chưa từng biết vừa được ghép.
+   paired?(name: string): void;
    tail?(ptyId: string): string[];
 };
 
@@ -314,6 +316,8 @@ export class MobileServer {
       this.refuseIfShut();
       const ticket = toBase64(randomBytes(32));
       const expires = Date.now() + Math.min(Math.max(1, lifetime), PAIRING_LIFETIME);
+      // Only the newest code counts. VI: Chỉ mã mới nhất có hiệu lực.
+      this.tickets.clear();
       this.tickets.set(ticket, expires);
       const all = endpoints();
       const chosen = tailscale === undefined ? all : all.filter((one) => one.tailscale === tailscale);
@@ -334,7 +338,7 @@ export class MobileServer {
       this.saved.devices = this.saved.devices.filter(({ id }) => id !== deviceId);
       this.save();
       for (const session of this.sessions) {
-         if (session.device.id === deviceId) session.socket.close(4001, 'revoked');
+         if (session.device.id === deviceId) this.end(session, 4001, 'revoked');
       }
       this.audit(device, 'revoke');
       return this.status();
@@ -427,8 +431,18 @@ export class MobileServer {
       this.server.on('error', (error) => this.audit(undefined, 'server-error', { error: error.message }));
    }
 
+   // From here nothing the phone sends is carried out and it hears nothing more. It is told why, and cut off if it does not
+   // go by itself. VI: Từ đây không gì điện thoại gửi được thực hiện và nó không nhận thêm gì. Nó được báo lý do, và bị ngắt hẳn nếu
+   // VI: không tự đóng.
+   private end(session: Session, code: number, why: string) {
+      this.sessions.delete(session);
+      session.socket.close(code, why);
+      setTimeout(() => session.socket.terminate(), 1000).unref();
+   }
+
    private shut() {
-      for (const session of this.sessions) session.socket.close(4002, 'mobile turned off');
+      for (const session of this.sessions) this.end(session, 4002, 'mobile turned off');
+      this.tickets.clear();
       this.server?.close();
       this.server = undefined;
    }
@@ -511,7 +525,8 @@ export class MobileServer {
       done: (session: Session) => void,
       fail: (why: string) => void
    ) {
-      if (message.t !== 'auth') return fail('no auth');
+      // Turned off while this phone was still introducing itself. VI: Bị tắt trong lúc điện thoại này còn đang chào.
+      if (message.t !== 'auth' || !this.server) return fail('no auth');
       const key = toBase64(phoneKey);
       let device = this.saved.devices.find((one) => one.key === key);
       if (!device) {
@@ -523,12 +538,14 @@ export class MobileServer {
          if (!expires || expires < Date.now()) return fail('bad ticket');
          device = {
             id: toBase64(randomBytes(9)).replace(/[+/=]/g, 'x'),
-            name: String(message.name ?? 'Phone').slice(0, 60),
+            // Without line breaks or marks that turn text around. VI: Bỏ xuống dòng và các dấu đảo chiều chữ.
+            name: String(message.name ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').trim().slice(0, 60) || 'Phone',
             key,
             pairedAt: Date.now(),
          };
          this.saved.devices.push(device);
          this.audit(device, 'paired', { address });
+         this.host.paired?.(device.name);
       }
       device.lastSeen = Date.now();
       this.save();
@@ -555,6 +572,7 @@ export class MobileServer {
    }
 
    private async call(session: Session, message: Record<string, unknown>) {
+      if (!this.sessions.has(session)) return;
       const { id, method, args, once } = message;
       const { channel, socket, device } = session;
       const reply = (body: object) => {

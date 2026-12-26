@@ -36,7 +36,7 @@ test('the app opens AI Workspace without a sign-in and asks the Flowie server no
          desktop.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().some((window) => window.isVisible()))
       );
       // Vietnamese, the app's own language. VI: Tiếng Việt, ngôn ngữ của app.
-      await pane.getByRole('button', { name: 'Settings menu' }).click();
+      await pane.getByRole('button', { name: 'Menu cài đặt' }).click();
       await pane.getByRole('menuitem', { name: 'Tài khoản Flowie' }).waitFor();
       await pane.keyboard.press('Escape');
 

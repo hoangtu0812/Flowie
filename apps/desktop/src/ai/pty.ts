@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { utilityProcess, type UtilityProcess } from 'electron';
 import { pathOfPerson, withFlowie } from './agents';
 import { Problem } from './git';
+import { ownEnv } from './node-path';
 import { writeWhole } from './whole-file';
 import { masked } from './caller-token';
 import type { SessionRoot } from './processes';
@@ -212,7 +213,7 @@ export class Ptys {
             serviceName: 'Flowie Terminal',
             env: withFlowie(
                {
-                  ...process.env,
+                  ...ownEnv(),
                   PATH,
                   FLOWIE_WORKTREE_ID: options.worktreeId,
                   FLOWIE_PANE_KEY: options.paneKey,

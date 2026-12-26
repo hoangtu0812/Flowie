@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findClaude, findCodex } from './agent-path';
 import { git, Problem } from './git';
+import { nodeOn } from './node-path';
 
 const MOST_DIFF = 30_000;
 const ASK =
@@ -30,7 +31,7 @@ export async function diffToCommit(root: string) {
 function runOnce(program: string, args: string[], cwd: string, input: string) {
    const js = /\.[cm]?js$/i.test(program);
    return new Promise<string>((resolve, reject) => {
-      const child = spawn(js ? 'node' : program, js ? [program, ...args] : args, {
+      const child = spawn(js ? nodeOn() : program, js ? [program, ...args] : args, {
          cwd,
          windowsHide: true,
          env: { ...process.env, CLAUDECODE: '' },

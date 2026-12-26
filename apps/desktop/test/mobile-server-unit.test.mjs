@@ -161,7 +161,9 @@ test('a message a phone sends again with the same id is done once, unless it fai
    const send = async (device, text, once) => {
       const answers = [];
       const socket = { readyState: 1, OPEN: 1, send: (answer) => answers.push(answer) };
-      await server.call({ device: { id: device }, socket, channel: { seal: (body) => body } }, { type: 'call', id: 1, method: 'chat.message', args: ['c', text], once });
+      const session = { device: { id: device }, socket, channel: { seal: (body) => body } };
+      server.sessions.add(session);
+      await server.call(session, { type: 'call', id: 1, method: 'chat.message', args: ['c', text], once });
       return answers[0].value ?? answers[0].error.message;
    };
    assert.deepEqual(await Promise.all([send('a', 'one', 'x'), send('a', 'one', 'x')]), ['c got it', 'c got it']);
@@ -173,4 +175,45 @@ test('a message a phone sends again with the same id is done once, unless it fai
    assert.equal(await send('a', 'fails', 'z'), 'No.');
    assert.equal(await send('a', 'fails', 'z'), 'No.');
    assert.equal(ran.length, 7);
+});
+
+// A phone that lost its place, or a code that was replaced (DTD-2126). VI: Điện thoại đã mất quyền, hoặc mã đã bị thay (DTD-2126).
+const introduce = (server, key, ticket) => {
+   const told = [];
+   server.authenticate({ send: (frame) => told.push(frame), close: () => {}, terminate: () => {} }, { seal: (body) => body }, key, { t: 'auth', ticket, name: 'My\nphone\u202e' }, 'here', () => told.push('in'), (why) => told.push(why));
+   return told[0];
+};
+test('only the newest code pairs a phone, none does once phones are off, and the computer is told of it', async () => {
+   const paired = [];
+   const server = new MobileServer(await mkdtemp(join(tmpdir(), 'flowie-code-')), { call: async () => null, paired: (name) => paired.push(name) }, keys);
+   try {
+      const ticketOf = async () => P.decodeOffer((await server.offer()).url).ticket;
+      const [first, second] = [await ticketOf(), await ticketOf()];
+      assert.equal(introduce(server, P.randomBytes(32), first), 'bad ticket');
+      assert.equal(introduce(server, P.randomBytes(32), second), 'in');
+      assert.deepEqual(paired, ['My phone']);
+      const third = await ticketOf();
+      await server.enable(false);
+      assert.equal(introduce(server, P.randomBytes(32), third), 'no auth');
+      await server.enable(true);
+      assert.equal(introduce(server, P.randomBytes(32), third), 'bad ticket');
+   } finally {
+      server.close();
+   }
+});
+
+test('a phone taken off the list is cut off at once, even when it does not hang up', async () => {
+   const ran = [];
+   const server = new MobileServer(await mkdtemp(join(tmpdir(), 'flowie-off-')), { call: async (method) => void ran.push(method) }, keys);
+   let cut = 0;
+   const socket = { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {}, close: () => {}, terminate: () => (cut += 1) };
+   const session = { socket, channel: { seal: (body) => body }, device: { id: 'a' }, dropped: new Set() };
+   server.sessions.add(session);
+   const call = () => server.call(session, { type: 'call', id: 1, method: 'pty.write', args: ['p', 'x'] });
+   await call();
+   server.revoke('a');
+   await call();
+   assert.deepEqual(ran, ['pty.write']);
+   await new Promise((done) => setTimeout(done, 1200));
+   assert.equal(cut, 1);
 });

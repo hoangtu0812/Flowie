@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop 0.42.0: give work to other agents from any chat or terminal and follow it in the list, on the desk and in the Workers tile; bots and group chats are gone, their conversations stay as ordinary chats. Flowie AI 0.17.0 shows your desks and sessions with it. (DTD-2121) (#623)
+  VI: Flowie Desktop 0.42.0: giao việc cho agent khác từ chat hay terminal bất kỳ, theo dõi ngay trong danh sách, trên bàn và ở ô Workers; bot và group chat không còn, các cuộc trò chuyện của chúng thành chat thường. Flowie AI 0.17.0 hiện các bàn và phiên của bạn cùng bản này.
 - Flowie Desktop: an empty Automations page has three examples that fill in the form and ask for a project. (DTD-2125) (#622)
   VI: Flowie Desktop: trang Automations còn trống có ba ví dụ điền sẵn vào form và hỏi dự án.
 - Flowie Desktop: give work to a worker by hand, from a chat, the Workers tile or "Give work to a worker" in the command palette: what to do, agent, model, effort, and a new worktree or the current one; Ctrl Enter, or ⌘ Enter on macOS, starts it. It reports back to the chat you gave it from, under the same limits as a worker an agent starts. What you filled in is kept when you close the dialog with Escape or a press outside. (DTD-2123) (#615)
@@ -153,6 +155,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: "Close all tabs of this desk" also asks when a command has only just started. (DTD-2126) (#623)
+  VI: Flowie Desktop: "Đóng mọi tab của bàn này" cũng hỏi khi một lệnh vừa mới bắt đầu chạy.
+- Desktop tests: the test of a start without a sign-in looks for the gear button by its Vietnamese name, which it has now. Nothing changes in the app. (DTD-2126) (#623)
+  VI: Test Desktop: bài test mở app không cần đăng nhập tìm nút bánh răng theo tên tiếng Việt, là tên hiện nay của nó. App không đổi gì.
 - Flowie Desktop: opened after an update while agents or terminals of the version before still run, it keeps that work going. A group chat, a new automation and a change to one then say what to do first, since that version would save them wrongly; nothing in them is lost. (DTD-2124) (#621)
   VI: Flowie Desktop: mở sau khi cập nhật mà agent hay terminal của bản trước còn chạy thì việc đó vẫn chạy tiếp. Khi ấy group chat, automation mới và việc sửa automation nói rõ cần làm gì trước, vì bản trước sẽ lưu chúng sai; không có gì bị mất.
 - Flowie Desktop: a chat whose saved file cannot be understood no longer writes over that file. The file is kept beside it under another name, and the chat says where. (DTD-2124) (#621)
@@ -327,6 +333,10 @@ pull request and commit references, which are for us.
 
 ### Security
 
+- Flowie Desktop on Windows: the `flowie` command, the agent hooks and the Generate button of a commit message always start the Node installed on the computer. (DTD-2126) (#623)
+  VI: Flowie Desktop trên Windows: lệnh `flowie`, các hook của agent và nút Tạo lời commit luôn chạy đúng Node đã cài trên máy.
+- Flowie Desktop: a phone you remove, and every phone when you turn phone access off, stops at that moment. Only the newest pairing code works, a code ends when phone access is turned off, and the computer tells you each time a new phone is paired. (DTD-2126) (#623)
+  VI: Flowie Desktop: điện thoại bạn gỡ, và mọi điện thoại khi bạn tắt kết nối điện thoại, ngừng ngay lúc đó. Chỉ mã ghép mới nhất dùng được, mã hết hiệu lực khi tắt kết nối điện thoại, và máy tính báo mỗi khi có điện thoại mới được ghép.
 - Flowie Desktop: the log of what paired phones do no longer keeps any words typed on a phone, only how long they were: messages to agents, answers, commit messages, the names of automations and the words of a file search. Lines written before stay in `mobile-audit.log` in Flowie's folder. (DTD-2120) (#616)
   VI: Flowie Desktop: nhật ký về việc điện thoại đã ghép làm gì không còn giữ chữ gõ trên điện thoại, chỉ giữ độ dài: tin nhắn cho agent, câu trả lời, nội dung commit, tên lịch tự động và chữ tìm file. Các dòng đã ghi trước đó vẫn nằm trong `mobile-audit.log` ở thư mục của Flowie.
 - Flowie Desktop: an agent started with `flowie worktree create` never has more permissions than the chat or terminal that started it. An agent that cannot be started there, or one named without a prompt, is refused before a worktree is made. (DTD-2122) (#612)

@@ -294,13 +294,17 @@ const CLAUDE_EVENTS = [
    'SessionEnd',
 ];
 
-// `runtime` is what runs the `flowie` CLI (daemon.ts cliRuntime): node and cli.js, or Flowie itself.
-// VI: `runtime` là thứ chạy CLI `flowie` (cliRuntime trong daemon.ts): node và cli.js, hoặc chính Flowie.
+// `runtime` is what runs the `flowie` CLI (node-path.ts cliRuntime): node and cli.js, or Flowie itself.
+// VI: `runtime` là thứ chạy CLI `flowie` (cliRuntime trong node-path.ts): node và cli.js, hoặc chính Flowie.
 export function writeHookFiles(home: string, runtime: string[]) {
    const folder = join(home, 'hooks');
    mkdirSync(folder, { recursive: true });
    const parts = runtime.map((part) => part.replaceAll('\\', '/'));
-   const command = `${parts.map((part) => (/^[\w.-]+$/.test(part) ? part : `"${part}"`)).join(' ')} hook claude`;
+   // Claude Code gives this to a shell: a line that starts with a quoted path is an error in PowerShell, which it uses without Git
+   // Bash, and neither shell looks for `node` in the current folder.
+   // VI: Claude Code đưa dòng này cho một shell: dòng mở đầu bằng đường dẫn trong nháy là lỗi với PowerShell, shell nó dùng khi không có
+   // VI: Git Bash, và cả hai shell đều không tìm `node` trong thư mục hiện tại.
+   const command = `${parts.map((part, at) => (at === 0 && /\/node\.exe$/i.test(part) ? 'node' : part)).map((part) => (/^[\w.-]+$/.test(part) ? part : `"${part}"`)).join(' ')} hook claude`;
    const settings = {
       hooks: Object.fromEntries(
          CLAUDE_EVENTS.map((event) => [event, [{ hooks: [{ type: 'command', command, timeout: 10 }] }]])

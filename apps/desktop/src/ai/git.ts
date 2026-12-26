@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
 import { dirname, join, toNamespacedPath } from 'node:path';
 import { promisify } from 'node:util';
+import { ownEnv } from './node-path';
 
 const run = promisify(execFile);
 const mac = process.platform === 'darwin';
@@ -60,7 +61,7 @@ export const gitOptions = (extra: Record<string, string> = {}) => ({
    cwd: dirname(process.execPath),
    windowsHide: true,
    env: {
-      ...process.env,
+      ...ownEnv(),
       // Nobody answers a question on a terminal here. VI: Ở đây không ai trả lời câu hỏi trên terminal.
       GIT_TERMINAL_PROMPT: '0',
       // Reading must not get in the way of an agent using git at the same moment.

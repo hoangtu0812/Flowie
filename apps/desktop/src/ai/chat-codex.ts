@@ -18,6 +18,7 @@ import { ownChild, stopTree } from './process-tree';
 import type { ChatChange, Engine, Room } from './chat';
 import { BROWSER_HINT, ORCHESTRATION_HINT, THEME_HINT } from './orchestration-guide';
 import { Problem } from './git';
+import { nodeOn } from './node-path';
 import { defaultLabel, inWorktree, tokensOf, type ChatAnswer, type ChatModel, type ChatPermissionMode, type ChatRecord, type TokenUse } from './types';
 
 const MOST_RESULT = 20_000;
@@ -119,7 +120,7 @@ async function startServer(cwd: string, extra: Record<string, string> = {}) {
    const env = withFlowie({ ...process.env, PATH }, extra);
    delete env.ELECTRON_RUN_AS_NODE;
    const script = /\.[cm]?js$/i.test(program);
-   return spawn(script ? 'node' : program, [...(script ? [program] : []), 'app-server'], {
+   return spawn(script ? nodeOn(PATH) : program, [...(script ? [program] : []), 'app-server'], {
       cwd,
       env,
       detached: process.platform !== 'win32',

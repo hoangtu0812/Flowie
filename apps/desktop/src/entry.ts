@@ -17,6 +17,11 @@ if (CLI >= 0) {
    void require('./cli').run(words[0] === '--' ? words.slice(1) : words);
 } else {
    const { app } = require('electron') as typeof import('electron');
+   // Flowie may be started from a command line inside a repository, and Windows looks for `powershell.exe` or `taskkill.exe` in
+   // the current folder first: it works from its own folder. The `flowie` command above keeps the caller's.
+   // VI: Flowie có thể được mở từ dòng lệnh đang ở trong một repository, mà Windows tìm `powershell.exe` hay `taskkill.exe` ở thư mục
+   // VI: hiện tại trước: nó làm việc từ thư mục của chính mình. Lệnh `flowie` ở trên giữ thư mục của người gọi.
+   process.chdir(require('node:path').dirname(process.execPath));
    // Before anything else runs, so an error at the start is recorded too. VI: Trước mọi thứ khác, để lỗi lúc khởi động cũng được ghi.
    require('./crash-log').watchErrors(home ?? app.getPath('userData'), home ? 'sessions' : 'app', app.getVersion());
    if (home) require('./daemon').runDaemon(home);

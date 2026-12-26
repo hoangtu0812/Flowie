@@ -118,6 +118,7 @@ test('the phone server passes image calls on and logs only their length', async 
    const server = new MobileServer(home, { call: async (method, args) => void calls.push([method, args.length]) });
    const sent = [];
    const session = { socket: { OPEN: 1, readyState: 1, send: (m) => sent.push(m) }, channel: { seal: (m) => m }, device: { id: 'a', name: 'Phone' }, dropped: new Set() };
+   server.sessions.add(session);
    await server.call(session, { type: 'call', id: 1, method: 'chat.attach', args: [mine, 'a.png', 'u', base64, true] });
    await server.call(session, { type: 'call', id: 2, method: 'chat.attachment', args: [mine, 'ref'] });
    assert.deepEqual(calls, [['chat.attach', 5], ['chat.attachment', 2]]);
