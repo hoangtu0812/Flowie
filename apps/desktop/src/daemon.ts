@@ -64,7 +64,7 @@ import { Bots, readsGuide, unwrapped } from './ai/bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
-import { nodeOn } from './ai/node-path';
+import { cmdShim, nodeOn } from './ai/node-path';
 import { Rooms } from './ai/rooms';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
@@ -128,9 +128,10 @@ function writeShims(home: string) {
    const runtime = cliRuntime(cli);
    const quoted = runtime.map((part) => (/^[\w.-]+$/.test(part) ? part : `"${part}"`)).join(' ');
    mkdirSync(bin, { recursive: true });
-   writeFileSync(join(bin, 'flowie.cmd'), `@${quoted} %*\r\n`);
+   const shim = cmdShim(runtime);
+   writeFileSync(join(bin, 'flowie.cmd'), shim.text);
    writeFileSync(join(bin, 'flowie'), `#!/bin/sh\nexec ${quoted} "$@"\n`, { mode: 0o755 });
-   return { bin, cli, runtime };
+   return { bin, cli, runtime, env: shim.env };
 }
 
 export function runDaemon(home: string) {
@@ -249,6 +250,7 @@ function serve(home: string, appKey: string, pipe: string) {
    const flowieEnv = (extra: Record<string, string>) => ({
       FLOWIE_BIN: shims.bin,
       FLOWIE_CLI: shims.cli,
+      ...shims.env,
       FLOWIE_HOME: home,
       ...(orchestrationSettings().enabled ? { FLOWIE_ORCHESTRATION: '1' } : {}),
       ...extra,

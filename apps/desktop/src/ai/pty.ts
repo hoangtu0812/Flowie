@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { utilityProcess, type UtilityProcess } from 'electron';
 import { pathOfPerson, withFlowie } from './agents';
 import { Problem } from './git';
+import { ownEnv } from './node-path';
 import { writeWhole } from './whole-file';
 import { masked } from './caller-token';
 import type { SessionRoot } from './processes';
@@ -195,13 +196,6 @@ export class Ptys {
       if (command) command = this.watch.prepare?.(command) ?? command;
 
       const PATH = await pathOfPerson();
-      // The person's shell looks for programs as it does outside Flowie, unless they chose otherwise themselves (entry.ts).
-      // VI: Shell của người dùng tìm chương trình như khi ở ngoài Flowie, trừ khi chính họ đã chọn khác (entry.ts).
-      const own = { ...process.env };
-      if (own.FLOWIE_NO_CWD_PROGRAMS) {
-         delete own.NoDefaultCurrentDirectoryInExePath;
-         delete own.FLOWIE_NO_CWD_PROGRAMS;
-      }
       const id = randomUUID();
       const started = utilityProcess.fork(
          join(__dirname, '..', 'terminal.js'),
@@ -210,7 +204,7 @@ export class Ptys {
             serviceName: 'Flowie Terminal',
             env: withFlowie(
                {
-                  ...own,
+                  ...ownEnv(),
                   PATH,
                   FLOWIE_WORKTREE_ID: options.worktreeId,
                   FLOWIE_PANE_KEY: options.paneKey,

@@ -11,15 +11,6 @@ const DAEMON = '--flowie-daemon=';
 const CLI = process.argv.indexOf('--flowie-cli');
 const home = process.argv.find((value) => value.startsWith(DAEMON))?.slice(DAEMON.length);
 
-// Windows must never look for a program in the folder a command runs in, which may be a repository other people write
-// to. The mark says Flowie set this, so the person's own terminals start without it (pty.ts).
-// VI: Windows không bao giờ được tìm chương trình trong thư mục đang chạy lệnh, vì đó có thể là repository có người khác ghi vào.
-// VI: Dấu đi kèm cho biết Flowie đặt điều này, để terminal của người dùng mở ra không mang theo nó (pty.ts).
-if (!process.env.NoDefaultCurrentDirectoryInExePath) {
-   process.env.NoDefaultCurrentDirectoryInExePath = '1';
-   process.env.FLOWIE_NO_CWD_PROGRAMS = '1';
-}
-
 if (CLI >= 0) {
    const words = process.argv.slice(CLI + 1);
    require('electron').app.dock?.hide();
