@@ -27,7 +27,7 @@ import { useState } from 'react';
 import type { ChatRecord } from '../../ai/types';
 import { diffCounts } from '../../ai/diff';
 import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
-import { say } from '../store';
+import { say, useSay } from '../store';
 import { cn } from '../ui';
 import { pageStep, took } from './activity';
 import { AttachmentChip } from './Attachment';
@@ -123,7 +123,7 @@ export function describeTool(name: string, input: Input, root?: string, result?:
          // Codex's file change: one or more files, each with a unified diff.
          // VI: Thay đổi file của Codex: một hay nhiều file, mỗi file một unified diff.
          const changes = patchChanges(input);
-         const counts = changes.map(({ diff }) => diffCounts(diff));
+         const counts = changes.map(countsOf);
          return {
             icon: changes.some(({ kind }) => kind === 'add') ? FilePlus : FilePen,
             verb:
@@ -186,6 +186,10 @@ export function patchChanges(input: Input): Change[] {
       diff: str(change.diff),
    }));
 }
+
+// A new or deleted file comes as its whole text, which has no + or −. VI: File mới hay bị xoá được gửi nguyên nội dung, không có dấu + hay −.
+const countsOf = ({ kind, diff }: Change) =>
+   kind === 'add' ? { added: lines(diff), removed: 0 } : kind === 'delete' ? { added: 0, removed: lines(diff) } : diffCounts(diff);
 
 // A unified diff drawn line by line. VI: Unified diff vẽ từng dòng.
 function UnifiedDiff({ diff }: { diff: string }) {
@@ -366,6 +370,70 @@ export function ToolRow({ tool, root }: { tool: Tool; root?: string }) {
                )}
             </div>
          )}
+      </div>
+   );
+}
+
+// The files a turn changed, each once with every change made to it, in the order first touched; its subagents' too. Writing a
+// file counts all its lines as added, since the record does not hold what stood there before.
+// VI: Các file mà một lượt đã đổi, mỗi file một lần kèm mọi thay đổi của nó, theo thứ tự chạm đầu tiên; gồm cả của subagent. Ghi
+// VI: một file thì tính mọi dòng là thêm, vì bản ghi không giữ nội dung cũ.
+const WRITES = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
+export function filesChanged(records: ChatRecord[], root?: string) {
+   const files = new Map<string, { added: number; removed: number; parts: Pick<Tool, 'name' | 'input'>[] }>();
+   for (const record of records) {
+      if (record.kind !== 'tool' || !record.done || record.isError) continue;
+      const parts = record.name === 'Patch' ? patchChanges(record.input).map((change) => ({ name: 'Patch', input: { changes: [change] } }))
+         : WRITES.has(record.name) ? [record] : [];
+      for (const { name, input } of parts) {
+         const { target, added = 0, removed = 0 } = describeTool(name, input, root);
+         if (!target) continue;
+         const file = files.get(target) ?? { added: 0, removed: 0, parts: [] };
+         files.set(target, { added: file.added + added, removed: file.removed + removed, parts: [...file.parts, { name, input }] });
+      }
+   }
+   return [...files].map(([path, file]) => ({ path, ...file }));
+}
+
+const Counts = ({ added, removed }: { added: number; removed: number }) => (
+   <>
+      {!!added && <span className="shrink-0 text-added">+{added}</span>}
+      {!!removed && <span className="shrink-0 text-removed">−{removed}</span>}
+   </>
+);
+
+// One card for what a finished turn changed: it opens to the files, and a file to its changes. VI: Một thẻ cho những gì lượt đã xong thay đổi: mở ra các file, và mở file ra các thay đổi.
+export function TurnChanges({ records, root }: { records: ChatRecord[]; root?: string }) {
+   const say = useSay();
+   const [open, setOpen] = useState(false);
+   const [shown, setShown] = useState<string>();
+   const files = filesChanged(records, root);
+   if (!files.length) return null;
+   const sum = (key: 'added' | 'removed') => files.reduce((all, file) => all + file[key], 0);
+   const row = 'flex w-full min-w-0 items-center gap-2 px-2.5 py-1.5 text-left';
+   const Arrow = open ? ChevronDown : ChevronRight;
+   return (
+      <div data-turn-changes className="overflow-hidden rounded-lg border border-border text-[13px] text-muted-foreground">
+         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={row}>
+            <FilePen className="size-[15px] shrink-0" />
+            <span className="min-w-0 truncate">{say({ vi: `${files.length} file đã đổi`, en: `${files.length} file${files.length === 1 ? '' : 's'} changed` })}</span>
+            <Counts added={sum('added')} removed={sum('removed')} />
+            <Arrow className="ml-auto size-3.5 shrink-0" />
+         </button>
+         {open && files.map(({ path, added, removed, parts }) => (
+            <div key={path} className="border-t border-border">
+               <button type="button" aria-expanded={shown === path} onClick={() => setShown(shown === path ? undefined : path)} className={row}>
+                  <b className="min-w-0 truncate font-mono text-[12px] font-normal text-hot" title={path}>{path}</b>
+                  <Counts added={added} removed={removed} />
+                  {shown === path ? <ChevronDown className="ml-auto size-3.5 shrink-0" /> : <ChevronRight className="ml-auto size-3.5 shrink-0" />}
+               </button>
+               {shown === path && (
+                  <div className="flex flex-col gap-1.5 px-2.5 pb-2.5">
+                     {parts.map((part, index) => <ToolDetail key={index} {...part} root={root} />)}
+                  </div>
+               )}
+            </div>
+         ))}
       </div>
    );
 }

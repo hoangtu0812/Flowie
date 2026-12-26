@@ -1,12 +1,12 @@
 // The `flowie` command agents run, after Orca's CLI (src/cli/specs/orchestration*.ts). It runs with
 // plain Node from the shim the daemon writes, finds the daemon through daemon.json and its token,
 // says it is the CLI, and asks the daemon to run one command for the chat or terminal it runs in
-// (FLOWIE_CHAT_ID / FLOWIE_PTY_ID, FLOWIE_WORKTREE_ID). It imports nothing from the app, so it can
-// sit outside the installed archive.
+// (FLOWIE_CHAT_ID / FLOWIE_PTY_ID, FLOWIE_WORKTREE_ID). It sits outside the installed archive, so a file
+// of the app that it imports must be listed in `asarUnpack` (electron-builder.yml).
 // VI: Lệnh `flowie` mà agent chạy, theo CLI của Orca. Nó chạy bằng Node thường từ shim daemon ghi ra, tìm daemon
 // VI: qua daemon.json và token, xưng là CLI, rồi nhờ daemon chạy một lệnh thay cho chat hay terminal nó đang
-// VI: chạy trong đó (FLOWIE_CHAT_ID / FLOWIE_PTY_ID, FLOWIE_WORKTREE_ID). Nó không nạp gì từ app, nên nằm được
-// VI: ngoài gói nén của bản cài.
+// VI: chạy trong đó (FLOWIE_CHAT_ID / FLOWIE_PTY_ID, FLOWIE_WORKTREE_ID). Nó nằm ngoài gói nén của bản cài, nên file nào
+// VI: của app mà nó nạp phải có trong `asarUnpack` (electron-builder.yml).
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';

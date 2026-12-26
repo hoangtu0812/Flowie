@@ -13,6 +13,7 @@ import { DESK } from '../ai/types';
 import type {
    AgentId,
    AgentInfo,
+   ChatAttachment,
    AgentStatus,
    AgentVersions,
    ChatRecord,
@@ -33,7 +34,7 @@ import { settleEdits, useEdits } from './edits';
 import { CUT } from '../ai/turn';
 import { forgetResults, needsYou, noteStatus } from './inbox';
 import { readSession } from './old-session';
-import { across, isEmpty, leaves, readTree, TILE, type Tiles } from './tiles';
+import { across, isEmpty, leaves, readTree, TILE, type LayoutNode, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -83,9 +84,9 @@ type State = WorkspaceSession & {
    overview: boolean;
    // Which tabs of each desk show and where (tile-actions.ts), kept on this computer. VI: Những tab đang hiện của mỗi bàn và vị trí của chúng (tile-actions.ts), lưu trên máy này.
    tiles: Record<string, Tiles>;
-   // The one agent or terminal kept in a corner while no tile in sight shows it (Corner.tsx). `front`: it has the keys, which no restart keeps.
-   // VI: Agent hoặc terminal duy nhất được giữ ở góc khi không ô nào đang thấy hiện nó (Corner.tsx). `front`: nó đang nhận phím, và không được lưu qua lần mở lại.
-   corner?: { id: string; top?: boolean; left?: boolean; front?: boolean };
+   // The one agent or terminal kept in a corner in place of its tile (Corner.tsx). `front`: it has the keys; `from`: its desk's tiles before and after it left. No restart keeps these two.
+   // VI: Agent hoặc terminal duy nhất được giữ ở góc thay cho ô của nó (Corner.tsx). `front`: nó đang nhận phím; `from`: các ô của bàn trước và sau khi nó rời đi. Hai thứ này không được lưu qua lần mở lại.
+   corner?: { id: string; top?: boolean; left?: boolean; front?: boolean; from?: { before: LayoutNode; after: LayoutNode } };
    // Typing once into several terminals: the desk it is for and the terminals that get it. Never kept after a restart, and off as soon as
    // that desk is not in sight (tile-actions.ts). VI: Gõ một lần vào nhiều terminal: bàn áp dụng và các terminal nhận chữ. Không bao giờ lưu
    // VI: qua lần mở lại, và tắt ngay khi bàn đó không còn hiện (tile-actions.ts).
@@ -105,6 +106,8 @@ type State = WorkspaceSession & {
    columns: Record<Side, { pinned: boolean; open: boolean }>;
    create: { open: boolean; repoId?: string; parentWorktreeId?: string; baseRef?: string };
    removing?: string;
+   // The worktree whose branch is being chosen (SwitchBranch.tsx). VI: Worktree đang được chọn nhánh (SwitchBranch.tsx).
+   switching?: string;
    // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
    // project whose "Clean up merged worktrees" dialog is open.
    // VI: Worktree đã merge vào nhánh mặc định của dự án, không có gì để mất và không worker nào chạy, và dự án đang mở
@@ -214,7 +217,7 @@ function readLayout(): Pick<State, 'tiles' | 'columns' | 'corner'> {
 }
 export function saveLayout({ tiles, columns, corner }: Pick<State, 'tiles' | 'columns' | 'corner'>) {
    try {
-      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, columns, corner: corner && { ...corner, front: undefined } }));
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, columns, corner: corner && { ...corner, front: undefined, from: undefined } }));
    } catch {
       // It lasts until the app closes. VI: Giữ tới khi đóng app.
    }
@@ -388,7 +391,15 @@ export const worktreeById = (id: string | null | undefined) =>
 export async function refresh() {
    try {
       const listings = await api.repos.list();
+      const branches = new Map(get().listings.flatMap(({ worktrees }) => worktrees.map(({ id, branch }) => [id, branch])));
       set({ listings });
+      // On another branch the pull request and the merged mark are another's. VI: Sang nhánh khác thì pull request và dấu đã merge là của nhánh khác.
+      const moved = listings.flatMap(({ worktrees }) => worktrees).filter(({ id, branch }) => branches.has(id) && branches.get(id) !== branch);
+      for (const { id } of moved) {
+         set(({ pullRequests: { [id]: _old, ...pullRequests }, merged }) => ({ pullRequests, merged: merged.filter((one) => one !== id) }));
+         void loadPullRequest(id).catch(() => {});
+      }
+      if (moved.length) void checkMerged();
       const known = new Set(listings.flatMap(({ worktrees }) => worktrees.map(({ id }) => id)));
       const { activeWorktreeId } = get();
       if (activeWorktreeId && !known.has(activeWorktreeId)) set({ activeWorktreeId: null });
@@ -620,7 +631,8 @@ export const draftFiles = new Map<string, File[]>();
 export const withFiles = new Set<string>();
 // The message box of each open chat, which takes words added to what is typed there.
 // VI: Ô nhập của mỗi chat đang mở, nhận thêm chữ vào phần đang gõ.
-export const boxes = new Map<string, (text: string, files?: File[]) => void>();
+// `kept`: files this chat has already, as those of a message taken back from the queue. VI: `kept`: file chat này đã có sẵn, như của tin lấy lại từ hàng đợi.
+export const boxes = new Map<string, (text: string, files?: File[], kept?: ChatAttachment[]) => void>();
 export function addToBox(chatId: string, text: string, files?: File[]) {
    const box = boxes.get(chatId);
    if (box) return box(text, files);

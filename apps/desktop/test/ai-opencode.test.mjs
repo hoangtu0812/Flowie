@@ -292,7 +292,7 @@ test('Stop cancels the turn at once', async () => {
    await send('a slow one');
    await chat().getByText(/word3/).waitFor();
    await pane.getByRole('button', { name: 'Stop' }).click();
-   await chat().getByText('Interrupted by the user.').waitFor();
+   await chat().getByText(/^Interrupted after /).waitFor();
    assert.equal(
       await chat()
          .getByText(/word59/)

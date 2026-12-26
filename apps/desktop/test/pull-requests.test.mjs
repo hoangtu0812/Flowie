@@ -207,6 +207,33 @@ test('the Checks panel lists each check and the card shows the pull request', as
    await pane.locator('[data-card-pr="7"]').waitFor();
 });
 
+test('the panel lists the workflow runs; a run opens to its jobs, a job to its steps, and a step to its log', async () => {
+   const file = join(home, 'gh.json');
+   const run = (databaseId, workflowName, status, conclusion) => ({ databaseId, number: databaseId, workflowName, headBranch: 'main', status, conclusion, createdAt: new Date().toISOString(), url: `https://github.com/acme/web/actions/runs/${databaseId}` });
+   const job = (databaseId, name) => ({ databaseId, name, status: 'completed', conclusion: 'success', steps: [{ number: 1, name: `Run ${name}`, status: 'completed', conclusion: 'success' }] });
+   await writeFile(file, JSON.stringify({
+      ...JSON.parse(await readFile(file, 'utf8')),
+      workflows: [{ id: 5, name: 'ci' }, { id: 6, name: 'release' }],
+      runs: [run(1, 'ci', 'completed', 'success'), run(3, 'release', 'in_progress', '')],
+      jobs: { 1: [job(11, 'lint'), job(12, 'unit')] },
+      logs: { 12: 'unit\tRun unit\t2026-12-25T01:00:00.1234567Z 42 tests passed\n' },
+   }));
+   const checks = pane.locator('[data-checks]');
+   await checks.getByRole('button', { name: 'Refresh' }).click();
+   const runs = checks.locator('[data-pipelines] [data-run]');
+   await until('both runs, the running one first', async () => (await runs.evaluateAll((all) => all.map((one) => one.dataset.run))).join() === '3,1');
+   assert.match(await runs.first().innerText(), /release\s+main\s+running/);
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'actions.png') });
+   await runs.last().click();
+   const view = checks.locator('[data-pipeline-run="1"]');
+   await until('its jobs only', async () => (await view.locator('[data-step]').count()) === 2);
+   await view.getByRole('button', { name: 'unit', exact: true }).click();
+   await view.getByRole('button', { name: 'Run unit' }).click();
+   await view.getByText('42 tests passed').waitFor();
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'actions-log.png') });
+   await view.getByRole('button', { name: 'Back to the runs' }).click();
+});
+
 test('a failed check and the ticked comments go to the message box, and nothing is sent by itself', async () => {
    const state = JSON.parse(await readFile(join(home, 'gh.json'), 'utf8'));
    const said = (login, body) => ({ author: { login }, body });

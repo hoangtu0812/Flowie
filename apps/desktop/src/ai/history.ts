@@ -1,8 +1,8 @@
 // The commits of a repository and what one of them changed (DTD-2012), and fetching and pulling.
 // VI: Các commit của một repository và nội dung một commit thay đổi (DTD-2012), cùng fetch và pull.
 import { createHash } from 'node:crypto';
-import { git, gitBytes, Problem } from './git';
-import type { Commit, CommitDetails, CommitRef, History } from './types';
+import { git, gitBytes, isValidBranchName, Problem } from './git';
+import type { Branches, Commit, CommitDetails, CommitRef, History } from './types';
 
 // The person's own branches first. VI: Nhánh của người dùng đứng trước.
 const ORDER: CommitRef['kind'][] = ['head', 'branch', 'tag', 'remote'];
@@ -86,6 +86,39 @@ export const commitDiff = async (root: string, hash: string, path: string, from?
    (await gitBytes(root, ['--literal-pathspecs', ...SHOW, checked(hash), '--', ...(from ? [from] : []), path])).toString('utf8');
 
 export const fetchAll = (root: string) => git(root, 'fetch');
+
+// The branches of the repository, the one worked on last first. `base` is where new work starts, and `main` its local name.
+// VI: Các nhánh của repository, nhánh làm gần nhất đứng trước. `base` là nơi việc mới bắt đầu, và `main` là tên ở máy của nó.
+export async function branchesOf(root: string, base: string): Promise<Branches> {
+   const [names, remote] = await Promise.all([
+      git(root, 'for-each-ref', '--sort=-committerdate', '--format=%(refname)', 'refs/heads'),
+      git(root, 'rev-parse', '--verify', '--quiet', `refs/remotes/${base}`).then(() => true, () => false),
+   ]);
+   return { base, main: remote ? base.slice(base.indexOf('/') + 1) : base, names: names.split('\n').filter(Boolean).map((name) => name.slice(11)) };
+}
+
+// Puts another branch in this folder: the main one at its newest, any other as it is, or a new one from the newest `base`.
+// With changes not committed nothing happens, so none of them lands on a branch it was not made for.
+// VI: Đưa nhánh khác vào thư mục này: nhánh chính ở bản mới nhất, nhánh khác giữ nguyên như đang có, hoặc nhánh mới từ `base` mới
+// VI: nhất. Còn thay đổi chưa commit thì không làm gì, để không thay đổi nào rơi vào nhánh không phải của nó.
+export async function switchBranch(root: string, name: string, base: string, create: boolean) {
+   if (!(await isValidBranchName(name))) throw new Problem(`Tên nhánh không hợp lệ: ${name}`, `Not a valid branch name: ${name}`);
+   const changed = (await git(root, 'status', '--porcelain', '--untracked-files=no')).split('\n').filter(Boolean).length;
+   if (changed) {
+      throw new Problem(
+         `Còn ${changed} file chưa commit. Hãy commit hoặc bỏ thay đổi rồi chuyển nhánh.`,
+         `${changed} ${changed === 1 ? 'file is' : 'files are'} not committed. Commit or discard the changes, then switch.`
+      );
+   }
+   const { main } = await branchesOf(root, base);
+   if (create) {
+      if (main !== base) await git(root, 'fetch');
+      await git(root, 'switch', '--no-track', '-c', name, base);
+      return;
+   }
+   await git(root, 'switch', name);
+   if (name === main && main !== base) await pull(root);
+}
 
 // Only forward: a branch that moved on both sides is left for the person or an agent to merge.
 // VI: Chỉ tiến tới: nhánh đã đổi ở cả hai phía thì để người dùng hoặc agent tự merge.

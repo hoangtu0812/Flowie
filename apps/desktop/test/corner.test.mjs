@@ -56,20 +56,24 @@ test('a terminal kept in the corner goes on over another desk, takes no keys by 
    await tile('terminal').locator('.xterm-screen').click();
    await pane.keyboard.type(`node "${join(work.folder, 'counts.mjs').replaceAll('\\', '/')}"`);
    await pane.keyboard.press('Enter');
-   await pressTile(tile('terminal'), /^Keep in the corner/);
-   // Its own tile is in sight, so there is one picture of it, not two. VI: Ô của nó đang hiện, nên chỉ có một hình của nó chứ không phải hai.
+   const places = () => pane.locator('[data-tile]:visible').evaluateAll((all) => all.map((one) => [one.dataset.tabKind, one.style.cssText].join(' ')).sort());
+   const before = await places();
+   // Pressed on its own desk, it shrinks at once, and goes back to the very same place. VI: Bấm ngay trên bàn của nó thì nó thu lại ngay, và trở về đúng chỗ cũ.
+   await pressTile(tile('terminal'), /^Shrink into the corner/);
+   await corner().waitFor();
+   assert.equal(await tile('terminal').count(), 0);
+   await shot('own-desk');
+   await corner().getByRole('button', { name: /^Back to its place/ }).click();
+   await tile('terminal').waitFor();
    assert.equal(await corner().count(), 0);
-   await tile('terminal').getByRole('button', { name: /^Remove from the corner/ }).waitFor();
-   // Its tile goes on the shelf with the keys in it: they go to the tile now in front, not along to the corner. VI: Ô của nó vào khay khi đang giữ bàn phím: phím sang ô nay ở trước, không đi theo tới góc.
+   await until('the same places', async () => JSON.stringify(await places()) === JSON.stringify(before));
+   // By the key, with the keys in it: they go to the tile now in front, not along to the corner. VI: Bằng phím tắt, khi nó đang giữ bàn phím: phím sang ô nay ở trước, không đi theo tới góc.
    await tile('terminal').locator('.xterm-screen').click();
-   await pane.keyboard.press(`${BOTH}+s`);
+   await pane.keyboard.press(`${BOTH}+p`);
    await corner().waitFor();
    await until('the keys elsewhere', async () => !(await inCorner()));
    await pane.waitForTimeout(400);
    assert.equal(await inCorner(), false);
-   await pane.locator('[data-shelf]:visible [data-shelved]', { hasText: /Server|counts/ }).getByRole('button').first().click();
-   await tile('terminal').waitFor();
-   await tile('git').click({ position: { x: 8, y: 60 } });
    await shared().click();
    await corner().waitFor();
    await until('it goes on', async () => (await counted()) > 5);
@@ -140,13 +144,12 @@ test('it goes to any corner, stays over Settings and after a restart, and leaves
    await corner().getByText('Weekly report').waitFor();
    assert.equal(await at(), 'top-right');
    await corner().getByText('Done writing.').waitFor();
-   await corner().getByRole('button', { name: /^Remove from the corner/ }).click();
+   await corner().getByRole('button', { name: /^Back to its place/ }).click();
    await corner().waitFor({ state: 'detached' });
    await project().click();
    await tile('agent-session').locator('[data-tile-bar]').click({ position: { x: 60, y: 20 } });
    await pane.keyboard.press(`${BOTH}+p`);
-   await pane.keyboard.press(`${BOTH}+s`);
-   // On the shelf, it is in the corner of its own desk. VI: Nằm trong khay thì nó ở góc của chính bàn đó.
+   // Its tab stands on the shelf of its own desk meanwhile. VI: Trong lúc đó tab của nó nằm trên khay của chính bàn đó.
    await corner().waitFor();
    const [box, shelf] = [await corner().boundingBox(), await pane.locator('[data-shelf]:visible').boundingBox()];
    assert.ok(box.y + box.height <= shelf.y || box.y > shelf.y + shelf.height);

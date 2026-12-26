@@ -32,7 +32,7 @@ export type PullRequest = {
    checks: Check[];
 };
 import type { PullEventKind } from './schedule';
-import type { CheckFailure, Pipelines, PipelineStep, PullRequestView, ReviewNote } from './types';
+import type { CheckFailure, Pipelines, PipelineStep, PipelineRun, PullRequestView, ReviewNote } from './types';
 
 // Which service the worktree's origin lives on; tests may say it. VI: Origin của worktree nằm trên dịch vụ nào; test có thể chỉ định.
 export async function hostingOf(root: string): Promise<Hosting> {
@@ -390,8 +390,60 @@ export async function checkFailure(root: string, branch: string, name: string): 
 // Every pipeline of the Azure DevOps project and the newest runs, whichever branch they are for: a branch may have none of its
 // own. `pipeline` asks for the runs of one. VI: Mọi pipeline của project Azure DevOps và các lượt chạy mới nhất, của mọi nhánh: một
 // VI: nhánh có thể không có lượt nào. `pipeline` để hỏi các lượt của riêng một pipeline.
+// On GitHub a pipeline is a workflow. What still runs comes first. VI: Trên GitHub, pipeline là workflow. Lượt đang chạy đứng đầu.
 export async function pipelinesOf(root: string, top: number, pipeline?: number): Promise<Pipelines> {
-   if ((await hostingOf(root)) !== 'azure') return { all: [], runs: [], more: false };
+   const hosting = await hostingOf(root);
+   const found = hosting === 'none' ? { all: [], runs: [], more: false } : await (hosting === 'github' ? workflowsOf : azurePipelinesOf)(root, top, pipeline);
+   const late = ({ state }: PipelineRun) => Number(state !== 'pending');
+   return { ...found, runs: found.runs.sort((one, other) => late(one) - late(other)) };
+}
+
+async function workflowsOf(root: string, top: number, workflow?: number): Promise<Pipelines> {
+   const [all, runs] = await Promise.all([
+      call('gh', root, ['workflow', 'list', '--limit', '200', '--json', 'id,name']).then((text) => JSON.parse(text) as { id: number; name: string }[]),
+      call('gh', root, ['run', 'list', '--limit', String(top), ...(workflow ? ['--workflow', String(workflow)] : []), '--json', 'databaseId,number,workflowName,headBranch,status,conclusion,createdAt,url']).then(
+         (text) =>
+            JSON.parse(text) as { databaseId: number; number: number; workflowName: string; headBranch: string; status: string; conclusion?: string; createdAt: string; url: string }[]
+      ),
+   ]);
+   return {
+      all: all.map(({ id, name }) => ({ id, name })).sort((one, other) => one.name.localeCompare(other.name)),
+      more: runs.length >= top,
+      runs: runs.map((run) => ({
+         id: run.databaseId,
+         project: '',
+         name: run.workflowName,
+         number: `#${run.number}`,
+         branch: run.headBranch,
+         state: workflowState(run.status, run.conclusion),
+         at: Date.parse(run.createdAt),
+         url: run.url,
+      })),
+   };
+}
+
+const workflowState = (status: string, conclusion?: string) =>
+   status !== 'completed' ? 'pending' : conclusion === 'cancelled' ? 'skipped' : gitHubState(conclusion ?? '');
+
+// GitHub keeps one log for a whole job, there once the job has ended, so each of its steps is asked with the job's number.
+// VI: GitHub giữ một log cho cả job, có khi job đã xong, nên mỗi bước của job được hỏi bằng số của job.
+async function workflowSteps(root: string, run: number): Promise<PipelineStep[]> {
+   type Part = { name: string; status: string; conclusion?: string; startedAt?: string; completedAt?: string };
+   const { jobs } = JSON.parse(await call('gh', root, ['run', 'view', String(run), '--json', 'jobs'])) as { jobs: (Part & { databaseId: number; steps?: (Part & { number: number })[] })[] };
+   const drawn = (part: Part) => {
+      const tookMs = Date.parse(part.completedAt ?? '') - Date.parse(part.startedAt ?? '');
+      return { name: part.name, state: workflowState(part.status, part.conclusion), tookMs: tookMs > 0 ? tookMs : undefined };
+   };
+   return jobs.flatMap((job) => [
+      { id: String(job.databaseId), kind: 'job' as const, depth: 0, ...drawn(job) },
+      ...(job.steps ?? []).map((step) => {
+         const one = drawn(step);
+         return { id: `${job.databaseId}:${step.number}`, kind: 'step' as const, depth: 1, ...one, log: job.status === 'completed' && one.state !== 'skipped' ? job.databaseId : undefined };
+      }),
+   ]);
+}
+
+async function azurePipelinesOf(root: string, top: number, pipeline?: number): Promise<Pipelines> {
    const [all, runs] = await Promise.all([
       call('az', root, ['pipelines', 'list', '--output', 'json']).then((text) => JSON.parse(text) as { id: number; name: string }[]),
       call('az', root, ['pipelines', 'runs', 'list', '--top', String(top), '--query-order', 'QueueTimeDesc', ...(pipeline ? ['--pipeline-ids', String(pipeline)] : []), '--output', 'json']).then(
@@ -440,6 +492,8 @@ const ofRun = (project: string, run: number) => {
 // VI: Các stage, job và bước của một lượt theo thứ tự chạy. Phase chỉ hiện khi chưa có job, như khi bị bỏ qua; stage duy nhất của
 // VI: pipeline viết không có stage thì không có tên riêng nên được bỏ ra.
 export async function pipelineSteps(root: string, project: string, run: number): Promise<PipelineStep[]> {
+   if (!Number.isSafeInteger(run)) throw new Error('Not a pipeline run');
+   if ((await hostingOf(root)) === 'github') return workflowSteps(root, run);
    type Record = { id: string; parentId?: string | null; type: string; name: string; order?: number | null; state: string; result?: string | null; startTime?: string | null; finishTime?: string | null; log?: { id: number } | null };
    // A run that has not begun has none. VI: Lượt chưa bắt đầu thì chưa có gì.
    const records = (await azureRest<{ records?: Record[] } | null>(root, 'build', 'timeline', ofRun(project, run)))?.records ?? [];
@@ -463,10 +517,26 @@ export async function pipelineSteps(root: string, project: string, run: number):
 // shortcut: only the end of a very long log is shown; read it in parts when people need the start.
 // VI: shortcut: log rất dài chỉ hiện phần cuối; đọc theo từng phần khi có người cần phần đầu.
 const MOST_LINES = 5000;
-export async function pipelineLog(root: string, project: string, run: number, log: number): Promise<{ lines: string[]; cut: boolean }> {
+export async function pipelineLog(root: string, project: string, run: number, log: number, step: string): Promise<{ lines: string[]; cut: boolean }> {
    if (!Number.isSafeInteger(log)) throw new Error('Not a log');
-   const { value } = await azureRest<{ value: string[] }>(root, 'build', 'logs', [...ofRun(project, run), `logId=${log}`]);
-   const lines = plainLines(value.join('\n'));
+   let text: string;
+   if ((await hostingOf(root)) === 'github') {
+      // Each line is "job, tab, step, tab, words". When gh cannot tell the steps apart, the whole job is shown.
+      // VI: Mỗi dòng là "job, tab, bước, tab, nội dung". Khi gh không tách được các bước, cả job được hiện.
+      // `run view` refuses the log of an ended job while another job of its run goes on; the job's own log has no step names.
+      // VI: `run view` từ chối log của job đã xong khi job khác trong lượt còn chạy; log riêng của job thì không có tên bước.
+      // A new gh prints a log with colours only when told to, and an older one does not know that word. The colours are taken off below.
+      // VI: gh mới chỉ in log có màu khi được bảo, còn gh cũ không biết từ đó. Màu được bỏ ở dưới.
+      const ofJob = ['api', `repos/{owner}/{repo}/actions/jobs/${log}/logs`];
+      const all = (
+         await call('gh', root, ['run', 'view', '--job', String(log), '--log'])
+            .catch(() => call('gh', root, [...ofJob, '--allow-escape-sequences']))
+            .catch(() => call('gh', root, ofJob))
+      ).split('\n');
+      const own = all.filter((line) => line.split('\t', 2)[1] === step);
+      text = (own.length ? own : all).join('\n');
+   } else text = (await azureRest<{ value: string[] }>(root, 'build', 'logs', [...ofRun(project, run), `logId=${log}`])).value.join('\n');
+   const lines = plainLines(text);
    return { lines: lines.slice(-MOST_LINES), cut: lines.length > MOST_LINES };
 }
 

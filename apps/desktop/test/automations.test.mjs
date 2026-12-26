@@ -312,7 +312,7 @@ test('a run that waited when the sessions ended is news once, and one whose proj
    assert.equal(await pane().getByRole('dialog').getByText(/not read/).count(), 0, 'news once');
    await pane().getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
    await row('Cut off').getByTitle('Open the last run').click();
-   await pane().locator('[data-chat]:visible').getByText(/^Worked for/).last().click();
+   await pane().locator('[data-chat]:visible').getByText(/^(Worked for|Interrupted after|Failed after) /).last().click();
    await shown('Not answered');
    assert.equal(await pane().locator('[data-chat]:visible').getByText('Wrote').count(), 0, 'nothing was written');
    await work.shot('automation-cut-off-chat');

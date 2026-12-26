@@ -22,7 +22,7 @@ import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group
 import { locale, many, t } from './words';
 
 type Record =
-   | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[]; bots?: unknown[] }
+   | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[]; bots?: unknown[]; joined?: true }
    | { kind: 'text'; id: string; text: string; parent?: string }
    | { kind: 'thinking'; id: string; text: string; parent?: string; done?: boolean }
    | { kind: 'tool'; id: string; name: string; input: Record2; parent?: string; done?: boolean; isError?: boolean }
@@ -397,8 +397,11 @@ function visibleRows(records: Record[]) {
    for (const record of records) {
       if (record.kind === 'user') {
          asked ??= record;
-         changed = [];
-         said = [];
+         // One said into the running turn starts nothing anew. VI: Tin nói vào lượt đang chạy không mở lượt mới.
+         if (!record.joined) {
+            changed = [];
+            said = [];
+         }
       }
       if (record.kind === 'tool' && record.done && !record.isError) changed.push(...toolChanges(record.name, record.input));
       if (record.kind === 'turn') {

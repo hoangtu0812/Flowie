@@ -32,7 +32,7 @@ import { isChatAgent } from './chat';
 import { oldBots, withoutBots } from './old-bots';
 import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
-import { commitDetails, commitDiff, fetchAll, history as commitHistory, pull } from './history';
+import { branchesOf, commitDetails, commitDiff, fetchAll, history as commitHistory, pull, switchBranch } from './history';
 import { applyRows, openDiff } from './patch';
 import { searchFiles } from './search';
 import { undoable, undoLast, undoOf } from './undo';
@@ -75,6 +75,7 @@ const GIT_WRITES: Record<string, string> = {
    'git:commit': 'commit',
    'git:push': 'push',
    'git:pull': 'pull',
+   'git:switch': 'switch',
    'git:stage': 'stage',
    'git:unstage': 'unstage',
    'git:discard': 'discard',
@@ -299,6 +300,15 @@ export function answerPane(
       const root = (await worktreeOf(id)).worktree.path;
       return undoable(root, { kind: 'pull', what: '' }, [], () => pull(root));
    });
+   const baseOf = async (id: unknown) => {
+      const { repo, worktree } = await worktreeOf(id);
+      return [worktree.path, repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path))] as const;
+   };
+   handle('git:branches', async (id) => branchesOf(...(await baseOf(id))));
+   handle('git:switch', async (id, name, create) => {
+      const [root, base] = await baseOf(id);
+      return switchBranch(root, text(name, 250), base, create === true);
+   });
    const whole = (list: string[]) => (list.length === 1 ? list[0] : `${list.length} files`);
    handle('git:stage', async (id, list) => {
       const root = (await worktreeOf(id)).worktree.path;
@@ -348,7 +358,7 @@ export function answerPane(
    handle('git:pipelines', async (id, top, pipeline) =>
       pipelinesOf((await worktreeOf(id)).worktree.path, Math.min(Math.max(Number(top) || 25, 1), 1000), Number.isSafeInteger(pipeline) ? (pipeline as number) : undefined));
    handle('git:pipeline-steps', async (id, project, run) => pipelineSteps((await worktreeOf(id)).worktree.path, text(project, 36), Number(run)));
-   handle('git:pipeline-log', async (id, project, run, log) => pipelineLog((await worktreeOf(id)).worktree.path, text(project, 36), Number(run), Number(log)));
+   handle('git:pipeline-log', async (id, project, run, log, step) => pipelineLog((await worktreeOf(id)).worktree.path, text(project, 36), Number(run), Number(log), text(step, 300)));
    handle('git:check-failure', async (id, name) => {
       const { worktree } = await worktreeOf(id);
       return checkFailure(worktree.path, worktree.branch, text(name, 300));
@@ -575,8 +585,8 @@ export function answerPane(
          worktree.path
       );
    });
-   handle('chat:send', (chatId, message, attachments) =>
-      chats.message(text(chatId, 64), text(message, 100_000), kept.check(attachments))
+   handle('chat:send', (chatId, message, attachments, now) =>
+      chats.message(text(chatId, 64), text(message, 100_000), kept.check(attachments), now === true)
    );
    // A picked, dropped or pasted file, kept for the chat. VI: File đã chọn, kéo thả hay dán, được giữ cho chat.
    handle('chat:attach', (chatId, name, mime, base64) =>

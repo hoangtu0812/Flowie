@@ -267,8 +267,13 @@ const background = (tasks) => out({ type: 'system', subtype: 'background_tasks_c
 // The tokens and cost of the whole process so far, as Claude Code reports them beside each turn's own `usage`.
 // VI: Token và chi phí của cả tiến trình tới giờ, như Claude Code báo cạnh `usage` của riêng từng lượt.
 let ended = 0;
+// Messages given to the turn that runs (priority `next`), which it takes at its end; an interrupt leaves them to run after it.
+// VI: Tin đưa vào lượt đang chạy (priority `next`), lượt nhận chúng ở cuối; bị ngắt thì chúng còn lại và chạy sau đó.
+let running = false;
+let folded = [];
 async function turn(prompt) {
    interrupted = false;
+   running = true;
    const started = Date.now();
    // What happens a while after the turn's result, as background work ending. VI: Việc xảy ra một lúc sau kết quả của lượt, như việc nền kết thúc.
    let later;
@@ -533,6 +538,8 @@ async function turn(prompt) {
          `Echo: ${prompt} | model ${model} | mode ${mode} | effort ${effort} | ${resumed ? 'resumed' : 'new'} ${session}`
       );
    }
+   if (!interrupted) for (const { text } of folded.splice(0)) await say(`Joined: ${text}`);
+   running = false;
    out({
       type: 'result',
       subtype: interrupted ? 'error_during_execution' : 'success',
@@ -589,7 +596,15 @@ for await (const line of createInterface({ input: process.stdin })) {
             effort = message.request.settings?.effortLevel ?? effort;
          if (subtype === 'interrupt') interrupted = true;
          log(`control ${JSON.stringify(message.request)}`);
-         reply(message.request_id);
+         if (subtype !== 'interrupt') reply(message.request_id);
+         else {
+            // FAKE_CLAUDE_OLD does not know `cancel_queued` and goes on with them. VI: FAKE_CLAUDE_OLD không biết `cancel_queued` nên làm tiếp với chúng.
+            const left = folded.splice(0);
+            const uuids = left.map(({ uuid }) => uuid);
+            const drops = message.request.cancel_queued && !process.env.FAKE_CLAUDE_OLD;
+            reply(message.request_id, drops ? { still_queued: [], cancelled: uuids } : { still_queued: uuids });
+            if (!drops) for (const { text } of left) turns = turns.then(() => turn(text));
+         }
       }
    } else if (message.type === 'control_response') {
       const { request_id: requestId, response } = message.response;
@@ -614,7 +629,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       }
       // Says nothing and ignores Stop. VI: Không nói gì và bỏ qua Stop.
       if (/^hang forever/.test(text)) continue;
-      turns = turns.then(() => turn(text));
+      if (message.priority === 'next' && running) folded.push({ text, uuid: message.uuid });
+      else turns = turns.then(() => turn(text));
    }
 }
 await turns;

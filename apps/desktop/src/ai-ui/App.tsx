@@ -30,6 +30,7 @@ import { MobileDialog } from './MobileDialog';
 import { AutomationsPage } from './AutomationsPage';
 import { SettingsPage } from './SettingsPage';
 import { editsIn, settleEdits, UnsavedChanges } from './edits';
+import { SwitchBranch } from './SwitchBranch';
 import { Shortcuts } from './Chrome';
 import {
    checkMerged,
@@ -225,6 +226,7 @@ export function App() {
          <Overview />
          <Palette />
          <RemoveWorktree />
+         <SwitchBranch />
          <CleanUpMerged />
          <MobileDialog />
          <ChatFeeds />

@@ -1,7 +1,7 @@
 // The command palette (DTD-2013), Ctrl/⌘ K: one box to go to a worktree, a tab or a file, or to run
 // a command.
 // VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
-import { ArrowRight, CalendarClock, Columns2, Copy, FileCode2, FileSearch, FileText, FolderGit2, Keyboard, Layers, MessageSquareText, Minus, Palette as PaletteIcon, PanelLeft, PictureInPicture2, Plus, Rows2, Search, Settings, Smartphone, Undo2 } from 'lucide-react';
+import { ArrowRight, CalendarClock, Columns2, Copy, FileCode2, FileSearch, FileText, FolderGit2, GitBranch, Keyboard, Layers, MessageSquareText, Minus, Palette as PaletteIcon, PanelLeft, PictureInPicture2, Plus, Rows2, Search, Settings, Smartphone, Undo2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TabContent } from '../ai/types';
 import { openNextWaiting } from './Activity';
@@ -11,7 +11,7 @@ import { canCorner, canTogether, cornerFront, openIntoTile, shelveFront, splitTi
 import { needsYou } from './inbox';
 import { hotkey } from './keys';
 import { matching } from './palette-match';
-import { activateTab, allWorktrees, frontTab, openContentTab, openSettings, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
+import { activateTab, allWorktrees, frontTab, isGit, openContentTab, openSettings, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
 import { showRaw, terminalCommands, useRaw } from './commands';
 import { sendCommand } from './TerminalPane';
 import { CORNER, CORNER_KEYS, SHELVE_KEYS, TabIcon, TOGETHER } from './Tile';
@@ -257,7 +257,7 @@ function Opened() {
               ]
             : []),
          ...(front ? [{ id: 'shelve', name: say({ vi: 'Cất ô vào khay', en: 'Put the tile on the shelf' }), hint: SHELVE_KEYS, icon: <Minus />, run: shelveFront }] : []),
-         ...(state.corner || canCorner(front) ? [{ id: 'corner', name: say(state.corner && (!canCorner(front) || state.corner.id === front!.id) ? CORNER.leave : CORNER.keep), hint: CORNER_KEYS, icon: <PictureInPicture2 />, run: cornerFront }] : []),
+         ...(state.corner || canCorner(front) ? [{ id: 'corner', name: say(state.corner ? CORNER.leave : CORNER.keep), hint: CORNER_KEYS, icon: <PictureInPicture2 />, run: cornerFront }] : []),
          ...(desk && canTogether(state) ? [{ id: 'together', name: say(state.together ? TOGETHER.stop : TOGETHER.start), icon: <Keyboard />, run: toggleTogether }] : []),
          ...(desk
             ? [
@@ -267,6 +267,7 @@ function Opened() {
             : []),
          { id: 'overview', name: say({ vi: 'Toàn cảnh các bàn', en: 'All desks at a glance' }), hint: hotkey('Ctrl Shift O'), icon: <Layers />, run: toggleOverview },
          ...(worktreeId ? [{ id: 'search', name: say({ vi: 'Tìm trong file', en: 'Search in files' }), hint: hotkey('Ctrl Shift F'), icon: <FileSearch />, run: () => searchInFiles() }] : []),
+         ...(worktreeId && isGit(worktreeId) ? [{ id: 'switch-branch', name: say({ vi: 'Chuyển nhánh', en: 'Switch branch' }), icon: <GitBranch />, run: () => useApp.setState({ switching: worktreeId }) }] : []),
          { id: 'worktree', name: say({ vi: 'Tạo worktree', en: 'New worktree' }), hint: hotkey('Ctrl N'), icon: <Plus />, run: () => useApp.setState({ create: { open: true } }) },
          ...(state.closedTabs.length ? [{ id: 'reopen', name: say({ vi: 'Mở lại tab vừa đóng', en: 'Reopen closed tab' }), hint: hotkey('Ctrl Shift T'), icon: <Undo2 />, run: reopenTab }] : []),
          { id: 'waiting', name: say({ vi: 'Tới agent đang chờ bạn', en: 'Next agent waiting on you' }), hint: hotkey('Ctrl Shift A'), icon: <ArrowRight />, run: openNextWaiting },

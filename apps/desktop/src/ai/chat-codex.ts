@@ -238,6 +238,18 @@ export class CodexEngine implements Engine {
       this.turnId = str((reply.turn as Json | undefined)?.id) || this.turnId;
    }
 
+   // Codex refuses it when that turn has ended meanwhile. VI: Codex từ chối khi lượt đó vừa kết thúc.
+   async join(text: string, id: string, attachments: ChatAttachment[] = []) {
+      if (!this.connection || !this.turnId) return false;
+      await this.connection.request('turn/steer', {
+         threadId: this.threadId,
+         clientUserMessageId: id,
+         input: inputOf(text, attachments),
+         expectedTurnId: this.turnId,
+      });
+      return true;
+   }
+
    private async start() {
       const { room } = this;
       const cwd = await room.cwd();

@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
-const { endProcess, listProcesses, parsePs, rowsOf } = createRequire(import.meta.url)('../dist/ai/processes.js');
+const { endProcess, listProcesses, ofComputer, parsePs, rowsOf } = createRequire(import.meta.url)('../dist/ai/processes.js');
 const APP = '/Applications/Flowie.app/Contents';
 const at = 'Thu Dec 24 09:15:04 2026';
 const one = (pid, ppid, program, rest = '', cpu = 1, memory = 100) => ({ pid, ppid, program, command: `${program} ${rest}`.trim(), cpu, memory, startedAt: at });
@@ -17,6 +17,10 @@ test('ps output keeps a program path with spaces and its arguments', () => {
       '  501 /Applications/My App.app/Contents/MacOS/My App\n'
    );
    assert.deepEqual(found, { pid: 501, ppid: 1, cpu: 12.5, memory: 20480 * 1024, startedAt: 'Thu Dec 3 09:15:04 2026', program: '/Applications/My App.app/Contents/MacOS/My App', command: '/Applications/My App.app/Contents/MacOS/My App --flag one' });
+});
+
+test('CPU is a share of the whole computer, never above 100', () => {
+   assert.deepEqual(ofComputer([one(1, 0, 'busy', '', 160), one(2, 0, 'all', '', 1605)], 16).map(({ cpu }) => cpu), [10, 100]);
 });
 
 test('programs are named after their session, and Flowie’s own processes are added up', () => {

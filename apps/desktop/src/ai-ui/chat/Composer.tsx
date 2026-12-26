@@ -155,9 +155,10 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
    // Lines picked in a file or diff tab join what is typed, and the box is ready for the question about them.
    // VI: Các dòng chọn trong tab file hoặc diff được thêm vào phần đang gõ, và ô nhập sẵn sàng cho câu hỏi về chúng.
    useEffect(() => {
-      boxes.set(chatId, (added, files) => {
+      boxes.set(chatId, (added, files, kept) => {
          if (files) void adding.current?.(files);
-         setText((typed) => (typed.trim() ? `${typed.trimEnd()}\n\n${added}` : added));
+         if (kept?.length) setAttached((since) => [...since, ...kept.map((file) => ({ file, preview: '' }))]);
+         setText((typed) => (typed.trim() ? (added ? `${typed.trimEnd()}\n\n${added}` : typed) : added));
          requestAnimationFrame(() => {
             const area = box.current;
             if (!area) return;
@@ -237,7 +238,9 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       box.current?.setSelectionRange(at, at);
    };
 
-   const send = () => {
+   // `now`: into the turn that runs; an agent that cannot take it then finds it in its queue (chat.ts).
+   // VI: `now`: vào thẳng lượt đang chạy; agent không nhận được lúc đó thì tin nằm trong hàng đợi của nó (chat.ts).
+   const send = (now = false) => {
       const message = text.trim();
       if (!message && !attached.length && !notes.length) return;
       // In its terminal Claude Code answers these with a picker; here the picker is the model menu, and nothing is sent.
@@ -255,7 +258,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       setCaret(0);
       setAttached([]);
       setNotes(chatId, []);
-      api.chat.send(chatId, withNotes(message, notes), files).catch((cause) => {
+      api.chat.send(chatId, withNotes(message, notes), files, now).catch((cause) => {
          // Not sent, as when the daemon has just died: the words and files go back in the box.
          // VI: Chưa gửi được, như khi daemon vừa chết: chữ và file trở lại ô nhập.
          showProblem(cause);
@@ -450,7 +453,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                }
                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
-                  send();
+                  send(event.ctrlKey || event.metaKey);
                }
             }}
             placeholder={guess ? `${guess}  (Tab)` : say({ vi: `Nhắn ${agentWord(next)}, @ để nhắc file`, en: `Message ${agentWord(next)}, @ to mention files` })}
@@ -642,7 +645,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                   aria-label={say({ vi: 'Gửi', en: 'Send' })}
                   title={say({ vi: 'Gửi', en: 'Send' })}
                   disabled={!text.trim()}
-                  onClick={send}
+                  onClick={() => send()}
                   className="inline-flex size-[30px] shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
                >
                   <ArrowUp className="size-4" />

@@ -88,7 +88,7 @@ export function stepsSummary(records: ChatRecord[]) {
 export function runningStep(records: ChatRecord[]): Tool | undefined {
    for (let at = records.length - 1; at >= 0; at -= 1) {
       const record = records[at];
-      if (record.kind === 'user' || record.kind === 'turn') return undefined;
+      if ((record.kind === 'user' && !record.joined) || record.kind === 'turn') return undefined;
       if (record.kind === 'tool' && !record.done) return record;
    }
    return undefined;

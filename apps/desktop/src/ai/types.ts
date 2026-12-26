@@ -168,7 +168,7 @@ export type ProcessRow = {
    detail: string;
    command: string;
    startedAt: string;
-   // Percent of one core, and bytes. VI: Phần trăm của một nhân, và byte.
+   // Percent of the whole computer, and bytes. VI: Phần trăm của cả máy, và byte.
    cpu: number;
    memory: number;
    own: boolean;
@@ -327,6 +327,7 @@ export type LinesAction = 'stage' | 'unstage' | 'discard';
 
 export type CommitRef = { name: string; kind: 'head' | 'branch' | 'remote' | 'tag' };
 export type Commit = { hash: string; parents: string[]; author: string; at: number; refs: CommitRef[]; subject: string };
+export type Branches = { base: string; main: string; names: string[] };
 export type History = { version: string; commits?: Commit[]; more?: boolean };
 export type CommitDetails = {
    hash: string;
@@ -371,8 +372,8 @@ export type PullRequestView = {
 // VI: Các pipeline của một project Azure DevOps và những lượt chạy mới nhất (hosting.ts); có `more` khi có thể còn lượt cũ hơn.
 export type Pipelines = { all: { id: number; name: string }[]; runs: PipelineRun[]; more: boolean };
 type RunState = 'success' | 'failure' | 'pending' | 'skipped';
-// One run; `pr` when a pull request started it, `project` is what its steps are asked with.
-// VI: Một lượt chạy; có `pr` khi do pull request khởi chạy, `project` dùng để hỏi các bước của nó.
+// One run; `pr` when a pull request started it, `project` is what its steps are asked with on Azure DevOps.
+// VI: Một lượt chạy; có `pr` khi do pull request khởi chạy, `project` dùng để hỏi các bước của nó trên Azure DevOps.
 export type PipelineRun = { id: number; project: string; name: string; number: string; branch: string; pr?: string; state: RunState; at: number; url: string };
 // A stage, job or step of a run, in the order they run; `log` once there is one to read.
 // VI: Một stage, job hoặc bước của lượt chạy, theo thứ tự chạy; có `log` khi đã có log để đọc.
@@ -426,7 +427,8 @@ export const tokensOf = (use: TokenUse) => use.input + use.cacheRead + use.cache
 export type Spent = { turns: number; tokens: number; priced: number; costUsd: number };
 
 export type ChatRecord =
-   | { kind: 'user'; id: string; text: string; at: number; attachments?: ChatAttachment[] }
+   // `joined`: said while the agent worked, and taken into the turn that ran. VI: `joined`: nói lúc agent đang làm, và vào thẳng lượt đang chạy.
+   | { kind: 'user'; id: string; text: string; at: number; attachments?: ChatAttachment[]; joined?: true }
    | { kind: 'text'; id: string; text: string; parent?: string; done?: boolean }
    // A step's start and end, stamped by the chat (chat.ts), for "Thought for 2s" and a command's time.
    // VI: Lúc bắt đầu và kết thúc của một bước, do chat ghi (chat.ts), cho "Thought for 2s" và thời gian chạy lệnh.
@@ -463,9 +465,12 @@ export type ChatRecord =
         costUsd?: number;
         isError: boolean;
         error?: string;
+        // The person pressed Stop before it ended. VI: Người dùng đã bấm Stop trước khi nó kết thúc.
+        stopped?: true;
         at: number;
      }
-   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' }
+   // `ms`: the turn that this error ended had run so long. VI: `ms`: lượt bị lỗi này kết thúc đã chạy bao lâu.
+   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error'; ms?: number }
    // The chat moved to another agent here, after Orca's harness switch divider.
    // VI: Chat chuyển sang agent khác tại đây, theo vạch harness switch của Orca.
    | { kind: 'switch'; id: string; from: AgentId; to: AgentId; at: number }

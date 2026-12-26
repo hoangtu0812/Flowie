@@ -99,6 +99,44 @@ test('Azure Pipelines: a run’s steps in order, without what has no name of its
       ['Deploy', 'stage', 0, 'skipped', undefined, undefined],
       ['Deploy DEV', 'job', 1, 'skipped', undefined, undefined],
    ]);
-   assert.deepEqual(await pipelineLog(work, PROJECT, 3, 5), { lines: ['đỏ', '##[error]hỏng'], cut: false });
+   assert.deepEqual(await pipelineLog(work, PROJECT, 3, 5, 'Kiểm thử'), { lines: ['đỏ', '##[error]hỏng'], cut: false });
    await assert.rejects(pipelineSteps(work, 'x --output y', 3), /Not a pipeline run/);
+});
+
+test('GitHub Actions: what runs now comes first, a job holds its steps, and a step has its part of the job’s log', async () => {
+   process.env.FLOWIE_GIT_HOSTING = 'github';
+   process.env.FLOWIE_GH_PATH = join(APP, 'test', 'fixtures', 'fake-gh.mjs');
+   process.env.FAKE_GH_STATE = join(home, 'gh.json');
+   const work = join(home, 'work');
+   const run = (databaseId, workflowName, status, conclusion) => ({ databaseId, number: databaseId + 100, workflowName, headBranch: 'main', status, conclusion, createdAt: '2026-12-25T01:00:00Z', url: `https://github.com/acme/web/actions/runs/${databaseId}` });
+   const times = { startedAt: '2026-12-25T01:00:00Z', completedAt: '2026-12-25T01:00:42Z' };
+   await writeFile(process.env.FAKE_GH_STATE, JSON.stringify({
+      created: [],
+      workflows: [{ id: 6, name: 'release' }, { id: 5, name: 'ci' }],
+      runs: [run(1, 'ci', 'completed', 'success'), run(2, 'ci', 'completed', 'cancelled'), run(3, 'release', 'in_progress', ''), run(4, 'ci', 'completed', 'failure')],
+      jobs: {
+         4: [
+            { databaseId: 41, name: 'test', status: 'completed', conclusion: 'failure', ...times, steps: [{ number: 1, name: 'Set up job', status: 'completed', conclusion: 'success' }, { number: 2, name: 'Run tests', status: 'completed', conclusion: 'failure', ...times }, { number: 3, name: 'Upload', status: 'completed', conclusion: 'skipped' }] },
+            { databaseId: 42, name: 'build', status: 'in_progress', conclusion: '', startedAt: times.startedAt, completedAt: '0001-01-01T00:00:00Z', steps: [{ number: 1, name: 'Set up job', status: 'completed', conclusion: 'success' }] },
+         ],
+      },
+      logs: { 41: 'test\tSet up job\t\ufeff2026-12-25T01:00:00.1234567Z ready\ntest\tRun tests\t2026-12-25T01:00:01.1234567Z ##[error]expected 1\n', 43: 'test\tUNKNOWN STEP\t2026-12-25T01:00:00.1234567Z all of it\n' },
+      jobLogs: { 44: '2026-12-25T01:00:00.1234567Z ended before its run\n' },
+   }));
+   const { pipelineLog, pipelinesOf, pipelineSteps } = require('../dist/ai/hosting.js');
+   const found = await pipelinesOf(work, 25);
+   assert.deepEqual(found.all.map(({ name }) => name), ['ci', 'release']);
+   assert.deepEqual(found.runs.map(({ id, state, number }) => [id, state, number]), [[3, 'pending', '#103'], [1, 'success', '#101'], [2, 'skipped', '#102'], [4, 'failure', '#104']]);
+   assert.deepEqual((await pipelinesOf(work, 25, 6)).runs.map(({ id }) => id), [3]);
+   assert.deepEqual((await pipelineSteps(work, '', 4)).map(({ name, kind, state, tookMs, log }) => [name, kind, state, tookMs, log]), [
+      ['test', 'job', 'failure', 42_000, undefined],
+      ['Set up job', 'step', 'success', undefined, 41],
+      ['Run tests', 'step', 'failure', 42_000, 41],
+      ['Upload', 'step', 'skipped', undefined, undefined],
+      ['build', 'job', 'pending', undefined, undefined],
+      ['Set up job', 'step', 'success', undefined, undefined],
+   ]);
+   assert.deepEqual((await pipelineLog(work, '', 4, 41, 'Run tests')).lines, ['##[error]expected 1']);
+   assert.deepEqual((await pipelineLog(work, '', 4, 43, 'Run tests')).lines, ['all of it']);
+   assert.deepEqual((await pipelineLog(work, '', 4, 44, 'Run tests')).lines, ['ended before its run']);
 });

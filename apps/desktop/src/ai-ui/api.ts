@@ -4,6 +4,7 @@
 // VI: bại thì ném ra Failure, để nơi gọi hiện lỗi ngay tại chỗ.
 import { ipcRenderer } from 'electron';
 import type {
+   Branches,
    AgentAccount,
    AgentId,
    MobileStatus,
@@ -225,6 +226,8 @@ export const api = {
       commitDiff: (id: string, hash: string, path: string, from?: string) => call<string>('git:commit-diff', id, hash, path, from),
       fetch: (id: string) => call<void>('git:fetch', id),
       pull: (id: string) => call<void>('git:pull', id),
+      branches: (id: string) => call<Branches>('git:branches', id),
+      switchBranch: (id: string, name: string, create: boolean) => call<void>('git:switch', id, name, create),
       mergeWays: (id: string) => call<('merge' | 'squash' | 'rebase')[]>('git:merge-ways', id),
       mergePullRequest: (id: string, head: string, how: string) => call<PullRequestView>('git:merge-pr', id, head, how),
       rerunChecks: (id: string) => call<PullRequestView>('git:rerun', id),
@@ -236,7 +239,7 @@ export const api = {
       pullRequest: (id: string) => call<PullRequestView>('git:pr', id),
       pipelines: (id: string, top: number, pipeline?: number) => call<Pipelines>('git:pipelines', id, top, pipeline),
       pipelineSteps: (id: string, run: PipelineRun) => call<PipelineStep[]>('git:pipeline-steps', id, run.project, run.id),
-      pipelineLog: (id: string, run: PipelineRun, log: number) => call<{ lines: string[]; cut: boolean }>('git:pipeline-log', id, run.project, run.id, log),
+      pipelineLog: (id: string, run: PipelineRun, log: number, step: string) => call<{ lines: string[]; cut: boolean }>('git:pipeline-log', id, run.project, run.id, log, step),
       checkFailure: (id: string, name: string) => call<CheckFailure>('git:check-failure', id, name),
       reviewNotes: (id: string) => call<ReviewNote[]>('git:review-notes', id),
       createPullRequest: (id: string, options: { title: string; body: string; draft: boolean }) =>
@@ -273,13 +276,15 @@ export const api = {
    chat: {
       open: (chatId: string, worktreeId: string, agent?: AgentId) =>
          call<OpenedChat>('chat:open', chatId, worktreeId, agent),
-      send: (chatId: string, text: string, attachments?: ChatAttachment[]) =>
-         call<void>('chat:send', chatId, text, attachments ?? []),
+      // `now`: into the turn that runs, where the agent can take it. VI: `now`: vào thẳng lượt đang chạy, khi agent nhận được.
+      send: (chatId: string, text: string, attachments?: ChatAttachment[], now = false) =>
+         call<void>('chat:send', chatId, text, attachments ?? [], now),
       attach: (chatId: string, name: string, mime: string, base64: string) =>
          call<ChatAttachment>('chat:attach', chatId, name, mime, base64),
       attachmentData: (path: string, mime: string) => call<string>('chat:attachment', path, mime),
       unqueue: (chatId: string, id: string, sendNow = false) =>
-         call<void>('chat:unqueue', chatId, id, sendNow),
+         // An older daemon answers nothing. VI: Daemon bản cũ không trả lời gì.
+         call<boolean | undefined>('chat:unqueue', chatId, id, sendNow),
       answer: (chatId: string, approvalId: string, answer: ChatAnswer) =>
          call<void>('chat:answer', chatId, approvalId, answer),
       stop: (chatId: string) => call<void>('chat:stop', chatId),

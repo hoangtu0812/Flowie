@@ -135,7 +135,7 @@ function outcomeOf(chat?: { state: ChatState; records: ChatRecord[] }): Automati
    if (state.status !== 'idle' || runsBehind(state)) return 'working';
    const end = records.findLast((record) => record.kind === 'turn');
    if (end?.kind !== 'turn') return undefined;
-   return !end.isError ? 'finished' : end.error && end.error !== 'Interrupted by the user.' ? 'failed' : 'stopped';
+   return !end.isError ? 'finished' : !end.stopped && end.error && end.error !== 'Interrupted by the user.' ? 'failed' : 'stopped';
 }
 
 // One as the file holds it, made safe to go on with: a schedule that cannot be read turns only that one off, with the reason

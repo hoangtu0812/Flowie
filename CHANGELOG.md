@@ -19,8 +19,40 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Flowie Desktop 0.43.0: say something to an agent while it works, change a message that is still waiting, and see at the end of each turn what it changed. (DTD-1665) (#624)
+  VI: Flowie Desktop 0.43.0: nói thêm với agent khi nó đang làm, sửa tin còn đang chờ, và xem cuối mỗi lượt nó đã đổi những gì.
+- Flowie Desktop: Ctrl Enter, or ⌘ Enter on macOS, sends a message into the turn that runs, and so does "Send now" on a waiting message. Claude Code and Codex take it at their next step; with the other agents a message waits for its turn as before. Stop also drops such a message when Claude Code had not read it yet. (DTD-1665) (#624)
+  VI: Flowie Desktop: Ctrl Enter, hoặc ⌘ Enter trên macOS, gửi tin vào lượt đang chạy; nút "Gửi ngay" trên tin đang chờ cũng vậy. Claude Code và Codex nhận tin ở bước kế tiếp; với các agent khác, tin vẫn chờ tới lượt như trước. Stop cũng bỏ tin đó khi Claude Code chưa kịp đọc.
+- Flowie Desktop: the pencil on a waiting message takes its words and files back to the message box. (DTD-1665) (#624)
+  VI: Flowie Desktop: nút bút chì trên tin đang chờ đưa chữ và file của tin về lại ô nhắn.
+- Flowie Desktop: a turn that changed files ends with one card, "N files changed" with the lines added and removed; it opens to each file and its changes. Changes made by shell commands are not counted. (DTD-1665) (#624)
+  VI: Flowie Desktop: lượt có đổi file kết thúc bằng một thẻ "N file đã đổi" kèm số dòng thêm và bớt; mở ra từng file và phần thay đổi. Thay đổi do lệnh shell tạo ra không được tính.
+- Flowie Desktop: Checks lists the GitHub Actions runs of the repository, the running ones first, as it does for Azure Pipelines. A run opens to its jobs, a job to its steps, and a step to its log. The log is there once its job has ended. (DTD-2130) (#624)
+  VI: Flowie Desktop: Checks liệt kê các lần chạy GitHub Actions của repository, lần đang chạy đứng trước, giống như với Azure Pipelines. Bấm vào một lần chạy để xem các job, vào job để xem các bước, và vào bước để xem log. Log có khi job chạy xong.
+- Flowie Desktop: switch branch in the app. Press the name of the branch in the Git tile, "Switch branch" in the command palette or in the merged mark of the list: the main branch at its newest, any other branch, or a new one from the newest main branch. Changes not committed stop it, and it says when terminals or chats run on that desk. (DTD-2133) (#624)
+  VI: Flowie Desktop: chuyển nhánh ngay trong app. Bấm tên nhánh ở ô Git, hoặc "Chuyển nhánh" trong bảng lệnh hay ở dấu đã merge của danh sách: nhánh chính bản mới nhất, nhánh bất kỳ, hoặc nhánh mới từ nhánh chính mới nhất. Còn thay đổi chưa commit thì không chuyển, và app báo khi có terminal hoặc chat đang chạy ở bàn đó.
+
+### Fixed
+
+- Flowie Desktop: the `flowie` command works again in installed copies. In 0.42.0 it stopped with "Cannot find module './ai/schedule'", so agents in terminals showed a failed hook and no state, and workers could not report back. (DTD-2129) (#624)
+  VI: Flowie Desktop: lệnh `flowie` chạy lại được trên bản cài. Ở 0.42.0 lệnh dừng với lỗi "Cannot find module './ai/schedule'", nên agent trong terminal báo hook hỏng và không hiện trạng thái, còn worker không báo lại kết quả được.
+- Flowie Desktop: the corner button shrinks the agent or terminal into the corner at once, also on its own desk, and the same key or the × in the corner puts it back where it was. Before, nothing was seen until you went to another desk. (DTD-2131) (#624)
+  VI: Flowie Desktop: nút góc màn hình thu agent hoặc terminal vào góc ngay khi bấm, kể cả trên bàn của nó; bấm lại phím tắt hoặc nút × ở góc thì nó về đúng chỗ cũ. Trước đây không thấy gì cho tới khi bạn sang bàn khác.
+- Flowie AI (next version): on the phone, a message sent into a running turn no longer hides what the turn said and changed before it. (DTD-1665) (#624)
+  VI: Flowie AI (bản kế tiếp): trên điện thoại, tin gửi vào lượt đang chạy không còn làm mất những gì lượt đó đã nói và đã đổi trước tin.
+- Flowie Desktop: the list on the left, the pull request and the merged mark follow a branch that was switched in a terminal or by an agent. (DTD-2133) (#624)
+  VI: Flowie Desktop: danh sách bên trái, pull request và dấu đã merge đổi theo khi nhánh được chuyển trong terminal hoặc bởi agent.
+
 ### Changed
 
+- Flowie Desktop: a turn you stopped reads "Interrupted after …" and one that failed "Failed after …", in place of "Worked for …". (DTD-1665) (#624)
+  VI: Flowie Desktop: lượt bạn dừng ghi "Interrupted after …", lượt bị lỗi ghi "Failed after …", thay cho "Worked for …".
+- Flowie Desktop: Processes counts CPU as a share of the whole computer, as Task Manager does, so it no longer goes above 100%. (DTD-2131) (#624)
+  VI: Flowie Desktop: Processes tính CPU theo phần của cả máy, giống Task Manager, nên không còn vượt 100%.
+- Flowie Desktop: Checks shows a pull request only while it is open or a draft, and keeps its list of checks folded unless one failed. (DTD-2130) (#624)
+  VI: Flowie Desktop: Checks chỉ hiện pull request khi nó đang mở hoặc là bản nháp, và gập danh sách check của nó lại trừ khi có check bị lỗi.
 - Flowie AI 0.18.0 for Android downloads its update itself, shows how far it is, checks the file against the hash GitHub publishes and opens Android's installer; "Download in the browser" stays in Settings. Android asks once to let Flowie AI install apps. People on 0.17.0 or older install 0.18.0 from the browser once more. (DTD-2128) (#625)
   VI: Flowie AI 0.18.0 cho Android tự tải bản cập nhật, hiện tiến độ, đối chiếu file với mã băm GitHub công bố rồi mở trình cài đặt của Android; mục "Tải bằng trình duyệt" vẫn có trong Cài đặt. Android hỏi một lần để cho phép Flowie AI cài ứng dụng. Người đang dùng 0.17.0 trở về trước cài 0.18.0 qua trình duyệt thêm một lần.
 

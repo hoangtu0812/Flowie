@@ -220,3 +220,40 @@ test('merging asks first with the state of the checks, and failed checks run aga
    assert.deepEqual(read().merged, ['pr', 'merge', '7', '--squash', '--match-head-commit', 'a'.repeat(40)]);
    await until('no longer open', async () => (await checks.getByRole('button', { name: 'Merge…' }).count()) === 0);
 });
+
+test('the name of the branch opens the others; the list on the left follows, also when a terminal switched', async () => {
+   const view = pane.locator('[data-git]');
+   const left = () => pane.locator('[data-desk-list]').innerText();
+   const now = () => git('branch', '--show-current');
+   const name = view.locator('[data-tile-name]');
+   const dialog = pane.getByRole('dialog');
+   const box = dialog.getByRole('textbox', { name: 'Find a branch, or a new name' });
+   writeFileSync(join(work.repository, 'readme.md'), 'mine');
+   await name.click();
+   await dialog.getByRole('button', { name: /^main/ }).waitFor();
+   assert.equal(await dialog.getByRole('button', { name: /^main/ }).isEnabled(), false);
+   await work.shot('switch-branch');
+   await dialog.getByRole('button', { name: /^side/ }).click();
+   await dialog.getByText(/1 file is not committed/).waitFor();
+   assert.equal(now(), 'main');
+   git('checkout', '-q', '--', 'readme.md');
+   await dialog.getByRole('button', { name: /^side/ }).click();
+   await dialog.waitFor({ state: 'detached' });
+   assert.equal(now(), 'side');
+   await until('the tile and the list say so', async () => (await name.innerText()).trim() === 'side' && /side/.test(await left()));
+   await name.click();
+   await box.fill('fresh-start');
+   await dialog.getByRole('button', { name: /^New branch fresh-start/ }).waitFor();
+   await pane.keyboard.press('Enter');
+   await dialog.waitFor({ state: 'detached' });
+   assert.deepEqual([now(), git('rev-parse', 'HEAD')], ['fresh-start', git('rev-parse', 'origin/main')]);
+   git('switch', '-q', 'side');
+   await until('the list follows the terminal', async () => /side/.test(await left()) && !/fresh-start/.test(await left()));
+   // A branch that stands in another worktree leads there. VI: Nhánh đang ở worktree khác thì dẫn tới đó.
+   git('worktree', 'add', '-q', join(work.folder, 'elsewhere'), 'fresh-start');
+   await pane.evaluate(() => dispatchEvent(new Event('focus')));
+   await name.click();
+   await dialog.getByRole('button', { name: /fresh-start.*open in worktree/ }).click();
+   await dialog.waitFor({ state: 'detached' });
+   assert.equal(now(), 'side');
+});

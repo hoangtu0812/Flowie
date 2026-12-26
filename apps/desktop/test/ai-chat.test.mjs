@@ -191,6 +191,14 @@ test('a file edit waits for permission; Allow for this session lets it through',
    assert.equal(await readFile(join(folder, 'notes.md'), 'utf8'), 'notes from the agent\n');
    const log = await readFile(join(home, 'fake.log'), 'utf8');
    assert.match(log, /"destination":"session"/);
+   // The turn ends with what it changed: the file, then the change. VI: Lượt kết thúc bằng những gì nó đã đổi: file, rồi thay đổi.
+   const changes = chat().locator('[data-turn-changes]');
+   assert.equal(await changes.count(), 1);
+   assert.match(await changes.textContent(), /^1 file changed\s*\+1$/);
+   await changes.getByRole('button', { name: /1 file changed/ }).click();
+   await changes.getByRole('button', { name: /notes\.md/ }).click();
+   await changes.getByText('notes from the agent').waitFor();
+   await shot('turn-changes');
 });
 
 test('Deny with words tells the agent what to do instead', async () => {
@@ -199,6 +207,8 @@ test('Deny with words tells the agent what to do instead', async () => {
    await pane.getByPlaceholder(/Or tell Claude/).fill('put it in docs/ instead');
    await pane.getByPlaceholder(/Or tell Claude/).press('Enter');
    await chat().getByText('Not written: put it in docs/ instead').waitFor();
+   // Nothing was changed, so nothing says so. VI: Không đổi gì thì không có thẻ nào.
+   assert.equal(await chat().locator('[data-turn-changes]').count(), 1);
 });
 
 test("the agent's to-do list stays pinned above the message box and follows its work", async () => {
@@ -372,7 +382,7 @@ test('Stop ends a turn at once and keeps what was queued', async () => {
    await send('queued for later');
    await pane.getByText('Queued', { exact: true }).waitFor();
    await pane.getByRole('button', { name: 'Stop' }).click();
-   await chat().getByText('Interrupted by the user.').waitFor();
+   await chat().getByText(/^Interrupted after /).waitFor();
    assert.equal(
       await chat()
          .getByText(/word59/)
@@ -384,6 +394,52 @@ test('Stop ends a turn at once and keeps what was queued', async () => {
    await chat()
       .getByText(/Echo: queued for later/)
       .waitFor();
+});
+
+// Sends a message whose answer takes nine seconds, and goes on once it is being written. VI: Gửi tin có câu trả lời kéo dài chín giây, rồi đi tiếp khi nó đang được viết.
+async function slowly(text) {
+   const words = chat().getByText(/word3/);
+   const before = await words.count();
+   await send(text);
+   await until('the answer being written', async () => (await words.count()) > before);
+}
+
+test('Ctrl+Enter and Send now put a message into the running turn, and Edit takes a waiting one back to the box', async () => {
+   const turns = await chat().locator('[data-turn-actions]').count();
+   await slowly('a slow one again');
+   await send('waits first');
+   await pane.getByText('Queued', { exact: true }).waitFor();
+   await input().fill('a draft');
+   await pane.getByRole('button', { name: 'Edit', exact: true }).click();
+   await pane.getByText('Queued', { exact: true }).waitFor({ state: 'detached' });
+   await until('both texts in the box', async () => (await input().inputValue()) === 'a draft\n\nwaits first');
+   await input().fill('straight in');
+   await input().press('Control+Enter');
+   await chat().getByText('straight in', { exact: true }).waitFor();
+   await send('from the queue');
+   await pane.getByText('Queued', { exact: true }).waitFor();
+   await shot('queued-while-working');
+   await pane.getByRole('button', { name: 'Send now' }).click();
+   await pane.getByText('Queued', { exact: true }).waitFor({ state: 'detached' });
+   await chat().getByText('Joined: from the queue').waitFor({ timeout: 30_000 });
+   // Said after the last words: those stay in sight too once the turn is over. VI: Nói sau lời cuối: khi lượt xong, lời đó vẫn thấy.
+   // One turn took all three, and what was said in it stays in sight. VI: Một lượt nhận cả ba, và lời đã nói trong đó vẫn thấy.
+   await until('one more turn', async () => (await chat().locator('[data-turn-actions]').count()) === turns + 1);
+   await chat().getByText(/word59/).last().waitFor();
+   await chat().getByText('straight in', { exact: true }).waitFor();
+   await shot('joined');
+});
+
+test('Stop also stops a message the agent had not read yet', async () => {
+   await slowly('a slow third one');
+   await input().fill('not read yet');
+   await input().press('Control+Enter');
+   await chat().getByText('not read yet', { exact: true }).waitFor();
+   await pane.getByRole('button', { name: 'Stop' }).click();
+   await pane.getByRole('button', { name: 'Stop' }).waitFor({ state: 'detached' });
+   await send('go on now');
+   await chat().getByText(/Echo: go on now \|/).waitFor();
+   assert.equal(await chat().getByText(/(Echo|Joined): not read yet/).count(), 0);
 });
 
 test('after a restart the chat shows its history and resumes the same session', async () => {

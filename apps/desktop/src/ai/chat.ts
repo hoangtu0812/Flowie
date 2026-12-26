@@ -143,6 +143,9 @@ export interface Room {
 export interface Engine {
    // Starts the agent when it is not running, then sends the message. VI: Mở agent nếu chưa chạy rồi gửi tin.
    send(text: string, id: string, attachments?: ChatAttachment[]): Promise<void>;
+   // Gives a message to the turn that runs. False when the agent did not take it; an agent that cannot has no `join`.
+   // VI: Đưa một tin vào lượt đang chạy. False khi agent không nhận; agent không làm được việc này thì không có `join`.
+   join?(text: string, id: string, attachments?: ChatAttachment[]): Promise<boolean>;
    answer(approvalId: string, answer: ChatAnswer): void;
    stop(): Promise<void>;
    configure(change: ChatChange): Promise<void>;
@@ -153,6 +156,13 @@ export interface Engine {
 
 // The commands known before the chat's own session tells them. VI: Các lệnh đã biết trước khi phiên riêng của chat cho biết.
 const commandsOf = (agent: ChatAgent) => (agent === 'claude' ? claudeCommands : []);
+
+const resting = ({ state }: Chat) => state.status === 'idle' || state.status === 'failed';
+// The person ended the last turn. VI: Người dùng đã dừng lượt gần nhất.
+const stoppedLast = ({ records }: Chat) => {
+   const end = records.findLast(({ kind }) => kind === 'turn');
+   return end?.kind === 'turn' && !!end.stopped;
+};
 
 type Chat = {
    state: ChatState;
@@ -516,18 +526,34 @@ export class Chats {
       return this.open(chatId, worktreeId, agent);
    }
 
-   // A message sent while the agent works waits in the queue, as in Orca, and goes after the turn.
-   // VI: Tin nhắn gửi lúc agent đang làm nằm trong hàng đợi, như Orca, và được gửi sau lượt hiện tại.
-   async message(chatId: string, text: string, attachments: ChatAttachment[] = []) {
+   // A message sent while the agent works waits in the queue, as in Orca, and goes after the turn. With `now` it joins the
+   // turn that runs, where the agent can take it; otherwise it waits like the others.
+   // VI: Tin nhắn gửi lúc agent đang làm nằm trong hàng đợi, như Orca, và được gửi sau lượt hiện tại. Có `now` thì tin vào
+   // VI: thẳng lượt đang chạy, khi agent nhận được; không thì chờ như các tin khác.
+   async message(chatId: string, text: string, attachments: ChatAttachment[] = [], now = false) {
       const chat = this.chat(chatId);
       if (!text.trim() && !attachments.length) return;
-      if (chat.state.status === 'idle' || chat.state.status === 'failed') {
+      const rested = resting(chat);
+      if (now && (await this.join(chat, text, attachments))) return;
+      if (resting(chat) && (rested || !stoppedLast(chat))) {
          await this.deliver(chat, text, undefined, attachments);
       } else {
          chat.state.queued.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}) });
          this.publish(chat);
          this.save(chat);
       }
+   }
+
+   // Whether the running turn took the message, which then stands in the chat. Not while the turn is being stopped, nor when
+   // another agent takes over with the next message, as that message is for the other one.
+   // VI: Lượt đang chạy có nhận tin không; nhận thì tin hiện trong chat. Không áp dụng khi lượt đang bị dừng, hay khi agent khác
+   // VI: tiếp quản từ tin kế tiếp, vì tin đó dành cho agent kia.
+   private async join(chat: Chat, text: string, attachments: ChatAttachment[] = []) {
+      if (resting(chat) || chat.state.switchTo || chat.holdQueue || !chat.engine?.join) return false;
+      const id = randomUUID();
+      const taken = await chat.engine.join(text, id, attachments).catch(() => false);
+      if (taken) this.add(chat, { kind: 'user', id, text, at: Date.now(), joined: true, ...(attachments.length ? { attachments } : {}) });
+      return taken;
    }
 
    // A message from orchestration: shown as its card instead of a bubble, and queued like any other
@@ -630,26 +656,44 @@ export class Chats {
       return this.all.get(chatId)?.state.agent;
    }
 
-   // Drops a queued message, or sends it now when the agent is free. A message from orchestration that is sent
-   // now keeps its card and its sender's wait; while the agent works it already goes first when the turn ends, so
-   // asking to send it now changes nothing.
-   // VI: Bỏ tin nhắn đợi, hoặc gửi ngay khi agent rảnh. Tin từ điều phối được gửi ngay vẫn giữ thẻ và việc chờ của người
-   // VI: gửi; khi agent đang làm, nó vốn đã đi đầu lúc lượt kết thúc, nên yêu cầu gửi ngay không đổi gì.
+   // Drops a queued message, or sends it now: as the next turn when the agent is free, else into the turn that runs; one the
+   // agent does not take keeps its place at the front. A message from orchestration that is sent now keeps its card and its
+   // sender's wait; while the agent works it already goes first when the turn ends, so asking to send it now changes nothing.
+   // Answers whether the message was still waiting.
+   // VI: Bỏ tin nhắn đợi, hoặc gửi ngay: thành lượt kế tiếp khi agent rảnh, không thì vào lượt đang chạy; tin mà agent không
+   // VI: nhận thì đứng đầu hàng đợi. Tin từ điều phối được gửi ngay vẫn giữ thẻ và việc chờ của người gửi; khi agent đang làm,
+   // VI: nó vốn đã đi đầu lúc lượt kết thúc, nên yêu cầu gửi ngay không đổi gì. Trả lời tin đó có còn đang chờ không.
    async unqueue(chatId: string, id: string, sendNow = false) {
       const chat = this.chat(chatId);
       const item = chat.state.queued.find((one) => one.id === id);
       const free = chat.state.status === 'idle' || chat.state.status === 'failed';
-      if (!item || (sendNow && item.quiet && !free)) return this.publish(chat);
+      if (!item || (sendNow && item.quiet && !free)) {
+         this.publish(chat);
+         return !!item;
+      }
       chat.state.queued = chat.state.queued.filter((one) => one.id !== id);
       this.publish(chat);
       this.save(chat);
-      if (!sendNow) return this.outcome(id, false);
+      if (!sendNow) {
+         this.outcome(id, false);
+         return true;
+      }
       const card = this.cards.get(id);
       const waiting = this.outcomes.get(id);
       this.cards.delete(id);
       this.outcomes.delete(id);
       if (free) await this.deliver(chat, item.text, card, item.attachments, waiting?.done, waiting?.mails);
-      else await this.message(chatId, item.text, item.attachments);
+      else if (!(await this.join(chat, item.text, item.attachments))) {
+         // The turn may have ended while the agent was asked; when it was stopped, nothing starts by itself.
+         // VI: Lượt có thể đã kết thúc trong lúc hỏi agent; nếu do bấm dừng thì không gì tự chạy.
+         if (resting(chat) && !stoppedLast(chat)) await this.deliver(chat, item.text, undefined, item.attachments);
+         else {
+            chat.state.queued.unshift(item);
+            this.publish(chat);
+            this.save(chat);
+         }
+      }
+      return true;
    }
 
    private async deliver(
@@ -760,7 +804,7 @@ export class Chats {
       // the agent showed anything (a usage limit, Stop) did not. VI: Lượt kết thúc không lỗi là đã nhận tin dù agent không
       // VI: nói gì; lượt kết thúc lỗi trước khi agent hiện gì (chạm giới hạn usage, Stop) là chưa nhận.
       this.took(chat, !end.isError);
-      this.add(chat, { kind: 'turn', id: randomUUID(), ...end, at: Date.now() });
+      this.add(chat, { kind: 'turn', id: randomUUID(), ...end, ...(chat.holdQueue ? { stopped: true as const } : {}), at: Date.now() });
       if (end.use) {
          const { turns, tokens, priced, costUsd } = chat.state.spent ?? NOTHING;
          chat.state.spent = {
@@ -854,6 +898,9 @@ export class Chats {
    // VI: nơi sẽ chuyển lại chúng cùng lượt kế tiếp của chat.
    async stop(chatId: string) {
       const chat = this.chat(chatId);
+      // No turn to stop, as when it has just ended: only background work can still run, and the next turn is not touched.
+      // VI: Không có lượt để dừng, như khi nó vừa kết thúc: chỉ việc nền còn có thể chạy, và lượt kế tiếp không bị đụng tới.
+      if (resting(chat)) return chat.engine?.stop().catch(() => {});
       chat.holdQueue = true;
       this.release(chat);
       this.publish(chat);
@@ -869,12 +916,7 @@ export class Chats {
          chat.engine?.close();
          chat.engine = undefined;
          this.cancelAll(chat, 'aborted');
-         this.took(chat, false);
-         this.stopped(chat);
-         chat.state.status = 'idle';
-         chat.state.turnStartedAt = undefined;
-         this.publish(chat);
-         this.save(chat);
+         this.ended(chat, { ms: Date.now() - (chat.state.turnStartedAt ?? Date.now()), isError: true });
       }, 3000);
    }
 
@@ -1142,6 +1184,7 @@ export class Chats {
          id: randomUUID(),
          text: message.slice(0, 4000),
          tone: 'error',
+         ...(chat.state.turnStartedAt ? { ms: Date.now() - chat.state.turnStartedAt } : {}),
       });
       chat.state.status = 'failed';
       chat.state.background = undefined;
