@@ -4,6 +4,7 @@
 // VI: nó mở ra cho biết kết thúc thế nào. Không lưu thêm gì bên cạnh, nên app hay daemon chạy lại thì vẫn đúng.
 import type { ChatRecord, ChatState, ChatTask } from './types';
 
+// shortcut: a turn of more than 3000 records loses its first one (MOST_RECORDS), and its card then shows no state; keep that record when it happens.
 export function tasksIn(records: ChatRecord[], { queued, status, turnStartedAt }: Pick<ChatState, 'queued' | 'status' | 'turnStartedAt'>): ChatTask[] | undefined {
    const tasks = new Map<string, ChatTask>();
    for (const { task } of queued) if (task) tasks.set(task, { id: task, state: 'queued' });

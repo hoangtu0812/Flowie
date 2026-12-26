@@ -47,27 +47,42 @@ const FULL_EVERY = 5 * 60_000;
 // Coming back to the window right after a read reads nothing again. VI: Quay lại cửa sổ ngay sau một lần đọc thì không đọc lại.
 const FRESH = 5_000;
 const running = new Map<string, Promise<void>>();
+const triedAt = new Map<string, number>();
+// Another server, person or token starts from nothing, and an answer still on its way to the one before is dropped: what one
+// may read, the other may not. VI: Server, người hay token khác thì bắt đầu lại từ đầu, và câu trả lời còn đang tới của kết nối trước
+// VI: bị bỏ: thứ người này đọc được, người kia có thể không.
+let era = 0;
+export function forgetBoards() {
+   era++;
+   running.clear();
+   triedAt.clear();
+   useTasks.setState({ boards: {} });
+}
 
 const EMPTY: Board = { tasks: [], team: { statuses: [], members: [] } };
 const patch = (projectId: string, change: Partial<Board>) =>
    useTasks.setState(({ boards }) => ({ boards: { ...boards, [projectId]: { ...EMPTY, ...boards[projectId], ...change } } }));
 
-export function readTasks({ projectId, teamId }: Pick<NonNullable<Repo['flowie']>, 'projectId' | 'teamId'>, { done, full }: { done: boolean; full?: boolean }) {
+export function readTasks({ projectId, teamId }: Pick<NonNullable<Repo['flowie']>, 'projectId' | 'teamId'>, { done, full }: { done: boolean; full?: boolean }): Promise<void> {
    const known = running.get(projectId);
-   if (known) return known;
    const board = useTasks.getState().boards[projectId];
+   // What is being read now may be less than what is asked for. VI: Lần đọc đang chạy có thể ít hơn điều vừa được yêu cầu.
+   if (known) return full || (done && !board?.hasDone) ? known.then(() => readTasks({ projectId, teamId }, { done, full })) : known;
    const now = Date.now();
    const whole = full || !board?.fullAt || !!board.problem || now - board.fullAt > FULL_EVERY || (done && !board.hasDone);
-   if (!whole && now - (board.readAt ?? 0) < FRESH) return Promise.resolve();
+   if (!full && !(done && !board?.hasDone) && now - (triedAt.get(projectId) ?? 0) < FRESH) return Promise.resolve();
+   triedAt.set(projectId, now);
+   const mine = era;
+   const put = (change: Partial<Board>) => mine === era && patch(projectId, change);
    const work = (async () => {
-      patch(projectId, { loading: true });
+      put({ loading: true });
       try {
          if (whole) {
             const [open, ended] = await Promise.all([api.flowie.tasks(projectId), done ? api.flowie.tasks(projectId, { done: true }) : []]);
             // A project open to every team has the statuses of the teams its tasks are in. VI: Dự án mở cho mọi team thì có trạng thái của các team mà task của nó thuộc về.
             const teams = teamId ? [teamId] : [...new Set(open.map((task) => task.teamId))].slice(0, 5);
             const found = await Promise.all(teams.map((id) => api.flowie.team(id)));
-            patch(projectId, {
+            put({
                tasks: [...new Map([...open, ...ended].map((task) => [task.id, task])).values()],
                team: { statuses: found.flatMap(({ statuses }) => statuses), members: found.flatMap(({ members }) => members) },
                hasDone: done, fullAt: now, readAt: Date.now(), problem: undefined,
@@ -75,13 +90,13 @@ export function readTasks({ projectId, teamId }: Pick<NonNullable<Repo['flowie']
          } else {
             const after = board.tasks.reduce((last, { updatedAt }) => (updatedAt > last ? updatedAt : last), '');
             const changed = await api.flowie.tasks(projectId, after ? { after } : {});
-            patch(projectId, { tasks: [...new Map([...board.tasks, ...changed].map((task) => [task.id, task])).values()], readAt: Date.now(), problem: undefined });
+            put({ tasks: [...new Map([...board.tasks, ...changed].map((task) => [task.id, task])).values()], readAt: Date.now(), problem: undefined });
          }
       } catch (cause) {
-         patch(projectId, { problem: cause instanceof RequestFailed ? cause.failure : { detail: String(cause) } });
+         put({ problem: cause instanceof RequestFailed ? cause.failure : { detail: String(cause) } });
       } finally {
-         running.delete(projectId);
-         patch(projectId, { loading: false });
+         if (mine === era) running.delete(projectId);
+         put({ loading: false });
       }
    })();
    running.set(projectId, work);

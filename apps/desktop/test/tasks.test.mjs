@@ -86,6 +86,20 @@ test('the board has the team’s columns in order, without finished tasks until 
    await tile().locator('[data-column="Done"]').waitFor({ state: 'detached' });
 });
 
+test('finished tasks asked for while another read runs are read after it', async () => {
+   const { search_issues } = flowie.state.tools;
+   let release;
+   flowie.state.tools.search_issues = async (args) => (await new Promise((done) => (release = done)), search_issues(args));
+   await new Promise((done) => setTimeout(done, 5_100));
+   await work.pane.evaluate(() => window.dispatchEvent(new Event('focus')));
+   await until('a read is waiting', () => release);
+   flowie.state.tools.search_issues = search_issues;
+   await tile().getByRole('button', { name: 'Finished' }).click();
+   release();
+   await tile().locator('[data-column="Done"] [data-task="SH-4"]').waitFor({ timeout: 5_000 });
+   await tile().getByRole('button', { name: 'Finished' }).click();
+});
+
 test('search, mine and priority narrow the tasks, and no match offers to clear them', async () => {
    const box = tile().getByRole('textbox', { name: 'Find an id or a title' });
    await box.fill('sh-3');

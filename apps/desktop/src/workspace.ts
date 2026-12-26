@@ -221,9 +221,16 @@ async function answerDaemon(method: string, args: unknown[]) {
       parentWorktreeId: worktree.parentWorktreeId,
    });
    const changed = () => pane?.webContents.send('app:worktrees-changed');
-   // The task for a chat's brief (DTD-1823): none, and nothing asked, while the app has no connection to Flowie.
-   // VI: Task cho tóm tắt của chat (DTD-1823): không có, và không hỏi gì, khi app chưa kết nối Flowie.
-   if (method === 'task.read') return connectedAddress() ? flowie!.task(String(args[0])) : undefined;
+   // The task for a chat's brief (DTD-1823): none, and nothing asked, while the app has no connection to Flowie. One that is only
+   // named, by the text or the branch, is asked for in a linked project alone: elsewhere it may be anything, such as UTF-8.
+   // VI: Task cho tóm tắt của chat (DTD-1823): không có, và không hỏi gì, khi app chưa kết nối Flowie. Task chỉ được nhắc tới, trong chữ
+   // VI: hoặc tên nhánh, thì chỉ hỏi ở dự án đã liên kết: ở nơi khác nó có thể là bất cứ gì, như UTF-8.
+   if (method === 'task.read') {
+      const [id, worktreeId, given] = args;
+      const address = connectedAddress();
+      const linked = settingsStore().get().repos.some((repo) => repo.id === String(worktreeId).split('::')[0] && repo.flowie?.address === address);
+      return address && (given || linked) ? flowie!.task(String(id)) : undefined;
+   }
    if (method === 'worktree.list') return (await all()).map(place);
    if (method === 'worktree.merged') return (await listed.merged()).map(place);
    if (method === 'worktree.show') {

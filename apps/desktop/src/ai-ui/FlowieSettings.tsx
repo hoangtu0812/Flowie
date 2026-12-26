@@ -7,6 +7,7 @@ import { api } from './api';
 import { reasonOf } from './CodeView';
 import { CARD, FIELD, Heading, Row, type Words } from './settings-ui';
 import { linkOf, loadSettings, useApp, useSay } from './store';
+import { forgetBoards } from './tasks';
 import { Button, cn } from './ui';
 
 export const FLOWIE_TEXT = {
@@ -56,6 +57,7 @@ export function FlowieSettings() {
    const check = () =>
       run(async () => {
          const { connection: now, sealed } = await api.flowie.connect(address, token);
+         forgetBoards();
          setAddress(now.address);
          setToken('');
          return { good: true, text: [connectedTo(now), !sealed && say(T.unsealed)].filter(Boolean).join(' ') };
@@ -95,6 +97,7 @@ export function FlowieSettings() {
                      onClick={() =>
                         void run(async () => {
                            await api.flowie.disconnect();
+                           forgetBoards();
                            setToken('');
                            return undefined;
                         })

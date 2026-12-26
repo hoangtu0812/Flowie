@@ -56,7 +56,7 @@ import {
    worktreeById,
    isOff,
 } from '../store';
-import { pickTask } from '../task-hands';
+import { pickTask, usePicked } from '../task-hands';
 import { move } from '../motion';
 import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, startWorker, useWorkers } from '../workers';
@@ -435,7 +435,7 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
                                     const box = boxes.get(chatId);
                                     if (box) box(text, undefined, attachments);
                                     else addToBox(chatId, text);
-                                    if (task) pickTask({ identifier: task, title: '', projectId: null }, tab);
+                                    if (task && !usePicked.getState()[chatId]) pickTask({ identifier: task, title: '', projectId: null }, tab);
                                  }
                               }, showProblem)
                            }

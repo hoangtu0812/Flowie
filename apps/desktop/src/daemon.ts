@@ -361,7 +361,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (!cwd || (!task && !inWorktree(worktreeId))) return undefined;
          const id = task ?? taskIdIn(text) ?? taskIdOfBranch((await git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD').catch(() => '')).trim());
          if (!id) return undefined;
-         const facts = (await ask('task.read', [id]).catch(() => undefined)) as TaskFacts | undefined;
+         const facts = (await ask('task.read', [id, worktreeId, !!task]).catch(() => undefined)) as TaskFacts | undefined;
          if (!facts?.identifier) return undefined;
          const files = inWorktree(worktreeId) ? await filesFor(cwd, facts) : [];
          const note = `Flowie added the brief of ${facts.identifier}${files.length ? ` with ${files.length} likely files` : ''}.`;

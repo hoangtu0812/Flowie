@@ -95,14 +95,14 @@ export class FlowieLink {
          workspace: { id: workspace.id, name: workspace.name, slug: workspace.slug },
          ...(access.userId && { person: { id: access.userId, name: access.userName ?? '' } }),
       };
-      this.secret = Promise.resolve({ address, token });
-      this.repositories.clear();
-      this.people.clear();
       const sealed = await this.sealer.seal(JSON.stringify({ address, token })).then(
          (text) => (writeWhole(this.file, text, { mode: 0o600 }), true),
          // The old token must not come back at the next start. VI: Token cũ không được quay lại ở lần mở sau.
          () => (rmSync(this.file, { force: true }), false)
       );
+      this.secret = Promise.resolve({ address, token });
+      this.repositories.clear();
+      this.people.clear();
       this.store.update(({ settings }) => void (settings.flowie = connection));
       this.store.flush();
       return { connection, sealed };

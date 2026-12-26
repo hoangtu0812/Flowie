@@ -268,7 +268,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
          showProblem(cause);
          setAttached((since) => [...attached, ...since]);
          setNotes(chatId, notes);
-         usePicked.setState({ [chatId]: task });
+         if (task && !usePicked.getState()[chatId]) usePicked.setState({ [chatId]: task });
          if (message) addToBox(chatId, message);
       });
    };

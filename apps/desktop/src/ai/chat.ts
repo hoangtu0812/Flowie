@@ -87,8 +87,10 @@ export type ChatChange = {
 // What goes after a first message (DTD-1823): the text the agent reads and the note the chat shows.
 // VI: Phần đi sau tin nhắn đầu (DTD-1823): văn bản agent đọc và dòng ghi chú chat hiện ra.
 export type ChatBrief = { text: string; note: string };
-// How long a first message waits for its brief before it goes without one. VI: Tin đầu chờ tóm tắt bao lâu trước khi gửi không có nó.
+// How long a message that gives a task waits for its brief, and one that only names something like a task, before it goes
+// without. VI: Tin giao một task chờ tóm tắt bao lâu, và tin chỉ nhắc thứ giống mã task chờ bao lâu, trước khi gửi không có nó.
 const BRIEF_WAIT = 15_000;
+const NAMED_WAIT = 3_000;
 
 // What the daemon adds to how a chat runs. VI: Những gì daemon thêm vào cách một chat chạy.
 export type ChatRules = {
@@ -172,6 +174,9 @@ type Chat = {
    engine?: Engine;
    room: Room;
    stopTimer?: NodeJS.Timeout;
+   // The message whose brief is being read: the agent does not have it yet, so Stop, a close or a failure takes it back.
+   // VI: Tin đang chờ đọc tóm tắt: agent chưa nhận nó, nên Stop, đóng chat hay lỗi sẽ thu lại tin đó.
+   preparing?: string;
    // After Stop the queue waits for the person instead of going on. VI: Sau Stop hàng đợi chờ người dùng.
    holdQueue?: boolean;
    // The next message carries the conversation so far to a new agent. VI: Tin tiếp theo mang cuộc trò chuyện sang agent mới.
@@ -466,7 +471,9 @@ export class Chats {
          },
          save: () => this.save(chat),
          publish: () => this.publish(chat),
-         ended: (end) => this.ended(chat, end),
+         // A turn the agent opened by itself may end while a message still waits for its brief; that is not the message's end.
+         // VI: Lượt agent tự mở có thể kết thúc khi một tin còn chờ tóm tắt; đó không phải là kết thúc của tin này.
+         ended: (end) => (chat.preparing ? this.finish(chat, !end.isError) : this.ended(chat, end)),
          failed: (cause) => this.fail(chat, cause),
          settle: (id, state, answer) => this.settle(chat, id, state, answer),
          cancel: (id, reason) => this.settle(chat, id, 'cancelled', undefined, reason),
@@ -552,7 +559,7 @@ export class Chats {
    // VI: Lượt đang chạy có nhận tin không; nhận thì tin hiện trong chat. Không áp dụng khi lượt đang bị dừng, hay khi agent khác
    // VI: tiếp quản từ tin kế tiếp, vì tin đó dành cho agent kia.
    private async join(chat: Chat, text: string, attachments: ChatAttachment[] = []) {
-      if (resting(chat) || chat.state.switchTo || chat.holdQueue || !chat.engine?.join) return false;
+      if (resting(chat) || chat.state.switchTo || chat.holdQueue || chat.preparing || !chat.engine?.join) return false;
       const id = randomUUID();
       const taken = await chat.engine.join(text, id, attachments).catch(() => false);
       if (taken) this.add(chat, { kind: 'user', id, text, at: Date.now(), joined: true, ...(attachments.length ? { attachments } : {}) });
@@ -763,10 +770,13 @@ export class Chats {
       // A message that gives a task brings its brief at any time, and says so when it could not be read.
       // VI: Tin giao một task mang theo tóm tắt của nó ở bất cứ lúc nào, và nói ra khi không đọc được.
       if (this.briefOf && (task || (!chat.carry && !chat.session.started && chat.records.filter(({ kind }) => kind === 'user').length === 1))) {
+         chat.preparing = id;
          const brief = await Promise.race([
             this.briefOf(chat.state, text, task).catch(() => undefined),
-            new Promise<undefined>((resolve) => setTimeout(resolve, BRIEF_WAIT)),
+            new Promise<undefined>((resolve) => setTimeout(resolve, task ? BRIEF_WAIT : NAMED_WAIT)),
          ]);
+         if (chat.preparing !== id) return;
+         chat.preparing = undefined;
          if (brief) prompt = `${prompt}\n\n${brief.text}`;
          const note = brief?.note ?? (task && `Flowie could not read ${task}, so its brief was not added.`);
          if (note) {
@@ -836,6 +846,7 @@ export class Chats {
    // VI: dùng đã bấm Stop.
    private ended(chat: Chat, end: TurnEnd) {
       clearTimeout(chat.stopTimer);
+      chat.preparing = undefined;
       this.finish(chat, !end.isError);
       // A turn that ends cleanly took its message even if the agent said nothing; one that ends in an error before
       // the agent showed anything (a usage limit, Stop) did not. VI: Lượt kết thúc không lỗi là đã nhận tin dù agent không
@@ -941,6 +952,10 @@ export class Chats {
       chat.holdQueue = true;
       this.release(chat);
       this.publish(chat);
+      if (chat.preparing) {
+         this.ended(chat, { ms: Date.now() - (chat.state.turnStartedAt ?? Date.now()), isError: true });
+         return chat.engine?.stop().catch(() => {});
+      }
       await chat.engine?.stop().catch(() => {});
       // The agent answers an interrupt by ending the turn; if it does not, the turn ends here.
       // VI: Agent trả lời lệnh dừng bằng cách kết thúc lượt; nếu không, lượt kết thúc tại đây.
@@ -1072,6 +1087,7 @@ export class Chats {
    close(chatId: string) {
       const chat = this.all.get(chatId);
       if (!chat) return;
+      chat.preparing = undefined;
       chat.engine?.close();
       chat.engine = undefined;
       this.cancelAll(chat, 'dismissed');
@@ -1211,6 +1227,7 @@ export class Chats {
    }
 
    private fail(chat: Chat, cause: unknown) {
+      chat.preparing = undefined;
       this.finish(chat);
       const message =
          cause instanceof Problem
