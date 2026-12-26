@@ -1,7 +1,7 @@
 // The paired computers: how each one is, the sheet to go to another, and a newer version of the app.
 // VI: Các máy đã ghép: mỗi máy đang ra sao, bảng để sang máy khác, và bản app mới hơn.
-import { Linking, View } from 'react-native';
-import { dismissUpdate, hostName, navigate, showHost, toast, useNeeds, useStore } from './store';
+import { View } from 'react-native';
+import { dismissUpdate, hostName, installUpdate, navigate, showHost, useNeeds, useStore } from './store';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
 import { Button, Dot, Icon, IconButton, lastSeen, Sheet, SheetRow, type IconName } from './ui';
@@ -13,18 +13,17 @@ export const statusLine = (status?: string) =>
 export const statusColor = (status?: string) =>
    status === 'online' ? STATE.done : status === 'refused' ? STATE.failed : status === 'connecting' ? STATE.working : STATE.idle;
 
-// The browser downloads the APK and Android asks before installing it. VI: Trình duyệt tải APK và Android hỏi trước khi cài.
-export const download = (url: string) => void Linking.openURL(url).catch((cause: Error) => toast(t('Could not open the download: {0}', cause.message)));
-
 // A newer version of the app, until the person closes the card. VI: Bản app mới hơn, cho tới khi người dùng đóng thẻ.
 export function UpdateCard() {
    const { colors } = useColors();
    const { found, dismissed } = useStore((state) => state.update);
+   const fetching = useStore((state) => state.fetching);
+   const isFetching = fetching !== undefined;
    if (!found || found.version === dismissed) return null;
    return (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8, paddingLeft: 14, paddingVertical: 4, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
          <Text style={{ flex: 1, color: colors.text, fontSize: 14, lineHeight: 19, fontWeight: '600' }}>{t('Flowie AI {0} is available', found.version)}</Text>
-         <Button small variant="secondary" label={t('Update')} onPress={() => download(found.url)} style={{ borderRadius: 22 }} />
+         <Button small variant="secondary" label={isFetching ? `${fetching}%` : t('Update')} accessibilityLabel={isFetching ? t('Downloading… {0}%', fetching) : undefined} disabled={isFetching} onPress={() => void installUpdate()} style={{ borderRadius: 22 }} />
          <IconButton name="X" label={t('Hide this update')} size={18} quiet onPress={() => void dismissUpdate()} />
       </View>
    );

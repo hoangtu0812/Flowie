@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- Flowie AI for Android downloads its update itself, shows how far it is, checks the file against the hash GitHub publishes and opens Android's installer; "Download in the browser" stays in Settings. Android asks once to let Flowie AI install apps. People on 0.17.0 or older install the first version that has this from the browser once more. (DTD-2128)
+  VI: Flowie AI cho Android tự tải bản cập nhật, hiện tiến độ, đối chiếu file với mã băm GitHub công bố rồi mở trình cài đặt của Android; mục "Tải bằng trình duyệt" vẫn có trong Cài đặt. Android hỏi một lần để cho phép Flowie AI cài ứng dụng. Người đang dùng 0.17.0 trở về trước cài bản đầu tiên có tính năng này qua trình duyệt thêm một lần.
+
 ## [0.33.0] — 2026-12-26 22:15 +07
 
 ### Added

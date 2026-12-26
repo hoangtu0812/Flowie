@@ -26,6 +26,13 @@ assert.equal(await version({ '0.8.0': apk('0.8.0'), '0.9.0': undefined }), '0.8.
 assert.equal(await version({ '0.8.0': apk('0.8.0'), '0.9.0': { ...apk('0.9.0'), draft: true } }), '0.8.0');
 assert.equal(await version({ '0.8.0': apk('0.8.0'), '0.9.0': { assets: [] } }), '0.8.0');
 assert.equal(await version({ '0.9.0': apk('0.9.0', 'https://example.com/') }), undefined);
+// The hash GitHub gives goes along; anything else in its place is left out. VI: Mã băm GitHub cho được mang theo; giá trị lạ thì bị bỏ.
+const hashed = async (digest) => {
+   const release = apk('0.9.0');
+   return (await findUpdate('0.7.1', from({ '0.9.0': { ...release, assets: [{ ...release.assets[0], digest }] } }))).sha256;
+};
+assert.equal(await hashed(`sha256:${'0a'.repeat(32)}`), '0a'.repeat(32));
+for (const digest of [undefined, null, 'sha256:12', `sha512:${'0a'.repeat(64)}`]) assert.equal(await hashed(digest), undefined);
 const asked = [];
 await findUpdate('0.7.1', from({ '0.7.1': apk('0.7.1') }, asked));
 assert.deepEqual(asked, ['git/matching-refs/tags/mobile-v']);

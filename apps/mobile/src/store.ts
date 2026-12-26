@@ -4,10 +4,11 @@
 // VI: Trạng thái của app điện thoại: các máy đã ghép đôi và kết nối, những gì mỗi máy báo gần nhất (trang chính và
 // VI: activity), cài đặt, và chồng màn hình. Một store nhỏ đọc bằng useStore(selector); selector trả về đúng phần
 // VI: của state, không tạo object mới, để React chỉ vẽ lại khi có thay đổi thật.
+import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from 'expo-network';
-import { AppState, useWindowDimensions } from 'react-native';
+import { AppState, Linking, Platform, useWindowDimensions } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
 import { DESK, draftsToKeep, leadOf, parsed, sharedImages, tabOf } from './places';
 import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneSession, type PhoneUsage, type ResultItem } from './protocol';
@@ -117,6 +118,8 @@ type State = {
    shared?: string[];
    update: UpdateCheck;
    checking: boolean;
+   // How much of the update is downloaded, in percent, while it is being fetched. VI: Đã tải bao nhiêu phần trăm bản cập nhật, trong lúc đang tải.
+   fetching?: number;
 };
 
 const HOSTS_KEY = 'flowie.hosts';
@@ -392,6 +395,8 @@ export async function load() {
       settings: { ...state.settings, ...kept, notify: { ...state.settings.notify, ...kept.notify } },
    });
    for (const host of hosts) void connect(host);
+   // Installed or gone: its APK only takes room now. VI: Đã cài hoặc không còn: APK của nó giờ chỉ chiếm chỗ.
+   if (!state.update.found) dropApk();
    void checkUpdate();
 }
 
@@ -683,6 +688,64 @@ export async function checkUpdate(asked = false) {
    );
    set((now) => ({ checking: false, update: { ...now.update, ...looked, checkedAt: Date.now() } }));
    await SecureStore.setItemAsync(UPDATE_KEY, JSON.stringify(state.update));
+}
+
+// The browser downloads the APK and Android asks before installing it. VI: Trình duyệt tải APK và Android hỏi trước khi cài.
+export const downloadInBrowser = (url: string) => void Linking.openURL(url).catch((cause: Error) => toast(t('Could not open the download: {0}', cause.message)));
+
+// One name for every version, so an older download is written over. VI: Một tên cho mọi phiên bản, nên bản tải cũ bị ghi đè.
+const apk = () => new File(Paths.cache, 'flowie-update.apk');
+function dropApk() {
+   try {
+      if (apk().exists) apk().delete();
+   } catch {
+      // Android clears the cache itself when room runs out. VI: Android tự dọn cache khi hết chỗ.
+   }
+}
+
+// Downloads the newer app and hands it to Android's installer, which asks the person and refuses an APK signed with another key.
+// The file must hash to what GitHub published, or it is thrown away. One already here in full is used again: Android may close
+// the app when the person first lets it install apps, and they then press Update once more.
+// VI: Tải bản app mới rồi đưa cho trình cài đặt của Android; trình này hỏi người dùng và từ chối APK ký bằng khoá khác. File phải
+// VI: khớp mã băm GitHub công bố, không thì bị bỏ. File đã tải đủ thì được dùng lại: Android có thể đóng app khi người dùng lần
+// VI: đầu cho phép app cài ứng dụng, và họ sẽ bấm Cập nhật lần nữa.
+export async function installUpdate() {
+   const { found } = state.update;
+   if (!found || state.fetching !== undefined) return;
+   if (Platform.OS !== 'android' || !found.sha256) return downloadInBrowser(found.url);
+   set({ fetching: 0 });
+   try {
+      const file = apk();
+      const isRight = async () => file.exists && (await file.digest('SHA-256')) === found.sha256;
+      if (!(await isRight())) {
+         await File.createDownloadTask(found.url, file, {
+            onProgress: ({ bytesWritten, totalBytes }) => {
+               const percent = totalBytes > 0 ? Math.floor((100 * bytesWritten) / totalBytes) : 0;
+               // Nothing after the end, or the button would stay busy. VI: Không nhận gì sau khi đã xong, nếu không nút sẽ bận mãi.
+               if (state.fetching !== undefined && state.fetching !== percent) set({ fetching: percent });
+            },
+         }).downloadAsync();
+         if (!(await isRight())) {
+            dropApk();
+            throw new Error(t('The file is not the one that was released.'));
+         }
+      }
+      // Android lets no app open a screen from the background. VI: Android không cho app mở màn hình khi đang ở nền.
+      if (AppState.currentState !== 'active') {
+         await new Promise<void>((done) => {
+            const front = AppState.addEventListener('change', (now) => {
+               if (now !== 'active') return;
+               front.remove();
+               done();
+            });
+         });
+      }
+      await file.preview({ mimeType: 'application/vnd.android.package-archive' });
+   } catch (cause) {
+      toast(t('Could not update the app: {0}', (cause as Error).message));
+   } finally {
+      set({ fetching: undefined });
+   }
 }
 
 export async function dismissUpdate() {
