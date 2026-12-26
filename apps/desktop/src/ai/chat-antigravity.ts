@@ -19,6 +19,7 @@ import type { ChatChange, Engine, Room } from './chat';
 import { Problem } from './git';
 import { Connection } from './jsonrpc';
 import { ownChild, stopTree } from './process-tree';
+import { nodeOn } from './node-path';
 import { defaultLabel, type ChatAnswer, type ChatModel, type ChatPermissionMode, type ChatRecord, type TokenUse } from './types';
 
 type Json = Record<string, unknown>;
@@ -64,7 +65,7 @@ export async function acpCommand(
    delete env.ELECTRON_RUN_AS_NODE;
    const script = /\.[cm]?js$/i.test(program);
    return {
-      file: script ? 'node' : program,
+      file: script ? nodeOn(PATH) : program,
       args: [...(script ? [program] : []), ...args],
       env,
       detached: process.platform !== 'win32',

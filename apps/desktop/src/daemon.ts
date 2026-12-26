@@ -64,6 +64,7 @@ import { Bots, readsGuide, unwrapped } from './ai/bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
+import { nodeOn } from './ai/node-path';
 import { Rooms } from './ai/rooms';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
@@ -117,7 +118,7 @@ export function cliRuntime(cli: string) {
    const node = (process.env.PATH ?? '')
       .split(delimiter)
       .some((folder) => folder && existsSync(join(folder, windows ? 'node.exe' : 'node')));
-   if (node && process.env.FLOWIE_CLI_RUNTIME !== 'app') return ['node', cli];
+   if (node && process.env.FLOWIE_CLI_RUNTIME !== 'app') return [nodeOn(), cli];
    return [process.execPath, ...(app.isPackaged ? [] : [app.getAppPath()]), '--flowie-cli', '--'];
 }
 
@@ -1470,6 +1471,7 @@ function serve(home: string, appKey: string, pipe: string) {
    // A phone calls the app's chat and terminal methods, plus its own two.
    // VI: Điện thoại gọi các method chat và terminal của app, cộng hai method riêng.
    const startMobile = () => new MobileServer(home, {
+      paired: (name) => notices.paired(name),
       call: async (method, args) => {
          if (method === 'mobile.overview') return overview();
          if (method === 'mobile.home') return homeView(args[0]);

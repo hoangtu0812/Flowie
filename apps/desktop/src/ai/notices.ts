@@ -108,6 +108,13 @@ export class Notices {
       this.add({ kind: 'needs', title: `${bot.name} cần bạn`, body, place: { botId: bot.id } });
    }
 
+   // A phone was paired: told at once, whatever is turned off or in front, as the person may not be the one who did it.
+   // VI: Một điện thoại vừa được ghép: báo ngay, dù thông báo đang tắt hay cửa sổ đang ở trước, vì người ghép có thể không phải
+   // VI: người dùng.
+   paired(name: string) {
+      this.send({ kind: 'needs', title: 'Flowie AI', body: `Phone paired · Đã ghép điện thoại: ${name}`, place: { activity: true } });
+   }
+
    private add(notice: Notice) {
       const settings = this.host.settings();
       if (!settings[notice.kind] || quiet(settings) || this.host.focused()) return;
@@ -131,6 +138,10 @@ export class Notices {
                  body: all.map(({ title }) => title).slice(0, 3).join('\n'),
                  place: { activity: true },
               };
+      this.send(notice);
+   }
+
+   private send(notice: Notice) {
       if (process.env.FLOWIE_NOTIFY_LOG) {
          try {
             appendFileSync(process.env.FLOWIE_NOTIFY_LOG, `${JSON.stringify(notice)}\n`);

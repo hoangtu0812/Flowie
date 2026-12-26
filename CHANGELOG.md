@@ -215,6 +215,13 @@ pull request and commit references, which are for us.
 - Flowie AI on the phone no longer has the Feed, the Bots, Agents, Usage and Automations tabs, the page of each computer with its search and Workspace options, or the tab panel on the right. The drawer replaces them: usage is the line at its foot, and automations are on each bot's page. (DTD-2108) (#605)
   VI: Flowie AI trên điện thoại bỏ Bảng tin, các tab Bot, Agent, Mức dùng và Tự động, trang riêng của từng máy cùng ô tìm và Tuỳ chọn worktree, và bảng tab bên phải. Ngăn kéo thay cho chúng: mức dùng là dòng ở chân ngăn kéo, lịch tự động nằm trong trang của từng bot.
 
+### Security
+
+- Flowie Desktop on Windows: the `flowie` command, the agent hooks and the Generate button of a commit message always start the Node installed on the computer. (DTD-2126)
+  VI: Flowie Desktop trên Windows: lệnh `flowie`, các hook của agent và nút Tạo lời commit luôn chạy đúng Node đã cài trên máy. (DTD-2126)
+- Flowie Desktop: a phone you remove, and every phone when you turn phone access off, stops at that moment. Only the newest pairing code works, a code ends when phone access is turned off, and the computer tells you each time a new phone is paired. (DTD-2126)
+  VI: Flowie Desktop: điện thoại bạn gỡ, và mọi điện thoại khi bạn tắt kết nối điện thoại, ngừng ngay lúc đó. Chỉ mã ghép mới nhất dùng được, mã hết hiệu lực khi tắt kết nối điện thoại, và máy tính báo mỗi khi có điện thoại mới được ghép. (DTD-2126)
+
 ## [0.32.0] — 2026-12-25 01:45 +07
 
 ### Added
