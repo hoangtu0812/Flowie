@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { delimiter, isAbsolute, join } from 'node:path';
+import { app } from 'electron';
 
 // The environment for the person's own programs: their terminals, and git with the hooks it runs. The Claude SDK sets a
 // variable in Flowie's process that stops Windows from finding a `build.bat` in its own folder; it goes no further than
@@ -42,3 +43,19 @@ export function programOn(name: string, PATH = process.env.PATH ?? '') {
 // Node that is not there fails to start with a plain "not found", never as a program of the repository.
 // VI: Node không có thì mở báo lỗi "không tìm thấy", không bao giờ là một chương trình của repository.
 export const nodeOn = (PATH?: string) => programOn('node', PATH) ?? 'C:\\node-not-found\\node.exe';
+
+// What runs cli.js: Node when the person has it, which starts fastest, or else Flowie itself with
+// --flowie-cli (entry.ts), so `flowie`, the agent hooks and Codex's notify work on a computer without
+// Node. FLOWIE_CLI_RUNTIME=app chooses Flowie (tests do).
+// VI: Thứ chạy cli.js: Node nếu người dùng có, mở nhanh nhất, không thì chính Flowie với --flowie-cli (entry.ts),
+// VI: nên `flowie`, hook của agent và notify của Codex chạy được trên máy không có Node. FLOWIE_CLI_RUNTIME=app chọn
+// VI: Flowie (test làm vậy).
+// In the installed app cli.js sits outside the archive, where Node can read it.
+// VI: Trong bản cài, cli.js nằm ngoài gói nén để Node đọc được.
+export function cliRuntime() {
+   const cli = join(__dirname, '..', 'cli.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
+   const inPath = () => (process.env.PATH ?? '').split(delimiter).some((folder) => folder && existsSync(join(folder, 'node')));
+   const node = (process.platform === 'win32' || inPath()) && programOn('node');
+   if (node && process.env.FLOWIE_CLI_RUNTIME !== 'app') return { cli, runtime: [node, cli] };
+   return { cli, runtime: [process.execPath, ...(app.isPackaged ? [] : [app.getAppPath()]), '--flowie-cli', '--'] };
+}

@@ -11,6 +11,7 @@ import { homedir, userInfo } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { Problem } from './git';
+import { cliRuntime, cmdShim } from './node-path';
 import type { AgentAccount, AgentInfo, BuiltInAgent } from './types';
 
 export type AgentSpec = {
@@ -161,7 +162,7 @@ export async function skillRuns(home: string) {
       windowsHide: true,
       shell: windows,
       cwd: dirname(process.execPath),
-      env: { ...process.env, PATH, FLOWIE_HOME: home, NoDefaultCurrentDirectoryInExePath: '1' },
+      env: { ...process.env, ...cmdShim(cliRuntime().runtime).env, PATH, FLOWIE_HOME: home, NoDefaultCurrentDirectoryInExePath: '1' },
    }).then(
       ({ stdout }) => stdout.includes('# Flowie orchestration'),
       () => false

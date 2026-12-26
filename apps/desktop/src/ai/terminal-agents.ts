@@ -245,8 +245,8 @@ const CLAUDE_EVENTS = [
    'SessionEnd',
 ];
 
-// `runtime` is what runs the `flowie` CLI (daemon.ts cliRuntime): node and cli.js, or Flowie itself.
-// VI: `runtime` là thứ chạy CLI `flowie` (cliRuntime trong daemon.ts): node và cli.js, hoặc chính Flowie.
+// `runtime` is what runs the `flowie` CLI (node-path.ts cliRuntime): node and cli.js, or Flowie itself.
+// VI: `runtime` là thứ chạy CLI `flowie` (cliRuntime trong node-path.ts): node và cli.js, hoặc chính Flowie.
 export function writeHookFiles(home: string, runtime: string[]) {
    const folder = join(home, 'hooks');
    mkdirSync(folder, { recursive: true });

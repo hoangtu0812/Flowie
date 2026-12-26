@@ -92,7 +92,9 @@ async function call(name: 'gh' | 'az', root: string, args: string[]) {
          windowsHide: true,
          maxBuffer: 2 ** 26,
          timeout: 60_000,
-         env: { ...process.env, GH_PROMPT_DISABLED: '1', AZURE_CORE_ONLY_SHOW_ERRORS: 'true' },
+         // Both run `git` by name in this folder, which must not bring its own git.exe on Windows.
+         // VI: Cả hai gọi `git` bằng tên trong thư mục này, nơi không được mang theo git.exe của nó trên Windows.
+         env: { ...process.env, GH_PROMPT_DISABLED: '1', AZURE_CORE_ONLY_SHOW_ERRORS: 'true', NoDefaultCurrentDirectoryInExePath: '1' },
       });
       return stdout;
    } catch (cause) {

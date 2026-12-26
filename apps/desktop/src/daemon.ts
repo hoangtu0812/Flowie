@@ -28,7 +28,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { homedir, hostname } from 'node:os';
-import { basename, delimiter, dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { app, nativeImage, Notification, powerMonitor, safeStorage } from 'electron';
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
@@ -64,7 +64,7 @@ import { Bots, readsGuide, unwrapped } from './ai/bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
-import { cmdShim, programOn } from './ai/node-path';
+import { cliRuntime, cmdShim } from './ai/node-path';
 import { Rooms } from './ai/rooms';
 import { ThemeStore, themesRoot } from './ai/themes';
 import { detectAgents } from './ai/agents';
@@ -103,27 +103,11 @@ const ORCHESTRATION: Settings['orchestration'] = {
    coordinatorApproves: false,
 };
 
-// The `flowie` command agents run: a shim beside the daemon that starts cli.js with Node. In the
-// installed app cli.js sits outside the archive, where Node can read it.
-// VI: Lệnh `flowie` agent chạy: một shim cạnh daemon mở cli.js bằng Node. Trong bản cài, cli.js nằm ngoài
-// VI: gói nén để Node đọc được.
-// What runs cli.js: Node when the person has it, which starts fastest, or else Flowie itself with
-// --flowie-cli (entry.ts), so `flowie`, the agent hooks and Codex's notify work on a computer without
-// Node. FLOWIE_CLI_RUNTIME=app chooses Flowie (tests do).
-// VI: Thứ chạy cli.js: Node nếu người dùng có, mở nhanh nhất, không thì chính Flowie với --flowie-cli (entry.ts),
-// VI: nên `flowie`, hook của agent và notify của Codex chạy được trên máy không có Node. FLOWIE_CLI_RUNTIME=app chọn
-// VI: Flowie (test làm vậy).
-export function cliRuntime(cli: string) {
-   const inPath = () => (process.env.PATH ?? '').split(delimiter).some((folder) => folder && existsSync(join(folder, 'node')));
-   const node = (process.platform === 'win32' || inPath()) && programOn('node');
-   if (node && process.env.FLOWIE_CLI_RUNTIME !== 'app') return [node, cli];
-   return [process.execPath, ...(app.isPackaged ? [] : [app.getAppPath()]), '--flowie-cli', '--'];
-}
-
+// The `flowie` command agents run: a shim beside the daemon that starts cli.js.
+// VI: Lệnh `flowie` agent chạy: một shim cạnh daemon mở cli.js.
 function writeShims(home: string) {
    const bin = join(home, 'bin');
-   const cli = join(__dirname, 'cli.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
-   const runtime = cliRuntime(cli);
+   const { cli, runtime } = cliRuntime();
    const quoted = runtime.map((part) => (/^[\w.-]+$/.test(part) ? part : `"${part}"`)).join(' ');
    mkdirSync(bin, { recursive: true });
    const shim = cmdShim(runtime);
