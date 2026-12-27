@@ -72,6 +72,10 @@ async function sentNumber(page: Page) {
 }
 
 test.afterEach(async () => {
+   // A request may still be in flight when a test ends; left alone it fails the whole run.
+   // VI: Có thể còn yêu cầu đang chạy khi test kết thúc; để nguyên thì nó làm hỏng cả lượt chạy.
+   for (const page of contexts.flatMap((context) => context.pages()))
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
    await Promise.all(contexts.splice(0).map((context) => context.close()));
 });
 

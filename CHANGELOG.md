@@ -77,6 +77,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: với Claude Code, việc đã xin quyền không còn biến mất khỏi chat ngay khi nó xin quyền.
 - Flowie Desktop's test of the chat's cards looks at each step for as long as it needs, so a slow macOS machine no longer misses one. Only the test changes. (DTD-2155) (#653)
   VI: Test các thẻ trong chat của Flowie Desktop xem mỗi bước bao lâu cũng được, nên máy macOS chậm không còn bỏ lỡ bước nào. Chỉ test thay đổi.
+- CI: a browser test that ends while the page is still loading no longer fails the whole run when every test passed. Tests only, nothing to deploy. (DTD-2147) (#650)
+  VI: CI: bài test trình duyệt kết thúc khi trang còn đang tải không còn làm hỏng cả lượt chạy dù mọi bài đều đạt. Chỉ sửa test, không cần triển khai.
 - Flowie Desktop: when Windows, Git, `gh` or `az` does not answer in time, the app says so in plain words instead of showing the whole command, for PowerShell a long encoded one. The Processes tile keeps its last list and tries again. A message with a very long word no longer runs out of the window. The change's tests also pass where Git has no author name set. (DTD-2159) (#647)
   VI: Flowie Desktop: khi Windows, Git, `gh` hoặc `az` không trả lời kịp, app báo bằng lời dễ hiểu thay vì hiện cả dòng lệnh, với PowerShell là một chuỗi mã hoá dài. Ô Processes giữ danh sách đọc lần cuối và tự thử lại. Thông báo có chữ rất dài không còn tràn ra ngoài cửa sổ. Bài test của thay đổi này cũng đạt trên máy mà Git chưa đặt tên tác giả.
 - Flowie Desktop's test that 600 tasks scroll smoothly no longer fails when a shared macOS machine pauses once, and now fails when the list is really slow, which it did not before. Only the test changes. (DTD-2148) (#633)

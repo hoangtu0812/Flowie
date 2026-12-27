@@ -5,6 +5,10 @@ const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8'));
 const api = 'http://localhost:4000/api/v1';
 const preferences = `${api}/users/me/ui-preferences`;
 
+// A request may still be in flight when a test ends; left alone it fails the whole run.
+// VI: Có thể còn yêu cầu đang chạy khi test kết thúc; để nguyên thì nó làm hỏng cả lượt chạy.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 // West of UTC, where a day stored as midnight UTC used to show and save one day early.
 // VI: Phía tây UTC, nơi ngày lưu lúc 0 giờ UTC từng hiện và lưu lùi một ngày.
 test.use({ timezoneId: 'America/Los_Angeles' });

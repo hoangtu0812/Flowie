@@ -16,6 +16,10 @@ const query = `workspaceId=${fixture.workspace_id}`;
 const row = (page: Page, id: string) => page.locator(`[data-tree-id="${id}"]`);
 const surface = (page: Page, id: string) => row(page, id).locator('.astryx-tree-list-item').first();
 
+// A request may still be in flight when a test ends; left alone it fails the whole run.
+// VI: Có thể còn yêu cầu đang chạy khi test kết thúc; để nguyên thì nó làm hỏng cả lượt chạy.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test.beforeEach(async ({ page, context }) => {
    await page.goto('/auth/login');
    await page.getByLabel('Email', { exact: true }).fill(fixture.email);
