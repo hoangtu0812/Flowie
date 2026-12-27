@@ -99,9 +99,10 @@ export function Lights({ seasonal }: { seasonal: NonNullable<Palette['seasonal']
 }
 
 // The dotted landscape behind the top of the first screen, the same line as Desktop draws behind an empty chat: every 7 dp a column of dots
-// that hangs from the line. Eight times a second the line drifts a little, and only the few columns that take another height are drawn again.
-// VI: Phong cảnh chấm sau phần trên của màn đầu, cùng đường nét Desktop vẽ sau chat trống: cứ 7 dp một cột chấm treo từ đường đó xuống. Mỗi
-// VI: giây tám lần đường này trôi đi một chút, và chỉ vài cột đổi độ cao mới được vẽ lại.
+// that hangs from the line. While `live`, seven times a second the line drifts a little, and only the few columns that take another height are
+// drawn again; otherwise it stands where it is and costs nothing.
+// VI: Phong cảnh chấm sau phần trên của màn đầu, cùng đường nét Desktop vẽ sau chat trống: cứ 7 dp một cột chấm treo từ đường đó xuống. Khi
+// VI: `live`, mỗi giây bảy lần đường này trôi đi một chút, và chỉ vài cột đổi độ cao mới được vẽ lại; lúc khác nó đứng yên và không tốn gì.
 const GAP = 7;
 const SCENE = 112;
 const DRIFT_MS = 140;
@@ -155,10 +156,12 @@ const RINGS = { work: [require('./art/fx-ring-work.png')], ask: [require('./art/
 const GLOW = '#ffe0ae';
 export function Ring({ kind, color, radius, fill }: { kind: keyof typeof RINGS; color: string; radius: number; fill: string }) {
    const turn = useBeat(kind === 'work' ? 1800 : 2600);
+   // The turning square covers the box at any angle: a square tile needs 1.42 times its width, a card, which is wide, up to twice.
+   // VI: Hình vuông xoay che kín khung ở mọi góc: ô vuông cần 1,42 lần chiều rộng, còn thẻ, vốn rộng, cần tới hai lần.
+   const wide = kind === 'work' ? 142 : 200;
    return (
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]}>
-         {/* A square twice as wide covers the box at any angle. VI: Hình vuông rộng gấp đôi thì che kín khung ở mọi góc xoay. */}
-         <Animated.View style={{ position: 'absolute', width: '200%', aspectRatio: 1, left: '-50%', top: '50%', marginTop: '-100%', transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }}>
+         <Animated.View style={{ position: 'absolute', width: `${wide}%`, aspectRatio: 1, left: `${(100 - wide) / 2}%`, top: '50%', marginTop: `${-wide / 2}%`, transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }}>
             {RINGS[kind].map((source, index) => (
                <Image key={index} fadeDuration={0} source={source} tintColor={index ? GLOW : color} style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} />
             ))}

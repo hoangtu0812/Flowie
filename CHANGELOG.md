@@ -41,12 +41,12 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop 0.47.0: `Esc` dừng lượt của agent trong chat đang ở trước, như nút Dừng. Menu, hộp thoại hoặc ô tìm đang mở thì nhận phím trước.
 - Flowie AI 0.19.0: lists, pages and answers now move as in the approved mockup. Rows slide in, leave and close up; a page slides over the one below; an
   answered request says "Approved" before it goes; a line under the last message shows what the agent is doing and for how long; and a dotted
-  landscape drifts behind the first screen. The phone gives a light vibration when you answer or send and when an agent needs you, with a switch
+  landscape drifts behind the first screen while an agent works, and stands still otherwise. The phone gives a light vibration when you answer or send and when an agent needs you, with a switch
   in Appearance. Nothing moves with reduced motion or while the app is in the background. Needs a new build of the phone app; Flowie Desktop
   does not change. (DTD-2160, #656)
   VI: Flowie AI 0.19.0: danh sách, trang và câu trả lời nay chuyển động như bản mẫu đã duyệt. Dòng trượt vào, rời đi rồi các dòng dưới dồn lên;
   trang mới trượt lên trên trang cũ; yêu cầu vừa trả lời hiện "Đã cho phép" rồi mới đi; dưới tin cuối có dòng cho biết agent đang làm gì và đã
-  bao lâu; phong cảnh chấm trôi sau màn đầu. Điện thoại rung nhẹ khi bạn trả lời, gửi tin và khi agent cần bạn, tắt được trong Giao diện. Bật
+  bao lâu; phong cảnh chấm sau màn đầu trôi khi có agent đang làm, lúc khác đứng yên. Điện thoại rung nhẹ khi bạn trả lời, gửi tin và khi agent cần bạn, tắt được trong Giao diện. Bật
   giảm chuyển động hoặc để app ở nền thì mọi thứ đứng yên. Cần bản app điện thoại mới; Flowie Desktop không đổi.
 - Flowie AI 0.19.0 and Flowie Desktop 0.47.0: the workers of a chat stand as a tree over its messages, each with how it stands and how long it worked. From ⋯
   you write to one, open its chat, or stop it, alone or with the workers under it; "Add a worker" gives the chat one more in a worktree of its
