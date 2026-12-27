@@ -196,6 +196,8 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    const [giving, setGiving] = useState<Ran>();
    const [marked, setMarked] = useState(false);
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
+   // `machine` ends in the computer's system. VI: `machine` kết thúc bằng hệ điều hành của máy tính.
+   const windows = useStore((state) => !!state.homes[hostId]?.machine?.endsWith('Windows'));
    const commands = useStore((state) => state.settings.commands);
    const sent = commands.filter((one) => one.hostId === hostId);
    const search = (words: string) => {
@@ -294,7 +296,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                setAlive(on);
                setProblem('');
                setSized(!!parts);
-               if (parts) later(`window.replay(${JSON.stringify(parts)}, ${cols}, ${rows}, ${loaded.current})`);
+               if (parts) later(`window.replay(${JSON.stringify(parts)}, ${cols}, ${rows}, ${loaded.current}, ${windows})`);
                else {
                   // Flowie Desktop up to 0.46.0. VI: Flowie Desktop tới bản 0.46.0.
                   show(loaded.current ? `\x1bc${replay}` : replay, true);
@@ -330,7 +332,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
          unwatch();
          unlisten();
       };
-   }, [hostId, ptyId, online]);
+   }, [hostId, ptyId, online, windows]);
 
    const tap = (key: string, more?: Held) => {
       typed(press(key, { ...held, ...more }, app));
