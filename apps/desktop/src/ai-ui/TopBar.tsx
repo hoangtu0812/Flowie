@@ -12,7 +12,7 @@ import { useDeskOpen, useDeskStates } from './Desks';
 import { splitTile, toggleOverview, zoomTile } from './tile-actions';
 import { hotkey, MAC } from './keys';
 import { glide } from './motion';
-import { leftFloats, LIST, openContentTab, placeOf, selectWorktree, toggleRight, toggleSidebar, useApp, useSay } from './store';
+import { leftFloats, LIST, openContentTab, placeOf, rightShows, selectWorktree, toggleRight, toggleSidebar, useApp, useSay } from './store';
 import { cn, IconButton, StatusGlyph } from './ui';
 import { sessionsText, UpdatePill, UsageBar, useSessions } from './UsageBar';
 
@@ -47,7 +47,7 @@ export function TopBar() {
    const width = useWindowWidth();
    const listed = useApp((state) => state.sidebarOpen && state.view !== 'settings');
    const beside = useApp((state) => state.sidebarOpen && state.view !== 'settings' && !leftFloats(state, width));
-   const rightOpen = useApp((state) => state.rightOpen);
+   const rightShown = useApp(rightShows);
    const menu = useRef<HTMLSpanElement>(null);
    // On the desk in sight, or on the shared one from a page without tiles. VI: Ở bàn đang xem, hoặc ở Bàn chung khi đang ở trang không có ô.
    const openProcesses = () => {
@@ -88,8 +88,6 @@ export function TopBar() {
    const act = (label: string, icon: ReactNode, run: () => void, onTiles = true, active = false) => (
       <IconButton label={label} active={active} onClick={run} why={onTiles ? why : undefined} className="size-8 rounded-lg [&_svg]:size-[17px]">{icon}</IconButton>
    );
-   // The right column is about one worktree. VI: Cột phải nói về một worktree.
-   const noColumn = why ?? (place === DESK ? say({ vi: 'Mở bàn của một dự án để xem file, Git và checks của nó.', en: 'Open a project’s desk to see its files, Git and checks.' }) : undefined);
    return (
       <div data-title-bar className="flex h-[50px] shrink-0 items-center gap-1 [-webkit-app-region:drag]">
          <span className={cn('shrink-0', MAC ? 'w-[84px]' : 'w-2')} />
@@ -145,7 +143,7 @@ export function TopBar() {
             {act(say({ vi: `Tới agent đang chờ (${hotkey('Ctrl Shift A')})`, en: `Next agent waiting on you (${hotkey('Ctrl Shift A')})` }), <Bell />, openNextWaiting, false)}
             {!!needs && <span data-bell-count className="pointer-events-none absolute top-0.5 right-0 min-w-3.5 rounded-full bg-agent-question px-1 text-center text-[10px] leading-3.5 font-semibold text-background">{needs}</span>}
          </span>
-         <IconButton label={say({ vi: `File, tìm, Git, Checks, lịch sử agent (${hotkey('Ctrl L')})`, en: `Files, search, Git, checks, agent history (${hotkey('Ctrl L')})` })} active={rightOpen && !noColumn} why={noColumn} onClick={toggleRight} className="size-8 rounded-lg [&_svg]:size-[17px]"><PanelRight /></IconButton>
+         <IconButton label={say({ vi: `File, tìm, Git, Checks, lịch sử agent (${hotkey('Ctrl L')})`, en: `Files, search, Git, checks, agent history (${hotkey('Ctrl L')})` })} active={rightShown && !why} why={why} onClick={toggleRight} className="size-8 rounded-lg [&_svg]:size-[17px]"><PanelRight /></IconButton>
          <span className={cn('shrink-0', MAC ? 'w-2.5' : 'w-[146px]')} />
       </div>
    );

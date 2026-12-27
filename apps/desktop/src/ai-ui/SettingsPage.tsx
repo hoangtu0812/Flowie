@@ -9,7 +9,6 @@
 import {
    ArrowLeft,
    Bell,
-   Bot,
    CalendarClock,
    ChevronRight,
    Gauge,
@@ -19,6 +18,7 @@ import {
    RefreshCw,
    Search,
    Smartphone,
+   Sparkles,
    SquareKanban,
    Workflow,
    X,
@@ -175,7 +175,7 @@ const SECTIONS: {
    {
       id: 'agents',
       group: { vi: 'Agent', en: 'Agents' },
-      icon: <Bot />,
+      icon: <Sparkles />,
       title: { vi: 'Agent', en: 'Agents' },
       about: {
          vi: 'Agent trên máy này: cách mở, quyền, phiên bản và lịch sử chat.',

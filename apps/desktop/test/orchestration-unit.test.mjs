@@ -1310,14 +1310,11 @@ test('a request that ends without an answer is reported with why, also after a r
 
 const rest = () => new Promise((resolve) => setTimeout(resolve, 30));
 
-test('commands for bots, and mail to one, are answered in one line that says what to do instead', async () => {
+test('commands for bots, and mail to one, are answered as any command or worker that does not exist', async () => {
    const { run } = setup();
-   for (const [command, options] of [['bot', {}], ['bots', {}], ['notes', {}], ['reply', {}], ['send', { to: 'bot:Ben', text: 'x' }]]) {
-      for (const caller of [{ chatId: 'lead' }, {}]) {
-         const error = await run.run(command, options, caller).then(() => undefined, (cause) => cause);
-         assert.match(error?.message ?? '', /^Flowie has no bots any more\. Give the work to a worker: `flowie worker start [^\n]*$/, command);
-      }
-   }
+   const said = (command, options = {}) => run.run(command, options, { chatId: 'lead' }).then(() => undefined, (cause) => cause.message);
+   for (const command of ['bot', 'bots', 'notes', 'reply', 'nonsense']) assert.equal(await said(command), `Unknown command: ${command}`);
+   assert.equal(await said('send', { to: 'bot:Ben', text: 'x' }), (await said('send', { to: 'nobody', text: 'x' })).replace('nobody', 'bot:Ben'));
 });
 
 test('a worker of a bot goes on: its report waits, a question to a bot is given back once, and mail between bots wakes nobody', async () => {
@@ -1341,7 +1338,7 @@ test('a worker of a bot goes on: its report waits, a question to a bot is given 
    await rest();
    const heard = one.said.filter(({ chatId }) => chatId === 'part').map(({ text }) => text).join('\n');
    assert.match(heard, /Port 80\./, 'an answer already on its way arrives');
-   assert.equal(heard.match(/Ben will not answer: Flowie has no bots any more/g).length, 1);
+   assert.equal(heard.match(/Ben will not answer: it is no longer in Flowie/g).length, 1);
    assert.deepEqual(one.said.filter(({ chatId }) => chatId === 'ben-home'), []);
 
    // The chat it reports to is closed: kept, and there once that chat is opened. VI: Chat nhận báo cáo đang đóng: thư được giữ, và có đó khi chat được mở.
