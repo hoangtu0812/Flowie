@@ -126,6 +126,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop: opening a large or unusual code file on the phone no longer stops the terminals and chats on the computer while it is coloured; a file that takes over two seconds comes without colours. (DTD-2184, #663)
+  VI: Desktop: mở file code lớn hoặc lạ trên điện thoại không còn làm terminal và chat trên máy tính đứng lại trong lúc tô màu; file mất hơn hai giây thì hiện chữ thường không màu.
+- Desktop: errors shown on the phone and written to its log no longer hold full paths of the computer, only the last name of each. (DTD-2184, #663)
+  VI: Desktop: lỗi hiện trên điện thoại và ghi trong nhật ký của điện thoại không còn kèm đường dẫn đầy đủ trên máy tính, chỉ còn tên cuối cùng.
 - Flowie Desktop: the buttons of a Tasks tile that shows no tasks yet stand at the right edge of its bar, as in every other tile, and no longer next to its name. (DTD-2152) (#661)
   VI: Flowie Desktop: các nút của ô Tasks khi chưa có task để hiện nằm ở mép phải của thanh, như mọi ô khác, không còn đứng sát tên ô.
 - Flowie Desktop: what an agent asks is on disk before it is shown, so the question is still in the chat, as not answered, when the session process ends at that moment. Rebuild Flowie Desktop; there is no migration. (DTD-2182) (#662)

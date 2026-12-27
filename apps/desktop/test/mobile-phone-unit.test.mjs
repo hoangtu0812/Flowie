@@ -67,6 +67,21 @@ test('a search in the files never returns a line of a secret, ignored or linked 
    assert.deepEqual([lines.length, more, new Set(lines.map(({ path }) => path))], [100, true, new Set(['src/many.txt'])]);
 });
 
+test('text that takes long to colour goes plain, and nothing else waits for it', async () => {
+   // Many plain words in C++ take the colouring minutes. VI: Nhiều từ thường trong C++ khiến việc tô màu mất nhiều phút.
+   const words = 'a '.repeat(140_000);
+   let longest = 0;
+   let last = performance.now();
+   const beat = setInterval(() => { longest = Math.max(longest, performance.now() - last); last = performance.now(); }, 10);
+   const from = performance.now();
+   const got = await phoneCode('words.cpp', words, false, 700);
+   const took = performance.now() - from;
+   clearInterval(beat);
+   assert.deepEqual(got, { text: words, colours: undefined });
+   assert.ok(took >= 690 && took < 5000, `${took} ms`);
+   assert.ok(longest < 400, `the daemon stood still for ${longest} ms`);
+});
+
 test('the colours of a file and a diff fall on the lines the phone draws', async () => {
    // A run of [length, colour] back as the words it paints. VI: Đổi các đoạn [độ dài, màu] về lại những chữ được tô.
    const painted = (text, runs) => {
