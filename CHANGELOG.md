@@ -130,6 +130,8 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop on Windows: after a terminal changes its size and goes back to what it was, what you type stands beside `❯` again; it could land some rows below it. (DTD-2186) (#674)
   VI: Flowie Desktop trên Windows: sau khi terminal đổi cỡ rồi trở về như cũ, chữ bạn gõ lại nằm ngay cạnh `❯`; trước đây nó có thể rơi xuống vài hàng phía dưới.
+- Desktop tests: the test of the bash and zsh prompts waits until its shells have left before it removes their folder, so it no longer fails on macOS now and then. (DTD-2186) (#674)
+  VI: Test của Desktop: test dấu nhắc bash và zsh chờ shell thoát hẳn rồi mới xoá thư mục của chúng, nên không còn lúc trượt lúc đạt trên macOS.
 - Flowie AI 0.19.0: the terminal of a Windows computer no longer misses lines on the phone after its size changed. (DTD-2160) (#667)
   VI: Flowie AI 0.19.0: terminal của máy tính Windows không còn thiếu dòng trên điện thoại sau khi đổi cỡ. (DTD-2160)
 - Flowie Desktop 0.47.0: in the table of `git status` the lines of each file come several times sooner. In the table of a type check the sign under a line of code stands under the mistake. Rebuild Flowie Desktop; there is no migration. (DTD-2153) (#668)
