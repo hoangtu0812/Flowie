@@ -270,9 +270,10 @@ const get = useApp.getState;
 
 // Ctrl+L and the button of the top bar. VI: Ctrl+L và nút trên thanh trên.
 export function toggleRight() {
-   const { view, activeWorktreeId } = get();
+   const { view, activeWorktreeId, loaded } = get();
    // A page has none, and must not leave one open for the next desk. VI: Trang không có cột này, và không được để nó mở sẵn cho bàn kế tiếp.
-   if (view !== 'workspace') return;
+   // Until the session is read no worktree is known, which is not the shared desk. VI: Phiên chưa đọc xong thì chưa biết worktree nào, đó không phải là Bàn chung.
+   if (view !== 'workspace' || !loaded) return;
    if (rightShows(get())) showColumn('right', false);
    else if (activeWorktreeId) showColumn('right', true);
    else openHistory();

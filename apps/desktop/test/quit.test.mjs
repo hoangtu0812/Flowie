@@ -46,6 +46,25 @@ test('an app that cannot end by itself is ended from outside, and what the page 
    assert.equal(await work.pane.evaluate(() => localStorage.getItem('kept')), 'yes');
 });
 
+// Here because every start of the app passes this moment: its worktree is not known yet, as on the shared desk.
+// VI: Đặt ở đây vì lần mở app nào cũng qua lúc này: worktree của app chưa được biết, giống như ở Bàn chung.
+test('the right column pressed while the app still loads does not turn to the session history', async () => {
+   await work.pane.addInitScript(() => {
+      const watching = new MutationObserver(() => {
+         const button = [...document.querySelectorAll('[data-title-bar] button')].find((one) => /^(Files, search|File, tìm)/.test(one.getAttribute('aria-label') ?? ''));
+         if (!button) return;
+         watching.disconnect();
+         button.click();
+         globalThis.pressed = true;
+      });
+      watching.observe(document, { childList: true, subtree: true });
+   });
+   await work.pane.reload();
+   await until('the press', () => work.pane.evaluate(() => !!globalThis.pressed));
+   await openRight(work.pane);
+   await work.pane.locator('[data-right-sidebar] textarea').first().waitFor();
+});
+
 // Commits from the app with a hook that takes `seconds`, and is back while it runs. VI: Commit từ app với một hook mất `seconds` giây, và trở lại khi nó đang chạy.
 const committing = async (name, seconds) => {
    const hook = join(work.repository, '.git', 'hooks', 'pre-commit');
