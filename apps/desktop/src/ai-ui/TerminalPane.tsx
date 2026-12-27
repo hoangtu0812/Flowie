@@ -383,10 +383,16 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
 
    // The prompt in sight changes with the choice in Settings: a key that only Flowie's part of the shell knows (shell-marks.ts).
    // VI: Dấu nhắc đang thấy đổi theo lựa chọn trong Settings: một phím mà chỉ phần của Flowie trong shell biết (shell-marks.ts).
+   // Only once it is seen, and a moment after: behind Settings it is as wide as the window, and a prompt printed for that width broke up in the tile.
+   // VI: Chỉ khi terminal đang hiện, và sau một nhịp: ở phía sau Settings nó rộng bằng cửa sổ, và dấu nhắc in cho bề rộng đó bị vỡ khi về lại ô.
    useEffect(() => {
-      const ptyId = useApp.getState().ptyIdByTabId[tab.id];
-      if (style && ptyId && terminalCommands.get(tab.id)?.outdated(style === 'mine')) api.pty.write(ptyId, '\x1b[24;8~');
-   }, [style]);
+      if (!style || !visible) return;
+      const timer = setTimeout(() => {
+         const ptyId = useApp.getState().ptyIdByTabId[tab.id];
+         if (ptyId && terminalCommands.get(tab.id)?.outdated(style === 'mine')) api.pty.write(ptyId, '\x1b[24;8~');
+      }, 150);
+      return () => clearTimeout(timer);
+   }, [style, visible]);
 
    return (
       // Cut at its edge: xterm's unseen input box stays where the cursor was when a tile gets lower, and took the presses meant for the tile below.
