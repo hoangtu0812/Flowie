@@ -234,6 +234,38 @@ test('the panel lists the workflow runs; a run opens to its jobs, a job to its s
    await view.getByRole('button', { name: 'Back to the runs' }).click();
 });
 
+test('a workflow run is drawn as a graph: what runs moves, what waits stands still, and a job leads to its row', async () => {
+   const file = join(home, 'gh.json');
+   const state = JSON.parse(await readFile(file, 'utf8'));
+   const ago = (seconds) => new Date(Date.now() - seconds * 1000).toISOString();
+   const done = (databaseId, name, conclusion = 'success') => ({ databaseId, name, status: 'completed', conclusion, startedAt: ago(100), completedAt: ago(60), steps: [{ number: 1, name: `Run ${name}`, status: 'completed', conclusion }] });
+   const now = { databaseId: 33, name: 'test (macos, 1)', status: 'in_progress', conclusion: '', startedAt: ago(75), steps: [{ number: 1, name: 'Tests', status: 'in_progress', conclusion: '', startedAt: ago(70) }] };
+   await writeFile(file, JSON.stringify({
+      ...state,
+      file: 'jobs:\n  checked: {}\n  test:\n    needs: checked\n    strategy: {}\n  installer:\n    needs: checked\n  publish:\n    needs: [checked, test, installer]\n',
+      jobs: { ...state.jobs, 3: [done(31, 'checked'), done(32, 'test (windows, 1)'), now, { databaseId: 34, name: 'installer', status: 'queued', conclusion: '', steps: [] }] },
+   }));
+   const checks = pane.locator('[data-checks]');
+   await checks.locator('[data-run="3"]').click();
+   const graph = checks.locator('[data-workflow-graph]');
+   await graph.waitFor();
+   const states = () => graph.locator('[data-job]').evaluateAll((all) => all.map((one) => `${one.dataset.job} ${one.dataset.state}`));
+   assert.deepEqual(await states(), ['checked success', 'test pending', 'installer waiting', 'publish waiting']);
+   assert.match(await graph.locator('[data-job="test"]').innerText(), /test\s+1\/2/);
+   assert.deepEqual(await graph.locator('[data-edge]').evaluateAll((all) => all.map((one) => one.dataset.edge)), ['checked test', 'checked installer', 'test publish', 'installer publish']);
+   const moves = (selector) => graph.locator(selector).first().evaluate((one) => getComputedStyle(one).animationName);
+   assert.deepEqual([await moves('[data-job="test"]'), await moves('[data-job="installer"]'), await moves('[data-edge="checked test"]'), await moves('[data-edge="test publish"]')], ['orbit', 'none', 'graph-flow', 'none']);
+   assert.match(await checks.locator('[data-step-id="33"]').innerText(), /1m \d+s/);
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'actions-graph.png') });
+   await graph.locator('[data-job="checked"]').click();
+   await checks.getByText('Run checked').waitFor();
+   assert.equal(await checks.locator('[data-step-id="31"] button').evaluate((one) => one === document.activeElement), true);
+   // It ends while one looks. VI: Nó chạy xong ngay lúc đang xem.
+   await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), jobs: { 3: [done(31, 'checked'), done(32, 'test (windows, 1)'), done(33, 'test (macos, 1)'), done(34, 'installer'), done(35, 'publish')] } }));
+   await until('every job passed', async () => (await states()).every((one) => one.endsWith('success')), 15_000);
+   await checks.getByRole('button', { name: 'Back to the runs' }).click();
+});
+
 test('a failed check and the ticked comments go to the message box, and nothing is sent by itself', async () => {
    const state = JSON.parse(await readFile(join(home, 'gh.json'), 'utf8'));
    const said = (login, body) => ({ author: { login }, body });

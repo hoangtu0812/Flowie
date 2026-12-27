@@ -5,7 +5,9 @@
 import {
    Check,
    CircleCheck,
+   Circle,
    CircleDashed,
+   LoaderCircle,
    CircleX,
    ExternalLink,
    GitPullRequest,
@@ -633,16 +635,19 @@ export function checksSummary(view?: PullRequestView) {
    return { state: 'success' as const, text: `${passed} passed` };
 }
 
-export function CheckGlyph({ state }: { state: 'success' | 'failure' | 'pending' | 'skipped' | 'none' }) {
+export function CheckGlyph({ state }: { state: 'success' | 'failure' | 'pending' | 'waiting' | 'skipped' | 'none' }) {
    // Plain marks in a tile, as in the approved mockup. VI: Trong ô dùng dấu trơn, như mockup đã duyệt.
    if (useContext(InTile)) {
       if (state === 'success') return <Check className="size-4 shrink-0 text-added" />;
       if (state === 'failure') return <X className="size-4 shrink-0 text-removed" />;
-      if (state === 'pending') return <span className="mx-[3px] size-2.5 shrink-0 rounded-full bg-agent-question" />;
+      if (state === 'pending') return <LoaderCircle className="size-4 shrink-0 text-agent-working motion-safe:animate-spin" />;
+      if (state === 'waiting') return <Circle className="size-4 shrink-0 p-px text-muted-foreground" />;
+      return <CircleDashed className="size-4 shrink-0 p-px text-muted-foreground" />;
    }
+   if (state === 'waiting') return <Circle className="size-[14px] shrink-0 text-muted-foreground" />;
    if (state === 'success') return <CircleCheck className="size-[14px] shrink-0 text-agent-done" />;
    if (state === 'failure') return <CircleX className="size-[14px] shrink-0 text-destructive" />;
-   if (state === 'pending') return <CircleDashed className="size-[14px] shrink-0 animate-spin text-agent-working" />;
+   if (state === 'pending') return <CircleDashed className="size-[14px] shrink-0 text-agent-working motion-safe:animate-spin" />;
    return <CircleDashed className="size-[14px] shrink-0 text-muted-foreground" />;
 }
 

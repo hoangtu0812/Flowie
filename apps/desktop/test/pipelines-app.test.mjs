@@ -44,16 +44,17 @@ before(async () => {
       rest: {
          [`timeline ${at}`]: {
             records: [
-               part('s1', null, 'Stage', 'Kiểm thử', 1, { result: 'failed', ...took(305) }),
+               part('s1', null, 'Stage', 'Kiểm thử', 1, { refName: 'CI', result: 'failed', ...took(305) }),
                part('p1', 's1', 'Phase', 'Kiểm thử backend và frontend', 1, { result: 'failed' }),
                part('j1', 'p1', 'Job', 'Kiểm thử backend và frontend', 1, { result: 'failed', ...took(300) }),
                part('t1', 'j1', 'Task', 'Checkout web@develop', 1, { log: { id: 4 }, ...took(6) }),
                part('t2', 'j1', 'Task', 'Kiểm tra lint và test', 2, { result: 'failed', log: { id: 5 }, ...took(270) }),
                part('t3', 'j1', 'Task', 'Tải kết quả test', 3, { result: 'skipped' }),
-               part('s2', null, 'Stage', 'Build và push ACR', 2, { result: 'skipped' }),
+               part('s2', null, 'Stage', 'Build và push ACR', 2, { refName: 'Build_ACR', result: 'skipped' }),
                part('p2', 's2', 'Phase', 'Build image', 1, { result: 'skipped' }),
             ],
          },
+         [`logs ${at} logId=1`]: { value: ['stages:', '- stage: CI', '  displayName: Kiểm thử', '- stage: Build_ACR', '  displayName: Build và push ACR', '  dependsOn:', '  - CI'] },
          [`logs ${at} logId=4`]: { value: ['2026-12-25T01:00:00.1234567Z ##[section]Starting: Checkout', '2026-12-25T01:00:06.1234567Z HEAD is now at 991363b'] },
          [`logs ${at} logId=5`]: {
             value: [...Array.from({ length: 300 }, (_one, index) => `2026-12-25T01:01:00.1234567Z test ${index} passed`), '2026-12-25T01:04:00.1234567Z ##[error]orders.spec.ts: expected 200, got 500', '2026-12-25T01:04:01.1234567Z ##[section]Finishing: test'],
@@ -119,7 +120,13 @@ test('a failed run opens at the log of its failed step, and any step’s log ope
    assert.ok(line.y >= box.y && line.y < box.y + box.height, 'the error is in sight');
    assert.equal(await view.locator('[data-step]').count(), 7);
    assert.equal(await view.getByRole('button', { name: /Build image/ }).isDisabled(), true);
+   const graph = view.locator('[data-workflow-graph]');
+   await graph.waitFor();
+   assert.deepEqual(await graph.locator('[data-job]').evaluateAll((all) => all.map((one) => `${one.innerText.split('\n')[0]} ${one.dataset.state}`)), ['Kiểm thử failure', 'Build và push ACR skipped']);
+   assert.deepEqual(await graph.locator('[data-edge]').evaluateAll((all) => all.map((one) => one.dataset.edge)), ['CI Build_ACR']);
    await shot('pipeline-log');
+   await graph.locator('[data-job="CI"]').click();
+   assert.equal(await view.locator('[data-step-id="j1"] button').first().evaluate((one) => one === document.activeElement), true);
    await view.getByRole('button', { name: /Checkout web@develop/ }).click();
    await log.getByText('HEAD is now at 991363b').waitFor();
    assert.equal(await log.count(), 1);

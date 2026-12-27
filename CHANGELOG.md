@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop 0.46.0: a run opened in Checks shows its workflow as a graph: the jobs of GitHub Actions, or the stages of Azure Pipelines, each to the right of what it waits for, with the jobs of a matrix in one box. Press a box to go to it in the list below. (DTD-2136) (#631)
+  VI: Flowie Desktop 0.46.0: mở một lượt chạy trong Checks thấy đồ thị workflow: các job của GitHub Actions, hoặc các stage của Azure Pipelines, mỗi phần nằm bên phải thứ nó chờ, các job của một matrix gộp trong một ô. Bấm một ô để tới phần đó ở danh sách bên dưới.
 - Flowie Desktop: the Tasks tile tells statuses apart by colour and shape, with the web's default colours, on the board, the list and a task's card, and by a coloured stripe on the Gantt chart. (DTD-2137) (#632)
   VI: Flowie Desktop: ô Tasks phân biệt các trạng thái bằng màu và hình, theo màu mặc định của web, trên board, list và thẻ chi tiết của task, và bằng vạch màu trên Gantt.
 - Flowie Desktop 0.45.0: the Tasks tile can be narrowed by sub project and by label, on the board, the list and the Gantt chart. A task in several sub projects, such as one that changes both the web and the mobile app, is found under each. Every repository's desk remembers its own choice, so two repositories of one Flowie project can show different tasks. The label filter needs the server's `api` rebuilt; until then only the sub project filter shows. (DTD-2135) (#630)
@@ -32,6 +34,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: what runs now in Checks turns and counts its time, and what still waits has a mark of its own; both were the same still dot. While something runs, the list of runs is read every 15 seconds instead of every minute. (DTD-2136) (#631)
+  VI: Flowie Desktop: trong Checks, thứ đang chạy có vòng xoay và đồng hồ, thứ còn chờ có dấu riêng; trước đây cả hai là một chấm đứng yên. Khi có lượt đang chạy, danh sách lượt được đọc lại mỗi 15 giây thay vì mỗi phút.
 - Flowie Desktop: a terminal whose agent is not running shows its tab's name instead of the path of the Windows shell program. (DTD-2135) (#630)
   VI: Flowie Desktop: terminal không có agent đang chạy hiện tên của tab thay cho đường dẫn chương trình shell của Windows.
 
