@@ -16,6 +16,7 @@ import { app } from 'electron';
 import { findAntigravity } from './agent-path';
 import { noteAccount, pathOfPerson, withFlowie } from './agents';
 import type { ChatChange, Engine, Room } from './chat';
+import { editPatch } from './edit-patch';
 import { Problem } from './git';
 import { Connection } from './jsonrpc';
 import { ownChild, stopTree } from './process-tree';
@@ -645,6 +646,14 @@ export class AntigravityEngine implements Engine {
       if (update.status === 'completed' || update.status === 'failed') {
          record.done = true;
          record.isError = update.status === 'failed';
+         // ACP gives the words of an edit and not where they are. VI: ACP cho biết chữ của lần sửa, không cho biết nó nằm ở đâu.
+         if (!record.isError && record.name === 'Edit') {
+            void editPatch(this.cwd, record.input).then((patch) => {
+               if (!patch) return;
+               record.patch = patch;
+               this.room.changed(record);
+            });
+         }
       }
       this.room.changed(record);
    }

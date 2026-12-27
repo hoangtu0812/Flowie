@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop: `Esc` stops the agent's turn in the chat in front, as its Stop button does. An open menu, dialog or find box takes the key first. (DTD-2155)
+  VI: Flowie Desktop: `Esc` dừng lượt của agent trong chat đang ở trước, như nút Dừng. Menu, hộp thoại hoặc ô tìm đang mở thì nhận phím trước.
 - Flowie Desktop 0.46.0: a run opened in Checks shows its workflow as a graph: the jobs of GitHub Actions, or the stages of Azure Pipelines, each to the right of what it waits for, with the jobs of a matrix in one box. Press a box to go to it in the list below. (DTD-2136) (#631)
   VI: Flowie Desktop 0.46.0: mở một lượt chạy trong Checks thấy đồ thị workflow: các job của GitHub Actions, hoặc các stage của Azure Pipelines, mỗi phần nằm bên phải thứ nó chờ, các job của một matrix gộp trong một ô. Bấm một ô để tới phần đó ở danh sách bên dưới.
 - Flowie Desktop: the Tasks tile tells statuses apart by colour and shape, with the web's default colours, on the board, the list and a task's card, and by a coloured stripe on the Gantt chart. (DTD-2137) (#632)
@@ -34,11 +36,17 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop: the chat shows each thing an agent does as a card with its name, file or command, time and result. An edit shows its lines with their numbers, colours and the words that changed; a command shows its output. The newest turn stays open and folds when the next one begins. The line right over the message box says what the agent is doing, with a running clock, and an answered request shows the answer before it goes. (DTD-2155)
+  VI: Flowie Desktop: chat hiện mỗi việc agent làm thành một thẻ có tên, file hoặc lệnh, thời gian và kết quả. Lần sửa hiện các dòng kèm số dòng, màu và phần chữ đã đổi; lệnh hiện kết quả của nó. Lượt mới nhất để nguyên và gấp lại khi lượt kế tiếp bắt đầu. Dòng ngay trên ô nhập cho biết agent đang làm gì, kèm đồng hồ chạy, và yêu cầu vừa được trả lời hiện câu trả lời rồi mới rút đi.
+- Flowie Desktop: diagrams in a chat take the colours of the theme in use, sit in a frame with a Copy button, and show a light running along their lines. Tables have flat lines with numbers on the right, and the diff tile marks the words that changed inside a line. (DTD-2155)
+  VI: Flowie Desktop: sơ đồ trong chat lấy màu của theme đang dùng, nằm trong khung có nút Chép, và có chấm sáng chạy dọc đường nối. Bảng chỉ có đường kẻ ngang, số canh phải, và ô Diff tô đúng phần chữ đã đổi trong dòng.
 - Flowie Desktop: chats with bots and group chats from versions before 0.42.0 are in the session history, under their own names, and open from there as the chats they are. The history also opens on the Shared desk, with the button for the right column, `Ctrl+L`, or "Session history" in the command palette. Automations, sessions and settings are kept through the update, also while agents are running. (DTD-2162) (#635)
   VI: Flowie Desktop: chat với bot và group chat từ các bản trước 0.42.0 nằm trong lịch sử phiên, đúng tên của chúng, và mở lại được ngay từ đó. Lịch sử phiên cũng mở được ở Bàn chung, bằng nút cột phải, `Ctrl+L`, hoặc "Lịch sử phiên" trong bảng lệnh. Automation, phiên và cài đặt được giữ nguyên khi cập nhật, kể cả khi agent đang chạy.
 
 ### Fixed
 
+- Flowie Desktop: with Claude Code, a step that asked for permission no longer disappears from the chat once it is asked for. (DTD-2155)
+  VI: Flowie Desktop: với Claude Code, việc đã xin quyền không còn biến mất khỏi chat ngay khi nó xin quyền.
 - Flowie Desktop: when Windows, Git, `gh` or `az` does not answer in time, the app says so in plain words instead of showing the whole command, for PowerShell a long encoded one. The Processes tile keeps its last list and tries again. A message with a very long word no longer runs out of the window. The change's tests also pass where Git has no author name set. (DTD-2159) (#647)
   VI: Flowie Desktop: khi Windows, Git, `gh` hoặc `az` không trả lời kịp, app báo bằng lời dễ hiểu thay vì hiện cả dòng lệnh, với PowerShell là một chuỗi mã hoá dài. Ô Processes giữ danh sách đọc lần cuối và tự thử lại. Thông báo có chữ rất dài không còn tràn ra ngoài cửa sổ. Bài test của thay đổi này cũng đạt trên máy mà Git chưa đặt tên tác giả.
 - Flowie Desktop's test that 600 tasks scroll smoothly no longer fails when a shared macOS machine pauses once, and now fails when the list is really slow, which it did not before. Only the test changes. (DTD-2148) (#633)

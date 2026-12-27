@@ -178,11 +178,6 @@ test('Create worktree with Antigravity opens a chat on `agy acp` that streams th
       /"jsonrpc":"2.0".*"method":"initialize".*"clientInfo":\{"name":"flowie_desktop"/
    );
    assert.match(log, /"method":"session\/new"/);
-   // The thinking folds under the finished turn. VI: Phần suy nghĩ gấp vào lượt đã xong.
-   await chat()
-      .getByText(/^Worked for/)
-      .first()
-      .click();
    await chat().getByText(/^(Thinking|Thought for \d+s)$/).waitFor();
 });
 

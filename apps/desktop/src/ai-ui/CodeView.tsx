@@ -6,8 +6,9 @@ import { MessageSquarePlus, Plus } from 'lucide-react';
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { numbersOf, quoteOf, type CodeLine } from '../ai/quote';
 import type { Tab } from '../ai/types';
+import { changedWords } from '../ai/words';
 import { RequestFailed } from './api';
-import { colouredLines, drawPieces, type Piece } from './highlight';
+import { colouredLines, drawPieces, markPieces, type Piece } from './highlight';
 import { cn } from './ui';
 import { say as sayNow, useSay } from './store';
 
@@ -134,10 +135,10 @@ export function QuoteButton({
 function splitAt(pieces: Piece[], column: number): [Piece[], Piece[]] {
    const before: Piece[] = [];
    const after: Piece[] = [];
-   for (const { text, colours } of pieces) {
+   for (const { text, ...look } of pieces) {
       const cut = Math.max(0, Math.min(text.length, column));
-      if (cut) before.push({ text: text.slice(0, cut), colours });
-      if (cut < text.length) after.push({ text: text.slice(cut), colours });
+      if (cut) before.push({ text: text.slice(0, cut), ...look });
+      if (cut < text.length) after.push({ text: text.slice(cut), ...look });
       column -= text.length;
    }
    return [before, after];
@@ -163,6 +164,7 @@ export const CodeRows = memo(function CodeRows({ path, lines, diff, location, vi
    hunk?: (row: number) => ReactNode;
 }) {
    const coloured = useMemo(() => colouredLines(path, lines), [lines, path]);
+   const words = useMemo(() => (diff ? changedWords(lines) : undefined), [lines, diff]);
    const destination = useRef<HTMLElement>(null);
    const targetLine = lines.length && location ? Math.min(location.line, lines.length) : undefined;
    useEffect(() => {
@@ -172,7 +174,7 @@ export const CodeRows = memo(function CodeRows({ path, lines, diff, location, vi
       <div className="w-max min-w-full" ref={body}>
          {lines.map((line, index) => {
             const selected = targetLine !== undefined && line.now === targetLine;
-            const pieces = coloured?.[index] ?? [{ text: line.text, colours: [] }];
+            const pieces = markPieces(coloured?.[index] ?? [{ text: line.text, colours: [] }], words?.get(index));
             const [before, after] = selected ? splitAt(pieces, (location?.column ?? 1) - 1) : [pieces, []];
             const number = line.now ?? line.old;
             const row = (

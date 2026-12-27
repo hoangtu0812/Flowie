@@ -60,7 +60,6 @@
 :root,
 .light,
 .dark {
-   --agent-working: #eab308;
    --lane-0: #4b8bff;
    --lane-1: #a78bfa;
    --lane-2: #10b981;
@@ -88,6 +87,8 @@
 .light {
    --background: #fbfbfa;
    --foreground: #1b1c20;
+   /* The yellow of dark themes cannot be read as words on white. VI: Màu vàng của theme tối viết chữ trên nền trắng thì không đọc được. */
+   --agent-working: #8a6400;
    --card: #ffffff;
    --popover: rgb(255 255 255 / 0.96);
    --primary: #1b1c20;
@@ -116,6 +117,7 @@
 }
 
 .dark {
+   --agent-working: #eab308;
    --background: #0f0f12;
    --foreground: #ededed;
    --card: #17171a;
@@ -813,5 +815,209 @@ body:has([data-reply-card='under']) > [data-dim] {
    }
    body:has([data-reply-card='under']) > [data-dim] [aria-modal] {
       max-height: calc(60vh - 80px);
+   }
+}
+
+/* The chat's cards, code, tables and diagrams, as in the approved prototype (DTD-2155). VI: Thẻ, code, bảng và sơ đồ của chat, đúng bản mẫu đã duyệt (DTD-2155). */
+.chat-card {
+   flex: none;
+   overflow: hidden;
+   border: 1px solid var(--border);
+   border-radius: 10px;
+   background: color-mix(in srgb, var(--foreground) 3%, transparent);
+   color: var(--muted-foreground);
+   font-size: 13px;
+}
+.chat-card > button,
+.chat-card > header {
+   display: flex;
+   align-items: center;
+   gap: 9px;
+   width: 100%;
+   height: 35px;
+   padding: 0 9px 0 11px;
+   text-align: left;
+   white-space: nowrap;
+}
+.chat-card > button:hover {
+   background: color-mix(in srgb, var(--foreground) 4%, transparent);
+}
+/* Cards that follow each other stand closer than words do. VI: Các thẻ liền nhau đứng sát hơn các đoạn chữ. */
+.chat-card + .chat-card {
+   margin-top: -5px;
+}
+.chat-code {
+   max-height: 18rem;
+   overflow: auto;
+   color: var(--foreground);
+   font: 12px/20px var(--mono-font);
+   user-select: text;
+}
+.chat-card .chat-code {
+   border-top: 1px solid var(--border);
+   padding: 6px 0;
+}
+.chat-code > div {
+   width: max-content;
+   min-width: 100%;
+}
+.chat-code [data-kind] {
+   display: flex;
+   padding-right: 14px;
+   border-left: 2px solid transparent;
+   white-space: pre;
+}
+.chat-code u {
+   flex: none;
+   width: 38px;
+   padding-right: 9px;
+   color: var(--muted-foreground);
+   opacity: 0.75;
+   text-align: right;
+   text-decoration: none;
+   user-select: none;
+}
+.chat-code s {
+   flex: none;
+   width: 17px;
+   padding-left: 4px;
+   text-decoration: none;
+   user-select: none;
+}
+.chat-code [data-kind='hunk'] {
+   padding-left: 34px;
+   color: var(--muted-foreground);
+}
+.chat-code [data-kind='add'] {
+   border-color: var(--added);
+   background: color-mix(in srgb, var(--added) 11%, transparent);
+}
+.chat-code [data-kind='del'] {
+   border-color: var(--removed);
+   background: color-mix(in srgb, var(--removed) 11%, transparent);
+}
+.chat-code [data-kind='add'] s {
+   color: var(--added);
+}
+.chat-code [data-kind='del'] s {
+   color: var(--removed);
+}
+/* The words that changed in a line, here and in a diff tile. VI: Phần chữ đã đổi trong một dòng, ở đây và trong ô Diff. */
+mark {
+   padding: 1px 0;
+   border-radius: 3px;
+   background: color-mix(in srgb, var(--added) 34%, transparent);
+   color: inherit;
+}
+[data-kind='del'] mark {
+   background: color-mix(in srgb, var(--removed) 36%, transparent);
+}
+.chat-output {
+   max-height: 15rem;
+   margin: 0;
+   overflow: auto;
+   padding: 8px 12px 9px 35px;
+   border-top: 1px solid var(--border);
+   color: var(--foreground);
+   font: 12px/19px var(--mono-font);
+   white-space: pre-wrap;
+   overflow-wrap: anywhere;
+   user-select: text;
+}
+.chat-table {
+   width: 100%;
+   border-collapse: collapse;
+   font-size: 13.5px;
+}
+.chat-table th {
+   padding: 5px 12px 5px 0;
+   border-bottom: 1px solid var(--border);
+   color: var(--muted-foreground);
+   font-weight: 400;
+   text-align: left;
+}
+.chat-table td {
+   padding: 6px 12px 6px 0;
+   border-bottom: 1px solid color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.chat-table [data-number] {
+   padding-right: 6px;
+   text-align: right;
+}
+.chat-table td[data-number] {
+   font: 12.5px var(--mono-font);
+}
+.chat-word {
+   padding: 2px 6px;
+   border-radius: 5px;
+   background: color-mix(in srgb, var(--hot) 13%, transparent);
+   box-decoration-break: clone;
+   color: var(--hot);
+   font: 12px var(--mono-font);
+}
+.chat-word a {
+   color: inherit;
+}
+.chat-beat {
+   display: inline-flex;
+   gap: 3px;
+}
+.chat-beat i {
+   width: 5px;
+   height: 5px;
+   border-radius: 1.5px;
+   background: var(--agent-working);
+   animation: chat-beat 1.2s infinite;
+}
+.chat-beat i:nth-child(2) {
+   animation-delay: 0.16s;
+}
+.chat-beat i:nth-child(3) {
+   animation-delay: 0.32s;
+}
+@keyframes chat-beat {
+   0%,
+   65%,
+   100% {
+      opacity: 0.3;
+   }
+   25% {
+      opacity: 1;
+   }
+}
+.chat-card-in {
+   animation: chat-card-in 300ms var(--spring) backwards;
+}
+@keyframes chat-card-in {
+   from {
+      opacity: 0.55;
+      transform: translateY(10px) scale(0.97);
+   }
+}
+.chat-card-open {
+   animation: chat-card-open 300ms var(--spring) backwards;
+}
+@keyframes chat-card-open {
+   from {
+      opacity: 0.55;
+      transform: translateY(-6px) scale(0.97);
+   }
+}
+.chat-answered[data-leaving] {
+   pointer-events: none;
+   animation: chat-answered 150ms ease-in forwards;
+}
+@keyframes chat-answered {
+   to {
+      opacity: 0;
+      transform: translateY(-5px) scale(0.98);
+   }
+}
+@media (prefers-reduced-motion: reduce) {
+   .chat-beat i,
+   .chat-card-in,
+   .chat-card-open,
+   .chat-answered[data-leaving] {
+      animation: none;
    }
 }
