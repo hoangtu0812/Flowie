@@ -12,7 +12,7 @@ import { FlowieProblem, FlowieServer, flowieAddress, repositoryKey } from './flo
 import { git, Problem } from './git';
 import type { Store } from './store';
 import type { TaskFacts } from './task-brief';
-import type { FlowieCategory, FlowieConnection, FlowieProject, FlowieRepository, FlowieTask, FlowieTeam } from './types';
+import type { FlowieCategory, FlowieConnection, FlowieProject, FlowieRepository, FlowieTask, FlowieTeam, Named } from './types';
 import { writeWhole } from './whole-file';
 
 const NEEDED = ['context:read', 'projects:read', 'issues:read'];
@@ -157,9 +157,9 @@ export class FlowieLink {
       const server = await this.connected();
       const since = new Date(Date.now() - DONE_DAYS * 86_400_000).toISOString();
       const asked = want.after ? [{ updatedAfter: want.after }] : want.done ? DONE.map((category) => ({ category, updatedAfter: since })) : OPEN.map((category) => ({ category }));
-      const lists = await Promise.all(asked.map((filter) => server.all<FlowieTask>('search_issues', { projectId, ...filter })));
-      return lists.flat().map(({ id, identifier, title, priority, projectId, teamId, assigneeId, statusName, category, startDate, targetDate, dueDate, updatedAt }) => ({
-         id, identifier, title, priority, projectId, teamId, assigneeId, statusName, category, updatedAt,
+      const lists = await Promise.all(asked.map((filter) => server.all<FlowieTask & { subProjectLabels?: Named[] }>('search_issues', { projectId, ...filter })));
+      return lists.flat().map(({ id, identifier, title, priority, projectId, teamId, assigneeId, statusName, category, startDate, targetDate, dueDate, updatedAt, subProjectLabels, labels }) => ({
+         id, identifier, title, priority, projectId, teamId, assigneeId, statusName, category, updatedAt, labels, subProjects: subProjectLabels,
          startDate: day(startDate), targetDate: day(targetDate), dueDate: day(dueDate) ?? null,
       }));
    }

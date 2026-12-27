@@ -9,7 +9,7 @@
 import { Bell, CalendarClock, ChevronRight, FolderPlus, GitFork, Pin, Plus, Smartphone, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CUT } from '../ai/turn';
-import { DESK, type RepoListing, type Tab, type Worktree } from '../ai/types';
+import { cleanTitle, DESK, type RepoListing, type Tab, type Worktree } from '../ai/types';
 import { openAgent as openStatus, useTodos } from './Activity';
 import { took } from './chat/activity';
 import { useShells } from './commands';
@@ -19,7 +19,6 @@ import { isDirty, useEdits } from './edits';
 import { glide, move } from './motion';
 import { addProject, DeskMenu, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge } from './Sidebar';
 import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, selectWorktree, SLIM, toggleFolded, togglePin, useApp, useSay } from './store';
-import { cleanTitle } from './TerminalPane';
 import { RenameBox, TabIcon, useTabTitle } from './Tile';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';

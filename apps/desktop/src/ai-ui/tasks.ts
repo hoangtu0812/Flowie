@@ -35,8 +35,16 @@ const keep = (kept: Kept) => {
    useTasks.setState({ kept });
 };
 export const chooseProject = (project: string) => keep({ ...useTasks.getState().kept, project });
-export const prefsOf = (kept: Kept, projectId: string): TaskPrefs => ({ ...PREFS, ...kept.views[projectId] });
-export const setPrefs = (projectId: string, change: Partial<TaskPrefs>) => {
+// Two repositories may be one Flowie project, one for the web and one for the phone: what each one's desk is narrowed to is its own.
+// Until it is set there, a desk starts from what the project's tile was set to, without that.
+// VI: Hai repository có thể cùng là một dự án Flowie, một cho web và một cho điện thoại: mỗi bàn lọc theo gì là của riêng bàn đó. Khi
+// VI: chưa đặt gì, bàn bắt đầu từ thiết lập của ô ở dự án, trừ phần lọc này.
+const deskKey = (projectId: string, repoId?: string) => (repoId ? `${projectId}@${repoId}` : projectId);
+export const prefsOf = (kept: Kept, projectId: string, repoId?: string): TaskPrefs => ({
+   ...PREFS, ...kept.views[projectId], ...(repoId && { subProject: undefined, label: undefined, ...kept.views[deskKey(projectId, repoId)] }),
+});
+export const setPrefs = (change: Partial<TaskPrefs>, project: string, repoId?: string) => {
+   const projectId = deskKey(project, repoId);
    const { kept } = useTasks.getState();
    keep({ ...kept, views: { ...kept.views, [projectId]: { ...kept.views[projectId], ...change } } });
 };

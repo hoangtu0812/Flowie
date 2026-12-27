@@ -20,6 +20,7 @@ import { followCommands, leftOut, showRaw, terminalCommands, useLines, useRaw, t
 import { terminalSearch } from './Find';
 import { Results, useReadable } from './Results';
 import { MAC } from './keys';
+import { PaneBar, TypedMark } from './Tile';
 import { Button, cn, Dialog, IconButton } from './ui';
 import { moveTerminal } from './tile-actions';
 import { addRepo, continueInChat, quoteInChat, receiver, setPtyId, showProblem, useApp, useSay } from './store';
@@ -149,6 +150,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    const reached = useRef<Command | undefined>(undefined);
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
+   const together = useApp((state) => state.together?.place === tab.worktreeId);
    const [folder, setFolder] = useState<string>();
    const [ended, setEnded] = useState(false);
    const [pointed, setPointed] = useState<Pointed>();
@@ -330,10 +332,17 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       // VI: Cắt tại mép: ô nhập vô hình của xterm ở lại chỗ con trỏ cũ khi ô bị thu thấp, và nhận mất cú bấm dành cho ô bên dưới.
       <div
          data-pane={tab.id}
-         className="absolute inset-0 flex flex-col overflow-clip bg-background px-3 pt-2 pb-1 text-foreground"
+         className="absolute inset-0 flex flex-col overflow-clip bg-background px-[18px] pb-3 text-foreground"
          style={{ visibility: visible ? 'visible' : 'hidden' }}
          onMouseLeave={() => setPointed(undefined)}
       >
+         {/* Out to the tile's edges, past this pane's own margins. VI: Ra tới mép ô, vượt qua lề riêng của pane này. */}
+         <div className="-mx-[18px] mb-4 shrink-0">
+            <PaneBar>
+               <span className="flex-1" />
+               {together && <TypedMark id={tab.id} />}
+            </PaneBar>
+         </div>
          {/* Cut here too, for the lines that come and go below. VI: Cắt cả ở đây, vì các dòng hiện ra rồi mất đi ở bên dưới. */}
          <div ref={holder} className="min-h-0 w-full flex-1 overflow-clip bg-background" />
          {/* Over the screen, faint, as xterm paints its own background. VI: Phủ nhạt lên màn hình, vì xterm tự tô nền. */}
@@ -369,7 +378,7 @@ function CommandTools({ tab, pointed: { command, top }, commands, onDone }: { ta
    if (!commands) return null;
    const result = commands.result(command);
    return (
-      <div data-command-tools style={{ top: top - 3 }} className={cn('absolute z-10 flex h-6 max-w-[70%] items-center gap-0.5 rounded-md border border-border bg-popover pr-0.5 pl-2 text-xs shadow-sm', top < 36 ? 'right-24' : 'right-4')}>
+      <div data-command-tools style={{ top: top - 3 }} className="absolute right-4 z-10 flex h-6 max-w-[70%] items-center gap-0.5 rounded-md border border-border bg-popover pr-0.5 pl-2 text-xs shadow-sm">
          <span className={cn('min-w-0 truncate font-mono', command.code && !stopped(command.code) ? 'text-destructive' : 'text-muted-foreground')}>
             {stopped(command.code) ? say({ vi: 'đã dừng', en: 'stopped' }) : command.code ? say({ vi: `lỗi ${codeWords(command.code)}`, en: `exit ${codeWords(command.code)}` }) : 'ok'}
             {!!command.took && command.took >= 1000 && ` · ${took(command.took)}`}
@@ -536,7 +545,6 @@ function ContinueInChat({ tab }: { tab: Tab }) {
    if (!status?.sessionId || (status.agent !== 'claude' && status.agent !== 'codex') || status.state === 'working') {
       return null;
    }
-   // Under the buttons that its tile shows in the same corner. VI: Nằm dưới các nút mà ô của nó hiện ở cùng góc.
    return (
       <button
          type="button"
@@ -548,13 +556,10 @@ function ContinueInChat({ tab }: { tab: Tab }) {
                .catch(showProblem)
                .finally(() => setBusy(false));
          }}
-         className="absolute top-10 right-4 inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 text-[13px] shadow-sm hover:bg-foreground/6 disabled:opacity-60"
+         className="absolute top-14 right-4 inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 text-[13px] shadow-sm hover:bg-foreground/6 disabled:opacity-60"
       >
          <MessageSquareShare className="size-[14px]" />
          {say({ vi: 'Tiếp tục trong chat', en: 'Continue in chat' })}
       </button>
    );
 }
-
-// What the agent is doing, from its title without the spinner. VI: Agent đang làm gì, từ tiêu đề bỏ dấu xoay.
-export const cleanTitle = (title: string) => title.replace(/^[◐◑◒◓✳⠀-⣿]\s*/, '').trim();

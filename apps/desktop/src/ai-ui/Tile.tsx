@@ -3,13 +3,12 @@
 import { Activity, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Keyboard, ListChecks, Maximize2, Minimize2, Minus, Network, PictureInPicture2, SquareKanban, SquareTerminal, X } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
-import type { Tab, TabContent } from '../ai/types';
+import { cleanTitle, type Tab, type TabContent } from '../ai/types';
 import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, shelveTile, toggleTogether, zoomTile } from './tile-actions';
 import { MAC } from './keys';
 import { glide } from './motion';
 import { renameTab, useApp, useSay } from './store';
 import { leftOut, useLines, usePrompts } from './commands';
-import { cleanTitle } from './TerminalPane';
 import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
 

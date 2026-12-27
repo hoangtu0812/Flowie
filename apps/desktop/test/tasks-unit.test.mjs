@@ -11,7 +11,7 @@ import { build } from 'esbuild';
 const folder = await mkdtemp(join(tmpdir(), 'flowie-tasks-'));
 const file = join(folder, 'out.mjs');
 await build({ entryPoints: ['src/ai-ui/task-view.ts'], bundle: true, format: 'esm', outfile: file, logLevel: 'silent' });
-const { byStatus, dayNumber, isoOf, rangeOf, shownTasks, spanOf, ticksOf, todayIso } = await import(pathToFileURL(file).href);
+const { byStatus, choicesOf, dayNumber, isoOf, rangeOf, shownTasks, spanOf, ticksOf, todayIso } = await import(pathToFileURL(file).href);
 await rm(folder, { recursive: true, force: true });
 
 const plain = (text) => text.toLowerCase();
@@ -33,6 +33,17 @@ test('finished tasks are hidden, the most pressing come first, and each filter n
    assert.equal(shownTasks(tasks, { ...all, mine: true }, '', undefined, plain).length, 3);
    assert.deepEqual(ids(shownTasks(tasks, { ...all, priority: 'LOW' }, 'EXPORT', 'me', plain)), ['A-4']);
    assert.deepEqual(ids(shownTasks(tasks, all, 'a-2', 'me', plain)), ['A-2']);
+});
+
+test('a task in several sub projects is found under each, and a choice stays offered when no task has it any more', () => {
+   const [web, phone, bug] = ['Web', 'Mobile', 'Bug'].map((name) => ({ id: name.toLowerCase(), name }));
+   const tasks = [task('A-1', { subProjects: [web, phone], labels: [bug] }), task('A-2', { subProjects: [web], labels: [] }), task('A-3')];
+   assert.deepEqual(ids(shownTasks(tasks, { ...all, subProject: web }, '', 'me', plain)), ['A-1', 'A-2']);
+   assert.deepEqual(ids(shownTasks(tasks, { ...all, subProject: phone }, '', 'me', plain)), ['A-1']);
+   assert.deepEqual(ids(shownTasks(tasks, { ...all, subProject: web, label: bug }, '', 'me', plain)), ['A-1']);
+   assert.deepEqual(choicesOf(tasks, 'subProjects', undefined), [phone, web]);
+   assert.deepEqual(choicesOf([], 'labels', bug), [bug]);
+   assert.deepEqual(choicesOf(tasks.slice(2), 'labels', undefined), []);
 });
 
 test('columns keep the team’s order, share a name, and hold a status the team does not list', () => {

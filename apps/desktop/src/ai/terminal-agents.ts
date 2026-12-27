@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readCommand } from '../ai-ui/command-words';
 import { runningClaude, type RunningClaude } from './claude-running';
-import type { AgentId, AgentState, AgentStatus } from './types';
+import { cleanTitle, type AgentId, type AgentState, type AgentStatus } from './types';
 
 const SUPPORTED = '?:states=blocked,working,error,done,idle:kinds=permission,question,auth';
 const ORDER: AgentState[] = ['blocked', 'working', 'failed', 'done', 'idle'];
@@ -88,8 +88,6 @@ export function decodeMessage(encoded: string) {
       return '';
    }
 }
-
-export const cleanTitle = (title: string) => title.replace(/^[◐◑◒◓✳⠀-⣿]\s*/, '').trim();
 
 // The OSC sequences in a piece of output, and what is left of one that the piece cut short.
 // VI: Các chuỗi OSC trong một khúc output, và phần còn lại của chuỗi bị khúc đó cắt ngang.

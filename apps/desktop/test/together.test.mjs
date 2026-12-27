@@ -52,6 +52,15 @@ before(async () => {
 });
 after(() => work?.end());
 
+test('each terminal’s bar says its name, above its screen', async () => {
+   for (const [id, name] of ['api', 'web', 'Claude'].entries()) {
+      const bar = tile(id).locator('[data-tile-bar]');
+      assert.equal(await bar.locator('strong').innerText(), name);
+      const [{ y, height }, screen] = [await bar.boundingBox(), await tile(id).locator('.xterm-screen').boundingBox()];
+      assert.ok(y + height <= screen.y, `${name}: the bar covers the screen`);
+   }
+});
+
 test('what is typed in one goes to the marked ones, and only to them', async () => {
    await line(1, 'echo alone');
    await until('it ran', async () => (await has('alone')) === '010');
