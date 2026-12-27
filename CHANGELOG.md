@@ -126,6 +126,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.47.0: going to another file, or closing the tab, right after a double press, a tick or a save no longer opens the next file's words for editing under the path of the file before, where saving could have written over the wrong file. (DTD-2185) (#PRNO)
+  VI: Flowie Desktop 0.47.0: chuyển sang file khác hoặc đóng tab ngay sau khi bấm đúp, tích việc hay lưu không còn mở chữ của file sau để sửa dưới đường dẫn của file trước, nơi mà bấm lưu có thể ghi đè nhầm file.
+- Flowie Desktop 0.47.0: a file that could not be read for a moment, as while another program holds it, is read again by itself; the tab kept its error until the file changed once more. (DTD-2185) (#PRNO)
+  VI: Flowie Desktop 0.47.0: file tạm thời không đọc được, như khi chương trình khác đang giữ, nay tự được đọc lại; trước đây tab giữ thông báo lỗi tới khi file đổi lần nữa.
+- Flowie Desktop 0.47.0: a terminal whose tile changes size while what was printed for a phone is shown again now takes the size of its tile. (DTD-2185) (#PRNO)
+  VI: Flowie Desktop 0.47.0: terminal có ô đổi cỡ đúng lúc đang hiện lại phần đã in cho điện thoại nay nhận đúng cỡ của ô.
 - Flowie Desktop 0.47.0: opening a large or unusual code file on the phone no longer stops the terminals and chats on the computer while it is coloured; a file that takes over two seconds comes without colours. (DTD-2184, #663)
   VI: Flowie Desktop 0.47.0: mở file code lớn hoặc lạ trên điện thoại không còn làm terminal và chat trên máy tính đứng lại trong lúc tô màu; file mất hơn hai giây thì hiện chữ thường không màu.
 - Flowie Desktop 0.47.0: errors shown on the phone and written to its log no longer hold full paths of the computer, only the last name of each. (DTD-2184, #663)

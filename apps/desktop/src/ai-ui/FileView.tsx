@@ -97,6 +97,11 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const reading = useRef<Promise<void>>(undefined);
    const waiting = useRef(false);
    const twice = useRef<ReturnType<typeof setTimeout>>(undefined);
+   // The file the tile is at, nothing once it is closed. What waited must look here before it writes or edits: else the words of the
+   // file now shown would go under the path of the one before.
+   // VI: File mà ô đang ở, không có gì khi ô đã đóng. Việc nào vừa phải chờ thì phải xem ở đây trước khi ghi hay sửa: nếu không, chữ của
+   // VI: file đang hiện sẽ đi vào đường dẫn của file trước đó.
+   const standing = useRef<string>(undefined);
    const put = (file: OpenedFile | undefined, diff: string | undefined) => {
       const before = shown.current;
       // The same text keeps its rows, so a tab shown again is not drawn again. VI: Chữ không đổi thì giữ các dòng, nên tab hiện lại không bị vẽ lại.
@@ -111,6 +116,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    // VI: Đọc file cùng các thay đổi. `again` hỏi có gì đổi từ lần nhìn trước không, nếu có thì giữ chỗ đang đọc, đưa con trỏ đi theo và
    // VI: làm sáng các dòng mới. `mine`: chính người dùng ghi, nên không làm sáng gì.
    const read = ({ again = false, mine = false } = {}) => {
+      if (standing.current !== path) return;
       const now = ++turn.current;
       waiting.current = true;
       const open = () => api.files.open(worktreeId, path, asText).then((file) => ({ file, cause: undefined }), (cause: unknown) => ({ file: undefined, cause }));
@@ -126,7 +132,8 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                ? await api.files.compare(worktreeId, path, before.text).then(movedBy, () => undefined)
                : undefined;
          if (now !== turn.current) return;
-         mark.current = seen?.mark;
+         // One that could not be read is read again at the next look. VI: Lần đọc bị lỗi thì lần nhìn kế tiếp đọc lại.
+         mark.current = cause === undefined ? seen?.mark : undefined;
          setProblem(cause === undefined ? '' : reasonOf(cause));
          if (moved) {
             lit.current = moved.fresh;
@@ -142,10 +149,17 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    };
    useLayoutEffect(() => {
       const { here } = trailOf(tab.id);
+      standing.current = path;
+      // A reading still under way is of the file before. VI: Lần đọc còn đang chạy là của file trước.
+      turn.current++;
       shown.current = undefined;
       mark.current = undefined;
       place.current = here?.path === path ? here.place : START;
       page.current = here?.path === path ? here.page : 0;
+      return () => {
+         standing.current = undefined;
+         clearTimeout(twice.current);
+      };
    }, [path]);
    useEffect(() => {
       if (visible) read();
@@ -199,7 +213,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const begin = async (from: Caret) => {
       await reading.current;
       const file = shown.current;
-      if (file?.kind !== 'text' || !file.editable || useEdits.getState()[tab.id]) return;
+      if (standing.current !== path || file?.kind !== 'text' || !file.editable || useEdits.getState()[tab.id]) return;
       setSource(true);
       start.current = offsetOf(file.text, from);
       setEdit({ tab, base: file.text, text: file.text, version: file.version });
@@ -263,11 +277,12 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       (at: number) => {
          ticking.current = ticking.current
             .then(async () => {
+               if (standing.current !== path) return;
                const now = shown.current;
                const next = now?.kind === 'text' ? tickAt(now.text, at) : undefined;
                if (now?.kind !== 'text' || next === undefined) return;
                const saved = await api.files.save(worktreeId, path, next, now.version);
-               if (shown.current !== now) return;
+               if (standing.current !== path || shown.current !== now) return;
                if (saved.conflict) return setEdit({ tab, base: now.text, text: next, version: now.version, conflict: saved.version });
                // A reading under way is of the text before. VI: Lần đọc đang chạy là của chữ trước đó.
                turn.current++;
