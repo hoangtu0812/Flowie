@@ -21,6 +21,11 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Phone app: a phone on its side has a layout of its own. The tabs stand in the header, a terminal keeps the computer's size with all its columns
+  in view, the keys stand beside the command box, the message box takes one row, and the first screen has two columns. Tablets do not
+  change. Phone app only. (DTD-2143)
+  VI: App điện thoại: điện thoại nằm ngang có bố cục riêng. Các tab nằm trong đầu trang, terminal giữ cỡ của máy tính và hiện đủ số cột, hàng
+  phím nằm cạnh ô lệnh, ô nhập tin gọn trên một hàng, và màn đầu có hai cột. Máy tính bảng không đổi. Chỉ đổi app điện thoại.
 - Phone app: lists, pages and answers now move as in the approved mockup. Rows slide in, leave and close up; a page slides over the one below; an
   answered request says "Approved" before it goes; a line under the last message shows what the agent is doing and for how long; and a dotted
   landscape drifts behind the first screen. The phone gives a light vibration when you answer or send and when an agent needs you, with a switch

@@ -12,7 +12,7 @@ import { LOCK_AFTER, turnLock } from './lock';
 import { Markdown } from './markdown';
 import { DESK } from './places';
 import { Pressable } from './press';
-import { checkUpdate, downloadInBrowser, forget, hostName, installUpdate, navigate, pair, reconnect, rename, setSettings, showHost, toast, useStore } from './store';
+import { checkUpdate, downloadInBrowser, forget, hostName, installUpdate, navigate, pair, reconnect, rename, setSettings, showHost, toast, useSide, useStore } from './store';
 import { Terminal } from './terminal';
 import { Text, TextInput } from './text';
 import { themeOf } from './palette';
@@ -219,18 +219,22 @@ export function Session({ hostId, worktreeId, tabId }: { hostId: string; worktre
 
 export function TerminalScreen({ hostId, ptyId }: { hostId: string; ptyId: string }) {
    const [finding, setFinding] = useState(false);
-   const [asComputer, setAsComputer] = useState(false);
+   // Upright the terminal takes the phone's size; on its side the computer's whole width can be read, so that is kept. Each way has its own choice.
+   // VI: Khi dựng đứng, terminal theo cỡ điện thoại; khi nằm ngang thì đọc được trọn bề rộng của máy tính nên giữ nguyên. Mỗi chiều có lựa chọn riêng.
+   const side = useSide();
+   const [kept, setKept] = useState({ up: false, side: true });
+   const asComputer = side ? kept.side : kept.up;
    const tree = useStore((state) => state.homes[hostId]?.worktrees.find(({ tabs }) => tabs.some((tab) => tab.ptyId === ptyId)));
    return (
       <Screen
          page
          menu={[
             { icon: 'Search', label: t('Find in output'), onPress: () => setFinding(true) },
-            { icon: asComputer ? 'ArrowLeftRight' : 'Monitor', label: asComputer ? t('Fit to this phone') : t('Same size as the computer'), onPress: () => setAsComputer(!asComputer) },
+            { icon: asComputer ? 'ArrowLeftRight' : 'Monitor', label: asComputer ? t('Fit to this phone') : t('Same size as the computer'), onPress: () => setKept({ ...kept, [side ? 'side' : 'up']: !asComputer }) },
          ]}
       >
          <Connection hostId={hostId} />
-         <Terminal hostId={hostId} ptyId={ptyId} worktreeId={tree && tree.id !== DESK ? tree.id : undefined} finding={finding} closeFind={() => setFinding(false)} asComputer={asComputer} setAsComputer={setAsComputer} />
+         <Terminal hostId={hostId} ptyId={ptyId} worktreeId={tree && tree.id !== DESK ? tree.id : undefined} finding={finding} closeFind={() => setFinding(false)} asComputer={asComputer} takenBack={() => setKept({ up: true, side: true })} />
       </Screen>
    );
 }

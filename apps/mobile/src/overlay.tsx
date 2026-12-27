@@ -7,7 +7,7 @@ import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mayMove, run } from './motion';
 import { settle } from './places';
-import { clearToast, useStore } from './store';
+import { clearToast, useSide, useStore } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
 import { t } from './words';
@@ -83,7 +83,9 @@ export function Overlay({
    const [tall, setTall] = useState(false);
    const still = useRef(false);
    const height = useRef(0);
-   const rest = long ? TALL - LOW : 0;
+   // Half of a phone on its side is too low for a list: there is one stop only. VI: Nửa màn của điện thoại nằm ngang quá thấp cho một danh sách: chỉ có một nấc.
+   const stops = long && !useSide();
+   const rest = stops ? TALL - LOW : 0;
    const place = tall ? 0 : rest;
    const now = useRef({ close, size, open, tall, rest, place });
    now.current = { close, size, open, tall, rest, place };
@@ -130,7 +132,7 @@ export function Overlay({
          <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
             {/* A second tap while the panel leaves reaches nothing on it. VI: Chạm lần nữa khi bảng đang rời đi thì không trúng gì trên bảng. */}
             <Animated.View onStartShouldSetResponderCapture={() => !now.current.open} onLayout={({ nativeEvent }) => void (height.current = nativeEvent.layout.height)} style={{ alignSelf: 'center', width: '100%', maxWidth: WIDEST, [long ? 'height' : 'maxHeight']: `${TALL * 100}%`, transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [0, size] }) }] }}>
-               {kept.current({ grip: pan.panHandlers, hidden: Math.round(place * size), turn: long ? () => setTall(!tall) : undefined, tall })}
+               {kept.current({ grip: pan.panHandlers, hidden: Math.round(place * size), turn: stops ? () => setTall(!tall) : undefined, tall })}
             </Animated.View>
          </KeyboardAvoidingView>
          <Toast />

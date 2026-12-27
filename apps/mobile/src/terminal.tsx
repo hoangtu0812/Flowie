@@ -24,7 +24,7 @@ import { chooseWords } from './overlay';
 import { isLocalAddress, TERM_LINK, underRoot } from './places';
 import { Pressable } from './press';
 import { ChatPicker } from './share';
-import { call, changeDraft, clearCommands, hostName, listen, navigate, rememberCommand, resynced, setSettings, toast, useStore, watch } from './store';
+import { call, changeDraft, clearCommands, hostName, listen, navigate, rememberCommand, resynced, setSettings, toast, useSide, useStore, watch } from './store';
 import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
 import { page, type Look } from './terminal-page';
 import { Text, TextInput } from './text';
@@ -63,6 +63,8 @@ const MORE: typeof KEYS = [
    ['pgdn', 'PgDn', w('Page down')],
 ];
 const SIZES = [8, 22] as const;
+const MOST_BIGGER = 8;
+const MOST_SMALLER = 3;
 const TWICE_MS = 350;
 // Symbols far away on a phone's keyboard. VI: Các ký hiệu nằm sâu trên bàn phím điện thoại.
 const SYMBOLS = [['/', w('Slash')], ['|', w('Pipe')], ['~', w('Tilde')]] as const;
@@ -154,8 +156,9 @@ type Selection = { top: number; bottom: number };
 
 // `worktreeId` is where a tapped file path is read from; the shared desk has none. VI: `worktreeId` là nơi đọc đường dẫn
 // VI: file được chạm; Bàn chung không có.
-// `asComputer` keeps the computer's own size. VI: `asComputer` giữ cỡ của chính máy tính.
-export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComputer, setAsComputer }: { hostId: string; ptyId: string; worktreeId?: string; finding: boolean; closeFind: () => void; asComputer: boolean; setAsComputer: (on: boolean) => void }) {
+// `asComputer` keeps the computer's own size, and `takenBack` says that the person there wants it back.
+// VI: `asComputer` giữ cỡ của chính máy tính, còn `takenBack` báo rằng người ngồi ở đó muốn lấy lại cỡ.
+export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComputer, takenBack }: { hostId: string; ptyId: string; worktreeId?: string; finding: boolean; closeFind: () => void; asComputer: boolean; takenBack: () => void }) {
    const { colors, ansi } = useColors();
    const size = useStore((state) => state.settings.terminalSize);
    const view = useRef<WebViewHandle>(null);
@@ -217,6 +220,16 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       setLocked({ ...locked, [key]: twice });
       setHeld({ ...held, [key]: twice || !held[key] });
    };
+   // On its side the computer's columns are all in view, whatever size the letters have upright; larger letters are for this visit only.
+   // VI: Khi nằm ngang thì thấy đủ số cột của máy tính, bất kể cỡ chữ khi dựng đứng; chữ to hơn chỉ có tác dụng trong lần xem này.
+   const side = useSide();
+   const whole = asComputer && side;
+   const [bigger, setBigger] = useState(0);
+   const widen = () => run(`window.whole(${whole}, ${bigger})`);
+   useEffect(() => {
+      widen();
+      if (whole) setRoom(undefined);
+   }, [whole, bigger]);
    const [app, setApp] = useState(false);
    const [text, setText] = useState('');
    const [more, setMore] = useState(false);
@@ -304,7 +317,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
             // No phone holds it any more though this one did: the person at the computer took it back. VI: Không điện thoại nào còn giữ dù máy này vừa giữ: người ngồi ở máy tính đã lấy lại.
             if (values[3] == null && lent.current) {
                lent.current = false;
-               setAsComputer(true);
+               takenBack();
                toast(t('The computer took its size back. Slide sideways, or choose “Fit to this phone” in the menu.'));
             }
          }
@@ -372,7 +385,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
          } },
       ]);
    };
-   const resize = (by: number) => void setSettings({ terminalSize: Math.min(SIZES[1], Math.max(SIZES[0], size + by)) });
+   const resize = (by: number) => void (whole ? setBigger(Math.min(MOST_BIGGER, Math.max(-MOST_SMALLER, bigger + by))) : setSettings({ terminalSize: Math.min(SIZES[1], Math.max(SIZES[0], size + by)) }));
 
    const open = alive && online;
    const keyOf = ([label, key, name, more, up]: (typeof KEYS)[number]) => (
@@ -393,6 +406,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                      if (message.type === 'ready') {
                         ready.current = true;
                         restyle();
+                        widen();
                         for (const script of waiting.current.splice(0)) run(script);
                      }
                      if (message.type === 'room') setRoom({ cols: message.cols!, rows: message.rows! });
@@ -455,49 +469,41 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                <Button variant="primary" label={t('Done')} onPress={closeFind} />
             </View>
          ) : (
-            <>
-            <View style={{ gap: 4, padding: 4, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+            <View style={{ borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
                {more && (
-                  <>
-                     <View style={{ flexDirection: 'row', gap: 4 }}>
+                  <View style={{ flexDirection: side ? 'row' : 'column', gap: 4, paddingTop: 4, paddingHorizontal: 4 }}>
+                     <View style={{ flex: side ? 8 : undefined, flexDirection: 'row', gap: 4 }}>
                         {(['ctrl', 'alt'] as const).map((key) => (
                            <Key key={key} label={key} name={key === 'ctrl' ? 'Ctrl' : 'Alt'} on={held[key]} locked={locked[key]} disabled={!open} onPress={() => hold(key)} />
                         ))}
                         {MORE.map(keyOf)}
                      </View>
-                     <View style={{ flexDirection: 'row', gap: 4 }}>
+                     <View style={{ flex: side ? 8 : undefined, flexDirection: 'row', gap: 4 }}>
                         {SYMBOLS.map(([char, name]) => (
                            <Key key={char} label={char} name={name} disabled={!open} onPress={() => add(char)} />
                         ))}
                         <Key icon="History" name={w('Commands sent')} onPress={() => setHistory(true)} />
                         <Key label="paste" name={w('Paste')} disabled={!open} onPress={() => void paste()} />
                         <Key label="copy" name={w('Copy the screen')} onPress={() => run('window.screenText()')} />
-                        <Key label="A−" name={w('Smaller letters')} disabled={size <= SIZES[0]} onPress={() => resize(-1)} />
-                        <Key label="A+" name={w('Larger letters')} disabled={size >= SIZES[1]} onPress={() => resize(1)} />
+                        <Key label="A−" name={w('Smaller letters')} disabled={whole ? bigger <= -MOST_SMALLER : size <= SIZES[0]} onPress={() => resize(-1)} />
+                        <Key label="A+" name={w('Larger letters')} disabled={whole ? bigger >= MOST_BIGGER : size >= SIZES[1]} onPress={() => resize(1)} />
                      </View>
                      {marked && (
-                        <View style={{ flexDirection: 'row', gap: 4 }}>
+                        <View style={{ flex: side ? 4 : undefined, flexDirection: 'row', gap: 4 }}>
                            <Key label={t('↑ command')} name={w('Previous command')} onPress={() => run('window.jump(-1)')} />
                            <Key label={t('↓ command')} name={w('Next command')} onPress={() => run('window.jump(1)')} />
                         </View>
                      )}
-                  </>
+                  </View>
                )}
-               <View style={{ flexDirection: 'row', gap: 4 }}>
+               {/* The same views either way, so turning the phone keeps what is typed. VI: Dù chiều nào cũng cùng các view, nên xoay máy vẫn giữ chữ đang gõ. */}
+               <View style={{ flexDirection: side ? 'row' : 'column' }}>
+               <View style={{ width: side ? '52%' : undefined, flexDirection: 'row', gap: 4, padding: 4 }}>
                   {KEYS.map(keyOf)}
                   {/* Lit while Ctrl or Alt is down too, as they are behind it. VI: Cũng sáng khi Ctrl hoặc Alt đang giữ, vì chúng nằm sau nút này. */}
                   <Key label="⋯" name={w('More keys')} on={more || !!held.ctrl || !!held.alt} onPress={() => setMore(!more)} />
                </View>
-            </View>
-            <View
-               style={{
-                  flexDirection: 'row',
-                  gap: 8,
-                  paddingHorizontal: 8,
-                  paddingBottom: 8,
-                  backgroundColor: colors.card,
-               }}
-            >
+               <View style={side ? { flex: 1, flexDirection: 'row', gap: 4, padding: 4, paddingLeft: 0 } : { flexDirection: 'row', gap: 8, paddingHorizontal: 8, paddingBottom: 8 }}>
                <Pressable
                   accessibilityRole="switch"
                   accessibilityLabel={t('Send every letter at once')}
@@ -534,8 +540,9 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                   }}
                />
                <Button variant="primary" label={t('Enter')} disabled={!open} onPress={submit} />
+               </View>
+               </View>
             </View>
-            </>
          )}
          <Sheet title={t('Commands sent')} open={history} close={() => setHistory(false)}>
             {sent.map((one) => (

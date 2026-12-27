@@ -28,7 +28,7 @@ import { Overlay, uncoveredSince } from './overlay';
 import { veil } from './palette';
 import { DESK, groupOf, ranFor, routeName, type Mood, type Row } from './places';
 import { Pressable } from './press';
-import { askAll, back, call, closeTab, hostName, navigate, openNew, reconnect, toast, turnTo, useNeeds, useStore, useWide, type Closing, type Route } from './store';
+import { askAll, back, call, closeTab, hostName, navigate, openNew, reconnect, toast, turnTo, useNeeds, useSide, useStore, useWide, type Closing, type Route } from './store';
 import { TextInput, Text } from './text';
 import { standing } from './tab-row';
 import { STATE, useColors } from './theme';
@@ -237,6 +237,10 @@ export function Composer({
       const hidden = Keyboard.addListener('keyboardDidHide', () => box.current?.blur());
       return () => hidden.remove();
    }, []);
+   // On its side everything is on one row: the words beside the buttons, as wide as those are.
+   // VI: Khi nằm ngang mọi thứ trên một hàng: chữ nằm cạnh các nút, chừa đúng bề rộng của chúng.
+   const isRow = useSide();
+   const [buttons, setButtons] = useState(0);
    const open = focused || hold || !!value || !!images;
    const side = (count: number) => (open ? 8 : count * 44 + 4);
    const guess = !value && !images ? suggestion : undefined;
@@ -255,7 +259,7 @@ export function Composer({
          {!!seasonal?.gifts && !above && <Gifts />}
          {above}
          {images}
-         <View style={{ marginLeft: side(attach ? 1 : 0), marginRight: side(guess ? 2 : 1), marginBottom: open ? 46 : 0 }}>
+         <View style={isRow ? { marginLeft: 8, marginRight: buttons + 8 } : { marginLeft: side(attach ? 1 : 0), marginRight: side(guess ? 2 : 1), marginBottom: open ? 46 : 0 }}>
             <TextInput
                prose
                ref={box}
@@ -268,7 +272,7 @@ export function Composer({
                onBlur={() => setFocused(false)}
                onSelectionChange={caret && ((event) => caret(event.nativeEvent.selection.end))}
                selection={moveCaret === undefined ? undefined : { start: moveCaret, end: moveCaret }}
-               style={{ minHeight: 44, maxHeight: 140, paddingVertical: 10, paddingHorizontal: 4, fontSize: 16, lineHeight: 22, color: colors.text }}
+               style={{ minHeight: 44, maxHeight: isRow ? 88 : 140, paddingVertical: 10, paddingHorizontal: 4, fontSize: 16, lineHeight: 22, color: colors.text }}
             />
             {/* The box's own placeholder breaks into a second line that is cut in half when the text is large. VI: Placeholder của chính ô nhập xuống dòng thứ hai và bị cắt đôi khi chữ to. */}
             {!value && (
@@ -277,14 +281,14 @@ export function Composer({
                </Text>
             )}
          </View>
-         <View pointerEvents="box-none" style={{ position: 'absolute', left: 4, right: 4, bottom: 4, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+         <View pointerEvents="box-none" onLayout={({ nativeEvent }) => setButtons(nativeEvent.layout.width)} style={{ position: 'absolute', left: isRow ? undefined : 4, maxWidth: isRow ? '65%' : undefined, right: 4, bottom: 4, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
             {attach && <IconButton name="Plus" label={t('Add images or a saved message')} onPress={attach} />}
-            <View pointerEvents="box-none" style={{ flex: 1 }}>
-               {open && tools}
+            <View pointerEvents="box-none" style={isRow ? { flexShrink: 1 } : { flex: 1 }}>
+               {(open || isRow) && tools}
             </View>
             {!!guess && <IconButton name="ChevronsRight" label={t('Use suggestion: {0}', guess)} onPress={() => onChange(guess)} />}
             {stop && <IconButton name="Square" label={t('Stop')} round size={16} onPress={stop} />}
-            {(!stop || open) && (
+            {(!stop || open || isRow) && (
                <IconButton name="ArrowUp" label={stop ? t('Add to queue') : t('Send')} primary={ready} round disabled={!ready} onPress={send} />
             )}
          </View>
@@ -524,6 +528,11 @@ export function Screen({
    const under = useStore((state) => state.homes[viewOf(below)]);
    const spot = useSpot(route);
    const wide = useWide();
+   // On its side the tabs stand in the header, which makes way for the keyboard. It is only folded: a sheet opened from it, with the box
+   // that is typed in, goes on. VI: Khi nằm ngang, các tab đứng trong đầu trang, và đầu trang nhường chỗ cho bàn phím. Nó chỉ gập lại: bảng mở
+   // VI: từ nó, cùng ô đang gõ, vẫn còn.
+   const side = useSide();
+   const isFolded = useTyping() && side;
    const { title, place } = routeName(route, view);
    const worksFor = spot?.lead && spot.row.of;
    const about = subtitle ?? (worksFor ? t('Worker of {0}', worksFor) : place);
@@ -550,7 +559,8 @@ export function Screen({
          </View>
       </>
    );
-   const nameStyle = { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 8, borderRadius: 12 } as const;
+   const strip = !!spot && spot.among.length > 1 && !wide && <TabStrip among={spot.among} current={spot.row} side={side} />;
+   const nameStyle = { flexGrow: side && strip ? 0 : 1, flexShrink: 1, flexBasis: side && strip ? 'auto' : 0, maxWidth: side && strip ? 230 : undefined, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 8, borderRadius: 12 } as const;
    return (
       <KeyboardAvoidingView
          enabled={Platform.OS === 'android'}
@@ -561,7 +571,7 @@ export function Screen({
          ]}
       >
          {fall && front && <Falling fall={fall} />}
-         <View style={styles.header}>
+         <View style={[styles.header, side && styles.headerSide, isFolded && styles.folded]} importantForAccessibility={isFolded ? 'no-hide-descendants' : 'auto'}>
             {below && !(wide && toDesk) && (
                <IconButton
                   name={toDesk && isTab ? 'LayoutPanelLeft' : 'ChevronLeft'}
@@ -579,6 +589,7 @@ export function Screen({
                   {name}
                </View>
             )}
+            {side && strip}
             {right}
             {isTab && (
                <>
@@ -587,7 +598,7 @@ export function Screen({
                </>
             )}
          </View>
-         {!!spot && spot.among.length > 1 && !wide && <TabStrip among={spot.among} current={spot.row} />}
+         {!side && strip}
          <View style={[styles.fill, !footer && { paddingBottom: bottom }]}>{children}</View>
          {footer && <View style={{ paddingBottom: bottom, backgroundColor: page ? (fall ? undefined : colors.page) : colors.card }}>{footer}</View>}
       </KeyboardAvoidingView>
@@ -596,12 +607,12 @@ export function Screen({
 
 // The tiles beside the one on screen, by name and how each stands; a tap goes there. It begins at the tile on screen.
 // VI: Các ô bên cạnh ô đang xem, kèm tên và trạng thái; chạm để sang ô đó. Dải bắt đầu ở ô đang xem.
-function TabStrip({ among, current }: { among: Row[]; current: Row }) {
+function TabStrip({ among, current, side }: { among: Row[]; current: Row; side: boolean }) {
    const { colors } = useColors();
    const strip = useRef<ComponentRef<typeof ScrollView>>(null);
    const at = among.indexOf(current);
    return (
-      <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, marginBottom: 4 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 12 }}>
+      <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={side ? { flex: 1 } : { flexGrow: 0, marginBottom: 4 }} contentContainerStyle={{ gap: 6, paddingHorizontal: side ? 6 : 12 }}>
          {among.map((row, index) => {
             const here = index === at;
             const group = groupOf(row.state);
@@ -1160,6 +1171,8 @@ export const styles = StyleSheet.create({
       paddingVertical: 4,
       paddingHorizontal: 8,
    },
+   headerSide: { minHeight: 48, paddingVertical: 0 },
+   folded: { height: 0, minHeight: 0, overflow: 'hidden' },
    title: { fontSize: 17, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2 },
    subtitle: { fontSize: 13, lineHeight: 18 },
    button: {

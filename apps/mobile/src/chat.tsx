@@ -20,7 +20,7 @@ import { Arrive, Rows } from './rows';
 import { CLOSED, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
 import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
-import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useStore, watch } from './store';
+import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useSide, useStore, watch } from './store';
 import { Text, TextInput, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, moodColor, moodWord, stateColor, useCalm } from './ui';
@@ -903,6 +903,7 @@ export function Chat({
    const calm = useCalm(`${asks?.id} ${covers}`);
    // Nothing can be answered while the computer cannot be reached. VI: Không tới được máy tính thì không trả lời được gì.
    const off = busy || !online;
+   const side = useSide();
    const configure = (change: ChatChange) => run('chat.configure', change);
    return (
       <ImagePlace.Provider value={imagePlace}>
@@ -989,7 +990,7 @@ export function Chat({
                </View>
             )}
          </View>
-         <Rows up style={{ maxHeight: '72%' }} moved={() => setCovers(false)}>
+         <Rows up style={{ maxHeight: side ? '88%' : '72%' }} moved={() => setCovers(false)}>
          {asks && (
             <AskCard
                key={asks.id}
@@ -1081,8 +1082,9 @@ export function Chat({
                      )
                   ) : (
                      <>
-                        <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={off} onPress={() => answer('allow')} />
+                        {!side && <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={off} onPress={() => answer('allow')} />}
                         <View style={{ flexDirection: 'row', gap: 8 }}>
+                           {side && <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={off} onPress={() => answer('allow')} style={{ flex: 1 }} />}
                            {!plan && (
                               <Button wide variant="secondary" label={t('Allow for session')} disabled={off} onPress={() => answer('allow-session')} style={{ flex: 1 }} />
                            )}
