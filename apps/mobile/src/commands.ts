@@ -14,12 +14,15 @@ const MOST_LETTERS = 12_000;
 const MOST_REPORTED = 300;
 export const canRunAgain = ({ text }: Ran) => !!text && text.length < MOST_REPORTED && !/[\r\n]/.test(text);
 
+// The fence is longer than any run of backticks inside. VI: Rào dài hơn mọi chuỗi backtick bên trong.
+export function fenced(words: string) {
+   const fence = '`'.repeat(Math.max(2, ...[...words.matchAll(/`+/g)].map(([run]) => run.length)) + 1);
+   return `${fence}\n${words}\n${fence}\n`;
+}
+
 export function forAgent({ text, output, ended, code }: Ran) {
    const middle = output.length - MOST_LETTERS;
    const kept = middle > 0 ? `${output.slice(0, MOST_LETTERS / 4)}\n[… ${t('{0} characters left out here', middle)} …]\n${output.slice(-(MOST_LETTERS * 3) / 4)}` : output;
    const how = ended === 'stopped' ? t('stopped with Ctrl C') : ended === 'failed' ? t('failed with code {0}', code) : t('succeeded');
-   const words = `$ ${text}\n${kept}`.trimEnd();
-   // The fence is longer than any run of backticks inside. VI: Rào dài hơn mọi chuỗi backtick bên trong.
-   const fence = '`'.repeat(Math.max(2, ...[...words.matchAll(/`+/g)].map(([run]) => run.length)) + 1);
-   return `${t('Terminal command')} (${how}):\n${fence}\n${words}\n${fence}\n`;
+   return `${t('Terminal command')} (${how}):\n${fenced(`$ ${text}\n${kept}`.trimEnd())}`;
 }

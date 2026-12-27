@@ -62,10 +62,10 @@ import { SessionReader } from './ai/session-reader';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneNewWorktree, phoneOpenTab, phoneRead, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, type TabHost } from './mobile/phone';
+import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePull, phoneRerun, phoneRead, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, type TabHost } from './mobile/phone';
 import { readsGuide, unwrapped } from './ai/flowie-command';
 import { oldTalk, withoutBots } from './ai/old-bots';
-import { pullEvents } from './ai/hosting';
+import { checkFailure, mergeWays, pullEvents, reviewNotes } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
 import { cliRuntime, cmdShim } from './ai/node-path';
@@ -1464,7 +1464,7 @@ function serve(home: string, appKey: string, pipe: string) {
             if (method === 'mobile.files') return phoneFiles(root, String(args[1] ?? '').slice(0, 200));
             return (method === 'mobile.folder' ? phoneFolder : phoneRead)(root, String(args[1] ?? '').slice(0, 2000));
          }
-         if (['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit', 'mobile.commits', 'mobile.commitDetails', 'mobile.commitDiff', 'mobile.push', 'mobile.pull', 'mobile.writeCommit', 'mobile.branches', 'mobile.newWorktree'].includes(method)) {
+         if (['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit', 'mobile.commits', 'mobile.commitDetails', 'mobile.commitDiff', 'mobile.push', 'mobile.pull', 'mobile.writeCommit', 'mobile.branches', 'mobile.newWorktree', 'mobile.pr', 'mobile.prLog', 'mobile.prNotes', 'mobile.rerunChecks', 'mobile.mergeWays', 'mobile.mergePr'].includes(method)) {
             const worktreeId = String(args[0] ?? '');
             notRemoving(worktreeId);
             if (!overview().some(({ id }) => id === worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
@@ -1475,6 +1475,14 @@ function serve(home: string, appKey: string, pipe: string) {
                return phoneChanges(root);
             }
             if (method === 'mobile.push' || method === 'mobile.pull') return phoneSync(root, method === 'mobile.push' ? 'push' : 'pull', args[1], args[2]);
+            if (method === 'mobile.pr' || method === 'mobile.rerunChecks' || method === 'mobile.mergePr') {
+               const view = await (method === 'mobile.pr' ? phonePull(root) : method === 'mobile.rerunChecks' ? phoneRerun(root) : phoneMerge(root, args[1], args[2], args[3]));
+               if (!view.problem) pulls.learn(worktreeId, view.branch, view.pr && { number: view.pr.number, state: view.pr.state });
+               return view;
+            }
+            if (method === 'mobile.mergeWays') return mergeWays(root);
+            if (method === 'mobile.prLog') return checkFailure(root, await git(root, 'branch', '--show-current'), String(args[1]));
+            if (method === 'mobile.prNotes') return reviewNotes(root, await git(root, 'branch', '--show-current'));
             if (method === 'mobile.writeCommit') return phoneWriteCommit(root, savedWorkspace().settings?.defaultAgent ?? 'claude');
             if (method === 'mobile.branches' || method === 'mobile.newWorktree') {
                const repo = savedWorkspace().repos!.find(({ id }) => id === worktreeId.split('::')[0])!;

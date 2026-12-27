@@ -12,10 +12,11 @@ import type { Automations } from '../ai/automations';
 import { placeName, type AutomationView } from '../ai/schedule';
 import { branchesOf, commitDetails, commitDiff, history, pull } from '../ai/history';
 import { commitMessage } from '../ai/commit-message';
+import { hostingOf, mergePullRequest, pullRequestOf, rerunFailed } from '../ai/hosting';
 import { openDiff } from '../ai/patch';
 import { graphOf } from '../ai-ui/graph';
 import { commit, push, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
-import type { AutomationSummary, PhoneAutomation, OverviewTab, OverviewWorktree, PhoneBranches, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneNewWorktree, PhoneOpenOptions } from './protocol';
+import type { AutomationSummary, PhoneAutomation, OverviewTab, OverviewWorktree, PhoneBranches, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneNewWorktree, PhoneOpenOptions, PhonePull } from './protocol';
 
 // Without accents or case, so "soat" finds "Soát". VI: Bỏ dấu và hoa thường, để "soat" tìm ra "Soát".
 export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
@@ -214,10 +215,11 @@ const MOST_DIFF = 1_000_000;
 // VI: Những gì đã đổi trong worktree (DTD-2045), bỏ các file thường chứa bí mật; `hidden` đếm những file như vậy đã được stage.
 // VI: `tree` gọi tên đúng những gì đang được stage, và không có khi đang merge còn xung đột.
 export async function phoneChanges(root: string): Promise<PhoneChanges> {
-   const [{ branch, staged, unstaged, ahead, behind, hasUpstream }, tree, head] = await Promise.all([
+   const [{ branch, staged, unstaged, ahead, behind, hasUpstream }, tree, head, hosting] = await Promise.all([
       sourceStatus(root, 'HEAD'),
       git(root, 'write-tree').catch(() => undefined),
       git(root, 'rev-parse', '--verify', '-q', 'HEAD').catch(() => undefined),
+      hostingOf(root).catch(() => 'none'),
    ]);
    // A branch never pushed: what no remote has yet. VI: Nhánh chưa push lần nào: những gì chưa remote nào có.
    const fresh = !hasUpstream && head ? Number(await git(root, 'rev-list', '--count', 'HEAD', '--not', '--remotes')) : 0;
@@ -234,6 +236,7 @@ export async function phoneChanges(root: string): Promise<PhoneChanges> {
       ahead: hasUpstream ? ahead : fresh,
       behind,
       upstream: hasUpstream,
+      hosted: hosting !== 'none',
    };
 }
 
@@ -320,6 +323,24 @@ export async function phoneSync(root: string, how: 'push' | 'pull', branch: unkn
    if (now !== branch || at !== head) throw new Problem('Nhánh vừa thay đổi. Hãy xem lại rồi làm tiếp.', 'The branch just changed. Look at it again, then go on.');
    await (how === 'push' ? push : pull)(root).catch(refused);
    return phoneChanges(root);
+}
+
+// The branch's pull request (DTD-2169), without what only the computer needs. VI: Pull request của nhánh (DTD-2169), bỏ những gì chỉ máy tính cần.
+export async function phonePull(root: string, read: typeof pullRequestOf = pullRequestOf): Promise<PhonePull> {
+   const branch = await git(root, 'branch', '--show-current');
+   const { pr, problem } = await read(root, branch);
+   return { branch, problem, pr: pr && { ...pr, checks: pr.checks.map(({ name, state, url, rerun, tookMs }) => ({ name, state, url, tookMs, again: !!rerun })), reviews: pr.reviews ?? [] } };
+}
+
+export const phoneRerun = (root: string) => phonePull(root, rerunFailed);
+
+// Merges only the branch and commit the phone showed, once every check passed. VI: Chỉ merge đúng nhánh và commit mà điện thoại đã hiện, khi mọi check đã qua.
+export async function phoneMerge(root: string, branch: unknown, head: unknown, how: unknown) {
+   if (how !== 'merge' && how !== 'squash' && how !== 'rebase') throw new Error('Not a way to merge');
+   return phonePull(root, (_, now) => {
+      if (!now || now !== branch) throw new Problem('Nhánh vừa thay đổi. Hãy xem lại rồi làm tiếp.', 'The branch just changed. Look at it again, then go on.');
+      return mergePullRequest(root, now, String(head ?? ''), how, true);
+   });
 }
 
 // The commits of the branch the worktree is on, newest first (DTD-2057). VI: Các commit của nhánh worktree đang mở, mới nhất trước (DTD-2057).

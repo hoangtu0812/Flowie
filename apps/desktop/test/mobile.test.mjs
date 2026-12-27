@@ -463,12 +463,18 @@ test('the phone pushes while the computer lets it, and makes a worktree with an 
    await allow.click();
    await until('the phone to hear that it may not', async () => !(await push()) && paired.events.some(({ channel }) => channel === 'mobile:changed'));
    await assert.rejects(paired.call('mobile.push', paired.worktree, branch, head), /does not let phones push/);
+   await assert.rejects(paired.call('mobile.mergePr', paired.worktree, branch, head, 'merge'), /does not let phones push or merge/);
    await allow.click();
    await until('the phone to hear that it may', push);
    const pushed = await paired.call('mobile.push', paired.worktree, branch, head);
    assert.deepEqual([pushed.ahead, pushed.upstream], [0, true]);
    assert.equal(git(join(home, 'origin'), 'rev-parse', branch).trim(), head);
    await assert.rejects(paired.call('mobile.allowPush', true), /Not allowed/);
+
+   // Its remote is a folder, so there are no pull requests. VI: Remote của nó là một thư mục, nên không có pull request.
+   assert.equal(pushed.hosted, false);
+   assert.deepEqual(await paired.call('mobile.pr', paired.worktree), { branch });
+   await assert.rejects(paired.call('mobile.mergePr', paired.worktree, branch, head, 'merge'), /no open pull request/);
 
    const { names } = await paired.call('mobile.branches', paired.worktree);
    assert.ok(names.includes(branch));
@@ -477,7 +483,7 @@ test('the phone pushes while the computer lets it, and makes a worktree with an 
    assert.equal(made.branch, 'fix/from-phone');
    await until('the new worktree with its chat', async () => (await paired.call('mobile.overview')).find(({ id }) => id === made.worktreeId)?.tabs.some((tab) => tab.chatId === made.chatId));
    assert.equal((await paired.call('mobile.changes', made.worktreeId)).branch, 'fix/from-phone');
-   for (const method of ['mobile.push', 'mobile.pull', 'mobile.writeCommit', 'mobile.branches', 'mobile.newWorktree']) {
+   for (const method of ['mobile.push', 'mobile.pull', 'mobile.writeCommit', 'mobile.branches', 'mobile.newWorktree', 'mobile.pr', 'mobile.prLog', 'mobile.prNotes', 'mobile.rerunChecks', 'mobile.mergeWays', 'mobile.mergePr']) {
       for (const place of ['desk', `acme::${home.replaceAll('\\', '/')}`]) await assert.rejects(paired.call(method, place, branch, head), /no such worktree/, method);
    }
 });

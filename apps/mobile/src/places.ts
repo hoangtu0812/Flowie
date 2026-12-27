@@ -383,7 +383,7 @@ export type Row = {
 // computer's own screen and `front` the tile in front there.
 // VI: `cards` là các ô của bàn theo thứ tự trên máy tính, `more` là các tab không nằm trong ô; `shown` là bàn đang hiện trên màn hình
 // VI: máy tính và `front` là ô đang ở trước tại đó.
-export type Desk = { id: string; name: string; note: string; shown: boolean; front?: string; cards: Row[]; more: Row[] };
+export type Desk = { id: string; name: string; note: string; pr?: OverviewWorktree['pr']; shown: boolean; front?: string; cards: Row[]; more: Row[] };
 
 // What a tab is called: its own name, else its agent's or its kind. Tabs of one place that would read the same are numbered, and
 // a tab keeps its number when another one closes, so what is on screen never changes its name.
@@ -490,6 +490,7 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
          id,
          name: !tree || id === DESK ? t('Shared desk') : tree.repo || tree.name,
          note: !tree || id === DESK ? '' : tree.branch || tree.name,
+         pr: tree?.pr,
          shown: id === shown,
          front: tree?.front,
          cards,

@@ -11,6 +11,7 @@ import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { FileRow, useFound } from './files';
 import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
 import { AwayNeeds, NeedList } from './needs';
+import { PULL_STATES } from './pulls';
 import { filePlace, groupOf, matches, oldChats, placeName, projectsOf, projectWords, rowsOf, runningOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
 import { type OverviewWorktree, type PhoneSession } from './protocol';
 import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useStore, useWide } from './store';
@@ -60,12 +61,19 @@ function DeskPart({ hostId, desk, live, here, working: only }: { hostId: string;
             name={desk.name}
             note={desk.note}
             right={
-               desk.shown && (
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                     <Icon name="Monitor" size={14} color={colors.added} />
-                     <Text style={{ fontSize: 13, fontWeight: '600', color: colors.added }}>{t('On its screen')}</Text>
-                  </View>
-               )
+               <>
+                  {desk.pr && (
+                     <Text style={{ fontSize: 13, color: { open: colors.added, draft: colors.muted, merged: colors.link, closed: colors.error }[desk.pr.state] }}>
+                        {`#${desk.pr.number} ${t(PULL_STATES[desk.pr.state])}`}
+                     </Text>
+                  )}
+                  {desk.shown && (
+                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                        <Icon name="Monitor" size={14} color={colors.added} />
+                        <Text style={{ fontSize: 13, fontWeight: '600', color: colors.added }}>{t('On its screen')}</Text>
+                     </View>
+                  )}
+               </>
             }
          />
          {rows.length ? (

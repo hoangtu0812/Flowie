@@ -107,6 +107,12 @@ const ALLOWED = new Set([
    'mobile.writeCommit',
    'mobile.branches',
    'mobile.newWorktree',
+   'mobile.pr',
+   'mobile.prLog',
+   'mobile.prNotes',
+   'mobile.rerunChecks',
+   'mobile.mergeWays',
+   'mobile.mergePr',
    'rooms.posts',
    'rooms.post',
    'rooms.stop',
@@ -139,9 +145,9 @@ const ALLOWED = new Set([
 ]);
 
 // Refused here, before anything else hears of them, while phones may not push. VI: Bị từ chối ngay ở đây, trước khi phần nào khác nghe thấy, khi điện thoại không được push.
-const PUSHING = new Set(['mobile.push']);
+const PUSHING = new Set(['mobile.push', 'mobile.mergePr']);
 // How these ended is written down too. VI: Kết quả của những lời gọi này cũng được ghi lại.
-const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree']);
+const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.rerunChecks', 'mobile.mergePr']);
 
 // How a call is written to the audit log: what a person typed, and an image's data, only by its length, and the answers to an
 // agent's questions only by their number, so the log never holds private words or a secret an agent asked for. TYPED says which

@@ -29,11 +29,12 @@ export type PullRequest = {
    base?: string;
    head?: string;
    conflict?: boolean;
+   reviews?: Review[];
    checks: Check[];
 };
 import type { PullEventKind } from './schedule';
 import { jobsOf, stagesOf } from './workflow-plan';
-import type { CheckFailure, Pipelines, PipelineStep, PipelineRun, PlannedJob, PullRequestView, ReviewNote } from './types';
+import type { CheckFailure, Pipelines, PipelineStep, PipelineRun, PlannedJob, PullRequestView, Review, ReviewNote } from './types';
 
 // Which service the worktree's origin lives on; tests may say it. VI: Origin của worktree nằm trên dịch vụ nào; test có thể chỉ định.
 export async function hostingOf(root: string): Promise<Hosting> {
@@ -150,7 +151,7 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
    try {
       if (hosting === 'github') {
          const found = JSON.parse(
-            await call('gh', root, ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '1', '--json', 'number,url,title,state,isDraft,statusCheckRollup,baseRefName,headRefOid,mergeable'])
+            await call('gh', root, ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '1', '--json', 'number,url,title,state,isDraft,statusCheckRollup,baseRefName,headRefOid,mergeable,latestReviews,reviewRequests'])
          ) as {
             number: number;
             url: string;
@@ -160,6 +161,8 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
             baseRefName?: string;
             headRefOid?: string;
             mergeable?: string;
+            latestReviews?: { author?: { login?: string } | null; state?: string }[];
+            reviewRequests?: { login?: string; name?: string; slug?: string }[];
             statusCheckRollup?: { name?: string; context?: string; conclusion?: string; status?: string; state?: string; detailsUrl?: string; targetUrl?: string; startedAt?: string; completedAt?: string }[];
          }[];
          const pr = found[0];
@@ -182,12 +185,19 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
                base: pr.baseRefName,
                head: pr.headRefOid,
                conflict: pr.mergeable === 'CONFLICTING',
+               reviews: [
+                  // A review that only comments decides nothing. VI: Lượt review chỉ nhận xét thì không quyết định gì.
+                  ...(pr.latestReviews ?? []).flatMap(({ author, state }): Review[] =>
+                     state === 'APPROVED' || state === 'CHANGES_REQUESTED' ? [{ who: author?.login ?? 'ghost', state: state === 'APPROVED' ? 'approved' : 'changes' }] : []
+                  ),
+                  ...(pr.reviewRequests ?? []).map(({ login, name, slug }): Review => ({ who: login || name || slug || '?', state: 'waiting' })),
+               ],
             },
          };
       }
       const found = JSON.parse(
          await call('az', root, ['repos', 'pr', 'list', '--source-branch', branch, '--status', 'all', '--top', '1', '--output', 'json'])
-      ) as { pullRequestId: number; title: string; status: string; isDraft?: boolean; repository?: { webUrl?: string }; targetRefName?: string; mergeStatus?: string; lastMergeSourceCommit?: { commitId?: string } }[];
+      ) as { pullRequestId: number; title: string; status: string; isDraft?: boolean; repository?: { webUrl?: string }; targetRefName?: string; mergeStatus?: string; lastMergeSourceCommit?: { commitId?: string }; reviewers?: { displayName?: string; vote?: number }[] }[];
       const pr = found[0];
       if (!pr) return { hosting };
       const policies = JSON.parse(
@@ -209,6 +219,8 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
             base: pr.targetRefName?.replace(/^refs\/heads\//, ''),
             head: pr.lastMergeSourceCommit?.commitId,
             conflict: pr.mergeStatus === 'conflicts',
+            // A vote is 10 or 5 to approve, 0 for none yet, -5 to wait for the author and -10 to reject. VI: Phiếu 10 hoặc 5 là duyệt, 0 là chưa bỏ, -5 là chờ tác giả và -10 là từ chối.
+            reviews: (pr.reviewers ?? []).map(({ displayName, vote = 0 }) => ({ who: displayName ?? '?', state: vote > 0 ? 'approved' : vote < 0 ? 'changes' : 'waiting' })),
          },
       };
    } catch (cause) {
@@ -287,13 +299,21 @@ export async function mergeWays(root: string): Promise<MergeWay[]> {
 // of the repository still hold, since no bypass is ever asked for.
 // VI: Merge đúng pull request người dùng đã thấy: `head` là commit mới nhất lúc đó, có commit mới hơn thì dừng. Quy tắc của
 // VI: repository vẫn được giữ, vì không bao giờ yêu cầu bỏ qua chúng.
-export async function mergePullRequest(root: string, branch: string, head: string, how: MergeWay) {
+// `clean`, for a phone, also refuses while it conflicts or a check failed or has not finished. VI: `clean`, dành cho điện thoại, còn từ chối khi có xung đột, có check lỗi hoặc chưa chạy xong.
+export async function mergePullRequest(root: string, branch: string, head: string, how: MergeWay, clean = false) {
    const { hosting, pr, problem } = await pullRequestOf(root, branch);
    if (problem) throw new Error(problem);
    if (!pr || pr.state !== 'open') throw new Problem('Nhánh này không có pull request nào đang mở để merge.', 'This branch has no open pull request to merge.');
    if (!head || pr.head !== head) {
       throw new Problem('Pull request vừa có commit mới. Hãy xem lại rồi merge.', 'The pull request just got a new commit. Look at it again, then merge.');
    }
+   const stuck = clean && (pr.checks.find(({ state }) => state === 'failure') ?? pr.checks.find(({ state }) => state === 'pending'));
+   if (stuck) {
+      throw stuck.state === 'failure'
+         ? new Problem(`Check “${stuck.name}” đang lỗi. Hãy sửa rồi merge.`, `The check “${stuck.name}” fails. Fix it, then merge.`)
+         : new Problem(`Check “${stuck.name}” chưa xong. Hãy chờ rồi merge.`, `The check “${stuck.name}” has not finished. Wait for it, then merge.`);
+   }
+   if (clean && pr.conflict) throw new Problem('Nhánh đang xung đột với nhánh đích, chưa merge được.', 'The branch conflicts with the one it goes into, so it cannot be merged yet.');
    if (hosting === 'github') await call('gh', root, ['pr', 'merge', String(pr.number), `--${how}`, '--match-head-commit', head]);
    else await call('az', root, ['repos', 'pr', 'update', '--id', String(pr.number), '--status', 'completed', '--squash', String(how === 'squash'), '--output', 'json']);
    return pullRequestOf(root, branch);

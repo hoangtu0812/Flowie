@@ -245,7 +245,33 @@ export type PhoneChange = { path: string; status: string; added: number; removed
 // `upstream` says the branch has one to pull from. An older desktop leaves these out.
 // VI: `head` là commit mà nhánh đang đứng; `ahead` đếm commit chưa push và `behind` đếm commit chưa pull, tính theo lần fetch gần nhất.
 // VI: `upstream` cho biết nhánh có nơi để pull. Desktop cũ không gửi các trường này.
-export type PhoneChanges = { branch: string; staged: PhoneChange[]; unstaged: PhoneChange[]; hidden: number; more?: boolean; tree?: string; head?: string; ahead?: number; behind?: number; upstream?: boolean };
+// `hosted`: its remote is on GitHub or Azure DevOps, so `mobile.pr` can answer. VI: `hosted`: remote nằm trên GitHub hoặc Azure DevOps, nên `mobile.pr` trả lời được.
+export type PhoneChanges = { branch: string; staged: PhoneChange[]; unstaged: PhoneChange[]; hidden: number; more?: boolean; tree?: string; head?: string; ahead?: number; behind?: number; upstream?: boolean; hosted?: boolean };
+// The branch's newest pull request (`mobile.pr`); `again` on a check says it can run again. `problem` is why the service could not be asked.
+// `mobile.prLog(worktreeId, name)` reads why a check failed, `mobile.prNotes` the comments nobody dealt with, `mobile.rerunChecks` runs the
+// failed ones again, and `mobile.mergePr(worktreeId, branch, head, way)` merges what the person was shown, one of `mobile.mergeWays`.
+// VI: Pull request mới nhất của nhánh (`mobile.pr`); `again` ở một check nghĩa là chạy lại được. `problem` là lý do không hỏi được dịch vụ.
+// VI: `mobile.prLog(worktreeId, name)` đọc vì sao một check lỗi, `mobile.prNotes` đọc các nhận xét chưa ai xử lý, `mobile.rerunChecks` chạy lại
+// VI: các check lỗi, và `mobile.mergePr(worktreeId, branch, head, way)` merge đúng những gì người dùng đã thấy, theo một cách trong `mobile.mergeWays`.
+export type PhoneCheck = { name: string; state: 'success' | 'failure' | 'pending' | 'skipped'; url?: string; again?: boolean; tookMs?: number };
+export type PhonePull = {
+   branch: string;
+   problem?: string;
+   pr?: {
+      number: number;
+      url: string;
+      title: string;
+      state: 'open' | 'draft' | 'merged' | 'closed';
+      base?: string;
+      head?: string;
+      conflict?: boolean;
+      checks: PhoneCheck[];
+      reviews: { who: string; state: 'approved' | 'changes' | 'waiting' }[];
+   };
+};
+export type PhoneCheckLog = { places: { path: string; line?: number; text: string }[]; log: string };
+export type PhoneNote = { id: string; who: string; text: string; path?: string; line?: number };
+export type PhoneMergeWay = 'merge' | 'squash' | 'rebase';
 // The branches a new worktree may start from, the usual one first. VI: Các nhánh mà worktree mới có thể tách ra, nhánh thường dùng đứng đầu.
 export type PhoneBranches = { names: string[] };
 export type PhoneNewWorktree = { worktreeId: string; branch: string; chatId?: string; ptyId?: string };

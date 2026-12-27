@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { diffLines, noteText, type DiffLine } from './diff';
 import { problemText } from './places';
+import { PullRequest } from './pull-request';
 import type { PhoneChange, PhoneChanges, PhoneCommit, PhoneCommitDetails, PhoneCommits } from './protocol';
 import { back, call, hostName, isOld, navigate, toast, turnTo, useStore, type Route } from './store';
 import { Text, TextInput } from './text';
@@ -60,7 +61,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
    const online = useStore((state) => state.status[hostId] === 'online');
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    const top = isTop((route) => route.name === 'changes');
-   const [tab, setTab] = useState<'changes' | 'history'>('changes');
+   const [tab, setTab] = useState<'changes' | 'history' | 'pr'>('changes');
    const [view, setView] = useState<PhoneChanges>();
    const [problem, setProblem] = useState('');
    const [busy, setBusy] = useState(false);
@@ -192,11 +193,12 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
             tabs={[
                ['changes', t('Changes'), 0],
                ['history', t('History'), 0],
+               ...(view?.hosted ? [['pr', tree?.pr ? `PR #${tree.pr.number}` : 'PR', 0] as ['pr', string, number]] : []),
             ]}
             chosen={tab}
             choose={setTab}
          />
-         {git && !!view?.branch && !!view.head && (
+         {tab !== 'pr' && git && !!view?.branch && !!view.head && (
             <View style={{ gap: 8, paddingHorizontal: 16, paddingBottom: tab === 'history' ? 8 : 0 }}>
                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Text accessibilityLiveRegion="polite" style={{ flex: 1, fontSize: 14, lineHeight: 20, color: colors.muted }}>
@@ -208,6 +210,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
                {!!refusal && <Text accessibilityRole="alert" selectable style={{ fontSize: 14, lineHeight: 20, color: colors.error }}>{refusal}</Text>}
             </View>
          )}
+         {tab === 'pr' && <PullRequest hostId={hostId} worktreeId={worktreeId} online={online} mayMerge={!!git?.push} />}
          {tab === 'history' && <History hostId={hostId} worktreeId={worktreeId} online={online} />}
          <ScrollView
             style={{ display: tab === 'changes' ? 'flex' : 'none' }}

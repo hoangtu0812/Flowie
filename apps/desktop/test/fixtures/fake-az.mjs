@@ -23,7 +23,7 @@ if (command === 'repos pr list' && !args.includes('--source-branch')) {
    console.log(
       JSON.stringify(
          pr
-            ? [{ pullRequestId: 42, title: pr.title, status: 'active', isDraft: pr.draft, repository: { webUrl: 'https://dev.azure.com/bsr/web/_git/web' } }]
+            ? [{ pullRequestId: 42, title: pr.title, status: pr.status ?? 'active', isDraft: pr.draft, repository: { webUrl: 'https://dev.azure.com/bsr/web/_git/web' }, ...state.more }]
             : []
       )
    );
@@ -44,6 +44,11 @@ if (command === 'repos pr list' && !args.includes('--source-branch')) {
 } else if (args[0] === 'devops' && args[1] === 'invoke') {
    const route = args.slice(args.indexOf('--route-parameters') + 1, args.indexOf('--api-version'));
    console.log(JSON.stringify(state.rest[[flag('--resource'), ...route].join(' ')]));
+} else if (command === 'repos pr update') {
+   state.updated = args;
+   state.created[0].status = flag('--status');
+   writeFileSync(file, JSON.stringify(state));
+   console.log('{}');
 } else if (command === 'repos pr create') {
    state.created.push({
       source: flag('--source-branch'),

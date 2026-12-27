@@ -155,3 +155,52 @@ test('an Azure pipeline: a stage waits for the one before it unless it says othe
    assert.deepEqual(said('steps:\n- script: echo\n'), []);
    assert.deepEqual(said('Preparing the build'), []);
 });
+
+test('a phone merges only what it showed, once every check passed, on GitHub and on Azure DevOps', async () => {
+   const work = join(home, 'work');
+   const { phoneMerge, phonePull } = require('../dist/mobile/phone.js');
+   const [head, newer] = ['a'.repeat(40), 'b'.repeat(40)];
+   const created = [{ number: 7, head: 'fix/vat', source: 'fix/vat', base: 'main', title: 'Fix VAT', draft: false }];
+   const merge = (branch = 'fix/vat', at = head, how = 'squash') => phoneMerge(work, branch, at, how);
+
+   process.env.FLOWIE_GIT_HOSTING = 'github';
+   process.env.FLOWIE_GH_PATH = join(APP, 'test', 'fixtures', 'fake-gh.mjs');
+   process.env.FAKE_GH_STATE = join(home, 'gh-merge.json');
+   const github = (more) => writeFile(process.env.FAKE_GH_STATE, JSON.stringify({ created, ...more }));
+   const run = 'https://github.com/a/b/actions/runs/42/job/9';
+   await github({
+      checks: [{ name: 'build', conclusion: 'SUCCESS' }, { name: 'test', conclusion: 'FAILURE', detailsUrl: run }, { name: 'lint', status: 'IN_PROGRESS' }],
+      reviews: [{ author: { login: 'lan' }, state: 'APPROVED' }, { author: { login: 'huy' }, state: 'CHANGES_REQUESTED' }, { author: null, state: 'COMMENTED' }],
+      reviewRequests: [{ login: 'mai' }, { name: 'Core team', slug: 'core' }],
+   });
+   const { branch, pr } = await phonePull(work);
+   assert.deepEqual([branch, pr.number, pr.base, pr.head], ['fix/vat', 7, 'main', head]);
+   assert.deepEqual(pr.checks.map(({ name, state, again }) => [name, state, again]), [['build', 'success', false], ['test', 'failure', true], ['lint', 'pending', false]]);
+   assert.deepEqual(pr.reviews.map(({ who, state }) => `${who} ${state}`), ['lan approved', 'huy changes', 'mai waiting', 'Core team waiting']);
+   await assert.rejects(merge(), /“test” fails/);
+   await github({ checks: [{ name: 'build', conclusion: 'SUCCESS' }, { name: 'lint', status: 'IN_PROGRESS' }] });
+   await assert.rejects(merge(), /“lint” has not finished/);
+   await github({ checks: [{ name: 'build', conclusion: 'SUCCESS' }, { name: 'docs', conclusion: 'SKIPPED' }] });
+   await assert.rejects(merge('fix/vat', newer), /new commit/);
+   await assert.rejects(merge('fix/vat', ''), /new commit/);
+   await assert.rejects(merge('main'), /branch just changed/);
+   await assert.rejects(merge('fix/vat', head, 'squash --admin'), /Not a way/);
+   assert.equal(JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8')).merged, undefined, 'nothing was merged');
+   assert.equal((await merge()).pr.state, 'merged');
+   assert.deepEqual(JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8')).merged, ['pr', 'merge', '7', '--squash', '--match-head-commit', head]);
+
+   process.env.FLOWIE_GIT_HOSTING = 'azure';
+   const policy = (name, status) => ({ status, evaluationId: name, configuration: { type: { displayName: name } } });
+   const more = { targetRefName: 'refs/heads/main', lastMergeSourceCommit: { commitId: head }, reviewers: [{ displayName: 'Lan', vote: 5 }, { displayName: 'Huy', vote: -10 }, { displayName: 'Mai', vote: 0 }] };
+   const azure = (policies, extra) => writeFile(process.env.FAKE_AZ_STATE, JSON.stringify({ created, policies, more: { ...more, ...extra } }));
+   await azure([policy('Build', 'rejected')]);
+   assert.deepEqual((await phonePull(work)).pr.reviews.map(({ who, state }) => `${who} ${state}`), ['Lan approved', 'Huy changes', 'Mai waiting']);
+   await assert.rejects(merge(), /“Build” fails/);
+   await azure([policy('Build', 'approved'), policy('Minimum reviewers', 'running')]);
+   await assert.rejects(merge(), /“Minimum reviewers” has not finished/);
+   await azure([policy('Build', 'approved')], { mergeStatus: 'conflicts' });
+   await assert.rejects(merge(), /conflicts/);
+   await azure([policy('Build', 'approved')]);
+   await assert.rejects(merge('fix/vat', newer), /new commit/);
+   assert.equal((await merge()).pr.state, 'merged');
+});
