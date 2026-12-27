@@ -17,5 +17,9 @@ export const isMouseReport = (text: string) => /^(?:\x1b\[<\d+;\d+;\d+[Mm])+$/.t
 // VI: Trước mỗi dấu nhắc, zsh in `%`, rồi khoảng trắng cho đủ bề rộng, rồi quay lại xoá `%`. Đọc lại ở bề rộng khác thì khoảng trắng bị xuống
 // VI: dòng và `%` ở lại phía trên dấu nhắc, nằm trong kết quả của lệnh. Ở đầu dòng nó không nói lên điều gì nên được bỏ; sau dòng cuối thiếu
 // VI: xuống dòng thì giữ, vì đó là cách zsh báo điều này. Khoảng trắng và bước quay lại phân biệt nó với `%` do chương trình in ra.
-const ZSH_LINE_MARK = /(^|\n)((?:\x1b\[[\d;?]*[HJKhlm]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))*)[%#](?:\x1b\[[\d;]*m)* {8,}\r \r/g;
+// What leads to it starts a line: the end of the one before, or a full-screen program that has left (less, vim), with what they take back. The
+// sign may be any, as PROMPT_EOL_MARK sets it. Keep the `(?!...1049l)`, and no `?` after the sign: without them a long screen takes many seconds.
+// VI: Phần dẫn tới nó phải mở đầu một dòng: hết dòng trước, hoặc một chương trình toàn màn hình vừa thoát (less, vim), kèm những gì chúng trả
+// VI: lại. Ký hiệu có thể là bất kỳ, theo PROMPT_EOL_MARK. Giữ `(?!...1049l)` và đừng thêm `?` sau ký hiệu: nếu không, màn hình dài mất nhiều giây.
+const ZSH_LINE_MARK = /(^|\n|\x1b\[\?1049l)((?:\r|\x1b[=>]|(?!\x1b\[\?1049l)\x1b\[[\d;?>]*[HJKhlmrt]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))*)[^\s\x1b](?:\x1b\[[\d;]*m)* {8,}\r \r/g;
 export const withoutLineMarks = (text: string) => text.replace(ZSH_LINE_MARK, '$1$2\x1b[0m');
