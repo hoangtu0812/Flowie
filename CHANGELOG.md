@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie AI, the phone's terminal: tap a command to see its output, copy all of it, put it in an agent's message box to read and send, or run it again. The extra keys go to the command before or after. (DTD-2167) (#642)
+  VI: Flowie AI, terminal trên điện thoại: chạm vào một lệnh để xem output, chép toàn bộ, đưa vào ô nhập của một agent để đọc rồi tự gửi, hoặc chạy lại. Hàng phím mở rộng có phím đi tới lệnh trước, lệnh sau.
 - Flowie Desktop 0.46.0: a run opened in Checks shows its workflow as a graph: the jobs of GitHub Actions, or the stages of Azure Pipelines, each to the right of what it waits for, with the jobs of a matrix in one box. Press a box to go to it in the list below. (DTD-2136) (#631)
   VI: Flowie Desktop 0.46.0: mở một lượt chạy trong Checks thấy đồ thị workflow: các job của GitHub Actions, hoặc các stage của Azure Pipelines, mỗi phần nằm bên phải thứ nó chờ, các job của một matrix gộp trong một ô. Bấm một ô để tới phần đó ở danh sách bên dưới.
 - Flowie Desktop: the Tasks tile tells statuses apart by colour and shape, with the web's default colours, on the board, the list and a task's card, and by a coloured stripe on the Gantt chart. (DTD-2137) (#632)

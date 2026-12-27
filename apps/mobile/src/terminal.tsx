@@ -15,13 +15,15 @@ import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, AppState, PanResponder, PixelRatio, Pressable, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
+import { canRunAgain, forAgent, type Ran } from './commands';
 import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { LostAnswer } from './link';
 import { press, retyped, typedChar, type Held } from './keys';
 import { openLink } from './links';
 import { chooseWords } from './overlay';
 import { isLocalAddress, TERM_LINK, underRoot } from './places';
-import { call, clearCommands, hostName, listen, rememberCommand, resynced, setSettings, toast, useStore, watch } from './store';
+import { ChatPicker } from './share';
+import { call, changeDraft, clearCommands, hostName, listen, rememberCommand, resynced, setSettings, toast, useStore, watch } from './store';
 import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
 import { page, type Look } from './terminal-page';
 import { Text, TextInput } from './text';
@@ -65,6 +67,8 @@ const TWICE_MS = 350;
 const SYMBOLS = [['/', w('Slash')], ['|', w('Pipe')], ['~', w('Tilde')]] as const;
 // A pinch and a turn of the phone change the size many times; the computer is told the last. VI: Chụm ngón và xoay máy đổi cỡ nhiều lần; máy tính chỉ được báo lần cuối.
 const SETTLE_MS = 150;
+// As much of an output as a sheet lays out at once. VI: Phần output mà một bảng dàn ra một lúc.
+const MOST_SHOWN = 8000;
 // Computers already named as too old to tell a terminal's size. VI: Các máy tính đã được báo là quá cũ để cho biết cỡ terminal.
 const toldOld = new Set<string>();
 type Printed = { text: string; cols: number; rows: number };
@@ -176,6 +180,11 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    const [query, setQuery] = useState('');
    const [found, setFound] = useState({ at: 0, total: 0 });
    const [history, setHistory] = useState(false);
+   // The command that was tapped, the one being given to an agent, and whether the terminal has any to go to.
+   // VI: Lệnh vừa được chạm, lệnh đang đưa cho agent, và terminal có lệnh nào để nhảy tới không.
+   const [ran, setRan] = useState<Ran>();
+   const [giving, setGiving] = useState<Ran>();
+   const [marked, setMarked] = useState(false);
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    const commands = useStore((state) => state.settings.commands);
    const sent = commands.filter((one) => one.hostId === hostId);
@@ -372,7 +381,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                textZoom={100}
                style={{ flex: 1, backgroundColor: colors.terminal }}
                onMessage={(event: WebViewMessageEvent) => {
-                  const message = JSON.parse(event.nativeEvent.data) as { type: string; data?: string; app?: boolean; by?: number; on?: boolean; at?: number; total?: number; cols?: number; rows?: number } & Partial<Selection>;
+                  const message = JSON.parse(event.nativeEvent.data) as { type: string; data?: string; app?: boolean; by?: number; on?: boolean; at?: number; total?: number; cols?: number; rows?: number; command?: Ran } & Partial<Selection>;
                   if (message.type === 'ready') {
                      ready.current = true;
                      restyle();
@@ -383,6 +392,8 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                   if (message.type === 'cursor') setApp(!!message.app);
                   if (message.type === 'selection') setSelection(message.on ? { top: message.top!, bottom: message.bottom! } : undefined);
                   if (message.type === 'link') setLink(message.data);
+                  if (message.type === 'command') setRan(message.command);
+                  if (message.type === 'commands') setMarked(!!message.on);
                   if (message.type === 'tap') box.current?.focus();
                   if (message.type === 'found') setFound({ at: message.at!, total: message.total! });
                   if (message.type === 'size') resize(message.by!);
@@ -455,6 +466,12 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                         <Key label="A−" name={w('Smaller letters')} disabled={size <= SIZES[0]} onPress={() => resize(-1)} />
                         <Key label="A+" name={w('Larger letters')} disabled={size >= SIZES[1]} onPress={() => resize(1)} />
                      </View>
+                     {marked && (
+                        <View style={{ flexDirection: 'row', gap: 4 }}>
+                           <Key label={t('↑ command')} name={w('Previous command')} onPress={() => run('window.jump(-1)')} />
+                           <Key label={t('↓ command')} name={w('Next command')} onPress={() => run('window.jump(1)')} />
+                        </View>
+                     )}
                   </>
                )}
                <View style={{ flexDirection: 'row', gap: 4 }}>
@@ -597,6 +614,64 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
             )}
          </Sheet>
          <FileSheet file={file} close={() => setFile(undefined)} />
+         <Sheet
+            title={t('Command')}
+            open={!!ran}
+            close={() => setRan(undefined)}
+            footer={
+               ran && (
+                  <View style={{ gap: 8, paddingHorizontal: 16, paddingTop: 12 }}>
+                     <Button
+                        wide
+                        variant="primary"
+                        label={t('Give to an agent')}
+                        onPress={() => {
+                           setRan(undefined);
+                           setGiving(ran);
+                        }}
+                     />
+                     <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <Button wide variant="secondary" style={{ flex: 1 }} label={t('Copy output')} disabled={!ran.output} onPress={() => copy(ran.output)} />
+                        {/* Not after a line half typed in the terminal: the two would run as one. VI: Không chạy khi terminal đang có dòng gõ dở: hai lệnh sẽ dính thành một. */}
+                        <Button
+                           wide
+                           variant="secondary"
+                           style={{ flex: 1 }}
+                           label={t('Run again')}
+                           disabled={!open || !canRunAgain(ran)}
+                           onPress={() => {
+                              if (!ran.idle || (live && text)) return toast(t('Run it again once the terminal waits at an empty prompt.'));
+                              setRan(undefined);
+                              send(ran.text);
+                           }}
+                        />
+                     </View>
+                  </View>
+               )
+            }
+         >
+            {ran && (
+               <View style={{ gap: 10, paddingHorizontal: 16 }}>
+                  <Text selectable style={{ fontFamily: MONO, fontSize: 14, lineHeight: 20, color: colors.text }}>{ran.text}</Text>
+                  <Text style={{ fontSize: 14, lineHeight: 20, color: ran.ended === 'failed' ? colors.error : colors.muted }}>
+                     {[ran.ended === 'failed' ? t('Failed, code {0}', ran.code) : ran.ended === 'stopped' ? t('Stopped with Ctrl C') : t('Finished'), ran.time].filter(Boolean).join(' · ')}
+                  </Text>
+                  <View style={{ borderRadius: 12, padding: 12, backgroundColor: colors.subtle }}>
+                     {ran.output.length > MOST_SHOWN && <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{t('Only the end is shown. Copying takes all of it.')}</Text>}
+                     <Text selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: ran.output ? colors.text : colors.muted }}>{ran.output.slice(-MOST_SHOWN) || t('It printed nothing.')}</Text>
+                  </View>
+               </View>
+            )}
+         </Sheet>
+         {/* It waits in the message box of the chat, after what is there, to be read and sent by the person.
+             VI: Nó nằm chờ trong ô nhập của chat, sau phần đang có, để người dùng đọc rồi tự gửi. */}
+         <ChatPicker
+            title={t('Give to an agent')}
+            open={!!giving}
+            close={() => setGiving(undefined)}
+            none={t('No chat is open. Open one first.')}
+            pick={(to, { chatId }) => giving && changeDraft(to, chatId!, (now) => ({ text: [now.text.trimEnd(), forAgent(giving)].filter(Boolean).join('\n\n') }))}
+         />
          {(!!problem || !alive) && (
             <Text
                style={{ color: problem ? colors.error : colors.muted, textAlign: 'center', padding: 8, backgroundColor: colors.card }}

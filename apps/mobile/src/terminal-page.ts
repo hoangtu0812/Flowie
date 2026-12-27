@@ -1,8 +1,8 @@
 // The page inside the terminal's webview: xterm, and what a finger does on it (DTD-2079): scroll, hold to select and drag
-// the two ends, tap a link or file path, find words, pinch for the letter size; and how each command ended. It imports nothing, so
+// the two ends, tap a link, a file path or a command, find words, pinch for the letter size; and how each command ended. It imports nothing, so
 // apps/desktop/test/mobile-terminal.test.mjs can open it in a window.
 // VI: Trang bên trong webview của terminal: xterm, và những gì ngón tay làm trên đó (DTD-2079): cuộn, giữ để chọn rồi kéo
-// VI: hai đầu, chạm link hay đường dẫn file, tìm chữ, chụm để đổi cỡ chữ; và từng lệnh kết thúc ra sao. File không import gì, để
+// VI: hai đầu, chạm link, đường dẫn file hay một lệnh, tìm chữ, chụm để đổi cỡ chữ; và từng lệnh kết thúc ra sao. File không import gì, để
 // VI: apps/desktop/test/mobile-terminal.test.mjs mở được nó trong một cửa sổ.
 
 // `link` colours the dotted line under links and file paths, `done` and `failed` the mark of a command. VI: `link` là màu đường
@@ -139,7 +139,7 @@ function fitAlone() {
 let app = false;
 // \`replay\`: the screen as it was so far, printed again. VI: \`replay\`: màn hình từ trước tới giờ, được in lại.
 window.write = (data, replay) => {
-  if (replay) term.write('', () => { live = false; prompt = now = undefined; });
+  if (replay) term.write('', () => { live = false; });
   term.write(data, () => {
     if (replay) live = true;
     if (term.modes.applicationCursorKeysMode !== app) say({ type: 'cursor', app: (app = !app) });
@@ -198,38 +198,129 @@ let live = false, prompt, now;
 const isStopped = (code) => code === 130 || code === -1073741510;
 const codeWords = (code) => (!code ? '' : isStopped(code) ? '^C' : code < 0 ? '0x' + (code >>> 0).toString(16).toUpperCase() : String(code));
 const lasted = (ms) => { const all = Math.round(ms / 1000); return all < 60 ? all + 's' : Math.floor(all / 60) + 'm ' + (all % 60) + 's'; };
-function nameOf(said) {
+function textOf(said) {
   const [, coded, text = ''] = /;cmdline(_url)?=(.*)$/s.exec(said) || [];
   let plain = text;
   try { if (coded) plain = decodeURIComponent(text); } catch { /* Cut in the middle of a letter. VI: Bị cắt giữa một chữ. */ }
-  return plain.trim().split(/\\s/)[0];
+  return plain.trim();
 }
-function markEnd({ name, prompt, from, since }, code) {
-  const isOn = (y) => y >= 0 && logical(y).text.includes(name);
+// The commands that ended (DTD-2167): \`line\` is what stands on the line of each, prompt and all, and \`output\` what it printed, read as
+// it ended. VI: Các lệnh đã kết thúc (DTD-2167): \`line\` là chữ trên dòng của lệnh, cả dấu nhắc, \`output\` là phần nó in ra, đọc ngay lúc kết thúc.
+let commands = [];
+const bare = (y) => logical(y).text.replace(/\\s/g, '');
+const isOn = ({ at, line }) => at.line >= 0 && bare(at.line) === line;
+// The line being typed. Windows puts the cursor of a line that just fills its row on the empty one below.
+// VI: Dòng đang gõ. Với dòng vừa khít một hàng, Windows đặt con trỏ ở hàng trống bên dưới.
+const typedAt = () => {
+  let { y } = logical(term.buffer.active.baseY + term.buffer.active.cursorY);
+  while (y > 0 && !bare(y)) y = logical(y - 1).y;
+  return y;
+};
+const markAt = (y) => term.registerMarker(y - term.buffer.normal.baseY - term.buffer.normal.cursorY);
+function markEnd({ text, prompt, from, fromX, since }, code) {
+  const name = text.split(/\\s/)[0];
   // Windows prints by row and column of the computer's wider terminal, so here a command may stand below its prompt's row, or
   // another one lands on its line later.
   // VI: Windows in theo hàng và cột của terminal rộng hơn trên máy tính, nên ở đây lệnh có thể nằm dưới hàng của dấu nhắc, hoặc
   // VI: lệnh khác đè lên dòng của nó về sau.
   let y = prompt.line;
-  while (y >= 0 && y <= from.line && !isOn(y)) y = logical(y).end;
-  if (!name || y < 0 || y > from.line) return;
-  const at = term.registerMarker(y - term.buffer.normal.baseY - term.buffer.normal.cursorY);
-  const words = [codeWords(code), since && Date.now() - since >= 1000 ? lasted(Date.now() - since) : ''].filter(Boolean).join('  ');
-  term.registerDecoration({ marker: at, layer: 'top' })?.onRender((place) => {
+  while (y >= 0 && y <= from.line && !logical(y).text.includes(name)) y = logical(y).end;
+  // Printed again since, the prompt has no place any more: the command stands just above what it printed.
+  // VI: Dấu nhắc đã bị in lại thì không còn chỗ: lệnh đứng ngay trên phần nó in ra.
+  if (y < 0 || y > from.line) for (y = logical(from.line).y; y > 0 && y > from.line - term.rows && !logical(y).text.includes(name); ) y = logical(y - 1).y;
+  if (!name || from.line < 0 || !logical(y).text.includes(name)) return;
+  const { baseY, cursorX, cursorY } = term.buffer.normal;
+  const one = { text, at: markAt(y), line: bare(y), output: outputOf(from.line, fromX, baseY + cursorY, cursorX), time: since && Date.now() - since >= 1000 ? lasted(Date.now() - since) : '', code };
+  commands.push(one);
+  drawMark(one);
+}
+function drawMark(one) {
+  const words = [codeWords(one.code), one.time].filter(Boolean).join('  ');
+  term.registerDecoration({ marker: one.at, layer: 'top' })?.onRender((place) => {
     place.classList.add('mark');
-    place.style.visibility = isOn(at.line) ? '' : 'hidden';
-    place.classList.toggle('failed', !!code && !isStopped(code));
+    place.style.visibility = isOn(one) ? '' : 'hidden';
+    place.classList.toggle('failed', !!one.code && !isStopped(one.code));
     place.style.setProperty('--row', term.cols * cell().width + 'px');
-    const line = term.buffer.normal.getLine(at.line)?.translateToString(true).trimEnd() ?? '';
+    const line = term.buffer.normal.getLine(one.at.line)?.translateToString(true).trimEnd() ?? '';
     place.dataset.words = line.length + words.length + 4 < term.cols ? words : '';
   });
 }
+// After a change of size, as when the phone opens the terminal, Windows prints its screen again on other rows and says nothing of the
+// commands in it. Each is looked for by its whole line, the last one first and from the bottom up, so the same command run twice keeps
+// its order; the one still running takes its own line, and the line being typed is nobody's.
+// VI: Sau khi đổi cỡ, như lúc điện thoại mở terminal, Windows in lại màn hình ở hàng khác mà không báo gì về các lệnh trong đó. Mỗi lệnh
+// VI: được tìm theo cả dòng của nó, lệnh cuối trước và từ dưới lên, nên cùng một lệnh chạy hai lần vẫn giữ đúng thứ tự; lệnh đang chạy
+// VI: nhận dòng của chính nó, và dòng đang gõ không thuộc về lệnh nào.
+// xterm drops the marker of a line that is wiped, so a command without one is still looked for, unless many ran since.
+// VI: xterm bỏ marker của dòng bị xoá, nên lệnh không còn marker vẫn được tìm, trừ khi đã có nhiều lệnh chạy sau nó.
+const REPRINTED = 500, REMEMBERED = 50;
+let settling;
+function settle() {
+  settling = undefined;
+  commands = commands.filter(({ at }, index) => at.line >= 0 || index >= commands.length - REMEMBERED);
+  if (term.buffer.active.type !== 'normal' || commands.every(isOn)) return;
+  const { length } = term.buffer.normal, lines = [], first = Math.max(0, length - REPRINTED);
+  const typing = now ? -1 : typedAt();
+  for (let y = logical(first).y; y < length; y = logical(y).end) if (y !== typing) lines.push({ y, line: bare(y) });
+  const own = now ? lines.map(({ line }) => line.endsWith(now.text.replace(/\\s/g, ''))).lastIndexOf(true) : -1;
+  if (own >= 0) lines.splice(own, 1);
+  for (const one of commands.filter(({ at }) => at.line < 0 || at.line >= first).reverse()) {
+    let found = lines.length - 1;
+    while (found >= 0 && lines[found].line !== one.line) found -= 1;
+    if (found < 0) continue;
+    const { y } = lines[found];
+    lines.length = found;
+    if (y === one.at.line) continue;
+    one.at.dispose();
+    one.at = markAt(y);
+    drawMark(one);
+  }
+}
 term.parser.registerOscHandler(133, (said) => {
   if (said[0] === 'A') { now = undefined; prompt = term.registerMarker(0); }
-  if (said[0] === 'C' && prompt) now = { name: nameOf(said), prompt, from: term.registerMarker(0), since: live && Date.now() };
+  if (said[0] === 'C' && prompt) now = { text: textOf(said), prompt, from: term.registerMarker(0), fromX: term.buffer.active.cursorX, since: live && Date.now() };
   if (said[0] === 'D' && now) { markEnd(now, Number(said.split(';')[1]) || 0); now = undefined; }
   return true;
 });
+
+// A screen that starts over keeps none: xterm leaves the old markers with their lines, where other words now stand.
+// VI: Màn hình bắt đầu lại thì không giữ lệnh nào: xterm để nguyên marker cũ cùng số dòng, mà ở đó giờ là chữ khác.
+term.parser.registerEscHandler({ final: 'c' }, () => {
+  commands = [];
+  prompt = now = undefined;
+  return false;
+});
+
+// What was printed between two places, a wrapped line as the one line it is. VI: Phần được in giữa hai chỗ, dòng bị ngắt được nối lại.
+function outputOf(from, fromX, to, toX) {
+  const lines = [], { normal } = term.buffer;
+  for (let y = from; y <= to; y += 1) {
+    const line = normal.getLine(y), wraps = y < to && normal.getLine(y + 1)?.isWrapped;
+    const part = line?.translateToString(!wraps, y === from ? fromX : 0, y === to ? toX : undefined) ?? '';
+    if (line?.isWrapped && lines.length) lines[lines.length - 1] += part;
+    else lines.push(part);
+  }
+  return lines.join('\\n').replace(/^\\s*\\n/, '').trimEnd();
+}
+// The command whose line was tapped. A row is lower than a finger is wide, so one just beside it counts too, but never the line being
+// typed. VI: Lệnh có dòng vừa được chạm. Một hàng thấp hơn đầu ngón tay, nên chạm sát bên cũng tính, trừ dòng đang gõ.
+function commandAt(x, y) {
+  if (term.buffer.active.type !== 'normal') return;
+  const on = (row) => commands.find((one) => one.at.line === logical(row).y && isOn(one));
+  const { y: row } = spot(x, y);
+  if (row >= typedAt()) return;
+  if (on(row)) return on(row);
+  return on(spot(x, y - 10).y) ?? on(spot(x, y + 10).y);
+}
+// To the command above the top of the view, or below it; past the last one, to the end. VI: Tới lệnh nằm trên đỉnh khung nhìn, hoặc dưới nó; quá lệnh cuối thì về cuối.
+window.jump = (by) => {
+  if (term.buffer.active.type !== 'normal') return;
+  const { viewportY, baseY } = term.buffer.active, lines = commands.filter(isOn).map(({ at }) => at.line);
+  const to = by < 0 ? lines.filter((line) => line < viewportY).pop() : lines.find((line) => line > viewportY && line <= baseY);
+  if (to === undefined && by < 0) return;
+  window.goTo(to);
+  if (to !== undefined) slide(panX, 0);
+};
 
 // PowerShell's line editor moves by row and column of the computer's wider terminal, and always on the line being typed. Read
 // here as they are, those moves would draw the command over a prompt that takes two rows on the phone. So a column the phone
@@ -268,8 +359,10 @@ function paint(y, index, length, name) {
     at += count;
   }
 }
-let told = '';
+let told = '', marked = false;
 function draw() {
+  if (commands.length) settling ??= setTimeout(settle, 200);
+  if (commands.some(isOn) !== marked) say({ type: 'commands', on: (marked = !marked) });
   for (const part of layer.querySelectorAll(':not(.end)')) part.remove();
   const { viewportY, length } = term.buffer.active;
   for (let y = viewportY; y < viewportY + term.rows && y < length; ) {
@@ -509,6 +602,11 @@ const lift = (event) => {
   if (term.hasSelection()) return term.clearSelection();
   const found = linkAt(place);
   if (found) return say({ type: 'link', data: found });
+  const ran = commandAt(tap.x, tap.y);
+  // \`idle\`: the shell waits with nothing typed yet, told by the sign its line ends with. Another sign counts as words, so a command
+  // is never put behind half a line. VI: \`idle\`: shell đang chờ và chưa gõ gì, nhận ra nhờ ký hiệu ở cuối dòng. Ký hiệu lạ thì coi
+  // VI: như có chữ, để không bao giờ nối một lệnh vào sau dòng gõ dở.
+  if (ran) return say({ type: 'command', command: { text: ran.text, output: ran.output, ended: isStopped(ran.code) ? 'stopped' : ran.code ? 'failed' : 'done', code: codeWords(ran.code), time: ran.time, idle: !!prompt && !now && /[>$#%❯➜›»λ]$/.test(bare(typedAt())) } });
   // The click of a program that listens to the mouse. VI: Cú click dành cho chương trình đang nghe chuột.
   if (term.modes.mouseTrackingMode !== 'none') {
     for (const [type, buttons] of [['mousedown', 1], ['mouseup', 0]]) event.target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: tap.x, clientY: tap.y, buttons }));

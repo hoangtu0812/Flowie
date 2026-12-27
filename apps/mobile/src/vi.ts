@@ -399,6 +399,26 @@ export const VI: Record<string, string> = {
    'Edit automation': 'Sửa lịch tự động',
    'Runs: {0}. Pick another schedule to replace it.': 'Đang chạy theo: {0}. Chọn lịch khác để thay.',
 
+   // One command of a terminal. VI: Một lệnh của terminal.
+   '↑ command': '↑ lệnh',
+   '↓ command': '↓ lệnh',
+   'Previous command': 'Lệnh trước',
+   'Next command': 'Lệnh sau',
+   'Give to an agent': 'Đưa cho agent',
+   'Copy output': 'Chép output',
+   'Failed, code {0}': 'Lỗi, mã {0}',
+   'Stopped with Ctrl C': 'Đã dừng bằng Ctrl C',
+   Finished: 'Chạy xong',
+   'Run it again once the terminal waits at an empty prompt.': 'Chạy lại được khi terminal đang chờ ở dấu nhắc trống.',
+   'It printed nothing.': 'Lệnh không in gì.',
+   'Only the end is shown. Copying takes all of it.': 'Chỉ hiện phần cuối. Khi chép thì lấy đủ.',
+   'No chat is open. Open one first.': 'Chưa có chat nào đang mở. Hãy mở một chat trước.',
+   '{0} characters left out here': 'đã bỏ {0} ký tự ở đây',
+   'stopped with Ctrl C': 'bị dừng bằng Ctrl C',
+   'failed with code {0}': 'lỗi, mã {0}',
+   succeeded: 'chạy xong',
+   'Terminal command': 'Lệnh trong terminal',
+
    // Files one after another, and the to-do list of an agent. VI: Xem lần lượt các file, và danh sách việc của agent.
    'Previous file': 'File trước',
    'Next file': 'File sau',

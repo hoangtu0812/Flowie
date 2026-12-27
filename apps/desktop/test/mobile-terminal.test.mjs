@@ -214,6 +214,71 @@ test('a second finger, a cancelled touch and a lost end leave nothing behind', a
    assert.equal(await chosen(), undefined);
 });
 
+test('a tap on a command gives its output whole, a link in it stays a link, and the keys go from one to the next', async () => {
+   const { cols, rows } = await screen.evaluate(() => { term.clearSelection(); return { cols: term.cols, rows: term.rows }; });
+   const told = async (type) => (await screen.evaluate(() => window.said.splice(0))).filter((one) => one.type === type);
+   const lines = Array.from({ length: rows * 4 }, (_, index) => `${index} ${'w'.repeat(index % 7 ? 5 : cols * 2)}`);
+   const curl = 'curl https://flowie.test';
+   // With no marks a tap is only a tap. VI: Không có dấu thì chạm chỉ là chạm.
+   await write('\x1bcPS> npm test\r\nPS> ', true);
+   await until('it is drawn', () => screen.evaluate(() => term.buffer.active.cursorY === 1));
+   await told();
+   await fingers([[await middle(6, 0)], []]);
+   assert.deepEqual(await told('command'), []);
+   await write(`\x1bc${PROMPT}${ran('npm test', lines.join('\r\n'), 1)}${ran(curl, 'x', 0)}`, true);
+   await until('there are commands', async () => (await told('commands')).some(({ on }) => on));
+   await screen.evaluate(() => window.jump(-1));
+   assert.equal((await at())[0], 0, 'the command above');
+   await fingers([[await middle(6, 0)], []]);
+   assert.deepEqual((await told('command')).map(({ command }) => command), [{ text: 'npm test', output: lines.join('\n'), ended: 'failed', code: '1', time: '', idle: true }]);
+   await fingers([[await middle(3, 6)], []]);
+   assert.deepEqual(await told('command'), [], 'a tap on the output is only a tap');
+   await screen.evaluate(() => window.jump(1));
+   const [view, base] = await at();
+   assert.equal(view, base, 'past the last one, the end');
+   const row = await screen.evaluate((text) => Array.from({ length: term.rows }, (_, y) => y).find((y) => term.buffer.active.getLine(term.buffer.active.viewportY + y).translateToString().includes(text)), curl);
+   await fingers([[await middle(14, row)], []]);
+   const said = await screen.evaluate(() => window.said.splice(0));
+   assert.ok(said.some(({ type }) => type === 'link') && !said.some(({ type }) => type === 'command'), 'the link in it');
+   await fingers([[await middle(6, row)], []]);
+   assert.deepEqual((await told('command')).map(({ command }) => [command.text, command.output]), [[curl, 'x']]);
+   // Windows prints its screen again on other rows after a change of size, and says nothing of the commands in it.
+   // VI: Sau khi đổi cỡ, Windows in lại màn hình ở hàng khác và không báo gì về các lệnh trong đó.
+   await write(`\x1bc${PROMPT}${ran('git status', 'one', 0)}${ran('ls', 'a', 1)}${ran('git status', 'two', 0)}`, true);
+   await write('\x1b[H\x1b[2Jecho git status\r\nPS> git status\r\none\r\n\r\n\r\nPS> ls\r\na\r\nPS> git status\r\ntwo\r\nPS> git status');
+   await until('each has its mark again', async () => (await marks()).length === 3);
+   for (const [line, expected] of [[1, ['one']], [5, ['a']], [7, ['two']], [9, []]]) {
+      await told();
+      await fingers([[await middle(6, line)], []]);
+      assert.deepEqual((await told('command')).map(({ command }) => command.output), expected, `row ${line}`);
+   }
+   // The shell still waits, and what runs next has its mark too. VI: Shell vẫn đang chờ, và lệnh chạy kế tiếp cũng có dấu.
+   await write('\x1b[H\x1b[2JPS> ls\r\na\r\nPS> ', true);
+   await until('printed again', async () => (await marks()).length === 1);
+   await fingers([[await middle(6, 0)], []]);
+   assert.deepEqual((await told('command')).map(({ command }) => [command.output, command.idle]), [['a', true]]);
+   await write('git sta');
+   await fingers([[await middle(6, 0)], []]);
+   assert.deepEqual((await told('command')).map(({ command }) => command.idle), [false], 'not behind half a line');
+   // A line that just fills its row, with the cursor below it, is still the one being typed. VI: Dòng vừa khít một hàng, con trỏ ở dưới, vẫn là dòng đang gõ.
+   const full = `echo ${'x'.repeat(cols - 9)}`;
+   await write(`\x1bc${PROMPT}${ran(full, 'out', 0)}`, true);
+   await write(`\x1b[H\x1b[2JPS> ${full}\r\nout\r\nPS> ${full}\r\n`, true);
+   await until('printed again', async () => (await marks()).length === 1);
+   await fingers([[await middle(6, 2)], []]);
+   assert.deepEqual(await told('command'), []);
+   await fingers([[await middle(6, 0)], []]);
+   assert.deepEqual((await told('command')).map(({ command }) => [command.output, command.idle]), [['out', false]]);
+   await write(`\x1bc${PROMPT}${ran('ls', 'a', 0)}`, true);
+   await write(ran('npm run build', 'built', 0));
+   await until('its mark', async () => (await marks()).length === 2);
+   await write(`\x1bc${PROMPT}${ran(curl, 'x', 0)}`, true);
+   // Under it is the line being typed. VI: Dưới nó là dòng đang gõ.
+   await fingers([[await middle(3, 2)], []]);
+   assert.deepEqual(await told('command'), []);
+   await screen.evaluate(() => { window.goTo(); });
+});
+
 test('a full-screen program gets arrows or the wheel it asked for', async () => {
    await write('\x1b[?1049h');
    await inputs();
