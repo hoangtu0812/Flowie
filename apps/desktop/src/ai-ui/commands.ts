@@ -258,6 +258,9 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
          for (let row = from - 1; row >= Math.max(0, from - 2 - Math.ceil(command.text.length / screen.cols)); row--) {
             said = words(row) + said;
             if (!said.includes(typed)) continue;
+            // A longer command that starts the same, as `git status; echo done`, is another one. What a prompt puts at the right may follow.
+            // VI: Lệnh dài hơn mà mở đầu giống vậy, như `git status; echo done`, là lệnh khác. Phần dấu nhắc in ở bên phải thì được đứng sau.
+            if (/^[;|&<>-]/.test(said.slice(said.lastIndexOf(typed) + typed.length))) return undefined;
             while (screen.buffer.normal.getLine(row)?.isWrapped) row--;
             return row;
          }

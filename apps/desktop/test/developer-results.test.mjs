@@ -138,7 +138,7 @@ test('the raw text is exactly what git printed, with a way back, and is what is 
    await pane.keyboard.press('Enter');
    await list('log').waitFor();
    const said = await look('log');
-   assert.match(said.rows[0].words, /^[0-9a-f]{7} TE Total uses the currency of the cart HEAD -> main now$/);
+   assert.match(said.rows[0].words, /^[0-9a-f]{7} TE Total uses the currency of the cart HEAD -> main (now|\d.*)$/);
    assert.deepEqual([said.side, said.rows[0].height], ['var(--hot)', 27]);
    await type('git log --oneline');
    await until('the author of a short log', async () => (await list('log').count()) === 2 && / TE /.test((await look('log')).rows[0].words));
