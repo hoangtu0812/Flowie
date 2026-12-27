@@ -36,6 +36,7 @@ import { Attachments } from './ai/attachments';
 import { CallerTokens } from './ai/caller-token';
 import { Chats, isChatAgent, type ChatChange, type ChatRules } from './ai/chat';
 import { defaultBaseRef, git, listWorktrees, Problem } from './ai/git';
+import { fetchAll } from './ai/history';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Automations, botsRoot, type AutomationStart } from './ai/automations';
 import { Orchestration, type Caller } from './ai/orchestration';
@@ -61,7 +62,7 @@ import { SessionReader } from './ai/session-reader';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { needApp, phoneAutomation, phoneAutomations, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneOpenTab, phoneRead, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
+import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneNewWorktree, phoneOpenTab, phoneRead, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, type TabHost } from './mobile/phone';
 import { readsGuide, unwrapped } from './ai/flowie-command';
 import { oldTalk, withoutBots } from './ai/old-bots';
 import { pullEvents } from './ai/hosting';
@@ -801,6 +802,12 @@ function serve(home: string, appKey: string, pipe: string) {
             Number.isFinite(lifetime) ? Number(lifetime) : undefined
          ),
       'mobile.revoke': (deviceId) => mobile!.revoke(String(deviceId)),
+      'mobile.allowPush': (on) => {
+         const status = mobile!.allowPush(on === true);
+         // The phones show or hide their button. VI: Các điện thoại hiện hoặc ẩn nút của mình.
+         mobile!.event('mobile:changed', []);
+         return status;
+      },
       // The person in the app acts for a chat or terminal: the same commands its agent would run with `flowie`, so the limits on
       // depth and access hold. Only the app can call this; an agent proves who it is (`verified`).
       // VI: Người dùng trong app làm thay một chat hay terminal: đúng các lệnh mà agent của nó chạy bằng `flowie`, nên giới hạn độ
@@ -828,7 +835,7 @@ function serve(home: string, appKey: string, pipe: string) {
       repos?: { id: string; displayName: string; path: string; kind?: string; worktreeBaseRef?: string }[];
       session?: Partial<WorkspaceSession>;
       worktreeMeta?: Record<string, { lastActivityAt?: number }>;
-      settings?: { usage?: Partial<Record<string, boolean>>; bots?: { enabled?: boolean } };
+      settings?: { usage?: Partial<Record<string, boolean>>; bots?: { enabled?: boolean }; defaultAgent?: string | null };
    };
    function savedWorkspace(): Saved {
       try {
@@ -1107,6 +1114,7 @@ function serve(home: string, appKey: string, pipe: string) {
          ...(desks && { desks: { shown: watchers().length ? (savedWorkspace().session?.activeWorktreeId ?? DESK) : undefined }, running: running(worktrees) }),
          images: true,
          changes: true,
+         git: { push: mobile?.mayPush === true },
          folders: true,
          inUse: (inUse = atComputer()),
          machine: machine || undefined,
@@ -1456,12 +1464,25 @@ function serve(home: string, appKey: string, pipe: string) {
             if (method === 'mobile.files') return phoneFiles(root, String(args[1] ?? '').slice(0, 200));
             return (method === 'mobile.folder' ? phoneFolder : phoneRead)(root, String(args[1] ?? '').slice(0, 2000));
          }
-         if (['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit', 'mobile.commits', 'mobile.commitDetails', 'mobile.commitDiff'].includes(method)) {
+         if (['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit', 'mobile.commits', 'mobile.commitDetails', 'mobile.commitDiff', 'mobile.push', 'mobile.pull', 'mobile.writeCommit', 'mobile.branches', 'mobile.newWorktree'].includes(method)) {
             const worktreeId = String(args[0] ?? '');
             notRemoving(worktreeId);
             if (!overview().some(({ id }) => id === worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
             const root = worktreePath(worktreeId);
-            if (method === 'mobile.changes') return phoneChanges(root);
+            if (method === 'mobile.changes') {
+               // Asked for by hand, the counts are of now; without a network they are of the last time. VI: Người dùng tự làm mới thì số đếm là của lúc này; không có mạng thì là của lần trước.
+               if (args[1] === true) await fetchAll(root).catch(() => {});
+               return phoneChanges(root);
+            }
+            if (method === 'mobile.push' || method === 'mobile.pull') return phoneSync(root, method === 'mobile.push' ? 'push' : 'pull', args[1], args[2]);
+            if (method === 'mobile.writeCommit') return phoneWriteCommit(root, savedWorkspace().settings?.defaultAgent ?? 'claude');
+            if (method === 'mobile.branches' || method === 'mobile.newWorktree') {
+               const repo = savedWorkspace().repos!.find(({ id }) => id === worktreeId.split('::')[0])!;
+               const bases = async () => phoneBranches(root, repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path)));
+               if (method === 'mobile.branches') return bases();
+               const create = (request: object) => ask('worktree.create', [{ from: worktreeId, ...request }]) as Promise<{ id: string; path: string; branch: string }>;
+               return phoneNewWorktree({ ...tabHost, bases, create }, args[1]);
+            }
             if (method === 'mobile.commits') return phoneCommits(root, args[1]);
             if (method === 'mobile.commitDetails') return phoneCommitDetails(root, String(args[1] ?? ''));
             if (method === 'mobile.commitDiff') return phoneCommitDiff(root, String(args[1] ?? ''), String(args[2] ?? ''));

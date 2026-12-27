@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations, phoneAutomation, phoneChangeAutomation } = require('../dist/mobile/phone.js');
+const { phoneBranches, phoneChanges, phoneNewWorktree, phoneSync, phoneWriteCommit, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations, phoneAutomation, phoneChangeAutomation } = require('../dist/mobile/phone.js');
 const { audited, logged } = require('../dist/mobile/server.js');
 const { Automations } = require('../dist/ai/automations.js');
 
@@ -330,4 +330,81 @@ test('a phone reads the commits of the open branch, without the files that may h
    assert.equal((await phoneCommitDetails(root, all[0].hash)).hidden, 1);
    await assert.rejects(phoneCommitDiff(root, all[0].hash, 'conf/plain.txt'), /no such file/);
    await assert.rejects(phoneCommitDetails(root, '--output=x'), /Not a commit/);
+});
+
+test('a phone pushes and pulls the branch it saw, and a push that is refused says why and loses nothing', async () => {
+   const [hub, root, other] = ['hub.git', 'sync', 'other'].map((name) => join(scratch, name));
+   const run = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
+   const git = (...args) => run(root, ...args);
+   const make = (cwd, words) => run(cwd, '-c', 'user.name=T', '-c', 'user.email=t@e.com', 'commit', '-q', '--allow-empty', '-m', words);
+   run(scratch, 'init', '-q', '--bare', '-b', 'main', hub);
+   run(scratch, 'init', '-q', '-b', 'main', root);
+   make(root, 'one');
+   let now = await phoneChanges(root);
+   assert.deepEqual([now.ahead, now.behind, now.upstream], [1, 0, false], 'never pushed');
+   const push = () => phoneSync(root, 'push', now.branch, now.head);
+   await assert.rejects(push(), /no remote named origin/);
+   git('remote', 'add', 'origin', hub);
+   await assert.rejects(phoneSync(root, 'push', 'main', 'HEAD'), /just changed/);
+   await assert.rejects(phoneSync(root, 'push', '--force', now.head), /just changed/);
+   now = await push();
+   assert.deepEqual([now.ahead, now.behind, now.upstream], [0, 0, true]);
+   assert.equal(run(hub, 'rev-parse', 'main'), now.head);
+
+   run(scratch, 'clone', '-q', hub, other);
+   make(other, 'theirs');
+   run(other, 'push', '-q');
+   now = await phoneSync(root, 'pull', now.branch, now.head);
+   assert.equal(git('log', '-1', '--format=%s'), 'theirs');
+   // Both sides moved on. VI: Cả hai phía đều đã đi tiếp.
+   make(other, 'theirs again');
+   run(other, 'push', '-q');
+   make(root, 'mine');
+   now = await phoneChanges(root);
+   await assert.rejects(push(), /Pull first/);
+   await assert.rejects(phoneSync(root, 'pull', now.branch, now.head), /cannot be fast-forwarded/);
+   git('remote', 'set-url', 'origin', 'http://someone:hunter2@127.0.0.1:1/x.git');
+   await assert.rejects(push(), (cause) => /cannot reach the remote/.test(cause.en) && !cause.en.includes('hunter2'));
+   assert.equal(git('log', '-1', '--format=%s'), 'mine', 'the commit is still here');
+   git('switch', '-q', '--detach');
+   await assert.rejects(phoneSync(root, 'push', '', now.head), /not on a branch/);
+});
+
+test('a commit message is written only from what the phone shows as staged', async () => {
+   const root = join(scratch, 'write');
+   const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' }).toString().trim();
+   mkdirSync(root);
+   git('init', '-q');
+   writeFileSync(join(root, '.env'), 'KEY=1\n');
+   await assert.rejects(phoneWriteCommit(root, 'claude'), /Nothing is staged/);
+   git('add', '-f', '.env');
+   await assert.rejects(phoneWriteCommit(root, 'claude'), /may hold secrets/);
+});
+
+test('a phone makes a worktree only with a real branch name, from a branch it was offered, with an agent the computer has', async () => {
+   const root = join(scratch, 'trees');
+   execFileSync('git', ['init', '-q', '-b', 'main', root]);
+   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@e.com', 'commit', '-q', '--allow-empty', '-m', 'one'], { cwd: root });
+   assert.deepEqual(await phoneBranches(root, 'origin/main'), { names: ['origin/main', 'main'] });
+   const asked = [];
+   const host = {
+      attached: () => true,
+      folder: () => undefined,
+      agents: async () => [{ id: 'claude', name: 'Claude Code' }],
+      startChat: (...args) => asked.push(args),
+      startTerminal: async () => 'pty',
+      tell: () => {},
+      bases: () => phoneBranches(root, 'main'),
+      create: async (request) => (asked.push(request), { id: 'r::/new', path: '/new', branch: request.branch }),
+   };
+   const ask = (more) => phoneNewWorktree(host, { branch: 'fix/price', base: 'main', kind: 'claude', ...more });
+   for (const branch of ['-f', '--orphan', 'fix/-x', '@{-1}', 'a..b', 'a b', 'x.lock', '', ' ', undefined, 'x'.repeat(201)]) await assert.rejects(ask({ branch }), /Not a valid branch name/, String(branch));
+   for (const base of ['--detach', 'HEAD', 'main~1', undefined]) await assert.rejects(ask({ base }), /no such branch/, String(base));
+   await assert.rejects(ask({ kind: 'nobody' }), /not available/);
+   await assert.rejects(phoneNewWorktree({ ...host, attached: () => false }, { branch: 'a', base: 'main', kind: 'claude' }));
+   assert.deepEqual(asked, [], 'nothing was made for any of them');
+   const made = await ask();
+   assert.deepEqual([made.worktreeId, made.branch, typeof made.chatId], ['r::/new', 'fix/price', 'string']);
+   assert.deepEqual([asked[0], asked[1].slice(0, 2)], [{ name: 'price', branch: 'fix/price', base: 'main' }, ['r::/new', '/new']]);
+   assert.equal((await ask({ kind: 'terminal' })).ptyId, 'pty');
 });

@@ -4,6 +4,7 @@
 // VI: trên máy tính thành tab của máy, rồi điện thoại hiện tab đó.
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
+import { NewWorktree } from './new-worktree';
 import { DESK, placeName, tabOf } from './places';
 import type { PhoneOpenOptions } from './protocol';
 import { call, endOpening, hostOf, isOld, openPlace, refresh, show, toast, useStore } from './store';
@@ -43,6 +44,8 @@ export function OpenSheet() {
    const [agents, setAgents] = useState<PhoneOpenOptions['agents'] | 'old' | 'failed'>();
    const busy = useRef(false);
    const [making, setMaking] = useState(false);
+   // Where a new worktree is asked for from. VI: Nơi mà từ đó worktree mới được yêu cầu.
+   const [tree, setTree] = useState<string>();
    const places = [{ id: DESK, name: t('Shared desk') }, ...(view?.worktrees ?? []).filter(({ id }) => id !== DESK).map((tree) => ({ id: tree.id, name: placeName(tree) }))];
    useEffect(() => {
       if (!opening) return;
@@ -81,7 +84,9 @@ export function OpenSheet() {
    };
    const list = Array.isArray(agents) ? agents : [];
    const desk = chosen === DESK;
+   const others = places.filter(({ id }) => id !== DESK);
    return (
+      <>
       <Sheet
          title={step === 'place' ? t('Where to open') : step === 'agent' ? t('Agent') : t('Open new')}
          open={open}
@@ -90,7 +95,8 @@ export function OpenSheet() {
          right={making && <ActivityIndicator accessibilityLabel={t('Opening…')} color={colors.muted} style={{ width: 44 }} />}
       >
          {step === 'place' ? (
-            places.map(({ id, name }) => (
+            <>
+            {places.map(({ id, name }) => (
                <SheetRow
                   key={id}
                   icon={<Icon name={id === DESK ? 'SquareTerminal' : 'GitBranch'} color={colors.muted} />}
@@ -101,7 +107,20 @@ export function OpenSheet() {
                      setStep(undefined);
                   }}
                />
-            ))
+            ))}
+            {!!view?.git && !!others.length && (
+               <SheetRow
+                  icon={<Icon name="Plus" color={colors.muted} />}
+                  label={t('New worktree…')}
+                  about={t('A branch of its own, beside the work going on')}
+                  disabled={!Array.isArray(agents)}
+                  onPress={() => {
+                     endOpening();
+                     setTree(desk ? others[0].id : chosen);
+                  }}
+               />
+            )}
+            </>
          ) : step === 'agent' ? (
             list.map((agent) => <SheetRow key={agent.id} icon={<AgentIcon agent={agent.id} size={24} />} label={agent.name} onPress={() => void make(agent.id)} />)
          ) : (
@@ -122,5 +141,7 @@ export function OpenSheet() {
             </View>
          )}
       </Sheet>
+      <NewWorktree hostId={hostId} from={tree} agents={list} close={() => setTree(undefined)} />
+      </>
    );
 }

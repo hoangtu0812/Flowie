@@ -643,6 +643,8 @@ export type MobileStatus = {
    // On, but the system's keychain did not let Flowie use its key. VI: Đang bật, nhưng kho khoá của hệ thống chưa cho Flowie dùng khoá.
    paused?: { vi: string; en: string };
    port: number;
+   // Whether phones may push and merge; a daemon from before leaves it out. VI: Điện thoại có được push và merge không; daemon bản trước không gửi.
+   push?: boolean;
    endpoints: { url: string; tailscale: boolean }[];
    devices: { id: string; name: string; pairedAt: number; lastSeen?: number; online: boolean }[];
 };

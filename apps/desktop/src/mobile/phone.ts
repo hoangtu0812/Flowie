@@ -7,13 +7,15 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, opendir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { git, ignoredGitPaths, Problem } from '../ai/git';
+import { git, ignoredGitPaths, isValidBranchName, Problem } from '../ai/git';
 import type { Automations } from '../ai/automations';
 import { placeName, type AutomationView } from '../ai/schedule';
-import { commitDetails, commitDiff, history } from '../ai/history';
+import { branchesOf, commitDetails, commitDiff, history, pull } from '../ai/history';
+import { commitMessage } from '../ai/commit-message';
 import { openDiff } from '../ai/patch';
-import { commit, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
-import type { AutomationSummary, PhoneAutomation, OverviewTab, OverviewWorktree, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneOpenOptions } from './protocol';
+import { graphOf } from '../ai-ui/graph';
+import { commit, push, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
+import type { AutomationSummary, PhoneAutomation, OverviewTab, OverviewWorktree, PhoneBranches, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneNewWorktree, PhoneOpenOptions } from './protocol';
 
 // Without accents or case, so "soat" finds "Soát". VI: Bỏ dấu và hoa thường, để "soat" tìm ra "Soát".
 export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
@@ -212,7 +214,13 @@ const MOST_DIFF = 1_000_000;
 // VI: Những gì đã đổi trong worktree (DTD-2045), bỏ các file thường chứa bí mật; `hidden` đếm những file như vậy đã được stage.
 // VI: `tree` gọi tên đúng những gì đang được stage, và không có khi đang merge còn xung đột.
 export async function phoneChanges(root: string): Promise<PhoneChanges> {
-   const [{ branch, staged, unstaged }, tree] = await Promise.all([sourceStatus(root, 'HEAD'), git(root, 'write-tree').catch(() => undefined)]);
+   const [{ branch, staged, unstaged, ahead, behind, hasUpstream }, tree, head] = await Promise.all([
+      sourceStatus(root, 'HEAD'),
+      git(root, 'write-tree').catch(() => undefined),
+      git(root, 'rev-parse', '--verify', '-q', 'HEAD').catch(() => undefined),
+   ]);
+   // A branch never pushed: what no remote has yet. VI: Nhánh chưa push lần nào: những gì chưa remote nào có.
+   const fresh = !hasUpstream && head ? Number(await git(root, 'rev-list', '--count', 'HEAD', '--not', '--remotes')) : 0;
    const shown = (list: typeof staged) =>
       list.filter(({ path }) => !isSecret(path)).slice(0, MOST_CHANGES).map(({ path, status, added, removed }) => ({ path, status, added, removed }));
    return {
@@ -222,6 +230,10 @@ export async function phoneChanges(root: string): Promise<PhoneChanges> {
       hidden: staged.filter(({ path }) => isSecret(path)).length,
       more: Math.max(staged.length, unstaged.length) > MOST_CHANGES || undefined,
       tree,
+      head,
+      ahead: hasUpstream ? ahead : fresh,
+      behind,
+      upstream: hasUpstream,
    };
 }
 
@@ -242,15 +254,21 @@ export async function phoneStage(root: string, given: unknown, on: boolean) {
    return phoneChanges(root);
 }
 
-// Commits exactly what the phone showed as staged: anything staged since, or a file it could not show, stops it.
-// VI: Commit đúng những gì điện thoại đã hiện là đã stage: có gì được stage thêm từ lúc đó, hay có file không hiện được, thì dừng.
-export async function phoneCommit(root: string, message: string, tree: unknown) {
+// What is staged can be shown whole on the phone. VI: Phần đã stage hiện được trọn trên điện thoại.
+async function readyToCommit(root: string) {
    const now = await phoneChanges(root);
    if (now.hidden) {
       throw new Problem('Có file có thể chứa bí mật đã được stage. Hãy commit trên máy tính.', 'A file that may hold secrets is staged. Commit on the computer.');
    }
    if (now.more) throw new Problem('Có quá nhiều thay đổi để xem hết ở đây. Hãy commit trên máy tính.', 'There are too many changes to show here. Commit on the computer.');
    if (!now.staged.length) throw new Problem('Chưa stage file nào.', 'Nothing is staged.');
+   return now;
+}
+
+// Commits exactly what the phone showed as staged: anything staged since, or a file it could not show, stops it.
+// VI: Commit đúng những gì điện thoại đã hiện là đã stage: có gì được stage thêm từ lúc đó, hay có file không hiện được, thì dừng.
+export async function phoneCommit(root: string, message: string, tree: unknown) {
+   const now = await readyToCommit(root);
    if (!now.tree || now.tree !== tree) {
       throw new Problem('Phần đã stage vừa thay đổi. Hãy xem lại rồi commit.', 'What is staged just changed. Look at it again, then commit.');
    }
@@ -258,10 +276,57 @@ export async function phoneCommit(root: string, message: string, tree: unknown) 
    return phoneChanges(root);
 }
 
+// A commit message from what is staged, never from a file the phone does not show. VI: Nội dung commit viết từ phần đã stage, không bao giờ từ file mà điện thoại không hiện.
+export async function phoneWriteCommit(root: string, agent: string) {
+   await readyToCommit(root);
+   return commitMessage(root, agent);
+}
+
+// Git's refusal in words a person can act on, without a sign-in that a remote's address may hold. What Git says in another way, or in
+// another language, is given as it is. VI: Lời từ chối của Git bằng câu mà người dùng xử lý được, không kèm thông tin đăng nhập có thể nằm
+// VI: trong địa chỉ remote. Git báo theo cách khác, hay bằng ngôn ngữ khác, thì đưa nguyên văn.
+function refused(cause: unknown): never {
+   if (cause instanceof Problem) throw cause;
+   const said = String((cause as Error).message).replace(/\/\/[^@/\s]+@/g, '//');
+   if (/protected branch|GH006|GH013|TF402455|hook declined/i.test(said)) {
+      throw new Problem('Remote không cho push thẳng lên nhánh này. Hãy push một nhánh khác rồi mở pull request.', 'The remote does not take pushes to this branch. Push another branch and open a pull request.');
+   }
+   if (/non-fast-forward|fetch first|\[rejected\]/i.test(said)) {
+      throw new Problem('Remote có commit mà máy này chưa có. Hãy pull trước rồi push lại. Commit của bạn vẫn còn.', 'The remote has commits this computer does not. Pull first, then push again. Your commits are kept.');
+   }
+   if (/Authentication failed|could not read (Username|Password)|permission (to .* )?denied|access denied|error: 40[13]|publickey|not have permission/i.test(said)) {
+      throw new Problem('Remote không nhận tài khoản Git của máy tính. Hãy đăng nhập lại trên máy tính. Commit của bạn vẫn còn.', 'The remote did not accept the Git account of the computer. Sign in again on the computer. Your commits are kept.');
+   }
+   if (/could not resolve host|failed to connect|timed out|connection (was )?(reset|refused|closed)|network is unreachable/i.test(said)) {
+      throw new Problem('Máy tính không tới được remote. Hãy kiểm tra mạng hoặc VPN của máy tính. Commit của bạn vẫn còn.', 'The computer cannot reach the remote. Check its network or VPN. Your commits are kept.');
+   }
+   if (/would be overwritten/i.test(said)) {
+      throw new Problem('Có thay đổi chưa commit ở đúng các file sắp được kéo về. Hãy commit trước rồi pull.', 'Changes that are not committed touch the files about to be pulled. Commit them, then pull.');
+   }
+   if (/does not appear to be a git repository|no such remote/i.test(said)) {
+      throw new Problem('Repository này chưa có remote origin.', 'This repository has no remote named origin.');
+   }
+   const last = said.split('\n').filter((line) => line.trim() && !/^(hint|To) /.test(line)).slice(-3).join('\n').slice(0, 500);
+   throw new Problem(last, last);
+}
+
+// Pushes or pulls the branch the phone shows, as long as it still stands where the phone saw it (DTD-2168). Nothing else is taken from
+// the phone, and there is no force push. VI: Push hoặc pull nhánh mà điện thoại đang hiện, khi nhánh vẫn đứng đúng chỗ điện thoại đã thấy
+// VI: (DTD-2168). Không nhận gì khác từ điện thoại, và không có force push.
+export async function phoneSync(root: string, how: 'push' | 'pull', branch: unknown, head: unknown) {
+   const [now, at] = await Promise.all([git(root, 'branch', '--show-current'), git(root, 'rev-parse', '--verify', '-q', 'HEAD').catch(() => '')]);
+   if (!now) throw new Problem('Worktree này không đứng trên nhánh nào.', 'This worktree is not on a branch.');
+   if (!at) throw new Problem('Nhánh này chưa có commit nào.', 'This branch has no commits yet.');
+   if (now !== branch || at !== head) throw new Problem('Nhánh vừa thay đổi. Hãy xem lại rồi làm tiếp.', 'The branch just changed. Look at it again, then go on.');
+   await (how === 'push' ? push : pull)(root).catch(refused);
+   return phoneChanges(root);
+}
+
 // The commits of the branch the worktree is on, newest first (DTD-2057). VI: Các commit của nhánh worktree đang mở, mới nhất trước (DTD-2057).
 export async function phoneCommits(root: string, most: unknown): Promise<PhoneCommits> {
    const { commits = [], more = false } = await history(root, Math.min(2000, Math.max(1, Math.floor(Number(most)) || 50)), undefined, []);
-   return { commits: commits.map(({ hash, author, at, subject, refs }) => ({ hash, author, at, subject, refs: refs.map(({ name }) => name) })), more };
+   const rows = graphOf(commits);
+   return { commits: commits.map(({ hash, author, at, subject, refs }, index) => ({ hash, author, at, subject, refs: refs.map(({ name }) => name), row: rows[index] })), more };
 }
 
 // A file that may hold secrets, by its name now or the one it had, is only counted.
@@ -330,6 +395,31 @@ export async function phoneOpenTab(host: TabHost, place: unknown, kind: unknown)
    host.startChat(at, folder, chatId, agent);
    host.tell('ai:orch:open', { worktreeId: at, chatId, agent });
    return { chatId };
+}
+
+const MOST_BRANCHES = 200;
+export async function phoneBranches(root: string, base: string): Promise<PhoneBranches> {
+   return { names: [...new Set([base, ...(await branchesOf(root, base)).names])].slice(0, MOST_BRANCHES) };
+}
+
+// A worktree of the same project with a branch of its own, and an agent or a terminal opened in it (DTD-2168). The name goes to Git, so
+// one that Git reads as an option or a place in its history is refused here, and `base` must be a branch the computer offered.
+// VI: Một worktree của cùng dự án với nhánh riêng, và một agent hoặc terminal được mở trong đó (DTD-2168). Tên này được đưa cho Git, nên
+// VI: tên mà Git hiểu là tuỳ chọn hay một chỗ trong lịch sử bị từ chối ngay ở đây, và `base` phải là nhánh mà máy tính đã đưa ra.
+export async function phoneNewWorktree(
+   host: TabHost & { bases(): Promise<PhoneBranches>; create(request: { name: string; branch: string; base: string }): Promise<{ id: string; path: string; branch: string }> },
+   options: unknown
+): Promise<PhoneNewWorktree> {
+   needApp(host);
+   const { branch: given, base, kind } = (options ?? {}) as Record<string, unknown>;
+   const branch = String(given ?? '').trim();
+   if (!branch || branch.length > 200 || /^-|@\{|\/-/.test(branch) || !(await isValidBranchName(branch))) {
+      throw new Problem(`Tên nhánh không hợp lệ: ${branch.slice(0, 80)}`, `Not a valid branch name: ${branch.slice(0, 80)}`);
+   }
+   if (typeof base !== 'string' || !(await host.bases()).names.includes(base)) throw new Problem('Không có nhánh gốc này.', 'There is no such branch to start from.');
+   if (kind !== 'terminal' && !(await host.agents()).some(({ id }) => id === kind)) throw new Problem('Agent này chưa dùng được trên máy tính.', 'This agent is not available on the computer.');
+   const made = await host.create({ name: branch.split('/').at(-1)!, branch, base });
+   return { worktreeId: made.id, branch: made.branch, ...(await phoneOpenTab({ ...host, folder: () => made.path }, made.id, kind)) };
 }
 
 // Brings a tab to the front on the computer, for someone who walks back to it. VI: Đưa một tab lên trước trên máy tính, cho người đang quay lại máy.

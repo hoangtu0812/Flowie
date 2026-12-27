@@ -453,6 +453,35 @@ test('the phone opens a terminal and an agent on the shared desk and in a worktr
    await assert.rejects(paired.call('mobile.closeTab', 'desk', 'gone'), /tab/);
 });
 
+// Git beyond a commit (DTD-2168), through the real app: its switch, the remote, and a worktree of its own. VI: Git ngoài việc commit (DTD-2168), qua app thật: công tắc của nó, remote, và một worktree riêng.
+test('the phone pushes while the computer lets it, and makes a worktree with an agent in it', async () => {
+   const push = async () => (await paired.call('mobile.home')).git.push;
+   const { branch, head } = await paired.call('mobile.changes', paired.worktree, true);
+   assert.equal(await push(), true);
+   await pane.getByRole('button', { name: 'Mobile', exact: true }).click();
+   const allow = pane.locator('[data-mobile-page]').getByRole('switch', { name: 'Let phones push and merge' });
+   await allow.click();
+   await until('the phone to hear that it may not', async () => !(await push()) && paired.events.some(({ channel }) => channel === 'mobile:changed'));
+   await assert.rejects(paired.call('mobile.push', paired.worktree, branch, head), /does not let phones push/);
+   await allow.click();
+   await until('the phone to hear that it may', push);
+   const pushed = await paired.call('mobile.push', paired.worktree, branch, head);
+   assert.deepEqual([pushed.ahead, pushed.upstream], [0, true]);
+   assert.equal(git(join(home, 'origin'), 'rev-parse', branch).trim(), head);
+   await assert.rejects(paired.call('mobile.allowPush', true), /Not allowed/);
+
+   const { names } = await paired.call('mobile.branches', paired.worktree);
+   assert.ok(names.includes(branch));
+   await assert.rejects(paired.call('mobile.newWorktree', paired.worktree, { branch: '--orphan', base: names[0], kind: 'claude' }), /Not a valid branch name/);
+   const made = await paired.call('mobile.newWorktree', paired.worktree, { branch: 'fix/from-phone', base: names[0], kind: 'claude' });
+   assert.equal(made.branch, 'fix/from-phone');
+   await until('the new worktree with its chat', async () => (await paired.call('mobile.overview')).find(({ id }) => id === made.worktreeId)?.tabs.some((tab) => tab.chatId === made.chatId));
+   assert.equal((await paired.call('mobile.changes', made.worktreeId)).branch, 'fix/from-phone');
+   for (const method of ['mobile.push', 'mobile.pull', 'mobile.writeCommit', 'mobile.branches', 'mobile.newWorktree']) {
+      for (const place of ['desk', `acme::${home.replaceAll('\\', '/')}`]) await assert.rejects(paired.call(method, place, branch, head), /no such worktree/, method);
+   }
+});
+
 // A real shell at the phone's size (DTD-2139), and the tile on the computer meanwhile. VI: Shell thật ở cỡ của điện thoại (DTD-2139), và ô trên máy tính trong lúc đó.
 test('a terminal has the size of the phone that shows it, says so on the computer, and gets its own back', async () => {
    const { ptyId } = paired.shell;

@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import type { MobileStatus } from '../ai/types';
 import { api } from './api';
 import { needsYou } from './inbox';
+import { Switch } from './settings-ui';
 import { showProblem, useApp, useSay } from './store';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph } from './ui';
 
@@ -65,6 +66,21 @@ export function MobilePage() {
                   </IconButton>
                </div>
             ))}
+            {!!devices.length && status?.push !== undefined && (
+               <div className="flex items-center gap-3 rounded-xl border border-border bg-background px-3.5 py-3">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                     <b>{say({ vi: 'Cho điện thoại push và merge', en: 'Let phones push and merge' })}</b>
+                     <span className="text-xs text-muted-foreground">
+                        {say({ vi: 'Tắt thì máy này từ chối nút Push và Merge của điện thoại. Lệnh gõ trong terminal và việc nhờ agent không bị chặn.', en: 'Off, this computer refuses the phone’s Push and Merge buttons. Commands typed in a terminal and work given to an agent are not blocked.' })}
+                     </span>
+                  </span>
+                  <Switch
+                     on={status.push}
+                     label={say({ vi: 'Cho điện thoại push và merge', en: 'Let phones push and merge' })}
+                     onChange={(on) => void api.mobile.allowPush(on).then(setStatus, showProblem)}
+                  />
+               </div>
+            )}
             <div className="flex items-center gap-2">
                <button
                   type="button"

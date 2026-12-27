@@ -239,7 +239,8 @@ async function answerDaemon(method: string, args: unknown[]) {
       return place(found);
    }
    if (method === 'worktree.create') {
-      const { from, name, parent } = (args[0] ?? {}) as { from?: string; name?: string; parent?: string };
+      // `branch` and `base` come only from a phone, checked in mobile/phone.ts. VI: `branch` và `base` chỉ đến từ điện thoại, đã kiểm tra trong mobile/phone.ts.
+      const { from, name, parent, branch, base } = (args[0] ?? {}) as { from?: string; name?: string; parent?: string; branch?: string; base?: string };
       const known = await all();
       const repoId = originRepo(known, { from, parent });
       if (!repoId) {
@@ -253,6 +254,8 @@ async function answerDaemon(method: string, args: unknown[]) {
       const created = await listed.create({
          repoId,
          name: name || undefined,
+         branch,
+         baseRef: base,
          parentWorktreeId: parentId,
       });
       changed();

@@ -187,6 +187,7 @@ export const api = {
       offer: (tailscale?: boolean) =>
          call<{ url: string; qr: string; expires: number }>('mobile:offer', tailscale),
       revoke: (deviceId: string) => call<MobileStatus>('mobile:revoke', deviceId),
+      allowPush: (on: boolean) => call<MobileStatus>('mobile:allow-push', on),
    },
    usage: {
       get: () => call<ProviderUsage[]>('usage:get'),

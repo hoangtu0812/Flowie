@@ -1,14 +1,14 @@
 // A worktree's changes on the phone (DTD-2045): the staged and unstaged files, one file's diff with a note on a line for
-// the agent, and a commit that always asks first. The computer does the Git work and keeps files that may hold secrets to
-// itself; nothing is pushed or thrown away from here. Beside them the commits of the branch, and what each changed (DTD-2057).
+// the agent, and a commit, push or pull (DTD-2168); a commit and a push always ask first. The computer does the Git work and keeps
+// files that may hold secrets to itself; nothing is thrown away from here. Beside them the commits of the branch, and what each changed (DTD-2057).
 // VI: Thay đổi của một worktree trên điện thoại (DTD-2045): các file đã và chưa stage, diff của một file kèm ghi chú trên một
-// VI: dòng cho agent, và commit luôn hỏi trước. Máy tính làm việc với Git và không gửi file có thể chứa bí mật; ở đây không
-// VI: push và không bỏ thay đổi nào. Bên cạnh là các commit của nhánh, và mỗi commit đã đổi gì (DTD-2057).
+// VI: dòng cho agent, và commit, push hay pull (DTD-2168); commit và push luôn hỏi trước. Máy tính làm việc với Git và không gửi file
+// VI: có thể chứa bí mật; ở đây không bỏ thay đổi nào. Bên cạnh là các commit của nhánh, và mỗi commit đã đổi gì (DTD-2057).
 import { useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { diffLines, noteText, type DiffLine } from './diff';
 import { problemText } from './places';
-import type { PhoneChange, PhoneChanges, PhoneCommitDetails, PhoneCommits } from './protocol';
+import type { PhoneChange, PhoneChanges, PhoneCommit, PhoneCommitDetails, PhoneCommits } from './protocol';
 import { back, call, hostName, isOld, navigate, toast, turnTo, useStore, type Route } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
@@ -65,8 +65,12 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
    const [problem, setProblem] = useState('');
    const [busy, setBusy] = useState(false);
    const [message, setMessage] = useState('');
-   const [asking, setAsking] = useState(false);
+   const git = useStore((state) => state.homes[hostId]?.git);
+   const [asking, setAsking] = useState<'commit' | 'push'>();
    const [done, setDone] = useState('');
+   // Why the computer or the remote said no to a push or a pull, kept in view. VI: Vì sao máy tính hoặc remote từ chối push hay pull, giữ lại để đọc.
+   const [refusal, setRefusal] = useState('');
+   const [doing, setDoing] = useState<'push' | 'pull' | 'write'>();
    // Only the newest answer counts. VI: Chỉ câu trả lời mới nhất được tính.
    const turn = useRef(0);
    const run = async (method: string, ...args: unknown[]) => {
@@ -82,6 +86,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
       } catch (cause) {
          const why = isOld(cause) ? t('Update Flowie Desktop on this computer to see changes here.') : problemText(cause);
          if (method === 'mobile.changes') setProblem(why);
+         else if (method === 'mobile.push' || method === 'mobile.pull') setRefusal(why);
          else toast(why);
          return false;
       } finally {
@@ -91,15 +96,40 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
    useEffect(() => {
       if (top && online) void run('mobile.changes');
    }, [top, online]);
-   const pull = usePull(() => run('mobile.changes'));
+   // Asked by hand, the computer looks at the remote first. VI: Người dùng tự làm mới thì máy tính hỏi remote trước.
+   const reload = () => run('mobile.changes', true);
+   const pull = usePull(reload);
    const commit = async () => {
-      setAsking(false);
+      setAsking(undefined);
       // `tree` is what is staged as shown here: the computer refuses when it is no longer that.
       // VI: `tree` là phần đã stage đúng như đang hiện: máy tính từ chối nếu nó không còn như vậy.
       if (await run('mobile.commit', message.trim(), view!.tree)) {
-         setDone(message.trim().split('\n')[0]);
+         setDone(t('Committed “{0}”', message.trim().split('\n')[0]));
          setMessage('');
       } else void run('mobile.changes');
+   };
+   const ahead = view?.ahead ?? 0;
+   const behind = view?.behind ?? 0;
+   const sync = async (how: 'push' | 'pull') => {
+      setAsking(undefined);
+      setRefusal('');
+      setDone('');
+      setDoing(how);
+      if (await run(`mobile.${how}`, view!.branch, view!.head)) setDone(how === 'push' ? t('Pushed {0}', many(ahead, 'commit')) : t('Pulled. The branch is up to date.'));
+      else void run('mobile.changes');
+      setDoing(undefined);
+   };
+   const write = async () => {
+      setDoing('write');
+      try {
+         const written = await call<string>(hostId, 'mobile.writeCommit', worktreeId);
+         // Words typed meanwhile stay. VI: Chữ gõ trong lúc chờ thì giữ nguyên.
+         setMessage((now) => (now.trim() ? now : written));
+      } catch (cause) {
+         toast(problemText(cause));
+      } finally {
+         setDoing(undefined);
+      }
    };
    const staged = view?.staged.length ?? 0;
    const blocked = view?.hidden
@@ -136,7 +166,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
    return (
       <Screen
          subtitle={[tree?.repo, view?.branch || tree?.branch || tree?.name].filter(Boolean).join(' · ') || undefined}
-         right={tab === 'changes' ? <IconButton name="RefreshCw" label={t('Refresh')} disabled={!online} onPress={() => void run('mobile.changes')} /> : undefined}
+         right={tab === 'changes' ? <IconButton name="RefreshCw" label={t('Refresh')} disabled={!online} onPress={() => void reload()} /> : undefined}
          footer={
             tab === 'changes' && !!staged && (
                <View style={{ gap: 8, padding: 12 }}>
@@ -150,7 +180,10 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
                      multiline
                      style={{ maxHeight: 120, minHeight: 46, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
                   />
-                  <Button wide variant="primary" label={t('Commit {0}', files(staged))} busy={busy} disabled={!online || !message.trim() || !!blocked} onPress={() => setAsking(true)} />
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                     {git && !message.trim() && <Button wide variant="secondary" label={t('Write it for me')} busy={doing === 'write'} disabled={!online || !!blocked || !!doing} onPress={() => void write()} />}
+                     <Button wide variant="primary" style={{ flex: 1 }} label={t('Commit {0}', files(staged))} busy={busy && !doing} disabled={!online || !message.trim() || !!blocked} onPress={() => setAsking('commit')} />
+                  </View>
                </View>
             )
          }
@@ -163,6 +196,18 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
             chosen={tab}
             choose={setTab}
          />
+         {git && !!view?.branch && !!view.head && (
+            <View style={{ gap: 8, paddingHorizontal: 16, paddingBottom: tab === 'history' ? 8 : 0 }}>
+               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text accessibilityLiveRegion="polite" style={{ flex: 1, fontSize: 14, lineHeight: 20, color: colors.muted }}>
+                     {[ahead && t('{0} to push', many(ahead, 'commit')), behind && t('{0} to pull', many(behind, 'commit'))].filter(Boolean).join(' · ') || (view.upstream ? t('Same as the remote') : t('Not pushed yet'))}
+                  </Text>
+                  <Button small variant={behind ? 'primary' : 'secondary'} label={t('Pull')} busy={doing === 'pull'} disabled={!online || busy || !view.upstream} onPress={() => void sync('pull')} />
+                  {git.push && <Button small variant={ahead && !behind ? 'primary' : 'secondary'} label={t('Push')} busy={doing === 'push'} disabled={!online || busy || (!!view.upstream && !ahead)} onPress={() => setAsking('push')} />}
+               </View>
+               {!!refusal && <Text accessibilityRole="alert" selectable style={{ fontSize: 14, lineHeight: 20, color: colors.error }}>{refusal}</Text>}
+            </View>
+         )}
          {tab === 'history' && <History hostId={hostId} worktreeId={worktreeId} online={online} />}
          <ScrollView
             style={{ display: tab === 'changes' ? 'flex' : 'none' }}
@@ -174,7 +219,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
                <Group>
                   <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 16 }}>
                      <Icon name="Check" color={STATE.done} />
-                     <Text numberOfLines={2} style={{ flex: 1, fontSize: 16, lineHeight: 21, color: colors.text }}>{t('Committed “{0}”', done)}</Text>
+                     <Text numberOfLines={2} style={{ flex: 1, fontSize: 16, lineHeight: 21, color: colors.text }}>{done}</Text>
                   </View>
                </Group>
             )}
@@ -191,21 +236,60 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
                online && <Skeleton />
             )}
          </ScrollView>
-         <Sheet open={asking} close={() => setAsking(false)} title={t('Commit {0}?', files(staged))}>
+         <Sheet open={asking === 'commit'} close={() => setAsking(undefined)} title={t('Commit {0}?', files(staged))}>
             <View style={{ gap: 10, paddingHorizontal: 16 }}>
                <Text style={{ textAlign: 'center', fontSize: 14, lineHeight: 21, color: colors.muted }}>
                   {t('On {0}, on the computer {1}. Nothing is pushed.', view?.branch || t('this worktree'), hostName(host))}
                </Text>
                <Button wide variant="primary" label={t('Commit')} onPress={() => void commit()} />
-               <Button wide variant="secondary" label={t('Cancel')} onPress={() => setAsking(false)} />
+               <Button wide variant="secondary" label={t('Cancel')} onPress={() => setAsking(undefined)} />
+            </View>
+         </Sheet>
+         <Sheet open={asking === 'push'} close={() => setAsking(undefined)} title={ahead ? t('Push {0}?', many(ahead, 'commit')) : t('Push this branch?')}>
+            <View style={{ gap: 10, paddingHorizontal: 16 }}>
+               <Text style={{ textAlign: 'center', fontSize: 14, lineHeight: 21, color: colors.muted }}>
+                  {t('{0}, from the computer {1}. Others who use the repository will see it.', view?.branch, hostName(host))}
+               </Text>
+               <Button wide variant="primary" label={t('Push')} onPress={() => void sync('push')} />
+               <Button wide variant="secondary" label={t('Cancel')} onPress={() => setAsking(undefined)} />
             </View>
          </Sheet>
       </Screen>
    );
 }
 
-// The commits of the open branch, newest first; those a branch or a tag stands on have a full dot and its name.
-// VI: Các commit của nhánh đang mở, mới nhất trước; commit có nhánh hay tag thì có chấm đậm và tên của chúng.
+// The lines beside a commit, cut into an upper and a lower half that meet the rows around it. A branch goes over to another lane at the
+// height of the commit. Many lanes are drawn closer, so the text never moves.
+// VI: Các đường cạnh một commit, chia nửa trên và nửa dưới để nối với hàng trước và sau. Nhánh rẽ sang làn khác ở ngang tầm commit. Nhiều
+// VI: làn thì vẽ sát hơn, nên chữ không bị xô.
+const LANES = 34;
+function Lanes({ row: { lane, up, down, width }, named }: { row: NonNullable<PhoneCommit['row']>; named: boolean }) {
+   const { colors } = useColors();
+   const step = Math.min(12, LANES / width);
+   const inks = [colors.link, colors.added, colors.attention, colors.removed];
+   const x = (at: number) => 6 + at * step;
+   const size = named ? 12 : 8;
+   const half = (lines: [number, number][], top: boolean) =>
+      lines.map(([from, to], index) => {
+         const [side, ink] = top ? [from, inks[from % 4]] : [to, inks[to % 4]];
+         return (
+            <View key={`${top}${index}`} style={{ position: 'absolute', top: top ? 0 : '50%', bottom: top ? '50%' : 0, left: 0, right: 0 }}>
+               <View style={{ position: 'absolute', top: 0, bottom: 0, left: x(side) - 1, width: 2, backgroundColor: ink }} />
+               {from !== to && <View style={{ position: 'absolute', [top ? 'bottom' : 'top']: -1, height: 2, left: Math.min(x(from), x(to)) - 1, width: Math.abs(x(from) - x(to)) + 2, backgroundColor: ink }} />}
+            </View>
+         );
+      });
+   return (
+      <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 10, width: LANES + 12 }}>
+         {half(up, true)}
+         {half(down, false)}
+         <View style={{ position: 'absolute', top: '50%', marginTop: -size / 2, left: x(lane) - size / 2, width: size, height: size, borderRadius: size / 2 /* off the scale: a dot */, borderWidth: named ? 3 : 0, borderColor: inks[lane % 4], backgroundColor: named ? colors.page : inks[lane % 4] }} />
+      </View>
+   );
+}
+
+// The commits of the open branch, newest first, with the lines between them; those a branch or a tag stands on have a ring and its name.
+// VI: Các commit của nhánh đang mở, mới nhất trước, kèm đường nối giữa chúng; commit có nhánh hay tag thì có vòng tròn và tên của chúng.
 const PAGE = 50;
 function History({ hostId, worktreeId, online }: { hostId: string; worktreeId: string; online: boolean }) {
    const { colors } = useColors();
@@ -232,14 +316,17 @@ function History({ hostId, worktreeId, online }: { hostId: string; worktreeId: s
          keyExtractor={({ hash }) => hash}
          refreshControl={pull}
          ListEmptyComponent={<Empty title={t('No commits yet')} />}
-         renderItem={({ item: { hash, subject, refs, author, at } }) => (
-            <LineRow
-               lead={<Dot color={refs.length ? colors.link : colors.border} size={10} />}
-               title={subject || hash.slice(0, 9)}
-               text={[...refs, author].join(' · ')}
-               age={ago(at)}
-               onPress={() => navigate({ name: 'commit', hostId, worktreeId, hash })}
-            />
+         renderItem={({ item: { hash, subject, refs, author, at, row } }) => (
+            <View>
+               <LineRow
+                  lead={!row && <Dot color={refs.length ? colors.link : colors.border} size={10} />}
+                  title={subject || hash.slice(0, 9)}
+                  text={[...refs, author].join(' · ')}
+                  age={ago(at)}
+                  onPress={() => navigate({ name: 'commit', hostId, worktreeId, hash })}
+               />
+               {row && <Lanes row={row} named={!!refs.length} />}
+            </View>
          )}
          ListFooterComponent={
             read.more && most < 2000 ? (

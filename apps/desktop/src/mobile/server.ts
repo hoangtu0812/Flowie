@@ -51,7 +51,8 @@ const PING_MS = Number(process.env.FLOWIE_MOBILE_PING_MS) || 10_000;
 export type Device = { id: string; name: string; key: string; pairedAt: number; lastSeen?: number };
 // `sealed` is the desktop's private key sealed with safeStorage; `secret` is the plain key an older version
 // wrote. VI: `sealed` là khoá riêng của desktop đã niêm bằng safeStorage; `secret` là khoá dạng rõ do bản cũ ghi.
-type Saved = { enabled: boolean; secret?: string; sealed?: string; public: string; devices: Device[] };
+// `noPush`: phones may not push or merge. VI: `noPush`: điện thoại không được push hay merge.
+type Saved = { enabled: boolean; noPush?: boolean; secret?: string; sealed?: string; public: string; devices: Device[] };
 // What a phone looks at: only those terminals and chats send it their stream. A phone that never said
 // (an older app) gets everything, as before. VI: Điện thoại đang xem gì: chỉ các terminal và chat đó gửi luồng dữ liệu
 // VI: cho nó. Điện thoại chưa từng báo (app cũ) nhận tất cả, như trước.
@@ -101,6 +102,11 @@ const ALLOWED = new Set([
    'mobile.commits',
    'mobile.commitDetails',
    'mobile.commitDiff',
+   'mobile.push',
+   'mobile.pull',
+   'mobile.writeCommit',
+   'mobile.branches',
+   'mobile.newWorktree',
    'rooms.posts',
    'rooms.post',
    'rooms.stop',
@@ -131,6 +137,11 @@ const ALLOWED = new Set([
    'pty.write',
    'mobile.fitTerminal',
 ]);
+
+// Refused here, before anything else hears of them, while phones may not push. VI: Bị từ chối ngay ở đây, trước khi phần nào khác nghe thấy, khi điện thoại không được push.
+const PUSHING = new Set(['mobile.push']);
+// How these ended is written down too. VI: Kết quả của những lời gọi này cũng được ghi lại.
+const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree']);
 
 // How a call is written to the audit log: what a person typed, and an image's data, only by its length, and the answers to an
 // agent's questions only by their number, so the log never holds private words or a secret an agent asked for. TYPED says which
@@ -253,7 +264,7 @@ export class MobileServer {
       }
       const pair = newKeyPair();
       const made = toBase64(pair.secret);
-      this.saved = { enabled: false, sealed: await this.keys.seal(made), public: toBase64(pair.public), devices: [] };
+      this.saved = { enabled: false, noPush: this.saved.noPush, sealed: await this.keys.seal(made), public: toBase64(pair.public), devices: [] };
       this.secret = made;
       this.save();
    }
@@ -283,12 +294,24 @@ export class MobileServer {
          enabled: this.saved.enabled,
          paused: this.saved.enabled && this.paused ? { vi: this.paused.vi, en: this.paused.en } : undefined,
          port: MOBILE_PORT,
+         push: this.mayPush,
          endpoints: endpoints(),
          devices: this.saved.devices.map(({ key: _key, ...device }) => ({
             ...device,
             online: [...this.sessions].some((session) => session.device.id === device.id),
          })),
       };
+   }
+
+   get mayPush() {
+      return !this.saved.noPush;
+   }
+
+   allowPush(on: boolean) {
+      this.saved.noPush = on ? undefined : true;
+      this.save();
+      this.audit(undefined, 'push', { allowed: on });
+      return this.status();
    }
 
    // Answers once the port is listening, so a code is never shown for a closed port.
@@ -644,13 +667,23 @@ export class MobileServer {
          } else if (cols == null && session.fitted.delete(String(ptyId))) this.host.fit?.(String(ptyId), by);
          return reply({ type: 'result', value: on });
       }
+      if (PUSHING.has(method) && !this.mayPush) {
+         this.audit(device, 'refused', { method, why: 'phones may not push' });
+         const vi = 'Máy tính này không cho điện thoại push và merge. Bật lại ở trang Mobile của Flowie Desktop.';
+         const en = 'This computer does not let phones push or merge. Turn it on in the Mobile page of Flowie Desktop.';
+         return reply({ type: 'error', error: { vi, en, message: en } });
+      }
+      const settled = (failed?: string) => SETTLED.has(method) && this.audit(device, 'result', { method, args: logged(method, args), ...(failed ? { failed: failed.slice(0, 500) } : { done: true }) });
       try {
          const run = () => this.host.call(method, args);
-         reply({ type: 'result', value: (await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, run) : run())) ?? null });
+         const value = await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, run) : run());
+         settled();
+         reply({ type: 'result', value: value ?? null });
       } catch (cause) {
          const error = cause as { vi?: string; en?: string; message?: string; code?: string; syscall?: string };
          // The system's own words name the full path of a file here; its code says enough. VI: Lời báo của hệ thống nêu cả đường dẫn file trên máy này; mã lỗi là đủ.
          const { vi, en } = error.syscall ? { vi: `Máy tính không làm được việc này (${error.code}).`, en: `The computer could not do this (${error.code}).` } : error;
+         settled(en ?? error.message ?? 'failed');
          reply({ type: 'error', error: { vi, en, message: en ?? error.message } });
       }
    }

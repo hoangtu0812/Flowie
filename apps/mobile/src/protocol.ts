@@ -241,13 +241,22 @@ export type PhoneUsage = {
 export type PhoneAttachment = { name: string; mime: string; size: number; ref?: string };
 // A worktree's changes as the phone shows them (phone.ts). VI: Thay đổi của một worktree như điện thoại hiện (phone.ts).
 export type PhoneChange = { path: string; status: string; added: number; removed: number };
-export type PhoneChanges = { branch: string; staged: PhoneChange[]; unstaged: PhoneChange[]; hidden: number; more?: boolean; tree?: string };
+// `head` is the commit the branch stands on; `ahead` counts the commits not pushed and `behind` those not pulled, as of the last fetch.
+// `upstream` says the branch has one to pull from. An older desktop leaves these out.
+// VI: `head` là commit mà nhánh đang đứng; `ahead` đếm commit chưa push và `behind` đếm commit chưa pull, tính theo lần fetch gần nhất.
+// VI: `upstream` cho biết nhánh có nơi để pull. Desktop cũ không gửi các trường này.
+export type PhoneChanges = { branch: string; staged: PhoneChange[]; unstaged: PhoneChange[]; hidden: number; more?: boolean; tree?: string; head?: string; ahead?: number; behind?: number; upstream?: boolean };
+// The branches a new worktree may start from, the usual one first. VI: Các nhánh mà worktree mới có thể tách ra, nhánh thường dùng đứng đầu.
+export type PhoneBranches = { names: string[] };
+export type PhoneNewWorktree = { worktreeId: string; branch: string; chatId?: string; ptyId?: string };
 
 // The commits of the branch a worktree is on, and one of them with its files (phone.ts); `refs` are the branches and tags on it.
 // `hidden` counts the files left out because they may hold secrets.
 // VI: Các commit của nhánh mà worktree đang mở, và một commit kèm các file (phone.ts); `refs` là nhánh và tag nằm trên commit.
 // VI: `hidden` đếm các file bị bỏ ra vì có thể chứa bí mật.
-export type PhoneCommit = { hash: string; author: string; at: number; subject: string; refs: string[] };
+// `row` is what the graph draws beside it: the commit's lane, and the lines of the upper and lower half as [lane it starts in, lane it
+// ends in]. VI: `row` là những gì đồ thị vẽ cạnh nó: làn của commit, và các đường ở nửa trên, nửa dưới dạng [làn bắt đầu, làn kết thúc].
+export type PhoneCommit = { hash: string; author: string; at: number; subject: string; refs: string[]; row?: { lane: number; up: [number, number][]; down: [number, number][]; width: number } };
 export type PhoneCommits = { commits: PhoneCommit[]; more: boolean };
 export type PhoneCommitDetails = { hash: string; author: string; at: number; message: string; files: PhoneChange[]; hidden: number; more?: boolean };
 
@@ -271,6 +280,10 @@ export type HomeView = {
    running?: { chatId: string; worktreeId: string; place: string; title: string; agent: string; status: string; last?: string }[];
    // The computer answers `mobile.changes` and the calls beside it. VI: Máy tính trả lời `mobile.changes` và các lời gọi cùng nhóm.
    changes?: boolean;
+   // The computer answers `mobile.push`, `mobile.pull`, `mobile.writeCommit`, `mobile.branches` and `mobile.newWorktree`; `push` is false
+   // while the person at the computer does not let phones push. VI: Máy tính trả lời `mobile.push`, `mobile.pull`, `mobile.writeCommit`,
+   // VI: `mobile.branches` và `mobile.newWorktree`; `push` là false khi người ở máy tính không cho điện thoại push.
+   git?: { push: boolean };
    // The computer answers `mobile.folder`. VI: Máy tính trả lời `mobile.folder`.
    folders?: boolean;
    // Someone used this computer in the last two minutes, so a phone may stay quiet. VI: Có người dùng máy này trong hai phút qua, nên điện thoại có thể im.

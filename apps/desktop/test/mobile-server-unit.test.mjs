@@ -248,3 +248,40 @@ test('the size of a terminal goes back when the phone leaves it, is taken off th
    assert.deepEqual([...server.sessions].map(({ id }) => id), ['b']);
    for (const session of [...server.sessions]) server.left(session);
 });
+
+test('a phone cannot push while the computer does not let it, even by calling it straight, and both are written down', async () => {
+   const folder = await mkdtemp(join(tmpdir(), 'flowie-push-'));
+   const ran = [];
+   const host = { call: async (method, args) => { ran.push(method); if (args[1] === 'bad') throw new Error('No.'); return 'ok'; } };
+   const server = new MobileServer(folder, host, keys);
+   const send = async (method, ...args) => {
+      const answers = [];
+      const session = { device: { id: 'a', name: 'P' }, socket: { readyState: 1, OPEN: 1, send: (answer) => answers.push(answer) }, channel: { seal: (body) => body } };
+      server.sessions.add(session);
+      await server.call(session, { type: 'call', id: 1, method, args });
+      return answers[0].value ?? answers[0].error.message;
+   };
+   assert.equal(server.status().push, true);
+   assert.equal(await send('mobile.push', 'w', 'main', 'abc'), 'ok');
+   assert.equal(server.allowPush(false).push, false);
+   assert.match(await send('mobile.push', 'w', 'main', 'abc'), /does not let phones push/);
+   assert.equal(await send('mobile.pull', 'w', 'bad', 'abc'), 'No.');
+   assert.deepEqual(ran, ['mobile.push', 'mobile.pull']);
+   // Kept over a restart, and over a key that is lost. VI: Còn nguyên sau khi khởi động lại, và khi khoá bị mất.
+   assert.equal(new MobileServer(folder, host, keys).status().push, false);
+   const lost = new MobileServer(folder, host, { ...keys, open: async () => undefined });
+   await lost.unlock();
+   assert.equal(lost.status().push, false);
+   const log = (await readFile(join(folder, 'mobile-audit.log'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line)).map(({ event, method, args, done, failed, allowed }) => [event, method, args, done ?? failed ?? allowed]);
+   const args = ['w', 'main', 'abc'];
+   assert.deepEqual(log, [
+      ['call', 'mobile.push', args, undefined],
+      ['result', 'mobile.push', args, true],
+      ['push', undefined, undefined, false],
+      ['call', 'mobile.push', args, undefined],
+      ['refused', 'mobile.push', undefined, undefined],
+      ['call', 'mobile.pull', ['w', 'bad', 'abc'], undefined],
+      ['result', 'mobile.pull', ['w', 'bad', 'abc'], 'No.'],
+   ]);
+   await rm(folder, { recursive: true, force: true });
+});
