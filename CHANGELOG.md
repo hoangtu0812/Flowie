@@ -39,6 +39,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop's test that 600 tasks scroll smoothly no longer fails when a shared macOS machine pauses once, and now fails when the list is really slow, which it did not before. Only the test changes. (DTD-2148) (#633)
+  VI: Bài test cuộn mượt 600 task của Flowie Desktop không còn hỏng khi máy macOS dùng chung khựng một lần, và nay hỏng khi danh sách chậm thật, điều trước đây nó bỏ sót. Chỉ đổi bài test.
 - Flowie Desktop 0.46.1: a task given to an agent in a terminal now lights up on its card, on the board, the list and the Gantt chart, from the moment its words are sent: working with a clock, needs you, turn done, failed or stopped. Its card opens that terminal or takes the task off it, and another session is warned that it is held. (DTD-2146) (#634)
   VI: Flowie Desktop 0.46.1: task giao cho agent trong terminal nay cũng sáng trên thẻ, ở board, list và Gantt, từ lúc câu giao việc được gửi: đang làm kèm đồng hồ, cần bạn, xong lượt, lỗi hoặc đã dừng. Từ thẻ mở được đúng terminal đó hoặc gỡ task, và phiên khác được báo là task đang có người giữ.
 - Flowie Desktop: an agent in a terminal that was closed in the middle of a turn is no longer shown as working. (DTD-2146) (#634)
