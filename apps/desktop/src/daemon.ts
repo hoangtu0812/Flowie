@@ -34,10 +34,10 @@ import { app, nativeImage, Notification, powerMonitor, safeStorage } from 'elect
 import { Notices, NOTICES, type NoticeSettings, type Place } from './ai/notices';
 import { Attachments } from './ai/attachments';
 import { CallerTokens } from './ai/caller-token';
-import { Chats, isChatAgent, type ChatChange, type ChatRules } from './ai/chat';
+import { Chats, type ChatChange, type ChatRules } from './ai/chat';
 import { defaultBaseRef, git, listWorktrees, Problem } from './ai/git';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
-import { Automations, botsRoot, type AutomationStart } from './ai/automations';
+import { Automations, type AutomationStart } from './ai/automations';
 import { Orchestration, type Caller } from './ai/orchestration';
 import { endTreesNow, journalChildren, letGoOfPrograms } from './ai/process-tree';
 import { Ptys } from './ai/pty';
@@ -63,7 +63,8 @@ import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
 import { needApp, phoneAutomations, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneOpenTab, phoneRead, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
 import { readsGuide, unwrapped } from './ai/flowie-command';
-import { oldTalk, withoutBots } from './ai/old-bots';
+import { isChatAgent } from './ai/custom-agent';
+import { automationsOfBots, botsRoot, botsWereOff, currentPlace, oldTalk, withoutBots } from './ai/old-bots';
 import { pullEvents } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
@@ -259,7 +260,8 @@ function serve(home: string, appKey: string, pipe: string) {
    let made = 0;
    const event = (channel: string, ...values: unknown[]) => {
       everyone({ type: 'event', channel, values, order: { epoch, seq: ++made } });
-      mobile?.event(channel, values.map((value) => withoutPaths(value)));
+      // The phone app knows this one by its old name, until DTD-2163. VI: App điện thoại biết sự kiện này bằng tên cũ, tới DTD-2163.
+      mobile?.event(channel === 'ai:automations:changed' ? 'ai:bots:changed' : channel, values.map((value) => withoutPaths(value)));
    };
 
    // Chats in a turn, or whose background work still runs. A worker's background work is left to `pending`, which stops
@@ -271,7 +273,7 @@ function serve(home: string, appKey: string, pipe: string) {
    };
    let inTerminals = 0;
    let askingInTerminals = 0;
-   const state = (): DaemonState => ({ ptys: ptys.list(), working: working(), inTerminals, askingInTerminals, noBots: true });
+   const state = (): DaemonState => ({ ptys: ptys.list(), working: working(), inTerminals, askingInTerminals, ownAutomations: true });
    const changed = () => {
       everyone({ type: 'state', state: state() });
       stayOrLeave();
@@ -435,7 +437,7 @@ function serve(home: string, appKey: string, pipe: string) {
    }
    const lastReply = (records: ChatRecord[]) => {
       let start = records.length;
-      const opens = (record: ChatRecord) => ['user', 'bot', 'orchestration'].includes(record.kind) && !(record.kind === 'user' && record.joined);
+      const opens = (record: ChatRecord) => ['user', 'note', 'orchestration'].includes(record.kind) && !(record.kind === 'user' && record.joined);
       while (start > 0 && !opens(records[start - 1])) start -= 1;
       const after = records.slice(start);
       const turn = after.filter((record) => record.kind === 'turn').at(-1);
@@ -470,7 +472,7 @@ function serve(home: string, appKey: string, pipe: string) {
          events: pullEvents,
          runsWith: (options, agent, session) => orchestration.runsWith(options, agent, session),
       },
-      { file: join(home, 'bots.json'), off: savedWorkspace().settings?.bots?.enabled === false }
+      { file: join(home, 'bots.json'), read: () => automationsOfBots(join(home, 'bots.json'), botsWereOff(savedWorkspace().settings)) }
    );
    // What an automation made by a chat takes from it; a terminal gives only its project (automations.ts). None for a caller
    // nobody can tell apart, which may be a chat with less access than it says.
@@ -588,7 +590,7 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: Mở chat mà một màn hình đang hiện; chat trước đó chưa mở thì sau đó nhận các thư đang chờ nó.
    const openTab = (chatId: string, worktreeId: string, agent: AgentId) => {
       const fresh = !chats.stateOf(chatId);
-      // A group chat from when there were bots becomes a chat the first time it is opened. VI: Group chat từ hồi còn bot thành một chat khi được mở lần đầu.
+      // A group chat of an older version becomes a chat the first time it is opened. VI: Group chat của bản cũ thành một chat khi được mở lần đầu.
       // Its agent works in the home folder; in a project's tab the chat says so. VI: Agent của nó làm việc trong thư mục nhà; ở tab của một dự án thì chat nói rõ điều đó.
       const talk = fresh ? oldTalk(home, chatId) : undefined;
       if (talk) folders.set(DESK, homedir());
@@ -729,7 +731,7 @@ function serve(home: string, appKey: string, pipe: string) {
          // VI: Chép ngay lúc này, đúng như tại số này, không phải như lúc câu trả lời được ghi.
          return { ...structuredClone(openTab(chatId, worktreeId, agent)), order: { epoch, seq: made } };
       },
-      // The fourth value was the bots a message named, which 0.41.0 still reads there. VI: Giá trị thứ tư từng là các bot được nhắc tới, chỗ mà 0.41.0 vẫn đọc.
+      // The fourth value is always empty: a daemon of 0.41.0 reads a list there. VI: Giá trị thứ tư luôn rỗng: daemon của 0.41.0 đọc một danh sách ở đó.
       'chat.message': (chatId, text, attachments, _mentions, now, task) => {
          browser.messaged(String(chatId));
          notRemoving(chats.stateOf(String(chatId))?.worktreeId);
@@ -777,9 +779,8 @@ function serve(home: string, appKey: string, pipe: string) {
       'app.focus': (on) => void (appFocused = on === true),
       // What a notification's click does, for the app and for tests. VI: Việc cú bấm thông báo làm, cho app và cho test.
       'notify.open': (place) => openPlace((place ?? {}) as Place),
-      // The models each agent offers, for the dialogs that start one; the name is from when only bots had one.
-      // VI: Các model mỗi agent có, cho các hộp thoại mở agent; tên này có từ hồi chỉ bot mới có hộp thoại đó.
-      'bots.models': (agent) => chats.models(agent),
+      // The models each agent offers, for the dialogs that start one. VI: Các model mỗi agent có, cho các hộp thoại mở agent.
+      'agents.models': (agent) => chats.models(agent),
       'automations.list': () => automations.list(),
       'automations.damaged': () => automations.damaged(),
       'automations.create': (options) => automations.create(options ?? {}),
@@ -827,7 +828,7 @@ function serve(home: string, appKey: string, pipe: string) {
       repos?: { id: string; displayName: string; path: string; kind?: string; worktreeBaseRef?: string }[];
       session?: Partial<WorkspaceSession>;
       worktreeMeta?: Record<string, { lastActivityAt?: number }>;
-      settings?: { usage?: Partial<Record<string, boolean>>; bots?: { enabled?: boolean } };
+      settings?: { usage?: Partial<Record<string, boolean>> };
    };
    function savedWorkspace(): Saved {
       try {
@@ -951,7 +952,7 @@ function serve(home: string, appKey: string, pipe: string) {
    }
    // Every request waiting for the person, in any open chat or terminal. VI: Mọi yêu cầu đang chờ người dùng, trong mọi chat hay terminal đang mở.
    const needs = () => {
-      const found: Exclude<NeedItem, { kind: 'bot' }>[] = [];
+      const found: Extract<NeedItem, { kind: 'approval' | 'terminal' }>[] = [];
       for (const chatId of chats.openIds()) {
          const state = chats.stateOf(chatId);
          if (!state) continue;
@@ -1479,8 +1480,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (method === 'pty.history') return ptys.history(String(args[0]));
          if (method === 'chat.open') {
             const [chatId, asked, agent] = args as [string, string, AgentId];
-            // A chat a bot had stands on the shared desk now. VI: Chat từng có của bot nay ở Bàn chung.
-            const worktreeId = asked.startsWith('bot::') ? DESK : asked;
+            const worktreeId = currentPlace(asked);
             notRemoving(worktreeId);
             // The shared desk's chats run in the home folder: one still open, or one the window has a tab for.
             // VI: Chat ở Bàn chung chạy trong thư mục nhà: chat còn đang mở, hoặc chat cửa sổ còn tab.

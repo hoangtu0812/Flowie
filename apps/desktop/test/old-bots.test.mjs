@@ -1,9 +1,9 @@
 // The first start after bots and group chats were taken out (DTD-2124), on a computer that had them, in the real app: the tiles that
-// showed them are the chats they showed, nothing is broken or empty, a notice says once where things went, an old chat goes on in the
-// bot's folder, and none of the files of the bots changes.
+// showed them are the chats they showed, nothing is broken or empty, nothing speaks of bots, an old chat is found in the history of
+// sessions and goes on in the bot's folder, and none of the files of the bots changes.
 // VI: Lần mở đầu tiên sau khi bỏ bot và group chat (DTD-2124), trên máy từng có chúng, trong app thật: các ô từng hiện chúng thành chat
-// VI: chúng đang hiện, không gì hỏng hay trống, một thông báo nói một lần mọi thứ đã đi đâu, chat cũ đi tiếp trong thư mục của bot, và
-// VI: không file nào của bot bị đổi.
+// VI: chúng đang hiện, không gì hỏng hay trống, không chỗ nào nhắc tới bot, chat cũ tìm được trong Lịch sử phiên và đi tiếp trong thư mục
+// VI: của bot, và không file nào của bot bị đổi.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -18,7 +18,9 @@ const id = (number) => `50000000-0000-4000-8000-00000000000${number}`;
 const [HOME, SIDE, TALK, COSTS] = [id(1), id(2), id(3), id(4)];
 let work, pane, bin, botHome, kept;
 const chat = (chatId) => pane.locator(`[data-chat="${chatId}"]:visible`);
-const notice = () => pane.locator('[data-bots-gone]');
+const row = (name) => pane.locator('[data-history-session]', { hasText: name });
+// Nothing on the page speaks of bots, but for the folder one had. VI: Không chỗ nào trên trang nhắc tới bot, trừ thư mục bot từng có.
+const noBots = async () => assert.deepEqual((await pane.evaluate(() => document.body.innerText + [...document.querySelectorAll('[aria-label], [title], [placeholder]')].map((one) => `${one.ariaLabel} ${one.title} ${one.placeholder}`).join(' '))).match(/.{0,40}(?<![\\/])\bbots?\b.{0,40}/gi), null);
 const tiles = () => pane.locator('[data-tile]:visible');
 const errors = [];
 
@@ -46,7 +48,7 @@ async function say(chatId, text) {
 before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-old-bots-'));
    work = await openWorkspaceApp({
-      env: await claudeOnPath(bin),
+      env: { ...(await claudeOnPath(bin)), FLOWIE_HISTORY_HOME: join(bin, 'home') },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
          git('add', '-A');
@@ -103,30 +105,15 @@ after(async () => {
    await rm(bin, { recursive: true, force: true });
 });
 
-test('tiles of a bot and a group are the chats they showed, a board is gone, and a notice says once what happened', async () => {
+test('tiles of a bot and a group are the chats they showed, a board is gone, and nothing speaks of bots', async () => {
    await chat(HOME).getByText('Hello from the home chat.').waitFor();
    await chat(TALK).getByText('The menu is fixed.').waitFor();
    await until('three tiles', async () => (await tiles().count()) === 3);
    assert.deepEqual((await tiles().evaluateAll((all) => all.map((one) => one.dataset.tabKind))).sort(), ['agent-session', 'agent-session', 'git']);
-   await notice().getByText('Bots, their items and group chats are gone from Flowie').waitFor();
-   await notice().getByText(`${join(work.folder, 'bots')}, their items in ${join(work.profile, 'bots.json')}`).waitFor();
+   await noBots();
    await shots('first-start');
    // The question of a bot's item asks nobody any more. VI: Câu hỏi trong item của bot không còn hỏi ai nữa.
    assert.equal(await pane.locator('[data-reply-card]').count(), 0);
-});
-
-test('the notice covers no tile, in a narrow window either', async () => {
-   const size = (width, height) => work.app.evaluate(({ BaseWindow }, [width, height]) => BaseWindow.getAllWindows()[0].setContentSize(width, height), [width, height]);
-   for (const width of [560, 1280]) {
-      await size(width, 800);
-      await until('the width', () => pane.evaluate((width) => innerWidth === width, width));
-      await until('nothing under it', async () => {
-         const box = await notice().boundingBox();
-         const boxes = await tiles().evaluateAll((all) => all.map((one) => one.getBoundingClientRect().top));
-         return boxes.length > 0 && boxes.every((top) => top >= box.y + box.height);
-      });
-      await work.shot(`old-bots-notice-${width}`);
-   }
 });
 
 test('a click on what a worker told an old chat without a tab opens that chat, which gets the report', async () => {
@@ -140,19 +127,26 @@ test('a click on what a worker told an old chat without a tab opens that chat, w
    await work.shot('old-bots-worker');
 });
 
-test('the notice leads to the old chats, and one goes on in its bot’s folder', async () => {
-   await notice().getByRole('button', { name: 'Open an old chat' }).click();
-   const dialog = pane.getByRole('dialog');
-   await dialog.getByText('Ann · Release notes').waitFor();
-   await dialog.getByText('Team · The menu').waitFor();
-   await shots('which');
-   await dialog.getByText('Ann · Release notes').click();
+test('on the shared desk the history of sessions finds an old chat by its name, once, and it goes on in its bot’s folder', async () => {
+   await goToDesk(pane, 'Shared desk');
+   await pane.keyboard.press(`${KEY}+l`);
+   await pane.locator('[data-session-history]').waitFor();
+   await row('Ann · Release notes').waitFor();
+   await row('Team · The menu').waitFor();
+   await shots('history');
+   await pane.locator('[data-session-history] input').fill('release');
+   await until('that one alone', async () => (await pane.locator('[data-history-session]').count()) === 1);
+   await row('Ann · Release notes').click();
+   await shots('history-open');
+   await noBots();
+   await pane.locator('[data-history-detail]').getByRole('button', { name: 'Open chat' }).click();
    await chat(SIDE).getByText('The notes are written.').waitFor();
-   assert.equal(await notice().count(), 0);
    assert.equal(await work.tab('Ann · Release notes').count(), 1);
    await say(SIDE, 'where are you');
    await chat(SIDE).getByText(`In ${botHome.replaceAll('\\', '/')} now.`).waitFor();
    await shots('goes-on');
+   await pane.keyboard.press(`${KEY}+l`);
+   await until('the history is closed', async () => (await pane.locator('[data-session-history]').count()) === 0);
 });
 
 test('a command of an old chat runs in the folder that chat works in', async () => {
@@ -175,19 +169,24 @@ test('a group chat goes on as one chat whose agent has read what was said', asyn
    await shots('group');
 });
 
-test('after a restart it stays so: no notice, the same chats, and old chats in the palette', async () => {
+test('after a restart it stays so, and the palette leads to the history, where a group chat opens too', async () => {
    await work.reopen();
    pane = work.pane;
    pane.setDefaultTimeout(20_000);
    pane.on('pageerror', (error) => errors.push(error.message));
    await chat(HOME).getByText('Hello from the home chat.').waitFor();
-   await pane.waitForTimeout(500);
-   assert.equal(await notice().count(), 0);
+   await noBots();
    await pane.keyboard.press(`${KEY}+k`);
+   await pane.locator('[role=dialog] input').fill('bot');
+   await until('no command for bots', async () => !/\bbots?\b/i.test((await pane.locator('[role=dialog] [role=option]').allInnerTexts()).join(' ')));
    await pane.locator('[role=dialog] input').fill('old chats');
    await pane.locator('[role=dialog] [role=option]').first().click();
-   await pane.getByRole('dialog').getByText('Team · The menu').waitFor();
-   await pane.keyboard.press('Escape');
+   await pane.locator('[data-session-history]').getByRole('button', { name: 'All', exact: true }).click();
+   await row('Team · The menu').click();
+   await pane.locator('[data-history-detail]').getByText('The menu is fixed.').first().waitFor();
+   await pane.locator('[data-history-detail]').getByRole('button', { name: 'Open chat' }).click();
+   await chat(TALK).getByText('The menu is fixed.').first().waitFor();
+   assert.equal(await work.tab('Team · The menu').count(), 1);
 });
 
 test('the palette finds the pages of the menus by the words of both languages', async () => {
@@ -200,15 +199,18 @@ test('the palette finds the pages of the menus by the words of both languages', 
       await pane.locator(places[place]).first().waitFor();
       if (place === 'shortcuts') await pane.keyboard.press('Escape');
    }
-   // The old chats are found from a page that is no desk too. VI: Chat cũ cũng tìm được từ một trang không phải bàn.
+   // The history is found from a page that is no desk too. VI: Lịch sử phiên cũng tìm được từ một trang không phải bàn.
    await pane.keyboard.press(`${KEY}+k`);
    await pane.getByRole('combobox', { name: 'Command palette' }).fill('automations');
    await pane.keyboard.press('Enter');
    await pane.locator('[data-automations]').waitFor();
    await pane.keyboard.press(`${KEY}+k`);
-   await pane.getByRole('combobox', { name: 'Command palette' }).fill('old chats');
-   await pane.locator('[role=dialog] [role=option]', { hasText: 'Old chats with bots' }).click();
-   await pane.getByRole('dialog').getByText('Ann · Release notes').click();
+   await pane.getByRole('combobox', { name: 'Command palette' }).fill('session history');
+   await pane.locator('[role=dialog] [role=option]', { hasText: 'Session history' }).click();
+   await pane.locator('[data-session-history]').waitFor();
+   await pane.locator('[data-session-history]').getByRole('button', { name: 'All', exact: true }).click();
+   await row('Ann · Release notes').click();
+   await pane.locator('[data-history-detail]').getByRole('button', { name: 'Open chat' }).click();
    await chat(SIDE).getByText('The notes are written.').waitFor();
 });
 

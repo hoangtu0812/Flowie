@@ -14,7 +14,7 @@ import { writeWhole } from './ai/whole-file';
 import type { ChatChange } from './ai/chat';
 import { Problem } from './ai/git';
 import type { BrowserAccess } from './ai/local-page';
-import { oldTalk } from './ai/old-bots';
+import { currentEvent, currentRecord, keepsAutomations, OLD_METHODS, oldTalk } from './ai/old-bots';
 import type { SpawnOptions } from './ai/pty';
 import type { Sessions } from './ai/processes';
 import type { AgentId, ChatAnswer, ChatAttachment, ChatOrder, ChatSnapshot, ChatTask, MobileStatus, AgentStatus, OpenedChat, Spent } from './ai/types';
@@ -265,7 +265,7 @@ export class Daemon {
          const order = orderOf(message.order);
          const missed = !!order && !!this.last && order.seq !== this.last.seq + 1;
          if (order) this.last = order;
-         this.onEvent(String(message.channel), (message.values as unknown[]) ?? [], order);
+         this.onEvent(currentEvent(String(message.channel)), ((message.values as unknown[]) ?? []).map(currentRecord), order);
          if (missed) this.resync();
       } else if (message.type === 'resync') {
          this.last = undefined;
@@ -514,9 +514,9 @@ export class Daemon {
    // VI: Daemon cũ giữ các agent và terminal đang chạy, và phục vụ chúng như trước. Việc nào nó sẽ lưu sai, vì nó đọc cùng những
    // VI: file đó theo cách khác, thì bị từ chối ở đây, và làm được khi daemon của phiên bản này đã thay nó.
    // `kept` says what is not lost by it. VI: `kept` cho biết điều gì không bị mất.
-   async knowsNoBots(kept = { vi: '', en: '' }) {
+   async keepsAutomations(kept = { vi: '', en: '' }) {
       await this.ready();
-      if (this.state.noBots) return;
+      if (keepsAutomations(this.state)) return;
       throw new Problem(
          'Agent hoặc terminal của bản Flowie trước vẫn đang chạy. Khi chúng đã xong thì thoát Flowie, hoặc chọn dừng hết khi thoát, rồi mở lại để dùng phần này.' + kept.vi,
          'Agents or terminals of the previous Flowie version still run. Quit Flowie once they have ended, or choose to stop them as you quit, then open it again to use this.' + kept.en
@@ -599,8 +599,9 @@ export function terminalsOf(daemon: Daemon) {
 export function chatsOf(daemon: Daemon) {
    return {
       open: async (chatId: string, worktreeId: string, agent: AgentId, folder?: string) => {
-         if (oldTalk(home(), chatId)) await daemon.knowsNoBots({ vi: ' Group chat này không mất gì.', en: ' Nothing in this group chat is lost.' });
-         return daemon.call<OpenedChat>('chat.open', chatId, worktreeId, agent, folder);
+         if (oldTalk(home(), chatId)) await daemon.keepsAutomations({ vi: ' Group chat này không mất gì.', en: ' Nothing in this group chat is lost.' });
+         const opened = await daemon.call<OpenedChat>('chat.open', chatId, worktreeId, agent, folder);
+         return { ...opened, records: opened.records.map(currentRecord) };
       },
       message: (chatId: string, text: string, attachments: ChatAttachment[] = [], now = false, task?: string) =>
          daemon.call('chat.message', chatId, text, attachments, [], now, task),
@@ -643,7 +644,7 @@ export type PaneMobile = ReturnType<typeof mobileOf>;
 
 // The daemon's own methods the pane may call, beside chats, terminals and phones. VI: Các method riêng của daemon mà pane được gọi, ngoài chat, terminal và điện thoại.
 const PANE_METHODS = new Set([
-   'bots.models',
+   'agents.models',
    'automations.list',
    'automations.damaged',
    'automations.create',
@@ -666,12 +667,16 @@ export function callsOf(daemon: Daemon) {
    return {
       call: async (method: string, args: unknown[]) => {
          // Asked before the form opens: whether an automation can be made or changed now. VI: Được hỏi trước khi mở form: lúc này có tạo hay sửa được automation không.
-         if (method === 'automations.editable') return daemon.knowsNoBots();
+         if (method === 'automations.editable') return daemon.keepsAutomations();
          if (!PANE_METHODS.has(method)) throw new Error('Unknown method.');
          // On or off means the same to both versions. VI: Bật hay tắt thì hai phiên bản hiểu như nhau.
          const onlyOnOff = method === 'automations.update' && Object.keys((args[1] ?? {}) as object).join() === 'enabled';
-         if (method === 'automations.create' || (method === 'automations.update' && !onlyOnOff)) await daemon.knowsNoBots();
-         return daemon.call(method, ...args);
+         if (method === 'automations.create' || (method === 'automations.update' && !onlyOnOff)) await daemon.keepsAutomations();
+         // A daemon still at work from before an update knows some by another name. VI: Daemon còn chạy việc từ trước bản cập nhật biết vài method bằng tên khác.
+         return daemon.call(method, ...args).catch((cause: Error) => {
+            if (!(method in OLD_METHODS) || !/Unknown method/.test(cause.message)) throw cause;
+            return daemon.call(OLD_METHODS[method], ...args);
+         });
       },
    };
 }
