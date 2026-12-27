@@ -34,7 +34,7 @@ test('steps fold when two or more tools run in a row; a lone tool and text stay 
       // A started worker keeps its own card. VI: Worker vừa mở giữ thẻ riêng.
       { kind: 'orchestration', id: 'o0', event: 'started', worker: 'w', agent: 'claude', text: '', at: 1 },
       { kind: 'orchestration', id: 'o1', event: 'update', worker: 'w', agent: 'claude', text: '', at: 2 },
-      { kind: 'bot', id: 'o2', event: 'answer', text: 'Yes', at: 3 },
+      { kind: 'note', id: 'o2', event: 'answer', text: 'Yes', at: 3 },
    ];
    assert.deepEqual(
       activity.groupWork(records).map((item) => (item.kind === 'one' ? item.record.id : `${item.kind}:${item.records.map(({ id }) => id).join('')}`)),

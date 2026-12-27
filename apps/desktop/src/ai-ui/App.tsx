@@ -13,11 +13,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { RemoveCheck } from '../ai/types';
+import { DESK, type RemoveCheck } from '../ai/types';
 import { ActivityPage, openNextWaiting } from './Activity';
 import { answerFront, ReplyCard } from './ReplyCard';
 import { api } from './api';
-import { useAutomations } from './automation-store';
 import { CreateWorktree } from './CreateWorktree';
 import { StartWorker } from './StartWorker';
 import { MAC, shortcutOf, type Shortcut } from './keys';
@@ -43,6 +42,7 @@ import {
    refresh,
    reopenTab,
    rightCramped,
+   rightShows,
    searchInFiles,
    showColumn,
    placeOf,
@@ -131,7 +131,7 @@ export function App() {
    const rightTight = useApp((state) => rightCramped(state, width));
    const rightFloats = rightTight || !rightPinned;
    useDrawers(slim, floating, { sidebarOpen: listTight, rightOpen: rightTight });
-   const rightOpen = useApp((state) => state.rightOpen);
+   const rightShown = useApp(rightShows);
    const view = useApp((state) => state.view);
    const place = useApp(placeOf);
    // The desk in sight and every one with tabs. A new array each time would redraw for ever; useShallow compares the ids.
@@ -182,7 +182,6 @@ export function App() {
       // VI: Phần vượt ra ngoài cửa sổ thì bị cắt chứ không cuộn tới được: nếu không, đưa một dòng vào tầm nhìn sẽ đẩy cả trang, kể cả thanh trên.
       <div ref={shell} className="relative flex h-full flex-col overflow-clip bg-shell-frame">
          <TopBar />
-         <BotsGone />
          <div className="relative flex min-h-0 flex-1">
             {/* Settings has its own column of sections, so the list steps aside. It stays mounted, only hidden, so it is as it
                 was after Settings. VI: Settings có cột mục riêng, nên danh sách tạm ẩn. Nó vẫn được gắn, chỉ bị ẩn, nên sau khi rời
@@ -219,7 +218,7 @@ export function App() {
             </main>
             <ReplyCard under={!showWork} />
             </div>
-            {showWork && worktree && rightOpen && <RightSidebar worktreeId={worktree.id} floating={rightFloats} />}
+            {showWork && rightShown && (worktree || place === DESK) && <RightSidebar worktreeId={place} floating={rightFloats} />}
          </div>
          <CreateWorktree />
          <StartWorker />
@@ -249,13 +248,13 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
    const box = useRef<HTMLElement>(null);
    useEffect(() => void move(box.current, [{ opacity: 0, transform: 'translateX(24px)' }, { opacity: 1, transform: 'none' }], 420), []);
    const worktree = worktreeById(worktreeId);
-   const items = [
+   const items = ([
       ['files', <Files key="f" />, 'Explorer'],
       ['search', <FileSearch key="s" />, say({ vi: 'Tìm trong file', en: 'Search in files' })],
       ['scm', <GitBranch key="g" />, 'Source Control'],
       ['checks', <ListChecks key="c" />, 'Checks'],
       ['agents', <History key="h" />, 'Agents'],
-   ] as const;
+   ] as const).filter(([key]) => worktreeId !== DESK || key === 'agents');
    return (
       <aside
          ref={box}
@@ -540,38 +539,6 @@ function RestartToUpdate() {
             </>
          )}
       </Dialog>
-   );
-}
-
-// Said once on a computer that had bots or group chats: they were taken out, what goes on by itself, and where the rest is.
-// It stands above the tiles, not over them, so it covers no button of theirs.
-// VI: Báo một lần trên máy từng có bot hay group chat: chúng đã được bỏ, điều gì tự chạy tiếp, và phần còn lại ở đâu. Nó nằm
-// VI: phía trên các ô chứ không đè lên, nên không che nút nào của chúng.
-const TOLD = 'flowie.bots-gone';
-function BotsGone() {
-   const say = useSay();
-   const old = useAutomations((state) => state.old);
-   const [told, setTold] = useState(() => !!localStorage.getItem(TOLD));
-   const loaded = useApp((state) => state.loaded);
-   if (told || !loaded || !old || !(old.bots || old.chats.length)) return null;
-   const done = () => {
-      localStorage.setItem(TOLD, '1');
-      setTold(true);
-   };
-   return (
-      <div role="status" data-bots-gone className="mx-2.5 mb-2.5 flex shrink-0 items-start gap-3 rounded-xl border border-border bg-background px-4 py-3">
-         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
-            <b className="font-semibold">{say({ vi: 'Flowie không còn bot, item của bot và group chat', en: 'Bots, their items and group chats are gone from Flowie' })}</b>
-            <span>{say({ vi: 'Automation của bot tự chạy tiếp, trong trang Automations. Chat cũ mở lại được như chat thường: tìm "chat cũ" trong bảng lệnh.', en: 'Automations of your bots go on by themselves, on the Automations page. Old chats open again as ordinary chats: search for "old chats" in the command palette.' })}</span>
-            <span className="text-xs break-all text-muted-foreground">{say({ vi: `File của bot vẫn ở ${old.folder}, item của chúng ở ${old.items}`, en: `The bots’ files are still in ${old.folder}, their items in ${old.items}` })}</span>
-            {!!old.chats.length && (
-               <Button className="h-7" onClick={() => (done(), useApp.setState({ palette: { ask: 'old-bots' } }))}>{say({ vi: 'Mở một chat cũ', en: 'Open an old chat' })}</Button>
-            )}
-         </div>
-         <IconButton label={say({ vi: 'Đóng', en: 'Close' })} onClick={done}>
-            <X />
-         </IconButton>
-      </div>
    );
 }
 
