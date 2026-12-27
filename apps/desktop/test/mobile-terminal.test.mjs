@@ -360,6 +360,22 @@ test('what was printed for two sizes is read at each, and a box drawn for the ph
    assert.equal((await rowsShown())[2], `└${'─'.repeat(cols - 2)}┘`);
 });
 
+test('a Windows console that grew keeps the lines above it, any other takes them back', async () => {
+   // Windows leaves the cursor in its row and prints its screen again from the top; elsewhere nothing is printed again.
+   // VI: Windows để con trỏ ở nguyên hàng và in lại màn hình của nó từ trên cùng; hệ khác không in lại gì.
+   const numbers = Array.from({ length: 90 }, (_, n) => String(n + 1));
+   const [low, high] = [{ cols: 80, rows: 24 }, { cols: 51, rows: 33 }];
+   const again = { text: `\x1b[H${numbers.slice(-24).join('\r\n')}\x1b[J`, ...high };
+   const left = async (parts, windows) => {
+      await screen.evaluate((all) => window.replay(...all), [parts, high.cols, high.rows, true, windows]);
+      await settled();
+      return screen.evaluate(() => ({ above: term.buffer.active.baseY, lines: Array.from({ length: term.buffer.active.length }, (_, y) => term.buffer.active.getLine(y).translateToString(true)).filter(Boolean) }));
+   };
+   const printed = { text: numbers.join('\r\n'), ...low };
+   assert.deepEqual(await left([printed, again], true), { above: 66, lines: numbers });
+   assert.deepEqual(await left([printed], false), { above: 57, lines: numbers });
+});
+
 test('a terminal that keeps the computer’s size slides under the finger, sideways too', async () => {
    await screen.evaluate((all) => window.replay(...all), [[{ text: `${'x'.repeat(119)}END`, cols: 160, rows: 24 }], 160, 24, true]);
    await settled();
