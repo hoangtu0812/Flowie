@@ -638,6 +638,16 @@
       transform: translateX(260%);
    }
 }
+/* The way into a job that runs now (WorkflowGraph.tsx). VI: Đường dẫn vào job đang chạy (WorkflowGraph.tsx). */
+.graph-flow {
+   stroke-dasharray: 5 5;
+   animation: graph-flow 0.7s linear infinite;
+}
+@keyframes graph-flow {
+   to {
+      stroke-dashoffset: -10;
+   }
+}
 [data-still] :is(.task-working, .task-streak::after) {
    animation-play-state: paused;
 }
@@ -758,6 +768,7 @@
    }
    [data-ask]::after,
    .task-working,
+   .graph-flow,
    .beat {
       animation: none;
    }

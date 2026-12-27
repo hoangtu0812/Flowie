@@ -4,13 +4,15 @@
 // VI: bước kèm log của từng bước; của Azure Pipelines hoặc GitHub Actions. Chỉ đọc, qua `az` hoặc `gh` của chính người dùng.
 import { ArrowLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { PipelineRun, Pipelines, PipelineStep } from '../ai/types';
+import type { PipelineRun, Pipelines, PipelineStep, PlannedJob } from '../ai/types';
 import { api } from './api';
 import { took } from './chat/activity';
 import { reasonOf } from './CodeView';
 import { CheckGlyph } from './RightPanels';
 import { useSay, worktreeById } from './store';
 import { cn, IconButton, shortTimeAgo } from './ui';
+import { graphOf, stateOf } from './workflow-graph';
+import { Elapsed, WorkflowGraph } from './WorkflowGraph';
 
 const PAGE = 25;
 const row = 'flex min-h-[33px] w-full items-center gap-2 rounded-md border-b border-foreground/7 px-1 text-left hover:bg-foreground/5 disabled:hover:bg-transparent';
@@ -25,6 +27,7 @@ export function PipelineRuns({ worktreeId, asked, hosting }: { worktreeId: strin
    const [open, setOpen] = useState<PipelineRun>();
    const [busy, setBusy] = useState(false);
    const branch = worktreeById(worktreeId)?.branch;
+   const going = !!found?.runs.some(({ state }) => state === 'pending');
    useEffect(() => {
       if (open) return;
       let here = true;
@@ -38,9 +41,9 @@ export function PipelineRuns({ worktreeId, asked, hosting }: { worktreeId: strin
             .finally(() => here && setBusy(false));
       setBusy(true);
       void read();
-      const timer = setInterval(() => void read(), 60_000);
+      const timer = setInterval(() => void read(), going ? 15_000 : 60_000);
       return () => ((here = false), clearInterval(timer));
-   }, [worktreeId, asked, top, only, open]);
+   }, [worktreeId, asked, top, only, open, going]);
    if (open) return <Run key={open.id} worktreeId={worktreeId} run={open} hosting={hosting} asked={asked} onBack={() => setOpen(undefined)} />;
    const pick = (id?: number) => (setOnly(id), setTop(PAGE));
    return (
@@ -69,7 +72,7 @@ export function PipelineRuns({ worktreeId, asked, hosting }: { worktreeId: strin
                   <CheckGlyph state={run.state} />
                   <span className={cn('min-w-0 flex-1 truncate', run.branch === branch && 'font-semibold')}>{run.name}</span>
                   <span className="max-w-[40%] min-w-0 truncate text-muted-foreground">{whereOf(run)}</span>
-                  <span className="w-14 shrink-0 text-right text-muted-foreground">{run.state === 'pending' ? say({ vi: 'đang chạy', en: 'running' }) : shortTimeAgo(run.at, Date.now())}</span>
+                  <span className="min-w-14 shrink-0 text-right text-muted-foreground">{run.state === 'pending' ? say({ vi: 'đang chạy', en: 'running' }) : shortTimeAgo(run.at, Date.now())}</span>
                </button>
             ))}
             {found && !busy && !found.runs.length && <span className="px-1 text-muted-foreground">{say({ vi: 'Chưa có lượt chạy nào.', en: 'No runs yet.' })}</span>}
@@ -86,11 +89,16 @@ export function PipelineRuns({ worktreeId, asked, hosting }: { worktreeId: strin
 function Run({ worktreeId, run, asked, hosting, onBack }: { worktreeId: string; run: PipelineRun; asked: number; hosting: 'github' | 'azure'; onBack: () => void }) {
    const say = useSay();
    const [steps, setSteps] = useState<PipelineStep[]>();
+   const [plan, setPlan] = useState<PlannedJob[]>([]);
+   const list = useRef<HTMLElement>(null);
    const [problem, setProblem] = useState('');
    const [open, setOpen] = useState<string>();
    const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
    const chosen = useRef(false);
-   const going = steps ? steps.some(({ state }) => state === 'pending') : run.state === 'pending';
+   // A job is listed only once what it waits for has ended, so between two jobs none may be pending although the run goes on.
+   // VI: Một job chỉ có trong danh sách khi thứ nó chờ đã xong, nên giữa hai job có thể không có gì đang chờ dù lượt vẫn chạy tiếp.
+   const later = run.state === 'pending' && !!steps && graphOf(plan, steps, true).nodes.some(({ jobs }) => !jobs.length);
+   const going = steps ? later || steps.some(({ state }) => state === 'pending') : run.state === 'pending';
    useEffect(() => {
       let here = true;
       const read = () =>
@@ -108,6 +116,19 @@ function Run({ worktreeId, run, asked, hosting, onBack }: { worktreeId: string; 
       const timer = going ? setInterval(() => void read(), 10_000) : undefined;
       return () => ((here = false), clearInterval(timer));
    }, [worktreeId, run, asked, going]);
+   // Without it the list below still says everything. VI: Không đọc được thì danh sách bên dưới vẫn đủ thông tin.
+   useEffect(() => {
+      let here = true;
+      api.git.pipelinePlan(worktreeId, run).then((now) => here && setPlan(now), () => {});
+      return () => void (here = false);
+   }, [worktreeId, run]);
+   const toJob = ({ id }: PipelineStep) => {
+      chosen.current = true;
+      setUnfolded((before) => ({ ...before, [id]: true }));
+      const row = [...list.current!.querySelectorAll<HTMLElement>('[data-step-id]')].find((one) => one.dataset.stepId === id);
+      row?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      row?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+   };
    // A run can have many jobs of many steps, so a job shows its steps when it is the only one, still runs or failed, or was pressed.
    // VI: Một lượt có thể có nhiều job với nhiều bước, nên job hiện các bước khi nó là job duy nhất, đang chạy, bị lỗi, hoặc đã được bấm.
    const alone = steps?.filter(({ kind }) => kind === 'job').length === 1;
@@ -127,7 +148,7 @@ function Run({ worktreeId, run, asked, hosting, onBack }: { worktreeId: string; 
    });
    const host = hosting === 'github' ? 'GitHub' : 'Azure DevOps';
    return (
-      <section data-pipeline-run={run.id} className="mt-2 flex flex-col">
+      <section ref={list} data-pipeline-run={run.id} className="mt-2 flex flex-col">
          <div className="flex items-center gap-1.5 pb-1.5">
             <IconButton label={say({ vi: 'Về danh sách lượt chạy', en: 'Back to the runs' })} className="size-6" onClick={onBack}>
                <ArrowLeft />
@@ -140,8 +161,9 @@ function Run({ worktreeId, run, asked, hosting, onBack }: { worktreeId: string; 
          </div>
          {problem && <span role="alert" className="px-1 whitespace-pre-wrap text-destructive">{problem}</span>}
          {!problem && !steps?.length && <span className="px-1 text-muted-foreground">{steps ? say({ vi: 'Lượt này chưa có bước nào.', en: 'This run has no steps yet.' }) : '…'}</span>}
+         {steps && plan.length > 1 && <WorkflowGraph graph={graphOf(plan, steps, going)} onOpen={toJob} />}
          {rows?.map(({ step, folds }) => (
-            <div key={step.id} data-step={step.kind}>
+            <div key={step.id} data-step={step.kind} data-step-id={step.id}>
                <button
                   type="button"
                   disabled={!step.log && !folds}
@@ -151,9 +173,9 @@ function Run({ worktreeId, run, asked, hosting, onBack }: { worktreeId: string; 
                   style={{ paddingLeft: 4 + step.depth * 16 }}
                   className={cn(row, step.kind !== 'step' && 'font-medium')}
                >
-                  <CheckGlyph state={step.state} />
+                  <CheckGlyph state={stateOf(step)} />
                   <span className={cn('min-w-0 flex-1 truncate', step.state === 'skipped' && 'text-muted-foreground')}>{step.name}</span>
-                  <span className="shrink-0 font-normal text-muted-foreground">{step.tookMs ? took(step.tookMs) : step.state === 'skipped' ? say({ vi: 'bỏ qua', en: 'skipped' }) : step.state === 'pending' && step.kind === 'job' ? (folds ? say({ vi: 'đang chạy', en: 'running' }) : say({ vi: 'đang chờ', en: 'waiting' })) : ''}</span>
+                  <span className="shrink-0 font-normal text-muted-foreground">{step.tookMs ? took(step.tookMs) : step.state === 'skipped' ? say({ vi: 'bỏ qua', en: 'skipped' }) : step.since ? <Elapsed since={step.since} /> : step.state === 'pending' && step.kind === 'job' ? say({ vi: 'đang chờ', en: 'waiting' }) : ''}</span>
                   <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', !step.log && !folds && 'invisible', (folds ? isOpen(step) : open === step.id) && 'rotate-90')} />
                </button>
                {open === step.id && step.log && <Log worktreeId={worktreeId} run={run} log={step.log} name={step.name} />}

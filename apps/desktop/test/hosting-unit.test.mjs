@@ -123,7 +123,7 @@ test('GitHub Actions: what runs now comes first, a job holds its steps, and a st
       logs: { 41: 'test\tSet up job\t\ufeff2026-12-25T01:00:00.1234567Z ready\ntest\tRun tests\t2026-12-25T01:00:01.1234567Z ##[error]expected 1\n', 43: 'test\tUNKNOWN STEP\t2026-12-25T01:00:00.1234567Z all of it\n' },
       jobLogs: { 44: '2026-12-25T01:00:00.1234567Z ended before its run\n' },
    }));
-   const { pipelineLog, pipelinesOf, pipelineSteps } = require('../dist/ai/hosting.js');
+   const { pipelineLog, pipelinePlan, pipelinesOf, pipelineSteps } = require('../dist/ai/hosting.js');
    const found = await pipelinesOf(work, 25);
    assert.deepEqual(found.all.map(({ name }) => name), ['ci', 'release']);
    assert.deepEqual(found.runs.map(({ id, state, number }) => [id, state, number]), [[3, 'pending', '#103'], [1, 'success', '#101'], [2, 'skipped', '#102'], [4, 'failure', '#104']]);
@@ -136,6 +136,11 @@ test('GitHub Actions: what runs now comes first, a job holds its steps, and a st
       ['build', 'job', 'pending', undefined, undefined],
       ['Set up job', 'step', 'success', undefined, undefined],
    ]);
+   assert.equal((await pipelineSteps(work, '', 4)).find(({ name }) => name === 'build').since, Date.parse(times.startedAt));
+   // The run has no file in this repository, then it has one. VI: Lượt chạy không có file trong repository này, rồi có.
+   assert.deepEqual(await pipelinePlan(work, 4), []);
+   await writeFile(process.env.FAKE_GH_STATE, JSON.stringify({ ...JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8')), file: 'jobs:\n  test:\n    name: Unit ${{ matrix.os }}\n  build:\n    needs: test\n  ship:\n    needs: [test, build, gone]\n' }));
+   assert.deepEqual(await pipelinePlan(work, 4), [{ key: 'test', name: 'Unit ${{ matrix.os }}', needs: [] }, { key: 'build', name: 'build', needs: ['test'] }, { key: 'ship', name: 'ship', needs: ['test', 'build'] }]);
    assert.deepEqual((await pipelineLog(work, '', 4, 41, 'Run tests')).lines, ['##[error]expected 1']);
    assert.deepEqual((await pipelineLog(work, '', 4, 43, 'Run tests')).lines, ['all of it']);
    assert.deepEqual((await pipelineLog(work, '', 4, 44, 'Run tests')).lines, ['ended before its run']);
