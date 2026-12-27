@@ -138,10 +138,20 @@ test('GitHub Actions: what runs now comes first, a job holds its steps, and a st
    ]);
    assert.equal((await pipelineSteps(work, '', 4)).find(({ name }) => name === 'build').since, Date.parse(times.startedAt));
    // The run has no file in this repository, then it has one. VI: Lượt chạy không có file trong repository này, rồi có.
-   assert.deepEqual(await pipelinePlan(work, 4), []);
+   assert.deepEqual(await pipelinePlan(work, '', 4), []);
    await writeFile(process.env.FAKE_GH_STATE, JSON.stringify({ ...JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8')), file: 'jobs:\n  test:\n    name: Unit ${{ matrix.os }}\n  build:\n    needs: test\n  ship:\n    needs: [test, build, gone]\n' }));
-   assert.deepEqual(await pipelinePlan(work, 4), [{ key: 'test', name: 'Unit ${{ matrix.os }}', needs: [] }, { key: 'build', name: 'build', needs: ['test'] }, { key: 'ship', name: 'ship', needs: ['test', 'build'] }]);
+   assert.deepEqual(await pipelinePlan(work, '', 4), [{ kind: 'job', key: 'test', name: 'Unit ${{ matrix.os }}', needs: [] }, { kind: 'job', key: 'build', name: 'build', needs: ['test'] }, { kind: 'job', key: 'ship', name: 'ship', needs: ['test', 'build'] }]);
    assert.deepEqual((await pipelineLog(work, '', 4, 41, 'Run tests')).lines, ['##[error]expected 1']);
    assert.deepEqual((await pipelineLog(work, '', 4, 43, 'Run tests')).lines, ['all of it']);
    assert.deepEqual((await pipelineLog(work, '', 4, 44, 'Run tests')).lines, ['ended before its run']);
+});
+
+test('an Azure pipeline: a stage waits for the one before it unless it says otherwise, and one stage gives its jobs', () => {
+   const { stagesOf } = require('../dist/ai/workflow-plan.js');
+   const said = (file) => stagesOf(file).map(({ kind, key, name, needs }) => [kind, key, name, needs.join()].join(' | '));
+   assert.deepEqual(said('stages:\n- stage: CI\n  displayName: Kiểm thử\n- stage: Build\n- stage: Scan\n  dependsOn: []\n- stage: Deploy\n  dependsOn:\n  - Build\n  - Scan\n'), ['stage | CI | Kiểm thử | ', 'stage | Build | Build | CI', 'stage | Scan | Scan | ', 'stage | Deploy | Deploy | Build,Scan']);
+   assert.deepEqual(said('stages:\n- stage: __default\n  jobs:\n  - job: A\n  - deployment: B\n    dependsOn: A\n'), ['job | A | A | ', 'job | B | B | A']);
+   assert.deepEqual(said('jobs:\n- job: A\n- job: B\n'), ['job | A | A | ', 'job | B | B | ']);
+   assert.deepEqual(said('steps:\n- script: echo\n'), []);
+   assert.deepEqual(said('Preparing the build'), []);
 });

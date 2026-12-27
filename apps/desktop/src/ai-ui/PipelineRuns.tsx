@@ -117,17 +117,24 @@ function Run({ worktreeId, run, asked, hosting, onBack }: { worktreeId: string; 
       return () => ((here = false), clearInterval(timer));
    }, [worktreeId, run, asked, going]);
    // Without it the list below still says everything. VI: Không đọc được thì danh sách bên dưới vẫn đủ thông tin.
+   // A run on Azure DevOps may have it only once it has steps. VI: Lượt chạy trên Azure DevOps có thể chỉ có nó khi đã có các bước.
+   const begun = !!run.project && !!steps?.length;
    useEffect(() => {
+      if (plan.length) return;
       let here = true;
       api.git.pipelinePlan(worktreeId, run).then((now) => here && setPlan(now), () => {});
       return () => void (here = false);
-   }, [worktreeId, run]);
-   const toJob = ({ id }: PipelineStep) => {
+   }, [worktreeId, run, begun]);
+   const toJob = ({ id, depth }: PipelineStep) => {
       chosen.current = true;
-      setUnfolded((before) => ({ ...before, [id]: true }));
-      const row = [...list.current!.querySelectorAll<HTMLElement>('[data-step-id]')].find((one) => one.dataset.stepId === id);
-      row?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-      row?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+      // The job itself, or the jobs of a stage. VI: Chính job đó, hoặc các job của một stage.
+      const rest = steps!.slice(steps!.findIndex((one) => one.id === id));
+      const end = rest.findIndex((one, index) => index > 0 && one.depth <= depth);
+      const jobs = rest.slice(0, end < 0 ? undefined : end).filter(({ kind }) => kind === 'job');
+      setUnfolded((before) => ({ ...before, ...Object.fromEntries(jobs.map((one) => [one.id, true])) }));
+      const rowOf = (wanted?: string) => [...list.current!.querySelectorAll<HTMLElement>('[data-step-id]')].find((one) => one.dataset.stepId === wanted);
+      rowOf(id)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      rowOf(jobs[0]?.id)?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
    };
    // A run can have many jobs of many steps, so a job shows its steps when it is the only one, still runs or failed, or was pressed.
    // VI: Một lượt có thể có nhiều job với nhiều bước, nên job hiện các bước khi nó là job duy nhất, đang chạy, bị lỗi, hoặc đã được bấm.

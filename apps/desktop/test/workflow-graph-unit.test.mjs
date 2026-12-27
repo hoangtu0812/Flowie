@@ -14,7 +14,7 @@ await build({ entryPoints: ['src/ai-ui/workflow-graph.ts'], bundle: true, format
 const { graphOf } = await import(pathToFileURL(file).href);
 await rm(folder, { recursive: true, force: true });
 
-const plan = (key, needs = [], name = key) => ({ key, name, needs });
+const plan = (key, needs = [], name = key) => ({ kind: 'job', key, name, needs });
 const job = (name, state = 'success', more = {}) => ({ id: name, name, kind: 'job', depth: 0, state, ...more });
 const places = ({ nodes }) => nodes.map(({ key, column, row, state }) => [key, column, row, state].join(' '));
 
@@ -32,6 +32,15 @@ test('jobs are found by the names GitHub gives them', () => {
    );
    assert.deepEqual(nodes.map(({ jobs }) => jobs.map(({ name }) => name)), [['browser (webkit)', 'browser (firefox)'], ['linux'], ['Deploy / push', 'Deploy / tag'], ['test (windows, 1)']]);
    assert.deepEqual(nodes.map(({ name }) => name), ['browser', 'linux', 'Deploy', 'test (windows, 1)']);
+});
+
+test('an Azure pipeline goes by what its file calls each part', () => {
+   const { nodes } = graphOf(
+      [{ kind: 'stage', key: 'CI', name: 'Kiểm thử', needs: [] }, { kind: 'stage', key: 'Build', name: 'Build', needs: ['CI'] }],
+      [job('Kiểm thử', 'success', { kind: 'stage', ref: 'CI' }), job('Build', 'failure', { ref: 'CI' }), job('Build và push', 'pending', { kind: 'stage', ref: 'Build', since: 1 }), job('Finalize build')],
+      true
+   );
+   assert.deepEqual(nodes.map(({ name, state, jobs }) => `${name} ${state} ${jobs.length}`), ['Kiểm thử success 1', 'Build pending 1']);
 });
 
 test('several jobs in one go by the worst, else by what still runs', () => {

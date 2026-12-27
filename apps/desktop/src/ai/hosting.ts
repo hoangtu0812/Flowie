@@ -32,7 +32,7 @@ export type PullRequest = {
    checks: Check[];
 };
 import type { PullEventKind } from './schedule';
-import { jobsOf } from './workflow-plan';
+import { jobsOf, stagesOf } from './workflow-plan';
 import type { CheckFailure, Pipelines, PipelineStep, PipelineRun, PlannedJob, PullRequestView, ReviewNote } from './types';
 
 // Which service the worktree's origin lives on; tests may say it. VI: Origin của worktree nằm trên dịch vụ nào; test có thể chỉ định.
@@ -444,13 +444,15 @@ async function workflowSteps(root: string, run: number): Promise<PipelineStep[]>
    ]);
 }
 
-// The jobs of a run with what each waits for, from the workflow file at the run's own commit. None for a run without a file, as
-// Dependabot's, and on Azure DevOps, whose answers do not say what a stage waits for.
-// VI: Các job của một lượt chạy kèm thứ mỗi job chờ, đọc từ file workflow ở đúng commit của lượt đó. Không có gì với lượt không có file,
-// VI: như của Dependabot, và với Azure DevOps, vì câu trả lời của nó không cho biết một stage chờ gì.
-export async function pipelinePlan(root: string, run: number): Promise<PlannedJob[]> {
+// The jobs or stages of a run with what each waits for, from its file as it was for that run: on GitHub the file at the run's own
+// commit, none for a run without one, as Dependabot's; on Azure DevOps the first log of a run, which is its YAML with every template
+// filled in.
+// VI: Các job hoặc stage của một lượt chạy kèm thứ mỗi phần chờ, đọc từ file đúng như lúc chạy: trên GitHub là file ở commit của lượt
+// VI: đó, không có gì với lượt không có file, như của Dependabot; trên Azure DevOps là log đầu tiên của lượt, tức YAML đã điền đủ mọi
+// VI: template.
+export async function pipelinePlan(root: string, project: string, run: number): Promise<PlannedJob[]> {
    if (!Number.isSafeInteger(run)) throw new Error('Not a pipeline run');
-   if ((await hostingOf(root)) !== 'github') return [];
+   if ((await hostingOf(root)) !== 'github') return stagesOf((await azureRest<{ value: string[] }>(root, 'build', 'logs', [...ofRun(project, run), 'logId=1'])).value.join('\n'));
    const repo = 'repos/{owner}/{repo}';
    const { path = '', head_sha: commit = '' } = JSON.parse(await call('gh', root, ['api', `${repo}/actions/runs/${run}`])) as { path?: string; head_sha?: string };
    const [file] = path.split('@');
@@ -509,20 +511,20 @@ const ofRun = (project: string, run: number) => {
 export async function pipelineSteps(root: string, project: string, run: number): Promise<PipelineStep[]> {
    if (!Number.isSafeInteger(run)) throw new Error('Not a pipeline run');
    if ((await hostingOf(root)) === 'github') return workflowSteps(root, run);
-   type Record = { id: string; parentId?: string | null; type: string; name: string; order?: number | null; state: string; result?: string | null; startTime?: string | null; finishTime?: string | null; log?: { id: number } | null };
+   type Record = { id: string; parentId?: string | null; type: string; name: string; refName?: string | null; order?: number | null; state: string; result?: string | null; startTime?: string | null; finishTime?: string | null; log?: { id: number } | null };
    // A run that has not begun has none. VI: Lượt chưa bắt đầu thì chưa có gì.
    const records = (await azureRest<{ records?: Record[] } | null>(root, 'build', 'timeline', ofRun(project, run)))?.records ?? [];
    const under = (parent: string) => records.filter(({ parentId }) => (parentId ?? '') === parent);
    const steps: PipelineStep[] = [];
-   const walk = (parent: string, depth: number) => {
+   const walk = (parent: string, depth: number, phase?: Record) => {
       for (const one of under(parent).sort((a, b) => (a.order ?? 0) - (b.order ?? 0))) {
          const kind = one.type === 'Stage' ? 'stage' : one.type === 'Job' || one.type === 'Phase' ? 'job' : one.type === 'Task' ? 'step' : undefined;
          const hidden = !kind || one.name === '__default' || (one.type === 'Phase' && under(one.id).some(({ type }) => type === 'Job'));
          if (!hidden) {
             const tookMs = Date.parse(one.finishTime ?? '') - Date.parse(one.startTime ?? '');
-            steps.push({ id: one.id, name: one.name, kind, depth, state: runState(one.state, one.result), tookMs: tookMs > 0 ? tookMs : undefined, since: one.state === 'inProgress' ? Date.parse(one.startTime ?? '') || undefined : undefined, log: kind === 'step' ? one.log?.id : undefined });
+            steps.push({ id: one.id, name: one.name, kind, depth, state: runState(one.state, one.result), tookMs: tookMs > 0 ? tookMs : undefined, since: one.state === 'inProgress' ? Date.parse(one.startTime ?? '') || undefined : undefined, log: kind === 'step' ? one.log?.id : undefined, ref: (kind === 'step' ? undefined : one.type === 'Job' ? phase : one)?.refName ?? undefined });
          }
-         walk(one.id, hidden ? depth : depth + 1);
+         walk(one.id, hidden ? depth : depth + 1, one.type === 'Phase' ? one : undefined);
       }
    };
    walk('', 0);

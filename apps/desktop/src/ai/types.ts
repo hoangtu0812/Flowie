@@ -423,12 +423,14 @@ type RunState = 'success' | 'failure' | 'pending' | 'skipped';
 // One run; `pr` when a pull request started it, `project` is what its steps are asked with on Azure DevOps.
 // VI: Một lượt chạy; có `pr` khi do pull request khởi chạy, `project` dùng để hỏi các bước của nó trên Azure DevOps.
 export type PipelineRun = { id: number; project: string; name: string; number: string; branch: string; pr?: string; state: RunState; at: number; url: string };
-// A stage, job or step of a run, in the order they run; `since` while it runs, `log` once there is one to read.
-// VI: Một stage, job hoặc bước của lượt chạy, theo thứ tự chạy; có `since` trong lúc đang chạy, có `log` khi đã có log để đọc.
-export type PipelineStep = { id: string; name: string; kind: 'stage' | 'job' | 'step'; depth: number; state: RunState; tookMs?: number; since?: number; log?: number };
-// A job as its workflow file names it, and the keys of the jobs it waits for (workflow-plan.ts).
-// VI: Một job như file workflow khai báo, và khoá của các job mà nó chờ (workflow-plan.ts).
-export type PlannedJob = { key: string; name: string; needs: string[] };
+// A stage, job or step of a run, in the order they run; `since` while it runs, `log` once there is one to read, `ref` what
+// its file calls it (Azure DevOps).
+// VI: Một stage, job hoặc bước của lượt chạy, theo thứ tự chạy; có `since` trong lúc đang chạy, có `log` khi đã có log để đọc,
+// VI: `ref` là tên của nó trong file (Azure DevOps).
+export type PipelineStep = { id: string; name: string; kind: 'stage' | 'job' | 'step'; depth: number; state: RunState; tookMs?: number; since?: number; log?: number; ref?: string };
+// A job or stage as its file names it, and the keys of those it waits for (workflow-plan.ts).
+// VI: Một job hoặc stage như file khai báo, và khoá của những phần mà nó chờ (workflow-plan.ts).
+export type PlannedJob = { kind: 'stage' | 'job'; key: string; name: string; needs: string[] };
 // What the service says about one failed check: the places it names, and the end of its log (hosting.ts).
 // VI: Dịch vụ nói gì về một check lỗi: các chỗ nó nêu, và phần cuối log của nó (hosting.ts).
 export type CheckFailure = { places: { path: string; line?: number; text: string }[]; log: string };

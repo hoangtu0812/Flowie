@@ -1,6 +1,6 @@
-// Where each job of a workflow stands in its graph and how it goes, from the workflow's plan and the jobs the run has so far.
+// Where each job of a workflow, or stage of an Azure pipeline, stands in its graph and how it goes, from the plan and what the run has so far.
 // Nothing here reads or draws.
-// VI: Mỗi job của workflow nằm ở đâu trên đồ thị và đang ra sao, tính từ kế hoạch của workflow và các job mà lượt chạy đang có. Ở đây
+// VI: Mỗi job của workflow, hoặc stage của pipeline Azure, nằm ở đâu trên đồ thị và đang ra sao, tính từ kế hoạch và những gì lượt chạy đang có. Ở đây
 // VI: không đọc và không vẽ gì.
 import type { PipelineStep, PlannedJob } from '../ai/types';
 
@@ -25,7 +25,11 @@ export function graphOf(plan: PlannedJob[], steps: PipelineStep[], going: boolea
    const names = plan.map((job) => ({ job, name: named(job), said: plain(job.name).length }));
    const own = new Map<string, PipelineStep[]>(plan.map(({ key }) => [key, []]));
    for (const step of steps) {
-      if (step.kind !== 'job') continue;
+      if (step.kind !== plan[0]?.kind) continue;
+      if (step.ref !== undefined) {
+         own.get(step.ref)?.push(step);
+         continue;
+      }
       // The one that says the most of the name: `${{ matrix.name }}` alone fits them all. VI: Chọn tên khớp nhiều chữ nhất: riêng `${{ matrix.name }}` thì khớp mọi job.
       const [best] = names.filter(({ name }) => name.test(step.name)).sort((one, other) => other.said - one.said);
       if (best) own.get(best.job.key)!.push(step);
@@ -51,7 +55,7 @@ export function graphOf(plan: PlannedJob[], steps: PipelineStep[], going: boolea
          : states.includes('pending') || (ended && ended < jobs.length) ? 'pending'
          : states.includes('waiting') ? 'waiting'
          : states.every((one) => one === 'skipped') ? 'skipped' : 'success';
-      return { key, name: jobs.length === 1 ? jobs[0]!.name : plain(name).replace(/[\s([,/-]+$/, '') || key, column, row, state, jobs, ended };
+      return { key, name: jobs.length === 1 && !jobs[0]!.ref ? jobs[0]!.name : plain(name).replace(/[\s([,/-]+$/, '') || key, column, row, state, jobs, ended };
    });
    const at = new Map(nodes.map((node) => [node.key, node]));
    const before = (key: string, seen = new Set<string>()): Set<string> => {
