@@ -347,10 +347,14 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          useLines.setState({ [tab.id]: undefined });
          if (ptyId) screens.delete(ptyId);
          if (ptyId) lenders.delete(ptyId);
+         setLent(undefined);
          terminalSearch.delete(tab.id);
          screen.dispose();
       };
    }, [tab.id, link]);
+   // Measured once the phone's note is in or out of the page: one that comes and goes between two frames is no change to the observer.
+   // VI: Đo khi ghi chú về điện thoại đã vào hoặc ra khỏi trang: nếu nó hiện rồi mất giữa hai khung hình thì observer không thấy gì đổi.
+   useEffect(() => fit.current?.(), [lent]);
 
    useEffect(() => {
       if (!visible) return;

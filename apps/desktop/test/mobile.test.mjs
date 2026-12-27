@@ -469,6 +469,14 @@ test('a terminal has the size of the phone that shows it, says so on the compute
    await until('its size back', async () => (await now()).cols === own.cols);
    await note.waitFor({ state: 'detached' });
    await until('every row, now the note is gone', async () => (await now()).rows === own.rows);
+   // Opened and left at once, the note may come and go between two frames. VI: Mở rồi thoát ngay thì ghi chú có thể hiện và mất giữa hai khung hình.
+   for (let turn = 0; turn < 12; turn += 1) {
+      await paired.call('mobile.fitTerminal', ptyId, 50, 20);
+      await pane.waitForFunction(() => document.querySelector('[data-on-phone]'), undefined, { polling: 1 });
+      await paired.call('mobile.fitTerminal', ptyId);
+      await note.waitFor({ state: 'detached' });
+      await until(`every row, turn ${turn}`, async () => (await now()).rows === own.rows, 4000);
+   }
 });
 
 // The phone's first screen (DTD-2120): the desk as the window has it, and the sessions of this computer.
