@@ -128,6 +128,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop, Developer mode: letters typed right after a terminal moves to another desk are no longer lost. Rebuild Flowie Desktop; there is no migration. (DTD-2153)
+  VI: Desktop, Developer mode: chữ gõ ngay sau khi terminal sang bàn khác không còn bị mất. Cần build lại Flowie Desktop; không có migration.
 - Flowie Desktop: the buttons of a Tasks tile that shows no tasks yet stand at the right edge of its bar, as in every other tile, and no longer next to its name. (DTD-2152) (#661)
   VI: Flowie Desktop: các nút của ô Tasks khi chưa có task để hiện nằm ở mép phải của thanh, như mọi ô khác, không còn đứng sát tên ô.
 - Flowie Desktop: what an agent asks is on disk before it is shown, so the question is still in the chat, as not answered, when the session process ends at that moment. Rebuild Flowie Desktop; there is no migration. (DTD-2182) (#662)

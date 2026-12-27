@@ -274,8 +274,11 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       sight.observe(area);
       fit.current = size;
 
+      // Typed before the terminal is connected, as right after it moved to another desk; sent once it is.
+      // VI: Gõ trước khi terminal nối xong, như ngay sau khi nó sang bàn khác; nối xong thì gửi.
+      let typed = '';
       screen.onData((data) => {
-         if (!ptyId) return;
+         if (!ptyId) return void (typed += data);
          if (data.includes('\r')) setEnded(false);
          api.pty.write(ptyId, data);
          if (relayed(data, screen.modes) === undefined) return;
@@ -344,6 +347,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             giveEarly(screen, id, reattached, sent);
             setPtyId(tab.id, id);
             api.pty.resize(id, own.cols, own.rows);
+            if (typed) screen.input(typed, false);
          }, showProblem)
          .finally(answered);
 

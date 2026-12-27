@@ -183,9 +183,9 @@ test('ls is a grid of columns, with room taken where the text was shorter', asyn
    await until('its folder', async () => /^1 folder, 4 files/.test(await list('files').innerText()));
    const cells = await list('files').locator('[data-row]').evaluateAll((all) => all.map((one) => ({ top: one.offsetTop, width: one.parentElement.firstElementChild.getBoundingClientRect().width, icon: getComputedStyle(one.querySelector('svg')).color })));
    assert.ok(cells.filter(({ top }) => top === cells[0].top).length > 1, 'several columns');
-   const { colours, left } = await look('files');
-   assert.equal(cells[0].icon, colours.hot);
-   assert.ok(left < 1.2, `no gap under it: ${left} rows`);
+   assert.equal(cells[0].icon, (await look('files')).colours.hot);
+   // The tile has just got its width back, so the table may still stand over its text. VI: Ô vừa lấy lại bề rộng nên bảng có thể còn đang nằm đè lên chữ của nó.
+   await until('no gap under it', async () => (await look('files')).left < 1.2);
    await shot('files');
 });
 
@@ -248,7 +248,7 @@ test('the app opened again shows its tables again, with the lines of each file',
    pane.setDefaultTimeout(15_000);
    await until('its tables', async () => (await list('status').count()) === 1 && (await list('files').count()) === 1, 30_000);
    assert.match(await list('status').innerText(), /\+1 −1/);
-   assert.doesNotMatch(await screen(), /On branch|LastWriteTime/);
+   await until('no text under them', async () => !/On branch|LastWriteTime/.test(await screen()));
    const [table, line] = [await list('files').boundingBox(), await terminal().locator('.xterm-rows').getByText('ls', { exact: true }).last().boundingBox()];
    assert.ok(Math.abs(table.y - line.y - line.height) < 4, `right under its command: ${JSON.stringify({ table, line })}`);
 });

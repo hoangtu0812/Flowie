@@ -129,6 +129,8 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
    // VI: Trong lúc màn hình đổi cỡ, hoặc nhận lại những gì nó đã có, chữ của mọi kết quả nằm ở đó, vì Windows in lại chúng theo hàng của nó.
    let sizing = performance.now();
    let calm: ReturnType<typeof setTimeout> | undefined;
+   // What is still to be asked for the commands that ended meanwhile. VI: Những gì còn phải hỏi cho các lệnh kết thúc trong lúc đó.
+   const late: (() => void)[] = [];
    const readable = (kind: Kind) => useApp.getState().settings?.readable?.[kind] !== false;
    const looked = () => useApp.getState().finding?.tabId === tabId;
 
@@ -168,20 +170,23 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
          if (!live && !inPlace(command)) return true;
          all = [...all.filter(({ at }) => !at.isDisposed), command];
          if (!command.drawn) mark(command);
-         if (kindOf(command.text) && !sizing) {
-            measured(command);
-            arrange();
+         const own = drawn;
+         const ask = () => {
             const read = results.get(command)?.read;
-            const own = drawn;
-            if (live && read && command.folder) {
-               void extrasOf(read, command.folder).then((extras) => {
-                  if (!extras) return;
-                  command.extras = extras;
-                  if (own?.ran) keepRan(`${tabId}:${own.id}`, Object.assign(own.ran, { extras }));
-                  screen.refresh(0, screen.rows - 1);
-               }, () => {});
-            }
-         }
+            if (!read || !command.folder) return;
+            void extrasOf(read, command.folder).then((extras) => {
+               if (!extras) return;
+               command.extras = extras;
+               if (own?.ran) keepRan(`${tabId}:${own.id}`, Object.assign(own.ran, { extras }));
+               screen.refresh(0, screen.rows - 1);
+            }, () => {});
+         };
+         if (!kindOf(command.text)) return true;
+         if (live && sizing) late.push(ask);
+         if (sizing) return true;
+         measured(command);
+         arrange();
+         if (live) ask();
       }
       return true;
    });
@@ -338,9 +343,12 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       const taken: { top: number; read: Read }[] = [...folded, ...there.filter((one) => !lost.some((group) => group.includes(one)))];
       const read: string[] = [];
       const words = (row: number) => (read[row] ??= bare(text(row)));
+      // Nor what the running command prints: the same words there are its own, not those of an earlier run that was cleared.
+      // VI: Cũng không lấy phần lệnh đang chạy in ra: cùng chữ ở đó là của nó, không phải của lần chạy trước đã bị xoá.
+      const free = (from: number, to: number) => !taken.some((one) => meet(one, from, to)) && !(now && to > now.from.line);
       for (const group of lost.sort(([one], [other]) => other!.read.said.length - one!.read.said.length)) {
          const lines = group.map(({ command }) => command.from.line);
-         const found = places(group[0]!.command, group[0]!.read, Math.min(...lines) - 2 * screen.rows, Math.max(...lines) + 2 * screen.rows, words, (from, to) => !taken.some((one) => meet(one, from, to)));
+         const found = places(group[0]!.command, group[0]!.read, Math.min(...lines) - 2 * screen.rows, Math.max(...lines) + 2 * screen.rows, words, free);
          for (const { command, read } of group.toReversed()) {
             const place = found.pop();
             if (place) anchor(command, place);
@@ -391,6 +399,7 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
          sizing = 0;
          for (const command of kept()) if (kindOf(command.text)) measured(command);
          arrange();
+         for (const ask of late.splice(0)) ask();
          screen.refresh(0, screen.rows - 1);
       }, Math.max(0, Math.min(QUIET, sizing + LONGEST - performance.now())));
    };
