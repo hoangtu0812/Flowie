@@ -126,6 +126,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.47.0: file tiles of one worktree share one read of git every few seconds instead of each making its own, and make none while the Git tab or the Git column reads; what you stage or commit there shows in every file tile at once. (DTD-2185) (#PRNO)
+  VI: Flowie Desktop 0.47.0: các ô file của một worktree dùng chung một lần đọc git mỗi vài giây thay vì ô nào tự đọc ô nấy, và không đọc khi tab Git hay cột Git đang đọc; stage hay commit ở đó thì mọi ô file thấy ngay.
 - Flowie Desktop 0.47.0: a file being read asks the disk alone each second whether it changed; it no longer runs Git in every project of the list each time, which slowed computers with many projects. (DTD-2157) (#660)
   VI: Flowie Desktop 0.47.0: file đang đọc mỗi giây chỉ hỏi ổ đĩa xem có đổi không; không còn chạy Git ở mọi dự án trong danh sách mỗi lần, việc làm chậm những máy có nhiều dự án.
 - Flowie Desktop 0.47.0: `Esc` with the list floating over the tiles closes the list and no longer stops the turn of the chat behind it; a command allowed after the same one was refused is no longer marked Denied (Codex and other agents); a diagram whose comment is a long line of `%` no longer freezes the window; an edit of more than 400 lines waits for a press before it shows its lines. (DTD-2185) (#660)
