@@ -130,7 +130,9 @@ export function Landscape({ live, color, ground }: { live: boolean; color: strin
    const may = useMayMove() && live;
    useEffect(() => {
       if (!may) return void (mayMove() || setTime(0));
-      const timer = setInterval(() => setTime(performance.now() / 1000), DRIFT_MS);
+      // Its own time, not the clock's: that goes on while the line stands still, and the line would jump on starting again.
+      // VI: Thời gian của riêng nó, không phải đồng hồ: đồng hồ vẫn chạy lúc đường đứng yên, nên khi trôi lại đường sẽ nhảy.
+      const timer = setInterval(() => setTime((time) => time + DRIFT_MS / 1000), DRIFT_MS);
       return () => clearInterval(timer);
    }, [may]);
    return (

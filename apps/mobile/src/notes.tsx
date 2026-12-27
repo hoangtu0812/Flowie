@@ -4,6 +4,7 @@
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { notesFrom, notesText, putNote, type Note } from './diff';
+import { buzz } from './haptics';
 import { call, changeDraft, toast, useStore } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
@@ -34,6 +35,7 @@ export function NotesBar({ hostId, worktreeId, chatId }: { hostId: string; workt
    const chat = chats.find((one) => one.chatId === chatId) ?? chats[0];
    if (!notes.length) return null;
    const send = async () => {
+      buzz();
       setBusy(true);
       try {
          await call(hostId, 'chat.open', chat!.chatId, worktreeId, chat!.agent ?? 'claude');
