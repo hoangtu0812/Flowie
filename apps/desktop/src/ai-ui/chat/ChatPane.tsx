@@ -503,7 +503,7 @@ export function useOffered(agent: AgentId, needed = true) {
    useEffect(() => {
       if (!needed || useModels.getState()[agent]) return;
       useModels.setState({ [agent]: [] });
-      void api.bots.models(agent).then(([one]) => useModels.setState({ [agent]: one?.models.length ? one.models : undefined }), () => useModels.setState({ [agent]: undefined }));
+      void api.models(agent).then(([one]) => useModels.setState({ [agent]: one?.models.length ? one.models : undefined }), () => useModels.setState({ [agent]: undefined }));
    }, [agent, needed]);
    return models ?? [];
 }
@@ -576,7 +576,7 @@ function DrawTurn({
    // Orchestration cards never fold away: they say who started or answered whom.
    // VI: Thẻ điều phối không bao giờ bị gấp: chúng cho biết ai đã mở hay trả lời ai.
    // Neither does what the person said meanwhile. VI: Lời người dùng nói trong lúc đó cũng vậy.
-   const stays = ({ kind }: ChatRecord) => kind === 'orchestration' || kind === 'bot' || kind === 'user';
+   const stays = ({ kind }: ChatRecord) => kind === 'orchestration' || kind === 'note' || kind === 'user';
    const before = over ? work.slice(0, answerFrom) : [];
    const cards = before.filter(stays);
    const folded = before.filter((record) => !stays(record));
@@ -711,7 +711,7 @@ function WorkPiece({ item, root }: { item: WorkItem; root?: string }) {
    }
    const shown = open ?? false;
    const last = item.records[item.records.length - 1];
-   const lastText = last.kind === 'orchestration' ? `${last.event === 'started' ? 'Started' : last.event === 'task' ? 'Task for' : 'Update from'} ${last.worker}` : last.kind === 'bot' ? last.text : '';
+   const lastText = last.kind === 'orchestration' ? `${last.event === 'started' ? 'Started' : last.event === 'task' ? 'Task for' : 'Update from'} ${last.worker}` : last.kind === 'note' ? last.text : '';
    return (
       <div className={cn('flex flex-col gap-1.5', shown && 'rounded-lg border border-border px-2.5 py-2')} data-updates>
          <button
@@ -828,9 +828,9 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
       }
       case 'orchestration':
          return <OrchestrationCard record={record} />;
-      case 'bot':
+      case 'note':
          return (
-            <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-bot-note={record.event}>
+            <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-note={record.event}>
                <Sparkles className="size-[15px]" />
                <span className="min-w-0 truncate">
                   {record.event === 'automation'
@@ -889,9 +889,9 @@ function startedWith({ agent, model: id, effort, from }: Extract<ChatRecord, { k
 }
 
 // Orca's orchestration cards: "Started worker" (opens the worker), "Update from worker" (its words
-// shown) and "Task from coordinator" (the task, folded); "Message from" is from when bots wrote to each other.
+// shown) and "Task from coordinator" (the task, folded); "Message from" is on cards from before 0.42.0.
 // VI: Thẻ điều phối của Orca: "Started worker" (mở worker), "Update from worker" (hiện lời của worker),
-// VI: và "Task from coordinator" (task, gấp lại); "Message from" có từ hồi bot còn viết cho nhau.
+// VI: và "Task from coordinator" (task, gấp lại); "Message from" có trên thẻ từ trước 0.42.0.
 function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'orchestration' }> }) {
    const [open, setOpen] = useState(record.event === 'update');
    const say = useSay();

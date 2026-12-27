@@ -28,7 +28,7 @@ const isStep = (record: ChatRecord) => topLevel(record) && ((record.kind === 'to
 // what it was asked to do; only workers' updates and notes fold together.
 // VI: Worker vừa mở giữ thẻ riêng, kèm trạng thái trực tiếp, và task giao cho worker luôn hiện như việc nó được giao; chỉ
 // VI: cập nhật của worker và ghi chú được gộp lại với nhau.
-const isUpdate = (record: ChatRecord) => (record.kind === 'orchestration' && record.event === 'update') || record.kind === 'bot';
+const isUpdate = (record: ChatRecord) => (record.kind === 'orchestration' && record.event === 'update') || record.kind === 'note';
 
 // Records grouped as Orca shows a turn: runs of two or more tool steps, and of two or more updates.
 // VI: Bản ghi gom như Orca hiện một lượt: chuỗi từ hai bước tool trở lên, và từ hai cập nhật trở lên.
