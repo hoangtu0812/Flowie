@@ -6,7 +6,7 @@
 // VI: được. Nội dung prompt quyết định cách chạy.
 import { execFile, execFileSync, execSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -91,6 +91,17 @@ if (argv.includes('--settings') && !argv.includes('--input-format')) {
    if (first) turn(first);
    else process.stdout.write('> ');
    createInterface({ input: process.stdin }).on('line', turn);
+   await new Promise(() => {});
+}
+// Typed by the person in a terminal, with no hooks: it only keeps the record Claude Code keeps of a running session.
+// VI: Do người dùng tự gõ trong terminal, không có hook: chỉ giữ bản ghi mà Claude Code giữ cho phiên đang chạy.
+if (!argv.length && process.stdin.isTTY && process.env.FLOWIE_HISTORY_HOME) {
+   const records = join(process.env.FLOWIE_HISTORY_HOME, '.claude', 'sessions');
+   const sessionId = randomUUID();
+   mkdirSync(records, { recursive: true });
+   writeFileSync(join(records, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId, cwd: process.cwd(), startedAt: Date.now(), kind: 'interactive' }));
+   process.stdout.write(`by hand ${sessionId}\r\n`);
+   process.stdin.resume();
    await new Promise(() => {});
 }
 // `claude update` leaves the next version in this file. VI: `claude update` để lại phiên bản kế tiếp trong file này.

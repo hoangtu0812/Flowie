@@ -5,7 +5,7 @@
 // VI: chuỗi; hook được ưu tiên hơn màn hình; notify của Codex; hook chèn vào lệnh được gõ; các trường hook gửi; và
 // VI: transcript Claude Code được đọc cho "Continue in chat".
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -157,6 +157,54 @@ test('Codex’s notify ends the turn and gives the thread id', () => {
    agents.hook('p1', 'codex', { type: 'agent-turn-complete', 'thread-id': 'th_0123456789' });
    assert.equal(last().state, 'done');
    assert.equal(last().sessionId, 'th_0123456789');
+});
+
+// A `claude` the person typed has no hooks (DTD-2134): its session is looked for, follows it while it runs, and ends with it.
+// VI: `claude` do người dùng tự gõ không có hook (DTD-2134): phiên của nó được tìm, đi theo nó khi đang chạy, và hết khi nó kết thúc.
+test('a Claude Code typed by hand gives its session while it runs', async (t) => {
+   const home = await mkdtemp(join(tmpdir(), 'flowie-running-'));
+   process.env.FLOWIE_HISTORY_HOME = home;
+   t.after(async () => {
+      delete process.env.FLOWIE_HISTORY_HOME;
+      await rm(home, { recursive: true, force: true });
+   });
+   await mkdir(join(home, '.claude', 'sessions'), { recursive: true });
+   const record = (sessionId) => writeFile(join(home, '.claude', 'sessions', '4242.json'), JSON.stringify({ pid: 4242, sessionId, startedAt: 1, kind: 'interactive' }));
+   t.mock.timers.enable({ apis: ['setTimeout'] });
+   const asked = [];
+   const known = [];
+   let there;
+   const agents = new TerminalAgents(() => {}, () => {}, async (ptyId) => (asked.push(ptyId), there), (ptyId) => known.push(ptyId));
+   const pass = async (ms) => {
+      t.mock.timers.tick(ms);
+      await new Promise((done) => setImmediate(done));
+   };
+   const runs = (id, line) => agents.output(id, `\x1b]133;C;cmdline_url=${encodeURIComponent(line)}\x07`);
+   for (const id of ['p1', 'p2', 'p3']) agents.track(id, 'w', `${id}:main`);
+   runs('p1', 'claude --model opus');
+   runs('p2', 'npm run claude');
+   runs('p3', "& 'C:\\Program Files\\claude.exe'");
+   agents.hook('p3', 'claude', { hook_event_name: 'SessionStart', session_id: 'hooked-session' });
+   await pass(3_000);
+   // Only the one no hook spoke for, and again when it was slow to start. VI: Chỉ terminal không có hook nào lên tiếng, và hỏi lại khi nó mở chậm.
+   assert.deepEqual([asked, known], [['p1'], []]);
+   assert.equal(agents.sessionOf('p1').sessionId, undefined);
+   there = { pid: 4242, sessionId: 'first-session', startedAt: 1 };
+   await pass(7_000);
+   assert.deepEqual([asked, known], [['p1', 'p1'], ['p1']]);
+   assert.deepEqual(agents.sessionOf('p1'), { agent: 'claude', sessionId: 'first-session', transcript: undefined });
+   // After /clear it runs another one, and what could break a command is not taken. VI: Sau /clear nó chạy phiên khác, và thứ có thể phá lệnh thì không nhận.
+   await record('second-session');
+   assert.equal(agents.sessionOf('p1').sessionId, 'second-session');
+   await record('x; rm -rf /');
+   assert.equal(agents.sessionOf('p1').sessionId, undefined);
+   await record('second-session');
+   agents.output('p1', '\x1b]133;D;0\x07\x1b]133;A\x07');
+   assert.equal(agents.sessionOf('p1').sessionId, undefined);
+   assert.equal(agents.sessionOf('p3').sessionId, 'hooked-session');
+   // One that came back knows its session before any hook. VI: Terminal quay lại biết phiên của nó trước mọi hook.
+   agents.track('p4', 'w', 'p4:main', 'claude', 'kept-session');
+   assert.equal(agents.sessionOf('p4').sessionId, 'kept-session');
 });
 
 test('typed commands get Flowie’s hooks; a session resumes only with a safe id', () => {

@@ -43,6 +43,7 @@ import { endTreesNow, journalChildren, letGoOfPrograms } from './ai/process-tree
 import { Ptys } from './ai/pty';
 import type { Sessions } from './ai/processes';
 import { claudeTranscript } from './ai/adopt';
+import { claudeIn } from './ai/claude-running';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
 import { DESK, inWorktree, type AgentId, type ChatState, type Settings, type WorkspaceSession } from './ai/types';
 import type {
@@ -288,16 +289,18 @@ function serve(home: string, appKey: string, pipe: string) {
             changed();
          }
       },
-      (ptyId, text) => ptys.write(ptyId, text)
+      (ptyId, text) => ptys.write(ptyId, text),
+      (ptyId, since) => claudeIn(ptyId, since, { daemon: process.pid, roots: ptys.roots() }),
+      (ptyId) => ptys.keep(ptyId)
    );
-   const ptys = new Ptys(
+   const ptys: Ptys = new Ptys(
       event,
       changed,
       () => watchers().length > 0,
       (ptyId, worktreeId) =>
          flowieEnv({ FLOWIE_PTY_ID: ptyId, FLOWIE_WORKTREE_ID: worktreeId, FLOWIE_CALLER_TOKEN: callers.of(`pty:${ptyId}`) }),
       {
-         started: ({ id, worktreeId, paneKey, agent }) => agents.track(id, worktreeId, paneKey, agent),
+         started: ({ id, worktreeId, paneKey, agent, sessionId }) => agents.track(id, worktreeId, paneKey, agent, sessionId),
          output: (id, text) => agents.output(id, text),
          typed: (id, text) => agents.typed(id, text),
          ended: (id) => callers.revoke(`pty:${id}`),

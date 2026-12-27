@@ -46,7 +46,8 @@ export type KeptTerminal = {
 
 // How the daemon follows its terminals: their agents, and what they print. VI: Cách daemon theo dõi terminal: agent và những gì chúng in.
 export type PtyWatch = {
-   started?: (pty: { id: string; worktreeId: string; paneKey: string; agent?: AgentId }) => void;
+   // `sessionId` is the session a terminal that came back resumes. VI: `sessionId` là phiên mà terminal quay lại đang resume.
+   started?: (pty: { id: string; worktreeId: string; paneKey: string; agent?: AgentId; sessionId?: string }) => void;
    output?: (id: string, text: string) => void;
    typed?: (id: string, text: string) => void;
    ended?: (id: string) => void;
@@ -163,6 +164,12 @@ export class Ptys {
       );
    }
 
+   // Writes one now, as its session became known while it may print nothing more. VI: Ghi ngay một terminal, khi vừa biết phiên của nó mà có thể nó không in gì thêm.
+   keep(id: string) {
+      const pty = this.all.get(id);
+      if (pty) this.save(pty);
+   }
+
    // Writes every terminal now, as the daemon leaves. VI: Ghi mọi terminal ngay, khi daemon rời đi.
    flush() {
       for (const id of [...this.saveTimers.keys()]) {
@@ -189,8 +196,12 @@ export class Ptys {
       const kept = options.ptyId && !known ? this.kept(options.ptyId) : undefined;
       let command = options.command;
       let restored = '';
+      let sessionId: string | undefined;
       if (kept && kept.worktreeId === options.worktreeId) {
          command = this.watch.resume?.(kept.agent ?? options.agent, kept.sessionId);
+         // Known from the start: the app may close again before the agent is up to say it.
+         // VI: Biết ngay từ đầu: app có thể đóng lại trước khi agent chạy lên để báo.
+         if (command) sessionId = kept.sessionId;
          const when = new Date(kept.savedAt).toLocaleString();
          // The cursor is saved before the alternate screen is left, which puts it back where it was last saved.
          // VI: Lưu con trỏ trước khi rời màn hình phụ, vì lệnh rời đưa con trỏ về chỗ được lưu gần nhất.
@@ -237,7 +248,7 @@ export class Ptys {
          acked: 0,
       };
       this.all.set(id, pty);
-      this.watch.started?.({ id, worktreeId: pty.worktreeId, paneKey: pty.paneKey, agent: pty.agent });
+      this.watch.started?.({ id, worktreeId: pty.worktreeId, paneKey: pty.paneKey, agent: pty.agent, sessionId });
       let typed = !command;
       started.on('message', (text: string) => {
          pty.replay.push(text);
