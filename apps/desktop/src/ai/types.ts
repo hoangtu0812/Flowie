@@ -136,6 +136,8 @@ export type Tab = {
    // An agent-session tab: its chat, whose id is also the agent's own session id.
    // VI: Tab agent-session: cuộc chat của nó, id cũng là id phiên của chính agent.
    chatId?: string;
+   // A terminal's Flowie task and how it stands (chat-tasks.ts); a chat's are read from its messages. VI: Task Flowie của terminal và nó đang ra sao (chat-tasks.ts); task của chat thì đọc từ tin nhắn.
+   task?: ChatTask;
    // The automation whose run this chat is, while Flowie looks after its tab (ai-ui/runs.ts). VI: Automation mà chat này là một lần chạy, khi Flowie lo tab của nó (ai-ui/runs.ts).
    automation?: string;
    createdAt: number;
@@ -161,6 +163,9 @@ export type AgentStatus = {
    // VI: Terminal và phiên agent nó đang chạy, do daemon cho biết (terminal-agents.ts).
    ptyId?: string;
    sessionId?: string;
+   // The Flowie task its last message with one named; null: surely none, absent: not known, as after the daemon started again.
+   // VI: Task Flowie mà tin nhắn gần nhất có nhắc task đã nêu; null: chắc chắn không có, vắng mặt: không biết, như sau khi daemon chạy lại.
+   task?: string | null;
    // When the step running now started (ChatFeeds). VI: Lúc bước đang chạy bắt đầu (ChatFeeds).
    since?: number;
    stateStartedAt: number;
@@ -228,9 +233,6 @@ export type Settings = {
       autoClose: boolean;
       coordinatorApproves: boolean;
    };
-   // From when there were bots (old-bots.ts), only read: with them off, their automations come over turned off.
-   // VI: Từ hồi còn bot (old-bots.ts), chỉ để đọc: khi bot đã tắt thì automation của chúng được chuyển sang ở trạng thái tắt.
-   bots?: { enabled?: boolean };
    // Settings › Agents; missing in files from before it existed. VI: Settings › Agent; không có trong file từ trước khi có trang này.
    agents?: AgentsSettings;
    // Which notifications the computer shows, and the quiet hours ("HH:MM", empty for none).
@@ -549,13 +551,13 @@ export type ChatRecord =
         from?: RunsFrom;
         // The workers it starts after, by name. VI: Tên các worker mà nó bắt đầu sau.
         waitsFor?: string[];
-        // On a card from when bots wrote to each other: `worker` then names the other bot. VI: Trên thẻ từ hồi bot còn viết cho nhau: khi đó `worker` là tên bot kia.
+        // On a card from before 0.42.0: `worker` then names who wrote. VI: Trên thẻ từ trước 0.42.0: khi đó `worker` là tên người viết.
         mail?: string;
      }
-   // The automation that started this run (`automation`). Chats from when there were bots hold other events, whose text is shown.
-   // VI: Automation đã mở lượt này (`automation`). Chat từ hồi còn bot có các loại khác, được hiện bằng chữ của chúng.
+   // A line that is no message: the automation that started this run (`automation`). Chats from before 0.42.0 hold other events, whose text is shown.
+   // VI: Một dòng không phải tin nhắn: automation đã mở lượt này (`automation`). Chat từ trước 0.42.0 có các loại khác, được hiện bằng chữ của chúng.
    | {
-        kind: 'bot';
+        kind: 'note';
         id: string;
         event: string;
         text: string;

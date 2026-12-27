@@ -32,14 +32,28 @@ pull request and commit references, which are for us.
 - MCP: each task from `search_issues` carries its labels. Rebuild `api`; there is no migration. (DTD-2135) (#630)
   VI: MCP: mỗi task từ `search_issues` kèm các nhãn của nó. Cần dựng lại `api`; không có migration.
 
+### Changed
+
+- Flowie Desktop: chats with bots and group chats from versions before 0.42.0 are in the session history, under their own names, and open from there as the chats they are. The history also opens on the Shared desk, with the button for the right column, `Ctrl+L`, or "Session history" in the command palette. Automations, sessions and settings are kept through the update, also while agents are running. (DTD-2162) (#635)
+  VI: Flowie Desktop: chat với bot và group chat từ các bản trước 0.42.0 nằm trong lịch sử phiên, đúng tên của chúng, và mở lại được ngay từ đó. Lịch sử phiên cũng mở được ở Bàn chung, bằng nút cột phải, `Ctrl+L`, hoặc "Lịch sử phiên" trong bảng lệnh. Automation, phiên và cài đặt được giữ nguyên khi cập nhật, kể cả khi agent đang chạy.
+
 ### Fixed
 
 - Flowie Desktop's test that 600 tasks scroll smoothly no longer fails when a shared macOS machine pauses once, and now fails when the list is really slow, which it did not before. Only the test changes. (DTD-2148) (#633)
   VI: Bài test cuộn mượt 600 task của Flowie Desktop không còn hỏng khi máy macOS dùng chung khựng một lần, và nay hỏng khi danh sách chậm thật, điều trước đây nó bỏ sót. Chỉ đổi bài test.
+- Flowie Desktop 0.46.1: a task given to an agent in a terminal now lights up on its card, on the board, the list and the Gantt chart, from the moment its words are sent: working with a clock, needs you, turn done, failed or stopped. Its card opens that terminal or takes the task off it, and another session is warned that it is held. (DTD-2146) (#634)
+  VI: Flowie Desktop 0.46.1: task giao cho agent trong terminal nay cũng sáng trên thẻ, ở board, list và Gantt, từ lúc câu giao việc được gửi: đang làm kèm đồng hồ, cần bạn, xong lượt, lỗi hoặc đã dừng. Từ thẻ mở được đúng terminal đó hoặc gỡ task, và phiên khác được báo là task đang có người giữ.
+- Flowie Desktop: an agent in a terminal that was closed in the middle of a turn is no longer shown as working. (DTD-2146) (#634)
+  VI: Flowie Desktop: agent trong terminal bị tắt giữa lượt không còn hiện là đang làm.
 - Flowie Desktop: what runs now in Checks turns and counts its time, and what still waits has a mark of its own; both were the same still dot. While something runs, the list of runs is read every 15 seconds instead of every minute. (DTD-2136) (#631)
   VI: Flowie Desktop: trong Checks, thứ đang chạy có vòng xoay và đồng hồ, thứ còn chờ có dấu riêng; trước đây cả hai là một chấm đứng yên. Khi có lượt đang chạy, danh sách lượt được đọc lại mỗi 15 giây thay vì mỗi phút.
 - Flowie Desktop: a terminal whose agent is not running shows its tab's name instead of the path of the Windows shell program. (DTD-2135) (#630)
   VI: Flowie Desktop: terminal không có agent đang chạy hiện tên của tab thay cho đường dẫn chương trình shell của Windows.
+
+### Removed
+
+- Flowie Desktop: the notice that bots are gone and the command "Old chats with bots and groups…" are removed; `flowie bot`, `bots`, `notes` and `reply` are answered as unknown commands. The files the bots left on the computer are not touched. (DTD-2162) (#635)
+  VI: Flowie Desktop: bỏ thông báo không còn bot và lệnh "Chat cũ với bot và nhóm…"; `flowie bot`, `bots`, `notes` và `reply` được trả lời như lệnh không có. Các file bot để lại trên máy không bị động tới.
 
 ## [0.34.0] — 2026-12-27 10:20 +07
 

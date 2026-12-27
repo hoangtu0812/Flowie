@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { oldBots, oldTalk, withoutBots } = require('../dist/ai/old-bots.js');
+const { oldChats, oldTalk, withOldChats, withoutBots } = require('../dist/ai/old-bots.js');
 
 let home;
 const made = [];
@@ -44,11 +44,9 @@ after(() => made.forEach((one) => rmSync(one, { recursive: true, force: true }))
 
 test('the old chats that hold something are listed, those of a group once, and nothing is written', () => {
    const before = ['bots.json', 'rooms.json'].map((name) => readFileSync(join(home, name), 'utf8'));
-   const { chats, bots } = oldBots(home);
-   assert.equal(bots, 2);
    assert.deepEqual(
-      chats.map(({ chatId, agent, name, group }) => [chatId, agent, name, group]).sort(),
-      [['ann-home', 'codex', 'Ann', false], ['ann-side', 'codex', 'Ann · Release', false], ['talk-1', 'codex', 'Team · Menu', true]]
+      oldChats(home).map(({ chatId, agent, name }) => [chatId, agent, name]).sort(),
+      [['ann-home', 'codex', 'Ann'], ['ann-side', 'codex', 'Ann · Release'], ['talk-1', 'codex', 'Team · Menu']]
    );
    oldTalk(home, 'talk-1');
    withoutBots(home, { tabsByWorktree: { w: [{ id: 't', worktreeId: 'w', contentType: 'bot', path: 'ann' }] } });
@@ -58,13 +56,26 @@ test('the old chats that hold something are listed, those of a group once, and n
 test('files that are damaged, missing or of another shape are nothing, never an error', () => {
    for (const text of ['{', '[]', 'null', '{"bots": 1, "rooms": {}}', '{"bots": [null, 3], "rooms": [null, {"talks": [null, {"posts": [null]}]}]}']) {
       for (const name of ['bots.json', 'rooms.json']) writeFileSync(join(home, name), text);
-      assert.deepEqual(oldBots(home).chats, [], text);
+      assert.deepEqual(withOldChats(home, []), [], text);
       assert.equal(oldTalk(home, 'talk-1'), undefined);
       assert.deepEqual(withoutBots(home, { tabsByWorktree: { w: [{ id: 't', contentType: 'bot', path: 'ann' }] } }).tabsByWorktree, { w: [] });
    }
    rmSync(join(home, 'bots.json'));
    rmSync(join(home, 'rooms.json'));
-   assert.deepEqual([oldBots(home).chats, oldBots(home).bots], [[], 0]);
+   assert.deepEqual(oldChats(home), []);
+});
+
+test('the history of sessions holds each old chat once, under its own name, found by that name and by what was said', () => {
+   const session = (sessionId, title) => ({ key: `codex:${sessionId}`, agent: 'codex', sessionId, title, file: `${sessionId}.jsonl`, cwd: '/x', firstPrompt: title, lastText: '', latest: [], messages: 4, subagents: 0, startedAt: 1, updatedAt: 2, search: title });
+   writeFileSync(join(home, 'ai-chats', 'ann-side.json'), JSON.stringify({ chatId: 'ann-side', sessionId: 'thread-9', records: [{ kind: 'text', id: 't', text: 'x'.repeat(9000) }] }));
+   // As Claude's sessions were once kept: under the chat's own id. VI: Như phiên Claude từng được giữ: mang chính id của chat.
+   const found = withOldChats(home, [session('thread-9', 'write the notes'), session('ann-home', 'hello'), session('other', 'not a chat of a bot')]);
+   assert.deepEqual(found.map(({ key, chatId, title, messages }) => [key, chatId, title, messages]).sort(), [
+      ['chat:ann-home', 'ann-home', 'Ann', 4], ['chat:ann-side', 'ann-side', 'Ann · Release', 4], ['chat:talk-1', 'talk-1', 'Team · Menu', 3], ['codex:other', undefined, 'not a chat of a bot', 4],
+   ]);
+   const holding = (text) => found.filter(({ search }) => search.includes(text)).map(({ title }) => title);
+   assert.deepEqual([holding('ann · release'), holding('write the notes'), holding('fix the menu')], [['Ann · Release'], ['Ann · Release'], ['Team · Menu']]);
+   assert.deepEqual(found.find(({ chatId }) => chatId === 'talk-1').latest, ['Done.']);
 });
 
 test('a group chat reads as one chat: who said what, files and failures too, for the agent of the bot that spoke last', () => {

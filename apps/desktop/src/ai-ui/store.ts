@@ -34,6 +34,7 @@ import type { SectionId } from './SettingsPage';
 import { settleEdits, useEdits } from './edits';
 import { CUT } from '../ai/turn';
 import { forgetResults, needsYou, noteStatus } from './inbox';
+import { heldBy } from '../ai/chat-tasks';
 import { readSession } from './old-session';
 import { across, isEmpty, leaves, readTree, TILE, type LayoutNode, type Tiles } from './tiles';
 
@@ -266,9 +267,20 @@ const get = useApp.getState;
 
 // Ctrl+L and the button of the top bar. VI: Ctrl+L và nút trên thanh trên.
 export function toggleRight() {
-   const { view, activeWorktreeId, rightOpen } = get();
-   // A page and the shared desk have none, and must not leave one open for the next desk. VI: Trang và Bàn chung không có cột này, và không được để nó mở sẵn cho bàn kế tiếp.
-   if (view === 'workspace' && activeWorktreeId) showColumn('right', !rightOpen);
+   const { view, activeWorktreeId } = get();
+   // A page has none, and must not leave one open for the next desk. VI: Trang không có cột này, và không được để nó mở sẵn cho bàn kế tiếp.
+   if (view !== 'workspace') return;
+   if (rightShows(get())) showColumn('right', false);
+   else if (activeWorktreeId) showColumn('right', true);
+   else openHistory();
+}
+// The right column is about one worktree; the shared desk, which has none, shows only the history of sessions there.
+// VI: Cột phải nói về một worktree; Bàn chung không có worktree nên ở đó chỉ hiện lịch sử phiên.
+export const rightShows = ({ rightOpen, rightPanel, activeWorktreeId }: Pick<State, 'rightOpen' | 'rightPanel' | 'activeWorktreeId'>) => rightOpen && (rightPanel === 'agents' || !!activeWorktreeId);
+// The sessions agents had on this computer, from any page. VI: Các phiên agent từng có trên máy này, mở được từ mọi trang.
+export function openHistory() {
+   set({ view: 'workspace', rightPanel: 'agents' });
+   showColumn('right', true);
 }
 
 // Under SLIM the middle takes the whole width and every column is a drawer over it. VI: Dưới SLIM vùng giữa chiếm trọn bề rộng và mọi cột là ngăn kéo nổi trên nó.
@@ -836,7 +848,11 @@ export function setAgentStatus(entry: AgentStatus) {
       const before = state.agentStatus[entry.paneKey];
       const stateStartedAt =
          before && before.state === entry.state ? before.stateStartedAt : entry.stateStartedAt;
+      const tabs = state.tabsByWorktree[entry.worktreeId] ?? [];
+      const tab = tabs.find(({ id, contentType }) => id === entry.tabId && contentType === 'terminal');
+      const task = tab && heldBy(tab.task, { ...entry, stateStartedAt });
       return {
+         ...(tab && task !== tab.task && { tabsByWorktree: { ...state.tabsByWorktree, [entry.worktreeId]: tabs.map((one) => (one === tab ? { ...tab, task } : one)) } }),
          agentStatus: { ...state.agentStatus, [entry.paneKey]: { ...entry, stateStartedAt } },
       };
    });

@@ -99,8 +99,6 @@ export function commandOf(words: string[], options: Record<string, string | bool
    if (first === 'pair' && (second === 'devices' || second === 'revoke')) {
       return { command: `pair.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    }
-   // Commands from when there were bots; the daemon answers them in words. VI: Các lệnh từ hồi còn bot; daemon trả lời chúng bằng lời.
-   if (['bot', 'bots', 'notes', 'reply'].includes(first)) return { command: first, options: {} };
    if (first === 'automations' && second) {
       return {
          command: `automations.${second === 'show' ? 'runs' : second}`,
@@ -273,6 +271,7 @@ export function hookFields(payload: Record<string, unknown>) {
          description: cut(input.description),
       },
       prompt: cut(payload.prompt),
+      source: cut(payload.source),
       message: cut(payload.message),
       notification_type: cut(payload.notification_type),
       error: cut(payload.error),

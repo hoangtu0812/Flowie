@@ -4,6 +4,26 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import module from '../dist/ai/chat-tasks.js';
 
+const status = (state, task) => ({ state, task, stateStartedAt: 7 });
+test('a terminal’s task follows its agent, and one cut off mid-turn was stopped', () => {
+   const { heldBy } = module;
+   assert.equal(heldBy(undefined, status('working')), undefined);
+   const given = heldBy(undefined, status('idle', 'A-1'));
+   assert.deepEqual(given, { id: 'A-1', state: 'queued', at: 7 });
+   const working = heldBy(given, status('working', 'A-1'));
+   assert.equal(working.state, 'working');
+   // The same object while nothing changes, so nothing is drawn again. VI: Vẫn là object cũ khi không có gì đổi, nên không vẽ lại.
+   assert.equal(heldBy(working, status('working', 'A-1')), working);
+   assert.equal(heldBy(working, status('blocked', 'A-1')).state, 'asks');
+   assert.equal(heldBy(working, status('idle', 'A-1')).state, 'stopped');
+   const done = heldBy(working, status('done', 'A-1'));
+   assert.equal(heldBy(done, status('idle', 'A-1')), done);
+   // A daemon that started again does not know the task; the tab does. VI: Daemon vừa chạy lại không biết task; tab thì biết.
+   assert.equal(heldBy(done, status('working')).id, 'A-1');
+   assert.equal(heldBy(done, status('working', null)), undefined);
+   assert.deepEqual(heldBy(done, status('working', 'A-2')), { id: 'A-2', state: 'working', at: 7 });
+});
+
 const user = (task, more) => ({ kind: 'user', id: 'u', text: 'x', at: 1, task, ...more });
 const turn = (at, more) => ({ kind: 'turn', id: 't', ms: 1, isError: false, at, ...more });
 const states = (records, state = {}) => (module.tasksIn(records, { queued: [], status: 'idle', ...state }) ?? []).map(({ id, state, at }) => [id, state, at]);

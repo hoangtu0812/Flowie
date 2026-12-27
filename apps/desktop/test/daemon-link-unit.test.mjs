@@ -363,8 +363,9 @@ test('a busy daemon of another protocol is left alone, and "Stop all and quit" s
 
 test('a busy daemon from before bots were taken out serves on, but gets no group chat and no new automation, which it would save wrongly', async () => {
    const TALK = '50000000-0000-4000-8000-000000000003';
-   for (const [noBots, passes] of [[undefined, 0], [true, 3]]) {
-      fresh({ state: { ptys: [], working: 1, noBots } });
+   // 0.42.0 to 0.46.0 said it by another name. VI: 0.42.0 tới 0.46.0 báo điều đó bằng tên khác.
+   for (const [says, passes] of [[{}, 0], [{ noBots: true }, 3], [{ ownAutomations: true }, 3]]) {
+      fresh({ state: { ptys: [], working: 1, ...says }, answers: { 'chat.open': { records: [] } } });
       writeFileSync(join(profile, 'rooms.json'), JSON.stringify({ rooms: [{ id: 'team', name: 'Team', members: [], talks: [{ id: TALK, createdAt: 1, posts: [{ id: 'p', at: 1, text: 'hello' }] }] }] }));
       const { daemon } = link();
       const sent = (method) => heard().filter((one) => one.method === method).length;
@@ -379,6 +380,24 @@ test('a busy daemon from before bots were taken out serves on, but gets no group
       assert.equal(talk.status, passes ? 'fulfilled' : 'rejected');
       for (const { reason } of passes ? [] : [talk, ...automations]) assert.match(reason.en, /previous Flowie version still run/);
       if (!passes) assert.match(talk.reason.en, /Nothing in this group chat is lost/);
+      await daemon.quit();
+   }
+});
+
+test('a busy daemon that knows methods, events and records by their old names still works with this app', async () => {
+   const CHAT = '50000000-0000-4000-8000-000000000001';
+   const models = [{ agent: 'claude', models: [], effort: '' }];
+   const [old, now] = ['bot', 'note'].map((kind) => ({ kind, id: 'n', event: 'automation', text: 'Report', at: 1 }));
+   const user = { kind: 'user', id: 'u', text: 'hello', at: 1 };
+   for (const method of ['bots.models', 'agents.models']) {
+      fresh({ state: { ptys: [], working: 1, noBots: true }, answers: { [method]: models, 'chat.open': { state: { chatId: CHAT }, records: [user, old] } } });
+      const { daemon, events } = link();
+      assert.deepEqual(await callsOf(daemon).call('agents.models', ['claude']), models, method);
+      assert.deepEqual(heard().filter((one) => one.method?.endsWith('.models')).map((one) => [one.method, one.args]), [['agents.models', ['claude']], ['bots.models', ['claude']]].slice(0, method === 'bots.models' ? 2 : 1));
+      assert.deepEqual((await chatsOf(daemon).open(CHAT, 'desk', 'claude')).records, [user, now]);
+      await daemon.call('burst', JSON.stringify({ type: 'event', channel: 'ai:bots:changed', values: [] }), JSON.stringify({ type: 'event', channel: 'ai:chat:record', values: [CHAT, old] }));
+      assert.deepEqual(events.filter(([channel]) => /changed|record/.test(channel)).map(([channel, values]) => [channel, values]), [['ai:automations:changed', []], ['ai:chat:record', [CHAT, now]]]);
+      await assert.rejects(callsOf(daemon).call('automations.nothing', []), /Unknown method/);
       await daemon.quit();
    }
 });
