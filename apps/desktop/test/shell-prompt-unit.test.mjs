@@ -50,8 +50,11 @@ function open(shell, name, rc, style = '') {
 for (const shell of Object.keys(SHELLS)) {
    const skip = !existsSync(`/bin/${shell}`) || process.platform === 'win32';
    test(`${shell}: the prompt with its marks`, { skip }, async () => {
-      const one = open(shell, 'plain', SHELLS[shell][1]);
+      // As the files of macOS do, these end in a line that failed. VI: Như các file của macOS, file này kết thúc bằng một dòng lỗi.
+      const one = open(shell, 'plain', `${SHELLS[shell][1]}false\n`);
+      const start = one.since();
       await one.ready();
+      await until('a green arrow', () => /\x1b\[32m❯/.test(start()));
       assert.match(one.heard()[0], /^A;flowie=\d+;cwd=\/.*-plain$/);
       const number = Number(/\d+/.exec(one.heard()[0])[0]);
       const [ran, ended, next] = await one.run('echo hi');
