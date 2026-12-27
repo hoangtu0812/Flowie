@@ -58,6 +58,7 @@ test('an agent reads the guides without asking, as one plain command and nothing
 
 test('no guide, help or hint speaks of bots', () => {
    for (const text of [USAGE, ORCHESTRATION_HINT, workerPreamble('w-1', 'Lead', 'x'), ...Object.values(GUIDES)]) assert.doesNotMatch(text, /\bbots?\b|group chat|mascot/i);
+   for (const word of ['bot', 'bots', 'notes', 'reply', 'nonsense']) assert.equal(commandOf([word, 'list'], {}), undefined, `${word} is no command`);
 });
 
 test('every guide has a name and a description, and --help names them all', () => {

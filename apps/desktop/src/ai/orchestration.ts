@@ -15,6 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { nearestEffort, tierOf, tiersOf } from './accounts';
+import { settleBotMail, type OldAsked } from './old-bots';
 import { Problem } from './git';
 import { BROWSER_TOOL } from './local-page';
 import { nameOfTask, sanitizeWorktreeName } from './naming';
@@ -116,8 +117,6 @@ export type Mail = {
 };
 
 type Saved = { workers: Worker[]; mail: Mail[]; requests: Record<string, unknown> };
-// What bots left in the file, from when they wrote to each other (`restored`). VI: Những gì bot để lại trong file, từ hồi chúng viết cho nhau (`restored`).
-type FromBots = { asked?: { chat: string; toName: string; toChat: string; status: string }[]; mail?: (Mail & { request?: string })[] };
 
 // How a running worker's chat is followed, after Orca's turn stops (runtime/orchestration/workers/turn-stops):
 // `quiet` is how long a turn must stay ended before it counts (a queued message may start the next one at once),
@@ -251,8 +250,8 @@ export class Orchestration {
    // Running workers' chats, by chat id. VI: Chat của các worker đang chạy, theo id chat.
    private readonly watches = new Map<string, Watch>();
    private readonly pace: Pace;
-   // Workers that asked a bot, which will not answer any more. VI: Các worker đã hỏi một bot, và bot đó sẽ không trả lời nữa.
-   private askedBots: NonNullable<FromBots['asked']> = [];
+   // Workers that asked somebody of an older version, who will not answer any more (old-bots.ts). VI: Các worker đã hỏi ai đó của bản cũ, người sẽ không trả lời nữa (old-bots.ts).
+   private unanswered: OldAsked[] = [];
 
    constructor(
       private readonly file: string,
@@ -269,16 +268,13 @@ export class Orchestration {
          ...pace,
       };
       try {
-         const saved = JSON.parse(readFileSync(file, 'utf8')) as Partial<Saved> & FromBots;
+         const saved = JSON.parse(readFileSync(file, 'utf8')) as Partial<Saved>;
          this.saved = {
             workers: Array.isArray(saved.workers) ? saved.workers : [],
             mail: Array.isArray(saved.mail) ? saved.mail : [],
             requests: saved.requests && typeof saved.requests === 'object' ? saved.requests : {},
          };
-         this.askedBots = (Array.isArray(saved.asked) ? saved.asked : []).filter(({ status }) => status === 'open');
-         // Bots wrote to each other; none is left to take it, so it opens no turn. An answer on its way to a worker still goes.
-         // VI: Các bot từng viết cho nhau; không còn bot nào để nhận, nên thư không mở lượt nào. Câu trả lời đang tới một worker thì vẫn đi.
-         for (const mail of this.saved.mail as NonNullable<FromBots['mail']>) if (mail.request && !this.saved.workers.some(({ chatId }) => mail.to === `chat:${chatId}`)) mail.read = true;
+         this.unanswered = settleBotMail(saved, this.saved.mail, this.saved.workers);
       } catch {
          // No orchestration yet, or a damaged file that starts again empty. VI: Chưa có, hoặc file hỏng.
       }
@@ -531,12 +527,6 @@ export class Orchestration {
    // VI: Chạy một lệnh CLI. Lệnh thay đổi dữ liệu có request id thì chỉ chạy một lần: cùng người gọi gửi lại cùng id
    // VI: thì nhận lại câu trả lời lần đầu.
    async run(command: string, options: Record<string, unknown>, caller: Caller) {
-      if (/^(bots?|notes|reply)\b/.test(command) || (command === 'send' && /^bot:/i.test(text(options.to)))) {
-         throw new Problem(
-            'Flowie không còn bot. Hãy giao việc cho một worker: `flowie worker start --task "<việc>"`.',
-            'Flowie has no bots any more. Give the work to a worker: `flowie worker start --task "<work>"`.'
-         );
-      }
       if (!caller.chatId && !caller.ptyId && !ANYONE.has(command)) {
          throw new Problem(
             'Flowie không biết lệnh này đến từ chat hay terminal nào. Hãy chạy nó trong một chat hay terminal đang mở của Flowie; muốn dừng một worker thì đóng tab của nó trong Flowie Desktop.',
@@ -1173,14 +1163,14 @@ export class Orchestration {
          if (worker.status !== 'running') worker.asked = undefined;
          for (const id of worker.asked ?? []) this.answered(worker, id, 'restarted');
       }
-      for (const { chat, toName, toChat } of this.askedBots) {
+      for (const { chat, toName, toChat } of this.unanswered) {
          if (this.workerOf({ chatId: chat })?.status !== 'running') continue;
-         const said = `${toName} will not answer: Flowie has no bots any more. Go on without it, or ask your coordinator (\`flowie send --to coordinator --type question "<question>"\`).`;
+         const said = `${toName} will not answer: it is no longer in Flowie. Go on without it, or ask your coordinator (\`flowie send --to coordinator --type question "<question>"\`).`;
          this.post({ chatId: toChat }, `chat:${chat}`, 'unanswered', said, { must: true, extra: { fromName: toName } }).catch(() => {
             // Kept, unread, for the worker's next turn. VI: Đã giữ, chưa đọc, cho lượt kế tiếp của worker.
          });
       }
-      this.askedBots = [];
+      this.unanswered = [];
       this.save();
    }
 

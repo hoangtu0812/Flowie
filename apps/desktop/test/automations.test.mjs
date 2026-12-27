@@ -62,7 +62,7 @@ test('an automation of a bot goes on as it was, in the folder of the bot, and op
    await openPage();
    await row('Morning report').getByText(/Daily at 09:00/).waitFor();
    const [one] = await kept('automations.json');
-   assert.deepEqual([one.enabled, one.nextRunAt, one.model, one.effort, one.permissionMode, one.botName], [true, TOMORROW, 'opus', 'high', 'plan', 'Nunu']);
+   assert.deepEqual([one.enabled, one.nextRunAt, one.model, one.effort, one.permissionMode, one.owner], [true, TOMORROW, 'opus', 'high', 'plan', 'Nunu']);
    assert.deepEqual((await kept('bots.json')).automations, saved);
 
    await openForm('Morning report');
@@ -107,7 +107,7 @@ test('a new one needs no bot: it runs in the project chosen, with the agent, mod
    await row('Look at the code').getByText('Checkout', { exact: false }).first().waitFor();
    await work.shot('automations-page');
    const made = (await daemon('automations.list')).find(({ name }) => name === 'Look at the code');
-   assert.deepEqual([made.model, made.effort, made.permissionMode, made.project, made.folder, made.botId], ['opus', 'low', 'bypassPermissions', work.repository.replaceAll('\\', '/'), undefined, undefined]);
+   assert.deepEqual([made.model, made.effort, made.permissionMode, made.project, made.folder, made.owner], ['opus', 'low', 'bypassPermissions', work.repository.replaceAll('\\', '/'), undefined, undefined]);
    await row('Look at the code').getByRole('button', { name: 'Run now' }).click();
    await shown(/In .*\/checkout now\./);
    await work.shot('automation-run-project');

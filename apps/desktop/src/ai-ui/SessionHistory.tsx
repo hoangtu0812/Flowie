@@ -21,14 +21,13 @@ import {
    Search,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import type { HistorySession } from '../ai/session-history';
 import { isCustom } from '../ai/custom-agent';
-import type { AgentId, Worktree } from '../ai/types';
+import type { HistoryEntry as Session } from '../ai/old-bots';
+import { DESK, type AgentId, type Worktree } from '../ai/types';
 import { api } from './api';
-import { AGENT_NAMES, isOff, newChatTab, newTab, selectWorktree, showProblem, useApp, useSay } from './store';
+import { AGENT_NAMES, isOff, newChatTab, newTab, selectWorktree, showProblem, showWorkerChat, useApp, useSay } from './store';
 import { AgentLogo, cn, IconButton, MenuItem, Popover, shortTimeAgo } from './ui';
 
-type Session = HistorySession & { search: string };
 type Scope = 'workspace' | 'project' | 'all';
 
 const same = (a?: string, b?: string) =>
@@ -40,7 +39,7 @@ export function SessionHistory({ worktreeId }: { worktreeId: string }) {
    const [sessions, setSessions] = useState<Session[]>();
    const [refreshedAt, setRefreshedAt] = useState<number>();
    const [busy, setBusy] = useState(false);
-   const [scope, setScope] = useState<Scope>('workspace');
+   const [picked, setScope] = useState<Scope>('workspace');
    const [query, setQuery] = useState('');
    const [order, setOrder] = useState<'updated' | 'started'>('updated');
    const [open, setOpen] = useState<string>();
@@ -60,6 +59,8 @@ export function SessionHistory({ worktreeId }: { worktreeId: string }) {
    // Each session's worktree and project, by its folder. VI: Worktree và project của mỗi phiên, theo thư mục của nó.
    const worktrees = listings.flatMap(({ repo, worktrees: list }) => list.map((worktree) => ({ repo, worktree })));
    const here = worktrees.find(({ worktree }) => worktree.id === worktreeId);
+   // The shared desk is no worktree, so there it is all of them. VI: Bàn chung không phải worktree, nên ở đó là tất cả.
+   const scope = worktreeId === DESK ? 'all' : picked;
    const placeOf = (session: Session) => worktrees.find(({ worktree }) => same(worktree.path, session.cwd));
    const shown = useMemo(() => {
       const words = query.trim().toLowerCase();
@@ -96,7 +97,7 @@ export function SessionHistory({ worktreeId }: { worktreeId: string }) {
                <RefreshCw className={cn(busy && 'animate-spin')} />
             </IconButton>
          </div>
-         <div className="mx-3 mt-2 grid grid-cols-3 rounded-lg border border-border p-0.5">
+         {worktreeId !== DESK && <div className="mx-3 mt-2 grid grid-cols-3 rounded-lg border border-border p-0.5">
             {(
                [
                   ['workspace', 'Workspace'],
@@ -113,7 +114,7 @@ export function SessionHistory({ worktreeId }: { worktreeId: string }) {
                   {label}
                </button>
             ))}
-         </div>
+         </div>}
          <label className="mx-3 mt-2 flex h-8 items-center gap-2 rounded-lg border border-border px-2.5">
             <Search className="size-3.5 text-muted-foreground" />
             <input
@@ -218,6 +219,12 @@ function SessionRow({
          newChatTab(worktree.id, { agent: target, chatId, label: session.title.slice(0, 40) });
       }, showProblem);
    };
+   // A chat Flowie kept itself: that very chat opens, where it is open already or on the shared desk.
+   // VI: Chat do chính Flowie giữ: mở lại đúng chat đó, ở nơi nó đang mở sẵn hoặc ở Bàn chung.
+   const openIt = (chatId: string) => {
+      const tab = Object.values(useApp.getState().tabsByWorktree).flat().find((one) => one.chatId === chatId);
+      void showWorkerChat({ worktreeId: tab?.worktreeId ?? DESK, chatId, agent: session.agent, name: session.title }).catch(showProblem);
+   };
    const inTerminal = () => {
       if (!resumeIn) return;
       selectWorktree(resumeIn.id);
@@ -239,7 +246,7 @@ function SessionRow({
             <span className="flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
                <AgentLogo agent={session.agent} className="size-3.5" />
                {name}
-               <span>{session.messages} msgs</span>
+               {!!session.messages && <span>{session.messages} msgs</span>}
                {!!session.subagents && <span>· {session.subagents} subagents</span>}
                <span>· {shortTimeAgo(session.updatedAt)}</span>
                {session.model && <span>· {session.model}</span>}
@@ -250,7 +257,16 @@ function SessionRow({
          </button>
          {open && (
             <div className="mx-3 mb-3 flex flex-col gap-3 rounded-xl border border-border p-2.5" data-history-detail>
-               <div className="flex flex-wrap gap-1.5">
+               {session.chatId ? (
+                  <button
+                     type="button"
+                     onClick={() => openIt(session.chatId!)}
+                     className="inline-flex h-8 items-center gap-1.5 self-start rounded-lg bg-foreground px-2.5 text-[13px] font-medium text-background"
+                  >
+                     <MessageSquarePlus className="size-3.5" />
+                     {say({ vi: 'Mở chat', en: 'Open chat' })}
+                  </button>
+               ) : <div className="flex flex-wrap gap-1.5">
                   <button
                      type="button"
                      disabled={!resumeIn}
@@ -300,7 +316,7 @@ function SessionRow({
                      <FileText className="size-3.5" />
                      View Log
                   </button>
-               </div>
+               </div>}
                {session.firstPrompt && (
                   <section className="flex flex-col gap-1.5">
                      <span className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">First prompt</span>
