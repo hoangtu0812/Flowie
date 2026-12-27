@@ -110,7 +110,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
                <Views value={tree ? 'Tree' : 'List'} options={[['List', 'List'], ['Tree', 'Tree']]} onChange={(name) => setTree(name === 'Tree')} />
             </span>
          </PaneBar>
-         {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[13px] text-destructive">{problem}</p>}
+         {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[13px] text-destructive [overflow-wrap:anywhere]">{problem}</p>}
          <div className={cn(grid, 'h-8 shrink-0 border-b border-border text-xs text-muted-foreground')}>
             <span />
             <span>{say({ vi: 'Tên', en: 'Name' })}</span>
