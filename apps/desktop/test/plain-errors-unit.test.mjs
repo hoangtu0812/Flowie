@@ -57,7 +57,11 @@ test('Git keeps its own words, also those it prints as ordinary output', async (
    run('init', '-q');
    writeFileSync(join(home, 'a.txt'), 'a\n');
    run('add', '.');
-   run('-c', 'user.name=T', '-c', 'user.email=t@e.com', 'commit', '-qm', 'first');
+   // Kept in the repository: the commit under test needs an author on a machine whose git has none.
+   // VI: Ghi trong kho: commit đang thử cần có tác giả cả trên máy mà git chưa đặt tên.
+   run('config', 'user.name', 'T');
+   run('config', 'user.email', 't@e.com');
+   run('commit', '-qm', 'first');
    await assert.rejects(git(home, 'commit', '-m', 'again'), /nothing to commit/);
    await assert.rejects(git(home, 'switch', 'nowhere'), /nowhere/);
 });
