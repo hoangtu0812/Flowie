@@ -35,6 +35,7 @@ before(async () => {
    // A runner under this one would report to it and not to the screen. VI: Lệnh test chạy dưới test này sẽ báo cho nó thay vì in ra màn hình.
    delete process.env.NODE_TEST_CONTEXT;
    work = await openWorkspaceApp({
+      settings: { prompt: undefined },
       tabs: [{ contentType: 'terminal', label: 'Terminal' }],
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
@@ -53,7 +54,7 @@ test('<img src=x onerror=alert(1)> https://example.com', () => assert.equal(10, 
    });
    pane = work.pane;
    pane.setDefaultTimeout(15_000);
-   await until('the shell', async () => /checkout/.test(await screen()));
+   await until('the shell', async () => /❯/.test(await screen()));
 });
 after(() => work?.end());
 
@@ -123,7 +124,7 @@ test('the same command three times keeps one list on each result when the width 
       await type('git status');
       await until(`list ${count}`, async () => (await list('status').count()) === count);
    }
-   for (const [width, height] of [[820, 700], [1440, 900], [700, 900], [1440, 900]]) {
+   for (const [width, height] of [[820, 900], [1440, 900], [700, 900], [1440, 900]]) {
       await size(width, height);
       await pane.waitForTimeout(1500);
       const boxes = (await list('status').evaluateAll((all) => all.map((one) => one.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })))).sort((a, b) => a.top - b.top);

@@ -15,7 +15,7 @@ import { ownEnv } from './node-path';
 import { writeWhole } from './whole-file';
 import { masked } from './caller-token';
 import type { SessionRoot } from './processes';
-import { ZSHENV } from './shell-marks';
+import { BASHRC, ZSHENV } from './shell-marks';
 import { PLAIN_MODES } from './terminal-modes';
 import type { AgentId } from './types';
 
@@ -89,7 +89,7 @@ export type SpawnOptions = {
 export class Ptys {
    private readonly all = new Map<string, Pty>();
    private readonly saveTimers = new Map<string, NodeJS.Timeout>();
-   // Where zsh finds Flowie's `.zshenv`; none, and the shell starts as it always did. VI: Nơi zsh tìm `.zshenv` của Flowie; không có thì shell khởi động như thường.
+   // Where zsh and bash find Flowie's files; none, and the shell starts as it always did. VI: Nơi zsh và bash tìm file của Flowie; không có thì shell khởi động như thường.
    private zdotdir?: string;
 
    constructor(
@@ -117,10 +117,10 @@ export class Ptys {
          if (Date.now() - statSync(file).mtimeMs > KEEP_DAYS * 86_400_000) rmSync(file, { force: true });
       }
       if (process.platform === 'win32') return;
-      const zdotdir = join(dirname(historyDir), 'zsh');
-      mkdirSync(zdotdir, { recursive: true, mode: 0o700 });
-      writeFileSync(join(zdotdir, '.zshenv'), ZSHENV);
-      this.zdotdir = zdotdir;
+      this.zdotdir = join(dirname(historyDir), 'zsh');
+      mkdirSync(this.zdotdir, { recursive: true, mode: 0o700 });
+      writeFileSync(join(this.zdotdir, '.zshenv'), ZSHENV);
+      writeFileSync(join(this.zdotdir, 'bash'), BASHRC);
    }
 
    private keptFile(id: string) {
@@ -229,6 +229,7 @@ export class Ptys {
                   FLOWIE_WORKTREE_ID: options.worktreeId,
                   FLOWIE_PANE_KEY: options.paneKey,
                   FLOWIE_PTY_ID: id,
+                  ...(this.historyDir && { FLOWIE_PROMPT: join(dirname(this.historyDir), 'shell-prompt') }),
                },
                this.envOf(id, options.worktreeId)
             ),

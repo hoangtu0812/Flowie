@@ -26,6 +26,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { KINDS } from '../ai/readable';
+import { PromptLine } from './Prompts';
 import { themeVars, type ThemeEffects, type ThemeEntry } from '../ai/theme-format';
 import type { AgentAccount, AgentId, Settings, UsageAgent } from '../ai/types';
 import { api, RequestFailed } from './api';
@@ -116,6 +117,8 @@ const TEXT = {
       themeEffects: { vi: 'Hiệu ứng theme', en: 'Theme effects' },
       snowOrRain: { vi: 'Tuyết/mưa rơi sau chat và khung nhập kính mờ của theme đang dùng. Tự tắt khi hệ thống bật giảm chuyển động.', en: 'Snow or rain behind chats and the frosted composer of the theme in use. Off when the system asks for reduced motion.' },
       noEffects: { vi: 'Theme đang dùng không có hiệu ứng; thử theme Winter.', en: 'The theme in use has no effects; try Winter.' },
+      prompt: { vi: 'Dấu nhắc trong terminal', en: 'Terminal prompt' },
+      promptAbout: { vi: 'Terminal đang mở đổi theo ngay. Flowie không sửa file cấu hình shell của bạn.', en: 'Open terminals change at once. Flowie does not edit your shell’s files.' },
       commandResults: { vi: 'Kết quả lệnh dễ đọc', en: 'Command results as lists' },
       commandResultsAbout: { vi: 'Terminal hiện kết quả của các lệnh này thành danh sách ngắn. Chữ gốc luôn xem và chép được; bỏ chọn thì chỉ có chữ gốc.', en: 'The terminal shows what these commands print as a short list. The raw text can always be shown and copied; cleared, there is only the raw text.' },
       testRuns: { vi: 'Lệnh test', en: 'Test runs' },
@@ -631,6 +634,8 @@ function GeneralSettings() {
    );
 }
 
+const PROMPTS = [['flowie', { vi: 'Flowie', en: 'Flowie' }], ['plain', { vi: 'Gọn', en: 'Plain' }], ['mine', { vi: 'Giữ của tôi', en: 'Keep mine' }]] as const;
+const SAMPLE = new Date(2026, 0, 1, 14, 2).getTime();
 // Settings › Appearance (DTD-1783): Default follows the Flowie page; each built-in or custom theme shows a small
 // preview drawn with its own colours, applies at once, and copies out as JSON; a JSON file imports as a custom theme.
 // The daemon checks every theme (src/ai/themes.ts), so a refused import shows its reasons as any problem does.
@@ -643,6 +648,7 @@ function AppearanceSettings() {
    const themeEffects = useApp((state) => state.theme?.effects);
    const effectsOn = useApp((state) => state.settings?.effects !== false);
    const readable = useApp((state) => state.settings?.readable);
+   const prompt = useApp((state) => state.settings?.prompt) ?? 'flowie';
    const effects = useThemeEffects();
    const frost = useFrost();
    const [entries, setEntries] = useState<ThemeEntry[]>([]);
@@ -729,6 +735,35 @@ function AppearanceSettings() {
                   )}
                />
             </button>
+         </div>
+         <div className={row} data-prompt-styles role="radiogroup" aria-label={say(TEXT.appearance.prompt)}>
+            <div className="min-w-[180px] flex-1 basis-full">
+               <b>{say(TEXT.appearance.prompt)}</b>
+               <div className="text-xs text-muted-foreground">{say(TEXT.appearance.promptAbout)}</div>
+            </div>
+            {PROMPTS.map(([style, name]) => (
+               <button
+                  key={style}
+                  type="button"
+                  role="radio"
+                  aria-checked={prompt === style}
+                  data-prompt-style={style}
+                  onClick={() => void saveSettings({ prompt: style }).catch(showProblem)}
+                  className={cn('flex w-full items-center gap-3 rounded-lg border p-2 text-left focus-visible:outline-2 focus-visible:outline-ring', prompt === style ? 'border-hot' : 'border-border hover:border-foreground/30')}
+               >
+                  <span aria-hidden className="@container/tile min-w-0 flex-1 overflow-hidden rounded-md bg-background px-2.5 py-2 font-mono text-xs">
+                     {style === 'mine' ? (
+                        <span className="block h-6 truncate leading-6 text-foreground">PS C:\shop\web&gt; git log</span>
+                     ) : (
+                        <>
+                           <span className="block h-6"><PromptLine style={style} state="waits" parts={['shop', 'web']} branch="main" changed={4} at={SAMPLE} /></span>
+                           <span className="block leading-5"><span className="text-(--terminal-green)">❯</span> git log</span>
+                        </>
+                     )}
+                  </span>
+                  <span className="order-first w-24 shrink-0 pl-1.5 text-[13px]">{say(name)}</span>
+               </button>
+            ))}
          </div>
          <div className={row} data-command-results>
             <div className="min-w-[180px] flex-1 basis-full">

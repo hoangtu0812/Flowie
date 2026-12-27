@@ -250,6 +250,9 @@ export type Settings = {
    // Which command results are shown as a list (readable.ts); a kind that is missing counts as on (DTD-2112).
    // VI: Loại kết quả lệnh nào được hiện thành danh sách (readable.ts); loại không có ở đây tính là bật (DTD-2112).
    readable?: Partial<Record<Kind, boolean>>;
+   // The prompt of a terminal: Flowie's bar, one plain line, or the shell's own. Missing: Flowie's, except where the shell has a prompt the person made (DTD-2152).
+   // VI: Dấu nhắc của terminal: thanh của Flowie, một dòng chữ gọn, hoặc của chính shell. Thiếu thì là của Flowie, trừ khi shell có dấu nhắc do người dùng tự làm (DTD-2152).
+   prompt?: PromptStyle;
    // Hosts whose links open without asking, added from that question (main.ts); Settings › General only removes them.
    // VI: Các host có liên kết được mở không cần hỏi, thêm từ chính câu hỏi đó (main.ts); Settings › Chung chỉ bỏ đi được.
    linkHosts?: string[];
@@ -259,6 +262,7 @@ export type Settings = {
    flowie?: FlowieConnection;
 };
 
+export type PromptStyle = 'flowie' | 'plain' | 'mine';
 // `person` is missing when the server does not say whose token it is. VI: Thiếu `person` khi server không cho biết token của ai.
 export type FlowieConnection = {
    address: string;

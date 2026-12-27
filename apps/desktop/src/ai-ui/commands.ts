@@ -8,11 +8,13 @@ import type { IMarker, Terminal } from '@xterm/xterm';
 import { create } from 'zustand';
 import { took } from './chat/activity';
 import { codeWords, readCommand, stopped } from './command-words';
+import { headAt } from './git-status';
+import { saveSettings, useApp } from './store';
 import { coverOf, layoutOf, readResult, type Layout, type Readable } from '../ai/readable';
 
 // `at` is the line of the prompt, `from` and `to` hold what was printed, up to column `end` of the last line.
 // VI: `at` là dòng của dấu nhắc, `from` và `to` giữ phần được in ra, tới cột `end` của dòng cuối.
-export type Command = { text: string; at: IMarker; from: IMarker; to?: IMarker; end?: number; code?: number; since?: number; took?: number; together?: boolean };
+export type Command = { text: string; at: IMarker; from: IMarker; to?: IMarker; end?: number; code?: number; since?: number; took?: number; together?: boolean; drawn?: boolean };
 export type Commands = ReturnType<typeof followCommands>;
 // A result that reads as a list, the rows of the screen it covers, and how many of its own rows are left above it.
 // VI: Kết quả đọc được thành danh sách, các hàng màn hình mà nó phủ lên, và số hàng của chính nó còn lại phía trên.
@@ -39,6 +41,26 @@ export const useLines = create<Record<string, string[] | undefined>>(() => ({}))
 export const leftOut = (one: string, other: string, prompts = usePrompts.getState(), lines = useLines.getState()) => lines[one]?.includes(other) ?? apart(one, other, prompts);
 // Whether a command is the agent whose session the terminal is known by, typed by hand. VI: Lệnh có phải là agent gõ tay, mà terminal đang mang phiên của nó, hay không.
 export const runsAgent = (command?: string, agent?: string) => !!agent && !!command?.includes(agent);
+// A prompt that Flowie draws (Prompts.tsx), by the number its shell gave it: where it stood, and of its command the time it began, how long it took, and the branch and changed files there.
+// VI: Dấu nhắc do Flowie vẽ (Prompts.tsx), theo số mà shell đặt cho nó: đứng ở đâu, và về lệnh của nó: bắt đầu lúc nào, chạy bao lâu, nhánh và số file đã đổi ở đó.
+type Ran = { since?: number; took?: number; branch?: string; changed?: number };
+export type Prompt = { id: number; folder: string; state: 'waits' | 'runs' | 'over'; ran?: Ran };
+// What the shell does not print about them, so a terminal that comes back has it too. VI: Những gì shell không in ra về chúng, để terminal mở lại vẫn có.
+const RAN_KEY = 'flowie-prompts';
+const MOST_RAN = 500;
+const ran = new Map<string, Ran>((() => {
+   try {
+      return JSON.parse(localStorage.getItem(RAN_KEY) ?? '[]');
+   } catch {
+      return [];
+   }
+})());
+function keepRan(key: string, what: Ran) {
+   ran.delete(key);
+   ran.set(key, what);
+   for (const old of [...ran.keys()].slice(0, -MOST_RAN)) ran.delete(old);
+   localStorage.setItem(RAN_KEY, JSON.stringify([...ran]));
+}
 export const terminalCommands = new Map<string, Commands>();
 
 export function followCommands(screen: Terminal, tabId: string, typedTogether: (tabId: string) => boolean | undefined) {
@@ -48,6 +70,10 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
    let starting: ReturnType<typeof setTimeout> | undefined;
    // What a screen prints again when it comes back has no times of its own. VI: Phần màn hình in lại khi quay về không có thời gian riêng.
    let live = false;
+   const prompts = new Map<number, Prompt>();
+   let drawn: Prompt | undefined;
+   // The shell can print its prompt anew when asked. VI: Shell in lại được dấu nhắc khi được bảo.
+   let told = false;
    // Words that went to several terminals at once name none of them. VI: Chữ được gõ vào nhiều terminal cùng lúc thì không đặt tên cho terminal nào.
    const tell = ({ text, together }: { text: string; together?: boolean }, state: 'working' | 'done' | 'failed') => useShells.setState({ [tabId]: { text: together ? '' : text, state } });
    const forget = () => useShells.setState((shells) => Object.fromEntries(Object.entries(shells).filter(([id]) => id !== tabId)), true);
@@ -97,21 +123,33 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
          clearTimeout(starting);
          usePrompts.setState({ [tabId]: true });
          prompt = screen.registerMarker(0);
+         if (drawn) drawn.state = 'over';
+         const [, id, folder] = /;flowie=(\w+)(?:;cwd=(.*))?$/s.exec(said) ?? [];
+         drawn = folder ? { id: Number(id), folder, state: 'waits', ran: ran.get(`${tabId}:${id}`) } : undefined;
+         if (drawn) prompts.set(drawn.id, drawn);
+         told = !!id;
+         // The person has a prompt of their own, so that is what stays until they choose. VI: Người dùng có dấu nhắc riêng, nên giữ nguyên nó tới khi họ chọn.
+         if (id === 'own' && live && !useApp.getState().settings?.prompt) void saveSettings({ prompt: 'mine' }).catch(() => {});
       } else if (kind === 'C' && prompt) {
          const from = screen.registerMarker(0);
          const text = readCommand(said);
-         now = { text, at: prompt, from, ...(live && { since: Date.now(), together: typedTogether(tabId) }) };
+         now = { text, at: prompt, from, drawn: !!drawn, ...(live && { since: Date.now(), together: typedTogether(tabId) }) };
+         if (drawn) {
+            drawn.state = 'runs';
+            if (live) keepRan(`${tabId}:${drawn.id}`, (drawn.ran = { since: Date.now(), ...headAt(drawn.folder) }));
+         }
          clearTimeout(starting);
          starting = setTimeout(() => usePrompts.setState({ [tabId]: false }), RUNS);
          tell(now, 'working');
       } else if (kind === 'D' && now) {
          const code = Number(said.split(';')[1]) || 0;
          const command: Command = { ...now, code, to: screen.registerMarker(0), end: screen.buffer.active.cursorX, ...(now.since && { took: Date.now() - now.since }) };
+         if (live && drawn?.ran?.since) keepRan(`${tabId}:${drawn.id}`, Object.assign(drawn.ran, { took: Date.now() - drawn.ran.since }));
          now = undefined;
          tell(command, code && !stopped(code) ? 'failed' : 'done');
          if (!live && !inPlace(command)) return true;
          all = [...all.filter(({ at }) => !at.isDisposed), command];
-         mark(command);
+         if (!command.drawn) mark(command);
       }
       return true;
    });
@@ -215,7 +253,7 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       const [atRow, fromRow, toRow] = [at, from, to].map((row) => screen.registerMarker(row - baseY - cursorY));
       Object.assign(command, { at: atRow, from: fromRow, to: toRow, end: 0 });
       if (raw) showRaw(command, true);
-      mark(command);
+      if (!command.drawn) mark(command);
    };
    const move = () => void (moved = true);
    const watched = [screen.onWriteParsed(move), screen.onResize(() => (sizes++, move()))];
@@ -262,6 +300,9 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
          forget();
       },
       last: () => kept().at(-1),
+      prompts,
+      // Whether the prompt in sight is of another kind than the one chosen now, and nothing runs. VI: Dấu nhắc đang thấy có khác kiểu vừa chọn không, khi không có gì đang chạy.
+      outdated: (own: boolean) => told && !now && !!drawn === own,
       // The one a line belongs to, prompt included. VI: Lệnh mà một dòng thuộc về, kể cả dấu nhắc.
       at: (line: number) => (screen.buffer.active.type === 'normal' ? kept().find(({ at, to, end }) => line >= at.line && (line < to!.line || (line === to!.line && !!end))) : undefined),
       next: (line: number, back: boolean) => (back ? kept().findLast(({ at }) => at.line < line) : kept().find(({ at }) => at.line > line)),

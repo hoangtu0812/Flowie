@@ -20,7 +20,9 @@ import { followCommands, leftOut, showRaw, terminalCommands, useLines, useRaw, t
 import { terminalSearch } from './Find';
 import { Results, useReadable } from './Results';
 import { MAC } from './keys';
-import { TerminalHead, worktreeOf } from './TerminalHead';
+import { worktreeOf } from './git-status';
+import { Prompts } from './Prompts';
+import { TerminalHead } from './TerminalHead';
 import { Button, cn, Dialog, IconButton } from './ui';
 import { moveTerminal } from './tile-actions';
 import { addRepo, continueInChat, quoteInChat, receiver, setPtyId, showProblem, useApp, useSay } from './store';
@@ -126,7 +128,7 @@ function colours(holder: HTMLElement) {
    return {
       background: style.backgroundColor,
       foreground: style.color,
-      cursor: style.color,
+      cursor: useApp.getState().settings?.prompt === 'mine' ? style.color : style.getPropertyValue('--hot').trim(),
       cursorAccent: style.backgroundColor,
       selectionBackground: 'rgba(127,127,127,0.35)',
       ...Object.fromEntries(Object.entries(palette).filter(([, colour]) => colour)),
@@ -150,6 +152,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    const reached = useRef<Command | undefined>(undefined);
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
+   const style = useApp((state) => state.settings?.prompt);
    const [said, setSaid] = useState<string>();
    const folder = useFolder(tab, visible, said);
    const [ended, setEnded] = useState(false);
@@ -197,7 +200,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          event.preventDefault();
          if (event.type !== 'keydown') return false;
          const to = commands.next(reached.current?.at.line ?? screen.buffer.active.length, back);
-         if (to) screen.scrollToLine(Math.max(0, to.at.line - 1));
+         // A prompt that Flowie draws begins two rows above. VI: Dấu nhắc do Flowie vẽ bắt đầu từ hai hàng phía trên.
+         if (to) screen.scrollToLine(Math.max(0, to.at.line - (to.drawn ? 2 : 1)));
          else if (!back) screen.scrollToBottom();
          reached.current = to;
          point(to);
@@ -325,7 +329,14 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       if (!terminal.current || !holder.current) return;
       looks(terminal.current, holder.current);
       fit.current?.();
-   }, [dark, theme]);
+   }, [dark, theme, style]);
+
+   // The prompt in sight changes with the choice in Settings: a key that only Flowie's part of the shell knows (terminal.ts, shell-marks.ts).
+   // VI: Dấu nhắc đang thấy đổi theo lựa chọn trong Settings: một phím mà chỉ phần của Flowie trong shell biết (terminal.ts, shell-marks.ts).
+   useEffect(() => {
+      const ptyId = useApp.getState().ptyIdByTabId[tab.id];
+      if (style && ptyId && terminalCommands.get(tab.id)?.outdated(style === 'mine')) api.pty.write(ptyId, '\x1b[24;8~');
+   }, [style]);
 
    return (
       // Cut at its edge: xterm's unseen input box stays where the cursor was when a tile gets lower, and took the presses meant for the tile below.
@@ -345,6 +356,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          {/* Over the screen, faint, as xterm paints its own background. VI: Phủ nhạt lên màn hình, vì xterm tự tô nền. */}
          <Landscape visible={visible} className="bottom-0 opacity-30 [--clear:0px_0px_at_0_0]!" />
          {visible && shell && <Results tab={tab} {...shell} />}
+         {visible && shell && <Prompts tab={tab} {...shell} />}
          {visible && pointed && <CommandTools tab={tab} pointed={pointed} commands={terminalCommands.get(tab.id)} onDone={() => terminal.current?.focus()} />}
          {ended && <Ended onDone={() => (setEnded(false), terminal.current?.focus())} />}
          <Elsewhere tab={tab} folder={folder} onMoved={() => terminal.current?.focus()} />
