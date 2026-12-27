@@ -554,10 +554,10 @@ export class Workspaces {
          // VI: lần, cách nhau một giây, trước khi từ chối; bản thân việc từ chối không bao giờ được nới lỏng.
          const check = () =>
             existsSync(path)
-               ? whoHolds(path).catch((error: Error) => {
+               ? whoHolds(path).catch((error: Error & Partial<Problem>) => {
                     throw new Problem(
-                       `Không kiểm tra hết được ${path} (${error.message}); không xoá.`,
-                       `Could not check all of ${path} (${error.message}); it was not deleted.`
+                       `Không kiểm tra hết được ${path} nên không xoá. ${error.vi ?? error.message}`,
+                       `Could not check all of ${path}, so it was not deleted. ${error.message}`
                     );
                  })
                : Promise.resolve({ programs: [] as string[], busy: [] as string[], holders: [] as string[] });

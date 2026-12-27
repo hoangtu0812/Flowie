@@ -11,6 +11,7 @@ import { realpathSync } from 'node:fs';
 import { readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve, sep, toNamespacedPath } from 'node:path';
 import { tmpdir } from 'node:os';
+import { silent } from './git';
 import { withoutModulePath } from './process-tree';
 
 const WINDOWS = process.platform === 'win32';
@@ -26,7 +27,7 @@ function powershell(script: string, env: Record<string, string>) {
          { windowsHide: true, timeout: 180_000, maxBuffer: 2 ** 24, env: { ...withoutModulePath, ...env } },
          (error, stdout) => {
             const lines = String(stdout ?? '').split(/\r?\n/).filter(Boolean);
-            if (error || lines.pop() !== 'ok') fail(new Error(`the check did not finish: ${lines.join(' ') || error?.message}`));
+            if (error || lines.pop() !== 'ok') fail(silent('PowerShell', error ?? {}));
             else done(lines);
          }
       );
