@@ -110,10 +110,10 @@ export const DESK = 'desk';
 // Whether an id names a project's worktree, not the shared desk. VI: Mã này có phải worktree của một dự án không, thay vì Bàn chung.
 export const inWorktree = (id: string) => id !== DESK;
 // What the agent is doing, from its terminal's title without the spinner. Nothing when no agent set one: Windows then puts the path of the
-// shell's program there.
+// shell's program there, after a word such as “Administrator” when it has those rights.
 // VI: Agent đang làm gì, từ tiêu đề của terminal bỏ dấu xoay. Trống khi không agent nào đặt tiêu đề: lúc đó Windows để đường dẫn của
-// VI: chương trình shell ở chỗ này.
-export const cleanTitle = (title: string) => title.replace(/^[◐◑◒◓✳⠀-⣿]\s*/, '').replace(/^[a-z]:\\.*\.exe$/i, '').trim();
+// VI: chương trình shell ở chỗ này, đứng sau một chữ như “Administrator” khi nó có quyền đó.
+export const cleanTitle = (title: string) => title.replace(/^[◐◑◒◓✳⠀-⣿]\s*/, '').replace(/^(?:[^\\]+: )?[a-z]:\\.*\.exe$/i, '').trim();
 // The tabs opened by what they show; the `path` of a Workers tab is the chat or terminal it is about (none for all), a Browser tab's its address. VI: Các tab mở theo nội dung; `path` của tab Workers là chat hay terminal mà nó nói về (không có thì là tất cả), của tab Trình duyệt là địa chỉ.
 export type OpenedContent = Exclude<TabContent, 'terminal' | 'agent-session'>;
 
