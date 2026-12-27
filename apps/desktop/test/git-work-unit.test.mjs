@@ -14,7 +14,7 @@ const load = createRequire(import.meta.url);
 const { applyRows, openDiff } = load('../dist/ai/patch.js');
 const { branchesOf, commitDetails, commitDiff, history, pull, switchBranch } = load('../dist/ai/history.js');
 const { undoable, undoLast, undoOf } = load('../dist/ai/undo.js');
-const { commit, discard, headOf, stage, sourceStatus } = load('../dist/ai/source.js');
+const { changesOf, commit, discard, headOf, stage, sourceStatus } = load('../dist/ai/source.js');
 const folder = mkdtempSync(join(tmpdir(), 'flowie-git-work-'));
 after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -355,6 +355,10 @@ test('the branch and the counts read alone are those of the whole state', async 
    mkdirSync(join(root, 'new'));
    for (const name of ['new/một.txt', 'new/2 two.txt']) put(name, 'new\n');
    const { branch, ahead, behind, staged, unstaged } = await sourceStatus(root, 'main');
+   // The table of git status asks for the changes alone, and for the lines of new files. VI: Bảng git status chỉ hỏi các thay đổi, kèm số dòng của file mới.
+   const counted = await changesOf(root, true);
+   assert.deepEqual(counted.unstaged.filter(({ status }) => status === '?').map(({ lines }) => lines), [1, 1]);
+   assert.deepEqual({ staged: counted.staged, unstaged: counted.unstaged.map(({ lines, ...one }) => one) }, { staged, unstaged });
    const head = await headOf(root);
    assert.deepEqual(head, { branch: 'main', ahead: 2, behind: 1, changed: 4 });
    assert.deepEqual(head, { branch, ahead, behind, changed: new Set([...staged, ...unstaged].map(({ path }) => path)).size });
