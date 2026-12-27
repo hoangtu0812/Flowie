@@ -312,6 +312,18 @@ test('the keyboard changes no size, opened and closed many times, and the cursor
       await until('the whole page', async () => (await place()).high === 0);
    }
    assert.deepEqual(await rowsShown(), before);
+   // A program that hides the cursor and leaves it under all it drew, as Claude Code does. VI: Chương trình ẩn con trỏ và để nó dưới mọi thứ đã vẽ, như Claude Code.
+   await write(`\x1b[?25l\x1b[2J\x1b[HTrust this?\r\n1. No\x1b[${rows};1H`);
+   await resizeWindow(Math.round(high / 2));
+   await until('the lower page', async () => (await place()).high > 100, 5000);
+   await settled();
+   assert.equal((await place()).y, 0, 'its words are in view');
+   // As in an editor: the whole screen is full, and the cursor stands in its first row. VI: Như trong trình soạn thảo: màn đầy chữ, con trỏ ở hàng đầu.
+   await write(`\x1b[?25h${before.map((words, y) => `\x1b[${y + 1};1H${words}`).join('')}\x1b[1;1H`);
+   await settled();
+   assert.equal((await place()).y, 0, 'the cursor is in view');
+   await resizeWindow(high);
+   await until('the whole page again', async () => (await place()).high === 0);
    await new Promise((done) => setTimeout(done, 300));
    assert.deepEqual(await screen.evaluate(() => window.said.filter(({ type }) => type === 'room')), [], 'no other size is asked for');
 });

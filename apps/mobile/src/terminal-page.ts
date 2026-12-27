@@ -71,13 +71,15 @@ function slide(x, y) {
   panY = clamp(y, most.y);
   term.element.style.transform = panX || panY ? 'translate(' + -panX + 'px,' + -panY + 'px)' : '';
 }
-// The cursor in view, with what is printed below it where both have room. VI: Con trỏ nằm trong khung, cùng những gì in bên dưới nó nếu đủ chỗ cho cả hai.
+// The cursor in view, with what is printed below it where both have room. A program that hides the cursor may leave it anywhere,
+// such as under all it drew: then the last words are in view. VI: Con trỏ nằm trong khung, cùng những gì in bên dưới nó nếu đủ chỗ
+// VI: cho cả hai. Chương trình ẩn con trỏ có thể để nó ở bất cứ đâu, như bên dưới mọi thứ đã vẽ: khi đó các chữ cuối nằm trong khung.
 function follow() {
   if (!sized || !following) return;
-  const { active } = term.buffer, { height } = cell();
+  const { active } = term.buffer, { height } = cell(), hidden = term._core.coreService.isCursorHidden;
   let last = term.rows - 1;
-  while (last > active.cursorY && !active.getLine(active.baseY + last)?.translateToString(true).trim()) last -= 1;
-  slide(panX, Math.min(active.cursorY * height, (last + 1) * height - box.clientHeight));
+  while (last > (hidden ? 0 : active.cursorY) && !active.getLine(active.baseY + last)?.translateToString(true).trim()) last -= 1;
+  slide(panX, Math.min((hidden ? last : active.cursorY) * height, (last + 1) * height - box.clientHeight));
 }
 // A place of the screen in view, moved only when it is not. VI: Đưa một chỗ trên màn vào khung, chỉ dời khi nó đang khuất.
 function reveal(column, row) {
