@@ -3,20 +3,18 @@
 // VI: Các automation daemon giữ, theo lần pane nghe gần nhất. Danh sách được lấy lại khi daemon báo có thay đổi, và khi chat nào
 // VI: bắt đầu hay kết thúc lượt, vì trạng thái của một lần chạy là trạng thái chat của nó; tối đa 300 ms một lần.
 import { create } from 'zustand';
-import type { OldBots, OldChat } from '../ai/old-bots';
 import type { AutomationView } from '../ai/schedule';
-import { DESK } from '../ai/types';
 import { api } from './api';
 import { useInbox } from './inbox';
 import { countUnread, listed } from './run-tabs';
 import { takeRuns } from './runs';
-import { activateTab, openActivity, selectWorktree, showWorkerChat, useApp } from './store';
+import { activateTab, openActivity, selectWorktree, useApp } from './store';
 import { useWorkers } from './workers';
 
-// `damaged` are files of automations that could not be read (automations.ts); `old` is what bots and group chats left on this
-// computer (old-bots.ts), read once. VI: `damaged` là các file automation không đọc được (automations.ts); `old` là những gì bot và
-// VI: group chat để lại trên máy này (old-bots.ts), đọc một lần.
-export const useAutomations = create<{ automations: AutomationView[]; damaged: string[]; old?: OldBots; loaded: boolean }>(() => ({ automations: [], damaged: [], loaded: false }));
+// `damaged` are files of automations that could not be read (automations.ts); `oldNames` are the chats of
+// versions before 0.42.0 (old-bots.ts), read once, for a worker that still reports to one. VI: `damaged` là các file automation không
+// VI: đọc được (automations.ts); `oldNames` là các chat của những bản trước 0.42.0 (old-bots.ts), đọc một lần, cho worker còn báo cáo về đó.
+export const useAutomations = create<{ automations: AutomationView[]; damaged: string[]; oldNames: { chatId: string; name: string }[]; loaded: boolean }>(() => ({ automations: [], damaged: [], oldNames: [], loaded: false }));
 
 const allTabs = () => Object.values(useApp.getState().tabsByWorktree).flat();
 
@@ -65,13 +63,8 @@ export function listenToAutomations() {
    api.automations.onChanged(refreshAutomations);
    api.chat.onState(refreshAutomations);
    refreshAutomations();
-   void api.oldBots().then((old) => useAutomations.setState({ old }), () => {});
+   void api.oldChats().then((oldNames) => useAutomations.setState({ oldNames }), () => {});
 }
-
-// An old chat with a bot, or a group chat, goes on as an ordinary chat on the shared desk, or where it is open already.
-// VI: Chat cũ với bot, hay group chat, đi tiếp như chat thường ở Bàn chung, hoặc ở nơi nó đang mở sẵn.
-export const openOldChat = ({ chatId, agent, name }: OldChat) =>
-   showWorkerChat({ worktreeId: allTabs().find((tab) => tab.chatId === chatId)?.worktreeId ?? DESK, chatId, agent, name });
 
 // Where a notification leads: Activity, or a worktree on the tab of its chat, wherever that tab is now.
 // VI: Nơi một thông báo dẫn tới: Activity, hoặc worktree ở đúng tab chat của nó, dù tab đó giờ ở đâu.

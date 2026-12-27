@@ -12,6 +12,10 @@ export const MOST_CUSTOM = 20;
 const ID = /^acp-[a-z0-9-]{1,40}$/;
 
 export const isCustom = (agent: unknown): agent is CustomAgent['id'] => typeof agent === 'string' && ID.test(agent);
+// The agents a chat can be with, and the effort each starts at. VI: Các agent mà chat có thể dùng, và mức effort ban đầu của mỗi agent.
+export const CHAT_AGENTS: BuiltInAgent[] = ['claude', 'codex', 'antigravity', 'opencode'];
+export const isChatAgent = (agent: unknown): agent is AgentId => CHAT_AGENTS.includes(agent as BuiltInAgent) || isCustom(agent);
+export const defaultEffort = (agent: AgentId) => (agent === 'antigravity' ? 'high' : 'medium');
 export const isBuiltIn = (agent: AgentId): agent is BuiltInAgent => !isCustom(agent);
 
 // The command as a program and its arguments. Quotes keep a part with spaces whole; a backslash is a plain letter, as in a

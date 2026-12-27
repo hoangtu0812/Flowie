@@ -1,19 +1,20 @@
 // Automations: work an agent does on a schedule, or when something happens on a project's pull requests (DTD-2122).
 // Each has a place (a project, or the home folder), an agent, model, effort and permissions, and every run is a new chat
 // named after it. They run in the session daemon, so they go on while the app is closed, and are kept in
-// automations.json. Those that belonged to a bot were in bots.json, which is only read, once (`converted`).
+// automations.json. Those of a version before that are taken over once (old-bots.ts).
 // VI: Automation: việc agent làm theo lịch, hoặc khi pull request của dự án có gì mới (DTD-2122). Mỗi automation có nơi chạy
 // VI: (một dự án, hoặc thư mục nhà), agent, model, effort và quyền, và mỗi lần chạy là một chat mới mang tên nó. Chúng chạy
-// VI: trong daemon phiên nên vẫn chạy khi app đóng, và được giữ trong automations.json. Automation từng thuộc về bot nằm
-// VI: trong bots.json, file đó chỉ được đọc, một lần (`converted`).
+// VI: trong daemon phiên nên vẫn chạy khi app đóng, và được giữ trong automations.json. Automation của các bản trước đó được
+// VI: tiếp quản một lần (old-bots.ts).
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { modeFor } from './agent-settings';
-import { defaultEffort, isChatAgent, type ChatChange } from './chat';
+import type { ChatChange } from './chat';
+import { isChatAgent } from './custom-agent';
 import { Problem } from './git';
 import type { PullEvent } from './hosting';
+import { currentAutomation } from './old-bots';
 import { MODES } from './orchestration';
 import { checkSchedule, describeSchedule, nextRun, ScheduleProblem, type Automation, type AutomationRun, type AutomationView, type PullEventKind, type Schedule } from './schedule';
 import { isQuiet, QUIET, runsBehind } from './turn';
@@ -33,7 +34,7 @@ const EVENT_WORDS: Record<PullEventKind, string> = { pr: 'a new pull request', c
 
 // What a new automation takes from whoever makes it: a chat, a terminal, or (in the app) nobody.
 // VI: Những gì automation mới lấy từ nơi tạo ra nó: một chat, terminal, hoặc (trong app) không ai cả.
-export type AutomationStart = Pick<Automation, 'agent' | 'model' | 'effort' | 'permissionMode' | 'project' | 'folder' | 'botId' | 'botName'>;
+export type AutomationStart = Pick<Automation, 'agent' | 'model' | 'effort' | 'permissionMode' | 'project' | 'folder' | 'owner'>;
 // The repo a saved project names. A path matches first: either slash and a trailing slash are ignored, letter case only on
 // Windows (`windows`), where the file system ignores it; elsewhere /src/App and /src/app are two folders. Otherwise the value is
 // a project name: exactly one repo with that spelling, else exactly one ignoring case. A name two repos share is 'ambiguous'.
@@ -85,45 +86,6 @@ function onOrOff(value: unknown) {
    throw new Problem('Yêu cầu không hợp lệ: --enabled is true or false.', '--enabled is true or false.');
 }
 
-export const botsRoot = () => process.env.FLOWIE_BOTS_DIR || join(homedir(), '.flowie', 'bots');
-
-// The parts of a bot in bots.json that its automations need. VI: Các phần của một bot trong bots.json mà automation của nó cần.
-type Bot = { id: string; name: string; folder: string; agent: AgentId; model?: string; effort?: string; permissionMode?: ChatPermissionMode; project?: string; active?: boolean };
-
-// How a bot's automation runs without the bot: in its home folder, where its instructions and memory stay, with what it
-// ran with. Nothing set on the bot means the agent's own defaults and Ask, not what Settings › Agents says.
-// VI: Automation của bot chạy thế nào khi không còn bot: trong thư mục nhà của bot, nơi vẫn còn hướng dẫn và trí nhớ, với
-// VI: đúng những gì bot đã chạy. Bot không đặt gì nghĩa là mặc định của chính agent và quyền Ask, không phải Settings › Agents.
-const startOfBot = (bot: Bot): AutomationStart => ({
-   agent: bot.agent,
-   model: bot.model || 'default',
-   effort: bot.effort || defaultEffort(bot.agent),
-   permissionMode: bot.permissionMode ?? 'default',
-   project: bot.project || undefined,
-   folder: join(botsRoot(), bot.folder),
-   botId: bot.id,
-   botName: bot.name,
-});
-
-// The automations bots.json holds, each standing on its own; undefined when that file cannot be read, so it is tried
-// again at the next start. Their next and past runs come along, so none runs twice or is lost. One that was not running,
-// because its bot was paused or bots were off in Settings (`off`), comes turned off.
-// VI: Các automation trong bots.json, mỗi cái tự đứng được; undefined khi không đọc được file, để lần khởi động sau thử
-// VI: lại. Lần chạy tới và các lần đã chạy đi theo, nên không cái nào chạy hai lần hay bị mất. Automation đang không chạy,
-// VI: vì bot tạm dừng hoặc bot bị tắt trong Settings (`off`), thì được chuyển ở trạng thái tắt.
-function converted(file: string, off: boolean): Automation[] | undefined {
-   try {
-      const { bots, automations } = JSON.parse(readFileSync(file, 'utf8')) as { bots?: Bot[]; automations?: (Automation & { runsIn?: string })[] };
-      return (automations ?? []).flatMap(({ runsIn: _, ...automation }) => {
-         const bot = bots?.find(({ id }) => id === automation.botId);
-         if (!bot) return [];
-         return [{ ...automation, ...startOfBot(bot), enabled: automation.enabled && !off && bot.active !== false }];
-      });
-   } catch {
-      return undefined;
-   }
-}
-
 // How a run stands, by its chat: undefined before its first turn has ended or begun. One whose chat is closed was stopped. The
 // person's own Stop is no failure: it ends the turn as an error without words, or with these.
 // VI: Lần chạy đang ra sao, theo chat của nó: undefined khi lượt đầu chưa xong hay chưa bắt đầu. Chat đã đóng thì lần chạy đã bị
@@ -162,14 +124,14 @@ export class Automations {
    constructor(
       private readonly file: string,
       private readonly host: AutomationsHost,
-      // bots.json, and whether bots are off. VI: bots.json, và bot có đang tắt không.
-      private readonly bots?: { file: string; off: boolean }
+      // The file an older version kept them in, and what it holds. VI: File mà bản cũ giữ chúng, và nội dung của nó.
+      private readonly before?: { file: string; read(): Automation[] | undefined }
    ) {
       if (existsSync(file)) {
          try {
             const saved = JSON.parse(readFileSync(file, 'utf8')) as Automation[];
             if (!Array.isArray(saved)) throw new Error('not a list');
-            this.all = saved.filter((one) => one?.id).map(readable);
+            this.all = saved.filter((one) => one?.id).map((one) => readable(currentAutomation(one)));
          } catch (cause) {
             // Put aside and begun again empty: converting a second time would run again what already ran.
             // VI: Cất sang bên và bắt đầu lại từ rỗng: chuyển lần thứ hai sẽ chạy lại những gì đã chạy.
@@ -179,7 +141,7 @@ export class Automations {
          }
          return;
       }
-      const found = bots && converted(bots.file, bots.off);
+      const found = before?.read();
       if (!found) return;
       this.all = found.map(readable);
       // Written whole, so a start that ends before it converts again from the beginning. VI: Ghi trọn, nên lần khởi động bị ngắt trước đó sẽ chuyển lại từ đầu.
@@ -190,7 +152,7 @@ export class Automations {
    // VI: Ghi ngay: lượt chạy có trên đĩa trước khi bắt đầu, nên khởi động lại không bao giờ chạy nó lần nữa.
    private save() {
       writeWhole(this.file, JSON.stringify(this.all));
-      this.host.emit('ai:bots:changed');
+      this.host.emit('ai:automations:changed');
    }
 
    private find(id: unknown) {
@@ -220,11 +182,11 @@ export class Automations {
       return { ...automation, runs, describe: { vi: describe('vi'), en: describe('en') } };
    }
 
-   // Files that could not be read, so what they held does not run: put aside here (`.damaged`), or bots.json, which stays as it is.
-   // VI: Các file không đọc được, nên những gì trong đó không chạy: được cất sang bên ở đây (`.damaged`), hoặc bots.json, file đó giữ nguyên.
+   // Files that could not be read, so what they held does not run: put aside here (`.damaged`), or the older version's, which stays as it is.
+   // VI: Các file không đọc được, nên những gì trong đó không chạy: được cất sang bên ở đây (`.damaged`), hoặc file của bản cũ, file đó giữ nguyên.
    damaged(): string[] {
       const kept = existsSync(`${this.file}.damaged`) ? [`${this.file}.damaged`] : [];
-      return this.bots && !existsSync(this.file) && existsSync(this.bots.file) ? [...kept, this.bots.file] : kept;
+      return this.before && !existsSync(this.file) && existsSync(this.before.file) ? [...kept, this.before.file] : kept;
    }
 
    // A run's chat changed; `ended`: a turn in it just did, also one stopped before it could say so.
@@ -338,8 +300,8 @@ export class Automations {
       }
    }
 
-   // Where `project` says it runs, a project's name or path, or `home`; choosing a place leaves the old bot's folder.
-   // VI: Nơi chạy theo `project`, là tên hay đường dẫn dự án, hoặc `home`; chọn nơi chạy thì rời thư mục của bot cũ.
+   // Where `project` says it runs, a project's name or path, or `home`; choosing a place leaves the owner's folder.
+   // VI: Nơi chạy theo `project`, là tên hay đường dẫn dự án, hoặc `home`; chọn nơi chạy thì rời thư mục của `owner`.
    private placeFrom({ project }: Record<string, unknown>): { project?: string; folder?: string } {
       if (project === undefined) return {};
       if (project === 'home') return { project: undefined, folder: undefined };
@@ -384,15 +346,15 @@ export class Automations {
       return at;
    }
 
-   // What a run is told besides its prompt. One that came from a bot reads that bot's own files first: its agent loads
+   // What a run is told besides its prompt. One with an `owner` reads that one's own files first: its agent loads
    // AGENTS.md or CLAUDE.md of the folder by itself, but not these two.
-   // VI: Điều lượt chạy được dặn ngoài prompt. Automation đến từ bot đọc các file của bot đó trước: agent tự nạp AGENTS.md
+   // VI: Điều lượt chạy được dặn ngoài prompt. Automation có `owner` thì đọc các file riêng ở đó trước: agent tự nạp AGENTS.md
    // VI: hay CLAUDE.md của thư mục, nhưng không tự nạp hai file này.
-   private words({ schedule, folder, project, botName }: Automation, facts?: PullEvent['facts']) {
+   private words({ schedule, folder, project, owner }: Automation, facts?: PullEvent['facts']) {
       const lines = [`[Flowie: nobody may be watching this run. When there is nothing worth telling, make your whole final message only ${QUIET}]`];
       if (folder) {
          lines.unshift(
-            `[Flowie: this work began with ${botName ?? 'a bot'}, whose files are in the current folder. Read SOUL.md (how to work) and MEMORY.md (what is known) there first, and add new facts to MEMORY.md.${project ? ` The project it works on is in ${project.replace(/\s+/g, ' ')}.` : ''}]`
+            `[Flowie: this work began with ${owner ?? 'someone else'}, whose files are in the current folder. Read SOUL.md (how to work) and MEMORY.md (what is known) there first, and add new facts to MEMORY.md.${project ? ` The project it works on is in ${project.replace(/\s+/g, ' ')}.` : ''}]`
          );
       }
       if (schedule.kind === 'once') lines.push(`[Flowie: it is ${new Date().toISOString()}, the time you were asked to act at. This is the only run.]`);
@@ -428,7 +390,7 @@ export class Automations {
          this.host.emit('ai:orch:open', { worktreeId: place, chatId, agent, worker: name, automation: id, at: run.at });
          await this.host.notify(
             chatId,
-            { kind: 'bot', id: randomUUID(), event: 'automation', text: name, at: run.at },
+            { kind: 'note', id: randomUUID(), event: 'automation', text: name, at: run.at },
             `${automation.prompt}\n\n${this.words(automation, facts)}`
          );
       } catch (cause) {
