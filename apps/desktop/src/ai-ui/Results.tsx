@@ -10,6 +10,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { createPortal } from 'react-dom';
 import type { Tab } from '../ai/types';
 import { HEAD, LEFT, MOST, ROW, type Kind, type Place, type Row, type Tone, type Words } from '../ai/readable';
+import { completed } from '../ai/readable-more';
 import { showRaw, type Command, type Commands, type Result } from './commands';
 import { faceOf, initials } from './GitView';
 import { come } from './motion';
@@ -115,13 +116,13 @@ export function Results({ tab, screen, commands }: { tab: Tab; screen: Terminal;
 }
 
 // The parts are as high as heightOf (ai/readable.ts) says: the rows of the screen were counted from it. VI: Các phần cao đúng như heightOf (ai/readable.ts) nói: số hàng trên màn hình được tính từ đó.
-function Table({ result: { command, read, extras }, style, onMouseUp, children }: { result: Result; style: { top: number; height: number }; onMouseUp: () => void; children: ReactNode }) {
+function Table({ result: { command, read: printed, extras }, style, onMouseUp, children }: { result: Result; style: { top: number; height: number }; onMouseUp: () => void; children: ReactNode }) {
    const say = useSay();
    const box = useRef<HTMLDivElement>(null);
    // Only as the command ends, not each time it scrolls into sight. VI: Chỉ lúc lệnh vừa xong, không phải mỗi lần cuộn tới.
    useLayoutEffect(() => void (command.over && performance.now() - command.over < 1000 && come(box.current, 6)), [command]);
-   const rows = read.rows.slice(0, MOST).map((row) => ({ ...row, ...(row.key && extras?.[row.key]) }));
-   const lines = rows.map((row, index) => <Line key={index} row={row} folder={command.folder} dim={read.kind === 'files' && row.icon === 'file'} />);
+   const read = completed(printed, extras);
+   const lines = read.rows.slice(0, MOST).map((row, index) => <Line key={index} row={row} folder={command.folder} dim={read.kind === 'files' && row.icon === 'file'} />);
    return (
       <div data-result={read.kind} className="pointer-events-auto absolute inset-x-0 cursor-default overflow-hidden font-sans text-[13px] select-text" style={style} onMouseUp={onMouseUp}>
          <div ref={box} className="ml-2.5 border-l-2 border-[color-mix(in_srgb,var(--c)_70%,transparent)] pl-[11px]" style={{ '--c': `var(${BARS[read.tone]})`, marginTop: 2 } as object}>
