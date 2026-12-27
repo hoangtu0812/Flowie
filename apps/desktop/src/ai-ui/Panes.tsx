@@ -63,6 +63,8 @@ export function copyOf(home?: HTMLElement) {
    // VI: Pane đang khuất bị ẩn bằng style của chính nó, và hai nút radio cùng tên không thể cùng được chọn.
    copy.querySelectorAll<HTMLElement>('[style*="visibility"]').forEach((one) => (one.style.visibility = ''));
    copy.querySelectorAll('input[name]').forEach((one) => one.removeAttribute('name'));
+   // Whoever looks for the chat or the pane must find the real one. VI: Ai tìm chat hay pane thì phải ra cái thật.
+   for (const name of ['data-chat', 'data-pane']) copy.querySelectorAll(`[${name}]`).forEach((one) => one.setAttribute(name, ''));
    const drawn = copy.querySelectorAll('canvas');
    home.querySelectorAll('canvas').forEach((one, index) => one.width && one.height && drawn[index]?.getContext('2d')?.drawImage(one, 0, 0));
    return copy;

@@ -291,7 +291,6 @@ function Tile({ id, worktreeId, tab, rect, visible, front, only, pictures, held,
          const copied = [...copy.querySelectorAll('[data-pane] *')];
          if (copied.length === parts.length) putBack.set(copy, () => scrolled.forEach(([index, top, left]) => copied[index]!.scrollTo({ top, left, behavior: 'instant' })));
          for (const name of ['data-tile', 'data-tab-kind', 'data-ask', 'data-held', 'data-pointed']) copy.removeAttribute(name);
-         copy.querySelector('[data-pane]')?.setAttribute('data-pane', '');
          pictures.set(id, copy);
       };
    }, [id, pictures]);
