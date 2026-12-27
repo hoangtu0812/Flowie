@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop: the Tasks tile tells statuses apart by colour and shape, with the web's default colours, on the board, the list, the Gantt chart and a task's card. (DTD-2137)
+  VI: Flowie Desktop: ô Tasks phân biệt các trạng thái bằng màu và hình, theo màu mặc định của web, trên board, list, Gantt và thẻ chi tiết của task.
 - Flowie Desktop 0.45.0: the Tasks tile can be narrowed by sub project and by label, on the board, the list and the Gantt chart. A task in several sub projects, such as one that changes both the web and the mobile app, is found under each. Every repository's desk remembers its own choice, so two repositories of one Flowie project can show different tasks. The label filter needs the server's `api` rebuilt; until then only the sub project filter shows. (DTD-2135) (#630)
   VI: Flowie Desktop 0.45.0: ô Tasks lọc được theo sub project và theo nhãn, trên board, list và Gantt. Task thuộc nhiều sub project, ví dụ sửa cả web lẫn ứng dụng mobile, hiện ở từng sub project đó. Bàn của mỗi repository nhớ lựa chọn riêng, nên hai repository của cùng một dự án Flowie xem được các task khác nhau. Bộ lọc nhãn cần dựng lại `api` ở server; trước đó chỉ có bộ lọc sub project.
 - Flowie Desktop: a terminal tile has the same bar as the other tiles, with the session's name, so it no longer has to be looked up in the list on the left. (DTD-2135) (#630)

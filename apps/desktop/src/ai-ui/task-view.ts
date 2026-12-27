@@ -1,6 +1,6 @@
 // What the Tasks tile shows of the tasks it read, and where a bar of its chart stands (DTD-2132). Nothing here reads or draws.
 // VI: Ô Tasks hiện gì từ các task đã đọc, và thanh trên biểu đồ nằm ở đâu (DTD-2132). Ở đây không đọc và không vẽ gì.
-import type { FlowieTask, FlowieTeam, Named } from '../ai/types';
+import type { FlowieCategory, FlowieTask, FlowieTeam, Named } from '../ai/types';
 
 export type TaskView = 'board' | 'list' | 'gantt';
 export type TaskZoom = 'week' | 'month' | 'quarter';
@@ -30,11 +30,27 @@ export function choicesOf(tasks: FlowieTask[], kind: 'subProjects' | 'labels', c
 // Those tasks under their statuses, in the team's order. Two teams that name a status alike share its column.
 // VI: Các task đó xếp theo trạng thái, đúng thứ tự của team. Hai team đặt tên trạng thái giống nhau thì dùng chung cột.
 export function byStatus(tasks: FlowieTask[], { statuses }: FlowieTeam, done: boolean) {
-   const columns = new Map<string, FlowieTask[]>();
-   for (const status of statuses) if (done || !isDone(status)) columns.set(status.name, []);
-   for (const task of tasks) columns.set(task.statusName, [...(columns.get(task.statusName) ?? []), task]);
-   return [...columns].map(([name, own]) => ({ name, tasks: own }));
+   const columns = new Map<string, { name: string; category: FlowieCategory; tasks: FlowieTask[] }>();
+   for (const { name, category } of statuses) if (done || !isDone({ category })) columns.set(name, { name, category, tasks: [] });
+   for (const task of tasks) {
+      const { statusName: name, category } = task;
+      if (!columns.has(name)) columns.set(name, { name, category, tasks: [] });
+      columns.get(name)!.tasks.push(task);
+   }
+   return [...columns.values()];
 }
+
+// A status's colour, as the web draws it (apps/web/lib/status-presentations.tsx): by its name, else by its category. The server's
+// MCP answers carry no colour. The web's greys follow the theme here.
+// VI: Màu của trạng thái, đúng như web vẽ (apps/web/lib/status-presentations.tsx): theo tên, không có thì theo nhóm. Câu trả lời MCP
+// VI: của server không kèm màu. Các màu xám của web ở đây đi theo theme.
+const GREY = 'var(--muted-foreground)';
+const BY_NAME = new Map([
+   ['in progress', '#facc15'], ['technical review', '#22c55e'], ['done', '#5e6ad2'], ['paused', '#26b5ce'], ['idea', '#5e6ad2'],
+   ['product feedback', '#f2994a'], ['blocked', '#eb5757'], ['shipped', '#4cb782'],
+]);
+const BY_CATEGORY: Record<FlowieCategory, string> = { TRIAGE: '#f2790f', BACKLOG: GREY, UNSTARTED: GREY, STARTED: '#facc15', COMPLETED: '#5e6ad2', CANCELED: GREY };
+export const statusColor = (name: string, category: FlowieCategory) => BY_NAME.get(name.trim().toLowerCase()) ?? BY_CATEGORY[category] ?? GREY;
 
 const DAY = 86_400_000;
 export const dayNumber = (iso: string) => Math.round(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`) / DAY);

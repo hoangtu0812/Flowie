@@ -2,10 +2,10 @@
 // task stays with the web, which each task's card opens.
 // VI: Ô Tasks (DTD-2132): task của một dự án Flowie đã liên kết, dạng board, list hoặc biểu đồ Gantt. Ô chỉ đọc: sửa task vẫn làm
 // VI: trên web, và thẻ của mỗi task mở được trang đó.
-import { ChartGantt, ExternalLink, Kanban, List, RefreshCw } from 'lucide-react';
+import { ChartGantt, Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleX, ExternalLink, Kanban, List, RefreshCw } from 'lucide-react';
 import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TaskFacts } from '../ai/task-brief';
-import { DESK, type AgentState, type ChatTask, type FlowieTask, type Repo, type Tab } from '../ai/types';
+import { DESK, type AgentState, type ChatTask, type FlowieCategory, type FlowieTask, type Repo, type Tab } from '../ai/types';
 import { api, type Failure } from './api';
 import { took } from './chat/activity';
 import { Markdown } from './chat/Markdown';
@@ -15,7 +15,7 @@ import { goTo } from './Desks';
 import { AGENT_NAMES, linkOf, newChatTab, openSettings, preferredAgent, useApp, useSay } from './store';
 import { dropTask, handTask, takesTasks, useHolders, warningsFor, type Holder } from './task-hands';
 import { startTaskDrag, TaskDrag } from './TaskDrag';
-import { byStatus, choicesOf, dayNumber, isoOf, rangeOf, shownTasks, spanOf, ticksOf, todayIso, type TaskPrefs, type TaskZoom } from './task-view';
+import { byStatus, choicesOf, dayNumber, isoOf, rangeOf, shownTasks, spanOf, statusColor, ticksOf, todayIso, type TaskPrefs, type TaskZoom } from './task-view';
 import { chooseProject, prefsOf, readTasks, setPrefs, useTasks } from './tasks';
 import { PaneBar, TabIcon, useTabTitle, Views } from './Tile';
 import { AgentLogo, Button, cn, Dialog, IconButton, StatusGlyph, useTicking } from './ui';
@@ -245,7 +245,22 @@ function Mark({ holder: { agent, task }, className }: { holder: Holder; classNam
       </span>
    );
 }
-type Column = { name: string; tasks: FlowieTask[] };
+type Column = ReturnType<typeof byStatus>[number];
+
+// The shape tells the kind of status apart where the colours are alike or not seen. VI: Hình cho biết nhóm trạng thái khi màu giống nhau hoặc không nhìn ra màu.
+const SHAPES: Record<FlowieCategory, typeof Circle> = { TRIAGE: CircleAlert, BACKLOG: CircleDashed, UNSTARTED: Circle, STARTED: CircleDot, COMPLETED: CircleCheck, CANCELED: CircleX };
+function StatusMark({ name, category }: { name: string; category: FlowieCategory }) {
+   const Shape = SHAPES[category] ?? Circle;
+   return <span data-status={name} title={name} className="flex shrink-0" style={{ color: statusColor(name, category) }}><Shape aria-hidden className="size-3.5" strokeWidth={2.5} /></span>;
+}
+function ColumnTitle({ column: { name, category, tasks }, className }: { column: Column; className: string }) {
+   return (
+      <h4 title={name} className={cn('flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium', className)} style={{ background: `color-mix(in srgb, ${statusColor(name, category)} 14%, transparent)` }}>
+         <StatusMark name={name} category={category} />
+         <span className="truncate">{name} · {tasks.length}</span>
+      </h4>
+   );
+}
 
 function Due({ task, today }: { task: FlowieTask; today: string }) {
    const say = useSay();
@@ -275,11 +290,11 @@ const Card = memo(function Card({ task, person, today, holder, onOpen }: Row) {
 function BoardOf({ columns, people, today, holders, onOpen }: Shared & { columns: Column[] }) {
    return (
       <div data-board className="flex min-h-0 flex-1 gap-2.5 overflow-x-auto p-2.5">
-         {columns.map(({ name, tasks }) => (
-            <section key={name} data-column={name} aria-label={name} className="flex min-w-[170px] flex-1 basis-0 flex-col">
-               <h4 className="mx-0.5 mt-0 mb-2 truncate text-xs font-medium text-muted-foreground" title={name}>{name} · {tasks.length}</h4>
+         {columns.map((column) => (
+            <section key={column.name} data-column={column.name} aria-label={column.name} className="flex min-w-[170px] flex-1 basis-0 flex-col">
+               <ColumnTitle column={column} className="mt-0 mb-2 shrink-0" />
                <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pb-2">
-                  {tasks.map((task) => <Card key={task.id} task={task} person={people.get(task.assigneeId ?? '')} today={today} holder={holders.get(task.identifier)} onOpen={onOpen} />)}
+                  {column.tasks.map((task) => <Card key={task.id} task={task} person={people.get(task.assigneeId ?? '')} today={today} holder={holders.get(task.identifier)} onOpen={onOpen} />)}
                </div>
             </section>
          ))}
@@ -291,6 +306,7 @@ const Line = memo(function Line({ task, person, today, holder, onOpen }: Row) {
    const say = useSay();
    return (
       <button type="button" data-task={task.identifier} onPointerDown={(event) => startTaskDrag(event, task)} onClick={() => onOpen(task)} className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] [contain-intrinsic-size:auto_36px] [content-visibility:auto] hover:bg-foreground/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+         <StatusMark name={task.statusName} category={task.category} />
          <span className="w-[68px] shrink-0 text-xs text-muted-foreground">{task.identifier}</span>
          <span className="min-w-0 flex-1 truncate" title={task.title}>{task.title}</span>
          {holder && <Mark holder={holder} />}
@@ -306,10 +322,10 @@ const Line = memo(function Line({ task, person, today, holder, onOpen }: Row) {
 function ListOf({ columns, people, today, holders, onOpen }: Shared & { columns: Column[] }) {
    return (
       <div data-list className="min-h-0 flex-1 overflow-y-auto p-1.5">
-         {columns.filter(({ tasks }) => tasks.length).map(({ name, tasks }) => (
-            <section key={name} data-column={name} aria-label={name}>
-               <h4 className="mx-2 mt-2.5 mb-1 text-xs font-medium text-muted-foreground">{name} · {tasks.length}</h4>
-               {tasks.map((task) => <Line key={task.id} task={task} person={people.get(task.assigneeId ?? '')} today={today} holder={holders.get(task.identifier)} onOpen={onOpen} />)}
+         {columns.filter(({ tasks }) => tasks.length).map((column) => (
+            <section key={column.name} data-column={column.name} aria-label={column.name}>
+               <ColumnTitle column={column} className="mt-2.5 mb-1" />
+               {column.tasks.map((task) => <Line key={task.id} task={task} person={people.get(task.assigneeId ?? '')} today={today} holder={holders.get(task.identifier)} onOpen={onOpen} />)}
             </section>
          ))}
       </div>
@@ -356,7 +372,7 @@ function Gantt({ tasks, zoom, people, today, holders, onOpen }: Shared & { tasks
                   const state = holder?.task.state;
                   return (
                   <div key={task.id} className="flex h-9 border-b border-border/60">
-                     <span className={name}><span className="truncate" title={task.title}>{task.title}</span></span>
+                     <span className={cn(name, 'gap-1.5')}><StatusMark name={task.statusName} category={task.category} /><span className="truncate" title={task.title}>{task.title}</span></span>
                      <div className="relative" style={{ width: total }}>
                         <span aria-hidden className="absolute inset-y-0 w-0.5 bg-hot/70" style={{ left: left(now) + width / 2 }} />
                         {to >= range.from && from <= range.to && (
@@ -408,7 +424,7 @@ function TaskDialog({ task, person, holder, place, onClose }: { task: FlowieTask
       <Dialog open onClose={onClose} width="w-[560px]">
          <div data-task-card={task.identifier} className="flex min-h-0 flex-col gap-3">
             <div>
-               <p className="m-0 text-xs text-muted-foreground">{[task.identifier, task.statusName, task.priority !== 'NONE' && say(PRIORITY[task.priority])].filter(Boolean).join(' · ')}</p>
+               <p className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground"><StatusMark name={task.statusName} category={task.category} />{[task.identifier, task.statusName, task.priority !== 'NONE' && say(PRIORITY[task.priority])].filter(Boolean).join(' · ')}</p>
                <h2 className="m-0 mt-1 text-lg font-semibold [overflow-wrap:anywhere]">{task.title}</h2>
                <p className="m-0 mt-1 text-xs text-muted-foreground">
                   {[person ?? say({ vi: 'Chưa giao ai', en: 'Nobody assigned' }), span ? `${dayText(isoOf(span.from), say)} – ${dayText(isoOf(span.to), say)}` : say({ vi: 'chưa có lịch', en: 'no dates' }), task.dueDate && say({ vi: `hạn ${dayText(task.dueDate, say)}`, en: `due ${dayText(task.dueDate, say)}` })].filter(Boolean).join(' · ')}

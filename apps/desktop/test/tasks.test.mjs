@@ -134,6 +134,8 @@ test('a task for the web and the phone is found under both sub projects, and lab
 test('the list groups by status, and a task opens its card and its page on the web', async () => {
    await view('List');
    await tile().locator('[data-list]').waitFor();
+   assert.deepEqual(await tile().locator('[data-task]').evaluateAll((all) => all.map((one) => `${one.dataset.task} ${one.querySelector('[data-status]').dataset.status}`).toSorted()), ['SH-1 In Progress', 'SH-2 Todo', 'SH-3 Todo', 'SH-5 Technical Review']);
+   assert.equal(await tile().locator('[data-task="SH-5"] [data-status]').evaluate((one) => getComputedStyle(one).color), 'rgb(34, 197, 94)');
    await work.shot('tasks-list');
    await tile().locator('[data-task="SH-1"]').click();
    const card = work.pane.locator('[data-task-card="SH-1"]');
