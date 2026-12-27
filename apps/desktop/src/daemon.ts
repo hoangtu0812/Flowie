@@ -816,20 +816,22 @@ function serve(home: string, appKey: string, pipe: string) {
       // depth and access hold. Only the app can call this; an agent proves who it is (`verified`).
       // VI: Người dùng trong app làm thay một chat hay terminal: đúng các lệnh mà agent của nó chạy bằng `flowie`, nên giới hạn độ
       // VI: sâu và quyền vẫn giữ. Chỉ app gọi được; agent thì phải chứng minh mình là ai (`verified`).
-      'orch.person': (command, options, coordinator) => {
-         const [, kind, id] = /^(chat|pty):(.+)$/.exec(String(coordinator)) ?? [];
-         const worktreeId = kind === 'chat' ? chats.stateOf(id!)?.worktreeId : ptys.list().find((one) => one.id === id)?.worktreeId;
-         if (!kind || !['worker.start', 'worker.stop', 'worker.seen', 'send'].includes(String(command)) || (command === 'worker.start' && !worktreeId)) {
-            throw new Problem('Chat hay terminal này không còn mở.', 'That chat or terminal is no longer open.');
-         }
-         return orchestration.run(String(command), options ?? {}, { [kind === 'chat' ? 'chatId' : 'ptyId']: id, worktreeId });
-      },
+      'orch.person': asPerson,
       'orch.workers': () => orchestration.shown(),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),
       'worktree.busy': (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && busyIn(id)) : []),
       state,
       'quit': () => void quit(),
    };
+
+   function asPerson(command: unknown, options: unknown, coordinator: unknown) {
+      const [, kind, id] = /^(chat|pty):(.+)$/.exec(String(coordinator)) ?? [];
+      const worktreeId = kind === 'chat' ? chats.stateOf(id!)?.worktreeId : ptys.list().find((one) => one.id === id)?.worktreeId;
+      if (!kind || !['worker.start', 'worker.stop', 'worker.seen', 'send'].includes(String(command)) || (command === 'worker.start' && !worktreeId)) {
+         throw new Problem('Chat hay terminal này không còn mở.', 'That chat or terminal is no longer open.');
+      }
+      return orchestration.run(String(command), (options ?? {}) as Record<string, unknown>, { [kind === 'chat' ? 'chatId' : 'ptyId']: id, worktreeId });
+   }
 
    // What a phone sees first: each worktree with open tabs, its chats and terminals and their state,
    // read from what the app saved, so it works while the app is closed.
@@ -1121,6 +1123,7 @@ function serve(home: string, appKey: string, pipe: string) {
          git: { push: mobile?.mayPush === true },
          folders: true,
          tasks: true,
+         crew: true,
          inUse: (inUse = atComputer()),
          machine: machine || undefined,
          doing: doing(),
@@ -1131,7 +1134,18 @@ function serve(home: string, appKey: string, pipe: string) {
                const { chatId, coordinator, coordinatorName } = worker;
                const waits = orchestration.leftOf(worker).map(({ name }) => name);
                const from = coordinator.startsWith('chat:') ? chats.stateOf(coordinator.slice(5)) : undefined;
-               return [chatId, { coordinator: coordinatorName, chatId: from?.chatId, worktreeId: from?.worktreeId, ...(waits.length ? { waitsFor: waits } : {}) }];
+               return [
+                  chatId,
+                  {
+                     coordinator: coordinatorName,
+                     chatId: from?.chatId,
+                     worktreeId: from?.worktreeId,
+                     ...(waits.length ? { waitsFor: waits } : {}),
+                     startedAt: worker.startedAt,
+                     ...(worker.status === 'running' ? { running: true } : { doneAt: worker.doneAt }),
+                     ...(worker.summary !== undefined && !worker.again ? { done: true } : {}),
+                  },
+               ];
             })
          ),
          host: hostname(),
@@ -1472,6 +1486,21 @@ function serve(home: string, appKey: string, pipe: string) {
             if (method === 'mobile.folder') return phoneFolder(root, path);
             const text = await phoneRead(root, path);
             return args[2] === true ? phoneCode(path, text, false) : text;
+         }
+         // Each goes the way the Workers tile and `flowie` go, as the chat that gave the worker its work, so their limits hold.
+         // VI: Mỗi lệnh đi đúng đường của ô Workers và `flowie`, với tư cách chat đã giao việc cho worker, nên các giới hạn vẫn giữ.
+         if (method === 'mobile.startWorker') {
+            needApp(tabHost);
+            const project = args[2] === undefined ? undefined : overview().find(({ id }) => id === args[2] && id !== DESK)?.id;
+            if (args[2] !== undefined && !project) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+            await asPerson('worker.start', { task: String(args[1] ?? ''), worktree: 'new-child', parent: project }, `chat:${String(args[0])}`);
+            return;
+         }
+         if (method === 'mobile.tellWorker' || method === 'mobile.stopWorker') {
+            const worker = orchestration.workerUnder(String(args[0]), String(args[1]));
+            if (method === 'mobile.stopWorker') return orchestration.stopForPerson(worker, args[2] === true);
+            await asPerson('send', { to: worker.id, type: worker.summary === undefined ? 'status' : 'handoff', text: args[2] }, worker.coordinator);
+            return;
          }
          if (method === 'mobile.tasks' || method === 'mobile.task') {
             needApp(tabHost);

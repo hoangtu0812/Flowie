@@ -98,6 +98,9 @@ const ALLOWED = new Set([
    'mobile.search',
    'mobile.tasks',
    'mobile.task',
+   'mobile.tellWorker',
+   'mobile.stopWorker',
+   'mobile.startWorker',
    'mobile.changes',
    'mobile.diff',
    'mobile.stage',
@@ -150,7 +153,7 @@ const ALLOWED = new Set([
 // Refused here, before anything else hears of them, while phones may not push. VI: Bị từ chối ngay ở đây, trước khi phần nào khác nghe thấy, khi điện thoại không được push.
 const PUSHING = new Set(['mobile.push', 'mobile.mergePr']);
 // How these ended is written down too. VI: Kết quả của những lời gọi này cũng được ghi lại.
-const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.rerunChecks', 'mobile.mergePr']);
+const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr']);
 
 // How a call is written to the audit log: what a person typed, and an image's data, only by its length, and the answers to an
 // agent's questions only by their number, so the log never holds private words or a secret an agent asked for. TYPED says which
@@ -160,7 +163,7 @@ const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mo
 // VI: của agent chỉ ghi số lượng, để nhật ký không bao giờ chứa lời riêng tư hay thông tin bí mật mà agent hỏi. TYPED cho biết đó là
 // VI: đối số nào, WORDS là những trường nào của object; chữ khác, như id hay đường dẫn, cắt còn 200 ký tự. Method nhận chữ người dùng
 // VI: gõ thì phải thêm vào đây.
-const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.search': 1, 'mobile.commit': 1, 'rooms.post': 2, 'bots.answer': 2 };
+const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.search': 1, 'mobile.commit': 1, 'mobile.tellWorker': 2, 'mobile.startWorker': 1, 'rooms.post': 2, 'bots.answer': 2 };
 const WORDS = new Set(['prompt', 'name', 'message', 'answer']);
 const lengthOf = (value: unknown) => `${String(value ?? '').length} chars`;
 export function audited(arg: unknown): unknown {

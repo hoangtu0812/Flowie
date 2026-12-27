@@ -1038,6 +1038,32 @@ export class Orchestration {
       return { worker: worker.id, status: worker.status };
    }
 
+   // The worker with this chat, when it works for the chat `lead`, itself or through the workers above it.
+   // VI: Worker có chat này, khi nó làm việc cho chat `lead`, trực tiếp hoặc qua các worker phía trên nó.
+   workerUnder(lead: string, chatId: string) {
+      const worker = this.saved.workers.find((one) => one.chatId === chatId);
+      let above = worker;
+      while (above && above.coordinator !== `chat:${lead}`) above = this.saved.workers.find((one) => `chat:${one.chatId}` === above!.coordinator);
+      if (!worker || !above) throw new Problem('Worker này không làm việc cho chat đó.', 'That worker does not work for this chat.');
+      return worker;
+   }
+
+   // The person stops a worker from a phone, away from the coordinator, so the coordinator is told: it would wait for ever for the
+   // report. With `all`, the workers under it that are still at it end too; the parent goes first, so none of them opens it again.
+   // VI: Người dùng dừng một worker từ điện thoại, không ở cạnh điều phối, nên điều phối được báo: nếu không nó sẽ chờ báo cáo mãi. Có
+   // VI: `all` thì các worker bên dưới còn đang làm cũng kết thúc; worker cha đi trước, để không worker con nào mở lại nó.
+   async stopForPerson(worker: Worker, all: boolean) {
+      if (worker.status !== 'running') throw new Problem(`${worker.name} không còn đang làm.`, `${worker.name} is no longer at work.`);
+      const under = (one: Worker): Worker[] => this.saved.workers.filter(({ coordinator }) => coordinator === `chat:${one.chatId}`).flatMap((child) => [child, ...under(child)]);
+      const ending = [worker, ...(all ? under(worker).filter(({ status }) => status === 'running') : [])];
+      for (const one of ending) this.end(one);
+      await this.report(
+         worker,
+         'stopped',
+         `The person stopped this worker${ending.length > 1 ? ` and the ${ending.length - 1} under it that still worked` : ''} before it was done. Do not start it again unless they ask: a message to it would. Go on without it, or ask them what to do with its part.`
+      );
+   }
+
    // `flowie worker approve|deny <worker> <request>`: the coordinator answers a request of its own worker in the
    // person's place; whoever answers first counts. Refusing is always open to it. Approving, once, takes the person's
    // setting, and some things always take a person: allowing for the session (there is no such command), leaving Plan

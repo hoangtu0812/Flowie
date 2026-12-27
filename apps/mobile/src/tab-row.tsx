@@ -4,7 +4,7 @@
 // VI: hỏi trước khi đóng một tab.
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
-import { groupOf, placeName, sayOf, type Row } from './places';
+import { groupOf, placeName, ranFor, sayOf, type Row } from './places';
 import { askClose, closeTab, endTab, hostName, useStore } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
@@ -23,10 +23,11 @@ function Standing({ hostId, row }: { hostId: string; row: Row }) {
    const since = useStore((state) => state.started[hostId]?.[row.chatId ?? '']);
    const group = groupOf(row.state);
    const word = standing(row);
-   const when = ago(row.at);
+   // A worker says how long it worked. VI: Worker cho biết đã làm bao lâu.
+   const when = row.startedAt && row.doneAt ? ranFor(row.doneAt - row.startedAt) : ago(row.at);
    return (
       <View style={{ alignItems: 'flex-end' }}>
-         {group === 'working' ? !!since && <Ran since={since} /> : !!when && <Text style={{ fontSize: 13, lineHeight: 17, color: colors.muted }}>{when}</Text>}
+         {group === 'working' ? !!(row.startedAt ?? since) && <Ran since={(row.startedAt ?? since)!} /> : !!when && <Text style={{ fontSize: 13, lineHeight: 17, color: colors.muted }}>{when}</Text>}
          {!!word && <Text style={{ fontSize: 13, lineHeight: 17, color: { waiting: colors.attention, working: colors.caution, failed: colors.error, done: colors.added, idle: colors.muted }[group] }}>{word}</Text>}
       </View>
    );
@@ -42,7 +43,7 @@ export function TabRow({ hostId, row, place, small, say, front, here, onPress }:
    const { text, step, asks } = sayOf(row, view);
    const closing = closingOf(hostId, row);
    return (
-      <View style={[{ borderRadius: 12 }, small && { marginLeft: 22 }, here && { backgroundColor: colors.subtle }]}>
+      <View style={[{ borderRadius: 12 }, small && { marginLeft: 22 + 16 * Math.min(row.depth ?? 0, 3) }, here && { backgroundColor: colors.subtle }]}>
          <ListRow
             small={small}
             icon={<KindIcon row={row} size={small ? 18 : 22} />}

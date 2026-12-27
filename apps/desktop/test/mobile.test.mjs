@@ -398,6 +398,32 @@ test('the phone sees whose worker a chat is', async () => {
    assert.deepEqual(paired.events.filter(({ channel, values }) => channel === 'mobile:result' && theirs.includes(values[0].chatId)), []);
 });
 
+test('the phone gives a chat a worker, writes to it and stops it, and the chat is told', async () => {
+   const lead = paired.chat.chatId;
+   const heard = (words) => paired.events.some(({ channel, values }) => channel === 'ai:chat:record' && values[0] === lead && words.test(JSON.stringify(values[1])));
+   const before = Object.keys((await paired.call('mobile.home')).workers);
+   await assert.rejects(paired.call('mobile.startWorker', lead, 'Keep at it', 'r::nowhere'), /There is no such worktree/);
+   await assert.rejects(paired.call('mobile.startWorker', lead, '  '), /needs --task/);
+   await paired.call('mobile.startWorker', lead, 'Keep at it');
+   const { crew, workers } = await paired.call('mobile.home');
+   const [chatId, ...more] = Object.keys(workers).filter((id) => !before.includes(id));
+   assert.deepEqual([crew, more, workers[chatId].chatId, workers[chatId].running, workers[chatId].done], [true, [], lead, true, undefined]);
+   assert.ok(workers[chatId].startedAt > Date.now() - 60_000);
+   await until('its tab in a worktree of its own', async () => (await paired.call('mobile.home')).worktrees.some(({ id, tabs }) => id !== paired.worktree && tabs.some((tab) => tab.chatId === chatId)));
+   // One that said it is done has nothing to stop. VI: Worker đã báo xong thì không còn gì để dừng.
+   const done = before.find((id) => workers[id].done);
+   assert.ok(workers[done].doneAt >= workers[done].startedAt);
+   await assert.rejects(paired.call('mobile.stopWorker', lead, done), /no longer at work/);
+   await assert.rejects(paired.call('mobile.stopWorker', 'another-chat', chatId), /does not work for this chat/);
+   await paired.call('mobile.tellWorker', lead, chatId, 'secret words for the worker');
+   await paired.call('mobile.stopWorker', lead, chatId, false);
+   const after = (await paired.call('mobile.home')).workers[chatId];
+   assert.deepEqual([after.running, after.done], [undefined, undefined]);
+   await until('the coordinator told', () => heard(/The person stopped this worker/));
+   await until('the audit line', async () => /mobile\.tellWorker/.test(await readFile(join(profile, 'mobile-audit.log'), 'utf8')));
+   assert.doesNotMatch(await readFile(join(profile, 'mobile-audit.log'), 'utf8'), /secret words|Keep at it/);
+});
+
 test("the phone gets Claude Code's guess at the next message", async () => {
    await paired.call('chat.message', paired.chat.chatId, 'suggest next');
    await until('the guess', () => paired.events.some(({ channel, values }) => channel === 'ai:chat:state' && values[1]?.suggestion === 'run the tests'));

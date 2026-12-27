@@ -499,6 +499,14 @@ export function call<T = unknown>(hostId: string, method: string, ...args: unkno
    return link.call<T>(method, args);
 }
 
+// A call the computer does only once however often it is sent with the same `once`, as after an answer that got lost.
+// VI: Lệnh mà máy tính chỉ làm một lần dù được gửi bao nhiêu lần với cùng `once`, như sau khi câu trả lời bị mất.
+export const newOnce = () => toBase64(randomBytes(12));
+export function callOnce<T = unknown>(hostId: string, once: string, method: string, ...args: unknown[]) {
+   const link = links.get(hostId);
+   return link ? link.call<T>(method, args, once) : Promise.reject(new Error(t('Not paired.')));
+}
+
 // Sends what was written and empties the box. VI: Gửi nội dung đã viết và xoá ô nhập.
 export function sendDraft<T = unknown>(hostId: string, chatId: string, after: string | undefined, method: string, ...args: unknown[]) {
    const draft = state.drafts[`${hostId}:${chatId}`] ?? EMPTY_DRAFT;
@@ -512,7 +520,7 @@ export function sendDraft<T = unknown>(hostId: string, chatId: string, after: st
 // VI: kết nối đều lỗi trong cùng một khoảnh khắc, nên được trả lại cùng nhau, đúng thứ tự đã viết.
 let sends = 0;
 const failed = new Map<string, Sending[]>();
-export async function sendMessage<T = unknown>(hostId: string, chatId: string, after: string | undefined, { text, images, once = toBase64(randomBytes(12)) }: Draft, method: string, ...args: unknown[]) {
+export async function sendMessage<T = unknown>(hostId: string, chatId: string, after: string | undefined, { text, images, once = newOnce() }: Draft, method: string, ...args: unknown[]) {
    const key = `${hostId}:${chatId}`;
    const one: Sending = { id: ++sends, text: text.trim(), images, once, after };
    const link = links.get(hostId);

@@ -38,6 +38,10 @@ assert.deepEqual(desks.map(({ name, note, shown, cards, more }) => [name, note, 
 const [lead, terminal] = desks[0].cards;
 assert.deepEqual(lead.crew.map(({ chatId, tree }) => [chatId, tree]), [['w2', 'r::b'], ['w1', 'r::a'], ['w3', 'r::a']]);
 assert.deepEqual([lead.state, terminal.state], ['failed', 'waiting']);
+// In the order they started, those of a worker right after it, and one that said it is done is done.
+// VI: Theo thứ tự bắt đầu, worker của một worker đứng ngay sau nó, và worker đã báo xong là đã xong.
+const timed = { ...view, workers: { w1: { ...view.workers.w1, startedAt: 1, running: true }, w2: { coordinator: 'Lead', chatId: 'lead', startedAt: 3, doneAt: 9, done: true }, w3: { ...view.workers.w3, startedAt: 2 } }, worktrees: view.worktrees.map((tree) => ({ ...tree, tabs: tree.tabs.map((tab) => (tab.chatId === 'w2' ? { ...tab, status: 'idle' } : tab)) })) };
+assert.deepEqual(desksOf('h', timed)[0].cards[0].crew.map(({ chatId, depth, state, running }) => [chatId, depth, state, running]), [['w1', 0, 'working', true], ['w3', 1, 'idle', undefined], ['w2', 0, 'done', undefined]]);
 assert.deepEqual(desks[0].cards.map(({ route }) => route.name), ['session', 'terminal', 'changes', 'file']);
 assert.deepEqual(rowsOf(desks).map(({ tab }) => tab.id), ['1', '8', '4', '7', '2', '5', '6', '11', '9', '12']);
 assert.deepEqual(projectsOf(view).map(({ id }) => id), ['r::newer', 'r::old']);

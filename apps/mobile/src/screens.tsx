@@ -16,7 +16,7 @@ import { Terminal } from './terminal';
 import { Text, TextInput } from './text';
 import { themeOf } from './palette';
 import { MONO, STATE, useColors } from './theme';
-import { Crew } from './tiles';
+import { AddWorker, Crew } from './crew';
 import { ago, Button, Chip, Connection, Disclosure, Dot, Empty, Group, Icon, IconButton, OptionRow, Screen, Section, Segments, Sheet, SheetRow, Toggle } from './ui';
 import { language, locale, t } from './words';
 
@@ -205,10 +205,12 @@ export function Session({ hostId, worktreeId, tabId }: { hostId: string; worktre
    const chatId = tabId ?? spot?.row.chatId;
    const old = view?.bots.find(({ folder }) => worktreeId === 'bot::' + folder);
    const agent = spot?.row.agent ?? old?.sessions?.find((one) => one.chatId === chatId)?.agent ?? old?.agent;
+   const [adding, setAdding] = useState(false);
    return (
-      <Screen page>
+      <Screen page menu={view?.crew && chatId ? [{ icon: 'Network', label: t('Add a worker'), onPress: () => setAdding(true) }] : []}>
          <Connection hostId={hostId} />
-         {!!spot?.row.crew.length && <Crew hostId={hostId} row={spot.row} />}
+         {!!spot?.row.crew.length && <Crew hostId={hostId} lead={spot.row} add={() => setAdding(true)} />}
+         {!!chatId && <AddWorker hostId={hostId} chatId={chatId} title={spot?.row.title ?? t('Chat')} worktreeId={worktreeId} open={adding} close={() => setAdding(false)} />}
          {chatId ? <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={worktreeId} agent={agent} /> : <Empty title={t('No chats in this worktree')}>{t('Tap + to open one.')}</Empty>}
       </Screen>
    );

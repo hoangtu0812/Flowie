@@ -303,6 +303,32 @@ test('worker stop ends its own running worker, by id or by name, and closes its 
    await assert.rejects(run.run('worker.stop', {}, { chatId: 'lead' }), /There is no worker/);
 });
 
+test('a worker the person stops from a phone is told to its coordinator, and the others go on', async () => {
+   const { run, closed, said, opened, hooks } = setup();
+   hooks.settings = { autoClose: false };
+   const start = async (name, chatId) => {
+      const { worker } = await run.run('worker.start', { task: name, name }, { chatId });
+      return run.workers().find(({ id }) => id === worker.id);
+   };
+   const [first, other] = [await start('first', 'lead'), await start('other', 'lead')];
+   const [under, done] = [await start('under', first.chatId), await start('done', first.chatId)];
+   await run.run('worker.done', { summary: 'ok' }, { chatId: done.chatId });
+   assert.equal(run.workerUnder('lead', under.chatId), under);
+   assert.throws(() => run.workerUnder('other-lead', under.chatId), /does not work for this chat/);
+   assert.throws(() => run.workerUnder('lead', 'nobody'), /does not work for this chat/);
+   await assert.rejects(run.stopForPerson(done, false), /done is no longer at work/);
+   const [openings, words] = [opened.length, said.length];
+   await run.stopForPerson(first, true);
+   assert.deepEqual([first, under, done, other].map(({ status }) => status), ['ended', 'ended', 'settled', 'running']);
+   assert.deepEqual(closed, [first.chatId, under.chatId]);
+   // Only the coordinator hears, once, and nothing opens the parent again. VI: Chỉ điều phối được báo, một lần, và không gì mở lại worker cha.
+   assert.deepEqual(said.slice(words).map(({ chatId }) => chatId), ['lead']);
+   assert.match(said.at(-1).text, /worker first .*\[stopped\][\s\S]*The person stopped this worker and the 1 under it/);
+   assert.equal(opened.length, openings);
+   await run.stopForPerson(other, false);
+   assert.match(said.at(-1).text, /The person stopped this worker before it was done/);
+});
+
 test('another coordinator cannot stop a worker, and the worker stays open', async () => {
    const { run, closed, open } = setup();
    const { worker } = await run.run('worker.start', { task: 'mine' }, { chatId: 'lead' });

@@ -357,11 +357,13 @@ export const lastWords = (earlier: ResultItem[] = []) => new Map([...earlier].re
 export const placeName = (tree: OverviewWorktree) => (tree.id === DESK ? tree.name : [...new Set([tree.repo, tree.branch || tree.name])].filter(Boolean).join(' · '));
 
 // One tab of the computer as the phone shows it, on a card or in a row: `route` is what a tap shows, `state` and `at` how it
-// stands, `last` what a chat said last. `crew` are the chats that work for it, `of` is who gave a worker its work and `waitsFor`
-// the workers it starts after.
+// stands, `last` what a chat said last. `crew` are the chats that work for it, each followed by those that work for that one, `depth`
+// deeper; `of` is who gave a worker its work, `waitsFor` the workers it starts after, `running` whether it can still be stopped, and
+// `startedAt` and `doneAt` how long it worked.
 // VI: Một tab của máy tính theo cách điện thoại hiện, trên thẻ hoặc trong một dòng: `route` là thứ hiện ra khi chạm, `state` và `at` là
-// VI: tình trạng, `last` là câu cuối của chat. `crew` là các chat đang làm việc cho nó, `of` là ai giao việc cho worker và `waitsFor` là
-// VI: các worker mà nó bắt đầu sau.
+// VI: tình trạng, `last` là câu cuối của chat. `crew` là các chat đang làm việc cho nó, sau mỗi chat là các chat làm việc cho chính chat đó,
+// VI: sâu hơn theo `depth`; `of` là ai giao việc cho worker, `waitsFor` là các worker mà nó bắt đầu sau, `running` là còn dừng được không,
+// VI: còn `startedAt` và `doneAt` cho biết nó làm bao lâu.
 export type Row = {
    key: string;
    kind: OverviewTab['kind'];
@@ -378,6 +380,10 @@ export type Row = {
    crew: Row[];
    of?: string;
    waitsFor?: string[];
+   depth?: number;
+   running?: boolean;
+   startedAt?: number;
+   doneAt?: number;
 };
 // `cards` are the tiles of a desk in the computer's order, `more` its tabs that are not in a tile; `shown` is the desk on the
 // computer's own screen and `front` the tile in front there.
@@ -460,7 +466,9 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
             route,
             title: tabName(tree, tab),
             place,
-            state: tab.kind === 'chat' ? chatState(tab.status, last) : withAgentState(tab).status,
+            // The turns of workers are not among the results a computer sends; it says itself which are done.
+            // VI: Lượt của worker không nằm trong các kết quả máy tính gửi; máy tính tự báo worker nào đã xong.
+            state: tab.kind === 'chat' ? chatState(tab.status, last ?? (from?.done ? { failed: false } : undefined)) : withAgentState(tab).status,
             at: last?.at,
             chatId: tab.chatId,
             agent: tab.agent,
@@ -470,16 +478,22 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
             crew: [],
             of: from?.coordinator,
             waitsFor: from?.waitsFor,
+            running: from?.running,
+            startedAt: from?.startedAt,
+            doneAt: from?.doneAt,
          };
          if (tab.chatId) chats.set(tab.chatId, row);
          return [row];
       });
       rows.set(tree.id, own);
    }
-   for (const [chatId, row] of chats) {
-      const lead = chats.get(leadOf(view, chatId)?.tabId ?? '');
-      if (lead) lead.crew.push(row);
-   }
+   const giver = (chatId?: string) => chats.get(view.workers?.[chatId ?? '']?.chatId ?? '');
+   const under = (lead: Row, depth = 0): Row[] =>
+      [...chats.values()]
+         .filter((row) => row !== lead && giver(row.chatId) === lead)
+         .sort((one, other) => (one.startedAt ?? 0) - (other.startedAt ?? 0))
+         .flatMap((row) => [Object.assign(row, { depth }), ...under(row, depth + 1)]);
+   for (const row of chats.values()) if (!giver(row.chatId)) row.crew = under(row);
    const crew = new Set([...chats.values()].flatMap((row) => row.crew));
    const shown = view.desks?.shown;
    const desk = (id: string, tree?: OverviewWorktree): Desk => {

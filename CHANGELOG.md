@@ -21,6 +21,14 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Phone app and Flowie Desktop: the workers of a chat stand as a tree over its messages, each with how it stands and how long it worked. From ⋯
+  you write to one, open its chat, or stop it, alone or with the workers under it; "Add a worker" gives the chat one more in a worktree of its
+  own. The chat is told when you stop one, and workers that said they are done now count as done. Needs the Flowie Desktop released with this
+  change; with an older one the phone only shows the workers. (DTD-2171)
+  VI: App điện thoại và Flowie Desktop: các worker của một chat xếp thành cây ở trên tin nhắn, mỗi worker có tình trạng và thời gian đã làm. Từ
+  nút ⋯ bạn nhắn, mở chat hoặc dừng một worker, riêng nó hay cả các worker bên dưới; "Thêm worker" giao thêm cho chat một worker trong worktree
+  riêng. Khi bạn dừng worker thì chat điều phối được báo, và worker đã báo xong nay được tính là xong. Cần bản Flowie Desktop phát hành cùng
+  thay đổi này; với bản cũ hơn, điện thoại chỉ xem được worker.
 - Phone app and Flowie Desktop: the tasks of the Flowie project a repository is linked to, as a list or a board, with a search and "Mine", the
   task's description and latest comments, and the session that has it. "Give it to an agent" opens a new worktree or takes a chat at rest, and
   fills the message box for you to read and send. The token stays on the computer, where Flowie must be open and connected. Needs the Flowie

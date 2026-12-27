@@ -1,18 +1,15 @@
-// The tiles that are neither a chat, a terminal nor Git: a file to read, a web page to open on the phone, and what only the computer can show;
-// and the workers of a chat, over its messages.
-// VI: Các ô không phải chat, terminal hay Git: file để đọc, trang web để mở trên điện thoại, và những gì chỉ máy tính hiện được; cùng các
-// VI: worker của một chat, nằm trên các tin nhắn của nó.
+// The tiles that are neither a chat, a terminal nor Git: a file to read, a web page to open on the phone, and what only the computer can show.
+// VI: Các ô không phải chat, terminal hay Git: file để đọc, trang web để mở trên điện thoại, và những gì chỉ máy tính hiện được.
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, ScrollView, View } from 'react-native';
+import { FlatList, ScrollView, View } from 'react-native';
 import { codeOf, Inked } from './code';
 import { diffLines } from './diff';
 import { openLink } from './links';
 import { Markdown } from './markdown';
-import { groupOf, isLocalAddress, problemText, tabOf, type Row } from './places';
+import { isLocalAddress, problemText, tabOf } from './places';
 import type { PhoneCode } from './protocol';
-import { call, isOld, show, toast, useStore } from './store';
-import { TabRow } from './tab-row';
+import { call, isOld, toast, useStore } from './store';
 import { Text } from './text';
 import { MONO, useColors } from './theme';
 import { Button, Connection, Empty, Icon, Screen, Skeleton } from './ui';
@@ -116,28 +113,5 @@ export function TilePage({ hostId, worktreeId, tabId }: { hostId: string; worktr
             </ScrollView>
          )}
       </Screen>
-   );
-}
-
-// The chats that work for this one, each a tap away, folded to a line. VI: Các chat đang làm việc cho chat này, mỗi chat cách một lần chạm, gập được thành một dòng.
-export function Crew({ hostId, row }: { hostId: string; row: Row }) {
-   const { colors } = useColors();
-   const [open, setOpen] = useState(true);
-   const done = row.crew.filter(({ state }) => groupOf(state) === 'done').length;
-   return (
-      <View style={{ marginHorizontal: 12, marginBottom: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, overflow: 'hidden', backgroundColor: colors.card }}>
-         <Pressable android_ripple={{ color: colors.border }} accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14 }}>
-            <Icon name="Network" size={18} color={colors.text} />
-            <Text style={{ flex: 1, fontSize: 14, fontWeight: '600', color: colors.text }}>{row.crew.length === 1 ? t('1 worker, {0} done', done) : t('{0} workers, {1} done', row.crew.length, done)}</Text>
-            <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={18} color={colors.muted} />
-         </Pressable>
-         {open && (
-            <ScrollView style={{ maxHeight: 260, borderTopWidth: 1, borderColor: colors.border }} contentContainerStyle={{ padding: 3 }}>
-               {row.crew.map((worker) => (
-                  <TabRow key={worker.key} hostId={hostId} row={worker} small onPress={() => show(worker.route)} />
-               ))}
-            </ScrollView>
-         )}
-      </View>
    );
 }

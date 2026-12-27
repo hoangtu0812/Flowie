@@ -350,7 +350,13 @@ export type HomeView = {
    // it still waits for before it starts. An older desktop sends none.
    // VI: Ai giao việc cho chat của từng worker, theo chat của worker: chỉ có id khi chat đó còn mở, và các worker nó
    // VI: còn chờ trước khi bắt đầu. Desktop cũ không gửi.
-   workers?: Record<string, { coordinator: string; chatId?: string; worktreeId?: string; waitsFor?: string[] }>;
+   // `running` until it ended or said it is done, which is `done`; `startedAt` and `doneAt` say how long it ran.
+   // VI: `running` tới khi nó kết thúc hoặc báo đã xong, tức `done`; `startedAt` và `doneAt` cho biết nó chạy bao lâu.
+   workers?: Record<string, { coordinator: string; chatId?: string; worktreeId?: string; waitsFor?: string[]; startedAt?: number; doneAt?: number; running?: boolean; done?: boolean }>;
+   // The computer answers `mobile.tellWorker(chat, worker's chat, words)`, `mobile.stopWorker(chat, worker's chat, with those under it)`
+   // and `mobile.startWorker(chat, task, project's worktree?)`. VI: Máy tính trả lời `mobile.tellWorker(chat, chat của worker, lời)`,
+   // VI: `mobile.stopWorker(chat, chat của worker, cả các worker bên dưới)` và `mobile.startWorker(chat, việc, worktree của dự án?)`.
+   crew?: boolean;
    host: string;
    worktrees: OverviewWorktree[];
    needs: NeedItem[];
