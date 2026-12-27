@@ -34,6 +34,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: a task given to an agent in a terminal now lights up on its card, on the board, the list and the Gantt chart, from the moment its words are sent: working with a clock, needs you, turn done, failed or stopped. Its card opens that terminal or takes the task off it, and another session is warned that it is held. (DTD-2146)
+  VI: Flowie Desktop: task giao cho agent trong terminal nay cũng sáng trên thẻ, ở board, list và Gantt, từ lúc câu giao việc được gửi: đang làm kèm đồng hồ, cần bạn, xong lượt, lỗi hoặc đã dừng. Từ thẻ mở được đúng terminal đó hoặc gỡ task, và phiên khác được báo là task đang có người giữ.
+- Flowie Desktop: an agent in a terminal that was closed in the middle of a turn is no longer shown as working. (DTD-2146)
+  VI: Flowie Desktop: agent trong terminal bị tắt giữa lượt không còn hiện là đang làm.
 - Flowie Desktop: what runs now in Checks turns and counts its time, and what still waits has a mark of its own; both were the same still dot. While something runs, the list of runs is read every 15 seconds instead of every minute. (DTD-2136) (#631)
   VI: Flowie Desktop: trong Checks, thứ đang chạy có vòng xoay và đồng hồ, thứ còn chờ có dấu riêng; trước đây cả hai là một chấm đứng yên. Khi có lượt đang chạy, danh sách lượt được đọc lại mỗi 15 giây thay vì mỗi phút.
 - Flowie Desktop: a terminal whose agent is not running shows its tab's name instead of the path of the Windows shell program. (DTD-2135) (#630)

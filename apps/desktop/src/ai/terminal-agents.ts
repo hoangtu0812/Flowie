@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readCommand } from '../ai-ui/command-words';
 import { runningClaude, type RunningClaude } from './claude-running';
+import { taskIdIn } from './task-brief';
 import { cleanTitle, type AgentId, type AgentState, type AgentStatus } from './types';
 
 const SUPPORTED = '?:states=blocked,working,error,done,idle:kinds=permission,question,auth';
@@ -32,6 +33,10 @@ const CLAUDE = /^(?:& ?)?(?:"[^"]*[\\/]claude(?:\.\w+)?"|'[^']*[\\/]claude(?:\.\
 // VI: Khi nào tìm phiên của một `claude` không có hook nào lên tiếng: sau lúc hook của nó đáng ra đã tới, rồi cho lần mở chậm hay
 // VI: câu nó hỏi trước. shortcut: quá hai phút thì không tìm nữa, tới khi có người chờ lâu hơn thế.
 const LOOKS = [3_000, 7_000, 20_000, 90_000];
+
+// The link of a Flowie task, as the Tasks tile types it. VI: Link của một task Flowie, như ô Tasks gõ vào.
+const TASK_LINK = /\/issue\/([A-Za-z][A-Za-z0-9]{1,9}-\d{1,6})\b/;
+const teamOf = (task: string) => task.slice(0, task.lastIndexOf('-'));
 
 type Entry = {
    ptyId: string;
@@ -55,6 +60,13 @@ type Entry = {
    agentIn?: boolean;
    // The `claude` its shell runs now, and its session once found (claude-running.ts). VI: `claude` mà shell của nó đang chạy, và phiên khi đã tìm thấy (claude-running.ts).
    claude?: { found?: RunningClaude };
+   // The Flowie task its agent was last sent, null once it surely has none, and whether that came with the task's link. `pasted` names a
+   // task in words that stand in the box, not sent yet.
+   // VI: Task Flowie được gửi cho agent gần nhất, null khi chắc chắn không còn task nào, và task đó có kèm link hay không. `pasted` là đoạn
+   // VI: chữ có nhắc task đang nằm trong ô nhắn, chưa gửi.
+   task?: string | null;
+   linked?: boolean;
+   pasted?: string;
    // Keys the person pressed, counted: all of them, up to the last Enter, and up to the last the agent took as a message.
    // VI: Số phím người dùng đã bấm: tất cả, tính tới Enter cuối, và tính tới lần cuối agent nhận thành tin nhắn.
    keys: number;
@@ -138,7 +150,45 @@ export class TerminalAgents {
       const keys = data.replace(REPORTS, '');
       if (!entry || !keys || (entry.agentIn && entry.hooked === 'blocked')) return;
       entry.keys += 1;
-      if (keys.endsWith('\r') && !keys.endsWith('\x1b\r')) entry.entered = entry.keys;
+      // shortcut: only a task pasted or dragged in is seen here, not one typed letter by letter; Claude Code's hook tells those too. Collect the letters when people type ids to other agents.
+      // VI: shortcut: ở đây chỉ thấy task được dán hay kéo vào, không thấy task gõ từng chữ; hook của Claude Code thì báo cả loại đó. Hãy gom chữ khi có người gõ mã cho agent khác.
+      if (taskIdIn(keys)) entry.pasted = keys;
+      // Esc and Ctrl+C stop Codex's turn, which it does not report. VI: Esc và Ctrl+C dừng lượt của Codex, việc mà nó không báo.
+      if (entry.agent === 'codex' && entry.titled === 'working' && (keys === '\x1b' || keys === '\x03')) {
+         entry.titled = 'idle';
+         this.publish(entry);
+      }
+      if (!keys.endsWith('\r') || keys.endsWith('\x1b\r')) return;
+      entry.entered = entry.keys;
+      const { pasted } = entry;
+      entry.pasted = undefined;
+      // Hooks say what was really sent; a shell's own prompt takes no task. VI: Hook cho biết điều thật sự được gửi; dấu nhắc của shell thì không nhận task.
+      if (!pasted || entry.hooked || !entry.last || entry.runs === false) return;
+      this.take(entry, pasted);
+      // Codex says only when a turn ends. VI: Codex chỉ báo khi một lượt kết thúc.
+      if (entry.agent === 'codex' && !entry.records.size) entry.titled = 'working';
+      this.publish(entry);
+   }
+
+   // A message names a task: the agent has it from here on, through later messages that name none. A word that only looks like one, such as
+   // UTF-8, does not take the place of a task given with its link.
+   // VI: Tin nhắn có nhắc một task: từ đây agent giữ task đó, kể cả qua các tin sau không nhắc task nào. Chữ chỉ trông giống mã task, như
+   // VI: UTF-8, không thay được task đã giao kèm link.
+   private take(entry: Entry, text: string) {
+      const link = TASK_LINK.exec(text)?.[1];
+      const task = (link ?? taskIdIn(text))?.toUpperCase();
+      if (!task || (!link && entry.linked && entry.task && teamOf(entry.task) !== teamOf(task))) return;
+      entry.task = task;
+      entry.linked ||= !!link;
+   }
+
+   // The person took the task off this terminal. VI: Người dùng gỡ task khỏi terminal này.
+   dropTask(ptyId: string) {
+      const entry = this.all.get(ptyId);
+      if (!entry) return;
+      entry.task = null;
+      entry.linked = false;
+      this.publish(entry);
    }
 
    // Whether words typed into this terminal now would reach an agent that is at rest with an empty message box: `yes`; `later`,
@@ -183,7 +233,10 @@ export class TerminalAgents {
          if (code === 133) {
             entry.runs = body.startsWith('C');
             // An agent that crashed or was stopped says nothing itself. VI: Agent bị lỗi hay bị dừng thì tự nó không báo gì.
-            if (entry.agentIn) [entry.hooked, entry.detail] = ['idle', ''];
+            if (entry.agentIn || entry.hooked || entry.records.size || entry.titled === 'working') {
+               entry.records.clear();
+               [entry.hooked, entry.titled, entry.detail] = [undefined, 'idle', ''];
+            }
             entry.agentIn = false;
             entry.claude = undefined;
             if (entry.runs && CLAUDE.test(readCommand(body))) void this.follow(entry);
@@ -249,9 +302,12 @@ export class TerminalAgents {
       if (event === 'SessionStart' || event === 'UserPromptSubmit') entry.taken = entry.entered;
       if (event === 'SessionStart') {
          entry.hooked ??= 'idle';
+         // A new conversation has no task yet; a resumed one goes on with its own. VI: Cuộc trò chuyện mới chưa có task; cuộc được mở lại thì đi tiếp với task của nó.
+         if (payload.source === 'startup' || payload.source === 'clear') [entry.task, entry.linked] = [null, false];
       } else if (event === 'UserPromptSubmit') {
          entry.hooked = 'working';
          entry.detail = short(payload.prompt);
+         this.take(entry, String(payload.prompt ?? ''));
       } else if (event === 'PreToolUse' || event === 'PostToolUse') {
          entry.hooked = 'working';
          entry.detail = toolLine(payload);
@@ -293,7 +349,8 @@ export class TerminalAgents {
          before.detail === (entry.detail || undefined) &&
          before.title === cleanTitle(entry.title) &&
          before.sessionId === entry.sessionId &&
-         before.agent === entry.agent;
+         before.agent === entry.agent &&
+         before.task === entry.task;
       if (same) return;
       const now = Date.now();
       entry.last = {
@@ -306,6 +363,7 @@ export class TerminalAgents {
          title: cleanTitle(entry.title),
          detail: entry.detail || undefined,
          sessionId: entry.sessionId,
+         task: entry.task,
          stateStartedAt: before && before.state === state ? before.stateStartedAt : now,
          updatedAt: now,
       };

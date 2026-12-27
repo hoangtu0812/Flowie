@@ -273,6 +273,7 @@ export function hookFields(payload: Record<string, unknown>) {
          description: cut(input.description),
       },
       prompt: cut(payload.prompt),
+      source: cut(payload.source),
       message: cut(payload.message),
       notification_type: cut(payload.notification_type),
       error: cut(payload.error),
