@@ -31,7 +31,7 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: ô terminal có thanh trên như các ô khác, kèm tên phiên, nên không còn phải tìm tên ở danh sách bên trái.
 - MCP: each task from `search_issues` carries its labels. Rebuild `api`; there is no migration. (DTD-2135) (#630)
   VI: MCP: mỗi task từ `search_issues` kèm các nhãn của nó. Cần dựng lại `api`; không có migration.
-- Flowie AI: the arrow keys of a terminal are always in reach: esc, tab, ^C, the four arrows and ⋯ share one row that no longer scrolls, and ⋯ opens the others, with ^D, /, | and ~ new. There is one place to type, the box; tapping the terminal opens it. Turn Live on to send every letter at once, for the menus and suggestions of Claude Code; Vietnamese typing works in both ways, and the choice is remembered. (DTD-2140)
+- Flowie AI: the arrow keys of a terminal are always in reach: esc, tab, ^C, the four arrows and ⋯ share one row that no longer scrolls, and ⋯ opens the others, with ^D, /, | and ~ new. There is one place to type, the box; tapping the terminal opens it. Turn Live on to send every letter at once, for the menus and suggestions of Claude Code; Vietnamese typing works in both ways, and the choice is remembered. (DTD-2140) (#637)
   VI: Flowie AI: các phím mũi tên của terminal luôn trong tầm tay: esc, tab, ^C, bốn mũi tên và ⋯ nằm trên một hàng không còn phải cuộn, nút ⋯ mở các phím còn lại, có thêm ^D, /, | và ~. Chỉ còn một chỗ để gõ là ô nhập; chạm vào terminal sẽ mở ô đó. Bật Trực tiếp để gửi từng chữ ngay, dùng cho menu và gợi ý của Claude Code; gõ tiếng Việt đúng ở cả hai cách, và lựa chọn được ghi nhớ.
 
 ### Fixed
