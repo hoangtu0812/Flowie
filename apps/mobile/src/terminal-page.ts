@@ -501,22 +501,29 @@ const lift = (event) => {
     return keep(event);
   }
   if (!tap || event.type === 'touchcancel') return;
-  // Not kept, it would be a click, and xterm would open the keyboard. VI: Không giữ lại thì nó thành một cú click, và xterm sẽ mở bàn phím.
-  if (tap.isStop) return keep(event);
+  // Always kept: Android would make a press of it, which takes the focus from the app's box and closes the keyboard.
+  // VI: Luôn giữ lại: nếu không Android sẽ coi là một cú nhấn, giành tiêu điểm của ô nhập trong app và làm bàn phím đóng.
+  keep(event);
+  if (tap.isStop) return;
   const place = spot(tap.x, tap.y);
-  if (term.hasSelection()) { term.clearSelection(); return keep(event); }
+  if (term.hasSelection()) return term.clearSelection();
   const found = linkAt(place);
-  if (found) { keep(event); say({ type: 'link', data: found }); }
+  if (found) return say({ type: 'link', data: found });
+  // The click of a program that listens to the mouse. VI: Cú click dành cho chương trình đang nghe chuột.
+  if (term.modes.mouseTrackingMode !== 'none') {
+    for (const [type, buttons] of [['mousedown', 1], ['mouseup', 0]]) event.target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: tap.x, clientY: tap.y, buttons }));
+  }
+  say({ type: 'tap' });
 };
 on('touchend', lift);
 on('touchcancel', lift);
-// Android sends this at a long press; xterm would answer it by focusing its text box, and the keyboard rising resizes
-// the terminal, which drops the selection. VI: Android gửi sự kiện này khi giữ lâu; xterm sẽ đáp bằng cách focus ô chữ
-// VI: của nó, bàn phím hiện lên làm terminal đổi cỡ và mất chỗ đang chọn.
+// Android sends this at a long press; xterm would answer it by selecting a word of its own. VI: Android gửi sự kiện này khi giữ lâu; xterm sẽ đáp bằng cách tự chọn một từ.
 on('contextmenu', keep);
 
 const begin = () => {
   term.open(box);
+  // There is one place to type, the app's box below: xterm's own never opens the keyboard. VI: Chỉ có một chỗ để gõ là ô của app bên dưới: ô của xterm không bao giờ mở bàn phím.
+  term.textarea.disabled = true;
   term.element.querySelector('.xterm-screen').appendChild(layer);
   term.onRender(() => {
     follow();

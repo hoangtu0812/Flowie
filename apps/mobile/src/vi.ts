@@ -543,6 +543,12 @@ export const VI: Record<string, string> = {
    'Previous match': 'Chỗ khớp trước',
    'Next match': 'Chỗ khớp sau',
    'Commands sent': 'Lệnh đã gửi',
+   'More keys': 'Thêm phím',
+   'Live': 'Trực tiếp',
+   'Send every letter at once': 'Gửi từng chữ ngay',
+   'Pipe': 'Dấu sổ đứng',
+   'Slash': 'Dấu gạch chéo',
+   'Tilde': 'Dấu ngã sóng',
    'Insert': 'Chèn',
    'Run': 'Chạy',
    'Clear history': 'Xoá lịch sử',
@@ -558,7 +564,7 @@ export const VI: Record<string, string> = {
    'Lower this panel': 'Hạ bảng xuống',
 
    '{0}, locked': '{0}, đang khoá',
-   'Every letter goes at once': 'Mỗi chữ được gửi ngay',
+   'Letters go at once': 'Gửi từng chữ ngay',
 
    // Images shared from another app. VI: Ảnh chia sẻ từ app khác.
    'Send to a chat': 'Gửi tới một chat',

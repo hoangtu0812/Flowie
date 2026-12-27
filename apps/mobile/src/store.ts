@@ -49,6 +49,8 @@ export type Settings = {
    language: Language;
    // The size of a terminal's letters, before the phone's own text size. VI: Cỡ chữ terminal, trước khi tính cỡ chữ của máy.
    terminalSize: number;
+   // Letters typed for a terminal go at once, not at Enter. VI: Chữ gõ cho terminal được gửi ngay, không đợi Enter.
+   terminalLive: boolean;
    // Messages kept to use again, newest first. VI: Các tin nhắn giữ lại để dùng lại, mới nhất trước.
    saved: string[];
    // `quiet`: nothing while its computer is in use. VI: `quiet`: không báo gì khi máy tính đó đang được dùng.
@@ -140,7 +142,7 @@ let state: State = {
    noNetwork: false,
    activity: {},
    usage: {},
-   settings: { theme: 'system', language: 'en', terminalSize: 12, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
+   settings: { theme: 'system', language: 'en', terminalSize: 12, terminalLive: false, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
    stack: [{ name: 'pair' }],
    sessions: {},
    started: {},

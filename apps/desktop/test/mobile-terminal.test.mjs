@@ -128,6 +128,7 @@ const fingers = async (steps, pause = 16) => {
    }
    await session.detach();
 };
+const tapped = () => screen.evaluate(() => window.said.splice(0).some(({ type }) => type === 'tap'));
 const typing = () => screen.evaluate(() => document.activeElement.className.includes('textarea'));
 const chosen = () => screen.evaluate(() => { const at = term.getSelectionPosition(); return at && [at.start.x, at.start.y - term.buffer.active.viewportY, at.end.x, at.end.y - term.buffer.active.viewportY]; });
 // The middle of a character on the screen. VI: Giữa một ký tự trên màn hình.
@@ -135,7 +136,7 @@ const middle = (x, y) => screen.evaluate(([column, row]) => { const { left, top 
 const grip = (end) => screen.evaluate((name) => { const { left, top } = document.querySelector(`[data-end=${name}]`).getBoundingClientRect(); return [left + 16, top + 16]; }, end);
 const between = ([x, y], [toX, toY], steps = 8) => Array.from({ length: steps + 1 }, (_, step) => [[x + ((toX - x) * step) / steps, y + ((toY - y) * step) / steps]]);
 
-test('a touch that stops a throw does not open the keyboard, a tap does', async () => {
+test('a touch that stops a throw does not open the keyboard, a tap asks the app for its box', async () => {
    await write('\x1bc' + Array.from({ length: 400 }, (_, index) => `some words on line ${index}`).join('\r\n'), true);
    await until('the end', async () => (await at())[0] > 300);
    await screen.evaluate(() => document.activeElement.blur());
@@ -145,14 +146,19 @@ test('a touch that stops a throw does not open the keyboard, a tap does', async 
    await until('it is thrown', isThrown);
    await fingers([[[200, 200]], []]);
    assert.equal(await screen.evaluate(() => coasting), 0);
-   assert.equal(await typing(), false);
+   assert.equal(await tapped(), false);
    await until('it is thrown again', isThrown);
    await screen.evaluate(() => window.goTo());
    await new Promise((done) => setTimeout(done, 100));
    assert.equal(...(await at()), 'what is typed meanwhile keeps the end in view');
    await fingers([[[200, 200]], []]);
-   assert.equal(await typing(), true);
-   await screen.evaluate(() => document.activeElement.blur());
+   assert.equal(await tapped(), true);
+   assert.equal(await typing(), false, 'the page has no box of its own');
+   // A program that listens to the mouse gets one click where the finger was. VI: Chương trình nghe chuột nhận một cú click ở chỗ ngón tay.
+   await write('\x1b[?1000h\x1b[?1006h');
+   await fingers([[await middle(4, 6)], []]);
+   assert.equal(await inputs(), '\x1b[<0;5;7M\x1b[<0;5;7m');
+   await write('\x1b[?1000l\x1b[?1006l');
 });
 
 test('a handle follows the finger to where it lifts, past the other one and off the text', async () => {

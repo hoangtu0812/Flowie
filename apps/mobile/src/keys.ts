@@ -19,6 +19,17 @@ export function press(key: string, { ctrl, alt, shift }: Held = {}, app = false)
    return alt ? `\x1b${char}` : char;
 }
 
+// What makes the terminal's line follow a box whose letters go at once: a delete for each letter that is no longer there, then
+// the new ones. A Vietnamese keyboard rewrites the word being typed ("tie" becomes "tiế"), so more than the last letter may change.
+// VI: Những gì gửi đi để dòng lệnh của terminal đi theo một ô gửi chữ ngay: một phím xoá cho mỗi chữ không còn nữa, rồi các chữ mới. Bàn
+// VI: phím tiếng Việt viết lại từ đang gõ ("tie" thành "tiế"), nên có thể thay đổi nhiều hơn chữ cuối.
+export function retyped(before: string, after: string) {
+   const [old, now] = [before, after].map((words) => [...words.normalize('NFC')]);
+   let same = 0;
+   while (same < old.length && same < now.length && old[same] === now[same]) same += 1;
+   return '\x7f'.repeat(old.length - same) + now.slice(same).join('');
+}
+
 // The one character just typed into a box, if the change is only that. VI: Ký tự vừa gõ thêm vào ô, nếu thay đổi chỉ có vậy.
 export function typedChar(before: string, after: string) {
    if (after.length !== before.length + 1) return undefined;
