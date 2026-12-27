@@ -12,7 +12,7 @@ import { FileRow, useFound } from './files';
 import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
 import { AwayNeeds, NeedList } from './needs';
 import { PULL_STATES } from './pulls';
-import { filePlace, groupOf, matches, oldChats, placeName, projectsOf, projectWords, rowsOf, runningOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
+import { commandsFor, filePlace, groupOf, matches, oldChats, placeName, projectsOf, projectWords, rowsOf, runningOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
 import { type OverviewWorktree, type PhoneSession } from './protocol';
 import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useStore, useWide } from './store';
 import { OldChatRow, SessionRow } from './sessions';
@@ -239,6 +239,12 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       const others = (foundSessions ?? []).filter(notIn(tabs)).slice(0, MOST_FOUND);
       const trees = projects.filter((tree) => matches(words, placeName(tree), tree.name)).slice(0, MOST_FOUND);
       const paths = (Array.isArray(files) ? files : []).slice(0, MOST_FOUND);
+      const commands = commandsFor(words, hostId, view).slice(0, MOST_FOUND);
+      const run = ({ go }: (typeof commands)[number]) => {
+         endSearch();
+         if (go === 'new' || go === 'tree') openNew(undefined, go === 'tree');
+         else navigate(go);
+      };
       const isAsking = online && (!foundSessions || (!!place && !files));
       const part = (title: string, rows: ReactNode[]) =>
          !!rows.length && (
@@ -250,10 +256,11 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       return (
          <>
             {part(t('Open now'), tabs.map((row) => <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => (endSearch(), show(row.route))} />))}
+            {part(t('Commands'), commands.map((one) => <ListRow key={one.key} small icon={<Icon name="ChevronsRight" size={20} color={colors.muted} />} title={one.label} about={one.about} onPress={() => run(one)} />))}
             {part(t('Sessions'), [...past.map((row) => <OldChatRow key={row.key} hostId={hostId} row={row} />), ...others.map((one) => <SessionRow key={one.key} hostId={hostId} session={one} />)])}
             {part(t('Projects'), projectRows(trees))}
             {part(t('Files in {0}', place?.name), paths.map((path) => <FileRow key={path} path={path} onPress={() => place && openFile(hostId, place.id, path, setFile)} />))}
-            {isAsking ? <Skeleton rows={2} /> : !tabs.length && !past.length && !others.length && !trees.length && !paths.length && nothing(t('Nothing found'))}
+            {isAsking ? <Skeleton rows={2} /> : !tabs.length && !commands.length && !past.length && !others.length && !trees.length && !paths.length && nothing(t('Nothing found'))}
          </>
       );
    };
@@ -411,7 +418,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
          {/* Within reach of the thumb. VI: Trong tầm ngón cái. */}
          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingTop: 8, paddingBottom: bottom + 8 }}>
             <View style={{ flex: 1 }}>
-               <SearchField label={t('Search tabs, sessions, files')} value={query} change={setQuery} />
+               <SearchField label={t('Search, or run a command')} value={query} change={setQuery} />
             </View>
             <IconButton round primary name="Plus" size={23} label={t('Open new')} onPress={() => openNew()} />
          </View>

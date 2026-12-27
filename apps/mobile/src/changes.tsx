@@ -6,7 +6,8 @@
 // VI: có thể chứa bí mật; ở đây không bỏ thay đổi nào. Bên cạnh là các commit của nhánh, và mỗi commit đã đổi gì (DTD-2057).
 import { useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, View } from 'react-native';
-import { diffLines, noteText, type DiffLine } from './diff';
+import { diffLines, findNote, noteOn, type DiffLine } from './diff';
+import { NotesBar, useNotes } from './notes';
 import { problemText } from './places';
 import { PullRequest } from './pull-request';
 import type { PhoneChange, PhoneChanges, PhoneCommit, PhoneCommitDetails, PhoneCommits } from './protocol';
@@ -169,7 +170,10 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
          subtitle={[tree?.repo, view?.branch || tree?.branch || tree?.name].filter(Boolean).join(' · ') || undefined}
          right={tab === 'changes' ? <IconButton name="RefreshCw" label={t('Refresh')} disabled={!online} onPress={() => void reload()} /> : undefined}
          footer={
-            tab === 'changes' && !!staged && (
+            tab === 'changes' && (
+               <>
+               <NotesBar hostId={hostId} worktreeId={worktreeId} chatId={chatId} />
+               {!!staged && (
                <View style={{ gap: 8, padding: 12 }}>
                   {!!blocked && <Text style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 19, color: colors.attention }}>{blocked}</Text>}
                   <TextInput
@@ -186,6 +190,8 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
                      <Button wide variant="primary" style={{ flex: 1 }} label={t('Commit {0}', files(staged))} busy={busy && !doing} disabled={!online || !message.trim() || !!blocked} onPress={() => setAsking('commit')} />
                   </View>
                </View>
+               )}
+               </>
             )
          }
       >
@@ -399,7 +405,6 @@ export function Diff(route: Extract<Route, { name: 'diff' }>) {
    const at = all.indexOf(file);
    const turn = (by: 1 | -1) => turnTo({ ...route, file: all[at + by] }, by);
    const { colors } = useColors();
-   const tree = useTree(hostId, worktreeId);
    const online = useStore((state) => state.status[hostId] === 'online');
    const [lines, setLines] = useState<DiffLine[]>();
    const [problem, setProblem] = useState('');
@@ -407,10 +412,8 @@ export function Diff(route: Extract<Route, { name: 'diff' }>) {
    const [open, setOpen] = useState(false);
    const [note, setNote] = useState('');
    const [busy, setBusy] = useState(false);
-   const [sent, setSent] = useState<{ at?: number; text: string }[]>([]);
-   // The chat this was opened from, else the worktree's first. VI: Chat đã mở màn này, nếu không thì chat đầu tiên của worktree.
-   const chats = tree?.tabs.filter(({ kind, chatId: id }) => kind === 'chat' && id) ?? [];
-   const chat = chats.find((one) => one.chatId === chatId) ?? chats[0];
+   const { notes, put } = useNotes(hostId, worktreeId);
+   const noted = on && findNote(notes, noteOn(file.path, on));
    useEffect(() => {
       if (!online) return;
       void (commit ? call<string>(hostId, 'mobile.commitDiff', worktreeId, commit, file.path) : call<string>(hostId, 'mobile.diff', worktreeId, file.path, staged)).then(
@@ -435,19 +438,9 @@ export function Diff(route: Extract<Route, { name: 'diff' }>) {
          setBusy(false);
       }
    };
-   const send = async () => {
-      setBusy(true);
-      try {
-         await call(hostId, 'chat.open', chat!.chatId, worktreeId, chat!.agent ?? 'claude');
-         await call(hostId, 'chat.message', chat!.chatId, noteText(file.path, on!, note));
-         setSent([...sent, { at: on!.at, text: note.trim() }]);
-         setNote('');
-         setOpen(false);
-      } catch (cause) {
-         toast(t('Note not sent: {0}', (cause as Error).message));
-      } finally {
-         setBusy(false);
-      }
+   const write = (words: string) => {
+      put(noteOn(file.path, on!, words));
+      setOpen(false);
    };
    const paint = { add: colors.addedFill, del: colors.removedFill, same: undefined, hunk: colors.subtle, meta: undefined };
    return (
@@ -464,16 +457,7 @@ export function Diff(route: Extract<Route, { name: 'diff' }>) {
          }
          footer={
             <>
-            {!!sent.length && (
-               <ScrollView style={{ maxHeight: 180 }} contentContainerStyle={{ padding: 12, gap: 8 }}>
-                  {sent.map((one, index) => (
-                     <View key={index} accessibilityLiveRegion="polite" style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8 }}>
-                        <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{t('Line {0} · sent to the agent', one.at)}</Text>
-                        <Text style={{ fontSize: 14, lineHeight: 20, color: colors.text }}>{one.text}</Text>
-                     </View>
-                  ))}
-               </ScrollView>
-            )}
+            {!commit && <NotesBar hostId={hostId} worktreeId={worktreeId} chatId={chatId} />}
             {(all.length > 1 || !commit) && (
                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8 }}>
                   {all.length > 1 && <IconButton name="ChevronLeft" label={t('Previous file')} disabled={busy || !all[at - 1]} onPress={() => turn(-1)} />}
@@ -493,26 +477,38 @@ export function Diff(route: Extract<Route, { name: 'diff' }>) {
          ) : (
             <FlatList
                data={lines}
+               extraData={notes}
                keyExtractor={(_, index) => String(index)}
                ListEmptyComponent={<Empty title={t('No lines to show')} />}
-               renderItem={({ item }) => (
+               renderItem={({ item }) => {
+                  const own = !commit && item.at ? findNote(notes, noteOn(file.path, item)) : undefined;
+                  return (
                   <Pressable
                      // A note is about the file as it is now, not as a commit had it. VI: Ghi chú là về file hiện tại, không phải file trong một commit.
                      disabled={!item.at || !!commit}
                      accessibilityRole={item.at && !commit ? 'button' : undefined}
-                     accessibilityLabel={item.at ? `${item.kind === 'add' ? t('Added line') : item.kind === 'del' ? t('Removed line') : t('Line')} ${item.at}: ${item.text}` : undefined}
+                     accessibilityLabel={item.at ? `${item.kind === 'add' ? t('Added line') : item.kind === 'del' ? t('Removed line') : t('Line')} ${item.at}: ${item.text}${own ? `. ${t('Note')}: ${own.text}` : ''}` : undefined}
                      accessibilityHint={item.at && !commit ? t('Writes a note for the agent') : undefined}
                      android_ripple={{ color: colors.border }}
                      onPress={() => {
                         setOn(item);
+                        setNote(own?.text ?? '');
                         setOpen(true);
                      }}
-                     style={{ flexDirection: 'row', paddingVertical: 3, paddingRight: 8, backgroundColor: open && item === on ? colors.border : paint[item.kind] }}
+                     style={{ paddingVertical: 3, paddingRight: 8, backgroundColor: open && item === on ? colors.border : paint[item.kind] }}
                   >
-                     <Text style={{ width: 44, paddingRight: 8, textAlign: 'right', fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.muted }}>{item.at ?? ''}</Text>
-                     <Text style={{ flex: 1, fontFamily: MONO, fontSize: 13, lineHeight: 19, color: item.at ? colors.text : colors.muted }}>{item.text || ' '}</Text>
+                     <View style={{ flexDirection: 'row' }}>
+                        <Text style={{ width: 44, paddingRight: 8, textAlign: 'right', fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.muted }}>{item.at ?? ''}</Text>
+                        <Text style={{ flex: 1, fontFamily: MONO, fontSize: 13, lineHeight: 19, color: item.at ? colors.text : colors.muted }}>{item.text || ' '}</Text>
+                     </View>
+                     {own && (
+                        <View style={{ marginLeft: 44, marginTop: 4, marginBottom: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, borderLeftWidth: 3, borderColor: colors.link, backgroundColor: colors.card }}>
+                           <Text style={{ fontSize: 14, lineHeight: 20, color: colors.text }}>{own.text}</Text>
+                        </View>
+                     )}
                   </Pressable>
-               )}
+                  );
+               }}
             />
          )}
          <Sheet open={open} close={() => setOpen(false)} title={t('Note on line {0}', on?.at ?? '')}>
@@ -527,9 +523,10 @@ export function Diff(route: Extract<Route, { name: 'diff' }>) {
                   style={{ minHeight: 84, maxHeight: 200, textAlignVertical: 'top', borderRadius: 12, padding: 14, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
                />
                <Text style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 19, color: colors.muted }}>
-                  {chat ? t('Goes to “{0}” with this line.', chat.label || AGENT_NAMES[chat.agent ?? ''] || t('Chat')) : t('Open a chat in this worktree first.')}
+                  {t('It stays under this line until you send all notes together.')}
                </Text>
-               <Button wide variant="primary" label={t('Send to agent')} busy={busy} disabled={!chat || !online || !note.trim()} onPress={() => void send()} />
+               <Button wide variant="primary" label={t('Save')} disabled={!note.trim()} onPress={() => write(note)} />
+               {noted && <Button wide variant="secondary" label={t('Remove this note')} onPress={() => write('')} />}
             </View>
          </Sheet>
       </Screen>

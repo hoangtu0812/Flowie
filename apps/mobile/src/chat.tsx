@@ -14,7 +14,7 @@ import { addImages, changeImage, keptImages, MOST_IMAGES, retryLost, thumbnail }
 import { LostAnswer } from './link';
 import { CLOSED, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
+import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, type Spent } from './places';
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useStore, watch } from './store';
 import { Text, TextInput, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
@@ -60,6 +60,8 @@ type ChatState = ChatOptions & {
    commands?: string[];
    // What the agent guesses the person says next. VI: Điều agent đoán người dùng sẽ nói tiếp.
    suggestion?: string;
+   // What its turns used together. VI: Các lượt của nó cộng lại đã dùng bao nhiêu.
+   spent?: Spent;
 };
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -829,6 +831,9 @@ export function Chat({
    return (
       <ImagePlace.Provider value={imagePlace}>
          <MessageMenu.Provider value={openMenu}>
+         {!!state?.spent?.tokens && (
+            <Text style={{ paddingHorizontal: 16, paddingBottom: 4, fontSize: 13, lineHeight: 18, color: colors.muted }}>{spentWords(state.spent)}</Text>
+         )}
          <View style={{ flex: 1, minHeight: 0 }}>
             <FlatList
                ref={list}

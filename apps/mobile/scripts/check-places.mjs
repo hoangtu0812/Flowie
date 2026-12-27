@@ -3,7 +3,7 @@
 // các màn tên gì và một màn đứng ở đâu.
 import assert from 'node:assert/strict';
 import { setLanguage } from '../src/words.ts';
-import { automationsOf, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords } from '../src/places.ts';
+import { automationsOf, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords } from '../src/places.ts';
 
 // The desks: the one on the computer's screen, the shared desk, then the others with something open, and never a worktree with nothing
 // open. Workers stand under the chat that gave them work, wherever they are, and a tab outside the tiles is kept apart.
@@ -286,4 +286,16 @@ assert.deepEqual(treeLines(held, ['src', 'docs']).map(({ note, path, depth, open
 ]);
 assert.equal(new Set(treeLines(held, ['src', 'docs']).map(({ key }) => key)).size, 6);
 
+// Commands are found without accents and in either language; Git leads to the worktree's own screen, and what the computer lacks is left out.
+// VI: Lệnh tìm được khi không gõ dấu và bằng cả hai ngôn ngữ; Git dẫn tới màn của đúng worktree, và thứ máy tính chưa có thì bỏ đi.
+{
+   const tree = { id: 'r::/a', name: 'a', repo: 'web', branch: 'fix/cart', tabs: [] };
+   const home = { ...view, worktrees: [tree], projects: [], changes: true, git: { push: true } };
+   const keys = (query, of = home) => commandsFor(query, 'h', of).map(({ key }) => key);
+   assert.deepEqual([keys('giao dien'), keys('THEME'), keys('muc dung')], [['look'], ['look'], ['usage']]);
+   assert.deepEqual(keys('push'), ['git:r::/a']);
+   assert.deepEqual(commandsFor('merge cart', 'h', home)[0].go, { name: 'changes', hostId: 'h', worktreeId: 'r::/a' });
+   assert.deepEqual([keys('worktree'), keys('worktree', { ...home, git: undefined }), commandsFor('push', 'h')], [['tree'], [], []]);
+   assert.deepEqual([spentWords({ tokens: 128_400, priced: 2, costUsd: 0.416 }), spentWords({ tokens: 2_340_000, priced: 0, costUsd: 0 }), spentWords({ tokens: 999_600, priced: 0, costUsd: 0 })].map((one) => one.match(/[\d.]+[KM]|\$[\d.]+/g)), [['128K', '$0.42'], ['2.3M'], ['1.0M']]);
+}
 console.log('ok: places');

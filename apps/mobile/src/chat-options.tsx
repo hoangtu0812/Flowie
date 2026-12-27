@@ -28,6 +28,8 @@ type Mode = { icon: IconName; short: string; label: string; about: string; tone?
 const MODES: { [mode: string]: Mode } = {
    default: { icon: 'ShieldQuestion', short: w('Ask'), label: w('Ask for approval'), about: w('Asks before editing files and running commands') },
    acceptEdits: { icon: 'FileCheck', short: w('Edits'), label: w('Accept edits'), about: w('Edits files freely; still asks for other commands') },
+   // Claude Code's own; other agents have no such mode. VI: Của riêng Claude Code; agent khác không có chế độ này.
+   auto: { icon: 'Sparkles', short: w('Auto'), label: w('Auto'), about: w('Approves safe actions itself; blocks or asks about risky ones') },
    bypassPermissions: {
       icon: 'Shield',
       short: w('Full'),
@@ -157,7 +159,7 @@ export function ChatSheets({
    return (
       <>
          <Sheet title={t('Permission mode')} open={menu === 'mode'} close={close}>
-            {['default', 'acceptEdits', 'bypassPermissions'].map(modeRow)}
+            {['default', 'acceptEdits', ...(next === 'claude' ? ['auto'] : []), 'bypassPermissions'].map(modeRow)}
             {line}
             {modeRow('plan')}
          </Sheet>

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { NewWorktree } from './new-worktree';
-import { DESK, placeName, tabOf } from './places';
+import { DESK, placeName, problemText, tabOf } from './places';
 import type { PhoneOpenOptions } from './protocol';
 import { call, endOpening, hostOf, isOld, openPlace, refresh, show, toast, useStore } from './store';
 import { Text } from './text';
@@ -47,6 +47,7 @@ export function OpenSheet() {
    // Where a new worktree is asked for from. VI: Nơi mà từ đó worktree mới được yêu cầu.
    const [tree, setTree] = useState<string>();
    const places = [{ id: DESK, name: t('Shared desk') }, ...(view?.worktrees ?? []).filter(({ id }) => id !== DESK).map((tree) => ({ id: tree.id, name: placeName(tree) }))];
+   const others = places.filter(({ id }) => id !== DESK);
    useEffect(() => {
       if (!opening) return;
       // The place it was asked for, else the one on screen, else the desk on the computer's screen. VI: Nơi được yêu cầu, không thì nơi đang xem, không nữa thì bàn đang hiện trên máy tính.
@@ -55,8 +56,18 @@ export function OpenSheet() {
       setStep(undefined);
       setAgents(undefined);
       call<PhoneOpenOptions>(hostId, 'mobile.openOptions').then(
-         (options) => setAgents(options.agents),
-         (cause) => setAgents(isOld(cause) ? 'old' : 'failed')
+         (options) => {
+            setAgents(options.agents);
+            if (!opening.tree) return;
+            endOpening();
+            setTree((others.find(({ id }) => id === here) ?? others[0])?.id);
+         },
+         (cause) => {
+            setAgents(isOld(cause) ? 'old' : 'failed');
+            if (!opening.tree) return;
+            endOpening();
+            toast(problemText(cause));
+         }
       );
    }, [open]);
    const place = places.find(({ id }) => id === chosen)?.name ?? '';
@@ -84,12 +95,11 @@ export function OpenSheet() {
    };
    const list = Array.isArray(agents) ? agents : [];
    const desk = chosen === DESK;
-   const others = places.filter(({ id }) => id !== DESK);
    return (
       <>
       <Sheet
          title={step === 'place' ? t('Where to open') : step === 'agent' ? t('Agent') : t('Open new')}
-         open={open}
+         open={open && !opening.tree}
          close={() => (step ? setStep(undefined) : endOpening())}
          left={step && <IconButton name="ChevronLeft" label={t('Back')} onPress={() => setStep(undefined)} />}
          right={making && <ActivityIndicator accessibilityLabel={t('Opening…')} color={colors.muted} style={{ width: 44 }} />}

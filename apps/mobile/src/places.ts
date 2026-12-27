@@ -739,3 +739,34 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
          return { title: t('Pair a computer'), place: '' };
    }
 }
+
+// The tokens a chat has used, and the cost the agent reports for them; `priced` counts the turns that had one.
+// VI: Số token một chat đã dùng, và chi phí mà agent báo cho chúng; `priced` đếm những lượt có chi phí.
+export type Spent = { tokens: number; priced: number; costUsd: number };
+export function spentWords({ tokens, priced, costUsd }: Spent) {
+   const short = tokens < 1000 ? String(tokens) : tokens < 999_500 ? `${Math.round(tokens / 1000)}K` : `${(tokens / 1e6).toFixed(1)}M`;
+   return [t('This chat used {0} tokens', short), priced ? t('about ${0}', costUsd.toFixed(2)) : ''].filter(Boolean).join(' · ');
+}
+
+// What the search box can do besides finding (DTD-2172). `words` also find it, in both languages. A commit, a push and a merge lead to
+// their screen, which asks first. VI: Những việc ô tìm làm được ngoài việc tìm (DTD-2172). `words` cũng giúp tìm ra nó, bằng cả hai ngôn
+// VI: ngữ. Commit, push và merge chỉ dẫn tới màn của chúng, nơi luôn hỏi trước.
+export type Command = { key: string; label: string; about?: string; words: string; go: Route | 'new' | 'tree' };
+export function commandsFor(query: string, hostId: string, view?: HomeView): Command[] {
+   const trees = view ? [...view.worktrees.filter(({ id }) => id !== DESK), ...projectsOf(view)] : [];
+   const places = trees.filter(({ id }, index) => trees.findIndex((one) => one.id === id) === index);
+   const all: Command[] = [
+      { key: 'new', label: t('Open an agent or a terminal'), words: 'new open agent chat terminal mở mới', go: 'new' },
+      ...(view?.git && places.length ? [{ key: 'tree', label: t('New worktree'), words: 'new worktree branch tạo mở nhánh mới', go: 'tree' as const }] : []),
+      { key: 'automations', label: t('Automations'), words: 'automations schedule lịch tự động', go: { name: 'automations', hostId } },
+      { key: 'sessions', label: t('All sessions'), words: 'sessions phiên', go: { name: 'sessions', hostId } },
+      { key: 'usage', label: t('Usage'), words: 'usage limit mức dùng hạn mức', go: { name: 'usage', hostId } },
+      { key: 'look', label: t('Appearance'), words: 'theme appearance font giao diện chữ hiệu ứng', go: { name: 'look' } },
+      { key: 'settings', label: t('Settings'), words: 'settings notifications cài đặt thông báo khoá', go: { name: 'settings' } },
+      { key: 'pair', label: t('Pair another computer'), words: 'pair computer ghép đôi máy tính', go: { name: 'pair' } },
+      ...(view?.changes
+         ? places.map((tree): Command => ({ key: 'git:' + tree.id, label: view.git ? t('Commit, push, pull request') : t('Git'), about: placeName(tree), words: `git commit push pull stage diff ${view.git ? 'pr pull request merge check' : ''}`, go: { name: 'changes', hostId, worktreeId: tree.id } }))
+         : []),
+   ];
+   return all.filter(({ label, about, words }) => matches(query, label, about, words));
+}

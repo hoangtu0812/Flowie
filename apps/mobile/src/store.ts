@@ -120,7 +120,8 @@ type State = {
    sessions: Record<string, PhoneSession[] | 'old' | undefined>;
    // The "Open new" sheet with the place it is for, if one was chosen, and the tab whose closing is asked about.
    // VI: Bảng "Mở mới" kèm nơi sẽ mở nếu đã chọn, và tab đang được hỏi có đóng không.
-   opening?: { place?: string };
+   // `tree` goes straight to "New worktree". VI: `tree` đi thẳng tới "Worktree mới".
+   opening?: { place?: string; tree?: boolean };
    closing?: Closing;
    // The bell's sheet: the request it shows, by its key, or all of them; `all` returns to the list after an answer.
    // The short message at the top. VI: Bảng của chuông: yêu cầu đang hiện, theo khoá, hoặc tất cả; `all` quay về danh sách
@@ -242,7 +243,7 @@ export function show(tab: Tab) {
 export const turnTo = (tab: Tab, turn: 1 | -1) => set(({ stack }) => ({ stack: [...stack.slice(0, -1), tab], turn }));
 // Puts a page over what is on screen. VI: Đặt một trang lên trên những gì đang xem.
 export const navigate = (route: Route) => set((now) => ({ stack: [...now.stack, route], turn: undefined }));
-export const openNew = (place?: string) => set({ opening: { place } });
+export const openNew = (place?: string, tree?: boolean) => set({ opening: { place, tree } });
 export const endOpening = () => set({ opening: undefined });
 export const askClose = (closing?: Closing) => set({ closing });
 
