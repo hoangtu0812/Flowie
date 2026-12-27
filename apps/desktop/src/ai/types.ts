@@ -360,7 +360,7 @@ export type Words = { vi: string; en: string };
 export type FoundLines = { lines: { path: string; line: number; column: number; text: string }[]; more: boolean };
 
 export type OpenedFile = { size: number } & (
-   | { kind: 'text'; text: string; version: string; editable: boolean }
+   | { kind: 'text'; text: string; endings?: 'lf' | 'crlf' | 'mixed'; version: string; editable: boolean }
    | { kind: 'picture'; data: string }
    | { kind: 'pdf' }
    | { kind: 'large' }
@@ -373,6 +373,9 @@ export type SavedFile = { version: string; conflict?: boolean };
 // A diff as it was read, and which one it is, so a part of it is only staged while it is still the same.
 // VI: Một diff lúc đọc, và nó là bản nào, để chỉ stage một phần khi nó vẫn đúng là bản đó.
 export type FileDiff = { text: string; version: string; mark: string; undo?: Undoable };
+// What a file tab asks again and again: `mark` is the file and the index as they are, `diff` what changed between them.
+// VI: Thứ tab file hỏi đi hỏi lại: `mark` là file và index lúc này, `diff` là những gì khác nhau giữa chúng.
+export type FileLook = { mark: string; diff: string };
 export type LinesAction = 'stage' | 'unstage' | 'discard';
 
 export type CommitRef = { name: string; kind: 'head' | 'branch' | 'remote' | 'tag' };
@@ -443,6 +446,8 @@ export type CheckFailure = { places: { path: string; line?: number; text: string
 // VI: Một chuỗi nhận xét review còn mở, hoặc nhận xét cho cả pull request (không có `path`).
 export type ReviewNote = { id: string; who: string; text: string; path?: string; line?: number };
 
+// What the bar of a terminal says about its worktree; `branch` is empty on a detached commit. VI: Những gì thanh của terminal nói về worktree của nó; `branch` trống khi đang ở một commit không có nhánh.
+export type GitHead = { branch: string; ahead: number; behind: number; changed: number };
 export type SourceStatus = {
    branch: string;
    base: string;
@@ -499,6 +504,9 @@ export type ChatRecord =
         input: Record<string, unknown>;
         parent?: string;
         result?: string;
+        // What an edit did to the file, as the hunks of a unified diff: the numbers of its lines are the file's own.
+        // VI: Lần sửa đã làm gì với file, dạng các hunk của unified diff: số dòng là số dòng thật của file.
+        patch?: string;
         isError?: boolean;
         done?: boolean;
         startedAt?: number;
@@ -657,6 +665,10 @@ export type MobileStatus = {
 // `waits`: the restart waits for this many agents to finish. VI: `waits`: việc khởi động lại đang chờ chừng này agent làm xong.
 export type UpdateStatus = { version?: string; percent?: number; ready?: boolean; available?: boolean; waits?: number };
 // A diagram of a chat, drawn (src/diagram.ts). VI: Một sơ đồ của chat, đã vẽ (src/diagram.ts).
+// The theme's colours for a diagram, each a plain #rrggbb since the page that draws it knows none of the app's variables. `still`:
+// nothing in it moves. VI: Màu của theme cho sơ đồ, mỗi màu là #rrggbb vì trang vẽ không biết biến nào của app. `still`: không có gì chuyển động.
+export const DIAGRAM_COLOURS = ['background', 'node', 'border', 'line', 'text', 'hot', 'start', 'added', 'working', 'question', 'removed'] as const;
+export type DiagramLook = Record<(typeof DIAGRAM_COLOURS)[number], string> & { dark: boolean; still: boolean };
 export type Diagram = { svg: string; width: number; height: number };
 // Agents in the middle of a turn, and open terminals. VI: Agent đang giữa lượt, và terminal đang mở.
 export type Running = { agents: number; terminals: number };

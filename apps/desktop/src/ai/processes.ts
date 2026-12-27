@@ -128,14 +128,21 @@ export async function folderOf(holder: number): Promise<string | undefined> {
    return /^n(\/.*)$/m.exec(found)?.[1];
 }
 
+// The failure holds the whole command, so it goes to the log. VI: Câu lỗi chứa cả dòng lệnh nên chỉ vào nhật ký.
+const unread = (vi: string, en: string) => (cause: unknown): never => {
+   console.error('[processes]', cause);
+   throw new Problem(`Chưa đọc được danh sách tiến trình, có thể vì máy đang bận. ${vi}`, `The list of processes could not be read; the computer may be busy. ${en}`);
+};
+
 export async function listProcesses(sessions: Sessions): Promise<ProcessList> {
-   return { rows: rowsOf(await everything(), process.pid, sessions), totalMemory: totalmem() };
+   const all = await everything().catch(unread('Flowie đang thử lại.', 'Flowie is trying again.'));
+   return { rows: rowsOf(all, process.pid, sessions), totalMemory: totalmem() };
 }
 
 // Stop asks as Ctrl+C does, Quit asks to end, Force Quit ends it and everything it started.
 // VI: Stop yêu cầu như Ctrl+C, Quit yêu cầu kết thúc, Force Quit kết thúc nó cùng mọi thứ nó đã mở.
 export async function endProcess(sessions: Sessions, pid: number, startedAt: string, how: 'stop' | 'quit' | 'force') {
-   const all = await everything();
+   const all = await everything().catch(unread('Chưa dừng gì cả, hãy thử lại.', 'Nothing was stopped; try again.'));
    const row = rowsOf(all, process.pid, sessions).find((one) => one.pid === pid && one.startedAt === startedAt);
    if (!row) throw new Problem('Tiến trình này không còn chạy.', 'This process is no longer running.');
    if (row.own || !safePid(pid)) throw new Problem('Đây là tiến trình của chính Flowie.', 'This process is part of Flowie itself.');

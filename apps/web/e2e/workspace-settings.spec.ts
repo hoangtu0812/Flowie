@@ -6,6 +6,10 @@ const api = 'http://localhost:4000/api/v1';
 let restoreSlug = false;
 let temporaryWorkspaces: Array<{ id: string; name: string }> = [];
 
+// A request may still be in flight when a test ends; left alone it fails the whole run.
+// VI: Có thể còn yêu cầu đang chạy khi test kết thúc; để nguyên thì nó làm hỏng cả lượt chạy.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 // Restore the shared URL even when an assertion fails before the test reaches its normal reset.
 // VI: Khôi phục URL dùng chung kể cả khi assertion lỗi trước bước trả slug bình thường.
 test.afterEach(async ({ context }) => {

@@ -200,19 +200,16 @@ function HostMenu({ hostId, open, close }: { hostId?: string; open: boolean; clo
 export function Session({ hostId, worktreeId, tabId }: { hostId: string; worktreeId: string; tabId?: string }) {
    const route = useMemo(() => ({ name: 'session' as const, hostId, worktreeId, tabId }), [hostId, worktreeId, tabId]);
    const spot = useSpot(route);
-   const view = useStore((state) => state.homes[hostId]);
-   // A chat opened from a notification may have no tab any more: it still opens. One an older computer keeps for a bot runs with that bot's agent.
-   // VI: Chat mở từ thông báo có thể không còn tab: vẫn mở được. Chat mà máy đời cũ giữ cho bot thì chạy bằng agent của bot đó.
+   // A chat opened from a notification may have no tab any more: it still opens. VI: Chat mở từ thông báo có thể không còn tab: vẫn mở được.
    const chatId = tabId ?? spot?.row.chatId;
-   const old = view?.bots.find(({ folder }) => worktreeId === 'bot::' + folder);
-   const agent = spot?.row.agent ?? old?.sessions?.find((one) => one.chatId === chatId)?.agent ?? old?.agent;
+   const view = useStore((state) => state.homes[hostId]);
    const [adding, setAdding] = useState(false);
    return (
       <Screen page menu={view?.crew && chatId ? [{ icon: 'Network', label: t('Add a worker'), onPress: () => setAdding(true) }] : []}>
          <Connection hostId={hostId} />
          {!!spot?.row.crew.length && <Crew hostId={hostId} lead={spot.row} add={() => setAdding(true)} />}
          {!!chatId && <AddWorker hostId={hostId} chatId={chatId} title={spot?.row.title ?? t('Chat')} worktreeId={worktreeId} open={adding} close={() => setAdding(false)} />}
-         {chatId ? <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={worktreeId} agent={agent} /> : <Empty title={t('No chats in this worktree')}>{t('Tap + to open one.')}</Empty>}
+         {chatId ? <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={worktreeId} agent={spot?.row.agent} /> : <Empty title={t('No chats in this worktree')}>{t('Tap + to open one.')}</Empty>}
       </Screen>
    );
 }

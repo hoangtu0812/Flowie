@@ -6,6 +6,14 @@ export const hotkey = (keys: string) => (MAC ? keys.replaceAll('Ctrl', '⌘').re
 export type Shortcut = 'palette' | 'find' | 'search' | 'reopen' | 'waiting' | 'allow' | 'deny' | 'sidebar' | 'right' | 'worktree' | 'overview';
 type Pressed = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
 
+// Back and Forward in a file tile, as the computer's own programs have them; on macOS ⌥ with an arrow moves by word.
+// VI: Lùi và Tới trong ô file, như các chương trình của máy; trên macOS ⌥ cùng mũi tên là di chuyển theo từ.
+export const TURN_KEYS = MAC ? { back: '⌘[', ahead: '⌘]' } : { back: 'Alt ←', ahead: 'Alt →' };
+export function turnOf({ key, ctrlKey, metaKey, shiftKey, altKey }: Pressed, mac = MAC): 'back' | 'ahead' | undefined {
+   if (shiftKey || ctrlKey || (mac ? altKey || !metaKey : metaKey || !altKey)) return undefined;
+   return key === (mac ? '[' : 'ArrowLeft') ? 'back' : key === (mac ? ']' : 'ArrowRight') ? 'ahead' : undefined;
+}
+
 // In a terminal Ctrl with a letter belongs to the shell (Ctrl B, L, N, K, F), so there the app keeps ⌘ on macOS and
 // Ctrl Shift elsewhere; Ctrl Shift F then finds in that terminal, as Windows Terminal does.
 // VI: Trong terminal, Ctrl cùng một chữ thuộc về shell (Ctrl B, L, N, K, F), nên ở đó app chỉ giữ ⌘ trên macOS và Ctrl

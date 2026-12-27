@@ -25,6 +25,7 @@ import {
    listFiles,
    MOST_BYTES,
    push,
+   headOf,
    sourceStatus,
    stage,
    unstage,
@@ -35,7 +36,7 @@ import { oldChats, withOldChats, withoutBots } from './old-bots';
 import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
 import { branchesOf, commitDetails, commitDiff, fetchAll, history as commitHistory, pull, switchBranch } from './history';
-import { applyRows, openDiff } from './patch';
+import { applyRows, lookAt, openDiff } from './patch';
 import { searchFiles } from './search';
 import { undoable, undoLast, undoOf } from './undo';
 import { openFile, realInside, saveFile } from './file-edit';
@@ -276,6 +277,17 @@ export function answerPane(
       const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
       return { ...(await sourceStatus(worktree.path, base)), undo: await undoOf(worktree.path) };
    });
+   // Asked every few seconds, so a worktree is looked up once: the list itself runs git in every repository. VI: Được hỏi vài giây một lần, nên chỉ tra worktree một lần: riêng danh sách đã chạy git ở mọi repository.
+   const roots = new Map<string, string>();
+   handle('git:head', async (id) => {
+      const key = text(id);
+      const root = roots.get(key) ?? (await worktreeOf(key)).worktree.path;
+      roots.set(key, root);
+      return headOf(root).catch((cause: unknown) => {
+         roots.delete(key);
+         throw cause;
+      });
+   });
    handle('git:diff', async (id, file, staged) => {
       const root = (await worktreeOf(id)).worktree.path;
       return { ...(await openDiff(root, text(file, 2000), staged === true)), undo: await undoOf(root) };
@@ -427,6 +439,7 @@ export function answerPane(
    ipc.handle('files:open', (_event, id, file, asText) =>
       attempt(async (): Promise<OpenedFile> => openFile((await worktreeOf(id)).worktree.path, text(file, 2000), asText === true))
    );
+   handle('files:look', async (id, file, known) => lookAt((await worktreeOf(id)).worktree.path, text(file, 2000), known == null ? undefined : text(known, 200)));
    handle('files:save', async (id, file, content, version) => {
       if (typeof content !== 'string' || content.length > MOST_BYTES * 2) {
          throw new Problem('File quá lớn để lưu ở đây.', 'This file is too large to save here.');

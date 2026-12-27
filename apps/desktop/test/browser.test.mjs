@@ -110,7 +110,7 @@ test('an agent opens a page behind its chat, once the person allows that address
    assert.match(read.content, /button “Delete” \(off limits: disabled\)/);
    assert.doesNotMatch(read.content, /1234|never shown|private words/);
    assert.ok(await chat.isVisible(), 'the chat stays in front');
-   await chat.getByText(/^Worked for/).last().click();
+   // The newest turn shows its steps without a press. VI: Lượt mới nhất hiện các bước mà không cần bấm.
    await chat.getByText('Read page').waitFor();
 });
 
@@ -131,8 +131,7 @@ test('it types, picks, clicks as a person would, and its screenshot shows in the
    }, path);
    assert.ok(pixel[1] > 150 && pixel[0] < 90 && pixel[2] < 90, `the corner is ${pixel}`);
    if (process.env.FLOWIE_SHOTS) await writeFile(join(process.env.FLOWIE_SHOTS, 'agent-shot.png'), png);
-   await until('this turn folded too', async () => (await chat.getByText(/^Worked for/).count()) === 2);
-   await chat.getByText(/^Worked for/).last().click();
+   await until('the turn before folded', async () => (await chat.getByText(/^Worked for/).count()) === 1);
    await chat.locator('[data-page-shot] img').waitFor();
    assert.equal(await chat.locator('[data-approval]').count(), 0, 'asked once only');
    await shot('chat-steps');

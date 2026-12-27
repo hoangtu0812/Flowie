@@ -7,7 +7,7 @@ import type { SearchAddon } from '@xterm/addon-search';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useSay } from './store';
-import { cn, IconButton } from './ui';
+import { cn, IconButton, Leave } from './ui';
 
 // The search of each terminal tab, by tab id. VI: Phần tìm kiếm của mỗi tab terminal, theo id tab.
 export const terminalSearch = new Map<string, SearchAddon>();
@@ -167,7 +167,7 @@ function Find({ tabId, asked }: { tabId: string; asked: number }) {
    return (
       <div
          role="search"
-         className={cn('absolute right-4 z-20 flex h-9 items-center gap-0.5 rounded-lg border border-border bg-card pr-1 pl-2.5 text-[13px] shadow-floating', terminal ? 'top-2' : 'top-10')}
+         className={cn('pop-in glass absolute right-4 z-20 flex h-9 items-center gap-0.5 rounded-lg border border-border pr-1 pl-2.5 text-[13px]', terminal ? 'top-2' : 'top-10')}
          onKeyDown={(event) => {
             if (event.key === 'Escape') close();
             else if (event.key === 'Enter' && event.target === input.current) step(event.shiftKey ? -1 : 1);
@@ -198,6 +198,7 @@ function Find({ tabId, asked }: { tabId: string; asked: number }) {
          <IconButton label={say({ vi: 'Đóng ô tìm', en: 'Close find' })} className="size-6" onClick={close}>
             <X />
          </IconButton>
+         <Leave />
       </div>
    );
 }

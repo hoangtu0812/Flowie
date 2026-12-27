@@ -11,7 +11,7 @@ import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, 
 type State = ReturnType<typeof useApp.getState>;
 
 // The room the tiles have, as last measured (TileBoard). VI: Chỗ dành cho các ô, theo lần đo gần nhất (TileBoard).
-export const room: { box: Rect } = { box: { left: 0, top: 0, width: 1200, height: 700 } };
+export const room: { box: Rect; gap?: number } = { box: { left: 0, top: 0, width: 1200, height: 700 } };
 // The tile the next opened tab goes to, when it was opened for that tile. VI: Ô mà tab mở kế tiếp sẽ vào, khi nó được mở cho chính ô đó.
 let into: { id: string; until: number } | undefined;
 
@@ -124,7 +124,7 @@ function follow(state: State, before: State) {
 export function listenToTiles() {
    useApp.subscribe(follow);
    useApp.subscribe((state, before) => {
-      if (state.tiles !== before.tiles || state.columns !== before.columns || state.corner !== before.corner) saveLayout(useApp.getState());
+      if (state.tiles !== before.tiles || state.columns !== before.columns || state.corner !== before.corner || state.layout !== before.layout) saveLayout(useApp.getState());
       stopTogether(state, before);
       // Its own tile came into sight, as when its tab was chosen: it is not in the corner any more. VI: Ô của chính nó vừa hiện, như khi tab của nó được chọn: nó không còn ở góc nữa.
       if (state.loaded && state.corner && !cornered(state) && deskOf(state.corner.id)) useApp.setState({ corner: undefined });

@@ -450,12 +450,10 @@ test('the phone makes, reads, changes, runs and deletes an automation, and opens
    await assert.rejects(paired.call('mobile.automation', id), /no such automation/);
 });
 
-test('phone app 0.16.0, which still has pages for bots, gets empty lists and one clear answer', async () => {
-   const { bots, rooms } = await paired.call('mobile.home');
-   assert.deepEqual([bots, rooms], [[], []]);
-   for (const [method, ...args] of [['bots.answer', 'ann', 1, 'Yes'], ['bots.answerQuestions', 'ann', 1, [], 1], ['rooms.posts', 'team', 'talk'], ['rooms.post', 'team', 'talk', 'hello'], ['mobile.newChat', 'ann'], ['mobile.createAutomation', 'ann', {}]]) {
-      await assert.rejects(paired.call(method, ...args), /no bots or group chats any more\. Update the phone app/, method);
-   }
+test('what phones did with bots is refused like any unknown call, and phone app 0.18.1 still finds the list it reads', async () => {
+   const { bots, automations } = await paired.call('mobile.home');
+   assert.deepEqual([bots, Array.isArray(automations)], [[], true]);
+   for (const method of ['bots.answer', 'rooms.posts', 'rooms.post', 'mobile.newChat']) await assert.rejects(paired.call(method, 'ann'), /Not allowed/, method);
 });
 
 test('the phone opens a terminal and an agent on the shared desk and in a worktree, and closes them', async () => {

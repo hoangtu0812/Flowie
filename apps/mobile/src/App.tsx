@@ -28,7 +28,7 @@ import { LookScreen } from './look';
 import { Tasks, TaskPage } from './tasks';
 import { useColors } from './theme';
 import { FilePage, TilePage } from './tiles';
-import { Empty, Here, useTyping } from './ui';
+import { Empty, Here, Screen, TooOld, useTyping } from './ui';
 import { Usage } from './usage';
 import { Automations } from './automations';
 import { t } from './words';
@@ -88,7 +88,9 @@ function FirstScreen({ hostId }: { hostId: string }) {
 // VI: Chỉ vẽ lại khi là route khác: các trang nằm trên không làm nó thay đổi gì.
 const Shown = memo(function Shown({ route, below }: { route: Route; below?: Route }) {
    const here = useMemo(() => ({ route, below }), [route, below]);
-   return <Here.Provider value={here}>{pageOf(route)}</Here.Provider>;
+   // The first screen says it by itself, beside the way to the other computers. VI: Màn đầu tiên tự báo, cạnh lối sang các máy khác.
+   const tooOld = useStore((state) => route.name !== 'home' && 'hostId' in route && !!state.tooOld[route.hostId]);
+   return <Here.Provider value={here}>{tooOld ? <Screen><TooOld /></Screen> : pageOf(route)}</Here.Provider>;
 });
 
 // Each route is a screen of its own, so nothing of the one before it (its place in the list, its terminal) stays when another

@@ -12,7 +12,7 @@ import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { pathOfPerson } from './agents';
 import { programInShim } from './agent-path';
-import { git, Problem } from './git';
+import { git, Problem, silent } from './git';
 
 const run = promisify(execFile);
 const windows = process.platform === 'win32';
@@ -100,7 +100,8 @@ async function call(name: 'gh' | 'az', root: string, args: string[]) {
       });
       return stdout;
    } catch (cause) {
-      const detail = String((cause as { stderr?: string }).stderr || (cause as Error).message).trim().split('\n').slice(-3).join('\n');
+      const detail = String((cause as { stderr?: string }).stderr ?? '').trim().split('\n').slice(-3).join('\n');
+      if (!detail) throw silent(name, cause);
       throw new Problem(`${name} báo lỗi: ${detail}`, `${name} failed: ${detail}`);
    }
 }

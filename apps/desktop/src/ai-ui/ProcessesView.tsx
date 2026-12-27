@@ -68,7 +68,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
    const places = useRef(new Map<string, { x: number; y: number }>());
    const order = rows.map(({ pid }) => pid).join();
    useLayoutEffect(() => {
-      if (visible && body.current) places.current = glide(body.current, places.current);
+      if (visible && body.current) places.current = glide(body.current, places.current, undefined, { backgroundColor: 'var(--background)' });
    }, [order, visible]);
 
    const end = (row: ProcessRow, how: 'stop' | 'quit' | 'force') => {
@@ -110,7 +110,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
                <Views value={tree ? 'Tree' : 'List'} options={[['List', 'List'], ['Tree', 'Tree']]} onChange={(name) => setTree(name === 'Tree')} />
             </span>
          </PaneBar>
-         {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[13px] text-destructive">{problem}</p>}
+         {problem && <p role="alert" className="m-0 border-b border-border px-4 py-2 text-[13px] text-destructive [overflow-wrap:anywhere]">{problem}</p>}
          <div className={cn(grid, 'h-8 shrink-0 border-b border-border text-xs text-muted-foreground')}>
             <span />
             <span>{say({ vi: 'Tên', en: 'Name' })}</span>
@@ -149,7 +149,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
                      data-process={row.name}
                      onClick={() => setPicked(row.pid)}
                      style={{ height: HEIGHT }}
-                     className={cn(grid, 'border-b border-transparent text-[13px]', row.pid === picked ? 'border-hot/50 bg-hot/15 shadow-[inset_3px_0_var(--hot)]' : 'bg-background hover:bg-foreground/4')}
+                     className={cn(grid, 'border-b border-transparent text-[13px]', row.pid === picked ? 'border-hot/50 bg-hot/15 shadow-[inset_3px_0_var(--hot)]' : 'hover:bg-foreground/4')}
                   >
                      {row.agent && row.tokens !== undefined ? <AgentLogo agent={row.agent} /> : row.own ? row.name === 'Flowie' ? <AppWindow className="size-[15px] text-muted-foreground" /> : <Server className="size-[15px] text-muted-foreground" /> : <SquareTerminal className="size-[15px] text-muted-foreground" />}
                      <span className="min-w-0 truncate" title={row.command} style={{ paddingLeft: row.depth * 14 }}>

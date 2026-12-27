@@ -7,7 +7,7 @@
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { git, gitDiffWithText, Problem } from './git';
-import type { Change, SourceStatus } from './types';
+import type { Change, GitHead, SourceStatus } from './types';
 
 const MOST_FILES = 2000;
 export const MOST_BYTES = 1_000_000;
@@ -23,8 +23,9 @@ export function inside(root: string, file: string) {
 }
 
 // What tells one content of a changed file from the next. VI: Thứ phân biệt nội dung này của file thay đổi với nội dung kế.
-const workMark = (root: string, file: string) =>
-   stat(join(root, file)).then(({ mtimeMs, size }) => `${mtimeMs}:${size}`, () => 'gone');
+export const fileMark = (full: string) =>
+   stat(full).then(({ mtimeMs, size }) => `${mtimeMs}:${size}`, () => 'gone');
+export const workMark = (root: string, file: string) => fileMark(join(root, file));
 // ":mode mode old new letter" then the path. VI: ":mode mode cũ mới chữ" rồi tới đường dẫn.
 const stagedMarks = async (root: string, ...files: string[]) => {
    const raw = (await git(root, '--literal-pathspecs', 'diff', '--cached', '--raw', '--no-renames', '-z', '--', ...files).catch(() => '')).split('\0');
@@ -46,6 +47,24 @@ function numstat(text: string) {
       );
    }
    return counts;
+}
+
+// The branch and the counts alone, in one run of git, for what is on screen all the time; the whole state takes over ten.
+// VI: Chỉ nhánh và các con số, trong một lần chạy git, cho thứ luôn hiện trên màn hình; đọc cả trạng thái phải chạy hơn mười lần.
+export async function headOf(root: string): Promise<GitHead> {
+   const head: GitHead = { branch: '', ahead: 0, behind: 0, changed: 0 };
+   const entries = (await git(root, 'status', '--porcelain=v2', '--branch', '--untracked-files=all', '-z')).split('\0');
+   for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index];
+      const [, branch] = /^# branch\.head (.*)$/.exec(entry) ?? [];
+      const [, ahead, behind] = /^# branch\.ab \+(\d+) -(\d+)$/.exec(entry) ?? [];
+      if (branch) head.branch = branch === '(detached)' ? '' : branch;
+      else if (ahead) [head.ahead, head.behind] = [Number(ahead), Number(behind)];
+      else if (/^[12u?] /.test(entry)) head.changed++;
+      // A rename carries its old name as the next entry. VI: Đổi tên mang tên cũ ở mục kế tiếp.
+      if (entry.startsWith('2 ')) index++;
+   }
+   return head;
 }
 
 export async function sourceStatus(root: string, base: string): Promise<SourceStatus> {

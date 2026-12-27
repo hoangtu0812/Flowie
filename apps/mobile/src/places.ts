@@ -1,10 +1,10 @@
 // The rules the phone uses to read a computer's home, kept free of React Native so scripts/check-places.mjs can test them in
 // Node: which desks the first screen shows and with which tiles, who works for whom, what a screen is called and what lies
-// beside it, and which old chats an older computer still lists.
+// beside it, and whether a computer is too old.
 // VI: Các quy tắc điện thoại dùng để đọc trang chính của máy, không phụ thuộc React Native để scripts/check-places.mjs kiểm thử
 // VI: được bằng Node: màn đầu tiên hiện những bàn nào với những ô nào, ai làm việc cho ai, một màn tên gì và cạnh nó là gì, và
-// VI: những chat cũ nào mà máy đời cũ còn liệt kê.
-import type { AutomationSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneSession, PhoneTaskColumn, ResultItem } from './protocol';
+// VI: một máy có quá cũ không.
+import type { HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneSession, PhoneTaskColumn, ResultItem } from './protocol';
 import type { Route, Tab } from './store';
 import { many, t, w } from './words.ts';
 
@@ -213,14 +213,12 @@ export function askTitle(tool: string, target: string) {
 
 // What a request asks, in one line of a list, and who asks: the chat's own name when the computer lists it.
 // VI: Một yêu cầu hỏi gì, trên một dòng của danh sách, và ai hỏi: tên của chat khi máy tính có liệt kê nó.
-export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'bots' | 'running'>): { title: string; text: string } {
-   if (need.kind === 'bot') return { title: need.bot, text: need.ask };
+export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'running'>): { title: string; text: string } {
    if (need.kind === 'terminal') return { title: need.worktree, text: need.detail ? `Terminal · ${need.detail}` : t('Terminal agent needs approval') };
    const tab = view?.worktrees.flatMap(({ tabs }) => tabs).find(({ chatId }) => chatId === need.chatId);
    const title =
       (tab && tabTitle(tab)) ||
       view?.running?.find(({ chatId }) => chatId === need.chatId)?.title ||
-      view?.bots.flatMap(({ sessions }) => sessions ?? []).find(({ chatId }) => chatId === need.chatId)?.title ||
       need.worktree;
    if (need.tool === 'AskUserQuestion') return { title, text: t('Has a question') };
    if (need.tool === 'ExitPlanMode') return { title, text: t('Review its plan') };
@@ -238,8 +236,8 @@ export function toTell(before: NeedItem[], after: NeedItem[], held: ReadonlySet<
    return inUse ? { tell: [], held: new Set(fresh.map(needKey)) } : { tell: fresh, held: new Set<string>() };
 }
 
-// Only a web or an email address opens from words an agent or a bot wrote, so they can never start another app, a call or
-// a file. VI: Chỉ địa chỉ web hoặc email mở được từ chữ do agent hay bot viết, để chúng không bao giờ mở app khác, gọi điện
+// Only a web or an email address opens from words an agent wrote, so they can never start another app, a call or
+// a file. VI: Chỉ địa chỉ web hoặc email mở được từ chữ do agent viết, để chúng không bao giờ mở app khác, gọi điện
 // VI: hay mở file.
 export const safeLink = (link?: string) => (link && /^(https?:\/\/|mailto:)[^\s]+$/i.test(link) ? link : undefined);
 
@@ -318,11 +316,11 @@ export function sharedImages(link: string) {
 }
 
 // Whether the phone can send a message again as it was: its images are on the computer and go by their reference, but a file
-// of another kind and a mention of a bot can only be sent from the computer.
+// of another kind can only be sent from the computer.
 // VI: Điện thoại có gửi lại được nguyên vẹn một tin không: ảnh của tin nằm trên máy tính và được gửi bằng mã tham chiếu, còn
-// VI: file loại khác và lời nhắc bot thì chỉ gửi được từ máy tính.
-export const canResend = ({ attachments = [], bots = [] }: { attachments?: PhoneAttachment[]; bots?: unknown[] }) =>
-   !bots.length && attachments.every(({ mime, ref }) => !!ref && /^image\/(png|jpeg|gif|webp)$/.test(mime));
+// VI: file loại khác thì chỉ gửi được từ máy tính.
+export const canResend = ({ attachments = [] }: { attachments?: PhoneAttachment[] }) =>
+   attachments.every(({ mime, ref }) => !!ref && /^image\/(png|jpeg|gif|webp)$/.test(mime));
 
 // Something saved earlier, or undefined when it is missing, damaged or not of the kind expected: the app must still open.
 // VI: Một thứ đã lưu trước đó, hoặc undefined khi không có, bị hỏng hay sai loại: app vẫn phải mở được.
@@ -519,10 +517,9 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
    return all.sort((one, other) => first(one) - first(other));
 }
 
-// The automations of a computer, each with where it runs. An older computer keeps them under its bots, and a new one there needs a bot.
-// VI: Các lịch tự động của một máy, kèm nơi chạy. Máy đời cũ giữ chúng dưới từng bot, và lịch mới ở đó cần một bot.
-export const automationsOf = ({ automations, bots }: Pick<HomeView, 'automations' | 'bots'>): AutomationSummary[] =>
-   automations ?? bots.flatMap((bot) => (bot.automations ?? []).map((automation) => ({ ...automation, agent: bot.agent, place: bot.name })));
+// Whether a computer runs Flowie Desktop before 0.42.0, which this app no longer reads: only those leave the automations out.
+// VI: Máy tính có đang chạy Flowie Desktop trước 0.42.0 không, thứ app này không còn đọc: chỉ các bản đó không gửi lịch tự động.
+export const isTooOld = ({ automations }: Partial<HomeView>) => !automations;
 
 // Every open tab once, for a search and for lists of chats. VI: Mỗi tab đang mở một lần, cho tìm kiếm và cho các danh sách chat.
 export const rowsOf = (desks: Desk[]) => desks.flatMap(({ cards, more }) => [...cards, ...more].flatMap((row) => [row, ...row.crew]));
@@ -569,22 +566,6 @@ export function projectWords({ name, repo, branch }: OverviewWorktree): [title: 
 // The worktrees with nothing open, the ones used last first. VI: Các worktree không có gì đang mở, dùng gần đây nhất đứng trước.
 export const projectsOf = (view: HomeView) =>
    view.worktrees.filter(({ id, tabs }) => id !== DESK && !tabs.some((tab) => (tab.kind === 'terminal' ? tab.ptyId : tab.kind !== 'chat' || tab.chatId))).sort((one, other) => (other.at ?? 0) - (one.at ?? 0));
-
-// The chats of bots, which an older computer lists apart from its tabs: here they are sessions like any other. A computer that lists its
-// sessions has them there. VI: Các chat của bot, thứ mà máy đời cũ liệt kê riêng ngoài các tab: ở đây chúng là phiên như mọi phiên khác. Máy đã
-// VI: liệt kê các phiên của mình thì có sẵn chúng trong đó.
-export function oldChats(hostId: string, view: HomeView): Row[] {
-   if (view.desks) return [];
-   const tabbed = new Set(view.worktrees.flatMap(({ tabs }) => tabs.map(({ chatId }) => chatId)));
-   return view.bots
-      .flatMap((bot) => [
-         { chatId: bot.homeChatId, worktreeId: 'bot::' + bot.folder, title: '', state: bot.mood ?? 'idle', at: bot.lastActivityAt, agent: bot.agent, bot: bot.name, last: bot.lastText },
-         ...(bot.sessions ?? []).map((one) => ({ ...one, bot: bot.name, last: undefined })),
-      ])
-      .filter(({ chatId }) => !tabbed.has(chatId))
-      .map(({ chatId, worktreeId, title, state, at, agent, bot, last }): Row => ({ key: 'chat:' + chatId, kind: 'chat', route: { name: 'session', hostId, worktreeId, tabId: chatId }, title: title || bot, place: bot, state, at, chatId, agent, last, crew: [] }))
-      .sort((one, other) => (other.at ?? 0) - (one.at ?? 0));
-}
 
 // Where a session is open on the computer now, so it is shown there and not read as a past one. VI: Phiên đang mở ở đâu trên máy tính, để hiện tại đó chứ không đọc như phiên cũ.
 export function sessionRoute(hostId: string, { open, place }: PhoneSession): Tab | undefined {
@@ -713,15 +694,14 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
    const open = tabOf(route, view);
    const placeOf = (id: string) => {
       const tree = view?.worktrees.find((one) => one.id === id);
-      return tree ? placeName(tree) : (view?.bots.find(({ folder }) => id === 'bot::' + folder)?.name ?? '');
+      return tree ? placeName(tree) : '';
    };
    switch (route.name) {
       case 'home':
          return { title: 'Flowie AI', place: '' };
       case 'session': {
          const loose = runningOf(route.hostId, view).find(({ chatId }) => chatId === route.tabId);
-         const old = view?.bots.flatMap(({ sessions }) => sessions ?? []).find(({ chatId }) => chatId === route.tabId);
-         return { title: (open && tabName(open.tree, open.tab)) || loose?.title || old?.title || AGENT_NAMES[old?.agent ?? ''] || t('Chat'), place: placeOf(route.worktreeId) || loose?.place || '' };
+         return { title: (open && tabName(open.tree, open.tab)) || loose?.title || t('Chat'), place: placeOf(route.worktreeId) || loose?.place || '' };
       }
       case 'terminal':
          return { title: open ? tabName(open.tree, open.tab) : t('Terminal'), place: open ? placeName(open.tree) : route.title };
@@ -770,7 +750,7 @@ export function spentWords({ tokens, priced, costUsd }: Spent) {
 // has the repository's id before `::`. VI: Khi chọn cả một dự án thì một worktree đại diện cho nó: bàn đang hiện trên máy tính, không thì cái được liệt
 // VI: kê đầu tiên. Id của repository là phần đứng trước `::`.
 export function onePerProject(view?: Pick<HomeView, 'worktrees' | 'desks'>): OverviewWorktree[] {
-   const trees = (view?.worktrees ?? []).filter(({ id }) => id !== DESK && !id.startsWith('bot::')).sort((one, other) => Number(other.id === view?.desks?.shown) - Number(one.id === view?.desks?.shown));
+   const trees = (view?.worktrees ?? []).filter(({ id }) => id !== DESK).sort((one, other) => Number(other.id === view?.desks?.shown) - Number(one.id === view?.desks?.shown));
    const repoOf = ({ id }: OverviewWorktree) => id.split('::')[0];
    return trees.filter((tree, index) => trees.findIndex((one) => repoOf(one) === repoOf(tree)) === index);
 }

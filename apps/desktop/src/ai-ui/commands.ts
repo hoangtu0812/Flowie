@@ -20,6 +20,8 @@ export type Result = { command: Command; read: Readable; layout: Layout; top: nu
 
 // The command each terminal runs now, or ran last, by tab. VI: Lệnh mỗi terminal đang chạy, hoặc chạy gần nhất, theo tab.
 export const useShells = create<Record<string, { text: string; state: 'working' | 'done' | 'failed' }>>(() => ({}));
+// The folder each terminal was last seen in, by tab (TerminalPane.tsx). VI: Thư mục mà mỗi terminal đang đứng ở lần biết gần nhất, theo tab (TerminalPane.tsx).
+export const useFolders = create<Record<string, string>>(() => ({}));
 // The commands whose text is wanted as it was printed, by the id of their mark, which no two terminals share. VI: Các lệnh mà người dùng muốn xem chữ gốc, theo id của dấu, vốn không trùng giữa hai terminal.
 export const useRaw = create<Record<number, boolean>>(() => ({}));
 export const showRaw = ({ at }: Command, raw: boolean) => useRaw.setState({ [at.id]: raw });
@@ -37,6 +39,8 @@ const apart = (one: string, other: string, prompts = usePrompts.getState()) => o
 // VI: không terminal nào nhận nửa dòng; nhãn trên các ô đọc đúng lựa chọn này.
 export const useLines = create<Record<string, string[] | undefined>>(() => ({}));
 export const leftOut = (one: string, other: string, prompts = usePrompts.getState(), lines = useLines.getState()) => lines[one]?.includes(other) ?? apart(one, other, prompts);
+// Whether a command is the agent whose session the terminal is known by, typed by hand. VI: Lệnh có phải là agent gõ tay, mà terminal đang mang phiên của nó, hay không.
+export const runsAgent = (command?: string, agent?: string) => !!agent && !!command?.includes(agent);
 export const terminalCommands = new Map<string, Commands>();
 
 export function followCommands(screen: Terminal, tabId: string, typedTogether: (tabId: string) => boolean | undefined) {

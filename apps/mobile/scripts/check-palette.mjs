@@ -4,7 +4,7 @@ import { contrast, flat, LEAST, paletteOf, pickTheme, themeOf } from '../src/pal
 import { checkTheme, PRESETS } from '../src/theme-format.generated.ts';
 
 const WORDS = ['text', 'muted', 'destructive', 'attention', 'caution', 'link', 'error', 'added', 'removed'];
-assert.equal(PRESETS.length, 11);
+assert.equal(PRESETS.length, 13);
 // A theme a person made, with translucent and faint colours. VI: Một theme tự tạo, có màu trong suốt và màu nhạt.
 const faint = { id: 'faint', label: 'Faint', base: 'light', colors: { background: '#ffffffcc', foreground: '#999', mutedForeground: '#cccccc80', primary: '#ffee00', accent: '#00000010' } };
 assert.deepEqual(checkTheme(faint).problems, []);

@@ -181,7 +181,7 @@ behind the chat and a frosted chat box ("a winter theme", "make it snow").
     flowie theme reset                        # back to following the Flowie page (light/dark)
     flowie theme remove <id>                  # custom themes only
 
-Built-in ids: light, dark, nord, dracula, tokyo-night, gruvbox-dark, solarized-light, one-light,
+Built-in ids: light, dark, deep-night, blue-steel, nord, dracula, tokyo-night, gruvbox-dark, solarized-light, one-light,
 high-contrast, flowie-winter (light, snow and a frosted chat box), flowie-christmas (dark green and
 red, with snow and decorations). A change shows at once; nothing restarts.
 

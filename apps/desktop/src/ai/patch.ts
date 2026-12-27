@@ -6,9 +6,10 @@
 // VI: Byte đi qua dạng latin1, mỗi byte một ký tự, nên file ở bảng mã nào cũng giữ nguyên.
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { git, gitBytes, Problem } from './git';
-import { inside, markOf, MOST_BYTES } from './source';
-import type { FileDiff, LinesAction } from './types';
+import { fileMark, inside, markOf, MOST_BYTES, workMark } from './source';
+import type { FileDiff, FileLook, LinesAction } from './types';
 
 const PLAIN = ['--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', '-U3'];
 
@@ -31,6 +32,26 @@ export async function openDiff(root: string, file: string, staged: boolean): Pro
    const mark = await markOf(root, file, staged);
    const bytes = await rawDiff(root, file, staged);
    return { text: bytes.toString('utf8'), version: versionOf(bytes), mark };
+}
+
+// Where git keeps the index of each worktree; '' outside git. VI: Git để index của mỗi worktree ở đâu; '' khi ngoài git.
+const indexes = new Map<string, string>();
+
+// What the file changed since the index, or nothing when neither changed since `known`: two looks at the disk, so a tab can
+// ask every second. No changes for a file git does not follow or cannot compare; the tab then only has no marks.
+// VI: File đã đổi gì so với index, hoặc không gì cả khi cả hai chưa đổi từ `known`: chỉ hai lần nhìn đĩa, nên tab hỏi được mỗi giây.
+// VI: File mà git không theo dõi hoặc không so được thì không có thay đổi; tab khi đó chỉ là không có dấu.
+export async function lookAt(root: string, file: string, known?: string): Promise<FileLook | undefined> {
+   inside(root, file);
+   if (!indexes.has(root)) {
+      const index = await git(root, 'rev-parse', '--git-path', 'index').catch(() => '');
+      indexes.set(root, index && resolve(root, index));
+   }
+   const index = indexes.get(root)!;
+   const mark = [await workMark(root, file), index && (await fileMark(index))].join('|');
+   if (mark === known) return undefined;
+   const bytes = index ? await gitBytes(root, ['--literal-pathspecs', 'diff', ...PLAIN, '-U0', '--ignore-cr-at-eol', '--', file]).catch(() => undefined) : undefined;
+   return { mark, diff: bytes && bytes.length <= MOST_BYTES * 2 ? bytes.toString('utf8') : '' };
 }
 
 export async function applyRows(root: string, file: string, action: LinesAction, version: string, rows: number[]) {

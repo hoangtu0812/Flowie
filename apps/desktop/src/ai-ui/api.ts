@@ -22,6 +22,7 @@ import type {
    ChatOrder,
    ChatState,
    Diagram,
+   DiagramLook,
    FlowieConnection,
    FlowieProject,
    FlowieRepository,
@@ -36,9 +37,11 @@ import type {
    Settings,
    Worktree,
    WorkspaceSession,
+   GitHead,
    SourceStatus,
    OpenedFile,
    FileDiff,
+   FileLook,
    LinesAction,
    History,
    CommitDetails,
@@ -242,6 +245,7 @@ export const api = {
    },
    git: {
       status: (id: string) => call<SourceStatus>('git:status', id),
+      head: (id: string) => call<GitHead>('git:head', id),
       diff: (id: string, path: string, staged: boolean) =>
          call<FileDiff>('git:diff', id, path, staged),
       rows: (id: string, path: string, action: LinesAction, version: string, rows: number[]) =>
@@ -279,6 +283,7 @@ export const api = {
       list: (id: string) => call<string[]>('files:list', id),
       search: (id: string, query: string) => call<FoundLines>('files:search', id, query),
       open: (id: string, path: string, asText = false) => call<OpenedFile>('files:open', id, path, asText),
+      look: (id: string, path: string, known?: string) => call<FileLook | undefined>('files:look', id, path, known),
       save: (id: string, path: string, text: string, version: string) =>
          call<SavedFile>('files:save', id, path, text, version),
       // What an unsaved text changes in the file on disk. VI: Chữ chưa lưu thay đổi gì so với file trên đĩa.
@@ -342,8 +347,8 @@ export const api = {
       captionColour: (colour: string) => ipcRenderer.send('app:caption', colour),
       openLink: (url: string) => ipcRenderer.send('app:open-link', url),
       // A Mermaid diagram as an SVG, undefined when it cannot be drawn. VI: Sơ đồ Mermaid dạng SVG, undefined khi không vẽ được.
-      diagram: (code: string, dark: boolean) =>
-         ipcRenderer.invoke('app:diagram', code, dark) as Promise<Diagram | undefined>,
+      diagram: (code: string, look: DiagramLook) =>
+         ipcRenderer.invoke('app:diagram', code, look) as Promise<Diagram | undefined>,
       // Restarts into the downloaded Flowie version. VI: Khởi động lại lên bản Flowie đã tải.
       restartToUpdate: () => ipcRenderer.send('app:update-restart'),
       updateWhenIdle: () => ipcRenderer.send('app:update-when-idle'),

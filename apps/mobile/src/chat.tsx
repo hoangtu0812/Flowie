@@ -28,7 +28,7 @@ import { planOf } from './plan';
 import { locale, many, t } from './words';
 
 type Record =
-   | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[]; bots?: unknown[]; joined?: true }
+   | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[]; joined?: true }
    | { kind: 'text'; id: string; text: string; parent?: string }
    | { kind: 'thinking'; id: string; text: string; parent?: string; done?: boolean }
    | { kind: 'tool'; id: string; name: string; input: Record2; parent?: string; done?: boolean; isError?: boolean; result?: string }
@@ -55,12 +55,13 @@ type Record =
         worktreeId?: string;
         chatId?: string;
      }
-   | { kind: 'bot'; id: string; event: string; text: string };
+   // Flowie Desktop up to 0.46.1 calls a note by its older name. VI: Flowie Desktop tới 0.46.1 gọi ghi chú bằng tên cũ.
+   | { kind: 'note' | 'bot'; id: string; event: string; text: string };
 type Record2 = { [key: string]: unknown };
 type ChatState = ChatOptions & {
    chatId: string;
    status: string;
-   queued: { id: string; text: string; quiet?: boolean; attachments?: PhoneAttachment[]; bots?: unknown[] }[];
+   queued: { id: string; text: string; quiet?: boolean; attachments?: PhoneAttachment[] }[];
    // The agent's slash commands, as Desktop's composer offers them. VI: Lệnh gạch chéo của agent, như ô nhập Desktop gợi ý.
    commands?: string[];
    // What the agent guesses the person says next. VI: Điều agent đoán người dùng sẽ nói tiếp.
@@ -145,7 +146,7 @@ const copy = (text: string) =>
    );
 // Opens the sheet of one message: Copy and Select text for its words, and with `asked`, the person's message, sending that again.
 // VI: Mở bảng của một tin nhắn: Copy và Select text cho chữ của nó, và khi có `asked`, tin của người dùng, thì gửi lại tin đó.
-type Asked = Pick<Extract<Record, { kind: 'user' }>, 'text' | 'attachments' | 'bots'>;
+type Asked = Pick<Extract<Record, { kind: 'user' }>, 'text' | 'attachments'>;
 type Opened = { text: string; asked?: Asked };
 const MessageMenu = createContext<(message: Opened) => void>(() => {});
 const HOLD_MS = 350;
@@ -217,6 +218,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
          );
       case 'orchestration':
          return <OrchestrationCard record={record} />;
+      case 'note':
       case 'bot':
          return (
             <View style={aside}>
@@ -849,7 +851,7 @@ export function Chat({
       else if (measured.current) setPlaced(true);
    };
    const last = records.at(-1);
-   // As Desktop's turnMood for the newest turn (bot-mood.ts). VI: Như turnMood của Desktop cho lượt mới nhất (bot-mood.ts).
+   // How the newest turn stands. VI: Lượt mới nhất đang ra sao.
    const mood: Mood =
       pending || state?.status === 'waiting'
          ? 'waiting'

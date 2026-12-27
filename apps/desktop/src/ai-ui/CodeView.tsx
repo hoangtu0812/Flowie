@@ -1,14 +1,15 @@
-// The rows of code that diff tabs (DiffView.tsx) and file tabs (FileView.tsx) share: monospaced, with line numbers; added
-// and removed lines tinted as in Orca's diff view. Text from files is shown as text, never as markup.
-// VI: Các dòng code dùng chung cho tab diff (DiffView.tsx) và tab file (FileView.tsx): chữ đơn cách, có số dòng; dòng thêm và
-// VI: bớt được tô như cách Orca hiện diff. Chữ trong file chỉ hiện là chữ, không bao giờ thành markup.
+// The rows of a diff, in its own tab (DiffView.tsx) and where a file tab compares: monospaced, with line numbers, added and
+// removed lines tinted; and putting picked rows into a chat. Text from files is shown as text, never as markup.
+// VI: Các dòng của một diff, trong tab riêng (DiffView.tsx) và ở chỗ tab file so sánh: chữ đơn cách, có số dòng, dòng thêm và bớt
+// VI: được tô; và đưa các dòng đang chọn vào chat. Chữ trong file chỉ hiện là chữ, không bao giờ thành markup.
 import { MessageSquarePlus, Plus } from 'lucide-react';
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Fragment, memo, useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import { numbersOf, quoteOf, type CodeLine } from '../ai/quote';
 import type { Tab } from '../ai/types';
+import { changedWords } from '../ai/words';
 import { RequestFailed } from './api';
-import { colouredLines, type Piece } from './code-colours';
-import { drawPieces } from './highlight';
+import { colouredLines } from './code-colours';
+import { drawPieces, markPieces } from './highlight';
 import { cn } from './ui';
 import { say as sayNow, useSay } from './store';
 
@@ -73,7 +74,8 @@ export function QuoteButton({
          setPicked(undefined);
       };
    }, [visible]);
-   const chosen = picked && lines?.slice(picked.from, picked.to + 1);
+   // The removed lines a file tab shows are not in the file. VI: Các dòng đã xoá mà tab file hiện ra không có trong file.
+   const chosen = picked && lines?.slice(picked.from, picked.to + 1).filter(({ kind }) => tab.contentType === 'diff' || kind !== 'del');
    const numbers = chosen && numbersOf(chosen);
    if (!chosen?.length) return nothing;
    return (
@@ -104,32 +106,15 @@ export function QuoteButton({
    );
 }
 
-// The pieces before and after a place in the row, for the mark a link jumps to.
-// VI: Các đoạn trước và sau một vị trí trong dòng, để đặt dấu mà link nhảy tới.
-function splitAt(pieces: Piece[], column: number): [Piece[], Piece[]] {
-   const before: Piece[] = [];
-   const after: Piece[] = [];
-   for (const { text, colours } of pieces) {
-      const cut = Math.max(0, Math.min(text.length, column));
-      if (cut) before.push({ text: text.slice(0, cut), colours });
-      if (cut < text.length) after.push({ text: text.slice(cut), colours });
-      column -= text.length;
-   }
-   return [before, after];
-}
-
 // Why a file or diff could not be read, in the person's language. VI: Vì sao không đọc được file hay diff, theo ngôn ngữ người dùng.
 export function reasonOf(cause: unknown) {
    const failure = cause instanceof RequestFailed ? cause.failure : { detail: String(cause) };
    return (failure.vi && sayNow({ vi: failure.vi, en: failure.en ?? '' })) || failure.detail || '';
 }
 
-export const CodeRows = memo(function CodeRows({ path, lines, diff, location, visible, body, onNote, under, hunk }: {
+export const CodeRows = memo(function CodeRows({ path, lines, body, onNote, under, hunk }: {
    path: string;
    lines: CodeLine[];
-   diff?: boolean;
-   location?: Tab['location'];
-   visible: boolean;
    body: RefObject<HTMLDivElement | null>;
    // For a diff under review: a press on a line's number, what goes under a line, and what a block offers.
    // VI: Cho diff đang review: bấm vào số dòng, thứ nằm dưới một dòng, và thao tác của một khối.
@@ -138,35 +123,25 @@ export const CodeRows = memo(function CodeRows({ path, lines, diff, location, vi
    hunk?: (row: number) => ReactNode;
 }) {
    const coloured = useMemo(() => colouredLines(path, lines), [lines, path]);
-   const destination = useRef<HTMLElement>(null);
-   const targetLine = lines.length && location ? Math.min(location.line, lines.length) : undefined;
-   useEffect(() => {
-      if (visible) destination.current?.scrollIntoView({ block: 'center', inline: 'nearest' });
-   }, [lines, location, visible]);
+   const words = useMemo(() => changedWords(lines), [lines]);
    return (
       <div className="w-max min-w-full" ref={body}>
          {lines.map((line, index) => {
-            const selected = targetLine !== undefined && line.now === targetLine;
-            const pieces = coloured?.[index] ?? [{ text: line.text, colours: [] }];
-            const [before, after] = selected ? splitAt(pieces, (location?.column ?? 1) - 1) : [pieces, []];
+            const pieces = markPieces(coloured?.[index] ?? [{ text: line.text, colours: [] }], words.get(index));
             const number = line.now ?? line.old;
             const row = (
                <div
                   key={index}
                   data-row={index}
                   data-kind={line.kind}
-                  data-target-line={selected ? targetLine : undefined}
                   className={cn(
                      'group/line flex',
                      line.kind === 'add' && 'bg-added/12',
                      line.kind === 'del' && 'bg-removed/12',
-                     line.kind === 'hunk' && 'text-muted-foreground',
-                     selected && 'bg-unread/10'
+                     line.kind === 'hunk' && 'text-muted-foreground'
                   )}
                >
-                  {diff && (
-                     <span className="w-12 shrink-0 pr-2 text-right text-muted-foreground/60 select-none">{line.old ?? ''}</span>
-                  )}
+                  <span className="w-12 shrink-0 pr-2 text-right text-muted-foreground/60 select-none">{line.old ?? ''}</span>
                   {onNote && number !== undefined ? (
                      <button
                         type="button"
@@ -195,9 +170,7 @@ export const CodeRows = memo(function CodeRows({ path, lines, diff, location, vi
                   {/* In a narrow tile the buttons of a block lie where its header is, which says no more than the numbers under it.
                       VI: Ở ô hẹp, các nút của khối nằm đúng chỗ dòng tiêu đề, dòng này không nói gì hơn các số dòng bên dưới. */}
                   <span className={cn('pr-6 whitespace-pre', line.kind === 'hunk' && hunk && '@max-[400px]/tile:invisible')}>
-                     {drawPieces(before)}
-                     {selected && <span ref={destination} className="inline-block" />}
-                     {drawPieces(after)}
+                     {drawPieces(pieces)}
                   </span>
                   {/* No width of its own, so the buttons never make a short diff scroll sideways. VI: Không chiếm bề ngang, để các nút không làm diff ngắn phải cuộn ngang. */}
                   {line.kind === 'hunk' && hunk && <span className="sticky right-2 ml-auto flex w-0 justify-end gap-1 font-sans whitespace-nowrap select-none *:shrink-0">{hunk(index)}</span>}

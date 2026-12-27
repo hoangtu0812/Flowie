@@ -7,40 +7,15 @@ import powershell from 'highlight.js/lib/languages/powershell';
 // @ts-ignore TS1479: only ESM, which Node and esbuild both load here; the interface's own type check has no such error to expect.
 // VI: @ts-ignore TS1479: chỉ có bản ESM, mà cả Node lẫn esbuild đều nạp được ở đây; lượt kiểm kiểu của giao diện không có lỗi này để chờ.
 import { common, createLowlight } from 'lowlight';
-import type { CodeLine } from '../ai/quote';
+import { diffLines, type CodeLine } from '../ai/quote';
 
 export const lowlight = createLowlight({ ...common, dockerfile, powershell });
 export type Nodes = ReturnType<typeof lowlight.highlight>['children'];
 
-// The lines of a diff. The counts of each hunk say where it ends, so a changed line that itself looks like a header of the
-// diff ("-- a comment") stays a line. VI: Các dòng của một diff. Số đếm của mỗi khối cho biết khối kết thúc ở đâu, nên một
-// VI: dòng thay đổi trông giống phần đầu diff ("-- ghi chú") vẫn là một dòng.
-export function diffLines(text: string): CodeLine[] {
-   const lines: CodeLine[] = [];
-   let [old, now, oldLeft, nowLeft] = [0, 0, 0, 0];
-   text.split('\n').forEach((line, raw) => {
-      if (oldLeft > 0 || nowLeft > 0) {
-         if (line.startsWith('\\')) return;
-         const sign = line[0];
-         if (sign !== '+') oldLeft--;
-         if (sign !== '-') nowLeft--;
-         if (sign === '+') lines.push({ kind: 'add', text: line.slice(1), now: now++, raw });
-         else if (sign === '-') lines.push({ kind: 'del', text: line.slice(1), old: old++, raw });
-         else lines.push({ kind: 'same', text: line.slice(1), old: old++, now: now++, raw });
-         return;
-      }
-      const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
-      if (hunk) {
-         [old, oldLeft, now, nowLeft] = [Number(hunk[1]), Number(hunk[2] ?? 1), Number(hunk[3]), Number(hunk[4] ?? 1)];
-         lines.push({ kind: 'hunk', text: line, raw });
-      } else if (/^Binary files |^old mode |^new mode |^rename /.test(line)) lines.push({ kind: 'meta', text: line });
-   });
-   return lines;
-}
-
 // A row of a file or diff tab, coloured: its pieces in order, each inside the spans of its colours, outermost first.
 // VI: Một dòng của tab file hoặc diff đã tô màu: các đoạn theo thứ tự, mỗi đoạn nằm trong các span màu của nó, ngoài cùng trước.
-export type Piece = { text: string; colours: string[] };
+// `mark` is on the words that changed. VI: `mark` nằm ở phần chữ đã đổi.
+export type Piece = { text: string; colours: string[]; mark?: boolean };
 
 // A tab holds more than a chat: 300,000 characters take about 0.1 s. VI: Tab chứa nhiều hơn chat: 300.000 ký tự mất khoảng 0,1 giây.
 const MOST_IN_TAB = 300_000;

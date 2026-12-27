@@ -556,6 +556,41 @@ export function themeVars(theme: Theme): Record<string, string> {
    return vars;
 }
 
+// What Flowie Desktop paints with (DTD-2156): themeVars and what follows from them, so the light, the tile in front and the code change
+// with the theme too. The accent is the theme's primary when that has a colour of its own, else its ring. Words in a status colour, the
+// accent and the code are moved towards the text colour until they can be read on the page and on a card.
+// VI: Những gì Flowie Desktop dùng để vẽ (DTD-2156): themeVars và những màu suy ra từ đó, để quầng sáng, ô đang chọn và code cũng đổi
+// VI: theo theme. Màu nhấn là primary của theme khi nó thật sự có màu, nếu không thì là ring. Chữ màu trạng thái, màu nhấn và code được
+// VI: kéo về phía màu chữ cho tới khi đọc được trên nền trang và trên thẻ.
+const PLAIN = { light: ['#fbfbfa', '#1b1c20', '#ffffff'], dark: ['#0f0f12', '#ededed', '#17171a'] } as const;
+const CODE = { keyword: 'magenta', string: 'green', value: 'yellow', name: 'blue', type: 'cyan' } as const;
+export function paneVars(theme: Theme): Record<string, string> {
+   const vars = themeVars(theme);
+   const { colors = {}, terminal = {} } = theme;
+   const [page, ink, card] = (['background', 'foreground', 'card'] as const).map((token, index) => rgba(colors[token] ?? '') ?? rgba(PLAIN[theme.base][index])!);
+   const readable = (colour: string) => {
+      const from = rgba(colour)!;
+      for (let share = 0; ; share += 0.05) {
+         const mixed = over([ink[0], ink[1], ink[2], share], from);
+         if (share >= 1 || Math.min(contrast(mixed, page), contrast(mixed, card)) >= 4.55) {
+            return share ? `#${mixed.slice(0, 3).map((value) => Math.round(value).toString(16).padStart(2, '0')).join('')}` : colour;
+         }
+      }
+   };
+   for (const token of ['agentWorking', 'agentQuestion', 'agentDone', 'destructive'] as const) {
+      if (colors[token]) vars[`--${kebab(token)}`] = readable(colors[token]);
+   }
+   const primary = rgba(colors.primary ?? '')?.slice(0, 3);
+   const accent = primary && Math.max(...primary) - Math.min(...primary) > 40 ? colors.primary : colors.ring;
+   if (accent) vars['--hot'] = readable(accent);
+   for (const [part, token] of Object.entries(CODE)) {
+      const colour = terminal[token];
+      if (colour) vars[`--code-${part}`] = readable(colour);
+   }
+   if (terminal.magenta && colors.mutedForeground) vars['--code-comment'] = colors.mutedForeground;
+   return vars;
+}
+
 // Built-in presets after the palettes Antigravity ships (its Settings › Appearance › Preset), so Flowie offers at
 // least as much out of the box. "Flowie Light" and "Flowie Dark" pin the look regardless of the Flowie page; with no
 // theme applied, AI Workspace follows the page as before. High Contrast stands in for Antigravity's Strong contrast.
@@ -578,12 +613,31 @@ const palette = (
 export const PRESETS: Theme[] = [
    { id: 'light', label: 'Flowie Light', base: 'light' },
    { id: 'dark', label: 'Flowie Dark', base: 'dark' },
+   // Two of Flowie's own, near black and steel blue. VI: Hai theme của riêng Flowie, gần đen và xanh thép.
+   {
+      id: 'deep-night',
+      label: 'Deep Night',
+      base: 'dark',
+      colors: palette(
+         '#080b11 #e6e9ef #0f141c #0f141cf2 #e6e9ef #080b11 #171d26 #98a2b3 #171d26 #212936 #7db0ff #ff8088 #030508 #0f141c #212936 #f2c14e #ff9d5c #63d39b #7db0ff #63d39b #ff8088'
+      ),
+      terminal: ansi('#171d26 #ff7b7f #52d49b #e8bf55 #7aa2ff #c4a3ff #63cfe8 #c9d1dc #5d6878 #ff9a9d #7fe0b5 #f2d27e #a0bdff #d8c1ff #8fdff1 #f5f7fa'),
+   },
+   {
+      id: 'blue-steel',
+      label: 'Blue Steel',
+      base: 'dark',
+      colors: palette(
+         '#16202b #e0e9f2 #1d2936 #1d2936f2 #e0e9f2 #16202b #263544 #a5b6c7 #263544 #2f4152 #74c4ec #ff8a8f #0e161e #1d2936 #2f4152 #f0c35a #ffa062 #72d3a0 #74c4ec #72d3a0 #ff8a8f'
+      ),
+      terminal: ansi('#263544 #ff7b7f #52d49b #e8bf55 #7aa2ff #c4a3ff #63cfe8 #cbd7e3 #6b7f92 #ff9a9d #7fe0b5 #f2d27e #a0bdff #d8c1ff #8fdff1 #f3f7fb'),
+   },
    {
       id: 'nord',
       label: 'Nord',
       base: 'dark',
       colors: palette(
-         '#2e3440 #eceff4 #3b4252 #3b4252f2 #88c0d0 #2e3440 #3b4252 #b2bbcb #434c5e #4c566a #81a1c1 #bf616a #272c36 #434c5e #4c566a #ebcb8b #d08770 #a3be8c #88c0d0 #a3be8c #bf616a'
+         '#2e3440 #eceff4 #3b4252 #3b4252f2 #88c0d0 #2e3440 #3b4252 #b4bdcc #434c5e #4c566a #81a1c1 #bf616a #272c36 #434c5e #4c566a #ebcb8b #d08770 #a3be8c #88c0d0 #a3be8c #bf616a'
       ),
       terminal: ansi('#3b4252 #bf616a #a3be8c #ebcb8b #81a1c1 #b48ead #88c0d0 #e5e9f0 #4c566a #bf616a #a3be8c #ebcb8b #81a1c1 #b48ead #8fbcbb #eceff4'),
    },
@@ -619,7 +673,7 @@ export const PRESETS: Theme[] = [
       label: 'Solarized Light',
       base: 'light',
       colors: palette(
-         '#fdf6e3 #073642 #fffbf0 #fffbf0f0 #268bd2 #fdf6e3 #eee8d5 #586e75 #eee8d5 #e4dcc5 #93a1a1 #dc322f #eee8d5 #e4dcc5 #ddd6c1 #b58900 #cb4b16 #859900 #268bd2 #859900 #dc322f'
+         '#fdf6e3 #073642 #fffbf0 #fffbf0f0 #268bd2 #fdf6e3 #eee8d5 #4b5f66 #eee8d5 #e4dcc5 #93a1a1 #dc322f #eee8d5 #e4dcc5 #ddd6c1 #b58900 #cb4b16 #859900 #268bd2 #859900 #dc322f'
       ),
       terminal: ansi('#073642 #dc322f #859900 #b58900 #268bd2 #d33682 #2aa198 #eee8d5 #586e75 #cb4b16 #586e75 #657b83 #839496 #6c71c4 #93a1a1 #fdf6e3'),
    },
@@ -628,7 +682,7 @@ export const PRESETS: Theme[] = [
       label: 'One Light',
       base: 'light',
       colors: palette(
-         '#fafafa #383a42 #ffffff #fffffff0 #4078f2 #ffffff #f0f0f1 #62656f #e5e5e6 #dbdbdc #a0a1a7 #e45649 #eaeaeb #dbdbdc #d4d4d6 #c18401 #d75f00 #50a14f #4078f2 #50a14f #e45649'
+         '#fafafa #383a42 #ffffff #fffffff0 #4078f2 #ffffff #f0f0f1 #5b5e68 #e5e5e6 #dbdbdc #a0a1a7 #e45649 #eaeaeb #dbdbdc #d4d4d6 #c18401 #d75f00 #50a14f #4078f2 #50a14f #e45649'
       ),
       terminal: ansi('#383a42 #e45649 #50a14f #c18401 #4078f2 #a626a4 #0184bc #a0a1a7 #696c77 #e45649 #50a14f #c18401 #4078f2 #a626a4 #0184bc #fafafa'),
    },

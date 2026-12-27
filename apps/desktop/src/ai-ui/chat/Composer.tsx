@@ -32,7 +32,7 @@ import { addToBox, AGENT_NAMES, agentWord, boxes, closeTab, draftFiles, drafts, 
 import { MOST_NOTES, withNotes } from '../../ai/page-notes';
 import { setNotes, useNotes } from '../browser';
 import { pickTask, usePicked } from '../task-hands';
-import { AgentLogo, cn, countOf, MenuItem, MenuLabel, Popover } from '../ui';
+import { AgentLogo, cn, countOf, Leave, MenuItem, MenuLabel, Popover } from '../ui';
 import { shown } from '../UsageBar';
 import { SantaHat } from '@flowie/themes/seasonal';
 import { FrostDecoration, frostStyle, useFrost, useThemeEffects } from '../effects';
@@ -346,7 +346,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
             </div>
          )}
          {!!suggestions.length && (
-            <div className="absolute right-0 bottom-full left-0 z-30 mb-1.5 max-h-64 overflow-auto rounded-lg border border-border bg-popover p-1 shadow-floating backdrop-blur-xl">
+            <div className="pop-in glass absolute right-0 bottom-full left-0 z-30 mb-1.5 max-h-64 overflow-auto rounded-lg border border-border p-1">
                {suggestions.map((one, at) => (
                   <button
                      key={one.label}
@@ -362,6 +362,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                      {one.label}
                   </button>
                ))}
+               <Leave />
             </div>
          )}
          {task && (
