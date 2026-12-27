@@ -2,7 +2,7 @@
 // VI: Các màn của app điện thoại: ghép đôi máy tính, một chat, một terminal, và cài đặt.
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, Linking, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Alert, AppState, Linking, Platform, ScrollView, View } from 'react-native';
 import { expo } from '../app.json';
 import { Chat } from './chat';
 import { useSpot } from './desks';
@@ -11,6 +11,7 @@ import { statusColor, statusLine } from './hosts';
 import { LOCK_AFTER, turnLock } from './lock';
 import { Markdown } from './markdown';
 import { DESK } from './places';
+import { Pressable } from './press';
 import { checkUpdate, downloadInBrowser, forget, hostName, installUpdate, navigate, pair, reconnect, rename, setSettings, showHost, toast, useStore } from './store';
 import { Terminal } from './terminal';
 import { Text, TextInput } from './text';

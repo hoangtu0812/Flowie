@@ -4,9 +4,9 @@
 // VI: Những gì theme mang theo ngoài màu sắc, vẽ bằng view thường và hình của scripts/render-effects.mjs: tuyết hay mưa sau một trang,
 // VI: tuyết trên ô nhập, và đèn, xe trượt, mũ, hộp quà của Christmas. Không thứ nào nhận chạm hay được đọc lên; motion.ts dừng
 // VI: các nhịp khi app ở nền và khi hệ thống yêu cầu giảm chuyển động.
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Animated, Image, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { useBeat } from './motion';
+import { mayMove, useBeat, useMayMove } from './motion';
 import type { Palette } from './palette';
 import { effectParticleCount } from './theme-format.generated';
 
@@ -94,6 +94,76 @@ export function Lights({ seasonal }: { seasonal: NonNullable<Palette['seasonal']
                ))}
             </Animated.View>
          )}
+      </View>
+   );
+}
+
+// The dotted landscape behind the top of the first screen, the same line as Desktop draws behind an empty chat: every 7 dp a column of dots
+// that hangs from the line. Eight times a second the line drifts a little, and only the few columns that take another height are drawn again.
+// VI: Phong cảnh chấm sau phần trên của màn đầu, cùng đường nét Desktop vẽ sau chat trống: cứ 7 dp một cột chấm treo từ đường đó xuống. Mỗi
+// VI: giây tám lần đường này trôi đi một chút, và chỉ vài cột đổi độ cao mới được vẽ lại.
+const GAP = 7;
+const SCENE = 112;
+const DRIFT_MS = 140;
+const peak = (at: number) => 1 - Math.abs(Math.sin(at));
+const lineAt = (x: number, time: number) => Math.round(10 - 10 * peak(x * 0.037 + time * 0.07 + 2.1) - 2 * Math.sin(x * 0.11 + time * 0.07));
+const DOTS = [require('./art/fx-dots-deep.png'), require('./art/fx-dots.png')];
+const Column = memo(function Column({ x, top, share, color }: { x: number; top: number; share: number; color: string }) {
+   return (
+      <Image
+         fadeDuration={0}
+         source={DOTS[x % 2]}
+         tintColor={color}
+         style={{
+            position: 'absolute', left: x * GAP, top: 0, width: GAP, height: GAP * 18,
+            // It fades at both sides. VI: Mờ dần ở hai bên.
+            opacity: 0.55 * Math.max(0, Math.min(1, share / 0.14, (1 - share) / 0.1)),
+            transform: [{ translateY: top * GAP }],
+         }}
+      />
+   );
+});
+export function Landscape({ live, color, ground }: { live: boolean; color: string; ground: string }) {
+   const [width, setWidth] = useState(0);
+   const [time, setTime] = useState(0);
+   const may = useMayMove() && live;
+   useEffect(() => {
+      if (!may) return void (mayMove() || setTime(0));
+      const timer = setInterval(() => setTime(performance.now() / 1000), DRIFT_MS);
+      return () => clearInterval(timer);
+   }, [may]);
+   return (
+      <View
+         pointerEvents="none"
+         importantForAccessibility="no-hide-descendants"
+         onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+         style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: SCENE, overflow: 'hidden' }}
+      >
+         {Array.from({ length: Math.ceil(width / GAP) }, (_, x) => (
+            <Column key={x} x={x} top={lineAt(x, time)} share={(x * GAP) / width} color={color} />
+         ))}
+         <View style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(${ground}, ${ground}00 45%, ${ground})` }]} />
+      </View>
+   );
+}
+
+// A border that light goes round: of an agent at work, and of what needs the person. It goes first in a rounded view without a border of its
+// own, whose `fill` it leaves in the middle. Without motion the light stands still.
+// VI: Đường viền có vệt sáng chạy quanh: của agent đang làm việc, và của việc cần người dùng. Đặt đầu tiên trong một view bo góc không có viền
+// VI: riêng; phần giữa giữ màu `fill`. Khi không được chuyển động thì vệt sáng đứng yên.
+const RINGS = { work: [require('./art/fx-ring-work.png')], ask: [require('./art/fx-ring-ask.png'), require('./art/fx-ring-glow.png')] };
+const GLOW = '#ffe0ae';
+export function Ring({ kind, color, radius, fill }: { kind: keyof typeof RINGS; color: string; radius: number; fill: string }) {
+   const turn = useBeat(kind === 'work' ? 1800 : 2600);
+   return (
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]}>
+         {/* A square twice as wide covers the box at any angle. VI: Hình vuông rộng gấp đôi thì che kín khung ở mọi góc xoay. */}
+         <Animated.View style={{ position: 'absolute', width: '200%', aspectRatio: 1, left: '-50%', top: '50%', marginTop: '-100%', transform: [{ rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }}>
+            {RINGS[kind].map((source, index) => (
+               <Image key={index} fadeDuration={0} source={source} tintColor={index ? GLOW : color} style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} />
+            ))}
+         </Animated.View>
+         <View style={{ position: 'absolute', inset: 1.5, borderRadius: radius - 1.5 /* off the scale: inside the border */, backgroundColor: fill }} />
       </View>
    );
 }

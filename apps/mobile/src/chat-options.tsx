@@ -2,7 +2,8 @@
 // and efforts. Its popovers become sheets from the bottom edge.
 // VI: Chế độ quyền và model của chat, theo ô soạn của desktop: cùng icon, chữ, thứ tự và mức effort. Popover của desktop
 // VI: thành bảng mở từ cạnh dưới.
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
+import { Pressable } from './press';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Icon, Section, Sheet, SheetRow, styles, type IconName } from './ui';

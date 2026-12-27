@@ -3,21 +3,23 @@
 // VI: Màn đầu tiên của một máy (DTD-2120): việc cần bạn, mọi bàn có thứ đang mở với các ô của nó thành từng dòng, các phiên để làm tiếp, và cuối cùng
 // VI: là các dự án không có gì đang mở. Mọi thứ đang mở đều cách một lần chạm. Khi tìm kiếm thì kết quả thay chỗ tất cả.
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { AppState, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
+import { AppState, BackHandler, Keyboard, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DeskRow } from './desk-rows';
 import { useDesks, useSpot } from './desks';
 import { FileRow, useFound } from './files';
 import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
 import { AwayNeeds, NeedList } from './needs';
+import { Pressable } from './press';
 import { PULL_STATES } from './pulls';
 import { commandsFor, filePlace, groupOf, matches, oldChats, placeName, projectsOf, projectWords, rowsOf, runningOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
 import { type OverviewWorktree, type PhoneSession } from './protocol';
 import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useStore, useWide } from './store';
+import { Rows } from './rows';
 import { OldChatRow, SessionRow } from './sessions';
 import { ListRow, TabRow } from './tab-row';
 import { Text } from './text';
-import { Falling, Hat, Lights } from './effects';
+import { Falling, Hat, Landscape, Lights } from './effects';
 import { STATE, useColors } from './theme';
 import { Button, Chip, Connection, Dot, Icon, IconButton, NeedsButton, SearchField, Segments, Skeleton, useBottom, usePull } from './ui';
 import { t } from './words';
@@ -41,10 +43,15 @@ function Title({ name, note, right }: { name: string; note?: string; right?: Rea
    );
 }
 
-function List({ children }: { children: ReactNode }) {
+// `still` for what a search finds, which changes with every letter. VI: `still` cho kết quả tìm, vốn đổi theo từng chữ gõ.
+function List({ children, still }: { children: ReactNode; still?: boolean }) {
    const { colors } = useColors();
-   return <View style={{ padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>{children}</View>;
+   const style = { padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card } as const;
+   return still ? <View style={style}>{children}</View> : <Rows style={style}>{children}</Rows>;
 }
+
+// The rows of a desk that are at work, or have a worker that is. VI: Các dòng của một bàn đang làm việc, hoặc có worker đang làm việc.
+const atWork = ({ cards, more }: Desk) => [...cards, ...more].filter((row) => [row, ...row.crew].some(({ state }) => groupOf(state) === 'working'));
 
 // One desk: its tiles, then a line that opens the tabs that are in no tile. An empty one says how to begin. `working` leaves only what is at work.
 // VI: Một bàn: các ô của nó, rồi một dòng mở ra các tab không nằm trong ô nào. Bàn trống thì chỉ cách bắt đầu. `working` chỉ để lại thứ đang làm việc.
@@ -52,11 +59,11 @@ function DeskPart({ hostId, desk, live, here, working: only }: { hostId: string;
    const { colors } = useColors();
    const [all, setAll] = useState(false);
    const working = worksOf(desk.more);
-   const rows = only ? [...desk.cards, ...desk.more].filter((row) => [row, ...row.crew].some(({ state }) => groupOf(state) === 'working')) : desk.cards;
-   if (only && !rows.length) return null;
+   const rows = only ? atWork(desk) : desk.cards;
    return (
-      <View>
+      <Rows>
          <Title
+            key="name"
             name={desk.name}
             note={desk.note}
             right={
@@ -76,13 +83,13 @@ function DeskPart({ hostId, desk, live, here, working: only }: { hostId: string;
             }
          />
          {rows.length ? (
-            <List>
+            <List key="tiles">
                {rows.map((row) => (
                   <DeskRow key={row.key} hostId={hostId} row={row} live={live} front={desk.shown && desk.front === row.tab?.id} here={here} working={only} />
                ))}
             </List>
          ) : (
-            <View style={{ gap: 12, paddingHorizontal: 16, paddingVertical: 18, borderRadius: 16, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border }}>
+            <View key="empty" style={{ gap: 12, paddingHorizontal: 16, paddingVertical: 18, borderRadius: 16, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border }}>
                <View>
                   <Text style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>{t('Nothing is open on this desk')}</Text>
                   <Text style={{ fontSize: 14, lineHeight: 21, color: colors.muted }}>{t('Go on with a session below, or open something new. It opens on the computer too.')}</Text>
@@ -91,7 +98,7 @@ function DeskPart({ hostId, desk, live, here, working: only }: { hostId: string;
             </View>
          )}
          {!only && !!desk.more.length && (
-            <>
+            <Rows key="more">
                <Pressable accessibilityRole="button" accessibilityState={{ expanded: all }} onPress={() => setAll(!all)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 4 }}>
                   <Text style={{ fontSize: 14, color: colors.muted }}>{desk.more.length === 1 ? t('1 more tab, not in a tile') : t('{0} more tabs, not in a tile', desk.more.length)}</Text>
                   {!!working && (
@@ -109,9 +116,9 @@ function DeskPart({ hostId, desk, live, here, working: only }: { hostId: string;
                      ))}
                   </List>
                )}
-            </>
+            </Rows>
          )}
-      </View>
+      </Rows>
    );
 }
 
@@ -248,7 +255,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
          !!rows.length && (
             <View>
                <Title name={title} />
-               <List>{rows}</List>
+               <List still>{rows}</List>
             </View>
          );
       return (
@@ -263,61 +270,52 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       );
    };
 
-   const needsList = (
-      <>
-         <NeedList above={`${status} ${only}`} more={only === 'all' ? () => setOnly('needs') : undefined} />
-         <AwayNeeds />
-      </>
-   );
-   const nothing = (title: string) => <Text style={{ paddingHorizontal: 6, paddingVertical: 24, fontSize: 14, color: colors.muted }}>{title}</Text>;
+   const needsList = [
+      <NeedList key="needs" above={`${status} ${only}`} more={only === 'all' ? () => setOnly('needs') : undefined} />,
+      <AwayNeeds key="away" />,
+   ];
+   const nothing = (title: string) => <Text key="nothing" style={{ paddingHorizontal: 6, paddingVertical: 24, fontSize: 14, color: colors.muted }}>{title}</Text>;
    const looseRows = loose.length > 0 && (
-      <View>
+      <Rows key="loose">
          <Title name={t('Running without a tab')} />
          <List>
             {loose.map((row) => (
                <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => show(row.route)} />
             ))}
          </List>
-      </View>
+      </Rows>
    );
    const some = () => (
-      <>
-         <View style={{ marginHorizontal: -16 }}>
+      <Rows key={only}>
+         <View key="connection" style={{ marginHorizontal: -16 }}>
             <Connection hostId={hostId} />
          </View>
-         {only === 'needs' ? (
-            <>
-               {needsList}
-               {!needs.length && nothing(t('Nothing needs you'))}
-            </>
-         ) : (
-            <>
-               {looseRows}
-               {desks.map((desk) => (
-                  <DeskPart key={desk.id} hostId={hostId} desk={desk} live={live} here={here} working />
-               ))}
-               {!working && nothing(t('Nothing is working'))}
-            </>
-         )}
-      </>
+         {only === 'needs'
+            ? [...needsList, !needs.length && nothing(t('Nothing needs you'))]
+            : [
+                 looseRows,
+                 ...desks.filter((desk) => atWork(desk).length).map((desk) => <DeskPart key={desk.id} hostId={hostId} desk={desk} live={live} here={here} working />),
+                 !working && nothing(t('Nothing is working')),
+              ]}
+      </Rows>
    );
 
    const everything = () => (
-      <>
-         <UpdateCard />
+      <Rows key="all">
+         <UpdateCard key="update" />
          {(status !== 'connecting' || lost.current) && (
-            <View style={{ marginHorizontal: -16 }}>
+            <View key="connection" style={{ marginHorizontal: -16 }}>
                <Connection hostId={hostId} />
             </View>
          )}
          {needsList}
-         {!view && (status === 'connecting' || online) && !lost.current && <Skeleton />}
+         {!view && (status === 'connecting' || online) && !lost.current && <Skeleton key="loading" />}
          {looseRows}
          {desks.map((desk) => (
             <DeskPart key={desk.id} hostId={hostId} desk={desk} live={live} here={here} working={false} />
          ))}
          {(!!recent.length || !!old.length || !!sessions.length) && (
-            <View>
+            <Rows key="sessions">
                <Title
                   name={t('Recent sessions')}
                   right={
@@ -339,10 +337,10 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                      ))}
                   </List>
                )}
-            </View>
+            </Rows>
          )}
          {!!projects.length && (
-            <View>
+            <Rows key="projects">
                <Pressable accessibilityRole="button" accessibilityState={{ expanded: isOpen }} onPress={() => setUnfolded(!isOpen)} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48, marginTop: 12, paddingHorizontal: 4 }}>
                   <Text style={{ flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>
                      {t('Projects')}
@@ -351,9 +349,9 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                   <Icon name={isOpen ? 'ChevronDown' : 'ChevronRight'} size={18} color={colors.muted} />
                </Pressable>
                {isOpen && <List>{projectRows(projects)}</List>}
-            </View>
+            </Rows>
          )}
-      </>
+      </Rows>
    );
 
    const list = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -363,6 +361,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       <KeyboardAvoidingView enabled={Platform.OS === 'android'} behavior="padding" style={{ flex: 1, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: colors.bg }}>
          {fall && front && <Falling fall={fall} />}
          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingHorizontal: 8 }}>
+            <Landscape live={live} color={colors.muted} ground={colors.bg} />
             <Pressable
                android_ripple={{ color: colors.border }}
                accessibilityRole="button"

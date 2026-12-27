@@ -3,9 +3,10 @@
 // VI: "Mở mới" (DTD-2079, DTD-2120): một bảng cho agent, terminal, Git hoặc file, trên bàn được chọn ngay trong bảng. Agent hoặc terminal mở
 // VI: trên máy tính thành tab của máy, rồi điện thoại hiện tab đó.
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { NewWorktree } from './new-worktree';
 import { DESK, placeName, problemText, tabOf } from './places';
+import { Pressable } from './press';
 import type { PhoneOpenOptions } from './protocol';
 import { call, endOpening, hostOf, isOld, navigate, openPlace, refresh, show, toast, useStore } from './store';
 import { Text } from './text';

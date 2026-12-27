@@ -10,7 +10,6 @@ import {
    Keyboard,
    KeyboardAvoidingView,
    Platform,
-   Pressable,
    RefreshControl,
    ScrollView,
    StyleSheet,
@@ -28,6 +27,7 @@ import { useBeat } from './motion';
 import { Overlay, uncoveredSince } from './overlay';
 import { veil } from './palette';
 import { DESK, groupOf, ranFor, routeName, type Mood, type Row } from './places';
+import { Pressable } from './press';
 import { askAll, back, call, closeTab, hostName, navigate, openNew, reconnect, toast, turnTo, useNeeds, useStore, useWide, type Closing, type Route } from './store';
 import { TextInput, Text } from './text';
 import { standing } from './tab-row';
@@ -154,7 +154,6 @@ export function IconButton({
             alignItems: 'center',
             justifyContent: 'center',
             opacity: disabled ? 0.5 : 1,
-            transform: [{ scale: pressed ? 0.94 : 1 }],
             backgroundColor: primary ? colors.primary : round || pressed ? colors.subtle : 'transparent',
          })}
       >
@@ -783,7 +782,6 @@ export function Button({
                backgroundColor: fill,
                borderColor: variant === 'outline' ? colors.border : fill,
                opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
-               transform: [{ scale: pressed ? 0.97 : 1 }],
             },
             style,
          ]}

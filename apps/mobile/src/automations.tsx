@@ -2,8 +2,9 @@
 // running or deleting one.
 // VI: Các lịch tự động của một máy: mỗi cái kèm nơi chạy, lịch và công tắc, lần chạy gần nhất ra sao, và tạo, sửa, chạy hoặc xoá.
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { automationsOf, DESK, problemText } from './places';
+import { Pressable } from './press';
 import type { AutomationSummary, PhoneAutomation, PhoneOpenOptions } from './protocol';
 import { call, isOld, openPlace, refresh, toast, useStore } from './store';
 import { Text, TextInput } from './text';

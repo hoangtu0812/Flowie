@@ -16,7 +16,7 @@ import { drawnAnew, LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
 import { nameActions, startNotifications } from './notify';
 import { OpenSheet } from './open';
-import { takeCard, type Rect } from './motion';
+import { Covered, LEAVE, OPEN_MS, run, SETTLE, SPRING } from './motion';
 import { choosesWords, glide, panelOpen, Toast, uncovered } from './overlay';
 import { Pair, Session, Settings, TerminalScreen } from './screens';
 import { Read, Sessions } from './sessions';
@@ -102,25 +102,28 @@ function keyOf(route: Route) {
 }
 
 // Screens below the top stay as they are, so going back finds the list where it was; a screen that is left stays until it is out of sight.
-// `at` is how far each screen is from its place, 0 there and 1 gone: over the right edge, or into the card it came from. `side` is how far a
+// `at` is how far each screen is from its place, 0 there and 1 gone: over the right edge. `under` is how far it is
+// pushed back and dimmed by the page over it. `side` is how far a
 // tile is moved sideways, in widths of the screen: a swipe moves it under the finger and the tile beside follows.
 // The finger's start is read from where it is now, as React Native gives it only to a gesture already taken. The first 30 dp or so from the
 // edge are Android's own when it goes back by a swipe, so the edge reaches past them.
 // VI: Các màn bên dưới giữ nguyên, để khi quay lại danh sách vẫn ở chỗ cũ; màn vừa rời đi còn lại tới khi khuất hẳn. `at` là khoảng cách của mỗi
-// VI: màn tới chỗ của nó, 0 là đúng chỗ và 1 là đã đi: qua mép phải, hoặc vào thẻ mà nó mở ra. `side` là độ lệch ngang của một ô, tính theo bề
+// VI: màn tới chỗ của nó, 0 là đúng chỗ và 1 là đã đi: qua mép phải. `under` là mức nó bị trang bên trên
+// VI: đẩy lùi và làm mờ. `side` là độ lệch ngang của một ô, tính theo bề
 // VI: rộng màn hình: vuốt thì ô đi theo ngón tay và ô bên cạnh nối theo.
 // VI: Điểm đặt ngón tay được tính từ vị trí hiện tại, vì React Native chỉ cho biết nó khi cử chỉ đã được nhận. Khoảng 30 dp đầu từ mép là của
 // VI: Android khi nó quay lại bằng cách vuốt, nên vùng mép phải rộng hơn thế.
 const EDGE = 72;
 const PINCH = 0.75;
-type Moves = { at: Animated.Value; side: Animated.Value; card?: Rect };
+type Moves = { at: Animated.Value; under: Animated.Value; side: Animated.Value };
+const BACK_MS = 220;
+const REVEAL_MS = 260;
 function Screens({ left }: { left: number }) {
    const { colors } = useColors();
    const stack = useStore((state) => state.stack);
    const turn = useStore((state) => state.turn);
    const window = useWindowDimensions();
    const width = window.width - left;
-   const [height, setHeight] = useState(window.height);
    const top = stack[stack.length - 1];
    const spot = useSpot(top);
    const [before, setBefore] = useState(stack);
@@ -129,9 +132,10 @@ function Screens({ left }: { left: number }) {
    const [moves] = useState(() => new Map<string, Moves>());
    // How far the finger has moved the tile that leaves. VI: Ngón tay đã kéo ô sắp rời đi được bao xa.
    const dragged = useRef(0);
+   const begin = (at = 0, side = 0): Moves => ({ at: new Animated.Value(at), under: new Animated.Value(0), side: new Animated.Value(side) });
    const movesOf = (route: Route) => {
       const key = keyOf(route);
-      if (!moves.has(key)) moves.set(key, { at: new Animated.Value(0), side: new Animated.Value(0) });
+      if (!moves.has(key)) moves.set(key, begin());
       return moves.get(key)!;
    };
    if (before !== stack) {
@@ -140,36 +144,42 @@ function Screens({ left }: { left: number }) {
       const gone = !stack.includes(last);
       const isTurn = !!turn && gone && stack.length === before.length;
       setLeaving(gone && (isTurn || stack.length < before.length) ? { route: last, turn: isTurn ? turn : undefined } : undefined);
-      const card = takeCard();
       if (!before.includes(top)) {
-         if (isTurn) moves.set(keyOf(top), { at: new Animated.Value(0), side: new Animated.Value(turn + dragged.current) });
-         else if (stack.length > before.length) moves.set(keyOf(top), { at: new Animated.Value(1), side: new Animated.Value(0), card });
+         if (isTurn) moves.set(keyOf(top), begin(0, turn + dragged.current));
+         else if (stack.length > before.length) moves.set(keyOf(top), begin(1));
       }
       dragged.current = 0;
    }
    useEffect(() => {
       Keyboard.dismiss();
       setSwiping(false);
-      glide(movesOf(top).at, 0);
+      run(movesOf(top).at, 0, OPEN_MS, SPRING);
+      run(movesOf(top).under, 0, REVEAL_MS, SETTLE);
+      for (const route of stack.slice(0, -1)) run(movesOf(route).under, 1, OPEN_MS, SPRING);
       glide(movesOf(top).side, 0);
-      if (leaving) glide(leaving.turn ? movesOf(leaving.route).side : movesOf(leaving.route).at, leaving.turn ? -leaving.turn : 1, () => setLeaving((now) => (now === leaving ? undefined : now)));
+      if (leaving) {
+         const { at, side } = movesOf(leaving.route);
+         const end = () => setLeaving((now) => (now === leaving ? undefined : now));
+         if (leaving.turn) glide(side, -leaving.turn, end);
+         else run(at, 1, BACK_MS, LEAVE, end);
+      }
       const kept = new Set([...stack, ...(leaving ? [leaving.route] : [])].map(keyOf));
       for (const key of moves.keys()) if (!kept.has(key)) moves.delete(key);
    }, [stack, leaving]);
-   // The cards are elsewhere once the screen was turned. VI: Xoay màn hình xong thì các thẻ đã ở chỗ khác.
-   useEffect(() => moves.forEach((one) => (one.card = undefined)), [width]);
    const now = useRef({ stack, width, left, spot });
    now.current = { stack, width, left, spot };
    const [pan] = useState(() => {
       let mode: 'edge' | 'swipe' | undefined;
       let apart = 0;
       const topMoves = () => movesOf(now.current.stack[now.current.stack.length - 1]);
+      const belowMoves = () => movesOf(now.current.stack[now.current.stack.length - 2]);
       const beside = (dx: number) => {
          const { among = [], row } = now.current.spot ?? {};
          return row && among[among.indexOf(row) + (dx < 0 ? 1 : -1)];
       };
       const settle = () => {
          glide(topMoves().at, 0);
+         glide(belowMoves().under, 1);
          glide(topMoves().side, 0, () => setSwiping(false));
       };
       return PanResponder.create({
@@ -201,7 +211,10 @@ function Screens({ left }: { left: number }) {
          onPanResponderTerminationRequest: () => false,
          onPanResponderMove: (_, { dx }) => {
             const part = dx / now.current.width;
-            if (mode === 'edge') topMoves().at.setValue(Math.max(0, part));
+            if (mode === 'edge') {
+               topMoves().at.setValue(Math.max(0, part));
+               belowMoves().under.setValue(1 - Math.min(1, Math.max(0, part)));
+            }
             if (mode === 'swipe') topMoves().side.setValue((dragged.current = beside(dx) ? part : part / 5));
          },
          onPanResponderRelease: (_, { dx, vx }) => {
@@ -223,13 +236,11 @@ function Screens({ left }: { left: number }) {
    const layers = leaving ? [...stack, leaving.route] : stack;
    const between = (value: Animated.Value, away: number) => value.interpolate({ inputRange: [0, 1], outputRange: [0, away] });
    return (
-      <View style={{ flex: 1, backgroundColor: colors.page }} onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)} {...pan.panHandlers}>
+      <View style={{ flex: 1, backgroundColor: colors.page }} {...pan.panHandlers}>
          {layers.map((route, index) => {
-            const { at, side, card } = movesOf(route);
-            const over = layers[index + 1];
+            const { at, under, side } = movesOf(route);
             const isTop = route === top;
             const turns = !!leaving?.turn && (isTop || route === leaving.route);
-            const push = over && !turns && !movesOf(over).card ? movesOf(over).at.interpolate({ inputRange: [0, 1], outputRange: [-0.24 * width, 0] }) : 0;
             return (
                <Animated.View
                   key={keyOf(route)}
@@ -238,23 +249,17 @@ function Screens({ left }: { left: number }) {
                   style={[
                      StyleSheet.absoluteFill,
                      // Nothing from below shows between two tiles. VI: Không để màn bên dưới lộ ra giữa hai ô.
-                     { opacity: !isTop && !turns && (swiping || leaving?.turn) ? 0 : card ? at.interpolate({ inputRange: [0, 0.7, 1], outputRange: [1, 0.9, 0] }) : 1 },
-                     {
-                        transform: [
-                           { translateX: Animated.add(between(side, width), push) },
-                           { translateX: between(at, card ? card.x + card.width / 2 - left - width / 2 : width) },
-                           ...(card
-                              ? [
-                                   { translateY: between(at, card.y + card.height / 2 - height / 2) },
-                                   { scaleX: at.interpolate({ inputRange: [0, 1], outputRange: [1, card.width / width] }) },
-                                   { scaleY: at.interpolate({ inputRange: [0, 1], outputRange: [1, card.height / height] }) },
-                                ]
-                              : []),
-                        ],
-                     },
+                     { opacity: !isTop && !turns && (swiping || leaving?.turn) ? 0 : 1 },
+                     { transform: [{ translateX: between(side, width) }, { translateX: between(at, width) }, { translateX: between(under, -0.24 * width) }] },
                   ]}
                >
-                  <Shown route={route} below={layers[index - 1]} />
+                  <Covered.Provider value={!isTop && route !== leaving?.route}>
+                     <Shown route={route} below={layers[index - 1]} />
+                  </Covered.Provider>
+                  {/* The spring goes a little past its place: nothing from below shows there. Under the page over it, a screen dims to 60%.
+                      VI: Lò xo vượt quá chỗ một chút: không để màn bên dưới lộ ra ở đó. Nằm dưới trang khác thì màn mờ còn 60%. */}
+                  <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: '100%', width: 24, backgroundColor: colors.page }} />
+                  <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.page, opacity: between(under, 0.4) }]} />
                </Animated.View>
             );
          })}

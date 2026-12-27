@@ -4,11 +4,12 @@
 // VI: Các task Flowie của một dự án trên máy tính (DTD-2170), chỉ để đọc: danh sách theo trạng thái, board vuốt ngang, một task đầy đủ, và giao nó
 // VI: cho agent. App trên máy tính hỏi Flowie, nên app phải đang mở ở đó. Giao task chỉ điền vào ô nhập: người dùng đọc lại rồi mới gửi.
 import { useEffect, useState } from 'react';
-import { FlatList, Pressable, ScrollView, SectionList, useWindowDimensions, View } from 'react-native';
+import { FlatList, ScrollView, SectionList, useWindowDimensions, View } from 'react-native';
 import { useDesks } from './desks';
 import { openLink } from './links';
 import { Markdown } from './markdown';
 import { groupOf, newestOnly, onePerProject, placeName, problemText, rowsOf, runningOf, taskColumns, taskDraft } from './places';
+import { Pressable } from './press';
 import type { PhoneTask, PhoneTaskColumn, PhoneTaskPage, PhoneTasks, PhoneTaskSession } from './protocol';
 import { call, changeDraft, isOld, navigate, openNew, show, useStore } from './store';
 import { ListRow, TabRow } from './tab-row';

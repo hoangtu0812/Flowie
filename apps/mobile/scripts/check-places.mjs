@@ -3,7 +3,7 @@
 // các màn tên gì và một màn đứng ở đâu.
 import assert from 'node:assert/strict';
 import { setLanguage } from '../src/words.ts';
-import { automationsOf, onePerProject, taskBranch, taskColumns, taskDraft, taskIn, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords } from '../src/places.ts';
+import { automationsOf, onePerProject, taskBranch, taskColumns, taskDraft, taskIn, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords, merge } from '../src/places.ts';
 
 // The desks: the one on the computer's screen, the shared desk, then the others with something open, and never a worktree with nothing
 // open. Workers stand under the chat that gave them work, wherever they are, and a tab outside the tiles is kept apart.
@@ -312,5 +312,13 @@ assert.equal(new Set(treeLines(held, ['src', 'docs']).map(({ key }) => key)).siz
    assert.deepEqual([taskIn('Do task DTD-12 and more'), taskIn('see DTD-12'), taskIn('')], [undefined, undefined, undefined]);
    assert.equal(taskBranch('DTD-12', 'Task của dự án trên điện thoại: danh sách, board'), 'dtd-12-task-cua-du-an-tren');
    assert.deepEqual([spentWords({ tokens: 128_400, priced: 2, costUsd: 0.416 }), spentWords({ tokens: 2_340_000, priced: 0, costUsd: 0 }), spentWords({ tokens: 999_600, priced: 0, costUsd: 0 })].map((one) => one.match(/[\d.]+[KM]|\$[\d.]+/g)), [['128K', '$0.42'], ['2.3M'], ['1.0M']]);
+}
+// A row that left stays where it was seen, also when several left, when the first did, or when the others changed places; one that is back stands once.
+// VI: Dòng đã rời vẫn ở chỗ đang thấy, kể cả khi nhiều dòng cùng rời, khi dòng đầu rời, hay khi các dòng khác đổi chỗ; dòng quay lại chỉ có một.
+{
+   const list = (words) => [...words].map((key) => ({ key }));
+   const seen = (before, now, left = (one) => one) => merge(list(before), list(now), left).map(({ key }) => key).join('');
+   assert.deepEqual([seen('abcd', 'ad'), seen('abc', 'bc'), seen('abc', ''), seen('abcd', 'dca'), seen('ab', 'xab'), seen('abc', 'abc')], ['abcd', 'abc', 'abc', 'dcab', 'xab', 'abc']);
+   assert.equal(seen('abc', 'c', (one) => (one.key === 'b' ? undefined : one)), 'ac');
 }
 console.log('ok: places');

@@ -3,8 +3,9 @@
 // VI: Các file của một worktree, chỉ để đọc: cây file mở từng thư mục (`mobile.folder`), nhường chỗ cho kết
 // VI: quả khi tìm theo tên (`mobile.files`) và trong chính các file (`mobile.search`). Flowie Desktop cũ chưa có cây file thì liệt kê các tên đầu tiên.
 import { useEffect, useState } from 'react';
-import { FlatList, Pressable, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 import { base, newestOnly, problemText, routeName, treeLines, type TreeLine } from './places';
+import { Pressable } from './press';
 import type { PhoneFolder, PhoneFoundLines } from './protocol';
 import { call, isOld, navigate, useStore } from './store';
 import { Text } from './text';

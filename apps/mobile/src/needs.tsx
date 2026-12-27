@@ -1,9 +1,13 @@
 // What needs the person: a line in a list, and one sheet that answers it from any screen, without leaving the list.
 // VI: Những gì cần người dùng: một dòng trong danh sách, và một bảng để trả lời ngay từ mọi màn mà không rời danh sách.
-import { useEffect, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AccessibilityInfo, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
+import { Ring } from './effects';
+import { buzz } from './haptics';
 import { askTitle, canAnswerInList, desksOf, groupOf, isCut, isWhole, needLine, oldChats, rowsOf, runningOf } from './places';
+import { Pressable } from './press';
 import { CLOSED, needKey, type NeedItem } from './protocol';
+import { Rows, useHold } from './rows';
 import { ask, call, endAsking, hostName, hostOf, openPlace, refresh, show, stopAsking, toast, useAway, useNeeds, useStore } from './store';
 import { ListRow, TabRow } from './tab-row';
 import { Text, TextInput } from './text';
@@ -36,33 +40,67 @@ export function NeedRow({ hostId, need, place }: { hostId: string; need: NeedIte
 }
 
 // Sends an answer and says how it went; `then` runs once the request is over, answered here or elsewhere. While the computer cannot be
-// reached nothing can be answered. VI: Gửi câu trả lời và báo kết quả; `then` chạy khi yêu cầu đã xong, dù trả lời ở đây hay nơi khác. Khi không tới được máy
-// VI: tính thì không trả lời được gì.
+// reached nothing can be answered. It tells whether the computer took the answer; an empty `said` says nothing. VI: Gửi câu trả lời và báo kết quả; `then` chạy khi yêu cầu đã xong, dù trả lời ở đây hay nơi khác. Khi không tới được máy
+// VI: tính thì không trả lời được gì. Nó cho biết máy tính đã nhận câu trả lời chưa; `said` trống thì không báo gì.
 function useSend(hostId: string, then?: () => void) {
    const online = useStore((state) => state.status[hostId] === 'online');
    const [sending, setSending] = useState(false);
    // An answer that was not sent stays here with why, to be sent again. VI: Câu trả lời chưa gửi được thì còn ở đây kèm lý do, để gửi lại.
    const [problem, setProblem] = useState('');
    const send = (said: string, args: [method: string, ...rest: unknown[]], stays = false) => {
+      buzz();
       setSending(true);
       setProblem('');
-      void call(hostId, ...args).then(
+      return call(hostId, ...args).then(
          () => {
             refresh(hostId, 0);
             if (!stays) then?.();
-            toast(said);
+            if (said) toast(said);
+            return true;
          },
          (cause: Error) => {
             setSending(false);
-            if (cause.message !== CLOSED) return setProblem(t('Could not send: {0}', cause.message));
+            if (cause.message !== CLOSED) {
+               setProblem(t('Could not send: {0}', cause.message));
+               return false;
+            }
             // A request answered elsewhere leaves the list on the next refresh. VI: Yêu cầu đã trả lời nơi khác rời danh sách ở lần làm mới sau.
             then?.();
             refresh(hostId, 0);
             toast(t('This request was already answered or has ended.'));
+            return false;
          }
       );
    };
    return { busy: sending || !online, problem, send };
+}
+
+// The frame of a request with light going round it. Once it is answered it keeps its height and says how, for VERDICT_MS, before it leaves.
+// VI: Khung của một yêu cầu, có vệt sáng chạy quanh. Trả lời xong thì nó giữ nguyên chiều cao và nói kết quả trong VERDICT_MS rồi mới rời đi.
+export const VERDICT_MS = 480;
+export type Verdict = 'allow' | 'deny';
+export function AskCard({ verdict, words = verdict && t(verdict === 'allow' ? 'Allowed' : 'Denied'), style, children, ...rest }: Omit<ViewProps, 'style'> & { verdict?: Verdict; words?: string; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+   const { colors } = useColors();
+   const height = useRef(0);
+   useEffect(() => {
+      if (words && verdict) AccessibilityInfo.announceForAccessibility(words);
+   }, [verdict]);
+   return (
+      <View
+         {...rest}
+         onLayout={({ nativeEvent }) => void (verdict || (height.current = nativeEvent.layout.height))}
+         style={[{ borderRadius: 16, backgroundColor: colors.card }, style, !!verdict && { minHeight: height.current, justifyContent: 'center' }]}
+      >
+         <Ring kind="ask" color={colors.attention} radius={16} fill={colors.card} />
+         {verdict ? (
+            <Text style={{ textAlign: 'center', fontSize: 16, lineHeight: 22, fontWeight: '600', color: verdict === 'allow' ? colors.added : colors.muted }}>
+               {verdict === 'allow' ? `✓ ${words}` : words}
+            </Text>
+         ) : (
+            children
+         )}
+      </View>
+   );
 }
 
 // A command that shows whole, with its answers; its name opens the sheet, which has the others. VI: Một lệnh hiện trọn vẹn, kèm các câu trả lời; chạm vào tên thì mở bảng có thêm lựa chọn khác.
@@ -71,9 +109,17 @@ function NeedCard({ hostId, need, place }: { hostId: string; need: NeedItem & { 
    const { busy, problem, send } = useSend(hostId);
    const view = useStore((state) => state.homes[hostId]);
    const { title } = needLine(need, view);
-   const answer = (decision: 'allow' | 'deny') => send(decision === 'deny' ? t('Denied') : t('Allowed'), ['chat.answer', need.chatId, need.approvalId, { decision }]);
+   const hold = useHold();
+   const [verdict, setVerdict] = useState<Verdict>();
+   // The request may be off the list before the answer's own reply is here. VI: Yêu cầu có thể rời danh sách trước khi có phản hồi của chính câu trả lời.
+   const answer = async (decision: Verdict) => {
+      hold(Infinity);
+      const isTaken = await send('', ['chat.answer', need.chatId, need.approvalId, { decision }]);
+      if (isTaken) setVerdict(decision);
+      hold(isTaken ? performance.now() + VERDICT_MS : 0);
+   };
    return (
-      <View style={{ paddingHorizontal: 10, paddingBottom: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.attention, backgroundColor: colors.card }}>
+      <AskCard verdict={verdict} style={{ paddingHorizontal: 10, paddingBottom: 10 }}>
          <Pressable accessibilityRole="button" accessibilityHint={t('More answers')} onPress={() => ask(hostId, need)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 }}>
             <AgentIcon agent={need.agent} size={18} />
             <Text numberOfLines={1} style={{ flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.text }}>
@@ -84,10 +130,10 @@ function NeedCard({ hostId, need, place }: { hostId: string; need: NeedItem & { 
          <Text style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.text, backgroundColor: colors.subtle, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 }}>{need.detail}</Text>
          {!!problem && <Text accessibilityLiveRegion="polite" style={{ paddingTop: 6, color: colors.error, fontSize: 13, lineHeight: 18 }}>{problem}</Text>}
          <View style={{ flexDirection: 'row', gap: 8, paddingTop: 8 }}>
-            <Button variant="primary" label={t('Allow')} accessibilityLabel={`${t('Allow')}, ${title}`} disabled={busy} onPress={() => answer('allow')} style={{ flex: 1 }} />
-            <Button variant="secondary" label={t('Deny')} accessibilityLabel={`${t('Deny')}, ${title}`} disabled={busy} onPress={() => answer('deny')} style={{ flex: 1 }} />
+            <Button variant="primary" label={t('Allow')} accessibilityLabel={`${t('Allow')}, ${title}`} disabled={busy} onPress={() => void answer('allow')} style={{ flex: 1 }} />
+            <Button variant="secondary" label={t('Deny')} accessibilityLabel={`${t('Deny')}, ${title}`} disabled={busy} onPress={() => void answer('deny')} style={{ flex: 1 }} />
          </View>
-      </View>
+      </AskCard>
    );
 }
 
@@ -98,20 +144,23 @@ export function NeedList({ above, more }: { above: string; more?: () => void }) 
    const { colors } = useColors();
    const all = useNeeds();
    const needs = more ? all.slice(0, FIRST_NEEDS) : all;
-   const calm = useCalm([above, ...needs.map(({ hostId, need }) => `${hostId}:${needKey(need)}`)].join());
+   // The cards under an answered one move up under the finger. VI: Các thẻ dưới thẻ vừa trả lời sẽ dời lên ngay dưới ngón tay.
+   const [moves, setMoves] = useState(0);
+   const calm = useCalm([above, moves, ...needs.map(({ hostId, need }) => `${hostId}:${needKey(need)}`)].join());
    const rest = needs.filter(({ need }) => !canAnswerInList(need));
-   if (!needs.length) return null;
    return (
-      <View {...calm} style={{ gap: 8, marginTop: 4 }}>
+      <View {...calm}>
+      <Rows up moved={() => setMoves((now) => now + 1)} style={{ gap: 8, paddingTop: 4 }}>
          {needs.map(({ hostId, need, place }) => need.kind === 'approval' && canAnswerInList(need) && <NeedCard key={`${hostId}:${needKey(need)}`} hostId={hostId} need={need} place={place} />)}
          {!!rest.length && (
-            <View style={{ padding: 4, borderRadius: 16, backgroundColor: colors.attention + '1f' }}>
+            <Rows key="rest" style={{ padding: 4, borderRadius: 16, backgroundColor: colors.attention + '1f' }}>
                {rest.map(({ hostId, need, place }) => (
                   <NeedRow key={`${hostId}:${needKey(need)}`} hostId={hostId} need={need} place={place} />
                ))}
-            </View>
+            </Rows>
          )}
-         {more && all.length > needs.length && <Button variant="ghost" label={t('{0} more', all.length - needs.length)} accessibilityLabel={`${t('{0} more', all.length - needs.length)}, ${t('Needs you')}`} onPress={more} />}
+         {more && all.length > needs.length && <Button key="more" variant="ghost" label={t('{0} more', all.length - needs.length)} accessibilityLabel={`${t('{0} more', all.length - needs.length)}, ${t('Needs you')}`} onPress={more} />}
+      </Rows>
       </View>
    );
 }
@@ -170,11 +219,11 @@ function Everything() {
    });
    return (
       <>
-         <View style={{ paddingHorizontal: 8 }}>
+         <Rows style={{ paddingHorizontal: 8 }}>
             {needs.map(({ hostId, need, place }) => (
                <NeedRow key={`${hostId}:${needKey(need)}`} hostId={hostId} need={need} place={place} />
             ))}
-         </View>
+         </Rows>
          {!needs.length && <Text style={{ paddingHorizontal: 16, paddingBottom: 8, textAlign: 'center', color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('Nothing needs you')}</Text>}
          <AwayNeeds />
          {!!working.length && <Heading list title={t('Working')} count={working.length} />}

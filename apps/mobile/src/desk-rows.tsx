@@ -2,11 +2,11 @@
 // lists, where a file is, the address of a page. A chat that gives work to others has them under it.
 // VI: Các ô của một bàn thành từng dòng, mỗi dòng kèm nội dung mới nhất: câu cuối của chat, dòng cuối của terminal, những gì Git liệt kê, nơi
 // VI: chứa file, địa chỉ của trang web. Chat giao việc cho chat khác thì có chúng ở bên dưới.
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { AppState, View } from 'react-native';
-import { growFrom } from './motion';
+import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import { groupOf, problemText, type Row } from './places';
 import type { PhoneChanges } from './protocol';
+import { Rows } from './rows';
 import { call, listen, show, useStore, watch } from './store';
 import { TabRow } from './tab-row';
 import { many, t } from './words';
@@ -66,7 +66,6 @@ function useTail(hostId: string, ptyId: string | undefined, live: boolean) {
 }
 
 export function DeskRow({ hostId, row, live, front, here, working }: Shown) {
-   const box = useRef<ComponentRef<typeof View>>(null);
    const git = useGit(hostId, row.kind === 'git' ? row.tree : undefined, live);
    const tail = useTail(hostId, row.kind === 'terminal' ? row.tab?.ptyId : undefined, live);
    const path = row.tab?.path ?? '';
@@ -78,21 +77,12 @@ export function DeskRow({ hostId, row, live, front, here, working }: Shown) {
       : row.kind === 'diff' ? path
       : row.kind === 'chat' ? undefined
       : t('Shown on the computer only');
-   const open = () => {
-      if (!box.current) return show(row.route);
-      box.current.measureInWindow((x, y, width, height) => {
-         growFrom({ x, y, width, height });
-         show(row.route);
-      });
-   };
    return (
-      <View>
-         <View ref={box} collapsable={false}>
-            <TabRow hostId={hostId} row={row} say={say} front={front} here={here === row.key} onPress={open} />
-         </View>
+      <Rows>
+         <TabRow key={row.key} hostId={hostId} row={row} say={say} front={front} here={here === row.key} onPress={() => show(row.route)} />
          {row.crew.filter((worker) => !working || groupOf(worker.state) === 'working').map((worker) => (
             <TabRow key={worker.key} hostId={hostId} row={worker} small here={here === worker.key} onPress={() => show(worker.route)} />
          ))}
-      </View>
+      </Rows>
    );
 }

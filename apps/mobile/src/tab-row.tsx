@@ -3,11 +3,13 @@
 // VI: Một tab đang mở thành một dòng, cho danh sách, tìm kiếm và các worker dưới một chat: là gì, đang nói gì, và ra sao. Bên cạnh là câu
 // VI: hỏi trước khi đóng một tab.
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Ring } from './effects';
 import { groupOf, placeName, ranFor, sayOf, type Row } from './places';
+import { Pressable } from './press';
 import { askClose, closeTab, endTab, hostName, useStore } from './store';
 import { Text } from './text';
-import { useColors } from './theme';
+import { STATE, useColors } from './theme';
 import { ago, Button, closingOf, KindIcon, Ran, Sheet } from './ui';
 import { t } from './words';
 
@@ -33,6 +35,20 @@ function Standing({ hostId, row }: { hostId: string; row: Row }) {
    );
 }
 
+// The icon of a tab in a small tile, with light going round it while it works and a still ring while it needs the person.
+// VI: Icon của tab trong một ô nhỏ, có vệt sáng chạy quanh khi đang làm việc và viền đứng yên khi cần người dùng.
+function Tile({ row, small }: { row: Row; small?: boolean }) {
+   const { colors } = useColors();
+   const group = groupOf(row.state);
+   const size = small ? 26 : 32;
+   return (
+      <View style={{ width: size, height: size, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle, borderWidth: group === 'waiting' ? 1.5 : 0, borderColor: colors.attention }}>
+         {group === 'working' && <Ring kind="work" color={STATE.working} radius={8} fill={colors.subtle} />}
+         <KindIcon row={row} size={small ? 16 : 19} />
+      </View>
+   );
+}
+
 // `place` goes before what it says, for a list of tabs of several places; `small` is for the workers under a chat; `say` takes the place of
 // what the tab says; `front` marks the tile in front on the computer and `here` the one open beside the list.
 // VI: `place` đứng trước nội dung, cho danh sách tab ở nhiều nơi; `small` dành cho các worker dưới một chat; `say` thay cho câu của tab; `front`
@@ -46,7 +62,7 @@ export function TabRow({ hostId, row, place, small, say, front, here, onPress }:
       <View style={[{ borderRadius: 12 }, small && { marginLeft: 22 + 16 * Math.min(row.depth ?? 0, 3) }, here && { backgroundColor: colors.subtle }]}>
          <ListRow
             small={small}
-            icon={<KindIcon row={row} size={small ? 18 : 22} />}
+            icon={<Tile row={row} small={small} />}
             title={row.title}
             about={[place, step ?? ((!asks && say) || text)].filter(Boolean).join(' · ')}
             attention={asks}

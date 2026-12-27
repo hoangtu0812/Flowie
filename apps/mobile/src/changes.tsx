@@ -5,11 +5,12 @@
 // VI: dòng cho agent, và commit, push hay pull (DTD-2168); commit và push luôn hỏi trước. Máy tính làm việc với Git và không gửi file
 // VI: có thể chứa bí mật; ở đây không bỏ thay đổi nào. Bên cạnh là các commit của nhánh, và mỗi commit đã đổi gì (DTD-2057).
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, ScrollView, View } from 'react-native';
+import { FlatList, ScrollView, View } from 'react-native';
 import { codeOf, Inked } from './code';
 import { diffLines, findNote, noteOn, type DiffLine } from './diff';
 import { NotesBar, useNotes } from './notes';
 import { problemText } from './places';
+import { Pressable } from './press';
 import { PullRequest } from './pull-request';
 import type { PhoneChange, PhoneChanges, PhoneCode, PhoneCommit, PhoneCommitDetails, PhoneCommits } from './protocol';
 import { back, call, hostName, isOld, navigate, toast, turnTo, useStore, type Route } from './store';

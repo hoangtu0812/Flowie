@@ -55,6 +55,7 @@ export type Settings = {
    theme: string;
    // Snow, lights and the like that a theme brings. VI: Tuyết, đèn và những thứ tương tự đi kèm theme.
    effects: boolean;
+   haptics: boolean;
    // The letters of the app around the prose, which is always Geist. VI: Chữ của app quanh phần văn, còn phần văn luôn là Geist.
    face: 'mono' | 'sans';
    chatText: 'small' | 'medium' | 'large';
@@ -159,7 +160,7 @@ let state: State = {
    activity: {},
    usage: {},
    themes: {},
-   settings: { theme: 'desk', effects: true, face: 'mono', chatText: 'medium', language: 'en', terminalSize: 12, terminalLive: false, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
+   settings: { theme: 'desk', effects: true, haptics: true, face: 'mono', chatText: 'medium', language: 'en', terminalSize: 12, terminalLive: false, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
    stack: [{ name: 'pair' }],
    sessions: {},
    started: {},

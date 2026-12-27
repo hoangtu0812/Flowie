@@ -5,8 +5,10 @@
 // VI: Từ ⋯ người dùng nhắn, mở chat hoặc dừng một worker, và "Thêm worker" giao thêm cho chat một worker. Máy tính làm mỗi việc như chính chat
 // VI: đó làm, nên giới hạn về quyền và số tầng vẫn giữ.
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { DESK, groupOf, onePerProject, problemText, sayOf, type Row } from './places';
+import { Pressable } from './press';
+import { Rows } from './rows';
 import { callOnce, newOnce, refresh, show, toast, useStore } from './store';
 import { standing, TabRow } from './tab-row';
 import { Text, TextInput } from './text';
@@ -85,6 +87,7 @@ export function Crew({ hostId, lead, add }: { hostId: string; lead: Row; add: ()
          </Pressable>
          {open && (
             <ScrollView style={{ maxHeight: 260, borderTopWidth: 1, borderColor: colors.border }} contentContainerStyle={{ padding: 3 }}>
+               <Rows>
                {crew.map((worker) => (
                   <View key={worker.key} style={{ flexDirection: 'row', alignItems: 'center' }}>
                      <View style={{ flex: 1 }}>
@@ -102,6 +105,7 @@ export function Crew({ hostId, lead, add }: { hostId: string; lead: Row; add: ()
                      )}
                   </View>
                ))}
+               </Rows>
                {may && <SheetRow icon={<Icon name="Plus" size={18} color={colors.link} />} label={t('Add a worker')} ink={colors.link} onPress={add} />}
             </ScrollView>
          )}

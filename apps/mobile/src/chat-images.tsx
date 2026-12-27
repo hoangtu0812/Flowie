@@ -1,8 +1,10 @@
 // Images in a chat: the row waiting in the message box, and those of a message already sent.
 // VI: Ảnh trong chat: hàng ảnh đang chờ ở ô soạn, và ảnh của tin nhắn đã gửi.
 import { createContext, useContext, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, View } from 'react-native';
 import { heldThumbnail, MOST_IMAGES, thumbnail, upload } from './images';
+import { Pressable } from './press';
+import { Arrive } from './rows';
 import type { PhoneAttachment } from './protocol';
 import { changeDraft, getState, useStore, type DraftImage, type Sending } from './store';
 import { Text } from './text';
@@ -23,7 +25,8 @@ export function useSending(hostId: string, chatId: string, last?: { id: string; 
 export function SendingMessages({ messages }: { messages: Sending[] }) {
    const { colors } = useColors();
    return messages.map(({ id, text, images }) => (
-      <View key={id} style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '85%', gap: 6 }}>
+      <Arrive key={id}>
+      <View style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '85%', gap: 6 }}>
          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 }}>
             {images.map(({ id: image, uri }) => !!uri && <Image key={image} accessible={false} source={{ uri }} style={{ width: 56, height: 56, borderRadius: 12 }} />)}
          </View>
@@ -34,6 +37,7 @@ export function SendingMessages({ messages }: { messages: Sending[] }) {
          )}
          <Text accessibilityLiveRegion="polite" style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Sending…')}</Text>
       </View>
+      </Arrive>
    ));
 }
 

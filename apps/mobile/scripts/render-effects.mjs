@@ -38,6 +38,18 @@ const pieces = [
    ['gifts', `<div id="corner" style="position:relative;width:148px;height:34px;overflow:hidden">${all}</div>`, '#corner', '[data-seasonal-gifts]{z-index:0!important}[data-seasonal-top]{display:none!important}'],
    ['ledge', html(FrostDecoration, { dark: false, frost: { ledgeTop: 22, ledgeBottom: 0, waviness: 0.65, crystals: 0 } }), '[data-frost-ledge]', '[data-frost-ledge]{display:block;width:380px;height:10px}path{fill:#fff!important}.frost-gradient{display:none}'],
 ];
+// One column of the dotted landscape, 7 by 126: two solid rows on top, then on every other column every other dot, fainter.
+// VI: Một cột của phong cảnh chấm, 7 x 126: hai hàng đậm trên cùng, rồi cách một cột, cách một chấm, nhạt hơn.
+const dots = (deep) => `<div id="d" style="position:relative;width:7px;height:126px">${Array.from({ length: 18 }, (_, d) => (d < 2 || (deep && d % 2 === 0) ? `<i style="position:absolute;left:0;top:${d * 7}px;width:1.6px;height:1.6px;background:#fff;opacity:${d < 2 ? 0.7 : 0.35}"></i>` : '')).join('')}</div>`;
+// The light that goes round a border, white to be tinted. VI: Vệt sáng chạy quanh viền, màu trắng để nhuộm.
+const ring = (stops) => `<div id="o" style="width:120px;height:120px;background:conic-gradient(${stops})"></div>`;
+pieces.push(
+   ['dots', dots(false), '#d'],
+   ['dots-deep', dots(true), '#d'],
+   ['ring-work', ring('transparent 45%,#fff 90%,transparent'), '#o'],
+   ['ring-ask', ring('#fff,#ffffff2e 25% 50%,transparent 75%,#fff'), '#o'],
+   ['ring-glow', ring('transparent 50%,#fff 75%,transparent'), '#o'],
+);
 const browser = await chromium.launch({ headless: true, executablePath: process.argv[2] });
 try {
    const page = await browser.newPage({ viewport: { width: 420, height: 120 }, deviceScaleFactor: 3 });

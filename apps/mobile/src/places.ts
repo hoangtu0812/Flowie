@@ -811,3 +811,18 @@ export function commandsFor(query: string, hostId: string, view?: HomeView): Com
    ];
    return all.filter(({ label, about, words }) => matches(query, label, about, words));
 }
+
+// A list with the rows that just left it, each behind the row it stood under; `left` says which of them still show.
+// VI: Danh sách kèm các dòng vừa rời nó, mỗi dòng nằm sau dòng mà trước đó nó đứng dưới; `left` cho biết dòng nào còn hiện.
+export function merge<T extends { key: string }>(before: T[], now: T[], left: (one: T) => T | undefined): T[] {
+   const kept = new Set(now.map(({ key }) => key));
+   const all = [...now];
+   before.forEach((one, index) => {
+      if (kept.has(one.key)) return;
+      const stays = left(one);
+      if (!stays) return;
+      const above = before.slice(0, index).findLast(({ key }) => all.some((other) => other.key === key));
+      all.splice(above ? all.findIndex(({ key }) => key === above.key) + 1 : 0, 0, stays);
+   });
+   return all;
+}

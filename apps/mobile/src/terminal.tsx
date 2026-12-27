@@ -13,14 +13,16 @@
 // VI: Ô bên dưới là chỗ gõ duy nhất: chữ được gửi khi Enter, hoặc từng chữ ngay khi bật Trực tiếp (DTD-2140).
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Alert, AppState, PanResponder, PixelRatio, Pressable, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
+import { Alert, AppState, PanResponder, PixelRatio, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { canRunAgain, forAgent, type Ran } from './commands';
 import { LostAnswer } from './link';
 import { press, retyped, typedChar, type Held } from './keys';
 import { openLink } from './links';
+import { mayMove, OPEN_MS } from './motion';
 import { chooseWords } from './overlay';
 import { isLocalAddress, TERM_LINK, underRoot } from './places';
+import { Pressable } from './press';
 import { ChatPicker } from './share';
 import { call, changeDraft, clearCommands, hostName, listen, navigate, rememberCommand, resynced, setSettings, toast, useStore, watch } from './store';
 import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
@@ -159,6 +161,13 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    const view = useRef<WebViewHandle>(null);
    const ready = useRef(false);
    const waiting = useRef<string[]>([]);
+   // Android stops drawing while it makes a webview, which would swallow the page's slide: the webview comes right after it.
+   // VI: Android ngừng vẽ trong lúc tạo webview, sẽ nuốt mất cú trượt của trang: webview được tạo ngay sau đó.
+   const [settled, setSettled] = useState(() => !mayMove());
+   useEffect(() => {
+      const timer = setTimeout(() => setSettled(true), OPEN_MS);
+      return () => clearTimeout(timer);
+   }, []);
    const loaded = useRef(false);
    // The system's text size goes into xterm's own size: the webview's zoom would enlarge the letters but not
    // the rows xterm measured, and cut them.
@@ -372,37 +381,39 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    return (
       <View style={{ flex: 1 }}>
          <View style={{ flex: 1 }}>
-            <WebView
-               ref={view}
-               originWhitelist={['*']}
-               source={{ html }}
-               textZoom={100}
-               style={{ flex: 1, backgroundColor: colors.terminal }}
-               onMessage={(event: WebViewMessageEvent) => {
-                  const message = JSON.parse(event.nativeEvent.data) as { type: string; data?: string; app?: boolean; by?: number; on?: boolean; at?: number; total?: number; cols?: number; rows?: number; command?: Ran } & Partial<Selection>;
-                  if (message.type === 'ready') {
-                     ready.current = true;
-                     restyle();
-                     for (const script of waiting.current.splice(0)) run(script);
-                  }
-                  if (message.type === 'room') setRoom({ cols: message.cols!, rows: message.rows! });
-                  if (message.type === 'input' && message.data) type(message.data);
-                  if (message.type === 'cursor') setApp(!!message.app);
-                  if (message.type === 'selection') setSelection(message.on ? { top: message.top!, bottom: message.bottom! } : undefined);
-                  if (message.type === 'link') setLink(message.data);
-                  if (message.type === 'command') setRan(message.command);
-                  if (message.type === 'commands') setMarked(!!message.on);
-                  if (message.type === 'tap') box.current?.focus();
-                  if (message.type === 'found') setFound({ at: message.at!, total: message.total! });
-                  if (message.type === 'size') resize(message.by!);
-                  if (message.type === 'echoed') void rememberCommand(hostId, message.data!);
-                  if (message.type === 'copy' && message.data) copy(message.data);
-                  if (message.type === 'screen') {
-                     if (!message.data) return toast(t('Nothing on the screen to copy.'));
-                     void Clipboard.setStringAsync(message.data).then(() => toast(t('Screen copied')));
-                  }
-               }}
-            />
+            {settled && (
+               <WebView
+                  ref={view}
+                  originWhitelist={['*']}
+                  source={{ html }}
+                  textZoom={100}
+                  style={{ flex: 1, backgroundColor: colors.terminal }}
+                  onMessage={(event: WebViewMessageEvent) => {
+                     const message = JSON.parse(event.nativeEvent.data) as { type: string; data?: string; app?: boolean; by?: number; on?: boolean; at?: number; total?: number; cols?: number; rows?: number; command?: Ran } & Partial<Selection>;
+                     if (message.type === 'ready') {
+                        ready.current = true;
+                        restyle();
+                        for (const script of waiting.current.splice(0)) run(script);
+                     }
+                     if (message.type === 'room') setRoom({ cols: message.cols!, rows: message.rows! });
+                     if (message.type === 'input' && message.data) type(message.data);
+                     if (message.type === 'cursor') setApp(!!message.app);
+                     if (message.type === 'selection') setSelection(message.on ? { top: message.top!, bottom: message.bottom! } : undefined);
+                     if (message.type === 'link') setLink(message.data);
+                     if (message.type === 'command') setRan(message.command);
+                     if (message.type === 'commands') setMarked(!!message.on);
+                     if (message.type === 'tap') box.current?.focus();
+                     if (message.type === 'found') setFound({ at: message.at!, total: message.total! });
+                     if (message.type === 'size') resize(message.by!);
+                     if (message.type === 'echoed') void rememberCommand(hostId, message.data!);
+                     if (message.type === 'copy' && message.data) copy(message.data);
+                     if (message.type === 'screen') {
+                        if (!message.data) return toast(t('Nothing on the screen to copy.'));
+                        void Clipboard.setStringAsync(message.data).then(() => toast(t('Screen copied')));
+                     }
+                  }}
+               />
+            )}
             {selection && (
                // Above the selection and its handle, or below them when that is at the top; the room before it gives way when all is selected.
                // VI: Trên chỗ chọn và tay cầm của nó, hoặc dưới khi chỗ chọn ở sát đỉnh; khoảng trống phía trước co lại khi chọn tất cả.

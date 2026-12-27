@@ -1,7 +1,8 @@
 // Settings › Appearance (DTD-2166): whose theme the app follows, each theme with a look at it, its effects, and the letters.
 // VI: Cài đặt › Giao diện (DTD-2166): app theo theme của ai, mỗi theme kèm hình xem trước, hiệu ứng của nó, và kiểu chữ.
-import { Pressable, ScrollView, useColorScheme, View } from 'react-native';
+import { ScrollView, useColorScheme, View } from 'react-native';
 import { pickTheme } from './palette';
+import { Pressable } from './press';
 import { hostOf, setSettings, useStore } from './store';
 import { Text } from './text';
 import { MONO, paletteFor, useColors, useTheme } from './theme';
@@ -92,6 +93,15 @@ export function LookScreen() {
                      hint={inUse.effects ? t('Snow, glass and ornaments of the theme in use') : t('This theme has none. Try Winter or Christmas.')}
                      value={settings.effects}
                      onChange={(effects) => void setSettings({ effects })}
+                  />
+               </Group>
+               <Group>
+                  <SwitchRow
+                     first
+                     title={t('Light vibration')}
+                     hint={t('When you answer or send, and when an agent needs you')}
+                     value={settings.haptics}
+                     onChange={(haptics) => void setSettings({ haptics })}
                   />
                </Group>
                <Text prose style={note}>{t('Everything stands still when the phone asks for less motion.')}</Text>

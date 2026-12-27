@@ -6,12 +6,17 @@
 // VI: của agent, mỗi tool một dòng (thì hiện tại khi đang chạy), Copy và giờ dưới mỗi lượt, thẻ xin quyền với Allow /
 // VI: Allow for session / Deny hoặc lời khác, hàng đợi, và ô nhập kèm chế độ quyền, model và Stop.
 import * as Clipboard from 'expo-clipboard';
-import { createContext, memo, useCallback, useContext, useMemo, useEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, View, type FlatListProps } from 'react-native';
+import { createContext, memo, useCallback, useContext, useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, FlatList, ScrollView, StyleSheet, View, type FlatListProps } from 'react-native';
 import { DraftImages, ImagePlace, SendingMessages, SentFiles, useSending } from './chat-images';
 import { ChatChips, ChatSheets, SwitchNote, type ChatChange, type ChatMenu, type ChatOptions } from './chat-options';
 import { addImages, changeImage, keptImages, MOST_IMAGES, retryLost, thumbnail } from './images';
 import { LostAnswer } from './link';
+import { Pressable } from './press';
+import { buzz } from './haptics';
+import { useBeat } from './motion';
+import { AskCard, VERDICT_MS, type Verdict } from './needs';
+import { Arrive, Rows } from './rows';
 import { CLOSED, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
 import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
@@ -101,6 +106,35 @@ function Elapsed({ since }: { since: number }) {
 function spent(ms: number) {
    const seconds = Math.max(0, Math.floor(ms / 1000));
    return seconds < 60 ? `${seconds}s` : t('{0}m {1}s', Math.floor(seconds / 60), seconds % 60);
+}
+
+// What the agent is at, under the last message: three dots that light up in turn, the work by name, and how long it has gone on.
+// VI: Agent đang làm gì, ngay dưới tin nhắn cuối: ba chấm sáng lần lượt, tên việc, và đã chạy bao lâu.
+const BEAT = [0, 0.25, 0.65, 1];
+const LIT = [0.3, 1, 0.3, 0.3];
+const litAt = (at: number) => {
+   const after = BEAT.findIndex((one) => one >= at);
+   return after < 1 ? LIT[0] : LIT[after - 1] + ((LIT[after] - LIT[after - 1]) * (at - BEAT[after - 1])) / (BEAT[after] - BEAT[after - 1]);
+};
+// One beat for all three, each dot 0.16 s of 1.2 s after the one before. VI: Một nhịp chung cho cả ba, mỗi chấm sau chấm trước 0,16 giây trong 1,2 giây.
+const DOTS = [0, 1, 2].map((dot) => {
+   const late = (dot * 0.16) / 1.2;
+   const inputRange = [...new Set([0, 1, ...BEAT.map((at) => (at + late) % 1)])].sort((one, other) => one - other);
+   return { inputRange, outputRange: inputRange.map((at) => litAt((at - late + 1) % 1)) };
+});
+function WorkLine({ name, text, color, since }: { name: string; text: string; color: string; since?: number }) {
+   const beat = useBeat(1200);
+   return (
+      <Arrive>
+         <View accessible accessibilityLabel={`${name}, ${text}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 8 }}>
+            {DOTS.map((lit, dot) => (
+               <Animated.View key={dot} style={{ width: 6, height: 6, borderRadius: 2 /* off the scale: a dot */, backgroundColor: color, opacity: beat.interpolate(lit) }} />
+            ))}
+            <Text numberOfLines={1} style={{ flexShrink: 1, marginLeft: 4, fontSize: 14, lineHeight: 20, color }}>{text}</Text>
+            {!!since && <Text style={{ fontSize: 13, lineHeight: 20, color }}><Elapsed since={since} /></Text>}
+         </View>
+      </Arrive>
+   );
 }
 const clock = (at: number) => new Date(at).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
 
@@ -376,7 +410,16 @@ function TurnEnd({ turn, text, asked }: { turn: Turn; text: string; asked?: Aske
       </View>
    );
 }
-function renderRow({ item }: { item: Row }) {
+// Whether a row came while the chat was looked at, and not with it; asked once, as it is first drawn.
+// VI: Dòng này tới trong lúc đang xem chat, chứ không có sẵn từ đầu; chỉ hỏi một lần, khi nó được vẽ lần đầu.
+const News = createContext<(row: Row) => boolean>(() => false);
+function Arriving({ row, children }: { row: Row; children: ReactNode }) {
+   const isNew = useContext(News);
+   const [on] = useState(() => isNew(row));
+   return <Arrive on={on}>{children}</Arrive>;
+}
+const renderRow = ({ item }: { item: Row }) => <Arriving row={item}>{drawRow(item)}</Arriving>;
+function drawRow(item: Row) {
    switch (item.kind) {
       case 'tools':
          return <ToolGroup items={item.items} />;
@@ -598,9 +641,24 @@ export function Chat({
    const shown = useMemo(() => rows.slice(above), [rows, above]);
    const working = state?.status === 'working' || state?.status === 'starting' || state?.status === 'waiting';
    const name = AGENT_NAMES[state?.agent ?? agent ?? ''] ?? 'agent';
+   // The request being answered: it stays on the screen until the computer has taken the answer, says how it went, and then goes.
+   // VI: Yêu cầu đang được trả lời: nó ở lại màn hình tới khi máy tính nhận câu trả lời, nói kết quả, rồi mới đi.
+   const [held, setHeld] = useState<{ ask: NonNullable<typeof pending>; verdict?: Verdict }>();
+   const [allowedAt, setAllowedAt] = useState(0);
+   const asks = held?.ask ?? pending;
+   // The message box comes back once the card has gone. VI: Ô nhập trở lại khi thẻ đã đi hẳn.
+   const [covers, setCovers] = useState(!!asks);
+   if (asks && !covers) setCovers(true);
+   useEffect(() => {
+      if (!held?.verdict) return;
+      const timer = setTimeout(() => setHeld(undefined), VERDICT_MS);
+      return () => clearTimeout(timer);
+   }, [held]);
    const answer = (decision: 'allow' | 'allow-session' | 'deny', words?: string, answers?: { [question: string]: string }) => {
-      if (!pending || answering.current) return;
+      if (!pending || held || answering.current) return;
       answering.current = true;
+      buzz();
+      setHeld({ ask: pending });
       setBusy(true);
       void call(hostId, 'chat.answer', chatId, pending.id, {
          decision,
@@ -612,11 +670,16 @@ export function Chat({
                setNote('');
                setTelling(false);
                setPicked({});
+               setHeld({ ask: pending, verdict: decision === 'deny' ? 'deny' : 'allow' });
+               if (decision !== 'deny') setAllowedAt(Date.now());
             },
-            (cause: Error) =>
+            (cause: Error) => {
+               setHeld(undefined);
                // Answered on the computer or ended: the chat is read again and the card goes without an alert.
                // VI: Đã trả lời trên máy tính hoặc đã kết thúc: đọc lại chat và thẻ đóng mà không báo lỗi.
-               cause.message === CLOSED ? setAttempt((now) => now + 1) : toast(t('Could not send: {0}', cause.message))
+               if (cause.message === CLOSED) setAttempt((now) => now + 1);
+               else toast(t('Could not send: {0}', cause.message));
+            }
          )
          .finally(() => {
             answering.current = false;
@@ -728,6 +791,7 @@ export function Chat({
       const message = text.trim();
       const refs = images.flatMap(({ ref }) => (ref ? [ref] : []));
       if (!message && !refs.length) return;
+      buzz();
       const task = taskIn(message);
       void sendDraft(hostId, chatId, asked?.id, 'chat.message', chatId, message, ...(refs.length || task ? [refs, ...(task ? [task] : [])] : []));
    };
@@ -805,12 +869,23 @@ export function Chat({
       .reverse()
       .find((record) => record.kind === 'user') as Extract<Record, { kind: 'user' }> | undefined;
    const sending = useSending(hostId, chatId, asked);
+   // A message of one's own came in as it was sent. VI: Tin của chính mình đã trượt vào lúc gửi.
+   const known = useRef(new Set<string>());
+   const sent = useRef(false);
+   const isNew = useCallback((row: Row) => isPlaced.current && !known.current.has(rowKey(row)) && !(row.kind === 'user' && sent.current), []);
+   useEffect(() => {
+      rows.forEach((row) => known.current.add(rowKey(row)));
+      sent.current = !!sending.length;
+   });
+   const running = records.findLast((record) => record.kind === 'tool' && !record.done) as Extract<Record, { kind: 'tool' }> | undefined;
+   const [doing, , onWhat] = running ? toolLine(running.name, running.input) : [moodWord(mood), '', ''];
+   const isAtWork = working && (!pending || !!held?.verdict);
    const queue = state?.queued.filter((q) => !q.quiet) ?? [];
    const steps = useMemo(() => planOf(records), [records]);
    const left = steps.filter(({ status }) => status !== 'done').length;
    const questions =
-      pending?.toolName === 'AskUserQuestion'
-         ? ((pending.input.questions as { question: string; multiSelect?: boolean; options?: { label: string }[]; secret?: boolean }[]) ?? [])
+      asks?.toolName === 'AskUserQuestion'
+         ? ((asks.input.questions as { question: string; multiSelect?: boolean; options?: { label: string }[]; secret?: boolean }[]) ?? [])
          : [];
    // One plain question is answered by the tap; several, one with many answers or one without choices wait for Answer.
    // VI: Một câu hỏi đơn thì bấm là trả lời; nhiều câu, câu chọn nhiều đáp án hoặc câu không có lựa chọn thì chờ nút Answer.
@@ -824,8 +899,8 @@ export function Chat({
       const words = (picked[question] ?? []).join(', ');
       return secret && words.trim() ? words : words.trim();
    };
-   const plan = pending?.toolName === 'ExitPlanMode';
-   const calm = useCalm(pending?.id);
+   const plan = asks?.toolName === 'ExitPlanMode';
+   const calm = useCalm(`${asks?.id} ${covers}`);
    // Nothing can be answered while the computer cannot be reached. VI: Không tới được máy tính thì không trả lời được gì.
    const off = busy || !online;
    const configure = (change: ChatChange) => run('chat.configure', change);
@@ -892,25 +967,10 @@ export function Chat({
                   stick();
                }}
                ListFooterComponent={
-                  sending.length || (working && !pending) ? (
+                  sending.length || isAtWork ? (
                      <View style={{ gap: 12 }}>
                         <SendingMessages messages={sending} />
-                        {working && !pending && (
-                           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 7 }}>
-                              <AgentIcon agent={state?.agent ?? agent} />
-                              <Text style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}>{name}</Text>
-                              <Dot color={moodColor(mood)} live />
-                              <Text style={{ color: colors.muted, fontSize: 14 }}>
-                                 {moodWord(mood)}
-                                 {working && asked ? (
-                                    <>
-                                       {' '}
-                                       · <Elapsed since={asked.at} />
-                                    </>
-                                 ) : null}
-                              </Text>
-                           </View>
-                        )}
+                        {isAtWork && <WorkLine name={name} text={`${doing} ${onWhat}`.trim()} color={colors.caution} since={asked && Math.max(asked.at, allowedAt)} />}
                      </View>
                   ) : undefined
                }
@@ -929,35 +989,34 @@ export function Chat({
                </View>
             )}
          </View>
-         {pending ? (
-            <View
+         <Rows up style={{ maxHeight: '72%' }} moved={() => setCovers(false)}>
+         {asks && (
+            <AskCard
+               key={asks.id}
                {...calm}
+               verdict={held?.verdict}
+               words={held?.verdict === 'allow' ? (plan ? t('Approved') : questions.length ? t('Answered') : undefined) : undefined}
                style={{
-                  flexShrink: 0,
-                  maxHeight: '72%',
+                  flexShrink: 1,
                   margin: 12,
                   marginTop: 0,
                   paddingVertical: 14,
                   gap: 10,
-                  borderRadius: 16,
-                  borderWidth: StyleSheet.hairlineWidth,
                   elevation: 3,
-                  borderColor: colors.border,
-                  backgroundColor: colors.card,
                }}
             >
                <Text style={{ paddingHorizontal: 16, color: colors.text, fontWeight: '600', fontSize: 16, lineHeight: 22 }}>
-                  {pending.toolName === 'AskUserQuestion'
+                  {asks.toolName === 'AskUserQuestion'
                      ? t('{0} has a question', name)
-                     : (!hasOwnTitle(pending.toolName) && pending.title) ||
-                       askTitle(pending.toolName, toolLine(pending.toolName, pending.input)[2])}
+                     : (!hasOwnTitle(asks.toolName) && asks.title) ||
+                       askTitle(asks.toolName, toolLine(asks.toolName, asks.input)[2])}
                </Text>
                {/* A long plan or command scrolls here, so the answers under it never leave the screen.
                    VI: Kế hoạch hay lệnh dài thì cuộn trong khung này, để các nút trả lời bên dưới không bao giờ ra khỏi màn hình. */}
                <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}>
                   {plan ? (
-                     <Markdown text={str(pending.input.plan)} />
-                  ) : pending.toolName === 'AskUserQuestion' ? (
+                     <Markdown text={str(asks.input.plan)} />
+                  ) : asks.toolName === 'AskUserQuestion' ? (
                      questions.map((question) => (
                         <View key={question.question} style={{ gap: 8 }}>
                            <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>{question.question}</Text>
@@ -1003,11 +1062,11 @@ export function Chat({
                         </View>
                      ))
                   ) : (
-                     <Request tool={pending.toolName} input={pending.input} description={pending.description} />
+                     <Request tool={asks.toolName} input={asks.input} description={asks.description} />
                   )}
                </ScrollView>
                <View style={{ paddingHorizontal: 16, gap: 8 }}>
-                  {pending.toolName === 'AskUserQuestion' ? (
+                  {asks.toolName === 'AskUserQuestion' ? (
                      !instant &&
                      !!questions.length && (
                         <Button
@@ -1051,8 +1110,10 @@ export function Chat({
                      <Button variant="ghost" label={t('Tell {0} what to do instead…', name)} onPress={() => setTelling(true)} />
                   )}
                </View>
-            </View>
-         ) : (
+            </AskCard>
+         )}
+         </Rows>
+         {!asks && !covers && (
             <View style={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8, gap: 8 }}>
                {/* What is still to do and what waits to be sent, on one line that opens. A list that is done says nothing more.
                    VI: Việc còn phải làm và tin chờ gửi, trên một dòng mở ra được. Danh sách đã xong thì không còn gì để nói. */}
