@@ -47,6 +47,7 @@ import {
 import { AgentSettingsPage, AGENTS_TEXT } from './SettingsAgents';
 import { FlowieSettings, FLOWIE_TEXT } from './FlowieSettings';
 import { OrchestrationSettings, ORCHESTRATION_TEXT } from './SettingsOrchestration';
+import { LAYOUT_TEXT, LayoutChoice } from './Layouts';
 import { Heading, withCode, type Words } from './settings-ui';
 import { plain } from './palette-match';
 import { AgentLogo, Button, cn, IconButton } from './ui';
@@ -103,6 +104,7 @@ const TEXT = {
    flowie: FLOWIE_TEXT,
    agents: AGENTS_TEXT,
    appearance: {
+      ...LAYOUT_TEXT,
       inUse: { vi: 'Đang dùng', en: 'In use' },
       defaultFollowFlowie: { vi: 'Mặc định — theo Flowie', en: 'Default — follow Flowie' },
       lightOrDarkAs: { vi: 'Sáng hay tối theo trang Flowie. Agent đổi được theme bằng `flowie theme`.', en: 'Light or dark as the Flowie page is. Agents can change the theme with `flowie theme`.' },
@@ -741,6 +743,7 @@ function AppearanceSettings() {
                />
             </button>
          </div>
+         <LayoutChoice className={row} />
          <div className={row} data-prompt-styles role="radiogroup" aria-label={say(TEXT.appearance.prompt)}>
             <div className="min-w-[180px] flex-1 basis-full">
                <b>{say(TEXT.appearance.prompt)}</b>

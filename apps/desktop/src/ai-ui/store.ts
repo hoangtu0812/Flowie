@@ -36,7 +36,7 @@ import { CUT } from '../ai/turn';
 import { forgetResults, needsYou, noteStatus } from './inbox';
 import { heldBy } from '../ai/chat-tasks';
 import { readSession } from './old-session';
-import { across, isEmpty, leaves, readTree, TILE, type LayoutNode, type Tiles } from './tiles';
+import { across, GAPS, isEmpty, leaves, readTree, TILE, type Layout, type LayoutNode, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -107,6 +107,8 @@ type State = WorkspaceSession & {
    // VI: Hai cột. Cột được ghim đứng cạnh các ô, và `open` là lúc rời đi người dùng để nó mở hay ẩn; cột khác là
    // VI: ngăn kéo nổi trên các ô. `sidebarOpen` và `rightOpen` là thứ đang hiện, kể cả khi cửa sổ hẹp tự đóng cột.
    columns: Record<Side, { pinned: boolean; open: boolean }>;
+   // How the window looks (Layouts.tsx). VI: Cửa sổ trông thế nào (Layouts.tsx).
+   layout: Layout;
    create: { open: boolean; repoId?: string; parentWorktreeId?: string; baseRef?: string };
    removing?: string;
    // The worktree whose branch is being chosen (SwitchBranch.tsx). VI: Worktree đang được chọn nhánh (SwitchBranch.tsx).
@@ -204,7 +206,7 @@ const COLUMNS: State['columns'] = { left: { pinned: true, open: true }, right: {
 // before that, so their tabs are laid out anew (old-session.ts).
 // VI: `developer: false` do một bản còn bố cục khác ghi, và người dùng đang dùng bố cục đó: ô lưu kèm là từ trước nữa, nên tab của
 // VI: họ được xếp lại (old-session.ts).
-function readLayout(): Pick<State, 'tiles' | 'columns' | 'corner'> {
+function readLayout(): Pick<State, 'tiles' | 'columns' | 'corner' | 'layout'> {
    try {
       const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<State> & { developer?: boolean };
       const tiles = Object.entries(saved.developer === false ? {} : (saved.tiles ?? {})).flatMap(([id, one]): [string, Tiles][] => {
@@ -216,14 +218,14 @@ function readLayout(): Pick<State, 'tiles' | 'columns' | 'corner'> {
          return { pinned: pinned === true, open: open === true };
       };
       const { id, top, left } = saved.corner ?? {};
-      return { tiles: Object.fromEntries(tiles), columns: { left: column('left'), right: column('right') }, ...(typeof id === 'string' && { corner: { id, top: top === true, left: left === true } }) };
+      return { tiles: Object.fromEntries(tiles), columns: { left: column('left'), right: column('right') }, layout: saved.layout && Object.hasOwn(GAPS, saved.layout) ? saved.layout : 'loose', ...(typeof id === 'string' && { corner: { id, top: top === true, left: left === true } }) };
    } catch {
-      return { tiles: {}, columns: COLUMNS };
+      return { tiles: {}, columns: COLUMNS, layout: 'loose' };
    }
 }
-export function saveLayout({ tiles, columns, corner }: Pick<State, 'tiles' | 'columns' | 'corner'>) {
+export function saveLayout({ tiles, columns, corner, layout }: Pick<State, 'tiles' | 'columns' | 'corner' | 'layout'>) {
    try {
-      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, columns, corner: corner && { ...corner, front: undefined, from: undefined } }));
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, columns, layout, corner: corner && { ...corner, front: undefined, from: undefined } }));
    } catch {
       // It lasts until the app closes. VI: Giữ tới khi đóng app.
    }
@@ -289,6 +291,9 @@ export const SLIM = 760;
 // The list and the right column, and the least width of the tiles: less than TWO shows only the one in front.
 // VI: Danh sách và cột phải, và bề rộng tối thiểu của các ô: dưới TWO thì chỉ hiện ô ở trước.
 export const LIST = 268;
+// With two lines for each session. VI: Khi mỗi phiên có hai dòng.
+const WIDE_LIST = 306;
+export const listWidth = ({ layout }: Pick<State, 'layout'>) => (layout === 'side' ? WIDE_LIST : LIST);
 export const RIGHT = 340;
 export const MIDDLE = 420;
 export const TWO = 740;
@@ -299,13 +304,13 @@ const tilesNeed = ({ tiles }: Pick<State, 'tiles'>) => {
    const most = Math.max(1, ...Object.values(tiles).map(({ root }) => across(root)));
    return most > 1 ? Math.max(TWO, most * TILE) : MIDDLE;
 };
-type Columns = Pick<State, 'columns' | 'tiles'>;
+type Columns = Pick<State, 'columns' | 'tiles' | 'layout'>;
 // Too little would be left for the tiles beside the list, or beside the right column too.
 // VI: Sẽ còn quá ít chỗ cho các ô khi đứng cạnh danh sách, hoặc cạnh cả cột phải.
-export const leftCramped = (state: Columns, width = innerWidth) => width < SLIM || width - LIST - 10 < tilesNeed(state);
+export const leftCramped = (state: Columns, width = innerWidth) => width < SLIM || width - listWidth(state) - 10 < tilesNeed(state);
 export const leftFloats = (state: Columns, width = innerWidth) => leftCramped(state, width) || !state.columns.left.pinned;
 export const rightCramped = (state: Columns & Pick<State, 'sidebarOpen'>, width = innerWidth) =>
-   width - (state.sidebarOpen && !leftFloats(state, width) ? LIST : 0) - RIGHT < tilesNeed(state);
+   width - (state.sidebarOpen && !leftFloats(state, width) ? listWidth(state) : 0) - RIGHT < tilesNeed(state);
 
 // The person opens or closes a column. A pinned one is found the same way after a restart; in a window too narrow for it this
 // says nothing about how it should be.
@@ -317,6 +322,13 @@ export function showColumn(side: Side, open: boolean) {
    set(side === 'left' ? { sidebarOpen: open } : { rightOpen: open });
    if (columns[side].pinned && !(side === 'left' ? leftCramped : rightCramped)(get())) set({ columns: { ...columns, [side]: { pinned: true, open } } });
 }
+// The sessions at the side are of use beside the tiles, so choosing that look opens and pins the list, where there is room for it.
+// VI: Các phiên ở bên cạnh chỉ có ích khi đứng cạnh các ô, nên chọn kiểu đó thì danh sách mở và được ghim, nếu đủ chỗ.
+export const chooseLayout = (layout: Layout) =>
+   set((state) => {
+      const next = { layout, columns: layout === 'side' ? { ...state.columns, left: { pinned: true, open: true } } : state.columns };
+      return { ...next, sidebarOpen: state.sidebarOpen || (layout === 'side' && !leftCramped({ ...state, ...next })) };
+   });
 export const togglePin = (side: Side) => set(({ columns }) => ({ columns: { ...columns, [side]: { pinned: !columns[side].pinned, open: true } } }));
 // A drawer has done its work once something in it is picked; a pinned list stays. `soon` leaves time for the second press of a
 // double click, which renames a tab and keeps it open (`keepDrawer`).

@@ -22,6 +22,8 @@ export type Result = { command: Command; read: Readable; layout: Layout; top: nu
 
 // The command each terminal runs now, or ran last, by tab. VI: Lệnh mỗi terminal đang chạy, hoặc chạy gần nhất, theo tab.
 export const useShells = create<Record<string, { text: string; state: 'working' | 'done' | 'failed' }>>(() => ({}));
+// The folder each terminal was last seen in, by tab (TerminalPane.tsx). VI: Thư mục mà mỗi terminal đang đứng ở lần biết gần nhất, theo tab (TerminalPane.tsx).
+export const useFolders = create<Record<string, string>>(() => ({}));
 // The commands whose text is wanted as it was printed, by the id of their mark, which no two terminals share. VI: Các lệnh mà người dùng muốn xem chữ gốc, theo id của dấu, vốn không trùng giữa hai terminal.
 export const useRaw = create<Record<number, boolean>>(() => ({}));
 export const showRaw = ({ at }: Command, raw: boolean) => useRaw.setState({ [at.id]: raw });

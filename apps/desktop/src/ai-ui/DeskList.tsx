@@ -6,13 +6,14 @@
 // VI: và từng worktree với các tab đang mở, rồi các dự án với những worktree chưa mở gì. Được ghim thì đứng cạnh các ô, không thì là
 // VI: ngăn kéo nổi trên các ô. Thứ tự là do người dùng chọn và không chạy theo việc của agent, còn việc cần người dùng có chỗ riêng
 // VI: ở phía trên, nên không gì tự dời dưới con trỏ.
-import { Bell, CalendarClock, ChevronRight, FolderPlus, GitFork, Pin, Plus, Smartphone, X } from 'lucide-react';
+import { Bell, CalendarClock, ChevronRight, FolderGit2, FolderPlus, GitFork, LayoutGrid, Pin, Plus, Smartphone, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CUT } from '../ai/turn';
 import { cleanTitle, DESK, type RepoListing, type Tab, type Worktree } from '../ai/types';
 import { openAgent as openStatus, useTodos } from './Activity';
 import { took } from './chat/activity';
 import { goTo, useDeskStates, useStates } from './Desks';
+import { Doing } from './Doing';
 import { GearMenu, useNeeds } from './Chrome';
 import { isDirty, useEdits } from './edits';
 import { glide, move } from './motion';
@@ -55,6 +56,7 @@ export function DeskList({ floating }: { floating: boolean }) {
    const list = useRef<HTMLDivElement>(null);
    const [pointed, setPointed] = useState(false);
    const usageInBar = useApp((state) => state.usageInBar);
+   const layout = useApp((state) => state.layout);
    const pill = useRef(new Map<string, { x: number; y: number }>());
    useEffect(() => void (floating && move(box.current, [{ transform: 'translateX(-40px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 420)), []);
    // Read from `pointerover`, not from React's enter: that one is lost when the pointer comes from something just taken away,
@@ -102,7 +104,7 @@ export function DeskList({ floating }: { floating: boolean }) {
       // The gap beside it is for the edge of a tile that asks or gets what is typed, which lies outside the tile.
       // VI: Nằm trên các ô, vì khi vừa ghim các ô trượt ra từ bên dưới nó: nếu nằm đè lên, chúng sẽ nhận mất cú bấm vào một dòng.
       // VI: Khoảng hở bên cạnh dành cho viền của ô đang hỏi hoặc đang nhận chữ gõ, viền này nằm ngoài ô.
-      <aside ref={box} data-desk-list aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className="relative z-10 mr-0.5 flex w-[266px] shrink-0 flex-col room">
+      <aside ref={box} data-desk-list aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col room', layout === 'joined' ? 'w-[268px] border-r border-border' : layout === 'side' ? 'mr-0.5 w-[304px]' : 'mr-0.5 w-[266px]')}>
          <NeedsYou still={pointed} />
          <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
             <Nest.Provider value={nest}>
@@ -223,16 +225,25 @@ function Desk({ id, name, project, worktree }: { id: string; name: string; proje
    const here = useApp((state) => state.view === 'workspace' && placeOf(state) === id);
    const { nested } = useContext(Nest);
    const state = useDeskStates()(id);
+   const side = useApp((state) => state.layout === 'side');
    const go = () => {
       goTo(id);
       closeDrawer();
    };
    return (
       <section data-desk-section={id} aria-label={project ? `${project} · ${name}` : name}>
-         <div className="group/desk mt-3 flex h-7 items-center gap-1 rounded-lg pr-0.5 pl-2.5 text-xs">
+         <div className={cn('group/desk flex items-center gap-1 rounded-lg pr-0.5 pl-2.5', side ? 'mt-2 h-8 text-[12.5px]' : 'mt-3 h-7 text-xs')}>
             <button type="button" aria-current={here || undefined} onClick={go} title={worktree && [worktree.branch, worktree.path].filter(Boolean).join('\n')} className={cn('flex h-full min-w-0 flex-1 items-center gap-1.5 text-left hover:text-foreground', here ? 'text-foreground' : 'text-muted-foreground')}>
                {worktree?.parentWorktreeId && <GitFork aria-label={say({ vi: 'Worktree con', en: 'Child worktree' })} className="size-3 shrink-0" />}
-               <span className="min-w-0 truncate">{project ? `${project} · ` : ''}<span className={cn(here && 'font-medium')}>{name}</span></span>
+               {side ? (
+                  <>
+                     {worktree ? <FolderGit2 className="size-[15px] shrink-0" /> : <LayoutGrid className="size-[15px] shrink-0" />}
+                     <span className="shrink-0 font-medium text-foreground">{project ?? name}</span>
+                     {project && <span data-desk-branch className="min-w-0 truncate text-muted-foreground">{worktree?.displayName && worktree.displayName !== project ? worktree.displayName : worktree?.branch || name}</span>}
+                  </>
+               ) : (
+                  <span className="min-w-0 truncate">{project ? `${project} · ` : ''}<span className={cn(here && 'font-medium')}>{name}</span></span>
+               )}
                <Commit of={worktree} />
                {state && state !== 'working' && <StatusGlyph state={state} />}
             </button>
@@ -283,11 +294,13 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    };
    const working = status?.state === 'working';
    useTicking(working);
+   const side = useApp((state) => state.layout === 'side');
+   const waiting = stuck ? say({ vi: 'Chưa bắt đầu được', en: 'Cannot start' }) : waits?.length ? `${say({ vi: 'Chờ', en: 'Waits for' })} ${waits.join(', ')}` : '';
    const now = Date.now();
-   const time = !status || waits?.length ? '' : working ? took(now - status.stateStartedAt) : shortTimeAgo(status.stateStartedAt);
+   const time = side ? '' : !status || waits?.length ? '' : working ? took(now - status.stateStartedAt) : shortTimeAgo(status.stateStartedAt);
    return (
       <>
-      <div ref={line} style={depth ? { paddingLeft: 10 + depth * 18 } : undefined} data-worker-row={depth || undefined} data-tab-row={tab.id} data-kind={tab.contentType} data-row-on={on || undefined} data-state={state} className={cn('list-row group/row isolate', ROW, on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
+      <div ref={line} style={depth ? { paddingLeft: 10 + depth * 18 } : undefined} data-worker-row={depth || undefined} data-tab-row={tab.id} data-kind={tab.contentType} data-row-on={on || undefined} data-state={state} className={cn('list-row group/row isolate', ROW, side && 'h-[50px]! rounded-[9px]!', on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>
          {/* It slides over the rows, so it lets presses through: the second of a double click must reach its row. VI: Nó trượt trên các dòng nên cho cú bấm đi qua: cú thứ hai của bấm đúp phải tới được dòng của nó. */}
          {on && <span aria-hidden data-flip="row" className="pointer-events-none absolute inset-0 -z-10 rounded-lg bg-foreground/9" />}
          <TabIcon tab={tab} />
@@ -311,12 +324,13 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
                }}
                onDoubleClick={rename}
                onKeyDown={(event) => event.key === 'F2' && rename()}
-               className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring"
+               className={cn('flex h-full min-w-0 flex-1 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring', side ? 'flex-col justify-center' : 'items-center gap-2')}
             >
-               <span className="max-w-full shrink-0 truncate">{name}</span>
-               {working && status.detail && <span className="min-w-0 truncate font-mono text-2xs text-muted-foreground">{status.detail}</span>}
-               {!!waits?.length && <span className="min-w-0 truncate text-2xs text-muted-foreground">{stuck ? say({ vi: 'Chưa bắt đầu được', en: 'Cannot start' }) : `${say({ vi: 'Chờ', en: 'Waits for' })} ${waits.join(', ')}`}</span>}
-               {status?.detail === CUT.en && <span className="min-w-0 truncate text-2xs text-destructive" title={say(CUT)}>{say(CUT).split(':')[0]}</span>}
+               <span className={cn('max-w-full shrink-0 truncate', side && 'font-medium')}>{name}</span>
+               {side && <span data-doing className="max-w-full truncate text-xs text-muted-foreground">{waiting || <Doing tab={tab} />}</span>}
+               {!side && working && status.detail && <span className="min-w-0 truncate font-mono text-2xs text-muted-foreground">{status.detail}</span>}
+               {!side && waiting && <span className="min-w-0 truncate text-2xs text-muted-foreground">{waiting}</span>}
+               {!side && status?.detail === CUT.en && <span className="min-w-0 truncate text-2xs text-destructive" title={say(CUT)}>{say(CUT).split(':')[0]}</span>}
             </button>
          )}
          {unsaved && <span role="img" aria-label={say({ vi: 'Chưa lưu', en: 'Unsaved' })} className="size-2 shrink-0 rounded-full bg-foreground" />}

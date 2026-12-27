@@ -17,7 +17,7 @@ export const worktreeOf = (folder: string, listings = useApp.getState().listings
       .sort((a, b) => b.path.length - a.path.length)[0];
 
 // Longer than the five seconds between the reads of the Git tab, which this then leaves the work to. VI: Dài hơn năm giây giữa hai lần đọc của tab Git, để phần này nhường việc cho tab đó.
-const STALE = 5500;
+export const STALE = 5500;
 const useHeads = create<Record<string, GitHead | undefined>>(() => ({}));
 const asked = new Map<string, number>();
 const shown = new Map<string, number>();
@@ -46,19 +46,20 @@ const readHead = (worktreeId: string) => follow(worktreeId, api.git.head(worktre
 // four terminals of one worktree beside its Git tab ask no more often than one of them alone.
 // VI: Luôn mới khi `on`: đọc ngay khi `news` đổi, như khi một lệnh vừa xong, còn lại thì khi khoảng năm giây chưa ai đọc. Nhờ vậy bốn terminal
 // VI: của một worktree nằm cạnh tab Git của nó cũng không hỏi nhiều hơn một terminal.
-export function useHead(worktreeId: string | undefined, on: boolean, news: unknown) {
+// `every` is how old a read may get before it is asked again. VI: `every` là một lần đọc được cũ tới mức nào trước khi phải hỏi lại.
+export function useHead(worktreeId: string | undefined, on: boolean, news: unknown, every = STALE) {
    const told = useRef(news);
    const git = !!worktreeId && isGit(worktreeId);
    useEffect(() => {
       if (!git || !on) return;
       const read = () => void (document.hidden || readHead(worktreeId).catch(() => {}));
-      const stale = () => Date.now() - (asked.get(worktreeId) ?? 0) >= STALE && read();
+      const stale = () => Date.now() - (asked.get(worktreeId) ?? 0) >= every && read();
       if (news && news !== told.current) read();
       else stale();
       told.current = news;
       const timer = setInterval(stale, 1000);
       return () => clearInterval(timer);
-   }, [worktreeId, git, on, news]);
+   }, [worktreeId, git, on, news, every]);
    return useHeads((all) => (git ? all[worktreeId] : undefined));
 }
 // What was read last about the folder a command starts in. VI: Lần đọc gần nhất về thư mục mà một lệnh bắt đầu chạy.

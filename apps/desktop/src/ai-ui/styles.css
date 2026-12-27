@@ -303,6 +303,10 @@
 :root:not(.dark) .glass {
    box-shadow: 0 30px 80px -24px rgb(0 0 0 / 0.42), 0 2px 6px rgb(0 0 0 / 0.1);
 }
+/* Glass with the warmth of what waits for an answer. VI: Kính mang sắc ấm của thứ đang chờ trả lời. */
+[data-reply-card] {
+   background: color-mix(in oklab, var(--agent-question) 7%, color-mix(in srgb, var(--card) 88%, transparent));
+}
 /* A theme's row in the picker shows the app in small. VI: Mỗi dòng trong bảng chọn theme vẽ app thu nhỏ. */
 .theme-thumb {
    display: grid;
@@ -469,11 +473,34 @@
    z-index: 1;
    border-radius: 12px 12px 0 0;
 }
+/* The "Joined" layout (DTD-2158), as in the approved mockup: tiles touch, with a hairline between them, and lower bars. The corner
+   keeps its own look. VI: Bố cục "Liền khối" (DTD-2158), như bản mẫu đã duyệt: các ô sát nhau, có vạch mảnh ở giữa, và thanh thấp
+   VI: hơn. Ô ở góc giữ kiểu riêng của nó. */
+:where([data-layout='joined']) .tile:not([data-corner]) {
+   border-radius: 0;
+   box-shadow: 0 0 0 1px var(--border);
+}
+[data-layout='joined'] .tile:not([data-corner]) :is([data-pane], [data-tile-bar], [data-floating]) {
+   border-radius: 0;
+}
+[data-layout='joined'] .tile [data-tile-bar] {
+   height: 36px;
+}
+[data-layout='joined'] [data-title-bar] {
+   height: 42px;
+   border-bottom: 1px solid var(--border);
+}
+[data-layout='joined'] [data-shelf] {
+   height: 42px;
+   margin: 0;
+   padding: 0 8px;
+   border-top: 1px solid var(--border);
+}
 /* Gets what is typed in the others; one left out for now has no ring. VI: Nhận chữ gõ ở các ô khác; ô tạm bỏ qua thì không có viền. */
 .tile[data-typed]:not(:has([data-typed-mark='left'])) {
    box-shadow: 0 0 0 2px var(--agent-question);
 }
-.tile[data-typed]::after {
+.tile[data-typed]:not([data-ask])::after {
    opacity: 0 !important;
 }
 /* What is kept in the corner has the corner's own bar. VI: Thứ được giữ ở góc dùng thanh riêng của góc. */
@@ -620,11 +647,18 @@
    border-top: 2px solid var(--hot);
    background: linear-gradient(color-mix(in srgb, var(--hot) 15%, transparent), transparent);
 }
+[data-layout='joined'] .tile-ring {
+   border-radius: 0;
+   box-shadow: none;
+}
+[data-layout='joined'] .tile-ring::before {
+   height: 26px;
+}
 .tile {
    container: tile / size;
 }
 /* The other tiles step back a little; one that waits for an answer does not. VI: Các ô khác lùi lại một chút; ô đang chờ trả lời thì không. */
-.tile::after {
+.tile:not([data-ask])::after {
    content: '';
    position: absolute;
    inset: 0;

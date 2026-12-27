@@ -310,7 +310,7 @@ function Host({ tab, pressed }: { tab: Tab; pressed: boolean }) {
          {page.picked && <NoteBox key={page.picked.id} tab={tab} picked={page.picked} />}
          <div ref={flash} aria-hidden className="pointer-events-none absolute inset-0 bg-white opacity-0" />
          {using && (
-            <div role="status" data-using className="pop-in absolute bottom-3.5 left-1/2 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-2.5 rounded-xl bg-background py-1.5 pr-2 pl-3.5 text-[13px] whitespace-nowrap text-foreground shadow-floating ring-1 ring-hot">
+            <div role="status" data-using className="pop-in glass absolute bottom-3.5 left-1/2 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-2.5 rounded-xl border border-hot py-1.5 pr-2 pl-3.5 text-[13px] whitespace-nowrap text-foreground">
                <span aria-hidden className="beat size-2 shrink-0 rounded-full bg-hot" />
                <span className="truncate">{say({ vi: `${name} đang dùng trang này`, en: `${name} is using this page` })}</span>
                <Button className="h-7" onClick={() => void api.browser.stop(step.chatId).catch(showProblem)}>

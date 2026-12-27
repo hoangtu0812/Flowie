@@ -16,7 +16,7 @@ import { api } from './api';
 import { took } from './chat/activity';
 import { Landscape } from './chat/Opening';
 import { codeWords, commandForAgent, stopped } from './command-words';
-import { followCommands, leftOut, showRaw, terminalCommands, useLines, useRaw, type Command, type Commands } from './commands';
+import { followCommands, leftOut, showRaw, terminalCommands, useFolders, useLines, useRaw, type Command, type Commands } from './commands';
 import { terminalSearch } from './Find';
 import { Results, useReadable } from './Results';
 import { MAC } from './keys';
@@ -158,6 +158,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    const style = useApp((state) => state.settings?.prompt);
    const [said, setSaid] = useState<string>();
    const folder = useFolder(tab, visible, said);
+   useEffect(() => void (folder && useFolders.setState({ [tab.id]: folder })), [tab.id, folder]);
    const [ended, setEnded] = useState(false);
    const [pointed, setPointed] = useState<Pointed>();
    const [shell, setShell] = useState<{ screen: Terminal; commands: Commands }>();

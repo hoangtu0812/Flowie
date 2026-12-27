@@ -198,6 +198,7 @@ test('an agent out of sight is answered from the corner card, which waits while 
    assert.equal(await tile.getAttribute('data-ask'), null);
    await pane.getByRole('button', { name: 'Split right' }).click();
    await pane.locator('[data-tile][data-tab-kind="agent-session"][data-ask]:visible').waitFor();
+   assert.deepEqual(await tile.evaluate((one) => (({ opacity, animationName }) => [opacity, animationName])(getComputedStyle(one, '::after'))), ['1', 'orbit'], 'its light is seen');
    await tile.locator('[data-tile-bar]').click({ position: { x: 60, y: 10 } });
    await pane.locator('[data-tile][data-tab-kind="agent-session"]:not([data-ask]):visible').waitFor();
    await chat().getByRole('button', { name: 'Skip' }).click();
