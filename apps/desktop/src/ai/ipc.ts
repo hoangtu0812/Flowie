@@ -495,7 +495,7 @@ export function answerPane(
          store.update((state) => (state.session = session));
    });
    handle('settings:get', () => store.get().settings);
-   // Every open shell reads it before its next prompt (terminal.ts). VI: Mọi shell đang mở đọc file này trước dấu nhắc kế tiếp (terminal.ts).
+   // Every open shell reads it before its next prompt (shell-marks.ts). VI: Mọi shell đang mở đọc file này trước dấu nhắc kế tiếp (shell-marks.ts).
    const tellShells = () => writeFileSync(nodeJoin(electronApp.getPath('userData'), 'shell-prompt'), store.get().settings.prompt ?? '');
    tellShells();
    // Settings › General › Workspace folder: the system's folder picker, then the same checks as any change. Nothing is

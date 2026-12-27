@@ -1,8 +1,8 @@
-// The prompt as Flowie draws it (DTD-2152). The shell prints an empty row, the last folder and `❯` (terminal.ts), and the bar lies over
+// The prompt as Flowie draws it (DTD-2152). The shell prints an empty row, the last folder and `❯` (ai/shell-marks.ts), and the bar lies over
 // the first two. The bar finds its rows by the colour of the folder's name, whose low bits hold the number of the prompt: Windows prints
 // the screen again on other rows after a change of size, and what is in the cells goes with them. The text stays below, so it is what is
 // copied, searched and seen on the phone.
-// VI: Dấu nhắc do Flowie vẽ (DTD-2152). Shell in một hàng trống, tên thư mục cuối và `❯` (terminal.ts), còn thanh nằm đè lên hai hàng đầu.
+// VI: Dấu nhắc do Flowie vẽ (DTD-2152). Shell in một hàng trống, tên thư mục cuối và `❯` (ai/shell-marks.ts), còn thanh nằm đè lên hai hàng đầu.
 // VI: Thanh tìm hàng của mình qua màu chữ của tên thư mục, với các bit thấp giữ số thứ tự của dấu nhắc: Windows in lại màn hình ở hàng khác
 // VI: sau khi đổi cỡ, và những gì nằm trong ô chữ thì đi theo. Chữ gốc vẫn ở dưới, nên đó là thứ được chép, được tìm và điện thoại nhìn thấy.
 import type { IBufferLine, Terminal } from '@xterm/xterm';
@@ -17,7 +17,7 @@ import { useApp, useSay } from './store';
 import { cn } from './ui';
 
 const HEIGHTS = { flowie: 24, plain: 20 };
-// The colour that terminal.ts gives the folder: 0x2090a0 and, in its low bits, the number. VI: Màu mà terminal.ts đặt cho thư mục: 0x2090a0 cùng số thứ tự ở các bit thấp.
+// The colour that ai/shell-marks.ts gives the folder: 0x2090a0 and, in its low bits, the number. VI: Màu mà ai/shell-marks.ts đặt cho thư mục: 0x2090a0 cùng số thứ tự ở các bit thấp.
 function numberIn(line?: IBufferLine) {
    const cell = line?.getCell(0);
    if (!cell?.isFgRGB()) return undefined;

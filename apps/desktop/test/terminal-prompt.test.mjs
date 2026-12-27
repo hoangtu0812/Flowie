@@ -137,6 +137,24 @@ test('clear, a full screen program and a long command leave none behind', async 
    await settled('Ctrl L', (seen) => waits(seen) && seen.bars.length === 1);
 });
 
+test('what is copied is what the shell printed', async () => {
+   await type('echo copied');
+   await settled('its prompt', (seen) => waits(seen) && seen.text.includes('copied'));
+   const { text } = await look();
+   const row = text.lastIndexOf('copied') - 2;
+   const box = await tile().locator('.xterm-screen').boundingBox();
+   const cell = box.height / text.length;
+   // From the folder's tag, which takes the mouse for its title, to the end of what it printed. VI: Kéo từ thẻ thư mục, vốn nhận chuột để hiện đường dẫn, tới hết phần được in ra.
+   await pane.mouse.move(box.x + 30, box.y + (row + 0.5) * cell);
+   await pane.mouse.down();
+   await pane.mouse.move(box.x, box.y + (row + 0.5) * cell, { steps: 3 });
+   await pane.mouse.move(box.x + 200, box.y + (row + 2.5) * cell, { steps: 5 });
+   await pane.mouse.up();
+   await pane.evaluate(() => document.execCommand('copy'));
+   assert.match((await work.app.evaluate(({ clipboard }) => clipboard.readText())).replaceAll('\r\n', '\n'), /^\w*\n❯ echo copied\ncopied$/);
+   await tile().locator('.xterm-helper-textarea').focus();
+});
+
 test('a terminal that is there again has the same bars', async () => {
    await type('echo before');
    const old = await settled('before', (seen) => waits(seen) && seen.text.includes('before'));

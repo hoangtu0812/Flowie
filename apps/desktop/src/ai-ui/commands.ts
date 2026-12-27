@@ -1,7 +1,7 @@
 // The commands of a terminal, each on its own (DTD-2080): the shell says where one starts and how it ended (OSC 133, from
-// terminal.ts and ai/shell-marks.ts), and the screen puts a mark beside it. xterm's markers follow the lines as they scroll
+// ai/shell-marks.ts), and the screen puts a mark beside it. xterm's markers follow the lines as they scroll
 // and wrap, so nothing here counts them. A shell that says nothing has no marks and works as before.
-// VI: Từng lệnh riêng của một terminal (DTD-2080): shell báo lệnh bắt đầu ở đâu và kết thúc ra sao (OSC 133, từ terminal.ts và
+// VI: Từng lệnh riêng của một terminal (DTD-2080): shell báo lệnh bắt đầu ở đâu và kết thúc ra sao (OSC 133, từ
 // VI: ai/shell-marks.ts), còn màn hình đặt một dấu bên cạnh. Marker của xterm tự theo dòng khi cuộn và xuống dòng, nên ở đây không
 // VI: phải đếm. Shell không báo gì thì không có dấu và vẫn chạy như trước.
 import type { IMarker, Terminal } from '@xterm/xterm';

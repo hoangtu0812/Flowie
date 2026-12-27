@@ -118,8 +118,8 @@ export function rowsOf(all: Found[], app: number, { daemon, roots }: Sessions): 
 }
 
 // The folder the shell of a terminal is in, by the process that holds the terminal. Outside Windows only: there the prompt
-// says it (terminal.ts). VI: Thư mục mà shell của một terminal đang đứng, theo tiến trình giữ terminal đó. Chỉ ngoài Windows:
-// VI: ở Windows thì dấu nhắc tự báo (terminal.ts).
+// says it (shell-marks.ts). VI: Thư mục mà shell của một terminal đang đứng, theo tiến trình giữ terminal đó. Chỉ ngoài Windows:
+// VI: ở Windows thì dấu nhắc tự báo (shell-marks.ts).
 export async function folderOf(holder: number): Promise<string | undefined> {
    if (WINDOWS || !safePid(holder)) return undefined;
    const shell = (await run('/usr/bin/pgrep', ['-P', String(holder)], process.env)).split('\n')[0]!;

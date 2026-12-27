@@ -3,6 +3,7 @@
 // VI: Dấu nhắc của Flowie trong bash và zsh thật (DTD-2152): trên macOS bash là bản 3.2 cũ. Các dấu nói lệnh nào chạy và kết thúc ra sao,
 // VI: thư mục có tên giống một lệnh không bao giờ bị chạy, và dấu nhắc do người dùng tự làm được giữ tới khi họ chọn.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -11,7 +12,7 @@ import { after, test } from 'node:test';
 import { until } from './wait.mjs';
 
 const load = createRequire(import.meta.url);
-const { BASH_LOADS, BASHRC, ZSHENV } = load('../dist/ai/shell-marks.js');
+const { BASH_LOADS, BASHRC, SAYS_PLACE, ZSHENV } = load('../dist/ai/shell-marks.js');
 const folder = realpathSync(mkdtempSync(join(tmpdir(), 'flowie-prompt-')));
 after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -85,3 +86,24 @@ for (const shell of Object.keys(SHELLS)) {
       one.end();
    });
 }
+
+// PowerShell in the app is terminal-prompt.test.mjs; here is the choice between its prompt and the person's, whose profile a test cannot set.
+// VI: PowerShell trong app nằm ở terminal-prompt.test.mjs; ở đây là việc chọn giữa dấu nhắc của nó và của người dùng, vì test không đặt được profile của họ.
+test('PowerShell: a prompt of one\'s own stays until another is chosen', { skip: process.platform !== 'win32' }, () => {
+   const style = join(folder, 'style');
+   const first = (own, chosen) => {
+      writeFileSync(style, chosen);
+      const said = spawnSync('powershell.exe', ['-NoProfile', '-Command', `${own}; ${SAYS_PLACE}; prompt`], { cwd: folder, encoding: 'utf8', env: { ...process.env, FLOWIE_PROMPT: style } });
+      assert.equal(said.stderr, '');
+      return said.stdout;
+   };
+   const drawn = /\x1b\[38;2;\d+;\d+;\d+m[^\n]*\n\x1b\]133;A;flowie=\d+;cwd=/;
+   assert.match(first('$null', ''), drawn);
+   for (const own of ["function prompt { 'mine> ' }", "function prompt { 'PS ' + (Get-Date) + '> ' }"]) {
+      const said = first(own, '');
+      assert.match(said, /\x1b\]133;A;flowie=own\x07(mine|PS \d)/);
+      assert.doesNotMatch(said, drawn);
+      assert.match(first(own, 'flowie'), drawn);
+   }
+   assert.match(first('$null', 'mine'), /\x1b\]133;A;flowie=mine\x07PS /);
+});
