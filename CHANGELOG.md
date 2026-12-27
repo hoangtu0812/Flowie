@@ -43,7 +43,7 @@ pull request and commit references, which are for us.
   answered request says "Approved" before it goes; a line under the last message shows what the agent is doing and for how long; and a dotted
   landscape drifts behind the first screen while an agent works, and stands still otherwise. The phone gives a light vibration when you answer or send and when an agent needs you, with a switch
   in Appearance. Nothing moves with reduced motion or while the app is in the background. Needs a new build of the phone app; Flowie Desktop
-  does not change. (DTD-2160, #656)
+  does not change. (DTD-2160, #656, #667)
   VI: Flowie AI 0.19.0: danh sách, trang và câu trả lời nay chuyển động như bản mẫu đã duyệt. Dòng trượt vào, rời đi rồi các dòng dưới dồn lên;
   trang mới trượt lên trên trang cũ; yêu cầu vừa trả lời hiện "Đã cho phép" rồi mới đi; dưới tin cuối có dòng cho biết agent đang làm gì và đã
   bao lâu; phong cảnh chấm sau màn đầu trôi khi có agent đang làm, lúc khác đứng yên. Điện thoại rung nhẹ khi bạn trả lời, gửi tin và khi agent cần bạn, tắt được trong Giao diện. Bật
