@@ -8,7 +8,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { chatFileOf, chatHrefFile, chatTextLinks, chatWebUrl, type ChatFile } from '../../ai/chat-links';
 import { mathOf } from '../../ai/chat-math';
-import { commandOf, fenceOf } from '../../ai/command-block';
+import { commandOf, diagramKind, fenceOf } from '../../ai/command-block';
 import type { Diagram, DiagramLook } from '../../ai/types';
 import { api } from '../api';
 import { highlighted } from '../highlight';
@@ -184,8 +184,7 @@ function CodeBlock({ node }: ExtraProps) {
       </button>
    );
    if (language?.toLowerCase() === 'mermaid') {
-      // The first word names the kind; `graph` is Mermaid's older name of a flowchart. VI: Từ đầu tiên là loại sơ đồ; `graph` là tên cũ của flowchart.
-      const kind = /^(?:\s*(?:%%.*|---[\s\S]*?\n---))*\s*([\w-]+)/.exec(shown)?.[1]?.replace(/^graph$/, 'flowchart');
+      const kind = diagramKind(shown);
       return (
          <div className="chat-card my-2" data-code-block data-language={language}>
             <header>
