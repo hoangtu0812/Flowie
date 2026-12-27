@@ -5,7 +5,7 @@
 import { clipboard, dialog, Menu, shell, type BaseWindow, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import { SessionReader } from './session-reader';
 import { commitMessage } from './commit-message';
-import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pipelineLog, pipelinePlan, pipelinesOf, pipelineSteps, pullRequestOf, rerunFailed, reviewNotes } from './hosting';
+import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pipelineLog, pipelinePlan, pipelinesOf, pipelineSteps, pullRequestOf, pullRowsOf, rerunFailed, reviewNotes } from './hosting';
 import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
@@ -351,6 +351,7 @@ export function answerPane(
       const { worktree } = await worktreeOf(id);
       return pullRequestOf(worktree.path, worktree.branch);
    });
+   handle('git:pr-rows', async (id, project, numbers) => pullRowsOf((await worktreeOf(id)).worktree.path, text(project, 200), Array.isArray(numbers) ? numbers : []));
    handle('git:create-pr', async (id, options: { title?: unknown; body?: unknown; draft?: unknown }) => {
       const { repo, worktree } = await worktreeOf(id);
       const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
@@ -436,6 +437,13 @@ export function answerPane(
       attempt(async () => searchFiles((await worktreeOf(id)).worktree.path, text(query, 1000)))
    );
    handle('files:list', async (id) => listFiles((await worktreeOf(id)).worktree.path));
+   // What is in one folder, ignored files too, and which of it are folders: `ls` does not say (DTD-2153).
+   // VI: Những gì có trong một thư mục, kể cả file bị bỏ qua, và cái nào là thư mục: `ls` không cho biết (DTD-2153).
+   handle('files:folder', async (id, folder) => {
+      const root = (await worktreeOf(id)).worktree.path;
+      const found = await readdir(folder ? await realInside(root, text(folder, 2000)) : root, { withFileTypes: true });
+      return found.filter((one) => !one.isSymbolicLink()).map((one) => [one.name, one.isDirectory()] as const);
+   });
    ipc.handle('files:open', (_event, id, file, asText) =>
       attempt(async (): Promise<OpenedFile> => openFile((await worktreeOf(id)).worktree.path, text(file, 2000), asText === true))
    );

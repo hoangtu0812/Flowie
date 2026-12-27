@@ -2,7 +2,7 @@
 // Each reader gets the lines as printed and returns undefined for any line it does not know, so the text then stays as it was printed.
 // VI: Các kết quả đọc thành bảng ngoài những loại của readable.ts: git diff và branch, gh, docker, cài đặt gói và liệt kê thư mục (DTD-2153).
 // VI: Mỗi hàm đọc nhận các dòng như đã in và trả undefined khi gặp dòng không hiểu, khi đó chữ giữ nguyên như lúc in.
-import { inFolder, same, spelled, type Kind, type Read, type Reader, type Row, type Tone, type Words } from './readable';
+import { inFolder, same, spelled, type Kind, type Read, type Readable, type Reader, type Row, type Tone, type Words } from './readable';
 
 type Sums = Read['sums'];
 const count = (number: number, vi: string, one: string, many: string): Words => ({ vi: `${number} ${vi}`, en: `${number} ${number === 1 ? one : many}` });
@@ -58,11 +58,11 @@ function docker(all: string[], command: string): Read | undefined {
 // What gh draws while it waits, if it is still on the screen. VI: Chữ gh vẽ trong lúc chờ, nếu còn trên màn hình.
 const ghLines = (lines: string[]) => dropBlank(lines).filter((line) => line.trim() !== 'Working...');
 
-// gh prints neither the author nor the checks: `key` is the number to ask for them by. VI: gh không in tác giả và check: `key` là số để hỏi thêm.
+// gh prints neither the author nor the checks: `key` is the project and number to ask for them by. VI: gh không in tác giả và check: `key` là dự án và số để hỏi thêm.
 function pulls(all: string[]): Read | undefined {
    const [first = '', ...lines] = ghLines(all);
    if (/^no (open |closed |merged )?pull requests( match your search)? in \S+$/.test(first) && !lines.length) return { tone: 'info', sums: [[{ vi: 'Không có pull request nào', en: 'No pull requests' }]], rows: [] };
-   const [, shown, total, open] = /^Showing (\d+) of (\d+) (open )?.*pull requests? in \S+/.exec(first) ?? [];
+   const [, shown, total, open, project] = /^Showing (\d+) of (\d+) (open )?.*pull requests? in (\S+)/.exec(first) ?? [];
    const found = columns(lines, ['ID', 'TITLE']);
    if (!found || found.length !== Number(shown) || !found.every(({ ID: id = '' }) => /^#\d+$/.test(id))) return undefined;
    return {
@@ -71,7 +71,7 @@ function pulls(all: string[]): Read | undefined {
          [open ? count(found.length, 'pull request đang mở', 'open pull request', 'open pull requests') : count(found.length, 'pull request', 'pull request', 'pull requests')],
          ...(total === shown ? [] : [[{ vi: `trên tổng ${total}`, en: `of ${total}` }, 'dim'] as [Words, Tone]]),
       ],
-      rows: found.map(({ ID: id = '', TITLE: title = '', 'CREATED AT': ago }) => ({ hash: id, key: id.slice(1), text: title, ...(ago && { end: same(ago) }) })),
+      rows: found.map(({ ID: id = '', TITLE: title = '', 'CREATED AT': ago }) => ({ hash: id, key: `${project}${id}`, text: title, ...(ago && { end: same(ago) }) })),
    };
 }
 
@@ -344,19 +344,48 @@ function files(all: string[], command: string): Read | undefined {
    const found = powershell ? ofPowerShell(lines) : cmd ? ofCmd(lines) : long ? ofLong(lines) : ofNames(lines, alone, /[Fp]/.test(flags) && /^\S*ls(\.exe)?\s/.test(command.trim()));
    const entries = found?.filter(({ name }) => name !== '.' && name !== '..');
    if (!entries) return undefined;
-   const [folders, rest] = [entries.filter(({ folder }) => folder), entries.filter(({ folder }) => !folder)];
-   const known = entries.every(({ folder }) => folder !== undefined);
-   const said = [folders.length && count(folders.length, 'thư mục', 'folder', 'folders'), rest.length && count(rest.length, 'file', 'file', 'files')].filter((one) => !!one);
+   // The folder it was asked for, which its names are in. VI: Thư mục được hỏi, nơi chứa các tên này.
+   const asked = command.trim().split(/\s+/).slice(1).filter((word) => !/^[-/]/.test(word) || /^\/.*\//.test(word)).map(unquoted);
+   const within = asked.length === 1 && !/[*?[]/.test(asked[0]!) ? `${asked[0]!.replace(/[\\/]+$/, '')}/` : '';
    return {
       tone: 'info',
-      sums: [[!entries.length ? { vi: 'Thư mục trống', en: 'Empty folder' } : known ? { vi: said.map(({ vi }) => vi).join(', '), en: said.map(({ en }) => en).join(', ') } : count(entries.length, 'mục', 'item', 'items')]],
       // Someone who asks for `ls -l` wants to see sizes and dates. VI: Người gõ `ls -l` muốn thấy dung lượng và ngày.
       ...(long ? {} : { grid: true as const }),
-      rows: (known ? [...folders, ...rest] : entries).map(({ name, folder, size, when, to }): Row => ({
-         ...(folder !== undefined && { icon: folder ? 'folder' : 'file' }), ...(folder === false && { tone: 'dim' }), text: name, key: name,
+      ...sorted(entries.map(({ name, folder, size, when, to }): Row => ({
+         ...(folder !== undefined && entryOf(folder)), text: name, key: within + name,
          ...(to ? { side: same(`→ ${to}`) } : long && when ? { side: same(when) } : {}), ...(long && size && { end: same(size) }),
-      })),
+      }))),
    };
+}
+export const entryOf = (folder: boolean): Partial<Row> => (folder ? { icon: 'folder' } : { icon: 'file', tone: 'dim' });
+// Folders first, and how many of each, once it is known of every one. VI: Thư mục đứng trước, kèm số lượng mỗi loại, khi đã biết rõ từng mục.
+function sorted(rows: Row[]): Pick<Read, 'sums' | 'rows'> {
+   if (!rows.length) return { sums: [[{ vi: 'Thư mục trống', en: 'Empty folder' }]], rows };
+   if (!rows.every(({ icon }) => icon)) return { sums: [[count(rows.length, 'mục', 'item', 'items')]], rows };
+   const [folders, rest] = [rows.filter(({ icon }) => icon === 'folder'), rows.filter(({ icon }) => icon === 'file')];
+   const said = [folders.length && count(folders.length, 'thư mục', 'folder', 'folders'), rest.length && count(rest.length, 'file', 'file', 'files')].filter((one) => !!one);
+   return { sums: [[{ vi: said.map(({ vi }) => vi).join(', '), en: said.map(({ en }) => en).join(', ') }]], rows: [...folders, ...rest] };
+}
+
+// A table with what was found out about its rows after the command (ai-ui/result-extras.ts), by their keys. It keeps its number of rows, as
+// the place on the screen was counted from it. VI: Bảng kèm những gì biết thêm về các hàng sau khi lệnh xong (ai-ui/result-extras.ts), ghép
+// VI: theo `key`. Số hàng giữ nguyên, vì chỗ trên màn hình đã tính theo số đó.
+export function completed(read: Readable, extras?: Record<string, Partial<Row>>): Readable {
+   if (!extras) return read;
+   const rows = read.rows.map((row) => ({ ...row, ...(row.key !== undefined && extras[row.key]) }));
+   return { ...read, rows, ...(read.kind === 'files' && sorted(rows)) };
+}
+
+// How a pull request stands: that it is over, or else its checks. Nothing for one without checks. VI: Pull request đang ra sao: đã kết thúc, hoặc các check của nó. Không có check thì không ghi gì.
+export type PullRow = { number: number; title: string; author: string; state: 'open' | 'merged' | 'closed'; failed: number; running: number; passed: number };
+export function pullOf({ title, author, state, failed, running, passed }: PullRow): Partial<Row> {
+   const [end, endTone]: [Words, Tone] | [] =
+      state === 'merged' ? [{ vi: 'đã merge', en: 'merged' }, 'info']
+      : state === 'closed' ? [{ vi: 'đã đóng', en: 'closed' }, 'dim']
+      : failed ? [{ vi: `${failed} check lỗi`, en: `${failed} failed` }, 'bad']
+      : running ? [{ vi: 'đang chạy', en: 'running' }, 'warn']
+      : passed ? [{ vi: 'đạt', en: 'passed' }, 'good'] : [];
+   return { text: title, who: author, end, endTone };
 }
 
 export const MORE: Record<Exclude<Kind, 'status' | 'log' | 'types' | 'lint' | 'tests'>, Reader> = { diff, branch, pulls, runs, docker, install, files };

@@ -10,8 +10,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const folder = mkdtempSync(join(tmpdir(), 'flowie-readable-more-'));
 after(() => rmSync(folder, { recursive: true, force: true }));
-await build({ entryPoints: [fileURLToPath(new URL('../src/ai/readable.ts', import.meta.url))], outfile: join(folder, 'readable.mjs'), bundle: true, format: 'esm', platform: 'neutral', logLevel: 'error' });
-const { kindOf, readResult } = await import(pathToFileURL(join(folder, 'readable.mjs')).href);
+await build({ stdin: { contents: "export * from './readable'; export * from './readable-more';", resolveDir: fileURLToPath(new URL('../src/ai', import.meta.url)) }, outfile: join(folder, 'readable.mjs'), bundle: true, format: 'esm', platform: 'neutral', logLevel: 'error' });
+const { completed, entryOf, kindOf, pullOf, readResult } = await import(pathToFileURL(join(folder, 'readable.mjs')).href);
 
 const read = (command, output, code = 0) => readResult(command, output.replace(/^\n/, ''), code);
 const sums = (result, lang = 'en') => result.sums.map(([words]) => words[lang]);
@@ -60,7 +60,7 @@ test('gh pr list: the number, the title, and the key to ask for its author and c
    const found = read('gh pr list --limit 3', PULLS);
    assert.deepEqual([sums(found), sums(found, 'vi')], [['3 open pull requests', 'of 23'], ['3 pull request đang mở', 'trên tổng 23']]);
    assert.deepEqual(rowsOf(found)[0], '#662 | fix(desktop): a question is on disk before th... | about 1 minute ago');
-   assert.deepEqual(found.rows.map(({ key }) => key), ['662', '660', '659']);
+   assert.deepEqual(found.rows.map(({ key }) => key), ['someone/project#662', 'someone/project#660', 'someone/project#659']);
    assert.deepEqual(sums(read('gh pr list -s all', PULLS.replace('23 open pull requests in someone/project', '662 pull requests in someone/project that match your search'))), ['3 pull requests', 'of 662']);
    assert.deepEqual(sums(read('gh pr list', 'no open pull requests in someone/project')), ['No pull requests']);
    // One row short of what it says it shows. VI: Thiếu một hàng so với con số nó ghi.
@@ -264,4 +264,22 @@ d-----        27/12/2026     21:30                my apps
    assert.deepEqual(read('dir', cmd).rows.map(({ text, icon }) => [text, icon]), [['my apps', 'folder'], ['.env.example', 'file']]);
    assert.equal(read('dir', cmd.replace('1 File(s)', '2 File(s)')), undefined);
    assert.deepEqual(read('dir /b', 'my apps\na.txt').rows.map(({ text }) => text), ['my apps', 'a.txt']);
+});
+
+test('what is found out later goes into the same rows', () => {
+   const pulls = read('gh pr list --limit 3', PULLS);
+   const pull = { title: 'fix(desktop): a question is on disk before the chat says it waits', author: 'Mai Tran', state: 'open', failed: 0, running: 0, passed: 0 };
+   const full = completed(pulls, { 'someone/project#662': pullOf({ ...pull, failed: 1, running: 2, passed: 9 }), 'someone/project#660': pullOf(pull) });
+   assert.deepEqual([full.rows.length, full.rows[0].who, full.rows[0].text, full.rows[2]], [3, 'Mai Tran', pull.title, pulls.rows[2]]);
+   const said = (more) => { const { end, endTone } = pullOf({ ...pull, ...more }); return [end?.vi, end?.en, endTone]; };
+   assert.deepEqual([{ failed: 2 }, { running: 1, passed: 3 }, { passed: 3 }, { state: 'merged', failed: 1 }, { state: 'closed' }, {}].map(said), [
+      ['2 check lỗi', '2 failed', 'bad'], ['đang chạy', 'running', 'warn'], ['đạt', 'passed', 'good'], ['đã merge', 'merged', 'info'], ['đã đóng', 'closed', 'dim'], [undefined, undefined, undefined],
+   ]);
+   const plain = read('ls apps/', 'README.md  desktop  web');
+   assert.deepEqual(plain.rows.map(({ key }) => key), ['apps/README.md', 'apps/desktop', 'apps/web']);
+   const listed = completed(plain, { 'apps/README.md': entryOf(false), 'apps/desktop': entryOf(true), 'apps/web': entryOf(true) });
+   assert.deepEqual([sums(listed, 'vi'), listed.rows.map(({ text, icon }) => [text, icon])], [['2 thư mục, 1 file'], [['desktop', 'folder'], ['web', 'folder'], ['README.md', 'file']]]);
+   assert.deepEqual(sums(completed(plain, { 'apps/web': entryOf(true) })), ['3 items'], 'one that is not known leaves the count as it was');
+   assert.deepEqual([read('ls *.md', 'a.md  b.md').rows[0].key, read('ls -a', 'a.md  b.md').rows[0].key], ['a.md', 'a.md']);
+   assert.equal(completed(plain), plain);
 });
