@@ -1,8 +1,8 @@
 // A session daemon that only talks: FAKE_DAEMON names a JSON file with what to answer (`version`, `protocol`, `state`),
 // and every message it hears goes to the `log` beside it. Calls: `burst` sends the given raw lines, `mute` stops
-// answering anything, `drop` closes the pipe, `quit` ends it after `leaveMs`.
+// answering anything, `answers` holds what a method gives back, `drop` closes the pipe, `quit` ends it after `leaveMs`.
 // VI: Daemon phiên chỉ biết nói chuyện: FAKE_DAEMON là file JSON cho biết trả lời gì, và mọi tin nó nghe được ghi vào `log`
-// VI: cạnh đó. Lời gọi: `burst` gửi nguyên các dòng cho trước, `mute` thôi trả lời mọi thứ, `drop` đóng pipe, `quit` kết thúc
+// VI: cạnh đó. Lời gọi: `burst` gửi nguyên các dòng cho trước, `mute` thôi trả lời mọi thứ, `answers` giữ câu trả lời của từng method, `drop` đóng pipe, `quit` kết thúc
 // VI: sau `leaveMs`.
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -59,7 +59,9 @@ const server = createServer((socket) => {
          else if (message.method === 'quit') {
             log({ quitting: true });
             setTimeout(() => (log({ ended: true }), process.exit(0)), as.leaveMs ?? 0);
-         } else if (/^(chat|automations)\./.test(message.method))
+         } else if (as.answers && message.method in as.answers)
+            write({ type: 'result', id: message.id, value: as.answers[message.method] });
+         else if (/^(chat|automations)\./.test(message.method))
             write({ type: 'result', id: message.id, value: null });
          else write({ type: 'error', id: message.id, error: { message: 'Unknown method.' } });
       }
