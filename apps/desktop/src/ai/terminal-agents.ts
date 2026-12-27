@@ -10,6 +10,9 @@
 // VI: khi không mở cửa sổ nào.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { readCommand } from '../ai-ui/command-words';
+import { runningClaude, type RunningClaude } from './claude-running';
 import type { AgentId, AgentState, AgentStatus } from './types';
 
 const SUPPORTED = '?:states=blocked,working,error,done,idle:kinds=permission,question,auth';
@@ -21,6 +24,14 @@ const SESSION = /^[\w-]{6,128}$/;
 // What a terminal program is told without a key being pressed: focus, the mouse, and answers to its questions.
 // VI: Những gì chương trình trong terminal được báo mà không có phím nào được bấm: focus, chuột, và lời đáp cho câu nó hỏi.
 const REPORTS = /\x1b\[(?:[IO]|<[\d;]*[Mm]|M[\s\S]{3}|[?>][\d;]*[cu]|\??[\d;]*(?:[nR]|\$y))|\x1b[\]P][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+
+// A command line that starts Claude Code, also by its path. VI: Dòng lệnh mở Claude Code, kể cả bằng đường dẫn.
+const CLAUDE = /^(?:& ?)?(?:"[^"]*[\\/]claude(?:\.\w+)?"|'[^']*[\\/]claude(?:\.\w+)?'|(?:\S*[\\/])?claude(?:\.\w+)?)(?:\s|$)/i;
+// When to look for the session of a `claude` no hook spoke for: once its own hook would have come, then for a slow start or
+// a question it asks first. shortcut: found later than two minutes it is not looked for, until people wait longer than that.
+// VI: Khi nào tìm phiên của một `claude` không có hook nào lên tiếng: sau lúc hook của nó đáng ra đã tới, rồi cho lần mở chậm hay
+// VI: câu nó hỏi trước. shortcut: quá hai phút thì không tìm nữa, tới khi có người chờ lâu hơn thế.
+const LOOKS = [3_000, 7_000, 20_000, 90_000];
 
 type Entry = {
    ptyId: string;
@@ -42,6 +53,8 @@ type Entry = {
    // VI: Shell có đang chạy một lệnh không (nó đánh dấu lệnh bắt đầu và kết thúc), và đã nghe hook của agent từ trong lệnh đó chưa.
    runs?: boolean;
    agentIn?: boolean;
+   // The `claude` its shell runs now, and its session once found (claude-running.ts). VI: `claude` mà shell của nó đang chạy, và phiên khi đã tìm thấy (claude-running.ts).
+   claude?: { found?: RunningClaude };
    // Keys the person pressed, counted: all of them, up to the last Enter, and up to the last the agent took as a message.
    // VI: Số phím người dùng đã bấm: tất cả, tính tới Enter cuối, và tính tới lần cuối agent nhận thành tin nhắn.
    keys: number;
@@ -97,11 +110,15 @@ export class TerminalAgents {
    constructor(
       private readonly changed: (status: AgentStatus) => void,
       // Answers the program's "which states do you know?" question. VI: Trả lời câu hỏi "biết những trạng thái nào?".
-      private readonly reply: (ptyId: string, text: string) => void
+      private readonly reply: (ptyId: string, text: string) => void,
+      // Finds the Claude Code started in a terminal since a time, and hears that its session is known now.
+      // VI: Tìm Claude Code được mở trong một terminal từ một thời điểm, và được báo khi đã biết phiên của nó.
+      private readonly find: (ptyId: string, since: number) => Promise<RunningClaude | undefined> = async () => undefined,
+      private readonly known: (ptyId: string) => void = () => {}
    ) {}
 
-   track(ptyId: string, worktreeId: string, paneKey: string, agent?: AgentId) {
-      this.all.set(ptyId, { ptyId, worktreeId, paneKey, agent, records: new Map(), title: '', detail: '', rest: '', keys: 0, entered: 0, taken: 0 });
+   track(ptyId: string, worktreeId: string, paneKey: string, agent?: AgentId, sessionId?: string) {
+      this.all.set(ptyId, { ptyId, worktreeId, paneKey, agent, sessionId, records: new Map(), title: '', detail: '', rest: '', keys: 0, entered: 0, taken: 0 });
       if (agent) this.publish(this.all.get(ptyId)!);
    }
 
@@ -143,6 +160,11 @@ export class TerminalAgents {
 
    sessionOf(ptyId: string) {
       const entry = this.all.get(ptyId);
+      // Read again each time: /clear and /resume change the session of a Claude Code that runs. Hooks say so themselves.
+      // VI: Đọc lại mỗi lần: /clear và /resume đổi phiên của Claude Code đang chạy. Hook thì tự báo điều đó.
+      const found = !entry?.agentIn && entry?.claude?.found;
+      const sessionId = found && (runningClaude(found.pid)?.sessionId ?? found.sessionId);
+      if (sessionId && SESSION.test(sessionId)) return { agent: 'claude' as const, sessionId, transcript: undefined };
       return entry ? { agent: entry.agent, sessionId: entry.sessionId, transcript: entry.transcript } : undefined;
    }
 
@@ -165,6 +187,8 @@ export class TerminalAgents {
             // An agent that crashed or was stopped says nothing itself. VI: Agent bị lỗi hay bị dừng thì tự nó không báo gì.
             if (entry.agentIn) [entry.hooked, entry.detail] = ['idle', ''];
             entry.agentIn = false;
+            entry.claude = undefined;
+            if (entry.runs && CLAUDE.test(readCommand(body))) void this.follow(entry);
          } else if (code === 7501) this.osc(entry, body);
          else if (code === 0 || code === 2) {
             entry.title = body;
@@ -173,6 +197,21 @@ export class TerminalAgents {
          }
       }
       this.publish(entry);
+   }
+
+   // Looks for the session of a `claude` until a hook speaks for it, it ends, or it is found. VI: Tìm phiên của một `claude` tới khi có hook lên tiếng, nó kết thúc, hoặc đã tìm thấy.
+   private async follow(entry: Entry) {
+      const claude: Entry['claude'] = (entry.claude = {});
+      // The shell's mark may be read a moment after the program began. VI: Dấu của shell có thể được đọc sau khi chương trình đã bắt đầu một chút.
+      const since = Date.now() - 1_000;
+      const over = () => entry.claude !== claude || entry.agentIn || this.all.get(entry.ptyId) !== entry;
+      for (const wait of LOOKS) {
+         await delay(wait, undefined, { ref: false });
+         if (over()) return;
+         claude.found = await this.find(entry.ptyId, since).catch(() => undefined);
+         if (over()) return;
+         if (claude.found) return this.known(entry.ptyId);
+      }
    }
 
    private osc(entry: Entry, body: string) {
