@@ -34,7 +34,7 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- Flowie Desktop: chats with bots and group chats from versions before 0.42.0 are in the session history, under their own names, and open from there as the chats they are. The history also opens on the Shared desk, with the button for the right column, `Ctrl+L`, or "Session history" in the command palette. Automations, sessions and settings are kept through the update, also while agents are running. (DTD-2162)
+- Flowie Desktop: chats with bots and group chats from versions before 0.42.0 are in the session history, under their own names, and open from there as the chats they are. The history also opens on the Shared desk, with the button for the right column, `Ctrl+L`, or "Session history" in the command palette. Automations, sessions and settings are kept through the update, also while agents are running. (DTD-2162) (#635)
   VI: Flowie Desktop: chat với bot và group chat từ các bản trước 0.42.0 nằm trong lịch sử phiên, đúng tên của chúng, và mở lại được ngay từ đó. Lịch sử phiên cũng mở được ở Bàn chung, bằng nút cột phải, `Ctrl+L`, hoặc "Lịch sử phiên" trong bảng lệnh. Automation, phiên và cài đặt được giữ nguyên khi cập nhật, kể cả khi agent đang chạy.
 
 ### Fixed
@@ -46,7 +46,7 @@ pull request and commit references, which are for us.
 
 ### Removed
 
-- Flowie Desktop: the notice that bots are gone and the command "Old chats with bots and groups…" are removed; `flowie bot`, `bots`, `notes` and `reply` are answered as unknown commands. The files the bots left on the computer are not touched. (DTD-2162)
+- Flowie Desktop: the notice that bots are gone and the command "Old chats with bots and groups…" are removed; `flowie bot`, `bots`, `notes` and `reply` are answered as unknown commands. The files the bots left on the computer are not touched. (DTD-2162) (#635)
   VI: Flowie Desktop: bỏ thông báo không còn bot và lệnh "Chat cũ với bot và nhóm…"; `flowie bot`, `bots`, `notes` và `reply` được trả lời như lệnh không có. Các file bot để lại trên máy không bị động tới.
 
 ## [0.34.0] — 2026-12-27 10:20 +07
