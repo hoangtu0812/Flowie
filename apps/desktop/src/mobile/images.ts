@@ -81,7 +81,9 @@ export class PhoneImages {
 // A chat's record, state or snapshot as a phone gets it: attachments carry a reference instead of a path.
 // VI: Bản ghi, trạng thái hay toàn bộ chat khi gửi cho điện thoại: đính kèm mang mã tham chiếu thay cho đường dẫn.
 export function withoutPaths<T>(value: T): T {
-   const one = value as { attachments?: ChatAttachment[]; records?: unknown[]; queued?: unknown[] } | undefined;
+   const one = value as { kind?: string; attachments?: ChatAttachment[]; records?: unknown[]; queued?: unknown[] } | undefined;
+   // The phone app knows such a line by its old name, until DTD-2163. VI: App điện thoại biết loại dòng này bằng tên cũ, tới DTD-2163.
+   if (one?.kind === 'note') return { ...one, kind: 'bot' } as T;
    if (!one || typeof one !== 'object' || !(one.attachments || one.records || one.queued)) return value;
    return {
       ...one,

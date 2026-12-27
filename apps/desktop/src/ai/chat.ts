@@ -8,7 +8,7 @@
 // VI: Mỗi agent chạy sau một engine (chat-claude.ts điều khiển Claude Code qua Agent SDK, chat-codex.ts điều
 // VI: khiển `codex app-server`); file này giữ phần dùng chung: journal trên đĩa, hàng đợi, Stop, và việc
 // VI: chuyển một chat từ agent này sang agent khác.
-import { setAside, writeWhole } from './whole-file';
+import { hasRecords, setAside, writeWhole } from './whole-file';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { open as openToRead, readdir, readFile } from 'node:fs/promises';
@@ -20,14 +20,13 @@ import { CodexEngine, listCodexModels } from './chat-codex';
 import { modeFor } from './agent-settings';
 import { customDialect } from './chat-acp';
 import { listOpenCodeModels, OpenCodeEngine } from './chat-opencode';
-import { isCustom, type CustomAgent } from './custom-agent';
+import { CHAT_AGENTS, defaultEffort, isChatAgent, isCustom, type CustomAgent } from './custom-agent';
 import { masked } from './caller-token';
 import { Problem } from './git';
 import { carryOver } from './handoff';
 import { sessionHolds } from './session-search';
 import type {
    AgentId,
-   BuiltInAgent,
    CancelReason,
    ChatAnswer,
    ChatAttachment,
@@ -42,10 +41,10 @@ import type {
    TokenUse,
 } from './types';
 import type { SessionRoot } from './processes';
-import { botsRoot } from './automations';
+import { currentPlace, currentRecord, folderOfOld } from './old-bots';
 import { CUT } from './turn';
 import { tasksIn } from './chat-tasks';
-import { DESK, tokensOf, type ChatTask } from './types';
+import { tokensOf, type ChatTask } from './types';
 
 // Kept per chat on disk and in memory. VI: Giới hạn lưu cho mỗi chat trên đĩa và trong bộ nhớ.
 const MOST_RECORDS = 3000;
@@ -55,10 +54,6 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // The agents a chat can run. VI: Các agent mà một chat có thể chạy.
 export type ChatAgent = AgentId;
-const CHAT_AGENTS: BuiltInAgent[] = ['claude', 'codex', 'antigravity', 'opencode'];
-export const isChatAgent = (agent: unknown): agent is ChatAgent => CHAT_AGENTS.includes(agent as BuiltInAgent) || isCustom(agent);
-
-export const defaultEffort = (agent: ChatAgent) => (agent === 'antigravity' ? 'high' : 'medium');
 
 // The models each agent last listed, shared by every chat so the switch menu can offer them.
 // VI: Model mỗi agent liệt kê gần nhất, dùng chung cho mọi chat để menu chuyển agent đưa ra được.
@@ -210,15 +205,6 @@ type Saved = Pick<
    records: ChatRecord[];
 };
 
-// Whether the journal in `file` holds a conversation: one with no records, or damaged, does not. VI: Journal trong `file` có cuộc trò chuyện không: không có record nào, hay hỏng, thì không.
-export function hasRecords(file: string) {
-   try {
-      return !!(JSON.parse(readFileSync(file, 'utf8')) as Partial<Saved> | null)?.records?.length;
-   } catch (cause) {
-      if (missing(cause) || cause instanceof SyntaxError) return false;
-      throw cause;
-   }
-}
 const missing = (cause: unknown) => (cause as NodeJS.ErrnoException)?.code === 'ENOENT';
 // A journal that cannot be understood is kept under another name before this chat writes its own, and the chat says where.
 // One that cannot be read now (another program holds it) is no such file: the chat then does not open, and can be tried again.
@@ -234,9 +220,6 @@ function savedIn(file: string): { saved: Partial<Saved>; lost?: ChatRecord } {
       return { saved: {}, lost: { kind: 'notice', id: randomUUID(), tone: 'error', text: `Flowie không đọc được những gì đã lưu của chat này. File còn nguyên ở ${aside}\nFlowie could not read what was saved of this chat. The file is kept at ${aside}` } };
    }
 }
-// Bots are gone (old-bots.ts), so what stood in a bot's home stands on the shared desk. VI: Bot không còn (old-bots.ts), nên thứ từng ở nhà của bot thì ở Bàn chung.
-const placeOf = (worktreeId: string) => (worktreeId.startsWith('bot::') ? DESK : worktreeId);
-
 export class Chats {
    private readonly all = new Map<string, Chat>();
    private readonly saveTimers = new Map<string, NodeJS.Timeout>();
@@ -277,12 +260,12 @@ export class Chats {
       );
    }
 
-   // Where a chat stands and which agent it runs, by its journal, open or not. One a bot had stands on the shared desk.
-   // VI: Chat đứng ở đâu và chạy agent nào, theo journal của nó, dù đang mở hay không. Chat từng của một bot thì đứng ở Bàn chung.
+   // Where a chat stands and which agent it runs, by its journal, open or not.
+   // VI: Chat đứng ở đâu và chạy agent nào, theo journal của nó, dù đang mở hay không.
    keptAt(chatId: string) {
       try {
          const { worktreeId, agent } = JSON.parse(readFileSync(this.file(chatId), 'utf8')) as Partial<Saved>;
-         return typeof worktreeId === 'string' && isChatAgent(agent) ? { worktreeId: placeOf(worktreeId), agent } : undefined;
+         return typeof worktreeId === 'string' && isChatAgent(agent) ? { worktreeId: currentPlace(worktreeId), agent } : undefined;
       } catch {
          return undefined;
       }
@@ -311,15 +294,16 @@ export class Chats {
          const file = this.file(chatId);
          const { saved, lost } = savedIn(file);
          const runs = isChatAgent(saved.agent) ? saved.agent : agent;
-         // A chat a bot had: it goes on as an ordinary one, in that bot's folder (old-bots.ts). VI: Chat từng có của một bot: đi tiếp như chat thường, trong thư mục của bot đó (old-bots.ts).
-         const bot = saved.worktreeId?.startsWith('bot::') ? saved.worktreeId.slice(5) : undefined;
-         const records = Array.isArray(saved.records) ? saved.records : lost ? [lost] : [];
+         // One of a version before 0.42.0 may stand on no desk of today: it opens where it is asked for, and works in its own folder (old-bots.ts).
+         // VI: Chat của bản trước 0.42.0 có thể đứng ở nơi nay không còn: nó mở ở nơi được yêu cầu, và làm việc trong thư mục riêng của nó (old-bots.ts).
+         const old = folderOfOld(saved.worktreeId);
+         const records = Array.isArray(saved.records) ? saved.records.map(currentRecord) : lost ? [lost] : [];
          const start = Array.isArray(saved.records) ? {} : this.startOf(runs);
          chat = {
             state: {
                chatId,
-               worktreeId: bot ? placeOf(worktreeId) : (saved.worktreeId ?? placeOf(worktreeId)),
-               folder: saved.folder ?? (bot ? join(botsRoot(), bot) : Array.isArray(saved.records) ? undefined : folder),
+               worktreeId: old ? currentPlace(worktreeId) : (saved.worktreeId ?? currentPlace(worktreeId)),
+               folder: saved.folder ?? (old ?? (Array.isArray(saved.records) ? undefined : folder)),
                agent: runs,
                status: 'idle',
                model: typeof saved.model === 'string' ? saved.model : (start.model ?? 'default'),
@@ -358,7 +342,7 @@ export class Chats {
          // VI: Những gì còn xếp hàng khi chat đóng hay daemon dừng lại tiếp tục chờ, như sau Stop.
          for (const { card, ...item } of Array.isArray(saved.queued) ? saved.queued : []) {
             chat.state.queued.push(item);
-            if (card) this.cards.set(item.id, card);
+            if (card) this.cards.set(item.id, currentRecord(card));
          }
          chat.room = this.roomOf(chat);
          // An answer lost with the app cannot come any more, and neither can the rest of a reply cut short: left open,
@@ -1182,7 +1166,7 @@ export class Chats {
             return value && (JSON.parse(value) as string);
          };
          const [sessionId, worktreeId, agent] = [field('sessionId'), field('worktreeId'), field('agent')];
-         if (sessionId && worktreeId && isChatAgent(agent)) found.set(sessionId, { chatId, worktreeId: placeOf(worktreeId), agent, at });
+         if (sessionId && worktreeId && isChatAgent(agent)) found.set(sessionId, { chatId, worktreeId: currentPlace(worktreeId), agent, at });
       }
       return found;
    }

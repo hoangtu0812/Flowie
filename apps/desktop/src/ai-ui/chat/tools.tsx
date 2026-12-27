@@ -5,7 +5,6 @@
 // VI: ("Read src/a.ts", "Ran pnpm test", "Edited CHANGELOG.md +6 −1"). Mở dòng ra để xem lệnh, thay đổi
 // VI: dạng diff, hoặc kết quả.
 import {
-   Bot,
    ChevronDown,
    ChevronRight,
    CircleCheck,
@@ -17,6 +16,7 @@ import {
    Globe,
    Keyboard,
    MousePointer2,
+   Network,
    ListChecks,
    Search,
    SquareTerminal,
@@ -118,7 +118,7 @@ export function describeTool(name: string, input: Input, root?: string, result?:
          return { icon: Globe, verb: 'Searched the web for', target: str(input.query) };
       case 'Task':
       case 'Agent':
-         return { icon: Bot, verb: 'Agent', target: str(input.description) };
+         return { icon: Network, verb: 'Agent', target: str(input.description) };
       case 'Patch': {
          // Codex's file change: one or more files, each with a unified diff.
          // VI: Thay đổi file của Codex: một hay nhiều file, mỗi file một unified diff.
