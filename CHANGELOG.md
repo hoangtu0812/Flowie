@@ -50,9 +50,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop 0.44.1: a terminal in which you typed `claude` yourself resumes that session after the app restarts, as one Flowie started does. Once you leave Claude Code for the shell, nothing is resumed. (DTD-2134)
+- Flowie Desktop 0.44.1: a terminal in which you typed `claude` yourself resumes that session after the app restarts, as one Flowie started does. Once you leave Claude Code for the shell, nothing is resumed. (DTD-2134) (#629)
   VI: Flowie Desktop 0.44.1: terminal mà bạn tự gõ `claude` nối lại đúng phiên đó sau khi khởi động lại app, giống terminal do Flowie mở. Đã thoát Claude Code về shell thì không nối lại gì.
-- Flowie Desktop: closing the app again before a terminal's agent is back up no longer loses its session. (DTD-2134)
+- Flowie Desktop: closing the app again before a terminal's agent is back up no longer loses its session. (DTD-2134) (#629)
   VI: Flowie Desktop: đóng app lần nữa khi agent trong terminal chưa chạy lại xong không còn làm mất phiên của nó.
 - Flowie Desktop: the `flowie` command works again in installed copies. In 0.42.0 it stopped with "Cannot find module './ai/schedule'", so agents in terminals showed a failed hook and no state, and workers could not report back. (DTD-2129) (#624)
   VI: Flowie Desktop: lệnh `flowie` chạy lại được trên bản cài. Ở 0.42.0 lệnh dừng với lỗi "Cannot find module './ai/schedule'", nên agent trong terminal báo hook hỏng và không hiện trạng thái, còn worker không báo lại kết quả được.
