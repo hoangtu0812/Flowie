@@ -21,9 +21,9 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie Desktop: a theme picker, from Change theme… in the command palette and from Settings › Appearance. Moving to a theme paints the whole window with it, terminals, code and Git included; Enter or a press keeps it, Escape or a press outside brings the old one back. The lights, the tile in front and the code now take their colours from the theme. (DTD-2156) (#PR)
+- Flowie Desktop: a theme picker, from Change theme… in the command palette and from Settings › Appearance. Moving to a theme paints the whole window with it, terminals, code and Git included; Enter or a press keeps it, Escape or a press outside brings the old one back. The lights, the tile in front and the code now take their colours from the theme. (DTD-2156) (#658)
   VI: Flowie Desktop: bảng chọn theme, mở từ Đổi theme… trong bảng lệnh và từ Cài đặt › Giao diện. Đi tới theme nào thì cả cửa sổ đổi theo theme đó, gồm terminal, code và Git; Enter hoặc bấm thì dùng, Esc hoặc bấm ra ngoài thì về theme cũ. Quầng sáng, ô đang chọn và code giờ lấy màu từ theme.
-- Two dark themes, Deep Night and Blue Steel, on Flowie Desktop and in the web's preferences. Rebuild `web`; there is no migration. (DTD-2156) (#PR)
+- Two dark themes, Deep Night and Blue Steel, on Flowie Desktop and in the web's preferences. Rebuild `web`; there is no migration. (DTD-2156) (#658)
   VI: Hai theme tối, Đêm sâu và Xanh thép, trên Flowie Desktop và trong Tuỳ chọn của web. Cần dựng lại `web`; không có migration.
 - Flowie Desktop 0.46.0: a run opened in Checks shows its workflow as a graph: the jobs of GitHub Actions, or the stages of Azure Pipelines, each to the right of what it waits for, with the jobs of a matrix in one box. Press a box to go to it in the list below. (DTD-2136) (#631)
   VI: Flowie Desktop 0.46.0: mở một lượt chạy trong Checks thấy đồ thị workflow: các job của GitHub Actions, hoặc các stage của Azure Pipelines, mỗi phần nằm bên phải thứ nó chờ, các job của một matrix gộp trong một ô. Bấm một ô để tới phần đó ở danh sách bên dưới.

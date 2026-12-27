@@ -53,7 +53,8 @@ test('moving over the list paints the whole window and writes nothing; Escape gi
    await open();
    assert.equal(await chosen(), '', 'it starts on what is in use');
    assert.match(await option('').innerText(), /in use/);
-   assert.equal(await pane.locator('.veil').count(), 0, 'nothing lies over the window');
+   // The palette's own veil may still be fading out. VI: Lớp phủ của bảng lệnh có thể còn đang mờ dần.
+   assert.equal(await pane.locator('.veil:not(.leaving *)').count(), 0, 'nothing lies over the window');
    const order = await pane.locator('[data-theme-option]').evaluateAll((all) => all.map((one) => one.dataset.themeOption));
    assert.equal(new Set(order).size, order.length);
    for (const id of ['deep-night', 'blue-steel']) assert.ok(order.includes(id));
