@@ -20,7 +20,7 @@ import { followCommands, leftOut, showRaw, terminalCommands, useLines, useRaw, t
 import { terminalSearch } from './Find';
 import { Results, useReadable } from './Results';
 import { MAC } from './keys';
-import { PaneBar, TypedMark } from './Tile';
+import { TerminalHead, worktreeOf } from './TerminalHead';
 import { Button, cn, Dialog, IconButton } from './ui';
 import { moveTerminal } from './tile-actions';
 import { addRepo, continueInChat, quoteInChat, receiver, setPtyId, showProblem, useApp, useSay } from './store';
@@ -153,8 +153,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    const reached = useRef<Command | undefined>(undefined);
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
-   const together = useApp((state) => state.together?.place === tab.worktreeId);
-   const [folder, setFolder] = useState<string>();
+   const [said, setSaid] = useState<string>();
+   const folder = useFolder(tab, visible, said);
    const [ended, setEnded] = useState(false);
    const [pointed, setPointed] = useState<Pointed>();
    const [shell, setShell] = useState<{ screen: Terminal; commands: Commands }>();
@@ -180,7 +180,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       // PowerShell's prompt says its folder (terminal.ts). VI: Dấu nhắc PowerShell báo thư mục của nó (terminal.ts).
       screen.parser.registerOscHandler(9, (said) => {
          if (!said.startsWith('9;')) return false;
-         setFolder(said.slice(2).replace(/^"|"$/g, ''));
+         setSaid(said.slice(2).replace(/^"|"$/g, ''));
          return true;
       });
       const stopTrail = followCursor(screen);
@@ -341,10 +341,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       >
          {/* Out to the tile's edges, past this pane's own margins. VI: Ra tới mép ô, vượt qua lề riêng của pane này. */}
          <div className="-mx-[18px] mb-4 shrink-0">
-            <PaneBar>
-               <span className="flex-1" />
-               {together && <TypedMark id={tab.id} />}
-            </PaneBar>
+            <TerminalHead tab={tab} visible={visible} folder={folder} screen={shell?.screen} />
          </div>
          {/* Cut here too, for the lines that come and go below. VI: Cắt cả ở đây, vì các dòng hiện ra rồi mất đi ở bên dưới. */}
          <div ref={holder} className="min-h-0 w-full flex-1 overflow-clip bg-(--terminal-background)" />
@@ -353,7 +350,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          {visible && shell && <Results tab={tab} {...shell} />}
          {visible && pointed && <CommandTools tab={tab} pointed={pointed} commands={terminalCommands.get(tab.id)} onDone={() => terminal.current?.focus()} />}
          {ended && <Ended onDone={() => (setEnded(false), terminal.current?.focus())} />}
-         <Elsewhere tab={tab} visible={visible} said={folder} onMoved={() => terminal.current?.focus()} />
+         <Elsewhere tab={tab} folder={folder} onMoved={() => terminal.current?.focus()} />
          <ContinueInChat tab={tab} />
          <AskPaste tabId={tab.id} paste={paste} onDone={() => (setPaste(undefined), terminal.current?.focus())} onPaste={(text) => terminal.current?.paste(text)} />
       </div>
@@ -408,27 +405,11 @@ function CommandTools({ tab, pointed: { command, top }, commands, onDone }: { ta
    );
 }
 
-const plain = (path: string) => `${path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()}/`;
-// The worktree a folder is in: the deepest one that holds it. VI: Worktree chứa một thư mục: cái nằm sâu nhất chứa nó.
-const worktreeOf = (folder: string) =>
-   useApp.getState().listings
-      .flatMap(({ worktrees }) => worktrees)
-      .filter(({ path }) => plain(folder).startsWith(plain(path)))
-      .sort((a, b) => b.path.length - a.path.length)[0];
 const POLL_MS = 2000;
-
-// The terminal went to another project than its desk's, so Git and Checks beside it are about something else: said in one line,
-// with a button that takes the terminal to that project's desk. A folder that is neither a project nor in git says nothing.
-// VI: Terminal đã sang dự án khác với bàn của nó, nên Git và Checks bên cạnh đang nói về thứ khác: báo trong một dòng, kèm nút đưa
-// VI: terminal sang bàn của dự án đó. Thư mục không phải dự án và không thuộc git thì không báo gì.
-function Elsewhere({ tab, visible, said, onMoved }: { tab: Tab; visible: boolean; said?: string; onMoved: () => void }) {
-   const say = useSay();
+// The folder a terminal stands in: as its prompt says it, else as the system does. VI: Thư mục terminal đang đứng: theo dấu nhắc báo, không thì theo hệ thống.
+function useFolder(tab: Tab, visible: boolean, said?: string) {
    const ptyId = useApp((state) => state.ptyIdByTabId[tab.id]);
-   const listings = useApp((state) => state.listings);
    const [asked, setAsked] = useState<string>();
-   const [unknown, setUnknown] = useState<{ folder: string; name?: string }>();
-   const [quiet, setQuiet] = useState<string>();
-   const [busy, setBusy] = useState(false);
    useEffect(() => {
       // Only where the system can tell; on Windows the prompt has said it. VI: Chỉ ở nơi hệ thống cho biết; trên Windows dấu nhắc đã báo.
       if (!visible || !ptyId || navigator.userAgent.includes('Windows')) return;
@@ -448,7 +429,19 @@ function Elsewhere({ tab, visible, said, onMoved }: { tab: Tab; visible: boolean
          clearTimeout(timer);
       };
    }, [visible, ptyId]);
-   const folder = said ?? asked;
+   return said ?? asked;
+}
+
+// The terminal went to another project than its desk's, so Git and Checks beside it are about something else: said in one line,
+// with a button that takes the terminal to that project's desk. A folder that is neither a project nor in git says nothing.
+// VI: Terminal đã sang dự án khác với bàn của nó, nên Git và Checks bên cạnh đang nói về thứ khác: báo trong một dòng, kèm nút đưa
+// VI: terminal sang bàn của dự án đó. Thư mục không phải dự án và không thuộc git thì không báo gì.
+function Elsewhere({ tab, folder, onMoved }: { tab: Tab; folder?: string; onMoved: () => void }) {
+   const say = useSay();
+   const listings = useApp((state) => state.listings);
+   const [unknown, setUnknown] = useState<{ folder: string; name?: string }>();
+   const [quiet, setQuiet] = useState<string>();
+   const [busy, setBusy] = useState(false);
    const known = folder ? worktreeOf(folder) : undefined;
    useEffect(() => {
       if (!folder || known) return setUnknown(undefined);

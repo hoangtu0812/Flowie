@@ -10,6 +10,7 @@ import { api } from './api';
 import { FileFolder, Markdown, OpenFile } from './chat/Markdown';
 import { CodeRows, diffLines, QuoteButton, reasonOf } from './CodeView';
 import { changeEdit, dropEdit, isDirty, saveEdit, setEdit, useEdits } from './edits';
+import { changesOf, readGit } from './git-status';
 import { Guest } from './Guest';
 import { Explorer } from './RightPanels';
 import { findInTab, isGit, showProblem, useSay } from './store';
@@ -270,7 +271,7 @@ function useMarks(worktreeId: string, on: boolean) {
    const [marks, setMarks] = useState<Set<string>>();
    useEffect(() => {
       if (!on || !isGit(worktreeId)) return;
-      const read = () => void api.git.status(worktreeId).then(({ staged, unstaged }) => setMarks(new Set([...staged, ...unstaged].map(({ path }) => path))), () => {});
+      const read = () => void readGit(worktreeId).then((status) => setMarks(changesOf(status)), () => {});
       read();
       const timer = setInterval(read, 5000);
       return () => clearInterval(timer);

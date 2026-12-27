@@ -12,7 +12,7 @@ import { markTabRead, needsYou, useInbox } from './inbox';
 import { move } from './motion';
 import { PaneSlot } from './Panes';
 import { cornered, keysToFront, placeOf, useApp, useSay, worktreeById } from './store';
-import { CORNER, CORNER_KEYS, TabIcon, useTabTitle } from './Tile';
+import { CORNER, CORNER_KEYS, TabIcon, useTabName } from './Tile';
 import { leaveCorner } from './tile-actions';
 import { cn, IconButton, StatusGlyph } from './ui';
 
@@ -26,7 +26,7 @@ const place = (top: boolean, left: boolean) => useApp.setState(({ corner }) => (
 function Kept({ tab }: { tab: Tab }) {
    const say = useSay();
    const { top = false, left = false } = useApp((state) => state.corner) ?? {};
-   const title = useTabTitle(tab);
+   const title = useTabName(tab);
    const state = useStates()(tab);
    // Over the shelf, which stays free to press. VI: Nằm trên khay, để khay vẫn bấm được.
    const shelf = useShelved(useApp(placeOf)).length > 0;

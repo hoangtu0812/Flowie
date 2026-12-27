@@ -8,7 +8,7 @@ import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, she
 import { MAC } from './keys';
 import { glide } from './motion';
 import { renameTab, useApp, useSay } from './store';
-import { leftOut, useLines, usePrompts } from './commands';
+import { leftOut, runsAgent, useLines, usePrompts, useShells } from './commands';
 import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
 
@@ -27,6 +27,15 @@ export function useTabTitle(tab: Tab) {
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
    const named = useApp((state) => agentsOf(state.settings).nameTabs);
    return tabTitle(tab, status, named);
+}
+// The same for a terminal whose agent was not started by the app: its command, or the session of the agent typed there. Said in its tile, the
+// list and the shelf alike. VI: Cũng vậy, với terminal không do app mở agent: lệnh của nó, hoặc phiên của agent được gõ ở đó. Ô, danh sách và
+// VI: khay đều dùng tên này.
+export function useTabName(tab: Tab) {
+   const command = useShells((shells) => (tab.launchAgent ? undefined : shells[tab.id]?.text)) || undefined;
+   const agent = useApp((state) => state.agentStatus[`${tab.id}:main`]?.agent);
+   const title = useTabTitle(command ? { ...tab, label: command } : tab);
+   return command && !tab.customLabel && !runsAgent(command, agent) ? command : title;
 }
 
 // The box a tab's name turns into: Enter or leaving it keeps the name, Escape does not. VI: Ô nhập thay cho tên tab: Enter hoặc rời ô thì giữ tên mới, Escape thì không.
