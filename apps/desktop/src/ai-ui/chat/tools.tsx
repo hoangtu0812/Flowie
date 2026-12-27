@@ -374,6 +374,9 @@ const Tag = ({ look, icon: Icon, children }: { look?: string; icon?: LucideIcon;
 );
 
 const EDITS = new Set(['Edit', 'MultiEdit', 'Write', 'Patch']);
+// An edit longer than this waits for a press: drawing thousands of lines unasked holds the window.
+// VI: Lần sửa dài hơn mức này chờ được bấm: tự vẽ hàng nghìn dòng sẽ làm đứng cửa sổ.
+const MOST_LINES = 400;
 
 // `live`: in the turn that runs now, where edits and commands show what they did without a press. `fresh`: it has just come, and
 // slides in. `denied`: the person said no to it.
@@ -387,7 +390,7 @@ export const ToolCard = memo(function ToolCard({ tool, root, live, fresh, denied
    const { name, input, result, patch, done, isError } = tool;
    const { icon: Icon, verb, target, added, removed } = describeTool(name, input, root, result, patch);
    const shows = !!done && !isError && (EDITS.has(name) || (isCommand(name) && !!result?.trim() && !pageStep(tool)));
-   const open = chosen ?? (!!live && shows);
+   const open = chosen ?? (!!live && shows && (added ?? 0) + (removed ?? 0) <= MOST_LINES);
    const shot = done && !isError && pageStep(tool) === 'shot' ? result?.trim().split('\n').at(-1) : undefined;
    // An edit that went well says so with its lines; the agent's own confirmation adds nothing.
    // VI: Lần sửa thành công đã nói bằng các dòng của nó; lời xác nhận của agent không thêm gì.

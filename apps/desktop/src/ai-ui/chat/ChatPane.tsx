@@ -113,7 +113,7 @@ export function chatTitle(text: string) {
 }
 
 export { took } from './activity';
-import { groupWork, isCommand, pageStep, planOf, runningStep, stepsSummary, took, type WorkItem } from './activity';
+import { groupWork, isCommand, pageStep, planOf, runningStep, stepsSummary, took, toolAsked, type WorkItem } from './activity';
 
 // Records grouped into turns: a message from the person, what the agent did, and how the turn ended.
 // VI: Bản ghi gom thành lượt: tin nhắn của người dùng, những gì agent làm, và lượt kết thúc ra sao.
@@ -214,16 +214,6 @@ function useOnceReleased(value: boolean) {
       return () => stop.abort();
    }, [value]);
    return kept;
-}
-
-// The tool call a request is about: Claude Code gives both the same id, the other agents the same words.
-// VI: Lần gọi tool mà yêu cầu nói tới: Claude Code cho cả hai cùng id, các agent khác thì cùng nội dung.
-const inputs = new WeakMap<object, string>();
-const wordsOf = (input: object) => inputs.get(input) ?? inputs.set(input, JSON.stringify(input)).get(input)!;
-export function toolAsked(records: ChatRecord[], { id, toolName, input }: Approval): Tool | undefined {
-   const tools = records.filter((record): record is Tool => record.kind === 'tool');
-   return tools.find((tool) => tool.id === id)
-      ?? tools.findLast((tool) => tool.name === toolName && (isCommand(toolName) ? tool.input?.command === input.command : wordsOf(tool.input ?? {}) === wordsOf(input ?? {})));
 }
 
 // A request just answered stays a moment with the answer on it, then goes (DTD-2155). Another request takes its place at once.
@@ -426,7 +416,8 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
       const escape = (event: KeyboardEvent) => {
          if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat || document.querySelector('[aria-modal], [data-overview]')) return;
          const from = event.target as Element;
-         if (from !== document.body && !from.closest(`[data-pane="${CSS.escape(tab.id)}"]`)) return;
+         // With nothing in focus, a list floating over the tiles is what it closes. VI: Khi không ô nào giữ bàn phím, thứ nó đóng là danh sách đang nổi trên các ô.
+         if (from === document.body ? document.querySelector('[data-desk-list][data-floating]') : !from.closest(`[data-pane="${CSS.escape(tab.id)}"]`)) return;
          api.chat.stop(chatId).catch(showProblem);
       };
       addEventListener('keydown', escape);

@@ -21,9 +21,14 @@ if [[ -o interactive ]]; then
     printf '\e]133;C;cmdline=%s\a' "\${text//[[:cntrl:]]/ }"
   }
   _flowie_ended() {
-    typeset -g _flowie_code=$?
+    local code=$?
     emulate -L zsh
-    [[ -n "$_flowie_ran" ]] && printf '\e]133;D;%d\a' $_flowie_code
+    # Before the first command, the code is that of the last line of the person's files: no reason for a red arrow.
+    # VI: Trước lệnh đầu tiên, mã là của dòng cuối trong các file của người dùng: không phải lý do để mũi tên đỏ.
+    if [[ -n "$_flowie_ran" ]]; then
+      typeset -g _flowie_code=$code
+      printf '\e]133;D;%d\a' $code
+    fi
     typeset -g _flowie_ran=
   }
   _flowie_prompt() {
@@ -94,7 +99,8 @@ _flowie_starts() {
 _flowie_ended() {
   _flowie_code=$?
   _flowie_waits=
-  [[ -n "$_flowie_ran" ]] && printf '\e]133;D;%d\a' "$_flowie_code"
+  # Only what the person ran makes the arrow red, not the last line of their files. VI: Chỉ lệnh người dùng chạy mới làm mũi tên đỏ, không phải dòng cuối trong các file của họ.
+  [[ -n "$_flowie_ran" ]] && _flowie_last=$_flowie_code && printf '\e]133;D;%d\a' "$_flowie_code"
   _flowie_ran=
   return $_flowie_code
 }
@@ -119,7 +125,7 @@ _flowie_draw() {
     return
   fi
   _flowie_n=$(( (\${_flowie_n:-$RANDOM} + 1) % 2048 ))
-  [[ "$_flowie_code" != 0 ]] && arrow=31
+  [[ -n "$_flowie_last" && "$_flowie_last" != 0 ]] && arrow=31
   _flowie_here="\${PWD//[[:cntrl:]]/}"
   _flowie_leaf="\${_flowie_here##*/}"
   [[ -z "$_flowie_leaf" ]] && _flowie_leaf="$_flowie_here"

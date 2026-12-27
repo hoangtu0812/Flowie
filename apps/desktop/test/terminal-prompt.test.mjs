@@ -151,7 +151,9 @@ test('what is copied is what the shell printed', async () => {
    await pane.mouse.move(box.x + 200, box.y + (row + 2.5) * cell, { steps: 5 });
    await pane.mouse.up();
    await pane.evaluate(() => document.execCommand('copy'));
-   assert.match((await work.app.evaluate(({ clipboard }) => clipboard.readText())).replaceAll('\r\n', '\n'), /^\w*\n❯ echo copied\ncopied$/);
+   // PowerShell drawing its prompt again after a new size clears the rest of the row with spaces, which are then text it printed.
+   // VI: PowerShell vẽ lại dấu nhắc sau khi đổi cỡ thì xoá phần còn lại của dòng bằng dấu cách, và đó cũng là chữ nó đã in.
+   assert.match((await work.app.evaluate(({ clipboard }) => clipboard.readText())).replaceAll('\r\n', '\n'), /^\w*\n❯ echo copied *\ncopied$/);
    await tile().locator('.xterm-helper-textarea').focus();
 });
 

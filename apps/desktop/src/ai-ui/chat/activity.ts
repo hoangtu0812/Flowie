@@ -8,6 +8,7 @@ import { browserStep } from '../../ai/local-page';
 import type { ChatRecord } from '../../ai/types';
 
 type Tool = Extract<ChatRecord, { kind: 'tool' }>;
+type Approval = Extract<ChatRecord, { kind: 'approval' }>;
 export type WorkItem =
    | { kind: 'one'; record: ChatRecord }
    | { kind: 'steps'; records: ChatRecord[] }
@@ -15,6 +16,20 @@ export type WorkItem =
 
 // Tools that run a command, by each agent's name for them. VI: Tool chạy lệnh, theo tên mỗi agent đặt.
 export const isCommand = (name: string) => /^(Bash|PowerShell|shell|local_shell|exec_command|run_command)$/i.test(name);
+
+// The tool call a request is about: Claude Code gives both the same id, the other agents the same words.
+// Those record the call and then ask, so it is the nearest one before the request: the same command may run again later, with another answer.
+// VI: Lần gọi tool mà yêu cầu nói tới: Claude Code cho cả hai cùng id, các agent khác thì cùng nội dung.
+// VI: Các agent đó ghi lần gọi rồi mới hỏi, nên đó là lần gần nhất đứng trước yêu cầu: cùng lệnh đó có thể chạy lại sau, với câu trả lời khác.
+const inputs = new WeakMap<object, string>();
+const wordsOf = (input: object) => inputs.get(input) ?? inputs.set(input, JSON.stringify(input)).get(input)!;
+export function toolAsked(records: ChatRecord[], { id, toolName, input }: Approval): Tool | undefined {
+   const isTool = (record: ChatRecord): record is Tool => record.kind === 'tool';
+   const same = (record: ChatRecord): record is Tool =>
+      isTool(record) && record.name === toolName && (isCommand(toolName) ? record.input?.command === input.command : wordsOf(record.input ?? {}) === wordsOf(input ?? {}));
+   const at = records.findIndex((record) => record.kind === 'approval' && record.id === id);
+   return records.filter(isTool).find((tool) => tool.id === id) ?? records.slice(0, Math.max(at, 0)).findLast(same) ?? records.slice(at + 1).find(same);
+}
 
 const topLevel = (record: ChatRecord) => !('parent' in record && record.parent);
 // What the agent does in the browser tab stays in view, step by step. VI: Việc agent làm trong tab trình duyệt luôn hiện, từng bước một.

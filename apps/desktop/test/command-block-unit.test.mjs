@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { commandOf, fenceOf, isPlain, typedOf, MOST_COMMAND } = require('../dist/ai/command-block.js');
+const { commandOf, diagramKind, fenceOf, isPlain, typedOf, MOST_COMMAND } = require('../dist/ai/command-block.js');
 
 const block = (language, code, extra = {}) => ({ language, code, fenced: true, closed: true, ...extra });
 
@@ -92,4 +92,19 @@ test('a fence is closed only by a line of the same mark, at least as long, at th
    assert.deepEqual(fenceOf('~~~\nmv a b\n```'), { fenced: true, closed: false });
    // An indented block has no fence. VI: Khối thụt đầu dòng không có rào.
    assert.deepEqual(fenceOf('    mv a b'), { fenced: false, closed: false });
+});
+
+test('the kind of a diagram is read past its comments, and at once however they are written', () => {
+   for (const [source, kind] of [
+      ['graph TD\nA', 'flowchart'],
+      ['  sequenceDiagram\nA->>B: x', 'sequenceDiagram'],
+      ['%% a note\n%%{init: {}}%%\n\nstateDiagram-v2\n', 'stateDiagram-v2'],
+      ['---\ntitle: x\n---\n%% note\npie', 'pie'],
+      ['%% only a note', undefined],
+      ['', undefined],
+   ]) assert.equal(diagramKind(source), kind);
+   const from = performance.now();
+   assert.equal(diagramKind('%'.repeat(20_000)), undefined);
+   assert.equal(diagramKind('%%\n'.repeat(5_000)), undefined);
+   assert.ok(performance.now() - from < 1000);
 });
