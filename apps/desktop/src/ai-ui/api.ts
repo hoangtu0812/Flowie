@@ -218,6 +218,7 @@ export const api = {
       folder: (id: string) => call<string | undefined>('pty:folder', id),
       move: (id: string, worktreeId: string) => call<void>('pty:move', id, worktreeId),
       agents: () => call<AgentStatus[]>('pty:agents'),
+      dropTask: (id: string) => call<void>('pty:drop-task', id),
       adopt: (ptyId: string, chatId: string) =>
          call<{ agent: AgentId; worktreeId: string }>('pty:adopt', ptyId, chatId),
       onAgent: (listen: (status: AgentStatus) => void) =>

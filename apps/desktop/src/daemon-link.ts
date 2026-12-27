@@ -585,6 +585,7 @@ export function terminalsOf(daemon: Daemon) {
       kill: (id: string) => daemon.call('pty.kill', id),
       move: (id: string, worktreeId: string) => daemon.call('pty.move', id, worktreeId),
       agents: () => daemon.call<AgentStatus[]>('pty.agents'),
+      dropTask: (id: string) => daemon.call('pty.dropTask', id),
       processes: () => daemon.call<Sessions>('sessions.processes'),
       adopt: (ptyId: string, chatId: string) =>
          daemon.call<{ agent: AgentId; worktreeId: string }>('pty.adopt', ptyId, chatId),

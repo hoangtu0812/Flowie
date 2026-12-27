@@ -34,6 +34,7 @@ import type { SectionId } from './SettingsPage';
 import { settleEdits, useEdits } from './edits';
 import { CUT } from '../ai/turn';
 import { forgetResults, needsYou, noteStatus } from './inbox';
+import { heldBy } from '../ai/chat-tasks';
 import { readSession } from './old-session';
 import { across, isEmpty, leaves, readTree, TILE, type LayoutNode, type Tiles } from './tiles';
 
@@ -836,7 +837,11 @@ export function setAgentStatus(entry: AgentStatus) {
       const before = state.agentStatus[entry.paneKey];
       const stateStartedAt =
          before && before.state === entry.state ? before.stateStartedAt : entry.stateStartedAt;
+      const tabs = state.tabsByWorktree[entry.worktreeId] ?? [];
+      const tab = tabs.find(({ id, contentType }) => id === entry.tabId && contentType === 'terminal');
+      const task = tab && heldBy(tab.task, { ...entry, stateStartedAt });
       return {
+         ...(tab && task !== tab.task && { tabsByWorktree: { ...state.tabsByWorktree, [entry.worktreeId]: tabs.map((one) => (one === tab ? { ...tab, task } : one)) } }),
          agentStatus: { ...state.agentStatus, [entry.paneKey]: { ...entry, stateStartedAt } },
       };
    });
