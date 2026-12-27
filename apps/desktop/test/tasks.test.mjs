@@ -24,9 +24,9 @@ const asked = (tool) => flowie.state.asked.filter((one) => one.tool === tool);
 
 before(async () => {
    tasks = [
-      task(1, 'Sign in with a passkey', 'In Progress', { priority: 'HIGH', assigneeId: 'u1', startDate: `${day(-3)}T00:00:00.000Z`, targetDate: `${day(2)}T00:00:00.000Z`, dueDate: `${day(4)}T00:00:00.000Z` }),
+      task(1, 'Sign in with a passkey', 'In Progress', { priority: 'HIGH', assigneeId: 'u1', startDate: `${day(-3)}T00:00:00.000Z`, targetDate: `${day(2)}T00:00:00.000Z`, dueDate: `${day(4)}T00:00:00.000Z`, subProjectLabels: [{ id: 's1', name: 'Web' }, { id: 's2', name: 'Mobile' }], labels: [{ id: 'l1', name: 'Security' }] }),
       task(2, 'Export the report as a spreadsheet', 'Todo', { priority: 'URGENT', assigneeId: 'u2', dueDate: `${day(-1)}T00:00:00.000Z` }),
-      task(3, 'Cart keeps its items', 'Todo', { startDate: day(3), dueDate: day(10) }),
+      task(3, 'Cart keeps its items', 'Todo', { subProjectLabels: [{ id: 's1', name: 'Web' }], labels: [], startDate: day(3), dueDate: day(10) }),
       task(4, 'Old login page is gone', 'Done'),
       task(5, 'Search answers while typing', 'Technical Review', { startDate: day(-12), targetDate: day(-4) }),
    ];
@@ -112,6 +112,23 @@ test('search, mine and priority narrow the tasks, and no match offers to clear t
    await tile().getByRole('combobox', { name: 'Priority' }).selectOption('URGENT');
    await until('only the urgent', async () => (await shownIds()).join() === 'SH-2');
    await tile().getByRole('combobox', { name: 'Priority' }).selectOption('');
+});
+
+test('a task for the web and the phone is found under both sub projects, and labels narrow further', async () => {
+   const choose = (name) => (value) => tile().getByRole('combobox', { name }).selectOption(value);
+   const [inside, label] = [choose('Sub project'), choose('Label')];
+   assert.deepEqual(await tile().getByRole('combobox', { name: 'Sub project' }).locator('option').allInnerTexts(), ['Any sub project', 'Mobile', 'Web']);
+   await inside({ label: 'Web' });
+   await until('the tasks of the web', async () => (await shownIds()).join() === 'SH-1,SH-3');
+   await work.shot('tasks-filters');
+   await label({ label: 'Security' });
+   await until('with the label too', async () => (await shownIds()).join() === 'SH-1');
+   await label('');
+   await inside({ label: 'Mobile' });
+   await until('the tasks of the phone', async () => (await shownIds()).join() === 'SH-1');
+   await tile().getByRole('textbox', { name: 'Find an id or a title' }).fill('nothing like this');
+   await tile().getByRole('button', { name: 'Clear the filters' }).click();
+   await until('all are back', async () => (await shownIds()).length === 4);
 });
 
 test('the list groups by status, and a task opens its card and its page on the web', async () => {

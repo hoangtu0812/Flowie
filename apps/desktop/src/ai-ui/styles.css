@@ -326,9 +326,6 @@
    border-end-start-radius: inherit;
    border-end-end-radius: inherit;
 }
-.tile [data-pane]:has(.xterm) {
-   padding: 16px 18px 12px;
-}
 .tile [data-floating] {
    border-end-end-radius: 12px;
 }

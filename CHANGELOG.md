@@ -19,6 +19,20 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Flowie Desktop 0.45.0: the Tasks tile can be narrowed by sub project and by label, on the board, the list and the Gantt chart. A task in several sub projects, such as one that changes both the web and the mobile app, is found under each. Every repository's desk remembers its own choice, so two repositories of one Flowie project can show different tasks. The label filter needs the server's `api` rebuilt; until then only the sub project filter shows. (DTD-2135) (#630)
+  VI: Flowie Desktop 0.45.0: ô Tasks lọc được theo sub project và theo nhãn, trên board, list và Gantt. Task thuộc nhiều sub project, ví dụ sửa cả web lẫn ứng dụng mobile, hiện ở từng sub project đó. Bàn của mỗi repository nhớ lựa chọn riêng, nên hai repository của cùng một dự án Flowie xem được các task khác nhau. Bộ lọc nhãn cần dựng lại `api` ở server; trước đó chỉ có bộ lọc sub project.
+- Flowie Desktop: a terminal tile has the same bar as the other tiles, with the session's name, so it no longer has to be looked up in the list on the left. (DTD-2135) (#630)
+  VI: Flowie Desktop: ô terminal có thanh trên như các ô khác, kèm tên phiên, nên không còn phải tìm tên ở danh sách bên trái.
+- MCP: each task from `search_issues` carries its labels. Rebuild `api`; there is no migration. (DTD-2135) (#630)
+  VI: MCP: mỗi task từ `search_issues` kèm các nhãn của nó. Cần dựng lại `api`; không có migration.
+
+### Fixed
+
+- Flowie Desktop: a terminal whose agent is not running shows its tab's name instead of the path of the Windows shell program. (DTD-2135) (#630)
+  VI: Flowie Desktop: terminal không có agent đang chạy hiện tên của tab thay cho đường dẫn chương trình shell của Windows.
+
 ## [0.34.0] — 2026-12-27 10:20 +07
 
 ### Added

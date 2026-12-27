@@ -13,6 +13,7 @@ import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const { TerminalAgents, oscsIn, withHooks, resumeCommand } = require('../dist/ai/terminal-agents.js');
+const { cleanTitle } = require('../dist/ai/types.js');
 const { hookFields } = require('../dist/cli.js');
 const { claudeTranscript } = require('../dist/ai/adopt.js');
 
@@ -26,6 +27,13 @@ const watch = () => {
    return { agents, seen, replies, last: () => seen.at(-1) };
 };
 const osc = (body) => `\x1b]7501;${body}\x07`;
+
+test('a title is what the agent does, never the path of the shell Windows started', () => {
+   const shell = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+   for (const path of [shell, `Administrator: ${shell}`, `Quản trị viên: ${shell}`]) assert.equal(cleanTitle(path), '', path);
+   assert.equal(cleanTitle('✳ Fix the VAT'), 'Fix the VAT');
+   assert.equal(cleanTitle('Fix C:\\app\\tool.exe: it crashes'), 'Fix C:\\app\\tool.exe: it crashes');
+});
 
 test('an OSC sequence cut between two chunks is still read', () => {
    const { found, rest } = oscsIn('text \x1b]7501;state=work');

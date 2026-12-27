@@ -1076,6 +1076,23 @@ class McpIntegrationTests(unittest.IsolatedAsyncioTestCase):
         found = await self.call("search_issues", subProjectLabelId=labels["Web"])
         self.assertEqual([item["id"] for item in found["items"]], [self.issue["id"]])
         self.assertEqual(found["items"][0]["subProjectLabels"], [{"id": labels["Web"], "name": "Web"}])
+        # Labels come with each item too, so a list can be narrowed by either without asking again.
+        # VI: Mỗi item cũng kèm nhãn, nên danh sách lọc được theo cả hai mà không phải hỏi lại.
+        self.assertEqual(found["items"][0]["labels"], [])
+        async with self.factory() as db:
+            label = cuid()
+            await db.execute(
+                text("""INSERT INTO labels (id,workspace_id,name,color,created_at,updated_at)
+                VALUES (:id,(SELECT workspace_id FROM issues WHERE id=:issue),'Mobile','#123456',now(),now())"""),
+                {"id": label, "issue": self.issue["id"]},
+            )
+            await db.commit()
+        await self.call(
+            "update_issue", issueId=self.issue["id"], labelIds=[label],
+            expectedVersion=found["items"][0]["version"], idempotencyKey="label-mobile",
+        )
+        found = await self.call("search_issues", labelId=label)
+        self.assertEqual(found["items"][0]["labels"], [{"id": label, "name": "Mobile"}])
 
     async def test_milestones_through_options_writes_and_search(self):
         # Milestones come from list_issue_options(projectId), are written by id and searched.

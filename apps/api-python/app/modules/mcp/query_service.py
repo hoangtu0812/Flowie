@@ -481,6 +481,9 @@ class QueryService:
             (SELECT COALESCE(json_agg(json_build_object('id',l.id,'name',l.name) ORDER BY lower(l.name)),'[]'::json)
                 FROM issue_sub_project_labels isl JOIN sub_project_labels l ON l.id=isl.label_id
                 WHERE isl.issue_id=i.id) AS "subProjectLabels",
+            (SELECT COALESCE(json_agg(json_build_object('id',l.id,'name',l.name) ORDER BY lower(l.name)),'[]'::json)
+                FROM issue_labels il JOIN labels l ON l.id=il.label_id
+                WHERE il.issue_id=i.id) AS "labels",
             (SELECT json_build_object('id',m.id,'title',m.title) FROM project_milestones m
                 WHERE m.id=i.milestone_id) AS "milestone"
             FROM issues i JOIN issue_statuses s ON s.id=i.status_id

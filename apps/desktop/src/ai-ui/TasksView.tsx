@@ -15,7 +15,7 @@ import { goTo } from './Desks';
 import { AGENT_NAMES, linkOf, newChatTab, openSettings, preferredAgent, useApp, useSay } from './store';
 import { dropTask, handTask, takesTasks, useHolders, warningsFor, type Holder } from './task-hands';
 import { startTaskDrag, TaskDrag } from './TaskDrag';
-import { byStatus, dayNumber, isoOf, rangeOf, shownTasks, spanOf, ticksOf, todayIso, type TaskPrefs, type TaskZoom } from './task-view';
+import { byStatus, choicesOf, dayNumber, isoOf, rangeOf, shownTasks, spanOf, ticksOf, todayIso, type TaskPrefs, type TaskZoom } from './task-view';
 import { chooseProject, prefsOf, readTasks, setPrefs, useTasks } from './tasks';
 import { PaneBar, TabIcon, useTabTitle, Views } from './Tile';
 import { AgentLogo, Button, cn, Dialog, IconButton, StatusGlyph, useTicking } from './ui';
@@ -47,7 +47,7 @@ export function TasksView({ tab, visible }: { tab: Tab; visible: boolean }) {
    return (
       <div data-pane={tab.id} data-tasks data-still={!visible || hidden || undefined} className="@container/tasks absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          {link && connection ? (
-            <Project key={link.projectId} link={link} links={links} visible={visible} place={tab.worktreeId} />
+            <Project key={link.projectId} link={link} links={links} visible={visible} place={tab.worktreeId} repoId={own?.id} />
          ) : (
             <>
                <PaneBar />
@@ -85,14 +85,14 @@ function Nothing({ title, about, children }: { title: string; about?: string; ch
 // These do not mend by asking again. VI: Những lỗi này hỏi lại cũng không hết.
 const LASTING = new Set(['token', 'scope', 'old', 'address']);
 
-function Project({ link, links, visible, place }: { link: Link; links: Link[]; visible: boolean; place: string }) {
+function Project({ link, links, visible, place, repoId }: { link: Link; links: Link[]; visible: boolean; place: string; repoId?: string }) {
    const say = useSay();
    const connection = useApp((state) => state.settings!.flowie!);
    const seen = useApp((state) => state.shown !== false) && visible;
    const board = useTasks((state) => state.boards[link.projectId]);
    const kept = useTasks((state) => state.kept);
-   const prefs = prefsOf(kept, link.projectId);
-   const set = (change: Partial<TaskPrefs>) => setPrefs(link.projectId, change);
+   const prefs = prefsOf(kept, link.projectId, repoId);
+   const set = (change: Partial<TaskPrefs>) => setPrefs(change, link.projectId, repoId);
    const [typed, setTyped] = useState('');
    const words = useDeferredValue(typed);
    const [open, setOpen] = useState<FlowieTask>();
@@ -110,12 +110,17 @@ function Project({ link, links, visible, place }: { link: Link; links: Link[]; v
    }, [seen, link.projectId, connection, done]);
 
    const me = connection.person?.id;
-   const tasks = useMemo(() => shownTasks(board?.tasks ?? [], prefs, words, me, plain), [board?.tasks, prefs.mine, prefs.priority, done, words, me]);
+   const tasks = useMemo(() => shownTasks(board?.tasks ?? [], prefs, words, me, plain), [board?.tasks, prefs.mine, prefs.priority, prefs.subProject?.id, prefs.label?.id, done, words, me]);
+   const all = board?.tasks ?? [];
+   const within = {
+      subProject: { name: 'Sub project', any: say({ vi: 'Mọi sub project', en: 'Any sub project' }), choices: choicesOf(all, 'subProjects', prefs.subProject) },
+      label: { name: say({ vi: 'Nhãn', en: 'Label' }), any: say({ vi: 'Mọi nhãn', en: 'Any label' }), choices: choicesOf(all, 'labels', prefs.label) },
+   };
    const people = useMemo(() => new Map(board?.team.members.map(({ id, name }) => [id, name])), [board?.team]);
    const today = todayIso();
    const holders = useHolders();
    const shared: Shared = { people, today, holders, onOpen: setOpen };
-   const filtered = !!words.trim() || prefs.mine || !!prefs.priority;
+   const filtered = !!words.trim() || prefs.mine || !!prefs.priority || !!prefs.subProject || !!prefs.label;
    const again = () => void readTasks(link, { done, full: true });
    const at = board?.readAt && new Date(board.readAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
    return (
@@ -142,6 +147,12 @@ function Project({ link, links, visible, place }: { link: Link; links: Link[]; v
                <option value="">{say({ vi: 'Mọi ưu tiên', en: 'Any priority' })}</option>
                {(Object.keys(PRIORITY) as FlowieTask['priority'][]).map((one) => <option key={one} value={one}>{say(PRIORITY[one])}</option>)}
             </select>
+            {(['subProject', 'label'] as const).map((kind) => !!within[kind].choices.length && (
+               <select key={kind} aria-label={within[kind].name} value={prefs[kind]?.id ?? ''} onChange={(event) => set({ [kind]: within[kind].choices.find(({ id }) => id === event.target.value) })} className={cn(FIELD, 'max-w-40 min-w-0')}>
+                  <option value="">{within[kind].any}</option>
+                  {within[kind].choices.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+               </select>
+            ))}
             <Chip on={done} title={say({ vi: 'Hiện cả task đã xong hoặc đã huỷ trong 30 ngày qua', en: 'Also show tasks finished or canceled in the last 30 days' })} onClick={() => set({ done: !done })}>{say({ vi: 'Đã xong', en: 'Finished' })}</Chip>
             {prefs.view === 'gantt' && (
                <select aria-label={say({ vi: 'Mức thời gian', en: 'Time scale' })} value={prefs.zoom} onChange={(event) => set({ zoom: event.target.value as TaskZoom })} className={FIELD}>
@@ -166,7 +177,7 @@ function Project({ link, links, visible, place }: { link: Link; links: Link[]; v
          ) : !tasks.length ? (
             filtered ? (
                <Nothing title={say({ vi: 'Không có task nào khớp', en: 'No task matches' })} about={say({ vi: 'Bỏ bớt bộ lọc để xem các task khác.', en: 'Clear a filter to see the others.' })}>
-                  <Button onClick={() => (setTyped(''), set({ mine: false, priority: '' }))}>{say({ vi: 'Bỏ bộ lọc', en: 'Clear the filters' })}</Button>
+                  <Button onClick={() => (setTyped(''), set({ mine: false, priority: '', subProject: undefined, label: undefined }))}>{say({ vi: 'Bỏ bộ lọc', en: 'Clear the filters' })}</Button>
                </Nothing>
             ) : (
                <Nothing title={say({ vi: 'Không có task nào chưa xong', en: 'No unfinished tasks' })} about={done ? undefined : say({ vi: 'Task đã xong và đã huỷ đang được ẩn.', en: 'Finished and canceled tasks are hidden.' })}>
