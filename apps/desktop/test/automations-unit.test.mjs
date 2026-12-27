@@ -11,6 +11,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const { Automations } = require('../dist/ai/automations.js');
+const { automationsOfBots } = require('../dist/ai/old-bots.js');
 const { checkSchedule, nextRun, parseCron } = require('../dist/ai/schedule.js');
 const HOUR = 3_600_000;
 
@@ -46,7 +47,7 @@ function start({ bots, off = false, host = {} } = {}) {
          runsWith: async ({ model, effort }, agent, session) => ({ ...(session?.agent === agent && !model ? { model: session.model, effort: session.effort } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}) }),
          ...host,
       },
-      { file: botsFile, off }
+      { file: botsFile, read: () => automationsOfBots(botsFile, off) }
    );
    return { automations, opened, told, shown, chats, file: join(dir, 'automations.json'), botsFile };
 }
@@ -77,12 +78,16 @@ test('automations of bots are taken over once, as they ran, and bots.json is not
    assert.equal(readFileSync(botsFile, 'utf8'), JSON.stringify(saved));
    const [one, two, three, ...more] = kept(file);
    assert.deepEqual(more, [], 'one whose bot is gone never ran');
-   const { runsIn: _, ...same } = old();
-   assert.deepEqual(one, { ...same, agent: 'codex', model: 'gpt-6-sol', effort: 'high', permissionMode: 'plan', folder: join(dir, 'bots', 'nunu'), botName: 'Nunu' });
+   const { runsIn: _, botId: __, ...same } = old();
+   assert.deepEqual(one, { ...same, agent: 'codex', model: 'gpt-6-sol', effort: 'high', permissionMode: 'plan', folder: join(dir, 'bots', 'nunu'), owner: 'Nunu' });
    // Nothing set on the bot is Ask and the agent's own defaults, never those of Settings; paused, it did not run.
    // VI: Bot không đặt gì là Ask và mặc định của chính agent, không bao giờ theo Settings; bot tạm dừng thì nó không chạy.
    assert.deepEqual([two.permissionMode, two.model, two.effort, two.project, two.enabled, two.seen, three.enabled], ['default', 'default', 'medium', 'web', false, ['k'], false]);
 
+   // As 0.42.0 to 0.46.0 kept it. VI: Như 0.42.0 tới 0.46.0 đã giữ.
+   writeFileSync(file, JSON.stringify(kept(file).map(({ owner, ...rest }) => ({ ...rest, botId: 'b1', botName: owner }))));
+   assert.deepEqual(kept(start({ bots: saved }).file).length, 3);
+   assert.deepEqual(JSON.parse(JSON.stringify(start({ bots: saved }).automations.list())), JSON.parse(JSON.stringify(automations.list())));
    // Later starts read only the new file, whatever bots.json says. VI: Các lần khởi động sau chỉ đọc file mới, dù bots.json ghi gì.
    automations.remove('a1');
    const again = start({ bots: saved });

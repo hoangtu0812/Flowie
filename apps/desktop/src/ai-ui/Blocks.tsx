@@ -2,16 +2,15 @@
 // each, so the two never differ. Something of a project, opened where there is none, asks which project first.
 // VI: Một ô có thể hiện những gì (DTD-2021, DTD-2052): menu ở ô trống, cũng là các lệnh đầu của bảng lệnh. Mỗi thứ một mục, để
 // VI: hai nơi không bao giờ khác nhau. Thứ thuộc dự án mà mở ở nơi không có dự án thì hỏi dự án nào trước.
-import { Activity, ArrowLeft, CircleCheck, FileCode2, FileDiff, Folder, FolderPlus, GitBranch, Globe, History, House, Network, SquareKanban, SquareTerminal } from 'lucide-react';
+import { Activity, ArrowLeft, CircleCheck, FileCode2, FileDiff, Folder, FolderPlus, GitBranch, Globe, House, Network, SquareKanban, SquareTerminal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type Worktree } from '../ai/types';
 import { api } from './api';
-import { openOldChat, useAutomations } from './automation-store';
 import { focusTile, layEmpty, layOut, openIntoTile } from './tile-actions';
 import { MAC } from './keys';
 import { addRepo, AGENT_NAMES, agentWord, allWorktrees, isGit, isOff, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, say, selectWorktree, showFailure, showProblem, useApp, useSay, worktreeById } from './store';
-import { AgentLogo, shortTimeAgo } from './ui';
+import { AgentLogo } from './ui';
 import { openWorkers, startWorkerHere } from './workers';
 
 // `stays`: the menu waits for its answer, such as a project being added. VI: `stays`: menu chờ kết quả của nó, như khi đang thêm dự án.
@@ -35,24 +34,12 @@ const asking = (block: Omit<Block, 'run'>): Block => ({ ...block, run: () => use
 
 // What needs no project. VI: Những thứ không cần dự án.
 function anywhere(place: string): Block[] {
-   const old = useAutomations.getState().old?.chats ?? [];
    return [
       { id: 'terminal', card: 'Terminal', letter: 'T', group: 'now', name: say({ vi: 'Terminal mới', en: 'New terminal' }), what: place === DESK ? say({ vi: 'Shell ở thư mục nhà.', en: 'Your shell, in the home folder.' }) : say({ vi: 'Shell ngay trong worktree.', en: 'Your shell, in this worktree.' }), icon: <SquareTerminal />, run: () => void newTab(place).catch(showProblem) },
       { id: 'processes', card: 'Processes', letter: 'A', group: 'now', name: 'Processes', what: say({ vi: 'CPU, bộ nhớ, token.', en: 'CPU, memory, tokens.' }), icon: <Activity />, run: () => openContentTab(place, { contentType: 'processes' }) },
       { id: 'workers', card: 'Workers', group: 'now', name: 'Workers', what: say({ vi: 'Việc agent đã giao cho agent khác.', en: 'Work agents gave to other agents.' }), icon: <Network />, run: () => openWorkers(place) },
       { id: 'tasks', card: 'Tasks', group: 'now', name: say({ vi: 'Task Flowie', en: 'Flowie tasks' }), what: say({ vi: 'Board, List và Gantt của dự án đã liên kết.', en: 'The linked project as a board, a list or a Gantt chart.' }), icon: <SquareKanban />, run: () => openContentTab(place, { contentType: 'tasks' }) },
       { id: 'start-worker', group: 'now', name: say({ vi: 'Giao việc cho worker…', en: 'Give work to a worker…' }), what: say({ vi: 'Nó báo lại cho chat hoặc terminal đang ở trước.', en: 'It reports to the chat or terminal in front.' }), icon: <Network />, run: startWorkerHere },
-      ...(old.length
-         ? [
-              asking({
-                 id: 'old-bots', group: 'now', name: say({ vi: 'Chat cũ với bot và nhóm…', en: 'Old chats with bots and groups…' }), what: say({ vi: 'Mở lại và nói tiếp như chat thường.', en: 'Open one again and go on as an ordinary chat.' }), icon: <History />,
-                 ask: {
-                    title: say({ vi: 'Mở lại chat nào?', en: 'Which old chat?' }),
-                    choices: () => old.map((chat) => ({ id: `old-bots:${chat.chatId}`, name: chat.name, what: [chat.group ? 'Group chat' : say({ vi: 'Chat với bot', en: 'Chat with a bot' }), shortTimeAgo(chat.at)].join(' · '), icon: <AgentLogo agent={chat.agent} />, run: () => void openOldChat(chat).catch(showProblem) })),
-                 },
-              }),
-           ]
-         : []),
    ];
 }
 
@@ -191,10 +178,9 @@ async function openChange(worktreeId: string) {
 export function useBlocks(place: string | null): Block[] {
    const agents = useApp((state) => state.agents);
    const settings = useApp((state) => state.settings);
-   const old = useAutomations((state) => state.old);
    const listings = useApp((state) => state.listings);
    const lang = useApp((state) => state.lang);
-   return useMemo(() => (place ? blocksOf(place) : []), [place, agents, settings, old, listings, lang]);
+   return useMemo(() => (place ? blocksOf(place) : []), [place, agents, settings, listings, lang]);
 }
 
 // A block's own key opens it from any desk. VI: Phím riêng của một khối mở nó từ bất kỳ bàn nào.
