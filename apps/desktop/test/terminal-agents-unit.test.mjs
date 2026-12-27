@@ -269,3 +269,65 @@ test('a hook sends only short fields, and a transcript gives the conversation', 
    assert.deepEqual(claudeTranscript(join(folder, 'not-a-transcript.txt')), []);
    await rm(folder, { recursive: true, force: true });
 });
+
+test('a task counts once its words are sent, stays through later messages, and ends with the conversation', () => {
+   const { agents, last } = watch();
+   const link = 'Do task DTD-5: https://flowie.example/team/issue/DTD-5';
+   agents.track('p1', 'w', 'tab:main', 'claude');
+   agents.output('p1', '\x1b]133;C\x07');
+   const hook = (hook_event_name, more) => agents.hook('p1', 'claude', { hook_event_name, ...more });
+   hook('SessionStart', { source: 'startup' });
+   agents.typed('p1', `\x1b[200~${link}\x1b[201~`);
+   agents.typed('p1', '\r');
+   assert.equal(last().task, null);
+   hook('UserPromptSubmit', { prompt: link });
+   assert.deepEqual([last().task, last().state], ['DTD-5', 'working']);
+   hook('Stop');
+   hook('UserPromptSubmit', { prompt: 'keep it in UTF-8' });
+   assert.equal(last().task, 'DTD-5');
+   hook('UserPromptSubmit', { prompt: 'now DTD-6' });
+   assert.equal(last().task, 'DTD-6');
+   agents.dropTask('p1');
+   assert.equal(last().task, null);
+   hook('UserPromptSubmit', { prompt: 'dtd-7 please' });
+   assert.equal(last().task, 'DTD-7');
+   hook('SessionStart', { source: 'clear' });
+   assert.equal(last().task, null);
+});
+
+test('a claude the person starts after Flowie’s own has ended is read by its title, with its task', () => {
+   const { agents, last } = watch();
+   agents.track('p1', 'w', 'tab:main', 'claude');
+   agents.output('p1', '\x1b]133;C\x07');
+   agents.hook('p1', 'claude', { hook_event_name: 'SessionStart', source: 'startup' });
+   agents.hook('p1', 'claude', { hook_event_name: 'SessionEnd' });
+   agents.output('p1', '\x1b]133;D\x07\x1b]133;C\x07');
+   agents.typed('p1', 'Do task DTD-5');
+   agents.typed('p1', '\r');
+   agents.output('p1', '\x1b]0;⠂ Fix it\x07');
+   assert.deepEqual([last().task, last().state], ['DTD-5', 'working']);
+   agents.output('p1', '\x1b]0;✳ Fix it\x07');
+   assert.deepEqual([last().task, last().state], ['DTD-5', 'done']);
+});
+
+test('without hooks a pasted task counts at Enter, but never at the shell’s own prompt', () => {
+   const { agents, last } = watch();
+   agents.track('p1', 'w', 'tab:main', 'codex');
+   agents.output('p1', '\x1b]133;C\x07');
+   agents.typed('p1', '\x1b[200~Do task DTD-5: https://flowie.example/team/issue/DTD-5\x1b[201~');
+   assert.equal(last().task, undefined);
+   agents.typed('p1', '\r');
+   assert.deepEqual([last().task, last().state], ['DTD-5', 'working']);
+   agents.hook('p1', 'codex', { type: 'agent-turn-complete', 'thread-id': 'thread-1' });
+   assert.deepEqual([last().task, last().state], ['DTD-5', 'done']);
+   agents.typed('p1', 'Do task DTD-6\r');
+   assert.deepEqual([last().task, last().state], ['DTD-6', 'working']);
+   agents.typed('p1', '\x1b');
+   assert.equal(last().state, 'idle');
+   agents.typed('p1', 'Do task DTD-6\r');
+   // It ended mid-turn. VI: Nó kết thúc giữa lượt.
+   agents.output('p1', '\x1b]133;D\x07');
+   assert.equal(last().state, 'idle');
+   agents.typed('p1', 'git switch claude/dtd-9-other\r');
+   assert.equal(last().task, 'DTD-6');
+});

@@ -54,7 +54,7 @@ before(async () => {
    pane.setDefaultTimeout(15_000);
    await writeFile(join(work.folder, 'fails.mjs'), "console.log('one line that is quite long, '.repeat(9) + 'the end');\nconsole.log('xin chào');\nprocess.exit(3);\n");
    await writeFile(join(work.folder, 'counts.mjs'), "let count = 0;\nsetInterval(() => console.log('count ' + ++count), 5);\n");
-   await writeFile(join(work.folder, 'state.mjs'), "process.stdout.write('\\x1b]7501;state=' + process.argv[2] + '\\x07');\n");
+   await writeFile(join(work.folder, 'state.mjs'), "process.stdout.write('\\x1b]7501;state=' + process.argv[2] + '\\x07');\nsetInterval(() => {}, 1000);\n");
    const second = join(work.folder, 'second');
    await mkdir(second);
    execFileSync('git', ['init', '-q', '-b', 'main', second]);
@@ -178,6 +178,9 @@ test('a desk’s tab says what its agent does, and the overview leads to any til
 
 test('a terminal printing on another desk shows nothing over this one', async () => {
    await tile('terminal').locator('.xterm-screen').click();
+   // Stopped while it said it works: its desk no longer says so. VI: Bị dừng lúc đang báo là làm việc: bàn của nó không còn báo thế.
+   await pane.keyboard.press('Control+c');
+   await pane.locator('[data-worktree-tab]', { hasText: 'Checkout' }).locator('[data-desk-state="working"]').waitFor({ state: 'detached' });
    await type(script('counts.mjs'));
    await until('it prints', async () => (await counted()) > 200);
    await pane.locator('[data-desk-tab]').click();

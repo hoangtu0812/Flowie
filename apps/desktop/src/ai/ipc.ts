@@ -561,6 +561,7 @@ export function answerPane(
    });
    // The daemon's terminal agents, and "Continue in chat". VI: Agent trong terminal của daemon, và "Continue in chat".
    handle('pty:agents', () => ptys.agents());
+   handle('pty:drop-task', (id) => ptys.dropTask(text(id, 64)));
    // A daemon kept from an older version has no such method. VI: Daemon còn giữ từ bản cũ không có method này.
    const orOlder = <T,>(asked: Promise<T>, vi: string, en: string) =>
       asked.catch((cause: Error) => {
