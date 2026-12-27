@@ -7,7 +7,6 @@ import { AppState, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressa
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DeskRow } from './desk-rows';
 import { useDesks, useSpot } from './desks';
-import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { FileRow, useFound } from './files';
 import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
 import { AwayNeeds, NeedList } from './needs';
@@ -175,7 +174,6 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const [choosing, setChoosing] = useState(false);
    const [query, setQuery] = useState('');
    const [only, setOnly] = useState<'all' | 'working' | 'needs'>('all');
-   const [file, setFile] = useState<OpenFile>();
    const [unfolded, setUnfolded] = useState<boolean>();
    const words = query.trim();
    const online = status === 'online';
@@ -259,7 +257,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
             {part(t('Commands'), commands.map((one) => <ListRow key={one.key} small icon={<Icon name="ChevronsRight" size={20} color={colors.muted} />} title={one.label} about={one.about} onPress={() => run(one)} />))}
             {part(t('Sessions'), [...past.map((row) => <OldChatRow key={row.key} hostId={hostId} row={row} />), ...others.map((one) => <SessionRow key={one.key} hostId={hostId} session={one} />)])}
             {part(t('Projects'), projectRows(trees))}
-            {part(t('Files in {0}', place?.name), paths.map((path) => <FileRow key={path} path={path} onPress={() => place && openFile(hostId, place.id, path, setFile)} />))}
+            {part(t('Files in {0}', place?.name), paths.map((path) => <FileRow key={path} path={path} onPress={() => place && navigate({ name: 'file', hostId, worktreeId: place.id, path })} />))}
             {isAsking ? <Skeleton rows={2} /> : !tabs.length && !commands.length && !past.length && !others.length && !trees.length && !paths.length && nothing(t('Nothing found'))}
          </>
       );
@@ -423,7 +421,6 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
             <IconButton round primary name="Plus" size={23} label={t('Open new')} onPress={() => openNew()} />
          </View>
          <HostsSheet open={choosing} close={() => setChoosing(false)} current={hostId} />
-         <FileSheet file={file} close={() => setFile(undefined)} />
       </KeyboardAvoidingView>
    );
 }

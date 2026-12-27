@@ -5,14 +5,14 @@
 // VI: mà prompt không rời máy và không trường nào khác bị đổi.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { phoneBranches, phoneChanges, phoneNewWorktree, phoneSync, phoneWriteCommit, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations, phoneAutomation, phoneChangeAutomation } = require('../dist/mobile/phone.js');
+const { phoneBranches, phoneChanges, phoneNewWorktree, phoneSync, phoneWriteCommit, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneSearch, phoneCode, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations, phoneAutomation, phoneChangeAutomation } = require('../dist/mobile/phone.js');
 const { audited, logged } = require('../dist/mobile/server.js');
 const { Automations } = require('../dist/ai/automations.js');
 
@@ -38,6 +38,72 @@ test('a phone reads only inside its root: no .., no absolute path, no link out o
    assert.deepEqual(await phoneFiles(root, 'NOTES'), ['notes/a.md']);
    writeFileSync(join(root, 'notes', 'Hướng dẫn.md'), 'x');
    for (const words of ['huong dan', 'Hướng DẪN']) assert.deepEqual(await phoneFiles(root, words), ['notes/Hướng dẫn.md']);
+});
+
+test('a search in the files never returns a line of a secret, ignored or linked file', async () => {
+   const root = join(scratch, 'search');
+   const away = join(scratch, 'search-away');
+   for (const folder of [join(root, '.git-not'), join(root, 'src'), join(root, 'config'), join(root, 'built'), away]) mkdirSync(folder, { recursive: true });
+   const put = (name, text = 'token = needle\n') => writeFileSync(join(root, name), text);
+   for (const name of ['src/a.ts', '.env', 'prod.env', '.env.bak', '.npmrc', 'config/server.pem', 'config/secrets.yaml', 'config/id_rsa', '.git-not/x', 'built/out.js']) put(name);
+   put('.gitignore', 'built/\n');
+   put('new.md', 'a new needle\n');
+   writeFileSync(join(away, 'b.ts'), 'needle\n');
+   symlinkSync(away, join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+   const paths = async (query) => (await phoneSearch(root, query)).lines.map(({ path }) => path).sort();
+   // Outside Git first, where names with a dot stay out as in the list of files. VI: Ngoài Git trước, nơi tên có dấu chấm ở đầu bị bỏ như trong danh sách file.
+   assert.deepEqual(await paths('needle'), ['new.md', 'src/a.ts']);
+   const run = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'pipe' });
+   run('init', '-q');
+   // Tracked too, a secret file stays out. VI: Dù đã được theo dõi, file bí mật vẫn bị bỏ ra.
+   run('add', '-f', 'src/a.ts', '.env', 'config');
+   assert.deepEqual(await paths('NEEDLE'), ['.git-not/x', 'new.md', 'src/a.ts']);
+   assert.deepEqual((await phoneSearch(root, 'new needle')).lines, [{ path: 'new.md', line: 1, text: 'a new needle' }]);
+   assert.deepEqual(await phoneSearch(root, '  '), { lines: [], more: undefined });
+   // The limit counts what may be shown. VI: Giới hạn chỉ đếm những gì được hiện.
+   put('.env', 'plenty\n'.repeat(500));
+   put('src/many.txt', 'plenty\n'.repeat(101));
+   const { lines, more } = await phoneSearch(root, 'plenty');
+   assert.deepEqual([lines.length, more, new Set(lines.map(({ path }) => path))], [100, true, new Set(['src/many.txt'])]);
+});
+
+test('the colours of a file and a diff fall on the lines the phone draws', async () => {
+   // A run of [length, colour] back as the words it paints. VI: Đổi các đoạn [độ dài, màu] về lại những chữ được tô.
+   const painted = (text, runs) => {
+      const words = [];
+      for (let at = 0, from = 0; at < runs.length; at += 2) {
+         if (runs[at + 1]) words.push([text.slice(from, from + runs[at]), runs[at + 1]]);
+         from += runs[at];
+      }
+      return words;
+   };
+   const file = "const a = 'x'; // why\r\nplain\n/* one\ntwo */\n";
+   const { text, colours } = await phoneCode('src/a.ts', file, false);
+   assert.equal(text, file);
+   const rows = file.split('\n');
+   assert.equal(colours.length, rows.length);
+   assert.deepEqual(painted(rows[0], colours[0]).slice(0, 2), [['const', 1], ["'x'", 2]]);
+   assert.deepEqual([painted(rows[1], colours[1]), painted(rows[2], colours[2]), painted(rows[3], colours[3])], [[], [['/* one', 6]], [['two */', 6]]]);
+   assert.deepEqual(await phoneCode('a.unknown', 'const a', false), { text: 'const a', colours: undefined });
+
+   const diff = ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1,2 +1,2 @@', ' let b;', '-return 1;', '+return 2;', '\\ No newline at end of file', ''].join('\n');
+   const { diffLines } = await import('../../mobile/src/diff.ts');
+   const seen = diffLines(diff);
+   const inked = (await phoneCode('a.ts', diff, true)).colours;
+   assert.equal(inked.length, seen.length);
+   assert.deepEqual(seen.map((line, at) => painted(line.text, inked[at])), [[], [['let', 1]], [['return', 1], ['1', 3]], [['return', 1], ['2', 3]]]);
+   // Every colour of the interface's stylesheet reaches the phone. VI: Mọi màu trong stylesheet của giao diện đều tới được điện thoại.
+   const { inkOf } = require('../dist/ai-ui/code-colours.js');
+   const css = readFileSync(new URL('../src/ai-ui/styles.css', import.meta.url), 'utf8');
+   const inks = ['keyword', 'string', 'value', 'name', 'type', 'comment'];
+   let seenRules = 0;
+   for (const [, selectors, ink] of css.matchAll(/((?:\.hljs-[^{}]+))\{\s*color: var\(--code-(\w+)\)/g)) {
+      for (const selector of selectors.split(',')) {
+         assert.equal(inkOf(selector.trim().split(/\s+/).map((one) => one.slice(1))), inks.indexOf(ink) + 1, selector);
+         seenRules++;
+      }
+   }
+   assert.ok(seenRules > 20);
 });
 
 test('files that usually hold secrets are neither listed nor read, and their examples are', async () => {

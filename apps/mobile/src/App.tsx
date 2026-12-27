@@ -53,7 +53,7 @@ function pageOf(route: Route) {
       case 'terminal':
          return <TerminalScreen hostId={route.hostId} ptyId={route.ptyId} />;
       case 'file':
-         return <FilePage hostId={route.hostId} worktreeId={route.worktreeId} path={route.path} />;
+         return <FilePage hostId={route.hostId} worktreeId={route.worktreeId} path={route.path} line={route.line} />;
       case 'tile':
          return <TilePage hostId={route.hostId} worktreeId={route.worktreeId} tabId={route.tabId} />;
       case 'changes':

@@ -21,6 +21,12 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Phone app and Flowie Desktop: search inside the files of a worktree from the Files screen and open a file at the line that was found; files and
+  diffs have the code colours of Flowie Desktop. Files that usually hold secrets and files Git ignores are never searched. Needs the Flowie Desktop
+  released with this change; with an older one the phone finds files by name only and shows code in one colour. (DTD-2172, #NNN)
+  VI: App điện thoại và Flowie Desktop: tìm trong nội dung các file của worktree ngay ở màn File và mở file tại đúng dòng tìm thấy; file và diff có
+  màu code như Flowie Desktop. File thường chứa bí mật và file Git ignore không bao giờ được tìm. Cần bản Flowie Desktop phát hành cùng thay đổi này;
+  với bản cũ hơn, điện thoại chỉ tìm theo tên file và hiện code một màu.
 - Phone app: notes on a diff stay under their lines, on the file you left, until all of them are sent to the agent in one message; the first
   screen's search box also runs commands (open an agent, a new worktree, commit, theme, settings), typed with or without accents; a chat shows
   the tokens it used and what they cost when the agent reports it. (DTD-2172, #645)

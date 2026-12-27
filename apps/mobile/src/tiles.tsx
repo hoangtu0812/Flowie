@@ -2,13 +2,16 @@
 // and the workers of a chat, over its messages.
 // VI: Các ô không phải chat, terminal hay Git: file để đọc, trang web để mở trên điện thoại, và những gì chỉ máy tính hiện được; cùng các
 // VI: worker của một chat, nằm trên các tin nhắn của nó.
-import { useEffect, useState } from 'react';
+import * as Clipboard from 'expo-clipboard';
+import { useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, View } from 'react-native';
+import { codeOf, Inked } from './code';
 import { diffLines } from './diff';
 import { openLink } from './links';
 import { Markdown } from './markdown';
 import { groupOf, isLocalAddress, problemText, tabOf, type Row } from './places';
-import { call, isOld, show, useStore } from './store';
+import type { PhoneCode } from './protocol';
+import { call, isOld, show, toast, useStore } from './store';
 import { TabRow } from './tab-row';
 import { Text } from './text';
 import { MONO, useColors } from './theme';
@@ -16,18 +19,24 @@ import { Button, Connection, Empty, Icon, Screen, Skeleton } from './ui';
 import { t } from './words';
 
 const MOST_LINES = 5000;
-// A file that is open on a desk, with the lines that changed since the last commit marked. VI: File đang mở trên bàn, các dòng đã đổi từ commit gần nhất được đánh dấu.
-export function FilePage({ hostId, worktreeId, path }: { hostId: string; worktreeId: string; path: string }) {
+// A list whose rows wrap cannot jump to a row it has not drawn, so one opened at a line starts there, a few lines above it, and shows those
+// before on request. VI: Danh sách có dòng xuống hàng không nhảy được tới dòng chưa vẽ, nên khi mở ở một dòng thì nó bắt đầu ngay tại đó, trên vài
+// VI: dòng, và hiện các dòng phía trước khi được yêu cầu.
+const ABOVE = 4;
+const EARLIER = 200;
+// A file of a worktree, with the lines that changed since the last commit marked. VI: Một file của worktree, các dòng đã đổi từ commit gần nhất được đánh dấu.
+export function FilePage({ hostId, worktreeId, path, line }: { hostId: string; worktreeId: string; path: string; line?: number }) {
+   const [from, setFrom] = useState(Math.max(0, (line ?? 1) - 1 - ABOVE));
    const { colors } = useColors();
    const online = useStore((state) => state.status[hostId] === 'online');
-   const [text, setText] = useState<string>();
+   const [code, setCode] = useState<PhoneCode>();
    const [problem, setProblem] = useState('');
    const [changed, setChanged] = useState<ReadonlySet<number>>(new Set());
    useEffect(() => {
       if (!online) return;
-      void call<string>(hostId, 'mobile.readFile', worktreeId, path).then(
+      void call<string | PhoneCode>(hostId, 'mobile.readFile', worktreeId, path, true).then(
          (next) => {
-            setText(next);
+            setCode(codeOf(next));
             setProblem('');
          },
          (cause) => setProblem(isOld(cause) ? t('Update Flowie Desktop on this computer to open files.') : problemText(cause, true))
@@ -37,28 +46,42 @@ export function FilePage({ hostId, worktreeId, path }: { hostId: string; worktre
          () => {}
       );
    }, [online]);
+   const lines = useMemo(() => code?.text.split('\n', MOST_LINES) ?? [], [code]);
+   // Markdown is read as a page, unless one of its lines was asked for. VI: Markdown được đọc như một trang, trừ khi có một dòng được yêu cầu.
+   const isPage = !line && /\.(md|markdown)$/i.test(path);
    return (
-      <Screen page>
+      <Screen page menu={code && [{ icon: 'Copy', label: t('Copy the whole file'), onPress: () => void Clipboard.setStringAsync(code.text).then(() => toast(t('Copied'))) }]}>
          <Connection hostId={hostId} />
          {problem ? (
             <Empty title={t('Cannot show this file')}>{problem}</Empty>
-         ) : text === undefined ? (
+         ) : !code ? (
             <Skeleton />
-         ) : /\.(md|markdown)$/i.test(path) ? (
+         ) : isPage ? (
             <ScrollView contentContainerStyle={{ padding: 16 }}>
-               <Markdown selectable text={text} />
+               <Markdown selectable text={code.text} />
             </ScrollView>
          ) : (
             <FlatList
-               data={text.split('\n', MOST_LINES)}
-               keyExtractor={(_, index) => String(index)}
+               data={lines.slice(from)}
+               keyExtractor={(_, index) => String(from + index)}
+               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+               ListHeaderComponent={
+                  from ? (
+                     <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
+                        <Button wide variant="secondary" label={t('Show the lines above')} onPress={() => setFrom(Math.max(0, from - EARLIER))} />
+                     </View>
+                  ) : undefined
+               }
                contentContainerStyle={{ paddingVertical: 8 }}
-               renderItem={({ item, index }) => (
-                  <View style={{ flexDirection: 'row', paddingRight: 12, backgroundColor: changed.has(index + 1) ? colors.addedFill : undefined }}>
+               renderItem={({ item, index: at }) => {
+                  const index = from + at;
+                  return (
+                  <View style={{ flexDirection: 'row', paddingRight: 12, backgroundColor: index + 1 === line ? colors.subtle : changed.has(index + 1) ? colors.addedFill : undefined }}>
                      <Text style={{ width: 44, paddingRight: 10, textAlign: 'right', fontFamily: MONO, fontSize: 13, lineHeight: 21, color: colors.muted, opacity: 0.7 }}>{index + 1}</Text>
-                     <Text selectable style={{ flex: 1, fontFamily: MONO, fontSize: 13, lineHeight: 21, color: colors.text }}>{item || ' '}</Text>
+                     <Text selectable style={{ flex: 1, fontFamily: MONO, fontSize: 13, lineHeight: 21, color: colors.text }}><Inked text={item} runs={code.colours?.[index]} /></Text>
                   </View>
-               )}
+                  );
+               }}
             />
          )}
       </Screen>

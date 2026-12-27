@@ -13,11 +13,12 @@ for (const theme of [...PRESETS, faint]) {
    const good = (ink, on, what) => assert.ok(contrast(ink, on) >= LEAST, `${theme.id}: ${what} ${ink} on ${on} is ${contrast(ink, on).toFixed(2)}`);
    for (const word of WORDS) for (const surface of ['bg', 'page', 'card', 'subtle']) good(colors[word], colors[surface], `${word} on ${surface}`);
    for (const fill of ['addedFill', 'removedFill']) good(colors.text, flat(colors[fill], colors.page), fill);
+   for (const ink of colors.code) for (const on of [colors.page, flat(colors.addedFill, colors.page), flat(colors.removedFill, colors.page)]) good(ink, on, 'code');
    good(colors.onPrimary, colors.primary, 'onPrimary');
    good(colors.onDestructive, colors.destructive, 'onDestructive');
    // White on the plain themes' orange stays as it was. VI: Chữ trắng trên màu cam của theme gốc giữ như trước.
    good(colors.onNeeds, states.needs, 'onNeeds');
-   for (const colour of [...Object.values(colors), ...Object.values(states)]) assert.match(colour, /^#[0-9a-f]{6}([0-9a-f]{2})?$/i, `${theme.id}: ${colour}`);
+   for (const colour of [...Object.values(colors).flat(), ...Object.values(states)]) assert.match(colour, /^#[0-9a-f]{6}([0-9a-f]{2})?$/i, `${theme.id}: ${colour}`);
 }
 // The plain themes look as they always did. VI: Hai theme gốc trông như trước giờ.
 assert.deepEqual([paletteOf(themeOf('light')).colors.muted, paletteOf(themeOf('dark')).colors.link], ['#5f6169', '#7aa2ff']);

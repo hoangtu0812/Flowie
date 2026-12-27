@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { CodeLine } from '../ai/quote';
 import type { FileDiff, LinesAction, Tab } from '../ai/types';
 import { api } from './api';
-import { CodeRows, diffLines, QuoteButton, reasonOf } from './CodeView';
+import { diffLines } from './code-colours';
+import { CodeRows, QuoteButton, reasonOf } from './CodeView';
 import { dropNotes, isAt, isViewed, notesText, rowOf, saveNote, setViewed, useReview, type Note } from './review';
 import { chatFor, quoteInChat, receiver, showFailure, useApp, useSay } from './store';
 import { UndoButton } from './RightPanels';

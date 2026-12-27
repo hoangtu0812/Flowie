@@ -27,9 +27,9 @@ export type Tab =
    | { name: 'terminal'; hostId: string; ptyId: string; title: string }
    | { name: 'changes'; hostId: string; worktreeId: string; chatId?: string }
    | { name: 'files'; hostId: string; worktreeId: string }
-   // A file open as a tile, by its path in the worktree; `tile` is one the phone only names, such as a web page.
-   // VI: File đang mở thành ô, theo đường dẫn trong worktree; `tile` là ô mà điện thoại chỉ gọi tên được, như một trang web.
-   | { name: 'file'; hostId: string; worktreeId: string; path: string }
+   // A file open as a tile, by its path in the worktree; `line` is one to show at once; `tile` is one the phone only names, such as a web page.
+   // VI: File đang mở thành ô, theo đường dẫn trong worktree; `line` là dòng cần hiện ngay; `tile` là ô mà điện thoại chỉ gọi tên được, như một trang web.
+   | { name: 'file'; hostId: string; worktreeId: string; path: string; line?: number }
    | { name: 'tile'; hostId: string; worktreeId: string; tabId: string }
    // `commit` is the commit a file is shown from, else it is the worktree's own change.
    // `files` is the list it was opened from, to go through one after another.

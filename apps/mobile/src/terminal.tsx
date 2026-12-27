@@ -16,14 +16,13 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, AppState, PanResponder, PixelRatio, Pressable, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { canRunAgain, forAgent, type Ran } from './commands';
-import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { LostAnswer } from './link';
 import { press, retyped, typedChar, type Held } from './keys';
 import { openLink } from './links';
 import { chooseWords } from './overlay';
 import { isLocalAddress, TERM_LINK, underRoot } from './places';
 import { ChatPicker } from './share';
-import { call, changeDraft, clearCommands, hostName, listen, rememberCommand, resynced, setSettings, toast, useStore, watch } from './store';
+import { call, changeDraft, clearCommands, hostName, listen, navigate, rememberCommand, resynced, setSettings, toast, useStore, watch } from './store';
 import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
 import { page, type Look } from './terminal-page';
 import { Text, TextInput } from './text';
@@ -176,7 +175,6 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       return () => chooseWords(false);
    }, [selection]);
    const [link, setLink] = useState<string>();
-   const [file, setFile] = useState<OpenFile>();
    const [query, setQuery] = useState('');
    const [found, setFound] = useState({ at: 0, total: 0 });
    const [history, setHistory] = useState(false);
@@ -596,7 +594,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                            label={t('View file')}
                            onPress={() => {
                               setLink(undefined);
-                              openFile(hostId, worktreeId, underRoot(worktreeId, link.replace(/(:\d+)+$/, '')), setFile);
+                              navigate({ name: 'file', hostId, worktreeId, path: underRoot(worktreeId, link.replace(/(:\d+)+$/, '')), line: Number(/:(\d+)/.exec(link.slice(2))?.[1]) || undefined });
                            }}
                         />
                      )
@@ -613,7 +611,6 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                </View>
             )}
          </Sheet>
-         <FileSheet file={file} close={() => setFile(undefined)} />
          <Sheet
             title={t('Command')}
             open={!!ran}

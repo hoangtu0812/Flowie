@@ -290,6 +290,18 @@ export type PhoneCommitDetails = { hash: string; author: string; at: number; mes
 // VI: Một thư mục của worktree (`mobile.folder`): thư mục đứng trước; `more` khi còn nhiều hơn phần được gửi.
 export type PhoneFolder = { entries: { name: string; folder?: boolean }[]; more?: boolean };
 
+// The lines `mobile.search` finds in the files of a worktree; `more` when there are others.
+// VI: Các dòng `mobile.search` tìm thấy trong file của một worktree; `more` khi còn dòng khác.
+export type PhoneFoundLines = { lines: { path: string; line: number; text: string }[]; more?: boolean };
+
+// What `mobile.readFile`, `mobile.diff` and `mobile.commitDiff` return when asked with a last `true`; an older desktop returns the text alone.
+// `colours` has a row for each line of the file, or of the diff as the phone reads it (diff.ts): [length, colour, length, colour, …], where
+// the colour is 0 plain, 1 keyword, 2 string, 3 value, 4 name, 5 type or 6 comment. It is left out for an unknown language or a long file.
+// VI: Kết quả của `mobile.readFile`, `mobile.diff` và `mobile.commitDiff` khi được hỏi kèm `true` ở cuối; desktop cũ hơn chỉ trả về chữ.
+// VI: `colours` có một hàng cho mỗi dòng của file, hoặc của diff như điện thoại đọc (diff.ts): [độ dài, màu, độ dài, màu, …], với màu là 0 thường,
+// VI: 1 từ khoá, 2 chuỗi, 3 giá trị, 4 tên, 5 kiểu, 6 ghi chú. Không có với ngôn ngữ lạ hoặc file dài.
+export type PhoneCode = { text: string; colours?: number[][] };
+
 // What `mobile.home` returns. `images` says the desktop takes images from a phone; `machine` is the computer's
 // model and system ("HP ZBook … · Windows"); `doing` is the step running now in each chat at work, by chat id. An
 // older desktop leaves them out.

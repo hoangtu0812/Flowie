@@ -1,16 +1,15 @@
 // The files of a worktree, only to read: a tree, folder by folder (`mobile.folder`), which gives way to what a
-// search by name finds (`mobile.files`). An older Flowie Desktop has no tree and lists the first names instead.
+// search finds by name (`mobile.files`) and in the files themselves (`mobile.search`). An older Flowie Desktop has no tree and lists the first names instead.
 // VI: Các file của một worktree, chỉ để đọc: cây file mở từng thư mục (`mobile.folder`), nhường chỗ cho kết
-// VI: quả khi tìm theo tên (`mobile.files`). Flowie Desktop cũ chưa có cây file thì liệt kê các tên đầu tiên.
+// VI: quả khi tìm theo tên (`mobile.files`) và trong chính các file (`mobile.search`). Flowie Desktop cũ chưa có cây file thì liệt kê các tên đầu tiên.
 import { useEffect, useState } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
-import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { base, newestOnly, problemText, routeName, treeLines, type TreeLine } from './places';
-import type { PhoneFolder } from './protocol';
-import { call, isOld, useStore } from './store';
+import type { PhoneFolder, PhoneFoundLines } from './protocol';
+import { call, isOld, navigate, useStore } from './store';
 import { Text } from './text';
-import { useColors } from './theme';
-import { Connection, Empty, Icon, Screen, SearchField, Skeleton, usePull } from './ui';
+import { MONO, useColors } from './theme';
+import { Connection, Empty, Icon, Screen, SearchField, Section, Skeleton, usePull } from './ui';
 import { t } from './words';
 
 // A worktree's files as a tab of their own. VI: File của một worktree thành một tab riêng.
@@ -35,6 +34,42 @@ export function useFound(hostId: string, worktreeId: string | undefined, query: 
       return () => clearTimeout(timer);
    }, [hostId, worktreeId, query]);
    return files;
+}
+
+// The lines that hold the words, asked a little later than the names, as the computer reads every file for them; none from an older
+// Flowie Desktop. VI: Các dòng chứa những chữ đó, hỏi muộn hơn tên một chút vì máy tính phải đọc mọi file; Flowie Desktop cũ hơn thì không có.
+const LEAST_LETTERS = 2;
+function useFoundLines(hostId: string, worktreeId: string, query: string) {
+   const [found, setFound] = useState<PhoneFoundLines>();
+   const [ask] = useState(newestOnly);
+   useEffect(() => {
+      ask.drop();
+      setFound(undefined);
+      if (query.length < LEAST_LETTERS) return;
+      const timer = setTimeout(() => ask(call<PhoneFoundLines>(hostId, 'mobile.search', worktreeId, query), setFound, () => setFound({ lines: [] })), 350);
+      return () => clearTimeout(timer);
+   }, [hostId, worktreeId, query]);
+   return found;
+}
+
+function LineFound({ path, line, text, query, onPress }: PhoneFoundLines['lines'][number] & { query: string; onPress: () => void }) {
+   const { colors } = useColors();
+   const shown = text.trimStart();
+   const at = shown.toLowerCase().indexOf(query.toLowerCase());
+   return (
+      <Pressable
+         android_ripple={{ color: colors.border }}
+         accessibilityRole="button"
+         accessibilityLabel={`${path}, ${t('Line')} ${line}: ${shown}`}
+         onPress={onPress}
+         style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 12, overflow: 'hidden' }}
+      >
+         <Text numberOfLines={1} ellipsizeMode="head" style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{`${path}:${line}`}</Text>
+         <Text numberOfLines={2} style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.text }}>
+            {at < 0 ? shown : [shown.slice(0, at), <Text key="found" style={{ color: colors.link, fontWeight: '500' }}>{shown.slice(at, at + query.length)}</Text>, shown.slice(at + query.length)]}
+         </Text>
+      </Pressable>
+   );
 }
 
 export function FileRow({ path, onPress }: { path: string; onPress: () => void }) {
@@ -129,16 +164,16 @@ export function Files({ hostId, worktreeId }: { hostId: string; worktreeId: stri
    const place = useStore((state) => routeName({ name: 'files', hostId, worktreeId }, state.homes[hostId]).place);
    const hasTree = useStore((state) => !!state.homes[hostId]?.folders);
    const [query, setQuery] = useState('');
-   const [file, setFile] = useState<OpenFile>();
    const words = query.trim();
    const tree = hasTree && !words;
    const files = useFound(hostId, known && !tree ? worktreeId : undefined, words);
-   const read = (path: string) => openFile(hostId, worktreeId, path, setFile);
+   const inside = useFoundLines(hostId, worktreeId, words);
+   const read = (path: string, line?: number) => navigate({ name: 'file', hostId, worktreeId, path, line });
    if (files === 'old') return <Empty title={t('Update Flowie Desktop')}>{t("This computer's Flowie Desktop is too old to list files on the phone.")}</Empty>;
    return (
       <View style={{ flex: 1 }}>
          <View style={{ paddingHorizontal: 16, paddingVertical: 10 }}>
-            <SearchField label={t('Search files')} value={query} change={setQuery} />
+            <SearchField label={t('Search file names and contents')} value={query} change={setQuery} />
          </View>
          {/* Kept under the results, so the folders are as they were after a search. VI: Vẫn giữ bên dưới kết quả, để sau khi tìm các thư mục còn như cũ. */}
          {hasTree && (
@@ -148,15 +183,27 @@ export function Files({ hostId, worktreeId }: { hostId: string; worktreeId: stri
          )}
          {!tree && (
             <FlatList
-               data={files ?? []}
-               keyExtractor={(path) => path}
+               data={files ? [...files, ...(inside?.lines ?? [])] : []}
+               keyExtractor={(one) => (typeof one === 'string' ? one : `${one.path}:${one.line}`)}
                keyboardShouldPersistTaps="handled"
                contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16 }}
-               renderItem={({ item }) => <FileRow path={item} onPress={() => read(item)} />}
-               ListEmptyComponent={files ? <Text style={{ color: colors.muted, padding: 16 }}>{words ? t('No matching files in {0}', place) : t('No files')}</Text> : <Skeleton />}
+               renderItem={({ item, index }) =>
+                  typeof item === 'string' ? (
+                     <FileRow path={item} onPress={() => read(item)} />
+                  ) : (
+                     <>
+                        {index === files?.length && (
+                           <View style={{ paddingTop: 12, paddingLeft: 10 }}>
+                              <Section>{inside?.more ? t('In the files, first {0} lines', inside.lines.length) : t('In the files')}</Section>
+                           </View>
+                        )}
+                        <LineFound {...item} query={words} onPress={() => read(item.path, item.line)} />
+                     </>
+                  )
+               }
+               ListEmptyComponent={files && (inside || words.length < LEAST_LETTERS) ? <Text style={{ color: colors.muted, padding: 16 }}>{words ? t('No matching files in {0}', place) : t('No files')}</Text> : <Skeleton />}
             />
          )}
-         <FileSheet file={file} close={() => setFile(undefined)} />
       </View>
    );
 }

@@ -62,7 +62,7 @@ import { SessionReader } from './ai/session-reader';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePull, phoneRerun, phoneRead, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, type TabHost } from './mobile/phone';
+import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePull, phoneRerun, phoneRead, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, type TabHost } from './mobile/phone';
 import { readsGuide, unwrapped } from './ai/flowie-command';
 import { isChatAgent } from './ai/custom-agent';
 import { automationsOfBots, botsRoot, botsWereOff, currentPlace, oldTalk, withoutBots } from './ai/old-bots';
@@ -1458,12 +1458,16 @@ function serve(home: string, appKey: string, pipe: string) {
          // root it may list or read, whatever repository id the rest of the id starts with.
          // VI: Điện thoại nêu worktree bằng id; chỉ worktree app đang mở (như phần tổng quan liệt kê) mới là
          // VI: thư mục gốc được liệt kê hay đọc, bất kể phần còn lại của id bắt đầu bằng repository nào.
-         if (method === 'mobile.files' || method === 'mobile.folder' || method === 'mobile.readFile') {
+         if (method === 'mobile.files' || method === 'mobile.folder' || method === 'mobile.readFile' || method === 'mobile.search') {
             const worktreeId = String(args[0] ?? '');
             const root = overview().some(({ id }) => id === worktreeId) ? worktreePath(worktreeId) : undefined;
             if (!root) throw new Problem('Không có worktree này.', 'There is no such worktree.');
             if (method === 'mobile.files') return phoneFiles(root, String(args[1] ?? '').slice(0, 200));
-            return (method === 'mobile.folder' ? phoneFolder : phoneRead)(root, String(args[1] ?? '').slice(0, 2000));
+            if (method === 'mobile.search') return phoneSearch(root, String(args[1] ?? '').slice(0, 200));
+            const path = String(args[1] ?? '').slice(0, 2000);
+            if (method === 'mobile.folder') return phoneFolder(root, path);
+            const text = await phoneRead(root, path);
+            return args[2] === true ? phoneCode(path, text, false) : text;
          }
          if (['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit', 'mobile.commits', 'mobile.commitDetails', 'mobile.commitDiff', 'mobile.push', 'mobile.pull', 'mobile.writeCommit', 'mobile.branches', 'mobile.newWorktree', 'mobile.pr', 'mobile.prLog', 'mobile.prNotes', 'mobile.rerunChecks', 'mobile.mergeWays', 'mobile.mergePr'].includes(method)) {
             const worktreeId = String(args[0] ?? '');
@@ -1494,8 +1498,11 @@ function serve(home: string, appKey: string, pipe: string) {
             }
             if (method === 'mobile.commits') return phoneCommits(root, args[1]);
             if (method === 'mobile.commitDetails') return phoneCommitDetails(root, String(args[1] ?? ''));
-            if (method === 'mobile.commitDiff') return phoneCommitDiff(root, String(args[1] ?? ''), String(args[2] ?? ''));
-            if (method === 'mobile.diff') return phoneDiff(root, String(args[1] ?? '').slice(0, 2000), args[2] === true);
+            if (method === 'mobile.commitDiff' || method === 'mobile.diff') {
+               const path = String(args[method === 'mobile.diff' ? 1 : 2] ?? '').slice(0, 2000);
+               const text = await (method === 'mobile.diff' ? phoneDiff(root, path, args[2] === true) : phoneCommitDiff(root, String(args[1] ?? ''), path));
+               return args[3] === true ? phoneCode(path, text, true) : text;
+            }
             if (method === 'mobile.stage') return phoneStage(root, args[1], args[2] === true);
             return phoneCommit(root, String(args[1] ?? '').slice(0, 20_000), args[2]);
          }

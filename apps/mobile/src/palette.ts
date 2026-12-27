@@ -32,6 +32,8 @@ const light = {
    removed: '#c4262e',
    addedFill: '#1f8f5f1f',
    removedFill: '#c4262e1a',
+   // Keyword, string, value, name, type and comment, as Desktop's styles.css has them. VI: Từ khoá, chuỗi, giá trị, tên, kiểu và ghi chú, như styles.css của Desktop.
+   code: ['#b91c3c', '#0a3069', '#0550ae', '#6639ba', '#8a3500', '#5c636b'],
 };
 const dark: typeof light = {
    bg: '#070709',
@@ -55,6 +57,7 @@ const dark: typeof light = {
    removed: '#ff7b7f',
    addedFill: '#3ecf8e24',
    removedFill: '#ff7b7f24',
+   code: ['#ff8b83', '#a5d6ff', '#79c0ff', '#d2a8ff', '#ffa657', '#9da5ae'],
 };
 // The dots of agents and work, where a theme has no colour of its own. VI: Các chấm trạng thái agent và công việc, khi theme không có màu riêng.
 const STATES = { needs: '#cf4410', thinking: '#3b82f6', working: '#eab308', done: '#2fa673', failed: '#e5484d', idle: '#95a2b3' };
@@ -109,6 +112,8 @@ export function paletteOf(theme: Theme) {
    const on = Object.values(surfaces);
    const ink = (hex: string) => readable(solid(hex), on, isDark ? '#ffffff' : '#000000');
    const primary = solid(own.primary ?? base.primary);
+   const addedFill = theme.colors ? veil(own.added ?? own.agentDone ?? base.added, 0.12) : base.addedFill;
+   const removedFill = theme.colors ? veil(own.removed ?? base.removed, 0.1) : base.removedFill;
    const added = own.added ?? own.agentDone ?? base.added;
    const removed = own.removed ?? base.removed;
    const destructive = ink(own.destructive ?? base.destructive);
@@ -140,8 +145,9 @@ export function paletteOf(theme: Theme) {
       error: destructive,
       added: ink(added),
       removed: ink(removed),
-      addedFill: theme.colors ? veil(added, 0.12) : base.addedFill,
-      removedFill: theme.colors ? veil(removed, 0.1) : base.removedFill,
+      addedFill,
+      removedFill,
+      code: base.code.map((hex) => readable(hex, [page, flat(addedFill, page), flat(removedFill, page)], isDark ? '#ffffff' : '#000000')),
       terminal: solid(theme.terminal?.background ?? page),
       terminalText: solid(theme.terminal?.foreground ?? own.foreground ?? base.text),
    };

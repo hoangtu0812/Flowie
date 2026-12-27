@@ -7,39 +7,14 @@ import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode, t
 import { numbersOf, quoteOf, type CodeLine } from '../ai/quote';
 import type { Tab } from '../ai/types';
 import { RequestFailed } from './api';
-import { colouredLines, drawPieces, type Piece } from './highlight';
+import { colouredLines, type Piece } from './code-colours';
+import { drawPieces } from './highlight';
 import { cn } from './ui';
 import { say as sayNow, useSay } from './store';
 
 // A chat message holds 100,000 characters (src/ai/ipc.ts); half of it is left for the person's own words.
 // VI: Một tin nhắn chat chứa 100.000 ký tự (src/ai/ipc.ts); một nửa để dành cho lời của người dùng.
 const MOST_QUOTED = 50_000;
-
-// The lines of a diff. The counts of each hunk say where it ends, so a changed line that itself looks like a header of the
-// diff ("-- a comment") stays a line. VI: Các dòng của một diff. Số đếm của mỗi khối cho biết khối kết thúc ở đâu, nên một
-// VI: dòng thay đổi trông giống phần đầu diff ("-- ghi chú") vẫn là một dòng.
-export function diffLines(text: string): CodeLine[] {
-   const lines: CodeLine[] = [];
-   let [old, now, oldLeft, nowLeft] = [0, 0, 0, 0];
-   text.split('\n').forEach((line, raw) => {
-      if (oldLeft > 0 || nowLeft > 0) {
-         if (line.startsWith('\\')) return;
-         const sign = line[0];
-         if (sign !== '+') oldLeft--;
-         if (sign !== '-') nowLeft--;
-         if (sign === '+') lines.push({ kind: 'add', text: line.slice(1), now: now++, raw });
-         else if (sign === '-') lines.push({ kind: 'del', text: line.slice(1), old: old++, raw });
-         else lines.push({ kind: 'same', text: line.slice(1), old: old++, now: now++, raw });
-         return;
-      }
-      const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
-      if (hunk) {
-         [old, oldLeft, now, nowLeft] = [Number(hunk[1]), Number(hunk[2] ?? 1), Number(hunk[3]), Number(hunk[4] ?? 1)];
-         lines.push({ kind: 'hunk', text: line, raw });
-      } else if (/^Binary files |^old mode |^new mode |^rename /.test(line)) lines.push({ kind: 'meta', text: line });
-   });
-   return lines;
-}
 
 // The first and last rows of the selection, as places in the list of lines. A selection that ends before the first letter of
 // a row, as a triple click leaves it, does not take that row.

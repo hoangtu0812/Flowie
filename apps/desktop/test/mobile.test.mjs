@@ -271,6 +271,17 @@ test('the phone chats with the agent and types into the terminal through the sea
    // The Files tab reads a file of the worktree, never one outside it. VI: Tab Files đọc file của worktree, không bao giờ đọc file ngoài nó.
    assert.equal(await paired.call('mobile.readFile', paired.worktree, 'phone-notes.md'), 'x');
    await assert.rejects(paired.call('mobile.readFile', paired.worktree, '../outside.txt'), /outside the worktree/);
+   // With its colours when asked; and a search in the files, whose words the audit log does not keep.
+   // VI: Kèm màu khi được hỏi; và một lần tìm trong các file, mà audit log không giữ lại chữ đã tìm.
+   await writeFile(join(folder, 'phone-code.ts'), 'const phoneNeedle = 1;\n');
+   await writeFile(join(folder, '.env'), 'KEY=phoneNeedle\n');
+   assert.deepEqual((await paired.call('mobile.readFile', paired.worktree, 'phone-code.ts', true)).colours[0].slice(0, 2), [5, 1]);
+   assert.deepEqual(await paired.call('mobile.search', paired.worktree, 'phoneneedle'), { lines: [{ path: 'phone-code.ts', line: 1, text: 'const phoneNeedle = 1;' }] });
+   await assert.rejects(paired.call('mobile.search', elsewhere, 'x'), /no such worktree/);
+   await until('the audit line of the search', async () => /mobile\.search/.test(await readFile(join(profile, 'mobile-audit.log'), 'utf8')));
+   assert.doesNotMatch(await readFile(join(profile, 'mobile-audit.log'), 'utf8'), /phoneneedle/);
+   await rm(join(folder, 'phone-code.ts'));
+   await rm(join(folder, '.env'));
    // The tree lists one folder under the same rules, and the audit log has each look. VI: Cây file liệt kê một thư mục theo cùng quy tắc, và audit log ghi mỗi lần xem.
    assert.equal((await paired.call('mobile.home')).folders, true);
    assert.ok((await paired.call('mobile.folder', paired.worktree, '')).entries.some(({ name }) => name === 'phone-notes.md'));
@@ -282,6 +293,7 @@ test('the phone chats with the agent and types into the terminal through the sea
    const { staged } = await paired.call('mobile.stage', paired.worktree, ['phone-notes.md'], true);
    assert.deepEqual(staged.map(({ path }) => path), ['phone-notes.md']);
    assert.match(await paired.call('mobile.diff', paired.worktree, 'phone-notes.md', true), /\+x/);
+   assert.equal((await paired.call('mobile.diff', paired.worktree, 'phone-notes.md', true, true)).colours.length, 2);
    await assert.rejects(paired.call('mobile.commit', paired.worktree, 'Notes', 'not what is staged'), /just changed/);
    const [{ hash, subject }] = (await paired.call('mobile.commits', paired.worktree, 50)).commits;
    assert.equal(subject, 'first');
@@ -425,7 +437,7 @@ test('the phone opens a terminal and an agent on the shared desk and in a worktr
    await assert.rejects(paired.call('mobile.openTab', 'repo::/nowhere', 'terminal'), /worktree/);
    await assert.rejects(paired.call('mobile.openTab', 'desk', 'rm -rf'), /agent/);
    // The shared desk is the home folder: a phone never lists, reads or commits it. VI: Bàn chung là thư mục nhà: điện thoại không bao giờ liệt kê, đọc hay commit ở đó.
-   for (const method of ['mobile.files', 'mobile.folder', 'mobile.readFile', 'mobile.changes', 'mobile.commit']) {
+   for (const method of ['mobile.files', 'mobile.folder', 'mobile.readFile', 'mobile.search', 'mobile.changes', 'mobile.commit']) {
       await assert.rejects(paired.call(method, 'desk', ''), /no such worktree/, method);
    }
    const desk = async () => (await paired.call('mobile.overview')).find(({ id }) => id === 'desk')?.tabs ?? [];

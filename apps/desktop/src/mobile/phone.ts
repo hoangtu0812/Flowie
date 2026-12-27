@@ -14,9 +14,10 @@ import { branchesOf, commitDetails, commitDiff, history, pull } from '../ai/hist
 import { commitMessage } from '../ai/commit-message';
 import { hostingOf, mergePullRequest, pullRequestOf, rerunFailed } from '../ai/hosting';
 import { openDiff } from '../ai/patch';
+import { searchFiles } from '../ai/search';
 import { graphOf } from '../ai-ui/graph';
 import { commit, push, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
-import type { AutomationSummary, PhoneAutomation, OverviewTab, OverviewWorktree, PhoneBranches, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneNewWorktree, PhoneOpenOptions, PhonePull } from './protocol';
+import type { AutomationSummary, PhoneAutomation, OverviewTab, OverviewWorktree, PhoneBranches, PhoneChanges, PhoneCode, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneFoundLines, PhoneNewWorktree, PhoneOpenOptions, PhonePull } from './protocol';
 
 // Without accents or case, so "soat" finds "Soát". VI: Bỏ dấu và hoa thường, để "soat" tìm ra "Soát".
 export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
@@ -85,6 +86,26 @@ export async function phoneFiles(root: string, query: string) {
    }
    await walk(realRoot, tracked, matches, found);
    return found;
+}
+
+// Lines that hold the words, in the files a phone may read: no secret file, nothing Git ignores, no link, and outside Git no name that
+// starts with a dot. VI: Các dòng chứa những chữ đó, trong những file điện thoại được đọc: không file bí mật, không gì Git ignore, không liên
+// VI: kết, và ngoài Git thì không tên nào bắt đầu bằng dấu chấm.
+const MOST_FOUND_LINES = 100;
+export async function phoneSearch(root: string, query: string): Promise<PhoneFoundLines> {
+   const realRoot = await realpath(root);
+   const inGit = await git(realRoot, 'rev-parse', '--is-inside-work-tree').then((answer) => answer === 'true', () => false);
+   const { lines, more } = await searchFiles(realRoot, query, MOST_FOUND_LINES, (path) => !isSecret(path) && (inGit || !/(^|\/)\./.test(path)));
+   const real = new Map<string, boolean | undefined>();
+   for (const { path } of lines) if (!real.has(path)) real.set(path, await regularFile(realRoot, path));
+   return { lines: lines.filter(({ path }) => real.get(path)).map(({ path, line, text }) => ({ path, line, text })), more: more || undefined };
+}
+
+// Text for a phone that asked for its colours. Loaded when first asked, not when the daemon starts.
+// VI: Chữ cho điện thoại có xin màu. Chỉ nạp khi được hỏi lần đầu, không phải lúc daemon khởi động.
+export async function phoneCode(path: string, text: string, isDiff: boolean): Promise<PhoneCode> {
+   const { inkedRows } = await import('../ai-ui/code-colours.js');
+   return { text, colours: inkedRows(path, text, isDiff) };
 }
 
 // Require an unchanged canonical path. Even an in-root link is skipped, so aliases cannot expose hidden files.

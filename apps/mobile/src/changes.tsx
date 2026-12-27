@@ -6,11 +6,12 @@
 // VI: có thể chứa bí mật; ở đây không bỏ thay đổi nào. Bên cạnh là các commit của nhánh, và mỗi commit đã đổi gì (DTD-2057).
 import { useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, ScrollView, View } from 'react-native';
+import { codeOf, Inked } from './code';
 import { diffLines, findNote, noteOn, type DiffLine } from './diff';
 import { NotesBar, useNotes } from './notes';
 import { problemText } from './places';
 import { PullRequest } from './pull-request';
-import type { PhoneChange, PhoneChanges, PhoneCommit, PhoneCommitDetails, PhoneCommits } from './protocol';
+import type { PhoneChange, PhoneChanges, PhoneCode, PhoneCommit, PhoneCommitDetails, PhoneCommits } from './protocol';
 import { back, call, hostName, isOld, navigate, toast, turnTo, useStore, type Route } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
@@ -407,6 +408,7 @@ export function Diff(route: Extract<Route, { name: 'diff' }>) {
    const { colors } = useColors();
    const online = useStore((state) => state.status[hostId] === 'online');
    const [lines, setLines] = useState<DiffLine[]>();
+   const [colours, setColours] = useState<number[][]>();
    const [problem, setProblem] = useState('');
    const [on, setOn] = useState<DiffLine>();
    const [open, setOpen] = useState(false);
@@ -416,9 +418,11 @@ export function Diff(route: Extract<Route, { name: 'diff' }>) {
    const noted = on && findNote(notes, noteOn(file.path, on));
    useEffect(() => {
       if (!online) return;
-      void (commit ? call<string>(hostId, 'mobile.commitDiff', worktreeId, commit, file.path) : call<string>(hostId, 'mobile.diff', worktreeId, file.path, staged)).then(
-         (text) => {
-            setLines(diffLines(text));
+      void (commit ? call<string | PhoneCode>(hostId, 'mobile.commitDiff', worktreeId, commit, file.path, true) : call<string | PhoneCode>(hostId, 'mobile.diff', worktreeId, file.path, staged, true)).then(
+         (reply) => {
+            const code = codeOf(reply);
+            setLines(diffLines(code.text));
+            setColours(code.colours);
             setProblem('');
          },
          (cause) => setProblem(problemText(cause))
@@ -480,7 +484,7 @@ export function Diff(route: Extract<Route, { name: 'diff' }>) {
                extraData={notes}
                keyExtractor={(_, index) => String(index)}
                ListEmptyComponent={<Empty title={t('No lines to show')} />}
-               renderItem={({ item }) => {
+               renderItem={({ item, index }) => {
                   const own = !commit && item.at ? findNote(notes, noteOn(file.path, item)) : undefined;
                   return (
                   <Pressable
@@ -499,7 +503,7 @@ export function Diff(route: Extract<Route, { name: 'diff' }>) {
                   >
                      <View style={{ flexDirection: 'row' }}>
                         <Text style={{ width: 44, paddingRight: 8, textAlign: 'right', fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.muted }}>{item.at ?? ''}</Text>
-                        <Text style={{ flex: 1, fontFamily: MONO, fontSize: 13, lineHeight: 19, color: item.at ? colors.text : colors.muted }}>{item.text || ' '}</Text>
+                        <Text style={{ flex: 1, fontFamily: MONO, fontSize: 13, lineHeight: 19, color: item.at ? colors.text : colors.muted }}><Inked text={item.text} runs={colours?.[index]} /></Text>
                      </View>
                      {own && (
                         <View style={{ marginLeft: 44, marginTop: 4, marginBottom: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, borderLeftWidth: 3, borderColor: colors.link, backgroundColor: colors.card }}>

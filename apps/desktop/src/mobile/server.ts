@@ -95,6 +95,7 @@ const ALLOWED = new Set([
    'mobile.files',
    'mobile.folder',
    'mobile.readFile',
+   'mobile.search',
    'mobile.changes',
    'mobile.diff',
    'mobile.stage',
@@ -157,7 +158,7 @@ const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mo
 // VI: của agent chỉ ghi số lượng, để nhật ký không bao giờ chứa lời riêng tư hay thông tin bí mật mà agent hỏi. TYPED cho biết đó là
 // VI: đối số nào, WORDS là những trường nào của object; chữ khác, như id hay đường dẫn, cắt còn 200 ký tự. Method nhận chữ người dùng
 // VI: gõ thì phải thêm vào đây.
-const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.commit': 1, 'rooms.post': 2, 'bots.answer': 2 };
+const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.search': 1, 'mobile.commit': 1, 'rooms.post': 2, 'bots.answer': 2 };
 const WORDS = new Set(['prompt', 'name', 'message', 'answer']);
 const lengthOf = (value: unknown) => `${String(value ?? '').length} chars`;
 export function audited(arg: unknown): unknown {
