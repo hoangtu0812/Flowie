@@ -4,7 +4,7 @@
 // VI: Các quy tắc điện thoại dùng để đọc trang chính của máy, không phụ thuộc React Native để scripts/check-places.mjs kiểm thử
 // VI: được bằng Node: màn đầu tiên hiện những bàn nào với những ô nào, ai làm việc cho ai, một màn tên gì và cạnh nó là gì, và
 // VI: những chat cũ nào mà máy đời cũ còn liệt kê.
-import type { AutomationSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneSession, ResultItem } from './protocol';
+import type { AutomationSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneSession, PhoneTaskColumn, ResultItem } from './protocol';
 import type { Route, Tab } from './store';
 import { many, t, w } from './words.ts';
 
@@ -721,6 +721,10 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
          return { title: base(route.path), place: placeOf(route.worktreeId) };
       case 'changes':
          return { title: t('Git'), place: placeOf(route.worktreeId) };
+      case 'tasks':
+         return { title: t('Tasks'), place: '' };
+      case 'task':
+         return { title: route.task.id, place: view?.worktrees.find(({ id }) => id === route.worktreeId)?.repo ?? '' };
       case 'files':
          return { title: t('Files'), place: placeOf(route.worktreeId) };
       case 'commit':
@@ -748,6 +752,28 @@ export function spentWords({ tokens, priced, costUsd }: Spent) {
    return [t('This chat used {0} tokens', short), priced ? t('about ${0}', costUsd.toFixed(2)) : ''].filter(Boolean).join(' · ');
 }
 
+// One worktree stands for its project where a whole project is chosen: the desk on the computer's screen, else the first listed. The computer
+// has the repository's id before `::`. VI: Khi chọn cả một dự án thì một worktree đại diện cho nó: bàn đang hiện trên máy tính, không thì cái được liệt
+// VI: kê đầu tiên. Id của repository là phần đứng trước `::`.
+export function onePerProject(view?: Pick<HomeView, 'worktrees' | 'desks'>): OverviewWorktree[] {
+   const trees = (view?.worktrees ?? []).filter(({ id }) => id !== DESK && !id.startsWith('bot::')).sort((one, other) => Number(other.id === view?.desks?.shown) - Number(one.id === view?.desks?.shown));
+   const repoOf = ({ id }: OverviewWorktree) => id.split('::')[0];
+   return trees.filter((tree, index) => trees.findIndex((one) => repoOf(one) === repoOf(tree)) === index);
+}
+
+// The tasks a search and "Mine" leave, in their columns. VI: Các task còn lại sau khi tìm và lọc "Của tôi", vẫn theo cột.
+export const taskColumns = (columns: PhoneTaskColumn[], words: string, mine: boolean): PhoneTaskColumn[] =>
+   columns.map((column) => ({ ...column, tasks: column.tasks.filter((task) => (!mine || task.mine) && matches(words, task.id, task.title, ...(task.tags ?? []))) }));
+
+// A task given to an agent goes by one line of the message, so it is still known after the app was closed, and the computer adds the task's
+// brief to a message that has it. VI: Task giao cho agent được nhận ra nhờ một dòng trong tin nhắn, nên vẫn nhận ra sau khi đóng app, và máy tính kèm
+// VI: bản tóm tắt task vào tin nhắn có dòng đó.
+const GIVEN = /^(?:Do task|Thực hiện task) ([A-Z][A-Z0-9]{1,9}-\d{1,6})$/m;
+export const taskIn = (text: string) => GIVEN.exec(text)?.[1];
+export const taskDraft = (id: string, text = '') => [t('Do task {0}', id), text.replace(GIVEN, '').trim()].filter(Boolean).join('\n');
+// A branch named after its task, as the computer reads it back. VI: Nhánh đặt tên theo task, để máy tính đọc ngược lại được.
+export const taskBranch = (id: string, title: string) => [id.toLowerCase(), ...folded(title).split(/[^a-z0-9]+/).filter(Boolean).slice(0, 5)].join('-').slice(0, 60);
+
 // What the search box can do besides finding (DTD-2172). `words` also find it, in both languages. A commit, a push and a merge lead to
 // their screen, which asks first. VI: Những việc ô tìm làm được ngoài việc tìm (DTD-2172). `words` cũng giúp tìm ra nó, bằng cả hai ngôn
 // VI: ngữ. Commit, push và merge chỉ dẫn tới màn của chúng, nơi luôn hỏi trước.
@@ -758,6 +784,7 @@ export function commandsFor(query: string, hostId: string, view?: HomeView): Com
    const all: Command[] = [
       { key: 'new', label: t('Open an agent or a terminal'), words: 'new open agent chat terminal mở mới', go: 'new' },
       ...(view?.git && places.length ? [{ key: 'tree', label: t('New worktree'), words: 'new worktree branch tạo mở nhánh mới', go: 'tree' as const }] : []),
+      ...(view?.tasks ? onePerProject(view).map((tree): Command => ({ key: 'tasks:' + tree.id, label: t('Tasks'), about: tree.repo, words: 'tasks board flowie issue công việc', go: { name: 'tasks', hostId, worktreeId: tree.id } })) : []),
       { key: 'automations', label: t('Automations'), words: 'automations schedule lịch tự động', go: { name: 'automations', hostId } },
       { key: 'sessions', label: t('All sessions'), words: 'sessions phiên', go: { name: 'sessions', hostId } },
       { key: 'usage', label: t('Usage'), words: 'usage limit mức dùng hạn mức', go: { name: 'usage', hostId } },

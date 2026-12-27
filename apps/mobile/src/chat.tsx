@@ -14,7 +14,7 @@ import { addImages, changeImage, keptImages, MOST_IMAGES, retryLost, thumbnail }
 import { LostAnswer } from './link';
 import { CLOSED, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, type Spent } from './places';
+import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useStore, watch } from './store';
 import { Text, TextInput, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
@@ -728,7 +728,8 @@ export function Chat({
       const message = text.trim();
       const refs = images.flatMap(({ ref }) => (ref ? [ref] : []));
       if (!message && !refs.length) return;
-      void sendDraft(hostId, chatId, asked?.id, 'chat.message', chatId, message, ...(refs.length ? [refs] : []));
+      const task = taskIn(message);
+      void sendDraft(hostId, chatId, asked?.id, 'chat.message', chatId, message, ...(refs.length || task ? [refs, ...(task ? [task] : [])] : []));
    };
    // Only a computer that says so takes images; an older Flowie Desktop would refuse the upload.
    // VI: Chỉ máy tính có báo hỗ trợ mới nhận ảnh; Flowie Desktop cũ hơn sẽ từ chối.

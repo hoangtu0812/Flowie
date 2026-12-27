@@ -308,6 +308,20 @@ export type PhoneCode = { text: string; colours?: number[][] };
 // VI: Kết quả của `mobile.home`. `images` cho biết desktop nhận ảnh từ điện thoại; `machine` là model và hệ điều
 // VI: hành của máy ("HP ZBook … · Windows"); `doing` là bước đang chạy trong từng chat đang làm việc, theo id chat.
 // VI: Desktop cũ hơn không có các trường này.
+// The tasks of the Flowie project a repository is linked to (`mobile.tasks(worktreeId, done)`), in the team's own order and each status as
+// the Tasks tile colours it; a status without `color` takes a grey of the phone's theme. `done` also brings those finished in the last 30
+// days. `mine` is left out when nobody is known to be signed in. One task in full comes from `mobile.task(worktreeId, id)`. The computer's
+// app asks Flowie: its token never leaves the computer.
+// VI: Các task của dự án Flowie mà một repository được liên kết (`mobile.tasks(worktreeId, done)`), đúng thứ tự của team và mỗi trạng thái mang màu
+// VI: như ô Tasks; trạng thái không có `color` thì dùng màu xám theo theme của điện thoại. `done` kèm cả task xong trong 30 ngày qua. `mine` bị bỏ khi
+// VI: không biết ai đang đăng nhập. Một task đầy đủ thì lấy từ `mobile.task(worktreeId, id)`. App trên máy tính hỏi Flowie: token không rời máy tính.
+export type PhoneTasks = { project: string; person: boolean; columns: PhoneTaskColumn[] };
+export type PhoneTaskColumn = { name: string; category: 'TRIAGE' | 'BACKLOG' | 'UNSTARTED' | 'STARTED' | 'COMPLETED' | 'CANCELED'; color?: string; tasks: PhoneTask[] };
+export type PhoneTask = { id: string; title: string; priority: 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT'; mine?: boolean; who?: string; due?: string; tags?: string[]; session?: PhoneTaskSession };
+// The open session that has the task, by its chat or its terminal. VI: Phiên đang mở đang giữ task, theo chat hoặc terminal của nó.
+export type PhoneTaskSession = { chatId?: string; ptyId?: string; state: 'queued' | 'working' | 'asks' | 'done' | 'failed' | 'stopped' };
+export type PhoneTaskPage = { id: string; title: string; status?: string; parent?: string; text?: string; comments: { author: string; at: string; text: string }[]; documents: string[]; link: string; session?: PhoneTaskSession };
+
 export type HomeView = {
    // For a phone that asked with `{ desks: true }`: the desk on the computer's screen, while its window is open; the computer also answers
    // the calls about sessions, `mobile.front` and `mobile.watch({ tails })`.
@@ -322,6 +336,9 @@ export type HomeView = {
    // while the person at the computer does not let phones push. VI: Máy tính trả lời `mobile.push`, `mobile.pull`, `mobile.writeCommit`,
    // VI: `mobile.branches` và `mobile.newWorktree`; `push` là false khi người ở máy tính không cho điện thoại push.
    git?: { push: boolean };
+   // The computer answers `mobile.tasks` and `mobile.task`, and takes the task a message gives as the last value of `chat.message`.
+   // VI: Máy tính trả lời `mobile.tasks` và `mobile.task`, và nhận task mà một tin nhắn giao ở giá trị cuối của `chat.message`.
+   tasks?: boolean;
    // The computer answers `mobile.folder`. VI: Máy tính trả lời `mobile.folder`.
    folders?: boolean;
    // Someone used this computer in the last two minutes, so a phone may stay quiet. VI: Có người dùng máy này trong hai phút qua, nên điện thoại có thể im.

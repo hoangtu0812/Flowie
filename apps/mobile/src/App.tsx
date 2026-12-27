@@ -25,6 +25,7 @@ import { ShareSheet } from './share';
 import { back, checkUpdate, load, pairWith, share, turnTo, useStore, useWide, type Route } from './store';
 import { CloseSheet } from './tab-row';
 import { LookScreen } from './look';
+import { Tasks, TaskPage } from './tasks';
 import { useColors } from './theme';
 import { FilePage, TilePage } from './tiles';
 import { Empty, Here } from './ui';
@@ -46,6 +47,10 @@ function pageOf(route: Route) {
          return <Usage hostId={route.hostId} />;
       case 'automations':
          return <Automations hostId={route.hostId} />;
+      case 'tasks':
+         return <Tasks hostId={route.hostId} worktreeId={route.worktreeId} />;
+      case 'task':
+         return <TaskPage {...route} />;
       case 'files':
          return <FilesScreen hostId={route.hostId} worktreeId={route.worktreeId} />;
       case 'session':

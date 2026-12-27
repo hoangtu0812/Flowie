@@ -11,7 +11,7 @@ import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from
 import { AppState, Linking, Platform, useWindowDimensions } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
 import { DESK, draftsToKeep, leadOf, parsed, sharedImages, tabOf } from './places';
-import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneSession, type PhoneUsage, type ResultItem } from './protocol';
+import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneSession, type PhoneTask, type PhoneTaskColumn, type PhoneUsage, type ResultItem } from './protocol';
 import { checkTheme, type Theme } from './theme-format.generated';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
@@ -42,6 +42,9 @@ export type Route =
    | { name: 'read'; hostId: string; session: PhoneSession }
    | { name: 'usage'; hostId: string }
    | { name: 'automations'; hostId: string }
+   | { name: 'tasks'; hostId: string; worktreeId?: string }
+   // As the list had it, to show while the rest is read. VI: Đúng như danh sách đang có, để hiện trong lúc đọc phần còn lại.
+   | { name: 'task'; hostId: string; worktreeId: string; task: PhoneTask; status: Pick<PhoneTaskColumn, 'name' | 'category' | 'color'> }
    | { name: 'pair'; code?: string }
    | { name: 'commit'; hostId: string; worktreeId: string; hash: string }
    | { name: 'settings' }
@@ -121,7 +124,7 @@ type State = {
    // The "Open new" sheet with the place it is for, if one was chosen, and the tab whose closing is asked about.
    // VI: Bảng "Mở mới" kèm nơi sẽ mở nếu đã chọn, và tab đang được hỏi có đóng không.
    // `tree` goes straight to "New worktree". VI: `tree` đi thẳng tới "Worktree mới".
-   opening?: { place?: string; tree?: boolean };
+   opening?: { place?: string; tree?: boolean; task?: { id: string; title: string } };
    closing?: Closing;
    // The bell's sheet: the request it shows, by its key, or all of them; `all` returns to the list after an answer.
    // The short message at the top. VI: Bảng của chuông: yêu cầu đang hiện, theo khoá, hoặc tất cả; `all` quay về danh sách
@@ -243,7 +246,8 @@ export function show(tab: Tab) {
 export const turnTo = (tab: Tab, turn: 1 | -1) => set(({ stack }) => ({ stack: [...stack.slice(0, -1), tab], turn }));
 // Puts a page over what is on screen. VI: Đặt một trang lên trên những gì đang xem.
 export const navigate = (route: Route) => set((now) => ({ stack: [...now.stack, route], turn: undefined }));
-export const openNew = (place?: string, tree?: boolean) => set({ opening: { place, tree } });
+// `task` is one to give to the agent of a new worktree. VI: `task` là task sẽ giao cho agent của worktree mới.
+export const openNew = (place?: string, tree?: boolean, task?: { id: string; title: string }) => set({ opening: { place, tree, task } });
 export const endOpening = () => set({ opening: undefined });
 export const askClose = (closing?: Closing) => set({ closing });
 

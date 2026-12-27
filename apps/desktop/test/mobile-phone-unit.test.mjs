@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { phoneBranches, phoneChanges, phoneNewWorktree, phoneSync, phoneWriteCommit, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneSearch, phoneCode, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations, phoneAutomation, phoneChangeAutomation } = require('../dist/mobile/phone.js');
+const { taskSessions, phoneBranches, phoneChanges, phoneNewWorktree, phoneSync, phoneWriteCommit, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneSearch, phoneCode, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations, phoneAutomation, phoneChangeAutomation } = require('../dist/mobile/phone.js');
 const { audited, logged } = require('../dist/mobile/server.js');
 const { Automations } = require('../dist/ai/automations.js');
 
@@ -473,4 +473,13 @@ test('a phone makes a worktree only with a real branch name, from a branch it wa
    assert.deepEqual([made.worktreeId, made.branch, typeof made.chatId], ['r::/new', 'fix/price', 'string']);
    assert.deepEqual([asked[0], asked[1].slice(0, 2)], [{ name: 'price', branch: 'fix/price', base: 'main' }, ['r::/new', '/new']]);
    assert.equal((await ask({ kind: 'terminal' })).ptyId, 'pty');
+});
+
+test('a task goes with the session at work on it, else with the one that had it last', () => {
+   const found = taskSessions([
+      { chatId: 'old', tasks: [{ id: 'A-1', state: 'done', at: 5 }, { id: 'A-2', state: 'done', at: 9 }] },
+      { ptyId: 'shell', tasks: [{ id: 'A-1', state: 'working', at: 1 }] },
+      { chatId: 'new', tasks: [{ id: 'A-1', state: 'asks', at: 8 }, { id: 'A-2', state: 'failed', at: 10 }] },
+   ]);
+   assert.deepEqual([...found].map(([id, { chatId, ptyId, state }]) => [id, chatId ?? ptyId, state]), [['A-1', 'shell', 'working'], ['A-2', 'new', 'failed']]);
 });

@@ -13,6 +13,7 @@ const run = promisify(execFile);
 
 export type TaskFacts = {
    identifier: string;
+   projectId?: string | null;
    title: string;
    status?: string;
    priority?: string;

@@ -96,6 +96,8 @@ const ALLOWED = new Set([
    'mobile.folder',
    'mobile.readFile',
    'mobile.search',
+   'mobile.tasks',
+   'mobile.task',
    'mobile.changes',
    'mobile.diff',
    'mobile.stage',

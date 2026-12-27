@@ -60,7 +60,7 @@ export function TabRow({ hostId, row, place, small, say, front, here, onPress }:
    );
 }
 
-export function ListRow({ icon, title, about, attention, small, right, hint, onPress, onLongPress, close }: { icon: ReactNode; title: string; about?: string; attention?: boolean; small?: boolean; right?: ReactNode; hint?: string; onPress?: () => void; onLongPress?: () => void; close?: () => void }) {
+export function ListRow({ icon, title, lines = 1, about, attention, small, right, hint, onPress, onLongPress, close }: { icon: ReactNode; title: string; lines?: number; about?: string; attention?: boolean; small?: boolean; right?: ReactNode; hint?: string; onPress?: () => void; onLongPress?: () => void; close?: () => void }) {
    const { colors } = useColors();
    return (
       <Pressable
@@ -76,7 +76,7 @@ export function ListRow({ icon, title, about, attention, small, right, hint, onP
       >
          {icon}
          <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={{ fontSize: small ? 14 : 16, lineHeight: small ? 19 : 21, fontWeight: small ? '500' : '600', color: colors.text }}>
+            <Text numberOfLines={lines} style={{ fontSize: small ? 14 : 16, lineHeight: small ? 19 : 21, fontWeight: small ? '500' : '600', color: colors.text }}>
                {title}
             </Text>
             {!!about && (

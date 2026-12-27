@@ -34,6 +34,7 @@ export function HostsSheet({ open, close, current }: { open: boolean; close: () 
    const hosts = useStore((state) => state.hosts);
    const status = useStore((state) => state.status);
    const usage = useStore((state) => state.usage[current]);
+   const hasTasks = useStore((state) => !!state.homes[current]?.tasks);
    const needs = useNeeds();
    const go = (then: () => void) => () => {
       close();
@@ -62,6 +63,7 @@ export function HostsSheet({ open, close, current }: { open: boolean; close: () 
          <SheetRow icon={mark('Plus')} label={t('Pair a computer')} onPress={go(() => navigate({ name: 'pair' }))} />
          <View style={{ height: 1, marginHorizontal: 16, marginVertical: 4, backgroundColor: colors.border }} />
          <SheetRow icon={mark('Gauge')} label={t('Usage')} about={usageLine(usage) === t('Usage') ? undefined : usageLine(usage)} onPress={go(() => navigate({ name: 'usage', hostId: current }))} />
+         {hasTasks && <SheetRow icon={mark('SquareKanban')} label={t('Tasks')} onPress={go(() => navigate({ name: 'tasks', hostId: current }))} />}
          <SheetRow icon={mark('Zap')} label={t('Automations')} onPress={go(() => navigate({ name: 'automations', hostId: current }))} />
          <SheetRow icon={mark('Settings')} label={t('Settings')} onPress={go(() => navigate({ name: 'settings' }))} />
       </Sheet>

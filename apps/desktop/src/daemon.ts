@@ -52,6 +52,9 @@ import type {
    NeedItem,
    OverviewTab,
    OverviewWorktree,
+   PhoneTaskPage,
+   PhoneTasks,
+   PhoneTaskSession,
    ResultItem,
 } from './mobile/protocol';
 import { runningStep } from './ai-ui/chat/activity';
@@ -62,7 +65,7 @@ import { SessionReader } from './ai/session-reader';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePull, phoneRerun, phoneRead, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, type TabHost } from './mobile/phone';
+import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePull, phoneRerun, phoneRead, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, type TabHost, taskSessions } from './mobile/phone';
 import { readsGuide, unwrapped } from './ai/flowie-command';
 import { isChatAgent } from './ai/custom-agent';
 import { automationsOfBots, botsRoot, botsWereOff, currentPlace, oldTalk, withoutBots } from './ai/old-bots';
@@ -1117,6 +1120,7 @@ function serve(home: string, appKey: string, pipe: string) {
          changes: true,
          git: { push: mobile?.mayPush === true },
          folders: true,
+         tasks: true,
          inUse: (inUse = atComputer()),
          machine: machine || undefined,
          doing: doing(),
@@ -1469,6 +1473,22 @@ function serve(home: string, appKey: string, pipe: string) {
             const text = await phoneRead(root, path);
             return args[2] === true ? phoneCode(path, text, false) : text;
          }
+         if (method === 'mobile.tasks' || method === 'mobile.task') {
+            needApp(tabHost);
+            const repoId = overview().some(({ id }) => id === args[0]) && args[0] !== DESK && String(args[0]).split('::')[0];
+            if (!repoId) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+            const { tabsByWorktree = {}, ptyIdByTabId = {} } = savedWorkspace().session ?? {};
+            const tabs = Object.values(tabsByWorktree).flat().filter(({ id }) => !closedByPhone.has(id));
+            const known = chats.tasksOf(tabs.flatMap(({ chatId }) => chatId ?? []));
+            const sessions = taskSessions(tabs.map(({ id, chatId, task }) => (chatId ? { chatId, tasks: known[chatId] ?? [] } : { ptyId: ptyIdByTabId[id], tasks: task ? [task] : [] })));
+            const sessionOf = (id: string): PhoneTaskSession | undefined => sessions.get(id);
+            if (method === 'mobile.task') {
+               const page = (await ask('task.page', [repoId, String(args[1] ?? '').slice(0, 40)])) as PhoneTaskPage;
+               return { ...page, session: sessionOf(page.id) };
+            }
+            const found = (await ask('task.list', [repoId, args[1] === true])) as PhoneTasks;
+            return { ...found, columns: found.columns.map((column) => ({ ...column, tasks: column.tasks.map((task) => ({ ...task, session: sessionOf(task.id) })) })) };
+         }
          if (['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit', 'mobile.commits', 'mobile.commitDetails', 'mobile.commitDiff', 'mobile.push', 'mobile.pull', 'mobile.writeCommit', 'mobile.branches', 'mobile.newWorktree', 'mobile.pr', 'mobile.prLog', 'mobile.prNotes', 'mobile.rerunChecks', 'mobile.mergeWays', 'mobile.mergePr'].includes(method)) {
             const worktreeId = String(args[0] ?? '');
             notRemoving(worktreeId);
@@ -1542,7 +1562,7 @@ function serve(home: string, appKey: string, pipe: string) {
          }
          if (method === 'chat.message') notRemoving(chats.stateOf(String(args[0]))?.worktreeId);
          if (method === 'chat.message') browser.messaged(String(args[0]));
-         if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]));
+         if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]), false, taskIdIn(String(args[3] ?? '')));
          if (method === 'chat.attach') return images.save(args[0], args[1], args[2], args[3], args[4]);
          if (method === 'chat.attachment') return images.thumbnail(args[0], args[1]);
          return methods[method](...args);

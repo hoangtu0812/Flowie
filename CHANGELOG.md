@@ -21,6 +21,14 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Phone app and Flowie Desktop: the tasks of the Flowie project a repository is linked to, as a list or a board, with a search and "Mine", the
+  task's description and latest comments, and the session that has it. "Give it to an agent" opens a new worktree or takes a chat at rest, and
+  fills the message box for you to read and send. The token stays on the computer, where Flowie must be open and connected. Needs the Flowie
+  Desktop released with this change; with an older one the phone has no Tasks. (DTD-2170)
+  VI: App điện thoại và Flowie Desktop: xem task của dự án Flowie mà repository được liên kết, dạng danh sách hoặc board, có ô tìm và "Của tôi",
+  kèm mô tả, bình luận mới nhất và phiên đang giữ task. "Giao cho agent" mở worktree mới hoặc dùng một chat đang rảnh, và điền sẵn ô nhập để bạn
+  đọc lại rồi gửi. Token ở lại trên máy tính, nơi Flowie phải đang mở và đã kết nối. Cần bản Flowie Desktop phát hành cùng thay đổi này; với bản
+  cũ hơn, điện thoại không có mục Task.
 - Phone app and Flowie Desktop: search inside the files of a worktree from the Files screen and open a file at the line that was found; files and
   diffs have the code colours of Flowie Desktop. Files that usually hold secrets and files Git ignores are never searched. Needs the Flowie Desktop
   released with this change; with an older one the phone finds files by name only and shows code in one colour. (DTD-2172, #648)

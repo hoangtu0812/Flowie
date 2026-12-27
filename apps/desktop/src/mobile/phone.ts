@@ -17,7 +17,8 @@ import { openDiff } from '../ai/patch';
 import { searchFiles } from '../ai/search';
 import { graphOf } from '../ai-ui/graph';
 import { commit, push, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
-import type { AutomationSummary, PhoneAutomation, OverviewTab, OverviewWorktree, PhoneBranches, PhoneChanges, PhoneCode, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneFoundLines, PhoneNewWorktree, PhoneOpenOptions, PhonePull } from './protocol';
+import type { ChatTask } from '../ai/types';
+import type { AutomationSummary, PhoneAutomation, OverviewTab, OverviewWorktree, PhoneBranches, PhoneChanges, PhoneCode, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneFoundLines, PhoneNewWorktree, PhoneOpenOptions, PhonePull, PhoneTaskSession } from './protocol';
 
 // Without accents or case, so "soat" finds "Soát". VI: Bỏ dấu và hoa thường, để "soat" tìm ra "Soát".
 export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
@@ -437,6 +438,22 @@ export async function phoneOpenTab(host: TabHost, place: unknown, kind: unknown)
    host.startChat(at, folder, chatId, agent);
    host.tell('ai:orch:open', { worktreeId: at, chatId, agent });
    return { chatId };
+}
+
+// Which open session has each task, of the chats and terminals a phone can open: the one at work on it first, otherwise the latest, as
+// the Tasks tile picks it. VI: Phiên đang mở nào giữ từng task, trong các chat và terminal mà điện thoại mở được: phiên đang làm nó đứng trước,
+// VI: không thì phiên mới nhất, đúng cách ô Tasks chọn.
+const FIRST: ChatTask['state'][] = ['working', 'asks', 'queued'];
+export function taskSessions(open: { chatId?: string; ptyId?: string; tasks: ChatTask[] }[]) {
+   const found = new Map<string, PhoneTaskSession & { at: number }>();
+   const rank = (state: ChatTask['state']) => (FIRST.indexOf(state) + 4) % 4;
+   for (const { chatId, ptyId, tasks } of open) {
+      for (const { id, state, at = 0 } of tasks) {
+         const known = found.get(id);
+         if (!known || (rank(known.state) - rank(state) || at - known.at) > 0) found.set(id, { chatId, ptyId, state, at });
+      }
+   }
+   return found;
 }
 
 const MOST_BRANCHES = 200;

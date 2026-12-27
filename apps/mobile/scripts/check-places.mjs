@@ -3,7 +3,7 @@
 // các màn tên gì và một màn đứng ở đâu.
 import assert from 'node:assert/strict';
 import { setLanguage } from '../src/words.ts';
-import { automationsOf, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords } from '../src/places.ts';
+import { automationsOf, onePerProject, taskBranch, taskColumns, taskDraft, taskIn, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords } from '../src/places.ts';
 
 // The desks: the one on the computer's screen, the shared desk, then the others with something open, and never a worktree with nothing
 // open. Workers stand under the chat that gave them work, wherever they are, and a tab outside the tiles is kept apart.
@@ -296,6 +296,17 @@ assert.equal(new Set(treeLines(held, ['src', 'docs']).map(({ key }) => key)).siz
    assert.deepEqual(keys('push'), ['git:r::/a']);
    assert.deepEqual(commandsFor('merge cart', 'h', home)[0].go, { name: 'changes', hostId: 'h', worktreeId: 'r::/a' });
    assert.deepEqual([keys('worktree'), keys('worktree', { ...home, git: undefined }), commandsFor('push', 'h')], [['tree'], [], []]);
+   // Tasks: one worktree stands for its project, the filters, and the line that gives a task. VI: Task: một worktree đại diện cho dự án, các bộ lọc, và dòng giao task.
+   const two = { ...home, tasks: true, desks: { shown: 'r::/b' }, worktrees: [...home.worktrees, { ...home.worktrees.find(({ id }) => id === 'r::/a'), id: 'r::/b' }] };
+   assert.deepEqual(onePerProject(two).map(({ id }) => id), ['r::/b']);
+   assert.deepEqual([keys('flowie issue', two), keys('flowie issue')], [['tasks:r::/b'], []]);
+   const columns = [{ name: 'Todo', category: 'UNSTARTED', tasks: [{ id: 'A-1', title: 'Sửa giá', priority: 'NONE', mine: true }, { id: 'A-2', title: 'Giỏ hàng', priority: 'NONE', tags: ['Web'] }] }];
+   const left = (...how) => taskColumns(columns, ...how)[0].tasks.map(({ id }) => id);
+   assert.deepEqual([left('', false), left('', true), left('gio web', false), left('a-1', false)], [['A-1', 'A-2'], ['A-1'], ['A-2'], ['A-1']]);
+   assert.equal(taskIn(taskDraft('DTD-12', 'Look at the cart first')), 'DTD-12');
+   assert.equal(taskDraft('DTD-13', taskDraft('DTD-12', 'Look at the cart first')), taskDraft('DTD-13', 'Look at the cart first'));
+   assert.deepEqual([taskIn('Do task DTD-12 and more'), taskIn('see DTD-12'), taskIn('')], [undefined, undefined, undefined]);
+   assert.equal(taskBranch('DTD-12', 'Task của dự án trên điện thoại: danh sách, board'), 'dtd-12-task-cua-du-an-tren');
    assert.deepEqual([spentWords({ tokens: 128_400, priced: 2, costUsd: 0.416 }), spentWords({ tokens: 2_340_000, priced: 0, costUsd: 0 }), spentWords({ tokens: 999_600, priced: 0, costUsd: 0 })].map((one) => one.match(/[\d.]+[KM]|\$[\d.]+/g)), [['128K', '$0.42'], ['2.3M'], ['1.0M']]);
 }
 console.log('ok: places');

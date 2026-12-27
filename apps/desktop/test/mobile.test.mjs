@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
+import { fakeFlowie } from './fake-flowie.mjs';
 import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -605,6 +606,55 @@ test('a chat at work without a tab reaches the phone until it rests', async () =
    assert.equal((await paired.call('mobile.home')).running, undefined, 'an older phone gets what it always got');
    await paired.call('chat.stop', chatId);
    await until('it at rest', async () => !(await running()));
+});
+
+// The app asks Flowie for the phone (DTD-2170). VI: App hỏi Flowie thay cho điện thoại (DTD-2170).
+test('the phone sees the tasks of the project its repository is linked to, and gives one to a chat', async () => {
+   const task = (number, title, statusName, category) => ({ id: `i${number}`, identifier: `SH-${number}`, title, priority: 'NONE', projectId: 'p1', teamId: 't1', assigneeId: 'u1', statusName, category, dueDate: null, updatedAt: '2026-12-01' });
+   const all = [task(1, 'Sign in with a passkey', 'Todo', 'UNSTARTED'), task(2, 'Export the report', 'In Progress', 'STARTED')];
+   const flowie = await fakeFlowie({
+      list_projects: () => ({ items: [{ id: 'p1', name: 'Shop', identifier: 'SH', teamId: 't1' }], nextCursor: null }),
+      list_issue_options: () => ({ statuses: [{ id: 'todo', name: 'Todo', category: 'UNSTARTED' }, { id: 'doing', name: 'In Progress', category: 'STARTED' }], labels: [], members: [{ id: 'u1', name: 'Minh' }] }),
+      search_issues: ({ category }) => ({ items: all.filter((one) => one.category === category), nextCursor: null }),
+      get_issue_context: ({ issueId }) => ({ issue: { identifier: issueId, title: 'Sign in with a passkey', projectId: issueId.startsWith('SH-') ? 'p1' : 'p9', statusId: 'todo', teamId: 't1', description: 'People sign in **without** a password.' } }),
+   });
+   const settings = pane.locator('[data-settings]');
+   try {
+      assert.equal((await paired.call('mobile.home')).tasks, true);
+      await assert.rejects(paired.call('mobile.tasks', paired.worktree), /not connected to Flowie/);
+      await pane.locator('[data-gear] button').first().click();
+      await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+      await settings.locator('[data-settings-section="flowie"]').click();
+      await settings.locator('[data-flowie-address]').fill(flowie.address);
+      await settings.locator('[data-flowie-token]').fill('token-one');
+      await settings.getByRole('button', { name: 'Check connection' }).click();
+      await settings.locator('[data-flowie-answer="good"]').waitFor();
+      await assert.rejects(paired.call('mobile.tasks', paired.worktree), /acme-web is not linked/);
+      await settings.getByRole('button', { name: 'Link', exact: true }).click();
+      await pane.getByRole('dialog').getByRole('radio', { name: /Shop/ }).check();
+      await pane.getByRole('dialog').getByRole('button', { name: 'Link', exact: true }).click();
+      await settings.locator('[data-linked-project]').getByText('Shop · SH').waitFor();
+      const board = await paired.call('mobile.tasks', paired.worktree);
+      assert.deepEqual([board.project, board.columns.map(({ name, tasks }) => [name, tasks.map(({ id }) => id)])], ['Shop', [['Todo', ['SH-1']], ['In Progress', ['SH-2']]]]);
+      assert.match((await paired.call('mobile.task', paired.worktree, 'SH-1')).text, /without/);
+      await assert.rejects(paired.call('mobile.task', paired.worktree, 'OTH-1'), /not in the project Shop/);
+      for (const place of ['desk', `acme::${home.replaceAll('\\', '/')}`]) await assert.rejects(paired.call('mobile.tasks', place), /no such worktree/);
+      assert.ok(!JSON.stringify(board).includes('token-one'));
+
+      const { chatId } = await paired.call('mobile.openTab', paired.worktree, 'claude');
+      await paired.call('chat.open', chatId, paired.worktree, 'claude');
+      await paired.call('chat.message', chatId, 'hello', undefined);
+      await paired.call('chat.message', chatId, 'Do task SH-1', undefined, 'SH-1');
+      const session = async () => (await paired.call('mobile.tasks', paired.worktree)).columns[0].tasks[0].session;
+      await until('the task to have its session', async () => (await session())?.chatId === chatId);
+      await until('the brief to be read', async () => flowie.state.asked.filter(({ tool, args }) => tool === 'get_issue_context' && args.issueId === 'SH-1').length === 2);
+      await paired.call('mobile.closeTab', paired.worktree, (await paired.call('mobile.overview')).flatMap(({ tabs }) => tabs).find((tab) => tab.chatId === chatId).id);
+      assert.equal(await session(), undefined);
+      await settings.getByRole('button', { name: 'Disconnect' }).click();
+      await settings.getByRole('button', { name: 'Close' }).click();
+   } finally {
+      await flowie.stop();
+   }
 });
 
 test('the phone finds a session of this computer, reads it and goes on with it as a chat', async () => {
