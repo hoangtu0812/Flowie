@@ -341,6 +341,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
                   if (!held) screen.resize(own.cols, own.rows);
                   drawing = false;
                   commands.goLive();
+                  // The tile may have got another size meanwhile. VI: Trong lúc đó ô có thể đã đổi cỡ.
+                  size();
                });
                if (held) lend(held, held);
             } else screen.write(replay ?? '', commands.goLive);
