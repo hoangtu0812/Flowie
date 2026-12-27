@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie Desktop 0.46.0: a GitHub Actions run opened in Checks shows its workflow as a graph, with each job to the right of the jobs it waits for and the jobs of a matrix in one box. Press a job to go to it in the list below. Azure Pipelines keeps the list only. (DTD-2136)
+- Flowie Desktop 0.46.0: a GitHub Actions run opened in Checks shows its workflow as a graph, with each job to the right of the jobs it waits for and the jobs of a matrix in one box. Press a job to go to it in the list below. Azure Pipelines keeps the list only. (DTD-2136) (#631)
   VI: Flowie Desktop 0.46.0: mở một lượt GitHub Actions trong Checks thấy đồ thị workflow, mỗi job nằm bên phải các job nó chờ và các job của một matrix gộp trong một ô. Bấm một job để tới job đó ở danh sách bên dưới. Azure Pipelines vẫn chỉ có danh sách.
 - Flowie Desktop 0.45.0: the Tasks tile can be narrowed by sub project and by label, on the board, the list and the Gantt chart. A task in several sub projects, such as one that changes both the web and the mobile app, is found under each. Every repository's desk remembers its own choice, so two repositories of one Flowie project can show different tasks. The label filter needs the server's `api` rebuilt; until then only the sub project filter shows. (DTD-2135) (#630)
   VI: Flowie Desktop 0.45.0: ô Tasks lọc được theo sub project và theo nhãn, trên board, list và Gantt. Task thuộc nhiều sub project, ví dụ sửa cả web lẫn ứng dụng mobile, hiện ở từng sub project đó. Bàn của mỗi repository nhớ lựa chọn riêng, nên hai repository của cùng một dự án Flowie xem được các task khác nhau. Bộ lọc nhãn cần dựng lại `api` ở server; trước đó chỉ có bộ lọc sub project.
@@ -32,7 +32,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: what runs now in Checks turns and counts its time, and what still waits has a mark of its own; both were the same still dot. While something runs, the list of runs is read every 15 seconds instead of every minute. (DTD-2136)
+- Flowie Desktop: what runs now in Checks turns and counts its time, and what still waits has a mark of its own; both were the same still dot. While something runs, the list of runs is read every 15 seconds instead of every minute. (DTD-2136) (#631)
   VI: Flowie Desktop: trong Checks, thứ đang chạy có vòng xoay và đồng hồ, thứ còn chờ có dấu riêng; trước đây cả hai là một chấm đứng yên. Khi có lượt đang chạy, danh sách lượt được đọc lại mỗi 15 giây thay vì mỗi phút.
 - Flowie Desktop: a terminal whose agent is not running shows its tab's name instead of the path of the Windows shell program. (DTD-2135) (#630)
   VI: Flowie Desktop: terminal không có agent đang chạy hiện tên của tab thay cho đường dẫn chương trình shell của Windows.
