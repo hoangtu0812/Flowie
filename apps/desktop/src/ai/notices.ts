@@ -56,7 +56,7 @@ export class Notices {
    // is already there without telling.
    // VI: Các yêu cầu đang chờ; chỉ yêu cầu chưa thấy trước đó thành thông báo. Lần gọi đầu chỉ ghi nhận những gì
    // VI: đã có mà không báo.
-   needs(all: Exclude<NeedItem, { kind: 'bot' }>[]) {
+   needs(all: Extract<NeedItem, { kind: 'approval' | 'terminal' }>[]) {
       const keys = new Set(all.map(keyOf));
       const fresh = this.primed ? all.filter((need) => !this.known.has(keyOf(need))) : [];
       this.known = keys;

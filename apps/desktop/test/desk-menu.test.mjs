@@ -86,10 +86,14 @@ test('a name left as it was goes on following the program', async () => {
    await until('only the name that was typed is kept', async () => (await labels()).filter(Boolean).join() === 'Mine');
 });
 
-test('Ctrl L does nothing where there is no right column, and opens none on the next desk', async () => {
+test('Ctrl L opens the history alone on the shared desk, and nothing on a page or on the desk after it', async () => {
    const right = work.pane.locator('[data-right-sidebar]');
    await work.pane.locator('[data-desk-tab]').click();
    await work.pane.keyboard.press(`${KEY}+l`);
+   await right.locator('[data-session-history]').waitFor();
+   assert.equal(await right.getByRole('button', { name: 'Explorer' }).count(), 0, 'the rest is about a worktree');
+   await work.pane.keyboard.press(`${KEY}+l`);
+   await right.waitFor({ state: 'detached' });
    await list().getByRole('button', { name: 'Automations' }).click();
    await work.pane.keyboard.press(`${KEY}+l`);
    await work.pane.locator('[data-worktree-tab]', { hasText: 'checkout' }).click();

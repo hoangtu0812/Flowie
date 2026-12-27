@@ -59,11 +59,10 @@ import type {
 import type { AutomationRun, AutomationView } from '../ai/schedule';
 import type { FlowieTrouble } from '../ai/flowie';
 import type { TaskFacts } from '../ai/task-brief';
-import type { OldBots } from '../ai/old-bots';
+import type { HistoryEntry } from '../ai/old-bots';
 import type { Mark, PickedPage } from '../ai/page-notes';
 import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
 import type { Shown } from '../ai/orchestration';
-import type { HistorySession } from '../ai/session-history';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
 import type { ChatFile } from '../ai/chat-links';
 
@@ -144,42 +143,39 @@ export const api = {
    },
    // Agent session history (session-history.ts). VI: Lịch sử phiên agent (session-history.ts).
    history: {
-      list: () => call<(HistorySession & { search: string })[]>('history:list'),
+      list: () => call<HistoryEntry[]>('history:list'),
       adopt: (key: string, chatId: string, worktreeId: string, agent: AgentId) =>
          call<void>('history:adopt', key, chatId, worktreeId, agent),
       openLog: (key: string) => call<void>('history:open-log', key),
    },
-   // What bots and group chats left on this computer (old-bots.ts). VI: Những gì bot và group chat để lại trên máy này (old-bots.ts).
-   oldBots: () => call<OldBots>('old-bots'),
-   // The models each agent offers; the names are from when only bots had a dialog for one. VI: Các model mỗi agent có; tên gọi có từ hồi chỉ bot mới có hộp thoại này.
-   bots: {
-      models: (agent?: AgentId) =>
-         call<{ agent: AgentId; models: ChatModel[]; effort: string }[]>('bots:call', 'bots.models', agent),
-   },
-   workers: () => call<Shown[]>('bots:call', 'orch.workers'),
+   // The names of the chats of versions before 0.42.0 (old-bots.ts). VI: Tên các chat của những bản trước 0.42.0 (old-bots.ts).
+   oldChats: () => call<{ chatId: string; name: string }[]>('old-chats'),
+   // The models each agent offers. VI: Các model mỗi agent có.
+   models: (agent?: AgentId) => call<{ agent: AgentId; models: ChatModel[]; effort: string }[]>('daemon:call', 'agents.models', agent),
+   workers: () => call<Shown[]>('daemon:call', 'orch.workers'),
    onWorkers: (listen: () => void) => ipcRenderer.on('ai:workers:changed', () => listen()),
    // Runs a `flowie` command as the chat or terminal it names would (daemon.ts `orch.person`). VI: Chạy một lệnh `flowie` như chính chat hay terminal được nêu chạy (`orch.person` trong daemon.ts).
-   asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'worker.seen' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('bots:call', 'orch.person', command, options, coordinator),
+   asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'worker.seen' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('daemon:call', 'orch.person', command, options, coordinator),
    // AI Workspace's themes, kept by the daemon (src/ai/themes.ts). VI: Theme của AI Workspace, do daemon giữ (src/ai/themes.ts).
    themes: {
-      list: () => call<ThemeEntry[]>('bots:call', 'themes.list'),
-      active: () => call<ActiveTheme | null>('bots:call', 'themes.active'),
-      save: (id: string, value: unknown) => call<Theme>('bots:call', 'themes.save', id, value),
-      apply: (id: string) => call<Theme>('bots:call', 'themes.apply', id),
-      reset: () => call<void>('bots:call', 'themes.reset'),
-      remove: (id: string) => call<void>('bots:call', 'themes.remove', id),
+      list: () => call<ThemeEntry[]>('daemon:call', 'themes.list'),
+      active: () => call<ActiveTheme | null>('daemon:call', 'themes.active'),
+      save: (id: string, value: unknown) => call<Theme>('daemon:call', 'themes.save', id, value),
+      apply: (id: string) => call<Theme>('daemon:call', 'themes.apply', id),
+      reset: () => call<void>('daemon:call', 'themes.reset'),
+      remove: (id: string) => call<void>('daemon:call', 'themes.remove', id),
       onChanged: (listen: () => void) => ipcRenderer.on('ai:theme:changed', () => listen()),
    },
    automations: {
-      list: () => call<AutomationView[]>('bots:call', 'automations.list'),
-      damaged: () => call<string[]>('bots:call', 'automations.damaged'),
-      editable: () => call<void>('bots:call', 'automations.editable'),
-      create: (options: Record<string, unknown>) => call<AutomationView>('bots:call', 'automations.create', options),
+      list: () => call<AutomationView[]>('daemon:call', 'automations.list'),
+      damaged: () => call<string[]>('daemon:call', 'automations.damaged'),
+      editable: () => call<void>('daemon:call', 'automations.editable'),
+      create: (options: Record<string, unknown>) => call<AutomationView>('daemon:call', 'automations.create', options),
       update: (id: string, change: Record<string, unknown>) =>
-         call<AutomationView>('bots:call', 'automations.update', id, change),
-      remove: (id: string) => call<void>('bots:call', 'automations.remove', id),
-      run: (id: string) => call<AutomationRun>('bots:call', 'automations.run', id),
-      onChanged: (listen: () => void) => ipcRenderer.on('ai:bots:changed', () => listen()),
+         call<AutomationView>('daemon:call', 'automations.update', id, change),
+      remove: (id: string) => call<void>('daemon:call', 'automations.remove', id),
+      run: (id: string) => call<AutomationRun>('daemon:call', 'automations.run', id),
+      onChanged: (listen: () => void) => ipcRenderer.on('ai:automations:changed', () => listen()),
    },
    mobile: {
       status: () => call<MobileStatus>('mobile:status'),

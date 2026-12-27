@@ -209,22 +209,39 @@ test('600 tasks scroll without holding the window', async () => {
    tasks = Array.from({ length: 600 }, (_, index) => task(index + 1, `Task number ${index + 1} with a title of a usual length`, ['Todo', 'In Progress', 'Technical Review'][index % 3], { startDate: day(index % 60), targetDate: day((index % 60) + 5), assigneeId: 'u2' }));
    await tile().getByRole('button', { name: 'Read the tasks again' }).click();
    await tile().getByRole('status').filter({ hasText: '600 unfinished tasks' }).waitFor();
-   for (const [name, box] of [['List', '[data-list]'], ['Gantt', '[data-gantt]'], ['Board', '[data-column] > div']]) {
-      await view(name);
-      const worst = await tile().locator(box).first().evaluate(async (node) => {
+   // The middle frame of 60, and the longest. With `slow`, the whole tile is laid out again at each step.
+   // VI: Khung hình đứng giữa trong 60 khung, và khung lâu nhất. Với `slow`, cả ô bị dàn trang lại ở mỗi bước.
+   const scroll = (box, slow = false) =>
+      tile().locator(box).first().evaluate(async (node, slow) => {
+         const whole = node.closest('[data-tasks]');
          const frame = () => new Promise((done) => requestAnimationFrame(done));
          await frame();
-         let [last, longest] = [await frame(), 0];
+         let last = await frame();
+         const all = [];
          for (let step = 0; step < 60; step++) {
             node.scrollTop += 150;
+            if (slow) whole.style.letterSpacing = `${(step % 2) / 10}px`;
             const now = await frame();
-            [last, longest] = [now, Math.max(longest, now - last)];
+            all.push(now - last);
+            last = now;
          }
-         return longest;
-      });
-      console.log(`${name}: longest frame ${Math.round(worst)} ms`);
-      // Far above a smooth frame, as test machines are shared; it catches a list laid out whole at each step.
-      // VI: Cao hơn nhiều so với khung hình mượt vì máy test dùng chung; đủ để bắt trường hợp dàn lại cả danh sách ở mỗi bước.
-      assert.ok(worst < 250, `${name} held the window for ${worst} ms`);
+         whole.style.letterSpacing = '';
+         all.sort((one, other) => one - other);
+         return { middle: all[30], longest: all[59] };
+      }, slow);
+   // A smooth frame is 17 ms; laid out whole at each step, the middle one was 33 ms or more on every machine measured. One
+   // pause of a shared test machine makes one long frame, up to 450 ms on macOS, so the longest is only printed.
+   // VI: Khung hình mượt là 17 ms; khi dàn lại cả danh sách ở mỗi bước, khung đứng giữa từ 33 ms trở lên trên mọi máy đã đo. Máy
+   // VI: test dùng chung khựng một lần thì có một khung dài, tới 450 ms trên macOS, nên khung lâu nhất chỉ được in ra.
+   const SMOOTH = 25;
+   for (const [name, box] of [['List', '[data-list]'], ['Gantt', '[data-gantt]'], ['Board', '[data-column] > div']]) {
+      await view(name);
+      const { middle, longest } = await scroll(box);
+      console.log(`${name}: middle frame ${Math.round(middle)} ms, longest ${Math.round(longest)} ms`);
+      assert.ok(middle < SMOOTH, `${name} held the window for ${middle} ms at most steps`);
    }
+   // The measure still sees a slow list. VI: Cách đo vẫn nhận ra một danh sách chậm.
+   await view('Gantt');
+   const slow = await scroll('[data-gantt]', true);
+   assert.ok(slow.middle > SMOOTH, `laid out whole at each step, the middle frame was only ${slow.middle} ms`);
 });

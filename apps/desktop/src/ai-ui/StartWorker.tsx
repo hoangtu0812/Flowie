@@ -58,7 +58,7 @@ function Form({ from }: { from: Tab }) {
    useEffect(() => {
       let over = false;
       setModels([]);
-      void api.bots.models(agent).then((all) => over || setModels(all.find((one) => one.agent === agent)?.models ?? []), () => {});
+      void api.models(agent).then((all) => over || setModels(all.find((one) => one.agent === agent)?.models ?? []), () => {});
       return () => void (over = true);
    }, [agent]);
    const text = useRef(before?.task ?? '');
