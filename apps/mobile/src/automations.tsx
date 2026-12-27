@@ -3,7 +3,7 @@
 // VI: Các lịch tự động của một máy: mỗi cái kèm nơi chạy, lịch và công tắc, lần chạy gần nhất ra sao, và tạo, sửa, chạy hoặc xoá.
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { automationsOf, DESK, problemText } from './places';
+import { DESK, problemText } from './places';
 import { Pressable } from './press';
 import type { AutomationSummary, PhoneAutomation, PhoneOpenOptions } from './protocol';
 import { call, isOld, openPlace, refresh, toast, useStore } from './store';
@@ -158,16 +158,15 @@ const EVERY = [
 
 // The page. A swipe down asks the computer again. VI: Trang này. Kéo xuống để hỏi lại máy tính.
 export function Automations({ hostId }: { hostId: string }) {
-   const { colors } = useColors();
    const view = useStore((state) => state.homes[hostId]);
    const online = useStore((state) => state.status[hostId] === 'online');
    const [adding, setAdding] = useState(false);
    const [shown, setShown] = useState('');
    const [details, setDetails] = useState<PhoneAutomation>();
    const pull = usePull(async () => refresh(hostId, 0));
-   const all = view && automationsOf(view);
+   const all = view?.automations;
    const chosen = all?.find(({ id }) => id === shown);
-   const canAdd = online && !!view && (!!view.automations || !!view.bots.length);
+   const canAdd = online && !!view;
    return (
       <Screen right={canAdd && <IconButton name="Plus" label={t('New automation')} onPress={() => setAdding(true)} />}>
          <Connection hostId={hostId} />
@@ -205,17 +204,14 @@ export function Automations({ hostId }: { hostId: string }) {
 
 // A new automation, or one to change (`editing`): a name, what to ask, where, with which agent and when. The computer checks the
 // schedule. Of one that is changed only what was changed is sent, so a schedule this form does not have (weekly, cron, a pull request)
-// stays until another is picked. An older computer runs a new one as one of its bots, which then stands for the place and the agent.
+// stays until another is picked.
 // VI: Lịch tự động mới, hoặc một lịch để sửa (`editing`): tên, yêu cầu gì, ở đâu, với agent nào và khi nào. Máy tính kiểm tra lịch.
 // VI: Khi sửa thì chỉ gửi những gì đã đổi, nên lịch mà form này không có (hằng tuần, cron, pull request) giữ nguyên tới khi chọn lịch
-// VI: khác. Máy đời cũ chạy lịch mới bằng một bot của mình, khi đó bot thay cho nơi chạy và agent.
+// VI: khác.
 function AutomationForm({ open, close, hostId, editing }: { open: boolean; close: () => void; hostId: string; editing?: AutomationSummary & PhoneAutomation }) {
    const { colors } = useColors();
    const view = useStore((state) => state.homes[hostId]);
-   const isOlder = !view?.automations;
-   const places = isOlder
-      ? (view?.bots ?? []).map(({ id, name }) => ({ id, name }))
-      : [{ id: 'home', name: t('Home folder') }, ...[...new Set(view.worktrees.filter(({ id, repo }) => repo && id !== DESK).map(({ repo }) => repo))].sort().map((repo) => ({ id: repo, name: repo }))];
+   const places = [{ id: 'home', name: t('Home folder') }, ...[...new Set((view?.worktrees ?? []).filter(({ id, repo }) => repo && id !== DESK).map(({ repo }) => repo))].sort().map((repo) => ({ id: repo, name: repo }))];
    const [agents, setAgents] = useState<PhoneOpenOptions['agents']>([]);
    const [step, setStep] = useState<'place' | 'agent'>();
    const [chosen, setChosen] = useState('');
@@ -236,7 +232,7 @@ function AutomationForm({ open, close, hostId, editing }: { open: boolean; close
       }
       wasEditing.current = !!editing;
       // Without the list the computer takes its own usual agent. VI: Không có danh sách thì máy tính dùng agent thường dùng của nó.
-      if (!isOlder) call<PhoneOpenOptions>(hostId, 'mobile.openOptions').then((options) => setAgents(options.agents), () => {});
+      call<PhoneOpenOptions>(hostId, 'mobile.openOptions').then((options) => setAgents(options.agents), () => {});
    }, [open]);
    const [name, setName] = useState('');
    const [prompt, setPrompt] = useState('');
@@ -261,7 +257,7 @@ function AutomationForm({ open, close, hostId, editing }: { open: boolean; close
       };
       void (change
          ? call(hostId, 'mobile.changeAutomation', editing.id, change)
-         : call(hostId, 'mobile.createAutomation', isOlder ? place?.id : '', { name: name.trim(), prompt: prompt.trim(), every, time, ...(isOlder ? {} : { project: place?.id, agent: agent?.id }) }))
+         : call(hostId, 'mobile.createAutomation', '', { name: name.trim(), prompt: prompt.trim(), every, time, project: place?.id, agent: agent?.id }))
          .then(
             () => {
                refresh(hostId, 0);
@@ -274,7 +270,7 @@ function AutomationForm({ open, close, hostId, editing }: { open: boolean; close
          )
          .finally(() => setBusy(false));
    };
-   const where = isOlder ? t('Bot') : t('Where it runs');
+   const where = t('Where it runs');
    const field = { borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12, fontSize: 16, color: colors.text, backgroundColor: colors.subtle };
    return (
       <Sheet
@@ -296,7 +292,7 @@ function AutomationForm({ open, close, hostId, editing }: { open: boolean; close
             places.map(({ id, name: label }) => (
                <SheetRow
                   key={id}
-                  icon={<Icon name={isOlder ? 'MessageSquare' : id === 'home' ? 'Folder' : 'GitBranch'} color={colors.muted} />}
+                  icon={<Icon name={id === 'home' ? 'Folder' : 'GitBranch'} color={colors.muted} />}
                   label={label}
                   checked={id === place?.id}
                   onPress={() => {
