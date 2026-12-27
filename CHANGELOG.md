@@ -34,7 +34,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop's test that 600 tasks scroll smoothly no longer fails when a shared macOS machine pauses once, and now fails when the list is really slow, which it did not before. Only the test changes. (DTD-2148)
+- Flowie Desktop's test that 600 tasks scroll smoothly no longer fails when a shared macOS machine pauses once, and now fails when the list is really slow, which it did not before. Only the test changes. (DTD-2148) (#633)
   VI: Bài test cuộn mượt 600 task của Flowie Desktop không còn hỏng khi máy macOS dùng chung khựng một lần, và nay hỏng khi danh sách chậm thật, điều trước đây nó bỏ sót. Chỉ đổi bài test.
 - Flowie Desktop: what runs now in Checks turns and counts its time, and what still waits has a mark of its own; both were the same still dot. While something runs, the list of runs is read every 15 seconds instead of every minute. (DTD-2136) (#631)
   VI: Flowie Desktop: trong Checks, thứ đang chạy có vòng xoay và đồng hồ, thứ còn chờ có dấu riêng; trước đây cả hai là một chấm đứng yên. Khi có lượt đang chạy, danh sách lượt được đọc lại mỗi 15 giây thay vì mỗi phút.
