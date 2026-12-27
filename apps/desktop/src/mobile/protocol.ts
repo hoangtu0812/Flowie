@@ -200,6 +200,21 @@ export type AutomationSummary = {
    place?: string;
    lastRun?: { at: number; status: 'started' | 'working' | 'waiting' | 'finished' | 'stopped' | 'failed' | 'missed' };
 };
+// What `mobile.automation(id)` returns, for its sheet: `every` and `time` only for a schedule the phone's form has, `run` the
+// newest run, `error` why it failed. `mobile.changeAutomation(id, { name?, prompt?, every?, time?, project?, agent? })` changes
+// what is given, `mobile.runAutomation(id)` starts it and answers like `run`, `mobile.removeAutomation(id)` deletes it. A
+// desktop without them answers "Not allowed.".
+// VI: Kết quả của `mobile.automation(id)`, cho bảng của nó: `every` và `time` chỉ có với lịch mà form của điện thoại có, `run`
+// VI: là lần chạy mới nhất, `error` là vì sao nó lỗi. `mobile.changeAutomation(id, { name?, prompt?, every?, time?, project?,
+// VI: agent? })` đổi những gì được gửi, `mobile.runAutomation(id)` chạy nó và trả lời như `run`, `mobile.removeAutomation(id)`
+// VI: xoá nó. Desktop chưa có các method này trả lời "Not allowed.".
+export type PhoneAutomation = {
+   prompt: string;
+   every?: 'daily' | 'weekdays' | 'hourly';
+   time?: string;
+   problem?: { vi: string; en: string };
+   run?: { at: number; status: NonNullable<AutomationSummary['lastRun']>['status']; error?: string; errorVi?: string; chatId?: string; worktreeId?: string };
+};
 // What `mobile.usage(asked)` returns: each enabled agent's plan usage as Desktop's Usage pane reads it;
 // `asked` reads again sooner, as the pane's refresh does. `checkedAt` 0 means never read; `problem` says why the
 // last read failed. A desktop without the method answers "Not allowed.".

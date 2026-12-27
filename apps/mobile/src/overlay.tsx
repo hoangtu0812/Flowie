@@ -176,7 +176,7 @@ export function Toast() {
             onPress={clearToast}
             style={{ backgroundColor: colors.primary, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, elevation: 6 }}
          >
-            <Text style={{ color: colors.onPrimary, fontSize: 15, lineHeight: 20, fontWeight: '500' }}>{last?.text}</Text>
+            <Text style={{ color: colors.onPrimary, fontSize: 14, lineHeight: 20, fontWeight: '500' }}>{last?.text}</Text>
          </Pressable>
       </Animated.View>
    );

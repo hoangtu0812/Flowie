@@ -60,10 +60,8 @@ function pageOf(route: Route) {
          return <Git hostId={route.hostId} worktreeId={route.worktreeId} chatId={route.chatId} />;
       case 'commit':
          return <Commit hostId={route.hostId} worktreeId={route.worktreeId} hash={route.hash} />;
-      case 'diff': {
-         const { name: _, ...file } = route;
-         return <Diff {...file} />;
-      }
+      case 'diff':
+         return <Diff {...route} />;
       case 'settings':
          return <Settings />;
       case 'look':

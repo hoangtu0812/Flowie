@@ -55,8 +55,8 @@ export function FilePage({ hostId, worktreeId, path }: { hostId: string; worktre
                contentContainerStyle={{ paddingVertical: 8 }}
                renderItem={({ item, index }) => (
                   <View style={{ flexDirection: 'row', paddingRight: 12, backgroundColor: changed.has(index + 1) ? colors.addedFill : undefined }}>
-                     <Text style={{ width: 44, paddingRight: 10, textAlign: 'right', fontFamily: MONO, fontSize: 12.5, lineHeight: 21, color: colors.muted, opacity: 0.7 }}>{index + 1}</Text>
-                     <Text selectable style={{ flex: 1, fontFamily: MONO, fontSize: 12.5, lineHeight: 21, color: colors.text }}>{item || ' '}</Text>
+                     <Text style={{ width: 44, paddingRight: 10, textAlign: 'right', fontFamily: MONO, fontSize: 13, lineHeight: 21, color: colors.muted, opacity: 0.7 }}>{index + 1}</Text>
+                     <Text selectable style={{ flex: 1, fontFamily: MONO, fontSize: 13, lineHeight: 21, color: colors.text }}>{item || ' '}</Text>
                   </View>
                )}
             />
@@ -82,12 +82,12 @@ export function TilePage({ hostId, worktreeId, tabId }: { hostId: string; worktr
             <Empty title={t('Shown on the computer only')}>{t('Bring it to the front there with ⋯.')}</Empty>
          ) : (
             <ScrollView contentContainerStyle={{ gap: 14, padding: 14 }}>
-               <View style={{ padding: 16, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+               <View style={{ padding: 16, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
                   <Text style={{ fontSize: 17, lineHeight: 23, fontWeight: '600', color: colors.text }}>{tab.label || link}</Text>
-                  <Text selectable style={{ fontSize: 15, lineHeight: 21, color: colors.muted }}>{link}</Text>
+                  <Text selectable style={{ fontSize: 14, lineHeight: 21, color: colors.muted }}>{link}</Text>
                </View>
                <Button wide variant="primary" label={t('Open on this phone')} disabled={isLocal} onPress={() => openLink(link)} />
-               <Text style={{ paddingHorizontal: 13, paddingVertical: 11, borderRadius: 14, overflow: 'hidden', fontSize: 14.5, lineHeight: 20, color: colors.text, backgroundColor: colors.subtle }}>
+               <Text style={{ paddingHorizontal: 13, paddingVertical: 11, borderRadius: 12, overflow: 'hidden', fontSize: 14, lineHeight: 20, color: colors.text, backgroundColor: colors.subtle }}>
                   {isLocal ? t('This address lives on the computer, so the phone cannot open it.') : t('Opens in the phone’s own browser, without the computer’s sign-ins.')}
                </Text>
             </ScrollView>
@@ -105,7 +105,7 @@ export function Crew({ hostId, row }: { hostId: string; row: Row }) {
       <View style={{ marginHorizontal: 12, marginBottom: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, overflow: 'hidden', backgroundColor: colors.card }}>
          <Pressable android_ripple={{ color: colors.border }} accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14 }}>
             <Icon name="Network" size={18} color={colors.text} />
-            <Text style={{ flex: 1, fontSize: 14.5, fontWeight: '600', color: colors.text }}>{row.crew.length === 1 ? t('1 worker, {0} done', done) : t('{0} workers, {1} done', row.crew.length, done)}</Text>
+            <Text style={{ flex: 1, fontSize: 14, fontWeight: '600', color: colors.text }}>{row.crew.length === 1 ? t('1 worker, {0} done', done) : t('{0} workers, {1} done', row.crew.length, done)}</Text>
             <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={18} color={colors.muted} />
          </Pressable>
          {open && (

@@ -73,15 +73,15 @@ function NeedCard({ hostId, need, place }: { hostId: string; need: NeedItem & { 
    const { title } = needLine(need, view);
    const answer = (decision: 'allow' | 'deny') => send(decision === 'deny' ? t('Denied') : t('Allowed'), ['chat.answer', need.chatId, need.approvalId, { decision }]);
    return (
-      <View style={{ paddingHorizontal: 10, paddingBottom: 10, borderRadius: 18, borderWidth: 1, borderColor: colors.attention, backgroundColor: colors.card }}>
+      <View style={{ paddingHorizontal: 10, paddingBottom: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.attention, backgroundColor: colors.card }}>
          <Pressable accessibilityRole="button" accessibilityHint={t('More answers')} onPress={() => ask(hostId, need)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 }}>
             <AgentIcon agent={need.agent} size={18} />
-            <Text numberOfLines={1} style={{ flex: 1, fontSize: 14.5, lineHeight: 20, fontWeight: '600', color: colors.text }}>
+            <Text numberOfLines={1} style={{ flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.text }}>
                {place ? `${place} · ${title}` : title}
             </Text>
-            <Text style={{ fontSize: 12.5, color: colors.muted }}>{ago(need.at)}</Text>
+            <Text style={{ fontSize: 13, color: colors.muted }}>{ago(need.at)}</Text>
          </Pressable>
-         <Text style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.text, backgroundColor: colors.subtle, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 }}>{need.detail}</Text>
+         <Text style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.text, backgroundColor: colors.subtle, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 }}>{need.detail}</Text>
          {!!problem && <Text accessibilityLiveRegion="polite" style={{ paddingTop: 6, color: colors.error, fontSize: 13, lineHeight: 18 }}>{problem}</Text>}
          <View style={{ flexDirection: 'row', gap: 8, paddingTop: 8 }}>
             <Button variant="primary" label={t('Allow')} accessibilityLabel={`${t('Allow')}, ${title}`} disabled={busy} onPress={() => answer('allow')} style={{ flex: 1 }} />
@@ -105,7 +105,7 @@ export function NeedList({ above, more }: { above: string; more?: () => void }) 
       <View {...calm} style={{ gap: 8, marginTop: 4 }}>
          {needs.map(({ hostId, need, place }) => need.kind === 'approval' && canAnswerInList(need) && <NeedCard key={`${hostId}:${needKey(need)}`} hostId={hostId} need={need} place={place} />)}
          {!!rest.length && (
-            <View style={{ padding: 4, borderRadius: 18, backgroundColor: colors.attention + '1f' }}>
+            <View style={{ padding: 4, borderRadius: 16, backgroundColor: colors.attention + '1f' }}>
                {rest.map(({ hostId, need, place }) => (
                   <NeedRow key={`${hostId}:${needKey(need)}`} hostId={hostId} need={need} place={place} />
                ))}
@@ -175,7 +175,7 @@ function Everything() {
                <NeedRow key={`${hostId}:${needKey(need)}`} hostId={hostId} need={need} place={place} />
             ))}
          </View>
-         {!needs.length && <Text style={{ paddingHorizontal: 16, paddingBottom: 8, textAlign: 'center', color: colors.muted, fontSize: 15, lineHeight: 20 }}>{t('Nothing needs you')}</Text>}
+         {!needs.length && <Text style={{ paddingHorizontal: 16, paddingBottom: 8, textAlign: 'center', color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('Nothing needs you')}</Text>}
          <AwayNeeds />
          {!!working.length && <Heading list title={t('Working')} count={working.length} />}
          <View style={{ paddingHorizontal: 8 }}>
@@ -211,7 +211,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
    };
    const homeOf = (id: string) => 'bot::' + bots?.find((bot) => bot.id === id)?.folder;
    const heading = { color: colors.text, fontSize: 17, lineHeight: 22, fontWeight: '600' } as const;
-   const about = (words: string) => <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>{words}</Text>;
+   const about = (words: string) => <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>{words}</Text>;
    const code = (words: string) =>
       !!words && (
          <Text style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.text, backgroundColor: colors.subtle, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 }}>
@@ -288,7 +288,7 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
          {need.options.map((option, index) => (
             <Button key={option} wide variant={need.recommended === index + 1 ? 'primary' : 'secondary'} label={option} disabled={busy} onPress={() => reply(option)} />
          ))}
-         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
             <TextInput
                accessibilityLabel={t('Answer #{0}', need.number)}
                value={text}
@@ -345,14 +345,14 @@ export function Questions({ number, asks, busy, send }: { number: number; asks: 
                      style={({ pressed }) => ({ flexDirection: 'row', gap: 10, minHeight: 44, alignItems: 'center', opacity: pressed ? 0.6 : 1 })}
                   >
                      <View style={{ width: 20, alignItems: 'center' }}>
-                        {pick ? <Icon name="Check" size={18} color={colors.link} /> : <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.muted }} />}
+                        {pick ? <Icon name="Check" size={18} color={colors.link} /> : <View style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: colors.muted }} />}
                      </View>
                      <View style={{ flex: 1 }}>
-                        <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>
+                        <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>
                            {ask.text}
                         </Text>
                         {!!said && (
-                           <Text numberOfLines={2} style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>
+                           <Text numberOfLines={2} style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
                               {said}
                            </Text>
                         )}
@@ -378,7 +378,7 @@ export function Questions({ number, asks, busy, send }: { number: number; asks: 
                         onPress={() => choose({ answer: option })}
                      />
                   ))}
-                  <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
                      <TextInput
                         accessibilityLabel={t('Answer #{0}, question {1}', number, index + 1)}
                         value={text}
@@ -394,7 +394,7 @@ export function Questions({ number, asks, busy, send }: { number: number; asks: 
             );
          })}
          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Text style={{ flex: 1, color: colors.muted, fontSize: 15 }}>{t('{0} of {1} answered', answered, asks.length)}</Text>
+            <Text style={{ flex: 1, color: colors.muted, fontSize: 14 }}>{t('{0} of {1} answered', answered, asks.length)}</Text>
             <Button variant="primary" label={t('Send')} disabled={busy || answered < asks.length} onPress={() => send(picks as Pick[])} />
          </View>
       </View>

@@ -238,6 +238,9 @@ export class Automations {
       run.status = status;
       const last = chat?.records.findLast((record) => record.kind === 'text' && !record.parent);
       if (status === 'finished' && last?.kind === 'text' && isQuiet(last.text)) run.quiet = true;
+      // Why, so it can be read after its chat is closed. VI: Vì sao, để còn đọc được sau khi chat của nó đã đóng.
+      const end = status === 'failed' ? chat?.records.findLast((record) => record.kind === 'turn') : undefined;
+      if (end?.kind === 'turn' && end.error) run.error = clip(end.error, 500);
       this.save();
    }
 

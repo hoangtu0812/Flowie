@@ -9,7 +9,7 @@ import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { diffLines, noteText, type DiffLine } from './diff';
 import { problemText } from './places';
 import type { PhoneChange, PhoneChanges, PhoneCommitDetails, PhoneCommits } from './protocol';
-import { back, call, hostName, isOld, navigate, toast, useStore, type Route } from './store';
+import { back, call, hostName, isOld, navigate, toast, turnTo, useStore, type Route } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, ago, Button, Dot, Empty, Group, Icon, IconButton, LineRow, Screen, Section, Sheet, Skeleton, Tabs, usePull } from './ui';
@@ -120,13 +120,13 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
                   hitSlop={12}
                   onPress={() => void run('mobile.stage', all.map(({ path }) => path), !on)}
                >
-                  <Text style={{ paddingHorizontal: 4, fontSize: 15, lineHeight: 20, color: colors.link }}>{on ? t('Unstage all') : t('Stage all')}</Text>
+                  <Text style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 20, color: colors.link }}>{on ? t('Unstage all') : t('Stage all')}</Text>
                </Pressable>
             </View>
             <Group>
                {all.map((file, index) => (
                   <View key={file.path} style={{ flexDirection: 'row', alignItems: 'center', borderTopWidth: index ? 1 : 0, borderColor: colors.border }}>
-                     <FileRow file={file} onPress={() => navigate({ name: 'diff', hostId, worktreeId, chatId, file, staged: on, place: t('{0} of {1}', index + 1, all.length) })} />
+                     <FileRow file={file} onPress={() => navigate({ name: 'diff', hostId, worktreeId, chatId, file, staged: on, files: all })} />
                      <IconButton name={on ? 'Minus' : 'Plus'} label={`${on ? t('Unstage') : t('Stage')} ${file.path}`} disabled={busy} onPress={() => void run('mobile.stage', [file.path], !on)} />
                   </View>
                ))}
@@ -148,7 +148,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
                      value={message}
                      onChangeText={setMessage}
                      multiline
-                     style={{ maxHeight: 120, minHeight: 46, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
+                     style={{ maxHeight: 120, minHeight: 46, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
                   />
                   <Button wide variant="primary" label={t('Commit {0}', files(staged))} busy={busy} disabled={!online || !message.trim() || !!blocked} onPress={() => setAsking(true)} />
                </View>
@@ -178,7 +178,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
                   </View>
                </Group>
             )}
-            {!online && <Text style={{ textAlign: 'center', color: colors.muted, fontSize: 15 }}>{t('{0} is offline.', hostName(host))}</Text>}
+            {!online && <Text style={{ textAlign: 'center', color: colors.muted, fontSize: 14 }}>{t('{0} is offline.', hostName(host))}</Text>}
             {problem ? (
                <Empty title={t('Cannot show changes')}>{problem}</Empty>
             ) : view ? (
@@ -193,7 +193,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
          </ScrollView>
          <Sheet open={asking} close={() => setAsking(false)} title={t('Commit {0}?', files(staged))}>
             <View style={{ gap: 10, paddingHorizontal: 16 }}>
-               <Text style={{ textAlign: 'center', fontSize: 15, lineHeight: 21, color: colors.muted }}>
+               <Text style={{ textAlign: 'center', fontSize: 14, lineHeight: 21, color: colors.muted }}>
                   {t('On {0}, on the computer {1}. Nothing is pushed.', view?.branch || t('this worktree'), hostName(host))}
                </Text>
                <Button wide variant="primary" label={t('Commit')} onPress={() => void commit()} />
@@ -278,11 +278,11 @@ export function Commit({ hostId, worktreeId, hash }: { hostId: string; worktreeI
          ) : (
             <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
                <View style={{ gap: 6, paddingHorizontal: 4 }}>
-                  <Text selectable style={{ fontSize: 18, lineHeight: 24, fontWeight: '600', color: colors.text }}>{subject}</Text>
+                  <Text selectable style={{ fontSize: 17, lineHeight: 24, fontWeight: '600', color: colors.text }}>{subject}</Text>
                   <Text style={{ fontSize: 14, lineHeight: 19, color: colors.muted }}>
                      {commit.author} · {new Date(commit.at).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })}
                   </Text>
-                  {!!body && <Text selectable style={{ paddingTop: 4, fontSize: 15, lineHeight: 21, color: colors.text }}>{body}</Text>}
+                  {!!body && <Text selectable style={{ paddingTop: 4, fontSize: 14, lineHeight: 21, color: colors.text }}>{body}</Text>}
                </View>
                <View style={{ gap: 8 }}>
                   <Section>{files(commit.files.length + commit.hidden)}</Section>
@@ -290,7 +290,7 @@ export function Commit({ hostId, worktreeId, hash }: { hostId: string; worktreeI
                      <Group>
                         {commit.files.map((file, index) => (
                            <View key={file.path} style={{ borderTopWidth: index ? 1 : 0, borderColor: colors.border }}>
-                              <FileRow file={file} onPress={() => navigate({ name: 'diff', hostId, worktreeId, file, staged: false, place: t('{0} of {1}', index + 1, commit.files.length), commit: hash })} />
+                              <FileRow file={file} onPress={() => navigate({ name: 'diff', hostId, worktreeId, file, staged: false, files: commit.files, commit: hash })} />
                            </View>
                         ))}
                      </Group>
@@ -304,7 +304,10 @@ export function Commit({ hostId, worktreeId, hash }: { hostId: string; worktreeI
    );
 }
 
-export function Diff({ hostId, worktreeId, chatId, file, staged, place, commit }: Omit<Extract<Route, { name: 'diff' }>, 'name'>) {
+export function Diff(route: Extract<Route, { name: 'diff' }>) {
+   const { hostId, worktreeId, chatId, file, staged, commit, files: all = [] } = route;
+   const at = all.indexOf(file);
+   const turn = (by: 1 | -1) => turnTo({ ...route, file: all[at + by] }, by);
    const { colors } = useColors();
    const tree = useTree(hostId, worktreeId);
    const online = useStore((state) => state.status[hostId] === 'online');
@@ -332,7 +335,10 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place, commit }
       setBusy(true);
       try {
          await call(hostId, 'mobile.stage', worktreeId, [file.path], !staged);
-         back();
+         // On to the next file still in the list, or the one before the last. VI: Sang file kế tiếp còn trong danh sách, hoặc file trước nếu đây là file cuối.
+         const rest = all.filter((one) => one !== file);
+         if (rest.length) turnTo({ ...route, file: rest[at] ?? rest[at - 1], files: rest }, rest[at] ? 1 : -1);
+         else back();
       } catch (cause) {
          toast(problemText(cause));
       } finally {
@@ -361,22 +367,33 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place, commit }
             // Opened as a tile of the desk, its counts are not known. VI: Mở như một ô của bàn thì chưa biết các số đếm.
             file.status ? (
                <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>
-                  <Counts {...file} /> · {place}
+                  <Counts {...file} />
+                  {all.length > 1 && ` · ${t('{0} of {1}', at + 1, all.length)}`}
                </Text>
             ) : undefined
          }
-         right={commit ? undefined : <IconButton name={staged ? 'Minus' : 'Plus'} label={staged ? t('Unstage this file') : t('Stage this file')} disabled={busy || !online} onPress={() => void stage()} />}
          footer={
-            !!sent.length && (
+            <>
+            {!!sent.length && (
                <ScrollView style={{ maxHeight: 180 }} contentContainerStyle={{ padding: 12, gap: 8 }}>
                   {sent.map((one, index) => (
-                     <View key={index} accessibilityLiveRegion="polite" style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8 }}>
+                     <View key={index} accessibilityLiveRegion="polite" style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 8 }}>
                         <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{t('Line {0} · sent to the agent', one.at)}</Text>
-                        <Text style={{ fontSize: 15, lineHeight: 20, color: colors.text }}>{one.text}</Text>
+                        <Text style={{ fontSize: 14, lineHeight: 20, color: colors.text }}>{one.text}</Text>
                      </View>
                   ))}
                </ScrollView>
-            )
+            )}
+            {(all.length > 1 || !commit) && (
+               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8 }}>
+                  {all.length > 1 && <IconButton name="ChevronLeft" label={t('Previous file')} disabled={busy || !all[at - 1]} onPress={() => turn(-1)} />}
+                  <View style={{ flex: 1 }}>
+                     {!commit && <Button wide variant="secondary" label={staged ? t('Unstage this file') : t('Stage this file')} busy={busy} disabled={!online} onPress={() => void stage()} />}
+                  </View>
+                  {all.length > 1 && <IconButton name="ChevronRight" label={t('Next file')} disabled={busy || !all[at + 1]} onPress={() => turn(1)} />}
+               </View>
+            )}
+            </>
          }
       >
          {problem ? (
@@ -402,8 +419,8 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place, commit }
                      }}
                      style={{ flexDirection: 'row', paddingVertical: 3, paddingRight: 8, backgroundColor: open && item === on ? colors.border : paint[item.kind] }}
                   >
-                     <Text style={{ width: 44, paddingRight: 8, textAlign: 'right', fontFamily: MONO, fontSize: 12, lineHeight: 18, color: colors.muted }}>{item.at ?? ''}</Text>
-                     <Text style={{ flex: 1, fontFamily: MONO, fontSize: 12, lineHeight: 18, color: item.at ? colors.text : colors.muted }}>{item.text || ' '}</Text>
+                     <Text style={{ width: 44, paddingRight: 8, textAlign: 'right', fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.muted }}>{item.at ?? ''}</Text>
+                     <Text style={{ flex: 1, fontFamily: MONO, fontSize: 13, lineHeight: 19, color: item.at ? colors.text : colors.muted }}>{item.text || ' '}</Text>
                   </Pressable>
                )}
             />
@@ -417,7 +434,7 @@ export function Diff({ hostId, worktreeId, chatId, file, staged, place, commit }
                   value={note}
                   onChangeText={setNote}
                   multiline
-                  style={{ minHeight: 84, maxHeight: 200, textAlignVertical: 'top', borderRadius: 10, padding: 14, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
+                  style={{ minHeight: 84, maxHeight: 200, textAlignVertical: 'top', borderRadius: 12, padding: 14, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
                />
                <Text style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 19, color: colors.muted }}>
                   {chat ? t('Goes to “{0}” with this line.', chat.label || AGENT_NAMES[chat.agent ?? ''] || t('Chat')) : t('Open a chat in this worktree first.')}

@@ -21,9 +21,9 @@ export function UpdateCard() {
    const isFetching = fetching !== undefined;
    if (!found || found.version === dismissed) return null;
    return (
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8, paddingLeft: 14, paddingVertical: 4, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8, paddingLeft: 14, paddingVertical: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
          <Text style={{ flex: 1, color: colors.text, fontSize: 14, lineHeight: 19, fontWeight: '600' }}>{t('Flowie AI {0} is available', found.version)}</Text>
-         <Button small variant="secondary" label={isFetching ? `${fetching}%` : t('Update')} accessibilityLabel={isFetching ? t('Downloading… {0}%', fetching) : undefined} disabled={isFetching} onPress={() => void installUpdate()} style={{ borderRadius: 22 }} />
+         <Button small variant="secondary" label={isFetching ? `${fetching}%` : t('Update')} accessibilityLabel={isFetching ? t('Downloading… {0}%', fetching) : undefined} disabled={isFetching} onPress={() => void installUpdate()} style={{ borderRadius: 999 }} />
          <IconButton name="X" label={t('Hide this update')} size={18} quiet onPress={() => void dismissUpdate()} />
       </View>
    );

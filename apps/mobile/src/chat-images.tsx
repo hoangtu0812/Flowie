@@ -52,7 +52,7 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
                      accessibilityLabel={t('Image {0}, {1}', index + 1, image.unreadable ? t('cannot be read') : image.state === 'failed' ? t('not uploaded, try again') : image.state === 'sending' ? t('uploading') : t('ready'))}
                      disabled={image.state !== 'failed' || image.unreadable}
                      onPress={() => upload(hostId, chatId, image)}
-                     style={{ borderRadius: 10, overflow: 'hidden', backgroundColor: colors.subtle }}
+                     style={{ borderRadius: 12, overflow: 'hidden', backgroundColor: colors.subtle }}
                   >
                      <Image
                         source={{ uri: image.uri }}
@@ -69,8 +69,8 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
                                     color: colors.error,
                                     backgroundColor: colors.card,
                                     paddingHorizontal: 6,
-                                    borderRadius: 6,
-                                    fontSize: 12,
+                                    borderRadius: 8,
+                                    fontSize: 13,
                                     fontWeight: '700',
                                  }}
                               >{t('Retry')}</Text>
@@ -96,7 +96,7 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
                         style={{
                            width: 22,
                            height: 22,
-                           borderRadius: 11,
+                           borderRadius: 999,
                            backgroundColor: '#000b',
                            alignItems: 'center',
                            justifyContent: 'center',
@@ -109,11 +109,11 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
             ))}
          </ScrollView>
          {!!failed && (
-            <Text style={{ color: colors.error, fontSize: 12 }}>{failed.unreadable ? t('This image could not be read. Remove it to send.') : t('Image not uploaded: {0} Tap it to try again.', failed.problem)}</Text>
+            <Text style={{ color: colors.error, fontSize: 13 }}>{failed.unreadable ? t('This image could not be read. Remove it to send.') : t('Image not uploaded: {0} Tap it to try again.', failed.problem)}</Text>
          )}
          {over > 0 && (
             <Text
-               style={{ color: colors.error, fontSize: 12 }}
+               style={{ color: colors.error, fontSize: 13 }}
             >{t('A message takes at most {0} images. Remove {1} to send.', MOST_IMAGES, over)}</Text>
          )}
       </View>
@@ -184,7 +184,7 @@ function SentFile({ file, row }: { file: PhoneAttachment; row?: string }) {
       );
    }
    return (
-      <View style={{ maxWidth: '100%', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: colors.subtle }}>
+      <View style={{ maxWidth: '100%', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, backgroundColor: colors.subtle }}>
          <Text style={{ color: colors.text, fontSize: 13 }}>{file.name}</Text>
       </View>
    );

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations } = require('../dist/mobile/phone.js');
+const { phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations, phoneAutomation, phoneChangeAutomation } = require('../dist/mobile/phone.js');
 const { audited, logged } = require('../dist/mobile/server.js');
 const { Automations } = require('../dist/ai/automations.js');
 
@@ -211,6 +211,20 @@ test('automations from the phone keep their prompt on the computer and change on
    await assert.rejects(phoneSetAutomation(automations, made.id, 'false'), /true or false/);
    await assert.rejects(phoneSetAutomation(automations, made.id, { prompt: 'other' }), /true or false/);
    assert.equal(automations.list()[0].prompt, 'SECRET-PROMPT');
+   // The form of one reads it whole and changes only what it sends, never the permissions.
+   // VI: Form của một automation đọc trọn nó và chỉ đổi những gì gửi đi, không bao giờ đổi quyền.
+   assert.deepEqual(phoneAutomation(automations, made.id), { prompt: 'SECRET-PROMPT', problem: undefined, every: 'daily', time: '08:00' });
+   await phoneChangeAutomation(automations, made.id, { prompt: 'Other', permission: 'bypassPermissions', cron: '* * * * *', enabled: true, folder: '/etc' });
+   const { prompt, permissionMode, schedule, enabled, project, folder } = automations.list()[0];
+   assert.deepEqual([prompt, permissionMode, schedule, enabled, project, folder], ['Other', 'default', { kind: 'daily', time: '08:00' }, false, '/src/web', undefined]);
+   await phoneChangeAutomation(automations, made.id, { every: 'hourly', project: 'home' });
+   assert.deepEqual([automations.list()[0].schedule, automations.list()[0].project], [{ kind: 'hourly', minute: 0 }, undefined]);
+   await assert.rejects(phoneChangeAutomation(automations, made.id, { every: 'cron' }), /schedule is not valid/);
+   assert.throws(() => phoneAutomation(automations, 'gone'), /no such automation/);
+   // A schedule the form does not have is only told in words. VI: Lịch mà form không có thì chỉ được nói bằng lời.
+   const weekly = { list: () => [{ id: 'w', prompt: 'p', schedule: { kind: 'weekly', time: '09:00', day: 1 }, runs: [{ id: 'r', at: 5, trigger: 'manual', status: 'failed', error: 'No folder', chatId: 'c', worktreeId: 'w' }] }] };
+   const told2 = phoneAutomation(weekly, 'w');
+   assert.deepEqual([told2.every, told2.run.error, told2.run.chatId], [undefined, 'No folder', 'c']);
    // The phone hears how the newest run went, not what it said. VI: Điện thoại biết lần chạy mới nhất ra sao, không biết nó đã nói gì.
    const run = (at, status) => ({ id: `r${at}`, at, trigger: 'scheduled', status, error: 'SECRET-ERROR' });
    const [told] = phoneAutomations([{ ...automations.list()[0], runs: [run(2, 'failed'), run(1, 'finished')] }]);
@@ -218,6 +232,7 @@ test('automations from the phone keep their prompt on the computer and change on
    assert.ok(!('lastRun' in phoneAutomations(automations.list())[0]));
    // The audit log keeps a prompt's length, not its words. VI: Nhật ký audit giữ độ dài của prompt, không giữ nội dung.
    assert.deepEqual(audited([{ answer: 'x'.repeat(4000) }, { skip: true }]), [{ answer: '4000 chars' }, { skip: true }]);
+   assert.deepEqual(logged('mobile.changeAutomation', ['a1', { name: 'Morning', prompt: 'SECRET-PROMPT' }]), ['a1', { name: '7 chars', prompt: '13 chars' }]);
    // Answers to an agent's questions may be secret. VI: Câu trả lời cho câu hỏi của agent có thể là bí mật.
    assert.deepEqual(audited({ decision: 'allow', answers: { 'Which token?': 'SECRET' } }), { decision: 'allow', answers: '1 answers' });
    assert.deepEqual(logged('mobile.createAutomation', ['', { name: 'Morning', prompt: 'SECRET-PROMPT', every: 'daily' }]), ['', { name: '7 chars', prompt: '13 chars', every: 'daily' }]);

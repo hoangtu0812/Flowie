@@ -61,7 +61,7 @@ import { SessionReader } from './ai/session-reader';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { needApp, phoneAutomations, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneOpenTab, phoneRead, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
+import { needApp, phoneAutomation, phoneAutomations, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneOpenTab, phoneRead, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
 import { readsGuide, unwrapped } from './ai/flowie-command';
 import { oldTalk, withoutBots } from './ai/old-bots';
 import { pullEvents } from './ai/hosting';
@@ -1483,16 +1483,20 @@ function serve(home: string, appKey: string, pipe: string) {
          }
          if (method === 'mobile.createAutomation') return phoneCreateAutomation(automations, args[1]);
          if (method === 'mobile.setAutomation') return phoneSetAutomation(automations, args[0], args[1]);
+         if (method === 'mobile.automation') return phoneAutomation(automations, args[0]);
+         if (method === 'mobile.changeAutomation') return phoneChangeAutomation(automations, args[0], args[1]);
+         if (method === 'mobile.runAutomation') return automations.run(String(args[0]));
+         if (method === 'mobile.removeAutomation') return automations.remove(String(args[0]));
          if (method === 'pty.history') return ptys.history(String(args[0]), args[1] === true);
          if (method === 'chat.open') {
             const [chatId, asked, agent] = args as [string, string, AgentId];
             // A chat a bot had stands on the shared desk now. VI: Chat từng có của bot nay ở Bàn chung.
             const worktreeId = asked.startsWith('bot::') ? DESK : asked;
             notRemoving(worktreeId);
-            // The shared desk's chats run in the home folder: one still open, or one the window has a tab for.
-            // VI: Chat ở Bàn chung chạy trong thư mục nhà: chat còn đang mở, hoặc chat cửa sổ còn tab.
+            // The shared desk's chats run in the home folder: one still open, one the window has a tab for, or a run of an automation.
+            // VI: Chat ở Bàn chung chạy trong thư mục nhà: chat còn đang mở, chat cửa sổ còn tab, hoặc một lần chạy của automation.
             if (worktreeId === DESK) {
-               const known = chats.stateOf(chatId)?.worktreeId === DESK || overview().some(({ id, tabs }) => id === DESK && tabs.some((tab) => tab.chatId === chatId));
+               const known = chats.stateOf(chatId)?.worktreeId === DESK || overview().some(({ id, tabs }) => id === DESK && tabs.some((tab) => tab.chatId === chatId)) || automations.list().some(({ runs }) => runs.some((run) => run.chatId === chatId));
                if (!known) throw new Problem('Chat này không còn nữa.', 'This chat is gone.');
                folders.set(DESK, homedir());
             } else {

@@ -19,13 +19,14 @@ import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, res
 import { Text, TextInput, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, moodColor, moodWord, stateColor, useCalm } from './ui';
+import { planOf } from './plan';
 import { locale, many, t } from './words';
 
 type Record =
    | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[]; bots?: unknown[]; joined?: true }
    | { kind: 'text'; id: string; text: string; parent?: string }
    | { kind: 'thinking'; id: string; text: string; parent?: string; done?: boolean }
-   | { kind: 'tool'; id: string; name: string; input: Record2; parent?: string; done?: boolean; isError?: boolean }
+   | { kind: 'tool'; id: string; name: string; input: Record2; parent?: string; done?: boolean; isError?: boolean; result?: string }
    | {
         kind: 'approval';
         id: string;
@@ -161,12 +162,12 @@ const Message = memo(function Message({ record }: { record: Record }) {
             <View
                style={{
                   borderWidth: 1,
-                  borderRadius: 10,
+                  borderRadius: 12,
                   padding: 12,
                   borderColor: record.tone === 'error' ? STATE.failed : colors.border,
                }}
             >
-               <Text prose style={{ color: record.tone === 'error' ? colors.error : colors.muted, fontSize: 15, lineHeight: 20 }}>{noteWords(record.text)}</Text>
+               <Text prose style={{ color: record.tone === 'error' ? colors.error : colors.muted, fontSize: 14, lineHeight: 20 }}>{noteWords(record.text)}</Text>
             </View>
          );
       case 'switch':
@@ -218,7 +219,7 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
    const title = record.event === 'task' ? record.text.split('\n')[0].slice(0, 80) : record.worker;
    const { worktreeId, chatId } = record;
    return (
-      <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 4 }}>
+      <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 4 }}>
          <Pressable
             accessibilityRole="button"
             accessibilityState={{ expanded: open }}
@@ -258,7 +259,7 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
             </View>
          )}
          {open && (
-            <Text selectable style={{ color: colors.text, fontSize: 15, lineHeight: 22, paddingBottom: 8 }}>
+            <Text selectable style={{ color: colors.text, fontSize: 14, lineHeight: 22, paddingBottom: 8 }}>
                {record.text}
             </Text>
          )}
@@ -272,8 +273,8 @@ const MOST_ASKED = 20_000;
 function Request({ tool, input, description }: { tool: string; input: Record2; description?: string }) {
    const { colors } = useColors();
    return askParts(tool, input, description).map(({ kind, text }, index) => (
-      <View key={index} style={{ backgroundColor: { plain: colors.subtle, add: colors.addedFill, del: colors.removedFill }[kind], borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, gap: 6 }}>
-         {kind !== 'plain' && <Text style={{ color: kind === 'add' ? colors.added : colors.removed, fontSize: 12, fontWeight: '600' }}>{kind === 'add' ? t('Added') : t('Removed')}</Text>}
+      <View key={index} style={{ backgroundColor: { plain: colors.subtle, add: colors.addedFill, del: colors.removedFill }[kind], borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, gap: 6 }}>
+         {kind !== 'plain' && <Text style={{ color: kind === 'add' ? colors.added : colors.removed, fontSize: 13, fontWeight: '600' }}>{kind === 'add' ? t('Added') : t('Removed')}</Text>}
          <Text selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.text }}>
             {text.slice(0, MOST_ASKED)}
          </Text>
@@ -309,7 +310,7 @@ function Changes({ files }: { files: FileChange[] }) {
             onPress={() => setOpen(!open)}
             style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44 }}
          >
-            <Text style={{ flex: 1, color: colors.muted, fontSize: 15 }}>
+            <Text style={{ flex: 1, color: colors.muted, fontSize: 14 }}>
                {t('Changed {0}', many(files.length, 'file'))}
                {counts(added, removed)}
             </Text>
@@ -361,7 +362,7 @@ function TurnEnd({ turn, text, asked }: { turn: Turn; text: string; asked?: Aske
    const openMenu = useContext(MessageMenu);
    return (
       <View>
-         {turn.isError && !!turn.error && <Text style={{ color: colors.error, fontSize: 15, lineHeight: 20 }}>{stopWords(turn.error)}</Text>}
+         {turn.isError && !!turn.error && <Text style={{ color: colors.error, fontSize: 14, lineHeight: 20 }}>{stopWords(turn.error)}</Text>}
          {/* The icons line up with the words above. VI: Icon thẳng hàng với chữ phía trên. */}
          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, marginLeft: text || asked ? -13 : 0 }}>
             {!!text && <IconButton name="Copy" label={t('Copy the answer')} size={18} quiet onPress={() => copy(text)} />}
@@ -458,7 +459,7 @@ function SavedSheet({ open, close, now, use }: { open: boolean; close: () => voi
                            onPress={() => use(words)}
                            style={{ flex: 1, minHeight: 52, justifyContent: 'center', paddingLeft: 16, paddingVertical: 8 }}
                         >
-                           <Text numberOfLines={2} style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>
+                           <Text numberOfLines={2} style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
                               {words}
                            </Text>
                         </Pressable>
@@ -700,7 +701,7 @@ export function Chat({
    };
    const offers =
       token?.sign === '@' && files === 'old' ? (
-         <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, padding: 12 }}>{t('Update Flowie Desktop on this computer to mention files.')}</Text>
+         <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20, padding: 12 }}>{t('Update Flowie Desktop on this computer to mention files.')}</Text>
       ) : suggestions.length ? (
          <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 220 }}>
             {suggestions.map(({ label, insert }) => (
@@ -802,6 +803,8 @@ export function Chat({
       .find((record) => record.kind === 'user') as Extract<Record, { kind: 'user' }> | undefined;
    const sending = useSending(hostId, chatId, asked);
    const queue = state?.queued.filter((q) => !q.quiet) ?? [];
+   const steps = useMemo(() => planOf(records), [records]);
+   const left = steps.filter(({ status }) => status !== 'done').length;
    const questions =
       pending?.toolName === 'AskUserQuestion'
          ? ((pending.input.questions as { question: string; multiSelect?: boolean; options?: { label: string }[]; secret?: boolean }[]) ?? [])
@@ -851,7 +854,7 @@ export function Chat({
                ListEmptyComponent={
                   failed ? (
                      <Empty title={t('Could not open this chat')}>
-                        <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>{failed}</Text>
+                        <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>{failed}</Text>
                         <Button label={t('Try again')} onPress={() => setAttempt(attempt + 1)} />
                      </Empty>
                   ) : pending || sending.length ? undefined : state ? (
@@ -887,9 +890,9 @@ export function Chat({
                      <View style={{ gap: 12 }}>
                         <SendingMessages messages={sending} />
                         {working && !pending && (
-                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 7 }}>
                               <AgentIcon agent={state?.agent ?? agent} />
-                              <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>{name}</Text>
+                              <Text style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}>{name}</Text>
                               <Dot color={moodColor(mood)} live />
                               <Text style={{ color: colors.muted, fontSize: 14 }}>
                                  {moodWord(mood)}
@@ -975,7 +978,7 @@ export function Chat({
                            {/* Codex may ask without choices: the answer is typed, masked when it is a secret.
                                VI: Codex có thể hỏi mà không kèm lựa chọn: câu trả lời được gõ vào, che chữ khi là bí mật. */}
                            {!question.options?.length && question.secret && logs && (
-                              <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>{t('Answer this on the computer, or update Flowie Desktop there first.')}</Text>
+                              <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('Answer this on the computer, or update Flowie Desktop there first.')}</Text>
                            )}
                            {!question.options?.length && !(question.secret && logs) && (
                               <TextInput
@@ -988,7 +991,7 @@ export function Chat({
                                  onChangeText={(words) => setPicked({ ...picked, [question.question]: [words] })}
                                  placeholder={t('Answer…')}
                                  placeholderTextColor={colors.muted}
-                                 style={{ minHeight: 44, maxHeight: 120, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: colors.border, fontSize: 16, color: colors.text }}
+                                 style={{ minHeight: 44, maxHeight: 120, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.border, fontSize: 16, color: colors.text }}
                               />
                            )}
                         </View>
@@ -1023,7 +1026,7 @@ export function Chat({
                      </>
                   )}
                   {telling ? (
-                     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 20, borderWidth: 1, borderColor: colors.border }}>
+                     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border }}>
                         <TextInput
                            autoFocus
                            accessibilityLabel={t('Alternative instruction')}
@@ -1045,14 +1048,24 @@ export function Chat({
             </View>
          ) : (
             <View style={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8, gap: 8 }}>
-               {!!queue.length && (
-                  <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 160, flexGrow: 0 }}>
-                     <Disclosure label={t('Queue · {0}', many(queue.length, 'message'))}>
+               {/* What is still to do and what waits to be sent, on one line that opens. A list that is done says nothing more.
+                   VI: Việc còn phải làm và tin chờ gửi, trên một dòng mở ra được. Danh sách đã xong thì không còn gì để nói. */}
+               {(!!left || !!queue.length) && (
+                  <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 200, flexGrow: 0 }}>
+                     <Disclosure label={[left && t('To-do {0} of {1}', steps.length - left, steps.length), queue.length && t('Queue · {0}', many(queue.length, 'message'))].filter(Boolean).join('  ·  ')}>
+                        {!!left && steps.map(({ text, status }, index) => (
+                           <View key={index} accessible accessibilityLabel={`${text}, ${status === 'done' ? t('Done') : status === 'now' ? t('Working') : t('Not started')}`} style={{ flexDirection: 'row', gap: 10, paddingVertical: 4 }}>
+                              <View style={{ width: 16, height: 20, alignItems: 'center', justifyContent: 'center' }}>
+                                 {status === 'done' ? <Icon name="Check" size={16} color={colors.added} /> : <Dot color={status === 'now' ? STATE.working : colors.border} />}
+                              </View>
+                              <Text style={{ flex: 1, color: status === 'done' ? colors.muted : colors.text, fontSize: 14, lineHeight: 20 }}>{text}</Text>
+                           </View>
+                        ))}
                         {queue.map((q) => (
                            <View key={q.id} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                               <View style={{ flex: 1, gap: 4 }}>
                                  {!!q.attachments?.length && <SentFiles files={q.attachments} />}
-                                 {!!q.text.trim() && <Text style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>{q.text}</Text>}
+                                 {!!q.text.trim() && <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{q.text}</Text>}
                               </View>
                               {canResend(q) && (
                                  <IconButton

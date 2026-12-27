@@ -49,7 +49,7 @@ export function FileRow({ path, onPress }: { path: string; onPress: () => void }
       >
          <Icon name="FileText" size={20} color={colors.muted} />
          <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} ellipsizeMode="middle" style={{ fontSize: 15, lineHeight: 20, color: colors.text }}>
+            <Text numberOfLines={1} ellipsizeMode="middle" style={{ fontSize: 14, lineHeight: 20, color: colors.text }}>
                {base(path)}
             </Text>
             {!!folder && (
@@ -84,7 +84,7 @@ function TreeRow({ line, onPress }: { line: TreeLine; onPress: () => void }) {
          style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingLeft, paddingRight: 14, borderRadius: 12, overflow: 'hidden' }}
       >
          <Icon name={folder ? (open ? 'ChevronDown' : 'ChevronRight') : 'FileText'} size={20} color={colors.muted} />
-         <Text numberOfLines={1} ellipsizeMode="middle" style={{ flex: 1, fontSize: 15, lineHeight: 20, fontWeight: folder ? '500' : '400', color: colors.text }}>
+         <Text numberOfLines={1} ellipsizeMode="middle" style={{ flex: 1, fontSize: 14, lineHeight: 20, fontWeight: folder ? '500' : '400', color: colors.text }}>
             {name}
          </Text>
       </Pressable>

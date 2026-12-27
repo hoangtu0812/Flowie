@@ -51,7 +51,7 @@ export function Markdown({ text, selectable }: { text: string; selectable?: bool
             switch (block.kind) {
                case 'heading':
                   return (
-                     <Text key={index} prose style={{ color: colors.text, fontWeight: '600', letterSpacing: -0.2, fontSize: read(block.level <= 2 ? 20 : 17), lineHeight: read(block.level <= 2 ? 26 : 24) }}>
+                     <Text key={index} prose style={{ color: colors.text, fontWeight: '600', letterSpacing: -0.2, fontSize: read(block.level <= 2 ? 17 : 16), lineHeight: read(24) }}>
                         <Spans text={block.text} />
                      </Text>
                   );

@@ -390,6 +390,27 @@ test("the phone gets Claude Code's guess at the next message", async () => {
    await until('the guess', () => paired.events.some(({ channel, values }) => channel === 'ai:chat:state' && values[1]?.suggestion === 'run the tests'));
 });
 
+test('the phone makes, reads, changes, runs and deletes an automation, and opens a run whose tab is closed', async () => {
+   const mine = async (id) => (await paired.call('mobile.home')).automations.find((one) => one.id === id);
+   const { id } = await paired.call('mobile.createAutomation', '', { name: 'Phone check', prompt: 'say it from the phone', every: 'daily', time: '08:00', project: 'home' });
+   assert.deepEqual(await paired.call('mobile.automation', id), { prompt: 'say it from the phone', every: 'daily', time: '08:00' });
+   await paired.call('mobile.changeAutomation', id, { name: 'Phone check 2', every: 'hourly' });
+   assert.deepEqual([(await mine(id)).name, (await mine(id)).describe], ['Phone check 2', 'Hourly at :00']);
+   const { chatId, worktreeId, status } = await paired.call('mobile.runAutomation', id);
+   assert.deepEqual([worktreeId, status], ['desk', 'started']);
+   await until('its run', async () => (await mine(id)).lastRun.status === 'finished');
+   assert.equal((await paired.call('mobile.automation', id)).run.chatId, chatId);
+   const tab = async () => (await paired.call('mobile.overview')).find((tree) => tree.id === 'desk')?.tabs.find((one) => one.chatId === chatId);
+   await until('its tab', tab);
+   await paired.call('mobile.closeTab', 'desk', (await tab()).id);
+   await until('its tab closed', async () => !(await tab()));
+   assert.match(JSON.stringify(await paired.call('chat.open', chatId, 'desk', 'claude')), /say it from the phone/);
+   await assert.rejects(paired.call('chat.open', randomUUID(), 'desk', 'claude'), /This chat is gone/);
+   await paired.call('mobile.removeAutomation', id);
+   assert.equal(await mine(id), undefined);
+   await assert.rejects(paired.call('mobile.automation', id), /no such automation/);
+});
+
 test('phone app 0.16.0, which still has pages for bots, gets empty lists and one clear answer', async () => {
    const { bots, rooms } = await paired.call('mobile.home');
    assert.deepEqual([bots, rooms], [[], []]);

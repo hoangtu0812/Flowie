@@ -390,6 +390,20 @@ export const VI: Record<string, string> = {
    'Could not create the automation: {0}': 'Không tạo được lịch tự động: {0}',
    'Update Flowie Desktop on this computer to change automations.': 'Hãy cập nhật Flowie Desktop trên máy tính này để đổi lịch tự động.',
    'Update Flowie Desktop on this computer to create automations.': 'Hãy cập nhật Flowie Desktop trên máy tính này để tạo lịch tự động.',
+   'Update Flowie Desktop on this computer to run, edit or delete automations here.': 'Hãy cập nhật Flowie Desktop trên máy tính này để chạy, sửa hoặc xoá lịch tự động ở đây.',
+   'Delete “{0}”?': 'Xoá “{0}”?',
+   'It will not run again. The chats of its past runs stay on the computer.': 'Lịch này sẽ không chạy nữa. Chat của các lần đã chạy vẫn còn trên máy tính.',
+   'Open the last run': 'Mở lần chạy gần nhất',
+   'Starting…': 'Đang bắt đầu…',
+   'Run now': 'Chạy ngay',
+   'Edit automation': 'Sửa lịch tự động',
+   'Runs: {0}. Pick another schedule to replace it.': 'Đang chạy theo: {0}. Chọn lịch khác để thay.',
+
+   // Files one after another, and the to-do list of an agent. VI: Xem lần lượt các file, và danh sách việc của agent.
+   'Previous file': 'File trước',
+   'Next file': 'File sau',
+   'To-do {0} of {1}': 'Việc {0}/{1}',
+   'Not started': 'Chưa làm',
 
    // Usage. VI: Mức dùng.
    'Refresh usage': 'Tải lại mức dùng',

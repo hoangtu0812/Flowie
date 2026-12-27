@@ -412,7 +412,7 @@ function routeOf(hostId: string, tree: OverviewWorktree, tab: OverviewTab): Tab 
    if (tab.kind === 'chat') return tab.chatId ? { name: 'session', ...at, tabId: tab.chatId } : undefined;
    if (tab.kind === 'terminal') return tab.ptyId ? { name: 'terminal', hostId, ptyId: tab.ptyId, title: placeName(tree) } : undefined;
    if (tab.kind === 'git') return { name: 'changes', ...at };
-   if (tab.kind === 'diff' && tab.path) return { name: 'diff', ...at, file: { path: tab.path, status: '', added: 0, removed: 0 }, staged: !!tab.staged, place: '', commit: tab.commit };
+   if (tab.kind === 'diff' && tab.path) return { name: 'diff', ...at, file: { path: tab.path, status: '', added: 0, removed: 0 }, staged: !!tab.staged, commit: tab.commit };
    if (tab.kind === 'file' && tab.path) return { name: 'file', ...at, path: tab.path };
    return { name: 'tile', ...at, tabId: tab.id };
 }

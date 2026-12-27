@@ -1,9 +1,9 @@
 // What a paired phone may do beyond the app's own methods, each narrowed to what the phone's screens need:
-// list and read the files of a worktree without leaving it, open and close a tab, and create or switch an automation
-// without reading or rewriting its prompt.
+// list and read the files of a worktree without leaving it, open and close a tab, and make, change, run or delete an
+// automation, never what it is allowed to do.
 // VI: Những gì điện thoại đã ghép đôi được làm ngoài các method của app, mỗi việc thu hẹp đúng mức màn điện thoại cần:
-// VI: liệt kê và đọc file của worktree mà không ra ngoài, mở và đóng tab, và tạo hoặc bật tắt automation mà không đọc hay
-// VI: viết lại prompt của nó.
+// VI: liệt kê và đọc file của worktree mà không ra ngoài, mở và đóng tab, và tạo, sửa, chạy hoặc xoá automation, không bao giờ
+// VI: đổi quyền của nó.
 import { randomUUID } from 'node:crypto';
 import { lstat, opendir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
@@ -13,7 +13,7 @@ import { placeName, type AutomationView } from '../ai/schedule';
 import { commitDetails, commitDiff, history } from '../ai/history';
 import { openDiff } from '../ai/patch';
 import { commit, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
-import type { AutomationSummary, OverviewTab, OverviewWorktree, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneOpenOptions } from './protocol';
+import type { AutomationSummary, PhoneAutomation, OverviewTab, OverviewWorktree, PhoneChanges, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneOpenOptions } from './protocol';
 
 // Without accents or case, so "soat" finds "Soát". VI: Bỏ dấu và hoa thường, để "soat" tìm ra "Soát".
 export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
@@ -364,18 +364,44 @@ const EVERY = new Set(['daily', 'weekdays', 'hourly']);
 // VI: khác; câu trả lời chỉ có id.
 export async function phoneCreateAutomation(automations: Pick<Automations, 'create'>, given: unknown) {
    const form = (given ?? {}) as Record<string, unknown>;
-   const every = String(form.every ?? '');
-   if (!EVERY.has(every)) throw new Problem('Lịch không hợp lệ.', 'The schedule is not valid.');
-   const { id } = await automations.create({
-      name: form.name,
-      prompt: form.prompt,
-      every,
-      time: typeof form.time === 'string' ? form.time : undefined,
-      minute: 0,
-      ...(typeof form.project === 'string' ? { project: form.project } : {}),
-      ...(typeof form.agent === 'string' ? { agent: form.agent } : {}),
-   });
+   const { id } = await automations.create({ name: form.name, prompt: form.prompt, ...scheduleOf(form), ...whereOf(form) });
    return { id };
+}
+function scheduleOf({ every, time }: Record<string, unknown>) {
+   if (!EVERY.has(String(every))) throw new Problem('Lịch không hợp lệ.', 'The schedule is not valid.');
+   return { every, time: typeof time === 'string' ? time : undefined, minute: 0 };
+}
+const whereOf = ({ project, agent }: Record<string, unknown>) => ({
+   ...(typeof project === 'string' ? { project } : {}),
+   ...(typeof agent === 'string' ? { agent } : {}),
+});
+
+// One automation as its sheet and form on the phone need it: the prompt, its schedule when it is one the form has, and how
+// the newest run went, with why it failed and the chat to read.
+// VI: Một automation theo nhu cầu của bảng và form trên điện thoại: prompt, lịch của nó khi là loại form có, và lần chạy mới
+// VI: nhất ra sao, kèm vì sao bị lỗi và chat để đọc.
+export function phoneAutomation(automations: Pick<Automations, 'list'>, id: unknown): PhoneAutomation {
+   const found = automations.list().find((one) => one.id === id);
+   if (!found) throw new Problem('Không có automation này.', 'There is no such automation.');
+   const { prompt, schedule, problem, runs: [run] } = found;
+   return {
+      prompt,
+      problem,
+      ...(EVERY.has(schedule.kind) && { every: schedule.kind as PhoneAutomation['every'] }),
+      ...('time' in schedule && { time: schedule.time }),
+      ...(run && { run: { at: run.at, status: run.status, error: run.error, errorVi: run.errorVi, chatId: run.chatId, worktreeId: run.worktreeId } }),
+   };
+}
+
+// Changes only what the form gives; its permissions stay. VI: Chỉ đổi những gì form gửi; quyền của nó giữ nguyên.
+export async function phoneChangeAutomation(automations: Pick<Automations, 'update'>, id: unknown, given: unknown) {
+   const form = (given ?? {}) as Record<string, unknown>;
+   await automations.update(String(id), {
+      ...(typeof form.name === 'string' ? { name: form.name } : {}),
+      ...(typeof form.prompt === 'string' ? { prompt: form.prompt } : {}),
+      ...(form.every === undefined ? {} : scheduleOf(form)),
+      ...whereOf(form),
+   });
 }
 
 // Turns an automation on or off, and nothing else; the answer has no prompt.

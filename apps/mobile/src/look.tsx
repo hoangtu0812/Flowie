@@ -31,19 +31,20 @@ function Card({ look, label, about, theme }: { look: string; label: string; abou
       >
          <View style={{ padding: 10, backgroundColor: its.page }}>
             {SAMPLE.map(([ink, words]) => (
-               <Text key={ink} numberOfLines={1} style={{ fontFamily: MONO, fontSize: 11, lineHeight: 17, color: its[ink] }}>
+               // A picture of code, not text to read. VI: Hình minh hoạ đoạn mã, không phải chữ để đọc.
+               <Text key={ink} numberOfLines={1} style={{ fontFamily: MONO, fontSize: 11 /* off the scale: a picture */, lineHeight: 17, color: its[ink] }}>
                   {words}
                </Text>
             ))}
             <View style={{ flexDirection: 'row', gap: 5, paddingTop: 6 }}>
                {[states.needs, states.working, states.done, its.link, its.text].map((color, index) => (
-                  <View key={index} style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color }} />
+                  <View key={index} style={{ width: 9, height: 9, borderRadius: 999, backgroundColor: color }} />
                ))}
             </View>
          </View>
          <View style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 6, borderTopWidth: 1, borderColor: colors.border }}>
             <Text style={{ color: colors.text, fontSize: 14, lineHeight: 18, fontWeight: '500' }}>{label}</Text>
-            {!!about && <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 16 }}>{about}</Text>}
+            {!!about && <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 16 }}>{about}</Text>}
          </View>
       </Pressable>
    );

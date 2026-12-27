@@ -141,7 +141,7 @@ export function Read({ hostId, session: given }: { hostId: string; session: Phon
          footer={
             said && (
                <View style={{ gap: 9, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12, borderTopWidth: 1, borderColor: colors.border }}>
-                  <Text style={{ fontSize: 13.5, lineHeight: 19, color: colors.muted }}>{note}</Text>
+                  <Text style={{ fontSize: 13, lineHeight: 19, color: colors.muted }}>{note}</Text>
                   <Button
                      wide
                      variant="primary"

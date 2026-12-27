@@ -39,7 +39,7 @@ export function ShareSheet() {
                   accessibilityLabel={t('Image {0}', index + 1)}
                   source={{ uri }}
                   resizeMethod="resize"
-                  style={{ width: 76, height: 76, borderRadius: 10, backgroundColor: colors.subtle }}
+                  style={{ width: 76, height: 76, borderRadius: 12, backgroundColor: colors.subtle }}
                />
             ))}
          </ScrollView>
@@ -65,7 +65,7 @@ export function ShareSheet() {
             </View>
          ))}
          {!places.length && (
-            <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: 'center', paddingHorizontal: 16, paddingVertical: 8 }}>
+            <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20, textAlign: 'center', paddingHorizontal: 16, paddingVertical: 8 }}>
                {!hosts.length
                   ? t('Pair a computer first, then share the image again.')
                   : !online.length

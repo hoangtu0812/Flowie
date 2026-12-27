@@ -134,12 +134,12 @@ function Key({
             })}
          >
             {!!slide && !slid && (
-               <Text maxFontSizeMultiplier={1.2} style={{ fontFamily: MONO, fontSize: 9, lineHeight: 11, color: colors.muted }}>
+               <Text maxFontSizeMultiplier={1.2} style={{ fontFamily: MONO, fontSize: 9 /* off the scale: a second mark on a key */, lineHeight: 11, color: colors.muted }}>
                   {slide.label}
                </Text>
             )}
-            {icon ? <Icon name={icon} size={18} color={colors.text} /> : <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={{ fontFamily: MONO, fontSize: label && label.length > 3 ? 12 : 14, color: ink }}>{slid ? slide?.label : label}</Text>}
-            {locked && <View style={{ position: 'absolute', bottom: 5, width: 18, height: 3, borderRadius: 2, backgroundColor: ink }} />}
+            {icon ? <Icon name={icon} size={18} color={colors.text} /> : <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={{ fontFamily: MONO, fontSize: label && label.length > 3 ? 13 : 14, color: ink }}>{slid ? slide?.label : label}</Text>}
+            {locked && <View style={{ position: 'absolute', bottom: 5, width: 18, height: 3, borderRadius: 999, backgroundColor: ink }} />}
          </Pressable>
       </View>
    );
@@ -406,7 +406,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                         [t('Select all'), 'window.selectAll()'],
                      ].map(([name, script]) => (
                         <Pressable key={script} accessibilityRole="button" onPress={() => run(script)} style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
-                           <Text style={{ color: colors.onPrimary, fontSize: 15, fontWeight: '500' }}>{name}</Text>
+                           <Text style={{ color: colors.onPrimary, fontSize: 14, fontWeight: '500' }}>{name}</Text>
                         </Pressable>
                      ))}
                   </View>
@@ -426,7 +426,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                      autoCorrect={false}
                      placeholder={t('Find in output')}
                      placeholderTextColor={colors.muted}
-                     style={{ flex: 1, minHeight: 44, fontFamily: MONO, fontSize: 15, color: colors.text }}
+                     style={{ flex: 1, minHeight: 44, fontFamily: MONO, fontSize: 14, color: colors.text }}
                   />
                   {!!query && <Text style={{ color: colors.muted, fontSize: 13 }}>{`${found.at}/${found.total}`}</Text>}
                </View>
@@ -499,7 +499,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                   style={{
                      flex: 1,
                      fontFamily: MONO,
-                     fontSize: 15,
+                     fontSize: 14,
                      borderRadius: 8,
                      paddingHorizontal: 10,
                      color: colors.text,

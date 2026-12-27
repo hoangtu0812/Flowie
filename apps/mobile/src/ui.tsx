@@ -144,7 +144,7 @@ export function IconButton({
          style={({ pressed }) => ({
             width: 44,
             height: 44,
-            borderRadius: 22,
+            borderRadius: 999,
             alignItems: 'center',
             justifyContent: 'center',
             opacity: disabled ? 0.5 : 1,
@@ -173,13 +173,13 @@ export function Badge({ count }: { count: number }) {
             minWidth: 20,
             height: 20,
             paddingHorizontal: 5,
-            borderRadius: 10,
+            borderRadius: 999,
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: STATE.needs,
          }}
       >
-         <Text style={{ color: colors.onNeeds, fontSize: 11, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
+         <Text style={{ color: colors.onNeeds, fontSize: 11 /* off the scale: a count in a 20 dp badge */, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
       </View>
    );
 }
@@ -239,7 +239,7 @@ export function Composer({
       <View
          style={{
             backgroundColor: frost ? veil(colors.card, frost.glassOpacity) : colors.card,
-            borderRadius: 20,
+            borderRadius: 16,
             borderWidth: 1,
             borderColor: colors.border,
             padding: 4,
@@ -360,7 +360,7 @@ export function OptionRow({ label, value, onPress, first }: { label: string; val
          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, paddingHorizontal: 16, borderTopWidth: first ? 0 : 1, borderColor: colors.border }}
       >
          <Text style={{ flex: 1, fontSize: 16, lineHeight: 22, color: colors.text }}>{label}</Text>
-         {!!value && <Text style={{ fontSize: 15, color: colors.muted }}>{value}</Text>}
+         {!!value && <Text style={{ fontSize: 14, color: colors.muted }}>{value}</Text>}
          <Icon name="ChevronRight" size={18} color={colors.muted} />
       </Pressable>
    );
@@ -371,12 +371,12 @@ export function Meter({ percent }: { percent: number }) {
    const { colors } = useColors();
    const used = Math.max(0, Math.min(100, percent));
    return (
-      <View style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: colors.subtle, overflow: 'hidden' }}>
+      <View style={{ flex: 1, height: 8, borderRadius: 999, backgroundColor: colors.subtle, overflow: 'hidden' }}>
          <View
             style={{
                width: `${used}%`,
                height: 8,
-               borderRadius: 4,
+               borderRadius: 999,
                backgroundColor: used >= 95 ? STATE.failed : used >= 80 ? STATE.needs : colors.added,
             }}
          />
@@ -422,7 +422,7 @@ export function Segments({ children }: { children: ReactNode }) {
 export function SearchField({ label, value, change }: { label: string; value: string; change: (words: string) => void }) {
    const { colors } = useColors();
    return (
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingLeft: 14, borderRadius: 23, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingLeft: 14, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
          <Icon name="Search" size={18} color={colors.muted} />
          <TextInput
             accessibilityLabel={label}
@@ -610,10 +610,10 @@ function TabStrip({ among, current }: { among: Row[]; current: Row }) {
                   hitSlop={{ top: 4, bottom: 4 }}
                   onLayout={here ? ({ nativeEvent }) => strip.current?.scrollTo({ x: nativeEvent.layout.x - 48, animated: false }) : undefined}
                   onPress={() => turnTo(row.route, index > at ? 1 : -1)}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 36, maxWidth: 200, paddingHorizontal: 11, borderRadius: 10, borderWidth: 1, borderColor: here ? colors.muted : 'transparent', backgroundColor: here ? colors.card : colors.subtle }}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 36, maxWidth: 200, paddingHorizontal: 11, borderRadius: 12, borderWidth: 1, borderColor: here ? colors.muted : 'transparent', backgroundColor: here ? colors.card : colors.subtle }}
                >
                   <KindIcon row={row} size={15} />
-                  <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13.5, lineHeight: 18, fontWeight: here ? '600' : '400', color: here ? colors.text : colors.muted }}>
+                  <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, fontWeight: here ? '600' : '400', color: here ? colors.text : colors.muted }}>
                      {row.title}
                   </Text>
                   {group !== 'idle' && <Dot color={stateColor(row.state)} size={7} live={group === 'working'} />}
@@ -706,7 +706,7 @@ export function Connection({ hostId }: { hostId: string }) {
          accessibilityRole="button"
          accessibilityLiveRegion="polite"
          onPress={() => reconnect(hostId)}
-         style={{ marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 10, backgroundColor: colors.subtle, overflow: 'hidden' }}
+         style={{ marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12, backgroundColor: colors.subtle, overflow: 'hidden' }}
       >
          <Text style={{ color: colors.text, fontSize: 14, lineHeight: 19 }}>
             {status === 'refused'
@@ -879,7 +879,7 @@ export function Sheet({
    return (
       <Overlay open={open} close={close} long={long}>
          {({ grip, hidden, turn, tall }) => (
-            <View style={{ flexGrow: long ? 1 : 0, flexShrink: 1, marginHorizontal: 8, marginBottom: bottom + 8, paddingBottom: 12, borderRadius: 20, overflow: 'hidden', backgroundColor: colors.page }}>
+            <View style={{ flexGrow: long ? 1 : 0, flexShrink: 1, marginHorizontal: 8, marginBottom: bottom + 8, paddingBottom: 12, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.page }}>
                <View {...grip} style={{ paddingTop: 8 }}>
                   <Pressable
                      accessible={!!turn}
@@ -888,7 +888,7 @@ export function Sheet({
                      disabled={!turn}
                      hitSlop={{ top: 8, bottom: 12, left: 60, right: 60 }}
                      onPress={turn}
-                     style={{ alignSelf: 'center', width: 36, height: 5, borderRadius: 3, backgroundColor: colors.border }}
+                     style={{ alignSelf: 'center', width: 36, height: 5, borderRadius: 999, backgroundColor: colors.border }}
                   />
                   <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 8 }}>
                      <View style={{ minWidth: 8, flexGrow: 1, flexBasis: 0, alignItems: 'flex-start' }}>{left}</View>
@@ -970,12 +970,12 @@ export function LineRow({
 export function Skeleton({ rows = 4 }: { rows?: number }) {
    const { colors } = useColors();
    const beat = useBeat(1600);
-   const bar = (width: `${number}%`) => <View style={{ width, height: 13, borderRadius: 7, backgroundColor: colors.subtle }} />;
+   const bar = (width: `${number}%`) => <View style={{ width, height: 13, borderRadius: 8, backgroundColor: colors.subtle }} />;
    return (
       <Animated.View accessible accessibilityLabel={t('Loading')} style={{ opacity: beat.interpolate(BREATH) }}>
          {Array.from({ length: rows }, (_, index) => (
             <View key={index} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, paddingHorizontal: 16 }}>
-               <View style={{ width: 32, height: 32, borderRadius: 9, backgroundColor: colors.subtle }} />
+               <View style={{ width: 32, height: 32, borderRadius: 8, backgroundColor: colors.subtle }} />
                <View style={{ flex: 1, gap: 9 }}>
                   {bar('55%')}
                   {bar('80%')}
@@ -996,7 +996,7 @@ export function PickRow({ label, value, onPress }: { label: string; value: strin
          accessibilityRole="button"
          accessibilityLabel={`${label} ${value}`}
          onPress={onPress}
-         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, paddingHorizontal: 6, borderRadius: 14, overflow: 'hidden' }}
+         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, paddingHorizontal: 6, borderRadius: 12, overflow: 'hidden' }}
       >
          <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{label}</Text>
@@ -1015,6 +1015,7 @@ export function SheetRow({
    about,
    checked,
    ink,
+   disabled,
    onPress,
 }: {
    icon: ReactNode;
@@ -1022,6 +1023,7 @@ export function SheetRow({
    about?: string;
    checked?: boolean;
    ink?: string;
+   disabled?: boolean;
    onPress: () => void;
 }) {
    const { colors } = useColors();
@@ -1029,9 +1031,10 @@ export function SheetRow({
       <Pressable
          android_ripple={{ color: colors.border }}
          accessibilityRole={checked === undefined ? 'button' : 'radio'}
-         accessibilityState={checked === undefined ? undefined : { checked }}
+         accessibilityState={{ checked, disabled }}
+         disabled={disabled}
          onPress={onPress}
-         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16, paddingVertical: 8 }}
+         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16, paddingVertical: 8, opacity: disabled ? 0.5 : 1 }}
       >
          {icon}
          <View style={{ flex: 1 }}>
@@ -1163,11 +1166,11 @@ export const styles = StyleSheet.create({
       minWidth: 44,
       maxWidth: '100%',
       paddingHorizontal: 12,
-      borderRadius: 10,
+      borderRadius: 12,
       borderWidth: 1,
    },
    buttonSmall: { paddingHorizontal: 11 },
-   buttonWide: { minHeight: 48, borderRadius: 10, alignSelf: 'stretch' },
+   buttonWide: { minHeight: 48, borderRadius: 12, alignSelf: 'stretch' },
    buttonTextWide: { fontSize: 16, fontWeight: '600' },
    buttonText: { flexShrink: 1, textAlign: 'center', fontSize: 14, fontWeight: '500' },
    buttonTextSmall: { fontSize: 13 },
@@ -1181,9 +1184,9 @@ export const styles = StyleSheet.create({
       overflow: 'hidden',
    },
    interactive: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
-   chipText: { fontSize: 15 },
+   chipText: { fontSize: 14 },
    section: { fontSize: 13, lineHeight: 18, fontWeight: '600', paddingHorizontal: 4 },
    empty: { alignItems: 'center', justifyContent: 'center', gap: 8, padding: 32, marginTop: 40 },
    emptyTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', textAlign: 'center' },
-   emptyText: { fontSize: 15, lineHeight: 20, textAlign: 'center' },
+   emptyText: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
 });

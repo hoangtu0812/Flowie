@@ -43,7 +43,7 @@ function Title({ name, note, right }: { name: string; note?: string; right?: Rea
 
 function List({ children }: { children: ReactNode }) {
    const { colors } = useColors();
-   return <View style={{ padding: 4, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>{children}</View>;
+   return <View style={{ padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>{children}</View>;
 }
 
 // One desk: its tiles, then a line that opens the tabs that are in no tile. An empty one says how to begin. `working` leaves only what is at work.
@@ -63,7 +63,7 @@ function DeskPart({ hostId, desk, live, here, working: only }: { hostId: string;
                desk.shown && (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                      <Icon name="Monitor" size={14} color={colors.added} />
-                     <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.added }}>{t('On its screen')}</Text>
+                     <Text style={{ fontSize: 13, fontWeight: '600', color: colors.added }}>{t('On its screen')}</Text>
                   </View>
                )
             }
@@ -75,10 +75,10 @@ function DeskPart({ hostId, desk, live, here, working: only }: { hostId: string;
                ))}
             </List>
          ) : (
-            <View style={{ gap: 12, paddingHorizontal: 16, paddingVertical: 18, borderRadius: 18, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border }}>
+            <View style={{ gap: 12, paddingHorizontal: 16, paddingVertical: 18, borderRadius: 16, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border }}>
                <View>
                   <Text style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>{t('Nothing is open on this desk')}</Text>
-                  <Text style={{ fontSize: 14.5, lineHeight: 21, color: colors.muted }}>{t('Go on with a session below, or open something new. It opens on the computer too.')}</Text>
+                  <Text style={{ fontSize: 14, lineHeight: 21, color: colors.muted }}>{t('Go on with a session below, or open something new. It opens on the computer too.')}</Text>
                </View>
                <Button wide variant="primary" label={t('Open new')} onPress={() => openNew(desk.id)} />
             </View>
@@ -256,7 +256,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
          <AwayNeeds />
       </>
    );
-   const nothing = (title: string) => <Text style={{ paddingHorizontal: 6, paddingVertical: 24, fontSize: 15, color: colors.muted }}>{title}</Text>;
+   const nothing = (title: string) => <Text style={{ paddingHorizontal: 6, paddingVertical: 24, fontSize: 14, color: colors.muted }}>{title}</Text>;
    const looseRows = loose.length > 0 && (
       <View>
          <Title name={t('Running without a tab')} />
@@ -356,7 +356,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                accessibilityLabel={`${hostName(host)}, ${statusLine(status)}`}
                accessibilityHint={t('Computers, usage and settings')}
                onPress={() => setChoosing(true)}
-               style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 6, borderRadius: 14, overflow: 'hidden' }}
+               style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 6, borderRadius: 12, overflow: 'hidden' }}
             >
                <View style={{ width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary }}>
                   <Text style={{ color: colors.onPrimary, fontSize: 17, fontWeight: '600' }}>{hostName(host).charAt(0).toUpperCase()}</Text>

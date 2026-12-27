@@ -78,13 +78,12 @@ export type ChatMenu = 'mode' | 'model';
 export function ChatChips({ state, show }: { state: ChatOptions; show: (menu: ChatMenu) => void }) {
    const { colors } = useColors();
    const { next, mode, model } = choiceOf(state);
-   const chip = [styles.chip, { minHeight: 36, backgroundColor: colors.subtle, gap: 5 }];
+   const chip = [styles.chip, { minHeight: 44, backgroundColor: colors.subtle, gap: 5 }];
    return (
       <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
          <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('Model: {0}, {1}, effort {2}', model, AGENT_NAMES[next] ?? next, effortLabel(state.effort))}
-            hitSlop={{ top: 4, bottom: 4 }}
             android_ripple={{ color: colors.border }}
             onPress={() => show('model')}
             style={chip}
@@ -97,7 +96,6 @@ export function ChatChips({ state, show }: { state: ChatOptions; show: (menu: Ch
          <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('Permission mode: {0}', t(mode.label))}
-            hitSlop={{ top: 4, bottom: 4 }}
             android_ripple={{ color: colors.border }}
             onPress={() => show('mode')}
             style={chip}
@@ -191,7 +189,7 @@ export function ChatSheets({
          >
             {[{ agent: state.agent, models: state.models }, ...others].map(({ agent, models: list }) => (
                <View key={agent}>
-                  <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, fontWeight: '600', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }}>
+                  <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20, fontWeight: '600', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }}>
                      {AGENT_NAMES[agent] ?? agent}
                   </Text>
                   {list.map(({ value, label, description }) => (

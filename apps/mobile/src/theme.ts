@@ -8,6 +8,13 @@ import type { Theme } from './theme-format.generated';
 // Code and terminals, as on Desktop, and the app's own words unless the person chose Geist. VI: Mã và terminal, như trên Desktop, và chữ của app trừ khi người dùng chọn Geist.
 export const MONO = 'Ioskeley Mono Term';
 
+// Every size of text and every corner of the app: titles, what is read, what stands beside it, the small print; and 999 for what is
+// round. `scripts/check-scale.mjs` refuses any other number unless its line says why with `off the scale:`.
+// VI: Mọi cỡ chữ và độ bo góc của app: tiêu đề, phần để đọc, phần đi kèm, chữ nhỏ; và 999 cho thứ hình tròn.
+// VI: `scripts/check-scale.mjs` từ chối số khác, trừ khi dòng đó nói lý do bằng `off the scale:`.
+export const SIZES = [17, 16, 14, 13];
+export const CORNERS = [8, 12, 16, 999];
+
 const made = new WeakMap<Theme, Palette>();
 export function paletteFor(theme: Theme) {
    if (!made.has(theme)) made.set(theme, paletteOf(theme));

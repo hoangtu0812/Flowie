@@ -26,8 +26,8 @@ function Standing({ hostId, row }: { hostId: string; row: Row }) {
    const when = ago(row.at);
    return (
       <View style={{ alignItems: 'flex-end' }}>
-         {group === 'working' ? !!since && <Ran since={since} /> : !!when && <Text style={{ fontSize: 12.5, lineHeight: 17, color: colors.muted }}>{when}</Text>}
-         {!!word && <Text style={{ fontSize: 12.5, lineHeight: 17, color: { waiting: colors.attention, working: colors.caution, failed: colors.error, done: colors.added, idle: colors.muted }[group] }}>{word}</Text>}
+         {group === 'working' ? !!since && <Ran since={since} /> : !!when && <Text style={{ fontSize: 13, lineHeight: 17, color: colors.muted }}>{when}</Text>}
+         {!!word && <Text style={{ fontSize: 13, lineHeight: 17, color: { waiting: colors.attention, working: colors.caution, failed: colors.error, done: colors.added, idle: colors.muted }[group] }}>{word}</Text>}
       </View>
    );
 }
@@ -42,7 +42,7 @@ export function TabRow({ hostId, row, place, small, say, front, here, onPress }:
    const { text, step, asks } = sayOf(row, view);
    const closing = closingOf(hostId, row);
    return (
-      <View style={[{ borderRadius: 14 }, small && { marginLeft: 22 }, here && { backgroundColor: colors.subtle }]}>
+      <View style={[{ borderRadius: 12 }, small && { marginLeft: 22 }, here && { backgroundColor: colors.subtle }]}>
          <ListRow
             small={small}
             icon={<KindIcon row={row} size={small ? 18 : 22} />}
@@ -55,7 +55,7 @@ export function TabRow({ hostId, row, place, small, say, front, here, onPress }:
             onLongPress={closing && (() => askClose(closing))}
             close={closing && (() => closeTab(closing))}
          />
-         {front && <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 14, bottom: 14, width: 3, borderRadius: 2, backgroundColor: colors.link }} />}
+         {front && <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 14, bottom: 14, width: 3, borderRadius: 999, backgroundColor: colors.link }} />}
       </View>
    );
 }
@@ -72,15 +72,15 @@ export function ListRow({ icon, title, about, attention, small, right, hint, onP
          disabled={!onPress}
          onPress={onPress}
          onLongPress={onLongPress}
-         style={{ flexDirection: 'row', alignItems: 'center', gap: small ? 10 : 12, minHeight: small ? 48 : 58, paddingHorizontal: 10, paddingVertical: small ? 5 : 8, borderRadius: 14, overflow: 'hidden' }}
+         style={{ flexDirection: 'row', alignItems: 'center', gap: small ? 10 : 12, minHeight: small ? 48 : 58, paddingHorizontal: 10, paddingVertical: small ? 5 : 8, borderRadius: 12, overflow: 'hidden' }}
       >
          {icon}
          <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={{ fontSize: small ? 14.5 : 16, lineHeight: small ? 19 : 21, fontWeight: small ? '500' : '600', color: colors.text }}>
+            <Text numberOfLines={1} style={{ fontSize: small ? 14 : 16, lineHeight: small ? 19 : 21, fontWeight: small ? '500' : '600', color: colors.text }}>
                {title}
             </Text>
             {!!about && (
-               <Text numberOfLines={1} style={{ fontSize: small ? 13 : 13.5, lineHeight: small ? 17 : 19, color: attention ? colors.attention : colors.muted }}>
+               <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: small ? 17 : 19, color: attention ? colors.attention : colors.muted }}>
                   {about}
                </Text>
             )}
@@ -99,8 +99,8 @@ export function CloseSheet() {
    return (
       <Sheet title={closing?.tab.kind === 'terminal' ? t('Close this terminal?') : t('Close this chat?')} open={!!closing} close={() => askClose()}>
          <View style={{ gap: 12, paddingHorizontal: 16 }}>
-            <View style={{ backgroundColor: colors.subtle, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10 }}>
-               <Text numberOfLines={2} style={{ color: colors.text, fontSize: 15, lineHeight: 20, fontWeight: '600' }}>
+            <View style={{ backgroundColor: colors.subtle, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 }}>
+               <Text numberOfLines={2} style={{ color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600' }}>
                   {closing?.title}
                </Text>
                {tree && (
@@ -109,7 +109,7 @@ export function CloseSheet() {
                   </Text>
                )}
             </View>
-            <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 21 }}>
+            <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 21 }}>
                {closing?.busy ? t('What is running in it on {0} stops. The tab closes on the computer too.', hostName(host)) : t('The tab closes on the computer too.')}
             </Text>
             <Button wide variant="destructive" label={closing?.busy ? t('Stop and close') : t('Close tab')} onPress={() => closing && void endTab(closing)} />

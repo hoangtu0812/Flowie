@@ -56,7 +56,7 @@ export function Pair({ code: given = '' }: { code?: string }) {
       // The first screen of a new phone offers the settings, for its language. VI: Màn đầu tiên trên điện thoại mới có nút Cài đặt, để chọn ngôn ngữ.
       <Screen right={first && <IconButton name="Settings" label={t('Settings')} onPress={() => navigate({ name: 'settings' })} />}>
          <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
-            <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>{t('Work with the agents on your computer from here. End-to-end encrypted: only paired devices can connect.')}</Text>
+            <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('Work with the agents on your computer from here. End-to-end encrypted: only paired devices can connect.')}</Text>
             <Section>{t('On your computer')}</Section>
             <Group>
                {[t('Open Flowie → AI Workspace → Mobile.'), t('Choose Local network or Tailscale.'), t('Show the one-time QR code.')].map(
@@ -105,7 +105,7 @@ export function Pair({ code: given = '' }: { code?: string }) {
                style={{
                   borderWidth: 1,
                   borderColor: problem ? STATE.failed : colors.border,
-                  borderRadius: 10,
+                  borderRadius: 12,
                   paddingHorizontal: 14,
                   minHeight: 48,
                   backgroundColor: colors.card,
@@ -113,7 +113,7 @@ export function Pair({ code: given = '' }: { code?: string }) {
                   fontSize: 16,
                }}
             />
-            {!!problem && <Text accessibilityLiveRegion="polite" style={{ color: colors.error, fontSize: 15, lineHeight: 20 }}>{problem}</Text>}
+            {!!problem && <Text accessibilityLiveRegion="polite" style={{ color: colors.error, fontSize: 14, lineHeight: 20 }}>{problem}</Text>}
             <Button
                wide
                variant="primary"
@@ -124,7 +124,7 @@ export function Pair({ code: given = '' }: { code?: string }) {
             />
             <Text prose style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Valid for 10 minutes. Never share this code. The computer can revoke access at any time.')}</Text>
             <Disclosure label={t('Trouble connecting?')}>
-               <Text style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>{t('Use the same Wi-Fi or enable Tailscale. Allow Flowie through the firewall. Generate a fresh code if the previous one was used or expired.')}</Text>
+               <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{t('Use the same Wi-Fi or enable Tailscale. Allow Flowie through the firewall. Generate a fresh code if the previous one was used or expired.')}</Text>
             </Disclosure>
          </ScrollView>
       </Screen>
@@ -158,7 +158,7 @@ function HostMenu({ hostId, open, close }: { hostId?: string; open: boolean; clo
       <Sheet title={host ? hostName(host) : ''} open={open && !!host} close={close}>
          {host && (
             <View style={{ gap: 10, paddingHorizontal: 16 }}>
-               <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>{(host.label ? host.name + ' · ' : '') + t('Paired {0}', new Date(host.pairedAt).toLocaleDateString(locale()))}</Text>
+               <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>{(host.label ? host.name + ' · ' : '') + t('Paired {0}', new Date(host.pairedAt).toLocaleDateString(locale()))}</Text>
                {name === undefined ? (
                   <Group>
                      <SheetRow icon={<Icon name="Pencil" color={colors.text} />} label={t('Rename')} onPress={() => setName(hostName(host))} />
@@ -182,7 +182,7 @@ function HostMenu({ hostId, open, close }: { hostId?: string; open: boolean; clo
                         onSubmitEditing={save}
                         placeholder={host.name}
                         placeholderTextColor={colors.muted}
-                        style={{ minHeight: 48, paddingHorizontal: 14, borderRadius: 10, fontSize: 16, color: colors.text, backgroundColor: colors.card }}
+                        style={{ minHeight: 48, paddingHorizontal: 14, borderRadius: 12, fontSize: 16, color: colors.text, backgroundColor: colors.card }}
                      />
                      <Button wide variant="primary" label={t('Save')} onPress={save} />
                   </>
@@ -256,7 +256,7 @@ function AppUpdate() {
          <Group>
             <View style={{ minHeight: 60, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 8 }}>
                <Text style={{ color: colors.text, fontSize: 16, lineHeight: 22 }}>{`Flowie AI ${expo.version}`}</Text>
-               <Text accessibilityLiveRegion="polite" style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>
+               <Text accessibilityLiveRegion="polite" style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>
                   {state}
                </Text>
             </View>
@@ -321,7 +321,7 @@ function Problems() {
          <Sheet open={open} close={() => setOpen(false)} title={t('Recorded errors')}>
             <View style={{ gap: 12, paddingHorizontal: 16 }}>
                <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 19 }}>{t('This is all that is shared. Read it first: an error can quote a name or a path.')}</Text>
-               <Text style={{ color: colors.text, fontFamily: MONO, fontSize: 11, lineHeight: 16 }}>{asText(all)}</Text>
+               <Text style={{ color: colors.text, fontFamily: MONO, fontSize: 13, lineHeight: 19 }}>{asText(all)}</Text>
                <Button wide variant="primary" label={t('Share')} onPress={() => void shareErrors(all).catch(() => {})} />
                <Button
                   wide
