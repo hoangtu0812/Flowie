@@ -69,7 +69,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: what an agent asks is on disk before it is shown, so the question is still in the chat, as not answered, when the session process ends at that moment. Rebuild Flowie Desktop; there is no migration. (DTD-2182)
+- Flowie Desktop: what an agent asks is on disk before it is shown, so the question is still in the chat, as not answered, when the session process ends at that moment. Rebuild Flowie Desktop; there is no migration. (DTD-2182) (#662)
   VI: Flowie Desktop: điều agent hỏi được ghi xuống đĩa trước khi hiện ra, nên câu hỏi vẫn còn trong chat, ghi là chưa trả lời, khi tiến trình phiên kết thúc đúng lúc đó. Cần dựng lại Flowie Desktop; không có migration.
 - Flowie Desktop: a chat that waits for an answer has the light round its tile also while another tile is in front. The card of a waiting agent is glass, like the other floating parts. (DTD-2154) (#660)
   VI: Flowie Desktop: chat đang chờ trả lời có viền sáng quanh ô cả khi ô khác đang ở trước. Thẻ của agent đang chờ là kính, như các phần nổi khác.
