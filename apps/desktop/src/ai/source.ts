@@ -34,6 +34,13 @@ const stagedMarks = async (root: string, ...files: string[]) => {
 export const markOf = async (root: string, file: string, staged: boolean) =>
    staged ? ((await stagedMarks(root, file)).get(file) ?? '') : workMark(root, file);
 
+const linesOf = async (full: string) => {
+   const { size } = await stat(full).catch(() => ({ size: MOST_BYTES + 1 }));
+   const content = size > MOST_BYTES ? undefined : await readFile(full, 'latin1').catch(() => undefined);
+   // As git does for a file with a zero byte: not text. VI: Như git làm với file có byte 0: không phải chữ.
+   return !content || content.includes('\0') ? undefined : content.split('\n').length - Number(content.endsWith('\n'));
+};
+
 function numstat(text: string) {
    const counts = new Map<string, [number, number]>();
    for (const line of text.split('\n').filter(Boolean)) {
@@ -106,6 +113,7 @@ export async function sourceStatus(root: string, base: string): Promise<SourceSt
    await Promise.all(
       unstaged.map(async (change) => {
          change.mark = await workMark(root, change.path);
+         if (change.status === '?') change.lines = await linesOf(join(root, change.path));
       })
    );
    const branch = await git(root, 'branch', '--show-current').catch(() => '');

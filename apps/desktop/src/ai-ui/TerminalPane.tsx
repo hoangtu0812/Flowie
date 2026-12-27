@@ -181,6 +181,11 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          scrollback: 5000,
          minimumContrastRatio: 4.5,
          allowProposedApi: true,
+         // Windows prints its screen again from the first row at a new size, so the rows a higher tile gains stay empty for it: xterm would
+         // fill them from what was scrolled away, and that would be written over.
+         // VI: Khi đổi cỡ, Windows in lại màn hình của nó từ hàng đầu, nên các hàng có thêm khi ô cao lên phải để trống: xterm vốn lấy phần đã
+         // VI: cuộn đi lấp vào, và phần đó sẽ bị ghi đè.
+         ...(navigator.userAgent.includes('Windows') && { windowsPty: { backend: 'conpty' as const } }),
       });
       const fitting = new FitAddon();
       screen.loadAddon(fitting);
@@ -448,7 +453,7 @@ function CommandTools({ tab, pointed: { command, top }, commands, onDone }: { ta
          </IconButton>
          {result && readable(result.read.kind) && (
             <IconButton
-               label={raw ? say({ vi: 'Xem dễ đọc', en: 'Show as a list' }) : say({ vi: 'Xem chữ gốc', en: 'Show the raw text' })}
+               label={raw ? say({ vi: 'Hiện dạng bảng', en: 'Show as a table' }) : say({ vi: 'Xem chữ gốc', en: 'Show the raw text' })}
                className="size-5 [&_svg]:size-3.5"
                onClick={() => {
                   showRaw(command, !raw);
