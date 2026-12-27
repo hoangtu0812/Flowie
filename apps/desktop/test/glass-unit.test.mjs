@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { PRESETS, themeVars } = require('../dist/ai/theme-format.js');
+const { PRESETS, paneVars } = require('../dist/ai/theme-format.js');
 const css = readFileSync(new URL('../src/ai-ui/styles.css', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const block = (start) => Object.fromEntries([...css.slice(css.indexOf(start)).split('\n}')[0].matchAll(/^\s+(--[\w-]+): ([^;]+);/gm)].map(([, name, value]) => [name, value]));
 const LOOKS = { light: block(':root,\n.light {'), dark: block('\n.dark {\n   --background') };
@@ -34,7 +34,7 @@ test('text keeps 4.5 to 1 on a tile and on what floats, wherever the light falls
    const themes = [{ id: 'light', base: 'light' }, { id: 'dark', base: 'dark' }, ...PRESETS];
    const bad = [];
    for (const theme of themes) {
-      const look = { ...LOOKS[theme.base], ...themeVars(theme) };
+      const look = { ...LOOKS[theme.base], ...paneVars(theme) };
       const [background, card, shell, hot] = ['background', 'card', 'shell-frame', 'hot'].map((name) => read(look[`--${name}`]));
       const [glow, glass] = [share(look['--glow']), share(look['--glass'])];
       // The light's centre is above the window: the tiles begin 140 px of its 460 from there, and it ends at 72%.
@@ -61,4 +61,26 @@ test('text keeps 4.5 to 1 on a tile and on what floats, wherever the light falls
       }
    }
    assert.deepEqual(bad, []);
+});
+
+test('a theme gives its own accent and code colours, which can be read on its page', () => {
+   const look = (id) => ({ ...LOOKS.dark, ...paneVars(PRESETS.find((theme) => theme.id === id)) });
+   assert.equal(look('dark')['--hot'], LOOKS.dark['--hot']);
+   assert.equal(look('nord')['--hot'], '#88c0d0');
+   // Its primary is the colour of its text, so the ring says it. VI: Primary của nó là màu chữ, nên lấy theo ring.
+   assert.equal(look('deep-night')['--hot'], '#7db0ff');
+   assert.equal(look('blue-steel')['--hot'], '#74c4ec');
+   const bad = [];
+   for (const theme of PRESETS) {
+      const vars = { ...LOOKS[theme.base], ...paneVars(theme) };
+      const page = read(vars['--background']).slice(0, 3);
+      for (const name of ['foreground', 'muted-foreground', 'hot', 'agent-working', 'agent-question', 'agent-done', 'destructive', 'code-keyword', 'code-string', 'code-value', 'code-name', 'code-type', 'code-comment']) {
+         const [r, g, b] = read(vars[`--${name}`]);
+         const found = contrast([r, g, b], page);
+         if (found < 4.5) bad.push(`${theme.id}: ${name} ${found.toFixed(2)}`);
+      }
+   }
+   assert.deepEqual(bad, []);
+   // A theme of the person's own that says little stays as written. VI: Theme tự tạo chỉ nêu ít màu thì giữ nguyên như đã viết.
+   assert.deepEqual(paneVars({ id: 'x', label: 'x', base: 'dark' }), {});
 });

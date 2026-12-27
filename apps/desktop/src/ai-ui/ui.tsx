@@ -283,6 +283,7 @@ export function Dialog({
    width = 'w-[540px]',
    bare = false,
    role = 'dialog',
+   clear = false,
 }: {
    open: boolean;
    onClose: () => void;
@@ -292,6 +293,8 @@ export function Dialog({
    bare?: boolean;
    // `alertdialog` for one that asks before something is lost. VI: `alertdialog` cho hộp thoại hỏi trước khi mất gì đó.
    role?: 'dialog' | 'alertdialog';
+   // Leaves what is behind it as it is, for one that changes how that looks. VI: Để nguyên phần phía sau, cho hộp thoại đổi chính vẻ ngoài của nó.
+   clear?: boolean;
 }) {
    const hat = useApp((state) => state.settings?.effects !== false && state.theme?.effects?.seasonal?.hat === true);
    const box = useRef<HTMLDivElement>(null);
@@ -355,7 +358,7 @@ export function Dialog({
    return createPortal(
       <div
          data-dim={bare ? undefined : ''}
-         className="veil fixed inset-0 z-50 flex items-center justify-center"
+         className={cn('fixed inset-0 z-50 flex justify-center', clear ? 'items-start pt-[clamp(40px,14vh,150px)]' : 'veil items-center')}
          onMouseDown={(event) => event.target === event.currentTarget && onClose()}
       >
          {hat ? (

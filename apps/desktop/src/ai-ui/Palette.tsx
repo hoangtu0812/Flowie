@@ -277,6 +277,7 @@ function Opened() {
          // The pages of the menus, by the words of both languages. VI: Các trang trong menu, theo chữ của cả hai ngôn ngữ.
          { id: 'automations', name: 'Automations', more: 'automation schedule tự động hẹn giờ', icon: <CalendarClock />, run: () => useApp.setState({ view: 'automations' }) },
          { id: 'phone', name: say({ vi: 'Điện thoại', en: 'Phone' }), more: 'phone mobile điện thoại', icon: <Smartphone />, run: () => useApp.setState({ view: 'mobile' }) },
+         { id: 'change-theme', name: say({ vi: 'Đổi theme…', en: 'Change theme…' }), more: 'theme color colour màu giao diện', icon: <PaletteIcon />, run: () => useApp.setState({ themes: true }) },
          { id: 'theme', name: say({ vi: 'Theme và giao diện', en: 'Theme and appearance' }), more: 'theme appearance giao diện', icon: <PaletteIcon />, run: () => openSettings('appearance') },
          { id: 'shortcuts', name: say({ vi: 'Phím tắt', en: 'Keyboard shortcuts' }), more: 'keyboard shortcuts phím tắt', icon: <Keyboard />, run: () => useApp.setState({ shortcuts: true }) },
       ];

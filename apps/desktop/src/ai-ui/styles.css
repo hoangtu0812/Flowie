@@ -60,7 +60,6 @@
 :root,
 .light,
 .dark {
-   --agent-working: #eab308;
    --lane-0: #4b8bff;
    --lane-1: #a78bfa;
    --lane-2: #10b981;
@@ -101,8 +100,9 @@
    --shell-frame: #ededeb;
    --sidebar-accent: #ffffff;
    --tab-active: rgb(24 26 44 / 0.1);
+   --agent-working: #8a6400;
    --agent-question: #b93c0b;
-   --agent-done: #1f8f5f;
+   --agent-done: #15784b;
    --added: #15784b;
    --removed: #c4262e;
    --code-keyword: #b91c3c;
@@ -133,6 +133,7 @@
    --shell-frame: #070709;
    --sidebar-accent: #1d1d20;
    --tab-active: rgb(255 255 255 / 0.12);
+   --agent-working: #eab308;
    --agent-question: #ff8a3d;
    --agent-done: #3ecf8e;
    --added: #3ecf8e;
@@ -288,6 +289,65 @@
 }
 :root:not(.dark) .glass {
    box-shadow: 0 30px 80px -24px rgb(0 0 0 / 0.42), 0 2px 6px rgb(0 0 0 / 0.1);
+}
+/* A theme's row in the picker shows the app in small. VI: Mỗi dòng trong bảng chọn theme vẽ app thu nhỏ. */
+.theme-thumb {
+   display: grid;
+   flex: none;
+   grid-template-columns: 14px 1fr 1fr;
+   gap: 3px;
+   width: 74px;
+   height: 44px;
+   padding: 7px 4px 4px 0;
+   overflow: hidden;
+   border-radius: 7px;
+   background: linear-gradient(200deg, color-mix(in oklab, var(--hot) 34%, var(--shell-frame)), var(--shell-frame) 60%);
+   box-shadow: 0 0 0 1px rgb(136 136 136 / 0.27);
+}
+.theme-thumb span {
+   display: flex;
+   flex-direction: column;
+   gap: 3px;
+   padding: 4px 3px;
+   border-radius: 3px;
+}
+.theme-thumb span + span {
+   background: var(--background);
+}
+.theme-thumb span:nth-child(2) {
+   box-shadow: 0 0 0 1px var(--hot);
+}
+.theme-thumb i {
+   width: 8px;
+   height: 2.5px;
+   border-radius: 2px;
+   background: var(--muted-foreground);
+}
+.theme-thumb span:first-child i + i {
+   width: 6px;
+   opacity: 0.5;
+}
+.theme-thumb span:nth-child(2) i:nth-child(1) {
+   width: 14px;
+   background: var(--foreground);
+}
+.theme-thumb span:nth-child(2) i:nth-child(2) {
+   width: 10px;
+   background: var(--agent-done);
+}
+.theme-thumb span:nth-child(2) i:nth-child(3) {
+   width: 17px;
+   background: var(--agent-question);
+}
+.theme-thumb span:nth-child(3) i:nth-child(1) {
+   width: 11px;
+   background: var(--hot);
+}
+.theme-thumb span:nth-child(3) i:nth-child(2) {
+   width: 16px;
+}
+.theme-thumb span:nth-child(3) i:nth-child(3) {
+   background: var(--agent-working);
 }
 /* Behind a dialog. VI: Phía sau hộp thoại. */
 .veil {

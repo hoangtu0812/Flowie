@@ -241,10 +241,11 @@ function Small({ rect, scale, tab, front, empty, onOpen }: { rect: Rect; scale: 
    const now = tab && state(tab);
    const id = tab?.id;
    const dark = useApp((state) => state.dark);
+   const theme = useApp((state) => state.theme);
    useEffect(() => {
       const drawn = id && pictureOf(id);
       if (drawn) picture.current!.replaceChildren(drawn);
-   }, [id, dark]);
+   }, [id, dark, theme]);
    return (
       <button type="button" data-small={id} data-state={now} onClick={() => onOpen(tab)} className="group/small absolute overflow-hidden rounded-[7px] bg-background text-left shadow-[0_0_0_1px_var(--border)] outline-none hover:shadow-[0_0_0_2px_var(--hot)] focus-visible:shadow-[0_0_0_2px_var(--hot)]" style={{ left: rect.left * scale, top: rect.top * scale, width: rect.width * scale, height: rect.height * scale }}>
          <div ref={picture} aria-hidden inert data-front={front || undefined} className="tile absolute top-0 left-0 origin-top-left" style={{ width: rect.width, height: rect.height, transform: `scale(${scale})` }} />

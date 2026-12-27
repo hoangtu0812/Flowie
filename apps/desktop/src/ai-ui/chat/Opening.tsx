@@ -52,6 +52,7 @@ function draw(canvas: HTMLCanvasElement, time: number) {
 export function Landscape({ visible, className }: { visible: boolean; className: string }) {
    const canvas = useRef<HTMLCanvasElement>(null);
    const dark = useApp((state) => state.dark);
+   const theme = useApp((state) => state.theme);
    // Drawn only while it is in sight, and one still picture when the system asks for less motion.
    // VI: Chỉ vẽ khi đang nhìn thấy, và chỉ một hình đứng yên khi hệ thống yêu cầu giảm chuyển động.
    useEffect(() => {
@@ -64,7 +65,7 @@ export function Landscape({ visible, className }: { visible: boolean; className:
          observer.disconnect();
          clearInterval(timer);
       };
-   }, [visible, dark]);
+   }, [visible, dark, theme]);
    return <canvas ref={canvas} data-landscape className={cn('landscape pointer-events-none absolute inset-x-0 w-full text-muted-foreground', className)} style={{ height: HEIGHT }} />;
 }
 
