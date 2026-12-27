@@ -749,6 +749,8 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
          return { title: t('Automations'), place: '' };
       case 'settings':
          return { title: t('Settings'), place: '' };
+      case 'look':
+         return { title: t('Appearance'), place: '' };
       case 'pair':
          return { title: t('Pair a computer'), place: '' };
    }

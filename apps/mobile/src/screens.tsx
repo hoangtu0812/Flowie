@@ -14,6 +14,7 @@ import { DESK } from './places';
 import { checkUpdate, downloadInBrowser, forget, hostName, installUpdate, navigate, pair, reconnect, rename, setSettings, showHost, toast, useStore } from './store';
 import { Terminal } from './terminal';
 import { Text, TextInput } from './text';
+import { themeOf } from './palette';
 import { MONO, STATE, useColors } from './theme';
 import { Crew } from './tiles';
 import { ago, Button, Chip, Connection, Disclosure, Dot, Empty, Group, Icon, IconButton, OptionRow, Screen, Section, Segments, Sheet, SheetRow, Toggle } from './ui';
@@ -88,7 +89,7 @@ export function Pair({ code: given = '' }: { code?: string }) {
                <>
                   <Button wide variant="primary" label={blocked ? t('Open settings') : t('Scan QR code')} onPress={() => void (blocked ? Linking.openSettings() : ask())} />
                   {blocked && (
-                     <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('The camera is off for Flowie AI. Allow it in the phone’s settings to scan, or paste the code below.')}</Text>
+                     <Text prose style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('The camera is off for Flowie AI. Allow it in the phone’s settings to scan, or paste the code below.')}</Text>
                   )}
                </>
             )}
@@ -121,7 +122,7 @@ export function Pair({ code: given = '' }: { code?: string }) {
                disabled={!code.trim()}
                onPress={() => use(code)}
             />
-            <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Valid for 10 minutes. Never share this code. The computer can revoke access at any time.')}</Text>
+            <Text prose style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Valid for 10 minutes. Never share this code. The computer can revoke access at any time.')}</Text>
             <Disclosure label={t('Trouble connecting?')}>
                <Text style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>{t('Use the same Wi-Fi or enable Tailscale. Allow Flowie through the firewall. Generate a fresh code if the previous one was used or expired.')}</Text>
             </Disclosure>
@@ -292,13 +293,13 @@ function LinkRow({ label, onPress, disabled, first }: { label: string; onPress: 
    );
 }
 
-function SwitchRow({ title, hint, value, onChange, first }: { title: string; hint?: string; value: boolean; onChange: (on: boolean) => void; first?: boolean }) {
+export function SwitchRow({ title, hint, value, onChange, first }: { title: string; hint?: string; value: boolean; onChange: (on: boolean) => void; first?: boolean }) {
    const { colors } = useColors();
    return (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 16, paddingVertical: 6, borderTopWidth: first ? 0 : 1, borderColor: colors.border }}>
          <View style={{ flex: 1 }}>
             <Text style={{ color: colors.text, fontSize: 16, lineHeight: 22 }}>{title}</Text>
-            {!!hint && <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{hint}</Text>}
+            {!!hint && <Text prose style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{hint}</Text>}
          </View>
          <Toggle accessibilityLabel={title} value={value} onValueChange={onChange} />
       </View>
@@ -316,7 +317,7 @@ function Problems() {
          <Group>
             <OptionRow first label={t('Recorded errors')} value={String(all.length)} onPress={() => (all.length ? setOpen(true) : toast(t('No errors recorded.')))} />
          </Group>
-         <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Kept on this phone. You choose when to share them.')}</Text>
+         <Text prose style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Kept on this phone. You choose when to share them.')}</Text>
          <Sheet open={open} close={() => setOpen(false)} title={t('Recorded errors')}>
             <View style={{ gap: 12, paddingHorizontal: 16 }}>
                <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 19 }}>{t('This is all that is shared. Read it first: an error can quote a name or a path.')}</Text>
@@ -391,7 +392,7 @@ export function Settings() {
                   {settings.lock.on && <OptionRow label={t('Lock after')} value={t(LOCK_AFTER.find(([minutes]) => minutes === settings.lock.after)?.[1] ?? '')} onPress={() => setAfter(true)} />}
                </Group>
                {settings.lock.on && (
-                  <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Screenshots of the app are off while the lock is on. Notifications still show what an agent asks.')}</Text>
+                  <Text prose style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Screenshots of the app are off while the lock is on. Notifications still show what an agent asks.')}</Text>
                )}
             </View>
             <View style={{ gap: 8 }}>
@@ -416,26 +417,16 @@ export function Settings() {
                   ))}
                   {Platform.OS === 'android' && <LinkRow label={t('Allow in the background')} onPress={() => void Linking.openSettings()} />}
                </Group>
-               <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Tap a notification to open its chat. A command to run has Allow and Deny on it while the app lock is off. Notifications require the app to be running, even in the background.')}
+               <Text prose style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Tap a notification to open its chat. A command to run has Allow and Deny on it while the app lock is off. Notifications require the app to be running, even in the background.')}
                   {Platform.OS === 'android' &&
                      ' ' + t('Newer Android versions cut its connection seconds after you leave it: under “Allow in the background”, open Battery and choose Unrestricted.')}
 </Text>
             </View>
             <View style={{ gap: 8 }}>
                <Section>{t('Appearance')}</Section>
-               <Segments>
-                  {(
-                     [
-                        ['system', t('System')],
-                        ['light', t('Light')],
-                        ['dark', t('Dark')],
-                     ] as const
-                  ).map(([value, label]) => (
-                     <Chip key={value} selected={settings.theme === value} onPress={() => void setSettings({ theme: value })}>
-                        {label}
-                     </Chip>
-                  ))}
-               </Segments>
+               <Group>
+                  <OptionRow first label={t('Theme and letters')} value={settings.theme === 'desk' ? t('Like the computer') : settings.theme === 'phone' ? t('Like the phone') : themeOf(settings.theme)?.label} onPress={() => navigate({ name: 'look' })} />
+               </Group>
             </View>
             <View style={{ gap: 8 }}>
                <Section>{t('Language')}</Section>
@@ -451,7 +442,7 @@ export function Settings() {
                      </Chip>
                   ))}
                </Segments>
-               <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('For this app only. What agents write stays as it is.')}</Text>
+               <Text prose style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('For this app only. What agents write stays as it is.')}</Text>
             </View>
             <Problems />
          </ScrollView>

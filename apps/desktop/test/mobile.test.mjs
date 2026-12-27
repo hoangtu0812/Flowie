@@ -42,6 +42,7 @@ async function launch() {
          FAKE_CLAUDE_LOG: join(home, 'fake.log'),
          FLOWIE_MOBILE_PORT: String(PORT),
          FLOWIE_BOTS_DIR: join(home, 'bots'),
+         FLOWIE_THEMES_DIR: join(home, 'themes'),
          FLOWIE_HISTORY_HOME: join(home, 'history-home'),
          // Someone is at the computer. VI: Đang có người ngồi ở máy.
          FLOWIE_IDLE_SECONDS: '1',
@@ -477,6 +478,25 @@ test('a terminal has the size of the phone that shows it, says so on the compute
       await note.waitFor({ state: 'detached' });
       await until(`every row, turn ${turn}`, async () => (await now()).rows === own.rows, 4000);
    }
+});
+
+// The phone reads the theme in use here and hears when it changes; it cannot change it, and the picture and fonts stay here (DTD-2166).
+// VI: Điện thoại đọc theme mà máy này đang dùng và nghe khi theme đổi; nó không đổi được theme, và ảnh nền cùng font ở lại đây (DTD-2166).
+test('the phone reads the theme in use and hears of a change, and cannot set one', async () => {
+   assert.equal(await paired.call('mobile.theme'), null);
+   const heard = () => paired.events.filter(({ channel }) => channel === 'ai:theme:changed').length;
+   const before = heard();
+   await callDaemon(profile, app, 'themes.apply', 'flowie-winter');
+   await until('the news of the theme', () => heard() > before);
+   const winter = await paired.call('mobile.theme');
+   assert.equal(winter.id, 'flowie-winter');
+   assert.equal(winter.effects.composer.kind, 'frost');
+   await callDaemon(profile, app, 'themes.save', 'mine', { base: 'light', colors: { background: '#fff8f0' }, fonts: { ui: 'Inter' }, wallpaper: { file: 'home.png' } });
+   await callDaemon(profile, app, 'themes.apply', 'mine');
+   assert.deepEqual(await paired.call('mobile.theme'), { id: 'mine', label: 'mine', base: 'light', colors: { background: '#fff8f0' } });
+   for (const method of ['themes.apply', 'themes.save', 'themes.reset', 'themes.remove']) await assert.rejects(paired.call(method, 'nord'), /Not allowed/);
+   await callDaemon(profile, app, 'themes.reset');
+   assert.equal(await paired.call('mobile.theme'), null);
 });
 
 // The phone's first screen (DTD-2120): the desk as the window has it, and the sessions of this computer.

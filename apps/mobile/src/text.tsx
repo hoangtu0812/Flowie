@@ -1,22 +1,52 @@
-// The app's own Text and TextInput: React Native's, set in Geist, the typeface Flowie shares with Tern. Every screen
-// takes them from here, since React 19 has no default props to set the typeface once. A Text inside another keeps the
-// outer one's face, so a word in a line of code stays in the code's.
-// VI: Text và TextInput của app: của React Native, dùng font Geist, kiểu chữ Flowie dùng chung với Tern. Mọi màn lấy chúng
-// VI: từ đây, vì React 19 không còn default props để đặt font một lần. Text nằm trong Text khác giữ font của Text ngoài, để
-// VI: một từ trong dòng mã vẫn theo font của dòng mã.
+// The app's own Text and TextInput: React Native's, in the letters of Flowie. The interface is set in Ioskeley Mono, or in Geist
+// when the person chose it; `prose` (what agents and people write, and explanations) is always Geist. Every screen takes them
+// from here, since React 19 has no default props to set the typeface once. A Text inside another keeps the outer one's face,
+// so a word in a line of code stays in the code's.
+// VI: Text và TextInput của app: của React Native, dùng chữ của Flowie. Giao diện dùng Ioskeley Mono, hoặc Geist khi người dùng
+// VI: chọn; `prose` (điều agent và người viết, và lời giải thích) luôn là Geist. Mọi màn lấy chúng từ đây, vì React 19 không còn
+// VI: default props để đặt font một lần. Text nằm trong Text khác giữ font của Text ngoài, để một từ trong dòng mã vẫn theo font
+// VI: của dòng mã.
 import { createContext, useContext, type ComponentProps } from 'react';
-import { Text as PlainText, TextInput as PlainInput } from 'react-native';
+import { StyleSheet, Text as PlainText, TextInput as PlainInput, type StyleProp, type TextStyle } from 'react-native';
+import { useStore } from './store';
+import { MONO } from './theme';
 
-const face = { fontFamily: 'Geist' };
-const Inside = createContext(false);
+const geist = { fontFamily: 'Geist' };
+const Inside = createContext<'mono' | 'other' | undefined>(undefined);
 
-export function Text({ style, ...props }: ComponentProps<typeof PlainText>) {
-   if (useContext(Inside)) return <PlainText {...props} style={style} />;
+// Mono letters are wider, so they are drawn a little smaller and closer to take the room Geist does; the font has two weights.
+// VI: Chữ mono rộng hơn, nên được vẽ nhỏ và sát hơn một chút để chiếm chỗ như Geist; font này có hai độ đậm.
+const mono = (style: StyleProp<TextStyle>, nested = false): StyleProp<TextStyle> => {
+   const { fontFamily, fontSize = nested ? undefined : 14, fontWeight, letterSpacing } = StyleSheet.flatten(style) ?? {};
+   if (fontFamily) return style;
+   const size = fontSize && fontSize * 0.92;
+   return [
+      style,
+      !nested && { fontFamily: MONO },
+      size !== undefined && { fontSize: size, letterSpacing: Math.min(letterSpacing ?? 0, size * -0.02) },
+      fontWeight !== undefined && { fontWeight: Number(fontWeight) >= 500 || fontWeight === 'bold' ? '500' : '400' },
+   ];
+};
+const useMono = (prose?: boolean) => useStore((state) => state.settings.face === 'mono') && !prose;
+
+export function Text({ style, prose, ...props }: ComponentProps<typeof PlainText> & { prose?: boolean }) {
+   const inside = useContext(Inside);
+   const isMono = useMono(prose);
+   if (inside) return <PlainText {...props} style={inside === 'mono' ? mono(style, true) : style} />;
    return (
-      <Inside value>
-         <PlainText {...props} style={[face, style]} />
+      <Inside value={isMono && !StyleSheet.flatten(style)?.fontFamily ? 'mono' : 'other'}>
+         <PlainText {...props} style={isMono ? mono(style) : [geist, style]} />
       </Inside>
    );
 }
 
-export const TextInput = ({ style, ...props }: ComponentProps<typeof PlainInput>) => <PlainInput {...props} style={[face, style]} />;
+export function TextInput({ style, prose, ...props }: ComponentProps<typeof PlainInput> & { prose?: boolean }) {
+   return <PlainInput {...props} style={useMono(prose) ? mono(style) : [geist, style]} />;
+}
+
+// The size of prose in a chat, by what the person chose. VI: Cỡ chữ phần văn trong chat, theo lựa chọn của người dùng.
+const SIZES = { small: 0.9, medium: 1, large: 1.15 };
+export function useReading() {
+   const share = SIZES[useStore((state) => state.settings.chatText)] ?? 1;
+   return (size: number) => Math.round(size * share);
+}

@@ -86,6 +86,7 @@ const ALLOWED = new Set([
    'mobile.activity',
    'mobile.watch',
    'mobile.usage',
+   'mobile.theme',
    'mobile.sessions',
    'mobile.session',
    'mobile.continue',

@@ -1439,6 +1439,12 @@ function serve(home: string, appKey: string, pipe: string) {
          if (method === 'mobile.front') return event('ai:notify:open', phoneFront(tabHost, overview(true), args[0], args[1]));
          if (method === 'mobile.activity') return { todo: needs(), earlier: results };
          if (method === 'mobile.usage') return phoneUsage(args[0]);
+         // The theme in use, to look the same on the phone; its picture and fonts stay here. Null: this computer follows the Flowie page.
+         // VI: Theme đang dùng, để điện thoại trông giống; ảnh nền và font của nó ở lại đây. Null: máy này theo trang Flowie.
+         if (method === 'mobile.theme') {
+            const { wallpaper: _file, wallpaperUrl: _picture, fonts: _fonts, ...theme } = themes.active() ?? { id: '' };
+            return theme.id ? theme : null;
+         }
          // A phone names a worktree by id; only a worktree the app has open (as the overview lists it) is a
          // root it may list or read, whatever repository id the rest of the id starts with.
          // VI: Điện thoại nêu worktree bằng id; chỉ worktree app đang mở (như phần tổng quan liệt kê) mới là

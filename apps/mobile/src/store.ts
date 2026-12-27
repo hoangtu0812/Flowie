@@ -12,6 +12,7 @@ import { AppState, Linking, Platform, useWindowDimensions } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
 import { DESK, draftsToKeep, leadOf, parsed, sharedImages, tabOf } from './places';
 import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneSession, type PhoneUsage, type ResultItem } from './protocol';
+import { checkTheme, type Theme } from './theme-format.generated';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
 import { setLanguage, t, type Language } from './words';
@@ -42,10 +43,17 @@ export type Route =
    | { name: 'automations'; hostId: string }
    | { name: 'pair'; code?: string }
    | { name: 'commit'; hostId: string; worktreeId: string; hash: string }
-   | { name: 'settings' };
+   | { name: 'settings' }
+   | { name: 'look' };
 
 export type Settings = {
-   theme: 'system' | 'light' | 'dark';
+   // 'desk' for the computer's theme, 'phone' for the phone's light or dark, or the id of one theme. VI: 'desk' là theme của máy tính, 'phone' là sáng hay tối của điện thoại, hoặc id của một theme.
+   theme: string;
+   // Snow, lights and the like that a theme brings. VI: Tuyết, đèn và những thứ tương tự đi kèm theme.
+   effects: boolean;
+   // The letters of the app around the prose, which is always Geist. VI: Chữ của app quanh phần văn, còn phần văn luôn là Geist.
+   face: 'mono' | 'sans';
+   chatText: 'small' | 'medium' | 'large';
    language: Language;
    // The size of a terminal's letters, before the phone's own text size. VI: Cỡ chữ terminal, trước khi tính cỡ chữ của máy.
    terminalSize: number;
@@ -98,6 +106,8 @@ type State = {
    // A computer's plan usage, or `old` when its Flowie Desktop has no `mobile.usage` yet.
    // VI: Usage gói của một máy, hoặc `old` khi Flowie Desktop của máy chưa có `mobile.usage`.
    usage: Record<string, PhoneUsage[] | 'old' | undefined>;
+   // The theme of each computer; null when it has none in use. VI: Theme của từng máy; null khi máy không áp dụng theme nào.
+   themes: Record<string, Theme | null | undefined>;
    // When the turn running in each chat began, by computer and chat. VI: Lúc lượt đang chạy của từng chat bắt đầu, theo máy và chat.
    started: Record<string, Record<string, number | undefined> | undefined>;
    settings: Settings;
@@ -130,6 +140,7 @@ const SETTINGS_KEY = 'flowie.settings';
 const UPDATE_KEY = 'flowie.update';
 const DRAFTS_KEY = 'flowie.drafts';
 const LAST_KEY = 'flowie.last';
+const THEMES_KEY = 'flowie.themes';
 
 let state: State = {
    drafts: {},
@@ -142,7 +153,8 @@ let state: State = {
    noNetwork: false,
    activity: {},
    usage: {},
-   settings: { theme: 'system', language: 'en', terminalSize: 12, terminalLive: false, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
+   themes: {},
+   settings: { theme: 'desk', effects: true, face: 'mono', chatText: 'medium', language: 'en', terminalSize: 12, terminalLive: false, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
    stack: [{ name: 'pair' }],
    sessions: {},
    started: {},
@@ -344,6 +356,7 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
          ) {
             refresh(pairing.id);
          }
+         if (channel === 'ai:theme:changed') void loadTheme(pairing.id);
          for (const listen of listeners.get(pairing.id) ?? []) listen(channel, values);
       },
       (status) => {
@@ -353,6 +366,7 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
             // Turns may have ended and begun unseen. VI: Có thể đã có lượt kết thúc và bắt đầu mà điện thoại không thấy.
             set(({ started }) => ({ started: { ...started, [pairing.id]: undefined } }));
             refresh(pairing.id, 0);
+            void loadTheme(pairing.id);
             sendWatch(pairing.id);
             seen([pairing.id]);
          }
@@ -365,8 +379,8 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
 export async function load() {
    // What cannot be read, or was damaged, counts as never saved, so the app always opens.
    // VI: Thứ không đọc được hoặc bị hỏng thì coi như chưa từng lưu, để app luôn mở được.
-   const [saved, old, settings, update, drafts, place] = await Promise.all(
-      [HOSTS_KEY, OLD_KEY, SETTINGS_KEY, UPDATE_KEY, DRAFTS_KEY, LAST_KEY].map((key) => SecureStore.getItemAsync(key).catch(() => null))
+   const [saved, old, settings, update, drafts, place, looks] = await Promise.all(
+      [HOSTS_KEY, OLD_KEY, SETTINGS_KEY, UPDATE_KEY, DRAFTS_KEY, LAST_KEY, THEMES_KEY].map((key) => SecureStore.getItemAsync(key).catch(() => null))
    );
    let hosts = (parsed<Pairing[]>(saved, true) ?? []).filter((one) => one?.id && Array.isArray(one.endpoints));
    const first = parsed<Omit<Pairing, 'id' | 'pairedAt'>>(old);
@@ -378,6 +392,8 @@ export async function load() {
    }
    // An option added since these were saved keeps its default. VI: Tuỳ chọn có thêm sau khi lưu thì giữ mặc định.
    const kept = parsed<Partial<Settings>>(settings) ?? {};
+   // Up to 0.18.1 "System" was the default; following the computer is now. VI: Tới 0.18.1 mặc định là "Hệ thống"; nay là theo máy tính.
+   if (kept.theme === 'system') kept.theme = 'desk';
    setLanguage(kept.language ?? 'en');
    const checked = parsed<UpdateCheck>(update) ?? state.update;
    const words = Object.entries(parsed<Record<string, unknown>>(drafts) ?? {}).filter((one): one is [string, string] => typeof one[1] === 'string');
@@ -391,6 +407,7 @@ export async function load() {
       loaded: true,
       locked: !!kept.lock?.on,
       hosts,
+      themes: Object.fromEntries(Object.entries(parsed<Record<string, unknown>>(looks) ?? {}).map(([id, theme]) => [id, themeFrom(theme)])),
       drafts: Object.fromEntries(words.map(([key, text]) => [key, { text, images: [] }])),
       // The version found last time may be the one now installed. VI: Bản tìm thấy lần trước có thể chính là bản đang cài.
       update: checked.found && !isNewer(checked.found.version, expo.version) ? { ...checked, found: undefined } : checked,
@@ -659,6 +676,15 @@ export async function loadActivity(hostId: string) {
 
 // An older desktop answers "Not allowed." for a method it does not know. VI: Desktop cũ trả lời "Not allowed." cho method nó chưa biết.
 export const isOld = (cause: unknown) => (cause as Error)?.message === 'Not allowed.';
+
+// The computer's theme, kept so the app opens in it. One this app cannot read counts as none. VI: Theme của máy tính, được giữ để app mở ra đúng theme đó. Theme app không đọc được thì coi như không có.
+const themeFrom = (given: unknown) => checkTheme(given, undefined, true).theme ?? null;
+async function loadTheme(hostId: string) {
+   const theme = await call(hostId, 'mobile.theme').then(themeFrom, (cause) => (isOld(cause) ? null : undefined));
+   if (theme === undefined || JSON.stringify(theme) === JSON.stringify(state.themes[hostId])) return;
+   set((now) => ({ themes: { ...now.themes, [hostId]: theme } }));
+   await SecureStore.setItemAsync(THEMES_KEY, JSON.stringify(Object.fromEntries(state.hosts.map(({ id }) => [id, state.themes[id]])))).catch(() => {});
+}
 
 export async function loadUsage(hostId: string, asked = false) {
    try {

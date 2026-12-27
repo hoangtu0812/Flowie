@@ -16,7 +16,7 @@ import { CLOSED, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
 import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useStore, watch } from './store';
-import { Text, TextInput } from './text';
+import { Text, TextInput, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, moodColor, moodWord, stateColor, useCalm } from './ui';
 import { locale, many, t } from './words';
@@ -119,6 +119,7 @@ const HOLD_MS = 350;
 // Markdown đã đọc, còn nhóm công cụ so sánh tham chiếu từng phần tử khi nhận dữ liệu liên tục.
 const aside = { flexDirection: 'row', alignItems: 'center', gap: 8 } as const;
 const Message = memo(function Message({ record }: { record: Record }) {
+   const read = useReading();
    const { colors } = useColors();
    const openMenu = useContext(MessageMenu);
    switch (record.kind) {
@@ -128,7 +129,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
                {!!record.attachments?.length && <SentFiles files={record.attachments} row={record.id} />}
                {!!record.text.trim() && (
                   <View style={{ backgroundColor: colors.subtle, borderRadius: 16, paddingHorizontal: 15, paddingVertical: 10 }}>
-                     <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>{record.text}</Text>
+                     <Text prose style={{ color: colors.text, fontSize: read(16), lineHeight: read(24) }}>{record.text}</Text>
                   </View>
                )}
             </Pressable>
@@ -165,7 +166,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
                   borderColor: record.tone === 'error' ? STATE.failed : colors.border,
                }}
             >
-               <Text style={{ color: record.tone === 'error' ? colors.error : colors.muted, fontSize: 15, lineHeight: 20 }}>{noteWords(record.text)}</Text>
+               <Text prose style={{ color: record.tone === 'error' ? colors.error : colors.muted, fontSize: 15, lineHeight: 20 }}>{noteWords(record.text)}</Text>
             </View>
          );
       case 'switch':

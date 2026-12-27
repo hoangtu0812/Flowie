@@ -24,7 +24,7 @@ export type ChatChange = { agent?: string; model?: string; permissionMode?: stri
 
 // The icon keeps Desktop's tone; `ink` is the same tone, dark or light enough for words.
 // VI: Icon giữ đúng màu của Desktop; `ink` là cùng màu đó nhưng đủ đậm hoặc đủ sáng để đọc chữ.
-type Mode = { icon: IconName; short: string; label: string; about: string; tone?: string; ink?: [light: string, dark: string] };
+type Mode = { icon: IconName; short: string; label: string; about: string; tone?: 'working' | 'thinking'; ink?: 'caution' | 'link' };
 const MODES: { [mode: string]: Mode } = {
    default: { icon: 'ShieldQuestion', short: w('Ask'), label: w('Ask for approval'), about: w('Asks before editing files and running commands') },
    acceptEdits: { icon: 'FileCheck', short: w('Edits'), label: w('Accept edits'), about: w('Edits files freely; still asks for other commands') },
@@ -33,16 +33,16 @@ const MODES: { [mode: string]: Mode } = {
       short: w('Full'),
       label: w('Full access'),
       about: w('Never asks: the agent runs any command and changes any file, even when a task’s text tells it to. Use only for tasks you trust'),
-      tone: STATE.working,
-      ink: ['#8a5a00', '#fbbf24'],
+      tone: 'working',
+      ink: 'caution',
    },
    plan: {
       icon: 'ListChecks',
       short: w('Plan'),
       label: w('Plan mode'),
       about: w('Plans first and changes nothing yet'),
-      tone: STATE.thinking,
-      ink: ['#1d4ed8', '#93c5fd'],
+      tone: 'thinking',
+      ink: 'link',
    },
 };
 const CODEX_MODES: typeof MODES = {
@@ -102,8 +102,8 @@ export function ChatChips({ state, show }: { state: ChatOptions; show: (menu: Ch
             onPress={() => show('mode')}
             style={chip}
          >
-            <Icon name={mode.icon} size={16} color={mode.tone ?? colors.muted} />
-            <Text style={{ fontSize: 14, fontWeight: '500', color: mode.ink?.[dark ? 1 : 0] ?? colors.muted }}>{t(mode.short)}</Text>
+            <Icon name={mode.icon} size={16} color={mode.tone ? STATE[mode.tone] : colors.muted} />
+            <Text style={{ fontSize: 14, fontWeight: '500', color: colors[mode.ink ?? 'muted'] }}>{t(mode.short)}</Text>
          </Pressable>
       </ScrollView>
    );

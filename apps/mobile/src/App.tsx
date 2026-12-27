@@ -24,6 +24,7 @@ import { pairingFrom } from './link';
 import { ShareSheet } from './share';
 import { back, checkUpdate, load, pairWith, share, turnTo, useStore, useWide, type Route } from './store';
 import { CloseSheet } from './tab-row';
+import { LookScreen } from './look';
 import { useColors } from './theme';
 import { FilePage, TilePage } from './tiles';
 import { Empty, Here } from './ui';
@@ -65,6 +66,8 @@ function pageOf(route: Route) {
       }
       case 'settings':
          return <Settings />;
+      case 'look':
+         return <LookScreen />;
    }
 }
 // On a wide screen the first screen stands beside the window, whose place it leaves to a word on what to do.

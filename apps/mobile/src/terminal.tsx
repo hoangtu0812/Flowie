@@ -151,7 +151,7 @@ type Selection = { top: number; bottom: number };
 // VI: file được chạm; Bàn chung không có.
 // `asComputer` keeps the computer's own size. VI: `asComputer` giữ cỡ của chính máy tính.
 export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComputer, setAsComputer }: { hostId: string; ptyId: string; worktreeId?: string; finding: boolean; closeFind: () => void; asComputer: boolean; setAsComputer: (on: boolean) => void }) {
-   const { colors } = useColors();
+   const { colors, ansi } = useColors();
    const size = useStore((state) => state.settings.terminalSize);
    const view = useRef<WebViewHandle>(null);
    const ready = useRef(false);
@@ -161,11 +161,11 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    // the rows xterm measured, and cut them.
    // VI: Cỡ chữ hệ thống đi vào cỡ chữ của xterm: zoom của webview chỉ phóng chữ mà không phóng hàng xterm đã đo, nên
    // VI: chữ bị cắt.
-   const look: Look = { background: colors.terminal, foreground: colors.terminalText, fontSize: Math.round(size * PixelRatio.getFontScale()), link: colors.link, done: STATE.done, failed: colors.error };
+   const look: Look = { background: colors.terminal, foreground: colors.terminalText, fontSize: Math.round(size * PixelRatio.getFontScale()), link: colors.link, done: STATE.done, failed: colors.error, ansi };
    const [html] = useState(() => page(ENGINE, look));
    const run = (script: string) => ready.current && view.current?.injectJavaScript(`${script};true;`);
-   const restyle = () => run(`window.look(${[look.background, look.foreground, look.fontSize, look.link, look.done, look.failed].map((value) => JSON.stringify(value)).join()})`);
-   useEffect(() => void restyle(), [look.background, look.foreground, look.fontSize, look.link]);
+   const restyle = () => run(`window.look(${[look.background, look.foreground, look.fontSize, look.link, look.done, look.failed, look.ansi].map((value) => JSON.stringify(value)).join()})`);
+   useEffect(() => void restyle(), [look.background, look.foreground, look.fontSize, look.link, ansi]);
    const [selection, setSelection] = useState<Selection>();
    useEffect(() => {
       chooseWords(!!selection);

@@ -23,8 +23,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSpot } from './desks';
+import { Falling, Gifts, Ledge } from './effects';
 import { useBeat } from './motion';
 import { Overlay, uncoveredSince } from './overlay';
+import { veil } from './palette';
 import { DESK, groupOf, ranFor, routeName, type Mood, type Row } from './places';
 import { ask, askAll, back, call, closeTab, hostName, navigate, openNew, reconnect, toast, turnTo, useNeeds, useStore, useWide, type Closing, type Route } from './store';
 import { TextInput, Text } from './text';
@@ -162,6 +164,7 @@ export function IconButton({
 // The number of things that wait for the person, in the kit's "needs you" orange; nothing when zero.
 // VI: Số việc đang chờ người dùng, màu cam "needs you" của kit; không hiện gì khi bằng không.
 export function Badge({ count }: { count: number }) {
+   const { colors } = useColors();
    if (!count) return null;
    return (
       <View
@@ -175,7 +178,7 @@ export function Badge({ count }: { count: number }) {
             backgroundColor: STATE.needs,
          }}
       >
-         <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
+         <Text style={{ color: colors.onNeeds, fontSize: 11, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
       </View>
    );
 }
@@ -220,8 +223,8 @@ export function Composer({
    tools?: ReactNode;
    hold?: boolean;
 }) {
-   const { colors } = useColors();
-   const box = useRef<ComponentRef<typeof TextInput>>(null);
+   const { colors, frost, seasonal } = useColors();
+   const box = useRef<ComponentRef<typeof NativeInput>>(null);
    const [focused, setFocused] = useState(false);
    // A keyboard put away with nothing written folds the box. VI: Cất bàn phím khi chưa viết gì thì ô gọn lại.
    useEffect(() => {
@@ -234,17 +237,21 @@ export function Composer({
    return (
       <View
          style={{
-            backgroundColor: colors.card,
+            backgroundColor: frost ? veil(colors.card, frost.glassOpacity) : colors.card,
             borderRadius: 20,
             borderWidth: 1,
             borderColor: colors.border,
             padding: 4,
+            marginTop: frost ? 8 : seasonal?.gifts && !above ? 22 : 0,
          }}
       >
+         {frost && <Ledge frost={frost} outline={colors.border} />}
+         {!!seasonal?.gifts && !above && <Gifts />}
          {above}
          {images}
          <View style={{ marginLeft: side(attach ? 1 : 0), marginRight: side(guess ? 2 : 1), marginBottom: open ? 46 : 0 }}>
             <TextInput
+               prose
                ref={box}
                accessibilityLabel={t('Message')}
                accessibilityHint={guess ?? placeholder}
@@ -259,7 +266,7 @@ export function Composer({
             />
             {/* The box's own placeholder breaks into a second line that is cut in half when the text is large. VI: Placeholder của chính ô nhập xuống dòng thứ hai và bị cắt đôi khi chữ to. */}
             {!value && (
-               <Text accessible={false} importantForAccessibility="no" pointerEvents="none" numberOfLines={1} style={{ position: 'absolute', left: 4, right: 4, top: 10, fontSize: 16, lineHeight: 22, color: colors.muted }}>
+               <Text prose accessible={false} importantForAccessibility="no" pointerEvents="none" numberOfLines={1} style={{ position: 'absolute', left: 4, right: 4, top: 10, fontSize: 16, lineHeight: 22, color: colors.muted }}>
                   {guess ?? placeholder}
                </Text>
             )}
@@ -501,10 +508,12 @@ export function Screen({
    // On a chat's plain background. VI: Trên nền trơn của chat.
    page?: boolean;
 }) {
-   const { colors } = useColors();
+   const { colors, fall } = useColors();
    const insets = useSafeAreaInsets();
    const bottom = useBottom();
    const { route, below } = useContext(Here);
+   // Only the page in front: those under it stay drawn, unseen. VI: Chỉ trang ở trên cùng: các trang bên dưới vẫn được vẽ mà không ai thấy.
+   const front = useStore((state) => state.stack.at(-1) === route);
    const view = useStore((state) => state.homes[viewOf(route)]);
    const under = useStore((state) => state.homes[viewOf(below)]);
    const spot = useSpot(route);
@@ -545,6 +554,7 @@ export function Screen({
             { backgroundColor: page ? colors.page : colors.bg, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right },
          ]}
       >
+         {fall && front && <Falling fall={fall} />}
          <View style={styles.header}>
             {below && !(wide && toDesk) && (
                <IconButton
@@ -573,7 +583,7 @@ export function Screen({
          </View>
          {!!spot && spot.among.length > 1 && <Dots among={spot.among} current={spot.row} />}
          <View style={[styles.fill, !footer && { paddingBottom: bottom }]}>{children}</View>
-         {footer && <View style={{ paddingBottom: bottom, backgroundColor: page ? colors.page : colors.card }}>{footer}</View>}
+         {footer && <View style={{ paddingBottom: bottom, backgroundColor: page ? (fall ? undefined : colors.page) : colors.card }}>{footer}</View>}
       </KeyboardAvoidingView>
    );
 }
@@ -743,7 +753,7 @@ export function Button({
              : variant === 'outline'
                ? colors.card
                : 'transparent';
-   const ink = variant === 'primary' ? colors.onPrimary : variant === 'destructive' ? colors.onPrimary : colors.text;
+   const ink = variant === 'primary' ? colors.onPrimary : variant === 'destructive' ? colors.onDestructive : colors.text;
    return (
       <Pressable
          accessibilityRole={radio ? 'radio' : 'button'}
@@ -1067,21 +1077,21 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
    return (
       <View style={styles.empty}>
          <Text style={[styles.emptyTitle, { color: colors.text }]}>{title}</Text>
-         {typeof children === 'string' ? <Text style={[styles.emptyText, { color: colors.muted }]}>{children}</Text> : children}
+         {typeof children === 'string' ? <Text prose style={[styles.emptyText, { color: colors.muted }]}>{children}</Text> : children}
       </View>
    );
 }
 
 const MOODS = {
-   idle: [w('Idle'), STATE.idle],
-   thinking: [w('Thinking'), STATE.thinking],
-   working: [w('Working'), STATE.working],
-   waiting: [w('Waiting for you'), STATE.needs],
-   done: [w('Done'), STATE.done],
-   failed: [w('Failed'), STATE.failed],
-} as const satisfies Record<Mood, readonly [string, string]>;
+   idle: [w('Idle'), 'idle'],
+   thinking: [w('Thinking'), 'thinking'],
+   working: [w('Working'), 'working'],
+   waiting: [w('Waiting for you'), 'needs'],
+   done: [w('Done'), 'done'],
+   failed: [w('Failed'), 'failed'],
+} as const satisfies Record<Mood, readonly [string, keyof typeof STATE]>;
 export const moodWord = (mood: Mood) => t(MOODS[mood][0]);
-export const moodColor = (mood: Mood) => MOODS[mood][1];
+export const moodColor = (mood: Mood) => STATE[MOODS[mood][1]];
 
 // The colour of an agent or worktree state. VI: Màu của trạng thái agent hay worktree.
 export function stateColor(status?: string) {

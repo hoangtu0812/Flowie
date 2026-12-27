@@ -8,16 +8,17 @@ import { ScrollView, View } from 'react-native';
 import { blocksOf, spansOf } from './blocks';
 import { Diagram } from './diagram';
 import { openLink } from './links';
-import { Text } from './text';
+import { Text, useReading } from './text';
 import { MONO, useColors } from './theme';
 
 function Spans({ text }: { text: string }) {
    const { colors } = useColors();
+   const read = useReading();
    return spansOf(text).map(({ kind, text: words, to }, index) =>
       kind === 'text' ? (
          words
       ) : kind === 'code' ? (
-         <Text key={index} style={{ fontFamily: MONO, fontSize: 14, backgroundColor: colors.subtle }}>
+         <Text key={index} style={{ fontFamily: MONO, fontSize: read(14), backgroundColor: colors.subtle }}>
             {words}
          </Text>
       ) : kind === 'link' ? (
@@ -32,21 +33,25 @@ function Spans({ text }: { text: string }) {
    );
 }
 
-const Inline = ({ text, color, selectable }: { text: string; color: string; selectable?: boolean }) => (
-   <Text style={{ color, fontSize: 16, lineHeight: 24 }} selectable={selectable}>
-      <Spans text={text} />
-   </Text>
-);
+function Inline({ text, color, selectable }: { text: string; color: string; selectable?: boolean }) {
+   const read = useReading();
+   return (
+      <Text prose style={{ color, fontSize: read(16), lineHeight: read(24) }} selectable={selectable}>
+         <Spans text={text} />
+      </Text>
+   );
+}
 
 export function Markdown({ text, selectable }: { text: string; selectable?: boolean }) {
    const { colors } = useColors();
+   const read = useReading();
    return (
       <View style={{ gap: 10 }}>
          {blocksOf(text).map((block, index) => {
             switch (block.kind) {
                case 'heading':
                   return (
-                     <Text key={index} style={{ color: colors.text, fontWeight: '600', letterSpacing: -0.2, fontSize: block.level <= 2 ? 20 : 17, lineHeight: block.level <= 2 ? 26 : 24 }}>
+                     <Text key={index} prose style={{ color: colors.text, fontWeight: '600', letterSpacing: -0.2, fontSize: read(block.level <= 2 ? 20 : 17), lineHeight: read(block.level <= 2 ? 26 : 24) }}>
                         <Spans text={block.text} />
                      </Text>
                   );
@@ -55,7 +60,7 @@ export function Markdown({ text, selectable }: { text: string; selectable?: bool
                      <View key={index} style={{ gap: 4 }}>
                         {block.items.map((item, at) => (
                            <View key={at} style={{ flexDirection: 'row', gap: 8, paddingRight: 8, paddingLeft: item.depth * 20 }}>
-                              <Text style={{ color: colors.muted, fontSize: 16, lineHeight: 24, minWidth: 14 }}>
+                              <Text prose style={{ color: colors.muted, fontSize: read(16), lineHeight: read(24), minWidth: 14 }}>
                                  {item.mark}
                               </Text>
                               <View style={{ flex: 1 }}>

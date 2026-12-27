@@ -7,11 +7,11 @@
 
 // `link` colours the dotted line under links and file paths, `done` and `failed` the mark of a command. VI: `link` là màu đường
 // VI: chấm dưới link và đường dẫn file, `done` và `failed` là màu dấu của một lệnh.
-export type Look = { background: string; foreground: string; fontSize: number; link: string; done: string; failed: string };
+export type Look = { background: string; foreground: string; fontSize: number; link: string; done: string; failed: string; ansi?: { [name: string]: string } };
 
 export type Engine = { script: string; style: string; font: string; links: string };
 
-export const page = ({ script, style, font, links }: Engine, { background, foreground, fontSize, link, done, failed }: Look) => `<!doctype html><html><head>
+export const page = ({ script, style, font, links }: Engine, { background, foreground, fontSize, link, done, failed, ansi = {} }: Look) => `<!doctype html><html><head>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <style>${style}
 html,body{margin:0;height:100%;background:${background};color:${foreground};overflow:hidden;--link:${link};--done:${done};--failed:${failed}}
@@ -31,9 +31,9 @@ html,body{margin:0;height:100%;background:${background};color:${foreground};over
 .failed::after{color:var(--failed);opacity:1}
 </style><script>${script}</script></head><body><div id="t"></div><script>
 const say = (message) => window.ReactNativeWebView.postMessage(JSON.stringify(message));
-const theme = (background, foreground) => ({ background, foreground, cursor: foreground, cursorAccent: background, selectionBackground: 'rgba(76,125,240,0.4)', selectionInactiveBackground: 'rgba(76,125,240,0.4)' });
+const theme = (background, foreground, ansi) => ({ cursor: foreground, cursorAccent: background, selectionBackground: 'rgba(76,125,240,0.4)', selectionInactiveBackground: 'rgba(76,125,240,0.4)', ...ansi, background, foreground });
 const term = new Terminal({ fontSize: ${fontSize}, lineHeight: 1.15, fontFamily: "'${font}', monospace", cursorBlink: true, scrollback: 5000,
-  minimumContrastRatio: 4.5, allowProposedApi: true, theme: theme('${background}', '${foreground}'), convertEol: false });
+  minimumContrastRatio: 4.5, allowProposedApi: true, theme: theme('${background}', '${foreground}', ${JSON.stringify(ansi)}), convertEol: false });
 const box = document.getElementById('t');
 const layer = document.createElement('div');
 layer.className = 'layer';
@@ -146,11 +146,11 @@ window.write = (data, replay) => {
   });
 };
 window.paste = (text) => term.paste(text);
-window.look = (background, foreground, fontSize, link, done, failed) => {
+window.look = (background, foreground, fontSize, link, done, failed, ansi) => {
   document.documentElement.style.background = document.body.style.background = background;
   document.body.style.color = foreground;
   for (const [name, colour] of Object.entries({ link, done, failed })) document.body.style.setProperty('--' + name, colour);
-  term.options.theme = theme(background, foreground);
+  term.options.theme = theme(background, foreground, ansi);
   term.options.fontSize = fontSize;
   setTimeout(fit, 50);
 };

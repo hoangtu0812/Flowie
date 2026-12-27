@@ -17,6 +17,7 @@ import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate,
 import { OldChatRow, SessionRow } from './sessions';
 import { ListRow, TabRow } from './tab-row';
 import { Text } from './text';
+import { Falling, Hat, Lights } from './effects';
 import { STATE, useColors } from './theme';
 import { Button, Connection, Dot, Icon, IconButton, NeedsButton, SearchField, Skeleton, usePull } from './ui';
 import { t } from './words';
@@ -144,7 +145,8 @@ function useFoundSessions(hostId: string, words: string) {
 }
 
 export function Home({ hostId, live }: { hostId: string; live: boolean }) {
-   const { colors } = useColors();
+   const { colors, fall, seasonal } = useColors();
+   const front = useStore((state) => state.stack.length === 1);
    const insets = useSafeAreaInsets();
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    const status = useStore((state) => state.status[hostId]);
@@ -310,6 +312,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    if (!host) return null;
    return (
       <KeyboardAvoidingView enabled={Platform.OS === 'android'} behavior="padding" style={{ flex: 1, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: colors.bg }}>
+         {fall && front && <Falling fall={fall} />}
          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingHorizontal: 8 }}>
             <Pressable
                android_ripple={{ color: colors.border }}
@@ -321,6 +324,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
             >
                <View style={{ width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary }}>
                   <Text style={{ color: colors.onPrimary, fontSize: 17, fontWeight: '600' }}>{hostName(host).charAt(0).toUpperCase()}</Text>
+                  {seasonal?.hat && <Hat />}
                </View>
                <View style={{ flex: 1 }}>
                   <Text numberOfLines={1} style={{ fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.text }}>
@@ -337,6 +341,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
             <NeedsButton />
             <IconButton name="Plus" size={23} label={t('Open new')} onPress={() => openNew()} />
          </View>
+         {(!!seasonal?.lights || !!seasonal?.sleigh) && <Lights seasonal={seasonal} />}
          <View style={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 8 }}>
             <SearchField label={t('Search tabs, sessions, files')} value={query} change={setQuery} />
          </View>
