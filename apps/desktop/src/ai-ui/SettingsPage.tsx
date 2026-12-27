@@ -123,8 +123,8 @@ const TEXT = {
       noEffects: { vi: 'Theme đang dùng không có hiệu ứng; thử theme Winter.', en: 'The theme in use has no effects; try Winter.' },
       prompt: { vi: 'Dấu nhắc trong terminal', en: 'Terminal prompt' },
       promptAbout: { vi: 'Terminal đang mở đổi theo ngay. Flowie không sửa file cấu hình shell của bạn.', en: 'Open terminals change at once. Flowie does not edit your shell’s files.' },
-      commandResults: { vi: 'Kết quả lệnh dễ đọc', en: 'Command results as lists' },
-      commandResultsAbout: { vi: 'Terminal hiện kết quả của các lệnh này thành danh sách ngắn. Chữ gốc luôn xem và chép được; bỏ chọn thì chỉ có chữ gốc.', en: 'The terminal shows what these commands print as a short list. The raw text can always be shown and copied; cleared, there is only the raw text.' },
+      commandResults: { vi: 'Kết quả lệnh dạng bảng', en: 'Command results as tables' },
+      commandResultsAbout: { vi: 'Terminal hiện kết quả của các lệnh này thành bảng thay cho chữ gốc. Chữ gốc luôn xem và chép được; bỏ chọn thì chỉ có chữ gốc.', en: 'The terminal shows what these commands print as a table in place of the text. The raw text can always be shown and copied; cleared, there is only the raw text.' },
       testRuns: { vi: 'Lệnh test', en: 'Test runs' },
       frostOff: { vi: 'Khung nhập kính mờ đang tắt: chữ của theme này sẽ dưới 4.5:1 trên kính.', en: 'The frosted composer is off: this theme’s text would fall below 4.5:1 on the glass.' },
    },
@@ -781,7 +781,7 @@ function AppearanceSettings() {
             {KINDS.map((kind) => (
                <label key={kind} className="flex items-center gap-1.5">
                   <input type="checkbox" checked={readable?.[kind] !== false} onChange={(event) => void saveSettings({ readable: { ...readable, [kind]: event.target.checked } }).catch(showProblem)} />
-                  {{ status: 'git status', log: 'git log', types: 'tsc', lint: 'eslint', tests: say(TEXT.appearance.testRuns) }[kind]}
+                  {{ status: 'git status', log: 'git log', diff: 'git diff', branch: 'git branch', types: 'tsc', lint: 'eslint', tests: say(TEXT.appearance.testRuns), pulls: 'gh pr list', runs: 'gh run list', docker: 'docker ps', install: 'npm install', files: 'ls, dir' }[kind]}
                </label>
             ))}
          </div>

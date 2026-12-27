@@ -28,11 +28,11 @@ const WORK = 'work';
 // The author as a round mark: the first letters of the first and the last word of the name, in a colour of their own.
 // VI: Tác giả thành dấu tròn: chữ đầu của từ đầu và từ cuối trong tên, với một màu riêng.
 const FACES = ['#2280a0', '#d0336f', '#1f8468', '#6d5fe0', '#b45f14', '#4a6fd4'];
-const initials = (name: string) => {
+export const initials = (name: string) => {
    const words = name.trim().split(/\s+/);
    return `${words[0]?.[0] ?? '?'}${words.length > 1 ? words.at(-1)![0] : (words[0]?.[1] ?? '')}`.toUpperCase();
 };
-const faceOf = (name: string) => FACES[[...name].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) >>> 0, 0) % FACES.length];
+export const faceOf = (name: string) => FACES[[...name].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) >>> 0, 0) % FACES.length];
 
 const Graph = memo(function Graph({ row, columns, author, merge }: { row: GraphRow; columns: number; author?: string; merge?: boolean }) {
    const gap = gapOf(columns);

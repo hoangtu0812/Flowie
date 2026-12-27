@@ -404,6 +404,8 @@ export type Change = {
    status: string;
    added: number;
    removed: number;
+   // The lines of a new file, which git counts only once it is staged. VI: Số dòng của file mới, thứ mà git chỉ đếm sau khi stage.
+   lines?: number;
    // Changes when the content does, for the Viewed mark. VI: Đổi khi nội dung đổi, cho dấu Đã xem.
    mark: string;
 };
