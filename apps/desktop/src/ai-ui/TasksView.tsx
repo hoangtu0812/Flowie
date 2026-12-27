@@ -372,7 +372,9 @@ function Gantt({ tasks, zoom, people, today, holders, onOpen }: Shared & { tasks
                   const state = holder?.task.state;
                   return (
                   <div key={task.id} className="flex h-9 border-b border-border/60">
-                     <span className={cn(name, 'gap-1.5')}><StatusMark name={task.statusName} category={task.category} /><span className="truncate" title={task.title}>{task.title}</span></span>
+                     {/* A stripe, not an icon: every row of the chart is laid out, and 600 more icons held the window on macOS.
+                         VI: Vạch màu, không phải biểu tượng: mọi dòng của biểu đồ đều được dàn trang, thêm 600 biểu tượng làm cửa sổ khựng trên macOS. */}
+                     <span data-status={task.statusName} title={`${task.title} · ${task.statusName}`} className={name} style={{ boxShadow: `inset 4px 0 ${statusColor(task.statusName, task.category)}` }}><span className="truncate">{task.title}</span></span>
                      <div className="relative" style={{ width: total }}>
                         <span aria-hidden className="absolute inset-y-0 w-0.5 bg-hot/70" style={{ left: left(now) + width / 2 }} />
                         {to >= range.from && from <= range.to && (
@@ -382,7 +384,7 @@ function Gantt({ tasks, zoom, people, today, holders, onOpen }: Shared & { tasks
                               data-from={isoOf(from)}
                               data-to={isoOf(to)}
                               aria-label={`${task.identifier} ${task.title}, ${dayText(isoOf(from), say)} – ${dayText(isoOf(to), say)}`}
-                              title={`${task.identifier} ${task.title}`}
+                              title={`${task.identifier} ${task.title} · ${task.statusName}`}
                               onPointerDown={(event) => startTaskDrag(event, task)}
                               onClick={() => onOpen(task)}
                               className={cn('absolute top-1 z-[1] flex h-7 min-w-3 items-center gap-2 overflow-hidden rounded-[7px] border border-border bg-muted px-2 text-left text-xs focus-visible:outline-2 focus-visible:outline-ring', state === 'working' ? 'task-working task-streak' : state === 'asks' ? 'border-agent-question' : 'hover:border-muted-foreground', task.dueDate && task.dueDate < today && task.category !== 'COMPLETED' && task.category !== 'CANCELED' && 'text-destructive')}

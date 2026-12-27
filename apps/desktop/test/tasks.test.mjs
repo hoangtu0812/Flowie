@@ -76,7 +76,8 @@ test('the board has the team’s columns in order, without finished tasks until 
    assert.deepEqual(await shownIds(), ['SH-1', 'SH-2', 'SH-3', 'SH-5']);
    await tile().getByRole('status').filter({ hasText: '4 unfinished tasks' }).waitFor();
    const late = tile().locator('[data-task="SH-2"]');
-   assert.match(await late.innerText(), /Urgent[\s\S]*Lan[\s\S]*Overdue/);
+   // Its text, drawn or not yet: a card out of sight has no inner text. VI: Chữ của thẻ, đã vẽ hay chưa: thẻ ngoài tầm nhìn không có innerText.
+   assert.match(await late.textContent(), /Urgent[\s\S]*Lan[\s\S]*Overdue/);
    assert.equal(await late.locator('[data-late]').count(), 1);
    assert.equal(await tile().locator('[data-task="SH-1"] [data-late]').count(), 0);
    await work.shot('tasks-board');
@@ -155,6 +156,7 @@ test('the chart draws a bar from start to end, today in sight, and keeps tasks w
    await bar.first().waitFor();
    assert.deepEqual((await bar.evaluateAll((all) => all.map(({ dataset }) => [dataset.task, dataset.from, dataset.to]))).toSorted(), [['SH-1', day(-3), day(2)], ['SH-3', day(3), day(10)], ['SH-5', day(-12), day(-4)]]);
    assert.deepEqual(await tile().locator('[data-undated] [data-task]').evaluateAll((all) => all.map((one) => one.dataset.task)), ['SH-2']);
+   assert.deepEqual((await tile().locator('[data-gantt] [data-status]:not([data-undated] *)').evaluateAll((all) => all.map((one) => `${one.dataset.status} ${getComputedStyle(one).boxShadow.match(/rgb\([^)]*\)/)[0]}`))).filter((one) => !one.startsWith('Todo')), ['Technical Review rgb(34, 197, 94)', 'In Progress rgb(250, 204, 21)']);
    const width = async () => (await tile().locator('[data-task="SH-1"]').boundingBox()).width;
    const month = await width();
    await work.shot('tasks-gantt');
