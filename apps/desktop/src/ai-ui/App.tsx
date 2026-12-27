@@ -548,7 +548,7 @@ function Problem() {
    if (!problem) return null;
    return (
       <div className="fixed right-4 bottom-8 z-50 flex max-w-[420px] items-start gap-3 rounded-lg border border-border bg-popover px-4 py-3 shadow-floating">
-         <span className="flex-1 whitespace-pre-wrap">
+         <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
             {(problem.vi && say({ vi: problem.vi, en: problem.en ?? '' })) || problem.detail}
          </span>
          <IconButton

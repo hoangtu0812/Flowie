@@ -22,6 +22,24 @@ export class Problem extends Error {
    }
 }
 
+// For a program that failed without a word of its own, as one stopped for taking too long. Node's message holds the whole
+// command line, which means nothing to the person: it goes to the log.
+// VI: Cho chương trình hỏng mà không tự nói gì, như khi bị dừng vì quá lâu. Câu lỗi của Node chứa cả dòng lệnh, vô nghĩa với
+// VI: người dùng: nó chỉ vào nhật ký.
+export function silent(name: string, cause: unknown) {
+   const { killed, code } = cause as { killed?: boolean; code?: unknown };
+   const late = !!killed && code == null;
+   if (late) console.error(`[${name}]`, cause);
+   const why = code == null ? '' : ` (${code})`;
+   const problem = late
+      ? new Problem(
+           `${name} không trả lời kịp nên Flowie đã dừng nó. Máy hoặc mạng có thể đang chậm, hãy thử lại.`,
+           `${name} did not answer in time, so Flowie stopped it. The computer or the network may be slow; try again.`
+        )
+      : new Problem(`${name} gặp lỗi mà không cho biết lý do${why}.`, `${name} failed without saying why${why}.`);
+   return Object.assign(problem, { cause });
+}
+
 // The GitHub login owning a remote address, over https or ssh; undefined anywhere else.
 // VI: Login GitHub sở hữu một địa chỉ remote, qua https hay ssh; nơi khác thì undefined.
 export function githubOwner(url: string) {
@@ -83,7 +101,8 @@ export async function gitBytes(folder: string, args: string[], input?: Buffer, f
          (error, stdout, stderr) => {
             if (!error || fine.includes(error.code as number)) return done(stdout);
             if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fail(new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.'));
-            fail(new Error(stderr.toString('utf8').trim() || String(error), { cause: error }));
+            const said = stderr.toString('utf8').trim();
+            fail(said ? new Error(said, { cause: error }) : silent('Git', error));
          }
       );
       child.stdin?.on('error', () => {});
@@ -103,12 +122,14 @@ async function runGit(folder: string, args: string[], ignoreInput?: string, extr
       const { stdout } = await child;
       return stdout.trimEnd();
    } catch (error) {
-      const { code, stderr } = error as { code?: unknown; stderr?: string };
+      const { code, stderr, stdout } = error as { code?: unknown; stderr?: string; stdout?: string };
       if (ignoreInput !== undefined && code === 1 && args[0] === 'check-ignore') return '';
       if (code === 'ENOENT') {
          throw new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.');
       }
-      throw new Error(stderr?.trim() || String(error), { cause: error });
+      // "nothing to commit" and a merge's conflicts come as ordinary output. VI: "nothing to commit" và xung đột khi merge được in như output thường.
+      const said = stderr?.trim() || (typeof code === 'number' && stdout?.trim().split('\n').slice(-3).join('\n'));
+      throw said ? new Error(said, { cause: error }) : silent('Git', error);
    }
 }
 
