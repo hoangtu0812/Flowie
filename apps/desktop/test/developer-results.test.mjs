@@ -159,6 +159,7 @@ test('a test run: the share of what passed, what failed with its values and plac
    assert.deepEqual(rows.map(({ mark, colour }) => [mark, colour]), [['✕', colours.removed], ['✓', colours.added]]);
    assert.ok(left < 1.2, `no gap under it: ${left} rows`);
    assert.match(await list('tests').locator('[data-failure]').innerText(), /expected 11\s+received 10[\s\S]*cart\.test\.mjs:5:\d+/);
+   assert.equal(await list('tests').locator('[data-failure] > div').last().evaluate((line) => getComputedStyle(line).whiteSpace), 'pre', 'the sign under a line of code stays under its place');
    const shares = await list('tests').locator('[data-meter] i').evaluateAll((all) => all.map((one) => one.offsetWidth));
    assert.ok(shares.length === 2 && Math.abs(shares[0] - shares[1]) < 3, `half and half: ${shares}`);
    // Printed by the test itself, so it stays. VI: Do chính test in ra nên vẫn còn.
@@ -234,6 +235,7 @@ test('the same command three times keeps one table on each result when the width
    }
    // Windows prints its screen again after a narrow one, without what no longer fitted, so the first may be gone. VI: Windows in lại màn hình sau khi hẹp, bỏ phần không còn vừa, nên kết quả đầu có thể đã mất.
    assert.ok((await list('status').count()) >= 2);
+   await until('the lines of each file, in every one', async () => (await list('status').allInnerTexts()).every((words) => /\+1 −1/.test(words)));
 });
 
 test('the app opened again shows its tables again, with the lines of each file', async () => {

@@ -25,6 +25,7 @@ import {
    listFiles,
    MOST_BYTES,
    push,
+   changesOf,
    headOf,
    sourceStatus,
    stage,
@@ -272,10 +273,10 @@ export function answerPane(
       (Array.isArray(value) ? value : [])
          .filter((one): one is string => typeof one === 'string')
          .slice(0, 2000);
-   handle('git:status', async (id, counted) => {
+   handle('git:status', async (id) => {
       const { repo, worktree } = await worktreeOf(id);
       const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
-      return { ...(await sourceStatus(worktree.path, base, counted === true)), undo: await undoOf(worktree.path) };
+      return { ...(await sourceStatus(worktree.path, base)), undo: await undoOf(worktree.path) };
    });
    // For what is asked every second or few: a worktree is looked up once, since the list itself runs git in every repository.
    // VI: Cho những gì được hỏi mỗi giây hay vài giây: chỉ tra worktree một lần, vì riêng danh sách đã chạy git ở mọi repository.
@@ -290,6 +291,7 @@ export function answerPane(
       });
    };
    handle('git:head', (id) => rooted(id, headOf));
+   handle('git:changes', (id) => rooted(id, (root) => changesOf(root, true)));
    handle('git:diff', async (id, file, staged) => {
       const root = (await worktreeOf(id)).worktree.path;
       return { ...(await openDiff(root, text(file, 2000), staged === true)), undo: await undoOf(root) };
