@@ -136,6 +136,8 @@ export type Tab = {
    // An agent-session tab: its chat, whose id is also the agent's own session id.
    // VI: Tab agent-session: cuộc chat của nó, id cũng là id phiên của chính agent.
    chatId?: string;
+   // A terminal's Flowie task and how it stands (chat-tasks.ts); a chat's are read from its messages. VI: Task Flowie của terminal và nó đang ra sao (chat-tasks.ts); task của chat thì đọc từ tin nhắn.
+   task?: ChatTask;
    // The automation whose run this chat is, while Flowie looks after its tab (ai-ui/runs.ts). VI: Automation mà chat này là một lần chạy, khi Flowie lo tab của nó (ai-ui/runs.ts).
    automation?: string;
    createdAt: number;
@@ -161,6 +163,9 @@ export type AgentStatus = {
    // VI: Terminal và phiên agent nó đang chạy, do daemon cho biết (terminal-agents.ts).
    ptyId?: string;
    sessionId?: string;
+   // The Flowie task its last message with one named; null: surely none, absent: not known, as after the daemon started again.
+   // VI: Task Flowie mà tin nhắn gần nhất có nhắc task đã nêu; null: chắc chắn không có, vắng mặt: không biết, như sau khi daemon chạy lại.
+   task?: string | null;
    // When the step running now started (ChatFeeds). VI: Lúc bước đang chạy bắt đầu (ChatFeeds).
    since?: number;
    stateStartedAt: number;

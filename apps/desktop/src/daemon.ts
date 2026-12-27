@@ -636,6 +636,7 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       // Every terminal agent's state, for a window that opens. VI: Trạng thái mọi agent terminal, cho cửa sổ vừa mở.
       'pty.agents': () => agents.list(),
+      'pty.dropTask': (id) => agents.dropTask(String(id)),
       // Which process belongs to which terminal or chat (processes.ts). VI: Tiến trình nào thuộc terminal hay chat nào (processes.ts).
       'sessions.processes': (): Sessions => ({ daemon: process.pid, roots: [...ptys.roots(), ...chats.roots()] }),
       // "Continue in chat": the terminal's agent stops and a native chat resumes its session.

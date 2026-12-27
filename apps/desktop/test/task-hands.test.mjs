@@ -19,6 +19,8 @@ const tasks = names.map((title, index) => ({
    startDate: null, targetDate: null, dueDate: null, updatedAt: `2026-01-0${index + 1}T00:00:00.000Z`,
 }));
 let work, flowie, claude;
+// What Flowie adds to a claude it starts (terminal-agents.ts). VI: Thứ Flowie thêm vào claude do nó mở (terminal-agents.ts).
+const HOOKS = () => join(work.profile, 'hooks', 'claude-settings.json').replaceAll('\\', '/');
 const board = () => work.pane.locator('[data-tasks]');
 const card = (id) => board().locator(`[data-task="${id}"]`);
 const state = (id, wanted) => card(id).locator(`[data-task-state="${wanted}"]`).waitFor({ timeout: 20_000 });
@@ -170,6 +172,55 @@ test('a terminal gets the words and the link typed, without Enter', async () => 
    await until('the words are typed', async () => (await text()).includes(`DotaskSH-3:${flowie.address}/team-one/issue/SH-3`));
    await work.shot('task-terminal');
    assert.ok(!/notrecognized|commandnotfound|notfound/i.test(await text()));
+   await work.pane.keyboard.press('Control+c');
+});
+
+test('an agent in a terminal that was sent a task shows on its card: working, asking, done, and taken off', async () => {
+   const terminal = work.pane.locator('[data-tile="tab-3"]');
+   const text = async () => (await terminal.locator('.xterm-rows').innerText()).replaceAll(/\s/g, '');
+   // As Flowie starts it, with its hooks. VI: Như Flowie mở nó, kèm hook.
+   await terminal.locator('.xterm').click();
+   await work.pane.keyboard.type(`claude --settings "${HOOKS()}"`);
+   await work.pane.keyboard.press('Enter');
+   await until('the agent is up', async () => (await text()).includes('newsession') && (await callDaemon(work.profile, work.app, 'pty.agents')).some(({ tabId, sessionId }) => tabId === 'tab-3' && sessionId));
+   await drop('SH-2', terminal);
+   await until('the words are typed', async () => (await text()).includes('/team-one/issue/SH-2'));
+   // Only typed: nobody has it yet. VI: Mới gõ sẵn: chưa ai giữ.
+   assert.equal(await card('SH-2').locator('[data-task-state]').count(), 0);
+   await work.pane.keyboard.type(' slow');
+   await work.pane.keyboard.press('Enter');
+   await state('SH-2', 'working');
+   assert.ok(await card('SH-2').evaluate((node) => node.classList.contains('task-working') && getComputedStyle(node).animationName === 'orbit'));
+   await work.shot('task-terminal-working');
+   await drag('SH-2', chat(TWO));
+   await work.pane.locator('[data-task-drag]').getByText('Another session has this task.').waitFor();
+   await work.pane.keyboard.press('Escape');
+   await work.pane.mouse.up();
+   await state('SH-2', 'done');
+
+   // A message that names no task goes on with this one. VI: Tin không nhắc task nào thì vẫn là đang làm task này.
+   await terminal.locator('.xterm').click();
+   await work.pane.keyboard.type('write it in UTF-8');
+   await work.pane.keyboard.press('Enter');
+   await state('SH-2', 'asks');
+   await work.pane.keyboard.type('y');
+   await work.pane.keyboard.press('Enter');
+   await state('SH-2', 'done');
+
+   await card('SH-2').click();
+   const dialog = work.pane.locator('[data-task-card="SH-2"]');
+   await dialog.getByRole('button', { name: 'Take off the session' }).click();
+   await dialog.getByRole('button', { name: 'Close' }).click();
+   await card('SH-2').locator('[data-task-state]').waitFor({ state: 'detached' });
+   await terminal.locator('.xterm').click();
+   await work.pane.keyboard.type('hello again slow');
+   await work.pane.keyboard.press('Enter');
+   await until('it answers', async () => (await text()).includes('Echo:helloagain'));
+   assert.equal(await card('SH-2').locator('[data-task-state]').count(), 0);
+
+   await work.pane.keyboard.type('Do task SH-2');
+   await work.pane.keyboard.press('Enter');
+   await state('SH-2', 'done');
 });
 
 test('after the app opens again each task is still with its session, and a chat’s file alone is enough to tell', async () => {
@@ -177,7 +228,7 @@ test('after the app opens again each task is still with its session, and a chat�
    await work.theme('light');
    await state('SH-1', 'done');
    await state('SH-3', 'done');
-   assert.equal(await card('SH-2').locator('[data-task-state]').count(), 0);
+   await state('SH-2', 'done');
    const folder = join(work.profile, 'ai-chats');
    const copy = randomUUID();
    await until('the chat is on disk', async () => (await readFile(join(folder, `${ONE}.json`), 'utf8').catch(() => '')).includes('SH-3'));

@@ -77,6 +77,7 @@ if (argv.includes('--settings') && !argv.includes('--input-format')) {
       }
       fire('UserPromptSubmit', { prompt: text });
       note('user', text);
+      if (/slow/.test(text)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
       if (/write/.test(text)) {
          asking = true;
          fire('PreToolUse', { tool_name: 'Write', tool_input: { file_path: 'notes.md', content: 'x'.repeat(50_000) } });

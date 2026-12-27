@@ -23,7 +23,10 @@ function readTabs(saved: unknown): Record<string, Tab[]> {
             const { id, contentType, path, label, createdAt } = tab;
             if (typeof id !== 'string' || seen.has(id) || typeof contentType !== 'string' || ((contentType === 'file' || contentType === 'diff') && typeof path !== 'string')) return [];
             seen.add(id);
-            return { ...tab, worktreeId, label: typeof label === 'string' ? label : contentType, createdAt: Number(createdAt) || 0 } as Tab;
+            // What a terminal was at when the app closed is cut off, until its agent says otherwise. VI: Việc terminal đang làm lúc đóng app là bị ngắt, tới khi agent của nó báo khác.
+            const task = tab.task as Tab['task'];
+            const held = task && (task.state === 'working' || task.state === 'asks') ? { ...task, state: 'stopped' } : task;
+            return { ...tab, ...(held && { task: held }), worktreeId, label: typeof label === 'string' ? label : contentType, createdAt: Number(createdAt) || 0 } as Tab;
          }),
       ])
    );

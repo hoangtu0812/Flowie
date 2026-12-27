@@ -8,7 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { DESK, type AgentId, type ChatTask, type FlowieTask, type Tab } from '../ai/types';
 import { api } from './api';
 import { goTo } from './Desks';
-import { addToBox, agentWord, boxes, linkOf, say, showFailure, showProblem, useApp, useChats, worktreeById } from './store';
+import { addToBox, agentWord, boxes, linkOf, patchTab, say, showFailure, showProblem, useApp, useChats, worktreeById } from './store';
 import { pasteInto } from './TerminalPane';
 
 type Words = { vi: string; en: string };
@@ -27,25 +27,27 @@ function holdersOf(tabs: Tab[], tasks: (ChatTask[] | undefined)[]) {
       for (const task of tasks[index] ?? []) {
          const known = holders.get(task.id)?.task;
          if (known && (rank(known) - rank(task) || (task.at ?? 0) - (known.at ?? 0)) <= 0) continue;
-         holders.set(task.id, { tab, agent: useChats.getState()[tab.chatId!]?.state.agent ?? tab.launchAgent ?? 'claude', task });
+         holders.set(task.id, { tab, agent: (tab.chatId ? useChats.getState()[tab.chatId]?.state.agent : useApp.getState().agentStatus[`${tab.id}:main`]?.agent) ?? tab.launchAgent ?? 'claude', task });
       }
    });
    return holders;
 }
-const chatTabs = (tabsByWorktree: Record<string, Tab[]>) => Object.values(tabsByWorktree).flat().filter(({ chatId }) => chatId);
-const tasksOf = ({ chatId }: Tab) => {
-   const chat = useChats.getState()[chatId!];
-   return chat ? chat.state.tasks : useKnown.getState()[chatId!];
+// Every chat, and the terminals whose agent has a task. VI: Mọi chat, và các terminal có agent đang giữ task.
+const holding = (tabsByWorktree: Record<string, Tab[]>) => Object.values(tabsByWorktree).flat().filter(({ chatId, task }) => chatId || task);
+const tasksOf = ({ chatId, task }: Tab) => {
+   if (!chatId) return task && [task];
+   const chat = useChats.getState()[chatId];
+   return chat ? chat.state.tasks : useKnown.getState()[chatId];
 };
 
-// Every task some open chat has, with that chat: the one at work on it first, otherwise the latest. Chats not opened since the app
-// started are asked about once. VI: Mọi task mà một chat đang mở có, kèm chat đó: chat đang làm nó đứng trước, không thì chat mới nhất.
-// VI: Chat chưa mở từ lúc app khởi động thì được hỏi một lần.
+// Every task some open session has, with that session: the one at work on it first, otherwise the latest. Chats not opened since the
+// app started are asked about once. VI: Mọi task mà một phiên đang mở có, kèm phiên đó: phiên đang làm nó đứng trước, không thì phiên
+// VI: mới nhất. Chat chưa mở từ lúc app khởi động thì được hỏi một lần.
 export function useHolders() {
-   const tabs = useApp(useShallow((state) => chatTabs(state.tabsByWorktree)));
-   const live = useChats(useShallow((chats) => tabs.map(({ chatId }) => chats[chatId!]?.state)));
+   const tabs = useApp(useShallow((state) => holding(state.tabsByWorktree)));
+   const live = useChats(useShallow((chats) => tabs.map(({ chatId }) => (chatId ? chats[chatId]?.state : undefined))));
    const known = useKnown();
-   const unread = tabs.flatMap(({ chatId }, index) => (live[index] || known[chatId!] ? [] : [chatId!])).join();
+   const unread = tabs.flatMap(({ chatId }, index) => (!chatId || live[index] || known[chatId] ? [] : [chatId])).join();
    useEffect(() => {
       if (!unread) return;
       const ids = unread.split(',');
@@ -67,7 +69,7 @@ export function warningsFor(task: HandedTask, tab: Tab): Words[] {
       const repo = listings.find(({ repo }) => repo.id === worktreeById(tab.worktreeId)?.repoId)?.repo;
       if (repo && task.projectId && linkOf(repo)?.projectId !== task.projectId) found.push({ vi: `Phiên này thuộc dự án khác: ${repo.displayName}.`, en: `This session belongs to another project: ${repo.displayName}.` });
    }
-   const tabs = chatTabs(tabsByWorktree);
+   const tabs = holding(tabsByWorktree);
    const holder = holdersOf(tabs, tabs.map(tasksOf)).get(task.identifier);
    if (holder && holder.tab.id !== tab.id && rank(holder.task) < 3) found.push({ vi: 'Task đang do một phiên khác giữ.', en: 'Another session has this task.' });
    return found;
@@ -113,5 +115,12 @@ export async function handTask(task: HandedTask, tab: Tab) {
    (await wait(() => boxes.get(tab.chatId!)))?.('');
 }
 
-export const dropTask = ({ tab, agent, task }: Holder) =>
-   api.chat.dropTask(tab.chatId!, tab.worktreeId, agent, task.id).then(() => useKnown.setState({ [tab.chatId!]: (useKnown.getState()[tab.chatId!] ?? []).filter(({ id }) => id !== task.id) })).catch(showProblem);
+export function dropTask({ tab, agent, task }: Holder) {
+   if (!tab.chatId) {
+      patchTab(tab.worktreeId, tab.id, { task: undefined });
+      const ptyId = useApp.getState().ptyIdByTabId[tab.id];
+      return ptyId ? api.pty.dropTask(ptyId).catch(showProblem) : undefined;
+   }
+   const { chatId } = tab;
+   return api.chat.dropTask(chatId, tab.worktreeId, agent, task.id).then(() => useKnown.setState({ [chatId]: (useKnown.getState()[chatId] ?? []).filter(({ id }) => id !== task.id) })).catch(showProblem);
+}
