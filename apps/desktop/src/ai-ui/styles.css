@@ -398,6 +398,29 @@
    z-index: 1;
    border-radius: 12px 12px 0 0;
 }
+/* The "Joined" layout (DTD-2158), as in the approved mockup: tiles touch, with a hairline between them, and lower bars. The corner
+   keeps its own look. VI: Bố cục "Liền khối" (DTD-2158), như bản mẫu đã duyệt: các ô sát nhau, có vạch mảnh ở giữa, và thanh thấp
+   VI: hơn. Ô ở góc giữ kiểu riêng của nó. */
+:where([data-layout='joined']) .tile:not([data-corner]) {
+   border-radius: 0;
+   box-shadow: 0 0 0 1px var(--border);
+}
+[data-layout='joined'] .tile:not([data-corner]) :is([data-pane], [data-tile-bar], [data-floating]) {
+   border-radius: 0;
+}
+[data-layout='joined'] .tile [data-tile-bar] {
+   height: 36px;
+}
+[data-layout='joined'] [data-title-bar] {
+   height: 42px;
+   border-bottom: 1px solid var(--border);
+}
+[data-layout='joined'] [data-shelf] {
+   height: 42px;
+   margin: 0;
+   padding: 0 8px;
+   border-top: 1px solid var(--border);
+}
 /* Gets what is typed in the others; one left out for now has no ring. VI: Nhận chữ gõ ở các ô khác; ô tạm bỏ qua thì không có viền. */
 .tile[data-typed]:not(:has([data-typed-mark='left'])) {
    box-shadow: 0 0 0 2px var(--agent-question);
@@ -548,6 +571,13 @@
    height: 44px;
    border-top: 2px solid var(--hot);
    background: linear-gradient(color-mix(in srgb, var(--hot) 15%, transparent), transparent);
+}
+[data-layout='joined'] .tile-ring {
+   border-radius: 0;
+   box-shadow: none;
+}
+[data-layout='joined'] .tile-ring::before {
+   height: 26px;
 }
 .tile {
    container: tile / size;

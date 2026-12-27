@@ -199,7 +199,7 @@ function Desk({ id, name, about, here, index }: { id: string; name: string; abou
       return () => watch.disconnect();
    }, []);
    const scale = width / room.box.width;
-   const rects = tiles ? [...placed(tiles.root, room.box).tiles] : [];
+   const rects = tiles ? [...placed(tiles.root, room.box, room.gap).tiles] : [];
    const go = (tab?: Tab) => {
       close();
       goTo(id, tab);

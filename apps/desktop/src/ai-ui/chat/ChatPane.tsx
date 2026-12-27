@@ -251,7 +251,7 @@ function useAnswered(records: ChatRecord[] | undefined, approval: Approval | und
 
 // What the agent is at, in the person's words, for the line over the box. VI: Agent đang làm gì, bằng lời của người dùng, cho dòng phía trên ô nhập.
 const TESTS = /\b(?:test|tests|vitest|jest|mocha|pytest|playwright)\b/i;
-function doing(records: ChatRecord[]) {
+export function doing(records: ChatRecord[]) {
    const step = runningStep(records);
    if (step) {
       const { verb } = describeTool(step.name, step.input ?? {});

@@ -12,7 +12,7 @@ import { useDeskOpen, useDeskStates } from './Desks';
 import { splitTile, toggleOverview, zoomTile } from './tile-actions';
 import { hotkey, MAC } from './keys';
 import { glide } from './motion';
-import { leftFloats, LIST, openContentTab, placeOf, rightShows, selectWorktree, toggleRight, toggleSidebar, useApp, useSay } from './store';
+import { leftFloats, listWidth, openContentTab, placeOf, rightShows, selectWorktree, toggleRight, toggleSidebar, useApp, useSay } from './store';
 import { cn, IconButton, StatusGlyph } from './ui';
 import { sessionsText, UpdatePill, UsageBar, useSessions } from './UsageBar';
 
@@ -47,6 +47,10 @@ export function TopBar() {
    const width = useWindowWidth();
    const listed = useApp((state) => state.sidebarOpen && state.view !== 'settings');
    const beside = useApp((state) => state.sidebarOpen && state.view !== 'settings' && !leftFloats(state, width));
+   // The list beside the tiles has the desks then; without it the tabs come back, so there is always a way to each of them.
+   // VI: Khi đó danh sách đứng cạnh các ô đã có các bàn; không có danh sách thì hàng tab hiện lại, để luôn có đường tới từng bàn.
+   const listHasDesks = useApp((state) => state.layout === 'side') && beside;
+   const wide = useApp(listWidth);
    const rightShown = useApp(rightShows);
    const menu = useRef<HTMLSpanElement>(null);
    // On the desk in sight, or on the shared one from a page without tiles. VI: Ở bàn đang xem, hoặc ở Bàn chung khi đang ở trang không có ô.
@@ -59,11 +63,11 @@ export function TopBar() {
    const strip = useRef<HTMLDivElement>(null);
    const head = useRef<HTMLDivElement>(null);
    const free = useRef<HTMLSpanElement>(null);
-   const headWidth = beside ? LIST - (MAC ? 84 : 8) - 4 : 72;
+   const headWidth = beside ? wide - (MAC ? 84 : 8) - 4 : 72;
    // Measured again only when one of these changes: the numbers in the bar count by themselves, and must not make a button go.
    // VI: Chỉ đo lại khi một trong những thứ này đổi: các con số trên thanh tự nhảy, và không được làm nút nào biến mất.
    const holds = useApp((state) => JSON.stringify([state.usage.length, state.settings?.usage, state.update.ready, state.update.available, state.update.waits === undefined, state.lang]));
-   const showing = JSON.stringify([width, headWidth, holds, worktrees.map(({ id, name, displayName }) => [id, name, displayName])]);
+   const showing = JSON.stringify([width, headWidth, listHasDesks, holds, worktrees.map(({ id, name, displayName }) => [id, name, displayName])]);
    const [fit, setFit] = useState({ showing, gone: 0 });
    const gone = fit.showing === showing ? fit.gone : 0;
    const has = (one: (typeof LEAVE)[number]) => LEAVE.indexOf(one) >= gone;
@@ -98,7 +102,7 @@ export function TopBar() {
             </span>
             {act(say({ vi: `Danh sách: cần bạn, các bàn (${hotkey('Ctrl B')})`, en: `List: needs you, desks (${hotkey('Ctrl B')})` }), <PanelLeft />, toggleSidebar, false, listed)}
          </div>
-         <div ref={strip} role="tablist" aria-label={say({ vi: 'Các bàn', en: 'Desks' })} style={{ minWidth: gone < LEAVE.length ? 96 : 0 }} className="relative flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+         <div ref={strip} role="tablist" aria-label={say({ vi: 'Các bàn', en: 'Desks' })} hidden={listHasDesks} style={{ minWidth: gone < LEAVE.length ? 96 : 0 }} className="relative flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
             {[{ id: DESK, name: say({ vi: 'Bàn chung', en: 'Shared desk' }), displayName: undefined }, ...worktrees].map((one) => {
                const on = one.id === place && view === 'workspace';
                const state = deskState(one.id);
@@ -122,7 +126,7 @@ export function TopBar() {
                );
             })}
          </div>
-         {has('overview') && act(say({ vi: `Toàn cảnh các bàn (${hotkey('Ctrl Shift O')})`, en: `All desks (${hotkey('Ctrl Shift O')})` }), <Layers />, toggleOverview, false)}
+         {has('overview') && !listHasDesks && act(say({ vi: `Toàn cảnh các bàn (${hotkey('Ctrl Shift O')})`, en: `All desks (${hotkey('Ctrl Shift O')})` }), <Layers />, toggleOverview, false)}
          {has('open') && act(say({ vi: 'Mở một ô', en: 'Open a block' }), <Plus />, () => useApp.setState({ palette: 'block' }))}
          <span ref={free} className="min-w-4 flex-1" />
          {/* What comes and goes is on the left of what stays, so no button moves. VI: Thứ lúc có lúc không nằm bên trái thứ cố định, nên không nút nào bị dời. */}

@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop has three layouts, chosen in Settings › Appearance or in the command palette: loose tiles as before, joined tiles with lower bars and no gaps, and tabs at the side, where each session is two lines that say its name and what it is doing now. Changing it stops nothing. Rebuild Flowie Desktop. (DTD-2158) (#PRNUM)
+  VI: Flowie Desktop có ba kiểu bố cục, chọn trong Settings › Giao diện hoặc trong bảng lệnh: ô rời như trước, liền khối với thanh thấp hơn và không khoảng hở, và tab bên cạnh, nơi mỗi phiên là hai dòng cho biết tên và việc đang làm. Đổi kiểu không làm dừng gì. Cần build lại Flowie Desktop.
 - Flowie Desktop: the bar of a terminal says what it runs and whether that failed, the folder it is in, the branch, how many files changed, the commits to push and to pull, and its size. Press the branch for Git, or the number of files for Diff. A narrow tile leaves parts out one by one and always keeps the command; the bar of a narrow tile no longer scrolls sideways. (DTD-2151) (#654)
   VI: Flowie Desktop: thanh của ô terminal cho biết đang chạy lệnh gì và có lỗi không, đang ở thư mục nào, nhánh, số file đã đổi, số commit chưa đẩy và chưa kéo, và cỡ màn. Bấm nhánh để mở Git, bấm số file để mở Diff. Ô hẹp bỏ dần từng phần và luôn giữ tên lệnh; thanh của ô hẹp không còn cuộn ngang.
 - Flowie Desktop: `Esc` stops the agent's turn in the chat in front, as its Stop button does. An open menu, dialog or find box takes the key first. (DTD-2155) (#653)

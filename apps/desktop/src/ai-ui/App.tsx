@@ -140,6 +140,7 @@ export function App() {
    const opened = useApp(
       useShallow((state) => [...new Set([...Object.keys(state.tabsByWorktree), placeOf(state)])].sort())
    );
+   const joined = useApp((state) => state.layout === 'joined');
    const theme = useApp((state) => state.theme);
    const dark = useApp((state) => state.dark);
    // Every change of theme, light or dark, read after the classes are on the page.
@@ -181,7 +182,7 @@ export function App() {
    return (
       // What reaches past the window is cut, not scrolled to: bringing a row into sight would move the whole page, bar and all.
       // VI: Phần vượt ra ngoài cửa sổ thì bị cắt chứ không cuộn tới được: nếu không, đưa một dòng vào tầm nhìn sẽ đẩy cả trang, kể cả thanh trên.
-      <div ref={shell} className="room relative flex h-full flex-col overflow-clip">
+      <div ref={shell} data-layout={joined ? 'joined' : undefined} className="room relative flex h-full flex-col overflow-clip">
          <TopBar />
          <div className="relative flex min-h-0 flex-1">
             {/* Settings has its own column of sections, so the list steps aside. It stays mounted, only hidden, so it is as it
@@ -201,9 +202,10 @@ export function App() {
             <div className="flex min-w-0 flex-1 flex-col">
             <main
                className={cn(
-                  'relative mr-2.5 mb-2.5 flex min-h-0 min-w-0 flex-1',
-                  !(sidebarOpen && !floating && view !== 'settings') && 'ml-2.5',
-                  !showWork && 'surface overflow-hidden rounded-xl border border-border'
+                  'relative flex min-h-0 min-w-0 flex-1',
+                  !joined && 'mr-2.5 mb-2.5',
+                  !joined && !(sidebarOpen && !floating && view !== 'settings') && 'ml-2.5',
+                  !showWork && ['surface overflow-hidden', !joined && 'rounded-xl border border-border']
                )}
             >
                {/* Every desk with tabs stays mounted, so its terminals keep running and drawing.
@@ -246,6 +248,7 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
    const say = useSay();
    const panel = useApp((state) => state.rightPanel);
    const pinned = useApp((state) => state.columns.right.pinned);
+   const joined = useApp((state) => state.layout === 'joined') && !floating;
    const box = useRef<HTMLElement>(null);
    useEffect(() => void move(box.current, [{ opacity: 0, transform: 'translateX(24px)' }, { opacity: 1, transform: 'none' }], 420), []);
    const worktree = worktreeById(worktreeId);
@@ -261,7 +264,8 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
          ref={box}
          data-right-sidebar={floating ? 'floating' : 'inline'}
          className={cn(
-            'mr-2.5 mb-2.5 flex w-[340px] shrink-0 flex-col rounded-xl border border-border',
+            'flex w-[340px] shrink-0 flex-col border-border',
+            joined ? 'border-l' : 'mr-2.5 mb-2.5 rounded-xl border',
             floating ? 'glass absolute inset-y-0 right-0 z-30 max-w-[calc(100%-50px)]' : 'surface'
          )}
       >

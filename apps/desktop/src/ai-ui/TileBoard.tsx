@@ -13,7 +13,7 @@ import { copyOf, PaneSlot } from './Panes';
 import { Blocks } from './Blocks';
 import { cornered, TWO, useApp, useSay } from './store';
 import { TileButtons, useTabTitle } from './Tile';
-import { dropAt, isEmpty, leaves, placed, type Rect } from './tiles';
+import { dropAt, GAPS, isEmpty, leaves, placed, type Rect } from './tiles';
 
 const style = ({ left, top, width, height }: Rect) => ({ left, top, width, height });
 const chipOf = (id: string) => document.querySelector(`[data-shelved="${id}"]`)?.getBoundingClientRect();
@@ -44,12 +44,13 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
       return () => observer.disconnect();
    }, []);
    const box = { left: 0, top: 0, ...size };
-   if (visible && size.width) room.box = box;
+   const layout = useApp((state) => state.layout);
+   if (visible && size.width) Object.assign(room, { box, gap: GAPS[layout] });
    // A window made narrow shows one tile only. VI: Cửa sổ bị thu hẹp chỉ hiện một ô.
    useEffect(() => stopTogether(), [size.width]);
    // A window too narrow for two tiles shows the one in front. VI: Cửa sổ quá hẹp cho hai ô thì chỉ hiện ô ở trước.
    const alone = tiles && (tiles.zoom || size.width < TWO);
-   const { tiles: rects, seams } = !tiles || !size.width ? { tiles: new Map<string, Rect>(), seams: [] } : alone ? { tiles: new Map([[tiles.active, box]]), seams: [] } : placed(tiles.root, box);
+   const { tiles: rects, seams } = !tiles || !size.width ? { tiles: new Map<string, Rect>(), seams: [] } : alone ? { tiles: new Map([[tiles.active, box]]), seams: [] } : placed(tiles.root, box, GAPS[layout]);
    const front = tiles && rects.get(tiles.active);
    // The elements keep their order while tiles change places: moving one in the page would lose its focus and scroll places.
    // VI: Các phần tử giữ thứ tự khi ô đổi chỗ: dời một phần tử trong trang sẽ mất focus và vị trí cuộn của nó.
@@ -62,7 +63,7 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
    // The places on the shelf that tabs left for a tile, read while they are still on the page. VI: Chỗ trên khay mà các tab vừa rời để vào ô, đọc khi chúng còn trên trang.
    const chips = useRef(new Map<string, DOMRect>());
    const pictures = useRef(new Map<string, HTMLElement>());
-   const last = useRef({ rects, size, visible: false, left: 0, around: '', alone });
+   const last = useRef({ rects, size, visible: false, left: 0, top: 0, around: '', alone, layout });
    if (visible && last.current.visible) {
       for (const id of rects.keys()) {
          const chip = last.current.rects.has(id) ? undefined : chipOf(id);
@@ -87,14 +88,17 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
       const around = `${innerWidth} ${innerHeight}`;
       // Kept until the new size is known: a column that goes is drawn first, with the tiles as they were.
       // VI: Giữ tới khi biết kích thước mới: việc ẩn cột được vẽ trước, khi các ô vẫn như cũ.
-      const left = resized ? board.current!.getBoundingClientRect().left : before.left;
-      last.current = { rects, size, visible, left, around, alone };
+      // Another look of the window moves the whole board, both ways. VI: Đổi kiểu của cửa sổ thì cả bảng dời đi, theo cả hai chiều.
+      const restyled = before.layout !== layout;
+      const { left, top } = resized || restyled || !before.visible ? board.current!.getBoundingClientRect() : before;
+      last.current = { rects, size, visible, left, top, around, alone, layout };
       const ring = board.current!.querySelector<HTMLElement>('[data-tile-ring]');
       if (ring) ring.style.transitionDelay = '';
       if (!visible || dragging || !size.width) return;
       if (resized && before.size.width && before.around !== around) return;
-      const beside = resized && before.around === around && before.size.width !== size.width;
-      const shift = beside ? before.left - left : 0;
+      const beside = !restyled && resized && before.around === around && before.size.width !== size.width;
+      const shift = beside || restyled ? before.left - left : 0;
+      const drop = restyled ? before.top - top : 0;
       // A tile zoomed over the others, or back among them: they stay as they are under it. VI: Ô được phóng to đè lên các ô khác, hoặc thu lại: các ô kia vẫn nằm yên bên dưới.
       const covers = before.visible && before.alone !== alone;
 
@@ -127,7 +131,9 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
       if (ring) ring.style.transitionDelay = `${wait}ms`;
       const [was, is] = [before.rects.get(tiles?.active ?? ''), rects.get(tiles?.active ?? '')];
       if (beside && was && is) move(ring, [{ transform: `translate(${was.left + shift}px, ${was.top}px)` }, { transform: `translate(${is.left}px, ${is.top}px)` }], 400);
+      if (restyled && was && is) move(ring, [{ transform: `translate(${was.left + shift}px, ${was.top + drop}px)`, width: `${was.width}px`, height: `${was.height}px` }, { transform: `translate(${is.left}px, ${is.top}px)`, width: `${is.width}px`, height: `${is.height}px` }], TIMES.slide);
       let added = 0;
+      const corner = layout === 'joined' ? 0 : 12;
       for (const [id, now] of rects) {
          const element = board.current!.querySelector(`[data-tile="${id}"]`);
          const old = before.visible ? before.rects.get(id) : undefined;
@@ -138,11 +144,11 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
             move(element, [{ transformOrigin: '0 0', transform: from, opacity: 0.3, zIndex: 9 }, { transformOrigin: '0 0', transform: 'none', opacity: 1, zIndex: 9 }], TIMES.unshelve);
          } else if (!old) {
             if (!covers) come(element, 10, added++ * 50);
-         } else if (shift || old.left !== now.left || old.top !== now.top || old.width !== now.width || old.height !== now.height) {
+         } else if (shift || drop || old.left !== now.left || old.top !== now.top || old.width !== now.width || old.height !== now.height) {
             // Cut only where it grows, so its shadow is there all the way. VI: Chỉ cắt ở phía nó to ra, để bóng của nó luôn hiện suốt đường đi.
             const cut = (one: number) => `${one > 0 ? one : -SHADOW}px`;
-            const clipPath = `inset(-${SHADOW}px ${cut(now.width - old.width)} ${cut(now.height - old.height)} -${SHADOW}px round 12px)`;
-            move(element, [{ transform: `translate(${old.left + shift - now.left}px, ${old.top - now.top}px)`, clipPath }, { transform: 'none', clipPath: `inset(-${SHADOW}px round 12px)` }], beside ? 400 : TIMES.slide, { delay: wait });
+            const clipPath = `inset(-${SHADOW}px ${cut(now.width - old.width)} ${cut(now.height - old.height)} -${SHADOW}px round ${corner}px)`;
+            move(element, [{ transform: `translate(${old.left + shift - now.left}px, ${old.top + drop - now.top}px)`, clipPath }, { transform: 'none', clipPath: `inset(-${SHADOW}px round ${corner}px)` }], beside ? 400 : TIMES.slide, { delay: wait });
          }
       }
    });
@@ -259,7 +265,8 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
                      event.preventDefault();
                      resizeTiles(worktreeId, path, now + by);
                   }}
-                  style={style(at)}
+                  // A seam of one pixel is taken by a wider part around it. VI: Đường ranh một pixel thì cầm được ở một phần rộng hơn quanh nó.
+                  style={style(layout !== 'joined' ? at : row ? { ...at, left: at.left - 3, width: 7 } : { ...at, top: at.top - 3, height: 7 })}
                   className={`absolute z-10 rounded-full outline-none hover:bg-hot/40 focus-visible:bg-hot ${row ? 'cursor-col-resize' : 'cursor-row-resize'}`}
                />
             );
