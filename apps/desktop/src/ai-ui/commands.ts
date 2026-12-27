@@ -125,9 +125,9 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
    type Fold = { as: 'table' | 'raw'; lines: Line[]; seen: [number, string][] };
    const folds = new Map<Command, Fold>();
    const rows = foldRows(screen);
-   // While the screen takes a new size the text of every result is back in it, as Windows prints it again by its own rows.
-   // VI: Trong lúc màn hình đổi cỡ, chữ của mọi kết quả được trả về đó, vì Windows in lại chúng theo hàng của nó.
-   let sizing = 0;
+   // While the screen takes a new size, or gets back what it had, the text of every result is in it, as Windows prints it again by its own rows.
+   // VI: Trong lúc màn hình đổi cỡ, hoặc nhận lại những gì nó đã có, chữ của mọi kết quả nằm ở đó, vì Windows in lại chúng theo hàng của nó.
+   let sizing = performance.now();
    let calm: ReturnType<typeof setTimeout> | undefined;
    const readable = (kind: Kind) => useApp.getState().settings?.readable?.[kind] !== false;
    const looked = () => useApp.getState().finding?.tabId === tabId;
@@ -327,15 +327,15 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       type One = (typeof found)[number];
       const meet = (one: { top: number; read: Read }, from: number, to: number) => one.top < to && from < one.top + one.read.rows;
       const still = ({ read, top }: One) => read.cols === screen.cols && read.seen.every(([row, said]) => text(top + row) === said);
-      // One whose rows were cleared or written over is gone, with its text. VI: Kết quả có hàng đã bị xoá hoặc ghi đè thì mất, cùng chữ của nó.
+      // One whose rows were written over may have been printed again as text, and is looked for as such. VI: Kết quả có hàng bị ghi đè có thể vừa được in lại thành chữ, nên được tìm lại như chữ.
+      for (const one of found) if (folds.has(one.command) && !still(one)) folds.delete(one.command), (one.read = { ...one.read, cols: 0 });
       const folded = found.filter(({ command }) => folds.has(command));
-      for (const one of folded) if (!still(one)) results.set(one.command, undefined), folds.delete(one.command);
       const every = found.filter((one) => !folded.includes(one));
       const groups = Map.groupBy(every, ({ command, read }) => `${command.text}\n${read.said}`);
       const there = every.filter(still);
       const lost = [...groups.values()].filter((group) => group.some((one) => !there.includes(one) || there.some((other) => other !== one && meet(other, one.top, one.top + one.read.rows))));
       if (!lost.length) return;
-      const taken: { top: number; read: Read }[] = [...folded.filter(({ command }) => folds.has(command)), ...there.filter((one) => !lost.some((group) => group.includes(one)))];
+      const taken: { top: number; read: Read }[] = [...folded, ...there.filter((one) => !lost.some((group) => group.includes(one)))];
       const read: string[] = [];
       const words = (row: number) => (read[row] ??= bare(text(row)));
       for (const group of lost.sort(([one], [other]) => other!.read.said.length - one!.read.said.length)) {
@@ -389,6 +389,7 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       clearTimeout(calm);
       calm = setTimeout(() => {
          sizing = 0;
+         for (const command of kept()) if (kindOf(command.text)) measured(command);
          arrange();
          screen.refresh(0, screen.rows - 1);
       }, Math.max(0, Math.min(QUIET, sizing + LONGEST - performance.now())));
@@ -418,7 +419,11 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       return as && { command, read: found.read, as, top: command.from.line + found.top, rows: found.rows, extras: command.extras };
    };
    return {
-      goLive: () => void (live = true),
+      goLive: () => {
+         live = true;
+         sizing = performance.now();
+         rest();
+      },
       ended: () => {
          now = undefined;
          forget();

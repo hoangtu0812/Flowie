@@ -236,6 +236,23 @@ test('the same command three times keeps one table on each result when the width
    assert.ok((await list('status').count()) >= 2);
 });
 
+test('the app opened again shows its tables again, with the lines of each file', async () => {
+   await type(process.platform === 'win32' ? 'Clear-Host' : 'clear');
+   await until('an empty screen', async () => (await terminal().locator('[data-result]').count()) === 0);
+   await type('git status');
+   await until('the lines of each file', async () => /\+1 −1/.test(await list('status').innerText()));
+   await type('ls');
+   await list('files').waitFor();
+   await work.reopen();
+   pane = work.pane;
+   pane.setDefaultTimeout(15_000);
+   await until('its tables', async () => (await list('status').count()) === 1 && (await list('files').count()) === 1, 30_000);
+   assert.match(await list('status').innerText(), /\+1 −1/);
+   assert.doesNotMatch(await screen(), /On branch|LastWriteTime/);
+   const [table, line] = [await list('files').boundingBox(), await terminal().locator('.xterm-rows').getByText('ls', { exact: true }).last().boundingBox()];
+   assert.ok(Math.abs(table.y - line.y - line.height) < 4, `right under its command: ${JSON.stringify({ table, line })}`);
+});
+
 test('a kind switched off in Settings stays as printed', async () => {
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
