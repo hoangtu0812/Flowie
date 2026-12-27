@@ -146,6 +146,27 @@ test('GitHub Actions: what runs now comes first, a job holds its steps, and a st
    assert.deepEqual((await pipelineLog(work, '', 4, 44, 'Run tests')).lines, ['ended before its run']);
 });
 
+test('the pull requests of a list: whole title, author and checks, from the project that gh named', async () => {
+   process.env.FLOWIE_GIT_HOSTING = 'github';
+   process.env.FLOWIE_GH_PATH = join(APP, 'test', 'fixtures', 'fake-gh.mjs');
+   process.env.FAKE_GH_STATE = join(home, 'gh-rows.json');
+   const { pullRowsOf } = require('../dist/ai/hosting.js');
+   const row = (number, author, state, ...nodes) => ({ number, title: `title ${number}`, state, author, commits: { nodes: [{ commit: { statusCheckRollup: nodes.length ? { contexts: { nodes } } : null } }] } });
+   const [good, bad, runs] = [{ status: 'COMPLETED', conclusion: 'SUCCESS' }, { status: 'COMPLETED', conclusion: 'FAILURE' }, { status: 'IN_PROGRESS', conclusion: null }];
+   await writeFile(process.env.FAKE_GH_STATE, JSON.stringify({ rows: { data: { repository: { p7: row(7, { login: 'mai', name: 'Mai Tran' }, 'OPEN', good, bad, runs, { state: 'SUCCESS' }), p6: row(6, { login: 'bot' }, 'MERGED'), p5: row(5, null, 'CLOSED', good) } } } }));
+   assert.deepEqual(await pullRowsOf(join(home, 'work'), 'acme/web', [7, 6, 5]), [
+      { number: 7, title: 'title 7', author: 'Mai Tran', state: 'open', failed: 1, running: 1, passed: 2 },
+      { number: 6, title: 'title 6', author: 'bot', state: 'merged', failed: 0, running: 0, passed: 0 },
+      { number: 5, title: 'title 5', author: 'ghost', state: 'closed', failed: 0, running: 0, passed: 1 },
+   ]);
+   const { asked } = JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8'));
+   assert.deepEqual(asked[0].slice(2, 6), ['-f', 'owner=acme', '-f', 'name=web']);
+   assert.match(asked[0].at(-1), /p7:pullRequest\(number:7\)/);
+   // Nothing is asked about words that are not a project and numbers. VI: Chữ không phải dự án và số thì không hỏi gì.
+   assert.deepEqual([await pullRowsOf(home, 'acme/web/x', [7]), await pullRowsOf(home, 'acme/web', ['7) { id }', 0])], [[], []]);
+   assert.equal(JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8')).asked.length, 1);
+});
+
 test('an Azure pipeline: a stage waits for the one before it unless it says otherwise, and one stage gives its jobs', () => {
    const { stagesOf } = require('../dist/ai/workflow-plan.js');
    const said = (file) => stagesOf(file).map(({ kind, key, name, needs }) => [kind, key, name, needs.join()].join(' | '));
