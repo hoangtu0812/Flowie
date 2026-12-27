@@ -15,6 +15,7 @@ import {
    ShieldQuestion,
    Sparkles,
    Square,
+   SquareKanban,
    type LucideIcon,
    Paperclip,
    X,
@@ -27,9 +28,10 @@ import { isCustom } from '../../ai/custom-agent';
 import { defaultLabel, DESK, type AgentId, type ChatModel, type ChatPermissionMode, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
 import { folders } from '../Blocks';
-import { addToBox, AGENT_NAMES, agentWord, boxes, closeTab, draftFiles, drafts, newChatTab, selectWorktree, showFailure, showProblem, useApp, useSay, withFiles, worktreeById, isOff } from '../store';
+import { addToBox, AGENT_NAMES, agentWord, boxes, closeTab, draftFiles, drafts, joined, newChatTab, selectWorktree, showFailure, showProblem, useApp, useSay, withFiles, worktreeById, isOff } from '../store';
 import { MOST_NOTES, withNotes } from '../../ai/page-notes';
 import { setNotes, useNotes } from '../browser';
+import { pickTask, usePicked } from '../task-hands';
 import { AgentLogo, cn, countOf, MenuItem, MenuLabel, Popover } from '../ui';
 import { shown } from '../UsageBar';
 import { SantaHat } from '@flowie/themes/seasonal';
@@ -155,10 +157,10 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
    // Lines picked in a file or diff tab join what is typed, and the box is ready for the question about them.
    // VI: Các dòng chọn trong tab file hoặc diff được thêm vào phần đang gõ, và ô nhập sẵn sàng cho câu hỏi về chúng.
    useEffect(() => {
-      boxes.set(chatId, (added, files, kept) => {
+      boxes.set(chatId, (added, files, kept, instead) => {
          if (files) void adding.current?.(files);
          if (kept?.length) setAttached((since) => [...since, ...kept.map((file) => ({ file, preview: '' }))]);
-         setText((typed) => (typed.trim() ? (added ? `${typed.trimEnd()}\n\n${added}` : typed) : added));
+         setText((typed) => joined(typed, added, instead));
          requestAnimationFrame(() => {
             const area = box.current;
             if (!area) return;
@@ -185,6 +187,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
    const notes = useNotes(chatId);
    const holds = !!(attached.length || notes.length);
    useEffect(() => void (holds ? withFiles.add(chatId) : withFiles.delete(chatId)), [chatId, holds]);
+   const task = usePicked((picked) => picked[chatId]);
    const picker = useRef<HTMLInputElement>(null);
    const [caret, setCaret] = useState(0);
    const [menu, setMenu] = useState<'mode' | 'model' | 'folder' | null>(null);
@@ -258,12 +261,14 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       setCaret(0);
       setAttached([]);
       setNotes(chatId, []);
-      api.chat.send(chatId, withNotes(message, notes), files, now).catch((cause) => {
+      usePicked.setState({ [chatId]: undefined });
+      api.chat.send(chatId, withNotes(message, notes), files, now, task?.identifier).catch((cause) => {
          // Not sent, as when the daemon has just died: the words and files go back in the box.
          // VI: Chưa gửi được, như khi daemon vừa chết: chữ và file trở lại ô nhập.
          showProblem(cause);
          setAttached((since) => [...attached, ...since]);
          setNotes(chatId, notes);
+         if (task && !usePicked.getState()[chatId]) usePicked.setState({ [chatId]: task });
          if (message) addToBox(chatId, message);
       });
    };
@@ -282,7 +287,10 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
       if (place === tab.worktreeId) return;
       const { agent, model, effort, permissionMode } = state;
       selectWorktree(place);
-      const there = newChatTab(place, { agent, draft: text }).chatId!;
+      const twin = newChatTab(place, { agent, draft: text });
+      const there = twin.chatId!;
+      if (task) pickTask(task, twin);
+      usePicked.setState({ [chatId]: undefined });
       void api.chat.open(there, place, agent).then(() => api.chat.configure(there, { model, effort, permissionMode })).catch(showProblem);
       closeTab(tab, false);
    };
@@ -354,6 +362,18 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                      {one.label}
                   </button>
                ))}
+            </div>
+         )}
+         {task && (
+            <div data-picked-task={task.identifier} className="pb-1.5 text-xs">
+               <div className="flex items-center gap-2 rounded-lg bg-foreground/6 py-1 pr-1 pl-2">
+                  <SquareKanban className="size-3.5 shrink-0 text-hot" />
+                  <span className="min-w-0 flex-1 truncate" title={task.title}>{[task.identifier, task.title].filter(Boolean).join(' · ')}</span>
+                  <button type="button" aria-label={say({ vi: `Bỏ task ${task.identifier} khỏi tin nhắn`, en: `Take task ${task.identifier} off this message` })} onClick={() => usePicked.setState({ [chatId]: undefined })} className="grid size-5 shrink-0 place-items-center rounded-full hover:bg-foreground/10">
+                     <X className="size-3" />
+                  </button>
+               </div>
+               {task.warnings.map((one) => <p key={one.en} role="status" className="m-0 px-1 pt-1 text-agent-question">{say(one)}</p>)}
             </div>
          )}
          {!!notes.length && (

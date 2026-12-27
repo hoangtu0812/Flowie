@@ -13,6 +13,7 @@ import {
    GitPullRequest,
    Github,
    Globe,
+   Link2,
    Plus,
    Trash2,
    SlidersHorizontal,
@@ -24,7 +25,7 @@ import type { Repo, Tab, Worktree } from '../ai/types';
 import { api } from './api';
 import { usePrompts, useShells } from './commands';
 import { settleEdits } from './edits';
-import { allWorktrees, closeTab, refresh, selectWorktree, setListing, showProblem, toggleFolded, useApp, useSay } from './store';
+import { addRepo, allWorktrees, closeTab, linkOf, refresh, selectWorktree, setListing, showProblem, toggleFolded, useApp, useSay } from './store';
 import { CheckGlyph, checksSummary } from './RightPanels';
 import {
    Button,
@@ -44,9 +45,8 @@ const here = () => {
    const { view, activeWorktreeId } = useApp.getState();
    return document.querySelector('[aria-modal]') ? undefined : `${view} ${activeWorktreeId}`;
 };
-export const addProject = (from = here()) => api.repos.pick().then(async (repo) => {
+export const addProject = (from = here()) => addRepo().then((repo) => {
    if (!repo) return;
-   await refresh();
    const own = allWorktrees().filter(({ repoId }) => repoId === repo.id);
    const main = own.find(({ isMainWorktree }) => isMainWorktree) ?? own[0];
    if (main && from && from === here()) selectWorktree(main.id);
@@ -122,6 +122,8 @@ export function ProjectHead({ repo, worktrees, githubOwner, folded }: { repo: Re
    const say = useSay();
    const [menu, setMenu] = useState(false);
    const [avatarFailed, setAvatarFailed] = useState(false);
+   const connection = useApp((state) => state.settings?.flowie);
+   const link = linkOf(repo, connection);
    const mergedCount = useApp((state) => worktrees.filter(({ id }) => state.merged.includes(id)).length);
    return (
       <div className="group/project flex h-[30px] items-center gap-2 px-2.5 text-[13px] font-semibold">
@@ -153,6 +155,17 @@ export function ProjectHead({ repo, worktrees, githubOwner, folded }: { repo: Re
                <Ellipsis />
             </IconButton>
             <Popover open={menu} onClose={() => setMenu(false)} className="top-7 right-0 w-56">
+               {connection && (
+                  <MenuItem
+                     onClick={() => {
+                        setMenu(false);
+                        useApp.setState({ linking: { repoId: repo.id } });
+                     }}
+                  >
+                     <Link2 />
+                     {link ? say({ vi: `Flowie: ${link.name}…`, en: `Flowie: ${link.name}…` }) : say({ vi: 'Liên kết dự án Flowie…', en: 'Link a Flowie project…' })}
+                  </MenuItem>
+               )}
                <MenuItem
                   disabled={!mergedCount}
                   hint={mergedCount || undefined}

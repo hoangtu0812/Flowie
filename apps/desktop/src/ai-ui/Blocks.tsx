@@ -2,7 +2,7 @@
 // each, so the two never differ. Something of a project, opened where there is none, asks which project first.
 // VI: Một ô có thể hiện những gì (DTD-2021, DTD-2052): menu ở ô trống, cũng là các lệnh đầu của bảng lệnh. Mỗi thứ một mục, để
 // VI: hai nơi không bao giờ khác nhau. Thứ thuộc dự án mà mở ở nơi không có dự án thì hỏi dự án nào trước.
-import { Activity, ArrowLeft, CircleCheck, FileCode2, FileDiff, Folder, FolderPlus, GitBranch, Globe, History, House, Network, SquareTerminal } from 'lucide-react';
+import { Activity, ArrowLeft, CircleCheck, FileCode2, FileDiff, Folder, FolderPlus, GitBranch, Globe, History, House, Network, SquareKanban, SquareTerminal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type Worktree } from '../ai/types';
@@ -10,7 +10,7 @@ import { api } from './api';
 import { openOldChat, useAutomations } from './automation-store';
 import { focusTile, layEmpty, layOut, openIntoTile } from './tile-actions';
 import { MAC } from './keys';
-import { AGENT_NAMES, agentWord, allWorktrees, isGit, isOff, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, refresh, say, selectWorktree, showFailure, showProblem, useApp, useSay, worktreeById } from './store';
+import { addRepo, AGENT_NAMES, agentWord, allWorktrees, isGit, isOff, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, say, selectWorktree, showFailure, showProblem, useApp, useSay, worktreeById } from './store';
 import { AgentLogo, shortTimeAgo } from './ui';
 import { openWorkers, startWorkerHere } from './workers';
 
@@ -40,6 +40,7 @@ function anywhere(place: string): Block[] {
       { id: 'terminal', card: 'Terminal', letter: 'T', group: 'now', name: say({ vi: 'Terminal mới', en: 'New terminal' }), what: place === DESK ? say({ vi: 'Shell ở thư mục nhà.', en: 'Your shell, in the home folder.' }) : say({ vi: 'Shell ngay trong worktree.', en: 'Your shell, in this worktree.' }), icon: <SquareTerminal />, run: () => void newTab(place).catch(showProblem) },
       { id: 'processes', card: 'Processes', letter: 'A', group: 'now', name: 'Processes', what: say({ vi: 'CPU, bộ nhớ, token.', en: 'CPU, memory, tokens.' }), icon: <Activity />, run: () => openContentTab(place, { contentType: 'processes' }) },
       { id: 'workers', card: 'Workers', group: 'now', name: 'Workers', what: say({ vi: 'Việc agent đã giao cho agent khác.', en: 'Work agents gave to other agents.' }), icon: <Network />, run: () => openWorkers(place) },
+      { id: 'tasks', card: 'Tasks', group: 'now', name: say({ vi: 'Task Flowie', en: 'Flowie tasks' }), what: say({ vi: 'Board, List và Gantt của dự án đã liên kết.', en: 'The linked project as a board, a list or a Gantt chart.' }), icon: <SquareKanban />, run: () => openContentTab(place, { contentType: 'tasks' }) },
       { id: 'start-worker', group: 'now', name: say({ vi: 'Giao việc cho worker…', en: 'Give work to a worker…' }), what: say({ vi: 'Nó báo lại cho chat hoặc terminal đang ở trước.', en: 'It reports to the chat or terminal in front.' }), icon: <Network />, run: startWorkerHere },
       ...(old.length
          ? [
@@ -140,9 +141,8 @@ export const folders = (go: (place: string) => void): Choice[] => [
    {
       id: 'other', name: say({ vi: 'Thư mục khác…', en: 'Another folder…' }), what: say({ vi: 'Chọn trên máy; thư mục này thành một dự án.', en: 'Choose it on this computer; it becomes a project.' }), icon: <FolderPlus />,
       run: () =>
-         void api.repos.pick().then(async (repo) => {
+         void addRepo().then((repo) => {
             if (!repo) return;
-            await refresh();
             const there = own().find((one) => one.repoId === repo.id && one.isMainWorktree) ?? own().find((one) => one.repoId === repo.id);
             if (there) go(there.id);
          }).catch(showProblem),
@@ -166,7 +166,7 @@ const whichProject = (block: Block): Block =>
                      inProject(one.id).find(({ id }) => id === block.id)?.run();
                   },
                })),
-            { id: 'add-project', name: say({ vi: 'Thêm dự án…', en: 'Add a project…' }), what: say({ vi: 'Chọn một thư mục trên máy.', en: 'Choose a folder on this computer.' }), icon: <FolderPlus />, stays: true, run: () => void api.repos.pick().then((repo) => repo && refresh(), showProblem) },
+            { id: 'add-project', name: say({ vi: 'Thêm dự án…', en: 'Add a project…' }), what: say({ vi: 'Chọn một thư mục trên máy.', en: 'Choose a folder on this computer.' }), icon: <FolderPlus />, stays: true, run: () => void addRepo().catch(showProblem) },
          ],
       },
    });

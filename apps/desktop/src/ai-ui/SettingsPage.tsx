@@ -19,6 +19,7 @@ import {
    RefreshCw,
    Search,
    Smartphone,
+   SquareKanban,
    Workflow,
    X,
 } from 'lucide-react';
@@ -43,13 +44,14 @@ import {
    useSay,
 } from './store';
 import { AgentSettingsPage, AGENTS_TEXT } from './SettingsAgents';
+import { FlowieSettings, FLOWIE_TEXT } from './FlowieSettings';
 import { OrchestrationSettings, ORCHESTRATION_TEXT } from './SettingsOrchestration';
 import { Heading, withCode, type Words } from './settings-ui';
 import { plain } from './palette-match';
 import { AgentLogo, Button, cn, IconButton } from './ui';
 import { EffectsLayer, FrostDecoration, frostStyle, useFrost, useThemeEffects } from './effects';
 
-export type SectionId = 'general' | 'agents' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
+export type SectionId = 'general' | 'flowie' | 'agents' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
 
 // Every fixed label of every section, in both languages: the sections show these and search looks through these,
 // so whatever a person reads on a section, in either language, finds it.
@@ -96,6 +98,7 @@ const TEXT = {
       errorsAbout: { vi: 'Ghi trên máy này, không gửi đi đâu. File chỉ có loại lỗi và chỗ xảy ra trong mã của Flowie, không có nội dung chat, khoá hay đường dẫn.', en: 'Kept on this computer and sent nowhere. The file holds the kind of error and where in Flowie’s code it happened, no chat text, keys or paths.' },
       saveFile: { vi: 'Lưu file…', en: 'Save file…' },
    },
+   flowie: FLOWIE_TEXT,
    agents: AGENTS_TEXT,
    appearance: {
       inUse: { vi: 'Đang dùng', en: 'In use' },
@@ -158,6 +161,16 @@ const SECTIONS: {
       title: { vi: 'Chung', en: 'General' },
       about: { vi: 'Phiên bản và bản cập nhật Flowie, nơi đặt worktree và cách đặt tên nhánh.', en: 'The Flowie version and updates, where worktrees go and how their branches are named.' },
       page: () => <GeneralSettings />,
+   },
+   {
+      id: 'flowie',
+      icon: <SquareKanban />,
+      title: { vi: 'Flowie', en: 'Flowie' },
+      about: {
+         vi: 'Không bắt buộc. Để trống thì app chạy như bình thường và không gọi server nào.',
+         en: 'Optional. Left empty, the app works as usual and asks no server anything.',
+      },
+      page: () => <FlowieSettings />,
    },
    {
       id: 'agents',

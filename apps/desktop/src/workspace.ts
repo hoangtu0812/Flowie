@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { join, parse } from 'node:path';
-import { app, dialog, Menu, nativeTheme, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
+import { app, dialog, Menu, nativeTheme, net, safeStorage, session, WebContentsView, type BaseWindow, type WebContents } from 'electron';
 import { answerPane, gitWriting } from './ai/ipc';
 import { Usage } from './ai/usage';
 import { Store } from './ai/store';
+import { flowieAddress } from './ai/flowie';
+import { FlowieLink } from './ai/flowie-link';
 import { originRepo, Workspaces } from './ai/workspaces';
 import { Problem } from './ai/git';
 import { AgentCare } from './agent-care';
@@ -127,7 +129,20 @@ export const linkHosts = () => settingsStore().get().settings.linkHosts ?? [];
 export const keepLinkHost = (host: string) =>
    settingsStore().update(({ settings }) => void (settings.linkHosts = [...new Set([...linkHosts(), host])]));
 
+// The connected Flowie's address, for the links main.ts opens; none when nobody connected one. Checked again, since agents can
+// write the settings file. VI: Địa chỉ Flowie đang kết nối, cho các link main.ts mở; không có khi chưa ai kết nối. Kiểm tra lại
+// VI: vì agent ghi được file cài đặt.
+export function connectedAddress() {
+   try {
+      const address = settingsStore().get().settings.flowie?.address;
+      return address && flowieAddress(address);
+   } catch {
+      return undefined;
+   }
+}
+
 let care: AgentCare | undefined;
+let flowie: FlowieLink | undefined;
 
 function model() {
    store = settingsStore();
@@ -169,6 +184,10 @@ function model() {
       },
       (agent) => settings.get().settings.usage?.[agent] !== false
    );
+   flowie ??= new FlowieLink(store, join(app.getPath('userData'), 'flowie-token'), (url, init) => net.fetch(url, init), {
+      seal: (text) => safeStorage.encryptStringAsync(text),
+      open: async (sealed) => (await safeStorage.decryptStringAsync(sealed)).result,
+   });
    return {
       store,
       workspaces,
@@ -178,6 +197,7 @@ function model() {
       calls: callsOf(daemon),
       usage,
       care,
+      flowie,
    };
 }
 
@@ -201,9 +221,16 @@ async function answerDaemon(method: string, args: unknown[]) {
       parentWorktreeId: worktree.parentWorktreeId,
    });
    const changed = () => pane?.webContents.send('app:worktrees-changed');
-   // The task for a chat's brief (DTD-1823): none while the app has no connection to Flowie; the agent reads it through MCP.
-   // VI: Task cho tóm tắt của chat (DTD-1823): không có khi app chưa kết nối Flowie; agent tự đọc qua MCP.
-   if (method === 'task.read') return undefined;
+   // The task for a chat's brief (DTD-1823): none, and nothing asked, while the app has no connection to Flowie. One that is only
+   // named, by the text or the branch, is asked for in a linked project alone: elsewhere it may be anything, such as UTF-8.
+   // VI: Task cho tóm tắt của chat (DTD-1823): không có, và không hỏi gì, khi app chưa kết nối Flowie. Task chỉ được nhắc tới, trong chữ
+   // VI: hoặc tên nhánh, thì chỉ hỏi ở dự án đã liên kết: ở nơi khác nó có thể là bất cứ gì, như UTF-8.
+   if (method === 'task.read') {
+      const [id, worktreeId, given] = args;
+      const address = connectedAddress();
+      const linked = settingsStore().get().repos.some((repo) => repo.id === String(worktreeId).split('::')[0] && repo.flowie?.address === address);
+      return address && (given || linked) ? flowie!.task(String(id)) : undefined;
+   }
    if (method === 'worktree.list') return (await all()).map(place);
    if (method === 'worktree.merged') return (await listed.merged()).map(place);
    if (method === 'worktree.show') {

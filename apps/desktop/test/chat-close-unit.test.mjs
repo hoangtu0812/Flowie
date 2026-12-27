@@ -477,3 +477,73 @@ test('a request that ends without an answer keeps why it ended', async () => {
       }
    }
 });
+
+// A message whose task is still being read belongs to nobody yet (DTD-2132). VI: Tin có task còn đang được đọc thì chưa thuộc về ai (DTD-2132).
+function briefed() {
+   let answer;
+   const brief = new Promise((resolve) => (answer = () => resolve({ text: 'the brief', note: 'Brief added.' })));
+   const open = new Chats(join(folder, 'journals'), () => {}, async () => folder, undefined, undefined, () => brief);
+   chats.push(open);
+   const chatId = crypto.randomUUID();
+   open.open(chatId, 'wt', 'claude');
+   const said = () => open.recordsOf(chatId).flatMap(({ kind, text }) => (kind === 'text' ? [text] : []));
+   return { open, chatId, answer, said };
+}
+const quiet = () => new Promise((resolve) => setTimeout(resolve, 1500));
+
+test('Stop while a task is read ends the turn at once, and the agent never gets it', async () => {
+   const { open, chatId, answer, said } = briefed();
+   const sending = open.message(chatId, 'do A-1', [], false, 'A-1');
+   assert.equal(open.stateOf(chatId).tasks[0].state, 'working');
+   await open.stop(chatId);
+   assert.equal(open.stateOf(chatId).status, 'idle');
+   assert.deepEqual(open.stateOf(chatId).tasks.map(({ id, state }) => [id, state]), [['A-1', 'stopped']]);
+   answer();
+   await sending;
+   await quiet();
+   assert.deepEqual([said(), open.roots().length], [[], 0]);
+   // The next message tells the agent what the stopped one said. VI: Tin kế tiếp cho agent biết tin bị dừng nói gì.
+   await open.message(chatId, 'go on');
+   await until('the next answer', async () => said().some((text) => /do A-1[^]*go on/.test(text)), 20_000);
+});
+
+test('a turn of the agent’s own that ends after Stop does not send the queue on', async () => {
+   const { open, chatId, answer, said } = briefed();
+   const sending = open.message(chatId, 'do A-1', [], false, 'A-1');
+   await open.message(chatId, 'later');
+   await open.stop(chatId);
+   open.all.get(chatId).room.ended({ ms: 1, isError: true });
+   answer();
+   await sending;
+   await quiet();
+   assert.deepEqual([open.stateOf(chatId).queued.map(({ text }) => text), said()], [['later'], []]);
+   assert.equal(open.recordsOf(chatId).filter(({ kind }) => kind === 'turn').length, 1);
+});
+
+test('a chat closed while a task is read starts no agent', async () => {
+   const { open, chatId, answer } = briefed();
+   const sending = open.message(chatId, 'do A-1', [], false, 'A-1');
+   open.close(chatId);
+   answer();
+   await sending;
+   await quiet();
+   assert.equal(open.roots().length, 0);
+   assert.ok(!readFileSync(process.env.FAKE_CLAUDE_LOG, 'utf8').includes(chatId));
+});
+
+test('words sent now while a task is read wait behind it, also with the agent already running', async () => {
+   const { open, chatId, answer, said } = briefed();
+   answer();
+   await open.message(chatId, 'first', [], false, 'A-0');
+   await until('the first answer', async () => open.stateOf(chatId).status === 'idle' && said().length, 20_000);
+   let release;
+   open.briefOf = () => new Promise((resolve) => (release = () => resolve({ text: 'the brief', note: 'Brief added.' })));
+   const sending = open.message(chatId, 'do A-1', [], false, 'A-1');
+   await open.message(chatId, 'and this', [], true);
+   assert.deepEqual(open.stateOf(chatId).queued.map(({ text }) => text), ['and this']);
+   release();
+   await sending;
+   await until('both are answered in order', async () => open.stateOf(chatId).status === 'idle' && said().length === 3, 20_000);
+   assert.match(said()[1], /Echo: do A-1\n\nthe brief/);
+   assert.match(said()[2], /Echo: and this/);
+});

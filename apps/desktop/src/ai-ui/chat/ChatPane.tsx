@@ -56,6 +56,7 @@ import {
    worktreeById,
    isOff,
 } from '../store';
+import { pickTask, usePicked } from '../task-hands';
 import { move } from '../motion';
 import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, startWorker, useWorkers } from '../workers';
@@ -405,7 +406,7 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
             <div className="flex flex-col gap-1.5 pb-1.5">
                {state.queued
                   .filter(({ quiet }) => !quiet)
-                  .map(({ id, text, attachments }) => (
+                  .map(({ id, text, attachments, task }) => (
                      <div
                         key={id}
                         className="mx-auto flex w-[calc(100%-44px)] max-w-[var(--chat-width)] items-center gap-2 rounded-lg border border-dashed border-border px-2.5 py-1.5 text-[13px]"
@@ -430,7 +431,12 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
                            onClick={() =>
                               void api.chat.unqueue(chatId, id).then((waited) => {
                                  if (waited === false) showFailure({ vi: 'Tin này vừa được gửi đi.', en: 'This message was just sent.' });
-                                 else (boxes.get(chatId) ?? addToBox.bind(null, chatId))(text, undefined, attachments);
+                                 else {
+                                    const box = boxes.get(chatId);
+                                    if (box) box(text, undefined, attachments);
+                                    else addToBox(chatId, text);
+                                    if (task && !usePicked.getState()[chatId]) pickTask({ identifier: task, title: '', projectId: null }, tab);
+                                 }
                               }, showProblem)
                            }
                         >

@@ -19,6 +19,7 @@ import type {
    ChatRecord,
    ChatState,
    OpenedContent,
+   Repo,
    RepoListing,
    Tab,
    ProviderUsage,
@@ -108,6 +109,9 @@ type State = WorkspaceSession & {
    removing?: string;
    // The worktree whose branch is being chosen (SwitchBranch.tsx). VI: Worktree đang được chọn nhánh (SwitchBranch.tsx).
    switching?: string;
+   // The project whose Flowie project is being chosen (LinkProject.tsx); `added` when it was just added.
+   // VI: Dự án đang được chọn dự án Flowie (LinkProject.tsx); `added` khi vừa được thêm.
+   linking?: { repoId: string; added?: boolean };
    // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
    // project whose "Clean up merged worktrees" dialog is open.
    // VI: Worktree đã merge vào nhánh mặc định của dự án, không có gì để mất và không worker nào chạy, và dự án đang mở
@@ -522,6 +526,23 @@ export async function setNoticeSettings(change: Partial<NonNullable<Settings['no
 // and leaves the settings as they were.
 // VI: Lưu một thay đổi qua bước kiểm tra của main, rồi hiện cài đặt đúng như main đã lưu. Thay đổi bị từ chối ném ra lý do
 // VI: và giữ nguyên cài đặt cũ.
+// Settings as main has them now. VI: Cài đặt như main đang giữ lúc này.
+export const loadSettings = () => api.settings.get().then((settings) => set({ settings }), showProblem);
+
+// The Flowie project a folder's project is, while the server it was linked on is the connected one.
+// VI: Dự án Flowie của dự án trên máy, khi server lúc liên kết đúng là server đang kết nối.
+export const linkOf = (repo: Repo, connection = get().settings?.flowie) => (repo.flowie && repo.flowie.address === connection?.address ? repo.flowie : undefined);
+
+// Adds the folder the person picks, or `folder`, as a project; with Flowie connected it asks which Flowie project that is.
+// VI: Thêm thư mục người dùng chọn, hoặc `folder`, làm dự án; khi đã kết nối Flowie thì hỏi đó là dự án Flowie nào.
+export async function addRepo(folder?: string) {
+   const repo = folder ? await api.repos.add(folder) : await api.repos.pick();
+   if (!repo) return undefined;
+   await refresh();
+   if (get().settings?.flowie && !linkOf(repo)) set({ linking: { repoId: repo.id, added: true } });
+   return repo;
+}
+
 export async function saveSettings(change: Partial<Settings>) {
    await api.settings.set(change);
    set({ settings: await api.settings.get() });
@@ -632,12 +653,15 @@ export const withFiles = new Set<string>();
 // The message box of each open chat, which takes words added to what is typed there.
 // VI: Ô nhập của mỗi chat đang mở, nhận thêm chữ vào phần đang gõ.
 // `kept`: files this chat has already, as those of a message taken back from the queue. VI: `kept`: file chat này đã có sẵn, như của tin lấy lại từ hàng đợi.
-export const boxes = new Map<string, (text: string, files?: File[], kept?: ChatAttachment[]) => void>();
-export function addToBox(chatId: string, text: string, files?: File[]) {
+// `instead`: the words these take the place of, when they are still there. VI: `instead`: phần chữ được thay bằng chữ này, nếu nó còn ở đó.
+export const boxes = new Map<string, (text: string, files?: File[], kept?: ChatAttachment[], instead?: string) => void>();
+export const joined = (typed: string, added: string, instead?: string) =>
+   instead && typed.includes(instead) ? typed.replace(instead, () => added) : !typed.trim() ? added || typed : added ? `${typed.trimEnd()}\n\n${added}` : typed;
+export function addToBox(chatId: string, text: string, files?: File[], instead?: string) {
    const box = boxes.get(chatId);
-   if (box) return box(text, files);
+   if (box) return box(text, files, undefined, instead);
    if (files) draftFiles.set(chatId, [...(draftFiles.get(chatId) ?? []), ...files]);
-   drafts.set(chatId, [drafts.get(chatId), text].filter(Boolean).join('\n\n'));
+   drafts.set(chatId, joined(drafts.get(chatId) ?? '', text, instead));
 }
 
 // Puts words in the box of the worktree's chat: the one in the tile in front, or in another, otherwise the newest, otherwise a new one.
@@ -848,7 +872,7 @@ export function useSay() {
 export const detailIn = (words: ReturnType<typeof useSay>, detail?: string) => (detail === CUT.en ? words(CUT) : detail);
 
 // The tabs named after what they are. VI: Các tab mang tên theo chính loại của chúng.
-const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', workers: 'Workers', diff: 'Diff', file: 'File', browser: 'Browser' };
+const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', workers: 'Workers', tasks: 'Tasks', diff: 'Diff', file: 'File', browser: 'Browser' };
 
 // Git and the browser are one tab per worktree, whatever commit or page they show. VI: Mỗi worktree có một tab Git và một tab trình duyệt, dù đang hiện commit hay trang nào.
 const sameContent = (one: Pick<Tab, 'contentType' | 'path' | 'staged' | 'commit'>, other: typeof one) =>

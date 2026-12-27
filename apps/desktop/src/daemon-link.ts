@@ -17,7 +17,7 @@ import type { BrowserAccess } from './ai/local-page';
 import { oldTalk } from './ai/old-bots';
 import type { SpawnOptions } from './ai/pty';
 import type { Sessions } from './ai/processes';
-import type { AgentId, ChatAnswer, ChatAttachment, ChatOrder, ChatSnapshot, MobileStatus, AgentStatus, OpenedChat, Spent } from './ai/types';
+import type { AgentId, ChatAnswer, ChatAttachment, ChatOrder, ChatSnapshot, ChatTask, MobileStatus, AgentStatus, OpenedChat, Spent } from './ai/types';
 import { recordCrash } from './crash-log';
 import { daemonFile, gone, holderOf, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
@@ -601,8 +601,10 @@ export function chatsOf(daemon: Daemon) {
          if (oldTalk(home(), chatId)) await daemon.knowsNoBots({ vi: ' Group chat này không mất gì.', en: ' Nothing in this group chat is lost.' });
          return daemon.call<OpenedChat>('chat.open', chatId, worktreeId, agent, folder);
       },
-      message: (chatId: string, text: string, attachments: ChatAttachment[] = [], now = false) =>
-         daemon.call('chat.message', chatId, text, attachments, [], now),
+      message: (chatId: string, text: string, attachments: ChatAttachment[] = [], now = false, task?: string) =>
+         daemon.call('chat.message', chatId, text, attachments, [], now, task),
+      tasks: (chatIds: string[]) => daemon.call<Record<string, ChatTask[]>>('chat.tasks', chatIds),
+      dropTask: (chatId: string, worktreeId: string, agent: AgentId, task: string) => daemon.call<void>('chat.dropTask', chatId, worktreeId, agent, task),
       unqueue: (chatId: string, id: string, sendNow: boolean) =>
          daemon.call<boolean | undefined>('chat.unqueue', chatId, id, sendNow),
       answer: (chatId: string, approvalId: string, answer: ChatAnswer) =>

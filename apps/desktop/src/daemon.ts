@@ -354,14 +354,16 @@ function serve(home: string, appKey: string, pipe: string) {
       // read of it, nothing while it has no connection to Flowie, and the shared desk's get none (DTD-1823).
       // VI: Task mà tin đầu của chat mới nhắc tới, nếu không thì theo nhánh của worktree; app trả lời phần nó
       // VI: đọc được, không có gì khi chưa kết nối Flowie, và chat ở Bàn chung không có (DTD-1823).
-      async ({ worktreeId }, text) => {
+      // A task given to the chat (`task`) is the one, and is read on the shared desk too, which has no files to name.
+      // VI: Task được giao cho chat (`task`) thì lấy đúng nó, và ở Bàn chung cũng đọc, chỉ là ở đó không có file nào để nêu.
+      async ({ worktreeId }, text, task) => {
          const cwd = folders.get(worktreeId);
-         if (!cwd || !inWorktree(worktreeId)) return undefined;
-         const id = taskIdIn(text) ?? taskIdOfBranch((await git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD').catch(() => '')).trim());
+         if (!cwd || (!task && !inWorktree(worktreeId))) return undefined;
+         const id = task ?? taskIdIn(text) ?? taskIdOfBranch((await git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD').catch(() => '')).trim());
          if (!id) return undefined;
-         const facts = (await ask('task.read', [id]).catch(() => undefined)) as TaskFacts | undefined;
+         const facts = (await ask('task.read', [id, worktreeId, !!task]).catch(() => undefined)) as TaskFacts | undefined;
          if (!facts?.identifier) return undefined;
-         const files = await filesFor(cwd, facts);
+         const files = inWorktree(worktreeId) ? await filesFor(cwd, facts) : [];
          const note = `Flowie added the brief of ${facts.identifier}${files.length ? ` with ${files.length} likely files` : ''}.`;
          return { text: briefText(facts, files), note };
       },
@@ -724,10 +726,15 @@ function serve(home: string, appKey: string, pipe: string) {
          return { ...structuredClone(openTab(chatId, worktreeId, agent)), order: { epoch, seq: made } };
       },
       // The fourth value was the bots a message named, which 0.41.0 still reads there. VI: Giá trị thứ tư từng là các bot được nhắc tới, chỗ mà 0.41.0 vẫn đọc.
-      'chat.message': (chatId, text, attachments, _mentions, now) => {
+      'chat.message': (chatId, text, attachments, _mentions, now, task) => {
          browser.messaged(String(chatId));
          notRemoving(chats.stateOf(String(chatId))?.worktreeId);
-         return chats.message(chatId, text, Array.isArray(attachments) ? attachments : [], now === true);
+         return chats.message(chatId, text, Array.isArray(attachments) ? attachments : [], now === true, task ? String(task) : undefined);
+      },
+      'chat.tasks': (chatIds) => chats.tasksOf(chatIds),
+      'chat.dropTask': (chatId, worktreeId, agent, task) => {
+         openTab(chatId, worktreeId, agent);
+         chats.dropTask(String(chatId), String(task));
       },
       'chat.unqueue': (chatId, id, sendNow) => chats.unqueue(chatId, id, sendNow),
       'chat.answer': (chatId, approvalId, answer) => chats.answer(chatId, approvalId, answer),
@@ -841,8 +848,8 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: Các thư mục đã bị xoá kể từ lần cuối worktree của chúng được mở. Điện thoại hỏi lại trang chính khi phát hiện thư mục đã mất.
    const gone = new GoneFolders(() => mobile?.event('mobile:changed', []));
    const pathOf = (worktreeId: string) => worktreeId.slice(worktreeId.indexOf('::') + 2);
-   // `desks` is for a phone that knows them (protocol.ts): every kind of tab but Workers, which it does not know, and the tiles of each desk.
-   // VI: `desks` dành cho điện thoại hiểu chúng (protocol.ts): mọi loại tab trừ Workers, loại nó không biết, và các ô của từng bàn.
+   // `desks` is for a phone that knows them (protocol.ts): every kind of tab but Workers and Tasks, which it does not know, and the tiles of each desk.
+   // VI: `desks` dành cho điện thoại hiểu chúng (protocol.ts): mọi loại tab trừ Workers và Tasks, loại nó không biết, và các ô của từng bàn.
    const overview = (desks = false): OverviewWorktree[] => {
       const saved = savedWorkspace();
       const live = new Map(ptys.list().map((pty) => [pty.id, pty]));
@@ -850,7 +857,7 @@ function serve(home: string, appKey: string, pipe: string) {
       return Object.entries(saved.session?.tabsByWorktree ?? {}).flatMap(([worktreeId, tabs]) => {
          const desk = worktreeId === DESK;
          const repo = desk ? undefined : (saved.repos ?? []).find(({ id }) => id === worktreeId.split('::')[0]);
-         const open = tabs.filter((tab) => !closedByPhone.has(tab.id) && tab.contentType !== 'workers' && (!desk || desks || tab.contentType === 'terminal' || tab.contentType === 'agent-session'));
+         const open = tabs.filter((tab) => !closedByPhone.has(tab.id) && tab.contentType !== 'workers' && tab.contentType !== 'tasks' && (!desk || desks || tab.contentType === 'terminal' || tab.contentType === 'agent-session'));
          if (desk ? !open.length : !repo || (!open.length && gone.has(pathOf(worktreeId)))) return [];
          return [
             {
@@ -877,7 +884,7 @@ function serve(home: string, appKey: string, pipe: string) {
                      ];
                   }
                   if (tab.contentType !== 'terminal') {
-                     if (!desks || tab.contentType === 'agent-session' || tab.contentType === 'workers') return [];
+                     if (!desks || tab.contentType === 'agent-session' || tab.contentType === 'workers' || tab.contentType === 'tasks') return [];
                      // A phone gets no path of this computer, only one inside the worktree. VI: Điện thoại không nhận đường dẫn của máy này, chỉ nhận đường dẫn bên trong worktree.
                      const path = tab.path && isAbsolute(tab.path) ? basename(tab.path) : tab.path?.slice(0, 2000);
                      return [{ id: tab.id, kind: tab.contentType, label, path, staged: tab.staged, commit: tab.commit, status: '' }];

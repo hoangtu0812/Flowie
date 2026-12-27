@@ -103,7 +103,7 @@ test('Settings opens on General beside a column of sections, and the list steps 
    await updates.getByText(/^Flowie v\d+\.\d+\.\d+$/).waitFor();
    assert.equal(await updates.getByRole('button', { name: 'Check' }).isDisabled(), true);
    const nav = await settings().locator('[data-settings-section]').allInnerTexts();
-   assert.deepEqual(nav, ['General', 'Agents', 'Orchestration', 'Appearance', 'Notifications', 'Usage']);
+   assert.deepEqual(nav, ['General', 'Flowie', 'Agents', 'Orchestration', 'Appearance', 'Notifications', 'Usage']);
    for (const group of ['Agents', 'App']) await settings().locator('nav').getByText(group, { exact: true }).first().waitFor();
    assert.equal(await fits(), true);
 });
@@ -111,6 +111,7 @@ test('Settings opens on General beside a column of sections, and the list steps 
 test('each section opens from the column, with its breadcrumb, and keeps what it did before', async () => {
    await openSettings();
    for (const [id, title] of [
+      ['flowie', 'Flowie'],
       ['agents', 'Agents'],
       ['orchestration', 'Orchestration'],
       ['appearance', 'Appearance'],
@@ -148,7 +149,7 @@ test('search finds sections by title, description or setting, in Vietnamese or E
       ['giao dien', ['Appearance']],
       ['worker', ['Orchestration']],
       ['cập nhật', ['General', 'Agents']],
-      ['MCP', ['Agents']],
+      ['MCP', ['Flowie', 'Agents']],
    ]) {
       await search().fill(query);
       assert.deepEqual(await listed(), expected, query);
@@ -163,7 +164,7 @@ test('search finds sections by title, description or setting, in Vietnamese or E
    await section('notifications').click();
    await settings().locator('[data-settings-page="notifications"]').waitFor();
    assert.equal(await search().inputValue(), '');
-   assert.equal((await listed()).length, 6);
+   assert.equal((await listed()).length, 7);
    await search().fill('theme');
    await search().press('Enter');
    await settings().locator('[data-settings-page="appearance"]').waitFor();

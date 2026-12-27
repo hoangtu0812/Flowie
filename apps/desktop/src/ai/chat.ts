@@ -44,7 +44,8 @@ import type {
 import type { SessionRoot } from './processes';
 import { botsRoot } from './automations';
 import { CUT } from './turn';
-import { DESK, tokensOf } from './types';
+import { tasksIn } from './chat-tasks';
+import { DESK, tokensOf, type ChatTask } from './types';
 
 // Kept per chat on disk and in memory. VI: Giới hạn lưu cho mỗi chat trên đĩa và trong bộ nhớ.
 const MOST_RECORDS = 3000;
@@ -86,8 +87,10 @@ export type ChatChange = {
 // What goes after a first message (DTD-1823): the text the agent reads and the note the chat shows.
 // VI: Phần đi sau tin nhắn đầu (DTD-1823): văn bản agent đọc và dòng ghi chú chat hiện ra.
 export type ChatBrief = { text: string; note: string };
-// How long a first message waits for its brief before it goes without one. VI: Tin đầu chờ tóm tắt bao lâu trước khi gửi không có nó.
+// How long a message that gives a task waits for its brief, and one that only names something like a task, before it goes
+// without. VI: Tin giao một task chờ tóm tắt bao lâu, và tin chỉ nhắc thứ giống mã task chờ bao lâu, trước khi gửi không có nó.
 const BRIEF_WAIT = 15_000;
+const NAMED_WAIT = 3_000;
 
 // What the daemon adds to how a chat runs. VI: Những gì daemon thêm vào cách một chat chạy.
 export type ChatRules = {
@@ -171,6 +174,9 @@ type Chat = {
    engine?: Engine;
    room: Room;
    stopTimer?: NodeJS.Timeout;
+   // The message whose brief is being read: the agent does not have it yet, so Stop, a close or a failure takes it back.
+   // VI: Tin đang chờ đọc tóm tắt: agent chưa nhận nó, nên Stop, đóng chat hay lỗi sẽ thu lại tin đó.
+   preparing?: string;
    // After Stop the queue waits for the person instead of going on. VI: Sau Stop hàng đợi chờ người dùng.
    holdQueue?: boolean;
    // The next message carries the conversation so far to a new agent. VI: Tin tiếp theo mang cuộc trò chuyện sang agent mới.
@@ -252,7 +258,7 @@ export class Chats {
       private readonly envOf: (state: ChatState) => Record<string, string> = () => ({}),
       private readonly rulesOf: (state: ChatState) => ChatRules = () => ({}),
       // The brief of the Flowie task the first message names, if any (DTD-1823). VI: Tóm tắt task Flowie mà tin đầu nhắc tới (DTD-1823).
-      private readonly briefOf?: (state: ChatState, text: string) => Promise<ChatBrief | undefined>,
+      private readonly briefOf?: (state: ChatState, text: string, task?: string) => Promise<ChatBrief | undefined>,
       // What a new chat starts with (Settings › Agents, DTD-1796); a chat that was saved keeps its own.
       // VI: Chat mới bắt đầu với gì (Settings › Agent, DTD-1796); chat đã lưu giữ lựa chọn của nó.
       private readonly startOf: (agent: ChatAgent) => { model?: string; effort?: string; permissionMode?: ChatPermissionMode } = () => ({}),
@@ -465,7 +471,12 @@ export class Chats {
          },
          save: () => this.save(chat),
          publish: () => this.publish(chat),
-         ended: (end) => this.ended(chat, end),
+         // A turn the agent opened by itself may end while a message still waits for its brief, or after Stop took that message
+         // back; that is not the message's end, and the queue does not go on from it.
+         // shortcut: one that outlasts the brief still counts as the message's end; tell the turns apart by id if that is ever seen.
+         // VI: Lượt agent tự mở có thể kết thúc khi một tin còn chờ tóm tắt, hoặc sau khi Stop đã thu lại tin đó; đó không phải là
+         // VI: kết thúc của tin này, và hàng đợi không chạy tiếp từ đó.
+         ended: (end) => (chat.preparing || resting(chat) ? this.finish(chat, !end.isError) : this.ended(chat, end)),
          failed: (cause) => this.fail(chat, cause),
          settle: (id, state, answer) => this.settle(chat, id, state, answer),
          cancel: (id, reason) => this.settle(chat, id, 'cancelled', undefined, reason),
@@ -530,15 +541,17 @@ export class Chats {
    // turn that runs, where the agent can take it; otherwise it waits like the others.
    // VI: Tin nhắn gửi lúc agent đang làm nằm trong hàng đợi, như Orca, và được gửi sau lượt hiện tại. Có `now` thì tin vào
    // VI: thẳng lượt đang chạy, khi agent nhận được; không thì chờ như các tin khác.
-   async message(chatId: string, text: string, attachments: ChatAttachment[] = [], now = false) {
+   // `task`: the Flowie task this gives the agent. It always has a turn of its own, whose end is how the task is told to stand.
+   // VI: `task`: task Flowie mà tin này giao cho agent. Nó luôn có lượt riêng, vì lượt đó kết thúc ra sao cho biết task đang thế nào.
+   async message(chatId: string, text: string, attachments: ChatAttachment[] = [], now = false, task?: string) {
       const chat = this.chat(chatId);
       if (!text.trim() && !attachments.length) return;
       const rested = resting(chat);
-      if (now && (await this.join(chat, text, attachments))) return;
+      if (now && !task && (await this.join(chat, text, attachments))) return;
       if (resting(chat) && (rested || !stoppedLast(chat))) {
-         await this.deliver(chat, text, undefined, attachments);
+         await this.deliver(chat, text, undefined, attachments, undefined, undefined, task);
       } else {
-         chat.state.queued.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}) });
+         chat.state.queued.push({ id: randomUUID(), text, ...(attachments.length ? { attachments } : {}), ...(task && { task }) });
          this.publish(chat);
          this.save(chat);
       }
@@ -549,7 +562,7 @@ export class Chats {
    // VI: Lượt đang chạy có nhận tin không; nhận thì tin hiện trong chat. Không áp dụng khi lượt đang bị dừng, hay khi agent khác
    // VI: tiếp quản từ tin kế tiếp, vì tin đó dành cho agent kia.
    private async join(chat: Chat, text: string, attachments: ChatAttachment[] = []) {
-      if (resting(chat) || chat.state.switchTo || chat.holdQueue || !chat.engine?.join) return false;
+      if (resting(chat) || chat.state.switchTo || chat.holdQueue || chat.preparing || !chat.engine?.join) return false;
       const id = randomUUID();
       const taken = await chat.engine.join(text, id, attachments).catch(() => false);
       if (taken) this.add(chat, { kind: 'user', id, text, at: Date.now(), joined: true, ...(attachments.length ? { attachments } : {}) });
@@ -652,6 +665,36 @@ export class Chats {
       return holds === undefined ? 'unsure' : holds ? 'seen' : 'new';
    }
 
+   // The Flowie tasks of chats that may not be open, those from their journals. VI: Task Flowie của các chat có thể chưa mở, khi đó đọc từ journal.
+   tasksOf(chatIds: string[]): Record<string, ChatTask[]> {
+      return Object.fromEntries(
+         chatIds.flatMap((chatId) => {
+            const open = this.all.get(chatId);
+            if (open) return open.state.tasks ? [[chatId, open.state.tasks]] : [];
+            try {
+               const text = readFileSync(this.file(chatId), 'utf8');
+               // Most chats have none, and a long journal is slow to read as JSON. VI: Hầu hết chat không có task nào, và journal dài thì đọc JSON chậm.
+               if (!text.includes('"task":"')) return [];
+               const { records = [], queued = [] } = JSON.parse(text) as Partial<Saved>;
+               const tasks = tasksIn(records, { queued, status: 'idle' });
+               return tasks ? [[chatId, tasks]] : [];
+            } catch {
+               return [];
+            }
+         })
+      );
+   }
+
+   // Takes a task off this chat: what was said stays, a message that still waits for its turn goes. A turn that runs goes on.
+   // VI: Gỡ một task khỏi chat này: những gì đã nói vẫn còn, tin còn chờ tới lượt thì bỏ đi. Lượt đang chạy vẫn chạy tiếp.
+   dropTask(chatId: string, task: string) {
+      const chat = this.chat(chatId);
+      for (const record of chat.records) if (record.kind === 'user' && record.task === task) delete record.task;
+      chat.state.queued = chat.state.queued.filter((item) => item.task !== task);
+      this.publish(chat);
+      this.save(chat);
+   }
+
    agentOf(chatId: string) {
       return this.all.get(chatId)?.state.agent;
    }
@@ -682,11 +725,11 @@ export class Chats {
       const waiting = this.outcomes.get(id);
       this.cards.delete(id);
       this.outcomes.delete(id);
-      if (free) await this.deliver(chat, item.text, card, item.attachments, waiting?.done, waiting?.mails);
-      else if (!(await this.join(chat, item.text, item.attachments))) {
+      if (free) await this.deliver(chat, item.text, card, item.attachments, waiting?.done, waiting?.mails, item.task);
+      else if (item.task || !(await this.join(chat, item.text, item.attachments))) {
          // The turn may have ended while the agent was asked; when it was stopped, nothing starts by itself.
          // VI: Lượt có thể đã kết thúc trong lúc hỏi agent; nếu do bấm dừng thì không gì tự chạy.
-         if (resting(chat) && !stoppedLast(chat)) await this.deliver(chat, item.text, undefined, item.attachments);
+         if (resting(chat) && !stoppedLast(chat)) await this.deliver(chat, item.text, undefined, item.attachments, undefined, undefined, item.task);
          else {
             chat.state.queued.unshift(item);
             this.publish(chat);
@@ -702,7 +745,8 @@ export class Chats {
       card?: ChatRecord,
       attachments: ChatAttachment[] = [],
       done?: (delivered: boolean) => void,
-      mails: string[] = []
+      mails: string[] = [],
+      task?: string
    ) {
       // A turn that never showed whether it took its message has not. VI: Lượt chưa từng cho thấy đã nhận tin là chưa nhận.
       this.took(chat, false);
@@ -715,7 +759,7 @@ export class Chats {
       const id = randomUUID();
       this.add(
          chat,
-         card ?? { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}) }
+         card ?? { kind: 'user', id, text, at: Date.now(), ...(attachments.length ? { attachments } : {}), ...(task && { task }) }
       );
       chat.state.status = chat.engine ? 'working' : 'starting';
       chat.state.turnStartedAt = Date.now();
@@ -726,14 +770,20 @@ export class Chats {
       let prompt = chat.carry ? carryOver(chat.records.slice(0, -1), text) : text;
       // A new chat's first message brings the brief of the task it names, when Flowie can read it in time.
       // VI: Tin đầu của chat mới mang theo tóm tắt task nó nhắc tới, khi Flowie đọc được kịp lúc.
-      if (this.briefOf && !chat.carry && !chat.session.started && chat.records.filter(({ kind }) => kind === 'user').length === 1) {
+      // A message that gives a task brings its brief at any time, and says so when it could not be read.
+      // VI: Tin giao một task mang theo tóm tắt của nó ở bất cứ lúc nào, và nói ra khi không đọc được.
+      if (this.briefOf && (task || (!chat.carry && !chat.session.started && chat.records.filter(({ kind }) => kind === 'user').length === 1))) {
+         chat.preparing = id;
          const brief = await Promise.race([
-            this.briefOf(chat.state, text).catch(() => undefined),
-            new Promise<undefined>((resolve) => setTimeout(resolve, BRIEF_WAIT)),
+            this.briefOf(chat.state, text, task).catch(() => undefined),
+            new Promise<undefined>((resolve) => setTimeout(resolve, task ? BRIEF_WAIT : NAMED_WAIT)),
          ]);
-         if (brief) {
-            prompt = `${prompt}\n\n${brief.text}`;
-            this.add(chat, { kind: 'notice', id: randomUUID(), text: brief.note, tone: 'info' });
+         if (chat.preparing !== id) return;
+         chat.preparing = undefined;
+         if (brief) prompt = `${prompt}\n\n${brief.text}`;
+         const note = brief?.note ?? (task && `Flowie could not read ${task}, so its brief was not added.`);
+         if (note) {
+            this.add(chat, { kind: 'notice', id: randomUUID(), text: note, tone: 'info' });
             this.publish(chat);
          }
       }
@@ -799,6 +849,7 @@ export class Chats {
    // VI: dùng đã bấm Stop.
    private ended(chat: Chat, end: TurnEnd) {
       clearTimeout(chat.stopTimer);
+      chat.preparing = undefined;
       this.finish(chat, !end.isError);
       // A turn that ends cleanly took its message even if the agent said nothing; one that ends in an error before
       // the agent showed anything (a usage limit, Stop) did not. VI: Lượt kết thúc không lỗi là đã nhận tin dù agent không
@@ -832,7 +883,7 @@ export class Chats {
          const waiting = this.outcomes.get(next.id);
          this.cards.delete(next.id);
          this.outcomes.delete(next.id);
-         void this.deliver(chat, next.text, card, next.attachments, waiting?.done, waiting?.mails);
+         void this.deliver(chat, next.text, card, next.attachments, waiting?.done, waiting?.mails, next.task);
       }
    }
 
@@ -904,6 +955,12 @@ export class Chats {
       chat.holdQueue = true;
       this.release(chat);
       this.publish(chat);
+      if (chat.preparing) {
+         // An agent that has not started learns with the next message what this one said. VI: Agent chưa khởi động sẽ biết tin này nói gì qua tin kế tiếp.
+         chat.carry ||= !chat.session.started;
+         this.ended(chat, { ms: Date.now() - (chat.state.turnStartedAt ?? Date.now()), isError: true });
+         return chat.engine?.stop().catch(() => {});
+      }
       await chat.engine?.stop().catch(() => {});
       // The agent answers an interrupt by ending the turn; if it does not, the turn ends here.
       // VI: Agent trả lời lệnh dừng bằng cách kết thúc lượt; nếu không, lượt kết thúc tại đây.
@@ -1035,6 +1092,7 @@ export class Chats {
    close(chatId: string) {
       const chat = this.all.get(chatId);
       if (!chat) return;
+      chat.preparing = undefined;
       chat.engine?.close();
       chat.engine = undefined;
       this.cancelAll(chat, 'dismissed');
@@ -1174,6 +1232,7 @@ export class Chats {
    }
 
    private fail(chat: Chat, cause: unknown) {
+      chat.preparing = undefined;
       this.finish(chat);
       const message =
          cause instanceof Problem
@@ -1263,6 +1322,7 @@ export class Chats {
          agent,
          models: known.get(agent) ?? JUST_DEFAULT,
       }));
+      state.tasks = tasksIn(chat.records, state);
    }
 
    private publish(chat: Chat) {

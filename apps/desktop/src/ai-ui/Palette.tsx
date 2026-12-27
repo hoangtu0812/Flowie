@@ -221,6 +221,7 @@ function Opened() {
       const kinds: Record<TabContent, string> = {
          terminal: say({ vi: 'tab terminal', en: 'terminal tab' }),
          'agent-session': say({ vi: 'tab chat', en: 'chat tab' }),
+         tasks: say({ vi: 'tab task', en: 'tasks tab' }),
          diff: say({ vi: 'tab diff', en: 'diff tab' }),
          git: 'Git',
          file: say({ vi: 'tab file', en: 'file tab' }),
