@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie Desktop: the bar of a terminal says what it runs and whether that failed, the folder it is in, the branch, how many files changed, the commits to push and to pull, and its size. Press the branch for Git, or the number of files for Diff. A narrow tile leaves parts out one by one and always keeps the command. (DTD-2151) (#654)
-  VI: Flowie Desktop: thanh của ô terminal cho biết đang chạy lệnh gì và có lỗi không, đang ở thư mục nào, nhánh, số file đã đổi, số commit chưa đẩy và chưa kéo, và cỡ màn. Bấm nhánh để mở Git, bấm số file để mở Diff. Ô hẹp bỏ dần từng phần và luôn giữ tên lệnh.
+- Flowie Desktop: the bar of a terminal says what it runs and whether that failed, the folder it is in, the branch, how many files changed, the commits to push and to pull, and its size. Press the branch for Git, or the number of files for Diff. A narrow tile leaves parts out one by one and always keeps the command; the bar of a narrow tile no longer scrolls sideways. (DTD-2151) (#654)
+  VI: Flowie Desktop: thanh của ô terminal cho biết đang chạy lệnh gì và có lỗi không, đang ở thư mục nào, nhánh, số file đã đổi, số commit chưa đẩy và chưa kéo, và cỡ màn. Bấm nhánh để mở Git, bấm số file để mở Diff. Ô hẹp bỏ dần từng phần và luôn giữ tên lệnh; thanh của ô hẹp không còn cuộn ngang.
 - Flowie Desktop 0.46.0: a run opened in Checks shows its workflow as a graph: the jobs of GitHub Actions, or the stages of Azure Pipelines, each to the right of what it waits for, with the jobs of a matrix in one box. Press a box to go to it in the list below. (DTD-2136) (#631)
   VI: Flowie Desktop 0.46.0: mở một lượt chạy trong Checks thấy đồ thị workflow: các job của GitHub Actions, hoặc các stage của Azure Pipelines, mỗi phần nằm bên phải thứ nó chờ, các job của một matrix gộp trong một ô. Bấm một ô để tới phần đó ở danh sách bên dưới.
 - Flowie Desktop: the Tasks tile tells statuses apart by colour and shape, with the web's default colours, on the board, the list and a task's card, and by a coloured stripe on the Gantt chart. (DTD-2137) (#632)
