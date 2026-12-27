@@ -128,8 +128,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop 0.47.0: in the table of `git status` the lines of each file come several times sooner. In the table of a type check the sign under a line of code stands under the mistake. Rebuild Flowie Desktop; there is no migration. (DTD-2153)
+- Flowie Desktop 0.47.0: in the table of `git status` the lines of each file come several times sooner. In the table of a type check the sign under a line of code stands under the mistake. Rebuild Flowie Desktop; there is no migration. (DTD-2153) (#668)
   VI: Flowie Desktop 0.47.0: trong bảng `git status`, số dòng của từng file hiện nhanh hơn nhiều lần. Trong bảng kiểm tra kiểu, dấu dưới dòng code nằm đúng dưới chỗ sai. Cần build lại Flowie Desktop; không có migration.
+- Flowie Desktop 0.47.0: file tiles of one worktree share one read of git every few seconds instead of each making its own, and make none while the Git tab or the Git column reads; what you stage or commit there shows in every file tile at once. (DTD-2185) (#666)
+  VI: Flowie Desktop 0.47.0: các ô file của một worktree dùng chung một lần đọc git mỗi vài giây thay vì ô nào tự đọc ô nấy, và không đọc khi tab Git hay cột Git đang đọc; stage hay commit ở đó thì mọi ô file thấy ngay.
 - Flowie Desktop 0.47.0: a file being read asks the disk alone each second whether it changed; it no longer runs Git in every project of the list each time, which slowed computers with many projects. (DTD-2157) (#660)
   VI: Flowie Desktop 0.47.0: file đang đọc mỗi giây chỉ hỏi ổ đĩa xem có đổi không; không còn chạy Git ở mọi dự án trong danh sách mỗi lần, việc làm chậm những máy có nhiều dự án.
 - Flowie Desktop 0.47.0: letters typed right after a terminal moves to another desk are no longer lost. Rebuild Flowie Desktop; there is no migration. (DTD-2153)

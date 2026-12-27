@@ -13,13 +13,13 @@ import { api } from './api';
 import { FileFolder, InPage, Markdown, OpenFile, type FilePage } from './chat/Markdown';
 import { CodeRows, QuoteButton, reasonOf } from './CodeView';
 import { changeEdit, dropEdit, isDirty, saveEdit, setEdit, useEdits } from './edits';
-import { changesOf, readGit } from './git-status';
+import { useChanged } from './git-status';
 import { FileBox, FileRows, offsetOf, placeAt, Position, Ruler, START, topOf, type Caret } from './FileCode';
 import { Guest } from './Guest';
 import { TURN_KEYS, turnOf } from './keys';
 import { move } from './motion';
 import { Explorer } from './RightPanels';
-import { findInTab, frontTab, isGit, showProblem, useSay } from './store';
+import { findInTab, frontTab, showProblem, useSay } from './store';
 import { PaneBar, Views } from './Tile';
 import { cn, IconButton } from './ui';
 import { goBack, goTo, trailOf, useVisits, type Stop } from './visits';
@@ -303,7 +303,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       </button>
    );
    const dirty = isDirty(edit);
-   const marks = useMarks(worktreeId, visible);
+   const marks = useChanged(worktreeId, visible);
    const icon = 'size-7 [&_svg]:size-[17px]';
    const turnButton = 'h-[26px] w-6 rounded-md [&_svg]:size-[15px] disabled:opacity-30!';
    const name = path.split('/').pop()!;
@@ -469,17 +469,4 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
          </div>
       </div>
    );
-}
-
-// The files changed since the last commit, read again while the tile is seen. VI: Các file đã đổi từ commit gần nhất, đọc lại khi ô đang hiện.
-function useMarks(worktreeId: string, on: boolean) {
-   const [marks, setMarks] = useState<Set<string>>();
-   useEffect(() => {
-      if (!on || !isGit(worktreeId)) return;
-      const read = () => void readGit(worktreeId).then((status) => setMarks(changesOf(status)), () => {});
-      read();
-      const timer = setInterval(read, 5000);
-      return () => clearInterval(timer);
-   }, [worktreeId, on]);
-   return marks;
 }
