@@ -179,7 +179,7 @@ function Line({ row: { mark, tone, icon, hash, who, dir, text, side, plus, minus
             </span>
          </div>
          {box && (
-            <div data-failure className="mt-0.5 mb-[7px] ml-[25px] rounded-[7px] bg-[color-mix(in_srgb,var(--removed)_9%,transparent)] px-[11px] py-[7px] font-mono text-xs leading-[19px] [&>div]:h-[19px] [&>div]:truncate">
+            <div data-failure className="mt-0.5 mb-[7px] ml-[25px] rounded-[7px] bg-[color-mix(in_srgb,var(--removed)_9%,transparent)] px-[11px] py-[7px] font-mono text-xs leading-[19px] [&>div]:h-[19px] [&>div]:overflow-hidden [&>div]:text-ellipsis [&>div]:whitespace-pre">
                {box.expected !== undefined && (
                   <div title={`${box.expected} / ${box.received}`}>
                      <span className="text-muted-foreground">{say({ vi: 'chờ', en: 'expected' })} </span>
@@ -188,7 +188,7 @@ function Line({ row: { mark, tone, icon, hash, who, dir, text, side, plus, minus
                      <span className="text-(--terminal-red)">{box.received}</span>
                   </div>
                )}
-               {box.lines.map((line, index) => <div key={index} title={line} className="whitespace-pre">{line}</div>)}
+               {box.lines.map((line, index) => <div key={index} title={line}>{line}</div>)}
                {box.place && <div><At place={box.place} folder={folder} /></div>}
             </div>
          )}

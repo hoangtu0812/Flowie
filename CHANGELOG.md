@@ -128,6 +128,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.47.0: in the table of `git status` the lines of each file come several times sooner. In the table of a type check the sign under a line of code stands under the mistake. Rebuild Flowie Desktop; there is no migration. (DTD-2153) (#668)
+  VI: Flowie Desktop 0.47.0: trong bảng `git status`, số dòng của từng file hiện nhanh hơn nhiều lần. Trong bảng kiểm tra kiểu, dấu dưới dòng code nằm đúng dưới chỗ sai. Cần build lại Flowie Desktop; không có migration.
+- Desktop tests: two checks no longer depend on how fast the machine is: the dots of a running command, and a worker's request that waits for its coordinator. (DTD-2153) (#668)
+  VI: Test Desktop: hai phép kiểm không còn phụ thuộc máy nhanh hay chậm: ba chấm của lệnh đang chạy, và yêu cầu của worker đang chờ coordinator.
 - Flowie Desktop 0.47.0: a terminal that is opened again, as after the app restarts, shows what it held at the width it was printed for. On a Mac each prompt no longer gets a stray `%` above it, and command results come back as tables. (DTD-2153) (#660)
   VI: Flowie Desktop 0.47.0: terminal được mở lại, như sau khi khởi động lại app, hiện nội dung cũ đúng bề rộng lúc in. Trên Mac, phía trên mỗi dấu nhắc không còn dấu `%` thừa, và kết quả lệnh hiện lại dạng bảng.
 - Flowie Desktop 0.47.0: file tiles of one worktree share one read of git every few seconds instead of each making its own, and make none while the Git tab or the Git column reads; what you stage or commit there shows in every file tile at once. (DTD-2185) (#666)
