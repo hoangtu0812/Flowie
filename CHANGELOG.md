@@ -47,6 +47,8 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop: with Claude Code, a step that asked for permission no longer disappears from the chat once it is asked for. (DTD-2155) (#653)
   VI: Flowie Desktop: với Claude Code, việc đã xin quyền không còn biến mất khỏi chat ngay khi nó xin quyền.
+- Flowie Desktop's test of the chat's cards waits for the frame in which a card slides in, which a slow macOS machine draws later. Only the test changes. (DTD-2155) (#653)
+  VI: Test các thẻ trong chat của Flowie Desktop chờ tới khung hình mà thẻ trượt vào, vì máy macOS chậm vẽ khung đó muộn hơn. Chỉ test thay đổi.
 - Flowie Desktop: when Windows, Git, `gh` or `az` does not answer in time, the app says so in plain words instead of showing the whole command, for PowerShell a long encoded one. The Processes tile keeps its last list and tries again. A message with a very long word no longer runs out of the window. The change's tests also pass where Git has no author name set. (DTD-2159) (#647)
   VI: Flowie Desktop: khi Windows, Git, `gh` hoặc `az` không trả lời kịp, app báo bằng lời dễ hiểu thay vì hiện cả dòng lệnh, với PowerShell là một chuỗi mã hoá dài. Ô Processes giữ danh sách đọc lần cuối và tự thử lại. Thông báo có chữ rất dài không còn tràn ra ngoài cửa sổ. Bài test của thay đổi này cũng đạt trên máy mà Git chưa đặt tên tác giả.
 - Flowie Desktop's test that 600 tasks scroll smoothly no longer fails when a shared macOS machine pauses once, and now fails when the list is really slow, which it did not before. Only the test changes. (DTD-2148) (#633)

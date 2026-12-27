@@ -152,7 +152,8 @@ test('a step runs in a 35 px card, slides in, and the line over the box says wha
    assert.equal(await read.locator('button').first().evaluate((one) => one.offsetHeight), 35);
    assert.equal(await read.getByRole('img', { name: 'Đang chạy' }).count(), 1);
    assert.equal(await read.locator('[data-tool-tag]').count(), 0);
-   assert.deepEqual(await pane.evaluate(() => globalThis.slides.find(([name]) => name === 'chat-card-in')), ['chat-card-in', 300]);
+   // Told with the next frame, which a slow machine draws later. VI: Được báo ở khung hình kế tiếp, máy chậm thì vẽ muộn hơn.
+   assert.deepEqual(await until('the card slides in', () => pane.evaluate(() => globalThis.slides.find(([name]) => name === 'chat-card-in'))), ['chat-card-in', 300]);
 
    const line = chat().locator('[data-working-for]');
    await line.getByText('Đang đọc code').waitFor();
