@@ -189,6 +189,8 @@ function log(lines: string[]): Read | undefined {
    };
 }
 
+// Of what is said about one error. VI: Trong phần nói về một lỗi.
+const MOST_LINES = 6;
 function types(lines: string[]): Read | undefined {
    const rows: Row[] = [];
    let found: number | undefined;
@@ -204,7 +206,10 @@ function types(lines: string[]): Read | undefined {
    }
    if (!rows.length || (found !== undefined && found !== rows.length)) return undefined;
    const files = new Set(rows.flatMap(({ place }) => place?.file ?? [])).size;
-   for (const row of rows) if (!row.box?.lines.length) delete row.box;
+   for (const row of rows) {
+      row.box?.lines.splice(MOST_LINES);
+      if (!row.box?.lines.length) delete row.box;
+   }
    return { tone: 'bad', sums: [[errors(rows.length)], ...(files ? [[{ vi: `trong ${files} file`, en: `in ${files} ${files === 1 ? 'file' : 'files'}` }, 'dim'] as [Words, Tone]] : [])], rows };
 }
 
@@ -265,7 +270,7 @@ const TITLE = /^_{3,} (?!coverage: )(.+?) _{3,}$/;
 const LOOSE = /^=+ (?:FAILURES|ERRORS|warnings summary) =+$/;
 const REPEATS = /^(AssertionError( \[ERR_ASSERTION\])?: )?(expected .+ to |Expected values to be )|^expect\(|^E? *(assert |\+ {2}where )/;
 // Lines of a failure that say nothing about the test, or stand in the table by themselves. VI: Các dòng của một test hỏng mà không nói gì về test, hoặc đã có chỗ riêng trong bảng.
-const INSIDE = /^\s*(at |❯ |> *\d* *\|?|\d+ *\||\|)|^\s*(Expected|Received|expected|actual|generatedMessage|code|operator|diff)\b[^:]{0,20}:|^\s*[-+] (Expected|Received)|^\s*[-+] |^\s*\}$|^\s*\S+ !== \S+$|^⎯/;
+const INSIDE = /^\S+:\d+: \w+$|^\s*(at |❯ |> *\d* *\|?|\d+ *\||\|)|^\s*(Expected|Received|expected|actual|generatedMessage|code|operator|diff)\b[^:]{0,20}:|^\s*[-+] (Expected|Received)|^\s*[-+] |^\s*\}$|^\s*\S+ !== \S+$|^⎯/;
 const PLACE = /(?:^|[(\s])((?:file:\/\/\/)?(?:[A-Za-z]:)?[^\s():"'<>][^():"'<>]*\.\w+):(\d+)(?::(\d+))?(?:\)|:? |$)/;
 function placeIn(line: string): Place | undefined {
    const [, file, row, column] = PLACE.exec(line.replace(/^\s*(at .*\(|at (async )?|❯ )/, '')) ?? [];
@@ -293,7 +298,7 @@ function because(body: string[], why?: string): NonNullable<Row['box']> {
    const received = lone('+') ?? find(/^\s*Received(?: [\w ]+)?: +(.+)$/, /^\s*actual: (.+?),?$/) ?? got;
    const both = expected !== undefined && received !== undefined;
    const words = [...(why ? [why] : []), ...body.filter((line) => line.trim() && !INSIDE.test(line)).map((line) => line.replace(/^E {2,}/, '').replace(/ \{$/, '').trim())];
-   return { ...(both && { expected, received }), lines: [...new Set(words)].filter((line) => !both || !REPEATS.test(line)).slice(0, 4), place: body.map(placeIn).find(Boolean) };
+   return { ...(both && { expected, received }), lines: [...new Set(words)].filter((line) => !both || !REPEATS.test(line)).slice(0, MOST_LINES), place: body.map(placeIn).find(Boolean) };
 }
 const SAID = { good: (count: number): Words => ({ vi: `${count} đạt`, en: `${count} passed` }), bad: (count: number): Words => ({ vi: `${count} test lỗi`, en: `${count} failed` }) };
 const time = (took?: string): Words | undefined => (took ? same(took.replace(/^([\d.]+) ?(m?s)$/, (_all, count: string, unit: string) => `${unit === 'ms' ? Math.max(1, Math.round(Number(count))) : count} ${unit}`)) : undefined);
@@ -340,13 +345,14 @@ function tests(lines: string[]): Read | undefined {
       const many = count && (Number(count) || count.length);
       return [{ mark: '✓', tone: 'good', ...(/\.\w+$/.test(name) ? inFolder(name) : { text: name }), end: many ? { vi: `${many} test`, en: `${many} ${many === 1 ? 'test' : 'tests'}` } : time(ms) }];
    });
+   const counted = [...(bad ? [SAID.bad(bad)] : []), ...(good || !bad ? [SAID.good(good)] : [])];
    const times = new Map(before.flatMap((line) => { const [, name, ms] = took?.exec(line) ?? []; return name ? [[name, ms!] as const] : []; }));
    return {
       from: begin,
       tone: bad ? 'bad' : 'good',
       meter: [good, bad],
       sums: [
-         [{ vi: [...(bad ? [SAID.bad(bad).vi] : []), SAID.good(good).vi].join(', '), en: [...(bad ? [SAID.bad(bad).en] : []), SAID.good(good).en].join(', ') }],
+         [{ vi: counted.map(({ vi }) => vi).join(', '), en: counted.map(({ en }) => en).join(', ') }],
          ...(rest ? [[{ vi: `${rest} bỏ qua`, en: `${rest} skipped` }, 'dim'] as [Words, Tone]] : []),
          ...(soft ? [[{ vi: `${soft} cảnh báo`, en: `${soft} ${soft === 1 ? 'warning' : 'warnings'}` }, 'warn'] as [Words, Tone]] : []),
          ...(lasted ? [[same(/s$/.test(lasted) ? lasted.replace(/ ?(m?s)$/, ' $1') : `${(Number(lasted) / 1000).toFixed(1)} s`), 'dim'] as [Words, Tone]] : []),

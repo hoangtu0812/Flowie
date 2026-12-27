@@ -148,7 +148,7 @@ function Table({ result: { command, read: printed, extras }, style, onMouseUp, c
 const MONO = 'shrink-0 font-mono text-xs';
 function Line({ row: { mark, tone, icon, hash, who, dir, text, side, plus, minus, end, endTone, place, at, box }, folder, dim }: { row: Row; folder?: string; dim: boolean }) {
    const say = useSay();
-   const right = (mono: ReactNode, className?: string) => <span className={cn(MONO, 'text-muted-foreground', className)}>{mono}</span>;
+   const right = (mono: ReactNode, className = 'text-muted-foreground') => <span className={cn(MONO, className)}>{mono}</span>;
    const all = (plus ?? 0) + (minus ?? 0);
    // Five squares by the share of each; one that is there at all gets a square. VI: Năm ô chia theo tỉ lệ; bên nào có thì được ít nhất một ô.
    const green = plus && minus ? Math.min(4, Math.max(1, Math.round((5 * plus) / all))) : plus ? 5 : 0;
@@ -170,10 +170,10 @@ function Line({ row: { mark, tone, icon, hash, who, dir, text, side, plus, minus
                      <span aria-hidden data-share={green} className="inline-flex gap-0.5">
                         {[0, 1, 2, 3, 4].map((index) => <i key={index} className={cn('size-[7px] rounded-[2px]', index < green ? 'bg-added' : 'bg-removed')} />)}
                      </span>
-                     {right([plus && `+${plus}`, minus && `−${minus}`].filter(Boolean).join(' '), 'min-w-[58px] text-right')}
+                     {right([plus && `+${plus}`, minus && `−${minus}`].filter(Boolean).join(' '), 'min-w-[58px] text-right text-muted-foreground')}
                   </>
                )}
-               {end && right(say(end), endTone && TONES[endTone])}
+               {end && right(say(end), TONES[endTone ?? 'dim'])}
                {place && <At place={place} folder={folder} />}
                {!!at && right(say(ago(at)))}
             </span>
