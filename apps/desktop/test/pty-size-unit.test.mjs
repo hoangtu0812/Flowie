@@ -97,6 +97,40 @@ test('each piece of output keeps its size, for the phone and for a window that o
    assert.deepEqual([opened.parts, opened.lent.name, opened.replay], [parts, 'Pixel', 'wide still widenarrow']);
 });
 
+test('the `%` zsh prints and takes back before a prompt is left out for a window that opens again; any other stays', async () => {
+   const { made, again } = await terminal();
+   const mark = `\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m${' '.repeat(159)}\r \r`;
+   const reset = '\x1b[0m';
+   const clear = '\x1b[3J\x1b[H\x1b[2J';
+   const ran = '\x1b]133;C;git\x07';
+   made.emit('message', `${mark}first\r\n${ran}${mark}second\r\n${clear}${mark}third\r\nno end${mark}fourth\r\n100%\r\n% of ${' '.repeat(20)}x\r\n`);
+   const { replay } = await again();
+   assert.equal(replay.replaceAll('\x1b[1m\x1b[7m\x1b[0m', reset), `${reset}first\r\n${ran}${reset}second\r\n${clear}${reset}third\r\nno end${mark}fourth\r\n100%\r\n% of ${' '.repeat(20)}x\r\n`);
+});
+
+test('the mark goes after a pager and an editor too, and with a sign of the person’s own', async () => {
+   for (const before of ['(END)\n\r\x1b[K\x1b[?1l\x1b>', ':q\x1b[?1049l\x1b[23;0;0t\x1b[>4;m']) {
+      for (const sign of ['%', '⏎']) {
+         const { made, again } = await terminal();
+         made.emit('message', `${before}\x1b[7m${sign}\x1b[27m${' '.repeat(159)}\r \rprompt`);
+         assert.equal((await again()).replay, `${before}\x1b[7m\x1b[0mprompt`);
+      }
+   }
+   const { made, again } = await terminal();
+   made.emit('message', 'working 50%          \r \r');
+   assert.equal((await again()).replay, 'working 50%          \r \r', 'a program that goes back over its own line');
+});
+
+test('a long screen without the mark is read at once', async () => {
+   for (const text of ['\x1b[?1049l'.repeat(50_000), `\n${'\x1b[m'.repeat(133_000)}`, `\n${'\x1b[1m'.repeat(60_000)}%${' '.repeat(100_000)}`]) {
+      const { made, again } = await terminal();
+      made.emit('message', text);
+      const started = performance.now();
+      await again();
+      assert.ok(performance.now() - started < 1000, `${JSON.stringify(text.slice(0, 12))} took ${performance.now() - started} ms`);
+   }
+});
+
 test('a size that is none, too large, or for a terminal that is gone is refused', async () => {
    const { ptys, id, made } = await terminal();
    for (const [cols, rows] of [[0, 5], [1.5, 5], ['80', 24], [100000, 24], [80, 301]]) assert.equal(ptys.lend(id, phone, { cols, rows }), false);

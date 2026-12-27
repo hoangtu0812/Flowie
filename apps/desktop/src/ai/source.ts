@@ -74,18 +74,20 @@ export async function headOf(root: string): Promise<GitHead> {
    return head;
 }
 
-// `counted` also says how many lines each file has that git does not follow: every one of them is read for it, so only who shows that asks.
-// VI: `counted` cho biết thêm số dòng của từng file git chưa theo dõi: phải đọc hết các file đó, nên chỉ nơi nào hiện số này mới hỏi.
-export async function sourceStatus(root: string, base: string, counted = false): Promise<SourceStatus> {
-   const porcelain = await git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all');
-   const entries = porcelain.split('\0').filter(Boolean);
+// The changed files alone, asked at once: a table of git status in a terminal waits for them. `counted` also says how many lines each file
+// has that git does not follow: every one of them is read for it, so only who shows that asks.
+// VI: Chỉ các file đã đổi, hỏi cùng một lượt: bảng git status trong terminal đang chờ chúng. `counted` cho biết thêm số dòng của từng file
+// VI: git chưa theo dõi: phải đọc hết các file đó, nên chỉ nơi nào hiện số này mới hỏi.
+export async function changesOf(root: string, counted = false): Promise<Pick<SourceStatus, 'staged' | 'unstaged'>> {
    const staged: Change[] = [];
    const unstaged: Change[] = [];
-   const [cachedStat, workStat, marks] = await Promise.all([
+   const [porcelain, cachedStat, workStat, marks] = await Promise.all([
+      git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all'),
       git(root, 'diff', '--cached', '--numstat').catch(() => ''),
       git(root, 'diff', '--numstat').catch(() => ''),
       stagedMarks(root),
    ]);
+   const entries = porcelain.split('\0').filter(Boolean);
    const cached = numstat(cachedStat);
    const work = numstat(workStat);
    for (
@@ -118,6 +120,11 @@ export async function sourceStatus(root: string, base: string, counted = false):
          if (counted && change.status === '?') change.lines = await linesOf(join(root, change.path));
       })
    );
+   return { staged, unstaged };
+}
+
+export async function sourceStatus(root: string, base: string): Promise<SourceStatus> {
+   const { staged, unstaged } = await changesOf(root);
    const branch = await git(root, 'branch', '--show-current').catch(() => '');
    const counts = await git(
       root,
