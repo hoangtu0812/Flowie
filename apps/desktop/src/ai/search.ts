@@ -7,7 +7,9 @@ import type { FoundLines } from './types';
 const MOST_LINES = 1000;
 const MOST_TEXT = 300;
 
-export async function searchFiles(root: string, query: string): Promise<FoundLines> {
+// `shown` leaves files out before they count or are kept, such as those a phone may not see.
+// VI: `shown` bỏ file ra trước khi được đếm hay giữ lại, như những file điện thoại không được xem.
+export async function searchFiles(root: string, query: string, most = MOST_LINES, shown: (path: string) => boolean = () => true): Promise<FoundLines> {
    if (!query.trim()) return { lines: [], more: false };
    const inGit = await git(root, 'rev-parse', '--is-inside-work-tree').then((answer) => answer === 'true', () => false);
    const where = inGit ? ['--untracked'] : ['--no-index', '--exclude-standard'];
@@ -21,12 +23,12 @@ export async function searchFiles(root: string, query: string): Promise<FoundLin
          const parts = (rest + chunk).split('\n');
          rest = parts.pop()!;
          for (const part of parts) {
-            if (lines.length === MOST_LINES) {
+            const [path, line, ...found] = part.split('\0');
+            if (!found.length || !shown(path)) continue;
+            if (lines.length === most) {
                child.kill();
                return done({ lines, more: true });
             }
-            const [path, line, ...found] = part.split('\0');
-            if (!found.length) continue;
             const whole = found.join('\0').replace(/\r$/, '');
             const at = Math.max(0, whole.toLowerCase().indexOf(query.toLowerCase()));
             // A minified file is one long line: the part around the find is enough. VI: File minify là một dòng dài: phần quanh chỗ tìm thấy là đủ.

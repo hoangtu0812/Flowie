@@ -1,81 +1,38 @@
-// The phone app's colours: the same palette as Flowie Desktop (its styles.css), after Tern's near-white and near-black
-// surfaces, so a chat looks the same on both.
-// VI: Màu của app điện thoại: cùng bảng màu với Flowie Desktop (styles.css), theo các nền gần trắng và gần đen của Tern, để
-// VI: một chat trông như nhau ở cả hai nơi.
-import { useColorScheme } from 'react-native';
-import { useStore } from './store';
+// The colours and effects in use on the phone: the computer's theme, or the one chosen in Settings (palette.ts).
+// VI: Màu và hiệu ứng đang dùng trên điện thoại: theme của máy tính, hoặc theme chọn trong Cài đặt (palette.ts).
+import { Appearance, useColorScheme } from 'react-native';
+import { paletteOf, pickTheme, type Palette } from './palette';
+import { getState, hostOf, useStore } from './store';
+import type { Theme } from './theme-format.generated';
 
-const light = {
-   bg: '#f4f4f2',
-   // Behind a chat: plain, so words stand out. VI: Nền của chat: trơn, để chữ nổi rõ.
-   page: '#fbfbfa',
-   card: '#ffffff',
-   text: '#1b1c20',
-   muted: '#5f6169',
-   border: '#e3e3e4',
-   // A flat fill for quiet buttons, chips and fields. VI: Nền phẳng cho nút phụ, chip và ô nhập.
-   subtle: '#ebebea',
-   // The part of a segment bar that is chosen, over `subtle`. VI: Phần đang chọn của thanh chọn, nằm trên `subtle`.
-   chosen: '#ffffff',
-   switchOff: '#c9c9cb',
-   switchOn: '#1b1c20',
-   primary: '#1b1c20',
-   onPrimary: '#fbfbfa',
-   destructive: '#c4262e',
-   attention: '#b93c0b',
-   link: '#2a5be0',
-   error: '#c4262e',
-   added: '#15784b',
-   removed: '#c4262e',
-   addedFill: '#1f8f5f1f',
-   removedFill: '#c4262e1a',
-   terminal: '#fbfbfa',
-   terminalText: '#1b1c20',
-};
-const dark: typeof light = {
-   bg: '#070709',
-   page: '#0f0f12',
-   card: '#17171a',
-   text: '#ededed',
-   muted: '#a1a1a1',
-   border: '#27272a',
-   subtle: '#1d1d20',
-   chosen: '#3a3a3f',
-   switchOff: '#3a3a3f',
-   switchOn: '#8e8e93',
-   primary: '#ededed',
-   onPrimary: '#17171a',
-   destructive: '#ff7b7f',
-   attention: '#ff8a3d',
-   link: '#7aa2ff',
-   error: '#ff7b7f',
-   added: '#3ecf8e',
-   removed: '#ff7b7f',
-   addedFill: '#3ecf8e24',
-   removedFill: '#ff7b7f24',
-   terminal: '#0f0f12',
-   terminalText: '#ededed',
-};
-
-// Agent and work states, the same on both themes (Desktop's status colours).
-// VI: Trạng thái agent và công việc, giống nhau ở hai theme (màu trạng thái của Desktop).
-export const STATE = {
-   needs: '#cf4410',
-   thinking: '#3b82f6',
-   working: '#eab308',
-   done: '#2fa673',
-   failed: '#e5484d',
-   idle: '#95a2b3',
-};
-
-// Code and terminals, as on Desktop. VI: Mã và terminal, như trên Desktop.
+// Code and terminals, as on Desktop, and the app's own words unless the person chose Geist. VI: Mã và terminal, như trên Desktop, và chữ của app trừ khi người dùng chọn Geist.
 export const MONO = 'Ioskeley Mono Term';
 
-export type Colors = typeof light;
+// Every size of text and every corner of the app: titles, what is read, what stands beside it, the small print; and 999 for what is
+// round. `scripts/check-scale.mjs` refuses any other number unless its line says why with `off the scale:`.
+// VI: Mọi cỡ chữ và độ bo góc của app: tiêu đề, phần để đọc, phần đi kèm, chữ nhỏ; và 999 cho thứ hình tròn.
+// VI: `scripts/check-scale.mjs` từ chối số khác, trừ khi dòng đó nói lý do bằng `off the scale:`.
+export const SIZES = [17, 16, 14, 13];
+export const CORNERS = [8, 12, 16, 999];
 
-export function useColors() {
-   const system = useColorScheme();
-   const chosen = useStore((state) => state.settings.theme);
-   const scheme = chosen === 'system' ? system : chosen;
-   return { colors: scheme === 'dark' ? dark : light, dark: scheme === 'dark' };
+const made = new WeakMap<Theme, Palette>();
+export function paletteFor(theme: Theme) {
+   if (!made.has(theme)) made.set(theme, paletteOf(theme));
+   return made.get(theme)!;
 }
+const chosen = (now: ReturnType<typeof getState>, phoneIsDark: boolean) => pickTheme(now.settings.theme, now.themes[hostOf(now) ?? ''], phoneIsDark);
+const STILL = { fall: undefined, frost: undefined, seasonal: undefined };
+
+export function useTheme() {
+   const phoneIsDark = useColorScheme() === 'dark';
+   return useStore((now) => chosen(now, phoneIsDark));
+}
+export function useColors() {
+   const palette = paletteFor(useTheme());
+   return useStore((now) => now.settings.effects) ? palette : { ...palette, ...STILL };
+}
+
+// Agent and work states, in the colours of the theme in use at the time they are read. VI: Trạng thái agent và công việc, theo màu của theme đang dùng lúc được đọc.
+export const STATE = new Proxy({} as Palette['states'], {
+   get: (_, name: keyof Palette['states']) => paletteFor(chosen(getState(), Appearance.getColorScheme() === 'dark')).states[name],
+});

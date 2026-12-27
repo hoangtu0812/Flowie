@@ -1,17 +1,17 @@
 // The page inside the terminal's webview: xterm, and what a finger does on it (DTD-2079): scroll, hold to select and drag
-// the two ends, tap a link or file path, find words, pinch for the letter size; and how each command ended. It imports nothing, so
+// the two ends, tap a link, a file path or a command, find words, pinch for the letter size; and how each command ended. It imports nothing, so
 // apps/desktop/test/mobile-terminal.test.mjs can open it in a window.
 // VI: Trang bên trong webview của terminal: xterm, và những gì ngón tay làm trên đó (DTD-2079): cuộn, giữ để chọn rồi kéo
-// VI: hai đầu, chạm link hay đường dẫn file, tìm chữ, chụm để đổi cỡ chữ; và từng lệnh kết thúc ra sao. File không import gì, để
+// VI: hai đầu, chạm link, đường dẫn file hay một lệnh, tìm chữ, chụm để đổi cỡ chữ; và từng lệnh kết thúc ra sao. File không import gì, để
 // VI: apps/desktop/test/mobile-terminal.test.mjs mở được nó trong một cửa sổ.
 
 // `link` colours the dotted line under links and file paths, `done` and `failed` the mark of a command. VI: `link` là màu đường
 // VI: chấm dưới link và đường dẫn file, `done` và `failed` là màu dấu của một lệnh.
-export type Look = { background: string; foreground: string; fontSize: number; link: string; done: string; failed: string };
+export type Look = { background: string; foreground: string; fontSize: number; link: string; done: string; failed: string; ansi?: { [name: string]: string } };
 
 export type Engine = { script: string; style: string; font: string; links: string };
 
-export const page = ({ script, style, font, links }: Engine, { background, foreground, fontSize, link, done, failed }: Look) => `<!doctype html><html><head>
+export const page = ({ script, style, font, links }: Engine, { background, foreground, fontSize, link, done, failed, ansi = {} }: Look) => `<!doctype html><html><head>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <style>${style}
 html,body{margin:0;height:100%;background:${background};color:${foreground};overflow:hidden;--link:${link};--done:${done};--failed:${failed}}
@@ -31,9 +31,9 @@ html,body{margin:0;height:100%;background:${background};color:${foreground};over
 .failed::after{color:var(--failed);opacity:1}
 </style><script>${script}</script></head><body><div id="t"></div><script>
 const say = (message) => window.ReactNativeWebView.postMessage(JSON.stringify(message));
-const theme = (background, foreground) => ({ background, foreground, cursor: foreground, cursorAccent: background, selectionBackground: 'rgba(76,125,240,0.4)', selectionInactiveBackground: 'rgba(76,125,240,0.4)' });
+const theme = (background, foreground, ansi) => ({ cursor: foreground, cursorAccent: background, selectionBackground: 'rgba(76,125,240,0.4)', selectionInactiveBackground: 'rgba(76,125,240,0.4)', ...ansi, background, foreground });
 const term = new Terminal({ fontSize: ${fontSize}, lineHeight: 1.15, fontFamily: "'${font}', monospace", cursorBlink: true, scrollback: 5000,
-  minimumContrastRatio: 4.5, allowProposedApi: true, theme: theme('${background}', '${foreground}'), convertEol: false });
+  minimumContrastRatio: 4.5, allowProposedApi: true, theme: theme('${background}', '${foreground}', ${JSON.stringify(ansi)}), convertEol: false });
 const box = document.getElementById('t');
 const layer = document.createElement('div');
 layer.className = 'layer';
@@ -52,8 +52,82 @@ const cell = () => {
   const size = term._core && term._core._renderService && term._core._renderService.dimensions.css.cell;
   return size && size.width ? size : { width: 6.6, height: 13 };
 };
-// Fits the view to the phone's width from one character's size. VI: Vừa khung theo bề rộng điện thoại từ cỡ một ký tự.
+const clamp = (value, most) => Math.max(0, Math.min(most, value));
+
+// ---- The size of the terminal (DTD-2139). A program draws by row and column, so the page always has the size the computer's
+// terminal has, and says how much it has room for; the app decides whether to ask the computer for that size. What does not fit is
+// slid into view: sideways when the computer keeps its width, up and down while the keyboard covers half of the page.
+// VI: Cỡ của terminal (DTD-2139). Chương trình vẽ theo hàng và cột, nên trang luôn có đúng cỡ của terminal trên máy tính, và báo nó chứa
+// VI: được bao nhiêu; app quyết định có xin máy tính cỡ đó không. Phần không vừa thì được trượt vào khung: sang ngang khi máy tính giữ
+// VI: bề rộng của nó, lên xuống khi bàn phím che nửa trang.
+let sized = false, across = 0, tall = 0, room = '', panX = 0, panY = 0, following = true;
+const over = () => {
+  const { width, height } = cell();
+  return { x: Math.max(0, term.cols * width - box.clientWidth), y: Math.max(0, term.rows * height - box.clientHeight) };
+};
+function slide(x, y) {
+  const most = sized ? over() : { x: 0, y: 0 };
+  panX = clamp(x, most.x);
+  panY = clamp(y, most.y);
+  term.element.style.transform = panX || panY ? 'translate(' + -panX + 'px,' + -panY + 'px)' : '';
+}
+// The cursor in view, with what is printed below it where both have room. A program that hides the cursor may leave it anywhere,
+// such as under all it drew: then the last words are in view. VI: Con trỏ nằm trong khung, cùng những gì in bên dưới nó nếu đủ chỗ
+// VI: cho cả hai. Chương trình ẩn con trỏ có thể để nó ở bất cứ đâu, như bên dưới mọi thứ đã vẽ: khi đó các chữ cuối nằm trong khung.
+function follow() {
+  if (!sized || !following) return;
+  const { active } = term.buffer, { height } = cell(), hidden = term._core.coreService.isCursorHidden;
+  let last = term.rows - 1;
+  while (last > (hidden ? 0 : active.cursorY) && !active.getLine(active.baseY + last)?.translateToString(true).trim()) last -= 1;
+  slide(panX, Math.min((hidden ? last : active.cursorY) * height, (last + 1) * height - box.clientHeight));
+}
+// A place of the screen in view, moved only when it is not. VI: Đưa một chỗ trên màn vào khung, chỉ dời khi nó đang khuất.
+function reveal(column, row) {
+  const { width, height } = cell(), x = column * width, y = row * height;
+  slide(x < panX || x > panX + box.clientWidth - 6 * width ? x - box.clientWidth / 2 : panX, y < panY || y > panY + box.clientHeight - height ? y - box.clientHeight / 2 : panY);
+}
+// In line with what is written: before this it was made for one size, after it for another. VI: Đúng thứ tự với chữ được ghi: trước đó in cho một cỡ, sau đó cho cỡ khác.
+window.size = (cols, rows) => {
+  sized = true;
+  term.write('', () => {
+    if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows);
+    follow();
+  });
+};
+// Everything printed so far, each part at the size it was made for. VI: Mọi thứ đã in tới giờ, mỗi đoạn ở đúng cỡ nó được in cho.
+window.replay = (parts, cols, rows, again) => {
+  if (again) window.write('\x1bc', true);
+  for (const part of parts) {
+    window.size(part.cols, part.rows);
+    window.write(part.text, true);
+  }
+  window.size(cols, rows);
+};
+// The keyboard makes the page lower, not the terminal: a page much lower than it was keeps its rows. Measured once the page has
+// settled, as some phones slide the keyboard in step by step. VI: Bàn phím làm trang thấp đi, không làm terminal thấp đi: trang thấp hơn hẳn trước đó vẫn giữ số hàng. Đo khi
+// VI: trang đã yên, vì có máy đẩy bàn phím lên từng nấc.
+const KEYBOARD = 120;
+let measuring;
+function measure() {
+  const { width, height } = cell();
+  if (across !== box.clientWidth || tall - box.clientHeight < KEYBOARD) tall = box.clientHeight;
+  across = box.clientWidth;
+  const now = JSON.stringify({ type: 'room', cols: Math.max(20, Math.floor(across / width)), rows: Math.max(5, Math.floor(tall / height)) });
+  if (now !== room) say(JSON.parse((room = now)));
+}
 function fit() {
+  if (!sized) fitAlone();
+  clearTimeout(measuring);
+  if (room) measuring = setTimeout(measure, 200);
+  else measure();
+  if (!sized) return;
+  following = true;
+  slide(panX, panY);
+  follow();
+}
+// A computer that does not tell its size (Flowie Desktop up to 0.46.0): the view has the phone's width, whatever the output was
+// made for. VI: Máy tính không báo cỡ (Flowie Desktop tới 0.46.0): khung theo bề rộng điện thoại, dù output được in cho cỡ nào.
+function fitAlone() {
   const { width, height } = cell(), { cols } = term, chosen = term.getSelectionPosition();
   term.resize(Math.max(20, Math.floor(box.clientWidth / width)), Math.max(5, Math.floor(box.clientHeight / height)));
   // xterm drops the selection with every resize. The keyboard that closes under the finger holding a word changes only the height,
@@ -65,18 +139,18 @@ function fit() {
 let app = false;
 // \`replay\`: the screen as it was so far, printed again. VI: \`replay\`: màn hình từ trước tới giờ, được in lại.
 window.write = (data, replay) => {
-  if (replay) term.write('', () => { live = false; prompt = now = undefined; });
+  if (replay) term.write('', () => { live = false; });
   term.write(data, () => {
     if (replay) live = true;
     if (term.modes.applicationCursorKeysMode !== app) say({ type: 'cursor', app: (app = !app) });
   });
 };
 window.paste = (text) => term.paste(text);
-window.look = (background, foreground, fontSize, link, done, failed) => {
+window.look = (background, foreground, fontSize, link, done, failed, ansi) => {
   document.documentElement.style.background = document.body.style.background = background;
   document.body.style.color = foreground;
   for (const [name, colour] of Object.entries({ link, done, failed })) document.body.style.setProperty('--' + name, colour);
-  term.options.theme = theme(background, foreground);
+  term.options.theme = theme(background, foreground, ansi);
   term.options.fontSize = fontSize;
   setTimeout(fit, 50);
 };
@@ -91,6 +165,11 @@ window.goTo = (y = Infinity) => {
   const { viewportY, baseY } = term.buffer.active;
   term._core._bufferService.scrollLines(clamp(y, baseY) - viewportY);
   term.refresh(0, term.rows - 1);
+  following = y === Infinity;
+  if (following && sized) {
+    reveal(term.buffer.active.cursorX, term.buffer.active.cursorY);
+    follow();
+  }
 };
 
 // A line with the parts it wrapped into as one, so index = row * cols + column.
@@ -119,53 +198,144 @@ let live = false, prompt, now;
 const isStopped = (code) => code === 130 || code === -1073741510;
 const codeWords = (code) => (!code ? '' : isStopped(code) ? '^C' : code < 0 ? '0x' + (code >>> 0).toString(16).toUpperCase() : String(code));
 const lasted = (ms) => { const all = Math.round(ms / 1000); return all < 60 ? all + 's' : Math.floor(all / 60) + 'm ' + (all % 60) + 's'; };
-function nameOf(said) {
+function textOf(said) {
   const [, coded, text = ''] = /;cmdline(_url)?=(.*)$/s.exec(said) || [];
   let plain = text;
   try { if (coded) plain = decodeURIComponent(text); } catch { /* Cut in the middle of a letter. VI: Bị cắt giữa một chữ. */ }
-  return plain.trim().split(/\\s/)[0];
+  return plain.trim();
 }
-function markEnd({ name, prompt, from, since }, code) {
-  const isOn = (y) => y >= 0 && logical(y).text.includes(name);
+// The commands that ended (DTD-2167): \`line\` is what stands on the line of each, prompt and all, and \`output\` what it printed, read as
+// it ended. VI: Các lệnh đã kết thúc (DTD-2167): \`line\` là chữ trên dòng của lệnh, cả dấu nhắc, \`output\` là phần nó in ra, đọc ngay lúc kết thúc.
+let commands = [];
+const bare = (y) => logical(y).text.replace(/\\s/g, '');
+const isOn = ({ at, line }) => at.line >= 0 && bare(at.line) === line;
+// The line being typed. Windows puts the cursor of a line that just fills its row on the empty one below.
+// VI: Dòng đang gõ. Với dòng vừa khít một hàng, Windows đặt con trỏ ở hàng trống bên dưới.
+const typedAt = () => {
+  let { y } = logical(term.buffer.active.baseY + term.buffer.active.cursorY);
+  while (y > 0 && !bare(y)) y = logical(y - 1).y;
+  return y;
+};
+const markAt = (y) => term.registerMarker(y - term.buffer.normal.baseY - term.buffer.normal.cursorY);
+function markEnd({ text, prompt, from, fromX, since }, code) {
+  const name = text.split(/\\s/)[0];
   // Windows prints by row and column of the computer's wider terminal, so here a command may stand below its prompt's row, or
   // another one lands on its line later.
   // VI: Windows in theo hàng và cột của terminal rộng hơn trên máy tính, nên ở đây lệnh có thể nằm dưới hàng của dấu nhắc, hoặc
   // VI: lệnh khác đè lên dòng của nó về sau.
   let y = prompt.line;
-  while (y >= 0 && y <= from.line && !isOn(y)) y = logical(y).end;
-  if (!name || y < 0 || y > from.line) return;
-  const at = term.registerMarker(y - term.buffer.normal.baseY - term.buffer.normal.cursorY);
-  const words = [codeWords(code), since && Date.now() - since >= 1000 ? lasted(Date.now() - since) : ''].filter(Boolean).join('  ');
-  term.registerDecoration({ marker: at, layer: 'top' })?.onRender((place) => {
+  while (y >= 0 && y <= from.line && !logical(y).text.includes(name)) y = logical(y).end;
+  // Printed again since, the prompt has no place any more: the command stands just above what it printed.
+  // VI: Dấu nhắc đã bị in lại thì không còn chỗ: lệnh đứng ngay trên phần nó in ra.
+  if (y < 0 || y > from.line) for (y = logical(from.line).y; y > 0 && y > from.line - term.rows && !logical(y).text.includes(name); ) y = logical(y - 1).y;
+  if (!name || from.line < 0 || !logical(y).text.includes(name)) return;
+  const { baseY, cursorX, cursorY } = term.buffer.normal;
+  const one = { text, at: markAt(y), line: bare(y), output: outputOf(from.line, fromX, baseY + cursorY, cursorX), time: since && Date.now() - since >= 1000 ? lasted(Date.now() - since) : '', code };
+  commands.push(one);
+  drawMark(one);
+}
+function drawMark(one) {
+  const words = [codeWords(one.code), one.time].filter(Boolean).join('  ');
+  term.registerDecoration({ marker: one.at, layer: 'top' })?.onRender((place) => {
     place.classList.add('mark');
-    place.style.visibility = isOn(at.line) ? '' : 'hidden';
-    place.classList.toggle('failed', !!code && !isStopped(code));
+    place.style.visibility = isOn(one) ? '' : 'hidden';
+    place.classList.toggle('failed', !!one.code && !isStopped(one.code));
     place.style.setProperty('--row', term.cols * cell().width + 'px');
-    const line = term.buffer.normal.getLine(at.line)?.translateToString(true).trimEnd() ?? '';
+    const line = term.buffer.normal.getLine(one.at.line)?.translateToString(true).trimEnd() ?? '';
     place.dataset.words = line.length + words.length + 4 < term.cols ? words : '';
   });
 }
+// After a change of size, as when the phone opens the terminal, Windows prints its screen again on other rows and says nothing of the
+// commands in it. Each is looked for by its whole line, the last one first and from the bottom up, so the same command run twice keeps
+// its order; the one still running takes its own line, and the line being typed is nobody's.
+// VI: Sau khi đổi cỡ, như lúc điện thoại mở terminal, Windows in lại màn hình ở hàng khác mà không báo gì về các lệnh trong đó. Mỗi lệnh
+// VI: được tìm theo cả dòng của nó, lệnh cuối trước và từ dưới lên, nên cùng một lệnh chạy hai lần vẫn giữ đúng thứ tự; lệnh đang chạy
+// VI: nhận dòng của chính nó, và dòng đang gõ không thuộc về lệnh nào.
+// xterm drops the marker of a line that is wiped, so a command without one is still looked for, unless many ran since.
+// VI: xterm bỏ marker của dòng bị xoá, nên lệnh không còn marker vẫn được tìm, trừ khi đã có nhiều lệnh chạy sau nó.
+const REPRINTED = 500, REMEMBERED = 50;
+let settling;
+function settle() {
+  settling = undefined;
+  commands = commands.filter(({ at }, index) => at.line >= 0 || index >= commands.length - REMEMBERED);
+  if (term.buffer.active.type !== 'normal' || commands.every(isOn)) return;
+  const { length } = term.buffer.normal, lines = [], first = Math.max(0, length - REPRINTED);
+  const typing = now ? -1 : typedAt();
+  for (let y = logical(first).y; y < length; y = logical(y).end) if (y !== typing) lines.push({ y, line: bare(y) });
+  const own = now ? lines.map(({ line }) => line.endsWith(now.text.replace(/\\s/g, ''))).lastIndexOf(true) : -1;
+  if (own >= 0) lines.splice(own, 1);
+  for (const one of commands.filter(({ at }) => at.line < 0 || at.line >= first).reverse()) {
+    let found = lines.length - 1;
+    while (found >= 0 && lines[found].line !== one.line) found -= 1;
+    if (found < 0) continue;
+    const { y } = lines[found];
+    lines.length = found;
+    if (y === one.at.line) continue;
+    one.at.dispose();
+    one.at = markAt(y);
+    drawMark(one);
+  }
+}
 term.parser.registerOscHandler(133, (said) => {
   if (said[0] === 'A') { now = undefined; prompt = term.registerMarker(0); }
-  if (said[0] === 'C' && prompt) now = { name: nameOf(said), prompt, from: term.registerMarker(0), since: live && Date.now() };
+  if (said[0] === 'C' && prompt) now = { text: textOf(said), prompt, from: term.registerMarker(0), fromX: term.buffer.active.cursorX, since: live && Date.now() };
   if (said[0] === 'D' && now) { markEnd(now, Number(said.split(';')[1]) || 0); now = undefined; }
   return true;
 });
+
+// A screen that starts over keeps none: xterm leaves the old markers with their lines, where other words now stand.
+// VI: Màn hình bắt đầu lại thì không giữ lệnh nào: xterm để nguyên marker cũ cùng số dòng, mà ở đó giờ là chữ khác.
+term.parser.registerEscHandler({ final: 'c' }, () => {
+  commands = [];
+  prompt = now = undefined;
+  return false;
+});
+
+// What was printed between two places, a wrapped line as the one line it is. VI: Phần được in giữa hai chỗ, dòng bị ngắt được nối lại.
+function outputOf(from, fromX, to, toX) {
+  const lines = [], { normal } = term.buffer;
+  for (let y = from; y <= to; y += 1) {
+    const line = normal.getLine(y), wraps = y < to && normal.getLine(y + 1)?.isWrapped;
+    const part = line?.translateToString(!wraps, y === from ? fromX : 0, y === to ? toX : undefined) ?? '';
+    if (line?.isWrapped && lines.length) lines[lines.length - 1] += part;
+    else lines.push(part);
+  }
+  return lines.join('\\n').replace(/^\\s*\\n/, '').trimEnd();
+}
+// The command whose line was tapped. A row is lower than a finger is wide, so one just beside it counts too, but never the line being
+// typed. VI: Lệnh có dòng vừa được chạm. Một hàng thấp hơn đầu ngón tay, nên chạm sát bên cũng tính, trừ dòng đang gõ.
+function commandAt(x, y) {
+  if (term.buffer.active.type !== 'normal') return;
+  const on = (row) => commands.find((one) => one.at.line === logical(row).y && isOn(one));
+  const { y: row } = spot(x, y);
+  if (row >= typedAt()) return;
+  if (on(row)) return on(row);
+  return on(spot(x, y - 10).y) ?? on(spot(x, y + 10).y);
+}
+// To the command above the top of the view, or below it; past the last one, to the end. VI: Tới lệnh nằm trên đỉnh khung nhìn, hoặc dưới nó; quá lệnh cuối thì về cuối.
+window.jump = (by) => {
+  if (term.buffer.active.type !== 'normal') return;
+  const { viewportY, baseY } = term.buffer.active, lines = commands.filter(isOn).map(({ at }) => at.line);
+  const to = by < 0 ? lines.filter((line) => line < viewportY).pop() : lines.find((line) => line > viewportY && line <= baseY);
+  if (to === undefined && by < 0) return;
+  window.goTo(to);
+  if (to !== undefined) slide(panX, 0);
+};
 
 // PowerShell's line editor moves by row and column of the computer's wider terminal, and always on the line being typed. Read
 // here as they are, those moves would draw the command over a prompt that takes two rows on the phone. So a column the phone
 // does not have, or a move made while the cursor is still on the prompt's line, is counted along that line and its wraps. To
 // column 1 is left alone: that is how a screen is cleared.
-// shortcut: a command longer than the computer's own row, or typed over several lines, is still drawn wrong; the computer has to
-// tell its size for that.
+// Only for a computer that does not tell its size; one that does needs none of this, as the columns are the same. A command longer
+// than the computer's own row, or typed over several lines, is still drawn wrong here.
 // VI: Trình sửa dòng của PowerShell di chuyển theo hàng và cột của terminal rộng hơn trên máy tính, và luôn ở dòng đang gõ. Đọc
 // VI: nguyên như vậy ở đây thì lệnh sẽ vẽ đè lên dấu nhắc chiếm hai hàng trên điện thoại. Vì vậy cột mà điện thoại không có, hoặc
 // VI: lần di chuyển khi con trỏ còn ở dòng của dấu nhắc, được đếm dọc theo dòng đó cùng các phần bị ngắt. Về cột 1 thì giữ nguyên:
-// VI: đó là cách xoá màn hình. shortcut: lệnh dài hơn một hàng của chính máy tính, hoặc gõ trên nhiều dòng, vẫn vẽ sai; muốn đúng
-// VI: thì máy tính phải báo kích thước của nó.
+// VI: đó là cách xoá màn hình. Chỉ dùng cho máy tính không báo cỡ; máy có báo thì không cần, vì số cột đã giống nhau. Lệnh dài hơn
+// VI: một hàng của chính máy tính, hoặc gõ trên nhiều dòng, vẫn vẽ sai ở đây.
 term.parser.registerCsiHandler({ final: 'H' }, ([, column = 1]) => {
   const { type, baseY, cursorY } = term.buffer.active;
-  if (type !== 'normal' || column < 2) return false;
+  if (sized || type !== 'normal' || column < 2) return false;
   const { y } = logical(baseY + cursorY);
   if (column <= term.cols && !(prompt && prompt.line >= 0 && logical(prompt.line).y === y)) return false;
   // At the very end of a full row the cursor waits there, and the next letter wraps by itself. VI: Ở cuối một hàng đã đầy, con trỏ chờ tại đó và chữ kế tiếp tự xuống hàng.
@@ -189,8 +359,10 @@ function paint(y, index, length, name) {
     at += count;
   }
 }
-let told = '';
+let told = '', marked = false;
 function draw() {
+  if (commands.length) settling ??= setTimeout(settle, 200);
+  if (commands.some(isOn) !== marked) say({ type: 'commands', on: (marked = !marked) });
   for (const part of layer.querySelectorAll(':not(.end)')) part.remove();
   const { viewportY, length } = term.buffer.active;
   for (let y = viewportY; y < viewportY + term.rows && y < length; ) {
@@ -221,7 +393,7 @@ function draw() {
     handle.style.cssText = 'left:' + spot.x * width + 'px;top:' + (above ? row * height - 32 : (row + 1) * height) + 'px';
   }
   // The app draws the menu, so it is told where the selection is when that moves. VI: App vẽ menu, nên được báo chỗ chọn khi nó dời đi.
-  const state = JSON.stringify(chosen ? { type: 'selection', on: true, top: top + 6, bottom: bottom + 6 } : { type: 'selection', on: false });
+  const state = JSON.stringify(chosen ? { type: 'selection', on: true, top: top + 6 - panY, bottom: bottom + 6 - panY } : { type: 'selection', on: false });
   if (state !== told) say(JSON.parse((told = state)));
 }
 
@@ -241,14 +413,17 @@ window.step = (by) => {
   let index = current ? all.findIndex((one) => one.y === current.y && one.at === current.at) : -1;
   index = index < 0 ? all.length - 1 : (index + by + all.length) % all.length;
   current = all[index] || null;
-  if (current) window.goTo(current.y + Math.floor(current.at / term.cols) - Math.floor(term.rows / 2));
+  if (current) {
+    const row = current.y + Math.floor(current.at / term.cols);
+    window.goTo(row - Math.floor(term.rows / 2));
+    if (sized) reveal(current.at % term.cols, row - term.buffer.active.viewportY);
+  }
   say({ type: 'found', at: index + 1, total: all.length });
   draw();
 };
 window.find = (words) => { query = words.toLowerCase(); current = null; window.step(0); };
 
 // ---- Selection. VI: Chọn chữ.
-const clamp = (value, most) => Math.max(0, Math.min(most, value));
 function spot(x, y) {
   const from = term.element.querySelector('.xterm-screen').getBoundingClientRect(), { width, height } = cell();
   return { x: clamp(Math.floor((x - from.left) / width), term.cols - 1), y: term.buffer.active.viewportY + clamp(Math.floor((y - from.top) / height), term.rows - 1) };
@@ -320,6 +495,14 @@ let scrolling, coasting = 0, rest = 0;
 const hasLines = () => term.buffer.active.type === 'normal' && term.modes.mouseTrackingMode === 'none';
 // Moves the text with the finger, whole lines at a time; false at either end. VI: Dời chữ theo ngón tay, từng dòng trọn; false khi đã tới đầu hoặc cuối.
 function scroll(pixels, clientX, clientY) {
+  // First what the page itself hides, then the terminal's older lines. VI: Trước hết là phần trang đang che, rồi mới tới các dòng cũ của terminal.
+  const before = panY;
+  if (sized && over().y) {
+    slide(panX, panY - pixels);
+    if (panY !== before) following = false;
+    pixels -= before - panY;
+    if (Math.abs(pixels) < 1) return true;
+  }
   rest -= pixels / cell().height;
   const lines = Math.trunc(rest), from = term.buffer.active.viewportY;
   rest -= lines;
@@ -342,14 +525,14 @@ function coast(speed) {
 }
 
 // ---- Fingers. VI: Ngón tay.
-let start, timer, held = false, dragged, lifted, apart;
+let start, timer, held = false, dragged, lifted, apart, sideways;
 const far = (touches) => Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
 const keep = (event) => { event.preventDefault(); event.stopPropagation(); };
 const on = (name, run) => box.addEventListener(name, run, { capture: true, passive: false });
 // Every finger that comes down starts from nothing, whatever became of the last one. VI: Mỗi ngón đặt xuống đều bắt đầu lại từ đầu, dù lần trước kết thúc thế nào.
 const forget = () => {
   clearTimeout(timer);
-  start = scrolling = dragged = apart = undefined;
+  start = scrolling = dragged = apart = sideways = undefined;
   held = false;
 };
 on('touchstart', (event) => {
@@ -379,11 +562,18 @@ on('touchmove', (event) => {
   // The finger is on the handle, one row off the text it moves. VI: Ngón tay ở trên tay cầm, lệch một hàng so với chữ.
   if (dragged) { select(dragged, spot(touch.clientX, touch.clientY + lifted * cell().height)); return keep(event); }
   if (held) return keep(event);
-  // Up or down it scrolls; sideways is left to the app, which goes to the tile beside. VI: Lên xuống thì cuộn; sang ngang để cho app, app sẽ sang ô bên cạnh.
+  // Up or down it scrolls; sideways it slides a terminal wider than the page, and is else left to the app, which goes to the tile
+  // beside. VI: Lên xuống thì cuộn; sang ngang thì trượt terminal rộng hơn trang, còn không thì để cho app, app sẽ sang ô bên cạnh.
   if (start && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10) {
     clearTimeout(timer);
     if (Math.abs(touch.clientY - start.y) > Math.abs(touch.clientX - start.x)) { scrolling = { y: start.y, at: event.timeStamp, speed: 0 }; rest = 0; }
+    else if (sized && over().x) sideways = start.x;
     start = undefined;
+  }
+  if (sideways !== undefined) {
+    slide(panX + sideways - touch.clientX, panY);
+    sideways = touch.clientX;
+    return keep(event);
   }
   if (!scrolling) return;
   const by = touch.clientY - scrolling.y, passed = event.timeStamp - scrolling.at;
@@ -392,7 +582,7 @@ on('touchmove', (event) => {
   keep(event);
 });
 const lift = (event) => {
-  const tap = start, thrown = scrolling, taken = apart || dragged || held;
+  const tap = start, thrown = scrolling, taken = apart || dragged || held || sideways !== undefined;
   forget();
   // Two of three fingers may still be down, and not the two of before. VI: Có thể vẫn còn hai trong ba ngón, và không phải hai ngón lúc trước.
   if (event.touches.length > 1) apart = far(event.touches);
@@ -404,24 +594,39 @@ const lift = (event) => {
     return keep(event);
   }
   if (!tap || event.type === 'touchcancel') return;
-  // Not kept, it would be a click, and xterm would open the keyboard. VI: Không giữ lại thì nó thành một cú click, và xterm sẽ mở bàn phím.
-  if (tap.isStop) return keep(event);
+  // Always kept: Android would make a press of it, which takes the focus from the app's box and closes the keyboard.
+  // VI: Luôn giữ lại: nếu không Android sẽ coi là một cú nhấn, giành tiêu điểm của ô nhập trong app và làm bàn phím đóng.
+  keep(event);
+  if (tap.isStop) return;
   const place = spot(tap.x, tap.y);
-  if (term.hasSelection()) { term.clearSelection(); return keep(event); }
+  if (term.hasSelection()) return term.clearSelection();
   const found = linkAt(place);
-  if (found) { keep(event); say({ type: 'link', data: found }); }
+  if (found) return say({ type: 'link', data: found });
+  const ran = commandAt(tap.x, tap.y);
+  // \`idle\`: the shell waits with nothing typed yet, told by the sign its line ends with. Another sign counts as words, so a command
+  // is never put behind half a line. VI: \`idle\`: shell đang chờ và chưa gõ gì, nhận ra nhờ ký hiệu ở cuối dòng. Ký hiệu lạ thì coi
+  // VI: như có chữ, để không bao giờ nối một lệnh vào sau dòng gõ dở.
+  if (ran) return say({ type: 'command', command: { text: ran.text, output: ran.output, ended: isStopped(ran.code) ? 'stopped' : ran.code ? 'failed' : 'done', code: codeWords(ran.code), time: ran.time, idle: !!prompt && !now && /[>$#%❯➜›»λ]$/.test(bare(typedAt())) } });
+  // The click of a program that listens to the mouse. VI: Cú click dành cho chương trình đang nghe chuột.
+  if (term.modes.mouseTrackingMode !== 'none') {
+    for (const [type, buttons] of [['mousedown', 1], ['mouseup', 0]]) event.target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: tap.x, clientY: tap.y, buttons }));
+  }
+  say({ type: 'tap' });
 };
 on('touchend', lift);
 on('touchcancel', lift);
-// Android sends this at a long press; xterm would answer it by focusing its text box, and the keyboard rising resizes
-// the terminal, which drops the selection. VI: Android gửi sự kiện này khi giữ lâu; xterm sẽ đáp bằng cách focus ô chữ
-// VI: của nó, bàn phím hiện lên làm terminal đổi cỡ và mất chỗ đang chọn.
+// Android sends this at a long press; xterm would answer it by selecting a word of its own. VI: Android gửi sự kiện này khi giữ lâu; xterm sẽ đáp bằng cách tự chọn một từ.
 on('contextmenu', keep);
 
 const begin = () => {
   term.open(box);
+  // There is one place to type, the app's box below: xterm's own never opens the keyboard. VI: Chỉ có một chỗ để gõ là ô của app bên dưới: ô của xterm không bao giờ mở bàn phím.
+  term.textarea.disabled = true;
   term.element.querySelector('.xterm-screen').appendChild(layer);
-  term.onRender(draw);
+  term.onRender(() => {
+    follow();
+    draw();
+  });
   term.onScroll(draw);
   term.onSelectionChange(draw);
   // Before 'ready': the screen so far is printed right after it, and a resize in the middle of that loses its first lines.

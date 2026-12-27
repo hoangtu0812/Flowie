@@ -8,7 +8,8 @@ import { numbersOf, quoteOf, type CodeLine } from '../ai/quote';
 import type { Tab } from '../ai/types';
 import { changedWords } from '../ai/words';
 import { RequestFailed } from './api';
-import { colouredLines, drawPieces, markPieces } from './highlight';
+import { colouredLines } from './code-colours';
+import { drawPieces, markPieces } from './highlight';
 import { cn } from './ui';
 import { say as sayNow, useSay } from './store';
 

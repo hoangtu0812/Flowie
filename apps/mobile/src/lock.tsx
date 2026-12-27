@@ -145,7 +145,7 @@ export function LockScreen() {
       <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top, paddingBottom: insets.bottom + 16 }}>
          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 }}>
             <Mark />
-            <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 20, lineHeight: 27, fontWeight: '700' }}>{t('Flowie AI is locked')}</Text>
+            <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 17, lineHeight: 27, fontWeight: '700' }}>{t('Flowie AI is locked')}</Text>
             <Text style={{ color: colors.muted, fontSize: 16, lineHeight: 22, textAlign: 'center' }}>{t('Unlock to see your chats and computers.')}</Text>
          </View>
          <View style={{ paddingHorizontal: 16 }}>

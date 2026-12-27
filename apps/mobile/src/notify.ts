@@ -8,6 +8,7 @@
 // VI: máy tính và điện thoại.
 import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
+import { buzz } from './haptics';
 import { askTitle, canAnswerFromNotification, hasOwnTitle, isCommand, toTell } from './places';
 import { CLOSED, needKey } from './protocol';
 import { call, getState, openPlace, refresh, show as showTab, toast, watchNews } from './store';
@@ -104,6 +105,8 @@ export async function startNotifications() {
    await Notifications.requestPermissionsAsync().catch(() => undefined);
    watchNews(
       (hostId, before, after) => {
+         // While the app is open the phone says it with a tap of its motor. VI: Khi app đang mở, điện thoại báo bằng một cú rung nhẹ.
+         if (before && after.needs.some((need) => !before.needs.some((one) => needKey(one) === needKey(need)))) buzz();
          const { needs, quiet } = getState().settings.notify;
          if (!before || !needs) return;
          const now = toTell(before.needs, after.needs, held.get(hostId) ?? new Set<string>(), quiet && !!after.inUse, needKey);

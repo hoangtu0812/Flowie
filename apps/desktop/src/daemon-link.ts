@@ -15,7 +15,7 @@ import type { ChatChange } from './ai/chat';
 import { Problem } from './ai/git';
 import type { BrowserAccess } from './ai/local-page';
 import { currentEvent, currentRecord, keepsAutomations, OLD_METHODS, oldTalk } from './ai/old-bots';
-import type { SpawnOptions } from './ai/pty';
+import type { Spawned, SpawnOptions } from './ai/pty';
 import type { Sessions } from './ai/processes';
 import type { AgentId, ChatAnswer, ChatAttachment, ChatOrder, ChatSnapshot, ChatTask, MobileStatus, AgentStatus, OpenedChat, Spent } from './ai/types';
 import { recordCrash } from './crash-log';
@@ -576,10 +576,11 @@ export async function reserveWorktree(daemon: Daemon, worktreeId: string, idleOn
 export function terminalsOf(daemon: Daemon) {
    return {
       spawn: (options: SpawnOptions) =>
-         daemon.call<{ id: string; replay: string; sent?: number; reattached: boolean; restored?: boolean }>('pty.spawn', options),
+         daemon.call<Spawned>('pty.spawn', options),
       write: (id: string, data: unknown) => daemon.tell('pty.write', id, data),
       resize: (id: string, cols: unknown, rows: unknown) =>
          daemon.tell('pty.resize', id, cols, rows),
+      takeBack: (id: string) => daemon.tell('pty.takeBack', id),
       read: (id: string, count: unknown) => daemon.tell('pty.read', id, count),
       kill: (id: string) => daemon.call('pty.kill', id),
       move: (id: string, worktreeId: string) => daemon.call('pty.move', id, worktreeId),
@@ -637,6 +638,7 @@ export function mobileOf(daemon: Daemon) {
       offer: (tailscale?: boolean) =>
          daemon.call<{ url: string; qr: string; expires: number }>('mobile.offer', tailscale ?? null),
       revoke: (deviceId: string) => daemon.call<MobileStatus>('mobile.revoke', deviceId),
+      allowPush: (on: boolean) => daemon.call<MobileStatus>('mobile.allowPush', on),
    };
 }
 

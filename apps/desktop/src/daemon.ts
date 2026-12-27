@@ -36,6 +36,7 @@ import { Attachments } from './ai/attachments';
 import { CallerTokens } from './ai/caller-token';
 import { Chats, type ChatChange, type ChatRules } from './ai/chat';
 import { defaultBaseRef, git, listWorktrees, Problem } from './ai/git';
+import { fetchAll } from './ai/history';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Automations, type AutomationStart } from './ai/automations';
 import { Orchestration, type Caller } from './ai/orchestration';
@@ -51,6 +52,9 @@ import type {
    NeedItem,
    OverviewTab,
    OverviewWorktree,
+   PhoneTaskPage,
+   PhoneTasks,
+   PhoneTaskSession,
    ResultItem,
 } from './mobile/protocol';
 import { runningStep } from './ai-ui/chat/activity';
@@ -61,11 +65,11 @@ import { SessionReader } from './ai/session-reader';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { needApp, phoneAutomations, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneOpenTab, phoneRead, phoneSetAutomation, phoneStage, type TabHost } from './mobile/phone';
+import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePull, phoneRerun, phoneRead, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, type TabHost, taskSessions } from './mobile/phone';
 import { readsGuide, unwrapped } from './ai/flowie-command';
 import { isChatAgent } from './ai/custom-agent';
 import { automationsOfBots, botsRoot, botsWereOff, currentPlace, oldTalk, withoutBots } from './ai/old-bots';
-import { pullEvents } from './ai/hosting';
+import { checkFailure, mergeWays, pullEvents, reviewNotes } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
 import { cliRuntime, cmdShim } from './ai/node-path';
@@ -618,6 +622,7 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       'pty.write': (id, data) => ptys.write(id, data),
       'pty.resize': (id, cols, rows) => ptys.resize(id, cols, rows),
+      'pty.takeBack': (id) => ptys.takeBack(String(id)),
       'pty.read': (id, count) => ptys.read(id, count),
       'pty.kill': (id) => {
          agents.forget(String(id));
@@ -801,24 +806,32 @@ function serve(home: string, appKey: string, pipe: string) {
             Number.isFinite(lifetime) ? Number(lifetime) : undefined
          ),
       'mobile.revoke': (deviceId) => mobile!.revoke(String(deviceId)),
+      'mobile.allowPush': (on) => {
+         const status = mobile!.allowPush(on === true);
+         // The phones show or hide their button. VI: Các điện thoại hiện hoặc ẩn nút của mình.
+         mobile!.event('mobile:changed', []);
+         return status;
+      },
       // The person in the app acts for a chat or terminal: the same commands its agent would run with `flowie`, so the limits on
       // depth and access hold. Only the app can call this; an agent proves who it is (`verified`).
       // VI: Người dùng trong app làm thay một chat hay terminal: đúng các lệnh mà agent của nó chạy bằng `flowie`, nên giới hạn độ
       // VI: sâu và quyền vẫn giữ. Chỉ app gọi được; agent thì phải chứng minh mình là ai (`verified`).
-      'orch.person': (command, options, coordinator) => {
-         const [, kind, id] = /^(chat|pty):(.+)$/.exec(String(coordinator)) ?? [];
-         const worktreeId = kind === 'chat' ? chats.stateOf(id!)?.worktreeId : ptys.list().find((one) => one.id === id)?.worktreeId;
-         if (!kind || !['worker.start', 'worker.stop', 'worker.seen', 'send'].includes(String(command)) || (command === 'worker.start' && !worktreeId)) {
-            throw new Problem('Chat hay terminal này không còn mở.', 'That chat or terminal is no longer open.');
-         }
-         return orchestration.run(String(command), options ?? {}, { [kind === 'chat' ? 'chatId' : 'ptyId']: id, worktreeId });
-      },
+      'orch.person': asPerson,
       'orch.workers': () => orchestration.shown(),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),
       'worktree.busy': (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && busyIn(id)) : []),
       state,
       'quit': () => void quit(),
    };
+
+   function asPerson(command: unknown, options: unknown, coordinator: unknown) {
+      const [, kind, id] = /^(chat|pty):(.+)$/.exec(String(coordinator)) ?? [];
+      const worktreeId = kind === 'chat' ? chats.stateOf(id!)?.worktreeId : ptys.list().find((one) => one.id === id)?.worktreeId;
+      if (!kind || !['worker.start', 'worker.stop', 'worker.seen', 'send'].includes(String(command)) || (command === 'worker.start' && !worktreeId)) {
+         throw new Problem('Chat hay terminal này không còn mở.', 'That chat or terminal is no longer open.');
+      }
+      return orchestration.run(String(command), (options ?? {}) as Record<string, unknown>, { [kind === 'chat' ? 'chatId' : 'ptyId']: id, worktreeId });
+   }
 
    // What a phone sees first: each worktree with open tabs, its chats and terminals and their state,
    // read from what the app saved, so it works while the app is closed.
@@ -828,7 +841,7 @@ function serve(home: string, appKey: string, pipe: string) {
       repos?: { id: string; displayName: string; path: string; kind?: string; worktreeBaseRef?: string }[];
       session?: Partial<WorkspaceSession>;
       worktreeMeta?: Record<string, { lastActivityAt?: number }>;
-      settings?: { usage?: Partial<Record<string, boolean>> };
+      settings?: { usage?: Partial<Record<string, boolean>>; defaultAgent?: string | null };
    };
    function savedWorkspace(): Saved {
       try {
@@ -1107,7 +1120,10 @@ function serve(home: string, appKey: string, pipe: string) {
          ...(desks && { desks: { shown: watchers().length ? (savedWorkspace().session?.activeWorktreeId ?? DESK) : undefined }, running: running(worktrees) }),
          images: true,
          changes: true,
+         git: { push: mobile?.mayPush === true },
          folders: true,
+         tasks: true,
+         crew: true,
          inUse: (inUse = atComputer()),
          machine: machine || undefined,
          doing: doing(),
@@ -1118,7 +1134,18 @@ function serve(home: string, appKey: string, pipe: string) {
                const { chatId, coordinator, coordinatorName } = worker;
                const waits = orchestration.leftOf(worker).map(({ name }) => name);
                const from = coordinator.startsWith('chat:') ? chats.stateOf(coordinator.slice(5)) : undefined;
-               return [chatId, { coordinator: coordinatorName, chatId: from?.chatId, worktreeId: from?.worktreeId, ...(waits.length ? { waitsFor: waits } : {}) }];
+               return [
+                  chatId,
+                  {
+                     coordinator: coordinatorName,
+                     chatId: from?.chatId,
+                     worktreeId: from?.worktreeId,
+                     ...(waits.length ? { waitsFor: waits } : {}),
+                     startedAt: worker.startedAt,
+                     ...(worker.status === 'running' ? { running: true } : { doneAt: worker.doneAt }),
+                     ...(worker.summary !== undefined && !worker.again ? { done: true } : {}),
+                  },
+               ];
             })
          ),
          host: hostname(),
@@ -1439,27 +1466,92 @@ function serve(home: string, appKey: string, pipe: string) {
          if (method === 'mobile.front') return event('ai:notify:open', phoneFront(tabHost, overview(true), args[0], args[1]));
          if (method === 'mobile.activity') return { todo: needs(), earlier: results };
          if (method === 'mobile.usage') return phoneUsage(args[0]);
+         // The theme in use, to look the same on the phone; its picture and fonts stay here. Null: this computer follows the Flowie page.
+         // VI: Theme đang dùng, để điện thoại trông giống; ảnh nền và font của nó ở lại đây. Null: máy này theo trang Flowie.
+         if (method === 'mobile.theme') {
+            const { wallpaper: _file, wallpaperUrl: _picture, fonts: _fonts, ...theme } = themes.active() ?? { id: '' };
+            return theme.id ? theme : null;
+         }
          // A phone names a worktree by id; only a worktree the app has open (as the overview lists it) is a
          // root it may list or read, whatever repository id the rest of the id starts with.
          // VI: Điện thoại nêu worktree bằng id; chỉ worktree app đang mở (như phần tổng quan liệt kê) mới là
          // VI: thư mục gốc được liệt kê hay đọc, bất kể phần còn lại của id bắt đầu bằng repository nào.
-         if (method === 'mobile.files' || method === 'mobile.folder' || method === 'mobile.readFile') {
+         if (method === 'mobile.files' || method === 'mobile.folder' || method === 'mobile.readFile' || method === 'mobile.search') {
             const worktreeId = String(args[0] ?? '');
             const root = overview().some(({ id }) => id === worktreeId) ? worktreePath(worktreeId) : undefined;
             if (!root) throw new Problem('Không có worktree này.', 'There is no such worktree.');
             if (method === 'mobile.files') return phoneFiles(root, String(args[1] ?? '').slice(0, 200));
-            return (method === 'mobile.folder' ? phoneFolder : phoneRead)(root, String(args[1] ?? '').slice(0, 2000));
+            if (method === 'mobile.search') return phoneSearch(root, String(args[1] ?? '').slice(0, 200));
+            const path = String(args[1] ?? '').slice(0, 2000);
+            if (method === 'mobile.folder') return phoneFolder(root, path);
+            const text = await phoneRead(root, path);
+            return args[2] === true ? phoneCode(path, text, false) : text;
          }
-         if (['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit', 'mobile.commits', 'mobile.commitDetails', 'mobile.commitDiff'].includes(method)) {
+         // Each goes the way the Workers tile and `flowie` go, as the chat that gave the worker its work, so their limits hold.
+         // VI: Mỗi lệnh đi đúng đường của ô Workers và `flowie`, với tư cách chat đã giao việc cho worker, nên các giới hạn vẫn giữ.
+         if (method === 'mobile.startWorker') {
+            needApp(tabHost);
+            const project = args[2] === undefined ? undefined : overview().find(({ id }) => id === args[2] && id !== DESK)?.id;
+            if (args[2] !== undefined && !project) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+            await asPerson('worker.start', { task: String(args[1] ?? ''), worktree: 'new-child', parent: project }, `chat:${String(args[0])}`);
+            return;
+         }
+         if (method === 'mobile.tellWorker' || method === 'mobile.stopWorker') {
+            const worker = orchestration.workerUnder(String(args[0]), String(args[1]));
+            if (method === 'mobile.stopWorker') return orchestration.stopForPerson(worker, args[2] === true);
+            await asPerson('send', { to: worker.id, type: worker.summary === undefined ? 'status' : 'handoff', text: args[2] }, worker.coordinator);
+            return;
+         }
+         if (method === 'mobile.tasks' || method === 'mobile.task') {
+            needApp(tabHost);
+            const repoId = overview().some(({ id }) => id === args[0]) && args[0] !== DESK && String(args[0]).split('::')[0];
+            if (!repoId) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+            const { tabsByWorktree = {}, ptyIdByTabId = {} } = savedWorkspace().session ?? {};
+            const tabs = Object.values(tabsByWorktree).flat().filter(({ id }) => !closedByPhone.has(id));
+            const known = chats.tasksOf(tabs.flatMap(({ chatId }) => chatId ?? []));
+            const sessions = taskSessions(tabs.map(({ id, chatId, task }) => (chatId ? { chatId, tasks: known[chatId] ?? [] } : { ptyId: ptyIdByTabId[id], tasks: task ? [task] : [] })));
+            const sessionOf = (id: string): PhoneTaskSession | undefined => sessions.get(id);
+            if (method === 'mobile.task') {
+               const page = (await ask('task.page', [repoId, String(args[1] ?? '').slice(0, 40)])) as PhoneTaskPage;
+               return { ...page, session: sessionOf(page.id) };
+            }
+            const found = (await ask('task.list', [repoId, args[1] === true])) as PhoneTasks;
+            return { ...found, columns: found.columns.map((column) => ({ ...column, tasks: column.tasks.map((task) => ({ ...task, session: sessionOf(task.id) })) })) };
+         }
+         if (['mobile.changes', 'mobile.diff', 'mobile.stage', 'mobile.commit', 'mobile.commits', 'mobile.commitDetails', 'mobile.commitDiff', 'mobile.push', 'mobile.pull', 'mobile.writeCommit', 'mobile.branches', 'mobile.newWorktree', 'mobile.pr', 'mobile.prLog', 'mobile.prNotes', 'mobile.rerunChecks', 'mobile.mergeWays', 'mobile.mergePr'].includes(method)) {
             const worktreeId = String(args[0] ?? '');
             notRemoving(worktreeId);
             if (!overview().some(({ id }) => id === worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
             const root = worktreePath(worktreeId);
-            if (method === 'mobile.changes') return phoneChanges(root);
+            if (method === 'mobile.changes') {
+               // Asked for by hand, the counts are of now; without a network they are of the last time. VI: Người dùng tự làm mới thì số đếm là của lúc này; không có mạng thì là của lần trước.
+               if (args[1] === true) await fetchAll(root).catch(() => {});
+               return phoneChanges(root);
+            }
+            if (method === 'mobile.push' || method === 'mobile.pull') return phoneSync(root, method === 'mobile.push' ? 'push' : 'pull', args[1], args[2]);
+            if (method === 'mobile.pr' || method === 'mobile.rerunChecks' || method === 'mobile.mergePr') {
+               const view = await (method === 'mobile.pr' ? phonePull(root) : method === 'mobile.rerunChecks' ? phoneRerun(root) : phoneMerge(root, args[1], args[2], args[3]));
+               if (!view.problem) pulls.learn(worktreeId, view.branch, view.pr && { number: view.pr.number, state: view.pr.state });
+               return view;
+            }
+            if (method === 'mobile.mergeWays') return mergeWays(root);
+            if (method === 'mobile.prLog') return checkFailure(root, await git(root, 'branch', '--show-current'), String(args[1]));
+            if (method === 'mobile.prNotes') return reviewNotes(root, await git(root, 'branch', '--show-current'));
+            if (method === 'mobile.writeCommit') return phoneWriteCommit(root, savedWorkspace().settings?.defaultAgent ?? 'claude');
+            if (method === 'mobile.branches' || method === 'mobile.newWorktree') {
+               const repo = savedWorkspace().repos!.find(({ id }) => id === worktreeId.split('::')[0])!;
+               const bases = async () => phoneBranches(root, repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path)));
+               if (method === 'mobile.branches') return bases();
+               const create = (request: object) => ask('worktree.create', [{ from: worktreeId, ...request }]) as Promise<{ id: string; path: string; branch: string }>;
+               return phoneNewWorktree({ ...tabHost, bases, create }, args[1]);
+            }
             if (method === 'mobile.commits') return phoneCommits(root, args[1]);
             if (method === 'mobile.commitDetails') return phoneCommitDetails(root, String(args[1] ?? ''));
-            if (method === 'mobile.commitDiff') return phoneCommitDiff(root, String(args[1] ?? ''), String(args[2] ?? ''));
-            if (method === 'mobile.diff') return phoneDiff(root, String(args[1] ?? '').slice(0, 2000), args[2] === true);
+            if (method === 'mobile.commitDiff' || method === 'mobile.diff') {
+               const path = String(args[method === 'mobile.diff' ? 1 : 2] ?? '').slice(0, 2000);
+               const text = await (method === 'mobile.diff' ? phoneDiff(root, path, args[2] === true) : phoneCommitDiff(root, String(args[1] ?? ''), path));
+               return args[3] === true ? phoneCode(path, text, true) : text;
+            }
             if (method === 'mobile.stage') return phoneStage(root, args[1], args[2] === true);
             return phoneCommit(root, String(args[1] ?? '').slice(0, 20_000), args[2]);
          }
@@ -1477,15 +1569,19 @@ function serve(home: string, appKey: string, pipe: string) {
          }
          if (method === 'mobile.createAutomation') return phoneCreateAutomation(automations, args[1]);
          if (method === 'mobile.setAutomation') return phoneSetAutomation(automations, args[0], args[1]);
-         if (method === 'pty.history') return ptys.history(String(args[0]));
+         if (method === 'mobile.automation') return phoneAutomation(automations, args[0]);
+         if (method === 'mobile.changeAutomation') return phoneChangeAutomation(automations, args[0], args[1]);
+         if (method === 'mobile.runAutomation') return automations.run(String(args[0]));
+         if (method === 'mobile.removeAutomation') return automations.remove(String(args[0]));
+         if (method === 'pty.history') return ptys.history(String(args[0]), args[1] === true);
          if (method === 'chat.open') {
             const [chatId, asked, agent] = args as [string, string, AgentId];
             const worktreeId = currentPlace(asked);
             notRemoving(worktreeId);
-            // The shared desk's chats run in the home folder: one still open, or one the window has a tab for.
-            // VI: Chat ở Bàn chung chạy trong thư mục nhà: chat còn đang mở, hoặc chat cửa sổ còn tab.
+            // The shared desk's chats run in the home folder: one still open, one the window has a tab for, or a run of an automation.
+            // VI: Chat ở Bàn chung chạy trong thư mục nhà: chat còn đang mở, chat cửa sổ còn tab, hoặc một lần chạy của automation.
             if (worktreeId === DESK) {
-               const known = chats.stateOf(chatId)?.worktreeId === DESK || overview().some(({ id, tabs }) => id === DESK && tabs.some((tab) => tab.chatId === chatId));
+               const known = chats.stateOf(chatId)?.worktreeId === DESK || overview().some(({ id, tabs }) => id === DESK && tabs.some((tab) => tab.chatId === chatId)) || automations.list().some(({ runs }) => runs.some((run) => run.chatId === chatId));
                if (!known) throw new Problem('Chat này không còn nữa.', 'This chat is gone.');
                folders.set(DESK, homedir());
             } else {
@@ -1495,11 +1591,12 @@ function serve(home: string, appKey: string, pipe: string) {
          }
          if (method === 'chat.message') notRemoving(chats.stateOf(String(args[0]))?.worktreeId);
          if (method === 'chat.message') browser.messaged(String(args[0]));
-         if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]));
+         if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]), false, taskIdIn(String(args[3] ?? '')));
          if (method === 'chat.attach') return images.save(args[0], args[1], args[2], args[3], args[4]);
          if (method === 'chat.attachment') return images.thumbnail(args[0], args[1]);
          return methods[method](...args);
       },
+      fit: (ptyId, by, size) => ptys.lend(ptyId, by, size),
       tail: (ptyId) => lastLines(ptys.history(ptyId).replay, ptys.rowsOf(ptyId)),
    }, {
       // The private key is sealed with the system's keychain. VI: Khoá riêng được niêm bằng kho khoá của hệ thống.

@@ -25,7 +25,7 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
 } else if (args[0] === 'pr' && args[1] === 'list') {
    const head = flag('--head');
    const pr = state.created.find((one) => one.head === head);
-   const checks = JSON.parse(process.env.FAKE_GH_CHECKS ?? '[]');
+   const checks = state.checks ?? JSON.parse(process.env.FAKE_GH_CHECKS ?? '[]');
    console.log(
       JSON.stringify(
          pr
@@ -40,6 +40,8 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
                     baseRefName: pr.base,
                     headRefOid: pr.headRefOid ?? 'a'.repeat(40),
                     mergeable: 'MERGEABLE',
+                    latestReviews: state.reviews,
+                    reviewRequests: state.reviewRequests,
                  },
               ]
             : []

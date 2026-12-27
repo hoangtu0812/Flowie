@@ -607,6 +607,7 @@ export function answerPane(
    });
    ipc.on('pty:write', (_event, id, data) => ptys.write(text(id), data));
    ipc.on('pty:resize', (_event, id, cols, rows) => ptys.resize(text(id), cols, rows));
+   ipc.on('pty:take-back', (_event, id) => ptys.takeBack(text(id)));
    ipc.on('pty:read', (_event, id, count) => ptys.read(text(id), count));
    handle('pty:kill', (id) => ptys.kill(text(id)));
    // Native chats. A chat opens only in a worktree the app lists; its agent runs in that folder.
@@ -707,6 +708,7 @@ export function answerPane(
    handle('mobile:enable', (on) => mobile.enable(on === true));
    handle('mobile:offer', (tailscale) => mobile.offer(tailscale === true ? true : tailscale === false ? false : undefined));
    handle('mobile:revoke', (deviceId) => mobile.revoke(text(deviceId, 64)));
+   handle('mobile:allow-push', (on) => mobile.allowPush(on === true));
    // Plan usage starts being read when the pane first asks for it. VI: Usage bắt đầu được đọc khi pane hỏi lần đầu.
    let usageStarted = false;
    handle('usage:get', () => {

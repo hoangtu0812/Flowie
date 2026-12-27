@@ -5,3 +5,4 @@ android/
 ios/
 src/terminal-engine.generated.ts
 src/diagram-engine.generated.ts
+src/theme-format.generated.ts

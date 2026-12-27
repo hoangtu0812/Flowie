@@ -10,7 +10,6 @@ import {
    Keyboard,
    KeyboardAvoidingView,
    Platform,
-   Pressable,
    RefreshControl,
    ScrollView,
    StyleSheet,
@@ -23,11 +22,15 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSpot } from './desks';
+import { Falling, Gifts, Ledge } from './effects';
 import { useBeat } from './motion';
 import { Overlay, uncoveredSince } from './overlay';
+import { veil } from './palette';
 import { DESK, groupOf, ranFor, routeName, type Mood, type Row } from './places';
-import { ask, askAll, back, call, closeTab, hostName, navigate, openNew, reconnect, toast, turnTo, useNeeds, useStore, useWide, type Closing, type Route } from './store';
+import { Pressable } from './press';
+import { askAll, back, call, closeTab, hostName, navigate, openNew, reconnect, toast, turnTo, useNeeds, useStore, useWide, type Closing, type Route } from './store';
 import { TextInput, Text } from './text';
+import { standing } from './tab-row';
 import { STATE, useColors } from './theme';
 import { t, w } from './words';
 
@@ -45,6 +48,12 @@ const icons = {
    History: require('./art/History.png'),
    ChevronsRight: require('./art/ChevronsRight.png'),
    FileCheck: require('./art/FileCheck.png'),
+   Circle: require('./art/Circle.png'),
+   CircleAlert: require('./art/CircleAlert.png'),
+   CircleCheck: require('./art/CircleCheck.png'),
+   CircleDashed: require('./art/CircleDashed.png'),
+   CircleDot: require('./art/CircleDot.png'),
+   CircleX: require('./art/CircleX.png'),
    Folder: require('./art/Folder.png'),
    GitBranch: require('./art/GitBranch.png'),
    Image: require('./art/Image.png'),
@@ -141,11 +150,10 @@ export function IconButton({
          style={({ pressed }) => ({
             width: 44,
             height: 44,
-            borderRadius: 22,
+            borderRadius: 999,
             alignItems: 'center',
             justifyContent: 'center',
             opacity: disabled ? 0.5 : 1,
-            transform: [{ scale: pressed ? 0.94 : 1 }],
             backgroundColor: primary ? colors.primary : round || pressed ? colors.subtle : 'transparent',
          })}
       >
@@ -162,6 +170,7 @@ export function IconButton({
 // The number of things that wait for the person, in the kit's "needs you" orange; nothing when zero.
 // VI: Số việc đang chờ người dùng, màu cam "needs you" của kit; không hiện gì khi bằng không.
 export function Badge({ count }: { count: number }) {
+   const { colors } = useColors();
    if (!count) return null;
    return (
       <View
@@ -169,13 +178,13 @@ export function Badge({ count }: { count: number }) {
             minWidth: 20,
             height: 20,
             paddingHorizontal: 5,
-            borderRadius: 10,
+            borderRadius: 999,
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: STATE.needs,
          }}
       >
-         <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
+         <Text style={{ color: colors.onNeeds, fontSize: 11 /* off the scale: a count in a 20 dp badge */, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
       </View>
    );
 }
@@ -220,8 +229,8 @@ export function Composer({
    tools?: ReactNode;
    hold?: boolean;
 }) {
-   const { colors } = useColors();
-   const box = useRef<ComponentRef<typeof TextInput>>(null);
+   const { colors, frost, seasonal } = useColors();
+   const box = useRef<ComponentRef<typeof NativeInput>>(null);
    const [focused, setFocused] = useState(false);
    // A keyboard put away with nothing written folds the box. VI: Cất bàn phím khi chưa viết gì thì ô gọn lại.
    useEffect(() => {
@@ -234,17 +243,21 @@ export function Composer({
    return (
       <View
          style={{
-            backgroundColor: colors.card,
-            borderRadius: 20,
+            backgroundColor: frost ? veil(colors.card, frost.glassOpacity) : colors.card,
+            borderRadius: 16,
             borderWidth: 1,
             borderColor: colors.border,
             padding: 4,
+            marginTop: frost ? 8 : seasonal?.gifts && !above ? 22 : 0,
          }}
       >
+         {frost && <Ledge frost={frost} outline={colors.border} />}
+         {!!seasonal?.gifts && !above && <Gifts />}
          {above}
          {images}
          <View style={{ marginLeft: side(attach ? 1 : 0), marginRight: side(guess ? 2 : 1), marginBottom: open ? 46 : 0 }}>
             <TextInput
+               prose
                ref={box}
                accessibilityLabel={t('Message')}
                accessibilityHint={guess ?? placeholder}
@@ -259,7 +272,7 @@ export function Composer({
             />
             {/* The box's own placeholder breaks into a second line that is cut in half when the text is large. VI: Placeholder của chính ô nhập xuống dòng thứ hai và bị cắt đôi khi chữ to. */}
             {!value && (
-               <Text accessible={false} importantForAccessibility="no" pointerEvents="none" numberOfLines={1} style={{ position: 'absolute', left: 4, right: 4, top: 10, fontSize: 16, lineHeight: 22, color: colors.muted }}>
+               <Text prose accessible={false} importantForAccessibility="no" pointerEvents="none" numberOfLines={1} style={{ position: 'absolute', left: 4, right: 4, top: 10, fontSize: 16, lineHeight: 22, color: colors.muted }}>
                   {guess ?? placeholder}
                </Text>
             )}
@@ -352,7 +365,7 @@ export function OptionRow({ label, value, onPress, first }: { label: string; val
          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, paddingHorizontal: 16, borderTopWidth: first ? 0 : 1, borderColor: colors.border }}
       >
          <Text style={{ flex: 1, fontSize: 16, lineHeight: 22, color: colors.text }}>{label}</Text>
-         {!!value && <Text style={{ fontSize: 15, color: colors.muted }}>{value}</Text>}
+         {!!value && <Text style={{ fontSize: 14, color: colors.muted }}>{value}</Text>}
          <Icon name="ChevronRight" size={18} color={colors.muted} />
       </Pressable>
    );
@@ -363,12 +376,12 @@ export function Meter({ percent }: { percent: number }) {
    const { colors } = useColors();
    const used = Math.max(0, Math.min(100, percent));
    return (
-      <View style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: colors.subtle, overflow: 'hidden' }}>
+      <View style={{ flex: 1, height: 8, borderRadius: 999, backgroundColor: colors.subtle, overflow: 'hidden' }}>
          <View
             style={{
                width: `${used}%`,
                height: 8,
-               borderRadius: 4,
+               borderRadius: 999,
                backgroundColor: used >= 95 ? STATE.failed : used >= 80 ? STATE.needs : colors.added,
             }}
          />
@@ -414,7 +427,7 @@ export function Segments({ children }: { children: ReactNode }) {
 export function SearchField({ label, value, change }: { label: string; value: string; change: (words: string) => void }) {
    const { colors } = useColors();
    return (
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingLeft: 14, borderRadius: 23, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingLeft: 14, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
          <Icon name="Search" size={18} color={colors.muted} />
          <TextInput
             accessibilityLabel={label}
@@ -443,7 +456,7 @@ export function useTyping() {
 }
 
 // The room the system's bottom bar needs; none while the keyboard covers it. VI: Khoảng cho thanh dưới của hệ thống; bằng không khi bàn phím che nó.
-function useBottom() {
+export function useBottom() {
    const { bottom } = useSafeAreaInsets();
    return useTyping() ? 0 : bottom;
 }
@@ -478,10 +491,10 @@ const viewOf = (route?: Route) => (route && 'hostId' in route ? route.hostId : '
 export type MenuItem = { icon: IconName; label: string; about?: string; ink?: string; onPress: () => void };
 
 // A screen and its bar. A tab has the way back to the desk, or to the chat a worker works for, its name over its place, what needs you and
-// its ⋯, and under the bar a dot for each tile beside it; a tap on the name goes back too. Any other page has Back, its name, and its
+// its ⋯, and under the bar the tiles beside it by name; a tap on the name goes back too. Any other page has Back, its name, and its
 // own buttons (`right`). With the first screen beside it (`wide`) there is nothing to go back to under a tab.
 // VI: Một màn và thanh trên của nó. Tab có đường về bàn, hoặc về chat mà worker làm việc cho, tên nằm trên nơi của nó, việc cần bạn và nút ⋯,
-// VI: và dưới thanh là một chấm cho mỗi ô bên cạnh; chạm vào tên cũng quay về. Trang khác có Back, tên, và các nút riêng (`right`). Khi màn
+// VI: và dưới thanh là tên các ô bên cạnh; chạm vào tên cũng quay về. Trang khác có Back, tên, và các nút riêng (`right`). Khi màn
 // VI: đầu tiên nằm ngay bên cạnh (`wide`) thì dưới tab không còn gì để quay về.
 export function Screen({
    lead,
@@ -501,10 +514,12 @@ export function Screen({
    // On a chat's plain background. VI: Trên nền trơn của chat.
    page?: boolean;
 }) {
-   const { colors } = useColors();
+   const { colors, fall } = useColors();
    const insets = useSafeAreaInsets();
    const bottom = useBottom();
    const { route, below } = useContext(Here);
+   // Only the page in front: those under it stay drawn, unseen. VI: Chỉ trang ở trên cùng: các trang bên dưới vẫn được vẽ mà không ai thấy.
+   const front = useStore((state) => state.stack.at(-1) === route);
    const view = useStore((state) => state.homes[viewOf(route)]);
    const under = useStore((state) => state.homes[viewOf(below)]);
    const spot = useSpot(route);
@@ -545,6 +560,7 @@ export function Screen({
             { backgroundColor: page ? colors.page : colors.bg, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right },
          ]}
       >
+         {fall && front && <Falling fall={fall} />}
          <View style={styles.header}>
             {below && !(wide && toDesk) && (
                <IconButton
@@ -571,43 +587,49 @@ export function Screen({
                </>
             )}
          </View>
-         {!!spot && spot.among.length > 1 && <Dots among={spot.among} current={spot.row} />}
+         {!!spot && spot.among.length > 1 && !wide && <TabStrip among={spot.among} current={spot.row} />}
          <View style={[styles.fill, !footer && { paddingBottom: bottom }]}>{children}</View>
-         {footer && <View style={{ paddingBottom: bottom, backgroundColor: page ? colors.page : colors.card }}>{footer}</View>}
+         {footer && <View style={{ paddingBottom: bottom, backgroundColor: page ? (fall ? undefined : colors.page) : colors.card }}>{footer}</View>}
       </KeyboardAvoidingView>
    );
 }
 
-// One dot for each tile beside the one on screen, in the colour of its state; the wide one is this tile. A tap goes there.
-// VI: Mỗi ô bên cạnh ô đang xem là một chấm, mang màu trạng thái của nó; chấm dài là ô này. Chạm để sang ô đó.
-function Dots({ among, current }: { among: Row[]; current: Row }) {
+// The tiles beside the one on screen, by name and how each stands; a tap goes there. It begins at the tile on screen.
+// VI: Các ô bên cạnh ô đang xem, kèm tên và trạng thái; chạm để sang ô đó. Dải bắt đầu ở ô đang xem.
+function TabStrip({ among, current }: { among: Row[]; current: Row }) {
    const { colors } = useColors();
+   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
    const at = among.indexOf(current);
    return (
-      <View style={{ flexDirection: 'row', justifyContent: 'center', height: 24, marginTop: -4 }}>
+      <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, marginBottom: 4 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 12 }}>
          {among.map((row, index) => {
-            const group = groupOf(row.state);
             const here = index === at;
+            const group = groupOf(row.state);
             return (
                <Pressable
                   key={row.key}
-                  accessibilityRole="button"
+                  accessibilityRole="tab"
                   accessibilityState={{ selected: here }}
-                  accessibilityLabel={row.title}
+                  accessibilityLabel={[row.title, group !== 'idle' && standing(row)].filter(Boolean).join(', ')}
                   disabled={here}
-                  hitSlop={{ top: 4, bottom: 10 }}
+                  hitSlop={{ top: 4, bottom: 4 }}
+                  onLayout={here ? ({ nativeEvent }) => strip.current?.scrollTo({ x: nativeEvent.layout.x - 48, animated: false }) : undefined}
                   onPress={() => turnTo(row.route, index > at ? 1 : -1)}
-                  style={{ minWidth: 24, flexShrink: 1, alignItems: 'center', justifyContent: 'center' }}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 36, maxWidth: 200, paddingHorizontal: 11, borderRadius: 12, borderWidth: 1, borderColor: here ? colors.muted : 'transparent', backgroundColor: here ? colors.card : colors.subtle }}
                >
-                  <View style={{ width: here ? 20 : 7, height: 7, borderRadius: 4, backgroundColor: group !== 'idle' ? stateColor(row.state) : here ? colors.text : STATE.idle }} />
+                  <KindIcon row={row} size={15} />
+                  <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, fontWeight: here ? '600' : '400', color: here ? colors.text : colors.muted }}>
+                     {row.title}
+                  </Text>
+                  {group !== 'idle' && <Dot color={stateColor(row.state)} size={7} live={group === 'working'} />}
                </Pressable>
             );
          })}
-      </View>
+      </ScrollView>
    );
 }
 
-// The bell: one request opens at once, more as a list. VI: Chuông: chỉ có một yêu cầu thì mở luôn, nhiều hơn thì hiện danh sách.
+// The bell opens the list of what needs you. VI: Chuông mở danh sách những việc cần bạn.
 export function NeedsButton() {
    const needs = useNeeds();
    return (
@@ -615,7 +637,7 @@ export function NeedsButton() {
          name="Bell"
          label={needs.length ? t('Needs you, {0}', needs.length) : t('Needs you')}
          count={needs.length}
-         onPress={() => (needs.length === 1 ? ask(needs[0].hostId, needs[0].need) : askAll())}
+         onPress={askAll}
       />
    );
 }
@@ -645,6 +667,7 @@ function TabMenu({ route, title, menu }: { route: Route; title: string; menu: Me
       ...menu,
       ...(spot && view?.desks ? [{ icon: 'Monitor' as const, label: t('Bring to the front on the computer'), onPress: () => void front() }] : []),
       ...(hasFiles && view?.changes && !worktreeId.startsWith('bot::') && route.name !== 'changes' ? [{ icon: 'GitBranch' as const, label: t('Changes and commits'), onPress: () => navigate({ name: 'changes', hostId, worktreeId, chatId: spot?.row.chatId }) }] : []),
+      ...(hasFiles && view?.tasks && !worktreeId.startsWith('bot::') ? [{ icon: 'SquareKanban' as const, label: t('Tasks of the project'), onPress: () => navigate({ name: 'tasks', hostId, worktreeId }) }] : []),
       ...(hasFiles ? [{ icon: 'Folder' as const, label: t('Project files'), onPress: () => navigate({ name: 'files', hostId, worktreeId }) }] : []),
       { icon: 'Plus', label: t('Open new on this desk'), onPress: () => openNew(worktreeId) },
       ...(closing ? [{ icon: 'X' as const, label: t('Close on the computer'), ink: colors.error, onPress: () => closeTab(closing) }] : []),
@@ -689,7 +712,7 @@ export function Connection({ hostId }: { hostId: string }) {
          accessibilityRole="button"
          accessibilityLiveRegion="polite"
          onPress={() => reconnect(hostId)}
-         style={{ marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 10, backgroundColor: colors.subtle, overflow: 'hidden' }}
+         style={{ marginHorizontal: 16, marginBottom: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12, backgroundColor: colors.subtle, overflow: 'hidden' }}
       >
          <Text style={{ color: colors.text, fontSize: 14, lineHeight: 19 }}>
             {status === 'refused'
@@ -743,7 +766,7 @@ export function Button({
              : variant === 'outline'
                ? colors.card
                : 'transparent';
-   const ink = variant === 'primary' ? colors.onPrimary : variant === 'destructive' ? colors.onPrimary : colors.text;
+   const ink = variant === 'primary' ? colors.onPrimary : variant === 'destructive' ? colors.onDestructive : colors.text;
    return (
       <Pressable
          accessibilityRole={radio ? 'radio' : 'button'}
@@ -759,7 +782,6 @@ export function Button({
                backgroundColor: fill,
                borderColor: variant === 'outline' ? colors.border : fill,
                opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
-               transform: [{ scale: pressed ? 0.97 : 1 }],
             },
             style,
          ]}
@@ -862,7 +884,7 @@ export function Sheet({
    return (
       <Overlay open={open} close={close} long={long}>
          {({ grip, hidden, turn, tall }) => (
-            <View style={{ flexGrow: long ? 1 : 0, flexShrink: 1, marginHorizontal: 8, marginBottom: bottom + 8, paddingBottom: 12, borderRadius: 20, overflow: 'hidden', backgroundColor: colors.page }}>
+            <View style={{ flexGrow: long ? 1 : 0, flexShrink: 1, marginHorizontal: 8, marginBottom: bottom + 8, paddingBottom: 12, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.page }}>
                <View {...grip} style={{ paddingTop: 8 }}>
                   <Pressable
                      accessible={!!turn}
@@ -871,7 +893,7 @@ export function Sheet({
                      disabled={!turn}
                      hitSlop={{ top: 8, bottom: 12, left: 60, right: 60 }}
                      onPress={turn}
-                     style={{ alignSelf: 'center', width: 36, height: 5, borderRadius: 3, backgroundColor: colors.border }}
+                     style={{ alignSelf: 'center', width: 36, height: 5, borderRadius: 999, backgroundColor: colors.border }}
                   />
                   <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 8 }}>
                      <View style={{ minWidth: 8, flexGrow: 1, flexBasis: 0, alignItems: 'flex-start' }}>{left}</View>
@@ -953,12 +975,12 @@ export function LineRow({
 export function Skeleton({ rows = 4 }: { rows?: number }) {
    const { colors } = useColors();
    const beat = useBeat(1600);
-   const bar = (width: `${number}%`) => <View style={{ width, height: 13, borderRadius: 7, backgroundColor: colors.subtle }} />;
+   const bar = (width: `${number}%`) => <View style={{ width, height: 13, borderRadius: 8, backgroundColor: colors.subtle }} />;
    return (
       <Animated.View accessible accessibilityLabel={t('Loading')} style={{ opacity: beat.interpolate(BREATH) }}>
          {Array.from({ length: rows }, (_, index) => (
             <View key={index} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 58, paddingHorizontal: 16 }}>
-               <View style={{ width: 32, height: 32, borderRadius: 9, backgroundColor: colors.subtle }} />
+               <View style={{ width: 32, height: 32, borderRadius: 8, backgroundColor: colors.subtle }} />
                <View style={{ flex: 1, gap: 9 }}>
                   {bar('55%')}
                   {bar('80%')}
@@ -979,7 +1001,7 @@ export function PickRow({ label, value, onPress }: { label: string; value: strin
          accessibilityRole="button"
          accessibilityLabel={`${label} ${value}`}
          onPress={onPress}
-         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, paddingHorizontal: 6, borderRadius: 14, overflow: 'hidden' }}
+         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, paddingHorizontal: 6, borderRadius: 12, overflow: 'hidden' }}
       >
          <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{label}</Text>
@@ -998,6 +1020,7 @@ export function SheetRow({
    about,
    checked,
    ink,
+   disabled,
    onPress,
 }: {
    icon: ReactNode;
@@ -1005,6 +1028,7 @@ export function SheetRow({
    about?: string;
    checked?: boolean;
    ink?: string;
+   disabled?: boolean;
    onPress: () => void;
 }) {
    const { colors } = useColors();
@@ -1012,9 +1036,10 @@ export function SheetRow({
       <Pressable
          android_ripple={{ color: colors.border }}
          accessibilityRole={checked === undefined ? 'button' : 'radio'}
-         accessibilityState={checked === undefined ? undefined : { checked }}
+         accessibilityState={{ checked, disabled }}
+         disabled={disabled}
          onPress={onPress}
-         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16, paddingVertical: 8 }}
+         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingHorizontal: 16, paddingVertical: 8, opacity: disabled ? 0.5 : 1 }}
       >
          {icon}
          <View style={{ flex: 1 }}>
@@ -1067,21 +1092,21 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
    return (
       <View style={styles.empty}>
          <Text style={[styles.emptyTitle, { color: colors.text }]}>{title}</Text>
-         {typeof children === 'string' ? <Text style={[styles.emptyText, { color: colors.muted }]}>{children}</Text> : children}
+         {typeof children === 'string' ? <Text prose style={[styles.emptyText, { color: colors.muted }]}>{children}</Text> : children}
       </View>
    );
 }
 
 const MOODS = {
-   idle: [w('Idle'), STATE.idle],
-   thinking: [w('Thinking'), STATE.thinking],
-   working: [w('Working'), STATE.working],
-   waiting: [w('Waiting for you'), STATE.needs],
-   done: [w('Done'), STATE.done],
-   failed: [w('Failed'), STATE.failed],
-} as const satisfies Record<Mood, readonly [string, string]>;
+   idle: [w('Idle'), 'idle'],
+   thinking: [w('Thinking'), 'thinking'],
+   working: [w('Working'), 'working'],
+   waiting: [w('Waiting for you'), 'needs'],
+   done: [w('Done'), 'done'],
+   failed: [w('Failed'), 'failed'],
+} as const satisfies Record<Mood, readonly [string, keyof typeof STATE]>;
 export const moodWord = (mood: Mood) => t(MOODS[mood][0]);
-export const moodColor = (mood: Mood) => MOODS[mood][1];
+export const moodColor = (mood: Mood) => STATE[MOODS[mood][1]];
 
 // The colour of an agent or worktree state. VI: Màu của trạng thái agent hay worktree.
 export function stateColor(status?: string) {
@@ -1146,11 +1171,11 @@ export const styles = StyleSheet.create({
       minWidth: 44,
       maxWidth: '100%',
       paddingHorizontal: 12,
-      borderRadius: 10,
+      borderRadius: 12,
       borderWidth: 1,
    },
    buttonSmall: { paddingHorizontal: 11 },
-   buttonWide: { minHeight: 48, borderRadius: 10, alignSelf: 'stretch' },
+   buttonWide: { minHeight: 48, borderRadius: 12, alignSelf: 'stretch' },
    buttonTextWide: { fontSize: 16, fontWeight: '600' },
    buttonText: { flexShrink: 1, textAlign: 'center', fontSize: 14, fontWeight: '500' },
    buttonTextSmall: { fontSize: 13 },
@@ -1164,9 +1189,9 @@ export const styles = StyleSheet.create({
       overflow: 'hidden',
    },
    interactive: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
-   chipText: { fontSize: 15 },
+   chipText: { fontSize: 14 },
    section: { fontSize: 13, lineHeight: 18, fontWeight: '600', paddingHorizontal: 4 },
    empty: { alignItems: 'center', justifyContent: 'center', gap: 8, padding: 32, marginTop: 40 },
    emptyTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', textAlign: 'center' },
-   emptyText: { fontSize: 15, lineHeight: 20, textAlign: 'center' },
+   emptyText: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
 });

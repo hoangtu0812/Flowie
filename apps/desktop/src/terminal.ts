@@ -80,5 +80,9 @@ process.parentPort.on('message', ({ data }) => {
    else if (typeof data === 'number') {
       onTheWay -= data;
       if (onTheWay < ENOUGH) terminal.resume();
-   } else terminal.resize(data.cols, data.rows);
+   } else {
+      terminal.resize(data.cols, data.rows);
+      // Said back in line with the output, so each piece of it is known to be made for one size. VI: Báo lại theo đúng thứ tự với output, để biết mỗi đoạn được in cho cỡ nào.
+      process.parentPort.postMessage({ cols: data.cols, rows: data.rows });
+   }
 });

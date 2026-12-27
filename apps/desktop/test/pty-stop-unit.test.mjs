@@ -83,7 +83,7 @@ test('a screen that comes back lets a terminal go on that waited for the screen 
    const flood = new Terminal({});
    const ptys = terminals([['pf', 'r::/f', flood]]);
    const pty = ptys.all.get('pf');
-   Object.assign(pty, { replay: ['words'], sent: 250_000, acked: 20_000 });
+   Object.assign(pty, { replay: [{ text: 'words', cols: 80, rows: 24 }], sent: 250_000, acked: 20_000 });
    const { replay, sent, reattached } = await ptys.spawn({ ptyId: 'pf', worktreeId: 'r::/f' });
    assert.deepEqual([replay, sent, reattached], ['words', 250_000, true]);
    assert.deepEqual(flood.asked, [230_000]);

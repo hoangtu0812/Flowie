@@ -416,10 +416,13 @@ export type PullRequestView = {
       base?: string;
       head?: string;
       conflict?: boolean;
+      reviews?: Review[];
       checks: { name: string; state: 'success' | 'failure' | 'pending' | 'skipped'; url?: string; rerun?: string; tookMs?: number }[];
    };
    problem?: string;
 };
+// Who was asked to review, and what they said last. VI: Ai được nhờ duyệt, và lần gần nhất họ nói gì.
+export type Review = { who: string; state: 'approved' | 'changes' | 'waiting' };
 
 // The pipelines of an Azure DevOps project and their newest runs (hosting.ts); `more` when older runs may be left.
 // VI: Các pipeline của một project Azure DevOps và những lượt chạy mới nhất (hosting.ts); có `more` khi có thể còn lượt cũ hơn.
@@ -648,6 +651,8 @@ export type MobileStatus = {
    // On, but the system's keychain did not let Flowie use its key. VI: Đang bật, nhưng kho khoá của hệ thống chưa cho Flowie dùng khoá.
    paused?: { vi: string; en: string };
    port: number;
+   // Whether phones may push and merge; a daemon from before leaves it out. VI: Điện thoại có được push và merge không; daemon bản trước không gửi.
+   push?: boolean;
    endpoints: { url: string; tailscale: boolean }[];
    devices: { id: string; name: string; pairedAt: number; lastSeen?: number; online: boolean }[];
 };

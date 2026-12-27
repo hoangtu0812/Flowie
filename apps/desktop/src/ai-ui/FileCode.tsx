@@ -4,7 +4,8 @@
 // VI: trong file; và ô để sửa, cùng kích thước nên không gì nhảy khi chuyển giữa hai bên.
 import { memo, useEffect, useMemo, useState, type CSSProperties, type RefObject } from 'react';
 import type { FileRow } from '../ai/file-rows';
-import { colouredLines, drawPieces, markPieces, type Piece } from './highlight';
+import { colouredLines, type Piece } from './code-colours';
+import { drawPieces, markPieces } from './highlight';
 import { useSay } from './store';
 
 // As `.file-code` in styles.css has them. VI: Đúng như `.file-code` trong styles.css.

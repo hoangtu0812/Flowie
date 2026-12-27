@@ -5,14 +5,14 @@
 // VI: mà prompt không rời máy và không trường nào khác bị đổi.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations } = require('../dist/mobile/phone.js');
+const { taskSessions, phoneBranches, phoneChanges, phoneNewWorktree, phoneSync, phoneWriteCommit, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneSearch, phoneCode, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations, phoneAutomation, phoneChangeAutomation } = require('../dist/mobile/phone.js');
 const { audited, logged } = require('../dist/mobile/server.js');
 const { Automations } = require('../dist/ai/automations.js');
 
@@ -38,6 +38,72 @@ test('a phone reads only inside its root: no .., no absolute path, no link out o
    assert.deepEqual(await phoneFiles(root, 'NOTES'), ['notes/a.md']);
    writeFileSync(join(root, 'notes', 'Hướng dẫn.md'), 'x');
    for (const words of ['huong dan', 'Hướng DẪN']) assert.deepEqual(await phoneFiles(root, words), ['notes/Hướng dẫn.md']);
+});
+
+test('a search in the files never returns a line of a secret, ignored or linked file', async () => {
+   const root = join(scratch, 'search');
+   const away = join(scratch, 'search-away');
+   for (const folder of [join(root, '.git-not'), join(root, 'src'), join(root, 'config'), join(root, 'built'), away]) mkdirSync(folder, { recursive: true });
+   const put = (name, text = 'token = needle\n') => writeFileSync(join(root, name), text);
+   for (const name of ['src/a.ts', '.env', 'prod.env', '.env.bak', '.npmrc', 'config/server.pem', 'config/secrets.yaml', 'config/id_rsa', '.git-not/x', 'built/out.js']) put(name);
+   put('.gitignore', 'built/\n');
+   put('new.md', 'a new needle\n');
+   writeFileSync(join(away, 'b.ts'), 'needle\n');
+   symlinkSync(away, join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+   const paths = async (query) => (await phoneSearch(root, query)).lines.map(({ path }) => path).sort();
+   // Outside Git first, where names with a dot stay out as in the list of files. VI: Ngoài Git trước, nơi tên có dấu chấm ở đầu bị bỏ như trong danh sách file.
+   assert.deepEqual(await paths('needle'), ['new.md', 'src/a.ts']);
+   const run = (...args) => execFileSync('git', ['-C', root, ...args], { stdio: 'pipe' });
+   run('init', '-q');
+   // Tracked too, a secret file stays out. VI: Dù đã được theo dõi, file bí mật vẫn bị bỏ ra.
+   run('add', '-f', 'src/a.ts', '.env', 'config');
+   assert.deepEqual(await paths('NEEDLE'), ['.git-not/x', 'new.md', 'src/a.ts']);
+   assert.deepEqual((await phoneSearch(root, 'new needle')).lines, [{ path: 'new.md', line: 1, text: 'a new needle' }]);
+   assert.deepEqual(await phoneSearch(root, '  '), { lines: [], more: undefined });
+   // The limit counts what may be shown. VI: Giới hạn chỉ đếm những gì được hiện.
+   put('.env', 'plenty\n'.repeat(500));
+   put('src/many.txt', 'plenty\n'.repeat(101));
+   const { lines, more } = await phoneSearch(root, 'plenty');
+   assert.deepEqual([lines.length, more, new Set(lines.map(({ path }) => path))], [100, true, new Set(['src/many.txt'])]);
+});
+
+test('the colours of a file and a diff fall on the lines the phone draws', async () => {
+   // A run of [length, colour] back as the words it paints. VI: Đổi các đoạn [độ dài, màu] về lại những chữ được tô.
+   const painted = (text, runs) => {
+      const words = [];
+      for (let at = 0, from = 0; at < runs.length; at += 2) {
+         if (runs[at + 1]) words.push([text.slice(from, from + runs[at]), runs[at + 1]]);
+         from += runs[at];
+      }
+      return words;
+   };
+   const file = "const a = 'x'; // why\r\nplain\n/* one\ntwo */\n";
+   const { text, colours } = await phoneCode('src/a.ts', file, false);
+   assert.equal(text, file);
+   const rows = file.split('\n');
+   assert.equal(colours.length, rows.length);
+   assert.deepEqual(painted(rows[0], colours[0]).slice(0, 2), [['const', 1], ["'x'", 2]]);
+   assert.deepEqual([painted(rows[1], colours[1]), painted(rows[2], colours[2]), painted(rows[3], colours[3])], [[], [['/* one', 6]], [['two */', 6]]]);
+   assert.deepEqual(await phoneCode('a.unknown', 'const a', false), { text: 'const a', colours: undefined });
+
+   const diff = ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1,2 +1,2 @@', ' let b;', '-return 1;', '+return 2;', '\\ No newline at end of file', ''].join('\n');
+   const { diffLines } = await import('../../mobile/src/diff.ts');
+   const seen = diffLines(diff);
+   const inked = (await phoneCode('a.ts', diff, true)).colours;
+   assert.equal(inked.length, seen.length);
+   assert.deepEqual(seen.map((line, at) => painted(line.text, inked[at])), [[], [['let', 1]], [['return', 1], ['1', 3]], [['return', 1], ['2', 3]]]);
+   // Every colour of the interface's stylesheet reaches the phone. VI: Mọi màu trong stylesheet của giao diện đều tới được điện thoại.
+   const { inkOf } = require('../dist/ai-ui/code-colours.js');
+   const css = readFileSync(new URL('../src/ai-ui/styles.css', import.meta.url), 'utf8');
+   const inks = ['keyword', 'string', 'value', 'name', 'type', 'comment'];
+   let seenRules = 0;
+   for (const [, selectors, ink] of css.matchAll(/((?:\.hljs-[^{}]+))\{\s*color: var\(--code-(\w+)\)/g)) {
+      for (const selector of selectors.split(',')) {
+         assert.equal(inkOf(selector.trim().split(/\s+/).map((one) => one.slice(1))), inks.indexOf(ink) + 1, selector);
+         seenRules++;
+      }
+   }
+   assert.ok(seenRules > 20);
 });
 
 test('files that usually hold secrets are neither listed nor read, and their examples are', async () => {
@@ -211,6 +277,20 @@ test('automations from the phone keep their prompt on the computer and change on
    await assert.rejects(phoneSetAutomation(automations, made.id, 'false'), /true or false/);
    await assert.rejects(phoneSetAutomation(automations, made.id, { prompt: 'other' }), /true or false/);
    assert.equal(automations.list()[0].prompt, 'SECRET-PROMPT');
+   // The form of one reads it whole and changes only what it sends, never the permissions.
+   // VI: Form của một automation đọc trọn nó và chỉ đổi những gì gửi đi, không bao giờ đổi quyền.
+   assert.deepEqual(phoneAutomation(automations, made.id), { prompt: 'SECRET-PROMPT', problem: undefined, every: 'daily', time: '08:00' });
+   await phoneChangeAutomation(automations, made.id, { prompt: 'Other', permission: 'bypassPermissions', cron: '* * * * *', enabled: true, folder: '/etc' });
+   const { prompt, permissionMode, schedule, enabled, project, folder } = automations.list()[0];
+   assert.deepEqual([prompt, permissionMode, schedule, enabled, project, folder], ['Other', 'default', { kind: 'daily', time: '08:00' }, false, '/src/web', undefined]);
+   await phoneChangeAutomation(automations, made.id, { every: 'hourly', project: 'home' });
+   assert.deepEqual([automations.list()[0].schedule, automations.list()[0].project], [{ kind: 'hourly', minute: 0 }, undefined]);
+   await assert.rejects(phoneChangeAutomation(automations, made.id, { every: 'cron' }), /schedule is not valid/);
+   assert.throws(() => phoneAutomation(automations, 'gone'), /no such automation/);
+   // A schedule the form does not have is only told in words. VI: Lịch mà form không có thì chỉ được nói bằng lời.
+   const weekly = { list: () => [{ id: 'w', prompt: 'p', schedule: { kind: 'weekly', time: '09:00', day: 1 }, runs: [{ id: 'r', at: 5, trigger: 'manual', status: 'failed', error: 'No folder', chatId: 'c', worktreeId: 'w' }] }] };
+   const told2 = phoneAutomation(weekly, 'w');
+   assert.deepEqual([told2.every, told2.run.error, told2.run.chatId], [undefined, 'No folder', 'c']);
    // The phone hears how the newest run went, not what it said. VI: Điện thoại biết lần chạy mới nhất ra sao, không biết nó đã nói gì.
    const run = (at, status) => ({ id: `r${at}`, at, trigger: 'scheduled', status, error: 'SECRET-ERROR' });
    const [told] = phoneAutomations([{ ...automations.list()[0], runs: [run(2, 'failed'), run(1, 'finished')] }]);
@@ -218,6 +298,7 @@ test('automations from the phone keep their prompt on the computer and change on
    assert.ok(!('lastRun' in phoneAutomations(automations.list())[0]));
    // The audit log keeps a prompt's length, not its words. VI: Nhật ký audit giữ độ dài của prompt, không giữ nội dung.
    assert.deepEqual(audited([{ answer: 'x'.repeat(4000) }, { skip: true }]), [{ answer: '4000 chars' }, { skip: true }]);
+   assert.deepEqual(logged('mobile.changeAutomation', ['a1', { name: 'Morning', prompt: 'SECRET-PROMPT' }]), ['a1', { name: '7 chars', prompt: '13 chars' }]);
    // Answers to an agent's questions may be secret. VI: Câu trả lời cho câu hỏi của agent có thể là bí mật.
    assert.deepEqual(audited({ decision: 'allow', answers: { 'Which token?': 'SECRET' } }), { decision: 'allow', answers: '1 answers' });
    assert.deepEqual(logged('mobile.createAutomation', ['', { name: 'Morning', prompt: 'SECRET-PROMPT', every: 'daily' }]), ['', { name: '7 chars', prompt: '13 chars', every: 'daily' }]);
@@ -315,4 +396,90 @@ test('a phone reads the commits of the open branch, without the files that may h
    assert.equal((await phoneCommitDetails(root, all[0].hash)).hidden, 1);
    await assert.rejects(phoneCommitDiff(root, all[0].hash, 'conf/plain.txt'), /no such file/);
    await assert.rejects(phoneCommitDetails(root, '--output=x'), /Not a commit/);
+});
+
+test('a phone pushes and pulls the branch it saw, and a push that is refused says why and loses nothing', async () => {
+   const [hub, root, other] = ['hub.git', 'sync', 'other'].map((name) => join(scratch, name));
+   const run = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
+   const git = (...args) => run(root, ...args);
+   const make = (cwd, words) => run(cwd, '-c', 'user.name=T', '-c', 'user.email=t@e.com', 'commit', '-q', '--allow-empty', '-m', words);
+   run(scratch, 'init', '-q', '--bare', '-b', 'main', hub);
+   run(scratch, 'init', '-q', '-b', 'main', root);
+   make(root, 'one');
+   let now = await phoneChanges(root);
+   assert.deepEqual([now.ahead, now.behind, now.upstream], [1, 0, false], 'never pushed');
+   const push = () => phoneSync(root, 'push', now.branch, now.head);
+   await assert.rejects(push(), /no remote named origin/);
+   git('remote', 'add', 'origin', hub);
+   await assert.rejects(phoneSync(root, 'push', 'main', 'HEAD'), /just changed/);
+   await assert.rejects(phoneSync(root, 'push', '--force', now.head), /just changed/);
+   now = await push();
+   assert.deepEqual([now.ahead, now.behind, now.upstream], [0, 0, true]);
+   assert.equal(run(hub, 'rev-parse', 'main'), now.head);
+
+   run(scratch, 'clone', '-q', hub, other);
+   make(other, 'theirs');
+   run(other, 'push', '-q');
+   now = await phoneSync(root, 'pull', now.branch, now.head);
+   assert.equal(git('log', '-1', '--format=%s'), 'theirs');
+   // Both sides moved on. VI: Cả hai phía đều đã đi tiếp.
+   make(other, 'theirs again');
+   run(other, 'push', '-q');
+   make(root, 'mine');
+   now = await phoneChanges(root);
+   await assert.rejects(push(), /Pull first/);
+   await assert.rejects(phoneSync(root, 'pull', now.branch, now.head), /cannot be fast-forwarded/);
+   git('remote', 'set-url', 'origin', 'http://someone:hunter2@127.0.0.1:1/x.git');
+   await assert.rejects(push(), (cause) => /cannot reach the remote/.test(cause.en) && !cause.en.includes('hunter2'));
+   assert.equal(git('log', '-1', '--format=%s'), 'mine', 'the commit is still here');
+   git('switch', '-q', '--detach');
+   await assert.rejects(phoneSync(root, 'push', '', now.head), /not on a branch/);
+});
+
+test('a commit message is written only from what the phone shows as staged', async () => {
+   const root = join(scratch, 'write');
+   const git = (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' }).toString().trim();
+   mkdirSync(root);
+   git('init', '-q');
+   writeFileSync(join(root, '.env'), 'KEY=1\n');
+   await assert.rejects(phoneWriteCommit(root, 'claude'), /Nothing is staged/);
+   git('add', '-f', '.env');
+   await assert.rejects(phoneWriteCommit(root, 'claude'), /may hold secrets/);
+});
+
+test('a phone makes a worktree only with a real branch name, from a branch it was offered, with an agent the computer has', async () => {
+   const root = join(scratch, 'trees');
+   execFileSync('git', ['init', '-q', '-b', 'main', root]);
+   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@e.com', 'commit', '-q', '--allow-empty', '-m', 'one'], { cwd: root });
+   assert.deepEqual(await phoneBranches(root, 'origin/main'), { names: ['origin/main', 'main'] });
+   const asked = [];
+   const host = {
+      attached: () => true,
+      folder: () => undefined,
+      agents: async () => [{ id: 'claude', name: 'Claude Code' }],
+      startChat: (...args) => asked.push(args),
+      startTerminal: async () => 'pty',
+      tell: () => {},
+      bases: () => phoneBranches(root, 'main'),
+      create: async (request) => (asked.push(request), { id: 'r::/new', path: '/new', branch: request.branch }),
+   };
+   const ask = (more) => phoneNewWorktree(host, { branch: 'fix/price', base: 'main', kind: 'claude', ...more });
+   for (const branch of ['-f', '--orphan', 'fix/-x', '@{-1}', 'a..b', 'a b', 'x.lock', '', ' ', undefined, 'x'.repeat(201)]) await assert.rejects(ask({ branch }), /Not a valid branch name/, String(branch));
+   for (const base of ['--detach', 'HEAD', 'main~1', undefined]) await assert.rejects(ask({ base }), /no such branch/, String(base));
+   await assert.rejects(ask({ kind: 'nobody' }), /not available/);
+   await assert.rejects(phoneNewWorktree({ ...host, attached: () => false }, { branch: 'a', base: 'main', kind: 'claude' }));
+   assert.deepEqual(asked, [], 'nothing was made for any of them');
+   const made = await ask();
+   assert.deepEqual([made.worktreeId, made.branch, typeof made.chatId], ['r::/new', 'fix/price', 'string']);
+   assert.deepEqual([asked[0], asked[1].slice(0, 2)], [{ name: 'price', branch: 'fix/price', base: 'main' }, ['r::/new', '/new']]);
+   assert.equal((await ask({ kind: 'terminal' })).ptyId, 'pty');
+});
+
+test('a task goes with the session at work on it, else with the one that had it last', () => {
+   const found = taskSessions([
+      { chatId: 'old', tasks: [{ id: 'A-1', state: 'done', at: 5 }, { id: 'A-2', state: 'done', at: 9 }] },
+      { ptyId: 'shell', tasks: [{ id: 'A-1', state: 'working', at: 1 }] },
+      { chatId: 'new', tasks: [{ id: 'A-1', state: 'asks', at: 8 }, { id: 'A-2', state: 'failed', at: 10 }] },
+   ]);
+   assert.deepEqual([...found].map(([id, { chatId, ptyId, state }]) => [id, chatId ?? ptyId, state]), [['A-1', 'shell', 'working'], ['A-2', 'new', 'failed']]);
 });

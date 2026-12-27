@@ -144,4 +144,11 @@ test('worktrees learn their branch first, then each pull request on its own, and
    pulls.update([{ id: 'r::/a', path: '/a' }]);
    await new Promise((done) => setTimeout(done, 20));
    assert.equal(reads.length, before);
+   // What a phone read itself counts at once, unless it is of another branch. VI: Điều điện thoại tự đọc được tính ngay, trừ khi là của nhánh khác.
+   const heard = told;
+   pulls.learn('r::/a', 'claude/x', { number: 468, state: 'open' });
+   pulls.learn('r::/a', 'claude/y', { number: 9, state: 'open' });
+   assert.equal(told, heard);
+   pulls.learn('r::/a', 'claude/x', { number: 468, state: 'merged' });
+   assert.deepEqual([told, pulls.get('r::/a').pr.state], [heard + 1, 'merged']);
 });

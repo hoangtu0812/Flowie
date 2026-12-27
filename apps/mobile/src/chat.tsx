@@ -6,26 +6,32 @@
 // VI: của agent, mỗi tool một dòng (thì hiện tại khi đang chạy), Copy và giờ dưới mỗi lượt, thẻ xin quyền với Allow /
 // VI: Allow for session / Deny hoặc lời khác, hàng đợi, và ô nhập kèm chế độ quyền, model và Stop.
 import * as Clipboard from 'expo-clipboard';
-import { createContext, memo, useCallback, useContext, useMemo, useEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, View, type FlatListProps } from 'react-native';
+import { createContext, memo, useCallback, useContext, useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, FlatList, ScrollView, StyleSheet, View, type FlatListProps } from 'react-native';
 import { DraftImages, ImagePlace, SendingMessages, SentFiles, useSending } from './chat-images';
 import { ChatChips, ChatSheets, SwitchNote, type ChatChange, type ChatMenu, type ChatOptions } from './chat-options';
 import { addImages, changeImage, keptImages, MOST_IMAGES, retryLost, thumbnail } from './images';
 import { LostAnswer } from './link';
+import { Pressable } from './press';
+import { buzz } from './haptics';
+import { useBeat } from './motion';
+import { AskCard, VERDICT_MS, type Verdict } from './needs';
+import { Arrive, Rows } from './rows';
 import { CLOSED, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood } from './places';
+import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useStore, watch } from './store';
-import { Text, TextInput } from './text';
+import { Text, TextInput, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, moodColor, moodWord, stateColor, useCalm } from './ui';
+import { planOf } from './plan';
 import { locale, many, t } from './words';
 
 type Record =
    | { kind: 'user'; id: string; text: string; at: number; attachments?: PhoneAttachment[]; bots?: unknown[]; joined?: true }
    | { kind: 'text'; id: string; text: string; parent?: string }
    | { kind: 'thinking'; id: string; text: string; parent?: string; done?: boolean }
-   | { kind: 'tool'; id: string; name: string; input: Record2; parent?: string; done?: boolean; isError?: boolean }
+   | { kind: 'tool'; id: string; name: string; input: Record2; parent?: string; done?: boolean; isError?: boolean; result?: string }
    | {
         kind: 'approval';
         id: string;
@@ -59,6 +65,8 @@ type ChatState = ChatOptions & {
    commands?: string[];
    // What the agent guesses the person says next. VI: Điều agent đoán người dùng sẽ nói tiếp.
    suggestion?: string;
+   // What its turns used together. VI: Các lượt của nó cộng lại đã dùng bao nhiêu.
+   spent?: Spent;
 };
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
@@ -99,6 +107,35 @@ function spent(ms: number) {
    const seconds = Math.max(0, Math.floor(ms / 1000));
    return seconds < 60 ? `${seconds}s` : t('{0}m {1}s', Math.floor(seconds / 60), seconds % 60);
 }
+
+// What the agent is at, under the last message: three dots that light up in turn, the work by name, and how long it has gone on.
+// VI: Agent đang làm gì, ngay dưới tin nhắn cuối: ba chấm sáng lần lượt, tên việc, và đã chạy bao lâu.
+const BEAT = [0, 0.25, 0.65, 1];
+const LIT = [0.3, 1, 0.3, 0.3];
+const litAt = (at: number) => {
+   const after = BEAT.findIndex((one) => one >= at);
+   return after < 1 ? LIT[0] : LIT[after - 1] + ((LIT[after] - LIT[after - 1]) * (at - BEAT[after - 1])) / (BEAT[after] - BEAT[after - 1]);
+};
+// One beat for all three, each dot 0.16 s of 1.2 s after the one before. VI: Một nhịp chung cho cả ba, mỗi chấm sau chấm trước 0,16 giây trong 1,2 giây.
+const DOTS = [0, 1, 2].map((dot) => {
+   const late = (dot * 0.16) / 1.2;
+   const inputRange = [...new Set([0, 1, ...BEAT.map((at) => (at + late) % 1)])].sort((one, other) => one - other);
+   return { inputRange, outputRange: inputRange.map((at) => litAt((at - late + 1) % 1)) };
+});
+function WorkLine({ name, text, color, since }: { name: string; text: string; color: string; since?: number }) {
+   const beat = useBeat(1200);
+   return (
+      <Arrive>
+         <View accessible accessibilityLabel={`${name}, ${text}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 8 }}>
+            {DOTS.map((lit, dot) => (
+               <Animated.View key={dot} style={{ width: 6, height: 6, borderRadius: 2 /* off the scale: a dot */, backgroundColor: color, opacity: beat.interpolate(lit) }} />
+            ))}
+            <Text numberOfLines={1} style={{ flexShrink: 1, marginLeft: 4, fontSize: 14, lineHeight: 20, color }}>{text}</Text>
+            {!!since && <Text style={{ fontSize: 13, lineHeight: 20, color }}><Elapsed since={since} /></Text>}
+         </View>
+      </Arrive>
+   );
+}
 const clock = (at: number) => new Date(at).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
 
 const copy = (text: string) =>
@@ -119,6 +156,7 @@ const HOLD_MS = 350;
 // Markdown đã đọc, còn nhóm công cụ so sánh tham chiếu từng phần tử khi nhận dữ liệu liên tục.
 const aside = { flexDirection: 'row', alignItems: 'center', gap: 8 } as const;
 const Message = memo(function Message({ record }: { record: Record }) {
+   const read = useReading();
    const { colors } = useColors();
    const openMenu = useContext(MessageMenu);
    switch (record.kind) {
@@ -128,7 +166,7 @@ const Message = memo(function Message({ record }: { record: Record }) {
                {!!record.attachments?.length && <SentFiles files={record.attachments} row={record.id} />}
                {!!record.text.trim() && (
                   <View style={{ backgroundColor: colors.subtle, borderRadius: 16, paddingHorizontal: 15, paddingVertical: 10 }}>
-                     <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>{record.text}</Text>
+                     <Text prose style={{ color: colors.text, fontSize: read(16), lineHeight: read(24) }}>{record.text}</Text>
                   </View>
                )}
             </Pressable>
@@ -160,12 +198,12 @@ const Message = memo(function Message({ record }: { record: Record }) {
             <View
                style={{
                   borderWidth: 1,
-                  borderRadius: 10,
+                  borderRadius: 12,
                   padding: 12,
                   borderColor: record.tone === 'error' ? STATE.failed : colors.border,
                }}
             >
-               <Text style={{ color: record.tone === 'error' ? colors.error : colors.muted, fontSize: 15, lineHeight: 20 }}>{noteWords(record.text)}</Text>
+               <Text prose style={{ color: record.tone === 'error' ? colors.error : colors.muted, fontSize: 14, lineHeight: 20 }}>{noteWords(record.text)}</Text>
             </View>
          );
       case 'switch':
@@ -217,7 +255,7 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
    const title = record.event === 'task' ? record.text.split('\n')[0].slice(0, 80) : record.worker;
    const { worktreeId, chatId } = record;
    return (
-      <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 4 }}>
+      <View style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 4 }}>
          <Pressable
             accessibilityRole="button"
             accessibilityState={{ expanded: open }}
@@ -257,7 +295,7 @@ function OrchestrationCard({ record }: { record: Extract<Record, { kind: 'orches
             </View>
          )}
          {open && (
-            <Text selectable style={{ color: colors.text, fontSize: 15, lineHeight: 22, paddingBottom: 8 }}>
+            <Text selectable style={{ color: colors.text, fontSize: 14, lineHeight: 22, paddingBottom: 8 }}>
                {record.text}
             </Text>
          )}
@@ -271,8 +309,8 @@ const MOST_ASKED = 20_000;
 function Request({ tool, input, description }: { tool: string; input: Record2; description?: string }) {
    const { colors } = useColors();
    return askParts(tool, input, description).map(({ kind, text }, index) => (
-      <View key={index} style={{ backgroundColor: { plain: colors.subtle, add: colors.addedFill, del: colors.removedFill }[kind], borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, gap: 6 }}>
-         {kind !== 'plain' && <Text style={{ color: kind === 'add' ? colors.added : colors.removed, fontSize: 12, fontWeight: '600' }}>{kind === 'add' ? t('Added') : t('Removed')}</Text>}
+      <View key={index} style={{ backgroundColor: { plain: colors.subtle, add: colors.addedFill, del: colors.removedFill }[kind], borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, gap: 6 }}>
+         {kind !== 'plain' && <Text style={{ color: kind === 'add' ? colors.added : colors.removed, fontSize: 13, fontWeight: '600' }}>{kind === 'add' ? t('Added') : t('Removed')}</Text>}
          <Text selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.text }}>
             {text.slice(0, MOST_ASKED)}
          </Text>
@@ -308,7 +346,7 @@ function Changes({ files }: { files: FileChange[] }) {
             onPress={() => setOpen(!open)}
             style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44 }}
          >
-            <Text style={{ flex: 1, color: colors.muted, fontSize: 15 }}>
+            <Text style={{ flex: 1, color: colors.muted, fontSize: 14 }}>
                {t('Changed {0}', many(files.length, 'file'))}
                {counts(added, removed)}
             </Text>
@@ -360,7 +398,7 @@ function TurnEnd({ turn, text, asked }: { turn: Turn; text: string; asked?: Aske
    const openMenu = useContext(MessageMenu);
    return (
       <View>
-         {turn.isError && !!turn.error && <Text style={{ color: colors.error, fontSize: 15, lineHeight: 20 }}>{stopWords(turn.error)}</Text>}
+         {turn.isError && !!turn.error && <Text style={{ color: colors.error, fontSize: 14, lineHeight: 20 }}>{stopWords(turn.error)}</Text>}
          {/* The icons line up with the words above. VI: Icon thẳng hàng với chữ phía trên. */}
          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, marginLeft: text || asked ? -13 : 0 }}>
             {!!text && <IconButton name="Copy" label={t('Copy the answer')} size={18} quiet onPress={() => copy(text)} />}
@@ -372,7 +410,16 @@ function TurnEnd({ turn, text, asked }: { turn: Turn; text: string; asked?: Aske
       </View>
    );
 }
-function renderRow({ item }: { item: Row }) {
+// Whether a row came while the chat was looked at, and not with it; asked once, as it is first drawn.
+// VI: Dòng này tới trong lúc đang xem chat, chứ không có sẵn từ đầu; chỉ hỏi một lần, khi nó được vẽ lần đầu.
+const News = createContext<(row: Row) => boolean>(() => false);
+function Arriving({ row, children }: { row: Row; children: ReactNode }) {
+   const isNew = useContext(News);
+   const [on] = useState(() => isNew(row));
+   return <Arrive on={on}>{children}</Arrive>;
+}
+const renderRow = ({ item }: { item: Row }) => <Arriving row={item}>{drawRow(item)}</Arriving>;
+function drawRow(item: Row) {
    switch (item.kind) {
       case 'tools':
          return <ToolGroup items={item.items} />;
@@ -457,7 +504,7 @@ function SavedSheet({ open, close, now, use }: { open: boolean; close: () => voi
                            onPress={() => use(words)}
                            style={{ flex: 1, minHeight: 52, justifyContent: 'center', paddingLeft: 16, paddingVertical: 8 }}
                         >
-                           <Text numberOfLines={2} style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>
+                           <Text numberOfLines={2} style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
                               {words}
                            </Text>
                         </Pressable>
@@ -594,9 +641,24 @@ export function Chat({
    const shown = useMemo(() => rows.slice(above), [rows, above]);
    const working = state?.status === 'working' || state?.status === 'starting' || state?.status === 'waiting';
    const name = AGENT_NAMES[state?.agent ?? agent ?? ''] ?? 'agent';
+   // The request being answered: it stays on the screen until the computer has taken the answer, says how it went, and then goes.
+   // VI: Yêu cầu đang được trả lời: nó ở lại màn hình tới khi máy tính nhận câu trả lời, nói kết quả, rồi mới đi.
+   const [held, setHeld] = useState<{ ask: NonNullable<typeof pending>; verdict?: Verdict }>();
+   const [allowedAt, setAllowedAt] = useState(0);
+   const asks = held?.ask ?? pending;
+   // The message box comes back once the card has gone. VI: Ô nhập trở lại khi thẻ đã đi hẳn.
+   const [covers, setCovers] = useState(!!asks);
+   if (asks && !covers) setCovers(true);
+   useEffect(() => {
+      if (!held?.verdict) return;
+      const timer = setTimeout(() => setHeld(undefined), VERDICT_MS);
+      return () => clearTimeout(timer);
+   }, [held]);
    const answer = (decision: 'allow' | 'allow-session' | 'deny', words?: string, answers?: { [question: string]: string }) => {
-      if (!pending || answering.current) return;
+      if (!pending || held || answering.current) return;
       answering.current = true;
+      buzz();
+      setHeld({ ask: pending });
       setBusy(true);
       void call(hostId, 'chat.answer', chatId, pending.id, {
          decision,
@@ -608,11 +670,16 @@ export function Chat({
                setNote('');
                setTelling(false);
                setPicked({});
+               setHeld({ ask: pending, verdict: decision === 'deny' ? 'deny' : 'allow' });
+               if (decision !== 'deny') setAllowedAt(Date.now());
             },
-            (cause: Error) =>
+            (cause: Error) => {
+               setHeld(undefined);
                // Answered on the computer or ended: the chat is read again and the card goes without an alert.
                // VI: Đã trả lời trên máy tính hoặc đã kết thúc: đọc lại chat và thẻ đóng mà không báo lỗi.
-               cause.message === CLOSED ? setAttempt((now) => now + 1) : toast(t('Could not send: {0}', cause.message))
+               if (cause.message === CLOSED) setAttempt((now) => now + 1);
+               else toast(t('Could not send: {0}', cause.message));
+            }
          )
          .finally(() => {
             answering.current = false;
@@ -699,7 +766,7 @@ export function Chat({
    };
    const offers =
       token?.sign === '@' && files === 'old' ? (
-         <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, padding: 12 }}>{t('Update Flowie Desktop on this computer to mention files.')}</Text>
+         <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20, padding: 12 }}>{t('Update Flowie Desktop on this computer to mention files.')}</Text>
       ) : suggestions.length ? (
          <ScrollView keyboardShouldPersistTaps="always" style={{ maxHeight: 220 }}>
             {suggestions.map(({ label, insert }) => (
@@ -724,7 +791,9 @@ export function Chat({
       const message = text.trim();
       const refs = images.flatMap(({ ref }) => (ref ? [ref] : []));
       if (!message && !refs.length) return;
-      void sendDraft(hostId, chatId, asked?.id, 'chat.message', chatId, message, ...(refs.length ? [refs] : []));
+      buzz();
+      const task = taskIn(message);
+      void sendDraft(hostId, chatId, asked?.id, 'chat.message', chatId, message, ...(refs.length || task ? [refs, ...(task ? [task] : [])] : []));
    };
    // Only a computer that says so takes images; an older Flowie Desktop would refuse the upload.
    // VI: Chỉ máy tính có báo hỗ trợ mới nhận ảnh; Flowie Desktop cũ hơn sẽ từ chối.
@@ -800,10 +869,23 @@ export function Chat({
       .reverse()
       .find((record) => record.kind === 'user') as Extract<Record, { kind: 'user' }> | undefined;
    const sending = useSending(hostId, chatId, asked);
+   // A message of one's own came in as it was sent. VI: Tin của chính mình đã trượt vào lúc gửi.
+   const known = useRef(new Set<string>());
+   const sent = useRef(false);
+   const isNew = useCallback((row: Row) => isPlaced.current && !known.current.has(rowKey(row)) && !(row.kind === 'user' && sent.current), []);
+   useEffect(() => {
+      rows.forEach((row) => known.current.add(rowKey(row)));
+      sent.current = !!sending.length;
+   });
+   const running = records.findLast((record) => record.kind === 'tool' && !record.done) as Extract<Record, { kind: 'tool' }> | undefined;
+   const [doing, , onWhat] = running ? toolLine(running.name, running.input) : [moodWord(mood), '', ''];
+   const isAtWork = working && (!pending || !!held?.verdict);
    const queue = state?.queued.filter((q) => !q.quiet) ?? [];
+   const steps = useMemo(() => planOf(records), [records]);
+   const left = steps.filter(({ status }) => status !== 'done').length;
    const questions =
-      pending?.toolName === 'AskUserQuestion'
-         ? ((pending.input.questions as { question: string; multiSelect?: boolean; options?: { label: string }[]; secret?: boolean }[]) ?? [])
+      asks?.toolName === 'AskUserQuestion'
+         ? ((asks.input.questions as { question: string; multiSelect?: boolean; options?: { label: string }[]; secret?: boolean }[]) ?? [])
          : [];
    // One plain question is answered by the tap; several, one with many answers or one without choices wait for Answer.
    // VI: Một câu hỏi đơn thì bấm là trả lời; nhiều câu, câu chọn nhiều đáp án hoặc câu không có lựa chọn thì chờ nút Answer.
@@ -817,12 +899,17 @@ export function Chat({
       const words = (picked[question] ?? []).join(', ');
       return secret && words.trim() ? words : words.trim();
    };
-   const plan = pending?.toolName === 'ExitPlanMode';
-   const calm = useCalm(pending?.id);
+   const plan = asks?.toolName === 'ExitPlanMode';
+   const calm = useCalm(`${asks?.id} ${covers}`);
+   // Nothing can be answered while the computer cannot be reached. VI: Không tới được máy tính thì không trả lời được gì.
+   const off = busy || !online;
    const configure = (change: ChatChange) => run('chat.configure', change);
    return (
       <ImagePlace.Provider value={imagePlace}>
          <MessageMenu.Provider value={openMenu}>
+         {!!state?.spent?.tokens && (
+            <Text style={{ paddingHorizontal: 16, paddingBottom: 4, fontSize: 13, lineHeight: 18, color: colors.muted }}>{spentWords(state.spent)}</Text>
+         )}
          <View style={{ flex: 1, minHeight: 0 }}>
             <FlatList
                ref={list}
@@ -848,7 +935,7 @@ export function Chat({
                ListEmptyComponent={
                   failed ? (
                      <Empty title={t('Could not open this chat')}>
-                        <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>{failed}</Text>
+                        <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>{failed}</Text>
                         <Button label={t('Try again')} onPress={() => setAttempt(attempt + 1)} />
                      </Empty>
                   ) : pending || sending.length ? undefined : state ? (
@@ -880,25 +967,10 @@ export function Chat({
                   stick();
                }}
                ListFooterComponent={
-                  sending.length || (working && !pending) ? (
+                  sending.length || isAtWork ? (
                      <View style={{ gap: 12 }}>
                         <SendingMessages messages={sending} />
-                        {working && !pending && (
-                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-                              <AgentIcon agent={state?.agent ?? agent} />
-                              <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>{name}</Text>
-                              <Dot color={moodColor(mood)} live />
-                              <Text style={{ color: colors.muted, fontSize: 14 }}>
-                                 {moodWord(mood)}
-                                 {working && asked ? (
-                                    <>
-                                       {' '}
-                                       · <Elapsed since={asked.at} />
-                                    </>
-                                 ) : null}
-                              </Text>
-                           </View>
-                        )}
+                        {isAtWork && <WorkLine name={name} text={`${doing} ${onWhat}`.trim()} color={colors.caution} since={asked && Math.max(asked.at, allowedAt)} />}
                      </View>
                   ) : undefined
                }
@@ -917,35 +989,34 @@ export function Chat({
                </View>
             )}
          </View>
-         {pending ? (
-            <View
+         <Rows up style={{ maxHeight: '72%' }} moved={() => setCovers(false)}>
+         {asks && (
+            <AskCard
+               key={asks.id}
                {...calm}
+               verdict={held?.verdict}
+               words={held?.verdict === 'allow' ? (plan ? t('Approved') : questions.length ? t('Answered') : undefined) : undefined}
                style={{
-                  flexShrink: 0,
-                  maxHeight: '72%',
+                  flexShrink: 1,
                   margin: 12,
                   marginTop: 0,
                   paddingVertical: 14,
                   gap: 10,
-                  borderRadius: 16,
-                  borderWidth: StyleSheet.hairlineWidth,
                   elevation: 3,
-                  borderColor: colors.border,
-                  backgroundColor: colors.card,
                }}
             >
                <Text style={{ paddingHorizontal: 16, color: colors.text, fontWeight: '600', fontSize: 16, lineHeight: 22 }}>
-                  {pending.toolName === 'AskUserQuestion'
+                  {asks.toolName === 'AskUserQuestion'
                      ? t('{0} has a question', name)
-                     : (!hasOwnTitle(pending.toolName) && pending.title) ||
-                       askTitle(pending.toolName, toolLine(pending.toolName, pending.input)[2])}
+                     : (!hasOwnTitle(asks.toolName) && asks.title) ||
+                       askTitle(asks.toolName, toolLine(asks.toolName, asks.input)[2])}
                </Text>
                {/* A long plan or command scrolls here, so the answers under it never leave the screen.
                    VI: Kế hoạch hay lệnh dài thì cuộn trong khung này, để các nút trả lời bên dưới không bao giờ ra khỏi màn hình. */}
                <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 10 }}>
                   {plan ? (
-                     <Markdown text={str(pending.input.plan)} />
-                  ) : pending.toolName === 'AskUserQuestion' ? (
+                     <Markdown text={str(asks.input.plan)} />
+                  ) : asks.toolName === 'AskUserQuestion' ? (
                      questions.map((question) => (
                         <View key={question.question} style={{ gap: 8 }}>
                            <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>{question.question}</Text>
@@ -954,7 +1025,7 @@ export function Chat({
                                  key={option.label}
                                  wide
                                  label={option.label}
-                                 disabled={busy}
+                                 disabled={off}
                                  selected={picked[question.question]?.includes(option.label)}
                                  variant={picked[question.question]?.includes(option.label) ? 'primary' : 'secondary'}
                                  onPress={() => {
@@ -972,7 +1043,7 @@ export function Chat({
                            {/* Codex may ask without choices: the answer is typed, masked when it is a secret.
                                VI: Codex có thể hỏi mà không kèm lựa chọn: câu trả lời được gõ vào, che chữ khi là bí mật. */}
                            {!question.options?.length && question.secret && logs && (
-                              <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>{t('Answer this on the computer, or update Flowie Desktop there first.')}</Text>
+                              <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('Answer this on the computer, or update Flowie Desktop there first.')}</Text>
                            )}
                            {!question.options?.length && !(question.secret && logs) && (
                               <TextInput
@@ -980,29 +1051,29 @@ export function Chat({
                                  multiline={!question.secret}
                                  secureTextEntry={question.secret}
                                  autoCapitalize={question.secret ? 'none' : 'sentences'}
-                                 editable={!busy}
+                                 editable={!off}
                                  value={picked[question.question]?.[0] ?? ''}
                                  onChangeText={(words) => setPicked({ ...picked, [question.question]: [words] })}
                                  placeholder={t('Answer…')}
                                  placeholderTextColor={colors.muted}
-                                 style={{ minHeight: 44, maxHeight: 120, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: colors.border, fontSize: 16, color: colors.text }}
+                                 style={{ minHeight: 44, maxHeight: 120, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.border, fontSize: 16, color: colors.text }}
                               />
                            )}
                         </View>
                      ))
                   ) : (
-                     <Request tool={pending.toolName} input={pending.input} description={pending.description} />
+                     <Request tool={asks.toolName} input={asks.input} description={asks.description} />
                   )}
                </ScrollView>
                <View style={{ paddingHorizontal: 16, gap: 8 }}>
-                  {pending.toolName === 'AskUserQuestion' ? (
+                  {asks.toolName === 'AskUserQuestion' ? (
                      !instant &&
                      !!questions.length && (
                         <Button
                            wide
                            variant="primary"
                            label={t('Answer')}
-                           disabled={busy || !questions.every(given)}
+                           disabled={off || !questions.every(given)}
                            onPress={() =>
                               answer('allow', undefined, Object.fromEntries(questions.map((question) => [question.question, given(question)])))
                            }
@@ -1010,17 +1081,17 @@ export function Chat({
                      )
                   ) : (
                      <>
-                        <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={busy} onPress={() => answer('allow')} />
+                        <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={off} onPress={() => answer('allow')} />
                         <View style={{ flexDirection: 'row', gap: 8 }}>
                            {!plan && (
-                              <Button wide variant="secondary" label={t('Allow for session')} disabled={busy} onPress={() => answer('allow-session')} style={{ flex: 1 }} />
+                              <Button wide variant="secondary" label={t('Allow for session')} disabled={off} onPress={() => answer('allow-session')} style={{ flex: 1 }} />
                            )}
-                           <Button wide variant="secondary" label={t('Deny')} disabled={busy} onPress={() => answer('deny')} style={{ flex: 1 }} />
+                           <Button wide variant="secondary" label={t('Deny')} disabled={off} onPress={() => answer('deny')} style={{ flex: 1 }} />
                         </View>
                      </>
                   )}
                   {telling ? (
-                     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 20, borderWidth: 1, borderColor: colors.border }}>
+                     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border }}>
                         <TextInput
                            autoFocus
                            accessibilityLabel={t('Alternative instruction')}
@@ -1033,23 +1104,35 @@ export function Chat({
                            style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, lineHeight: 22, color: colors.text }}
                            onSubmitEditing={() => note.trim() && answer('deny', note.trim())}
                         />
-                        <IconButton name="ArrowUp" label={t('Send')} round primary={!!note.trim()} disabled={busy || !note.trim()} onPress={() => answer('deny', note.trim())} />
+                        <IconButton name="ArrowUp" label={t('Send')} round primary={!!note.trim()} disabled={off || !note.trim()} onPress={() => answer('deny', note.trim())} />
                      </View>
                   ) : (
                      <Button variant="ghost" label={t('Tell {0} what to do instead…', name)} onPress={() => setTelling(true)} />
                   )}
                </View>
-            </View>
-         ) : (
+            </AskCard>
+         )}
+         </Rows>
+         {!asks && !covers && (
             <View style={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8, gap: 8 }}>
-               {!!queue.length && (
-                  <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 160, flexGrow: 0 }}>
-                     <Disclosure label={t('Queue · {0}', many(queue.length, 'message'))}>
+               {/* What is still to do and what waits to be sent, on one line that opens. A list that is done says nothing more.
+                   VI: Việc còn phải làm và tin chờ gửi, trên một dòng mở ra được. Danh sách đã xong thì không còn gì để nói. */}
+               {(!!left || !!queue.length) && (
+                  <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 200, flexGrow: 0 }}>
+                     <Disclosure label={[left && t('To-do {0} of {1}', steps.length - left, steps.length), queue.length && t('Queue · {0}', many(queue.length, 'message'))].filter(Boolean).join('  ·  ')}>
+                        {!!left && steps.map(({ text, status }, index) => (
+                           <View key={index} accessible accessibilityLabel={`${text}, ${status === 'done' ? t('Done') : status === 'now' ? t('Working') : t('Not started')}`} style={{ flexDirection: 'row', gap: 10, paddingVertical: 4 }}>
+                              <View style={{ width: 16, height: 20, alignItems: 'center', justifyContent: 'center' }}>
+                                 {status === 'done' ? <Icon name="Check" size={16} color={colors.added} /> : <Dot color={status === 'now' ? STATE.working : colors.border} />}
+                              </View>
+                              <Text style={{ flex: 1, color: status === 'done' ? colors.muted : colors.text, fontSize: 14, lineHeight: 20 }}>{text}</Text>
+                           </View>
+                        ))}
                         {queue.map((q) => (
                            <View key={q.id} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                               <View style={{ flex: 1, gap: 4 }}>
                                  {!!q.attachments?.length && <SentFiles files={q.attachments} />}
-                                 {!!q.text.trim() && <Text style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>{q.text}</Text>}
+                                 {!!q.text.trim() && <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{q.text}</Text>}
                               </View>
                               {canResend(q) && (
                                  <IconButton

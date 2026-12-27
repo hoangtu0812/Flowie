@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
+import { fakeFlowie } from './fake-flowie.mjs';
 import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -42,6 +43,7 @@ async function launch() {
          FAKE_CLAUDE_LOG: join(home, 'fake.log'),
          FLOWIE_MOBILE_PORT: String(PORT),
          FLOWIE_BOTS_DIR: join(home, 'bots'),
+         FLOWIE_THEMES_DIR: join(home, 'themes'),
          FLOWIE_HISTORY_HOME: join(home, 'history-home'),
          // Someone is at the computer. VI: Đang có người ngồi ở máy.
          FLOWIE_IDLE_SECONDS: '1',
@@ -257,6 +259,7 @@ test('the phone chats with the agent and types into the terminal through the sea
       paired.events.some(({ channel, values }) => channel === 'ai:pty:data' && values[1]?.includes('typed-on-the-phone'))
    );
    await assert.rejects(paired.call('pty.kill', paired.shell.ptyId), /Not allowed/);
+   await assert.rejects(paired.call('pty.resize', paired.shell.ptyId, 40, 20), /Not allowed/);
    // The phone's @ lists the worktree's files, narrowed by the typed words; an unknown worktree is refused.
    // VI: @ trên điện thoại liệt kê file của worktree, lọc theo chữ đã gõ; worktree lạ bị từ chối.
    await writeFile(join(folder, 'phone-notes.md'), 'x');
@@ -269,6 +272,17 @@ test('the phone chats with the agent and types into the terminal through the sea
    // The Files tab reads a file of the worktree, never one outside it. VI: Tab Files đọc file của worktree, không bao giờ đọc file ngoài nó.
    assert.equal(await paired.call('mobile.readFile', paired.worktree, 'phone-notes.md'), 'x');
    await assert.rejects(paired.call('mobile.readFile', paired.worktree, '../outside.txt'), /outside the worktree/);
+   // With its colours when asked; and a search in the files, whose words the audit log does not keep.
+   // VI: Kèm màu khi được hỏi; và một lần tìm trong các file, mà audit log không giữ lại chữ đã tìm.
+   await writeFile(join(folder, 'phone-code.ts'), 'const phoneNeedle = 1;\n');
+   await writeFile(join(folder, '.env'), 'KEY=phoneNeedle\n');
+   assert.deepEqual((await paired.call('mobile.readFile', paired.worktree, 'phone-code.ts', true)).colours[0].slice(0, 2), [5, 1]);
+   assert.deepEqual(await paired.call('mobile.search', paired.worktree, 'phoneneedle'), { lines: [{ path: 'phone-code.ts', line: 1, text: 'const phoneNeedle = 1;' }] });
+   await assert.rejects(paired.call('mobile.search', elsewhere, 'x'), /no such worktree/);
+   await until('the audit line of the search', async () => /mobile\.search/.test(await readFile(join(profile, 'mobile-audit.log'), 'utf8')));
+   assert.doesNotMatch(await readFile(join(profile, 'mobile-audit.log'), 'utf8'), /phoneneedle/);
+   await rm(join(folder, 'phone-code.ts'));
+   await rm(join(folder, '.env'));
    // The tree lists one folder under the same rules, and the audit log has each look. VI: Cây file liệt kê một thư mục theo cùng quy tắc, và audit log ghi mỗi lần xem.
    assert.equal((await paired.call('mobile.home')).folders, true);
    assert.ok((await paired.call('mobile.folder', paired.worktree, '')).entries.some(({ name }) => name === 'phone-notes.md'));
@@ -280,6 +294,7 @@ test('the phone chats with the agent and types into the terminal through the sea
    const { staged } = await paired.call('mobile.stage', paired.worktree, ['phone-notes.md'], true);
    assert.deepEqual(staged.map(({ path }) => path), ['phone-notes.md']);
    assert.match(await paired.call('mobile.diff', paired.worktree, 'phone-notes.md', true), /\+x/);
+   assert.equal((await paired.call('mobile.diff', paired.worktree, 'phone-notes.md', true, true)).colours.length, 2);
    await assert.rejects(paired.call('mobile.commit', paired.worktree, 'Notes', 'not what is staged'), /just changed/);
    const [{ hash, subject }] = (await paired.call('mobile.commits', paired.worktree, 50)).commits;
    assert.equal(subject, 'first');
@@ -383,9 +398,56 @@ test('the phone sees whose worker a chat is', async () => {
    assert.deepEqual(paired.events.filter(({ channel, values }) => channel === 'mobile:result' && theirs.includes(values[0].chatId)), []);
 });
 
+test('the phone gives a chat a worker, writes to it and stops it, and the chat is told', async () => {
+   const lead = paired.chat.chatId;
+   const heard = (words) => paired.events.some(({ channel, values }) => channel === 'ai:chat:record' && values[0] === lead && words.test(JSON.stringify(values[1])));
+   const before = Object.keys((await paired.call('mobile.home')).workers);
+   await assert.rejects(paired.call('mobile.startWorker', lead, 'Keep at it', 'r::nowhere'), /There is no such worktree/);
+   await assert.rejects(paired.call('mobile.startWorker', lead, '  '), /needs --task/);
+   await paired.call('mobile.startWorker', lead, 'Keep at it');
+   const { crew, workers } = await paired.call('mobile.home');
+   const [chatId, ...more] = Object.keys(workers).filter((id) => !before.includes(id));
+   assert.deepEqual([crew, more, workers[chatId].chatId, workers[chatId].running, workers[chatId].done], [true, [], lead, true, undefined]);
+   assert.ok(workers[chatId].startedAt > Date.now() - 60_000);
+   await until('its tab in a worktree of its own', async () => (await paired.call('mobile.home')).worktrees.some(({ id, tabs }) => id !== paired.worktree && tabs.some((tab) => tab.chatId === chatId)));
+   // One that said it is done has nothing to stop. VI: Worker đã báo xong thì không còn gì để dừng.
+   const done = before.find((id) => workers[id].done);
+   assert.ok(workers[done].doneAt >= workers[done].startedAt);
+   await assert.rejects(paired.call('mobile.stopWorker', lead, done), /no longer at work/);
+   await assert.rejects(paired.call('mobile.stopWorker', 'another-chat', chatId), /does not work for this chat/);
+   await paired.call('mobile.tellWorker', lead, chatId, 'secret words for the worker');
+   await paired.call('mobile.stopWorker', lead, chatId, false);
+   const after = (await paired.call('mobile.home')).workers[chatId];
+   assert.deepEqual([after.running, after.done], [undefined, undefined]);
+   await until('the coordinator told', () => heard(/The person stopped this worker/));
+   await until('the audit line', async () => /mobile\.tellWorker/.test(await readFile(join(profile, 'mobile-audit.log'), 'utf8')));
+   assert.doesNotMatch(await readFile(join(profile, 'mobile-audit.log'), 'utf8'), /secret words|Keep at it/);
+});
+
 test("the phone gets Claude Code's guess at the next message", async () => {
    await paired.call('chat.message', paired.chat.chatId, 'suggest next');
    await until('the guess', () => paired.events.some(({ channel, values }) => channel === 'ai:chat:state' && values[1]?.suggestion === 'run the tests'));
+});
+
+test('the phone makes, reads, changes, runs and deletes an automation, and opens a run whose tab is closed', async () => {
+   const mine = async (id) => (await paired.call('mobile.home')).automations.find((one) => one.id === id);
+   const { id } = await paired.call('mobile.createAutomation', '', { name: 'Phone check', prompt: 'say it from the phone', every: 'daily', time: '08:00', project: 'home' });
+   assert.deepEqual(await paired.call('mobile.automation', id), { prompt: 'say it from the phone', every: 'daily', time: '08:00' });
+   await paired.call('mobile.changeAutomation', id, { name: 'Phone check 2', every: 'hourly' });
+   assert.deepEqual([(await mine(id)).name, (await mine(id)).describe], ['Phone check 2', 'Hourly at :00']);
+   const { chatId, worktreeId, status } = await paired.call('mobile.runAutomation', id);
+   assert.deepEqual([worktreeId, status], ['desk', 'started']);
+   await until('its run', async () => (await mine(id)).lastRun.status === 'finished');
+   assert.equal((await paired.call('mobile.automation', id)).run.chatId, chatId);
+   const tab = async () => (await paired.call('mobile.overview')).find((tree) => tree.id === 'desk')?.tabs.find((one) => one.chatId === chatId);
+   await until('its tab', tab);
+   await paired.call('mobile.closeTab', 'desk', (await tab()).id);
+   await until('its tab closed', async () => !(await tab()));
+   assert.match(JSON.stringify(await paired.call('chat.open', chatId, 'desk', 'claude')), /say it from the phone/);
+   await assert.rejects(paired.call('chat.open', randomUUID(), 'desk', 'claude'), /This chat is gone/);
+   await paired.call('mobile.removeAutomation', id);
+   assert.equal(await mine(id), undefined);
+   await assert.rejects(paired.call('mobile.automation', id), /no such automation/);
 });
 
 test('phone app 0.16.0, which still has pages for bots, gets empty lists and one clear answer', async () => {
@@ -402,7 +464,7 @@ test('the phone opens a terminal and an agent on the shared desk and in a worktr
    await assert.rejects(paired.call('mobile.openTab', 'repo::/nowhere', 'terminal'), /worktree/);
    await assert.rejects(paired.call('mobile.openTab', 'desk', 'rm -rf'), /agent/);
    // The shared desk is the home folder: a phone never lists, reads or commits it. VI: Bàn chung là thư mục nhà: điện thoại không bao giờ liệt kê, đọc hay commit ở đó.
-   for (const method of ['mobile.files', 'mobile.folder', 'mobile.readFile', 'mobile.changes', 'mobile.commit']) {
+   for (const method of ['mobile.files', 'mobile.folder', 'mobile.readFile', 'mobile.search', 'mobile.changes', 'mobile.commit']) {
       await assert.rejects(paired.call(method, 'desk', ''), /no such worktree/, method);
    }
    const desk = async () => (await paired.call('mobile.overview')).find(({ id }) => id === 'desk')?.tabs ?? [];
@@ -428,6 +490,108 @@ test('the phone opens a terminal and an agent on the shared desk and in a worktr
    assert.deepEqual(await desk(), []);
    await until('the shell ended', async () => !(await paired.call('pty.history', ptyId)).alive);
    await assert.rejects(paired.call('mobile.closeTab', 'desk', 'gone'), /tab/);
+});
+
+// Git beyond a commit (DTD-2168), through the real app: its switch, the remote, and a worktree of its own. VI: Git ngoài việc commit (DTD-2168), qua app thật: công tắc của nó, remote, và một worktree riêng.
+test('the phone pushes while the computer lets it, and makes a worktree with an agent in it', async () => {
+   const push = async () => (await paired.call('mobile.home')).git.push;
+   const { branch, head } = await paired.call('mobile.changes', paired.worktree, true);
+   assert.equal(await push(), true);
+   await pane.getByRole('button', { name: 'Mobile', exact: true }).click();
+   const allow = pane.locator('[data-mobile-page]').getByRole('switch', { name: 'Let phones push and merge' });
+   await allow.click();
+   await until('the phone to hear that it may not', async () => !(await push()) && paired.events.some(({ channel }) => channel === 'mobile:changed'));
+   await assert.rejects(paired.call('mobile.push', paired.worktree, branch, head), /does not let phones push/);
+   await assert.rejects(paired.call('mobile.mergePr', paired.worktree, branch, head, 'merge'), /does not let phones push or merge/);
+   await allow.click();
+   await until('the phone to hear that it may', push);
+   const pushed = await paired.call('mobile.push', paired.worktree, branch, head);
+   assert.deepEqual([pushed.ahead, pushed.upstream], [0, true]);
+   assert.equal(git(join(home, 'origin'), 'rev-parse', branch).trim(), head);
+   await assert.rejects(paired.call('mobile.allowPush', true), /Not allowed/);
+
+   // Its remote is a folder, so there are no pull requests. VI: Remote của nó là một thư mục, nên không có pull request.
+   assert.equal(pushed.hosted, false);
+   assert.deepEqual(await paired.call('mobile.pr', paired.worktree), { branch });
+   await assert.rejects(paired.call('mobile.mergePr', paired.worktree, branch, head, 'merge'), /no open pull request/);
+
+   const { names } = await paired.call('mobile.branches', paired.worktree);
+   assert.ok(names.includes(branch));
+   await assert.rejects(paired.call('mobile.newWorktree', paired.worktree, { branch: '--orphan', base: names[0], kind: 'claude' }), /Not a valid branch name/);
+   const made = await paired.call('mobile.newWorktree', paired.worktree, { branch: 'fix/from-phone', base: names[0], kind: 'claude' });
+   assert.equal(made.branch, 'fix/from-phone');
+   await until('the new worktree with its chat', async () => (await paired.call('mobile.overview')).find(({ id }) => id === made.worktreeId)?.tabs.some((tab) => tab.chatId === made.chatId));
+   assert.equal((await paired.call('mobile.changes', made.worktreeId)).branch, 'fix/from-phone');
+   for (const method of ['mobile.push', 'mobile.pull', 'mobile.writeCommit', 'mobile.branches', 'mobile.newWorktree', 'mobile.pr', 'mobile.prLog', 'mobile.prNotes', 'mobile.rerunChecks', 'mobile.mergeWays', 'mobile.mergePr']) {
+      for (const place of ['desk', `acme::${home.replaceAll('\\', '/')}`]) await assert.rejects(paired.call(method, place, branch, head), /no such worktree/, method);
+   }
+});
+
+// A real shell at the phone's size (DTD-2139), and the tile on the computer meanwhile. VI: Shell thật ở cỡ của điện thoại (DTD-2139), và ô trên máy tính trong lúc đó.
+test('a terminal has the size of the phone that shows it, says so on the computer, and gets its own back', async () => {
+   const { ptyId } = paired.shell;
+   await goToDesk(pane, 'Shell-work');
+   const note = pane.locator('[data-on-phone]:visible');
+   const now = async (client = paired) => (({ cols, rows }) => ({ cols, rows }))(await client.call('pty.history', ptyId, true));
+   const own = await now();
+   const width = (cols) => until(`${cols} columns in the shell`, async () => {
+      await paired.call('pty.write', ptyId, `node -e "console.log('w='+process.stdout.columns)"\r`);
+      return until('its answer', async () => (await paired.call('pty.history', ptyId)).replay.replace(/\x1b\[[\d;?]*[a-zA-Z]/g, '').match(/w=\d+/g)?.at(-1) === `w=${cols}`, 4000).then(() => true, () => false);
+   });
+   assert.equal(await paired.call('mobile.fitTerminal', ptyId, 44, 21), true);
+   await note.waitFor();
+   assert.match(await note.innerText(), /44 columns wide/);
+   assert.deepEqual(await now(), { cols: 44, rows: 21 });
+   // One larger than the tile is drawn small, whole and from the tile's corner. VI: Cỡ lớn hơn ô thì được thu nhỏ, trọn vẹn và từ góc của ô.
+   await paired.call('mobile.fitTerminal', ptyId, 230, 70);
+   await until('the whole screen in the tile', () => pane.evaluate(() => {
+      const [inner, tile] = ['.xterm-screen', '[data-pane]'].map((one) => [...document.querySelectorAll(one)].find((found) => found.offsetParent && (one !== '[data-pane]' || found.querySelector('.xterm'))).getBoundingClientRect());
+      return inner.width > tile.width / 2 && inner.left >= tile.left && inner.top >= tile.top && inner.right <= tile.right + 1 && inner.bottom <= tile.bottom + 1;
+   }));
+   await paired.call('mobile.fitTerminal', ptyId, 44, 21);
+   await until('the phone’s size again', async () => (await now()).cols === 44);
+   await width(44);
+   // The person at the computer ends it. VI: Người ngồi ở máy tính kết thúc việc đó.
+   await note.getByRole('button').click();
+   await note.waitFor({ state: 'detached' });
+   await until('the size of the tile', async () => (await now()).cols === own.cols);
+   await width(own.cols);
+   // A phone whose connection ends gives it back too. VI: Điện thoại hết kết nối cũng trả lại.
+   const second = await phone(offer, paired.keys);
+   await second.call('mobile.fitTerminal', ptyId, 50, 20);
+   await until('the second phone', async () => (await now()).cols === 50);
+   await note.waitFor();
+   second.socket.terminate();
+   await until('its size back', async () => (await now()).cols === own.cols);
+   await note.waitFor({ state: 'detached' });
+   await until('every row, now the note is gone', async () => (await now()).rows === own.rows);
+   // Opened and left at once, the note may come and go between two frames. VI: Mở rồi thoát ngay thì ghi chú có thể hiện và mất giữa hai khung hình.
+   for (let turn = 0; turn < 12; turn += 1) {
+      await paired.call('mobile.fitTerminal', ptyId, 50, 20);
+      await pane.waitForFunction(() => document.querySelector('[data-on-phone]'), undefined, { polling: 1 });
+      await paired.call('mobile.fitTerminal', ptyId);
+      await note.waitFor({ state: 'detached' });
+      await until(`every row, turn ${turn}`, async () => (await now()).rows === own.rows, 4000);
+   }
+});
+
+// The phone reads the theme in use here and hears when it changes; it cannot change it, and the picture and fonts stay here (DTD-2166).
+// VI: Điện thoại đọc theme mà máy này đang dùng và nghe khi theme đổi; nó không đổi được theme, và ảnh nền cùng font ở lại đây (DTD-2166).
+test('the phone reads the theme in use and hears of a change, and cannot set one', async () => {
+   assert.equal(await paired.call('mobile.theme'), null);
+   const heard = () => paired.events.filter(({ channel }) => channel === 'ai:theme:changed').length;
+   const before = heard();
+   await callDaemon(profile, app, 'themes.apply', 'flowie-winter');
+   await until('the news of the theme', () => heard() > before);
+   const winter = await paired.call('mobile.theme');
+   assert.equal(winter.id, 'flowie-winter');
+   assert.equal(winter.effects.composer.kind, 'frost');
+   await callDaemon(profile, app, 'themes.save', 'mine', { base: 'light', colors: { background: '#fff8f0' }, fonts: { ui: 'Inter' }, wallpaper: { file: 'home.png' } });
+   await callDaemon(profile, app, 'themes.apply', 'mine');
+   assert.deepEqual(await paired.call('mobile.theme'), { id: 'mine', label: 'mine', base: 'light', colors: { background: '#fff8f0' } });
+   for (const method of ['themes.apply', 'themes.save', 'themes.reset', 'themes.remove']) await assert.rejects(paired.call(method, 'nord'), /Not allowed/);
+   await callDaemon(profile, app, 'themes.reset');
+   assert.equal(await paired.call('mobile.theme'), null);
 });
 
 // The phone's first screen (DTD-2120): the desk as the window has it, and the sessions of this computer.
@@ -468,6 +632,55 @@ test('a chat at work without a tab reaches the phone until it rests', async () =
    assert.equal((await paired.call('mobile.home')).running, undefined, 'an older phone gets what it always got');
    await paired.call('chat.stop', chatId);
    await until('it at rest', async () => !(await running()));
+});
+
+// The app asks Flowie for the phone (DTD-2170). VI: App hỏi Flowie thay cho điện thoại (DTD-2170).
+test('the phone sees the tasks of the project its repository is linked to, and gives one to a chat', async () => {
+   const task = (number, title, statusName, category) => ({ id: `i${number}`, identifier: `SH-${number}`, title, priority: 'NONE', projectId: 'p1', teamId: 't1', assigneeId: 'u1', statusName, category, dueDate: null, updatedAt: '2026-12-01' });
+   const all = [task(1, 'Sign in with a passkey', 'Todo', 'UNSTARTED'), task(2, 'Export the report', 'In Progress', 'STARTED')];
+   const flowie = await fakeFlowie({
+      list_projects: () => ({ items: [{ id: 'p1', name: 'Shop', identifier: 'SH', teamId: 't1' }], nextCursor: null }),
+      list_issue_options: () => ({ statuses: [{ id: 'todo', name: 'Todo', category: 'UNSTARTED' }, { id: 'doing', name: 'In Progress', category: 'STARTED' }], labels: [], members: [{ id: 'u1', name: 'Minh' }] }),
+      search_issues: ({ category }) => ({ items: all.filter((one) => one.category === category), nextCursor: null }),
+      get_issue_context: ({ issueId }) => ({ issue: { identifier: issueId, title: 'Sign in with a passkey', projectId: issueId.startsWith('SH-') ? 'p1' : 'p9', statusId: 'todo', teamId: 't1', description: 'People sign in **without** a password.' } }),
+   });
+   const settings = pane.locator('[data-settings]');
+   try {
+      assert.equal((await paired.call('mobile.home')).tasks, true);
+      await assert.rejects(paired.call('mobile.tasks', paired.worktree), /not connected to Flowie/);
+      await pane.locator('[data-gear] button').first().click();
+      await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+      await settings.locator('[data-settings-section="flowie"]').click();
+      await settings.locator('[data-flowie-address]').fill(flowie.address);
+      await settings.locator('[data-flowie-token]').fill('token-one');
+      await settings.getByRole('button', { name: 'Check connection' }).click();
+      await settings.locator('[data-flowie-answer="good"]').waitFor();
+      await assert.rejects(paired.call('mobile.tasks', paired.worktree), /acme-web is not linked/);
+      await settings.getByRole('button', { name: 'Link', exact: true }).click();
+      await pane.getByRole('dialog').getByRole('radio', { name: /Shop/ }).check();
+      await pane.getByRole('dialog').getByRole('button', { name: 'Link', exact: true }).click();
+      await settings.locator('[data-linked-project]').getByText('Shop · SH').waitFor();
+      const board = await paired.call('mobile.tasks', paired.worktree);
+      assert.deepEqual([board.project, board.columns.map(({ name, tasks }) => [name, tasks.map(({ id }) => id)])], ['Shop', [['Todo', ['SH-1']], ['In Progress', ['SH-2']]]]);
+      assert.match((await paired.call('mobile.task', paired.worktree, 'SH-1')).text, /without/);
+      await assert.rejects(paired.call('mobile.task', paired.worktree, 'OTH-1'), /not in the project Shop/);
+      for (const place of ['desk', `acme::${home.replaceAll('\\', '/')}`]) await assert.rejects(paired.call('mobile.tasks', place), /no such worktree/);
+      assert.ok(!JSON.stringify(board).includes('token-one'));
+
+      const { chatId } = await paired.call('mobile.openTab', paired.worktree, 'claude');
+      await paired.call('chat.open', chatId, paired.worktree, 'claude');
+      await paired.call('chat.message', chatId, 'hello', undefined);
+      await paired.call('chat.message', chatId, 'Do task SH-1', undefined, 'SH-1');
+      const session = async () => (await paired.call('mobile.tasks', paired.worktree)).columns[0].tasks[0].session;
+      await until('the task to have its session', async () => (await session())?.chatId === chatId);
+      await until('the brief to be read', async () => flowie.state.asked.filter(({ tool, args }) => tool === 'get_issue_context' && args.issueId === 'SH-1').length === 2);
+      await paired.call('mobile.closeTab', paired.worktree, (await paired.call('mobile.overview')).flatMap(({ tabs }) => tabs).find((tab) => tab.chatId === chatId).id);
+      assert.equal(await session(), undefined);
+      await settings.getByRole('button', { name: 'Disconnect' }).click();
+      await settings.getByRole('button', { name: 'Close' }).click();
+   } finally {
+      await flowie.stop();
+   }
 });
 
 test('the phone finds a session of this computer, reads it and goes on with it as a chat', async () => {

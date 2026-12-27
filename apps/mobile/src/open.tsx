@@ -3,10 +3,12 @@
 // VI: "Mở mới" (DTD-2079, DTD-2120): một bảng cho agent, terminal, Git hoặc file, trên bàn được chọn ngay trong bảng. Agent hoặc terminal mở
 // VI: trên máy tính thành tab của máy, rồi điện thoại hiện tab đó.
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
-import { DESK, placeName, tabOf } from './places';
+import { ActivityIndicator, View } from 'react-native';
+import { NewWorktree } from './new-worktree';
+import { DESK, placeName, problemText, tabOf } from './places';
+import { Pressable } from './press';
 import type { PhoneOpenOptions } from './protocol';
-import { call, endOpening, hostOf, isOld, openPlace, refresh, show, toast, useStore } from './store';
+import { call, endOpening, hostOf, isOld, navigate, openPlace, refresh, show, toast, useStore } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
 import { AgentIcon, Icon, IconButton, PickRow, Sheet, SheetRow, type IconName } from './ui';
@@ -43,7 +45,10 @@ export function OpenSheet() {
    const [agents, setAgents] = useState<PhoneOpenOptions['agents'] | 'old' | 'failed'>();
    const busy = useRef(false);
    const [making, setMaking] = useState(false);
+   // Where a new worktree is asked for from. VI: Nơi mà từ đó worktree mới được yêu cầu.
+   const [tree, setTree] = useState<{ from: string; task?: { id: string; title: string } }>();
    const places = [{ id: DESK, name: t('Shared desk') }, ...(view?.worktrees ?? []).filter(({ id }) => id !== DESK).map((tree) => ({ id: tree.id, name: placeName(tree) }))];
+   const others = places.filter(({ id }) => id !== DESK);
    useEffect(() => {
       if (!opening) return;
       // The place it was asked for, else the one on screen, else the desk on the computer's screen. VI: Nơi được yêu cầu, không thì nơi đang xem, không nữa thì bàn đang hiện trên máy tính.
@@ -52,8 +57,19 @@ export function OpenSheet() {
       setStep(undefined);
       setAgents(undefined);
       call<PhoneOpenOptions>(hostId, 'mobile.openOptions').then(
-         (options) => setAgents(options.agents),
-         (cause) => setAgents(isOld(cause) ? 'old' : 'failed')
+         (options) => {
+            setAgents(options.agents);
+            if (!opening.tree) return;
+            endOpening();
+            const from = (others.find(({ id }) => id === here) ?? others[0])?.id;
+            if (from) setTree({ from, task: opening.task });
+         },
+         (cause) => {
+            setAgents(isOld(cause) ? 'old' : 'failed');
+            if (!opening.tree) return;
+            endOpening();
+            toast(problemText(cause));
+         }
       );
    }, [open]);
    const place = places.find(({ id }) => id === chosen)?.name ?? '';
@@ -82,15 +98,17 @@ export function OpenSheet() {
    const list = Array.isArray(agents) ? agents : [];
    const desk = chosen === DESK;
    return (
+      <>
       <Sheet
          title={step === 'place' ? t('Where to open') : step === 'agent' ? t('Agent') : t('Open new')}
-         open={open}
+         open={open && !opening.tree}
          close={() => (step ? setStep(undefined) : endOpening())}
          left={step && <IconButton name="ChevronLeft" label={t('Back')} onPress={() => setStep(undefined)} />}
          right={making && <ActivityIndicator accessibilityLabel={t('Opening…')} color={colors.muted} style={{ width: 44 }} />}
       >
          {step === 'place' ? (
-            places.map(({ id, name }) => (
+            <>
+            {places.map(({ id, name }) => (
                <SheetRow
                   key={id}
                   icon={<Icon name={id === DESK ? 'SquareTerminal' : 'GitBranch'} color={colors.muted} />}
@@ -101,7 +119,20 @@ export function OpenSheet() {
                      setStep(undefined);
                   }}
                />
-            ))
+            ))}
+            {!!view?.git && !!others.length && (
+               <SheetRow
+                  icon={<Icon name="Plus" color={colors.muted} />}
+                  label={t('New worktree…')}
+                  about={t('A branch of its own, beside the work going on')}
+                  disabled={!Array.isArray(agents)}
+                  onPress={() => {
+                     endOpening();
+                     setTree({ from: desk ? others[0].id : chosen });
+                  }}
+               />
+            )}
+            </>
          ) : step === 'agent' ? (
             list.map((agent) => <SheetRow key={agent.id} icon={<AgentIcon agent={agent.id} size={24} />} label={agent.name} onPress={() => void make(agent.id)} />)
          ) : (
@@ -111,9 +142,10 @@ export function OpenSheet() {
                   <Tile icon="MessageSquare" label={t('Agent')} disabled={!list.length} onPress={() => (list.length === 1 ? void make(list[0].id) : setStep('agent'))} />
                   <Tile icon="SquareTerminal" label={t('Terminal')} disabled={!Array.isArray(agents)} onPress={() => void make('terminal')} />
                   <Tile icon="GitBranch" label={t('Git')} disabled={desk || !view?.changes} onPress={() => go(() => show({ name: 'changes', hostId, worktreeId: chosen }))} />
+                  <Tile icon="SquareKanban" label={t('Tasks')} disabled={desk || !view?.tasks} onPress={() => go(() => navigate({ name: 'tasks', hostId, worktreeId: chosen }))} />
                   <Tile icon="Folder" label={t('Files')} disabled={desk} onPress={() => go(() => show({ name: 'files', hostId, worktreeId: chosen }))} />
                </View>
-               {desk && <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('The shared desk has no Git and no files. Choose a worktree above for those.')}</Text>}
+               {desk && <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('The shared desk has no Git, no files and no tasks. Choose a worktree above for those.')}</Text>}
                {(agents === 'old' || agents === 'failed') && (
                   <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>
                      {agents === 'old' ? t('Update Flowie Desktop on this computer to open agents and terminals from the phone.') : t('This computer did not answer. Try again when it is connected.')}
@@ -122,5 +154,7 @@ export function OpenSheet() {
             </View>
          )}
       </Sheet>
+      <NewWorktree hostId={hostId} from={tree?.from} task={tree?.task} agents={list} close={() => setTree(undefined)} />
+      </>
    );
 }

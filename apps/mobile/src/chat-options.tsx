@@ -2,7 +2,8 @@
 // and efforts. Its popovers become sheets from the bottom edge.
 // VI: Chế độ quyền và model của chat, theo ô soạn của desktop: cùng icon, chữ, thứ tự và mức effort. Popover của desktop
 // VI: thành bảng mở từ cạnh dưới.
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
+import { Pressable } from './press';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Icon, Section, Sheet, SheetRow, styles, type IconName } from './ui';
@@ -24,25 +25,27 @@ export type ChatChange = { agent?: string; model?: string; permissionMode?: stri
 
 // The icon keeps Desktop's tone; `ink` is the same tone, dark or light enough for words.
 // VI: Icon giữ đúng màu của Desktop; `ink` là cùng màu đó nhưng đủ đậm hoặc đủ sáng để đọc chữ.
-type Mode = { icon: IconName; short: string; label: string; about: string; tone?: string; ink?: [light: string, dark: string] };
+type Mode = { icon: IconName; short: string; label: string; about: string; tone?: 'working' | 'thinking'; ink?: 'caution' | 'link' };
 const MODES: { [mode: string]: Mode } = {
    default: { icon: 'ShieldQuestion', short: w('Ask'), label: w('Ask for approval'), about: w('Asks before editing files and running commands') },
    acceptEdits: { icon: 'FileCheck', short: w('Edits'), label: w('Accept edits'), about: w('Edits files freely; still asks for other commands') },
+   // Claude Code's own; other agents have no such mode. VI: Của riêng Claude Code; agent khác không có chế độ này.
+   auto: { icon: 'Sparkles', short: w('Auto'), label: w('Auto'), about: w('Approves safe actions itself; blocks or asks about risky ones') },
    bypassPermissions: {
       icon: 'Shield',
       short: w('Full'),
       label: w('Full access'),
       about: w('Never asks: the agent runs any command and changes any file, even when a task’s text tells it to. Use only for tasks you trust'),
-      tone: STATE.working,
-      ink: ['#8a5a00', '#fbbf24'],
+      tone: 'working',
+      ink: 'caution',
    },
    plan: {
       icon: 'ListChecks',
       short: w('Plan'),
       label: w('Plan mode'),
       about: w('Plans first and changes nothing yet'),
-      tone: STATE.thinking,
-      ink: ['#1d4ed8', '#93c5fd'],
+      tone: 'thinking',
+      ink: 'link',
    },
 };
 const CODEX_MODES: typeof MODES = {
@@ -76,15 +79,14 @@ export type ChatMenu = 'mode' | 'model';
 
 // The model and the permission mode, in the message box's row of buttons. VI: Model và chế độ quyền, nằm trong hàng nút của ô nhập.
 export function ChatChips({ state, show }: { state: ChatOptions; show: (menu: ChatMenu) => void }) {
-   const { colors, dark } = useColors();
+   const { colors } = useColors();
    const { next, mode, model } = choiceOf(state);
-   const chip = [styles.chip, { minHeight: 36, backgroundColor: colors.subtle, gap: 5 }];
+   const chip = [styles.chip, { minHeight: 44, backgroundColor: colors.subtle, gap: 5 }];
    return (
       <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
          <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('Model: {0}, {1}, effort {2}', model, AGENT_NAMES[next] ?? next, effortLabel(state.effort))}
-            hitSlop={{ top: 4, bottom: 4 }}
             android_ripple={{ color: colors.border }}
             onPress={() => show('model')}
             style={chip}
@@ -97,13 +99,12 @@ export function ChatChips({ state, show }: { state: ChatOptions; show: (menu: Ch
          <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('Permission mode: {0}', t(mode.label))}
-            hitSlop={{ top: 4, bottom: 4 }}
             android_ripple={{ color: colors.border }}
             onPress={() => show('mode')}
             style={chip}
          >
-            <Icon name={mode.icon} size={16} color={mode.tone ?? colors.muted} />
-            <Text style={{ fontSize: 14, fontWeight: '500', color: mode.ink?.[dark ? 1 : 0] ?? colors.muted }}>{t(mode.short)}</Text>
+            <Icon name={mode.icon} size={16} color={mode.tone ? STATE[mode.tone] : colors.muted} />
+            <Text style={{ fontSize: 14, fontWeight: '500', color: colors[mode.ink ?? 'muted'] }}>{t(mode.short)}</Text>
          </Pressable>
       </ScrollView>
    );
@@ -159,7 +160,7 @@ export function ChatSheets({
    return (
       <>
          <Sheet title={t('Permission mode')} open={menu === 'mode'} close={close}>
-            {['default', 'acceptEdits', 'bypassPermissions'].map(modeRow)}
+            {['default', 'acceptEdits', ...(next === 'claude' ? ['auto'] : []), 'bypassPermissions'].map(modeRow)}
             {line}
             {modeRow('plan')}
          </Sheet>
@@ -191,7 +192,7 @@ export function ChatSheets({
          >
             {[{ agent: state.agent, models: state.models }, ...others].map(({ agent, models: list }) => (
                <View key={agent}>
-                  <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, fontWeight: '600', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }}>
+                  <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20, fontWeight: '600', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }}>
                      {AGENT_NAMES[agent] ?? agent}
                   </Text>
                   {list.map(({ value, label, description }) => (

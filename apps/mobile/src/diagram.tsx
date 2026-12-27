@@ -3,10 +3,11 @@
 // VI: Sơ đồ Mermaid trong chat (DTD-2045). Một trang có thư viện, không có đường ra mạng, vẽ nó một lần; sau đó chỉ hiện ảnh
 // VI: đã vẽ. Chạm để mở lớn, dùng hai ngón để phóng to. Thứ không phải sơ đồ thì hiện mã nguồn.
 import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Modal, Pressable, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Modal, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView as NativeWebView, type WebViewProps } from 'react-native-webview';
 import { MERMAID_SCRIPT } from './diagram-engine.generated';
+import { Pressable } from './press';
 import { Text } from './text';
 import { useColors } from './theme';
 import { usePanel } from './overlay';

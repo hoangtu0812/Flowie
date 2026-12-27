@@ -11,7 +11,8 @@ import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from
 import { AppState, Linking, Platform, useWindowDimensions } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
 import { DESK, draftsToKeep, leadOf, parsed, sharedImages, tabOf } from './places';
-import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneSession, type PhoneUsage, type ResultItem } from './protocol';
+import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneSession, type PhoneTask, type PhoneTaskColumn, type PhoneUsage, type ResultItem } from './protocol';
+import { checkTheme, type Theme } from './theme-format.generated';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
 import { setLanguage, t, type Language } from './words';
@@ -26,13 +27,14 @@ export type Tab =
    | { name: 'terminal'; hostId: string; ptyId: string; title: string }
    | { name: 'changes'; hostId: string; worktreeId: string; chatId?: string }
    | { name: 'files'; hostId: string; worktreeId: string }
-   // A file open as a tile, by its path in the worktree; `tile` is one the phone only names, such as a web page.
-   // VI: File đang mở thành ô, theo đường dẫn trong worktree; `tile` là ô mà điện thoại chỉ gọi tên được, như một trang web.
-   | { name: 'file'; hostId: string; worktreeId: string; path: string }
+   // A file open as a tile, by its path in the worktree; `line` is one to show at once; `tile` is one the phone only names, such as a web page.
+   // VI: File đang mở thành ô, theo đường dẫn trong worktree; `line` là dòng cần hiện ngay; `tile` là ô mà điện thoại chỉ gọi tên được, như một trang web.
+   | { name: 'file'; hostId: string; worktreeId: string; path: string; line?: number }
    | { name: 'tile'; hostId: string; worktreeId: string; tabId: string }
    // `commit` is the commit a file is shown from, else it is the worktree's own change.
-   // VI: `commit` là commit chứa file đang xem, không có thì là thay đổi của chính worktree.
-   | { name: 'diff'; hostId: string; worktreeId: string; chatId?: string; file: PhoneChange; staged: boolean; place: string; commit?: string };
+   // `files` is the list it was opened from, to go through one after another.
+   // VI: `commit` là commit chứa file đang xem, không có thì là thay đổi của chính worktree. `files` là danh sách đã mở nó, để xem lần lượt.
+   | { name: 'diff'; hostId: string; worktreeId: string; chatId?: string; file: PhoneChange; staged: boolean; commit?: string; files?: PhoneChange[] };
 export type Route =
    | Tab
    | { name: 'home'; hostId: string }
@@ -40,15 +42,28 @@ export type Route =
    | { name: 'read'; hostId: string; session: PhoneSession }
    | { name: 'usage'; hostId: string }
    | { name: 'automations'; hostId: string }
+   | { name: 'tasks'; hostId: string; worktreeId?: string }
+   // As the list had it, to show while the rest is read. VI: Đúng như danh sách đang có, để hiện trong lúc đọc phần còn lại.
+   | { name: 'task'; hostId: string; worktreeId: string; task: PhoneTask; status: Pick<PhoneTaskColumn, 'name' | 'category' | 'color'> }
    | { name: 'pair'; code?: string }
    | { name: 'commit'; hostId: string; worktreeId: string; hash: string }
-   | { name: 'settings' };
+   | { name: 'settings' }
+   | { name: 'look' };
 
 export type Settings = {
-   theme: 'system' | 'light' | 'dark';
+   // 'desk' for the computer's theme, 'phone' for the phone's light or dark, or the id of one theme. VI: 'desk' là theme của máy tính, 'phone' là sáng hay tối của điện thoại, hoặc id của một theme.
+   theme: string;
+   // Snow, lights and the like that a theme brings. VI: Tuyết, đèn và những thứ tương tự đi kèm theme.
+   effects: boolean;
+   haptics: boolean;
+   // The letters of the app around the prose, which is always Geist. VI: Chữ của app quanh phần văn, còn phần văn luôn là Geist.
+   face: 'mono' | 'sans';
+   chatText: 'small' | 'medium' | 'large';
    language: Language;
    // The size of a terminal's letters, before the phone's own text size. VI: Cỡ chữ terminal, trước khi tính cỡ chữ của máy.
    terminalSize: number;
+   // Letters typed for a terminal go at once, not at Enter. VI: Chữ gõ cho terminal được gửi ngay, không đợi Enter.
+   terminalLive: boolean;
    // Messages kept to use again, newest first. VI: Các tin nhắn giữ lại để dùng lại, mới nhất trước.
    saved: string[];
    // `quiet`: nothing while its computer is in use. VI: `quiet`: không báo gì khi máy tính đó đang được dùng.
@@ -96,6 +111,8 @@ type State = {
    // A computer's plan usage, or `old` when its Flowie Desktop has no `mobile.usage` yet.
    // VI: Usage gói của một máy, hoặc `old` khi Flowie Desktop của máy chưa có `mobile.usage`.
    usage: Record<string, PhoneUsage[] | 'old' | undefined>;
+   // The theme of each computer; null when it has none in use. VI: Theme của từng máy; null khi máy không áp dụng theme nào.
+   themes: Record<string, Theme | null | undefined>;
    // When the turn running in each chat began, by computer and chat. VI: Lúc lượt đang chạy của từng chat bắt đầu, theo máy và chat.
    started: Record<string, Record<string, number | undefined> | undefined>;
    settings: Settings;
@@ -107,7 +124,8 @@ type State = {
    sessions: Record<string, PhoneSession[] | 'old' | undefined>;
    // The "Open new" sheet with the place it is for, if one was chosen, and the tab whose closing is asked about.
    // VI: Bảng "Mở mới" kèm nơi sẽ mở nếu đã chọn, và tab đang được hỏi có đóng không.
-   opening?: { place?: string };
+   // `tree` goes straight to "New worktree". VI: `tree` đi thẳng tới "Worktree mới".
+   opening?: { place?: string; tree?: boolean; task?: { id: string; title: string } };
    closing?: Closing;
    // The bell's sheet: the request it shows, by its key, or all of them; `all` returns to the list after an answer.
    // The short message at the top. VI: Bảng của chuông: yêu cầu đang hiện, theo khoá, hoặc tất cả; `all` quay về danh sách
@@ -128,6 +146,7 @@ const SETTINGS_KEY = 'flowie.settings';
 const UPDATE_KEY = 'flowie.update';
 const DRAFTS_KEY = 'flowie.drafts';
 const LAST_KEY = 'flowie.last';
+const THEMES_KEY = 'flowie.themes';
 
 let state: State = {
    drafts: {},
@@ -140,7 +159,8 @@ let state: State = {
    noNetwork: false,
    activity: {},
    usage: {},
-   settings: { theme: 'system', language: 'en', terminalSize: 12, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
+   themes: {},
+   settings: { theme: 'desk', effects: true, haptics: true, face: 'mono', chatText: 'medium', language: 'en', terminalSize: 12, terminalLive: false, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
    stack: [{ name: 'pair' }],
    sessions: {},
    started: {},
@@ -227,7 +247,8 @@ export function show(tab: Tab) {
 export const turnTo = (tab: Tab, turn: 1 | -1) => set(({ stack }) => ({ stack: [...stack.slice(0, -1), tab], turn }));
 // Puts a page over what is on screen. VI: Đặt một trang lên trên những gì đang xem.
 export const navigate = (route: Route) => set((now) => ({ stack: [...now.stack, route], turn: undefined }));
-export const openNew = (place?: string) => set({ opening: { place } });
+// `task` is one to give to the agent of a new worktree. VI: `task` là task sẽ giao cho agent của worktree mới.
+export const openNew = (place?: string, tree?: boolean, task?: { id: string; title: string }) => set({ opening: { place, tree, task } });
 export const endOpening = () => set({ opening: undefined });
 export const askClose = (closing?: Closing) => set({ closing });
 
@@ -342,6 +363,7 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
          ) {
             refresh(pairing.id);
          }
+         if (channel === 'ai:theme:changed') void loadTheme(pairing.id);
          for (const listen of listeners.get(pairing.id) ?? []) listen(channel, values);
       },
       (status) => {
@@ -351,6 +373,7 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
             // Turns may have ended and begun unseen. VI: Có thể đã có lượt kết thúc và bắt đầu mà điện thoại không thấy.
             set(({ started }) => ({ started: { ...started, [pairing.id]: undefined } }));
             refresh(pairing.id, 0);
+            void loadTheme(pairing.id);
             sendWatch(pairing.id);
             seen([pairing.id]);
          }
@@ -363,8 +386,8 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
 export async function load() {
    // What cannot be read, or was damaged, counts as never saved, so the app always opens.
    // VI: Thứ không đọc được hoặc bị hỏng thì coi như chưa từng lưu, để app luôn mở được.
-   const [saved, old, settings, update, drafts, place] = await Promise.all(
-      [HOSTS_KEY, OLD_KEY, SETTINGS_KEY, UPDATE_KEY, DRAFTS_KEY, LAST_KEY].map((key) => SecureStore.getItemAsync(key).catch(() => null))
+   const [saved, old, settings, update, drafts, place, looks] = await Promise.all(
+      [HOSTS_KEY, OLD_KEY, SETTINGS_KEY, UPDATE_KEY, DRAFTS_KEY, LAST_KEY, THEMES_KEY].map((key) => SecureStore.getItemAsync(key).catch(() => null))
    );
    let hosts = (parsed<Pairing[]>(saved, true) ?? []).filter((one) => one?.id && Array.isArray(one.endpoints));
    const first = parsed<Omit<Pairing, 'id' | 'pairedAt'>>(old);
@@ -376,6 +399,8 @@ export async function load() {
    }
    // An option added since these were saved keeps its default. VI: Tuỳ chọn có thêm sau khi lưu thì giữ mặc định.
    const kept = parsed<Partial<Settings>>(settings) ?? {};
+   // Up to 0.18.1 "System" was the default; following the computer is now. VI: Tới 0.18.1 mặc định là "Hệ thống"; nay là theo máy tính.
+   if (kept.theme === 'system') kept.theme = 'desk';
    setLanguage(kept.language ?? 'en');
    const checked = parsed<UpdateCheck>(update) ?? state.update;
    const words = Object.entries(parsed<Record<string, unknown>>(drafts) ?? {}).filter((one): one is [string, string] => typeof one[1] === 'string');
@@ -389,6 +414,7 @@ export async function load() {
       loaded: true,
       locked: !!kept.lock?.on,
       hosts,
+      themes: Object.fromEntries(Object.entries(parsed<Record<string, unknown>>(looks) ?? {}).map(([id, theme]) => [id, themeFrom(theme)])),
       drafts: Object.fromEntries(words.map(([key, text]) => [key, { text, images: [] }])),
       // The version found last time may be the one now installed. VI: Bản tìm thấy lần trước có thể chính là bản đang cài.
       update: checked.found && !isNewer(checked.found.version, expo.version) ? { ...checked, found: undefined } : checked,
@@ -474,6 +500,14 @@ export function call<T = unknown>(hostId: string, method: string, ...args: unkno
    return link.call<T>(method, args);
 }
 
+// A call the computer does only once however often it is sent with the same `once`, as after an answer that got lost.
+// VI: Lệnh mà máy tính chỉ làm một lần dù được gửi bao nhiêu lần với cùng `once`, như sau khi câu trả lời bị mất.
+export const newOnce = () => toBase64(randomBytes(12));
+export function callOnce<T = unknown>(hostId: string, once: string, method: string, ...args: unknown[]) {
+   const link = links.get(hostId);
+   return link ? link.call<T>(method, args, once) : Promise.reject(new Error(t('Not paired.')));
+}
+
 // Sends what was written and empties the box. VI: Gửi nội dung đã viết và xoá ô nhập.
 export function sendDraft<T = unknown>(hostId: string, chatId: string, after: string | undefined, method: string, ...args: unknown[]) {
    const draft = state.drafts[`${hostId}:${chatId}`] ?? EMPTY_DRAFT;
@@ -487,7 +521,7 @@ export function sendDraft<T = unknown>(hostId: string, chatId: string, after: st
 // VI: kết nối đều lỗi trong cùng một khoảnh khắc, nên được trả lại cùng nhau, đúng thứ tự đã viết.
 let sends = 0;
 const failed = new Map<string, Sending[]>();
-export async function sendMessage<T = unknown>(hostId: string, chatId: string, after: string | undefined, { text, images, once = toBase64(randomBytes(12)) }: Draft, method: string, ...args: unknown[]) {
+export async function sendMessage<T = unknown>(hostId: string, chatId: string, after: string | undefined, { text, images, once = newOnce() }: Draft, method: string, ...args: unknown[]) {
    const key = `${hostId}:${chatId}`;
    const one: Sending = { id: ++sends, text: text.trim(), images, once, after };
    const link = links.get(hostId);
@@ -657,6 +691,15 @@ export async function loadActivity(hostId: string) {
 
 // An older desktop answers "Not allowed." for a method it does not know. VI: Desktop cũ trả lời "Not allowed." cho method nó chưa biết.
 export const isOld = (cause: unknown) => (cause as Error)?.message === 'Not allowed.';
+
+// The computer's theme, kept so the app opens in it. One this app cannot read counts as none. VI: Theme của máy tính, được giữ để app mở ra đúng theme đó. Theme app không đọc được thì coi như không có.
+const themeFrom = (given: unknown) => checkTheme(given, undefined, true).theme ?? null;
+async function loadTheme(hostId: string) {
+   const theme = await call(hostId, 'mobile.theme').then(themeFrom, (cause) => (isOld(cause) ? null : undefined));
+   if (theme === undefined || JSON.stringify(theme) === JSON.stringify(state.themes[hostId])) return;
+   set((now) => ({ themes: { ...now.themes, [hostId]: theme } }));
+   await SecureStore.setItemAsync(THEMES_KEY, JSON.stringify(Object.fromEntries(state.hosts.map(({ id }) => [id, state.themes[id]])))).catch(() => {});
+}
 
 export async function loadUsage(hostId: string, asked = false) {
    try {

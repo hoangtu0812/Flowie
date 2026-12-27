@@ -3,6 +3,7 @@
 // VI: Cách duy nhất giao diện nói chuyện với tiến trình chính: các kênh trong src/ai/ipc.ts. Yêu cầu thất
 // VI: bại thì ném ra Failure, để nơi gọi hiện lỗi ngay tại chỗ.
 import { ipcRenderer } from 'electron';
+import type { Spawned } from '../ai/pty';
 import type {
    Branches,
    AgentAccount,
@@ -185,6 +186,7 @@ export const api = {
       offer: (tailscale?: boolean) =>
          call<{ url: string; qr: string; expires: number }>('mobile:offer', tailscale),
       revoke: (deviceId: string) => call<MobileStatus>('mobile:revoke', deviceId),
+      allowPush: (on: boolean) => call<MobileStatus>('mobile:allow-push', on),
    },
    usage: {
       get: () => call<ProviderUsage[]>('usage:get'),
@@ -212,7 +214,7 @@ export const api = {
          // Where it starts, when not in the worktree's folder. VI: Nơi nó bắt đầu, khi không phải thư mục của worktree.
          folder?: string;
          agent?: AgentId;
-      }) => call<{ id: string; replay: string; sent?: number; reattached: boolean; restored?: boolean }>('pty:spawn', options),
+      }) => call<Spawned>('pty:spawn', options),
       folder: (id: string) => call<string | undefined>('pty:folder', id),
       move: (id: string, worktreeId: string) => call<void>('pty:move', id, worktreeId),
       agents: () => call<AgentStatus[]>('pty:agents'),
@@ -224,6 +226,11 @@ export const api = {
       write: (id: string, data: string) => ipcRenderer.send('pty:write', id, data),
       resize: (id: string, cols: number, rows: number) =>
          ipcRenderer.send('pty:resize', id, cols, rows),
+      // Ends the size a phone gave it. VI: Bỏ cỡ mà điện thoại đã đặt cho nó.
+      takeBack: (id: string) => ipcRenderer.send('pty:take-back', id),
+      // `by`: the phone it is shown on at that size. VI: `by`: điện thoại đang hiện nó ở cỡ đó.
+      onSize: (listen: (id: string, cols: number, rows: number, by?: string) => void) =>
+         ipcRenderer.on('ai:pty:size', (_event, id, cols, rows, by) => listen(id, cols, rows, by ?? undefined)),
       read: (id: string, count: number) => ipcRenderer.send('pty:read', id, count),
       kill: (id: string) => call<void>('pty:kill', id),
       // `sent`: how much the terminal has printed in all, this piece included. VI: `sent`: tổng số chữ terminal đã in, tính cả đoạn này.

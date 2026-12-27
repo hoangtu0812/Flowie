@@ -56,6 +56,8 @@ function open() {
       },
    };
    terminal.on('message', (text) => {
+      // A new size is said back as an object, between the pieces of output. VI: Cỡ mới được báo lại bằng một object, xen giữa các đoạn output.
+      if (typeof text !== 'string') return;
       seen += text;
       one.received += text.length;
       if (one.reading) terminal.postMessage(text.length);
