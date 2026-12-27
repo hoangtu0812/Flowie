@@ -5,7 +5,7 @@
 import type { ReactNode } from 'react';
 import { Image, ScrollView, View } from 'react-native';
 import { addShared, MOST_IMAGES } from './images';
-import { desksOf, oldChats, rowsOf, type Row } from './places';
+import { desksOf, rowsOf, type Row } from './places';
 import type { HomeView } from './protocol';
 import { endSharing, hostName, show, useStore } from './store';
 import { TabRow } from './tab-row';
@@ -24,7 +24,7 @@ export function ChatPicker({ title, open, close, pick, takes = () => true, none,
       const view = homes[host.id];
       if (status[host.id] !== 'online' || !view || !takes(view)) return [];
       // Only chats: a terminal does not take it. VI: Chỉ chat: terminal không nhận.
-      const rows = [...rowsOf(desksOf(host.id, view)), ...oldChats(host.id, view)].filter(({ route, chatId }) => route.name === 'session' && chatId);
+      const rows = rowsOf(desksOf(host.id, view)).filter(({ route, chatId }) => route.name === 'session' && chatId);
       return rows.length ? [{ hostId: host.id, title: hostName(host), rows }] : [];
    });
    return (

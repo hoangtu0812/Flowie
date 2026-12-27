@@ -94,7 +94,7 @@ export type PhoneSession = {
    agent: string;
    title: string;
    place: string;
-   from: 'flowie' | 'bot' | 'outside';
+   from: 'flowie' | 'outside';
    known: boolean;
    how: 'same' | 'copy' | 'new';
    live: boolean;
@@ -108,8 +108,7 @@ export type PhoneSaid = { me: boolean; text: string };
 // VI: Kết quả của `mobile.openOptions`: các agent mà chat mới mở từ điện thoại chạy được.
 export type PhoneOpenOptions = { agents: { id: string; name: string }[] };
 
-// What needs the person: a permission request in any open chat, or a question of a bot of Flowie Desktop 0.41.0 or older.
-// VI: Những gì cần người dùng: yêu cầu cấp quyền trong chat đang mở, hoặc câu hỏi của bot trên Flowie Desktop 0.41.0 hoặc cũ hơn.
+// What needs the person: a permission request in an open chat or a terminal. VI: Những gì cần người dùng: yêu cầu cấp quyền trong chat đang mở hoặc terminal.
 export type NeedItem =
    | {
         kind: 'approval';
@@ -133,28 +132,6 @@ export type NeedItem =
         agent: string;
         detail: string;
         at: number;
-     }
-   | {
-        kind: 'bot';
-        botId: string;
-        bot: string;
-        chatId: string;
-        number: number;
-        title: string;
-        ask: string;
-        options: string[];
-        recommended?: number;
-        // The question shown (from 0), how many the item asks and their version, sent back with an answer; an older
-        // Desktop sends none of them. VI: Câu đang hiện (từ 0), item hỏi bao nhiêu câu và phiên bản của chúng, gửi lại
-        // VI: kèm câu trả lời; Desktop cũ không gửi các trường này.
-        question?: number;
-        questions?: number;
-        version?: number;
-        // All of them when the item asks more than one, decided together by `bots.answerQuestions`; an older Desktop
-        // leaves it out and they are answered one by one. VI: Tất cả các câu khi item hỏi nhiều hơn một, quyết định cùng
-        // VI: lúc bằng `bots.answerQuestions`; Desktop cũ không gửi thì trả lời từng câu.
-        asks?: { text: string; options: string[]; recommended?: number }[];
-        at: number;
      };
 // A turn that ended, for Activity's Earlier. VI: Lượt đã kết thúc, cho mục Earlier của Activity.
 export type ResultItem = {
@@ -165,22 +142,6 @@ export type ResultItem = {
    failed: boolean;
    text: string;
    at: number;
-};
-// A bot of Flowie Desktop 0.41.0 or older, as far as this app reads it; newer ones have none. `mood` is how its Home Chat stands, and
-// `sessions` its other open chats and the workers they started. An older desktop may leave out what is optional.
-// VI: Một bot của Flowie Desktop 0.41.0 hoặc cũ hơn, chỉ gồm phần app này đọc; bản mới hơn không còn bot. `mood` là tình trạng Home Chat
-// VI: của nó, `sessions` là các chat đang mở khác và các worker mà chúng đã mở. Desktop cũ hơn có thể không gửi các trường tuỳ chọn.
-export type BotSummary = {
-   id: string;
-   name: string;
-   folder: string;
-   agent: string;
-   homeChatId: string;
-   mood?: string;
-   lastText: string;
-   lastActivityAt: number;
-   sessions?: { chatId: string; worktreeId: string; title: string; agent: string; state: string; at: number }[];
-   automations?: AutomationSummary[];
 };
 // A scheduled prompt; `describe` is its schedule in words ("Every day at 08:00"), `place` the project or folder it runs
 // in, by name, and '' for the home folder. `lastRun` is how its newest run stands, `started` one from before that was kept. An
@@ -360,28 +321,18 @@ export type HomeView = {
    host: string;
    worktrees: OverviewWorktree[];
    needs: NeedItem[];
-   // Empty since bots were taken out (DTD-2124). Phones up to 0.16.0 read both: without `rooms` they ask for a newer Flowie Desktop.
-   // VI: Rỗng từ khi bot được bỏ (DTD-2124). Điện thoại tới bản 0.16.0 đọc cả hai: thiếu `rooms` thì chúng đòi Flowie Desktop mới hơn.
-   bots: BotSummary[];
-   rooms?: never[];
-   // Every automation (DTD-2122). `mobile.createAutomation('', { name, prompt, every, time,
-   // project?, agent? })` makes one: `project` is a worktree's repo by name or path, or 'home'. An older
-   // desktop leaves the list out and asks for a bot's id.
-   // VI: Mọi automation (DTD-2122). `mobile.createAutomation('', { name, prompt, every, time, project?,
-   // VI: agent? })` tạo một automation: `project` là tên hay đường dẫn dự án, hoặc 'home'. Desktop cũ hơn không gửi
-   // VI: danh sách này và đòi id của bot.
-   automations?: AutomationSummary[];
+   // Every automation (DTD-2122). Flowie Desktop before 0.42.0 sends none, by which a phone knows it is too old (DTD-2163).
+   // `mobile.createAutomation('', { name, prompt, every, time, project?, agent? })` makes one: `project` is a worktree's repo by
+   // name or path, or 'home'. VI: Mọi automation (DTD-2122). Flowie Desktop trước 0.42.0 không gửi, nhờ đó điện thoại biết nó quá
+   // VI: cũ (DTD-2163). `mobile.createAutomation('', { name, prompt, every, time, project?, agent? })` tạo một automation: `project`
+   // VI: là tên hay đường dẫn dự án, hoặc 'home'.
+   automations: AutomationSummary[];
    sessions: number;
 };
 
 // One key per request, so a request is told only once; a terminal agent that asks again is a new one.
 // VI: Mỗi yêu cầu một khoá, để mỗi yêu cầu chỉ báo một lần; agent trong terminal hỏi lại là yêu cầu mới.
-export const needKey = (need: NeedItem) =>
-   need.kind === 'approval'
-      ? need.approvalId
-      : need.kind === 'terminal'
-        ? `${need.ptyId}@${need.at}`
-        : `${need.botId}#${need.number}`;
+export const needKey = (need: NeedItem) => (need.kind === 'approval' ? need.approvalId : `${need.ptyId}@${need.at}`);
 
 // The computer's answer to `chat.answer` for a request already answered elsewhere or ended (apps/desktop/src/ai/chat*.ts).
 // VI: Câu trả lời của máy tính cho `chat.answer` khi yêu cầu đã được trả lời nơi khác hoặc đã kết thúc (apps/desktop/src/ai/chat*.ts).

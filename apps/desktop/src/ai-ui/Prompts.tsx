@@ -108,20 +108,21 @@ export function PromptLine({ style, state, folder, parts, branch, changed, took:
          </div>
       );
    }
-   const tag = 'inline-flex h-[22px] items-center gap-1.5 rounded-[5px] bg-[color-mix(in_srgb,var(--c)_13%,transparent)] px-2 text-(--c)';
+   const tag = 'inline-flex h-[22px] items-center gap-1.5 rounded-[5px] px-2';
+   const strong = 'bg-[color-mix(in_srgb,var(--c)_13%,transparent)] text-(--c)';
    const quiet = 'shrink-0 bg-[color-mix(in_srgb,var(--c)_7%,transparent)] text-muted-foreground [--c:var(--foreground)]';
    const rule = 'border-[color-mix(in_srgb,var(--foreground)_24%,transparent)]';
    const corner = 'mb-[-1px] h-[13px] w-[9px] shrink-0 self-end border-t';
    return (
       <div data-prompt={state} className={line}>
          <span className={cn(corner, 'mr-[-7px] rounded-tl-[4px] border-l', rule)} />
-         <span data-prompt-folder title={folder} className={cn(tag, 'pointer-events-auto min-w-0 [--c:var(--terminal-cyan)]')}>
+         <span data-prompt-folder title={folder} className={cn(tag, strong, 'pointer-events-auto min-w-0 [--c:var(--terminal-cyan)]')}>
             <Folder aria-hidden className="size-[13px] shrink-0" />
             <span className="truncate @max-[545px]/tile:hidden">{parts.join(' › ')}</span>
             <span className="hidden truncate @max-[545px]/tile:inline">{parts.at(-1)}</span>
          </span>
          {branch && (
-            <span data-prompt-branch title={branch} className={cn(tag, 'pointer-events-auto min-w-[72px] shrink-[1000000000] overflow-hidden [--c:var(--terminal-green)]')}>
+            <span data-prompt-branch title={branch} className={cn(tag, strong, 'pointer-events-auto min-w-[72px] @max-[250px]/tile:min-w-10 shrink-[1000000000] overflow-hidden [--c:var(--terminal-green)]')}>
                <span className="text-muted-foreground">on</span>
                <GitBranch aria-hidden className="size-[13px] shrink-0" />
                <span className="truncate">{branch}</span>
@@ -132,9 +133,9 @@ export function PromptLine({ style, state, folder, parts, branch, changed, took:
          {/* One too short to measure is a tenth of a second. VI: Lệnh quá ngắn để đo thì ghi một phần mười giây. */}
          {ms !== undefined && <span data-prompt-took className={cn(tag, quiet, '@max-[350px]/tile:hidden')}>{ms < 59_950 ? `${Math.max(0.1, ms / 1000).toLocaleString(lang, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s` : took(ms)}</span>}
          {state === 'runs' && (
-            <span data-prompt-runs className={cn(tag, 'shrink-0 [--c:var(--terminal-yellow)]')}>
+            <span data-prompt-runs className={cn(tag, strong, 'shrink-0 [--c:var(--terminal-yellow)]')}>
                <span className="size-[9px] rounded-full border-2 border-current border-r-transparent motion-safe:animate-[spin_1s_linear_infinite]" />
-               {say({ vi: 'đang chạy', en: 'running' })}
+               <span className="@max-[350px]/tile:sr-only">{say({ vi: 'đang chạy', en: 'running' })}</span>
             </span>
          )}
          {at !== undefined && <span data-prompt-time className={cn(tag, quiet, '@max-[450px]/tile:hidden')}>{new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>}

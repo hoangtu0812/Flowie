@@ -310,9 +310,6 @@ test('automations from the phone keep their prompt on the computer and change on
       ['mobile.sessions', 'TYPED'],
       ['mobile.files', 'id', 'TYPED'],
       ['mobile.commit', 'id', 'TYPED', 'tree'],
-      ['rooms.post', 'id', 'talk', 'TYPED'],
-      ['bots.answer', 'id', 1, 'TYPED', 0, 2],
-      ['bots.answerQuestions', 'id', 1, [{ answer: 'TYPED' }], 2],
    ]) {
       const line = JSON.stringify(logged(method, args));
       assert.ok(!line.includes('TYPED') && line.includes('5 chars') && (method === 'mobile.sessions' || line.includes('"id"')), line);

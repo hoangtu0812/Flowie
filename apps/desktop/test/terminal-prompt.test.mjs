@@ -172,6 +172,14 @@ test('a command that runs says so', async () => {
    const cut = (part) => tile().locator(`[data-prompt="runs"] [data-prompt-${part}] .truncate:visible`).evaluate((node) => node.scrollWidth > node.clientWidth);
    assert.deepEqual([await cut('folder'), await cut('branch')], [false, true], 'the branch gives way before the folder');
    await shot('runs');
+   await width(200);
+   await settled('it runs, narrow', (seen) => seen.bars.at(-1).state === 'runs');
+   assert.ok(await tile().locator('[data-prompt="runs"]').evaluate((node) => node.scrollWidth <= node.clientWidth), 'in the narrowest tile the whole bar fits');
+   await shot('runs-narrow');
+   await width(0);
+   await settled('it runs, wide again', (seen) => seen.bars.at(-1).state === 'runs');
+   const tint = (part) => tile().locator(`[data-prompt-${part}]:visible`).last().evaluate((node) => Number(/([\d.]+)\)$/.exec(getComputedStyle(node).backgroundColor)[1]));
+   assert.deepEqual([await tint('time'), await tint('folder')], [0.07, 0.13], 'the time is quieter than the folder');
    await pane.keyboard.press('Control+c');
    await settled('it was stopped', waits);
 });

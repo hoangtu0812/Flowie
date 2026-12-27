@@ -54,7 +54,7 @@ const HOUR = 3_600_000;
 const session = (over) => ({ key: 'claude:s1', agent: 'claude', sessionId: 's1', title: 'Fix the VAT', lastText: 'Done.', cwd: 'D:\\work\\shop', updatedAt: NOW - HOUR, search: 'fix the vat done.', ...over });
 const places = (over) => ({
    worktrees: [{ id: 'r::D:/work/shop', path: 'D:/work/shop', name: 'shop · main' }, { id: 'r::D:/work/shop-2', path: 'D:/work/shop-2', name: 'shop · two' }],
-   botsRoot: 'C:\\Users\\someone\\.flowie\\bots',
+   oldRoot: 'C:\\Users\\someone\\.flowie\\bots',
    open: new Map(),
    chats: new Map(),
    ...over,
@@ -94,7 +94,7 @@ test('a phone gets no path of this computer in the list of sessions, and knows w
    ];
    const open = new Map([['s1', { worktreeId: 'r::D:/work/shop', chatId: 'c1' }]]);
    const listed = phoneSessions(all, places({ open }), '');
-   assert.deepEqual(listed.map(({ place, from, known }) => [place, from, known]), [['shop · main', 'outside', true], ['diary', 'outside', false], ['nunu', 'bot', true]]);
+   assert.deepEqual(listed.map(({ place, from, known }) => [place, from, known]), [['shop · main', 'outside', true], ['diary', 'outside', false], ['nunu', 'flowie', true]]);
    assert.deepEqual(listed[0].open, { worktreeId: 'r::D:/work/shop', chatId: 'c1' });
    assert.doesNotMatch(JSON.stringify(listed), /private|someone|cwd/);
    assert.deepEqual(phoneSessions(all, places(), 'vat FIX').length, 3, 'every one of these holds both words');

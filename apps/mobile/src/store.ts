@@ -10,7 +10,7 @@ import { useSyncExternalStore } from 'react';
 import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from 'expo-network';
 import { AppState, Linking, Platform, useWindowDimensions } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
-import { DESK, draftsToKeep, leadOf, parsed, sharedImages, tabOf } from './places';
+import { DESK, draftsToKeep, isTooOld, leadOf, parsed, sharedImages, tabOf } from './places';
 import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneSession, type PhoneTask, type PhoneTaskColumn, type PhoneUsage, type ResultItem } from './protocol';
 import { checkTheme, type Theme } from './theme-format.generated';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
@@ -105,6 +105,8 @@ type State = {
    hosts: Pairing[];
    status: Record<string, LinkStatus>;
    homes: Record<string, HomeView | undefined>;
+   // Computers whose Flowie Desktop is before 0.42.0: nothing of theirs is kept in `homes`. VI: Các máy có Flowie Desktop trước 0.42.0: không giữ gì của chúng trong `homes`.
+   tooOld: Record<string, boolean>;
    // The phone itself has no network, as Android says. VI: Chính điện thoại không có mạng, theo lời Android.
    noNetwork: boolean;
    activity: Record<string, { todo: NeedItem[]; earlier: ResultItem[] } | undefined>;
@@ -156,6 +158,7 @@ let state: State = {
    hosts: [],
    status: {},
    homes: {},
+   tooOld: {},
    noNetwork: false,
    activity: {},
    usage: {},
@@ -273,8 +276,7 @@ export const back = () => {
 export const pairWith = (code: string) => (state.stack.at(-1)?.name === 'pair' ? set((now) => ({ stack: [...now.stack.slice(0, -1), { name: 'pair', code }], turn: undefined })) : navigate({ name: 'pair', code }));
 
 // Shows a chat, or the first one of its place when none is named. VI: Hiện một chat, hoặc chat đầu tiên ở nơi đó khi không nêu chat nào.
-export const openPlace = (hostId: string, worktreeId: string, chatId?: string) =>
-   show({ name: 'session', hostId, worktreeId, tabId: chatId ?? state.homes[hostId]?.bots.find(({ folder }) => 'bot::' + folder === worktreeId)?.homeChatId });
+export const openPlace = (hostId: string, worktreeId: string, chatId?: string) => show({ name: 'session', hostId, worktreeId, tabId: chatId });
 
 export const ask = (hostId: string, need: NeedItem) => set(({ asking }) => ({ asking: { hostId, key: needKey(need), all: asking?.all } }));
 export const askAll = () => set({ asking: { all: true } });
@@ -354,6 +356,8 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
          }
          if (
             channel === 'ai:chat:state' ||
+            channel === 'ai:automations:changed' ||
+            // Its name in Flowie Desktop up to 0.46.1. VI: Tên của nó trong Flowie Desktop tới 0.46.1.
             channel === 'ai:bots:changed' ||
             channel === 'ai:pty:exit' ||
             channel === 'ai:agent:status' ||
@@ -658,14 +662,17 @@ async function loadHome(hostId: string): Promise<void> {
    if (loading.has(hostId)) return void loading.set(hostId, true);
    loading.set(hostId, false);
    try {
-      // No pictures of bots, but everything of the desks; an older computer reads neither. VI: Không lấy ảnh bot, nhưng lấy mọi thứ của các bàn; máy đời cũ bỏ qua cả hai.
       const view = await call<HomeView>(hostId, 'mobile.home', undefined, { desks: true });
-      const before = state.homes[hostId];
-      // The shared desk is named in the phone's language. VI: Bàn chung mang tên theo ngôn ngữ của điện thoại.
-      for (const tree of view.worktrees) if (tree.id === DESK) tree.name = tree.repo = t('Shared desk');
-      set((now) => ({ homes: { ...now.homes, [hostId]: view } }));
-      if (view.needs.length !== (state.hosts.find(({ id }) => id === hostId)?.waiting ?? 0)) seen([hostId]);
-      onNews(hostId, before, view);
+      const tooOld = isTooOld(view);
+      if (tooOld !== !!state.tooOld[hostId]) set((now) => ({ tooOld: { ...now.tooOld, [hostId]: tooOld }, ...(tooOld && { homes: { ...now.homes, [hostId]: undefined } }) }));
+      if (!tooOld) {
+         const before = state.homes[hostId];
+         // The shared desk is named in the phone's language. VI: Bàn chung mang tên theo ngôn ngữ của điện thoại.
+         for (const tree of view.worktrees) if (tree.id === DESK) tree.name = tree.repo = t('Shared desk');
+         set((now) => ({ homes: { ...now.homes, [hostId]: view } }));
+         if (view.needs.length !== (state.hosts.find(({ id }) => id === hostId)?.waiting ?? 0)) seen([hostId]);
+         onNews(hostId, before, view);
+      }
    } catch {
       // The link says it is offline by itself. VI: Kết nối tự báo mất mạng.
    }
