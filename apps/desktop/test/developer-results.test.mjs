@@ -104,7 +104,6 @@ test('git status is a table in place of its text, as the mockup draws it', async
    // The text itself is gone from the screen, not only covered. VI: Chữ gốc không còn trên màn hình, chứ không phải chỉ bị che.
    assert.doesNotMatch(await screen(), /On branch|modified:|use "git/);
    const noted = await pane.evaluate(() => window.noted);
-   assert.equal(noted.dots, 3);
    assert.equal(noted.came[0].ms, 300);
    assert.match(noted.came[0].easing, /^linear\(/);
    assert.equal(noted.came[0].from.transform, 'translateY(6px) scale(0.97)');
@@ -147,6 +146,7 @@ test('the raw text is exactly what git printed, with a way back, and is what is 
 });
 
 test('a test run: the share of what passed, what failed with its values and place first; its words are only words', async () => {
+   await pane.evaluate(() => void (window.noted.dots = 0));
    await type('node --test --test-reporter=spec cart.test.mjs');
    await list('tests').waitFor();
    const said = await list('tests').innerText();
@@ -154,6 +154,8 @@ test('a test run: the share of what passed, what failed with its values and plac
    assert.match(said, /<img src=x onerror=alert\(1\)> https:\/\/example\.com/);
    assert.match(said, /half a cent <b>short<\/b>/);
    assert.equal(await list('tests').locator('img, a').count(), 0);
+   // Of this command, which runs for a while: git status can be over before the first picture of it. VI: Của lệnh này, vì nó chạy một lúc: git status có thể xong trước hình đầu tiên.
+   assert.equal(await pane.evaluate(() => window.noted.dots), 3, 'three dots while it ran');
    const { rows, side, colours, left } = await look('tests');
    assert.equal(side, 'var(--removed)');
    assert.deepEqual(rows.map(({ mark, colour }) => [mark, colour]), [['✕', colours.removed], ['✓', colours.added]]);
