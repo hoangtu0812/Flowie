@@ -87,7 +87,7 @@ test('each piece of output keeps its size, for the phone and for a window that o
    const { ptys, id, made, again } = await terminal();
    made.emit('message', 'wide ');
    made.emit('message', 'still wide');
-   assert.equal((await again()).parts, undefined, 'a terminal no phone has shown is as before');
+   assert.deepEqual((await again()).parts, [{ text: 'wide still wide', cols: 160, rows: 40 }]);
    ptys.lend(id, phone, { cols: 48, rows: 30 });
    made.emit('message', 'narrow');
    const parts = [{ text: 'wide still wide', cols: 160, rows: 40 }, { text: 'narrow', cols: 48, rows: 30 }];
@@ -95,6 +95,15 @@ test('each piece of output keeps its size, for the phone and for a window that o
    assert.deepEqual(ptys.history(id), { alive: true, replay: 'wide still widenarrow' }, 'an older phone app gets the text');
    const opened = await again();
    assert.deepEqual([opened.parts, opened.lent.name, opened.replay], [parts, 'Pixel', 'wide still widenarrow']);
+});
+
+test('a window that opens again gets each piece with the width it was printed for, though no phone was there', async () => {
+   const { ptys, id, made, again } = await terminal();
+   made.emit('message', 'before');
+   ptys.resize(id, 126, 37);
+   made.emit('message', 'after');
+   const { parts, lent } = await again();
+   assert.deepEqual([parts, lent], [[{ text: 'before', cols: 160, rows: 40 }, { text: 'after', cols: 126, rows: 37 }], undefined]);
 });
 
 test('a size that is none, too large, or for a terminal that is gone is refused', async () => {

@@ -128,6 +128,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.47.0: a terminal that is opened again, as after the app restarts, shows what it held at the width it was printed for. On a Mac each prompt no longer gets a stray `%` above it, and command results come back as tables. (DTD-2153) (#660)
+  VI: Flowie Desktop 0.47.0: terminal được mở lại, như sau khi khởi động lại app, hiện nội dung cũ đúng bề rộng lúc in. Trên Mac, phía trên mỗi dấu nhắc không còn dấu `%` thừa, và kết quả lệnh hiện lại dạng bảng.
 - Flowie Desktop 0.47.0: file tiles of one worktree share one read of git every few seconds instead of each making its own, and make none while the Git tab or the Git column reads; what you stage or commit there shows in every file tile at once. (DTD-2185) (#666)
   VI: Flowie Desktop 0.47.0: các ô file của một worktree dùng chung một lần đọc git mỗi vài giây thay vì ô nào tự đọc ô nấy, và không đọc khi tab Git hay cột Git đang đọc; stage hay commit ở đó thì mọi ô file thấy ngay.
 - Flowie Desktop 0.47.0: a file being read asks the disk alone each second whether it changed; it no longer runs Git in every project of the list each time, which slowed computers with many projects. (DTD-2157) (#660)
