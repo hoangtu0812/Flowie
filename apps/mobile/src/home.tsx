@@ -399,6 +399,9 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    );
 
    const list = useRef<ComponentRef<typeof ScrollView>>(null);
+   // How far down the list is, as a part of its height: one column and two are not as high, and turning the phone back leads to the same place.
+   // VI: Danh sách đang cuộn tới đâu, tính theo phần của chiều cao: một cột và hai cột cao khác nhau, và xoay máy lại thì về đúng chỗ cũ.
+   const spot = useRef({ side, part: 0, height: 1 });
    useEffect(() => list.current?.scrollTo({ y: 0, animated: false }), [!words, only]);
    if (!host) return null;
    return (
@@ -412,7 +415,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                accessibilityLabel={`${hostName(host)}, ${statusLine(status)}`}
                accessibilityHint={t('Computers, usage and settings')}
                onPress={() => setChoosing(true)}
-               style={{ flexGrow: side ? 0 : 1, flexShrink: 1, flexBasis: side ? 200 : 0, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 6, borderRadius: 12, overflow: 'hidden' }}
+               style={{ flexGrow: side ? 0 : 1, flexShrink: 1, flexBasis: side ? 'auto' : 0, width: side ? 200 : undefined, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 6, borderRadius: 12, overflow: 'hidden' }}
             >
                <View style={{ width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary }}>
                   <Text style={{ color: colors.onPrimary, fontSize: 17, fontWeight: '600' }}>{hostName(host).charAt(0).toUpperCase()}</Text>
@@ -433,13 +436,27 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                   </View>
                </View>
             </Pressable>
-            {side && filters && <View style={{ flexBasis: 300 }}>{filters}</View>}
+            {side && filters && <View style={{ maxWidth: '45%' }}>{filters}</View>}
             {side && seek}
             <NeedsButton />
          </View>
          {(!!seasonal?.lights || !!seasonal?.sleigh) && <Lights seasonal={seasonal} />}
          {!side && filters && <View style={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 8 }}>{filters}</View>}
-         <ScrollView ref={list} style={{ flex: 1 }} refreshControl={pull} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 16 + (side ? bottom : 0) }}>
+         <ScrollView
+            ref={list}
+            scrollEventThrottle={64}
+            onScroll={({ nativeEvent }) => {
+               if (spot.current.side === side) spot.current.part = nativeEvent.contentOffset.y / spot.current.height;
+            }}
+            onContentSizeChange={(_, height) => {
+               if (spot.current.side !== side) list.current?.scrollTo({ y: spot.current.part * height, animated: false });
+               Object.assign(spot.current, { side, height });
+            }}
+            style={{ flex: 1 }}
+            refreshControl={pull}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 16 + (side ? bottom : 0) }}
+         >
             {words ? found() : only === 'all' ? everything() : some()}
          </ScrollView>
          {/* Within reach of the thumb; on its side there is room for it in the header only. VI: Trong tầm ngón cái; khi nằm ngang thì chỉ còn chỗ ở đầu trang. */}

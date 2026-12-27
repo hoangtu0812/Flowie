@@ -22,13 +22,13 @@ import { Pair, Session, Settings, TerminalScreen } from './screens';
 import { Read, Sessions } from './sessions';
 import { pairingFrom } from './link';
 import { ShareSheet } from './share';
-import { back, checkUpdate, load, pairWith, share, turnTo, useStore, useWide, type Route } from './store';
+import { back, checkUpdate, load, pairWith, share, turnTo, useSide, useStore, useWide, type Route } from './store';
 import { CloseSheet } from './tab-row';
 import { LookScreen } from './look';
 import { Tasks, TaskPage } from './tasks';
 import { useColors } from './theme';
 import { FilePage, TilePage } from './tiles';
-import { Empty, Here } from './ui';
+import { Empty, Here, useTyping } from './ui';
 import { Usage } from './usage';
 import { Automations } from './automations';
 import { t } from './words';
@@ -272,6 +272,13 @@ function Screens({ left }: { left: number }) {
 // VI: Trên màn hình rộng, màn đầu tiên luôn nằm cạnh cửa sổ. Dù thế nào cửa sổ vẫn là cùng một view, nên xoay máy vẫn giữ nguyên mọi trang cùng
 // VI: chữ đang gõ trong đó.
 const BESIDE = 380;
+// A phone on its side is so low that the system's bar makes way too while the keyboard is open.
+// VI: Điện thoại nằm ngang thấp tới mức thanh của hệ thống cũng nhường chỗ khi bàn phím đang mở.
+function Bar({ dark }: { dark: boolean }) {
+   const typing = useTyping();
+   return <StatusBar style={dark ? 'light' : 'dark'} hidden={useSide() && typing} />;
+}
+
 function Shell() {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
@@ -352,7 +359,7 @@ export function App() {
    }, []);
    return (
       <SafeAreaProvider>
-         <StatusBar style={dark ? 'light' : 'dark'} />
+         <Bar dark={dark} />
          {loaded ? (
             <View style={{ flex: 1, backgroundColor: colors.bg }}>
                {locked ? (

@@ -90,13 +90,15 @@ function reveal(column, row) {
 // the person adds to that, and then it slides again. Nothing is said about room meanwhile, as none is asked for.
 // VI: Thấy trọn bề rộng terminal của máy tính: trên điện thoại nằm ngang, chữ được thu vừa đủ cho việc đó. \`bigger\` là phần người dùng cộng
 // VI: thêm, và khi đó lại trượt được. Trong lúc này không báo chỗ trống, vì không xin cỡ nào.
-const SMALLEST = 5, LARGEST = 15;
+// With the keyboard open little height is left: the letters are small enough for some rows of it too.
+// VI: Khi bàn phím mở, chiều cao còn rất ít: chữ cũng đủ nhỏ để thấy được vài hàng.
+const SMALLEST = 5, LARGEST = 15, FEWEST_ROWS = 5;
 let whole = false, chosen = term.options.fontSize, bigger = 0;
 function letters() {
   if (!whole || !sized) return void (term.options.fontSize = chosen);
   const { width } = cell(), share = width / term.options.fontSize;
   let size = Math.min(LARGEST, Math.ceil((2 * box.clientWidth) / term.cols / share) / 2);
-  for (term.options.fontSize = size; size > SMALLEST && term.cols * cell().width > box.clientWidth; ) term.options.fontSize = size -= 0.5;
+  for (term.options.fontSize = size; size > SMALLEST && (term.cols * cell().width > box.clientWidth || FEWEST_ROWS * cell().height > box.clientHeight); ) term.options.fontSize = size -= 0.5;
   term.options.fontSize = Math.max(SMALLEST, size + bigger);
 }
 window.whole = (on, more) => {
