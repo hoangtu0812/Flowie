@@ -1,25 +1,25 @@
-// The first screen of a computer (DTD-2120): what needs you, every desk with something open and its tiles as cards, the sessions to go on
+// The first screen of a computer (DTD-2120): what needs you, every desk with something open and its tiles as rows, the sessions to go on
 // with, and at the end the projects with nothing open. Everything open is one tap away. A search takes the place of all that.
-// VI: Màn đầu tiên của một máy (DTD-2120): việc cần bạn, mọi bàn có thứ đang mở với các ô của nó thành thẻ, các phiên để làm tiếp, và cuối cùng
+// VI: Màn đầu tiên của một máy (DTD-2120): việc cần bạn, mọi bàn có thứ đang mở với các ô của nó thành từng dòng, các phiên để làm tiếp, và cuối cùng
 // VI: là các dự án không có gì đang mở. Mọi thứ đang mở đều cách một lần chạm. Khi tìm kiếm thì kết quả thay chỗ tất cả.
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { AppState, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Cards } from './cards';
-import { useDesks } from './desks';
+import { DeskRow } from './desk-rows';
+import { useDesks, useSpot } from './desks';
 import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { FileRow, useFound } from './files';
 import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
-import { AwayNeeds, NeedRow } from './needs';
+import { AwayNeeds, NeedList } from './needs';
 import { filePlace, groupOf, matches, oldChats, placeName, projectsOf, projectWords, rowsOf, runningOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
-import { needKey, type OverviewWorktree, type PhoneSession } from './protocol';
-import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useStore } from './store';
+import { type OverviewWorktree, type PhoneSession } from './protocol';
+import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useStore, useWide } from './store';
 import { OldChatRow, SessionRow } from './sessions';
 import { ListRow, TabRow } from './tab-row';
 import { Text } from './text';
 import { Falling, Hat, Lights } from './effects';
 import { STATE, useColors } from './theme';
-import { Button, Connection, Dot, Icon, IconButton, NeedsButton, SearchField, Skeleton, usePull } from './ui';
+import { Button, Chip, Connection, Dot, Icon, IconButton, NeedsButton, SearchField, Segments, Skeleton, useBottom, usePull } from './ui';
 import { t } from './words';
 
 const MOST_SESSIONS = 4;
@@ -46,12 +46,14 @@ function List({ children }: { children: ReactNode }) {
    return <View style={{ padding: 4, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>{children}</View>;
 }
 
-// One desk: its tiles, then a line that opens the tabs that are in no tile. An empty one says how to begin.
-// VI: Một bàn: các ô của nó, rồi một dòng mở ra các tab không nằm trong ô nào. Bàn trống thì chỉ cách bắt đầu.
-function DeskPart({ hostId, desk, live }: { hostId: string; desk: Desk; live: boolean }) {
+// One desk: its tiles, then a line that opens the tabs that are in no tile. An empty one says how to begin. `working` leaves only what is at work.
+// VI: Một bàn: các ô của nó, rồi một dòng mở ra các tab không nằm trong ô nào. Bàn trống thì chỉ cách bắt đầu. `working` chỉ để lại thứ đang làm việc.
+function DeskPart({ hostId, desk, live, here, working: only }: { hostId: string; desk: Desk; live: boolean; here?: string; working: boolean }) {
    const { colors } = useColors();
    const [all, setAll] = useState(false);
    const working = worksOf(desk.more);
+   const rows = only ? [...desk.cards, ...desk.more].filter((row) => [row, ...row.crew].some(({ state }) => groupOf(state) === 'working')) : desk.cards;
+   if (only && !rows.length) return null;
    return (
       <View>
          <Title
@@ -66,8 +68,12 @@ function DeskPart({ hostId, desk, live }: { hostId: string; desk: Desk; live: bo
                )
             }
          />
-         {desk.cards.length ? (
-            <Cards hostId={hostId} desk={desk} live={live} />
+         {rows.length ? (
+            <List>
+               {rows.map((row) => (
+                  <DeskRow key={row.key} hostId={hostId} row={row} live={live} front={desk.shown && desk.front === row.tab?.id} here={here} working={only} />
+               ))}
+            </List>
          ) : (
             <View style={{ gap: 12, paddingHorizontal: 16, paddingVertical: 18, borderRadius: 18, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border }}>
                <View>
@@ -77,7 +83,7 @@ function DeskPart({ hostId, desk, live }: { hostId: string; desk: Desk; live: bo
                <Button wide variant="primary" label={t('Open new')} onPress={() => openNew(desk.id)} />
             </View>
          )}
-         {!!desk.more.length && (
+         {!only && !!desk.more.length && (
             <>
                <Pressable accessibilityRole="button" accessibilityState={{ expanded: all }} onPress={() => setAll(!all)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 4 }}>
                   <Text style={{ fontSize: 14, color: colors.muted }}>{desk.more.length === 1 ? t('1 more tab, not in a tile') : t('{0} more tabs, not in a tile', desk.more.length)}</Text>
@@ -92,7 +98,7 @@ function DeskPart({ hostId, desk, live }: { hostId: string; desk: Desk; live: bo
                {all && (
                   <List>
                      {desk.more.map((row) => (
-                        <TabRow key={row.key} hostId={hostId} row={row} onPress={() => show(row.route)} />
+                        <DeskRow key={row.key} hostId={hostId} row={row} live={live} here={here} />
                      ))}
                   </List>
                )}
@@ -148,6 +154,10 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const { colors, fall, seasonal } = useColors();
    const front = useStore((state) => state.stack.length === 1);
    const insets = useSafeAreaInsets();
+   const bottom = useBottom();
+   // With the list beside it, the tab that is open is marked in it. VI: Khi danh sách nằm bên cạnh, tab đang mở được đánh dấu trong đó.
+   const beside = useSpot(useStore((state) => state.stack.at(-1)));
+   const here = useWide() ? beside?.row.key : undefined;
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    const status = useStore((state) => state.status[hostId]);
    const view = useStore((state) => state.homes[hostId]);
@@ -156,6 +166,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const desks = useDesks(hostId);
    const [choosing, setChoosing] = useState(false);
    const [query, setQuery] = useState('');
+   const [only, setOnly] = useState<'all' | 'working' | 'needs'>('all');
    const [file, setFile] = useState<OpenFile>();
    const [unfolded, setUnfolded] = useState<boolean>();
    const words = query.trim();
@@ -173,7 +184,8 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const running = runningOf(hostId, view);
    const loose = unasked(running, view?.needs);
    const open = [...running, ...rowsOf(desks)];
-   const works = open.some(({ state }) => groupOf(state) === 'working');
+   const working = open.filter(({ state }) => groupOf(state) === 'working').length;
+   const works = !!working;
    useEffect(() => {
       if (!live || !works) return;
       const timer = setInterval(() => AppState.currentState === 'active' && refresh(hostId, 0), STEP_MS);
@@ -183,15 +195,16 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       setQuery('');
       Keyboard.dismiss();
    };
-   // Back takes the search away before it leaves the app. VI: Back bỏ phần tìm kiếm trước khi rời app.
+   // Back takes the search away, then the filter, before it leaves the app. VI: Back bỏ phần tìm kiếm, rồi tới bộ lọc, trước khi rời app.
    useEffect(() => {
-      if (!query || !live) return;
+      if ((!query && only === 'all') || !live) return;
       const handler = BackHandler.addEventListener('hardwareBackPress', () => {
-         endSearch();
+         if (query) endSearch();
+         else setOnly('all');
          return true;
       });
       return () => handler.remove();
-   }, [!query, live]);
+   }, [!query, only, live]);
 
    const place = filePlace(view, desks);
    const files = useFound(hostId, words ? place?.id : undefined, words);
@@ -232,10 +245,49 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
             {part(t('Sessions'), [...past.map((row) => <OldChatRow key={row.key} hostId={hostId} row={row} />), ...others.map((one) => <SessionRow key={one.key} hostId={hostId} session={one} />)])}
             {part(t('Projects'), projectRows(trees))}
             {part(t('Files in {0}', place?.name), paths.map((path) => <FileRow key={path} path={path} onPress={() => place && openFile(hostId, place.id, path, setFile)} />))}
-            {isAsking ? <Skeleton rows={2} /> : !tabs.length && !past.length && !others.length && !trees.length && !paths.length && <Text style={{ paddingHorizontal: 6, paddingVertical: 24, fontSize: 15, color: colors.muted }}>{t('Nothing found')}</Text>}
+            {isAsking ? <Skeleton rows={2} /> : !tabs.length && !past.length && !others.length && !trees.length && !paths.length && nothing(t('Nothing found'))}
          </>
       );
    };
+
+   const needsList = (
+      <>
+         <NeedList above={`${status} ${only}`} more={only === 'all' ? () => setOnly('needs') : undefined} />
+         <AwayNeeds />
+      </>
+   );
+   const nothing = (title: string) => <Text style={{ paddingHorizontal: 6, paddingVertical: 24, fontSize: 15, color: colors.muted }}>{title}</Text>;
+   const looseRows = loose.length > 0 && (
+      <View>
+         <Title name={t('Running without a tab')} />
+         <List>
+            {loose.map((row) => (
+               <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => show(row.route)} />
+            ))}
+         </List>
+      </View>
+   );
+   const some = () => (
+      <>
+         <View style={{ marginHorizontal: -16 }}>
+            <Connection hostId={hostId} />
+         </View>
+         {only === 'needs' ? (
+            <>
+               {needsList}
+               {!needs.length && nothing(t('Nothing needs you'))}
+            </>
+         ) : (
+            <>
+               {looseRows}
+               {desks.map((desk) => (
+                  <DeskPart key={desk.id} hostId={hostId} desk={desk} live={live} here={here} working />
+               ))}
+               {!working && nothing(t('Nothing is working'))}
+            </>
+         )}
+      </>
+   );
 
    const everything = () => (
       <>
@@ -245,27 +297,11 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                <Connection hostId={hostId} />
             </View>
          )}
-         {!!needs.length && (
-            <View style={{ marginTop: 4, padding: 4, borderRadius: 18, backgroundColor: colors.attention + '1f' }}>
-               {needs.map(({ hostId: from, need, place: at }) => (
-                  <NeedRow key={`${from}:${needKey(need)}`} hostId={from} need={need} place={at} />
-               ))}
-            </View>
-         )}
-         <AwayNeeds />
+         {needsList}
          {!view && (status === 'connecting' || online) && !lost.current && <Skeleton />}
-         {!!loose.length && (
-            <View>
-               <Title name={t('Running without a tab')} />
-               <List>
-                  {loose.map((row) => (
-                     <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => show(row.route)} />
-                  ))}
-               </List>
-            </View>
-         )}
+         {looseRows}
          {desks.map((desk) => (
-            <DeskPart key={desk.id} hostId={hostId} desk={desk} live={live} />
+            <DeskPart key={desk.id} hostId={hostId} desk={desk} live={live} here={here} working={false} />
          ))}
          {(!!recent.length || !!old.length || !!sessions.length) && (
             <View>
@@ -308,7 +344,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    );
 
    const list = useRef<ComponentRef<typeof ScrollView>>(null);
-   useEffect(() => list.current?.scrollTo({ y: 0, animated: false }), [!words]);
+   useEffect(() => list.current?.scrollTo({ y: 0, animated: false }), [!words, only]);
    if (!host) return null;
    return (
       <KeyboardAvoidingView enabled={Platform.OS === 'android'} behavior="padding" style={{ flex: 1, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: colors.bg }}>
@@ -327,9 +363,12 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                   {seasonal?.hat && <Hat />}
                </View>
                <View style={{ flex: 1 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.text }}>
-                     {hostName(host)}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                     <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.text }}>
+                        {hostName(host)}
+                     </Text>
+                     <Icon name="ChevronDown" size={16} color={colors.muted} />
+                  </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                      <Dot color={statusColor(status)} size={7} live={status === 'connecting'} />
                      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, color: colors.muted }}>
@@ -339,15 +378,35 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                </View>
             </Pressable>
             <NeedsButton />
-            <IconButton name="Plus" size={23} label={t('Open new')} onPress={() => openNew()} />
          </View>
          {(!!seasonal?.lights || !!seasonal?.sleigh) && <Lights seasonal={seasonal} />}
-         <View style={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 8 }}>
-            <SearchField label={t('Search tabs, sessions, files')} value={query} change={setQuery} />
-         </View>
-         <ScrollView ref={list} style={{ flex: 1 }} refreshControl={pull} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: insets.bottom + 28 }}>
-            {words ? found() : everything()}
+         {!words && !!view && (
+            <View style={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 8 }}>
+               <Segments>
+                  {(
+                     [
+                        ['all', t('All'), open.length],
+                        ['working', t('Working'), working],
+                        ['needs', t('Needs you'), needs.length],
+                     ] as const
+                  ).map(([value, label, count]) => (
+                     <Chip key={value} selected={only === value} label={`${label}, ${count}`} onPress={() => setOnly(value)}>
+                        {label} {count}
+                     </Chip>
+                  ))}
+               </Segments>
+            </View>
+         )}
+         <ScrollView ref={list} style={{ flex: 1 }} refreshControl={pull} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 16 }}>
+            {words ? found() : only === 'all' ? everything() : some()}
          </ScrollView>
+         {/* Within reach of the thumb. VI: Trong tầm ngón cái. */}
+         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingTop: 8, paddingBottom: bottom + 8 }}>
+            <View style={{ flex: 1 }}>
+               <SearchField label={t('Search tabs, sessions, files')} value={query} change={setQuery} />
+            </View>
+            <IconButton round primary name="Plus" size={23} label={t('Open new')} onPress={() => openNew()} />
+         </View>
          <HostsSheet open={choosing} close={() => setChoosing(false)} current={hostId} />
          <FileSheet file={file} close={() => setFile(undefined)} />
       </KeyboardAvoidingView>

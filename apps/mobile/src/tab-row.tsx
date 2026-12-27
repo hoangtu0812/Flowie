@@ -8,56 +8,71 @@ import { groupOf, placeName, sayOf, type Row } from './places';
 import { askClose, closeTab, endTab, hostName, useStore } from './store';
 import { Text } from './text';
 import { useColors } from './theme';
-import { ago, Button, closingOf, Dot, KindIcon, Ran, Sheet, stateColor } from './ui';
+import { ago, Button, closingOf, KindIcon, Ran, Sheet } from './ui';
 import { t } from './words';
 
-// How a tab stands, at the end of its row. VI: Tình trạng của tab, ở cuối dòng của nó.
+// How a tab stands, in a word. VI: Tình trạng của tab, bằng một từ.
+export function standing({ kind, state }: Row) {
+   const group = groupOf(state);
+   if (group !== 'idle') return { waiting: t('Needs you'), working: t('Working'), failed: t('Failed'), done: t('Done') }[group];
+   return state === 'ended' ? t('Ended') : kind === 'terminal' ? t('Running') : '';
+}
+
 function Standing({ hostId, row }: { hostId: string; row: Row }) {
    const { colors } = useColors();
    const since = useStore((state) => state.started[hostId]?.[row.chatId ?? '']);
    const group = groupOf(row.state);
-   const word = row.state === 'ended' ? t('Ended') : ago(row.at);
+   const word = standing(row);
+   const when = ago(row.at);
    return (
-      <>
-         {row.kind === 'chat' || row.kind === 'terminal' ? <Dot color={stateColor(row.state)} live={group === 'working'} /> : null}
-         {group === 'working' ? !!since && <Ran since={since} /> : !!word && <Text style={{ fontSize: 13, color: colors.muted }}>{word}</Text>}
-      </>
+      <View style={{ alignItems: 'flex-end' }}>
+         {group === 'working' ? !!since && <Ran since={since} /> : !!when && <Text style={{ fontSize: 12.5, lineHeight: 17, color: colors.muted }}>{when}</Text>}
+         {!!word && <Text style={{ fontSize: 12.5, lineHeight: 17, color: { waiting: colors.attention, working: colors.caution, failed: colors.error, done: colors.added, idle: colors.muted }[group] }}>{word}</Text>}
+      </View>
    );
 }
 
-// `place` goes before what it says, for a list of tabs of several places; `small` is for the workers in a card.
-// VI: `place` đứng trước nội dung, cho danh sách tab ở nhiều nơi; `small` dành cho các worker trong một thẻ.
-export function TabRow({ hostId, row, place, small, onPress }: { hostId: string; row: Row; place?: string; small?: boolean; onPress: () => void }) {
+// `place` goes before what it says, for a list of tabs of several places; `small` is for the workers under a chat; `say` takes the place of
+// what the tab says; `front` marks the tile in front on the computer and `here` the one open beside the list.
+// VI: `place` đứng trước nội dung, cho danh sách tab ở nhiều nơi; `small` dành cho các worker dưới một chat; `say` thay cho câu của tab; `front`
+// VI: đánh dấu ô đang ở trước trên máy tính, còn `here` là ô đang mở bên cạnh danh sách.
+export function TabRow({ hostId, row, place, small, say, front, here, onPress }: { hostId: string; row: Row; place?: string; small?: boolean; say?: string; front?: boolean; here?: boolean; onPress: () => void }) {
+   const { colors } = useColors();
    const view = useStore((state) => state.homes[hostId]);
    const { text, step, asks } = sayOf(row, view);
    const closing = closingOf(hostId, row);
    return (
-      <ListRow
-         small={small}
-         icon={<KindIcon row={row} size={small ? 18 : 22} />}
-         title={row.title}
-         about={[place, step ?? text].filter(Boolean).join(' · ')}
-         attention={asks}
-         right={<Standing hostId={hostId} row={row} />}
-         onPress={onPress}
-         onLongPress={closing && (() => askClose(closing))}
-         close={closing && (() => closeTab(closing))}
-      />
+      <View style={[{ borderRadius: 14 }, small && { marginLeft: 22 }, here && { backgroundColor: colors.subtle }]}>
+         <ListRow
+            small={small}
+            icon={<KindIcon row={row} size={small ? 18 : 22} />}
+            title={row.title}
+            about={[place, step ?? ((!asks && say) || text)].filter(Boolean).join(' · ')}
+            attention={asks}
+            hint={front ? t('In front on the computer') : undefined}
+            right={<Standing hostId={hostId} row={row} />}
+            onPress={onPress}
+            onLongPress={closing && (() => askClose(closing))}
+            close={closing && (() => closeTab(closing))}
+         />
+         {front && <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 14, bottom: 14, width: 3, borderRadius: 2, backgroundColor: colors.link }} />}
+      </View>
    );
 }
 
-export function ListRow({ icon, title, about, attention, small, right, onPress, onLongPress, close }: { icon: ReactNode; title: string; about?: string; attention?: boolean; small?: boolean; right?: ReactNode; onPress?: () => void; onLongPress?: () => void; close?: () => void }) {
+export function ListRow({ icon, title, about, attention, small, right, hint, onPress, onLongPress, close }: { icon: ReactNode; title: string; about?: string; attention?: boolean; small?: boolean; right?: ReactNode; hint?: string; onPress?: () => void; onLongPress?: () => void; close?: () => void }) {
    const { colors } = useColors();
    return (
       <Pressable
          android_ripple={{ color: colors.border }}
          accessibilityRole={onPress && 'button'}
+         accessibilityHint={hint}
          accessibilityActions={close && [{ name: 'close', label: t('Close {0}', title) }]}
          onAccessibilityAction={close}
          disabled={!onPress}
          onPress={onPress}
          onLongPress={onLongPress}
-         style={{ flexDirection: 'row', alignItems: 'center', gap: small ? 10 : 12, minHeight: small ? 48 : 56, paddingHorizontal: 10, paddingVertical: small ? 5 : 8, borderRadius: 14, overflow: 'hidden' }}
+         style={{ flexDirection: 'row', alignItems: 'center', gap: small ? 10 : 12, minHeight: small ? 48 : 58, paddingHorizontal: 10, paddingVertical: small ? 5 : 8, borderRadius: 14, overflow: 'hidden' }}
       >
          {icon}
          <View style={{ flex: 1 }}>

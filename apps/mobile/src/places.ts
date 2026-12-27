@@ -258,6 +258,8 @@ export const isLocalAddress = (link: string) => /^https?:\/\/(localhost|127\.\d+
 export const DETAIL = 400;
 export const isCut = (detail: string) => detail.length >= DETAIL;
 export const isWhole = (tool: string, detail: string) => isCommand(tool) && !!detail && !isCut(detail);
+// A command short enough to be read whole on the first screen, so it may be allowed there. VI: Lệnh đủ ngắn để đọc trọn trên màn đầu tiên, nên được cho phép ngay tại đó.
+export const canAnswerInList = (need: NeedItem) => need.kind === 'approval' && isWhole(need.tool, need.detail) && need.detail.length <= 120 && need.detail.split('\n').length <= 3;
 export const canAnswerFromNotification = (need: NeedItem, locked: boolean) => need.kind === 'approval' && !locked && isWhole(need.tool, need.detail);
 
 // All of what a permission request would do, in the parts the card shows: what is taken out, what is put in, and the rest.
@@ -510,26 +512,7 @@ export const automationsOf = ({ automations, bots }: Pick<HomeView, 'automations
 // Every open tab once, for a search and for lists of chats. VI: Mỗi tab đang mở một lần, cho tìm kiếm và cho các danh sách chat.
 export const rowsOf = (desks: Desk[]) => desks.flatMap(({ cards, more }) => [...cards, ...more].flatMap((row) => [row, ...row.crew]));
 
-// The lines the cards of a desk stand in, two to a line. One with workers has a line of its own, and so has one of any run of others that is odd in
-// number, so no card has a hole beside it: the tile in front where it fits, else the first.
-// VI: Các hàng thẻ của một bàn, mỗi hàng hai thẻ. Thẻ có worker đứng một mình một hàng, và mỗi dãy thẻ khác có số lẻ cũng có một thẻ như vậy, để
-// VI: không thẻ nào có chỗ trống bên cạnh: ô đang ở trước nếu vừa chỗ, không thì thẻ đầu tiên.
-export function cardLines(cards: Row[], front?: string): Row[][] {
-   const lines: Row[][] = [];
-   for (let from = 0; from < cards.length; ) {
-      let to = from;
-      while (to < cards.length && !cards[to].crew.length) to++;
-      const run = cards.slice(from, to);
-      const at = run.findIndex(({ tab }) => tab?.id === front);
-      const alone = run.length % 2 ? (at > 0 && at % 2 === 0 ? at : 0) : -1;
-      for (let one = 0; one < run.length; one += one === alone ? 1 : 2) lines.push(run.slice(one, one === alone ? one + 1 : one + 2));
-      if (to < cards.length) lines.push([cards[to++]]);
-      from = to;
-   }
-   return lines;
-}
-
-// Words an agent wrote, on one line of a card, without the marks of Markdown. VI: Chữ agent viết, trên một dòng của thẻ, không kèm dấu của Markdown.
+// Words an agent wrote, on one line of a row, without the marks of Markdown. VI: Chữ agent viết, trên một dòng, không kèm dấu của Markdown.
 export const plainWords = (text = '') =>
    text
       .replace(/^```.*$/gm, '')
@@ -539,8 +522,8 @@ export const plainWords = (text = '') =>
       .replace(/\s+/g, ' ')
       .trim();
 
-// What a row or a card says of its tab: the request that waits for the person (`asks`), what it waits for itself, the step it is at, or what it said last.
-// VI: Một dòng hay một thẻ nói gì về tab của nó: yêu cầu đang chờ người dùng (`asks`), thứ mà chính nó đang chờ, bước đang làm, hoặc câu cuối đã nói.
+// What a row says of its tab: the request that waits for the person (`asks`), what it waits for itself, the step it is at, or what it said last.
+// VI: Một dòng nói gì về tab của nó: yêu cầu đang chờ người dùng (`asks`), thứ mà chính nó đang chờ, bước đang làm, hoặc câu cuối đã nói.
 export function sayOf(row: Row, view?: HomeView): { text: string; step?: string; asks?: boolean } {
    if (groupOf(row.state) === 'waiting') {
       const need = view?.needs.find((one) => (one.kind === 'approval' ? one.chatId === row.chatId : one.kind === 'terminal' && one.tabId === row.tab?.id));

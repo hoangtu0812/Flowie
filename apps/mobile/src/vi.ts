@@ -356,6 +356,9 @@ export const VI: Record<string, string> = {
    'Note not sent: {0}': 'Chưa gửi được ghi chú: {0}',
 
    // Lists of files and of requests. VI: Danh sách file và yêu cầu.
+   'Nothing is working': 'Không có gì đang làm',
+   '{0} more': '{0} việc nữa',
+   'More answers': 'Mở thêm lựa chọn trả lời',
    'Nothing needs you': 'Không có gì cần bạn',
    'Search files': 'Tìm file',
    'No files': 'Chưa có file',

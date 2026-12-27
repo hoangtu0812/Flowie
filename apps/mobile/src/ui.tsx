@@ -28,8 +28,9 @@ import { useBeat } from './motion';
 import { Overlay, uncoveredSince } from './overlay';
 import { veil } from './palette';
 import { DESK, groupOf, ranFor, routeName, type Mood, type Row } from './places';
-import { ask, askAll, back, call, closeTab, hostName, navigate, openNew, reconnect, toast, turnTo, useNeeds, useStore, useWide, type Closing, type Route } from './store';
+import { askAll, back, call, closeTab, hostName, navigate, openNew, reconnect, toast, turnTo, useNeeds, useStore, useWide, type Closing, type Route } from './store';
 import { TextInput, Text } from './text';
+import { standing } from './tab-row';
 import { STATE, useColors } from './theme';
 import { t, w } from './words';
 
@@ -450,7 +451,7 @@ export function useTyping() {
 }
 
 // The room the system's bottom bar needs; none while the keyboard covers it. VI: Khoảng cho thanh dưới của hệ thống; bằng không khi bàn phím che nó.
-function useBottom() {
+export function useBottom() {
    const { bottom } = useSafeAreaInsets();
    return useTyping() ? 0 : bottom;
 }
@@ -485,10 +486,10 @@ const viewOf = (route?: Route) => (route && 'hostId' in route ? route.hostId : '
 export type MenuItem = { icon: IconName; label: string; about?: string; ink?: string; onPress: () => void };
 
 // A screen and its bar. A tab has the way back to the desk, or to the chat a worker works for, its name over its place, what needs you and
-// its ⋯, and under the bar a dot for each tile beside it; a tap on the name goes back too. Any other page has Back, its name, and its
+// its ⋯, and under the bar the tiles beside it by name; a tap on the name goes back too. Any other page has Back, its name, and its
 // own buttons (`right`). With the first screen beside it (`wide`) there is nothing to go back to under a tab.
 // VI: Một màn và thanh trên của nó. Tab có đường về bàn, hoặc về chat mà worker làm việc cho, tên nằm trên nơi của nó, việc cần bạn và nút ⋯,
-// VI: và dưới thanh là một chấm cho mỗi ô bên cạnh; chạm vào tên cũng quay về. Trang khác có Back, tên, và các nút riêng (`right`). Khi màn
+// VI: và dưới thanh là tên các ô bên cạnh; chạm vào tên cũng quay về. Trang khác có Back, tên, và các nút riêng (`right`). Khi màn
 // VI: đầu tiên nằm ngay bên cạnh (`wide`) thì dưới tab không còn gì để quay về.
 export function Screen({
    lead,
@@ -581,43 +582,49 @@ export function Screen({
                </>
             )}
          </View>
-         {!!spot && spot.among.length > 1 && <Dots among={spot.among} current={spot.row} />}
+         {!!spot && spot.among.length > 1 && !wide && <TabStrip among={spot.among} current={spot.row} />}
          <View style={[styles.fill, !footer && { paddingBottom: bottom }]}>{children}</View>
          {footer && <View style={{ paddingBottom: bottom, backgroundColor: page ? (fall ? undefined : colors.page) : colors.card }}>{footer}</View>}
       </KeyboardAvoidingView>
    );
 }
 
-// One dot for each tile beside the one on screen, in the colour of its state; the wide one is this tile. A tap goes there.
-// VI: Mỗi ô bên cạnh ô đang xem là một chấm, mang màu trạng thái của nó; chấm dài là ô này. Chạm để sang ô đó.
-function Dots({ among, current }: { among: Row[]; current: Row }) {
+// The tiles beside the one on screen, by name and how each stands; a tap goes there. It begins at the tile on screen.
+// VI: Các ô bên cạnh ô đang xem, kèm tên và trạng thái; chạm để sang ô đó. Dải bắt đầu ở ô đang xem.
+function TabStrip({ among, current }: { among: Row[]; current: Row }) {
    const { colors } = useColors();
+   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
    const at = among.indexOf(current);
    return (
-      <View style={{ flexDirection: 'row', justifyContent: 'center', height: 24, marginTop: -4 }}>
+      <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, marginBottom: 4 }} contentContainerStyle={{ gap: 6, paddingHorizontal: 12 }}>
          {among.map((row, index) => {
-            const group = groupOf(row.state);
             const here = index === at;
+            const group = groupOf(row.state);
             return (
                <Pressable
                   key={row.key}
-                  accessibilityRole="button"
+                  accessibilityRole="tab"
                   accessibilityState={{ selected: here }}
-                  accessibilityLabel={row.title}
+                  accessibilityLabel={[row.title, group !== 'idle' && standing(row)].filter(Boolean).join(', ')}
                   disabled={here}
-                  hitSlop={{ top: 4, bottom: 10 }}
+                  hitSlop={{ top: 4, bottom: 4 }}
+                  onLayout={here ? ({ nativeEvent }) => strip.current?.scrollTo({ x: nativeEvent.layout.x - 48, animated: false }) : undefined}
                   onPress={() => turnTo(row.route, index > at ? 1 : -1)}
-                  style={{ minWidth: 24, flexShrink: 1, alignItems: 'center', justifyContent: 'center' }}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 36, maxWidth: 200, paddingHorizontal: 11, borderRadius: 10, borderWidth: 1, borderColor: here ? colors.muted : 'transparent', backgroundColor: here ? colors.card : colors.subtle }}
                >
-                  <View style={{ width: here ? 20 : 7, height: 7, borderRadius: 4, backgroundColor: group !== 'idle' ? stateColor(row.state) : here ? colors.text : STATE.idle }} />
+                  <KindIcon row={row} size={15} />
+                  <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 13.5, lineHeight: 18, fontWeight: here ? '600' : '400', color: here ? colors.text : colors.muted }}>
+                     {row.title}
+                  </Text>
+                  {group !== 'idle' && <Dot color={stateColor(row.state)} size={7} live={group === 'working'} />}
                </Pressable>
             );
          })}
-      </View>
+      </ScrollView>
    );
 }
 
-// The bell: one request opens at once, more as a list. VI: Chuông: chỉ có một yêu cầu thì mở luôn, nhiều hơn thì hiện danh sách.
+// The bell opens the list of what needs you. VI: Chuông mở danh sách những việc cần bạn.
 export function NeedsButton() {
    const needs = useNeeds();
    return (
@@ -625,7 +632,7 @@ export function NeedsButton() {
          name="Bell"
          label={needs.length ? t('Needs you, {0}', needs.length) : t('Needs you')}
          count={needs.length}
-         onPress={() => (needs.length === 1 ? ask(needs[0].hostId, needs[0].need) : askAll())}
+         onPress={askAll}
       />
    );
 }

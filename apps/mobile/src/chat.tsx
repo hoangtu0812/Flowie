@@ -820,6 +820,8 @@ export function Chat({
    };
    const plan = pending?.toolName === 'ExitPlanMode';
    const calm = useCalm(pending?.id);
+   // Nothing can be answered while the computer cannot be reached. VI: Không tới được máy tính thì không trả lời được gì.
+   const off = busy || !online;
    const configure = (change: ChatChange) => run('chat.configure', change);
    return (
       <ImagePlace.Provider value={imagePlace}>
@@ -955,7 +957,7 @@ export function Chat({
                                  key={option.label}
                                  wide
                                  label={option.label}
-                                 disabled={busy}
+                                 disabled={off}
                                  selected={picked[question.question]?.includes(option.label)}
                                  variant={picked[question.question]?.includes(option.label) ? 'primary' : 'secondary'}
                                  onPress={() => {
@@ -981,7 +983,7 @@ export function Chat({
                                  multiline={!question.secret}
                                  secureTextEntry={question.secret}
                                  autoCapitalize={question.secret ? 'none' : 'sentences'}
-                                 editable={!busy}
+                                 editable={!off}
                                  value={picked[question.question]?.[0] ?? ''}
                                  onChangeText={(words) => setPicked({ ...picked, [question.question]: [words] })}
                                  placeholder={t('Answer…')}
@@ -1003,7 +1005,7 @@ export function Chat({
                            wide
                            variant="primary"
                            label={t('Answer')}
-                           disabled={busy || !questions.every(given)}
+                           disabled={off || !questions.every(given)}
                            onPress={() =>
                               answer('allow', undefined, Object.fromEntries(questions.map((question) => [question.question, given(question)])))
                            }
@@ -1011,12 +1013,12 @@ export function Chat({
                      )
                   ) : (
                      <>
-                        <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={busy} onPress={() => answer('allow')} />
+                        <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={off} onPress={() => answer('allow')} />
                         <View style={{ flexDirection: 'row', gap: 8 }}>
                            {!plan && (
-                              <Button wide variant="secondary" label={t('Allow for session')} disabled={busy} onPress={() => answer('allow-session')} style={{ flex: 1 }} />
+                              <Button wide variant="secondary" label={t('Allow for session')} disabled={off} onPress={() => answer('allow-session')} style={{ flex: 1 }} />
                            )}
-                           <Button wide variant="secondary" label={t('Deny')} disabled={busy} onPress={() => answer('deny')} style={{ flex: 1 }} />
+                           <Button wide variant="secondary" label={t('Deny')} disabled={off} onPress={() => answer('deny')} style={{ flex: 1 }} />
                         </View>
                      </>
                   )}
@@ -1034,7 +1036,7 @@ export function Chat({
                            style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, lineHeight: 22, color: colors.text }}
                            onSubmitEditing={() => note.trim() && answer('deny', note.trim())}
                         />
-                        <IconButton name="ArrowUp" label={t('Send')} round primary={!!note.trim()} disabled={busy || !note.trim()} onPress={() => answer('deny', note.trim())} />
+                        <IconButton name="ArrowUp" label={t('Send')} round primary={!!note.trim()} disabled={off || !note.trim()} onPress={() => answer('deny', note.trim())} />
                      </View>
                   ) : (
                      <Button variant="ghost" label={t('Tell {0} what to do instead…', name)} onPress={() => setTelling(true)} />

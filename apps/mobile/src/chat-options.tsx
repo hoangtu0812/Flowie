@@ -76,7 +76,7 @@ export type ChatMenu = 'mode' | 'model';
 
 // The model and the permission mode, in the message box's row of buttons. VI: Model và chế độ quyền, nằm trong hàng nút của ô nhập.
 export function ChatChips({ state, show }: { state: ChatOptions; show: (menu: ChatMenu) => void }) {
-   const { colors, dark } = useColors();
+   const { colors } = useColors();
    const { next, mode, model } = choiceOf(state);
    const chip = [styles.chip, { minHeight: 36, backgroundColor: colors.subtle, gap: 5 }];
    return (
