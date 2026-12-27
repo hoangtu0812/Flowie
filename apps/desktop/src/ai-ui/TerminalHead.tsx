@@ -7,18 +7,10 @@ import type { Tab } from '../ai/types';
 import { openChange } from './Blocks';
 import { useShells } from './commands';
 import { useStates } from './Desks';
-import { useHead } from './git-status';
+import { useHead, worktreeOf } from './git-status';
 import { openContentTab, placeOf, selectWorktree, showProblem, useApp, useSay } from './store';
 import { PaneBar, TabIcon, TypedMark, useTabName } from './Tile';
 import { cn, StatusGlyph } from './ui';
-
-const plain = (path: string) => `${path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()}/`;
-// The worktree a folder is in: the deepest one that holds it. VI: Worktree chứa một thư mục: cái nằm sâu nhất chứa nó.
-export const worktreeOf = (folder: string, listings = useApp.getState().listings) =>
-   listings
-      .flatMap(({ worktrees }) => worktrees)
-      .filter(({ path }) => plain(folder).startsWith(plain(path)))
-      .sort((a, b) => b.path.length - a.path.length)[0];
 
 export function TerminalHead({ tab, visible, folder, screen }: { tab: Tab; visible: boolean; folder?: string; screen?: Terminal }) {
    const say = useSay();

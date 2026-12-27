@@ -318,15 +318,22 @@ const lines = () => screen.evaluate(() => {
    return all;
 });
 const many = Array.from({ length: 60 }, (_, index) => `line ${index + 1}`);
-for (const [length, folder] of [['long', 'C:\\work\\flowie\\workspaces\\acme-web\\a-branch-with-a-long-name\\apps'], ['short', 'C:\\work\\acme']]) {
+// Desktop's own prompt has two rows above the one that is typed in (DTD-2152). VI: Dấu nhắc của riêng Desktop có hai hàng phía trên hàng gõ (DTD-2152).
+const PROMPTS = [
+   ['long', '', 'PS C:\\work\\flowie\\workspaces\\acme-web\\a-branch-with-a-long-name\\apps> '],
+   ['short', '', 'PS C:\\work\\acme> '],
+   ['drawn', '\r\n\x1b[38;2;33;144;164macme\x1b[0m\r\n', '❯ ', ';flowie=513;cwd=C:\\work\\acme'],
+];
+for (const [length, above, prompt, more] of PROMPTS) {
    test(`a command recalled or edited stands after a ${length} prompt, never over it`, async () => {
-      const prompt = `PS ${folder}> `;
+      const asks = `${above}${heard('A', more)}${prompt}`;
+      const folder = above ? ['acme'] : [];
       const at = (row) => `\x1b[${row};${prompt.length + 1}H`;
-      await write(`\x1bc${heard('A')}${prompt}echo two${at(1)}echo one\r\n${heard('C', ';cmdline_url=echo')}one\r\n${heard('D', ';0')}${heard('A')}${prompt}`, true);
-      assert.deepEqual(await lines(), [`${prompt}echo one`, 'one', prompt.trimEnd()]);
+      await write(`\x1bc${asks}echo two${at(above ? 3 : 1)}echo one\r\n${heard('C', ';cmdline_url=echo')}one\r\n${heard('D', ';0')}${asks}`, true);
+      assert.deepEqual(await lines(), [...folder, `${prompt}echo one`, 'one', ...folder, prompt.trimEnd()]);
       // The computer's screen is full, so its last row is 20; the phone's is another. VI: Màn hình máy tính đã đầy nên hàng cuối của nó là 20; của điện thoại thì khác.
-      await write(`\x1bc${many.join('\r\n')}\r\n${heard('A')}${prompt}echo two${at(20)}Xecho two${at(20)}         ${at(20)}echo six\r\n${heard('C', ';cmdline_url=echo')}six`, true);
-      assert.deepEqual(await lines(), [...many, `${prompt}echo six`, 'six']);
+      await write(`\x1bc${many.join('\r\n')}\r\n${asks}echo two${at(20)}Xecho two${at(20)}         ${at(20)}echo six\r\n${heard('C', ';cmdline_url=echo')}six`, true);
+      assert.deepEqual(await lines(), [...many, ...folder, `${prompt}echo six`, 'six']);
       await write(`${prompt}\x1b[2J\x1b[Hclean`);
       assert.equal((await screen.evaluate(() => term.buffer.active.getLine(term.buffer.active.baseY).translateToString(true))), 'clean');
    });

@@ -159,7 +159,8 @@ export function PaneBar({ children, className, named = true }: { children?: Reac
    return tab ? (
       <div data-tile-bar className="@container flex h-[46px] shrink-0 items-center gap-2 border-b border-border pr-2 pl-3.5 text-xs text-muted-foreground">
          {named && <TileTitle tab={tab} />}
-         {children}
+         {/* The tile's buttons are at its right edge, also with nothing before them. VI: Các nút của ô nằm ở mép phải, kể cả khi trước chúng không có gì. */}
+         {children ?? <span className="flex-1" />}
          <TileButtons worktreeId={tab.worktreeId} id={tab.id} />
       </div>
    ) : (

@@ -6,7 +6,15 @@ import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import type { GitHead, SourceStatus } from '../ai/types';
 import { api } from './api';
-import { isGit, refresh, worktreeById } from './store';
+import { isGit, refresh, useApp, worktreeById } from './store';
+
+const plain = (path: string) => `${path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()}/`;
+// The worktree a folder is in: the deepest one that holds it. VI: Worktree chứa một thư mục: cái nằm sâu nhất chứa nó.
+export const worktreeOf = (folder: string, listings = useApp.getState().listings) =>
+   listings
+      .flatMap(({ worktrees }) => worktrees)
+      .filter(({ path }) => plain(folder).startsWith(plain(path)))
+      .sort((a, b) => b.path.length - a.path.length)[0];
 
 // Longer than the five seconds between the reads of the Git tab, which this then leaves the work to. VI: Dài hơn năm giây giữa hai lần đọc của tab Git, để phần này nhường việc cho tab đó.
 export const STALE = 5500;
@@ -53,4 +61,10 @@ export function useHead(worktreeId: string | undefined, on: boolean, news: unkno
       return () => clearInterval(timer);
    }, [worktreeId, git, on, news, every]);
    return useHeads((all) => (git ? all[worktreeId] : undefined));
+}
+// What was read last about the folder a command starts in. VI: Lần đọc gần nhất về thư mục mà một lệnh bắt đầu chạy.
+export function headAt(folder: string) {
+   const worktree = worktreeOf(folder);
+   const head = worktree && useHeads.getState()[worktree.id];
+   return worktree && { branch: head?.branch ?? worktree.branch, changed: head?.changed ?? 0 };
 }

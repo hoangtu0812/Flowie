@@ -11,14 +11,13 @@ import { doing } from './chat/ChatPane';
 import { runningStep } from './chat/activity';
 import { describeTool } from './chat/tools';
 import { useFolders, useShells } from './commands';
-import { STALE, useHead } from './git-status';
+import { STALE, useHead, worktreeOf } from './git-status';
 import { needsYou } from './inbox';
 import { plain } from './palette-match';
 import { checksSummary } from './RightPanels';
 import { detailIn, linkOf, placeOf, useApp, useChats, useSay, worktreeById, type ChatView } from './store';
 import { shownTasks } from './task-view';
 import { prefsOf, useTasks } from './tasks';
-import { worktreeOf } from './TerminalHead';
 import { useSessions } from './UsageBar';
 import { useWorkers } from './workers';
 

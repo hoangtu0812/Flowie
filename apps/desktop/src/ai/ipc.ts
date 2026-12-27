@@ -9,7 +9,7 @@ import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pipelineL
 import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join as nodeJoin } from 'node:path';
 import { homedir } from 'node:os';
 import { detectAgents, inspectAgent, skillRuns, startupCommand } from './agents';
@@ -495,6 +495,9 @@ export function answerPane(
          store.update((state) => (state.session = session));
    });
    handle('settings:get', () => store.get().settings);
+   // Every open shell reads it before its next prompt (shell-marks.ts). VI: Mọi shell đang mở đọc file này trước dấu nhắc kế tiếp (shell-marks.ts).
+   const tellShells = () => writeFileSync(nodeJoin(electronApp.getPath('userData'), 'shell-prompt'), store.get().settings.prompt ?? '');
+   tellShells();
    // Settings › General › Workspace folder: the system's folder picker, then the same checks as any change. Nothing is
    // saved when the picker is closed.
    // VI: Settings › General › Thư mục workspace: hộp chọn thư mục của hệ thống, rồi cùng các bước kiểm tra như mọi thay
@@ -524,6 +527,7 @@ export function answerPane(
       });
       // Written now: the daemon reads the settings from the file. VI: Ghi ngay: daemon đọc cài đặt từ file.
       store.flush();
+      if (change.prompt) tellShells();
       // A provider turned on is read at once; one turned off leaves the bar. VI: Bật thì đọc ngay; tắt thì rời thanh.
       if (change.usage) void usage.refresh();
       if (change.agents) care.stayAwake();
