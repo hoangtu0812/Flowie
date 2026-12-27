@@ -231,6 +231,9 @@ async function answerDaemon(method: string, args: unknown[]) {
       const linked = settingsStore().get().repos.some((repo) => repo.id === String(worktreeId).split('::')[0] && repo.flowie?.address === address);
       return address && (given || linked) ? flowie!.task(String(id)) : undefined;
    }
+   // For a phone (DTD-2170), checked by the daemon. VI: Cho điện thoại (DTD-2170), daemon đã kiểm tra.
+   if (method === 'task.list') return flowie!.phoneTasks(String(args[0]), args[1] === true);
+   if (method === 'task.page') return flowie!.phoneTask(String(args[0]), String(args[1]));
    if (method === 'worktree.list') return (await all()).map(place);
    if (method === 'worktree.merged') return (await listed.merged()).map(place);
    if (method === 'worktree.show') {
@@ -239,7 +242,8 @@ async function answerDaemon(method: string, args: unknown[]) {
       return place(found);
    }
    if (method === 'worktree.create') {
-      const { from, name, parent } = (args[0] ?? {}) as { from?: string; name?: string; parent?: string };
+      // `branch` and `base` come only from a phone, checked in mobile/phone.ts. VI: `branch` và `base` chỉ đến từ điện thoại, đã kiểm tra trong mobile/phone.ts.
+      const { from, name, parent, branch, base } = (args[0] ?? {}) as { from?: string; name?: string; parent?: string; branch?: string; base?: string };
       const known = await all();
       const repoId = originRepo(known, { from, parent });
       if (!repoId) {
@@ -253,6 +257,8 @@ async function answerDaemon(method: string, args: unknown[]) {
       const created = await listed.create({
          repoId,
          name: name || undefined,
+         branch,
+         baseRef: base,
          parentWorktreeId: parentId,
       });
       changed();
@@ -505,7 +511,7 @@ function createPane() {
       if (typeof url === 'string') openLink(url, locale);
    });
    contents.ipc.on('app:caption', (_event, colour: unknown) => paintCaption(colour));
-   contents.ipc.handle('app:diagram', (_event, code: unknown, dark: unknown) => drawDiagram(code, dark));
+   contents.ipc.handle('app:diagram', (_event, code: unknown, look: unknown) => drawDiagram(code, look));
    contents.on('before-input-event', (_event, { control }) =>
       contents.setIgnoreMenuShortcuts(
          process.platform === 'win32' && terminalHasKeys && control

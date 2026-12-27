@@ -250,6 +250,9 @@ export type Settings = {
    // Which command results are shown as a list (readable.ts); a kind that is missing counts as on (DTD-2112).
    // VI: Loại kết quả lệnh nào được hiện thành danh sách (readable.ts); loại không có ở đây tính là bật (DTD-2112).
    readable?: Partial<Record<Kind, boolean>>;
+   // The prompt of a terminal: Flowie's bar, one plain line, or the shell's own. Missing: Flowie's, except where the shell has a prompt the person made (DTD-2152).
+   // VI: Dấu nhắc của terminal: thanh của Flowie, một dòng chữ gọn, hoặc của chính shell. Thiếu thì là của Flowie, trừ khi shell có dấu nhắc do người dùng tự làm (DTD-2152).
+   prompt?: PromptStyle;
    // Hosts whose links open without asking, added from that question (main.ts); Settings › General only removes them.
    // VI: Các host có liên kết được mở không cần hỏi, thêm từ chính câu hỏi đó (main.ts); Settings › Chung chỉ bỏ đi được.
    linkHosts?: string[];
@@ -259,6 +262,7 @@ export type Settings = {
    flowie?: FlowieConnection;
 };
 
+export type PromptStyle = 'flowie' | 'plain' | 'mine';
 // `person` is missing when the server does not say whose token it is. VI: Thiếu `person` khi server không cho biết token của ai.
 export type FlowieConnection = {
    address: string;
@@ -360,7 +364,7 @@ export type Words = { vi: string; en: string };
 export type FoundLines = { lines: { path: string; line: number; column: number; text: string }[]; more: boolean };
 
 export type OpenedFile = { size: number } & (
-   | { kind: 'text'; text: string; version: string; editable: boolean }
+   | { kind: 'text'; text: string; endings?: 'lf' | 'crlf' | 'mixed'; version: string; editable: boolean }
    | { kind: 'picture'; data: string }
    | { kind: 'pdf' }
    | { kind: 'large' }
@@ -373,6 +377,9 @@ export type SavedFile = { version: string; conflict?: boolean };
 // A diff as it was read, and which one it is, so a part of it is only staged while it is still the same.
 // VI: Một diff lúc đọc, và nó là bản nào, để chỉ stage một phần khi nó vẫn đúng là bản đó.
 export type FileDiff = { text: string; version: string; mark: string; undo?: Undoable };
+// What a file tab asks again and again: `mark` is the file and the index as they are, `diff` what changed between them.
+// VI: Thứ tab file hỏi đi hỏi lại: `mark` là file và index lúc này, `diff` là những gì khác nhau giữa chúng.
+export type FileLook = { mark: string; diff: string };
 export type LinesAction = 'stage' | 'unstage' | 'discard';
 
 export type CommitRef = { name: string; kind: 'head' | 'branch' | 'remote' | 'tag' };
@@ -397,6 +404,8 @@ export type Change = {
    status: string;
    added: number;
    removed: number;
+   // The lines of a new file, which git counts only once it is staged. VI: Số dòng của file mới, thứ mà git chỉ đếm sau khi stage.
+   lines?: number;
    // Changes when the content does, for the Viewed mark. VI: Đổi khi nội dung đổi, cho dấu Đã xem.
    mark: string;
 };
@@ -413,10 +422,13 @@ export type PullRequestView = {
       base?: string;
       head?: string;
       conflict?: boolean;
+      reviews?: Review[];
       checks: { name: string; state: 'success' | 'failure' | 'pending' | 'skipped'; url?: string; rerun?: string; tookMs?: number }[];
    };
    problem?: string;
 };
+// Who was asked to review, and what they said last. VI: Ai được nhờ duyệt, và lần gần nhất họ nói gì.
+export type Review = { who: string; state: 'approved' | 'changes' | 'waiting' };
 
 // The pipelines of an Azure DevOps project and their newest runs (hosting.ts); `more` when older runs may be left.
 // VI: Các pipeline của một project Azure DevOps và những lượt chạy mới nhất (hosting.ts); có `more` khi có thể còn lượt cũ hơn.
@@ -440,6 +452,8 @@ export type CheckFailure = { places: { path: string; line?: number; text: string
 // VI: Một chuỗi nhận xét review còn mở, hoặc nhận xét cho cả pull request (không có `path`).
 export type ReviewNote = { id: string; who: string; text: string; path?: string; line?: number };
 
+// What the bar of a terminal says about its worktree; `branch` is empty on a detached commit. VI: Những gì thanh của terminal nói về worktree của nó; `branch` trống khi đang ở một commit không có nhánh.
+export type GitHead = { branch: string; ahead: number; behind: number; changed: number };
 export type SourceStatus = {
    branch: string;
    base: string;
@@ -496,6 +510,9 @@ export type ChatRecord =
         input: Record<string, unknown>;
         parent?: string;
         result?: string;
+        // What an edit did to the file, as the hunks of a unified diff: the numbers of its lines are the file's own.
+        // VI: Lần sửa đã làm gì với file, dạng các hunk của unified diff: số dòng là số dòng thật của file.
+        patch?: string;
         isError?: boolean;
         done?: boolean;
         startedAt?: number;
@@ -640,6 +657,8 @@ export type MobileStatus = {
    // On, but the system's keychain did not let Flowie use its key. VI: Đang bật, nhưng kho khoá của hệ thống chưa cho Flowie dùng khoá.
    paused?: { vi: string; en: string };
    port: number;
+   // Whether phones may push and merge; a daemon from before leaves it out. VI: Điện thoại có được push và merge không; daemon bản trước không gửi.
+   push?: boolean;
    endpoints: { url: string; tailscale: boolean }[];
    devices: { id: string; name: string; pairedAt: number; lastSeen?: number; online: boolean }[];
 };
@@ -652,6 +671,10 @@ export type MobileStatus = {
 // `waits`: the restart waits for this many agents to finish. VI: `waits`: việc khởi động lại đang chờ chừng này agent làm xong.
 export type UpdateStatus = { version?: string; percent?: number; ready?: boolean; available?: boolean; waits?: number };
 // A diagram of a chat, drawn (src/diagram.ts). VI: Một sơ đồ của chat, đã vẽ (src/diagram.ts).
+// The theme's colours for a diagram, each a plain #rrggbb since the page that draws it knows none of the app's variables. `still`:
+// nothing in it moves. VI: Màu của theme cho sơ đồ, mỗi màu là #rrggbb vì trang vẽ không biết biến nào của app. `still`: không có gì chuyển động.
+export const DIAGRAM_COLOURS = ['background', 'node', 'border', 'line', 'text', 'hot', 'start', 'added', 'working', 'question', 'removed'] as const;
+export type DiagramLook = Record<(typeof DIAGRAM_COLOURS)[number], string> & { dark: boolean; still: boolean };
 export type Diagram = { svg: string; width: number; height: number };
 // Agents in the middle of a turn, and open terminals. VI: Agent đang giữa lượt, và terminal đang mở.
 export type Running = { agents: number; terminals: number };

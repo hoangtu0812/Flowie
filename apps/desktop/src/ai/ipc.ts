@@ -5,11 +5,11 @@
 import { clipboard, dialog, Menu, shell, type BaseWindow, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import { SessionReader } from './session-reader';
 import { commitMessage } from './commit-message';
-import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pipelineLog, pipelinePlan, pipelinesOf, pipelineSteps, pullRequestOf, rerunFailed, reviewNotes } from './hosting';
+import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pipelineLog, pipelinePlan, pipelinesOf, pipelineSteps, pullRequestOf, pullRowsOf, rerunFailed, reviewNotes } from './hosting';
 import { Attachments } from './attachments';
 import { app as electronApp } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join as nodeJoin } from 'node:path';
 import { homedir } from 'node:os';
 import { detectAgents, inspectAgent, skillRuns, startupCommand } from './agents';
@@ -25,6 +25,8 @@ import {
    listFiles,
    MOST_BYTES,
    push,
+   changesOf,
+   headOf,
    sourceStatus,
    stage,
    unstage,
@@ -35,7 +37,7 @@ import { oldChats, withOldChats, withoutBots } from './old-bots';
 import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
 import { branchesOf, commitDetails, commitDiff, fetchAll, history as commitHistory, pull, switchBranch } from './history';
-import { applyRows, openDiff } from './patch';
+import { applyRows, lookAt, openDiff } from './patch';
 import { searchFiles } from './search';
 import { undoable, undoLast, undoOf } from './undo';
 import { openFile, realInside, saveFile } from './file-edit';
@@ -276,6 +278,20 @@ export function answerPane(
       const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
       return { ...(await sourceStatus(worktree.path, base)), undo: await undoOf(worktree.path) };
    });
+   // For what is asked every second or few: a worktree is looked up once, since the list itself runs git in every repository.
+   // VI: Cho những gì được hỏi mỗi giây hay vài giây: chỉ tra worktree một lần, vì riêng danh sách đã chạy git ở mọi repository.
+   const roots = new Map<string, string>();
+   const rooted = async <T>(id: unknown, run: (root: string) => Promise<T>) => {
+      const key = text(id);
+      const root = roots.get(key) ?? (await worktreeOf(key)).worktree.path;
+      roots.set(key, root);
+      return run(root).catch((cause: unknown) => {
+         roots.delete(key);
+         throw cause;
+      });
+   };
+   handle('git:head', (id) => rooted(id, headOf));
+   handle('git:changes', (id) => rooted(id, (root) => changesOf(root, true)));
    handle('git:diff', async (id, file, staged) => {
       const root = (await worktreeOf(id)).worktree.path;
       return { ...(await openDiff(root, text(file, 2000), staged === true)), undo: await undoOf(root) };
@@ -339,6 +355,7 @@ export function answerPane(
       const { worktree } = await worktreeOf(id);
       return pullRequestOf(worktree.path, worktree.branch);
    });
+   handle('git:pr-rows', async (id, project, numbers) => pullRowsOf((await worktreeOf(id)).worktree.path, text(project, 200), Array.isArray(numbers) ? numbers : []));
    handle('git:create-pr', async (id, options: { title?: unknown; body?: unknown; draft?: unknown }) => {
       const { repo, worktree } = await worktreeOf(id);
       const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
@@ -424,9 +441,17 @@ export function answerPane(
       attempt(async () => searchFiles((await worktreeOf(id)).worktree.path, text(query, 1000)))
    );
    handle('files:list', async (id) => listFiles((await worktreeOf(id)).worktree.path));
+   // What is in one folder, ignored files too, and which of it are folders: `ls` does not say (DTD-2153).
+   // VI: Những gì có trong một thư mục, kể cả file bị bỏ qua, và cái nào là thư mục: `ls` không cho biết (DTD-2153).
+   handle('files:folder', async (id, folder) => {
+      const root = (await worktreeOf(id)).worktree.path;
+      const found = await readdir(folder ? await realInside(root, text(folder, 2000)) : root, { withFileTypes: true });
+      return found.filter((one) => !one.isSymbolicLink()).map((one) => [one.name, one.isDirectory()] as const);
+   });
    ipc.handle('files:open', (_event, id, file, asText) =>
       attempt(async (): Promise<OpenedFile> => openFile((await worktreeOf(id)).worktree.path, text(file, 2000), asText === true))
    );
+   handle('files:look', (id, file, known) => rooted(id, (root) => lookAt(root, text(file, 2000), known == null ? undefined : text(known, 200))));
    handle('files:save', async (id, file, content, version) => {
       if (typeof content !== 'string' || content.length > MOST_BYTES * 2) {
          throw new Problem('File quá lớn để lưu ở đây.', 'This file is too large to save here.');
@@ -482,6 +507,9 @@ export function answerPane(
          store.update((state) => (state.session = session));
    });
    handle('settings:get', () => store.get().settings);
+   // Every open shell reads it before its next prompt (shell-marks.ts). VI: Mọi shell đang mở đọc file này trước dấu nhắc kế tiếp (shell-marks.ts).
+   const tellShells = () => writeFileSync(nodeJoin(electronApp.getPath('userData'), 'shell-prompt'), store.get().settings.prompt ?? '');
+   tellShells();
    // Settings › General › Workspace folder: the system's folder picker, then the same checks as any change. Nothing is
    // saved when the picker is closed.
    // VI: Settings › General › Thư mục workspace: hộp chọn thư mục của hệ thống, rồi cùng các bước kiểm tra như mọi thay
@@ -511,6 +539,7 @@ export function answerPane(
       });
       // Written now: the daemon reads the settings from the file. VI: Ghi ngay: daemon đọc cài đặt từ file.
       store.flush();
+      if (change.prompt) tellShells();
       // A provider turned on is read at once; one turned off leaves the bar. VI: Bật thì đọc ngay; tắt thì rời thanh.
       if (change.usage) void usage.refresh();
       if (change.agents) care.stayAwake();
@@ -594,6 +623,7 @@ export function answerPane(
    });
    ipc.on('pty:write', (_event, id, data) => ptys.write(text(id), data));
    ipc.on('pty:resize', (_event, id, cols, rows) => ptys.resize(text(id), cols, rows));
+   ipc.on('pty:take-back', (_event, id) => ptys.takeBack(text(id)));
    ipc.on('pty:read', (_event, id, count) => ptys.read(text(id), count));
    handle('pty:kill', (id) => ptys.kill(text(id)));
    // Native chats. A chat opens only in a worktree the app lists; its agent runs in that folder.
@@ -694,6 +724,7 @@ export function answerPane(
    handle('mobile:enable', (on) => mobile.enable(on === true));
    handle('mobile:offer', (tailscale) => mobile.offer(tailscale === true ? true : tailscale === false ? false : undefined));
    handle('mobile:revoke', (deviceId) => mobile.revoke(text(deviceId, 64)));
+   handle('mobile:allow-push', (on) => mobile.allowPush(on === true));
    // Plan usage starts being read when the pane first asks for it. VI: Usage bắt đầu được đọc khi pane hỏi lần đầu.
    let usageStarted = false;
    handle('usage:get', () => {

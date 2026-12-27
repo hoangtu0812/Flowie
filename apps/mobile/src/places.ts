@@ -1,10 +1,10 @@
 // The rules the phone uses to read a computer's home, kept free of React Native so scripts/check-places.mjs can test them in
 // Node: which desks the first screen shows and with which tiles, who works for whom, what a screen is called and what lies
-// beside it, and which old chats an older computer still lists.
+// beside it, and whether a computer is too old.
 // VI: Các quy tắc điện thoại dùng để đọc trang chính của máy, không phụ thuộc React Native để scripts/check-places.mjs kiểm thử
 // VI: được bằng Node: màn đầu tiên hiện những bàn nào với những ô nào, ai làm việc cho ai, một màn tên gì và cạnh nó là gì, và
-// VI: những chat cũ nào mà máy đời cũ còn liệt kê.
-import type { AutomationSummary, HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneSession, ResultItem } from './protocol';
+// VI: một máy có quá cũ không.
+import type { HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneSession, PhoneTaskColumn, ResultItem } from './protocol';
 import type { Route, Tab } from './store';
 import { many, t, w } from './words.ts';
 
@@ -213,14 +213,12 @@ export function askTitle(tool: string, target: string) {
 
 // What a request asks, in one line of a list, and who asks: the chat's own name when the computer lists it.
 // VI: Một yêu cầu hỏi gì, trên một dòng của danh sách, và ai hỏi: tên của chat khi máy tính có liệt kê nó.
-export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'bots' | 'running'>): { title: string; text: string } {
-   if (need.kind === 'bot') return { title: need.bot, text: need.ask };
+export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'running'>): { title: string; text: string } {
    if (need.kind === 'terminal') return { title: need.worktree, text: need.detail ? `Terminal · ${need.detail}` : t('Terminal agent needs approval') };
    const tab = view?.worktrees.flatMap(({ tabs }) => tabs).find(({ chatId }) => chatId === need.chatId);
    const title =
       (tab && tabTitle(tab)) ||
       view?.running?.find(({ chatId }) => chatId === need.chatId)?.title ||
-      view?.bots.flatMap(({ sessions }) => sessions ?? []).find(({ chatId }) => chatId === need.chatId)?.title ||
       need.worktree;
    if (need.tool === 'AskUserQuestion') return { title, text: t('Has a question') };
    if (need.tool === 'ExitPlanMode') return { title, text: t('Review its plan') };
@@ -238,8 +236,8 @@ export function toTell(before: NeedItem[], after: NeedItem[], held: ReadonlySet<
    return inUse ? { tell: [], held: new Set(fresh.map(needKey)) } : { tell: fresh, held: new Set<string>() };
 }
 
-// Only a web or an email address opens from words an agent or a bot wrote, so they can never start another app, a call or
-// a file. VI: Chỉ địa chỉ web hoặc email mở được từ chữ do agent hay bot viết, để chúng không bao giờ mở app khác, gọi điện
+// Only a web or an email address opens from words an agent wrote, so they can never start another app, a call or
+// a file. VI: Chỉ địa chỉ web hoặc email mở được từ chữ do agent viết, để chúng không bao giờ mở app khác, gọi điện
 // VI: hay mở file.
 export const safeLink = (link?: string) => (link && /^(https?:\/\/|mailto:)[^\s]+$/i.test(link) ? link : undefined);
 
@@ -258,6 +256,8 @@ export const isLocalAddress = (link: string) => /^https?:\/\/(localhost|127\.\d+
 export const DETAIL = 400;
 export const isCut = (detail: string) => detail.length >= DETAIL;
 export const isWhole = (tool: string, detail: string) => isCommand(tool) && !!detail && !isCut(detail);
+// A command short enough to be read whole on the first screen, so it may be allowed there. VI: Lệnh đủ ngắn để đọc trọn trên màn đầu tiên, nên được cho phép ngay tại đó.
+export const canAnswerInList = (need: NeedItem) => need.kind === 'approval' && isWhole(need.tool, need.detail) && need.detail.length <= 120 && need.detail.split('\n').length <= 3;
 export const canAnswerFromNotification = (need: NeedItem, locked: boolean) => need.kind === 'approval' && !locked && isWhole(need.tool, need.detail);
 
 // All of what a permission request would do, in the parts the card shows: what is taken out, what is put in, and the rest.
@@ -316,11 +316,11 @@ export function sharedImages(link: string) {
 }
 
 // Whether the phone can send a message again as it was: its images are on the computer and go by their reference, but a file
-// of another kind and a mention of a bot can only be sent from the computer.
+// of another kind can only be sent from the computer.
 // VI: Điện thoại có gửi lại được nguyên vẹn một tin không: ảnh của tin nằm trên máy tính và được gửi bằng mã tham chiếu, còn
-// VI: file loại khác và lời nhắc bot thì chỉ gửi được từ máy tính.
-export const canResend = ({ attachments = [], bots = [] }: { attachments?: PhoneAttachment[]; bots?: unknown[] }) =>
-   !bots.length && attachments.every(({ mime, ref }) => !!ref && /^image\/(png|jpeg|gif|webp)$/.test(mime));
+// VI: file loại khác thì chỉ gửi được từ máy tính.
+export const canResend = ({ attachments = [] }: { attachments?: PhoneAttachment[] }) =>
+   attachments.every(({ mime, ref }) => !!ref && /^image\/(png|jpeg|gif|webp)$/.test(mime));
 
 // Something saved earlier, or undefined when it is missing, damaged or not of the kind expected: the app must still open.
 // VI: Một thứ đã lưu trước đó, hoặc undefined khi không có, bị hỏng hay sai loại: app vẫn phải mở được.
@@ -355,11 +355,13 @@ export const lastWords = (earlier: ResultItem[] = []) => new Map([...earlier].re
 export const placeName = (tree: OverviewWorktree) => (tree.id === DESK ? tree.name : [...new Set([tree.repo, tree.branch || tree.name])].filter(Boolean).join(' · '));
 
 // One tab of the computer as the phone shows it, on a card or in a row: `route` is what a tap shows, `state` and `at` how it
-// stands, `last` what a chat said last. `crew` are the chats that work for it, `of` is who gave a worker its work and `waitsFor`
-// the workers it starts after.
+// stands, `last` what a chat said last. `crew` are the chats that work for it, each followed by those that work for that one, `depth`
+// deeper; `of` is who gave a worker its work, `waitsFor` the workers it starts after, `running` whether it can still be stopped, and
+// `startedAt` and `doneAt` how long it worked.
 // VI: Một tab của máy tính theo cách điện thoại hiện, trên thẻ hoặc trong một dòng: `route` là thứ hiện ra khi chạm, `state` và `at` là
-// VI: tình trạng, `last` là câu cuối của chat. `crew` là các chat đang làm việc cho nó, `of` là ai giao việc cho worker và `waitsFor` là
-// VI: các worker mà nó bắt đầu sau.
+// VI: tình trạng, `last` là câu cuối của chat. `crew` là các chat đang làm việc cho nó, sau mỗi chat là các chat làm việc cho chính chat đó,
+// VI: sâu hơn theo `depth`; `of` là ai giao việc cho worker, `waitsFor` là các worker mà nó bắt đầu sau, `running` là còn dừng được không,
+// VI: còn `startedAt` và `doneAt` cho biết nó làm bao lâu.
 export type Row = {
    key: string;
    kind: OverviewTab['kind'];
@@ -376,12 +378,16 @@ export type Row = {
    crew: Row[];
    of?: string;
    waitsFor?: string[];
+   depth?: number;
+   running?: boolean;
+   startedAt?: number;
+   doneAt?: number;
 };
 // `cards` are the tiles of a desk in the computer's order, `more` its tabs that are not in a tile; `shown` is the desk on the
 // computer's own screen and `front` the tile in front there.
 // VI: `cards` là các ô của bàn theo thứ tự trên máy tính, `more` là các tab không nằm trong ô; `shown` là bàn đang hiện trên màn hình
 // VI: máy tính và `front` là ô đang ở trước tại đó.
-export type Desk = { id: string; name: string; note: string; shown: boolean; front?: string; cards: Row[]; more: Row[] };
+export type Desk = { id: string; name: string; note: string; pr?: OverviewWorktree['pr']; shown: boolean; front?: string; cards: Row[]; more: Row[] };
 
 // What a tab is called: its own name, else its agent's or its kind. Tabs of one place that would read the same are numbered, and
 // a tab keeps its number when another one closes, so what is on screen never changes its name.
@@ -410,7 +416,7 @@ function routeOf(hostId: string, tree: OverviewWorktree, tab: OverviewTab): Tab 
    if (tab.kind === 'chat') return tab.chatId ? { name: 'session', ...at, tabId: tab.chatId } : undefined;
    if (tab.kind === 'terminal') return tab.ptyId ? { name: 'terminal', hostId, ptyId: tab.ptyId, title: placeName(tree) } : undefined;
    if (tab.kind === 'git') return { name: 'changes', ...at };
-   if (tab.kind === 'diff' && tab.path) return { name: 'diff', ...at, file: { path: tab.path, status: '', added: 0, removed: 0 }, staged: !!tab.staged, place: '', commit: tab.commit };
+   if (tab.kind === 'diff' && tab.path) return { name: 'diff', ...at, file: { path: tab.path, status: '', added: 0, removed: 0 }, staged: !!tab.staged, commit: tab.commit };
    if (tab.kind === 'file' && tab.path) return { name: 'file', ...at, path: tab.path };
    return { name: 'tile', ...at, tabId: tab.id };
 }
@@ -458,7 +464,9 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
             route,
             title: tabName(tree, tab),
             place,
-            state: tab.kind === 'chat' ? chatState(tab.status, last) : withAgentState(tab).status,
+            // The turns of workers are not among the results a computer sends; it says itself which are done.
+            // VI: Lượt của worker không nằm trong các kết quả máy tính gửi; máy tính tự báo worker nào đã xong.
+            state: tab.kind === 'chat' ? chatState(tab.status, last ?? (from?.done ? { failed: false } : undefined)) : withAgentState(tab).status,
             at: last?.at,
             chatId: tab.chatId,
             agent: tab.agent,
@@ -468,16 +476,22 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
             crew: [],
             of: from?.coordinator,
             waitsFor: from?.waitsFor,
+            running: from?.running,
+            startedAt: from?.startedAt,
+            doneAt: from?.doneAt,
          };
          if (tab.chatId) chats.set(tab.chatId, row);
          return [row];
       });
       rows.set(tree.id, own);
    }
-   for (const [chatId, row] of chats) {
-      const lead = chats.get(leadOf(view, chatId)?.tabId ?? '');
-      if (lead) lead.crew.push(row);
-   }
+   const giver = (chatId?: string) => chats.get(view.workers?.[chatId ?? '']?.chatId ?? '');
+   const under = (lead: Row, depth = 0): Row[] =>
+      [...chats.values()]
+         .filter((row) => row !== lead && giver(row.chatId) === lead)
+         .sort((one, other) => (one.startedAt ?? 0) - (other.startedAt ?? 0))
+         .flatMap((row) => [Object.assign(row, { depth }), ...under(row, depth + 1)]);
+   for (const row of chats.values()) if (!giver(row.chatId)) row.crew = under(row);
    const crew = new Set([...chats.values()].flatMap((row) => row.crew));
    const shown = view.desks?.shown;
    const desk = (id: string, tree?: OverviewWorktree): Desk => {
@@ -488,6 +502,7 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
          id,
          name: !tree || id === DESK ? t('Shared desk') : tree.repo || tree.name,
          note: !tree || id === DESK ? '' : tree.branch || tree.name,
+         pr: tree?.pr,
          shown: id === shown,
          front: tree?.front,
          cards,
@@ -502,34 +517,14 @@ export function desksOf(hostId: string, view: HomeView, said: Map<string, Result
    return all.sort((one, other) => first(one) - first(other));
 }
 
-// The automations of a computer, each with where it runs. An older computer keeps them under its bots, and a new one there needs a bot.
-// VI: Các lịch tự động của một máy, kèm nơi chạy. Máy đời cũ giữ chúng dưới từng bot, và lịch mới ở đó cần một bot.
-export const automationsOf = ({ automations, bots }: Pick<HomeView, 'automations' | 'bots'>): AutomationSummary[] =>
-   automations ?? bots.flatMap((bot) => (bot.automations ?? []).map((automation) => ({ ...automation, agent: bot.agent, place: bot.name })));
+// Whether a computer runs Flowie Desktop before 0.42.0, which this app no longer reads: only those leave the automations out.
+// VI: Máy tính có đang chạy Flowie Desktop trước 0.42.0 không, thứ app này không còn đọc: chỉ các bản đó không gửi lịch tự động.
+export const isTooOld = ({ automations }: Partial<HomeView>) => !automations;
 
 // Every open tab once, for a search and for lists of chats. VI: Mỗi tab đang mở một lần, cho tìm kiếm và cho các danh sách chat.
 export const rowsOf = (desks: Desk[]) => desks.flatMap(({ cards, more }) => [...cards, ...more].flatMap((row) => [row, ...row.crew]));
 
-// The lines the cards of a desk stand in, two to a line. One with workers has a line of its own, and so has one of any run of others that is odd in
-// number, so no card has a hole beside it: the tile in front where it fits, else the first.
-// VI: Các hàng thẻ của một bàn, mỗi hàng hai thẻ. Thẻ có worker đứng một mình một hàng, và mỗi dãy thẻ khác có số lẻ cũng có một thẻ như vậy, để
-// VI: không thẻ nào có chỗ trống bên cạnh: ô đang ở trước nếu vừa chỗ, không thì thẻ đầu tiên.
-export function cardLines(cards: Row[], front?: string): Row[][] {
-   const lines: Row[][] = [];
-   for (let from = 0; from < cards.length; ) {
-      let to = from;
-      while (to < cards.length && !cards[to].crew.length) to++;
-      const run = cards.slice(from, to);
-      const at = run.findIndex(({ tab }) => tab?.id === front);
-      const alone = run.length % 2 ? (at > 0 && at % 2 === 0 ? at : 0) : -1;
-      for (let one = 0; one < run.length; one += one === alone ? 1 : 2) lines.push(run.slice(one, one === alone ? one + 1 : one + 2));
-      if (to < cards.length) lines.push([cards[to++]]);
-      from = to;
-   }
-   return lines;
-}
-
-// Words an agent wrote, on one line of a card, without the marks of Markdown. VI: Chữ agent viết, trên một dòng của thẻ, không kèm dấu của Markdown.
+// Words an agent wrote, on one line of a row, without the marks of Markdown. VI: Chữ agent viết, trên một dòng, không kèm dấu của Markdown.
 export const plainWords = (text = '') =>
    text
       .replace(/^```.*$/gm, '')
@@ -539,8 +534,8 @@ export const plainWords = (text = '') =>
       .replace(/\s+/g, ' ')
       .trim();
 
-// What a row or a card says of its tab: the request that waits for the person (`asks`), what it waits for itself, the step it is at, or what it said last.
-// VI: Một dòng hay một thẻ nói gì về tab của nó: yêu cầu đang chờ người dùng (`asks`), thứ mà chính nó đang chờ, bước đang làm, hoặc câu cuối đã nói.
+// What a row says of its tab: the request that waits for the person (`asks`), what it waits for itself, the step it is at, or what it said last.
+// VI: Một dòng nói gì về tab của nó: yêu cầu đang chờ người dùng (`asks`), thứ mà chính nó đang chờ, bước đang làm, hoặc câu cuối đã nói.
 export function sayOf(row: Row, view?: HomeView): { text: string; step?: string; asks?: boolean } {
    if (groupOf(row.state) === 'waiting') {
       const need = view?.needs.find((one) => (one.kind === 'approval' ? one.chatId === row.chatId : one.kind === 'terminal' && one.tabId === row.tab?.id));
@@ -571,22 +566,6 @@ export function projectWords({ name, repo, branch }: OverviewWorktree): [title: 
 // The worktrees with nothing open, the ones used last first. VI: Các worktree không có gì đang mở, dùng gần đây nhất đứng trước.
 export const projectsOf = (view: HomeView) =>
    view.worktrees.filter(({ id, tabs }) => id !== DESK && !tabs.some((tab) => (tab.kind === 'terminal' ? tab.ptyId : tab.kind !== 'chat' || tab.chatId))).sort((one, other) => (other.at ?? 0) - (one.at ?? 0));
-
-// The chats of bots, which an older computer lists apart from its tabs: here they are sessions like any other. A computer that lists its
-// sessions has them there. VI: Các chat của bot, thứ mà máy đời cũ liệt kê riêng ngoài các tab: ở đây chúng là phiên như mọi phiên khác. Máy đã
-// VI: liệt kê các phiên của mình thì có sẵn chúng trong đó.
-export function oldChats(hostId: string, view: HomeView): Row[] {
-   if (view.desks) return [];
-   const tabbed = new Set(view.worktrees.flatMap(({ tabs }) => tabs.map(({ chatId }) => chatId)));
-   return view.bots
-      .flatMap((bot) => [
-         { chatId: bot.homeChatId, worktreeId: 'bot::' + bot.folder, title: '', state: bot.mood ?? 'idle', at: bot.lastActivityAt, agent: bot.agent, bot: bot.name, last: bot.lastText },
-         ...(bot.sessions ?? []).map((one) => ({ ...one, bot: bot.name, last: undefined })),
-      ])
-      .filter(({ chatId }) => !tabbed.has(chatId))
-      .map(({ chatId, worktreeId, title, state, at, agent, bot, last }): Row => ({ key: 'chat:' + chatId, kind: 'chat', route: { name: 'session', hostId, worktreeId, tabId: chatId }, title: title || bot, place: bot, state, at, chatId, agent, last, crew: [] }))
-      .sort((one, other) => (other.at ?? 0) - (one.at ?? 0));
-}
 
 // Where a session is open on the computer now, so it is shown there and not read as a past one. VI: Phiên đang mở ở đâu trên máy tính, để hiện tại đó chứ không đọc như phiên cũ.
 export function sessionRoute(hostId: string, { open, place }: PhoneSession): Tab | undefined {
@@ -715,15 +694,14 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
    const open = tabOf(route, view);
    const placeOf = (id: string) => {
       const tree = view?.worktrees.find((one) => one.id === id);
-      return tree ? placeName(tree) : (view?.bots.find(({ folder }) => id === 'bot::' + folder)?.name ?? '');
+      return tree ? placeName(tree) : '';
    };
    switch (route.name) {
       case 'home':
          return { title: 'Flowie AI', place: '' };
       case 'session': {
          const loose = runningOf(route.hostId, view).find(({ chatId }) => chatId === route.tabId);
-         const old = view?.bots.flatMap(({ sessions }) => sessions ?? []).find(({ chatId }) => chatId === route.tabId);
-         return { title: (open && tabName(open.tree, open.tab)) || loose?.title || old?.title || AGENT_NAMES[old?.agent ?? ''] || t('Chat'), place: placeOf(route.worktreeId) || loose?.place || '' };
+         return { title: (open && tabName(open.tree, open.tab)) || loose?.title || t('Chat'), place: placeOf(route.worktreeId) || loose?.place || '' };
       }
       case 'terminal':
          return { title: open ? tabName(open.tree, open.tab) : t('Terminal'), place: open ? placeName(open.tree) : route.title };
@@ -737,6 +715,10 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
          return { title: base(route.path), place: placeOf(route.worktreeId) };
       case 'changes':
          return { title: t('Git'), place: placeOf(route.worktreeId) };
+      case 'tasks':
+         return { title: t('Tasks'), place: '' };
+      case 'task':
+         return { title: route.task.id, place: view?.worktrees.find(({ id }) => id === route.worktreeId)?.repo ?? '' };
       case 'files':
          return { title: t('Files'), place: placeOf(route.worktreeId) };
       case 'commit':
@@ -749,7 +731,78 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
          return { title: t('Automations'), place: '' };
       case 'settings':
          return { title: t('Settings'), place: '' };
+      case 'look':
+         return { title: t('Appearance'), place: '' };
       case 'pair':
          return { title: t('Pair a computer'), place: '' };
    }
+}
+
+// The tokens a chat has used, and the cost the agent reports for them; `priced` counts the turns that had one.
+// VI: Số token một chat đã dùng, và chi phí mà agent báo cho chúng; `priced` đếm những lượt có chi phí.
+export type Spent = { tokens: number; priced: number; costUsd: number };
+export function spentWords({ tokens, priced, costUsd }: Spent) {
+   const short = tokens < 1000 ? String(tokens) : tokens < 999_500 ? `${Math.round(tokens / 1000)}K` : `${(tokens / 1e6).toFixed(1)}M`;
+   return [t('This chat used {0} tokens', short), priced ? t('about ${0}', costUsd.toFixed(2)) : ''].filter(Boolean).join(' · ');
+}
+
+// One worktree stands for its project where a whole project is chosen: the desk on the computer's screen, else the first listed. The computer
+// has the repository's id before `::`. VI: Khi chọn cả một dự án thì một worktree đại diện cho nó: bàn đang hiện trên máy tính, không thì cái được liệt
+// VI: kê đầu tiên. Id của repository là phần đứng trước `::`.
+export function onePerProject(view?: Pick<HomeView, 'worktrees' | 'desks'>): OverviewWorktree[] {
+   const trees = (view?.worktrees ?? []).filter(({ id }) => id !== DESK).sort((one, other) => Number(other.id === view?.desks?.shown) - Number(one.id === view?.desks?.shown));
+   const repoOf = ({ id }: OverviewWorktree) => id.split('::')[0];
+   return trees.filter((tree, index) => trees.findIndex((one) => repoOf(one) === repoOf(tree)) === index);
+}
+
+// The tasks a search and "Mine" leave, in their columns. VI: Các task còn lại sau khi tìm và lọc "Của tôi", vẫn theo cột.
+export const taskColumns = (columns: PhoneTaskColumn[], words: string, mine: boolean): PhoneTaskColumn[] =>
+   columns.map((column) => ({ ...column, tasks: column.tasks.filter((task) => (!mine || task.mine) && matches(words, task.id, task.title, ...(task.tags ?? []))) }));
+
+// A task given to an agent goes by one line of the message, so it is still known after the app was closed, and the computer adds the task's
+// brief to a message that has it. VI: Task giao cho agent được nhận ra nhờ một dòng trong tin nhắn, nên vẫn nhận ra sau khi đóng app, và máy tính kèm
+// VI: bản tóm tắt task vào tin nhắn có dòng đó.
+const GIVEN = /^(?:Do task|Thực hiện task) ([A-Z][A-Z0-9]{1,9}-\d{1,6})$/m;
+export const taskIn = (text: string) => GIVEN.exec(text)?.[1];
+export const taskDraft = (id: string, text = '') => [t('Do task {0}', id), text.replace(GIVEN, '').trim()].filter(Boolean).join('\n');
+// A branch named after its task, as the computer reads it back. VI: Nhánh đặt tên theo task, để máy tính đọc ngược lại được.
+export const taskBranch = (id: string, title: string) => [id.toLowerCase(), ...folded(title).split(/[^a-z0-9]+/).filter(Boolean).slice(0, 5)].join('-').slice(0, 60);
+
+// What the search box can do besides finding (DTD-2172). `words` also find it, in both languages. A commit, a push and a merge lead to
+// their screen, which asks first. VI: Những việc ô tìm làm được ngoài việc tìm (DTD-2172). `words` cũng giúp tìm ra nó, bằng cả hai ngôn
+// VI: ngữ. Commit, push và merge chỉ dẫn tới màn của chúng, nơi luôn hỏi trước.
+export type Command = { key: string; label: string; about?: string; words: string; go: Route | 'new' | 'tree' };
+export function commandsFor(query: string, hostId: string, view?: HomeView): Command[] {
+   const trees = view ? [...view.worktrees.filter(({ id }) => id !== DESK), ...projectsOf(view)] : [];
+   const places = trees.filter(({ id }, index) => trees.findIndex((one) => one.id === id) === index);
+   const all: Command[] = [
+      { key: 'new', label: t('Open an agent or a terminal'), words: 'new open agent chat terminal mở mới', go: 'new' },
+      ...(view?.git && places.length ? [{ key: 'tree', label: t('New worktree'), words: 'new worktree branch tạo mở nhánh mới', go: 'tree' as const }] : []),
+      ...(view?.tasks ? onePerProject(view).map((tree): Command => ({ key: 'tasks:' + tree.id, label: t('Tasks'), about: tree.repo, words: 'tasks board flowie issue công việc', go: { name: 'tasks', hostId, worktreeId: tree.id } })) : []),
+      { key: 'automations', label: t('Automations'), words: 'automations schedule lịch tự động', go: { name: 'automations', hostId } },
+      { key: 'sessions', label: t('All sessions'), words: 'sessions phiên', go: { name: 'sessions', hostId } },
+      { key: 'usage', label: t('Usage'), words: 'usage limit mức dùng hạn mức', go: { name: 'usage', hostId } },
+      { key: 'look', label: t('Appearance'), words: 'theme appearance font giao diện chữ hiệu ứng', go: { name: 'look' } },
+      { key: 'settings', label: t('Settings'), words: 'settings notifications cài đặt thông báo khoá', go: { name: 'settings' } },
+      { key: 'pair', label: t('Pair another computer'), words: 'pair computer ghép đôi máy tính', go: { name: 'pair' } },
+      ...(view?.changes
+         ? places.map((tree): Command => ({ key: 'git:' + tree.id, label: view.git ? t('Commit, push, pull request') : t('Git'), about: placeName(tree), words: `git commit push pull stage diff ${view.git ? 'pr pull request merge check' : ''}`, go: { name: 'changes', hostId, worktreeId: tree.id } }))
+         : []),
+   ];
+   return all.filter(({ label, about, words }) => matches(query, label, about, words));
+}
+
+// A list with the rows that just left it, each behind the row it stood under; `left` says which of them still show.
+// VI: Danh sách kèm các dòng vừa rời nó, mỗi dòng nằm sau dòng mà trước đó nó đứng dưới; `left` cho biết dòng nào còn hiện.
+export function merge<T extends { key: string }>(before: T[], now: T[], left: (one: T) => T | undefined): T[] {
+   const kept = new Set(now.map(({ key }) => key));
+   const all = [...now];
+   before.forEach((one, index) => {
+      if (kept.has(one.key)) return;
+      const stays = left(one);
+      if (!stays) return;
+      const above = before.slice(0, index).findLast(({ key }) => all.some((other) => other.key === key));
+      all.splice(above ? all.findIndex(({ key }) => key === above.key) + 1 : 0, 0, stays);
+   });
+   return all;
 }

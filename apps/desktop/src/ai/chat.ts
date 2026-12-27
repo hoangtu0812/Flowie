@@ -445,6 +445,15 @@ export class Chats {
             // A turn the agent opened by itself (after its background work ended) has no deliver() to time it.
             // VI: Lượt agent tự mở (sau khi việc nền xong) không qua deliver() nên được bấm giờ ở đây.
             if (status !== 'idle' && status !== 'failed') chat.state.turnStartedAt ??= Date.now();
+            // A question is on disk before anyone sees it: a daemon that ends before the timer would leave no trace of what was asked.
+            // VI: Câu hỏi có trên đĩa trước khi ai nhìn thấy nó: daemon chết trước khi hết giờ chờ sẽ không để lại dấu vết gì của điều đã hỏi.
+            if (status === 'waiting') {
+               try {
+                  this.flush(chat);
+               } catch {
+                  this.save(chat);
+               }
+            }
             this.publish(chat);
          },
          models: (models) => {

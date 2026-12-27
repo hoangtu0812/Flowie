@@ -60,7 +60,6 @@
 :root,
 .light,
 .dark {
-   --agent-working: #eab308;
    --lane-0: #4b8bff;
    --lane-1: #a78bfa;
    --lane-2: #10b981;
@@ -88,6 +87,8 @@
 .light {
    --background: #fbfbfa;
    --foreground: #1b1c20;
+   /* The yellow of dark themes cannot be read as words on white. VI: Màu vàng của theme tối viết chữ trên nền trắng thì không đọc được. */
+   --agent-working: #8a6400;
    --card: #ffffff;
    --popover: rgb(255 255 255 / 0.96);
    --primary: #1b1c20;
@@ -102,7 +103,7 @@
    --sidebar-accent: #ffffff;
    --tab-active: rgb(24 26 44 / 0.1);
    --agent-question: #b93c0b;
-   --agent-done: #1f8f5f;
+   --agent-done: #15784b;
    --added: #15784b;
    --removed: #c4262e;
    --code-keyword: #b91c3c;
@@ -111,7 +112,15 @@
    --code-name: #6639ba;
    --code-type: #8a3500;
    --code-comment: #5c636b;
+   --terminal-red: #c4262e;
+   --terminal-green: #15784b;
+   --terminal-yellow: #8a6400;
+   --terminal-blue: #2a5be0;
+   --terminal-magenta: #7639ba;
+   --terminal-cyan: #0b6f86;
    --hot: #2a5be0;
+   --glow: 20%;
+   --glass: 72%;
    color-scheme: light;
 }
 
@@ -131,6 +140,7 @@
    --shell-frame: #070709;
    --sidebar-accent: #1d1d20;
    --tab-active: rgb(255 255 255 / 0.12);
+   --agent-working: #eab308;
    --agent-question: #ff8a3d;
    --agent-done: #3ecf8e;
    --added: #3ecf8e;
@@ -141,7 +151,15 @@
    --code-name: #d2a8ff;
    --code-type: #ffa657;
    --code-comment: #9da5ae;
+   --terminal-red: #ff7b7f;
+   --terminal-green: #52d49b;
+   --terminal-yellow: #e8bf55;
+   --terminal-blue: #7aa2ff;
+   --terminal-magenta: #c4a3ff;
+   --terminal-cyan: #63cfe8;
    --hot: #7aa2ff;
+   --glow: 36%;
+   --glass: 76%;
    color-scheme: dark;
 }
 
@@ -247,7 +265,7 @@
    }
 }
 
-.xterm .xterm-viewport {
+.xterm :is(.xterm-viewport, .xterm-scrollable-element) {
    background-color: transparent !important;
 }
 
@@ -256,6 +274,112 @@
 .pop-in,
 [data-overview] {
    -webkit-app-region: no-drag;
+}
+
+/* Behind everything: two faint lights in the theme's own accent. Fixed to the window, so what lies over it and must hide what is
+   under itself can wear the same (the list, the ends of the shelf).
+   VI: Phía sau mọi thứ: hai quầng sáng nhẹ theo màu nhấn của theme. Gắn cố định vào cửa sổ, nên thứ nằm đè lên mà cần che phần bên
+   VI: dưới mình thì dùng đúng nền này (danh sách, hai đầu khay). */
+.room,
+[data-shelf-more] {
+   background:
+      radial-gradient(900px 460px at 86% -90px, color-mix(in oklab, var(--hot) var(--glow), transparent), transparent 72%),
+      radial-gradient(760px 420px at -4% 108%, color-mix(in oklab, var(--hot) calc(var(--glow) * 0.55), transparent), transparent 72%),
+      var(--shell-frame);
+   background-attachment: fixed;
+}
+/* A tile, a page or the right column lets some of that light through. VI: Ô, trang hay cột phải để lọt qua một phần ánh sáng đó. */
+.surface,
+.tile {
+   background: color-mix(in srgb, var(--background) var(--glass), transparent);
+}
+/* What floats is glass: the colours behind come through, softened, and the words on it stay readable whatever they are.
+   VI: Thứ nổi lên là kính: màu phía sau lọt qua, đã làm mờ, và chữ trên đó vẫn đọc được dù phía sau là gì. */
+.glass {
+   background: color-mix(in srgb, var(--card) 88%, transparent);
+   box-shadow: 0 30px 80px -24px rgb(0 0 0 / 0.87), 0 2px 6px rgb(0 0 0 / 0.2);
+   backdrop-filter: blur(22px) saturate(1.4);
+}
+:root:not(.dark) .glass {
+   box-shadow: 0 30px 80px -24px rgb(0 0 0 / 0.42), 0 2px 6px rgb(0 0 0 / 0.1);
+}
+/* Glass with the warmth of what waits for an answer. VI: Kính mang sắc ấm của thứ đang chờ trả lời. */
+[data-reply-card] {
+   background: color-mix(in oklab, var(--agent-question) 7%, color-mix(in srgb, var(--card) 88%, transparent));
+}
+/* A theme's row in the picker shows the app in small. VI: Mỗi dòng trong bảng chọn theme vẽ app thu nhỏ. */
+.theme-thumb {
+   display: grid;
+   flex: none;
+   grid-template-columns: 14px 1fr 1fr;
+   gap: 3px;
+   width: 74px;
+   height: 44px;
+   padding: 7px 4px 4px 0;
+   overflow: hidden;
+   border-radius: 7px;
+   background: linear-gradient(200deg, color-mix(in oklab, var(--hot) 34%, var(--shell-frame)), var(--shell-frame) 60%);
+   box-shadow: 0 0 0 1px rgb(136 136 136 / 0.27);
+}
+.theme-thumb span {
+   display: flex;
+   flex-direction: column;
+   gap: 3px;
+   padding: 4px 3px;
+   border-radius: 3px;
+}
+.theme-thumb span + span {
+   background: var(--background);
+}
+.theme-thumb span:nth-child(2) {
+   box-shadow: 0 0 0 1px var(--hot);
+}
+.theme-thumb i {
+   width: 8px;
+   height: 2.5px;
+   border-radius: 2px;
+   background: var(--muted-foreground);
+}
+.theme-thumb span:first-child i + i {
+   width: 6px;
+   opacity: 0.5;
+}
+.theme-thumb span:nth-child(2) i:nth-child(1) {
+   width: 14px;
+   background: var(--foreground);
+}
+.theme-thumb span:nth-child(2) i:nth-child(2) {
+   width: 10px;
+   background: var(--agent-done);
+}
+.theme-thumb span:nth-child(2) i:nth-child(3) {
+   width: 17px;
+   background: var(--agent-question);
+}
+.theme-thumb span:nth-child(3) i:nth-child(1) {
+   width: 11px;
+   background: var(--hot);
+}
+.theme-thumb span:nth-child(3) i:nth-child(2) {
+   width: 16px;
+}
+.theme-thumb span:nth-child(3) i:nth-child(3) {
+   background: var(--agent-working);
+}
+/* Behind a dialog. VI: Phía sau hộp thoại. */
+.veil {
+   background: color-mix(in srgb, var(--shell-frame) 55%, transparent);
+   backdrop-filter: blur(3px);
+}
+/* What was closed, on its way out (motion.ts): over everything, and it does not start its own effects again.
+   VI: Thứ vừa đóng, đang rút đi (motion.ts): nằm trên mọi thứ, và không chạy lại các hiệu ứng riêng. */
+.leaving {
+   position: fixed;
+   z-index: 80;
+   pointer-events: none;
+}
+.leaving :is(.veil, .launch-card, .list-row) {
+   animation: none;
 }
 
 /* Frost uses the chat's background over a blurred backdrop. The ledges sit outside the text area and the
@@ -313,14 +437,19 @@
 /* The approved mockup's tiles (DTD-2021). VI: Các ô của mockup đã duyệt (DTD-2021). */
 .tile {
    border-radius: 12px;
-   background: var(--background);
-   box-shadow: 0 0 0 1px var(--border);
+   box-shadow: 0 0 0 1px var(--border), 0 14px 34px -22px rgb(0 0 0 / 0.8);
 }
 .tile[data-front] {
    z-index: 1;
+   box-shadow: 0 0 0 1px var(--border), 0 18px 50px -24px color-mix(in oklab, var(--hot) 60%, transparent);
+}
+[data-zoomed] > .tile,
+.tile[data-corner] {
+   background: var(--background);
 }
 .tile [data-pane] {
    border-radius: 12px;
+   background: linear-gradient(200deg, color-mix(in oklab, var(--hot) 5%, transparent), transparent 42%);
 }
 .tile [data-pane] > :last-child {
    border-end-start-radius: inherit;
@@ -342,14 +471,36 @@
 .tile [data-tile-bar] {
    position: relative;
    z-index: 1;
-   background: var(--background);
    border-radius: 12px 12px 0 0;
+}
+/* The "Joined" layout (DTD-2158), as in the approved mockup: tiles touch, with a hairline between them, and lower bars. The corner
+   keeps its own look. VI: Bố cục "Liền khối" (DTD-2158), như bản mẫu đã duyệt: các ô sát nhau, có vạch mảnh ở giữa, và thanh thấp
+   VI: hơn. Ô ở góc giữ kiểu riêng của nó. */
+:where([data-layout='joined']) .tile:not([data-corner]) {
+   border-radius: 0;
+   box-shadow: 0 0 0 1px var(--border);
+}
+[data-layout='joined'] .tile:not([data-corner]) :is([data-pane], [data-tile-bar], [data-floating]) {
+   border-radius: 0;
+}
+[data-layout='joined'] .tile [data-tile-bar] {
+   height: 36px;
+}
+[data-layout='joined'] [data-title-bar] {
+   height: 42px;
+   border-bottom: 1px solid var(--border);
+}
+[data-layout='joined'] [data-shelf] {
+   height: 42px;
+   margin: 0;
+   padding: 0 8px;
+   border-top: 1px solid var(--border);
 }
 /* Gets what is typed in the others; one left out for now has no ring. VI: Nhận chữ gõ ở các ô khác; ô tạm bỏ qua thì không có viền. */
 .tile[data-typed]:not(:has([data-typed-mark='left'])) {
    box-shadow: 0 0 0 2px var(--agent-question);
 }
-.tile[data-typed]::after {
+.tile[data-typed]:not([data-ask])::after {
    opacity: 0 !important;
 }
 /* What is kept in the corner has the corner's own bar. VI: Thứ được giữ ở góc dùng thanh riêng của góc. */
@@ -425,13 +576,13 @@
 [data-shelf-more='left'] {
    left: 0;
    margin-right: -50px;
-   background: linear-gradient(to left, transparent, var(--shell-frame) 55%);
+   mask: linear-gradient(to left, transparent, #000 55%);
 }
 [data-shelf-more='right'] {
    right: 0;
    justify-content: flex-end;
    margin-left: -50px;
-   background: linear-gradient(to right, transparent, var(--shell-frame) 55%);
+   mask: linear-gradient(to right, transparent, #000 55%);
 }
 @container shelf scroll-state(scrollable: left) {
    [data-shelf-more='left'] {
@@ -451,16 +602,8 @@
 /* A narrow tile keeps what closes and moves it: the chat's own buttons go first, then its state while the tile is pointed at.
    VI: Ô hẹp giữ lại các nút đóng và dời ô: các nút riêng của chat biến mất trước, rồi tới trạng thái của nó khi trỏ vào ô. */
 @container tile (width < 440px) {
-   /* What does not fit scrolls away under the tile's own buttons, which stay at the edge. VI: Phần không đủ chỗ cuộn khuất dưới các nút của ô, còn các nút đó luôn ở mép. */
-   .tile [data-tile-bar] {
-      overflow-x: auto;
-      scrollbar-width: none;
-   }
    .tile [data-tile-buttons] {
-      position: sticky;
-      right: 0;
       margin-inline-start: auto;
-      background: var(--background);
    }
    [data-chat-toolbar] .tile-more {
       display: none !important;
@@ -487,7 +630,7 @@
 .tile-ring {
    z-index: 5;
    border-radius: 12px;
-   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hot) 45%, transparent);
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hot) 62%, transparent);
    overflow: hidden;
    transition-duration: 480ms;
    transition-property: transform, width, height;
@@ -500,27 +643,34 @@
    content: '';
    position: absolute;
    inset: 0 0 auto;
-   height: 14px;
+   height: 44px;
    border-top: 2px solid var(--hot);
-   background: linear-gradient(color-mix(in srgb, var(--hot) 22%, transparent), transparent);
+   background: linear-gradient(color-mix(in srgb, var(--hot) 15%, transparent), transparent);
+}
+[data-layout='joined'] .tile-ring {
+   border-radius: 0;
+   box-shadow: none;
+}
+[data-layout='joined'] .tile-ring::before {
+   height: 26px;
 }
 .tile {
    container: tile / size;
 }
 /* The other tiles step back a little; one that waits for an answer does not. VI: Các ô khác lùi lại một chút; ô đang chờ trả lời thì không. */
-.tile::after {
+.tile:not([data-ask])::after {
    content: '';
    position: absolute;
    inset: 0;
    z-index: 3;
    border-radius: inherit;
-   background: var(--shell-frame);
+   background: var(--background);
    opacity: 0;
    pointer-events: none;
    transition: opacity 240ms;
 }
 .tile:not([data-front], [data-ask], [data-corner], :focus-within)::after {
-   opacity: 0.26;
+   opacity: 0.16;
 }
 .opening {
    transition-property: opacity;
@@ -529,6 +679,18 @@
    /* Clear behind the name, so it reads. VI: Trống ở phía sau tên để đọc được. */
    mask: linear-gradient(90deg, transparent, #000 8% 92%, transparent), linear-gradient(#000 65%, transparent), radial-gradient(var(--clear, 200px 44px at 50% 60px), transparent 55%, #000);
    mask-composite: intersect;
+}
+/* A long first message lifts the agent's name up to the bar of a tile that is not tall: only there the bar hides what is under it.
+   VI: Tin đầu tiên dài đẩy tên agent lên tới thanh của ô không cao: chỉ khi đó thanh mới che phần bên dưới. */
+@container tile (height < 580px) {
+   .tile:has([data-opening]) [data-tile-bar] {
+      background: var(--background);
+   }
+}
+/* As large as the text, so that a list over a command can cut both alike (Results.tsx). VI: To bằng phần chữ, để danh sách đè lên lệnh cắt được cả hai như nhau (Results.tsx). */
+.xterm .xterm-selection {
+   right: 0;
+   bottom: 0;
 }
 /* A lower tile has less room above its box: all of it shrinks, and then goes, so nothing covers the bar or the tile above.
    VI: Ô thấp có ít chỗ phía trên ô nhập hơn: mọi thứ thu nhỏ rồi ẩn đi, để không che thanh của ô hay ô phía trên. */
@@ -653,25 +815,25 @@
 }
 @media (prefers-reduced-motion: no-preference) {
    .pop-in {
-      animation: pop-in 160ms var(--ease-out);
-   }
-   .launch {
-      animation: launch 420ms var(--spring);
+      animation: pop-in 300ms var(--spring);
    }
    .launch-card {
       animation: launch-card 420ms var(--spring) backwards;
    }
-}
-@keyframes pop-in {
-   from {
-      opacity: 0;
-      transform: translateY(-3px) scale(0.98);
+   .veil {
+      animation: veil 140ms ease-out;
    }
 }
-@keyframes launch {
+/* Readable from its first frame. VI: Đọc được ngay từ khung hình đầu. */
+@keyframes pop-in {
    from {
-      opacity: 0;
-      transform: translateY(-14px) scale(0.94);
+      opacity: 0.55;
+      transform: translateY(var(--pop-from, -8px)) scale(0.97);
+   }
+}
+@keyframes veil {
+   from {
+      opacity: 0.4;
    }
 }
 @keyframes launch-card {
@@ -778,13 +940,11 @@
    .task-streak::after {
       content: none;
    }
-   .spring,
-   .tile-ring {
-      transition: none;
-   }
-   /* A terminal's scrollbar appears and goes without fading; xterm's own rule is more specific, hence !important.
-      VI: Thanh cuộn của terminal hiện và ẩn không mờ dần; luật của xterm cụ thể hơn nên cần !important. */
-   .xterm .scrollbar {
+   /* Colours and places change at once; !important, as xterm's own rule for its scrollbar is more specific.
+      VI: Màu và vị trí đổi ngay; cần !important vì luật riêng của xterm cho thanh cuộn cụ thể hơn. */
+   *,
+   ::before,
+   ::after {
       transition: none !important;
    }
 }
@@ -813,5 +973,452 @@ body:has([data-reply-card='under']) > [data-dim] {
    }
    body:has([data-reply-card='under']) > [data-dim] [aria-modal] {
       max-height: calc(60vh - 80px);
+   }
+}
+
+/* The chat's cards, code, tables and diagrams, as in the approved prototype (DTD-2155). VI: Thẻ, code, bảng và sơ đồ của chat, đúng bản mẫu đã duyệt (DTD-2155). */
+.chat-card {
+   flex: none;
+   overflow: hidden;
+   border: 1px solid var(--border);
+   border-radius: 10px;
+   background: color-mix(in srgb, var(--foreground) 3%, transparent);
+   color: var(--muted-foreground);
+   font-size: 13px;
+}
+.chat-card > button,
+.chat-card > header {
+   display: flex;
+   align-items: center;
+   gap: 9px;
+   width: 100%;
+   height: 35px;
+   padding: 0 9px 0 11px;
+   text-align: left;
+   white-space: nowrap;
+}
+.chat-card > button:hover {
+   background: color-mix(in srgb, var(--foreground) 4%, transparent);
+}
+/* Cards that follow each other stand closer than words do. VI: Các thẻ liền nhau đứng sát hơn các đoạn chữ. */
+.chat-card + .chat-card {
+   margin-top: -5px;
+}
+.chat-code {
+   max-height: 18rem;
+   overflow: auto;
+   color: var(--foreground);
+   font: 12px/20px var(--mono-font);
+   user-select: text;
+}
+.chat-card .chat-code {
+   border-top: 1px solid var(--border);
+   padding: 6px 0;
+}
+.chat-code > div {
+   width: max-content;
+   min-width: 100%;
+}
+.chat-code [data-kind] {
+   display: flex;
+   padding-right: 14px;
+   border-left: 2px solid transparent;
+   white-space: pre;
+}
+.chat-code u {
+   flex: none;
+   width: 38px;
+   padding-right: 9px;
+   color: var(--muted-foreground);
+   opacity: 0.75;
+   text-align: right;
+   text-decoration: none;
+   user-select: none;
+}
+.chat-code s {
+   flex: none;
+   width: 17px;
+   padding-left: 4px;
+   text-decoration: none;
+   user-select: none;
+}
+.chat-code [data-kind='hunk'] {
+   padding-left: 34px;
+   color: var(--muted-foreground);
+}
+.chat-code [data-kind='add'] {
+   border-color: var(--added);
+   background: color-mix(in srgb, var(--added) 11%, transparent);
+}
+.chat-code [data-kind='del'] {
+   border-color: var(--removed);
+   background: color-mix(in srgb, var(--removed) 11%, transparent);
+}
+.chat-code [data-kind='add'] s {
+   color: var(--added);
+}
+.chat-code [data-kind='del'] s {
+   color: var(--removed);
+}
+/* The words that changed in a line, here and in a diff tile. VI: Phần chữ đã đổi trong một dòng, ở đây và trong ô Diff. */
+mark {
+   padding: 1px 0;
+   border-radius: 3px;
+   background: color-mix(in srgb, var(--added) 34%, transparent);
+   color: inherit;
+}
+[data-kind='del'] mark {
+   background: color-mix(in srgb, var(--removed) 36%, transparent);
+}
+.chat-output {
+   max-height: 15rem;
+   margin: 0;
+   overflow: auto;
+   padding: 8px 12px 9px 35px;
+   border-top: 1px solid var(--border);
+   color: var(--foreground);
+   font: 12px/19px var(--mono-font);
+   white-space: pre-wrap;
+   overflow-wrap: anywhere;
+   user-select: text;
+}
+.chat-table {
+   width: 100%;
+   border-collapse: collapse;
+   font-size: 13.5px;
+}
+.chat-table th {
+   padding: 5px 12px 5px 0;
+   border-bottom: 1px solid var(--border);
+   color: var(--muted-foreground);
+   font-weight: 400;
+   text-align: left;
+}
+.chat-table td {
+   padding: 6px 12px 6px 0;
+   border-bottom: 1px solid color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.chat-table [data-number] {
+   padding-right: 6px;
+   text-align: right;
+}
+.chat-table td[data-number] {
+   font: 12.5px var(--mono-font);
+}
+.chat-word {
+   padding: 2px 6px;
+   border-radius: 5px;
+   background: color-mix(in srgb, var(--hot) 13%, transparent);
+   box-decoration-break: clone;
+   color: var(--hot);
+   font: 12px var(--mono-font);
+}
+.chat-word a {
+   color: inherit;
+}
+.chat-beat {
+   display: inline-flex;
+   gap: 3px;
+}
+.chat-beat i {
+   width: 5px;
+   height: 5px;
+   border-radius: 1.5px;
+   background: var(--agent-working);
+   animation: chat-beat 1.2s infinite;
+}
+.chat-beat i:nth-child(2) {
+   animation-delay: 0.16s;
+}
+.chat-beat i:nth-child(3) {
+   animation-delay: 0.32s;
+}
+@keyframes chat-beat {
+   0%,
+   65%,
+   100% {
+      opacity: 0.3;
+   }
+   25% {
+      opacity: 1;
+   }
+}
+.chat-card-in {
+   animation: chat-card-in 300ms var(--spring) backwards;
+}
+@keyframes chat-card-in {
+   from {
+      opacity: 0.55;
+      transform: translateY(10px) scale(0.97);
+   }
+}
+.chat-card-open {
+   animation: chat-card-open 300ms var(--spring) backwards;
+}
+@keyframes chat-card-open {
+   from {
+      opacity: 0.55;
+      transform: translateY(-6px) scale(0.97);
+   }
+}
+.chat-answered[data-leaving] {
+   pointer-events: none;
+   animation: chat-answered 150ms ease-in forwards;
+}
+@keyframes chat-answered {
+   to {
+      opacity: 0;
+      transform: translateY(-5px) scale(0.98);
+   }
+}
+@media (prefers-reduced-motion: reduce) {
+   .chat-beat i,
+   .chat-card-in,
+   .chat-card-open,
+   .chat-answered[data-leaving] {
+      animation: none;
+   }
+}
+
+/* A file tile (DTD-2157), as in the approved prototype. FileCode.tsx counts on the height of a row and the space above the first.
+   VI: Ô file (DTD-2157), đúng bản mẫu đã duyệt. FileCode.tsx dựa vào chiều cao một dòng và khoảng trên dòng đầu. */
+.file-code {
+   padding: 8px 0;
+   font: 12.5px/21px var(--mono-font);
+}
+.file-line {
+   position: relative;
+   display: flex;
+   width: max-content;
+   min-width: 100%;
+   height: 21px;
+   border-left: 3px solid transparent;
+   white-space: pre;
+   cursor: text;
+}
+.file-number {
+   flex: none;
+   width: max(46px, calc(var(--digits, 1) * 1ch + 16px));
+   padding-right: 14px;
+   color: var(--muted-foreground);
+   opacity: 0.7;
+   text-align: right;
+}
+.file-sign {
+   flex: none;
+   width: 14px;
+   margin: 0 2px 0 -8px;
+}
+.file-text {
+   padding-right: 40px;
+}
+.file-line[data-kind='add'] {
+   border-color: var(--added);
+   background: color-mix(in srgb, var(--added) 13%, transparent);
+}
+.file-line[data-kind='changed'] {
+   border-color: var(--agent-working);
+   background: color-mix(in srgb, var(--agent-working) 11%, transparent);
+}
+.file-line[data-kind='del'] {
+   border-color: var(--removed);
+   background: color-mix(in srgb, var(--removed) 13%, transparent);
+}
+.file-line[data-kind='add'] .file-sign {
+   color: var(--added);
+}
+.file-line[data-kind='changed'] .file-sign {
+   color: var(--agent-working);
+}
+.file-line[data-kind='del'] .file-sign {
+   color: var(--removed);
+}
+.file-line[data-kind='del'] .file-text {
+   opacity: 0.55;
+}
+.file-line[data-kind='changed'] mark {
+   background: color-mix(in srgb, var(--agent-working) 32%, transparent);
+}
+.file-line[data-caret-line]::after,
+.file-now {
+   position: absolute;
+   inset: 0;
+   background: color-mix(in srgb, var(--foreground) 4%, transparent);
+   content: '';
+   pointer-events: none;
+}
+.file-now {
+   bottom: auto;
+   height: 21px;
+   padding-left: 3px;
+}
+:is(.file-line[data-caret-line], .file-now) .file-number {
+   color: var(--foreground);
+   opacity: 1;
+}
+.file-caret {
+   display: inline-block;
+   width: 2px;
+   height: 16px;
+   margin-right: -2px;
+   background: var(--hot);
+   vertical-align: -3px;
+   animation: caret-out 1.1s steps(1) infinite;
+}
+@keyframes caret-out {
+   50% {
+      opacity: 0;
+   }
+}
+.file-box {
+   caret-color: var(--hot);
+   caret-animation: manual;
+   animation: caret-clear 1.1s steps(1) infinite;
+}
+@keyframes caret-clear {
+   50% {
+      caret-color: transparent;
+   }
+}
+.file-ruler {
+   position: relative;
+   flex: none;
+   width: 11px;
+   border-left: 1px solid var(--border);
+}
+.file-ruler i {
+   position: absolute;
+   right: 2px;
+   left: 3px;
+   height: 4px;
+   border-radius: 2px;
+}
+.file-ruler [data-kind='add'] {
+   background: var(--added);
+}
+.file-ruler [data-kind='changed'] {
+   background: var(--agent-working);
+}
+.file-ruler [data-kind='del'] {
+   background: var(--removed);
+}
+
+/* A Markdown file as a page. VI: File Markdown dạng trang. */
+.file-page {
+   max-width: 868px;
+   margin: 0 auto;
+   padding: 26px clamp(20px, 8%, 54px);
+   font-size: 14px;
+   line-height: 1.6;
+}
+.file-page h1 {
+   margin: 24px 0 10px;
+   font-size: 23px;
+   font-weight: 600;
+   letter-spacing: -0.015em;
+}
+.file-page h2 {
+   margin: 20px 0 7px;
+   font-size: 15.5px;
+   font-weight: 600;
+}
+.file-page h3 {
+   margin: 16px 0 6px;
+   font-size: 14px;
+   font-weight: 600;
+}
+.file-page :is(h1, h2, h3):first-child {
+   margin-top: 0;
+}
+.file-page ul,
+.file-page ol {
+   margin: 7px 0;
+   padding-left: 17px;
+   list-style: disc;
+}
+.file-page ol {
+   padding-left: 22px;
+   list-style: decimal;
+}
+.file-page li {
+   margin: 5px 0;
+}
+.file-page .contains-task-list {
+   padding-left: 0;
+}
+.file-page .task-list-item {
+   margin: 0;
+   list-style: none;
+}
+.file-page .task-list-item :is(ul, ol) {
+   margin: 0 0 0 28px;
+}
+.file-page label {
+   display: flex;
+   align-items: center;
+   gap: 11px;
+   min-height: 32px;
+   margin: 0 -8px;
+   padding: 0 8px;
+   border-radius: 7px;
+}
+.file-page label:has(input:enabled) {
+   cursor: pointer;
+}
+.file-page label:has(input:enabled):hover {
+   background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.file-page label input {
+   display: grid;
+   flex: none;
+   place-items: center;
+   width: 17px;
+   height: 17px;
+   border: 1.5px solid color-mix(in srgb, var(--foreground) 38%, transparent);
+   border-radius: 5px;
+   appearance: none;
+   cursor: inherit;
+   transition: background 0.15s;
+}
+.file-page label input:focus-visible {
+   outline: 2px solid var(--ring);
+   outline-offset: 2px;
+}
+.file-page label input:checked {
+   border-color: var(--hot);
+   background: var(--hot);
+}
+.file-page label input:checked::after {
+   width: 9px;
+   height: 5px;
+   border: solid var(--background);
+   border-width: 0 0 2px 2px;
+   content: '';
+   transform: rotate(-45deg) translate(1px, -1px);
+}
+.file-page label input:checked + span {
+   color: var(--muted-foreground);
+   text-decoration: line-through;
+   text-decoration-thickness: 1px;
+}
+.file-page a[data-file-link] {
+   padding: 2px 7px;
+   border-radius: 5px;
+   background: color-mix(in srgb, var(--hot) 12%, transparent);
+   color: var(--hot);
+   font: 12.5px var(--mono-font);
+   text-decoration: none;
+}
+.file-page code:has(> a[data-file-link]) {
+   padding: 0;
+   background: none;
+}
+.file-page a[data-file-link]:hover {
+   text-decoration: underline;
+}
+@media (prefers-reduced-motion: reduce) {
+   .file-caret,
+   .file-box {
+      animation: none;
    }
 }

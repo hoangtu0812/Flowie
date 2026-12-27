@@ -34,6 +34,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Rea
 import type { Change, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable } from '../ai/types';
 import { api } from './api';
 import { reasonOf } from './CodeView';
+import { readGit } from './git-status';
 import { PipelineRuns } from './PipelineRuns';
 import { SendNotes } from './DiffView';
 import { MAC } from './keys';
@@ -58,7 +59,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
    const [status, setStatus] = useState<SourceStatus>();
    const [message, setMessage] = useState('');
    const [busy, setBusy] = useState(false);
-   const load = () => void api.git.status(worktreeId).then(setStatus, showProblem);
+   const load = () => void readGit(worktreeId).then(setStatus, showProblem);
    const pull = useApp((state) => state.pullRequests[worktreeId]);
    const [creating, setCreating] = useState(false);
    const [writing, setWriting] = useState(false);
@@ -482,7 +483,7 @@ type Node = { name: string; path: string; children?: Map<string, Node> };
 
 // `current` is the file it stands beside in a tile: the tree is open down to it, without the filter.
 // VI: `current` là file mà cây đứng cạnh trong ô: cây mở sẵn tới file đó, không có ô lọc.
-export function Explorer({ worktreeId, current, marks }: { worktreeId: string; current?: string; marks?: Set<string> }) {
+export function Explorer({ worktreeId, current, marks, onOpen }: { worktreeId: string } & Beside) {
    const say = useSay();
    const [files, setFiles] = useState<string[]>([]);
    const [filter, setFilter] = useState('');
@@ -544,7 +545,7 @@ export function Explorer({ worktreeId, current, marks }: { worktreeId: string; c
                : [...tree.children!.values()]
                     .sort(order)
                     .map((node) => (
-                       <TreeNode key={node.path} node={node} depth={0} worktreeId={worktreeId} current={current} marks={marks} />
+                       <TreeNode key={node.path} node={node} depth={0} worktreeId={worktreeId} current={current} marks={marks} onOpen={onOpen} />
                     ))}
          </div>
       </div>
@@ -554,15 +555,16 @@ export function Explorer({ worktreeId, current, marks }: { worktreeId: string; c
 const order = (one: Node, other: Node) =>
    Number(!!other.children) - Number(!!one.children) || one.name.localeCompare(other.name);
 
-type Beside = { current?: string; marks?: Set<string> };
-function TreeNode({ node, depth, worktreeId, current, marks }: { node: Node; depth: number; worktreeId: string } & Beside) {
+// `onOpen` shows the file in the tile the tree stands in. VI: `onOpen` hiện file ngay trong ô mà cây đang đứng.
+type Beside = { current?: string; marks?: Set<string>; onOpen?: (path: string) => void };
+function TreeNode({ node, depth, worktreeId, current, marks, onOpen }: { node: Node; depth: number; worktreeId: string } & Beside) {
    const holds = !!current?.startsWith(`${node.path}/`);
    const [open, setOpen] = useState(holds);
    useEffect(() => {
       if (holds) setOpen(true);
    }, [holds]);
    if (!node.children)
-      return <FileRow path={node.path} label={node.name} depth={depth} worktreeId={worktreeId} current={current} marks={marks} />;
+      return <FileRow path={node.path} label={node.name} depth={depth} worktreeId={worktreeId} current={current} marks={marks} onOpen={onOpen} />;
    return (
       <>
          <div
@@ -589,6 +591,7 @@ function TreeNode({ node, depth, worktreeId, current, marks }: { node: Node; dep
                      worktreeId={worktreeId}
                      current={current}
                      marks={marks}
+                     onOpen={onOpen}
                   />
                ))}
       </>
@@ -602,6 +605,7 @@ function FileRow({
    worktreeId,
    current,
    marks,
+   onOpen,
 }: {
    path: string;
    label: string;
@@ -613,7 +617,7 @@ function FileRow({
          aria-current={path === current || undefined}
          className={cn('flex h-6 items-center gap-1 pr-2 hover:bg-foreground/5', path === current && 'rounded-md bg-hot/20')}
          style={{ paddingLeft: 22 + depth * 12 }}
-         onClick={() => openContentTab(worktreeId, { contentType: 'file', path })}
+         onClick={() => (onOpen ? onOpen(path) : openContentTab(worktreeId, { contentType: 'file', path }))}
          title={path}
       >
          <File className="size-[14px] shrink-0 text-muted-foreground" />

@@ -54,7 +54,9 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
    await writeFile(join(profile, 'ai-workspace.json'), JSON.stringify({
       schemaVersion: 1,
       repos: [{ id: 'repo', path, displayName: 'Checkout', badgeColor: '#3b82f6', addedAt: 1, kind: 'git' }],
-      settings: { workspaceDir: folder, ...settings },
+      // The shell's own prompt says the folder in words a test can wait for; with `prompt: undefined` it is as for a new person.
+      // VI: Dấu nhắc của chính shell ghi thư mục bằng chữ mà test chờ được; với `prompt: undefined` thì như người mới dùng.
+      settings: { workspaceDir: folder, prompt: 'mine', ...settings },
       session: {
          activeWorktreeId: worktreeId,
          tabsByWorktree: { [worktreeId]: opened },

@@ -2,7 +2,7 @@
 // background or the system asks for less motion.
 // VI: Có được phép chuyển động không, và một giá trị đập nhịp trong lúc có thứ đang chạy. Không gì chuyển động khi app ở nền hoặc hệ
 // VI: thống yêu cầu giảm chuyển động.
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Animated, AppState, Easing } from 'react-native';
 
 let front = AppState.currentState !== 'background';
@@ -25,12 +25,19 @@ const subscribe = (one: () => void) => {
    return () => void told.delete(one);
 };
 export const mayMove = () => front && !calm;
-const useMayMove = () => useSyncExternalStore(subscribe, mayMove);
+export const useMayMove = () => useSyncExternalStore(subscribe, mayMove);
+
+// True on a screen that lies under another: what beats there stops where it is, as nobody sees it.
+// VI: Đúng với màn đang nằm dưới màn khác: thứ đang đập nhịp ở đó dừng tại chỗ, vì không ai thấy.
+export const Covered = createContext(false);
 
 // A value that runs 0 to 1 in `ms`, again and again while `on`; it rests at 1. VI: Giá trị chạy từ 0 tới 1 trong `ms`, lặp mãi khi `on`; nghỉ ở 1.
 export function useBeat(ms: number, on = true) {
    const [beat] = useState(() => new Animated.Value(1));
-   const may = useMayMove() && on;
+   const isCovered = useContext(Covered);
+   const covered = useRef(isCovered);
+   covered.current = isCovered;
+   const may = useMayMove() && on && !isCovered;
    useEffect(() => {
       if (!may) return;
       beat.setValue(0);
@@ -38,18 +45,26 @@ export function useBeat(ms: number, on = true) {
       going.start();
       return () => {
          going.stop();
-         beat.setValue(1);
+         if (!covered.current) beat.setValue(1);
       };
    }, [beat, ms, may]);
    return beat;
 }
 
-// The card a page grows out of, told right before the page is shown and taken once. VI: Thẻ mà một trang mở rộng ra từ đó, báo ngay trước khi trang hiện và chỉ lấy một lần.
-export type Rect = { x: number; y: number; width: number; height: number };
-let from: Rect | undefined;
-export const growFrom = (card?: Rect) => void (from = card);
-export function takeCard() {
-   const card = from;
-   from = undefined;
-   return card;
+// Desktop's spring (prototype of DTD-2150): there within the time given, a little past its place on the way. The out-easing is CSS's own.
+// VI: Lò xo của Desktop (bản mẫu DTD-2150): tới nơi đúng trong thời gian đã cho, có vượt quá chỗ một chút. Kiểu rời đi là ease-in của CSS.
+const DAMP = 0.8;
+const PACE = 6.9 / DAMP;
+const WAVE = PACE * Math.sqrt(1 - DAMP * DAMP);
+export const SPRING = (x: number) => (x >= 1 ? 1 : 1 - Math.exp(-DAMP * PACE * x) * (Math.cos(WAVE * x) + ((DAMP * PACE) / WAVE) * Math.sin(WAVE * x)));
+export const LEAVE = Easing.bezier(0.42, 0, 1, 1);
+export const SETTLE = Easing.bezier(0, 0, 0.58, 1);
+
+// How long a page takes to slide in. VI: Một trang trượt vào trong bao lâu.
+export const OPEN_MS = 380;
+
+// Takes a value somewhere, at once when nothing may move. `done` is told only when nothing stopped it on the way.
+// VI: Đưa một giá trị tới đích, tới ngay khi không được chuyển động. `done` chỉ được gọi khi không gì chặn nó giữa đường.
+export function run(value: Animated.Value, toValue: number, duration: number, easing: (x: number) => number, done?: () => void) {
+   Animated.timing(value, { toValue, duration: mayMove() ? duration : 0, easing, useNativeDriver: true, isInteraction: false }).start(({ finished }) => finished && done?.());
 }

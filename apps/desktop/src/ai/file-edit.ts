@@ -60,12 +60,21 @@ export function withEndings(before: string, edited: string) {
    while (start < old.length && start < now.length && same(old[start]!, now[start]!)) start += 1;
    let end = 0;
    while (end < old.length - start && end < now.length - start && same(old[old.length - 1 - end]!, now[now.length - 1 - end]!)) end += 1;
+   // As many lines as before: each keeps the ending of the one it stands for, also in a file that mixes both.
+   // A last line had none to keep. VI: Vẫn bằng ấy dòng: mỗi dòng giữ kiểu xuống dòng của dòng mà nó thay, kể cả trong file lẫn cả hai kiểu.
+   // VI: Dòng cuối thì không có kiểu nào để giữ.
+   const was = old.length === now.length ? old : [];
    return [
       ...old.slice(0, start),
-      ...now.slice(start, now.length - end).map((line) => (windows ? line.replace(/\n$/, '\r\n') : line)),
+      ...now.slice(start, now.length - end).map((line, index) => ((was[start + index]?.endsWith('\n') ? was[start + index]!.endsWith('\r\n') : windows) ? line.replace(/\n$/, '\r\n') : line)),
       ...old.slice(old.length - end),
    ].join('');
 }
+
+const endingsOf = (text: string) => {
+   const windows = text.includes('\r\n');
+   return /(?<!\r)\n/.test(text) ? (windows ? 'mixed' : 'lf') : windows ? 'crlf' : undefined;
+};
 
 export async function openFile(root: string, file: string, asText = false): Promise<OpenedFile> {
    const full = await realInside(root, file);
@@ -82,7 +91,7 @@ export async function openFile(root: string, file: string, asText = false): Prom
    const bytes = await readFile(full);
    const { text, encoding } = decode(bytes);
    // A text box turns a lone \r into \n, so such a file is only shown. VI: Ô nhập đổi \r đứng riêng thành \n, nên file như vậy chỉ xem.
-   return { kind: 'text', size, text: text.replace(/\r\n/g, '\n'), version: hashOf(bytes), editable: !!encoding && !/\r(?!\n)/.test(text) };
+   return { kind: 'text', size, text: text.replace(/\r\n/g, '\n'), endings: endingsOf(text), version: hashOf(bytes), editable: !!encoding && !/\r(?!\n)/.test(text) };
 }
 
 // `version` is the file as it was read when the edit began. VI: `version` là file như lúc đọc khi bắt đầu sửa.

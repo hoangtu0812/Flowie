@@ -30,6 +30,7 @@ const KNOWN = new Set<string>([
    'notifications',
    'effects',
    'readable',
+   'prompt',
    'agents',
    'linkHosts',
 ]);
@@ -220,6 +221,9 @@ export async function checkSettingsChange(change: unknown, current: Settings): P
       if (!kinds || typeof kinds !== 'object' || Object.entries(kinds).some(([kind, on]) => !(KINDS as readonly string[]).includes(kind) || typeof on !== 'boolean')) {
          refuse('Mỗi loại kết quả lệnh phải là bật hoặc tắt.', 'Each kind of command result must be on or off.');
       }
+   }
+   if ('prompt' in given && !['flowie', 'plain', 'mine'].includes(given.prompt as string)) {
+      refuse('Kiểu dấu nhắc không hợp lệ.', 'This kind of prompt is not valid.');
    }
    // Hosts are added only by the app's own question (main.ts); here they can only be taken away.
    // VI: Host chỉ được thêm từ chính câu hỏi của app (main.ts); ở đây chỉ bỏ đi được.

@@ -26,6 +26,9 @@ test('line endings stay as they were, new lines take the ones the file uses', ()
    assert.equal(withEndings('a\r\nb\r\nc\r\n', 'a\nB\nnew\nc\n'), 'a\r\nB\r\nnew\r\nc\r\n');
    assert.equal(withEndings('a\r\nb\nc\n', 'a\nb\nC\n'), 'a\r\nb\nC\n');
    assert.equal(withEndings('a\nb', 'a\nb\n'), 'a\nb\n');
+   assert.equal(withEndings('a\r\nb\r\nc', 'a\nb\nc\n'), 'a\r\nb\r\nc\r\n');
+   // One line changed among mixed endings keeps its own. VI: Một dòng đổi giữa các kiểu xuống dòng lẫn lộn thì giữ kiểu của mình.
+   assert.equal(withEndings('a\r\nb\nc\r\n', 'a\nB\nc\n'), 'a\r\nB\nc\r\n');
    assert.equal(withEndings('', 'x\ny'), 'x\ny');
    assert.equal(withEndings('a\r\na\r\n', 'a\n'), 'a\r\n');
 });

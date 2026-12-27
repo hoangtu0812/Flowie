@@ -122,7 +122,7 @@ test('Create worktree makes a branch and folder as Orca does and opens a termina
    assert.equal(git(folder, 'branch', '--show-current'), 'tu-pham/Speed-up-checkout-CI');
    await pane.locator('[data-desk-section] button[title*="tu-pham/Speed-up-checkout-CI"]').waitFor();
    await until('the shell', async () =>
-      /[>$#%] *$/m.test(await pane.locator('.xterm-rows').first().innerText())
+      /[>$#%❯] *$/m.test(await pane.locator('.xterm-rows').first().innerText())
    );
 });
 

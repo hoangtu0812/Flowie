@@ -38,6 +38,9 @@ importers:
       expo-font:
         specifier: 58.0.12
         version: 58.0.12(expo@58.1.0)(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1)
+      expo-haptics:
+        specifier: 58.0.8
+        version: 58.0.8(expo@58.1.0)
       expo-image-manipulator:
         specifier: 58.0.16
         version: 58.0.16(expo@58.1.0)(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1)
@@ -1573,6 +1576,11 @@ packages:
       expo: '*'
       react: '*'
       react-native: '*'
+
+  expo-haptics@58.0.8:
+    resolution: {integrity: sha512-hxW9LoJQhAJ4hRlGx0DZ10ncs2NFqC/0nfKSnGy1PcpH6e8dJ4/oJO9eOcAG/vFg8k5oonbZkWL7RK9G3729Tg==}
+    peerDependencies:
+      expo: '*'
 
   expo-image-loader@58.0.3:
     resolution: {integrity: sha512-zlHudxC8OObyqCHmvdxJqURI7886KJ0cUJyn7R/a8FOD9fP837xKDN+u4SIt7XsSSVPNXzMd4Y7mN0pmup8NGA==}
@@ -4637,6 +4645,10 @@ snapshots:
       expo: 58.1.0(@babel/core@7.29.20)(@expo/dom-webview@58.0.2)(react-native-webview@14.0.1(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       react: 19.3.1
       react-native: 0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1)
+
+  expo-haptics@58.0.8(expo@58.1.0):
+    dependencies:
+      expo: 58.1.0(@babel/core@7.29.20)(@expo/dom-webview@58.0.2)(react-native-webview@14.0.1(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
 
   expo-image-loader@58.0.3(expo@58.1.0):
     dependencies:

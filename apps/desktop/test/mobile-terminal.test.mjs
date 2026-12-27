@@ -128,6 +128,7 @@ const fingers = async (steps, pause = 16) => {
    }
    await session.detach();
 };
+const tapped = () => screen.evaluate(() => window.said.splice(0).some(({ type }) => type === 'tap'));
 const typing = () => screen.evaluate(() => document.activeElement.className.includes('textarea'));
 const chosen = () => screen.evaluate(() => { const at = term.getSelectionPosition(); return at && [at.start.x, at.start.y - term.buffer.active.viewportY, at.end.x, at.end.y - term.buffer.active.viewportY]; });
 // The middle of a character on the screen. VI: Giữa một ký tự trên màn hình.
@@ -135,7 +136,7 @@ const middle = (x, y) => screen.evaluate(([column, row]) => { const { left, top 
 const grip = (end) => screen.evaluate((name) => { const { left, top } = document.querySelector(`[data-end=${name}]`).getBoundingClientRect(); return [left + 16, top + 16]; }, end);
 const between = ([x, y], [toX, toY], steps = 8) => Array.from({ length: steps + 1 }, (_, step) => [[x + ((toX - x) * step) / steps, y + ((toY - y) * step) / steps]]);
 
-test('a touch that stops a throw does not open the keyboard, a tap does', async () => {
+test('a touch that stops a throw does not open the keyboard, a tap asks the app for its box', async () => {
    await write('\x1bc' + Array.from({ length: 400 }, (_, index) => `some words on line ${index}`).join('\r\n'), true);
    await until('the end', async () => (await at())[0] > 300);
    await screen.evaluate(() => document.activeElement.blur());
@@ -145,14 +146,19 @@ test('a touch that stops a throw does not open the keyboard, a tap does', async 
    await until('it is thrown', isThrown);
    await fingers([[[200, 200]], []]);
    assert.equal(await screen.evaluate(() => coasting), 0);
-   assert.equal(await typing(), false);
+   assert.equal(await tapped(), false);
    await until('it is thrown again', isThrown);
    await screen.evaluate(() => window.goTo());
    await new Promise((done) => setTimeout(done, 100));
    assert.equal(...(await at()), 'what is typed meanwhile keeps the end in view');
    await fingers([[[200, 200]], []]);
-   assert.equal(await typing(), true);
-   await screen.evaluate(() => document.activeElement.blur());
+   assert.equal(await tapped(), true);
+   assert.equal(await typing(), false, 'the page has no box of its own');
+   // A program that listens to the mouse gets one click where the finger was. VI: Chương trình nghe chuột nhận một cú click ở chỗ ngón tay.
+   await write('\x1b[?1000h\x1b[?1006h');
+   await fingers([[await middle(4, 6)], []]);
+   assert.equal(await inputs(), '\x1b[<0;5;7M\x1b[<0;5;7m');
+   await write('\x1b[?1000l\x1b[?1006l');
 });
 
 test('a handle follows the finger to where it lifts, past the other one and off the text', async () => {
@@ -208,6 +214,71 @@ test('a second finger, a cancelled touch and a lost end leave nothing behind', a
    assert.equal(await chosen(), undefined);
 });
 
+test('a tap on a command gives its output whole, a link in it stays a link, and the keys go from one to the next', async () => {
+   const { cols, rows } = await screen.evaluate(() => { term.clearSelection(); return { cols: term.cols, rows: term.rows }; });
+   const told = async (type) => (await screen.evaluate(() => window.said.splice(0))).filter((one) => one.type === type);
+   const lines = Array.from({ length: rows * 4 }, (_, index) => `${index} ${'w'.repeat(index % 7 ? 5 : cols * 2)}`);
+   const curl = 'curl https://flowie.test';
+   // With no marks a tap is only a tap. VI: Không có dấu thì chạm chỉ là chạm.
+   await write('\x1bcPS> npm test\r\nPS> ', true);
+   await until('it is drawn', () => screen.evaluate(() => term.buffer.active.cursorY === 1));
+   await told();
+   await fingers([[await middle(6, 0)], []]);
+   assert.deepEqual(await told('command'), []);
+   await write(`\x1bc${PROMPT}${ran('npm test', lines.join('\r\n'), 1)}${ran(curl, 'x', 0)}`, true);
+   await until('there are commands', async () => (await told('commands')).some(({ on }) => on));
+   await screen.evaluate(() => window.jump(-1));
+   assert.equal((await at())[0], 0, 'the command above');
+   await fingers([[await middle(6, 0)], []]);
+   assert.deepEqual((await told('command')).map(({ command }) => command), [{ text: 'npm test', output: lines.join('\n'), ended: 'failed', code: '1', time: '', idle: true }]);
+   await fingers([[await middle(3, 6)], []]);
+   assert.deepEqual(await told('command'), [], 'a tap on the output is only a tap');
+   await screen.evaluate(() => window.jump(1));
+   const [view, base] = await at();
+   assert.equal(view, base, 'past the last one, the end');
+   const row = await screen.evaluate((text) => Array.from({ length: term.rows }, (_, y) => y).find((y) => term.buffer.active.getLine(term.buffer.active.viewportY + y).translateToString().includes(text)), curl);
+   await fingers([[await middle(14, row)], []]);
+   const said = await screen.evaluate(() => window.said.splice(0));
+   assert.ok(said.some(({ type }) => type === 'link') && !said.some(({ type }) => type === 'command'), 'the link in it');
+   await fingers([[await middle(6, row)], []]);
+   assert.deepEqual((await told('command')).map(({ command }) => [command.text, command.output]), [[curl, 'x']]);
+   // Windows prints its screen again on other rows after a change of size, and says nothing of the commands in it.
+   // VI: Sau khi đổi cỡ, Windows in lại màn hình ở hàng khác và không báo gì về các lệnh trong đó.
+   await write(`\x1bc${PROMPT}${ran('git status', 'one', 0)}${ran('ls', 'a', 1)}${ran('git status', 'two', 0)}`, true);
+   await write('\x1b[H\x1b[2Jecho git status\r\nPS> git status\r\none\r\n\r\n\r\nPS> ls\r\na\r\nPS> git status\r\ntwo\r\nPS> git status');
+   await until('each has its mark again', async () => (await marks()).length === 3);
+   for (const [line, expected] of [[1, ['one']], [5, ['a']], [7, ['two']], [9, []]]) {
+      await told();
+      await fingers([[await middle(6, line)], []]);
+      assert.deepEqual((await told('command')).map(({ command }) => command.output), expected, `row ${line}`);
+   }
+   // The shell still waits, and what runs next has its mark too. VI: Shell vẫn đang chờ, và lệnh chạy kế tiếp cũng có dấu.
+   await write('\x1b[H\x1b[2JPS> ls\r\na\r\nPS> ', true);
+   await until('printed again', async () => (await marks()).length === 1);
+   await fingers([[await middle(6, 0)], []]);
+   assert.deepEqual((await told('command')).map(({ command }) => [command.output, command.idle]), [['a', true]]);
+   await write('git sta');
+   await fingers([[await middle(6, 0)], []]);
+   assert.deepEqual((await told('command')).map(({ command }) => command.idle), [false], 'not behind half a line');
+   // A line that just fills its row, with the cursor below it, is still the one being typed. VI: Dòng vừa khít một hàng, con trỏ ở dưới, vẫn là dòng đang gõ.
+   const full = `echo ${'x'.repeat(cols - 9)}`;
+   await write(`\x1bc${PROMPT}${ran(full, 'out', 0)}`, true);
+   await write(`\x1b[H\x1b[2JPS> ${full}\r\nout\r\nPS> ${full}\r\n`, true);
+   await until('printed again', async () => (await marks()).length === 1);
+   await fingers([[await middle(6, 2)], []]);
+   assert.deepEqual(await told('command'), []);
+   await fingers([[await middle(6, 0)], []]);
+   assert.deepEqual((await told('command')).map(({ command }) => [command.output, command.idle]), [['out', false]]);
+   await write(`\x1bc${PROMPT}${ran('ls', 'a', 0)}`, true);
+   await write(ran('npm run build', 'built', 0));
+   await until('its mark', async () => (await marks()).length === 2);
+   await write(`\x1bc${PROMPT}${ran(curl, 'x', 0)}`, true);
+   // Under it is the line being typed. VI: Dưới nó là dòng đang gõ.
+   await fingers([[await middle(3, 2)], []]);
+   assert.deepEqual(await told('command'), []);
+   await screen.evaluate(() => { window.goTo(); });
+});
+
 test('a full-screen program gets arrows or the wheel it asked for', async () => {
    await write('\x1b[?1049h');
    await inputs();
@@ -247,16 +318,90 @@ const lines = () => screen.evaluate(() => {
    return all;
 });
 const many = Array.from({ length: 60 }, (_, index) => `line ${index + 1}`);
-for (const [length, folder] of [['long', 'C:\\work\\flowie\\workspaces\\acme-web\\a-branch-with-a-long-name\\apps'], ['short', 'C:\\work\\acme']]) {
+// Desktop's own prompt has two rows above the one that is typed in (DTD-2152). VI: Dấu nhắc của riêng Desktop có hai hàng phía trên hàng gõ (DTD-2152).
+const PROMPTS = [
+   ['long', '', 'PS C:\\work\\flowie\\workspaces\\acme-web\\a-branch-with-a-long-name\\apps> '],
+   ['short', '', 'PS C:\\work\\acme> '],
+   ['drawn', '\r\n\x1b[38;2;33;144;164macme\x1b[0m\r\n', '❯ ', ';flowie=513;cwd=C:\\work\\acme'],
+];
+for (const [length, above, prompt, more] of PROMPTS) {
    test(`a command recalled or edited stands after a ${length} prompt, never over it`, async () => {
-      const prompt = `PS ${folder}> `;
+      const asks = `${above}${heard('A', more)}${prompt}`;
+      const folder = above ? ['acme'] : [];
       const at = (row) => `\x1b[${row};${prompt.length + 1}H`;
-      await write(`\x1bc${heard('A')}${prompt}echo two${at(1)}echo one\r\n${heard('C', ';cmdline_url=echo')}one\r\n${heard('D', ';0')}${heard('A')}${prompt}`, true);
-      assert.deepEqual(await lines(), [`${prompt}echo one`, 'one', prompt.trimEnd()]);
+      await write(`\x1bc${asks}echo two${at(above ? 3 : 1)}echo one\r\n${heard('C', ';cmdline_url=echo')}one\r\n${heard('D', ';0')}${asks}`, true);
+      assert.deepEqual(await lines(), [...folder, `${prompt}echo one`, 'one', ...folder, prompt.trimEnd()]);
       // The computer's screen is full, so its last row is 20; the phone's is another. VI: Màn hình máy tính đã đầy nên hàng cuối của nó là 20; của điện thoại thì khác.
-      await write(`\x1bc${many.join('\r\n')}\r\n${heard('A')}${prompt}echo two${at(20)}Xecho two${at(20)}         ${at(20)}echo six\r\n${heard('C', ';cmdline_url=echo')}six`, true);
-      assert.deepEqual(await lines(), [...many, `${prompt}echo six`, 'six']);
+      await write(`\x1bc${many.join('\r\n')}\r\n${asks}echo two${at(20)}Xecho two${at(20)}         ${at(20)}echo six\r\n${heard('C', ';cmdline_url=echo')}six`, true);
+      assert.deepEqual(await lines(), [...many, ...folder, `${prompt}echo six`, 'six']);
       await write(`${prompt}\x1b[2J\x1b[Hclean`);
       assert.equal((await screen.evaluate(() => term.buffer.active.getLine(term.buffer.active.baseY).translateToString(true))), 'clean');
    });
 }
+
+// The computer tells its size (DTD-2139). VI: Máy tính báo cỡ của nó (DTD-2139).
+const rowsShown = () => screen.evaluate(() => Array.from({ length: term.rows }, (_, y) => term.buffer.active.getLine(term.buffer.active.viewportY + y).translateToString(true)));
+const place = () => screen.evaluate(() => ({ cols: term.cols, rows: term.rows, x: panX, y: panY, wide: over().x, high: over().y }));
+const settled = () => screen.evaluate(() => new Promise((done) => term.write('', () => requestAnimationFrame(() => done()))));
+const resizeWindow = (height) => app.evaluate(({ BrowserWindow }, to) => { const [one] = BrowserWindow.getAllWindows(); one.setContentSize(one.getContentSize()[0], to); }, height);
+
+test('what was printed for two sizes is read at each, and a box drawn for the phone is whole', async () => {
+   const [{ cols, rows }] = await screen.evaluate(() => { room = ''; window.said.length = 0; fit(); return window.said.filter(({ type }) => type === 'room'); });
+   assert.ok(cols > 20 && cols < 80 && rows > 10, `the room it has: ${cols}x${rows}`);
+   const box = (width) => `\x1b[2J\x1b[H┌${'─'.repeat(width - 2)}┐\r\n│\x1b[2;${width}H│\r\n└${'─'.repeat(width - 2)}┘`;
+   await screen.evaluate((all) => window.replay(...all), [[{ text: `${'a'.repeat(100)}\r\n`, cols: 120, rows: 30 }, { text: box(cols), cols, rows }], cols, rows, true]);
+   await settled();
+   assert.deepEqual((await rowsShown()).slice(0, 3), [`┌${'─'.repeat(cols - 2)}┐`, `│${' '.repeat(cols - 2)}│`, `└${'─'.repeat(cols - 2)}┘`]);
+   const now = await place();
+   assert.deepEqual([now.cols, now.rows, now.wide, now.high], [cols, rows, 0, 0]);
+   // A redraw over the full width stays one line per row. VI: Vẽ lại hết bề rộng vẫn mỗi hàng một dòng.
+   await write(box(cols));
+   await settled();
+   assert.equal((await rowsShown())[2], `└${'─'.repeat(cols - 2)}┘`);
+});
+
+test('a terminal that keeps the computer’s size slides under the finger, sideways too', async () => {
+   await screen.evaluate((all) => window.replay(...all), [[{ text: `${'x'.repeat(119)}END`, cols: 160, rows: 24 }], 160, 24, true]);
+   await settled();
+   const before = await place();
+   assert.deepEqual([before.cols, before.x], [160, 0]);
+   assert.ok(before.wide > 300);
+   assert.equal(await drag(path(-150, 0)), true, 'the app does not turn the page meanwhile');
+   assert.ok((await place()).x > 100);
+   await drag(path(-150, 0));
+   await screen.evaluate(() => slide(1e6, 0));
+   assert.equal((await place()).x, before.wide);
+   await write('more');
+   await settled();
+   assert.equal((await place()).x, before.wide, 'output does not move it back');
+});
+
+test('the keyboard changes no size, opened and closed many times, and the cursor stays in view', async () => {
+   const [cols, rows] = await screen.evaluate(() => { room = ''; window.said.length = 0; fit(); const { cols, rows } = window.said.find(({ type }) => type === 'room'); return [cols, rows]; });
+   await screen.evaluate((all) => window.replay(...all), [[{ text: Array.from({ length: rows }, (_, index) => `row ${index + 1}`).join('\r\n'), cols, rows }], cols, rows, true]);
+   await settled();
+   const before = await rowsShown();
+   await screen.evaluate(() => void (window.said.length = 0));
+   const high = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize()[1]);
+   for (let n = 0; n < 5; n++) {
+      await resizeWindow(Math.round(high / 2));
+      await until('the last row, with the cursor, in view', async () => { const { y, high: most } = await place(); return most > 100 && Math.abs(y - most) < 2; }, 5000);
+      await resizeWindow(high);
+      await until('the whole page', async () => (await place()).high === 0);
+   }
+   assert.deepEqual(await rowsShown(), before);
+   // A program that hides the cursor and leaves it under all it drew, as Claude Code does. VI: Chương trình ẩn con trỏ và để nó dưới mọi thứ đã vẽ, như Claude Code.
+   await write(`\x1b[?25l\x1b[2J\x1b[HTrust this?\r\n1. No\x1b[${rows};1H`);
+   await resizeWindow(Math.round(high / 2));
+   await until('the lower page', async () => (await place()).high > 100, 5000);
+   await settled();
+   assert.equal((await place()).y, 0, 'its words are in view');
+   // As in an editor: the whole screen is full, and the cursor stands in its first row. VI: Như trong trình soạn thảo: màn đầy chữ, con trỏ ở hàng đầu.
+   await write(`\x1b[?25h${before.map((words, y) => `\x1b[${y + 1};1H${words}`).join('')}\x1b[1;1H`);
+   await settled();
+   assert.equal((await place()).y, 0, 'the cursor is in view');
+   await resizeWindow(high);
+   await until('the whole page again', async () => (await place()).high === 0);
+   await new Promise((done) => setTimeout(done, 300));
+   assert.deepEqual(await screen.evaluate(() => window.said.filter(({ type }) => type === 'room')), [], 'no other size is asked for');
+});

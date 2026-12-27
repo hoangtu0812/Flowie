@@ -9,7 +9,7 @@
 // VI: kể cả gõ vào terminal, theo lựa chọn của người dùng; mọi lời gọi được ghi vào mobile-audit.log, và thiết bị
 // VI: có thể bị thu hồi ngay.
 import { appendFileSync, chmodSync, readFileSync } from 'node:fs';
-import { hostname, networkInterfaces } from 'node:os';
+import { homedir, hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import QRCode from 'qrcode';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -44,11 +44,15 @@ const MOST_UNFINISHED = 50;
 const HIGH_WATER = 2 * 1024 * 1024;
 const LOW_WATER = 256 * 1024;
 const TAIL_MS = 1500;
+// How often a phone that holds a terminal's size is asked whether it is still there: one that lost its network never says goodbye.
+// VI: Bao lâu thì hỏi một lần xem điện thoại đang giữ cỡ terminal còn đó không: máy mất mạng không bao giờ chào tạm biệt.
+const PING_MS = Number(process.env.FLOWIE_MOBILE_PING_MS) || 10_000;
 
 export type Device = { id: string; name: string; key: string; pairedAt: number; lastSeen?: number };
 // `sealed` is the desktop's private key sealed with safeStorage; `secret` is the plain key an older version
 // wrote. VI: `sealed` là khoá riêng của desktop đã niêm bằng safeStorage; `secret` là khoá dạng rõ do bản cũ ghi.
-type Saved = { enabled: boolean; secret?: string; sealed?: string; public: string; devices: Device[] };
+// `noPush`: phones may not push or merge. VI: `noPush`: điện thoại không được push hay merge.
+type Saved = { enabled: boolean; noPush?: boolean; secret?: string; sealed?: string; public: string; devices: Device[] };
 // What a phone looks at: only those terminals and chats send it their stream. A phone that never said
 // (an older app) gets everything, as before. VI: Điện thoại đang xem gì: chỉ các terminal và chat đó gửi luồng dữ liệu
 // VI: cho nó. Điện thoại chưa từng báo (app cũ) nhận tất cả, như trước.
@@ -60,6 +64,10 @@ type Session = {
    // The terminals whose last lines it shows on its first screen, with the lines it has. VI: Các terminal mà màn đầu tiên của nó hiện các dòng cuối, kèm các dòng nó đã có.
    tails: Map<string, string>;
    dropped: Set<string>;
+   // The terminals it shows at its own size, and whether it still owes the answer to a ping. VI: Các terminal nó đang hiện ở cỡ của mình, và nó còn nợ câu trả lời cho lần ping hay không.
+   id: string;
+   fitted: Set<string>;
+   pinged: boolean;
 };
 // Seals the private key with the system's keychain (Electron's safeStorage in the daemon). Both reject when the
 // person does not allow it; `open` gives undefined for a key that can never be opened again.
@@ -68,17 +76,18 @@ type Session = {
 export type KeySeal = { seal(text: string): Promise<string>; open(sealed: string): Promise<string | undefined> };
 
 // The methods a phone may call: the app's own for chats and terminals, plus the phone's own (mobile.*: overview,
-// usage, agent sessions with reading and continuing one, bringing a tab to the front, files of an open worktree, a worktree's changes with staging and committing, its commits, opening and closing a tab, and creating or switching an automation,
-// each narrowed in phone.ts). Those of bots and group chats are here so that phone app 0.16.0 is told in words that they are gone (daemon.ts). Every call is in the audit log.
+// usage, agent sessions with reading and continuing one, bringing a tab to the front, files of an open worktree, a worktree's changes with staging and committing, its commits, opening and closing a tab, and making, changing, running or deleting an automation,
+// each narrowed in phone.ts). Every call is in the audit log.
 // VI: Các method điện thoại được gọi: chính các method của app cho chat và terminal, cộng các method riêng của điện
-// VI: thoại (mobile.*: tổng quan, usage, phiên agent cùng việc đọc và làm tiếp một phiên, đưa một tab lên trước, file của worktree đang mở, thay đổi của worktree cùng stage và commit, các commit của nó, mở và đóng tab, và tạo hoặc bật tắt
-// VI: automation, mỗi cái được thu hẹp trong phone.ts). Method của bot và group chat có ở đây để app điện thoại 0.16.0 được báo bằng lời là chúng không còn (daemon.ts). Mọi lời gọi đều có trong nhật ký audit.
+// VI: thoại (mobile.*: tổng quan, usage, phiên agent cùng việc đọc và làm tiếp một phiên, đưa một tab lên trước, file của worktree đang mở, thay đổi của worktree cùng stage và commit, các commit của nó, mở và đóng tab, và tạo, sửa, chạy hoặc xoá
+// VI: automation, mỗi cái được thu hẹp trong phone.ts). Mọi lời gọi đều có trong nhật ký audit.
 const ALLOWED = new Set([
    'mobile.overview',
    'mobile.home',
    'mobile.activity',
    'mobile.watch',
    'mobile.usage',
+   'mobile.theme',
    'mobile.sessions',
    'mobile.session',
    'mobile.continue',
@@ -86,6 +95,12 @@ const ALLOWED = new Set([
    'mobile.files',
    'mobile.folder',
    'mobile.readFile',
+   'mobile.search',
+   'mobile.tasks',
+   'mobile.task',
+   'mobile.tellWorker',
+   'mobile.stopWorker',
+   'mobile.startWorker',
    'mobile.changes',
    'mobile.diff',
    'mobile.stage',
@@ -93,20 +108,26 @@ const ALLOWED = new Set([
    'mobile.commits',
    'mobile.commitDetails',
    'mobile.commitDiff',
-   'rooms.posts',
-   'rooms.post',
-   'rooms.stop',
-   'rooms.newTalk',
-   'bots.answer',
-   'bots.answerQuestions',
-   'mobile.newChat',
+   'mobile.push',
+   'mobile.pull',
+   'mobile.writeCommit',
+   'mobile.branches',
+   'mobile.newWorktree',
+   'mobile.pr',
+   'mobile.prLog',
+   'mobile.prNotes',
+   'mobile.rerunChecks',
+   'mobile.mergeWays',
+   'mobile.mergePr',
    'mobile.openOptions',
    'mobile.openTab',
    'mobile.closeTab',
    'mobile.createAutomation',
    'mobile.setAutomation',
-   'bots.startSuggestion',
-   'bots.dismissSuggestion',
+   'mobile.automation',
+   'mobile.changeAutomation',
+   'mobile.runAutomation',
+   'mobile.removeAutomation',
    'chat.open',
    'chat.message',
    'chat.attach',
@@ -117,8 +138,13 @@ const ALLOWED = new Set([
    'chat.configure',
    'pty.history',
    'pty.write',
-   'pty.resize',
+   'mobile.fitTerminal',
 ]);
+
+// Refused here, before anything else hears of them, while phones may not push. VI: Bị từ chối ngay ở đây, trước khi phần nào khác nghe thấy, khi điện thoại không được push.
+const PUSHING = new Set(['mobile.push', 'mobile.mergePr']);
+// How these ended is written down too. VI: Kết quả của những lời gọi này cũng được ghi lại.
+const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr']);
 
 // How a call is written to the audit log: what a person typed, and an image's data, only by its length, and the answers to an
 // agent's questions only by their number, so the log never holds private words or a secret an agent asked for. TYPED says which
@@ -128,9 +154,16 @@ const ALLOWED = new Set([
 // VI: của agent chỉ ghi số lượng, để nhật ký không bao giờ chứa lời riêng tư hay thông tin bí mật mà agent hỏi. TYPED cho biết đó là
 // VI: đối số nào, WORDS là những trường nào của object; chữ khác, như id hay đường dẫn, cắt còn 200 ký tự. Method nhận chữ người dùng
 // VI: gõ thì phải thêm vào đây.
-const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.commit': 1, 'rooms.post': 2, 'bots.answer': 2 };
+const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.search': 1, 'mobile.commit': 1, 'mobile.tellWorker': 2, 'mobile.startWorker': 1 };
 const WORDS = new Set(['prompt', 'name', 'message', 'answer']);
 const lengthOf = (value: unknown) => `${String(value ?? '').length} chars`;
+// What went wrong, in words that may leave this computer: of each full path only its last name stays, and the home folder, whose name is
+// the person's, is `~`. Addresses and paths inside a project stay as they are.
+// VI: Lỗi bằng những lời được phép rời máy này: mỗi đường dẫn đầy đủ chỉ còn tên cuối cùng, và thư mục nhà, vốn mang tên người dùng, thành
+// VI: `~`. Địa chỉ web và đường dẫn bên trong dự án giữ nguyên.
+const HOME = new RegExp(`${homedir().split(/[\\/]+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]+')}(?![\\p{L}\\p{N}_-])`, 'giu');
+const FOLDERS = /(?:(?<![A-Za-z\d])[A-Za-z]:[\\/]+|(?<![\w\\.])\\\\(?=\w)|~[\\/]+|(?<![\w/.~\\-])\/(?=[^\\/\s:'"`]+\/))(?:[^\\/\n:'"`]+[\\/]+)*/g;
+export const unplaced = (text: string) => text.replace(HOME, '~').replace(FOLDERS, '');
 export function audited(arg: unknown): unknown {
    if (typeof arg === 'string') return arg.slice(0, 200);
    if (Array.isArray(arg)) return arg.map(audited);
@@ -150,6 +183,8 @@ export type MobileHost = {
    // A phone not known before was paired. VI: Một điện thoại chưa từng biết vừa được ghép.
    paired?(name: string): void;
    tail?(ptyId: string): string[];
+   // Shows a terminal at the phone's size; with no size the phone gives it back. VI: Hiện terminal ở cỡ của điện thoại; không có cỡ là điện thoại trả lại.
+   fit?(ptyId: string, by: { id: string; name: string }, size?: { cols: unknown; rows: unknown }): boolean;
 };
 
 // The addresses a phone can reach: Tailscale (100.64.0.0/10) first, then the local network.
@@ -239,7 +274,7 @@ export class MobileServer {
       }
       const pair = newKeyPair();
       const made = toBase64(pair.secret);
-      this.saved = { enabled: false, sealed: await this.keys.seal(made), public: toBase64(pair.public), devices: [] };
+      this.saved = { enabled: false, noPush: this.saved.noPush, sealed: await this.keys.seal(made), public: toBase64(pair.public), devices: [] };
       this.secret = made;
       this.save();
    }
@@ -269,12 +304,24 @@ export class MobileServer {
          enabled: this.saved.enabled,
          paused: this.saved.enabled && this.paused ? { vi: this.paused.vi, en: this.paused.en } : undefined,
          port: MOBILE_PORT,
+         push: this.mayPush,
          endpoints: endpoints(),
          devices: this.saved.devices.map(({ key: _key, ...device }) => ({
             ...device,
             online: [...this.sessions].some((session) => session.device.id === device.id),
          })),
       };
+   }
+
+   get mayPush() {
+      return !this.saved.noPush;
+   }
+
+   allowPush(on: boolean) {
+      this.saved.noPush = on ? undefined : true;
+      this.save();
+      this.audit(undefined, 'push', { allowed: on });
+      return this.status();
    }
 
    // Answers once the port is listening, so a code is never shown for a closed port.
@@ -347,7 +394,7 @@ export class MobileServer {
    // A stream a phone sees only while it looks: a terminal's output, a chat's records other than a
    // permission request. VI: Luồng điện thoại chỉ nhận khi đang xem: output terminal, bản ghi chat trừ yêu cầu cấp quyền.
    private static streamOf(channel: string, values: unknown[]) {
-      if (channel === 'ai:pty:data') return `pty:${String(values[0])}`;
+      if (channel === 'ai:pty:data' || channel === 'ai:pty:size') return `pty:${String(values[0])}`;
       if (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind !== 'approval') {
          return `chat:${String(values[0])}`;
       }
@@ -435,9 +482,30 @@ export class MobileServer {
    // go by itself. VI: Từ đây không gì điện thoại gửi được thực hiện và nó không nhận thêm gì. Nó được báo lý do, và bị ngắt hẳn nếu
    // VI: không tự đóng.
    private end(session: Session, code: number, why: string) {
-      this.sessions.delete(session);
+      this.left(session);
       session.socket.close(code, why);
       setTimeout(() => session.socket.terminate(), 1000).unref();
+   }
+
+   // A phone that is gone holds no terminal's size any more. VI: Điện thoại đã đi thì không còn giữ cỡ của terminal nào.
+   private left(session: Session) {
+      this.sessions.delete(session);
+      for (const ptyId of session.fitted) this.host.fit?.(ptyId, { id: session.id, name: session.device.name });
+      session.fitted.clear();
+   }
+
+   private pinging?: NodeJS.Timeout;
+   private ping() {
+      const holding = [...this.sessions].filter(({ fitted }) => fitted.size);
+      for (const session of holding) {
+         if (session.pinged) {
+            session.socket.terminate();
+            continue;
+         }
+         session.pinged = true;
+         session.socket.ping();
+      }
+      if (!holding.length) this.pinging = void clearInterval(this.pinging);
    }
 
    private shut() {
@@ -467,7 +535,7 @@ export class MobileServer {
       socket.on('close', () => {
          clearTimeout(timer);
          finish();
-         if (session) this.sessions.delete(session);
+         if (session) this.left(session);
       });
       socket.on('message', (data) => {
          const frame = data.toString();
@@ -549,7 +617,8 @@ export class MobileServer {
       }
       device.lastSeen = Date.now();
       this.save();
-      const session: Session = { socket, channel, device, tails: new Map(), dropped: new Set() };
+      const session: Session = { socket, channel, device, tails: new Map(), dropped: new Set(), id: toBase64(randomBytes(9)), fitted: new Set(), pinged: false };
+      socket.on('pong', () => (session.pinged = false));
       this.sessions.add(session);
       done(session);
       this.audit(device, 'connected', { address });
@@ -596,14 +665,37 @@ export class MobileServer {
          return reply({ type: 'result', value: null });
       }
       this.audit(device, 'call', { method, args: logged(method, args) });
+      // Kept with the connection, so its end gives the size back. VI: Gắn với kết nối, nên kết nối hết thì cỡ được trả lại.
+      if (method === 'mobile.fitTerminal') {
+         const [ptyId, cols, rows] = args;
+         const by = { id: session.id, name: device.name };
+         const on = typeof ptyId === 'string' && cols != null && (session.fitted.has(ptyId) || session.fitted.size < 50) && !!this.host.fit?.(ptyId, by, { cols, rows });
+         if (on) {
+            session.fitted.add(ptyId);
+            session.pinged = false;
+            this.pinging ??= setInterval(() => this.ping(), PING_MS).unref();
+         } else if (cols == null && session.fitted.delete(String(ptyId))) this.host.fit?.(String(ptyId), by);
+         return reply({ type: 'result', value: on });
+      }
+      if (PUSHING.has(method) && !this.mayPush) {
+         this.audit(device, 'refused', { method, why: 'phones may not push' });
+         const vi = 'Máy tính này không cho điện thoại push và merge. Bật lại ở trang Mobile của Flowie Desktop.';
+         const en = 'This computer does not let phones push or merge. Turn it on in the Mobile page of Flowie Desktop.';
+         return reply({ type: 'error', error: { vi, en, message: en } });
+      }
+      const settled = (failed?: string) => SETTLED.has(method) && this.audit(device, 'result', { method, args: logged(method, args), ...(failed ? { failed: failed.slice(0, 500) } : { done: true }) });
       try {
          const run = () => this.host.call(method, args);
-         reply({ type: 'result', value: (await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, run) : run())) ?? null });
+         const value = await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, run) : run());
+         settled();
+         reply({ type: 'result', value: value ?? null });
       } catch (cause) {
          const error = cause as { vi?: string; en?: string; message?: string; code?: string; syscall?: string };
          // The system's own words name the full path of a file here; its code says enough. VI: Lời báo của hệ thống nêu cả đường dẫn file trên máy này; mã lỗi là đủ.
          const { vi, en } = error.syscall ? { vi: `Máy tính không làm được việc này (${error.code}).`, en: `The computer could not do this (${error.code}).` } : error;
-         reply({ type: 'error', error: { vi, en, message: en ?? error.message } });
+         const message = unplaced(en ?? error.message ?? 'failed');
+         settled(message);
+         reply({ type: 'error', error: { vi: vi && unplaced(vi), en: en && message, message } });
       }
    }
 

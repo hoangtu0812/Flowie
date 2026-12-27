@@ -18,6 +18,7 @@ import { findClaude } from './agent-path';
 import { pathOfPerson, withFlowie } from './agents';
 import type { ChatChange, Engine, Room } from './chat';
 import { BROWSER_HINT, ORCHESTRATION_HINT, THEME_HINT, TODO_HINT } from './orchestration-guide';
+import { patchText } from './diff';
 import { Problem } from './git';
 import { inWorktree, tokensOf, type ChatAnswer, type ChatModel, type ChatRecord, type TokenUse } from './types';
 
@@ -404,6 +405,7 @@ export class ClaudeEngine implements Engine {
                tool.result = textOf(block.content).slice(0, MOST_RESULT);
                tool.isError = block.is_error === true;
                tool.done = true;
+               tool.patch = patchText((message.tool_use_result as { structuredPatch?: unknown } | undefined)?.structuredPatch);
                room.changed(tool);
             }
             return;

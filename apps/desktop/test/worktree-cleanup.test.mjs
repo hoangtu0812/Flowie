@@ -111,6 +111,7 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
    await pane.keyboard.press('Escape');
    await pane.keyboard.press('Escape');
    await card('dtd-1791-done').locator('[data-card-merged]').click();
+   await until('the first dialog gone', async () => (await pane.locator('.leaving').count()) === 0);
    await pane.getByText('no pull request was found').waitFor();
    await pane.keyboard.press('Escape');
 

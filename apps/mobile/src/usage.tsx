@@ -59,7 +59,7 @@ export function Usage({ hostId }: { hostId: string }) {
                      <Group>
                         <View style={{ padding: 16, gap: 14 }}>
                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                              <View style={{ width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle }}>
+                              <View style={{ width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle }}>
                                  <AgentIcon agent={one.agent} size={22} />
                               </View>
                               <View style={{ flex: 1 }}>
@@ -81,15 +81,15 @@ export function Usage({ hostId }: { hostId: string }) {
                               const long = label.length > 7;
                               return (
                                  <View key={window.key} style={{ gap: 4 }}>
-                                    {long && <Text style={{ color: colors.text, fontSize: 15 }}>{label}</Text>}
+                                    {long && <Text style={{ color: colors.text, fontSize: 14 }}>{label}</Text>}
                                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                                        {!long && (
-                                          <Text numberOfLines={1} style={{ width: 64, color: colors.text, fontSize: 15 }}>
+                                          <Text numberOfLines={1} style={{ width: 64, color: colors.text, fontSize: 14 }}>
                                              {label}
                                           </Text>
                                        )}
                                        <Meter percent={window.usedPercent} />
-                                       <Text style={{ width: 48, textAlign: 'right', color: colors.text, fontSize: 15 }}>{Math.round(window.usedPercent)}%</Text>
+                                       <Text style={{ width: 48, textAlign: 'right', color: colors.text, fontSize: 14 }}>{Math.round(window.usedPercent)}%</Text>
                                     </View>
                                     {!!window.resetsAt && <Text style={{ marginLeft: long ? 0 : 76, color: colors.muted, fontSize: 13 }}>{t('Resets in {0}', until(window.resetsAt))}</Text>}
                                  </View>

@@ -9,7 +9,9 @@ export type Direction = 'horizontal' | 'vertical';
 export type Rect = { left: number; top: number; width: number; height: number };
 export type Tiles = { root: LayoutNode; active: string; zoom?: boolean };
 export const MOST_TILES = 6;
-export const GAP = 8;
+// The looks of the window (Layouts.tsx) and the room each leaves between two tiles, in pixels. VI: Các kiểu của cửa sổ (Layouts.tsx) và khoảng hở giữa hai ô ở mỗi kiểu, tính bằng pixel.
+export const GAPS = { loose: 8, joined: 1, side: 8 };
+export type Layout = keyof typeof GAPS;
 
 // The least width of a tile among three or more abreast. VI: Bề rộng tối thiểu của một ô khi có từ ba ô nằm ngang.
 export const TILE = 320;
@@ -99,18 +101,19 @@ export function dropAt({ left, top, width, height }: Rect, x: number, y: number)
 
 // Where each tile and each seam between tiles goes. VI: Vị trí của từng ô và từng đường ranh giữa các ô.
 export type Seam = { path: string; direction: Direction; around: Rect; at: Rect };
-export function placed(node: LayoutNode, box: Rect, path = ''): { tiles: Map<string, Rect>; seams: Seam[] } {
+export function placed(node: LayoutNode, box: Rect, gap = GAPS.loose, path = ''): { tiles: Map<string, Rect>; seams: Seam[] } {
    if (node.type === 'leaf') return { tiles: new Map([[node.id, box]]), seams: [] };
    const row = node.direction === 'horizontal';
-   const room = (row ? box.width : box.height) - GAP;
+   const room = (row ? box.width : box.height) - gap;
    const size = Math.round(room * (node.ratio ?? 0.5));
-   const first = placed(node.first, row ? { ...box, width: size } : { ...box, height: size }, `${path}0`);
+   const first = placed(node.first, row ? { ...box, width: size } : { ...box, height: size }, gap, `${path}0`);
    const second = placed(
       node.second,
-      row ? { ...box, left: box.left + size + GAP, width: room - size } : { ...box, top: box.top + size + GAP, height: room - size },
+      row ? { ...box, left: box.left + size + gap, width: room - size } : { ...box, top: box.top + size + gap, height: room - size },
+      gap,
       `${path}1`
    );
-   const at = row ? { ...box, left: box.left + size, width: GAP } : { ...box, top: box.top + size, height: GAP };
+   const at = row ? { ...box, left: box.left + size, width: gap } : { ...box, top: box.top + size, height: gap };
    return { tiles: new Map([...first.tiles, ...second.tiles]), seams: [{ path, direction: node.direction, around: box, at }, ...first.seams, ...second.seams] };
 }
 

@@ -15,8 +15,8 @@ import { ownEnv } from './node-path';
 import { writeWhole } from './whole-file';
 import { masked } from './caller-token';
 import type { SessionRoot } from './processes';
-import { ZSHENV } from './shell-marks';
-import { PLAIN_MODES } from './terminal-modes';
+import { BASHRC, ZSHENV } from './shell-marks';
+import { PLAIN_MODES, withoutLineMarks } from './terminal-modes';
 import type { AgentId } from './types';
 
 // The longest a shell is given to exit by itself, and then a stopped terminal process to be gone.
@@ -59,21 +59,34 @@ export type PtyWatch = {
    resume?: (agent?: AgentId, sessionId?: string) => string | undefined;
 };
 
+export type Size = { cols: number; rows: number };
+// Output with the size it was made for: a program draws by row and column, so it reads right only at that size.
+// VI: Output kèm cỡ mà nó được in cho: chương trình vẽ theo hàng và cột, nên chỉ đọc đúng ở cỡ đó.
+export type Part = Size & { text: string };
+
 type Pty = {
    id: string;
    worktreeId: string;
    paneKey: string;
    process: UtilityProcess;
    agent?: AgentId;
-   replay: string[];
+   replay: Part[];
    size: number;
    alive: boolean;
-   // The height of its screen, for the last lines a phone shows. VI: Chiều cao màn hình của nó, cho các dòng cuối mà điện thoại hiện.
-   rows: number;
+   // The size the output now comes in, and the one the window asked for. VI: Cỡ mà output đang được in, và cỡ cửa sổ đã xin.
+   now: Size;
+   own: Size;
+   // The phones showing it at a size of theirs, by connection; the last to ask is the one that counts. VI: Các điện thoại đang hiện nó ở cỡ của mình, theo kết nối; máy xin sau cùng được dùng.
+   lent: Map<string, Size & { name: string }>;
+   // Its replay holds output made for a phone. VI: Replay của nó có output in cho điện thoại.
+   wasLent: boolean;
    // Characters printed, and how many of them were read. VI: Số ký tự đã in, và bao nhiêu đã được đọc.
    sent: number;
    acked: number;
 };
+
+// What a window gets for a terminal it opens; `parts` and `lent` only once a phone has shown it. VI: Cửa sổ nhận gì cho terminal nó mở; `parts` và `lent` chỉ có khi từng có điện thoại hiện nó.
+export type Spawned = { id: string; replay: string; parts?: Part[]; lent?: Size & { name: string }; sent?: number; reattached: boolean; restored?: boolean };
 
 export type SpawnOptions = {
    ptyId?: string;
@@ -86,10 +99,23 @@ export type SpawnOptions = {
    agent?: AgentId;
 };
 
+const textOf = (pty: Pty) => pty.replay.map(({ text }) => text).join('');
+// Neighbours of one size as one. VI: Các đoạn liền nhau cùng cỡ gộp làm một.
+function partsOf(pty: Pty) {
+   const parts: Part[] = [];
+   for (const { text, cols, rows } of pty.replay) {
+      const last = parts.at(-1);
+      if (last?.cols === cols && last.rows === rows) last.text += text;
+      else parts.push({ text, cols, rows });
+   }
+   return parts;
+}
+const isSize = (value: unknown, most = Infinity) => Number.isInteger(value) && (value as number) > 0 && (value as number) <= most;
+
 export class Ptys {
    private readonly all = new Map<string, Pty>();
    private readonly saveTimers = new Map<string, NodeJS.Timeout>();
-   // Where zsh finds Flowie's `.zshenv`; none, and the shell starts as it always did. VI: Nơi zsh tìm `.zshenv` của Flowie; không có thì shell khởi động như thường.
+   // Where zsh and bash find Flowie's files; none, and the shell starts as it always did. VI: Nơi zsh và bash tìm file của Flowie; không có thì shell khởi động như thường.
    private zdotdir?: string;
 
    constructor(
@@ -117,10 +143,10 @@ export class Ptys {
          if (Date.now() - statSync(file).mtimeMs > KEEP_DAYS * 86_400_000) rmSync(file, { force: true });
       }
       if (process.platform === 'win32') return;
-      const zdotdir = join(dirname(historyDir), 'zsh');
-      mkdirSync(zdotdir, { recursive: true, mode: 0o700 });
-      writeFileSync(join(zdotdir, '.zshenv'), ZSHENV);
-      this.zdotdir = zdotdir;
+      this.zdotdir = join(dirname(historyDir), 'zsh');
+      mkdirSync(this.zdotdir, { recursive: true, mode: 0o700 });
+      writeFileSync(join(this.zdotdir, '.zshenv'), ZSHENV);
+      writeFileSync(join(this.zdotdir, 'bash'), BASHRC);
    }
 
    private keptFile(id: string) {
@@ -150,7 +176,7 @@ export class Ptys {
          paneKey: pty.paneKey,
          agent: about?.agent ?? pty.agent,
          sessionId: about?.sessionId,
-         replay: masked(pty.replay.join('')).slice(-KEPT),
+         replay: masked(textOf(pty)).slice(-KEPT),
          savedAt: Date.now(),
       };
       writeWhole(file, JSON.stringify(kept));
@@ -189,7 +215,13 @@ export class Ptys {
          // What the screen before was still to read is in the replay, and nobody else will say it was read: the terminal would wait for ever.
          // VI: Phần màn hình trước chưa đọc xong đã có trong replay, và không còn ai báo là đã đọc: terminal sẽ chờ mãi.
          this.release(known);
-         return { id: known.id, replay: known.replay.join(''), sent: known.sent, reattached: true };
+         return {
+            id: known.id,
+            replay: withoutLineMarks(textOf(known)),
+            ...(known.wasLent && { parts: partsOf(known), lent: this.lentTo(known) }),
+            sent: known.sent,
+            reattached: true,
+         };
       }
       // A terminal from before the daemon ended comes back with its screen and its agent's session.
       // VI: Terminal từ trước khi daemon dừng quay lại cùng màn hình và phiên agent của nó.
@@ -206,7 +238,7 @@ export class Ptys {
          // The cursor is saved before the alternate screen is left, which puts it back where it was last saved.
          // VI: Lưu con trỏ trước khi rời màn hình phụ, vì lệnh rời đưa con trỏ về chỗ được lưu gần nhất.
          restored =
-            `${kept.replay}\x1b7\x1b[?1049l${PLAIN_MODES}\x1b[0m\r\n\x1b[2m── Restored from ${when}` +
+            `${withoutLineMarks(kept.replay)}\x1b7\x1b[?1049l${PLAIN_MODES}\x1b[0m\r\n\x1b[2m── Restored from ${when}` +
             `${command ? ` · resuming the ${kept.agent === 'codex' ? 'Codex' : 'Claude Code'} session` : ''} ──\x1b[0m\r\n`;
          // A Windows terminal starts by clearing the screen: what came back is moved up into the scrollback first.
          // VI: Terminal Windows bắt đầu bằng việc xoá màn hình: phần khôi phục được đẩy lên vùng cuộn trước.
@@ -219,7 +251,7 @@ export class Ptys {
       const id = randomUUID();
       const started = utilityProcess.fork(
          join(__dirname, '..', 'terminal.js'),
-         [JSON.stringify({ cwd: options.cwd, cols: options.cols, rows: options.rows, zdotdir: this.zdotdir })],
+         [JSON.stringify({ cwd: options.cwd, cols: options.cols, rows: options.rows, zdotdir: this.zdotdir, sizes: true })],
          {
             serviceName: 'Flowie Terminal',
             env: withFlowie(
@@ -229,6 +261,7 @@ export class Ptys {
                   FLOWIE_WORKTREE_ID: options.worktreeId,
                   FLOWIE_PANE_KEY: options.paneKey,
                   FLOWIE_PTY_ID: id,
+                  ...(this.historyDir && { FLOWIE_PROMPT: join(dirname(this.historyDir), 'shell-prompt') }),
                },
                this.envOf(id, options.worktreeId)
             ),
@@ -240,20 +273,29 @@ export class Ptys {
          paneKey: options.paneKey,
          process: started,
          agent: options.agent ?? kept?.agent,
-         replay: restored ? [restored] : [],
+         replay: restored ? [{ text: restored, cols: options.cols, rows: options.rows }] : [],
          size: restored.length,
          alive: true,
-         rows: options.rows,
+         now: { cols: options.cols, rows: options.rows },
+         own: { cols: options.cols, rows: options.rows },
+         lent: new Map(),
+         wasLent: false,
          sent: 0,
          acked: 0,
       };
       this.all.set(id, pty);
       this.watch.started?.({ id, worktreeId: pty.worktreeId, paneKey: pty.paneKey, agent: pty.agent, sessionId });
       let typed = !command;
-      started.on('message', (text: string) => {
-         pty.replay.push(text);
+      started.on('message', (said: string | Size) => {
+         if (typeof said !== 'string') {
+            pty.now = said;
+            this.send('ai:pty:size', id, said.cols, said.rows, this.lentTo(pty)?.name);
+            return;
+         }
+         const text = said;
+         pty.replay.push({ text, ...pty.now });
          pty.size += text.length;
-         while (pty.size > REPLAY && pty.replay.length > 1) pty.size -= pty.replay.shift()!.length;
+         while (pty.size > REPLAY && pty.replay.length > 1) pty.size -= pty.replay.shift()!.text.length;
          pty.sent += text.length;
          this.send('ai:pty:data', id, text, pty.sent);
          this.watch.output?.(id, text);
@@ -281,11 +323,45 @@ export class Ptys {
    }
 
    resize(id: string, cols: unknown, rows: unknown) {
-      const fine = (value: unknown) => Number.isInteger(value) && (value as number) > 0;
       const pty = this.all.get(id);
-      if (!pty || !fine(cols) || !fine(rows)) return;
-      pty.rows = rows as number;
-      pty.process.postMessage({ cols, rows });
+      if (!pty || !isSize(cols) || !isSize(rows)) return;
+      pty.own = { cols: cols as number, rows: rows as number };
+      // While a phone shows it, the window's size waits. VI: Khi điện thoại đang hiện nó, cỡ của cửa sổ phải chờ.
+      if (!pty.lent.size) this.fit(pty);
+   }
+
+   private lentTo = (pty: Pty) => [...pty.lent.values()].at(-1);
+   private fit(pty: Pty) {
+      const { cols, rows } = this.lentTo(pty) ?? pty.own;
+      if (pty.alive) pty.process.postMessage({ cols, rows });
+   }
+
+   // A phone shows the terminal at its own size (DTD-2139). `by` is its connection, which gives the size back with no `size`, and
+   // when it ends; the window's size, or that of the phone before, returns then. False: there is no such running terminal.
+   // VI: Điện thoại hiện terminal ở cỡ của nó (DTD-2139). `by` là kết nối của nó; kết nối này trả lại cỡ khi gọi không có `size`, và
+   // VI: khi nó kết thúc; lúc đó cỡ của cửa sổ, hoặc của điện thoại trước, quay lại. False: không có terminal đang chạy như vậy.
+   lend(id: string, by: { id: string; name: string }, size?: { cols: unknown; rows: unknown }) {
+      const pty = this.all.get(id);
+      if (!pty?.alive) return false;
+      if (!size) {
+         if (pty.lent.delete(by.id)) this.fit(pty);
+         return true;
+      }
+      const { cols, rows } = size;
+      if (!isSize(cols, 500) || !isSize(rows, 300)) return false;
+      pty.lent.delete(by.id);
+      pty.lent.set(by.id, { name: by.name, cols: cols as number, rows: rows as number });
+      pty.wasLent = true;
+      this.fit(pty);
+      return true;
+   }
+
+   // The person at the computer wants the terminal at its size again. VI: Người ngồi ở máy tính muốn terminal về cỡ của nó.
+   takeBack(id: string) {
+      const pty = this.all.get(id);
+      if (!pty?.lent.size) return;
+      pty.lent.clear();
+      this.fit(pty);
    }
 
    // The screen read this many characters; the terminal may print more. VI: Màn hình đã đọc chừng này ký tự.
@@ -306,13 +382,17 @@ export class Ptys {
       }
    }
 
-   // What a terminal printed lately, for a phone that opens it. VI: Những gì terminal in gần đây, cho điện thoại mở nó.
-   history(id: string) {
+   // What a terminal printed lately, for a phone that opens it. `sized` gives it in parts, each with its size, and the size it has
+   // now; a phone app up to 0.18.1 does not ask, and gets the text alone.
+   // VI: Những gì terminal in gần đây, cho điện thoại mở nó. `sized` trả về từng đoạn kèm cỡ của đoạn đó, và cỡ hiện tại; app điện
+   // VI: thoại tới bản 0.18.1 không xin, và chỉ nhận chữ.
+   history(id: string, sized = false) {
       const pty = this.all.get(id);
-      return pty ? { alive: pty.alive, replay: pty.replay.join('') } : { alive: false, replay: '' };
+      if (!sized) return { alive: !!pty?.alive, replay: pty ? textOf(pty) : '' };
+      return { alive: !!pty?.alive, replay: '', parts: pty ? partsOf(pty) : [], ...(pty?.now ?? { cols: 80, rows: 24 }) };
    }
 
-   rowsOf = (id: string) => this.all.get(id)?.rows ?? 24;
+   rowsOf = (id: string) => this.all.get(id)?.now.rows ?? 24;
 
    // What a client needs to know about each terminal. VI: Điều client cần biết về từng terminal.
    // Every running terminal, for the Processes tab. VI: Mọi terminal đang chạy, cho tab Processes.

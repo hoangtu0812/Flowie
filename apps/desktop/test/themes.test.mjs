@@ -128,7 +128,7 @@ test('Settings › Appearance applies a built-in theme at once and goes back to 
    await pane.locator('[role=dialog] input').first().fill('Theme check');
    await pane.keyboard.press('Control+Enter');
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
-   await until('the shell', async () => /[>$#%] *$/m.test(await pane.locator('.xterm-rows').first().innerText()));
+   await until('the shell', async () => /[>$#%❯] *$/m.test(await pane.locator('.xterm-rows').first().innerText()));
    await pane.locator('.xterm').first().click();
    await pane.keyboard.type(`node -e "for(let i=30;i<38;i++)process.stdout.write('\\x1b['+i+'m colour'+i+' ');console.log('\\x1b[0m')"`);
    await pane.keyboard.press('Enter');

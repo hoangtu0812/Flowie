@@ -263,6 +263,22 @@ async function ranCommand(command, ms, failed = false) {
    out({ type: 'user', ...base(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: failed, content: failed ? 'exit 1' : 'ok' }] } });
 }
 
+// One step with its result as Claude Code sends it: `about` is what it tells the app beside the words for the model, such as
+// the hunks of an edit. `asks` waits for the person first. VI: Một bước cùng kết quả như Claude Code gửi: `about` là phần nó báo cho
+// VI: app bên cạnh chữ dành cho model, như các hunk của lần sửa. `asks` thì chờ người dùng trước.
+// While FAKE_CLAUDE_HOLD is a file that holds the tool's name, the step goes on: a test looks at it as long as it needs.
+// VI: Khi file FAKE_CLAUDE_HOLD ghi tên công cụ này thì bước đó còn chạy: test xem nó bao lâu cũng được.
+const held = (name) => existsSync(process.env.FAKE_CLAUDE_HOLD ?? '') && readFileSync(process.env.FAKE_CLAUDE_HOLD, 'utf8') === name;
+async function step(name, input, ms, content, { about, asks } = {}) {
+   const id = `toolu_${randomUUID().replaceAll('-', '')}`;
+   out({ type: 'assistant', ...base(), message: { id: `msg_${randomUUID()}`, role: 'assistant', model, content: [{ type: 'tool_use', id, name, input }] } });
+   const allowed = !asks || (await ask(name, input, id))?.behavior === 'allow';
+   if (allowed) await wait(ms);
+   while (held(name)) await wait(50);
+   out({ type: 'user', ...base(), tool_use_result: about, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: !allowed, content: allowed ? content : 'Denied' }] } });
+   return allowed;
+}
+
 // A to-do list as Claude Code 2.1.356 keeps it: only when Flowie turned its tools on, and each task's number comes back
 // in the answer. VI: Danh sách việc như Claude Code 2.1.356 giữ: chỉ khi Flowie đã bật công cụ, và số của mỗi việc nằm trong câu trả lời.
 async function todo(name, input, content) {
@@ -366,6 +382,22 @@ async function turn(prompt) {
       await ranCommand('npm test', 300, true);
       await ranCommand('npm run build', 4000);
       await say('Checks done.');
+   } else if (/^split the fee/.test(prompt)) {
+      // The turn of the approved chat prototype (DTD-2155). VI: Lượt trong bản mẫu chat đã duyệt (DTD-2155).
+      const old = ["  const phi = bangGia[don.diaChi.tinh] ?? PHI_MAC_DINH;", '  return phi;'];
+      const now = ['  // Mỗi địa chỉ có phí riêng, đơn cộng lại.', '  const cacPhi = don.cacDiaChi.map((d) => bangGia[d.tinh] ?? PHI_MAC_DINH);', '  return cacPhi.reduce((tong, mot) => tong + mot, 0);'];
+      const file = 'src/dat-hang/phi-van-chuyen.ts';
+      await say('Tôi đọc cách tính phí hiện nay trước.');
+      await step('Read', { file_path: file }, 1200, 'export function phiVanChuyen');
+      await step('Edit', { file_path: file, old_string: old.join('\n'), new_string: now.join('\n') }, 1200, 'The file has been updated.', { about: {
+         structuredPatch: [{ oldStart: 6, oldLines: 4, newStart: 6, newLines: 5, lines: [' export function phiVanChuyen(don: DonHang) {', ...old.map((line) => `-${line}`), ...now.map((line) => `+${line}`), ' }'] }],
+      } });
+      await step('Bash', { command: 'pnpm test phi-van-chuyen' }, 2500, '\u001b[32m ✓\u001b[39m tính riêng từng địa chỉ 4 ms\n ✓ tỉnh không có trong bảng giá dùng phí mặc định 1 ms\n 7 passed (7)');
+      await say(['Mỗi địa chỉ giờ có phí riêng, tổng đơn cộng lại từ các phí đó. Hàm chính là `phiVanChuyen`.',
+         '```mermaid\nflowchart LR\n  A[Đơn hàng] --> B["Địa chỉ 1: 32.000"]\n  A --> C["Địa chỉ 2: 26.000"]\n  B --> D[58.000]\n  C --> D\n```',
+         '| Trường hợp | Trước | Sau |\n| --- | --- | --- |\n| Một địa chỉ | 32.000 | 32.000 |\n| Hai tỉnh khác nhau | 32.000 | 58.000 |'].join('\n\n'));
+      const pushed = await step('Bash', { command: 'git push -u origin feat/giao-nhieu-dia-chi' }, 3000, 'done', { asks: true });
+      await say(pushed ? 'Đã đẩy lên, CI của #412 đang chạy.' : 'Tôi chưa đẩy lên. Khi nào cần bạn nói tôi nhé.');
    } else if (/^work through a list/.test(prompt)) {
       const steps = ['Read the code', 'Write the note', 'Run the tests'];
       for (const [index, subject] of steps.entries()) await todo('TaskCreate', { subject, description: subject }, `Task #${index + 1} created successfully: ${subject}`);
@@ -486,6 +518,7 @@ async function turn(prompt) {
    } else if (/You are a dispatched worker/.test(prompt)) {
       // As in fake-codex.mjs: it works for a moment. VI: Như trong fake-codex.mjs: nó làm việc một lúc.
       if (/Build the API part/.test(prompt)) await wait(1500);
+      if (/Keep at it/.test(prompt)) await wait(120_000);
       const out = flowie('worker', 'done', '--summary', 'API part done on its branch.');
       await say(`Worker finished. ${out.trim()}`);
    } else if (/orchestrate/i.test(prompt)) {

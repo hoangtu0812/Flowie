@@ -9,18 +9,21 @@ import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
-import { Check, Copy, FileText, FolderOpen, ListTree, MessageSquareShare, MessageSquareText, Unplug, X } from 'lucide-react';
+import { Check, Copy, FileText, FolderOpen, ListTree, MessageSquareShare, MessageSquareText, Smartphone, Unplug, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import type { Size } from '../ai/pty';
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { took } from './chat/activity';
 import { Landscape } from './chat/Opening';
 import { codeWords, commandForAgent, stopped } from './command-words';
-import { followCommands, leftOut, showRaw, terminalCommands, useLines, useRaw, type Command, type Commands } from './commands';
+import { followCommands, leftOut, showRaw, terminalCommands, useFolders, useLines, useRaw, type Command, type Commands } from './commands';
 import { terminalSearch } from './Find';
 import { Results, useReadable } from './Results';
 import { MAC } from './keys';
-import { PaneBar, TypedMark } from './Tile';
+import { worktreeOf } from './git-status';
+import { Prompts } from './Prompts';
+import { TerminalHead } from './TerminalHead';
 import { Button, cn, Dialog, IconButton } from './ui';
 import { moveTerminal } from './tile-actions';
 import { addRepo, continueInChat, quoteInChat, receiver, setPtyId, showProblem, useApp, useSay } from './store';
@@ -40,6 +43,10 @@ export function pasteInto(ptyId: string | undefined, text: string) {
 }
 // The tab whose shell each pty is, to end what it was running. VI: Tab của mỗi pty, để kết thúc lệnh nó đang chạy.
 const tabOf = new Map<string, string>();
+// A phone shows the terminal at a size of its own, and this screen follows it (DTD-2139); each pane here is told when that starts and
+// ends. VI: Điện thoại hiện terminal ở cỡ riêng, và màn hình này theo cỡ đó (DTD-2139); mỗi pane ở đây được báo lúc bắt đầu và kết thúc.
+type Lent = Size & { name: string };
+const lenders = new Map<string, (size: Size, lent?: Lent) => void>();
 let routed = false;
 // A shell can print before the answer that names its terminal is here: the app passes output on at once, and an answer that came
 // with it a step later. While a terminal is asked for, output no screen takes is kept, unread, so the terminal itself stops at its
@@ -84,6 +91,7 @@ function route() {
       else if (asked) early.push({ id, data, sent });
       else api.pty.read(id, data.length);
    });
+   api.pty.onSize((id, cols, rows, name) => lenders.get(id)?.({ cols, rows }, name === undefined ? undefined : { cols, rows, name }));
    api.pty.onExit((id) => {
       ended.add(id);
       terminalCommands.get(tabOf.get(id) ?? '')?.ended();
@@ -115,8 +123,11 @@ const shared = new Map<string, boolean>();
 // (DTD-1783) reach xterm; a colour the theme leaves out keeps xterm's own palette.
 // VI: Màu và font của màn hình lấy từ CSS của pane, để màu `--terminal-*` và font của theme tự tạo (DTD-1783) tới
 // VI: được xterm; màu theme bỏ trống giữ bảng màu riêng của xterm.
+// The tile behind is glass; the theme's own background is what xterm reckons its contrast against.
+// VI: Ô phía sau là kính; xterm tính tương phản theo màu nền của chính theme.
 function colours(holder: HTMLElement) {
    const style = getComputedStyle(holder);
+   const background = style.getPropertyValue('--background').trim();
    const palette = Object.fromEntries(
       TERMINAL_TOKENS.map((token) => [
          token,
@@ -124,10 +135,10 @@ function colours(holder: HTMLElement) {
       ])
    );
    return {
-      background: style.backgroundColor,
+      background,
       foreground: style.color,
-      cursor: style.color,
-      cursorAccent: style.backgroundColor,
+      cursor: useApp.getState().settings?.prompt === 'mine' ? style.color : style.getPropertyValue('--hot').trim(),
+      cursorAccent: background,
       selectionBackground: 'rgba(127,127,127,0.35)',
       ...Object.fromEntries(Object.entries(palette).filter(([, colour]) => colour)),
    };
@@ -150,9 +161,12 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    const reached = useRef<Command | undefined>(undefined);
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
-   const together = useApp((state) => state.together?.place === tab.worktreeId);
-   const [folder, setFolder] = useState<string>();
+   const style = useApp((state) => state.settings?.prompt);
+   const [said, setSaid] = useState<string>();
+   const folder = useFolder(tab, visible, said);
+   useEffect(() => void (folder && useFolders.setState({ [tab.id]: folder })), [tab.id, folder]);
    const [ended, setEnded] = useState(false);
+   const [lent, setLent] = useState<Lent>();
    const [pointed, setPointed] = useState<Pointed>();
    const [shell, setShell] = useState<{ screen: Terminal; commands: Commands }>();
    // Another link to the daemon starts the screen again from what the terminal has. VI: Kết nối lại với daemon thì mở lại màn hình từ những gì terminal đang có.
@@ -167,6 +181,11 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          scrollback: 5000,
          minimumContrastRatio: 4.5,
          allowProposedApi: true,
+         // Windows prints its screen again from the first row at a new size, so the rows a higher tile gains stay empty for it: xterm would
+         // fill them from what was scrolled away, and that would be written over.
+         // VI: Khi đổi cỡ, Windows in lại màn hình của nó từ hàng đầu, nên các hàng có thêm khi ô cao lên phải để trống: xterm vốn lấy phần đã
+         // VI: cuộn đi lấp vào, và phần đó sẽ bị ghi đè.
+         ...(navigator.userAgent.includes('Windows') && { windowsPty: { backend: 'conpty' as const } }),
       });
       const fitting = new FitAddon();
       screen.loadAddon(fitting);
@@ -174,10 +193,10 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       const search = new SearchAddon();
       screen.loadAddon(search);
       terminalSearch.set(tab.id, search);
-      // PowerShell's prompt says its folder (terminal.ts). VI: Dấu nhắc PowerShell báo thư mục của nó (terminal.ts).
+      // PowerShell’s prompt says its folder (shell-marks.ts). VI: Dấu nhắc PowerShell báo thư mục của nó (shell-marks.ts).
       screen.parser.registerOscHandler(9, (said) => {
          if (!said.startsWith('9;')) return false;
-         setFolder(said.slice(2).replace(/^"|"$/g, ''));
+         setSaid(said.slice(2).replace(/^"|"$/g, ''));
          return true;
       });
       const stopTrail = followCursor(screen);
@@ -197,7 +216,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          event.preventDefault();
          if (event.type !== 'keydown') return false;
          const to = commands.next(reached.current?.at.line ?? screen.buffer.active.length, back);
-         if (to) screen.scrollToLine(Math.max(0, to.at.line - 1));
+         // A prompt that Flowie draws begins two rows above. VI: Dấu nhắc do Flowie vẽ bắt đầu từ hai hàng phía trên.
+         if (to) screen.scrollToLine(Math.max(0, to.at.line - (to.drawn ? 2 : 1)));
          else if (!back) screen.scrollToBottom();
          reached.current = to;
          point(to);
@@ -224,9 +244,29 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       // VI: xterm giữ chiều cao cũ khi còn tưởng mình bị khuất, và một dòng in ra ngay sau khi đổi cỡ sẽ hất màn hình về dòng đầu tiên. Nên
       // VI: việc đổi cỡ chờ tới khi xterm biết nó đang hiện: observer riêng của nó, tạo trong open(), được báo trước.
       let inSight = true;
+      let phone: Lent | undefined;
       const size = () => {
-         if (inSight && holder.current?.offsetParent) fitting.fit();
+         if (!inSight || !holder.current?.offsetParent) return;
+         if (!phone) return fitting.fit();
+         // The phone's screen drawn small enough to be seen whole here, and the size this tile gets back later kept up to date.
+         // VI: Màn hình của điện thoại được thu nhỏ vừa đủ để thấy trọn ở đây, và cỡ mà ô này nhận lại sau đó vẫn được cập nhật.
+         const own = fitting.proposeDimensions();
+         if (!own) return;
+         screen.element!.style.transformOrigin = '0 0';
+         screen.element!.style.transform = `scale(${Math.min(1, own.cols / screen.cols, own.rows / screen.rows)})`;
+         if (ptyId) api.pty.resize(ptyId, own.cols, own.rows);
       };
+      // In line with the output, which was made for one size before this and for another after it. VI: Đúng thứ tự với output, vì phần trước và phần sau được in cho hai cỡ khác nhau.
+      const lend = (to: Size, now?: Lent) => screen.write('', () => {
+         if (!now && !phone) return;
+         phone = now;
+         setLent(now);
+         screen.element!.style.transform = '';
+         screen.resize(to.cols, to.rows);
+         size();
+      });
+      const paneKey = `${tab.id}:main`;
+      let ptyId: string | undefined;
       const sight = new IntersectionObserver((seen) => {
          inSight = seen.at(-1)!.isIntersecting;
          size();
@@ -234,10 +274,11 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       sight.observe(area);
       fit.current = size;
 
-      const paneKey = `${tab.id}:main`;
-      let ptyId: string | undefined;
+      // Typed before the terminal is connected, as right after it moved to another desk; sent once it is.
+      // VI: Gõ trước khi terminal nối xong, như ngay sau khi nó sang bàn khác; nối xong thì gửi.
+      let typed = '';
       screen.onData((data) => {
-         if (!ptyId) return;
+         if (!ptyId) return void (typed += data);
          if (data.includes('\r')) setEnded(false);
          api.pty.write(ptyId, data);
          if (relayed(data, screen.modes) === undefined) return;
@@ -251,7 +292,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          else if (over && shared.has(tab.id)) shared.set(tab.id, false);
          if (over) useLines.setState({ [tab.id]: undefined });
       });
-      screen.onResize(({ cols, rows }) => ptyId && api.pty.resize(ptyId, cols, rows));
+      let drawing = false;
+      screen.onResize(({ cols, rows }) => ptyId && !phone && !drawing && api.pty.resize(ptyId, cols, rows));
       screen.textarea?.addEventListener('focus', () => api.app.terminalHasKeys(true));
       screen.textarea?.addEventListener('blur', () => api.app.terminalHasKeys(false));
 
@@ -279,17 +321,35 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             folder: pendingStartupByTabId[tab.id]?.folder,
             agent: tab.launchAgent,
          })
-         .then(({ id, replay, sent, reattached, restored }) => {
+         .then(({ id, replay, parts, lent: held, sent, reattached, restored }) => {
             // Closed before its shell had a name to be stopped by. VI: Đã bị đóng trước khi shell có tên để mà dừng.
             if (!Object.values(useApp.getState().tabsByWorktree).flat().some((one) => one.id === tab.id)) return void api.pty.kill(id);
             ptyId = id;
             setEnded(!!restored && useApp.getState().lostAt === link);
             screens.set(id, screen);
             tabOf.set(id, tab.id);
-            screen.write(replay ?? '', commands.goLive);
+            lenders.set(id, lend);
+            const own = { cols: screen.cols, rows: screen.rows };
+            if (parts) {
+               // Printed for a phone's size and for this one: each piece is read at its own. VI: In cho cỡ của điện thoại và cho cỡ này: mỗi đoạn được đọc ở đúng cỡ của nó.
+               drawing = true;
+               for (const part of parts) {
+                  screen.write('', () => screen.resize(part.cols, part.rows));
+                  screen.write(part.text);
+               }
+               screen.write('', () => {
+                  if (!held) screen.resize(own.cols, own.rows);
+                  drawing = false;
+                  commands.goLive();
+                  // The tile may have got another size meanwhile. VI: Trong lúc đó ô có thể đã đổi cỡ.
+                  size();
+               });
+               if (held) lend(held, held);
+            } else screen.write(replay ?? '', commands.goLive);
             giveEarly(screen, id, reattached, sent);
             setPtyId(tab.id, id);
-            api.pty.resize(id, screen.cols, screen.rows);
+            api.pty.resize(id, own.cols, own.rows);
+            if (typed) screen.input(typed, false);
          }, showProblem)
          .finally(answered);
 
@@ -305,10 +365,15 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          shared.delete(tab.id);
          useLines.setState({ [tab.id]: undefined });
          if (ptyId) screens.delete(ptyId);
+         if (ptyId) lenders.delete(ptyId);
+         setLent(undefined);
          terminalSearch.delete(tab.id);
          screen.dispose();
       };
    }, [tab.id, link]);
+   // Measured once the phone's note is in or out of the page: one that comes and goes between two frames is no change to the observer.
+   // VI: Đo khi ghi chú về điện thoại đã vào hoặc ra khỏi trang: nếu nó hiện rồi mất giữa hai khung hình thì observer không thấy gì đổi.
+   useEffect(() => fit.current?.(), [lent]);
 
    useEffect(() => {
       if (!visible) return;
@@ -325,7 +390,20 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       if (!terminal.current || !holder.current) return;
       looks(terminal.current, holder.current);
       fit.current?.();
-   }, [dark, theme]);
+   }, [dark, theme, style]);
+
+   // The prompt in sight changes with the choice in Settings: a key that only Flowie's part of the shell knows (shell-marks.ts).
+   // VI: Dấu nhắc đang thấy đổi theo lựa chọn trong Settings: một phím mà chỉ phần của Flowie trong shell biết (shell-marks.ts).
+   // Only once it is seen, and a moment after: behind Settings it is as wide as the window, and a prompt printed for that width broke up in the tile.
+   // VI: Chỉ khi terminal đang hiện, và sau một nhịp: ở phía sau Settings nó rộng bằng cửa sổ, và dấu nhắc in cho bề rộng đó bị vỡ khi về lại ô.
+   useEffect(() => {
+      if (!style || !visible) return;
+      const timer = setTimeout(() => {
+         const ptyId = useApp.getState().ptyIdByTabId[tab.id];
+         if (ptyId && terminalCommands.get(tab.id)?.outdated(style === 'mine')) api.pty.write(ptyId, '\x1b[24;8~');
+      }, 150);
+      return () => clearTimeout(timer);
+   }, [style, visible]);
 
    return (
       // Cut at its edge: xterm's unseen input box stays where the cursor was when a tile gets lower, and took the presses meant for the tile below.
@@ -338,19 +416,18 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       >
          {/* Out to the tile's edges, past this pane's own margins. VI: Ra tới mép ô, vượt qua lề riêng của pane này. */}
          <div className="-mx-[18px] mb-4 shrink-0">
-            <PaneBar>
-               <span className="flex-1" />
-               {together && <TypedMark id={tab.id} />}
-            </PaneBar>
+            <TerminalHead tab={tab} visible={visible} folder={folder} screen={shell?.screen} />
          </div>
          {/* Cut here too, for the lines that come and go below. VI: Cắt cả ở đây, vì các dòng hiện ra rồi mất đi ở bên dưới. */}
-         <div ref={holder} className="min-h-0 w-full flex-1 overflow-clip bg-background" />
-         {/* Over the screen, faint, as xterm paints its own background. VI: Phủ nhạt lên màn hình, vì xterm tự tô nền. */}
+         <div ref={holder} className="min-h-0 w-full flex-1 overflow-clip bg-(--terminal-background)" />
+         {/* Over the screen, faint. VI: Phủ nhạt lên màn hình. */}
          <Landscape visible={visible} className="bottom-0 opacity-30 [--clear:0px_0px_at_0_0]!" />
          {visible && shell && <Results tab={tab} {...shell} />}
+         {visible && shell && <Prompts tab={tab} {...shell} />}
          {visible && pointed && <CommandTools tab={tab} pointed={pointed} commands={terminalCommands.get(tab.id)} onDone={() => terminal.current?.focus()} />}
+         {lent && <OnPhone lent={lent} onTake={() => (api.pty.takeBack(ptyIdOf(tab.id)!), terminal.current?.focus())} />}
          {ended && <Ended onDone={() => (setEnded(false), terminal.current?.focus())} />}
-         <Elsewhere tab={tab} visible={visible} said={folder} onMoved={() => terminal.current?.focus()} />
+         <Elsewhere tab={tab} folder={folder} onMoved={() => terminal.current?.focus()} />
          <ContinueInChat tab={tab} />
          <AskPaste tabId={tab.id} paste={paste} onDone={() => (setPaste(undefined), terminal.current?.focus())} onPaste={(text) => terminal.current?.paste(text)} />
       </div>
@@ -388,7 +465,7 @@ function CommandTools({ tab, pointed: { command, top }, commands, onDone }: { ta
          </IconButton>
          {result && readable(result.read.kind) && (
             <IconButton
-               label={raw ? say({ vi: 'Xem dễ đọc', en: 'Show as a list' }) : say({ vi: 'Xem chữ gốc', en: 'Show the raw text' })}
+               label={raw ? say({ vi: 'Hiện dạng bảng', en: 'Show as a table' }) : say({ vi: 'Xem chữ gốc', en: 'Show the raw text' })}
                className="size-5 [&_svg]:size-3.5"
                onClick={() => {
                   showRaw(command, !raw);
@@ -405,27 +482,11 @@ function CommandTools({ tab, pointed: { command, top }, commands, onDone }: { ta
    );
 }
 
-const plain = (path: string) => `${path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()}/`;
-// The worktree a folder is in: the deepest one that holds it. VI: Worktree chứa một thư mục: cái nằm sâu nhất chứa nó.
-const worktreeOf = (folder: string) =>
-   useApp.getState().listings
-      .flatMap(({ worktrees }) => worktrees)
-      .filter(({ path }) => plain(folder).startsWith(plain(path)))
-      .sort((a, b) => b.path.length - a.path.length)[0];
 const POLL_MS = 2000;
-
-// The terminal went to another project than its desk's, so Git and Checks beside it are about something else: said in one line,
-// with a button that takes the terminal to that project's desk. A folder that is neither a project nor in git says nothing.
-// VI: Terminal đã sang dự án khác với bàn của nó, nên Git và Checks bên cạnh đang nói về thứ khác: báo trong một dòng, kèm nút đưa
-// VI: terminal sang bàn của dự án đó. Thư mục không phải dự án và không thuộc git thì không báo gì.
-function Elsewhere({ tab, visible, said, onMoved }: { tab: Tab; visible: boolean; said?: string; onMoved: () => void }) {
-   const say = useSay();
+// The folder a terminal stands in: as its prompt says it, else as the system does. VI: Thư mục terminal đang đứng: theo dấu nhắc báo, không thì theo hệ thống.
+function useFolder(tab: Tab, visible: boolean, said?: string) {
    const ptyId = useApp((state) => state.ptyIdByTabId[tab.id]);
-   const listings = useApp((state) => state.listings);
    const [asked, setAsked] = useState<string>();
-   const [unknown, setUnknown] = useState<{ folder: string; name?: string }>();
-   const [quiet, setQuiet] = useState<string>();
-   const [busy, setBusy] = useState(false);
    useEffect(() => {
       // Only where the system can tell; on Windows the prompt has said it. VI: Chỉ ở nơi hệ thống cho biết; trên Windows dấu nhắc đã báo.
       if (!visible || !ptyId || navigator.userAgent.includes('Windows')) return;
@@ -445,7 +506,19 @@ function Elsewhere({ tab, visible, said, onMoved }: { tab: Tab; visible: boolean
          clearTimeout(timer);
       };
    }, [visible, ptyId]);
-   const folder = said ?? asked;
+   return said ?? asked;
+}
+
+// The terminal went to another project than its desk's, so Git and Checks beside it are about something else: said in one line,
+// with a button that takes the terminal to that project's desk. A folder that is neither a project nor in git says nothing.
+// VI: Terminal đã sang dự án khác với bàn của nó, nên Git và Checks bên cạnh đang nói về thứ khác: báo trong một dòng, kèm nút đưa
+// VI: terminal sang bàn của dự án đó. Thư mục không phải dự án và không thuộc git thì không báo gì.
+function Elsewhere({ tab, folder, onMoved }: { tab: Tab; folder?: string; onMoved: () => void }) {
+   const say = useSay();
+   const listings = useApp((state) => state.listings);
+   const [unknown, setUnknown] = useState<{ folder: string; name?: string }>();
+   const [quiet, setQuiet] = useState<string>();
+   const [busy, setBusy] = useState(false);
    const known = folder ? worktreeOf(folder) : undefined;
    useEffect(() => {
       if (!folder || known) return setUnknown(undefined);
@@ -487,6 +560,19 @@ function Elsewhere({ tab, visible, said, onMoved }: { tab: Tab; visible: boolean
 // a shell starts, so the line that the terminal itself has about it is out of sight. Gone with the first command.
 // VI: Sau khi daemon tự kết thúc: dấu nhắc trở lại không phải dấu nhắc trước đó. Nói cả ở đây, vì Windows xoá màn hình khi shell mở, nên
 // VI: dòng mà chính terminal ghi về việc này bị khuất. Mất đi khi chạy lệnh đầu tiên.
+const ptyIdOf = (tabId: string) => useApp.getState().ptyIdByTabId[tabId];
+// The size is a phone's, so the person at the computer sees why their terminal got narrow, and can end it. VI: Cỡ đang là của điện thoại, nên người ngồi ở máy tính thấy vì sao terminal hẹp lại, và kết thúc được.
+function OnPhone({ lent, onTake }: { lent: Lent; onTake: () => void }) {
+   const say = useSay();
+   return (
+      <div data-on-phone className="-mx-1 mt-1 flex min-h-9 shrink-0 items-center gap-2 rounded-lg border border-border bg-foreground/4 pr-1 pl-2.5 text-[13px]">
+         <Smartphone className="size-[14px] shrink-0 text-muted-foreground" />
+         <span role="status" className="min-w-0 flex-1 py-1.5">{say({ vi: `${lent.name} đang xem, nên terminal tạm rộng ${lent.cols} cột.`, en: `${lent.name} is showing this, so it is ${lent.cols} columns wide for now.` })}</span>
+         <Button className="h-7 shrink-0" onClick={onTake}>{say({ vi: 'Lấy lại cỡ', en: 'Take the size back' })}</Button>
+      </div>
+   );
+}
+
 function Ended({ onDone }: { onDone: () => void }) {
    const say = useSay();
    return (

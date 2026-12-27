@@ -25,7 +25,7 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
 } else if (args[0] === 'pr' && args[1] === 'list') {
    const head = flag('--head');
    const pr = state.created.find((one) => one.head === head);
-   const checks = JSON.parse(process.env.FAKE_GH_CHECKS ?? '[]');
+   const checks = state.checks ?? JSON.parse(process.env.FAKE_GH_CHECKS ?? '[]');
    console.log(
       JSON.stringify(
          pr
@@ -40,6 +40,8 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
                     baseRefName: pr.base,
                     headRefOid: pr.headRefOid ?? 'a'.repeat(40),
                     mergeable: 'MERGEABLE',
+                    latestReviews: state.reviews,
+                    reviewRequests: state.reviewRequests,
                  },
               ]
             : []
@@ -88,7 +90,7 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
 } else if (args[0] === 'api') {
    state.asked = [...(state.asked ?? []), args];
    writeFileSync(file, JSON.stringify(state));
-   console.log(JSON.stringify(args[1] === 'graphql' ? state.threads : (state.annotations ?? [])));
+   console.log(JSON.stringify(args[1] === 'graphql' ? (args.some((arg) => arg.includes('fragment row')) ? state.rows : state.threads) : (state.annotations ?? [])));
 } else if (args[0] === 'run' && args[1] === 'rerun') {
    state.reruns = [...(state.reruns ?? []), args.slice(2)];
    writeFileSync(file, JSON.stringify(state));

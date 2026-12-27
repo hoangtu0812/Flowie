@@ -1,9 +1,9 @@
-// An agent-session tab, after Orca's native chat: the person's messages as bubbles; each turn of the
-// agent as "Working for…" while it runs and "Worked for… ›" once done, folding its tools and thinking
-// away and leaving its answer; queued messages; and the permission card or the message box at the foot.
-// VI: Tab agent-session, theo chat native của Orca: tin nhắn của người dùng thành bong bóng; mỗi lượt của
-// VI: agent hiện "Working for…" khi đang chạy và "Worked for… ›" khi xong, gấp tool và phần suy nghĩ lại,
-// VI: chỉ để câu trả lời; tin nhắn đang đợi; và thẻ xin quyền hoặc ô nhập ở dưới cùng.
+// An agent-session tab: the person's messages as bubbles; each turn of the agent as cards and answers, the newest left open and the
+// ones before folded under "Worked for… ›" with only their answer out; queued messages; and at the foot the permission card or the
+// line that says what is being done, over the message box.
+// VI: Tab agent-session: tin nhắn của người dùng thành bong bóng; mỗi lượt của agent là các thẻ và câu trả lời, lượt mới nhất để mở, các
+// VI: lượt trước gấp vào "Worked for… ›" và chỉ để câu trả lời ở ngoài; tin nhắn đang đợi; và dưới cùng là thẻ xin quyền hoặc dòng cho
+// VI: biết đang làm gì, nằm trên ô nhập.
 import {
    ArrowLeftRight,
    ArrowUpRight,
@@ -12,6 +12,8 @@ import {
    ChevronRight,
    ChevronUp,
    CircleAlert,
+   CircleCheck,
+   CircleX,
    Clock,
    MessageSquareShare,
    Minus,
@@ -57,12 +59,12 @@ import {
    isOff,
 } from '../store';
 import { pickTask, usePicked } from '../task-hands';
-import { move } from '../motion';
+import { move, still } from '../motion';
 import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, startWorker, useWorkers } from '../workers';
 import { reasonOf } from '../CodeView';
 import { PaneBar } from '../Tile';
-import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
+import { AgentLogo, Button, cn, IconButton, Leave, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
 import { create } from 'zustand';
 import { shallow } from 'zustand/shallow';
 import { useShallow } from 'zustand/react/shallow';
@@ -80,7 +82,7 @@ import { typedOf } from '../../ai/command-block';
 import { activeWallpaperOpacity } from '../../ai/theme-format';
 import { written, type Written } from '../../ai/written';
 import { Markdown, OpenFile, RunCommand } from './Markdown';
-import { describeTool, DOING, ToolRow, TurnChanges } from './tools';
+import { describeTool, DOING, ToolCard, TurnChanges } from './tools';
 
 type Turn = {
    user?: Extract<ChatRecord, { kind: 'user' }>;
@@ -111,7 +113,7 @@ export function chatTitle(text: string) {
 }
 
 export { took } from './activity';
-import { groupWork, pageStep, planOf, stepsSummary, took, type WorkItem } from './activity';
+import { groupWork, isCommand, pageStep, planOf, runningStep, stepsSummary, took, toolAsked, type WorkItem } from './activity';
 
 // Records grouped into turns: a message from the person, what the agent did, and how the turn ended.
 // VI: Bản ghi gom thành lượt: tin nhắn của người dùng, những gì agent làm, và lượt kết thúc ra sao.
@@ -142,6 +144,7 @@ function turnsOf(records: ChatRecord[]) {
 }
 
 type Approval = Extract<ChatRecord, { kind: 'approval' }>;
+type Tool = Extract<ChatRecord, { kind: 'tool' }>;
 type Ended = Extract<ChatRecord, { kind: 'turn' }>;
 
 // The chat's state as an agent state, with one line for the Activity inbox: what is asked, how the
@@ -213,6 +216,73 @@ function useOnceReleased(value: boolean) {
    return kept;
 }
 
+// A request just answered stays a moment with the answer on it, then goes (DTD-2155). Another request takes its place at once.
+// VI: Yêu cầu vừa được trả lời ở lại một lát kèm câu trả lời, rồi rút đi (DTD-2155). Yêu cầu khác tới thì thay chỗ ngay.
+const ANSWER_STAYS = 420;
+const ANSWER_LEAVES = 150;
+function useAnswered(records: ChatRecord[] | undefined, approval: Approval | undefined) {
+   const [answered, setAnswered] = useState<{ approval: Approval; leaving: boolean }>();
+   const asked = useRef<string>(undefined);
+   // Before the next paint, so the card never blinks away and back. VI: Trước lần vẽ kế tiếp, để thẻ không chớp mất rồi hiện lại.
+   useLayoutEffect(() => {
+      const before = asked.current;
+      asked.current = approval?.id;
+      if (approval) return setAnswered(undefined);
+      const one = before && records?.find((record): record is Approval => record.kind === 'approval' && record.id === before);
+      if (one && (one.state === 'allowed' || one.state === 'denied') && !still()) setAnswered({ approval: one, leaving: false });
+   }, [approval?.id]);
+   useEffect(() => {
+      if (!answered) return;
+      const timer = setTimeout(() => setAnswered(answered.leaving ? undefined : { ...answered, leaving: true }), answered.leaving ? ANSWER_LEAVES : ANSWER_STAYS);
+      return () => clearTimeout(timer);
+   }, [answered]);
+   return approval ? undefined : answered;
+}
+
+// What the agent is at, in the person's words, for the line over the box. VI: Agent đang làm gì, bằng lời của người dùng, cho dòng phía trên ô nhập.
+const TESTS = /\b(?:test|tests|vitest|jest|mocha|pytest|playwright)\b/i;
+export function doing(records: ChatRecord[]) {
+   const step = runningStep(records);
+   if (step) {
+      const { verb } = describeTool(step.name, step.input ?? {});
+      if (isCommand(step.name)) return TESTS.test(String(step.input?.command)) ? { vi: 'Đang chạy test', en: 'Running tests' } : { vi: 'Đang chạy lệnh', en: 'Running a command' };
+      if (verb === 'Read') return { vi: 'Đang đọc code', en: 'Reading code' };
+      if (verb === 'Edited' || verb === 'Wrote') return { vi: 'Đang sửa', en: 'Editing' };
+      if (verb === 'Searched' || verb === 'Listed') return { vi: 'Đang tìm trong code', en: 'Searching the code' };
+      if (verb === 'Fetched' || verb === 'Searched the web for') return { vi: 'Đang tra trên web', en: 'Looking on the web' };
+      if (verb === 'Agent') return { vi: 'Agent con đang làm', en: 'A subagent is working' };
+      return { vi: 'Đang dùng công cụ', en: 'Using a tool' };
+   }
+   const last = records.at(-1);
+   return last?.kind === 'text' && !last.done ? { vi: 'Đang viết', en: 'Writing' } : { vi: 'Đang nghĩ', en: 'Thinking' };
+}
+
+// The line right over the message box while a turn runs (DTD-2155). Its clock writes itself, so the chat is not drawn ten times a second.
+// VI: Dòng ngay trên ô nhập khi lượt đang chạy (DTD-2155). Đồng hồ tự ghi số của nó, nên chat không phải vẽ lại mười lần mỗi giây.
+function WorkingLine({ records, since, visible }: { records: ChatRecord[]; since?: number; visible: boolean }) {
+   const say = useSay();
+   const clock = useRef<HTMLSpanElement>(null);
+   useEffect(() => {
+      const from = since ?? Date.now();
+      const write = () => {
+         const seconds = Math.max(0, Date.now() - from) / 1000;
+         if (clock.current) clock.current.textContent = seconds < 60 ? `${seconds.toFixed(1)}s` : `${Math.floor(seconds / 60)}m ${(seconds % 60).toFixed(1)}s`;
+      };
+      write();
+      if (!visible) return;
+      const timer = setInterval(write, 100);
+      return () => clearInterval(timer);
+   }, [since, visible]);
+   return (
+      <div data-working-for className="mx-auto flex h-7 w-[calc(100%-20px)] max-w-[var(--chat-width)] shrink-0 items-center gap-[9px] px-1.5 text-[13px] whitespace-nowrap">
+         <span aria-hidden className="chat-beat"><i /><i /><i /></span>
+         <span className="min-w-0 truncate text-agent-working">{say(doing(records))}</span>
+         <span ref={clock} className="shrink-0 font-mono text-[12px] text-muted-foreground" />
+         <span className="ml-auto shrink-0 text-muted-foreground @max-[450px]/tile:hidden">{say({ vi: 'Esc để dừng', en: 'Esc to stop' })}</span>
+      </div>
+   );
+}
+
 export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: boolean; front?: boolean }) {
    const say = useSay();
    const chatId = tab.chatId!;
@@ -257,6 +327,10 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
       .reverse()
       .find((record) => record.kind === 'approval' && record.state === 'pending') as
       Extract<ChatRecord, { kind: 'approval' }> | undefined;
+   const answered = useAnswered(records, approval);
+   // Its card comes when the request has been answered and is gone. VI: Thẻ của nó hiện khi yêu cầu đã được trả lời và rút đi.
+   const asking = approval ?? answered?.approval;
+   const held = asking && records && toolAsked(records, asking);
    const agent = state?.agent ?? tab.launchAgent ?? 'claude';
    // An agent's tile starts with its message box in the middle, which slides down once there is something to read (Opening.tsx).
    // Out of the front, the box is one line. VI: Ô của agent bắt đầu với ô nhập ở giữa, và ô nhập trượt xuống khi đã có thứ để đọc
@@ -334,6 +408,22 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
       return () => clearInterval(timer);
    }, [working, visible]);
 
+   // Escape stops the turn of the chat in front. Menus, dialogs and the find box hear it first and keep it to themselves.
+   // VI: Escape dừng lượt của chat ở phía trước. Menu, hộp thoại và ô tìm nghe trước và giữ phím đó cho mình.
+   const stoppable = visible && front && !approval && (state?.status === 'working' || state?.status === 'starting');
+   useEffect(() => {
+      if (!stoppable) return;
+      const escape = (event: KeyboardEvent) => {
+         if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat || document.querySelector('[aria-modal], [data-overview]')) return;
+         const from = event.target as Element;
+         // With nothing in focus, a list floating over the tiles is what it closes. VI: Khi không ô nào giữ bàn phím, thứ nó đóng là danh sách đang nổi trên các ô.
+         if (from === document.body ? document.querySelector('[data-desk-list][data-floating]') : !from.closest(`[data-pane="${CSS.escape(tab.id)}"]`)) return;
+         api.chat.stop(chatId).catch(showProblem);
+      };
+      addEventListener('keydown', escape);
+      return () => removeEventListener('keydown', escape);
+   }, [stoppable, chatId, tab.id]);
+
    return (
       <div
          // `isolate` keeps the effects canvas above this background and below the chat. VI: `isolate` giữ canvas hiệu ứng trên nền này và dưới chat.
@@ -359,7 +449,7 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
             <AgentLogo agent={agent} className="size-[17px]" />
             <strong className="shrink-0 text-sm font-medium text-foreground" title={tab.customLabel ?? tab.label}>{agentWord(agent)}</strong>
             <span className="min-w-0 flex-1 truncate">{state && modelWords(state)}</span>
-            <StatusChip state={status?.state ?? 'idle'} since={state?.turnStartedAt} cut={wasCut(chat?.records)} />
+            <StatusChip state={status?.state ?? 'idle'} cut={wasCut(chat?.records)} />
             {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} />}
          </PaneBar>
          <div
@@ -394,9 +484,9 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
                         turn={turn}
                         chatId={chatId}
                         live={index === turns.length - 1 && working}
-                        startedAt={state?.turnStartedAt}
                         root={root}
                         newest={index === turns.length - 1}
+                        held={index === turns.length - 1 ? held?.id : undefined}
                      />
                   </RunCommand.Provider>
                ))}
@@ -468,8 +558,13 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
                            agentName={agentWord(agent)}
                         />
                      </div>
+                  ) : answered ? (
+                     <Answered allowed={answered.approval.state === 'allowed'} leaving={answered.leaving} />
                   ) : (
-                     <RunningWorkers records={records ?? []} tab={tab} />
+                     <>
+                        <RunningWorkers records={records ?? []} tab={tab} />
+                        {working && state.status !== 'waiting' && <WorkingLine records={records ?? []} since={state.turnStartedAt} visible={visible} />}
+                     </>
                   )}
                   {/* As in the approved mockup, a tile keeps its box below the request; what is sent waits its turn. It is the same box
                       before, during and after a request: a new one would drop what is being typed into it at that moment.
@@ -483,6 +578,18 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
             )}
          {opening && <div className="min-h-0 flex-[0.75]" />}
          </OpenFile.Provider>
+      </div>
+   );
+}
+
+// What was answered, in the place of the request. VI: Đã trả lời gì, ở đúng chỗ của yêu cầu.
+function Answered({ allowed, leaving }: { allowed: boolean; leaving: boolean }) {
+   const say = useSay();
+   const Icon = allowed ? CircleCheck : CircleX;
+   return (
+      <div role="status" data-answered={allowed ? 'allowed' : 'denied'} data-leaving={leaving || undefined} className={cn('chat-answered mx-auto mb-3 flex w-[calc(100%-28px)] max-w-[var(--chat-width)] items-center gap-2 rounded-xl border border-border bg-foreground/3 px-3.5 py-3 text-[13px] font-medium', allowed && 'text-added')}>
+         <Icon className="size-[15px] shrink-0" />
+         {allowed ? say({ vi: 'Đã cho phép', en: 'Allowed' }) : say({ vi: 'Đã từ chối', en: 'Denied' })}
       </div>
    );
 }
@@ -522,15 +629,14 @@ export const wasCut = (records?: ChatRecord[]) => {
    return end?.kind === 'turn' && end.error === CUT.en;
 };
 
-export function StatusChip({ state, since, cut }: { state: AgentState; since?: number; cut?: boolean }) {
+export function StatusChip({ state, cut }: { state: AgentState; cut?: boolean }) {
    const say = useSay();
    const asks = state === 'blocked' || state === 'waiting';
-   const look = asks ? 'bg-agent-question/14 text-agent-question' : state === 'working' ? 'bg-hot/15 text-hot' : state === 'failed' ? 'bg-destructive/14 text-destructive' : 'bg-foreground/8';
+   const look = asks ? 'bg-agent-question/11 text-agent-question' : state === 'working' ? 'bg-agent-working/11 text-agent-working' : state === 'done' ? 'bg-added/11 text-added' : state === 'failed' ? 'bg-removed/11 text-removed' : 'bg-foreground/11';
    return (
-      <span data-chat-status={state} className={cn('inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs whitespace-nowrap tabular-nums', look)}>
-         {state === 'working' && <span aria-hidden className="size-[11px] animate-[spin_0.7s_linear_infinite] rounded-full border-2 border-hot/25 border-t-hot" />}
+      <span data-chat-status={state} className={cn('inline-flex h-[22px] shrink-0 items-center rounded-[7px] px-2 text-xs whitespace-nowrap', look)}>
          {asks ? say({ vi: 'Cần bạn', en: 'Needs you' })
-            : state === 'working' ? `${say({ vi: 'Đang làm', en: 'Working' })}${since ? ` ${took(Date.now() - since)}` : ''}`
+            : state === 'working' ? say({ vi: 'Đang làm', en: 'Working' })
                : state === 'done' ? say({ vi: 'Xong', en: 'Done' })
                   : state === 'failed' ? (cut ? say({ vi: 'Bị ngắt', en: 'Interrupted' }) : say({ vi: 'Lỗi', en: 'Failed' }))
                      : say({ vi: 'Rảnh', en: 'Idle' })}
@@ -539,9 +645,9 @@ export function StatusChip({ state, since, cut }: { state: AgentState; since?: n
 }
 
 // A long chat has hundreds of turns, and each piece of an answer makes the chat draw again: only turns that changed do.
-// `turnsOf` makes new turns every time, of the same records. The running turn counts its seconds, so it always draws.
+// `turnsOf` makes new turns every time, of the same records.
 // VI: Chat dài có hàng trăm lượt, và mỗi mẩu câu trả lời làm chat vẽ lại: chỉ lượt nào đổi mới vẽ. `turnsOf` luôn tạo lượt mới,
-// VI: từ cùng những bản ghi. Lượt đang chạy đếm giây nên luôn vẽ.
+// VI: từ cùng những bản ghi.
 export const TurnView = memo(DrawTurn, ({ turn: before, ...was }, { turn, ...now }) =>
    !now.live && before.user === turn.user && before.end === turn.end && shallow(before.work, turn.work) && shallow(was, now)
 );
@@ -550,37 +656,48 @@ function DrawTurn({
    turn,
    chatId,
    live,
-   startedAt,
    root,
    newest,
+   held,
 }: {
    turn: Turn;
    chatId: string;
    live: boolean;
-   startedAt?: number;
    root?: string;
    newest: boolean;
+   // The tool call the request in view is about. VI: Lần gọi tool mà yêu cầu đang hiện nói tới.
+   held?: string;
 }) {
    const say = useSay();
    const [open, setOpen] = useState(false);
-   const { user, work, end, failed } = turn;
+   const { user, work: all, end, failed } = turn;
+   // A request answered with yes or no is told by the card of what it asked for. VI: Yêu cầu đã được đồng ý hay từ chối thì thẻ của chính việc đó đã nói.
+   const told = all.flatMap((record) => (record.kind === 'approval' && (record.state === 'allowed' || record.state === 'denied') ? [{ record, tool: toolAsked(all, record) }] : []));
+   const denied = new Set(told.flatMap(({ record, tool }) => (tool && record.state === 'denied' ? [tool.id] : [])));
+   const work = all.filter((record) => (record.kind === 'tool' ? record.id !== held : !told.some((one) => one.record === record && one.tool)));
+   // What was there when the turn came into view does not slide in. VI: Thứ đã có khi lượt vừa hiện thì không trượt vào.
+   const seen = useRef(false);
+   useEffect(() => void (seen.current = true), []);
    const ms = end?.ms ?? failed;
    const over = ms !== undefined;
    const cut = !!end && (end.stopped || end.error === CUT.en);
-   // A finished turn keeps its last words out, also those the person spoke after; what came before folds under "Worked for".
-   // VI: Lượt đã xong để lời cuối ở ngoài, kể cả khi người dùng nói thêm sau đó; phần trước đó gấp vào "Worked for".
+   // The newest turn stays as it was watched and folds when the next one begins (DTD-2155). A folded turn keeps its last words out, also
+   // those the person spoke after; what came before is under "Worked for".
+   // VI: Lượt mới nhất để nguyên như lúc đang xem và gấp lại khi lượt kế tiếp bắt đầu (DTD-2155). Lượt đã gấp để lời cuối ở ngoài, kể cả
+   // VI: khi người dùng nói thêm sau đó; phần trước đó nằm trong "Worked for".
+   const folds = over && !newest;
    const isAnswer = (record: ChatRecord) =>
       (record.kind === 'text' && !record.parent) || record.kind === 'notice' || record.kind === 'user';
    let answerFrom = work.length;
-   if (over) while (answerFrom > 0 && isAnswer(work[answerFrom - 1])) answerFrom -= 1;
+   if (folds) while (answerFrom > 0 && isAnswer(work[answerFrom - 1])) answerFrom -= 1;
    // Orchestration cards never fold away: they say who started or answered whom.
    // VI: Thẻ điều phối không bao giờ bị gấp: chúng cho biết ai đã mở hay trả lời ai.
    // Neither does what the person said meanwhile. VI: Lời người dùng nói trong lúc đó cũng vậy.
    const stays = ({ kind }: ChatRecord) => kind === 'orchestration' || kind === 'note' || kind === 'user';
-   const before = over ? work.slice(0, answerFrom) : [];
+   const before = folds ? work.slice(0, answerFrom) : [];
    const cards = before.filter(stays);
    const folded = before.filter((record) => !stays(record));
-   const shown = over ? work.slice(answerFrom) : work;
+   const shown = folds ? work.slice(answerFrom) : work;
    const workedFor = (
       <button
          type="button"
@@ -604,20 +721,15 @@ function DrawTurn({
          )}
       >
          {user && <Said user={user} />}
-         {live && (
-            <div className="flex items-center gap-2 text-[13px] text-muted-foreground" data-working-for>
-               <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
-               Working for {took(Date.now() - (startedAt ?? Date.now()))}
-            </div>
-         )}
-         {!!cards.length && <Work records={cards} root={root} />}
-         {over && (!!folded.length || cut || failed !== undefined || end?.isError) && workedFor}
-         {open && <Work records={folded} root={root} />}
-         <Work records={shown} root={root} />
+         {!!cards.length && <Work records={cards} root={root} denied={denied} />}
+         {folds && (!!folded.length || cut || failed !== undefined || end?.isError) && workedFor}
+         {open && <Work records={folded} root={root} denied={denied} />}
+         <Work records={shown} root={root} live={!folds} fresh={newest && seen.current} denied={denied} />
+         {over && newest && (cut || failed !== undefined || end?.isError) && workedFor}
          {end?.isError && end.error && !end.stopped && (
             <div className="text-[13px] text-muted-foreground">{detailIn(say, end.error)}</div>
          )}
-         {over && <TurnChanges records={work} root={root} />}
+         {over && <TurnChanges records={all} root={root} />}
          {end && (!end.isError || end.use) && <TurnActions turn={turn} chatId={chatId} />}
       </div>
    );
@@ -645,35 +757,38 @@ function Said({ user }: { user: NonNullable<Turn['user']> }) {
    );
 }
 
-export function Work({ records, root }: { records: ChatRecord[]; root?: string }) {
+// How the cards of a turn are shown; see ToolCard. VI: Thẻ của một lượt hiện thế nào; xem ToolCard.
+type Shown = { root?: string; live?: boolean; fresh?: boolean; denied?: Set<string> };
+
+// While a turn runs each step is a card of its own; a finished one folds its runs of steps.
+// VI: Khi lượt đang chạy, mỗi bước là một thẻ riêng; lượt đã xong thì gấp các chuỗi bước.
+export function Work({ records, ...shown }: { records: ChatRecord[] } & Shown) {
+   const items = groupWork(records).flatMap((item): WorkItem[] => (shown.live && item.kind === 'steps' ? item.records.map((record) => ({ kind: 'one', record })) : [item]));
    return (
       <>
-         {groupWork(records).map((item) => (
-            <WorkPiece key={item.kind === 'one' ? item.record.id : `${item.kind}:${item.records[0].id}`} item={item} root={root} />
+         {items.map((item) => (
+            <WorkPiece key={item.kind === 'one' ? `${item.record.kind}:${item.record.id}` : `${item.kind}:${item.records[0].id}`} item={item} {...shown} />
          ))}
       </>
    );
 }
 
-function OneRecord({ record, root }: { record: ChatRecord; root?: string }) {
+function OneRecord({ record, ...shown }: { record: ChatRecord } & Shown) {
    return (
       <Nested nested={'parent' in record && !!record.parent}>
-         <Item record={record} root={root} />
+         <Item record={record} {...shown} />
       </Nested>
    );
 }
 
-// Orca's folded runs: "Running 2 commands <the one now>" / "Ran 4 commands · 1 failed", and "3 updates".
-// A run with a step still going stays open, so what runs is always in view.
-// VI: Các chuỗi gấp của Orca: "Running 2 commands <lệnh hiện tại>" / "Ran 4 commands · 1 failed", và "3 updates". Chuỗi còn
-// VI: bước đang chạy thì để mở, để luôn thấy việc đang chạy.
-function WorkPiece({ item, root }: { item: WorkItem; root?: string }) {
+// Folded runs: "Ran 4 commands · 1 failed", and "3 updates". VI: Các chuỗi được gấp: "Ran 4 commands · 1 failed", và "3 updates".
+function WorkPiece({ item, ...how }: { item: WorkItem } & Shown) {
    const [open, setOpen] = useState<boolean | undefined>();
-   if (item.kind === 'one') return <OneRecord record={item.record} root={root} />;
+   if (item.kind === 'one') return <OneRecord record={item.record} {...how} />;
    if (item.kind === 'steps') {
       const { label, failed, running } = stepsSummary(item.records);
       const shown = open ?? false;
-      const now = running && running.input ? describeTool(running.name, running.input, root) : undefined;
+      const now = running && running.input ? describeTool(running.name, running.input, how.root) : undefined;
       return (
          <div className={cn('flex flex-col gap-1.5', shown && 'rounded-lg border border-border px-2.5 py-2')} data-steps>
             <button
@@ -702,7 +817,7 @@ function WorkPiece({ item, root }: { item: WorkItem; root?: string }) {
             {shown && (
                <div className="flex flex-col gap-1.5 border-l border-border pl-3">
                   {item.records.map((record) => (
-                     <OneRecord key={record.id} record={record} root={root} />
+                     <OneRecord key={`${record.kind}:${record.id}`} record={record} {...how} />
                   ))}
                </div>
             )}
@@ -727,7 +842,7 @@ function WorkPiece({ item, root }: { item: WorkItem; root?: string }) {
          {shown && (
             <div className="flex flex-col gap-1.5 border-l border-border pl-3">
                {item.records.map((record) => (
-                  <OneRecord key={record.id} record={record} root={root} />
+                  <OneRecord key={`${record.kind}:${record.id}`} record={record} {...how} />
                ))}
             </div>
          )}
@@ -772,7 +887,7 @@ function TurnActions({ turn, chatId }: { turn: Turn; chatId: string }) {
 const Nested = ({ nested, children }: { nested: boolean; children: ReactNode }) =>
    nested ? <div className="border-l border-border pl-3">{children}</div> : <>{children}</>;
 
-function Item({ record, root }: { record: ChatRecord; root?: string }) {
+function Item({ record, root, live, fresh, denied }: { record: ChatRecord } & Shown) {
    const [open, setOpen] = useState(false);
    switch (record.kind) {
       case 'user':
@@ -799,7 +914,7 @@ function Item({ record, root }: { record: ChatRecord; root?: string }) {
             </div>
          ) : null;
       case 'tool':
-         return <ToolRow tool={record} root={root} />;
+         return <ToolCard tool={record} root={root} live={live} fresh={fresh} denied={denied?.has(record.id)} />;
       case 'approval': {
          const allowed = record.state === 'allowed';
          // Needs no yes of its own, and its step is the row. VI: Không cần cho phép riêng, và bước của nó đã là một dòng.
@@ -1027,7 +1142,7 @@ function RunningWorkers({ records, tab }: { records: ChatRecord[]; tab: Tab }) {
             {open ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
          </button>
          {open && (
-            <div className="absolute bottom-9 z-20 flex w-[420px] max-w-[90%] flex-col gap-0.5 rounded-xl border border-border bg-card p-1.5 shadow-floating">
+            <div className="pop-in glass absolute bottom-9 z-20 flex w-[420px] max-w-[90%] flex-col gap-0.5 rounded-xl border border-border p-1.5">
                {rows.map(({ tab, status }) => (
                   <button
                      key={tab.id}
@@ -1048,6 +1163,7 @@ function RunningWorkers({ records, tab }: { records: ChatRecord[]; tab: Tab }) {
                   <Network className="size-3.5" />
                   {say({ vi: 'Xem tất cả trong ô Workers', en: 'See all in the Workers tile' })}
                </button>
+               <Leave />
             </div>
          )}
       </div>

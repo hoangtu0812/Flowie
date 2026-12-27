@@ -1,17 +1,18 @@
 // Chat Markdown renders raw HTML inert and routes web and file clicks through Desktop's main process.
 // VI: Markdown trong chat không chạy HTML thô và chuyển thao tác mở web hoặc file qua tiến trình chính.
-import { Check, Code, Copy, Play, Workflow } from 'lucide-react';
+import { Check, Code, Copy, Network, Play, Workflow } from 'lucide-react';
 import { Component, createContext, createElement, memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
-import { chatFileOf, chatHrefFile, chatTextLinks, chatWebUrl } from '../../ai/chat-links';
+import { chatFileOf, chatHrefFile, chatTextLinks, chatWebUrl, type ChatFile } from '../../ai/chat-links';
 import { mathOf } from '../../ai/chat-math';
-import { commandOf, fenceOf } from '../../ai/command-block';
-import type { Diagram } from '../../ai/types';
+import { commandOf, diagramKind, fenceOf } from '../../ai/command-block';
+import type { Diagram, DiagramLook } from '../../ai/types';
 import { api } from '../api';
 import { highlighted } from '../highlight';
+import { still } from '../motion';
 import { openContentTab, showProblem, useApp, useSay } from '../store';
 import { cn } from '../ui';
 
@@ -24,6 +25,12 @@ export const RunCommand = createContext<((command: string) => void) | undefined>
 export const OpenFile = createContext<string | undefined>(undefined);
 // The folder of a Markdown file in its tab, which its own relative links start from. VI: Thư mục của file Markdown trong tab, nơi các link tương đối của nó bắt đầu.
 export const FileFolder = createContext('');
+// A page in a file tile (DTD-2157): where its links open, and what ticks the task written at a place in the text. Without the
+// second, tasks are only shown.
+// VI: Một trang trong ô file (DTD-2157): link của nó mở ở đâu, và thứ tích việc được viết tại một vị trí trong chữ. Không có thứ hai
+// VI: thì việc chỉ để xem.
+export type FilePage = { open: (file: ChatFile) => void; tick?: (at: number) => void };
+export const InPage = createContext<FilePage | undefined>(undefined);
 // The Markdown being drawn, so a block can look at its own source. VI: Markdown đang vẽ, để khối nhìn được nguồn của chính nó.
 const Source = createContext('');
 
@@ -32,6 +39,30 @@ const textOf = (node: unknown): string => {
    const { type, value, children } = node as { type: string; value?: string; children?: unknown[] };
    return type === 'text' ? (value ?? '') : (children ?? []).map(textOf).join('');
 };
+
+// The theme in use as plain colours, painted to be read back since a variable may hold any CSS colour, mixed or see-through.
+// VI: Theme đang dùng dưới dạng màu thuần, vẽ ra rồi đọc lại vì một biến có thể chứa bất kỳ màu CSS nào, kể cả màu trộn hay trong suốt.
+function diagramLook(dark: boolean): DiagramLook {
+   const canvas = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
+   const probe = document.body.appendChild(document.createElement('i'));
+   const plain = (colour: string) => {
+      canvas.fillStyle = dark ? '#000' : '#fff';
+      canvas.fillRect(0, 0, 1, 1);
+      for (const layer of ['var(--background)', colour]) {
+         probe.style.color = layer;
+         canvas.fillStyle = getComputedStyle(probe).color;
+         canvas.fillRect(0, 0, 1, 1);
+      }
+      return '#' + [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3).map((one) => one.toString(16).padStart(2, '0')).join('');
+   };
+   const part = (name: string, share: number) => plain(`color-mix(in srgb, var(--${name}) ${share}%, transparent)`);
+   const look = {
+      dark, still: still(), background: plain('transparent'), node: part('foreground', 5), border: part('foreground', 34), line: plain('var(--muted-foreground)'), text: plain('var(--foreground)'),
+      hot: plain('var(--hot)'), start: part('hot', 15), added: plain('var(--added)'), working: plain('var(--agent-working)'), question: plain('var(--agent-question)'), removed: plain('var(--removed)'),
+   };
+   probe.remove();
+   return look;
+}
 
 // The diagrams drawn so far, by theme and source, so a chat that is drawn again shows them at once.
 // VI: Các sơ đồ đã vẽ, theo theme và mã nguồn, để chat được vẽ lại thì hiện chúng ngay.
@@ -42,13 +73,15 @@ const MOST_DIAGRAMS = 100;
 // VI: Sơ đồ của một khối Mermaid; `failed` khi không vẽ được và khối vẫn hiện mã nguồn.
 function useDiagram(code: string | undefined) {
    const dark = useApp((state) => state.dark);
-   const key = `${dark}\n${code}`;
+   const theme = useApp((state) => state.theme);
+   const look = useMemo(() => (code === undefined ? undefined : diagramLook(dark)), [code === undefined, dark, theme]);
+   const key = `${JSON.stringify(look)}\n${code}`;
    const [, redraw] = useState(0);
    useEffect(() => {
-      if (code === undefined || diagrams.has(key)) return;
+      if (code === undefined || !look || diagrams.has(key)) return;
       let shown = true;
       void api.app
-         .diagram(code, dark)
+         .diagram(code, look)
          .catch(() => undefined)
          .then((diagram) => {
             if (diagrams.size >= MOST_DIAGRAMS) diagrams.delete(diagrams.keys().next().value!);
@@ -121,33 +154,65 @@ function CodeBlock({ node }: ExtraProps) {
    const coloured = useMemo(() => (fence?.closed ? highlighted(shown, language) : shown), [fence?.closed, shown, language]);
    const { diagram, failed } = useDiagram(fence?.closed && language?.toLowerCase() === 'mermaid' ? shown : undefined);
    const [asSource, setAsSource] = useState(false);
+   const words = (
+      <div className="min-w-0 flex-1">
+         {failed && (
+            <p className="px-3 pt-2 text-[12px] text-muted-foreground">
+               {say({ vi: 'Không vẽ được sơ đồ này, nên hiện mã nguồn.', en: 'This diagram could not be drawn, so its source is shown.' })}
+            </p>
+         )}
+         <pre className="overflow-x-auto px-3 py-2 font-mono text-[12px] leading-5">
+            <code>{coloured}</code>
+         </pre>
+      </div>
+   );
+   const copy = (named?: boolean) => (
+      <button
+         type="button"
+         data-copy-command
+         aria-label={say({ vi: 'Sao chép', en: 'Copy' })}
+         title={copied ? say({ vi: 'Đã sao chép', en: 'Copied' }) : say({ vi: 'Sao chép', en: 'Copy' })}
+         onClick={() => {
+            void navigator.clipboard.writeText(shown);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+         }}
+         className={named ? 'inline-flex h-5 items-center gap-[5px] rounded-[7px] bg-foreground/11 px-[7px] text-xs hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring' : cn(blockButton, 'w-6 px-0')}
+      >
+         {copied ? <Check className={named ? 'size-3' : 'size-3.5'} /> : <Copy className={named ? 'size-3' : 'size-3.5'} />}
+         {named && (copied ? say({ vi: 'Đã chép', en: 'Copied' }) : say({ vi: 'Chép', en: 'Copy' }))}
+      </button>
+   );
+   if (language?.toLowerCase() === 'mermaid') {
+      const kind = diagramKind(shown);
+      return (
+         <div className="chat-card my-2" data-code-block data-language={language}>
+            <header>
+               <Network className="size-[15px] shrink-0" />
+               <b className="font-medium text-foreground">mermaid</b>
+               <span className="min-w-0 flex-1 truncate font-mono text-[12px]">{kind}</span>
+               {diagram && <SourceButton source={asSource} onChange={setAsSource} />}
+               {copy(true)}
+            </header>
+            <div className="border-t border-border text-foreground">
+               {diagram && !asSource ? (
+                  <img
+                     data-diagram
+                     src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(diagram.svg)}`}
+                     width={diagram.width}
+                     height={diagram.height}
+                     alt={say({ vi: 'Sơ đồ Mermaid', en: 'Mermaid diagram' })}
+                     className="mx-auto box-content h-auto max-w-[calc(100%-24px)] px-3 py-3.5"
+                  />
+               ) : words}
+            </div>
+         </div>
+      );
+   }
    return (
       <div className="my-2 flex items-start rounded-lg bg-foreground/6" data-code-block data-language={language || undefined}>
-         {diagram && !asSource ? (
-            <div className="min-w-0 flex-1 px-3 py-2">
-               <img
-                  data-diagram
-                  src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(diagram.svg)}`}
-                  width={diagram.width}
-                  height={diagram.height}
-                  alt={say({ vi: 'Sơ đồ Mermaid', en: 'Mermaid diagram' })}
-                  className="h-auto max-w-full"
-               />
-            </div>
-         ) : (
-            <div className="min-w-0 flex-1">
-               {failed && (
-                  <p className="px-3 pt-2 text-[12px] text-muted-foreground">
-                     {say({ vi: 'Không vẽ được sơ đồ này, nên hiện mã nguồn.', en: 'This diagram could not be drawn, so its source is shown.' })}
-                  </p>
-               )}
-               <pre className="overflow-x-auto px-3 py-2 font-mono text-[12px] leading-5">
-                  <code>{coloured}</code>
-               </pre>
-            </div>
-         )}
+         {words}
          <div className="flex shrink-0 items-center gap-0.5 p-1">
-            {diagram && <SourceButton source={asSource} onChange={setAsSource} />}
             {command !== undefined && (
                <button
                   type="button"
@@ -161,20 +226,7 @@ function CodeBlock({ node }: ExtraProps) {
                   {say({ vi: 'Chạy', en: 'Run' })}
                </button>
             )}
-            <button
-               type="button"
-               data-copy-command
-               aria-label={say({ vi: 'Sao chép', en: 'Copy' })}
-               title={copied ? say({ vi: 'Đã sao chép', en: 'Copied' }) : say({ vi: 'Sao chép', en: 'Copy' })}
-               onClick={() => {
-                  void navigator.clipboard.writeText(shown);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1500);
-               }}
-               className={cn(blockButton, 'w-6 px-0')}
-            >
-               {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-            </button>
+            {copy()}
          </div>
       </div>
    );
@@ -249,9 +301,33 @@ function chatLinks() {
    };
 }
 
+// A column whose every cell is a number, with at most a short unit, is read from the right. One aligned by its author stays so.
+// VI: Cột mà mọi ô đều là số, kèm nhiều nhất một đơn vị ngắn, thì canh phải. Cột tác giả đã tự canh thì giữ nguyên.
+const NUMBER = /^[-+−~≈<>±$€£₫\s]*\d[\d.,:\s]*(?:%|[\p{L}₫$€£]{1,3})?$/u;
+const NOTHING = /^[-–—\s]*$/;
+function numberColumns() {
+   const all = (node: MarkdownNode, name: string): MarkdownNode[] => (node.children ?? []).flatMap((child) => (child.tagName === name ? [child] : all(child, name)));
+   return (tree: MarkdownNode) => {
+      for (const table of all(tree, 'table')) {
+         const rows = all(table, 'tr').map((row) => (row.children ?? []).filter(({ tagName }) => tagName === 'th' || tagName === 'td'));
+         const [head, ...body] = rows;
+         head?.forEach((cell, column) => {
+            const words = body.map((row) => (row[column] ? textOf(row[column]).trim() : ''));
+            if (cell.properties?.align || !words.some((one) => NUMBER.test(one)) || !words.every((one) => NUMBER.test(one) || NOTHING.test(one))) return;
+            for (const row of rows) if (row[column]) row[column].properties = { ...row[column].properties, dataNumber: '' };
+         });
+      }
+   };
+}
+const cellOf = (node: ExtraProps['node']) => ({
+   'data-number': node?.properties.dataNumber as string | undefined,
+   style: node?.properties.align ? { textAlign: node.properties.align as 'left' | 'center' | 'right' } : undefined,
+});
+
 function Link({ node, children }: ExtraProps & { children?: ReactNode }) {
    const scope = useContext(OpenFile);
    const folder = useContext(FileFolder);
+   const page = useContext(InPage);
    const lang = useApp((state) => state.lang);
    const target = node?.properties.dataChatTarget;
    const web = typeof target === 'string' && chatWebUrl(target);
@@ -267,11 +343,18 @@ function Link({ node, children }: ExtraProps & { children?: ReactNode }) {
             else if (scope) {
                const bounds = event.currentTarget.getBoundingClientRect();
                const file = folder && !/^(?:[\\/~]|[a-z]:)/i.test(target) ? `${folder}/${target}` : target;
-               void api.files.openChatFile(scope, file, lang, bounds.left, bounds.bottom).then((tab) => {
-                  if (tab) openContentTab(scope, { contentType: 'file', ...tab });
-               }, showProblem);
+               const find = (path: string) => api.files.openChatFile(scope, path, lang, bounds.left, bounds.bottom);
+               // A path written in a page is as often from the top of the project as from the page's folder.
+               // VI: Đường dẫn viết trong trang tính từ gốc dự án cũng nhiều như tính từ thư mục của trang.
+               void find(file)
+                  .catch((cause) => (file === target ? Promise.reject(cause) : find(target).catch(() => Promise.reject(cause))))
+                  .then((tab) => {
+                     if (tab) page ? page.open(tab) : openContentTab(scope, { contentType: 'file', ...tab });
+                  })
+                  .catch(showProblem);
             }
          }}
+         data-file-link={web ? undefined : ''}
          className="break-all text-unread underline underline-offset-2"
       >
          {children}
@@ -295,21 +378,58 @@ const components: Components = {
    ),
    pre: CodeBlock,
    ...({ math: MathBlock } as Components),
-   code: ({ children }) => (
-      <code className="rounded bg-foreground/8 px-1 py-px font-mono text-[12px]">{children}</code>
-   ),
+   code: ({ children }) => <code className="chat-word">{children}</code>,
    table: ({ children }) => (
       <div className="my-2 overflow-x-auto">
-         <table className="border-collapse text-[13px]">{children}</table>
+         <table className="chat-table">{children}</table>
       </div>
    ),
-   th: ({ children }) => (
-      <th className="border border-border px-2 py-1 text-left font-semibold">{children}</th>
-   ),
-   td: ({ children }) => <td className="border border-border px-2 py-1">{children}</td>,
+   th: ({ node, children }) => <th {...cellOf(node)}>{children}</th>,
+   td: ({ node, children }) => <td {...cellOf(node)}>{children}</td>,
    hr: () => <hr className="my-3 border-border" />,
    img: ({ alt }) => <span className="text-muted-foreground">[{alt || 'image'}]</span>,
 };
+
+// Puts each task of a list and its words into a label, up to the first block below them, with where it is written.
+// VI: Đưa mỗi việc của danh sách cùng chữ của nó vào một nhãn, tới khối đầu tiên bên dưới, kèm vị trí nó được viết.
+const BLOCKS = new Set(['ul', 'ol', 'p', 'pre', 'blockquote', 'table', 'div', 'math']);
+function taskLabels() {
+   const walk = (node: MarkdownNode) => {
+      for (const child of node.children ?? []) walk(child);
+      const classes = node.properties?.className;
+      if (node.tagName !== 'li' || !Array.isArray(classes) || !classes.includes('task-list-item')) return;
+      const first = node.children?.find(({ tagName }) => tagName === 'p' || tagName === 'input');
+      const inside = first?.tagName === 'p' ? first : node;
+      const all = inside.children ?? [];
+      const from = all.findIndex(({ tagName }) => tagName === 'input');
+      if (from < 0) return;
+      const below = all.findIndex(({ tagName }, index) => index > from && BLOCKS.has(tagName ?? ''));
+      const end = below < 0 ? all.length : below;
+      const label: MarkdownNode = {
+         type: 'element',
+         tagName: 'label',
+         properties: { dataTask: node.position?.start.offset, dataDone: !!all[from]!.properties?.checked },
+         children: [{ type: 'element', tagName: 'span', properties: {}, children: all.slice(from + 1, end) }],
+      };
+      inside.children = [...all.slice(0, from), label, ...all.slice(end)];
+   };
+   return walk;
+}
+
+function Task({ node, children }: ExtraProps & { children?: ReactNode }) {
+   const tick = useContext(InPage)?.tick;
+   const at = node?.properties.dataTask as number | undefined;
+   return (
+      <label>
+         <input type="checkbox" checked={!!node?.properties.dataDone} disabled={!tick || at === undefined} onChange={() => tick!(at!)} />
+         {children}
+      </label>
+   );
+}
+
+// A page has headings of its own size; styles.css draws them under `.file-page`. VI: Trang có tiêu đề cỡ riêng; styles.css vẽ chúng dưới `.file-page`.
+const plain = (Tag: 'h1' | 'h2' | 'h3' | 'ul' | 'ol' | 'li') => ({ className, children }: { className?: string; children?: ReactNode }) => <Tag className={className}>{children}</Tag>;
+const pageComponents: Components = { ...components, h1: plain('h1'), h2: plain('h2'), h3: plain('h3'), ul: plain('ul'), ol: plain('ol'), li: plain('li'), label: Task };
 
 // One message that fails to draw shows as its plain text instead of taking the whole page down with it; a new text
 // tries Markdown again.
@@ -334,6 +454,7 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { fa
 const TEX = { output: 'mathml', strict: false, errorColor: 'inherit' } as const;
 
 export const Markdown = memo(function Markdown({ text: answer }: { text: string }) {
+   const page = !!useContext(InPage);
    const { text, single } = useMemo(() => mathOf(answer), [answer]);
    return (
       <div className="min-w-0 break-words select-text">
@@ -341,8 +462,8 @@ export const Markdown = memo(function Markdown({ text: answer }: { text: string 
             <Source.Provider value={text}>
                <ReactMarkdown
                   remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: single }]]}
-                  rehypePlugins={[chatLinks, [rehypeKatex, TEX]]}
-                  components={components}
+                  rehypePlugins={page ? [numberColumns, chatLinks, taskLabels, [rehypeKatex, TEX]] : [numberColumns, chatLinks, [rehypeKatex, TEX]]}
+                  components={page ? pageComponents : components}
                   skipHtml
                >
                   {text}

@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Pressable, StyleSheet, useWindowDimensions, type GestureResponderHandlers } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { mayMove } from './motion';
+import { mayMove, run } from './motion';
 import { settle } from './places';
 import { clearToast, useStore } from './store';
 import { Text } from './text';
@@ -21,9 +21,7 @@ export function glide(value: Animated.Value, toValue: number, done?: () => void,
          ({ finished }) => finished && done?.()
       );
    }
-   Animated.timing(value, { toValue, duration: mayMove() ? duration : 0, easing: EASE, useNativeDriver: true, isInteraction: false }).start(
-      ({ finished }) => finished && done?.()
-   );
+   run(value, toValue, duration, EASE, done);
 }
 
 // Touches on a panel also reach the screen it was opened from, which must not slide meanwhile.
@@ -176,7 +174,7 @@ export function Toast() {
             onPress={clearToast}
             style={{ backgroundColor: colors.primary, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, elevation: 6 }}
          >
-            <Text style={{ color: colors.onPrimary, fontSize: 15, lineHeight: 20, fontWeight: '500' }}>{last?.text}</Text>
+            <Text style={{ color: colors.onPrimary, fontSize: 14, lineHeight: 20, fontWeight: '500' }}>{last?.text}</Text>
          </Pressable>
       </Animated.View>
    );

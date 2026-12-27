@@ -146,6 +146,27 @@ test('GitHub Actions: what runs now comes first, a job holds its steps, and a st
    assert.deepEqual((await pipelineLog(work, '', 4, 44, 'Run tests')).lines, ['ended before its run']);
 });
 
+test('the pull requests of a list: whole title, author and checks, from the project that gh named', async () => {
+   process.env.FLOWIE_GIT_HOSTING = 'github';
+   process.env.FLOWIE_GH_PATH = join(APP, 'test', 'fixtures', 'fake-gh.mjs');
+   process.env.FAKE_GH_STATE = join(home, 'gh-rows.json');
+   const { pullRowsOf } = require('../dist/ai/hosting.js');
+   const row = (number, author, state, ...nodes) => ({ number, title: `title ${number}`, state, author, commits: { nodes: [{ commit: { statusCheckRollup: nodes.length ? { contexts: { nodes } } : null } }] } });
+   const [good, bad, runs] = [{ status: 'COMPLETED', conclusion: 'SUCCESS' }, { status: 'COMPLETED', conclusion: 'FAILURE' }, { status: 'IN_PROGRESS', conclusion: null }];
+   await writeFile(process.env.FAKE_GH_STATE, JSON.stringify({ rows: { data: { repository: { p7: row(7, { login: 'mai', name: 'Mai Tran' }, 'OPEN', good, bad, runs, { state: 'SUCCESS' }), p6: row(6, { login: 'bot' }, 'MERGED'), p5: row(5, null, 'CLOSED', good) } } } }));
+   assert.deepEqual(await pullRowsOf(join(home, 'work'), 'acme/web', [7, 6, 5]), [
+      { number: 7, title: 'title 7', author: 'Mai Tran', state: 'open', failed: 1, running: 1, passed: 2 },
+      { number: 6, title: 'title 6', author: 'bot', state: 'merged', failed: 0, running: 0, passed: 0 },
+      { number: 5, title: 'title 5', author: 'ghost', state: 'closed', failed: 0, running: 0, passed: 1 },
+   ]);
+   const { asked } = JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8'));
+   assert.deepEqual(asked[0].slice(2, 6), ['-f', 'owner=acme', '-f', 'name=web']);
+   assert.match(asked[0].at(-1), /p7:pullRequest\(number:7\)/);
+   // Nothing is asked about words that are not a project and numbers. VI: Chữ không phải dự án và số thì không hỏi gì.
+   assert.deepEqual([await pullRowsOf(home, 'acme/web/x', [7]), await pullRowsOf(home, 'acme/web', ['7) { id }', 0])], [[], []]);
+   assert.equal(JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8')).asked.length, 1);
+});
+
 test('an Azure pipeline: a stage waits for the one before it unless it says otherwise, and one stage gives its jobs', () => {
    const { stagesOf } = require('../dist/ai/workflow-plan.js');
    const said = (file) => stagesOf(file).map(({ kind, key, name, needs }) => [kind, key, name, needs.join()].join(' | '));
@@ -154,4 +175,53 @@ test('an Azure pipeline: a stage waits for the one before it unless it says othe
    assert.deepEqual(said('jobs:\n- job: A\n- job: B\n'), ['job | A | A | ', 'job | B | B | ']);
    assert.deepEqual(said('steps:\n- script: echo\n'), []);
    assert.deepEqual(said('Preparing the build'), []);
+});
+
+test('a phone merges only what it showed, once every check passed, on GitHub and on Azure DevOps', async () => {
+   const work = join(home, 'work');
+   const { phoneMerge, phonePull } = require('../dist/mobile/phone.js');
+   const [head, newer] = ['a'.repeat(40), 'b'.repeat(40)];
+   const created = [{ number: 7, head: 'fix/vat', source: 'fix/vat', base: 'main', title: 'Fix VAT', draft: false }];
+   const merge = (branch = 'fix/vat', at = head, how = 'squash') => phoneMerge(work, branch, at, how);
+
+   process.env.FLOWIE_GIT_HOSTING = 'github';
+   process.env.FLOWIE_GH_PATH = join(APP, 'test', 'fixtures', 'fake-gh.mjs');
+   process.env.FAKE_GH_STATE = join(home, 'gh-merge.json');
+   const github = (more) => writeFile(process.env.FAKE_GH_STATE, JSON.stringify({ created, ...more }));
+   const run = 'https://github.com/a/b/actions/runs/42/job/9';
+   await github({
+      checks: [{ name: 'build', conclusion: 'SUCCESS' }, { name: 'test', conclusion: 'FAILURE', detailsUrl: run }, { name: 'lint', status: 'IN_PROGRESS' }],
+      reviews: [{ author: { login: 'lan' }, state: 'APPROVED' }, { author: { login: 'huy' }, state: 'CHANGES_REQUESTED' }, { author: null, state: 'COMMENTED' }],
+      reviewRequests: [{ login: 'mai' }, { name: 'Core team', slug: 'core' }],
+   });
+   const { branch, pr } = await phonePull(work);
+   assert.deepEqual([branch, pr.number, pr.base, pr.head], ['fix/vat', 7, 'main', head]);
+   assert.deepEqual(pr.checks.map(({ name, state, again }) => [name, state, again]), [['build', 'success', false], ['test', 'failure', true], ['lint', 'pending', false]]);
+   assert.deepEqual(pr.reviews.map(({ who, state }) => `${who} ${state}`), ['lan approved', 'huy changes', 'mai waiting', 'Core team waiting']);
+   await assert.rejects(merge(), /“test” fails/);
+   await github({ checks: [{ name: 'build', conclusion: 'SUCCESS' }, { name: 'lint', status: 'IN_PROGRESS' }] });
+   await assert.rejects(merge(), /“lint” has not finished/);
+   await github({ checks: [{ name: 'build', conclusion: 'SUCCESS' }, { name: 'docs', conclusion: 'SKIPPED' }] });
+   await assert.rejects(merge('fix/vat', newer), /new commit/);
+   await assert.rejects(merge('fix/vat', ''), /new commit/);
+   await assert.rejects(merge('main'), /branch just changed/);
+   await assert.rejects(merge('fix/vat', head, 'squash --admin'), /Not a way/);
+   assert.equal(JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8')).merged, undefined, 'nothing was merged');
+   assert.equal((await merge()).pr.state, 'merged');
+   assert.deepEqual(JSON.parse(await readFile(process.env.FAKE_GH_STATE, 'utf8')).merged, ['pr', 'merge', '7', '--squash', '--match-head-commit', head]);
+
+   process.env.FLOWIE_GIT_HOSTING = 'azure';
+   const policy = (name, status) => ({ status, evaluationId: name, configuration: { type: { displayName: name } } });
+   const more = { targetRefName: 'refs/heads/main', lastMergeSourceCommit: { commitId: head }, reviewers: [{ displayName: 'Lan', vote: 5 }, { displayName: 'Huy', vote: -10 }, { displayName: 'Mai', vote: 0 }] };
+   const azure = (policies, extra) => writeFile(process.env.FAKE_AZ_STATE, JSON.stringify({ created, policies, more: { ...more, ...extra } }));
+   await azure([policy('Build', 'rejected')]);
+   assert.deepEqual((await phonePull(work)).pr.reviews.map(({ who, state }) => `${who} ${state}`), ['Lan approved', 'Huy changes', 'Mai waiting']);
+   await assert.rejects(merge(), /“Build” fails/);
+   await azure([policy('Build', 'approved'), policy('Minimum reviewers', 'running')]);
+   await assert.rejects(merge(), /“Minimum reviewers” has not finished/);
+   await azure([policy('Build', 'approved')], { mergeStatus: 'conflicts' });
+   await assert.rejects(merge(), /conflicts/);
+   await azure([policy('Build', 'approved')]);
+   await assert.rejects(merge('fix/vat', newer), /new commit/);
+   assert.equal((await merge()).pr.state, 'merged');
 });

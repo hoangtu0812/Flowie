@@ -94,7 +94,7 @@ export type PhoneSession = {
    agent: string;
    title: string;
    place: string;
-   from: 'flowie' | 'bot' | 'outside';
+   from: 'flowie' | 'outside';
    known: boolean;
    how: 'same' | 'copy' | 'new';
    live: boolean;
@@ -108,8 +108,7 @@ export type PhoneSaid = { me: boolean; text: string };
 // VI: Kết quả của `mobile.openOptions`: các agent mà chat mới mở từ điện thoại chạy được.
 export type PhoneOpenOptions = { agents: { id: string; name: string }[] };
 
-// What needs the person: a permission request in any open chat, or a question of a bot of Flowie Desktop 0.41.0 or older.
-// VI: Những gì cần người dùng: yêu cầu cấp quyền trong chat đang mở, hoặc câu hỏi của bot trên Flowie Desktop 0.41.0 hoặc cũ hơn.
+// What needs the person: a permission request in an open chat or a terminal. VI: Những gì cần người dùng: yêu cầu cấp quyền trong chat đang mở hoặc terminal.
 export type NeedItem =
    | {
         kind: 'approval';
@@ -133,28 +132,6 @@ export type NeedItem =
         agent: string;
         detail: string;
         at: number;
-     }
-   | {
-        kind: 'bot';
-        botId: string;
-        bot: string;
-        chatId: string;
-        number: number;
-        title: string;
-        ask: string;
-        options: string[];
-        recommended?: number;
-        // The question shown (from 0), how many the item asks and their version, sent back with an answer; an older
-        // Desktop sends none of them. VI: Câu đang hiện (từ 0), item hỏi bao nhiêu câu và phiên bản của chúng, gửi lại
-        // VI: kèm câu trả lời; Desktop cũ không gửi các trường này.
-        question?: number;
-        questions?: number;
-        version?: number;
-        // All of them when the item asks more than one, decided together by `bots.answerQuestions`; an older Desktop
-        // leaves it out and they are answered one by one. VI: Tất cả các câu khi item hỏi nhiều hơn một, quyết định cùng
-        // VI: lúc bằng `bots.answerQuestions`; Desktop cũ không gửi thì trả lời từng câu.
-        asks?: { text: string; options: string[]; recommended?: number }[];
-        at: number;
      };
 // A turn that ended, for Activity's Earlier. VI: Lượt đã kết thúc, cho mục Earlier của Activity.
 export type ResultItem = {
@@ -165,22 +142,6 @@ export type ResultItem = {
    failed: boolean;
    text: string;
    at: number;
-};
-// A bot of Flowie Desktop 0.41.0 or older, as far as this app reads it; newer ones have none. `mood` is how its Home Chat stands, and
-// `sessions` its other open chats and the workers they started. An older desktop may leave out what is optional.
-// VI: Một bot của Flowie Desktop 0.41.0 hoặc cũ hơn, chỉ gồm phần app này đọc; bản mới hơn không còn bot. `mood` là tình trạng Home Chat
-// VI: của nó, `sessions` là các chat đang mở khác và các worker mà chúng đã mở. Desktop cũ hơn có thể không gửi các trường tuỳ chọn.
-export type BotSummary = {
-   id: string;
-   name: string;
-   folder: string;
-   agent: string;
-   homeChatId: string;
-   mood?: string;
-   lastText: string;
-   lastActivityAt: number;
-   sessions?: { chatId: string; worktreeId: string; title: string; agent: string; state: string; at: number }[];
-   automations?: AutomationSummary[];
 };
 // A scheduled prompt; `describe` is its schedule in words ("Every day at 08:00"), `place` the project or folder it runs
 // in, by name, and '' for the home folder. `lastRun` is how its newest run stands, `started` one from before that was kept. An
@@ -199,6 +160,21 @@ export type AutomationSummary = {
    agent?: string;
    place?: string;
    lastRun?: { at: number; status: 'started' | 'working' | 'waiting' | 'finished' | 'stopped' | 'failed' | 'missed' };
+};
+// What `mobile.automation(id)` returns, for its sheet: `every` and `time` only for a schedule the phone's form has, `run` the
+// newest run, `error` why it failed. `mobile.changeAutomation(id, { name?, prompt?, every?, time?, project?, agent? })` changes
+// what is given, `mobile.runAutomation(id)` starts it and answers like `run`, `mobile.removeAutomation(id)` deletes it. A
+// desktop without them answers "Not allowed.".
+// VI: Kết quả của `mobile.automation(id)`, cho bảng của nó: `every` và `time` chỉ có với lịch mà form của điện thoại có, `run`
+// VI: là lần chạy mới nhất, `error` là vì sao nó lỗi. `mobile.changeAutomation(id, { name?, prompt?, every?, time?, project?,
+// VI: agent? })` đổi những gì được gửi, `mobile.runAutomation(id)` chạy nó và trả lời như `run`, `mobile.removeAutomation(id)`
+// VI: xoá nó. Desktop chưa có các method này trả lời "Not allowed.".
+export type PhoneAutomation = {
+   prompt: string;
+   every?: 'daily' | 'weekdays' | 'hourly';
+   time?: string;
+   problem?: { vi: string; en: string };
+   run?: { at: number; status: NonNullable<AutomationSummary['lastRun']>['status']; error?: string; errorVi?: string; chatId?: string; worktreeId?: string };
 };
 // What `mobile.usage(asked)` returns: each enabled agent's plan usage as Desktop's Usage pane reads it;
 // `asked` reads again sooner, as the pane's refresh does. `checkedAt` 0 means never read; `problem` says why the
@@ -226,13 +202,48 @@ export type PhoneUsage = {
 export type PhoneAttachment = { name: string; mime: string; size: number; ref?: string };
 // A worktree's changes as the phone shows them (phone.ts). VI: Thay đổi của một worktree như điện thoại hiện (phone.ts).
 export type PhoneChange = { path: string; status: string; added: number; removed: number };
-export type PhoneChanges = { branch: string; staged: PhoneChange[]; unstaged: PhoneChange[]; hidden: number; more?: boolean; tree?: string };
+// `head` is the commit the branch stands on; `ahead` counts the commits not pushed and `behind` those not pulled, as of the last fetch.
+// `upstream` says the branch has one to pull from. An older desktop leaves these out.
+// VI: `head` là commit mà nhánh đang đứng; `ahead` đếm commit chưa push và `behind` đếm commit chưa pull, tính theo lần fetch gần nhất.
+// VI: `upstream` cho biết nhánh có nơi để pull. Desktop cũ không gửi các trường này.
+// `hosted`: its remote is on GitHub or Azure DevOps, so `mobile.pr` can answer. VI: `hosted`: remote nằm trên GitHub hoặc Azure DevOps, nên `mobile.pr` trả lời được.
+export type PhoneChanges = { branch: string; staged: PhoneChange[]; unstaged: PhoneChange[]; hidden: number; more?: boolean; tree?: string; head?: string; ahead?: number; behind?: number; upstream?: boolean; hosted?: boolean };
+// The branch's newest pull request (`mobile.pr`); `again` on a check says it can run again. `problem` is why the service could not be asked.
+// `mobile.prLog(worktreeId, name)` reads why a check failed, `mobile.prNotes` the comments nobody dealt with, `mobile.rerunChecks` runs the
+// failed ones again, and `mobile.mergePr(worktreeId, branch, head, way)` merges what the person was shown, one of `mobile.mergeWays`.
+// VI: Pull request mới nhất của nhánh (`mobile.pr`); `again` ở một check nghĩa là chạy lại được. `problem` là lý do không hỏi được dịch vụ.
+// VI: `mobile.prLog(worktreeId, name)` đọc vì sao một check lỗi, `mobile.prNotes` đọc các nhận xét chưa ai xử lý, `mobile.rerunChecks` chạy lại
+// VI: các check lỗi, và `mobile.mergePr(worktreeId, branch, head, way)` merge đúng những gì người dùng đã thấy, theo một cách trong `mobile.mergeWays`.
+export type PhoneCheck = { name: string; state: 'success' | 'failure' | 'pending' | 'skipped'; url?: string; again?: boolean; tookMs?: number };
+export type PhonePull = {
+   branch: string;
+   problem?: string;
+   pr?: {
+      number: number;
+      url: string;
+      title: string;
+      state: 'open' | 'draft' | 'merged' | 'closed';
+      base?: string;
+      head?: string;
+      conflict?: boolean;
+      checks: PhoneCheck[];
+      reviews: { who: string; state: 'approved' | 'changes' | 'waiting' }[];
+   };
+};
+export type PhoneCheckLog = { places: { path: string; line?: number; text: string }[]; log: string };
+export type PhoneNote = { id: string; who: string; text: string; path?: string; line?: number };
+export type PhoneMergeWay = 'merge' | 'squash' | 'rebase';
+// The branches a new worktree may start from, the usual one first. VI: Các nhánh mà worktree mới có thể tách ra, nhánh thường dùng đứng đầu.
+export type PhoneBranches = { names: string[] };
+export type PhoneNewWorktree = { worktreeId: string; branch: string; chatId?: string; ptyId?: string };
 
 // The commits of the branch a worktree is on, and one of them with its files (phone.ts); `refs` are the branches and tags on it.
 // `hidden` counts the files left out because they may hold secrets.
 // VI: Các commit của nhánh mà worktree đang mở, và một commit kèm các file (phone.ts); `refs` là nhánh và tag nằm trên commit.
 // VI: `hidden` đếm các file bị bỏ ra vì có thể chứa bí mật.
-export type PhoneCommit = { hash: string; author: string; at: number; subject: string; refs: string[] };
+// `row` is what the graph draws beside it: the commit's lane, and the lines of the upper and lower half as [lane it starts in, lane it
+// ends in]. VI: `row` là những gì đồ thị vẽ cạnh nó: làn của commit, và các đường ở nửa trên, nửa dưới dạng [làn bắt đầu, làn kết thúc].
+export type PhoneCommit = { hash: string; author: string; at: number; subject: string; refs: string[]; row?: { lane: number; up: [number, number][]; down: [number, number][]; width: number } };
 export type PhoneCommits = { commits: PhoneCommit[]; more: boolean };
 export type PhoneCommitDetails = { hash: string; author: string; at: number; message: string; files: PhoneChange[]; hidden: number; more?: boolean };
 
@@ -240,12 +251,38 @@ export type PhoneCommitDetails = { hash: string; author: string; at: number; mes
 // VI: Một thư mục của worktree (`mobile.folder`): thư mục đứng trước; `more` khi còn nhiều hơn phần được gửi.
 export type PhoneFolder = { entries: { name: string; folder?: boolean }[]; more?: boolean };
 
+// The lines `mobile.search` finds in the files of a worktree; `more` when there are others.
+// VI: Các dòng `mobile.search` tìm thấy trong file của một worktree; `more` khi còn dòng khác.
+export type PhoneFoundLines = { lines: { path: string; line: number; text: string }[]; more?: boolean };
+
+// What `mobile.readFile`, `mobile.diff` and `mobile.commitDiff` return when asked with a last `true`; an older desktop returns the text alone.
+// `colours` has a row for each line of the file, or of the diff as the phone reads it (diff.ts): [length, colour, length, colour, …], where
+// the colour is 0 plain, 1 keyword, 2 string, 3 value, 4 name, 5 type or 6 comment. It is left out for an unknown language or a long file.
+// VI: Kết quả của `mobile.readFile`, `mobile.diff` và `mobile.commitDiff` khi được hỏi kèm `true` ở cuối; desktop cũ hơn chỉ trả về chữ.
+// VI: `colours` có một hàng cho mỗi dòng của file, hoặc của diff như điện thoại đọc (diff.ts): [độ dài, màu, độ dài, màu, …], với màu là 0 thường,
+// VI: 1 từ khoá, 2 chuỗi, 3 giá trị, 4 tên, 5 kiểu, 6 ghi chú. Không có với ngôn ngữ lạ hoặc file dài.
+export type PhoneCode = { text: string; colours?: number[][] };
+
 // What `mobile.home` returns. `images` says the desktop takes images from a phone; `machine` is the computer's
 // model and system ("HP ZBook … · Windows"); `doing` is the step running now in each chat at work, by chat id. An
 // older desktop leaves them out.
 // VI: Kết quả của `mobile.home`. `images` cho biết desktop nhận ảnh từ điện thoại; `machine` là model và hệ điều
 // VI: hành của máy ("HP ZBook … · Windows"); `doing` là bước đang chạy trong từng chat đang làm việc, theo id chat.
 // VI: Desktop cũ hơn không có các trường này.
+// The tasks of the Flowie project a repository is linked to (`mobile.tasks(worktreeId, done)`), in the team's own order and each status as
+// the Tasks tile colours it; a status without `color` takes a grey of the phone's theme. `done` also brings those finished in the last 30
+// days. `mine` is left out when nobody is known to be signed in. One task in full comes from `mobile.task(worktreeId, id)`. The computer's
+// app asks Flowie: its token never leaves the computer.
+// VI: Các task của dự án Flowie mà một repository được liên kết (`mobile.tasks(worktreeId, done)`), đúng thứ tự của team và mỗi trạng thái mang màu
+// VI: như ô Tasks; trạng thái không có `color` thì dùng màu xám theo theme của điện thoại. `done` kèm cả task xong trong 30 ngày qua. `mine` bị bỏ khi
+// VI: không biết ai đang đăng nhập. Một task đầy đủ thì lấy từ `mobile.task(worktreeId, id)`. App trên máy tính hỏi Flowie: token không rời máy tính.
+export type PhoneTasks = { project: string; person: boolean; columns: PhoneTaskColumn[] };
+export type PhoneTaskColumn = { name: string; category: 'TRIAGE' | 'BACKLOG' | 'UNSTARTED' | 'STARTED' | 'COMPLETED' | 'CANCELED'; color?: string; tasks: PhoneTask[] };
+export type PhoneTask = { id: string; title: string; priority: 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT'; mine?: boolean; who?: string; due?: string; tags?: string[]; session?: PhoneTaskSession };
+// The open session that has the task, by its chat or its terminal. VI: Phiên đang mở đang giữ task, theo chat hoặc terminal của nó.
+export type PhoneTaskSession = { chatId?: string; ptyId?: string; state: 'queued' | 'working' | 'asks' | 'done' | 'failed' | 'stopped' };
+export type PhoneTaskPage = { id: string; title: string; status?: string; parent?: string; text?: string; comments: { author: string; at: string; text: string }[]; documents: string[]; link: string; session?: PhoneTaskSession };
+
 export type HomeView = {
    // For a phone that asked with `{ desks: true }`: the desk on the computer's screen, while its window is open; the computer also answers
    // the calls about sessions, `mobile.front` and `mobile.watch({ tails })`.
@@ -256,6 +293,13 @@ export type HomeView = {
    running?: { chatId: string; worktreeId: string; place: string; title: string; agent: string; status: string; last?: string }[];
    // The computer answers `mobile.changes` and the calls beside it. VI: Máy tính trả lời `mobile.changes` và các lời gọi cùng nhóm.
    changes?: boolean;
+   // The computer answers `mobile.push`, `mobile.pull`, `mobile.writeCommit`, `mobile.branches` and `mobile.newWorktree`; `push` is false
+   // while the person at the computer does not let phones push. VI: Máy tính trả lời `mobile.push`, `mobile.pull`, `mobile.writeCommit`,
+   // VI: `mobile.branches` và `mobile.newWorktree`; `push` là false khi người ở máy tính không cho điện thoại push.
+   git?: { push: boolean };
+   // The computer answers `mobile.tasks` and `mobile.task`, and takes the task a message gives as the last value of `chat.message`.
+   // VI: Máy tính trả lời `mobile.tasks` và `mobile.task`, và nhận task mà một tin nhắn giao ở giá trị cuối của `chat.message`.
+   tasks?: boolean;
    // The computer answers `mobile.folder`. VI: Máy tính trả lời `mobile.folder`.
    folders?: boolean;
    // Someone used this computer in the last two minutes, so a phone may stay quiet. VI: Có người dùng máy này trong hai phút qua, nên điện thoại có thể im.
@@ -267,32 +311,28 @@ export type HomeView = {
    // it still waits for before it starts. An older desktop sends none.
    // VI: Ai giao việc cho chat của từng worker, theo chat của worker: chỉ có id khi chat đó còn mở, và các worker nó
    // VI: còn chờ trước khi bắt đầu. Desktop cũ không gửi.
-   workers?: Record<string, { coordinator: string; chatId?: string; worktreeId?: string; waitsFor?: string[] }>;
+   // `running` until it ended or said it is done, which is `done`; `startedAt` and `doneAt` say how long it ran.
+   // VI: `running` tới khi nó kết thúc hoặc báo đã xong, tức `done`; `startedAt` và `doneAt` cho biết nó chạy bao lâu.
+   workers?: Record<string, { coordinator: string; chatId?: string; worktreeId?: string; waitsFor?: string[]; startedAt?: number; doneAt?: number; running?: boolean; done?: boolean }>;
+   // The computer answers `mobile.tellWorker(chat, worker's chat, words)`, `mobile.stopWorker(chat, worker's chat, with those under it)`
+   // and `mobile.startWorker(chat, task, project's worktree?)`. VI: Máy tính trả lời `mobile.tellWorker(chat, chat của worker, lời)`,
+   // VI: `mobile.stopWorker(chat, chat của worker, cả các worker bên dưới)` và `mobile.startWorker(chat, việc, worktree của dự án?)`.
+   crew?: boolean;
    host: string;
    worktrees: OverviewWorktree[];
    needs: NeedItem[];
-   // Empty since bots were taken out (DTD-2124). Phones up to 0.16.0 read both: without `rooms` they ask for a newer Flowie Desktop.
-   // VI: Rỗng từ khi bot được bỏ (DTD-2124). Điện thoại tới bản 0.16.0 đọc cả hai: thiếu `rooms` thì chúng đòi Flowie Desktop mới hơn.
-   bots: BotSummary[];
-   rooms?: never[];
-   // Every automation (DTD-2122). `mobile.createAutomation('', { name, prompt, every, time,
-   // project?, agent? })` makes one: `project` is a worktree's repo by name or path, or 'home'. An older
-   // desktop leaves the list out and asks for a bot's id.
-   // VI: Mọi automation (DTD-2122). `mobile.createAutomation('', { name, prompt, every, time, project?,
-   // VI: agent? })` tạo một automation: `project` là tên hay đường dẫn dự án, hoặc 'home'. Desktop cũ hơn không gửi
-   // VI: danh sách này và đòi id của bot.
-   automations?: AutomationSummary[];
+   // Every automation (DTD-2122). Flowie Desktop before 0.42.0 sends none, by which a phone knows it is too old (DTD-2163).
+   // `mobile.createAutomation('', { name, prompt, every, time, project?, agent? })` makes one: `project` is a worktree's repo by
+   // name or path, or 'home'. VI: Mọi automation (DTD-2122). Flowie Desktop trước 0.42.0 không gửi, nhờ đó điện thoại biết nó quá
+   // VI: cũ (DTD-2163). `mobile.createAutomation('', { name, prompt, every, time, project?, agent? })` tạo một automation: `project`
+   // VI: là tên hay đường dẫn dự án, hoặc 'home'.
+   automations: AutomationSummary[];
    sessions: number;
 };
 
 // One key per request, so a request is told only once; a terminal agent that asks again is a new one.
 // VI: Mỗi yêu cầu một khoá, để mỗi yêu cầu chỉ báo một lần; agent trong terminal hỏi lại là yêu cầu mới.
-export const needKey = (need: NeedItem) =>
-   need.kind === 'approval'
-      ? need.approvalId
-      : need.kind === 'terminal'
-        ? `${need.ptyId}@${need.at}`
-        : `${need.botId}#${need.number}`;
+export const needKey = (need: NeedItem) => (need.kind === 'approval' ? need.approvalId : `${need.ptyId}@${need.at}`);
 
 // The computer's answer to `chat.answer` for a request already answered elsewhere or ended (apps/desktop/src/ai/chat*.ts).
 // VI: Câu trả lời của máy tính cho `chat.answer` khi yêu cầu đã được trả lời nơi khác hoặc đã kết thúc (apps/desktop/src/ai/chat*.ts).

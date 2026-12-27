@@ -306,7 +306,8 @@ test("a worker's request nobody answers reaches the coordinator, which approves 
    await showLead(/permission to use Write/);
    await showLead(/Approve: .*Only the person can approve this/);
    const asked = () => saved().then(({ workers }) => workers.find(({ name }) => name === 'asked-part'));
-   assert.equal((await asked()).asked.length, 1, 'still open');
+   // The words above may be those of the worker of the test before. VI: Các câu trên có thể là của worker ở test trước.
+   await until('still open', async () => (await asked())?.asked?.length === 1);
    await pane.getByRole('button', { name: 'Settings menu' }).click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
    await pane.locator('[data-settings-section="orchestration"]').click();

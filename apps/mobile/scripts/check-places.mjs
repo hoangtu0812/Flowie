@@ -3,7 +3,7 @@
 // các màn tên gì và một màn đứng ở đâu.
 import assert from 'node:assert/strict';
 import { setLanguage } from '../src/words.ts';
-import { automationsOf, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, oldChats, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, cardLines, runningOf, unasked, worksOf, projectWords, noteWords } from '../src/places.ts';
+import { isTooOld, onePerProject, taskBranch, taskColumns, taskDraft, taskIn, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords, merge } from '../src/places.ts';
 
 // The desks: the one on the computer's screen, the shared desk, then the others with something open, and never a worktree with nothing
 // open. Workers stand under the chat that gave them work, wherever they are, and a tab outside the tiles is kept apart.
@@ -16,7 +16,6 @@ const view = {
    needs: [{ kind: 'terminal', tabId: '2', worktree: 'a', worktreeId: 'r::a', ptyId: 'p1', detail: 'rm x' }],
    doing: { w1: { tool: 'Edit', target: 'C:/w/a.ts' } },
    workers: { w1: { coordinator: 'Lead', chatId: 'lead' }, w2: { coordinator: 'Lead', chatId: 'lead', waitsFor: ['w1'] }, w3: { coordinator: 'One', chatId: 'w1' }, x: { coordinator: 'Gone', chatId: 'gone' } },
-   bots: [],
    worktrees: [
       { id: 'r::old', name: 'old', repo: 'Flowie', at: 1, tabs: [] },
       { id: 'r::b', name: 'b', repo: 'Flowie', branch: 'fix', tabs: [chat('8', 'w2', { label: 'Second', status: 'working' }), chat('9', 'x')] },
@@ -38,21 +37,27 @@ assert.deepEqual(desks.map(({ name, note, shown, cards, more }) => [name, note, 
 const [lead, terminal] = desks[0].cards;
 assert.deepEqual(lead.crew.map(({ chatId, tree }) => [chatId, tree]), [['w2', 'r::b'], ['w1', 'r::a'], ['w3', 'r::a']]);
 assert.deepEqual([lead.state, terminal.state], ['failed', 'waiting']);
+// In the order they started, those of a worker right after it, and one that said it is done is done.
+// VI: Theo thứ tự bắt đầu, worker của một worker đứng ngay sau nó, và worker đã báo xong là đã xong.
+const timed = { ...view, workers: { w1: { ...view.workers.w1, startedAt: 1, running: true }, w2: { coordinator: 'Lead', chatId: 'lead', startedAt: 3, doneAt: 9, done: true }, w3: { ...view.workers.w3, startedAt: 2 } }, worktrees: view.worktrees.map((tree) => ({ ...tree, tabs: tree.tabs.map((tab) => (tab.chatId === 'w2' ? { ...tab, status: 'idle' } : tab)) })) };
+assert.deepEqual(desksOf('h', timed)[0].cards[0].crew.map(({ chatId, depth, state, running }) => [chatId, depth, state, running]), [['w1', 0, 'working', true], ['w3', 1, 'idle', undefined], ['w2', 0, 'done', undefined]]);
 assert.deepEqual(desks[0].cards.map(({ route }) => route.name), ['session', 'terminal', 'changes', 'file']);
 assert.deepEqual(rowsOf(desks).map(({ tab }) => tab.id), ['1', '8', '4', '7', '2', '5', '6', '11', '9', '12']);
 assert.deepEqual(projectsOf(view).map(({ id }) => id), ['r::newer', 'r::old']);
 assert.deepEqual(leadOf(view, 'w3'), { worktreeId: 'r::a', tabId: 'lead' });
 assert.equal(leadOf({ ...view, workers: { a: { coordinator: 'b', chatId: 'b' }, b: { coordinator: 'a', chatId: 'a' } } }, 'a'), undefined);
-// Automations stand on their own; an older computer still keeps them under its bots. VI: Lịch tự động đứng riêng; máy đời cũ vẫn giữ chúng dưới từng bot.
-assert.deepEqual(automationsOf({ automations: [{ id: 'a', place: '' }], bots: [{ name: 'Nunu', agent: 'codex', automations: [{ id: 'a' }] }] }), [{ id: 'a', place: '' }]);
-assert.deepEqual(automationsOf({ bots: [{ name: 'Nunu', agent: 'codex', automations: [{ id: 'b' }] }, { name: 'Ben' }] }), [{ id: 'b', agent: 'codex', place: 'Nunu' }]);
+// Flowie Desktop before 0.42.0 is too old for this app; later ones say so by their automations, also when there are none.
+// VI: Flowie Desktop trước 0.42.0 quá cũ với app này; các bản sau cho biết qua danh sách lịch tự động, kể cả khi trống.
+assert.equal(isTooOld({ host: 'h', needs: [], bots: [{ id: 'b1' }], rooms: [], worktrees: [], sessions: 0 }), true, 'as 0.41.0 answers');
+assert.equal(isTooOld({ host: 'h', needs: [], bots: [], rooms: [], worktrees: [], automations: [], sessions: 0 }), false, 'as 0.42.0 to 0.46.1 answer');
+assert.equal(isTooOld({ host: 'h', needs: [], worktrees: [], automations: [], sessions: 0 }), false);
 // With nothing open there is one empty desk to begin from, and an older computer shows each open tab. VI: Khi không mở gì vẫn có một bàn trống để bắt đầu, còn máy đời cũ thì hiện mọi tab đang mở.
-assert.deepEqual(desksOf('h', { needs: [], bots: [], worktrees: [view.worktrees[0]] }).map(({ id, cards, shown }) => [id, cards.length, shown]), [['desk', 0, false]]);
+assert.deepEqual(desksOf('h', { needs: [], worktrees: [view.worktrees[0]] }).map(({ id, cards, shown }) => [id, cards.length, shown]), [['desk', 0, false]]);
 assert.deepEqual(desksOf('h', { ...view, desks: { shown: 'desk' } }).map(({ id }) => id), ['r::b', 'r::a', 'r::nunu']);
 assert.equal(desksOf('h', { ...view, desks: undefined, workers: undefined, worktrees: [{ ...view.worktrees[3], tiles: undefined }] })[0].cards.length, 7);
 
 // Among the tabs in no tile, those that wait or work come first, then those that just ended a turn. VI: Trong các tab không nằm trong ô, thứ đang chờ hoặc đang làm việc đứng trước, rồi tới thứ vừa xong một lượt.
-const fold = desksOf('h', { needs: [], bots: [], workers: { k: { coordinator: 'Boss', chatId: 'c5' } }, worktrees: [{ id: 'r::a', name: 'a', repo: 'F', tiles: ['1'], tabs: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map((id, at) => chat(String(at + 1), id, id === 'c4' ? { status: 'working' } : {})) }, { id: 'r::b', name: 'b', repo: 'F', tabs: [chat('9', 'k', { status: 'waiting' })] }] }, new Map([['c3', { at: 1 }], ['c6', { at: 2 }]]))[0].more;
+const fold = desksOf('h', { needs: [], workers: { k: { coordinator: 'Boss', chatId: 'c5' } }, worktrees: [{ id: 'r::a', name: 'a', repo: 'F', tiles: ['1'], tabs: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map((id, at) => chat(String(at + 1), id, id === 'c4' ? { status: 'working' } : {})) }, { id: 'r::b', name: 'b', repo: 'F', tabs: [chat('9', 'k', { status: 'waiting' })] }] }, new Map([['c3', { at: 1 }], ['c6', { at: 2 }]]))[0].more;
 assert.deepEqual([fold.map(({ chatId }) => chatId), worksOf(fold)], [['c5', 'c4', 'c6', 'c3', 'c2'], 1]);
 // A chat at work without a tab, under its own name. VI: Chat đang làm việc mà không có tab, mang tên của chính nó.
 const loose = { ...view, running: [{ chatId: 'n', worktreeId: 'desk', place: '~', title: '', agent: 'codex', status: 'working' }, { chatId: 'w9', worktreeId: 'r::nunu', place: 'Nunu', title: 'Checker', agent: 'claude', status: 'waiting' }] };
@@ -70,12 +75,12 @@ setLanguage('vi');
 assert.deepEqual(['Resumed from the session history.', 'A copy of the session. Anything.', 'A new chat with what was said in Claude Code.', 'Handed off from Codex.', 'Flowie added the brief of FL-1 with 3 likely files.', 'Flowie added the brief of FL-1.', 'Codex reported an error.'].map(noteWords), ['Tiếp tục từ lịch sử phiên.', 'Bản sao của phiên. Phiên gốc giữ nguyên.', 'Chat mới, mang theo những gì đã nói trong Claude Code.', 'Nhận tiếp từ Codex.', 'Flowie đã thêm tóm tắt của FL-1 kèm 3 file có thể liên quan.', 'Flowie đã thêm tóm tắt của FL-1.', 'Codex reported an error.']);
 setLanguage('en');
 
-// What a card says, and which cards stand side by side. VI: Một thẻ nói gì, và những thẻ nào đứng cạnh nhau.
+// What a row says. VI: Một dòng nói gì.
 assert.deepEqual([lead, terminal, ...lead.crew.slice(0, 2)].map((row) => sayOf(row, view)), [{ text: 'Said it', step: undefined }, { text: 'rm x', asks: true }, { text: 'Starts after: w1' }, { text: '', step: 'Editing a.ts' }]);
 assert.equal(plainWords('## Done\n- see [the log](http://x) and `a.ts`\n```ts\nx\n```'), 'Done see the log and a.ts x');
-const cards = (...kinds) => kinds.map((kind, id) => ({ tab: { id: String(id) }, crew: kind === 'lead' ? [{}] : [] }));
-const lines = (list, front) => cardLines(list, front).map((line) => line.map(({ tab }) => tab.id).join('')).join(' ');
-assert.deepEqual([lines([]), lines(cards('a')), lines(cards('a', 'b')), lines(cards('a', 'b', 'c')), lines(cards('a', 'b', 'c'), '2'), lines(cards('a', 'b', 'c'), '1'), lines(cards('a', 'lead', 'b', 'c'))], ['', '0', '01', '0 12', '01 2', '0 12', '0 1 23']);
+// Only a command that shows whole can be allowed from the first screen. VI: Chỉ lệnh hiện trọn vẹn mới cho phép được từ màn đầu tiên.
+const inList = (tool, detail, kind = 'approval') => canAnswerInList({ kind, tool, detail });
+assert.deepEqual([inList('Bash', 'pnpm test'), inList('PowerShell', 'a\nb\nc'), inList('Bash', 'x'.repeat(121)), inList('Bash', 'a\nb\nc\nd'), inList('Bash', ''), inList('Edit', 'a.ts'), inList('AskUserQuestion', ''), inList('Bash', 'rm x', 'terminal')], [true, true, false, false, false, false, false, false]);
 
 // Where a screen stands and what is beside it. VI: Một màn đứng ở đâu và bên cạnh có gì.
 const session = (worktreeId, tabId) => ({ name: 'session', hostId: 'h', worktreeId, tabId });
@@ -97,13 +102,6 @@ assert.deepEqual(routeName(session('r::a', 'new')), { title: 'Chat', place: '' }
 assert.deepEqual(routeName({ name: 'terminal', hostId: 'h', ptyId: 'new', title: 'Flowie · main' }, view), { title: 'Terminal', place: 'Flowie · main' });
 assert.equal(tabOf({ name: 'terminal', hostId: 'h', ptyId: 'p1', title: '' }, view).tab.id, '2');
 assert.equal(tabOf({ name: 'files', hostId: 'h', worktreeId: 'r::a' }, view), undefined);
-
-// The chats of the bots of an older computer, which are not tabs, are sessions here. A computer that lists its sessions has them there.
-// VI: Chat của các bot trên máy đời cũ, vốn không phải là tab, ở đây là phiên. Máy đã liệt kê các phiên của mình thì có chúng trong đó.
-const old = { needs: [], worktrees: [{ id: 'r::a', name: 'a', repo: 'r', tabs: [chat('1', 'c1')] }], bots: [{ id: 'b1', name: 'Nunu', folder: 'nunu', homeChatId: 'home', lastActivityAt: 3, lastText: 'Hi', sessions: [{ chatId: 'own', worktreeId: 'bot::nunu', title: 'Own', state: 'working', agent: 'codex', at: 9 }, { chatId: 'c1', worktreeId: 'r::a', title: 'Listed above', state: 'idle', at: 1 }] }] };
-assert.deepEqual(oldChats('h', old).map(({ title, place, state, route }) => [title, place, state, route.worktreeId, route.tabId]), [['Own', 'Nunu', 'working', 'bot::nunu', 'own'], ['Nunu', 'Nunu', 'idle', 'bot::nunu', 'home']]);
-assert.deepEqual(oldChats('h', { ...old, desks: {} }), []);
-assert.deepEqual(routeName(session('bot::nunu', 'own'), old), { title: 'Own', place: 'Nunu' });
 
 // A session that is open goes to its tab. VI: Phiên đang mở thì đi tới tab của nó.
 assert.equal(sessionRoute('h', { place: 'p' }), undefined);
@@ -182,7 +180,6 @@ assert.equal(canResend({}), true);
 assert.equal(canResend({ attachments: [png] }), true);
 assert.equal(canResend({ attachments: [png, { ...png, mime: 'application/pdf' }] }), false);
 assert.equal(canResend({ attachments: [{ ...png, ref: undefined }] }), false);
-assert.equal(canResend({ bots: [{ id: 'b1' }] }), false);
 
 // Two answers back in reverse order: only the newest question's is used. VI: Hai câu trả lời về ngược thứ tự: chỉ dùng của câu hỏi mới nhất.
 const ask = newestOnly();
@@ -212,14 +209,13 @@ const step = (name, input = {}) => ({ name, input });
 assert.equal(stepsLabel([step('Read', { file_path: 'a' }), step('Read', { file_path: 'a' }), step('Read', { file_path: 'b' }), step('Bash')]), 'Read 2 files, ran 1 command');
 assert.equal(stepsLabel([step('Grep'), step('Glob'), step('mcp__x')]), 'Made 2 searches, used 1 tool');
 const approval = (tool, detail) => ({ kind: 'approval', chatId: 'c', worktree: 'w', tool, detail });
-const listed = { bots: [], worktrees: [{ id: 'r::w', name: 'w', repo: 'r', tabs: [{ kind: 'chat', chatId: 'c', label: 'Fix search', status: 'waiting' }] }] };
+const listed = { worktrees: [{ id: 'r::w', name: 'w', repo: 'r', tabs: [{ kind: 'chat', chatId: 'c', label: 'Fix search', status: 'waiting' }] }] };
 assert.deepEqual(needLine(approval('Bash', 'ls'), listed), { title: 'Fix search', text: 'Run: ls' });
-const unnamed = { bots: [], worktrees: [{ id: 'r::w', name: 'w', repo: 'r', tabs: [{ kind: 'chat', chatId: 'c', label: 'Claude Code', status: 'waiting' }] }] };
+const unnamed = { worktrees: [{ id: 'r::w', name: 'w', repo: 'r', tabs: [{ kind: 'chat', chatId: 'c', label: 'Claude Code', status: 'waiting' }] }] };
 assert.equal(needLine(approval('Bash', 'ls'), unnamed).title, 'w');
 assert.equal(askTitle('Write', '/a/b.ts'), 'Edit b.ts?');
 assert.equal(askTitle('mcp__x', ''), 'Use mcp__x?');
 assert.deepEqual(needLine(approval('Edit', '/a/b.ts')), { title: 'w', text: 'Edit b.ts' });
-assert.deepEqual(needLine({ kind: 'bot', bot: 'Nunu', ask: 'Go?' }), { title: 'Nunu', text: 'Go?' });
 
 // While the computer is in use nothing is told; what still waits when it is left is, once.
 // VI: Khi máy tính đang được dùng thì không báo gì; thứ vẫn còn chờ lúc rời máy thì được báo, một lần.
@@ -242,7 +238,7 @@ assert.equal(canAnswerFromNotification(wants('Bash', 'x'.repeat(400)), false), f
 assert.equal(canAnswerFromNotification(wants('Bash', ''), false), false);
 assert.equal(canAnswerFromNotification(wants('ExitPlanMode', 'plan'), false), false);
 assert.equal(canAnswerFromNotification(wants('Write', 'notes.md'), false), false);
-assert.equal(canAnswerFromNotification({ kind: 'bot', ask: 'x' }, false), false);
+assert.equal(canAnswerFromNotification({ kind: 'terminal', detail: 'x' }, false), false);
 assert.deepEqual(askParts('Edit', { file_path: 'a.ts', old_string: 'x', new_string: 'y' }).map(({ kind, text }) => kind + text), ['plaina.ts', 'delx', 'addy']);
 assert.deepEqual(askParts('Bash', { command: 'ls' }, 'Lists').map(({ text }) => text), ['ls', 'Lists']);
 assert.equal(askParts('Write', { file_path: 'a', content: 'x'.repeat(5000) })[1].text.length, 5000);
@@ -286,4 +282,35 @@ assert.deepEqual(treeLines(held, ['src', 'docs']).map(({ note, path, depth, open
 ]);
 assert.equal(new Set(treeLines(held, ['src', 'docs']).map(({ key }) => key)).size, 6);
 
+// Commands are found without accents and in either language; Git leads to the worktree's own screen, and what the computer lacks is left out.
+// VI: Lệnh tìm được khi không gõ dấu và bằng cả hai ngôn ngữ; Git dẫn tới màn của đúng worktree, và thứ máy tính chưa có thì bỏ đi.
+{
+   const tree = { id: 'r::/a', name: 'a', repo: 'web', branch: 'fix/cart', tabs: [] };
+   const home = { ...view, worktrees: [tree], projects: [], changes: true, git: { push: true } };
+   const keys = (query, of = home) => commandsFor(query, 'h', of).map(({ key }) => key);
+   assert.deepEqual([keys('giao dien'), keys('THEME'), keys('muc dung')], [['look'], ['look'], ['usage']]);
+   assert.deepEqual(keys('push'), ['git:r::/a']);
+   assert.deepEqual(commandsFor('merge cart', 'h', home)[0].go, { name: 'changes', hostId: 'h', worktreeId: 'r::/a' });
+   assert.deepEqual([keys('worktree'), keys('worktree', { ...home, git: undefined }), commandsFor('push', 'h')], [['tree'], [], []]);
+   // Tasks: one worktree stands for its project, the filters, and the line that gives a task. VI: Task: một worktree đại diện cho dự án, các bộ lọc, và dòng giao task.
+   const two = { ...home, tasks: true, desks: { shown: 'r::/b' }, worktrees: [...home.worktrees, { ...home.worktrees.find(({ id }) => id === 'r::/a'), id: 'r::/b' }] };
+   assert.deepEqual(onePerProject(two).map(({ id }) => id), ['r::/b']);
+   assert.deepEqual([keys('flowie issue', two), keys('flowie issue')], [['tasks:r::/b'], []]);
+   const columns = [{ name: 'Todo', category: 'UNSTARTED', tasks: [{ id: 'A-1', title: 'Sửa giá', priority: 'NONE', mine: true }, { id: 'A-2', title: 'Giỏ hàng', priority: 'NONE', tags: ['Web'] }] }];
+   const left = (...how) => taskColumns(columns, ...how)[0].tasks.map(({ id }) => id);
+   assert.deepEqual([left('', false), left('', true), left('gio web', false), left('a-1', false)], [['A-1', 'A-2'], ['A-1'], ['A-2'], ['A-1']]);
+   assert.equal(taskIn(taskDraft('DTD-12', 'Look at the cart first')), 'DTD-12');
+   assert.equal(taskDraft('DTD-13', taskDraft('DTD-12', 'Look at the cart first')), taskDraft('DTD-13', 'Look at the cart first'));
+   assert.deepEqual([taskIn('Do task DTD-12 and more'), taskIn('see DTD-12'), taskIn('')], [undefined, undefined, undefined]);
+   assert.equal(taskBranch('DTD-12', 'Task của dự án trên điện thoại: danh sách, board'), 'dtd-12-task-cua-du-an-tren');
+   assert.deepEqual([spentWords({ tokens: 128_400, priced: 2, costUsd: 0.416 }), spentWords({ tokens: 2_340_000, priced: 0, costUsd: 0 }), spentWords({ tokens: 999_600, priced: 0, costUsd: 0 })].map((one) => one.match(/[\d.]+[KM]|\$[\d.]+/g)), [['128K', '$0.42'], ['2.3M'], ['1.0M']]);
+}
+// A row that left stays where it was seen, also when several left, when the first did, or when the others changed places; one that is back stands once.
+// VI: Dòng đã rời vẫn ở chỗ đang thấy, kể cả khi nhiều dòng cùng rời, khi dòng đầu rời, hay khi các dòng khác đổi chỗ; dòng quay lại chỉ có một.
+{
+   const list = (words) => [...words].map((key) => ({ key }));
+   const seen = (before, now, left = (one) => one) => merge(list(before), list(now), left).map(({ key }) => key).join('');
+   assert.deepEqual([seen('abcd', 'ad'), seen('abc', 'bc'), seen('abc', ''), seen('abcd', 'dca'), seen('ab', 'xab'), seen('abc', 'abc')], ['abcd', 'abc', 'abc', 'dcab', 'xab', 'abc']);
+   assert.equal(seen('abc', 'c', (one) => (one.key === 'b' ? undefined : one)), 'ac');
+}
 console.log('ok: places');

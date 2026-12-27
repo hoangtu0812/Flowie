@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 're
 import { api } from './api';
 import { useUnread } from './automation-store';
 import { needsYou } from './inbox';
-import { hotkey, MAC } from './keys';
+import { hotkey, MAC, TURN_KEYS } from './keys';
 import { openSettings, useApp, useSay } from './store';
 import { Dialog, IconButton, MenuItem, Popover } from './ui';
 import { useReports } from './workers';
@@ -180,6 +180,7 @@ export function Shortcuts() {
             [MAC ? '⌥ ⌘ G R N T A C B O' : 'Ctrl Alt G R N T A C B O', { vi: 'Mở Git, Diff, agent, terminal, Processes, Checks, trình duyệt, file', en: 'Open Git, Diff, an agent, a terminal, Processes, Checks, a browser, a file' }],
             [MAC ? '⌥ ⌘ S' : 'Ctrl Alt S', { vi: 'Cất ô vào khay, chương trình vẫn chạy', en: 'Put the tile on the shelf, still running' }],
             [MAC ? '⌥ ⌘ P' : 'Ctrl Alt P', { vi: 'Thu agent hoặc terminal vào góc, hoặc trả về chỗ cũ', en: 'Shrink the agent or terminal into the corner, or put it back' }],
+            [`${TURN_KEYS.back} · ${TURN_KEYS.ahead}`, { vi: 'Trong ô file: lùi, tới file vừa xem', en: 'In a file tile: back and forward through its files' }],
             ['Ctrl Shift O', { vi: 'Toàn cảnh các bàn', en: 'All desks at a glance' }],
             ['Ctrl Shift ↑↓', { vi: 'Trong terminal: tới lệnh trước, lệnh sau', en: 'In a terminal: the command before, the one after' }],
             [MAC ? '⌘ ⌥ ←↑→↓' : 'Ctrl Alt ←↑→↓', { vi: 'Tới ô ở phía đó', en: 'Go to the tile on that side' }],

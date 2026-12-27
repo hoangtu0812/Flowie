@@ -11,7 +11,7 @@ import { api } from './api';
 import { ApprovalCard } from './chat/Approval';
 import { hotkey } from './keys';
 import { AGENT_NAMES, cornered, inSight, showProblem, useApp, useChats, useSay, worktreeById, type ChatView } from './store';
-import { AgentLogo, Button, cn, IconButton } from './ui';
+import { AgentLogo, Button, cn, IconButton, Leave } from './ui';
 import { useWorkers } from './workers';
 
 const TYPING_MS = 1500;
@@ -91,9 +91,9 @@ export function ReplyCard({ under }: { under: boolean }) {
          data-reply-card={under ? 'under' : ''}
          inert={typing}
          className={cn(
-            'z-40 flex w-[380px] max-w-[calc(100vw-28px)] flex-col gap-2.5 overflow-auto rounded-xl border border-agent-question/50 bg-[color-mix(in_oklab,var(--agent-question)_7%,var(--background))] px-3.5 py-3 text-[13px] shadow-floating transition-[translate,opacity] duration-200 motion-reduce:transition-none',
+            'glass z-40 flex w-[380px] max-w-[calc(100vw-28px)] flex-col gap-2.5 overflow-auto rounded-xl border border-agent-question/50 px-3.5 py-3 text-[13px] transition-[translate,opacity] duration-200 motion-reduce:transition-none',
             under ? 'mx-2.5 mb-2.5 max-h-[45vh] shrink-0 self-start' : 'fixed top-[52px] right-3.5 max-h-[calc(100vh-100px)]',
-            typing && '-translate-y-2 opacity-0'
+            typing ? '-translate-y-2 opacity-0' : 'pop-in'
          )}
       >
          <div className="flex items-center gap-2">
@@ -117,6 +117,7 @@ export function ReplyCard({ under }: { under: boolean }) {
                {say({ vi: 'Mở tab', en: 'Open tab' })}
             </Button>
          </div>
+         <Leave />
       </div>
    );
 }

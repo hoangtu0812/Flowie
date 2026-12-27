@@ -9,12 +9,12 @@ import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
 
 let folder;
-let planOf, short, money;
+let planOf, short, money, toolAsked;
 before(async () => {
    folder = await mkdtemp(join(tmpdir(), 'flowie-chat-activity-unit-'));
    const file = join(folder, 'activity.mjs');
    await build({ entryPoints: ['src/ai-ui/chat/activity.ts'], bundle: true, format: 'esm', outfile: file, logLevel: 'silent' });
-   ({ planOf, short, money } = await import(pathToFileURL(file).href));
+   ({ planOf, short, money, toolAsked } = await import(pathToFileURL(file).href));
 });
 after(() => rm(folder, { recursive: true, force: true }));
 
@@ -53,4 +53,16 @@ test('tokens and cost are written short, with the decimals of the language', () 
    assert.deepEqual([0, 940, 1000, 6240, 99_960, 186_000, 999_499, 999_500, 1_240_000].map((count) => short(count, 'en')), ['0', '940', '1k', '6.2k', '100k', '186k', '999k', '1M', '1.2M']);
    assert.equal(short(6240, 'vi'), '6,2k');
    assert.deepEqual([0, 0.004, 0.42, 12.5].map((usd) => money(usd, 'en')), ['$0.00', '<$0.01', '$0.42', '$12.50']);
+});
+
+test('a request belongs to the call it was asked for, also when the same command is asked again', () => {
+   const run = (id) => ({ ...tool('Bash', { command: 'npm test' }), id });
+   const ask = (id) => ({ kind: 'approval', id, toolName: 'Bash', input: { command: 'npm test', cwd: '/x' } });
+   const records = [user, run('c:1'), ask('a:1'), run('c:2'), ask('a:2')];
+   assert.deepEqual([toolAsked(records, ask('a:1')).id, toolAsked(records, ask('a:2')).id], ['c:1', 'c:2']);
+   // One id for both, as Claude Code has; and a call written down only after it was allowed.
+   // VI: Cả hai cùng một id, như Claude Code; và lần gọi chỉ được ghi sau khi đã cho phép.
+   assert.equal(toolAsked([run('t1'), run('t2'), ask('t1')], ask('t1')).id, 't1');
+   assert.equal(toolAsked([ask('a:1'), run('c:1'), run('c:2')], ask('a:1')).id, 'c:1');
+   assert.equal(toolAsked([user, ask('a:1')], ask('a:1')), undefined);
 });

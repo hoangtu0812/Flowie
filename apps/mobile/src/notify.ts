@@ -1,13 +1,14 @@
-// Notifications on the phone, after Orca's mobile notifications: a new request for the person (a
-// permission card or a bot's question) and, if chosen, a finished or failed turn, shown while the app
+// Notifications on the phone, after Orca's mobile notifications: a new request for the person
+// (a permission card) and, if chosen, a finished or failed turn, shown while the app
 // is not in front. Tapping one opens that chat. They come from the live link, so they arrive while the
 // system keeps the app running; there is no push service between the computer and the phone.
-// VI: Thông báo trên điện thoại, theo thông báo mobile của Orca: yêu cầu mới cần người dùng (thẻ xin quyền hay câu
-// VI: hỏi của bot) và, nếu chọn, lượt đã xong hay bị lỗi, hiện khi app không ở phía trước. Bấm vào thì mở đúng chat
+// VI: Thông báo trên điện thoại, theo thông báo mobile của Orca: yêu cầu mới cần người dùng (thẻ xin
+// VI: quyền) và, nếu chọn, lượt đã xong hay bị lỗi, hiện khi app không ở phía trước. Bấm vào thì mở đúng chat
 // VI: đó. Chúng đến từ kết nối trực tiếp, nên đến khi hệ điều hành còn giữ app chạy; không có dịch vụ push nào giữa
 // VI: máy tính và điện thoại.
 import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
+import { buzz } from './haptics';
 import { askTitle, canAnswerFromNotification, hasOwnTitle, isCommand, toTell } from './places';
 import { CLOSED, needKey } from './protocol';
 import { call, getState, openPlace, refresh, show as showTab, toast, watchNews } from './store';
@@ -104,6 +105,8 @@ export async function startNotifications() {
    await Notifications.requestPermissionsAsync().catch(() => undefined);
    watchNews(
       (hostId, before, after) => {
+         // While the app is open the phone says it with a tap of its motor. VI: Khi app đang mở, điện thoại báo bằng một cú rung nhẹ.
+         if (before && after.needs.some((need) => !before.needs.some((one) => needKey(one) === needKey(need)))) buzz();
          const { needs, quiet } = getState().settings.notify;
          if (!before || !needs) return;
          const now = toTell(before.needs, after.needs, held.get(hostId) ?? new Set<string>(), quiet && !!after.inUse, needKey);
@@ -116,18 +119,11 @@ export async function startNotifications() {
                   chatId: need.chatId,
                   approvalId: canAnswerFromNotification(need, getState().settings.lock.on) ? need.approvalId : undefined,
                });
-            } else if (need.kind === 'terminal') {
+            } else {
                void show(t('{0} needs you · {1}', AGENT_NAMES[need.agent] ?? need.agent, need.worktree), need.detail || t('Terminal agent needs approval'), {
                   hostId,
                   ptyId: need.ptyId,
                   title: need.worktree,
-               });
-            } else {
-               const bot = after.bots.find(({ id }) => id === need.botId);
-               void show(t('{0} has a question', need.bot), need.ask, {
-                  hostId,
-                  worktreeId: bot ? `bot::${bot.folder}` : '',
-                  chatId: need.chatId,
                });
             }
          }

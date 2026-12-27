@@ -1,6 +1,6 @@
 // Checks src/keys.ts: what the terminal's keys send. VI: Kiểm tra src/keys.ts: các phím của terminal gửi gì.
 import assert from 'node:assert/strict';
-import { press, typedChar } from '../src/keys.ts';
+import { press, retyped, typedChar } from '../src/keys.ts';
 
 assert.equal(press('Up'), '\x1b[A');
 assert.equal(press('Up', {}, true), '\x1bOA');
@@ -22,4 +22,14 @@ assert.equal(typedChar('aa', 'aaa'), 'a');
 assert.equal(typedChar('ab', 'xyz'), undefined);
 assert.equal(typedChar('', 'npm'), undefined);
 assert.equal(typedChar('abc', 'ab'), undefined);
+
+// As a Vietnamese keyboard fills the box, letter by letter. VI: Như bàn phím tiếng Việt điền ô, từng chữ một.
+let box = '', line = [];
+for (const now of ['t', 'ti', 'tie', 'tiê', 'tiêng', 'tiếng', 'tiếng ', 'tiếng V', 'tiếng', 'tiê\u0301ng', 'tiếng 👍', 'tiếng ', 'xiếng ', '']) {
+   for (const char of retyped(box, now)) char === '\x7f' ? line.pop() : line.push(char);
+   box = now;
+   assert.equal(line.join(''), now.normalize('NFC'));
+}
+assert.equal(retyped('tiê', 'tiế'), '\x7fế');
+assert.equal(retyped('ls', 'ls'), '');
 console.log('ok: keys');

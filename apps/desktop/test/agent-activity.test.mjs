@@ -131,32 +131,35 @@ test('a turn shows its commands as they run, and the card says what runs and for
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await chat().getByText(/Echo: Checks/).waitFor();
    await send('run the checks');
-   const steps = chat().locator('[data-steps]').last();
-   await steps.getByText('Running 3 commands').waitFor();
-   await steps.getByText('· 1 failed').waitFor();
-   await steps.getByText('npm run build').waitFor();
+   // Each command is a card of its own while the turn runs. VI: Mỗi lệnh là một thẻ riêng khi lượt đang chạy.
+   const cards = chat().locator('[data-tool-card]');
+   await chat().locator('[data-tool-card=running]', { hasText: 'npm run build' }).waitFor();
+   assert.deepEqual(await cards.evaluateAll((all) => all.map((one) => one.dataset.toolCard)), ['done', 'failed', 'running']);
    await chat().locator('[data-working-for]').waitFor();
    const row = tabRows(pane, 'agent-session').first();
    await row.getByText(/Running npm run build/).waitFor();
    await row.getByText(/^\d+s$/).waitFor();
    await chat().getByText('Checks done.').waitFor();
-   // A finished turn folds its work under "Worked for", as in Orca. VI: Lượt đã xong gấp phần việc vào "Worked for", như Orca.
+   assert.match(await cards.last().locator('[data-took]').innerText(), /^[3-6]\.\d s$/);
+   await chat().locator('[data-turn-actions]').last().waitFor();
+   await tabRows(pane, 'agent-session').first().getByText(/Running npm run build/).waitFor({ state: 'detached' });
+   // The next turn folds this one's work under "Worked for". VI: Lượt kế tiếp gấp phần việc của lượt này vào "Worked for".
+   await send('explain the marker');
+   await chat().getByText('The [quiet] marker keeps an answer out of sight.').waitFor();
    await chat().getByRole('button', { name: /^Worked for/ }).last().click();
    const done = chat().locator('[data-steps]').last();
    await done.getByText('Ran 3 commands').waitFor();
    assert.equal(await done.getByText('· 1 failed').count(), 1);
    await done.getByText('Ran 3 commands').click();
    assert.equal(await done.locator('[data-took]').count(), 3);
-   assert.match(await done.locator('[data-took]').last().innerText(), /^[3-6]s$/);
-   await chat().locator('[data-turn-actions]').last().waitFor();
-   await row.getByText(/Running npm run build/).waitFor({ state: 'detached' });
+   assert.match(await done.locator('[data-took]').last().innerText(), /^[3-6]\.\d s$/);
    // A turn whose whole answer is [quiet] shows no such text and no Copy under it; an answer that only
    // contains the word shows in full. VI: Lượt có cả câu trả lời là [quiet] không hiện chữ đó và không có Copy; câu trả
    // VI: lời chỉ chứa chữ đó vẫn hiện đủ.
    const actions = await chat().locator('[data-turn-actions]').count();
    await send('say nothing');
    await send('explain the marker');
-   await chat().getByText('The [quiet] marker keeps an answer out of sight.').waitFor();
+   await chat().getByText('The [quiet] marker keeps an answer out of sight.').nth(1).waitFor();
    await chat().locator('[data-turn-actions]').nth(actions).waitFor();
    assert.equal(await chat().getByText('[quiet]', { exact: true }).count(), 0);
    assert.equal(await chat().locator('[data-turn-actions]').count(), actions + 1);

@@ -3,6 +3,8 @@
 // VI: Cách duy nhất giao diện nói chuyện với tiến trình chính: các kênh trong src/ai/ipc.ts. Yêu cầu thất
 // VI: bại thì ném ra Failure, để nơi gọi hiện lỗi ngay tại chỗ.
 import { ipcRenderer } from 'electron';
+import type { PullRow } from '../ai/readable-more';
+import type { Spawned } from '../ai/pty';
 import type {
    Branches,
    AgentAccount,
@@ -21,6 +23,7 @@ import type {
    ChatOrder,
    ChatState,
    Diagram,
+   DiagramLook,
    FlowieConnection,
    FlowieProject,
    FlowieRepository,
@@ -35,9 +38,11 @@ import type {
    Settings,
    Worktree,
    WorkspaceSession,
+   GitHead,
    SourceStatus,
    OpenedFile,
    FileDiff,
+   FileLook,
    LinesAction,
    History,
    CommitDetails,
@@ -182,6 +187,7 @@ export const api = {
       offer: (tailscale?: boolean) =>
          call<{ url: string; qr: string; expires: number }>('mobile:offer', tailscale),
       revoke: (deviceId: string) => call<MobileStatus>('mobile:revoke', deviceId),
+      allowPush: (on: boolean) => call<MobileStatus>('mobile:allow-push', on),
    },
    usage: {
       get: () => call<ProviderUsage[]>('usage:get'),
@@ -209,7 +215,7 @@ export const api = {
          // Where it starts, when not in the worktree's folder. VI: Nơi nó bắt đầu, khi không phải thư mục của worktree.
          folder?: string;
          agent?: AgentId;
-      }) => call<{ id: string; replay: string; sent?: number; reattached: boolean; restored?: boolean }>('pty:spawn', options),
+      }) => call<Spawned>('pty:spawn', options),
       folder: (id: string) => call<string | undefined>('pty:folder', id),
       move: (id: string, worktreeId: string) => call<void>('pty:move', id, worktreeId),
       agents: () => call<AgentStatus[]>('pty:agents'),
@@ -221,6 +227,11 @@ export const api = {
       write: (id: string, data: string) => ipcRenderer.send('pty:write', id, data),
       resize: (id: string, cols: number, rows: number) =>
          ipcRenderer.send('pty:resize', id, cols, rows),
+      // Ends the size a phone gave it. VI: Bỏ cỡ mà điện thoại đã đặt cho nó.
+      takeBack: (id: string) => ipcRenderer.send('pty:take-back', id),
+      // `by`: the phone it is shown on at that size. VI: `by`: điện thoại đang hiện nó ở cỡ đó.
+      onSize: (listen: (id: string, cols: number, rows: number, by?: string) => void) =>
+         ipcRenderer.on('ai:pty:size', (_event, id, cols, rows, by) => listen(id, cols, rows, by ?? undefined)),
       read: (id: string, count: number) => ipcRenderer.send('pty:read', id, count),
       kill: (id: string) => call<void>('pty:kill', id),
       // `sent`: how much the terminal has printed in all, this piece included. VI: `sent`: tổng số chữ terminal đã in, tính cả đoạn này.
@@ -235,6 +246,8 @@ export const api = {
    },
    git: {
       status: (id: string) => call<SourceStatus>('git:status', id),
+      changes: (id: string) => call<Pick<SourceStatus, 'staged' | 'unstaged'>>('git:changes', id),
+      head: (id: string) => call<GitHead>('git:head', id),
       diff: (id: string, path: string, staged: boolean) =>
          call<FileDiff>('git:diff', id, path, staged),
       rows: (id: string, path: string, action: LinesAction, version: string, rows: number[]) =>
@@ -256,6 +269,7 @@ export const api = {
       commit: (id: string, message: string) => call<void>('git:commit', id, message),
       push: (id: string) => call<void>('git:push', id),
       pullRequest: (id: string) => call<PullRequestView>('git:pr', id),
+      pullRows: (id: string, project: string, numbers: number[]) => call<PullRow[]>('git:pr-rows', id, project, numbers),
       pipelines: (id: string, top: number, pipeline?: number) => call<Pipelines>('git:pipelines', id, top, pipeline),
       pipelineSteps: (id: string, run: PipelineRun) => call<PipelineStep[]>('git:pipeline-steps', id, run.project, run.id),
       pipelinePlan: (id: string, run: PipelineRun) => call<PlannedJob[]>('git:pipeline-plan', id, run.project, run.id),
@@ -270,8 +284,10 @@ export const api = {
       openChatFile: (id: string, path: string, lang: 'en' | 'vi', x: number, y: number) =>
          call<ChatFile | undefined>('files:open-chat', id, path, lang, x, y),
       list: (id: string) => call<string[]>('files:list', id),
+      folder: (id: string, folder: string) => call<[name: string, folder: boolean][]>('files:folder', id, folder),
       search: (id: string, query: string) => call<FoundLines>('files:search', id, query),
       open: (id: string, path: string, asText = false) => call<OpenedFile>('files:open', id, path, asText),
+      look: (id: string, path: string, known?: string) => call<FileLook | undefined>('files:look', id, path, known),
       save: (id: string, path: string, text: string, version: string) =>
          call<SavedFile>('files:save', id, path, text, version),
       // What an unsaved text changes in the file on disk. VI: Chữ chưa lưu thay đổi gì so với file trên đĩa.
@@ -335,8 +351,8 @@ export const api = {
       captionColour: (colour: string) => ipcRenderer.send('app:caption', colour),
       openLink: (url: string) => ipcRenderer.send('app:open-link', url),
       // A Mermaid diagram as an SVG, undefined when it cannot be drawn. VI: Sơ đồ Mermaid dạng SVG, undefined khi không vẽ được.
-      diagram: (code: string, dark: boolean) =>
-         ipcRenderer.invoke('app:diagram', code, dark) as Promise<Diagram | undefined>,
+      diagram: (code: string, look: DiagramLook) =>
+         ipcRenderer.invoke('app:diagram', code, look) as Promise<Diagram | undefined>,
       // Restarts into the downloaded Flowie version. VI: Khởi động lại lên bản Flowie đã tải.
       restartToUpdate: () => ipcRenderer.send('app:update-restart'),
       updateWhenIdle: () => ipcRenderer.send('app:update-when-idle'),

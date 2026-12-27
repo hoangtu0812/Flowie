@@ -65,6 +65,14 @@ export class WorktreePulls {
       return known && { branch: known.branch || undefined, pr: known.pr };
    }
 
+   // What a phone just read, so its first screen says the same. VI: Những gì điện thoại vừa đọc, để màn đầu của nó nói giống vậy.
+   learn(id: string, branch: string, pr: OverviewWorktree['pr']) {
+      const known = this.known.get(id);
+      if (known?.branch !== branch || (pr?.number === known.pr?.number && pr?.state === known.pr?.state)) return;
+      this.known.set(id, { ...known, pr });
+      this.changed();
+   }
+
    update(worktrees: { id: string; path: string }[]) {
       this.wanted = worktrees;
       if (this.running) return;

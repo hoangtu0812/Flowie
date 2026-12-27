@@ -7,7 +7,7 @@
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { git, gitDiffWithText, Problem } from './git';
-import type { Change, SourceStatus } from './types';
+import type { Change, GitHead, SourceStatus } from './types';
 
 const MOST_FILES = 2000;
 export const MOST_BYTES = 1_000_000;
@@ -23,8 +23,9 @@ export function inside(root: string, file: string) {
 }
 
 // What tells one content of a changed file from the next. VI: Thứ phân biệt nội dung này của file thay đổi với nội dung kế.
-const workMark = (root: string, file: string) =>
-   stat(join(root, file)).then(({ mtimeMs, size }) => `${mtimeMs}:${size}`, () => 'gone');
+export const fileMark = (full: string) =>
+   stat(full).then(({ mtimeMs, size }) => `${mtimeMs}:${size}`, () => 'gone');
+export const workMark = (root: string, file: string) => fileMark(join(root, file));
 // ":mode mode old new letter" then the path. VI: ":mode mode cũ mới chữ" rồi tới đường dẫn.
 const stagedMarks = async (root: string, ...files: string[]) => {
    const raw = (await git(root, '--literal-pathspecs', 'diff', '--cached', '--raw', '--no-renames', '-z', '--', ...files).catch(() => '')).split('\0');
@@ -32,6 +33,13 @@ const stagedMarks = async (root: string, ...files: string[]) => {
 };
 export const markOf = async (root: string, file: string, staged: boolean) =>
    staged ? ((await stagedMarks(root, file)).get(file) ?? '') : workMark(root, file);
+
+const linesOf = async (full: string) => {
+   const { size } = await stat(full).catch(() => ({ size: MOST_BYTES + 1 }));
+   const content = size > MOST_BYTES ? undefined : await readFile(full, 'latin1').catch(() => undefined);
+   // As git does for a file with a zero byte: not text. VI: Như git làm với file có byte 0: không phải chữ.
+   return !content || content.includes('\0') ? undefined : content.split('\n').length - Number(content.endsWith('\n'));
+};
 
 function numstat(text: string) {
    const counts = new Map<string, [number, number]>();
@@ -48,16 +56,38 @@ function numstat(text: string) {
    return counts;
 }
 
-export async function sourceStatus(root: string, base: string): Promise<SourceStatus> {
-   const porcelain = await git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all');
-   const entries = porcelain.split('\0').filter(Boolean);
+// The branch and the counts alone, in one run of git, for what is on screen all the time; the whole state takes over ten.
+// VI: Chỉ nhánh và các con số, trong một lần chạy git, cho thứ luôn hiện trên màn hình; đọc cả trạng thái phải chạy hơn mười lần.
+export async function headOf(root: string): Promise<GitHead> {
+   const head: GitHead = { branch: '', ahead: 0, behind: 0, changed: 0 };
+   const entries = (await git(root, 'status', '--porcelain=v2', '--branch', '--untracked-files=all', '-z')).split('\0');
+   for (let index = 0; index < entries.length; index++) {
+      const entry = entries[index];
+      const [, branch] = /^# branch\.head (.*)$/.exec(entry) ?? [];
+      const [, ahead, behind] = /^# branch\.ab \+(\d+) -(\d+)$/.exec(entry) ?? [];
+      if (branch) head.branch = branch === '(detached)' ? '' : branch;
+      else if (ahead) [head.ahead, head.behind] = [Number(ahead), Number(behind)];
+      else if (/^[12u?] /.test(entry)) head.changed++;
+      // A rename carries its old name as the next entry. VI: Đổi tên mang tên cũ ở mục kế tiếp.
+      if (entry.startsWith('2 ')) index++;
+   }
+   return head;
+}
+
+// The changed files alone, asked at once: a table of git status in a terminal waits for them. `counted` also says how many lines each file
+// has that git does not follow: every one of them is read for it, so only who shows that asks.
+// VI: Chỉ các file đã đổi, hỏi cùng một lượt: bảng git status trong terminal đang chờ chúng. `counted` cho biết thêm số dòng của từng file
+// VI: git chưa theo dõi: phải đọc hết các file đó, nên chỉ nơi nào hiện số này mới hỏi.
+export async function changesOf(root: string, counted = false): Promise<Pick<SourceStatus, 'staged' | 'unstaged'>> {
    const staged: Change[] = [];
    const unstaged: Change[] = [];
-   const [cachedStat, workStat, marks] = await Promise.all([
+   const [porcelain, cachedStat, workStat, marks] = await Promise.all([
+      git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all'),
       git(root, 'diff', '--cached', '--numstat').catch(() => ''),
       git(root, 'diff', '--numstat').catch(() => ''),
       stagedMarks(root),
    ]);
+   const entries = porcelain.split('\0').filter(Boolean);
    const cached = numstat(cachedStat);
    const work = numstat(workStat);
    for (
@@ -87,8 +117,14 @@ export async function sourceStatus(root: string, base: string): Promise<SourceSt
    await Promise.all(
       unstaged.map(async (change) => {
          change.mark = await workMark(root, change.path);
+         if (counted && change.status === '?') change.lines = await linesOf(join(root, change.path));
       })
    );
+   return { staged, unstaged };
+}
+
+export async function sourceStatus(root: string, base: string): Promise<SourceStatus> {
+   const { staged, unstaged } = await changesOf(root);
    const branch = await git(root, 'branch', '--show-current').catch(() => '');
    const counts = await git(
       root,

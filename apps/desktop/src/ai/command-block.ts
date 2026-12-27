@@ -83,3 +83,10 @@ export function fenceOf(source: string) {
          !!closing && closing[1][0] === opening[1][0] && closing[1].length >= opening[1].length,
    };
 }
+
+// The kind of a Mermaid diagram: its first word, after front matter and comments; `graph` is Mermaid's older name of a flowchart.
+// A comment takes its whole line: free to end anywhere, a line of `%` would be tried in every split and hold the window for ever.
+// VI: Loại của sơ đồ Mermaid: từ đầu tiên sau phần khai báo và ghi chú; `graph` là tên cũ của flowchart.
+// VI: Ghi chú ăn hết cả dòng: nếu được dừng ở bất kỳ đâu, một dòng toàn `%` sẽ bị thử mọi cách chia và làm đứng cửa sổ mãi.
+export const diagramKind = (source: string) =>
+   /^(?:\s*(?:%%[^\n]*(?:\n|$)|---[\s\S]*?\n---))*\s*([\w-]+)/.exec(source)?.[1]?.replace(/^graph$/, 'flowchart');

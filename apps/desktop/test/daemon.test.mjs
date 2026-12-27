@@ -165,7 +165,7 @@ test('a terminal and a chat go on while the app is closed, and come back when it
    await createWorktree('Keep going', '');
    await until(
       'the shell',
-      async () => /[>$#%] *$/m.test(await pane.locator('.xterm-rows').first().innerText()),
+      async () => /[>$#%❯] *$/m.test(await pane.locator('.xterm-rows').first().innerText()),
       60_000
    );
    await pane.locator('.xterm').first().click();

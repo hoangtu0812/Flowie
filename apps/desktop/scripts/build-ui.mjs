@@ -52,6 +52,19 @@ await build({
    logLevel: 'warning',
 });
 
+// The daemon colours code for a phone with the interface's own library, which the installed app does not carry.
+// VI: Daemon tô màu code cho điện thoại bằng chính thư viện của giao diện, thứ mà app đã cài không mang theo.
+await build({
+   entryPoints: [join(app, 'src/ai-ui/code-colours.ts')],
+   outfile: join(app, 'dist/ai-ui/code-colours.js'),
+   bundle: true,
+   platform: 'node',
+   format: 'cjs',
+   minify: true,
+   legalComments: 'linked',
+   logLevel: 'warning',
+});
+
 // Package the shared format at the existing CommonJS path used by Electron and the Desktop tests.
 // VI: Đóng gói định dạng dùng chung tại đường dẫn CommonJS hiện có mà Electron và test Desktop dùng.
 await build({

@@ -8,6 +8,8 @@ import { readFileSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { byStatus, shownTasks, statusColor } from '../ai-ui/task-view';
+import type { PhoneTaskPage, PhoneTasks } from '../mobile/protocol';
 import { FlowieProblem, FlowieServer, flowieAddress, repositoryKey } from './flowie';
 import { git, Problem } from './git';
 import type { Store } from './store';
@@ -173,7 +175,7 @@ export class FlowieLink {
    // One task in full, for its card and for the brief an agent gets. VI: Một task đầy đủ, cho thẻ của nó và cho bản tóm tắt gửi agent.
    async task(identifier: string): Promise<TaskFacts> {
       type Context = {
-         issue: { identifier: string; title: string; description?: string | null; priority?: string; statusId?: string; teamId: string; parentIdentifier?: string | null };
+         issue: { identifier: string; projectId?: string | null; title: string; description?: string | null; priority?: string; statusId?: string; teamId: string; parentIdentifier?: string | null };
          comments?: { items?: { authorId?: string; createdAt: string; content: string }[] };
          documents?: { items?: { id: string; title: string }[] };
       };
@@ -183,6 +185,7 @@ export class FlowieLink {
       for (const { id, name } of members) this.people.set(id, name);
       return {
          identifier: issue.identifier,
+         projectId: issue.projectId,
          title: issue.title,
          status: statuses.find(({ id }) => id === issue.statusId)?.name,
          priority: issue.priority,
@@ -192,6 +195,50 @@ export class FlowieLink {
          comments: (comments?.items ?? []).slice(0, MOST_COMMENTS).reverse().map(({ authorId, createdAt, content }) => ({ author: this.people.get(authorId ?? '') ?? 'someone', at: createdAt, text: content })),
          documents: (documents?.items ?? []).map(({ id, title }) => ({ id, title })),
       };
+   }
+
+   // What a phone shows of a folder's Flowie project (DTD-2170): the same columns, order and colours as the Tasks tile.
+   // VI: Những gì điện thoại hiện từ dự án Flowie của một thư mục (DTD-2170): cùng cột, thứ tự và màu với ô Tasks.
+   async phoneTasks(repoId: string, done: boolean): Promise<PhoneTasks> {
+      const { projectId, teamId, name } = this.linked(repoId);
+      const me = this.connection!.person?.id;
+      const [open, ended] = await Promise.all([this.tasks(projectId, {}), done ? this.tasks(projectId, { done: true }) : []]);
+      const teams = teamId ? [teamId] : [...new Set(open.map((task) => task.teamId))].slice(0, 5);
+      const statuses = (await Promise.all(teams.map((id) => this.team(id)))).flatMap((team) => team.statuses);
+      const tasks = shownTasks([...new Map([...open, ...ended].map((task) => [task.id, task])).values()], { mine: false, priority: '', done }, '', me, String);
+      return {
+         project: name,
+         person: !!me,
+         columns: byStatus(tasks, { statuses, members: [] }, done).map((column) => {
+            const color = statusColor(column.name, column.category);
+            return {
+               name: column.name,
+               category: column.category,
+               color: color.startsWith('#') ? color : undefined,
+               tasks: column.tasks.map(({ identifier, title, priority, assigneeId, dueDate, labels = [], subProjects = [] }) => ({
+                  id: identifier, title, priority, mine: !!me && assigneeId === me, who: this.people.get(assigneeId ?? ''), due: dueDate ?? undefined, tags: [...subProjects, ...labels].map((tag) => tag.name),
+               })),
+            };
+         }),
+      };
+   }
+
+   // Only a task of that project: a phone names it, and the token may read more. VI: Chỉ task của dự án đó: tên task do điện thoại nêu, còn token có thể đọc được nhiều hơn.
+   async phoneTask(repoId: string, identifier: string): Promise<PhoneTaskPage> {
+      const { projectId, name } = this.linked(repoId);
+      const { identifier: id, title, status, parent, description, comments, documents, ...task } = await this.task(identifier);
+      if (task.projectId !== projectId) throw new Problem(`Task này không thuộc dự án ${name}.`, `This task is not in the project ${name}.`);
+      const { address, workspace } = this.connection!;
+      return { id, title, status, parent, text: description, comments, documents: documents.map((one) => one.title), link: `${address}/${workspace.slug}/issue/${id}` };
+   }
+
+   private linked(repoId: string) {
+      const { displayName, flowie } = this.repo(repoId);
+      if (!this.connection) throw new Problem('Máy tính này chưa kết nối Flowie. Trên máy tính, mở Cài đặt › Flowie, nhập địa chỉ và token.', 'This computer is not connected to Flowie. On the computer, open Settings › Flowie and enter the address and the token.');
+      if (flowie?.address !== this.connection.address) {
+         throw new Problem(`Dự án ${displayName} chưa liên kết với dự án Flowie nào. Trên máy tính, mở Cài đặt › Flowie rồi chọn dự án cho nó.`, `${displayName} is not linked to a Flowie project. On the computer, open Settings › Flowie and choose one for it.`);
+      }
+      return flowie;
    }
 
    // Whether an agent has Flowie's MCP server in its own settings, so it can read more than the brief and report back. Undefined

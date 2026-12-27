@@ -2,7 +2,7 @@
 // VI: Các màn của app điện thoại: ghép đôi máy tính, một chat, một terminal, và cài đặt.
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, Linking, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Alert, AppState, Linking, Platform, ScrollView, View } from 'react-native';
 import { expo } from '../app.json';
 import { Chat } from './chat';
 import { useSpot } from './desks';
@@ -11,11 +11,13 @@ import { statusColor, statusLine } from './hosts';
 import { LOCK_AFTER, turnLock } from './lock';
 import { Markdown } from './markdown';
 import { DESK } from './places';
+import { Pressable } from './press';
 import { checkUpdate, downloadInBrowser, forget, hostName, installUpdate, navigate, pair, reconnect, rename, setSettings, showHost, toast, useStore } from './store';
 import { Terminal } from './terminal';
 import { Text, TextInput } from './text';
+import { themeOf } from './palette';
 import { MONO, STATE, useColors } from './theme';
-import { Crew } from './tiles';
+import { AddWorker, Crew } from './crew';
 import { ago, Button, Chip, Connection, Disclosure, Dot, Empty, Group, Icon, IconButton, OptionRow, Screen, Section, Segments, Sheet, SheetRow, Toggle } from './ui';
 import { language, locale, t } from './words';
 
@@ -55,7 +57,7 @@ export function Pair({ code: given = '' }: { code?: string }) {
       // The first screen of a new phone offers the settings, for its language. VI: Màn đầu tiên trên điện thoại mới có nút Cài đặt, để chọn ngôn ngữ.
       <Screen right={first && <IconButton name="Settings" label={t('Settings')} onPress={() => navigate({ name: 'settings' })} />}>
          <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
-            <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>{t('Work with the agents on your computer from here. End-to-end encrypted: only paired devices can connect.')}</Text>
+            <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('Work with the agents on your computer from here. End-to-end encrypted: only paired devices can connect.')}</Text>
             <Section>{t('On your computer')}</Section>
             <Group>
                {[t('Open Flowie → AI Workspace → Mobile.'), t('Choose Local network or Tailscale.'), t('Show the one-time QR code.')].map(
@@ -88,7 +90,7 @@ export function Pair({ code: given = '' }: { code?: string }) {
                <>
                   <Button wide variant="primary" label={blocked ? t('Open settings') : t('Scan QR code')} onPress={() => void (blocked ? Linking.openSettings() : ask())} />
                   {blocked && (
-                     <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('The camera is off for Flowie AI. Allow it in the phone’s settings to scan, or paste the code below.')}</Text>
+                     <Text prose style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('The camera is off for Flowie AI. Allow it in the phone’s settings to scan, or paste the code below.')}</Text>
                   )}
                </>
             )}
@@ -104,7 +106,7 @@ export function Pair({ code: given = '' }: { code?: string }) {
                style={{
                   borderWidth: 1,
                   borderColor: problem ? STATE.failed : colors.border,
-                  borderRadius: 10,
+                  borderRadius: 12,
                   paddingHorizontal: 14,
                   minHeight: 48,
                   backgroundColor: colors.card,
@@ -112,7 +114,7 @@ export function Pair({ code: given = '' }: { code?: string }) {
                   fontSize: 16,
                }}
             />
-            {!!problem && <Text accessibilityLiveRegion="polite" style={{ color: colors.error, fontSize: 15, lineHeight: 20 }}>{problem}</Text>}
+            {!!problem && <Text accessibilityLiveRegion="polite" style={{ color: colors.error, fontSize: 14, lineHeight: 20 }}>{problem}</Text>}
             <Button
                wide
                variant="primary"
@@ -121,9 +123,9 @@ export function Pair({ code: given = '' }: { code?: string }) {
                disabled={!code.trim()}
                onPress={() => use(code)}
             />
-            <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Valid for 10 minutes. Never share this code. The computer can revoke access at any time.')}</Text>
+            <Text prose style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Valid for 10 minutes. Never share this code. The computer can revoke access at any time.')}</Text>
             <Disclosure label={t('Trouble connecting?')}>
-               <Text style={{ color: colors.text, fontSize: 15, lineHeight: 20 }}>{t('Use the same Wi-Fi or enable Tailscale. Allow Flowie through the firewall. Generate a fresh code if the previous one was used or expired.')}</Text>
+               <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{t('Use the same Wi-Fi or enable Tailscale. Allow Flowie through the firewall. Generate a fresh code if the previous one was used or expired.')}</Text>
             </Disclosure>
          </ScrollView>
       </Screen>
@@ -157,7 +159,7 @@ function HostMenu({ hostId, open, close }: { hostId?: string; open: boolean; clo
       <Sheet title={host ? hostName(host) : ''} open={open && !!host} close={close}>
          {host && (
             <View style={{ gap: 10, paddingHorizontal: 16 }}>
-               <Text style={{ color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: 'center' }}>{(host.label ? host.name + ' · ' : '') + t('Paired {0}', new Date(host.pairedAt).toLocaleDateString(locale()))}</Text>
+               <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20, textAlign: 'center' }}>{(host.label ? host.name + ' · ' : '') + t('Paired {0}', new Date(host.pairedAt).toLocaleDateString(locale()))}</Text>
                {name === undefined ? (
                   <Group>
                      <SheetRow icon={<Icon name="Pencil" color={colors.text} />} label={t('Rename')} onPress={() => setName(hostName(host))} />
@@ -181,7 +183,7 @@ function HostMenu({ hostId, open, close }: { hostId?: string; open: boolean; clo
                         onSubmitEditing={save}
                         placeholder={host.name}
                         placeholderTextColor={colors.muted}
-                        style={{ minHeight: 48, paddingHorizontal: 14, borderRadius: 10, fontSize: 16, color: colors.text, backgroundColor: colors.card }}
+                        style={{ minHeight: 48, paddingHorizontal: 14, borderRadius: 12, fontSize: 16, color: colors.text, backgroundColor: colors.card }}
                      />
                      <Button wide variant="primary" label={t('Save')} onPress={save} />
                   </>
@@ -198,28 +200,34 @@ function HostMenu({ hostId, open, close }: { hostId?: string; open: boolean; clo
 export function Session({ hostId, worktreeId, tabId }: { hostId: string; worktreeId: string; tabId?: string }) {
    const route = useMemo(() => ({ name: 'session' as const, hostId, worktreeId, tabId }), [hostId, worktreeId, tabId]);
    const spot = useSpot(route);
-   const view = useStore((state) => state.homes[hostId]);
-   // A chat opened from a notification may have no tab any more: it still opens. One an older computer keeps for a bot runs with that bot's agent.
-   // VI: Chat mở từ thông báo có thể không còn tab: vẫn mở được. Chat mà máy đời cũ giữ cho bot thì chạy bằng agent của bot đó.
+   // A chat opened from a notification may have no tab any more: it still opens. VI: Chat mở từ thông báo có thể không còn tab: vẫn mở được.
    const chatId = tabId ?? spot?.row.chatId;
-   const old = view?.bots.find(({ folder }) => worktreeId === 'bot::' + folder);
-   const agent = spot?.row.agent ?? old?.sessions?.find((one) => one.chatId === chatId)?.agent ?? old?.agent;
+   const view = useStore((state) => state.homes[hostId]);
+   const [adding, setAdding] = useState(false);
    return (
-      <Screen page>
+      <Screen page menu={view?.crew && chatId ? [{ icon: 'Network', label: t('Add a worker'), onPress: () => setAdding(true) }] : []}>
          <Connection hostId={hostId} />
-         {!!spot?.row.crew.length && <Crew hostId={hostId} row={spot.row} />}
-         {chatId ? <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={worktreeId} agent={agent} /> : <Empty title={t('No chats in this worktree')}>{t('Tap + to open one.')}</Empty>}
+         {!!spot?.row.crew.length && <Crew hostId={hostId} lead={spot.row} add={() => setAdding(true)} />}
+         {!!chatId && <AddWorker hostId={hostId} chatId={chatId} title={spot?.row.title ?? t('Chat')} worktreeId={worktreeId} open={adding} close={() => setAdding(false)} />}
+         {chatId ? <Chat key={chatId} hostId={hostId} chatId={chatId} worktreeId={worktreeId} agent={spot?.row.agent} /> : <Empty title={t('No chats in this worktree')}>{t('Tap + to open one.')}</Empty>}
       </Screen>
    );
 }
 
 export function TerminalScreen({ hostId, ptyId }: { hostId: string; ptyId: string }) {
    const [finding, setFinding] = useState(false);
+   const [asComputer, setAsComputer] = useState(false);
    const tree = useStore((state) => state.homes[hostId]?.worktrees.find(({ tabs }) => tabs.some((tab) => tab.ptyId === ptyId)));
    return (
-      <Screen page menu={[{ icon: 'Search', label: t('Find in output'), onPress: () => setFinding(true) }]}>
+      <Screen
+         page
+         menu={[
+            { icon: 'Search', label: t('Find in output'), onPress: () => setFinding(true) },
+            { icon: asComputer ? 'ArrowLeftRight' : 'Monitor', label: asComputer ? t('Fit to this phone') : t('Same size as the computer'), onPress: () => setAsComputer(!asComputer) },
+         ]}
+      >
          <Connection hostId={hostId} />
-         <Terminal hostId={hostId} ptyId={ptyId} worktreeId={tree && tree.id !== DESK ? tree.id : undefined} finding={finding} closeFind={() => setFinding(false)} />
+         <Terminal hostId={hostId} ptyId={ptyId} worktreeId={tree && tree.id !== DESK ? tree.id : undefined} finding={finding} closeFind={() => setFinding(false)} asComputer={asComputer} setAsComputer={setAsComputer} />
       </Screen>
    );
 }
@@ -248,7 +256,7 @@ function AppUpdate() {
          <Group>
             <View style={{ minHeight: 60, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 8 }}>
                <Text style={{ color: colors.text, fontSize: 16, lineHeight: 22 }}>{`Flowie AI ${expo.version}`}</Text>
-               <Text accessibilityLiveRegion="polite" style={{ color: colors.muted, fontSize: 15, lineHeight: 20 }}>
+               <Text accessibilityLiveRegion="polite" style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>
                   {state}
                </Text>
             </View>
@@ -285,13 +293,13 @@ function LinkRow({ label, onPress, disabled, first }: { label: string; onPress: 
    );
 }
 
-function SwitchRow({ title, hint, value, onChange, first }: { title: string; hint?: string; value: boolean; onChange: (on: boolean) => void; first?: boolean }) {
+export function SwitchRow({ title, hint, value, onChange, first }: { title: string; hint?: string; value: boolean; onChange: (on: boolean) => void; first?: boolean }) {
    const { colors } = useColors();
    return (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingHorizontal: 16, paddingVertical: 6, borderTopWidth: first ? 0 : 1, borderColor: colors.border }}>
          <View style={{ flex: 1 }}>
             <Text style={{ color: colors.text, fontSize: 16, lineHeight: 22 }}>{title}</Text>
-            {!!hint && <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{hint}</Text>}
+            {!!hint && <Text prose style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{hint}</Text>}
          </View>
          <Toggle accessibilityLabel={title} value={value} onValueChange={onChange} />
       </View>
@@ -309,11 +317,11 @@ function Problems() {
          <Group>
             <OptionRow first label={t('Recorded errors')} value={String(all.length)} onPress={() => (all.length ? setOpen(true) : toast(t('No errors recorded.')))} />
          </Group>
-         <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Kept on this phone. You choose when to share them.')}</Text>
+         <Text prose style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Kept on this phone. You choose when to share them.')}</Text>
          <Sheet open={open} close={() => setOpen(false)} title={t('Recorded errors')}>
             <View style={{ gap: 12, paddingHorizontal: 16 }}>
                <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 19 }}>{t('This is all that is shared. Read it first: an error can quote a name or a path.')}</Text>
-               <Text style={{ color: colors.text, fontFamily: MONO, fontSize: 11, lineHeight: 16 }}>{asText(all)}</Text>
+               <Text style={{ color: colors.text, fontFamily: MONO, fontSize: 13, lineHeight: 19 }}>{asText(all)}</Text>
                <Button wide variant="primary" label={t('Share')} onPress={() => void shareErrors(all).catch(() => {})} />
                <Button
                   wide
@@ -384,7 +392,7 @@ export function Settings() {
                   {settings.lock.on && <OptionRow label={t('Lock after')} value={t(LOCK_AFTER.find(([minutes]) => minutes === settings.lock.after)?.[1] ?? '')} onPress={() => setAfter(true)} />}
                </Group>
                {settings.lock.on && (
-                  <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Screenshots of the app are off while the lock is on. Notifications still show what an agent asks.')}</Text>
+                  <Text prose style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Screenshots of the app are off while the lock is on. Notifications still show what an agent asks.')}</Text>
                )}
             </View>
             <View style={{ gap: 8 }}>
@@ -409,26 +417,16 @@ export function Settings() {
                   ))}
                   {Platform.OS === 'android' && <LinkRow label={t('Allow in the background')} onPress={() => void Linking.openSettings()} />}
                </Group>
-               <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Tap a notification to open its chat. A command to run has Allow and Deny on it while the app lock is off. Notifications require the app to be running, even in the background.')}
+               <Text prose style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('Tap a notification to open its chat. A command to run has Allow and Deny on it while the app lock is off. Notifications require the app to be running, even in the background.')}
                   {Platform.OS === 'android' &&
                      ' ' + t('Newer Android versions cut its connection seconds after you leave it: under “Allow in the background”, open Battery and choose Unrestricted.')}
 </Text>
             </View>
             <View style={{ gap: 8 }}>
                <Section>{t('Appearance')}</Section>
-               <Segments>
-                  {(
-                     [
-                        ['system', t('System')],
-                        ['light', t('Light')],
-                        ['dark', t('Dark')],
-                     ] as const
-                  ).map(([value, label]) => (
-                     <Chip key={value} selected={settings.theme === value} onPress={() => void setSettings({ theme: value })}>
-                        {label}
-                     </Chip>
-                  ))}
-               </Segments>
+               <Group>
+                  <OptionRow first label={t('Theme and letters')} value={settings.theme === 'desk' ? t('Like the computer') : settings.theme === 'phone' ? t('Like the phone') : themeOf(settings.theme)?.label} onPress={() => navigate({ name: 'look' })} />
+               </Group>
             </View>
             <View style={{ gap: 8 }}>
                <Section>{t('Language')}</Section>
@@ -444,7 +442,7 @@ export function Settings() {
                      </Chip>
                   ))}
                </Segments>
-               <Text style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('For this app only. What agents write stays as it is.')}</Text>
+               <Text prose style={{ paddingHorizontal: 4, color: colors.muted, fontSize: 13, lineHeight: 18 }}>{t('For this app only. What agents write stays as it is.')}</Text>
             </View>
             <Problems />
          </ScrollView>

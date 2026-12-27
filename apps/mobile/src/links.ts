@@ -1,4 +1,4 @@
-// Opens a link someone else wrote: an agent, a bot or a file. VI: Mở một link do người khác viết: agent, bot hay một file.
+// Opens a link someone else wrote: an agent or a file. VI: Mở một link do người khác viết: agent hay một file.
 import { Linking } from 'react-native';
 import { safeLink } from './places';
 import { toast } from './store';
