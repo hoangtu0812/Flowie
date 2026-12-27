@@ -163,12 +163,16 @@ test('a diagram that never ends is given up, and the next one is drawn', async (
    await app.evaluate(({ webContents }) => {
       void webContents.getAllWebContents().find((one) => one.getURL().endsWith('diagram.html')).executeJavaScript('for (;;) {}').catch(() => {});
    });
-   const ask = (code) => app.evaluate(async ({ webContents }, code) => {
+   const look = Object.fromEntries(['background', 'node', 'border', 'line', 'text', 'hot', 'start', 'added', 'working', 'question', 'removed'].map((name) => [name, '#808080']));
+   const ask = (code) => app.evaluate(async ({ webContents }, { code, look }) => {
       const handlers = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).ipc._invokeHandlers;
-      return handlers.get('app:diagram')({}, code, false);
-   }, code);
+      return handlers.get('app:diagram')({}, code, look);
+   }, { code, look });
    assert.equal(await ask('graph TD\n  A --> Stuck'), undefined);
    assert.match((await ask('graph TD\n  A --> Next')).svg, /Next/);
+   // Only plain colours reach the page that draws. VI: Chỉ màu thuần mới tới được trang vẽ.
+   look.hot = 'url(https://example.test/)';
+   assert.equal(await ask('graph TD\n  A --> Next'), undefined);
 });
 
 test('formulas are drawn, prices stay text, and wrong TeX shows as it was written', async () => {
@@ -239,12 +243,14 @@ test('a file and a diff are coloured by the name of the file, over lines and on 
    if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'diff.png') });
    assert.deepEqual((await looks('diff-tab')).slice(1, 7), [
       ['/* a box', 'comment:/* a box'],
-      ['const old comment', 'comment:const old comment'],
-      ['const in comment', 'comment:const in comment'],
+      ['const old comment', 'comment:const|comment:old|comment:comment'],
+      ['const in comment', 'comment:const|comment:in|comment:comment'],
       ['*/', 'comment:*/'],
-      ["const name = 'box';", "keyword:const|string:'box'"],
-      ["const name = 'square';", "keyword:const|string:'square'"],
+      // Only the word that changed is marked, inside its string. VI: Chỉ chữ đã đổi được tô, ngay trong chuỗi của nó.
+      ["const name = 'box';", "keyword:const|string:'|string:box|string:'"],
+      ["const name = 'square';", "keyword:const|string:'|string:square|string:'"],
    ]);
+   assert.deepEqual(await rows('diff-tab').locator('mark').allInnerTexts(), ['old', 'in', 'box', 'square']);
 });
 
 test('closed chat and file tabs come back, newest first, with what they held', async () => {

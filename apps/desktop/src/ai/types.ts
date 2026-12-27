@@ -498,6 +498,9 @@ export type ChatRecord =
         input: Record<string, unknown>;
         parent?: string;
         result?: string;
+        // What an edit did to the file, as the hunks of a unified diff: the numbers of its lines are the file's own.
+        // VI: Lần sửa đã làm gì với file, dạng các hunk của unified diff: số dòng là số dòng thật của file.
+        patch?: string;
         isError?: boolean;
         done?: boolean;
         startedAt?: number;
@@ -654,6 +657,10 @@ export type MobileStatus = {
 // `waits`: the restart waits for this many agents to finish. VI: `waits`: việc khởi động lại đang chờ chừng này agent làm xong.
 export type UpdateStatus = { version?: string; percent?: number; ready?: boolean; available?: boolean; waits?: number };
 // A diagram of a chat, drawn (src/diagram.ts). VI: Một sơ đồ của chat, đã vẽ (src/diagram.ts).
+// The theme's colours for a diagram, each a plain #rrggbb since the page that draws it knows none of the app's variables. `still`:
+// nothing in it moves. VI: Màu của theme cho sơ đồ, mỗi màu là #rrggbb vì trang vẽ không biết biến nào của app. `still`: không có gì chuyển động.
+export const DIAGRAM_COLOURS = ['background', 'node', 'border', 'line', 'text', 'hot', 'start', 'added', 'working', 'question', 'removed'] as const;
+export type DiagramLook = Record<(typeof DIAGRAM_COLOURS)[number], string> & { dark: boolean; still: boolean };
 export type Diagram = { svg: string; width: number; height: number };
 // Agents in the middle of a turn, and open terminals. VI: Agent đang giữa lượt, và terminal đang mở.
 export type Running = { agents: number; terminals: number };

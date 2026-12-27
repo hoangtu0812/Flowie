@@ -21,6 +21,7 @@ import type {
    ChatOrder,
    ChatState,
    Diagram,
+   DiagramLook,
    FlowieConnection,
    FlowieProject,
    FlowieRepository,
@@ -337,8 +338,8 @@ export const api = {
       captionColour: (colour: string) => ipcRenderer.send('app:caption', colour),
       openLink: (url: string) => ipcRenderer.send('app:open-link', url),
       // A Mermaid diagram as an SVG, undefined when it cannot be drawn. VI: Sơ đồ Mermaid dạng SVG, undefined khi không vẽ được.
-      diagram: (code: string, dark: boolean) =>
-         ipcRenderer.invoke('app:diagram', code, dark) as Promise<Diagram | undefined>,
+      diagram: (code: string, look: DiagramLook) =>
+         ipcRenderer.invoke('app:diagram', code, look) as Promise<Diagram | undefined>,
       // Restarts into the downloaded Flowie version. VI: Khởi động lại lên bản Flowie đã tải.
       restartToUpdate: () => ipcRenderer.send('app:update-restart'),
       updateWhenIdle: () => ipcRenderer.send('app:update-when-idle'),

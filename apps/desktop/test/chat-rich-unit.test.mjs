@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { mathOf } from '../dist/ai/chat-math.js';
 import { quoteOf } from '../dist/ai/quote.js';
@@ -54,4 +55,22 @@ test('a quote names the file and its lines, and its fence cannot be ended from i
    const diff = [{ kind: 'same', text: 'a', old: 4, now: 5 }, { kind: 'del', text: 'b', old: 5 }, { kind: 'add', text: 'c', now: 6 }];
    assert.equal(quoteOf('a.txt', diff, true), '`a.txt:5-6`\n```diff\n a\n-b\n+c\n```\n');
    assert.equal(quoteOf('a.txt', [diff[1]], true), '`a.txt:5`\n```diff\n-b\n```\n');
+});
+
+// Words on a diagram's boxes, as diagramLook mixes them: the text over 5% of itself, and over 15% of the accent on the first and last.
+// VI: Chữ trên các ô của sơ đồ, đúng cách diagramLook trộn màu: chữ trên 5% màu của chính nó, và trên 15% màu nhấn ở ô đầu và ô cuối.
+test('a diagram can be read in every built-in theme', async () => {
+   const { PRESETS, themeVars } = await import('../dist/ai/theme-format.js');
+   const css = await readFile('src/ai-ui/styles.css', 'utf8');
+   const base = (name, dark) => [...css.matchAll(new RegExp(`--${name}: (#[0-9a-f]{6});`, 'g'))].map(([, colour]) => colour)[dark ? 1 : 0];
+   const rgb = (colour) => [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16));
+   const mix = (colour, under, share) => rgb(colour).map((one, at) => one * share + rgb(under)[at] * (1 - share));
+   const light = (colour) => colour.map((one) => ((one /= 255) <= 0.04045 ? one / 12.92 : ((one + 0.055) / 1.055) ** 2.4)).reduce((sum, one, at) => sum + one * [0.2126, 0.7152, 0.0722][at], 0);
+   const contrast = (...pair) => pair.map(light).sort((a, b) => b - a).reduce((high, low) => (high + 0.05) / (low + 0.05));
+   for (const theme of PRESETS) {
+      const colour = (name) => themeVars(theme)[`--${name}`] ?? base(name, theme.base === 'dark');
+      const [background, text, line, hot] = ['background', 'foreground', 'muted-foreground', 'hot'].map(colour);
+      for (const under of [rgb(background), mix(text, background, 0.05), mix(hot, background, 0.15)]) assert.ok(contrast(rgb(text), under) >= 4.5, theme.id);
+      assert.ok(contrast(rgb(line), rgb(background)) >= 3, `${theme.id} lines`);
+   }
 });

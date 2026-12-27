@@ -54,7 +54,7 @@ export function chatFeed() {
       // A record keeps the place it first came in, so new records stay in the order they were added.
       // VI: Bản ghi giữ chỗ lúc nó tới lần đầu, nên các bản ghi mới giữ đúng thứ tự được thêm.
       record(chatId: string, record: ChatRecord, order?: ChatOrder) {
-         for (const opening of waiting.get(chatId) ?? []) opening.records.set(record.id, { order, record });
+         for (const opening of waiting.get(chatId) ?? []) opening.records.set(`${record.kind} ${record.id}`, { order, record });
       },
       // The view to show for a finished open, or undefined when the chat was closed meanwhile or already shows a
       // newer snapshot. VI: View để hiện cho lời mở đã xong, hoặc undefined khi chat đã bị đóng trong lúc đó hay
@@ -83,12 +83,14 @@ export function chatFeed() {
    };
 }
 
-// A record replaces the one with its id, or comes last; a new list, the given one is left as it is.
-// VI: Bản ghi thay bản cùng id, hoặc thêm vào cuối; trả danh sách mới, danh sách đưa vào giữ nguyên.
+// A record replaces the one of its kind with its id, or comes last; a new list, the given one is left as it is. By id alone a
+// request of Claude Code, which has the id of its tool call, would write over that call.
+// VI: Bản ghi thay bản cùng loại, cùng id, hoặc thêm vào cuối; trả danh sách mới, danh sách đưa vào giữ nguyên. Nếu chỉ theo id thì
+// VI: yêu cầu của Claude Code, vốn mang id của lần gọi tool, sẽ ghi đè lên chính lần gọi đó.
 export function upsert(list: ChatRecord[], record: ChatRecord) {
    const records = list.slice();
    let index = records.length - 1;
-   while (index >= 0 && records[index].id !== record.id) index -= 1;
+   while (index >= 0 && (records[index].id !== record.id || records[index].kind !== record.kind)) index -= 1;
    if (index >= 0) records[index] = record;
    else records.push(record);
    return records;

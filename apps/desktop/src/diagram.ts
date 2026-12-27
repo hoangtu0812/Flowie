@@ -6,7 +6,7 @@
 // VI: không bao giờ chạy cạnh các chat.
 import { session, WebContentsView } from 'electron';
 import { join } from 'node:path';
-import type { Diagram } from './ai/types';
+import { DIAGRAM_COLOURS, type Diagram, type DiagramLook } from './ai/types';
 
 const MOST_SOURCE = 50_000;
 const SLOW = 10_000;
@@ -36,7 +36,7 @@ function close() {
    contents.close();
 }
 
-async function draw(code: string, dark: boolean): Promise<Diagram | undefined> {
+async function draw(code: string, look: DiagramLook): Promise<Diagram | undefined> {
    clearTimeout(quiet);
    let slow: NodeJS.Timeout | undefined;
    try {
@@ -44,7 +44,7 @@ async function draw(code: string, dark: boolean): Promise<Diagram | undefined> {
          (async () => {
             const { view, ready } = open();
             await ready;
-            return view.webContents.executeJavaScript(`draw(${JSON.stringify(code)}, ${dark})`);
+            return view.webContents.executeJavaScript(`draw(${JSON.stringify(code)}, ${JSON.stringify(look)})`);
          })(),
          new Promise<never>((_resolve, reject) => {
             slow = setTimeout(() => reject(new Error('The diagram took too long.')), SLOW);
@@ -61,9 +61,10 @@ async function draw(code: string, dark: boolean): Promise<Diagram | undefined> {
 
 // One at a time, since Mermaid keeps one configuration for the page. Undefined means the chat shows the source.
 // VI: Lần lượt từng cái, vì Mermaid giữ một cấu hình cho cả trang. Undefined nghĩa là chat hiện mã nguồn.
-export function drawDiagram(code: unknown, dark: unknown): Promise<Diagram | undefined> {
-   if (typeof code !== 'string' || code.length > MOST_SOURCE) return Promise.resolve(undefined);
-   const drawing = last.then(() => draw(code, dark === true));
+export function drawDiagram(code: unknown, look: unknown): Promise<Diagram | undefined> {
+   const given = (look ?? {}) as Record<string, unknown>;
+   if (typeof code !== 'string' || code.length > MOST_SOURCE || !DIAGRAM_COLOURS.every((name) => /^#[0-9a-f]{6}$/.test(String(given[name])))) return Promise.resolve(undefined);
+   const drawing = last.then(() => draw(code, given as DiagramLook));
    last = drawing;
    return drawing;
 }
