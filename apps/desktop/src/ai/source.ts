@@ -74,7 +74,9 @@ export async function headOf(root: string): Promise<GitHead> {
    return head;
 }
 
-export async function sourceStatus(root: string, base: string): Promise<SourceStatus> {
+// `counted` also says how many lines each file has that git does not follow: every one of them is read for it, so only who shows that asks.
+// VI: `counted` cho biết thêm số dòng của từng file git chưa theo dõi: phải đọc hết các file đó, nên chỉ nơi nào hiện số này mới hỏi.
+export async function sourceStatus(root: string, base: string, counted = false): Promise<SourceStatus> {
    const porcelain = await git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all');
    const entries = porcelain.split('\0').filter(Boolean);
    const staged: Change[] = [];
@@ -113,7 +115,7 @@ export async function sourceStatus(root: string, base: string): Promise<SourceSt
    await Promise.all(
       unstaged.map(async (change) => {
          change.mark = await workMark(root, change.path);
-         if (change.status === '?') change.lines = await linesOf(join(root, change.path));
+         if (counted && change.status === '?') change.lines = await linesOf(join(root, change.path));
       })
    );
    const branch = await git(root, 'branch', '--show-current').catch(() => '');

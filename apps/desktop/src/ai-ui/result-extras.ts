@@ -28,7 +28,7 @@ export async function extrasOf(read: Readable, folder: string): Promise<Extras |
    const worktree = worktreeOf(folder);
    if (!worktree) return moreExtrasOf(read, folder);
    if (kind === 'status' && rows.length) {
-      const { staged, unstaged } = await api.git.status(worktree.id);
+      const { staged, unstaged } = await api.git.status(worktree.id, true);
       const lines = new Map<string, Change>([...staged.map((one) => [`staged ${one.path}`, one] as const), ...unstaged.map((one) => [`work ${one.path}`, one] as const)]);
       return Object.fromEntries(rows.flatMap(({ key = '' }) => {
          const [, where, name = ''] = /^(staged|work) (?:.* -> )?(.+)$/.exec(key) ?? [];

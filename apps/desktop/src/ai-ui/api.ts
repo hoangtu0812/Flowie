@@ -245,7 +245,7 @@ export const api = {
       end: (pid: number, startedAt: string, how: 'stop' | 'quit' | 'force') => call<void>('processes:end', pid, startedAt, how),
    },
    git: {
-      status: (id: string) => call<SourceStatus>('git:status', id),
+      status: (id: string, counted = false) => call<SourceStatus>('git:status', id, counted),
       head: (id: string) => call<GitHead>('git:head', id),
       diff: (id: string, path: string, staged: boolean) =>
          call<FileDiff>('git:diff', id, path, staged),

@@ -272,10 +272,10 @@ export function answerPane(
       (Array.isArray(value) ? value : [])
          .filter((one): one is string => typeof one === 'string')
          .slice(0, 2000);
-   handle('git:status', async (id) => {
+   handle('git:status', async (id, counted) => {
       const { repo, worktree } = await worktreeOf(id);
       const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
-      return { ...(await sourceStatus(worktree.path, base)), undo: await undoOf(worktree.path) };
+      return { ...(await sourceStatus(worktree.path, base, counted === true)), undo: await undoOf(worktree.path) };
    });
    // For what is asked every second or few: a worktree is looked up once, since the list itself runs git in every repository.
    // VI: Cho những gì được hỏi mỗi giây hay vài giây: chỉ tra worktree một lần, vì riêng danh sách đã chạy git ở mọi repository.
