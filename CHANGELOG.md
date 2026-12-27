@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie Desktop has three layouts, chosen in Settings › Appearance or in the command palette: loose tiles as before, joined tiles with lower bars and no gaps, and tabs at the side, where each session is two lines that say its name and what it is doing now. Changing it stops nothing. Rebuild Flowie Desktop. (DTD-2158) (#PRNUM)
+- Flowie Desktop has three layouts, chosen in Settings › Appearance or in the command palette: loose tiles as before, joined tiles with lower bars and no gaps, and tabs at the side, where each session is two lines that say its name and what it is doing now. Changing it stops nothing. Rebuild Flowie Desktop. (DTD-2158) (#659)
   VI: Flowie Desktop có ba kiểu bố cục, chọn trong Settings › Giao diện hoặc trong bảng lệnh: ô rời như trước, liền khối với thanh thấp hơn và không khoảng hở, và tab bên cạnh, nơi mỗi phiên là hai dòng cho biết tên và việc đang làm. Đổi kiểu không làm dừng gì. Cần build lại Flowie Desktop.
 - Flowie Desktop: a theme picker, from Change theme… in the command palette and from Settings › Appearance. Moving to a theme paints the whole window with it, terminals, code and Git included; Enter or a press keeps it, Escape or a press outside brings the old one back. The lights, the tile in front and the code now take their colours from the theme. (DTD-2156) (#658)
   VI: Flowie Desktop: bảng chọn theme, mở từ Đổi theme… trong bảng lệnh và từ Cài đặt › Giao diện. Đi tới theme nào thì cả cửa sổ đổi theo theme đó, gồm terminal, code và Git; Enter hoặc bấm thì dùng, Esc hoặc bấm ra ngoài thì về theme cũ. Quầng sáng, ô đang chọn và code giờ lấy màu từ theme.
