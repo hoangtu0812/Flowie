@@ -31,5 +31,6 @@ for (const now of ['t', 'ti', 'tie', 'tiê', 'tiêng', 'tiếng', 'tiếng ', 't
    assert.equal(line.join(''), now.normalize('NFC'));
 }
 assert.equal(retyped('tiê', 'tiế'), '\x7fế');
+assert.equal(press('Delete'), '\x1b[3~');
 assert.equal(retyped('ls', 'ls'), '');
 console.log('ok: keys');

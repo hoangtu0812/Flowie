@@ -2,13 +2,14 @@
 // header, buttons in the kit's variants, chips, status dots, cards and section titles.
 // VI: Các khối dựng giao diện của app điện thoại, theo prototype trên UI Map (DTD-1688): màn hình kèm thanh tiêu đề,
 // VI: nút theo các kiểu của kit, chip, chấm trạng thái, thẻ và tiêu đề mục.
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode, type Ref } from 'react';
 import {
    ActivityIndicator,
    Animated,
    Image,
    Keyboard,
    KeyboardAvoidingView,
+   PanResponder,
    Platform,
    RefreshControl,
    ScrollView,
@@ -21,17 +22,20 @@ import {
    type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { carry } from './carry';
 import { useSpot } from './desks';
 import { Falling, Gifts, Ledge } from './effects';
-import { useBeat } from './motion';
+import { useHardKeyboard, useKeysOf } from './keyboard';
+import { Covered, useBeat } from './motion';
 import { Overlay, uncoveredSince } from './overlay';
 import { veil } from './palette';
 import { DESK, groupOf, ranFor, routeName, type Mood, type Row } from './places';
 import { Pressable } from './press';
-import { askAll, back, call, closeTab, hostName, navigate, openNew, reconnect, toast, turnTo, useNeeds, useSide, useStore, useWide, type Closing, type Route } from './store';
+import { askAll, back, call, closeTab, hostName, navigate, openNew, reconnect, setDrag, drop, swapTiles, toast, turnTo, useNeeds, useSide, useStore, zoomTile, type Closing, type Route } from './store';
 import { TextInput, Text } from './text';
 import { standing } from './tab-row';
 import { STATE, useColors } from './theme';
+import { sizeTile } from './tiles-view';
 import { t, w } from './words';
 
 const icons = {
@@ -91,6 +95,10 @@ const icons = {
    Pencil: require('./art/Pencil.png'),
    TextCursorInput: require('./art/TextCursorInput.png'),
    Minus: require('./art/Minus.png'),
+   PanelLeft: require('./art/PanelLeft.png'),
+   Keyboard: require('./art/Keyboard.png'),
+   Maximize2: require('./art/Maximize2.png'),
+   Minimize2: require('./art/Minimize2.png'),
    FileDiff: require('./art/FileDiff.png'),
    antigravity: require('./art/antigravity.png'),
    claude: require('./art/claude.png'),
@@ -237,6 +245,15 @@ export function Composer({
       const hidden = Keyboard.addListener('keyboardDidHide', () => box.current?.blur());
       return () => hidden.remove();
    }, []);
+   // With a real keyboard the chosen tile is typed in at once: Enter sends, and with Shift begins a line.
+   // VI: Có bàn phím thật thì gõ được ngay vào ô đang chọn: Enter gửi, kèm Shift thì xuống dòng.
+   const hard = useHardKeyboard();
+   const active = useContext(InTile)?.active;
+   const top = useTop();
+   useEffect(() => {
+      if (hard && active && top) box.current?.focus();
+   }, [hard, active, top]);
+   useKeysOf('message', hard && focused, () => ready && send());
    // On its side everything is on one row: the words beside the buttons, as wide as those are.
    // VI: Khi nằm ngang mọi thứ trên một hàng: chữ nằm cạnh các nút, chừa đúng bề rộng của chúng.
    const isRow = useSide();
@@ -428,12 +445,14 @@ export function Segments({ children }: { children: ReactNode }) {
 }
 
 // A search box with its words and a button that clears them. VI: Ô tìm kiếm với chữ đang gõ và nút xoá chữ.
-export function SearchField({ label, value, change }: { label: string; value: string; change: (words: string) => void }) {
+export function SearchField({ label, value, change, box, enter }: { label: string; value: string; change: (words: string) => void; box?: Ref<ComponentRef<typeof NativeInput>>; enter?: () => void }) {
    const { colors } = useColors();
    return (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46, paddingLeft: 14, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
          <Icon name="Search" size={18} color={colors.muted} />
          <TextInput
+            ref={box}
+            onSubmitEditing={enter}
             accessibilityLabel={label}
             value={value}
             onChangeText={change}
@@ -466,7 +485,23 @@ export function useBottom() {
 }
 
 // The screen a page is drawn in, and the one under it when it is not a tab. VI: Màn mà một trang được vẽ trong đó, và màn nằm dưới khi trang không phải là tab.
-export const Here = createContext<{ route: Route; below?: Route }>({ route: { name: 'pair' } });
+// `beside` when what it was opened from stands next to it, so there is nothing to go back to. VI: `beside` khi trang đã mở nó đứng ngay bên cạnh, nên không có gì để quay về.
+export const Here = createContext<{ route: Route; below?: Route; beside?: boolean }>({ route: { name: 'pair' } });
+// The tile of a tablet a page is drawn in; none on a phone. `page` when its page takes the room of all tiles.
+// VI: Ô của máy tính bảng mà một trang được vẽ trong đó; điện thoại thì không có. `page` khi trang của nó dùng chỗ của mọi ô.
+export const InTile = createContext<{ index: number; count: number; zoomed: boolean; page: boolean; active: boolean } | undefined>(undefined);
+// Whether the page lies on top of the pages of its tile. VI: Trang có nằm trên cùng trong các trang của ô chứa nó không.
+export function useTop() {
+   const { route } = useContext(Here);
+   return useStore((state) => state.board.panes.some(({ stack }) => stack[stack.length - 1] === route));
+}
+// What was opened from this page and stands beside it, for the list to mark. VI: Những gì được mở từ trang này và đang đứng cạnh nó, để danh sách đánh dấu.
+export function useOpened(): Route[] {
+   const { route } = useContext(Here);
+   const isCovered = useContext(Covered);
+   const stack = useStore((state) => state.board.panes.find((pane) => pane.stack.includes(route))?.stack);
+   return isCovered || !stack ? [] : stack.slice(stack.indexOf(route) + 1);
+}
 // For the view that holds a request and its answers: it takes every touch that begins within CALM_MS of the request, `id`, coming
 // into view, so a second tap, or one meant for what was there before, answers nothing. It comes into view when it arrives, when
 // its screen comes to the front, when a panel closes, and with the app. The count begins at the next frame, since
@@ -479,8 +514,7 @@ export const Here = createContext<{ route: Route; below?: Route }>({ route: { na
 // VI: sẽ không bấm được.
 const CALM_MS = 700;
 export function useCalm(id?: string) {
-   const { route } = useContext(Here);
-   const front = useStore((state) => state.stack.at(-1) === route);
+   const front = useTop();
    const since = useRef(Infinity);
    useLayoutEffect(() => {
       since.current = Infinity;
@@ -521,13 +555,14 @@ export function Screen({
    const { colors, fall } = useColors();
    const insets = useSafeAreaInsets();
    const bottom = useBottom();
-   const { route, below } = useContext(Here);
+   const { route, below, beside } = useContext(Here);
    // Only the page in front: those under it stay drawn, unseen. VI: Chỉ trang ở trên cùng: các trang bên dưới vẫn được vẽ mà không ai thấy.
-   const front = useStore((state) => state.stack.at(-1) === route);
+   const front = useTop();
+   const tile = useContext(InTile);
+   const grip = useGrip(tile?.index ?? 0);
    const view = useStore((state) => state.homes[viewOf(route)]);
    const under = useStore((state) => state.homes[viewOf(below)]);
    const spot = useSpot(route);
-   const wide = useWide();
    // On its side the tabs stand in the header, which makes way for the keyboard. It is only folded: a sheet opened from it, with the box
    // that is typed in, goes on. VI: Khi nằm ngang, các tab đứng trong đầu trang, và đầu trang nhường chỗ cho bàn phím. Nó chỉ gập lại: bảng mở
    // VI: từ nó, cùng ô đang gõ, vẫn còn.
@@ -539,14 +574,17 @@ export function Screen({
    const state = spot && groupOf(spot.row.state);
    const isTab = !!spot || route.name === 'session' || route.name === 'terminal';
    const toDesk = below?.name === 'home';
+   const inTile = !!tile && !tile.page;
+   const moves = inTile && tile.count > 1 && !tile.zoomed;
    const name = (
       <>
-         {lead ?? (spot && <KindIcon row={spot.row} size={22} />)}
-         <View style={styles.fill}>
-            <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>
+         {lead ?? (spot && <KindIcon row={spot.row} size={inTile ? 18 : 22} />)}
+         <View style={inTile ? { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 } : styles.fill}>
+            <Text numberOfLines={1} style={[styles.title, inTile && { flexShrink: 1, fontSize: 14, lineHeight: 20 }, { color: colors.text }]}>
                {title}
             </Text>
-            {typeof about === 'string'
+            {/* The bar over the tiles names the place, so a tile says only how its tab stands. VI: Thanh phía trên các ô đã nêu nơi chốn, nên ô chỉ nói tab của nó ra sao. */}
+            {inTile && isTab ? !!spot && !!standing(spot.row) && <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: { waiting: colors.attention, working: colors.caution, failed: colors.error, done: colors.added, idle: colors.muted }[state!] }}>{worksFor ? t('Worker of {0}', worksFor) : standing(spot.row)}</Text> : typeof about === 'string'
                ? !!about && (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                        {state && state !== 'idle' && <Dot color={stateColor(spot.row.state)} live={state === 'working'} />}
@@ -559,20 +597,21 @@ export function Screen({
          </View>
       </>
    );
-   const strip = !!spot && spot.among.length > 1 && !wide && <TabStrip among={spot.among} current={spot.row} side={side} />;
-   const nameStyle = { flexGrow: side && strip ? 0 : 1, flexShrink: 1, flexBasis: side && strip ? 'auto' : 0, maxWidth: side && strip ? 230 : undefined, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 8, borderRadius: 12 } as const;
+   const strip = !!spot && spot.among.length > 1 && !tile && <TabStrip among={spot.among} current={spot.row} side={side} />;
+   const nameStyle = { flexGrow: side && strip ? 0 : 1, flexShrink: 1, flexBasis: side && strip ? 'auto' : 0, maxWidth: side && strip ? 230 : undefined, flexDirection: 'row', alignItems: 'center', gap: inTile ? 8 : 10, minHeight: inTile ? 40 : 48, paddingHorizontal: 8, borderRadius: 12 } as const;
    return (
       <KeyboardAvoidingView
-         enabled={Platform.OS === 'android'}
+         // The tile itself makes room for the keyboard. VI: Chính ô đó nhường chỗ cho bàn phím.
+         enabled={Platform.OS === 'android' && !tile}
          behavior="padding"
          style={[
             styles.fill,
             { backgroundColor: page ? colors.page : colors.bg, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right },
          ]}
       >
-         {fall && front && <Falling fall={fall} />}
-         <View style={[styles.header, side && styles.headerSide, isFolded && styles.folded]} importantForAccessibility={isFolded ? 'no-hide-descendants' : 'auto'}>
-            {below && !(wide && toDesk) && (
+         {fall && front && !tile && <Falling fall={fall} />}
+         <View style={[styles.header, side && styles.headerSide, inTile && styles.headerTile, isFolded && styles.folded]} importantForAccessibility={isFolded ? 'no-hide-descendants' : 'auto'}>
+            {below && !beside && !(inTile && toDesk) && (
                <IconButton
                   name={toDesk && isTab ? 'LayoutPanelLeft' : 'ChevronLeft'}
                   size={toDesk && isTab ? 22 : 24}
@@ -580,12 +619,12 @@ export function Screen({
                   onPress={back}
                />
             )}
-            {below && isTab && !wide ? (
+            {below && isTab && !tile ? (
                <Pressable accessibilityRole="button" accessibilityLabel={typeof about === 'string' ? `${title}, ${about}` : title} accessibilityHint={t('Goes back')} onPress={back} style={({ pressed }) => [nameStyle, pressed && { backgroundColor: colors.subtle }]}>
                   {name}
                </Pressable>
             ) : (
-               <View accessibilityRole="header" accessible style={nameStyle}>
+               <View {...(moves ? grip : undefined)} accessibilityRole="header" accessible style={nameStyle}>
                   {name}
                </View>
             )}
@@ -593,16 +632,40 @@ export function Screen({
             {right}
             {isTab && (
                <>
-                  <NeedsButton />
+                  {!tile && <NeedsButton />}
                   <TabMenu route={route} title={title} menu={menu} />
                </>
             )}
+            {inTile && tile.count > 1 && <IconButton name={tile.zoomed ? 'Minimize2' : 'Maximize2'} size={16} label={tile.zoomed ? t('Show all tiles') : t('Enlarge this tile')} onPress={() => zoomTile()} />}
          </View>
          {!side && strip}
          <View style={[styles.fill, !footer && { paddingBottom: bottom }]}>{children}</View>
          {footer && <View style={{ paddingBottom: bottom, backgroundColor: page ? (fall ? undefined : colors.page) : colors.card }}>{footer}</View>}
       </KeyboardAvoidingView>
    );
+}
+
+// The name of a tile carries it over another one, whose place it takes. VI: Tên của một ô mang nó sang ô khác để đổi chỗ.
+function useGrip(index: number) {
+   const now = useRef(index);
+   now.current = index;
+   const title = useRef('');
+   const { route } = useContext(Here);
+   title.current = routeName(route, useStore((state) => state.homes[viewOf(route)])).title;
+   const [pan] = useState(() =>
+      PanResponder.create({
+         onMoveShouldSetPanResponder: (_, { dx, dy }) => Math.hypot(dx, dy) > 8,
+         onPanResponderTerminationRequest: () => false,
+         onPanResponderGrant: (_, { moveX, moveY }) => {
+            setDrag({ title: title.current, tile: now.current });
+            carry(moveX, moveY);
+         },
+         onPanResponderMove: (_, { moveX, moveY }) => carry(moveX, moveY),
+         onPanResponderRelease: drop,
+         onPanResponderTerminate: () => setDrag(),
+      })
+   );
+   return pan.panHandlers;
 }
 
 // The tiles beside the one on screen, by name and how each stands; a tap goes there. It begins at the tile on screen.
@@ -666,6 +729,7 @@ function TabMenu({ route, title, menu }: { route: Route; title: string; menu: Me
    const spot = useSpot(route);
    const view = useStore((state) => state.homes[hostId]);
    const [more, setMore] = useState(false);
+   const tile = useContext(InTile);
    const worktreeId = spot?.row.tree ?? ('worktreeId' in route ? route.worktreeId : undefined);
    const hasFiles = !!worktreeId && worktreeId !== DESK;
    const closing = spot && closingOf(hostId, spot.row);
@@ -681,6 +745,14 @@ function TabMenu({ route, title, menu }: { route: Route; title: string; menu: Me
       ...(hasFiles && view?.tasks ? [{ icon: 'SquareKanban' as const, label: t('Tasks of the project'), onPress: () => navigate({ name: 'tasks', hostId, worktreeId }) }] : []),
       ...(hasFiles ? [{ icon: 'Folder' as const, label: t('Project files'), onPress: () => navigate({ name: 'files', hostId, worktreeId }) }] : []),
       { icon: 'Plus', label: t('Open new on this desk'), onPress: () => openNew(worktreeId) },
+      // What dragging does, for who cannot drag. VI: Những gì thao tác kéo làm được, cho người không kéo được.
+      ...(tile && !tile.zoomed && tile.count > 1
+         ? [
+              { icon: 'ArrowLeftRight' as const, label: t('Swap with the next tile'), onPress: () => swapTiles(tile.index, (tile.index + 1) % tile.count) },
+              { icon: 'Maximize2' as const, label: t('Larger tile'), onPress: () => sizeTile(tile.index, true) },
+              { icon: 'Minimize2' as const, label: t('Smaller tile'), onPress: () => sizeTile(tile.index, false) },
+           ]
+         : []),
       ...(closing ? [{ icon: 'X' as const, label: t('Close on the computer'), ink: colors.error, onPress: () => closeTab(closing) }] : []),
    ];
    return (
@@ -1176,6 +1248,7 @@ export const styles = StyleSheet.create({
       paddingHorizontal: 8,
    },
    headerSide: { minHeight: 48, paddingVertical: 0 },
+   headerTile: { minHeight: 44, paddingVertical: 0, paddingHorizontal: 4 },
    folded: { height: 0, minHeight: 0, overflow: 'hidden' },
    title: { fontSize: 17, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2 },
    subtitle: { fontSize: 13, lineHeight: 18 },

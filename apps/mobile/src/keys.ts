@@ -5,7 +5,7 @@
 export type Held = { ctrl?: boolean; alt?: boolean; shift?: boolean };
 
 const CURSOR: Record<string, string> = { Up: 'A', Down: 'B', Right: 'C', Left: 'D', Home: 'H', End: 'F' };
-const PAGE: Record<string, string> = { PgUp: '5', PgDn: '6' };
+const PAGE: Record<string, string> = { PgUp: '5', PgDn: '6', Delete: '3' };
 
 export function press(key: string, { ctrl, alt, shift }: Held = {}, app = false): string {
    const held = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);

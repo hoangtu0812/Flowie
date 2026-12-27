@@ -2,22 +2,24 @@
 // with, and at the end the projects with nothing open. Everything open is one tap away. A search takes the place of all that.
 // VI: Màn đầu tiên của một máy (DTD-2120): việc cần bạn, mọi bàn có thứ đang mở với các ô của nó thành từng dòng, các phiên để làm tiếp, và cuối cùng
 // VI: là các dự án không có gì đang mở. Mọi thứ đang mở đều cách một lần chạm. Khi tìm kiếm thì kết quả thay chỗ tất cả.
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { AppState, BackHandler, Keyboard, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { cloneElement, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { AppState, BackHandler, Keyboard, KeyboardAvoidingView, PanResponder, Platform, ScrollView, View, type TextInput as PlainInput } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { carried, carry } from './carry';
+import { buzz } from './haptics';
 import { DeskRow } from './desk-rows';
-import { useDesks, useSpot } from './desks';
+import { useDesks } from './desks';
 import { FileRow, useFound } from './files';
 import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
 import { AwayNeeds, NeedList } from './needs';
 import { Pressable } from './press';
 import { PULL_STATES } from './pulls';
-import { commandsFor, filePlace, groupOf, matches, placeName, projectsOf, projectWords, rowsOf, runningOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
+import { commandsFor, filePlace, groupOf, matches, placeName, projectsOf, projectWords, rowsOf, runningOf, spotOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
 import { type OverviewWorktree, type PhoneSession } from './protocol';
-import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useSide, useStore, useWide } from './store';
+import { call, drop, found as endFinding, getState, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, setDrag, show, touch, useNeeds, useSide, useStore, useTablet } from './store';
 import { Rows } from './rows';
-import { SessionRow } from './sessions';
-import { ListRow, TabRow } from './tab-row';
+import { openSession, SessionRow } from './sessions';
+import { Lift, ListRow, TabRow } from './tab-row';
 import { Text } from './text';
 import { Falling, Hat, Landscape, Lights } from './effects';
 import { STATE, useColors } from './theme';
@@ -55,7 +57,7 @@ const atWork = ({ cards, more }: Desk) => [...cards, ...more].filter((row) => [r
 
 // One desk: its tiles, then a line that opens the tabs that are in no tile. An empty one says how to begin. `working` leaves only what is at work.
 // VI: Một bàn: các ô của nó, rồi một dòng mở ra các tab không nằm trong ô nào. Bàn trống thì chỉ cách bắt đầu. `working` chỉ để lại thứ đang làm việc.
-function DeskPart({ hostId, desk, live, here, working: only }: { hostId: string; desk: Desk; live: boolean; here?: string; working: boolean }) {
+function DeskPart({ hostId, desk, live, here, working: only }: { hostId: string; desk: Desk; live: boolean; here?: string[]; working: boolean }) {
    const { colors } = useColors();
    const [all, setAll] = useState(false);
    const working = worksOf(desk.more);
@@ -164,14 +166,53 @@ function useFoundSessions(hostId: string, words: string) {
    return found?.words === words ? found.list : undefined;
 }
 
+// A row held long enough goes with the finger into a tile; let go where it is, it asks whether to close the tab, as on a phone.
+// VI: Dòng được giữ đủ lâu thì đi theo ngón tay vào một ô; thả ngay tại chỗ thì hỏi có đóng tab không, như trên điện thoại.
+function useLift(tablet: boolean) {
+   const held = useRef<{ close?: () => void }>(undefined);
+   const [pan] = useState(() =>
+      PanResponder.create({
+         // What is opened from here lies over the first page of its tile. VI: Thứ được mở từ đây nằm trên trang đầu của ô.
+         onStartShouldSetPanResponderCapture: () => (touch(), false),
+         onMoveShouldSetPanResponderCapture: (_, { dx, dy }) => !!held.current && Math.hypot(dx, dy) > 8,
+         onPanResponderTerminationRequest: () => false,
+         onPanResponderMove: (_, { moveX, moveY }) => carry(moveX, moveY),
+         onPanResponderRelease: () => {
+            held.current = undefined;
+            drop();
+         },
+         onPanResponderTerminate: () => {
+            held.current = undefined;
+            setDrag();
+         },
+      })
+   );
+   const [lift] = useState(() => (row: Row, close?: () => void) => {
+      held.current = { close };
+      carried.setValue({ x: -999, y: -999 });
+      setDrag({ title: row.title, tab: row.route });
+      buzz();
+   });
+   const [end] = useState(() => () => {
+      // The gesture that carried it has its own end, told after this one. VI: Cử chỉ mang nó đi có phần kết thúc riêng, được báo sau hàm này.
+      setTimeout(() => {
+         const one = held.current;
+         if (!one) return;
+         held.current = undefined;
+         const still = getState().drag;
+         setDrag();
+         if (still) one.close?.();
+      });
+   });
+   return tablet ? { lift, handlers: { ...pan.panHandlers, onTouchEnd: end } } : { lift: undefined, handlers: undefined };
+}
+
 export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const { colors, fall, seasonal } = useColors();
-   const front = useStore((state) => state.stack.length === 1);
+   const tablet = useTablet();
+   const front = useStore((state) => state.stack.length === 1) || tablet;
    const insets = useSafeAreaInsets();
    const bottom = useBottom();
-   // With the list beside it, the tab that is open is marked in it. VI: Khi danh sách nằm bên cạnh, tab đang mở được đánh dấu trong đó.
-   const beside = useSpot(useStore((state) => state.stack.at(-1)));
-   const here = useWide() ? beside?.row.key : undefined;
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    const status = useStore((state) => state.status[hostId]);
    const view = useStore((state) => state.homes[hostId]);
@@ -179,6 +220,11 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const kept = useStore((state) => state.sessions[hostId]);
    const needs = useNeeds();
    const desks = useDesks(hostId);
+   // The tabs in the tiles of a tablet are marked in the list. VI: Các tab đang nằm trong ô của máy tính bảng được đánh dấu trong danh sách.
+   const panes = useStore((state) => state.board.panes);
+   const here = tablet ? panes.flatMap(({ stack }) => spotOf(desks, stack[stack.length - 1], view)?.row.key ?? []) : undefined;
+   const carrying = useStore((state) => !!state.drag);
+   const { lift, handlers } = useLift(tablet);
    const side = useSide();
    const [choosing, setChoosing] = useState(false);
    const [query, setQuery] = useState('');
@@ -221,6 +267,16 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       return () => handler.remove();
    }, [!query, only, live]);
 
+   const finding = useStore((state) => live && state.finding);
+   const box = useRef<ComponentRef<typeof PlainInput>>(null);
+   useEffect(() => {
+      if (!finding) return;
+      box.current?.focus();
+      endFinding();
+   }, [finding]);
+   // What Enter in the search opens: the first thing found. VI: Thứ được mở khi nhấn Enter ở ô tìm: kết quả đầu tiên.
+   const first = useRef<() => void>(undefined);
+
    const place = filePlace(view, desks);
    const files = useFound(hostId, words ? place?.id : undefined, words);
    const foundSessions = useFoundSessions(hostId, words);
@@ -250,6 +306,12 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
          if (go === 'new' || go === 'tree') openNew(undefined, go === 'tree');
          else navigate(go);
       };
+      first.current = [
+         ...tabs.map((row) => () => (endSearch(), show(row.route))),
+         ...commands.map((one) => () => run(one)),
+         ...others.map((session) => () => (endSearch(), openSession(hostId, session))),
+         ...paths.map((path) => () => place && (endSearch(), navigate({ name: 'file', hostId, worktreeId: place.id, path }))),
+      ][0];
       const isAsking = online && (!foundSessions || (!!place && !files));
       const part = (title: string, rows: ReactNode[]) =>
          !!rows.length && (
@@ -389,7 +451,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const seek = (
       <>
          <View style={{ flex: 1 }}>
-            <SearchField label={side ? t('Search') : t('Search, or run a command')} value={query} change={setQuery} />
+            <SearchField label={side ? t('Search') : t('Search, or run a command')} value={query} change={setQuery} box={box} enter={() => words && first.current?.()} />
          </View>
          <IconButton round primary name="Plus" size={23} label={t('Open new')} onPress={() => openNew()} />
       </>
@@ -402,7 +464,8 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    useEffect(() => list.current?.scrollTo({ y: 0, animated: false }), [!words, only]);
    if (!host) return null;
    return (
-      <KeyboardAvoidingView enabled={Platform.OS === 'android'} behavior="padding" style={{ flex: 1, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: colors.bg }}>
+      <Lift.Provider value={lift}>
+      <KeyboardAvoidingView {...handlers} enabled={Platform.OS === 'android'} behavior="padding" style={{ flex: 1, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: colors.bg }}>
          {fall && front && <Falling fall={fall} />}
          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: side ? 52 : 60, gap: side ? 8 : 0, paddingHorizontal: 8 }}>
             <Landscape live={live && works} color={colors.muted} ground={colors.bg} />
@@ -441,6 +504,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
          {!side && filters && <View style={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 8 }}>{filters}</View>}
          <ScrollView
             ref={list}
+            scrollEnabled={!carrying}
             scrollEventThrottle={64}
             onScroll={({ nativeEvent }) => {
                if (spot.current.side === side) spot.current.part = nativeEvent.contentOffset.y / spot.current.height;
@@ -450,7 +514,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                Object.assign(spot.current, { side, height });
             }}
             style={{ flex: 1 }}
-            refreshControl={pull}
+            refreshControl={cloneElement(pull, { enabled: !carrying })}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 16 + (side ? bottom : 0) }}
          >
@@ -460,5 +524,6 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
          {!side && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingTop: 8, paddingBottom: bottom + 8 }}>{seek}</View>}
          <HostsSheet open={choosing} close={() => setChoosing(false)} current={hostId} />
       </KeyboardAvoidingView>
+      </Lift.Provider>
    );
 }

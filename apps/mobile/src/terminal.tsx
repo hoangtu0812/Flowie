@@ -12,14 +12,15 @@
 // VI: terminal-page.ts; menu và bảng của chúng nằm ở đây (DTD-2079).
 // VI: Ô bên dưới là chỗ gõ duy nhất: chữ được gửi khi Enter, hoặc từng chữ ngay khi bật Trực tiếp (DTD-2140).
 import * as Clipboard from 'expo-clipboard';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, AppState, PanResponder, PixelRatio, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { canRunAgain, forAgent, type Ran } from './commands';
 import { LostAnswer } from './link';
 import { press, retyped, typedChar, type Held } from './keys';
 import { openLink } from './links';
-import { mayMove, OPEN_MS } from './motion';
+import { useKeysOf } from './keyboard';
+import { Covered, mayMove, OPEN_MS } from './motion';
 import { chooseWords } from './overlay';
 import { isLocalAddress, TERM_LINK, underRoot } from './places';
 import { Pressable } from './press';
@@ -29,7 +30,7 @@ import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
 import { page, type Look } from './terminal-page';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
-import { ago, Button, Icon, IconButton, Sheet } from './ui';
+import { ago, Button, Icon, IconButton, InTile, Sheet, useTop } from './ui';
 import { t, w } from './words';
 
 const ENGINE = { script: XTERM_SCRIPT, style: XTERM_STYLE, font: MONO, links: TERM_LINK.source };
@@ -157,8 +158,10 @@ type Selection = { top: number; bottom: number };
 // `worktreeId` is where a tapped file path is read from; the shared desk has none. VI: `worktreeId` là nơi đọc đường dẫn
 // VI: file được chạm; Bàn chung không có.
 // `asComputer` keeps the computer's own size, and `takenBack` says that the person there wants it back.
+// `bare` with a real keyboard: its letters go straight into the terminal, and the rows of keys and the box are out of sight.
 // VI: `asComputer` giữ cỡ của chính máy tính, còn `takenBack` báo rằng người ngồi ở đó muốn lấy lại cỡ.
-export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComputer, takenBack }: { hostId: string; ptyId: string; worktreeId?: string; finding: boolean; closeFind: () => void; asComputer: boolean; takenBack: () => void }) {
+// VI: `bare` khi có bàn phím thật: chữ của nó đi thẳng vào terminal, còn hàng phím và ô nhập thì khuất đi.
+export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComputer, takenBack, bare }: { hostId: string; ptyId: string; worktreeId?: string; finding: boolean; closeFind: () => void; asComputer: boolean; takenBack: () => void; bare: boolean }) {
    const { colors, ansi } = useColors();
    const size = useStore((state) => state.settings.terminalSize);
    const view = useRef<WebViewHandle>(null);
@@ -236,7 +239,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    const [text, setText] = useState('');
    const [more, setMore] = useState(false);
    const box = useRef<ComponentRef<typeof PlainInput>>(null);
-   const live = useStore((state) => state.settings.terminalLive);
+   const live = useStore((state) => state.settings.terminalLive) || bare;
    // What the box last held, which two quick changes may both need before the next drawing. VI: Nội dung gần nhất của ô; hai thay đổi nhanh liền nhau có thể cùng cần nó trước lần vẽ sau.
    const was = useRef('');
    const fill = (words: string) => setText((was.current = words));
@@ -253,10 +256,9 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       const change = AppState.addEventListener('change', (now) => setFront(now !== 'background'));
       return () => change.remove();
    }, []);
-   const top = useStore(({ stack }) => {
-      const last = stack.at(-1);
-      return last?.name === 'terminal' && last.ptyId === ptyId;
-   });
+   const isTop = useTop();
+   const isCovered = useContext(Covered);
+   const top = isTop && !isCovered;
    const lent = useRef(false);
    const wants = sized && online && alive && front && top && !asComputer;
    useEffect(() => {
@@ -387,6 +389,25 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
          } },
       ]);
    };
+   const active = useContext(InTile)?.active ?? true;
+   const [focused, setFocused] = useState(false);
+   useEffect(() => {
+      if (bare && active && top && !finding) box.current?.focus();
+   }, [bare, active, top, finding]);
+   // The keys the box has no use for. Letters come through the box, where the person's input method has put them together.
+   // VI: Các phím mà ô nhập không dùng tới. Chữ cái đi qua ô nhập, nơi bộ gõ của người dùng đã ghép chúng lại.
+   useKeysOf('terminal', bare && focused, ({ key, ctrl, alt, shift }) => {
+      if (!key || !open) return;
+      if (ctrl && shift && /^[cv]$/i.test(key)) return key.toLowerCase() === 'c' ? run('window.copySelection()') : void paste();
+      if (key === 'Enter' && !ctrl && !alt) return shift ? typed('\n') : submit();
+      if (key !== 'Backspace') {
+         typed(press(key, { ctrl, alt, shift: shift && key.length > 1 }, app));
+         return fill('');
+      }
+      if (ctrl || alt) typed(alt ? '\x1b\x7f' : '\x17');
+      else if (!was.current) typed('\x7f');
+      if (ctrl || alt) fill('');
+   });
    const resize = (by: number) => void (whole ? setBigger(Math.min(MOST_BIGGER, Math.max(-MOST_SMALLER, bigger + by))) : setSettings({ terminalSize: Math.min(SIZES[1], Math.max(SIZES[0], size + by)) }));
 
    const open = alive && online;
@@ -471,8 +492,8 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                <Button variant="primary" label={t('Done')} onPress={closeFind} />
             </View>
          ) : (
-            <View style={{ borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
-               {more && (
+            <View pointerEvents={bare ? 'none' : 'auto'} importantForAccessibility={bare ? 'no-hide-descendants' : 'auto'} style={bare ? { position: 'absolute', left: 0, right: 0, bottom: 0, opacity: 0 } : { borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+               {more && !bare && (
                   <View style={{ flexDirection: side ? 'row' : 'column', gap: 4, paddingTop: 4, paddingHorizontal: 4 }}>
                      <View style={{ flex: side ? 8 : undefined, flexDirection: 'row', gap: 4 }}>
                         {(['ctrl', 'alt'] as const).map((key) => (
@@ -518,9 +539,12 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                </Pressable>
                <TextInput
                   ref={box}
+                  onFocus={() => setFocused(true)}
+                  onBlur={() => setFocused(false)}
+                  showSoftInputOnFocus={!bare}
                   accessibilityLabel={t('Command')}
                   // The deletes of an empty box are for the terminal's own line. VI: Phím xoá ở ô trống là dành cho dòng lệnh của chính terminal.
-                  onKeyPress={({ nativeEvent }) => live && nativeEvent.key === 'Backspace' && !was.current && typed('\x7f')}
+                  onKeyPress={({ nativeEvent }) => live && nativeEvent.key === 'Backspace' && !bare && !was.current && typed('\x7f')}
                   value={text}
                   onChangeText={change}
                   editable={open}

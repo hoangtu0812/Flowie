@@ -935,6 +935,8 @@ export function Chat({
    // Nothing can be answered while the computer cannot be reached. VI: Không tới được máy tính thì không trả lời được gì.
    const off = busy || !online;
    const side = useSide();
+   // Lines of about 68 letters, in the middle of a wide tile. VI: Dòng dài khoảng 68 chữ, nằm giữa ô rộng.
+   const column = { alignSelf: 'center', width: '100%', maxWidth: useReading()(16) * 34 + 32 } as const;
    const configure = (change: ChatChange) => run('chat.configure', change);
    return (
       <ImagePlace.Provider value={imagePlace}>
@@ -991,7 +993,7 @@ export function Chat({
                }}
                onScrollEndDrag={mark}
                onMomentumScrollEnd={mark}
-               contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, gap: 12 }}
+               contentContainerStyle={{ ...column, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, gap: 12 }}
                onContentSizeChange={(_, height) => {
                   place.current.content = height;
                   measured.current = filled;
@@ -1024,7 +1026,7 @@ export function Chat({
                </View>
             )}
          </View>
-         <Rows up style={{ maxHeight: side ? '88%' : '72%' }} moved={() => setCovers(false)}>
+         <Rows up style={{ ...column, maxHeight: side ? '88%' : '72%' }} moved={() => setCovers(false)}>
          {asks && (
             <AskCard
                key={asks.id}
@@ -1150,7 +1152,7 @@ export function Chat({
          )}
          </Rows>
          {!asks && !covers && (
-            <View style={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8, gap: 8 }}>
+            <View style={{ ...column, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8, gap: 8 }}>
                {/* What is still to do and what waits to be sent, on one line that opens. A list that is done says nothing more.
                    VI: Việc còn phải làm và tin chờ gửi, trên một dòng mở ra được. Danh sách đã xong thì không còn gì để nói. */}
                {(!!left || !!queue.length) && (

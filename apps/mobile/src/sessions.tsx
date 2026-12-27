@@ -9,12 +9,18 @@ import { call, loadSessions, navigate, openPlace, refresh, show, toast, useStore
 import { ListRow } from './tab-row';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Button, Chip, Connection, Dot, Empty, Screen, Segments, Skeleton, usePull } from './ui';
+import { AGENT_NAMES, AgentIcon, ago, Button, Chip, Connection, Dot, Empty, Screen, Segments, Skeleton, useOpened, usePull } from './ui';
 import { t } from './words';
 
 const placeOf = ({ place }: PhoneSession) => place || t('Shared desk');
 // Flowie Desktop up to 0.46.1 has one more word here, for old chats that are Flowie's as well. VI: Flowie Desktop tới 0.46.1 còn một chữ khác ở đây, cho các chat cũ vốn cũng của Flowie.
 const fromOf = ({ from, live }: PhoneSession) => (live ? t('In a terminal') : from === 'outside' ? t('Outside Flowie') : t('Tab closed'));
+
+export const openSession = (hostId: string, session: PhoneSession) => {
+   const open = sessionRoute(hostId, session);
+   if (open) show(open);
+   else navigate({ name: 'read', hostId, session });
+};
 
 export function SessionRow({ hostId, session }: { hostId: string; session: PhoneSession }) {
    const { colors } = useColors();
@@ -23,8 +29,10 @@ export function SessionRow({ hostId, session }: { hostId: string; session: Phone
    // Flowie also holds chats with no tab: one may be at work, and one that rests is like any closed tab. VI: Flowie còn giữ các chat không có tab: chat có thể đang làm việc, còn chat đang nghỉ thì như mọi tab đã đóng.
    const works = !!view?.running?.some(({ chatId }) => chatId === session.open?.chatId);
    const isTab = !!open && !!tabOf(open, view);
+   const [shown] = useOpened();
    return (
       <ListRow
+         here={shown?.name === 'read' && shown.session.key === session.key}
          icon={<AgentIcon agent={session.agent} size={22} />}
          title={session.title}
          about={`${placeOf(session)} · ${works ? t('Working') : isTab ? t('Open now') : fromOf(session)}`}
@@ -34,7 +42,7 @@ export function SessionRow({ hostId, session }: { hostId: string; session: Phone
                <Text style={{ fontSize: 13, color: colors.muted }}>{ago(session.at)}</Text>
             </>
          }
-         onPress={() => (open ? show(open) : navigate({ name: 'read', hostId, session }))}
+         onPress={() => openSession(hostId, session)}
       />
    );
 }

@@ -21,6 +21,14 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie AI on an Android tablet shows a desk as up to four tiles, chats and terminals side by side, with the list beside them or in a drawer when the
+  tablet stands upright. Drag a tile's name to swap two tiles, the bar between them to resize, or hold a row of the list to put it in a tile. Each desk keeps
+  its layout on the device, and the computer's own layout does not change. A real keyboard types straight into a terminal and has shortcuts; Ctrl + /
+  lists them. Needs a new build of the phone app; Flowie Desktop does not change. (DTD-2144)
+  VI: Flowie AI trên máy tính bảng Android hiện một bàn thành tối đa bốn ô, chat và terminal cạnh nhau, còn danh sách nằm bên cạnh hoặc trong ngăn
+  kéo khi dựng máy dọc. Kéo tên ô để đổi chỗ hai ô, kéo vạch giữa để đổi cỡ, hoặc giữ một dòng trong danh sách để đưa vào ô. Mỗi bàn nhớ bố cục
+  riêng trên thiết bị, và bố cục trên máy tính không đổi. Bàn phím rời gõ thẳng vào terminal và có phím tắt; bấm Ctrl + / để xem.
+  Cần bản app điện thoại mới; Flowie Desktop không đổi.
 - Flowie AI: a phone on its side has a layout of its own. The tabs stand in the header, a terminal keeps the computer's size with all its columns
   in view, the keys stand beside the command box, the message box takes one row, the commit box too, and the first screen has two columns. Tablets do not
   change. What you were reading or typing stays when you turn the phone, in a chat too. Phone app only. (DTD-2143) (#669)

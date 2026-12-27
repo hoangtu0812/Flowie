@@ -4,10 +4,11 @@
 // VI: Thay đổi của một worktree trên điện thoại (DTD-2045): các file đã và chưa stage, diff của một file kèm ghi chú trên một
 // VI: dòng cho agent, và commit, push hay pull (DTD-2168); commit và push luôn hỏi trước. Máy tính làm việc với Git và không gửi file
 // VI: có thể chứa bí mật; ở đây không bỏ thay đổi nào. Bên cạnh là các commit của nhánh, và mỗi commit đã đổi gì (DTD-2057).
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { FlatList, ScrollView, View } from 'react-native';
 import { codeOf, Inked } from './code';
 import { diffLines, findNote, noteOn, type DiffLine } from './diff';
+import { Covered } from './motion';
 import { NotesBar, useNotes } from './notes';
 import { problemText } from './places';
 import { Pressable } from './press';
@@ -16,13 +17,12 @@ import type { PhoneChange, PhoneChanges, PhoneCode, PhoneCommit, PhoneCommitDeta
 import { back, call, hostName, isOld, navigate, toast, turnTo, useSide, useStore, type Route } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, ago, Button, Dot, Empty, Group, Icon, IconButton, LineRow, Screen, Section, Sheet, Skeleton, Tabs, usePull } from './ui';
+import { AGENT_NAMES, ago, Button, Dot, Empty, Group, Here, Icon, IconButton, LineRow, Screen, Section, Sheet, Skeleton, Tabs, useOpened, usePull } from './ui';
 import { locale, many, t } from './words';
 
 const files = (count: number) => many(count, 'file');
 const nameOf = (path: string) => path.split('/').pop()!;
 const useTree = (hostId: string, worktreeId: string) => useStore((state) => state.homes[hostId]?.worktrees.find(({ id }) => id === worktreeId));
-const isTop = (route: (one: Route) => boolean) => useStore((state) => route(state.stack[state.stack.length - 1]));
 
 // A file Git does not track yet has no counts. VI: File Git chưa theo dõi thì chưa có số dòng.
 function Counts({ status, added, removed }: PhoneChange) {
@@ -64,7 +64,9 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
    const tree = useTree(hostId, worktreeId);
    const online = useStore((state) => state.status[hostId] === 'online');
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
-   const top = isTop((route) => route.name === 'changes');
+   const covered = useContext(Covered);
+   const opened = useOpened();
+   const shown = opened[opened.length - 1];
    const [tab, setTab] = useState<'changes' | 'history' | 'pr'>('changes');
    const [view, setView] = useState<PhoneChanges>();
    const [problem, setProblem] = useState('');
@@ -99,8 +101,9 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
       }
    };
    useEffect(() => {
-      if (top && online) void run('mobile.changes');
-   }, [top, online]);
+      if (!covered && online) void run('mobile.changes');
+      // A file opened beside the list may have been staged there. VI: File mở bên cạnh danh sách có thể vừa được stage ở đó.
+   }, [covered, online, shown]);
    // Asked by hand, the computer looks at the remote first. VI: Người dùng tự làm mới thì máy tính hỏi remote trước.
    const reload = () => run('mobile.changes', true);
    const pull = usePull(reload);
@@ -160,7 +163,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
             </View>
             <Group>
                {all.map((file, index) => (
-                  <View key={file.path} style={{ flexDirection: 'row', alignItems: 'center', borderTopWidth: index ? 1 : 0, borderColor: colors.border }}>
+                  <View key={file.path} style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: shown?.name === 'diff' && shown.file.path === file.path && shown.staged === on ? colors.subtle : undefined, borderTopWidth: index ? 1 : 0, borderColor: colors.border }}>
                      <FileRow file={file} onPress={() => navigate({ name: 'diff', hostId, worktreeId, chatId, file, staged: on, files: all })} />
                      <IconButton name={on ? 'Minus' : 'Plus'} label={`${on ? t('Unstage') : t('Stage')} ${file.path}`} disabled={busy} onPress={() => void run('mobile.stage', [file.path], !on)} />
                   </View>
@@ -406,6 +409,8 @@ export function Commit({ hostId, worktreeId, hash }: { hostId: string; worktreeI
 }
 
 export function Diff(route: Extract<Route, { name: 'diff' }>) {
+   // The list beside it has the notes already. VI: Danh sách bên cạnh đã có phần ghi chú.
+   const hasList = !!useContext(Here).beside;
    const { hostId, worktreeId, chatId, file, staged, commit, files: all = [] } = route;
    const at = all.indexOf(file);
    const turn = (by: 1 | -1) => turnTo({ ...route, file: all[at + by] }, by);
@@ -465,7 +470,7 @@ export function Diff(route: Extract<Route, { name: 'diff' }>) {
          }
          footer={
             <>
-            {!commit && <NotesBar hostId={hostId} worktreeId={worktreeId} chatId={chatId} />}
+            {!commit && !hasList && <NotesBar hostId={hostId} worktreeId={worktreeId} chatId={chatId} />}
             {(all.length > 1 || !commit) && (
                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8 }}>
                   {all.length > 1 && <IconButton name="ChevronLeft" label={t('Previous file')} disabled={busy || !all[at - 1]} onPress={() => turn(-1)} />}

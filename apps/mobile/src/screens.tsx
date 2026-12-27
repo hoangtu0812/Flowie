@@ -8,6 +8,7 @@ import { Chat } from './chat';
 import { useSpot } from './desks';
 import { asText, clearErrors, errors, shareErrors } from './errors';
 import { statusColor, statusLine } from './hosts';
+import { useHardKeyboard } from './keyboard';
 import { LOCK_AFTER, turnLock } from './lock';
 import { Markdown } from './markdown';
 import { DESK } from './places';
@@ -222,16 +223,20 @@ export function TerminalScreen({ hostId, ptyId }: { hostId: string; ptyId: strin
    const [kept, setKept] = useState({ up: false, side: true });
    const asComputer = side ? kept.side : kept.up;
    const tree = useStore((state) => state.homes[hostId]?.worktrees.find(({ tabs }) => tabs.some((tab) => tab.ptyId === ptyId)));
+   // A real keyboard has the keys of the rows; paste, letter size and commands sent are still behind them. VI: Bàn phím thật đã có các phím của hàng phím; dán, cỡ chữ và lệnh đã gửi thì vẫn nằm trong đó.
+   const hard = useHardKeyboard();
+   const [rows, setRows] = useState(false);
    return (
       <Screen
          page
          menu={[
             { icon: 'Search', label: t('Find in output'), onPress: () => setFinding(true) },
+            ...(hard ? [{ icon: 'Keyboard' as const, label: rows ? t('Hide the rows of keys') : t('Show the rows of keys'), onPress: () => setRows(!rows) }] : []),
             { icon: asComputer ? 'ArrowLeftRight' : 'Monitor', label: asComputer ? t('Fit to this phone') : t('Same size as the computer'), onPress: () => setKept({ ...kept, [side ? 'side' : 'up']: !asComputer }) },
          ]}
       >
          <Connection hostId={hostId} />
-         <Terminal hostId={hostId} ptyId={ptyId} worktreeId={tree && tree.id !== DESK ? tree.id : undefined} finding={finding} closeFind={() => setFinding(false)} asComputer={asComputer} takenBack={() => setKept({ up: true, side: true })} />
+         <Terminal hostId={hostId} ptyId={ptyId} worktreeId={tree && tree.id !== DESK ? tree.id : undefined} finding={finding} closeFind={() => setFinding(false)} asComputer={asComputer} takenBack={() => setKept({ up: true, side: true })} bare={hard && !rows} />
       </Screen>
    );
 }

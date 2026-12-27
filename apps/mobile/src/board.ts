@@ -1,0 +1,129 @@
+// The tiles of a desk on a tablet (DTD-2144), as numbers: where each one and each bar between them lies, which are seen, and what is kept of
+// them. Nothing here draws, so Node checks it (scripts/check-board.mjs).
+// VI: Các ô của một bàn trên máy tính bảng (DTD-2144), dưới dạng con số: mỗi ô và mỗi vạch chia nằm ở đâu, ô nào đang thấy, và giữ lại gì về
+// VI: chúng. Ở đây không vẽ gì, nên Node kiểm được (scripts/check-board.mjs).
+import type { Route, Tab } from './store';
+
+export type Box = { left: number; top: number; width: number; height: number };
+// How much of the width and of the height the first column and the first row take. VI: Cột đầu và hàng đầu chiếm bao nhiêu phần bề rộng và chiều cao.
+export type Split = { x: number; y: number };
+export type Pane = { id: number; stack: Route[] };
+// `panes` in the order of their places, `at` the one that is chosen. `desk` is the worktree whose tiles these are.
+// VI: `panes` theo thứ tự chỗ đứng, `at` là ô đang chọn. `desk` là worktree chứa các ô này.
+export type Board = { desk?: string; panes: Pane[]; at: number; split: Split; zoom: boolean };
+// What is kept on the device: the tabs by their id on the computer. VI: Phần được giữ trên thiết bị: các tab theo id của chúng trên máy tính.
+export type Kept = { tabs: (string | null)[]; at: number; split: Split; used: number };
+
+export const MOST_TILES = 4;
+export const GAP = 8;
+export const EVEN: Split = { x: 0.5, y: 0.5 };
+const LEAST = 0.25;
+const MOST_KEPT = 30;
+
+// A phone on its side is wide enough but too low; a tablet keeps about 550 beside its system bars.
+// VI: Điện thoại nằm ngang đủ rộng nhưng quá thấp; máy tính bảng vẫn còn chừng 550 sau khi trừ các thanh hệ thống.
+export const isTablet = ({ width, height }: { width: number; height: number }) => width >= 600 && height >= 540;
+export const hasBeside = (size: { width: number; height: number }) => isTablet(size) && size.width >= 840;
+
+type Room = { width: number; height: number };
+const upright = ({ width, height }: Room) => height > width;
+const parts = (all: number, share: number) => {
+   const first = Math.round((all - GAP) * share);
+   return [first, all - GAP - first];
+};
+
+// Where each tile lies. Three on their side are a large one beside two; upright, one over two.
+// VI: Mỗi ô nằm ở đâu. Ba ô khi nằm ngang là một ô lớn cạnh hai ô; khi dựng dọc là một ô trên hai ô.
+export function boxesOf(count: number, room: Room, { x, y }: Split): Box[] {
+   const [w1, w2] = parts(room.width, x);
+   const [h1, h2] = parts(room.height, y);
+   const [left, top] = [w1 + GAP, h1 + GAP];
+   const { width, height } = room;
+   if (count <= 1) return [{ left: 0, top: 0, width, height }];
+   if (count === 2) {
+      return upright(room)
+         ? [{ left: 0, top: 0, width, height: h1 }, { left: 0, top, width, height: h2 }]
+         : [{ left: 0, top: 0, width: w1, height }, { left, top: 0, width: w2, height }];
+   }
+   const last = [{ left: 0, top, width: w1, height: h2 }, { left, top, width: w2, height: h2 }];
+   if (count === 3) return upright(room) ? [{ left: 0, top: 0, width, height: h1 }, ...last] : [{ left: 0, top: 0, width: w1, height }, { left, top: 0, width: w2, height: h1 }, last[1]];
+   return [{ left: 0, top: 0, width: w1, height: h1 }, { left, top: 0, width: w2, height: h1 }, ...last];
+}
+
+// The bars between them: `x` moves sideways and `y` up and down. VI: Các vạch chia giữa chúng: `x` dời ngang và `y` dời dọc.
+export function barsOf(count: number, room: Room, split: Split): { way: 'x' | 'y'; box: Box }[] {
+   if (count < 2) return [];
+   const [left] = parts(room.width, split.x);
+   const [top] = parts(room.height, split.y);
+   const tall = upright(room);
+   const x = { way: 'x' as const, box: { left, top: 0, width: GAP, height: room.height } };
+   const y = { way: 'y' as const, box: { left: 0, top, width: room.width, height: GAP } };
+   if (count === 2) return [tall ? y : x];
+   if (count === 4) return [x, y];
+   if (tall) return [y, { way: 'x', box: { ...x.box, top: top + GAP, height: room.height - top - GAP } }];
+   return [x, { way: 'y', box: { ...y.box, left: left + GAP, width: room.width - left - GAP } }];
+}
+
+const within = (share: number) => Math.min(1 - LEAST, Math.max(LEAST, share));
+export const splitBy = (split: Split, way: 'x' | 'y', by: number, room: Room): Split => ({ ...split, [way]: within(split[way] + by / ((way === 'x' ? room.width : room.height) - GAP)) });
+
+// Makes one tile larger or smaller (`by` is a share, below 0 for smaller). A tile that has the whole of one way changes in the other.
+// VI: Cho một ô to hơn hoặc nhỏ hơn (`by` là một phần, âm là nhỏ hơn). Ô đã chiếm trọn một chiều thì đổi theo chiều kia.
+export function sized(count: number, at: number, room: Room, split: Split, by: number): Split {
+   const box = boxesOf(count, room, split)[at];
+   if (!box || count < 2) return split;
+   const x = box.width < room.width ? within(split.x + (box.left ? -by : by)) : split.x;
+   const y = box.height < room.height ? within(split.y + (box.top ? -by : by)) : split.y;
+   return { x, y };
+}
+
+// Which tile is under a point, counted from the corner of the first one. VI: Ô nào nằm dưới một điểm, tính từ góc của ô đầu.
+export const tileAt = (boxes: Box[], x: number, y: number) => {
+   const at = boxes.findIndex(({ left, top, width, height }) => x >= left && x < left + width && y >= top && y < top + height);
+   return at < 0 ? undefined : at;
+};
+
+// While the person types in a tile, it takes what is left of its column over the keyboard (`covered` dp of the room); the others of that
+// column are out of sight for as long. VI: Khi người dùng gõ trong một ô, nó lấy phần còn lại của cột phía trên bàn phím (che mất `covered` dp);
+// VI: các ô khác của cột đó tạm khuất.
+export function overKeyboard(boxes: Box[], at: number, room: Room, covered: number): { box: Box; hidden: number[] } {
+   const { left, width } = boxes[at];
+   const box = { left, width, top: 0, height: Math.max(120, room.height - covered) };
+   return { box, hidden: boxes.flatMap((one, index) => (index !== at && one.left < left + width && one.left + one.width > left && one.top < box.height ? [index] : [])) };
+}
+
+// Pages that are no tile of a desk take all the room of the tiles; so does Git when it was opened over something else.
+// VI: Các trang không phải ô của bàn thì dùng hết chỗ của các ô; Git cũng vậy khi được mở từ trên một thứ khác.
+const PAGES = new Set<Route['name']>(['sessions', 'read', 'usage', 'automations', 'tasks', 'task', 'files', 'commit', 'settings', 'look', 'pair']);
+const isPage = (route: Route, index: number) => PAGES.has(route.name) || (route.name === 'changes' && index > 1);
+export const fills = (stack: Route[]) => stack.some(isPage);
+// The stack without them, for a tile that is left. VI: Chồng trang bỏ các trang đó, cho ô mà người dùng rời đi.
+export const settled = (stack: Route[]) => {
+   const at = stack.findIndex((route, index) => index > 0 && isPage(route, index));
+   return at < 0 ? stack : stack.slice(0, at);
+};
+
+// The page in a stack that stands beside what was opened from it, when there is room. VI: Trang trong chồng sẽ đứng cạnh thứ được mở từ nó, khi đủ chỗ.
+export const BESIDE_FROM = 760;
+const LISTS = new Set<Route['name']>(['changes', 'files', 'sessions', 'tasks']);
+export const listIn = (stack: Route[]) => stack.findLastIndex(({ name }) => LISTS.has(name));
+
+// Whether two routes show the same thing, whatever they were opened with. VI: Hai route có cho xem cùng một thứ không, bất kể được mở kèm gì.
+export const sameTab = (one: Route | undefined, other: Route) => {
+   const plain = (route: Route) => JSON.stringify({ ...route, title: undefined, line: undefined, files: undefined, ...(route.name === 'session' ? {} : { chatId: undefined }) });
+   return !!one && plain(one) === plain(other);
+};
+export const holds = (stack: Route[], tab: Tab) => stack.some((route) => sameTab(route, tab));
+
+// What was saved, read with care; the desks used last are kept. VI: Phần đã lưu, đọc một cách cẩn thận; giữ các bàn dùng gần nhất.
+export function keptFrom(given: unknown): Record<string, Kept> {
+   const share = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? within(value) : 0.5);
+   return Object.fromEntries(
+      Object.entries((given ?? {}) as Record<string, Partial<Kept> | null>).flatMap(([key, one]) => {
+         if (!Array.isArray(one?.tabs) || !one.tabs.length) return [];
+         const tabs = one.tabs.slice(0, MOST_TILES).map((id) => (typeof id === 'string' ? id : null));
+         return [[key, { tabs, at: Math.min(tabs.length - 1, Math.max(0, Math.trunc(Number(one.at)) || 0)), split: { x: share(one.split?.x), y: share(one.split?.y) }, used: Number(one.used) || 0 }]];
+      })
+   );
+}
+export const newestKept = (all: Record<string, Kept>) => Object.fromEntries(Object.entries(all).sort(([, one], [, other]) => other.used - one.used).slice(0, MOST_KEPT));

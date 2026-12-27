@@ -76,6 +76,10 @@ try {
       'Minus',
       'FileDiff',
       'FileText',
+      'PanelLeft',
+      'Keyboard',
+      'Maximize2',
+      'Minimize2',
    ]) {
       await draw(renderToStaticMarkup(React.createElement(lucide[name], { strokeWidth: 1.8 })), name);
    }

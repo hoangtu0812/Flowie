@@ -13,7 +13,7 @@ import { many, t } from './words';
 
 const EVERY = 30_000;
 
-type Shown = { hostId: string; row: Row; live: boolean; front?: boolean; here?: string; working?: boolean };
+type Shown = { hostId: string; row: Row; live: boolean; front?: boolean; here?: string[]; working?: boolean };
 
 // What Git lists, asked again now and then while the list is looked at. The last answer is kept for a row that is made again, as when the
 // phone is turned. VI: Những gì Git liệt kê, thỉnh thoảng hỏi lại trong lúc danh sách đang được xem. Câu trả lời cuối được giữ cho dòng được
@@ -86,9 +86,9 @@ export function DeskRow({ hostId, row, live, front, here, working }: Shown) {
       : t('Shown on the computer only');
    return (
       <Rows>
-         <TabRow key={row.key} hostId={hostId} row={row} say={say} front={front} here={here === row.key} onPress={() => show(row.route)} />
+         <TabRow key={row.key} hostId={hostId} row={row} say={say} front={front} here={here?.includes(row.key)} onPress={() => show(row.route)} />
          {row.crew.filter((worker) => !working || groupOf(worker.state) === 'working').map((worker) => (
-            <TabRow key={worker.key} hostId={hostId} row={worker} small here={here === worker.key} onPress={() => show(worker.route)} />
+            <TabRow key={worker.key} hostId={hostId} row={worker} small here={here?.includes(worker.key)} onPress={() => show(worker.route)} />
          ))}
       </Rows>
    );
