@@ -11,7 +11,7 @@ import { build } from 'esbuild';
 const folder = await mkdtemp(join(tmpdir(), 'flowie-tasks-'));
 const file = join(folder, 'out.mjs');
 await build({ entryPoints: ['src/ai-ui/task-view.ts'], bundle: true, format: 'esm', outfile: file, logLevel: 'silent' });
-const { byStatus, choicesOf, dayNumber, isoOf, rangeOf, shownTasks, spanOf, ticksOf, todayIso } = await import(pathToFileURL(file).href);
+const { byStatus, choicesOf, dayNumber, isoOf, rangeOf, shownTasks, spanOf, statusColor, ticksOf, todayIso } = await import(pathToFileURL(file).href);
 await rm(folder, { recursive: true, force: true });
 
 const plain = (text) => text.toLowerCase();
@@ -51,6 +51,12 @@ test('columns keep the team’s order, share a name, and hold a status the team 
    const columns = (done) => byStatus([task('A-1', { statusName: 'Doing' }), task('A-2', { statusName: 'Elsewhere' })], { statuses }, done).map(({ name, tasks }) => [name, tasks.length]);
    assert.deepEqual(columns(false), [['Todo', 0], ['Doing', 1], ['Elsewhere', 1]]);
    assert.deepEqual(columns(true), [['Todo', 0], ['Doing', 1], ['Done', 0], ['Elsewhere', 1]]);
+});
+
+test('a status has the web’s colour by its name, else by its category', () => {
+   assert.equal(statusColor(' technical REVIEW ', 'STARTED'), '#22c55e');
+   assert.equal(statusColor('Đang kiểm thử', 'STARTED'), statusColor('In Progress', 'STARTED'));
+   assert.equal(statusColor('Todo', 'UNSTARTED'), 'var(--muted-foreground)');
 });
 
 test('a bar runs from the start to the expected end, else to the due day, and never backwards', () => {
