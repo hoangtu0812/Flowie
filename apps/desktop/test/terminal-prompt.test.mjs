@@ -56,6 +56,7 @@ before(async () => {
          await writeFile(join(repository, 'fails.mjs'), 'process.exit(3);\n');
          await writeFile(join(repository, 'waits.mjs'), "console.log('waiting'); setInterval(() => {}, 1000);\n");
          await writeFile(join(repository, 'lines.mjs'), "for (let line = 1; line <= 60; line++) console.log(`line ${line} of a long list of lines that wraps in a narrow tile`);\n");
+         await writeFile(join(repository, 'wide.mjs'), "for (let line = 1; line <= 40; line++) console.log('x'.repeat(line % 3 ? 90 : 170));\n");
          git('switch', '-q', '-c', 'feat/addresses-in-one-order');
          git('add', '-A');
          git('commit', '-q', '-m', 'first');
@@ -104,6 +105,18 @@ test('it stays in place as the tile changes its size', async () => {
       assert.equal(/ › /.test(words), !px || px >= 545, words);
       await shot(`width-${px}`);
    }
+});
+
+test('what is typed after a new width stands beside its arrow', async () => {
+   await type(`node '${join(work.repository, 'wide.mjs')}'`);
+   await settled('long lines', (seen) => waits(seen) && /^x+$/.test(seen.text[0]));
+   for (const px of [500, 0]) await width(px);
+   await pane.waitForTimeout(1000);
+   await tile().locator('.xterm-helper-textarea').focus();
+   await pane.keyboard.type('echo beside');
+   await settled('typed', (seen) => waits(seen) && seen.text.filter((line) => /\becho beside$/.test(line)).join() === '❯ echo beside');
+   await pane.keyboard.press('Enter');
+   await settled('ran', (seen) => waits(seen) && seen.text.includes('beside'));
 });
 
 test('it goes with the text as that scrolls', async () => {

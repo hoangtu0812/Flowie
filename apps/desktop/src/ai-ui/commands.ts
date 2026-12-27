@@ -303,6 +303,8 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       },
       last: () => kept().at(-1),
       prompts,
+      // Whether the shell waits at its prompt. VI: Shell có đang chờ ở dấu nhắc không.
+      waits: () => told && !now,
       // Whether the prompt in sight is of another kind than the one chosen now, and nothing runs. VI: Dấu nhắc đang thấy có khác kiểu vừa chọn không, khi không có gì đang chạy.
       outdated: (own: boolean) => told && !now && !!drawn === own,
       // The one a line belongs to, prompt included. VI: Lệnh mà một dòng thuộc về, kể cả dấu nhắc.

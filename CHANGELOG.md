@@ -126,6 +126,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.47.0: on Windows, what is typed after a terminal got wider or narrower stands beside its `❯`; with a screen full of long lines it could land one row below. (DTD-2152) (#660)
+  VI: Flowie Desktop 0.47.0: trên Windows, chữ gõ sau khi terminal rộng ra hay hẹp lại nằm đúng cạnh dấu `❯`; khi màn hình đầy dòng dài, chữ từng có thể rơi xuống hàng dưới.
 - Flowie Desktop 0.47.0: `Esc` with the list floating over the tiles closes the list and no longer stops the turn of the chat behind it; a command allowed after the same one was refused is no longer marked Denied (Codex and other agents); a diagram whose comment is a long line of `%` no longer freezes the window; an edit of more than 400 lines waits for a press before it shows its lines. (DTD-2185) (#660)
   VI: Flowie Desktop 0.47.0: `Esc` khi danh sách đang nổi trên các ô thì đóng danh sách và không còn dừng lượt của chat phía sau; lệnh được cho phép sau khi đã từ chối đúng lệnh đó không còn bị ghi Đã từ chối (Codex và các agent khác); sơ đồ có ghi chú là một dòng `%` dài không còn làm đứng cửa sổ; lần sửa hơn 400 dòng chờ được bấm mới hiện các dòng.
 - Flowie Desktop 0.47.0: opening a large or unusual code file on the phone no longer stops the terminals and chats on the computer while it is coloured; a file that takes over two seconds comes without colours. (DTD-2184, #663)
