@@ -147,7 +147,7 @@ _flowie_prompt
 // Flowie's own, an empty row, the folder and `❯`, where the folder's colour holds the number of the prompt for the bar that the window
 // draws over it (ai-ui/Prompts.tsx); or the person's, untouched. With no style chosen, a prompt other than PowerShell's own stays.
 // A command that asks a question of its own (nested, debugger) has the person's prompt, which says so. Ctrl+Alt+Shift+F12, sent by the
-// window, prints the prompt anew with what is typed; PSReadLine has to be told how many rows it takes, or it prints over others.
+// window, prints the prompt anew with what is typed.
 // Plain text, not -EncodedCommand, which antivirus programs distrust; it holds no double quote, so it needs no escaping.
 // VI: `cd` trong PowerShell không đổi thư mục của chính tiến trình, nên dấu nhắc của nó báo đang ở đâu, theo cách của Windows
 // VI: Terminal (OSC 9;9), đặt trước dấu nhắc riêng của người dùng; dấu nhắc đó vẫn thấy `$?` và `$LASTEXITCODE` như lệnh cuối để
@@ -157,7 +157,7 @@ _flowie_prompt
 // VI: của Flowie, gồm một hàng trống, tên thư mục và `❯`, trong đó màu của tên thư mục giữ số thứ tự của dấu nhắc cho thanh mà cửa sổ vẽ
 // VI: đè lên (ai-ui/Prompts.tsx); hoặc của người dùng, giữ nguyên. Chưa chọn kiểu thì dấu nhắc khác bản gốc của PowerShell được giữ.
 // VI: Dấu nhắc lồng và dấu nhắc gỡ lỗi luôn là của người dùng, vì nó nói rõ điều đó. Ctrl+Alt+Shift+F12, do cửa sổ gửi, in lại dấu nhắc
-// VI: cùng phần đang gõ; phải báo PSReadLine dấu nhắc chiếm mấy hàng, nếu không nó in đè lên hàng khác.
+// VI: cùng phần đang gõ.
 // VI: Viết dạng chữ thường, không dùng -EncodedCommand vì phần mềm diệt virus nghi ngờ nó; không có dấu nháy kép nên khỏi escape.
 export const SAYS_PLACE = [
    '$global:FlowiePrompt = $function:prompt',
@@ -185,9 +185,13 @@ export const SAYS_PLACE = [
    // Asked for only now that the prompt is in sight: PSReadLine takes a while to load. VI: Chỉ hỏi khi dấu nhắc đã hiện: PSReadLine nạp mất một lúc.
    '$global:FlowieLine = { $options = [Microsoft.PowerShell.PSConsoleReadLine]::GetOptions()',
    'if ($null -eq $global:FlowieExtra) { $global:FlowieExtra = $options.ExtraPromptLineCount',
-   "Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F12' -ScriptBlock { $rows = -1; $bare = [regex]::Replace($global:FlowieText, '\\e\\[[\\d;]*m|\\e\\][^\\a]*\\a', '')",
-   'foreach ($one in $bare.Split([char]10)) { $rows += 1 + [Math]::Floor([Math]::Max(0, $one.Length - 1) / [Console]::BufferWidth) }',
-   '[Microsoft.PowerShell.PSConsoleReadLine]::GetOptions().ExtraPromptLineCount = $rows; $was = [Console]::OutputEncoding',
-   'try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt() } finally { [Console]::OutputEncoding = $was } } }',
+   // Where the prompt starts is reckoned from the cursor: PSReadLine keeps the row it had before a change of width wrapped the prompt otherwise.
+   // VI: Hàng đầu của dấu nhắc tính từ con trỏ: PSReadLine giữ hàng cũ, dù đổi bề rộng đã làm dấu nhắc xuống dòng khác đi.
+   "Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F12' -ScriptBlock { $typed = ''; $here = 0; [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$typed, [ref]$here)",
+   "$bare = [regex]::Replace($global:FlowieText, '\\e\\[[\\d;]*m|\\e\\][^\\a]*\\a', '') + $typed.Substring(0, $here).Replace([string][char]10, [char]10 + '>> ') + '_'",
+   '$wide = [Console]::BufferWidth; $rows = -1; foreach ($one in $bare.Split([char]10)) { $rows += 1 + [Math]::Floor([Math]::Max(0, $one.Length - 1) / $wide) }',
+   '$top = [int][Math]::Max(0, [Console]::CursorTop - $rows); $was = [Console]::OutputEncoding',
+   "try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); [Console]::SetCursorPosition(0, $top); [Console]::Write(' ' * ($wide * ($rows + 1) - 1))",
+   '[Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt($null, $top) } finally { [Console]::OutputEncoding = $was } } }',
    '$options.ExtraPromptLineCount = $(if ($global:FlowieDrawn) { 2 } else { $global:FlowieExtra }) } }',
 ].join('; ');
