@@ -84,7 +84,8 @@ export function Overlay({
    const still = useRef(false);
    const height = useRef(0);
    // Half of a phone on its side is too low for a list: there is one stop only. VI: Nửa màn của điện thoại nằm ngang quá thấp cho một danh sách: chỉ có một nấc.
-   const stops = long && !useSide();
+   const side = useSide();
+   const stops = long && !side;
    const rest = stops ? TALL - LOW : 0;
    const place = tall ? 0 : rest;
    const now = useRef({ close, size, open, tall, rest, place });
