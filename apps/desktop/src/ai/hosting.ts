@@ -32,6 +32,7 @@ export type PullRequest = {
    reviews?: Review[];
    checks: Check[];
 };
+import type { PullRow } from './readable-more';
 import type { PullEventKind } from './schedule';
 import { jobsOf, stagesOf } from './workflow-plan';
 import type { CheckFailure, Pipelines, PipelineStep, PipelineRun, PlannedJob, PullRequestView, Review, ReviewNote } from './types';
@@ -143,6 +144,26 @@ export async function pullNumberOf(root: string, branch: string): Promise<{ numb
    } catch {
       return undefined;
    }
+}
+
+// The pull requests that `gh pr list` named, with what it does not print: the whole title, the author and the checks (DTD-2153). The project is
+// the one gh said, as the command may ask about another than this folder's.
+// VI: Các pull request mà `gh pr list` nêu, kèm những gì nó không in: tiêu đề đầy đủ, tác giả và các check (DTD-2153). Dự án là đúng tên gh đã
+// VI: nói, vì lệnh có thể hỏi dự án khác với thư mục này.
+const LISTED = 'fragment row on PullRequest{number title state author{login ... on User{name}} commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{... on CheckRun{status conclusion} ... on StatusContext{state}}}}}}}}';
+export async function pullRowsOf(root: string, project: string, numbers: number[]): Promise<PullRow[]> {
+   const [, owner, name] = /^([\w.-]+)\/([\w.-]+)$/.exec(project) ?? [];
+   const asked = numbers.filter((number) => Number.isSafeInteger(number) && number > 0).slice(0, 100);
+   if (!owner || !name || !asked.length) return [];
+   const query = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${asked.map((number) => `p${number}:pullRequest(number:${number}){...row}`).join(' ')}}} ${LISTED}`;
+   const { data } = JSON.parse(await call('gh', root, ['api', 'graphql', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${query}`])) as {
+      data: { repository: Record<string, { number: number; title: string; state: string; author?: { login: string; name?: string | null } | null; commits: { nodes: { commit: { statusCheckRollup?: { contexts: { nodes: { status?: string; conclusion?: string | null; state?: string }[] } } | null } }[] } }> };
+   };
+   return Object.values(data.repository).map(({ number, title, state, author, commits }) => {
+      const checks = (commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []).map((one) => gitHubState(one.conclusion || one.state || 'PENDING'));
+      const of = (state: CheckState) => checks.filter((one) => one === state).length;
+      return { number, title, author: author?.name || author?.login || 'ghost', state: state === 'MERGED' ? 'merged' : state === 'CLOSED' ? 'closed' : 'open', failed: of('failure'), running: of('pending'), passed: of('success') };
+   });
 }
 
 // The open pull request of the branch, with its checks. VI: Pull request đang mở của nhánh, kèm checks.

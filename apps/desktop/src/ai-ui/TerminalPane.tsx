@@ -21,7 +21,9 @@ import { followCommands, leftOut, showRaw, terminalCommands, useFolders, useLine
 import { terminalSearch } from './Find';
 import { Results, useReadable } from './Results';
 import { MAC } from './keys';
-import { TerminalHead, worktreeOf } from './TerminalHead';
+import { worktreeOf } from './git-status';
+import { Prompts } from './Prompts';
+import { TerminalHead } from './TerminalHead';
 import { Button, cn, Dialog, IconButton } from './ui';
 import { moveTerminal } from './tile-actions';
 import { addRepo, continueInChat, quoteInChat, receiver, setPtyId, showProblem, useApp, useSay } from './store';
@@ -135,7 +137,7 @@ function colours(holder: HTMLElement) {
    return {
       background,
       foreground: style.color,
-      cursor: style.color,
+      cursor: useApp.getState().settings?.prompt === 'mine' ? style.color : style.getPropertyValue('--hot').trim(),
       cursorAccent: background,
       selectionBackground: 'rgba(127,127,127,0.35)',
       ...Object.fromEntries(Object.entries(palette).filter(([, colour]) => colour)),
@@ -159,6 +161,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    const reached = useRef<Command | undefined>(undefined);
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
+   const style = useApp((state) => state.settings?.prompt);
    const [said, setSaid] = useState<string>();
    const folder = useFolder(tab, visible, said);
    useEffect(() => void (folder && useFolders.setState({ [tab.id]: folder })), [tab.id, folder]);
@@ -178,6 +181,11 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          scrollback: 5000,
          minimumContrastRatio: 4.5,
          allowProposedApi: true,
+         // Windows prints its screen again from the first row at a new size, so the rows a higher tile gains stay empty for it: xterm would
+         // fill them from what was scrolled away, and that would be written over.
+         // VI: Khi đổi cỡ, Windows in lại màn hình của nó từ hàng đầu, nên các hàng có thêm khi ô cao lên phải để trống: xterm vốn lấy phần đã
+         // VI: cuộn đi lấp vào, và phần đó sẽ bị ghi đè.
+         ...(navigator.userAgent.includes('Windows') && { windowsPty: { backend: 'conpty' as const } }),
       });
       const fitting = new FitAddon();
       screen.loadAddon(fitting);
@@ -185,7 +193,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       const search = new SearchAddon();
       screen.loadAddon(search);
       terminalSearch.set(tab.id, search);
-      // PowerShell's prompt says its folder (terminal.ts). VI: Dấu nhắc PowerShell báo thư mục của nó (terminal.ts).
+      // PowerShell’s prompt says its folder (shell-marks.ts). VI: Dấu nhắc PowerShell báo thư mục của nó (shell-marks.ts).
       screen.parser.registerOscHandler(9, (said) => {
          if (!said.startsWith('9;')) return false;
          setSaid(said.slice(2).replace(/^"|"$/g, ''));
@@ -208,7 +216,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          event.preventDefault();
          if (event.type !== 'keydown') return false;
          const to = commands.next(reached.current?.at.line ?? screen.buffer.active.length, back);
-         if (to) screen.scrollToLine(Math.max(0, to.at.line - 1));
+         // A prompt that Flowie draws begins two rows above. VI: Dấu nhắc do Flowie vẽ bắt đầu từ hai hàng phía trên.
+         if (to) screen.scrollToLine(Math.max(0, to.at.line - (to.drawn ? 2 : 1)));
          else if (!back) screen.scrollToBottom();
          reached.current = to;
          point(to);
@@ -265,8 +274,11 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       sight.observe(area);
       fit.current = size;
 
+      // Typed before the terminal is connected, as right after it moved to another desk; sent once it is.
+      // VI: Gõ trước khi terminal nối xong, như ngay sau khi nó sang bàn khác; nối xong thì gửi.
+      let typed = '';
       screen.onData((data) => {
-         if (!ptyId) return;
+         if (!ptyId) return void (typed += data);
          if (data.includes('\r')) setEnded(false);
          api.pty.write(ptyId, data);
          if (relayed(data, screen.modes) === undefined) return;
@@ -329,12 +341,15 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
                   if (!held) screen.resize(own.cols, own.rows);
                   drawing = false;
                   commands.goLive();
+                  // The tile may have got another size meanwhile. VI: Trong lúc đó ô có thể đã đổi cỡ.
+                  size();
                });
                if (held) lend(held, held);
             } else screen.write(replay ?? '', commands.goLive);
             giveEarly(screen, id, reattached, sent);
             setPtyId(tab.id, id);
             api.pty.resize(id, own.cols, own.rows);
+            if (typed) screen.input(typed, false);
          }, showProblem)
          .finally(answered);
 
@@ -375,7 +390,20 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       if (!terminal.current || !holder.current) return;
       looks(terminal.current, holder.current);
       fit.current?.();
-   }, [dark, theme]);
+   }, [dark, theme, style]);
+
+   // The prompt in sight changes with the choice in Settings: a key that only Flowie's part of the shell knows (shell-marks.ts).
+   // VI: Dấu nhắc đang thấy đổi theo lựa chọn trong Settings: một phím mà chỉ phần của Flowie trong shell biết (shell-marks.ts).
+   // Only once it is seen, and a moment after: behind Settings it is as wide as the window, and a prompt printed for that width broke up in the tile.
+   // VI: Chỉ khi terminal đang hiện, và sau một nhịp: ở phía sau Settings nó rộng bằng cửa sổ, và dấu nhắc in cho bề rộng đó bị vỡ khi về lại ô.
+   useEffect(() => {
+      if (!style || !visible) return;
+      const timer = setTimeout(() => {
+         const ptyId = useApp.getState().ptyIdByTabId[tab.id];
+         if (ptyId && terminalCommands.get(tab.id)?.outdated(style === 'mine')) api.pty.write(ptyId, '\x1b[24;8~');
+      }, 150);
+      return () => clearTimeout(timer);
+   }, [style, visible]);
 
    return (
       // Cut at its edge: xterm's unseen input box stays where the cursor was when a tile gets lower, and took the presses meant for the tile below.
@@ -395,6 +423,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          {/* Over the screen, faint. VI: Phủ nhạt lên màn hình. */}
          <Landscape visible={visible} className="bottom-0 opacity-30 [--clear:0px_0px_at_0_0]!" />
          {visible && shell && <Results tab={tab} {...shell} />}
+         {visible && shell && <Prompts tab={tab} {...shell} />}
          {visible && pointed && <CommandTools tab={tab} pointed={pointed} commands={terminalCommands.get(tab.id)} onDone={() => terminal.current?.focus()} />}
          {lent && <OnPhone lent={lent} onTake={() => (api.pty.takeBack(ptyIdOf(tab.id)!), terminal.current?.focus())} />}
          {ended && <Ended onDone={() => (setEnded(false), terminal.current?.focus())} />}
@@ -436,7 +465,7 @@ function CommandTools({ tab, pointed: { command, top }, commands, onDone }: { ta
          </IconButton>
          {result && readable(result.read.kind) && (
             <IconButton
-               label={raw ? say({ vi: 'Xem dễ đọc', en: 'Show as a list' }) : say({ vi: 'Xem chữ gốc', en: 'Show the raw text' })}
+               label={raw ? say({ vi: 'Hiện dạng bảng', en: 'Show as a table' }) : say({ vi: 'Xem chữ gốc', en: 'Show the raw text' })}
                className="size-5 [&_svg]:size-3.5"
                onClick={() => {
                   showRaw(command, !raw);

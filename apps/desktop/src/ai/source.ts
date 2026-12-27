@@ -34,6 +34,13 @@ const stagedMarks = async (root: string, ...files: string[]) => {
 export const markOf = async (root: string, file: string, staged: boolean) =>
    staged ? ((await stagedMarks(root, file)).get(file) ?? '') : workMark(root, file);
 
+const linesOf = async (full: string) => {
+   const { size } = await stat(full).catch(() => ({ size: MOST_BYTES + 1 }));
+   const content = size > MOST_BYTES ? undefined : await readFile(full, 'latin1').catch(() => undefined);
+   // As git does for a file with a zero byte: not text. VI: Như git làm với file có byte 0: không phải chữ.
+   return !content || content.includes('\0') ? undefined : content.split('\n').length - Number(content.endsWith('\n'));
+};
+
 function numstat(text: string) {
    const counts = new Map<string, [number, number]>();
    for (const line of text.split('\n').filter(Boolean)) {
@@ -67,7 +74,9 @@ export async function headOf(root: string): Promise<GitHead> {
    return head;
 }
 
-export async function sourceStatus(root: string, base: string): Promise<SourceStatus> {
+// `counted` also says how many lines each file has that git does not follow: every one of them is read for it, so only who shows that asks.
+// VI: `counted` cho biết thêm số dòng của từng file git chưa theo dõi: phải đọc hết các file đó, nên chỉ nơi nào hiện số này mới hỏi.
+export async function sourceStatus(root: string, base: string, counted = false): Promise<SourceStatus> {
    const porcelain = await git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all');
    const entries = porcelain.split('\0').filter(Boolean);
    const staged: Change[] = [];
@@ -106,6 +115,7 @@ export async function sourceStatus(root: string, base: string): Promise<SourceSt
    await Promise.all(
       unstaged.map(async (change) => {
          change.mark = await workMark(root, change.path);
+         if (counted && change.status === '?') change.lines = await linesOf(join(root, change.path));
       })
    );
    const branch = await git(root, 'branch', '--show-current').catch(() => '');

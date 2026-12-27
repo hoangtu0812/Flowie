@@ -31,7 +31,11 @@ export const useMayMove = () => useSyncExternalStore(subscribe, mayMove);
 // VI: Đúng với màn đang nằm dưới màn khác: thứ đang đập nhịp ở đó dừng tại chỗ, vì không ai thấy.
 export const Covered = createContext(false);
 
-// A value that runs 0 to 1 in `ms`, again and again while `on`; it rests at 1. VI: Giá trị chạy từ 0 tới 1 trong `ms`, lặp mãi khi `on`; nghỉ ở 1.
+// A value that runs 0 to 1 in `ms`, again and again while `on`; it rests at 1. It takes a new value 30 times a second, not on every frame of
+// the screen: a frame with nothing new is not drawn, and a beat may go on for as long as an agent works.
+// VI: Giá trị chạy từ 0 tới 1 trong `ms`, lặp mãi khi `on`; nghỉ ở 1. Mỗi giây nó đổi 30 lần chứ không theo từng khung hình của màn hình:
+// VI: khung không có gì mới thì không phải vẽ, mà nhịp này có thể chạy suốt lúc agent làm việc.
+const BEATS = 30;
 export function useBeat(ms: number, on = true) {
    const [beat] = useState(() => new Animated.Value(1));
    const isCovered = useContext(Covered);
@@ -41,7 +45,8 @@ export function useBeat(ms: number, on = true) {
    useEffect(() => {
       if (!may) return;
       beat.setValue(0);
-      const going = Animated.loop(Animated.timing(beat, { toValue: 1, duration: ms, easing: Easing.linear, useNativeDriver: true, isInteraction: false }));
+      const steps = Math.ceil((ms / 1000) * BEATS);
+      const going = Animated.loop(Animated.timing(beat, { toValue: 1, duration: ms, easing: (x) => Math.floor(x * steps) / steps, useNativeDriver: true, isInteraction: false }));
       going.start();
       return () => {
          going.stop();

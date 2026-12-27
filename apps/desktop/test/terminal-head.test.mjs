@@ -44,6 +44,7 @@ const shot = async (one, file) => process.env.FLOWIE_SHOTS && one.screenshot({ p
 
 before(async () => {
    work = await openWorkspaceApp({
+      settings: { prompt: undefined },
       tabs: [{ contentType: 'terminal', label: 'Terminal' }, { contentType: 'terminal', label: 'Terminal' }],
       make: async (repository, git) => {
          await mkdir(join(repository, 'apps', 'web'), { recursive: true });
@@ -91,7 +92,7 @@ before(async () => {
 after(() => work?.end());
 
 test('four terminals of two projects are told apart by their bars', async () => {
-   for (const id of ['tab-0', 'tab-1']) await until(`the shell of ${id}`, async () => /checkout/.test(await screen(id)));
+   for (const id of ['tab-0', 'tab-1']) await until(`the shell of ${id}`, async () => /❯/.test(await screen(id)));
    await type('tab-0', 'echo one');
    await type('tab-1', `cd '${join(work.repository, 'apps', 'web')}'`);
    await until('the first', async () => (await name('tab-0').innerText()) === 'echo one');
@@ -100,7 +101,7 @@ test('four terminals of two projects are told apart by their bars', async () => 
    assert.deepEqual(await said('tab-0'), { name: 'echo one', folder: here, branch: 'main' });
    assert.deepEqual({ ...(await said('tab-1')), name: undefined }, { name: undefined, folder: `${here}/apps/web`, branch: 'main' });
    await tabRows(pane, 'terminal').nth(2).getByRole('button').first().click();
-   for (const id of ['tab-2', 'tab-3']) await until(`the shell of ${id}`, async () => (await tile(id).count()) === 1 && /second/.test(await screen(id)));
+   for (const id of ['tab-2', 'tab-3']) await until(`the shell of ${id}`, async () => (await tile(id).count()) === 1 && /❯/.test(await screen(id)));
    await type('tab-3', 'echo four');
    await until('the fourth', async () => (await name('tab-3').innerText()) === 'echo four');
    assert.deepEqual(await said('tab-2'), { name: 'Terminal', folder: slashes(second), branch: 'stock' });

@@ -6,7 +6,15 @@ import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import type { GitHead, SourceStatus } from '../ai/types';
 import { api } from './api';
-import { isGit, refresh, worktreeById } from './store';
+import { isGit, refresh, useApp, worktreeById } from './store';
+
+const plain = (path: string) => `${path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()}/`;
+// The worktree a folder is in: the deepest one that holds it. VI: Worktree chứa một thư mục: cái nằm sâu nhất chứa nó.
+export const worktreeOf = (folder: string, listings = useApp.getState().listings) =>
+   listings
+      .flatMap(({ worktrees }) => worktrees)
+      .filter(({ path }) => plain(folder).startsWith(plain(path)))
+      .sort((a, b) => b.path.length - a.path.length)[0];
 
 // Longer than the five seconds between the reads of the Git tab, which this then leaves the work to. VI: Dài hơn năm giây giữa hai lần đọc của tab Git, để phần này nhường việc cho tab đó.
 export const STALE = 5500;
@@ -30,8 +38,21 @@ async function follow<T>(worktreeId: string, reading: Promise<T>, headOf: (read:
    if (head.branch !== worktreeById(worktreeId)?.branch) void refresh();
    return read;
 }
-export const readGit = (worktreeId: string) =>
-   follow(worktreeId, api.git.status(worktreeId), (read) => ({ branch: read.branch, ahead: read.ahead, behind: read.behind, changed: changesOf(read).size }));
+// The full read runs git some fourteen times. When one last began, whether it still runs, and the changed files it found.
+// VI: Lần đọc đầy đủ chạy git khoảng mười bốn lần. Lần gần nhất bắt đầu khi nào, còn đang chạy không, và các file đã đổi mà nó thấy.
+const full = new Map<string, { at: number; turn: number; done?: boolean }>();
+const useChanges = create<Record<string, { turn: number; paths: Set<string> }>>(() => ({}));
+export async function readGit(worktreeId: string) {
+   const mine: { at: number; turn: number; done?: boolean } = { at: Date.now(), turn: (full.get(worktreeId)?.turn ?? 0) + 1 };
+   full.set(worktreeId, mine);
+   try {
+      const read = await follow(worktreeId, api.git.status(worktreeId), (read) => ({ branch: read.branch, ahead: read.ahead, behind: read.behind, changed: changesOf(read).size }));
+      if (mine.turn > (useChanges.getState()[worktreeId]?.turn ?? 0)) useChanges.setState({ [worktreeId]: { turn: mine.turn, paths: changesOf(read) } });
+      return read;
+   } finally {
+      mine.done = true;
+   }
+}
 const readHead = (worktreeId: string) => follow(worktreeId, api.git.head(worktreeId), (read) => read);
 
 // Kept up to date while `on`: at once when `news` changes, as when a command ended, else when nobody has read it for some five seconds. So
@@ -53,4 +74,28 @@ export function useHead(worktreeId: string | undefined, on: boolean, news: unkno
       return () => clearInterval(timer);
    }, [worktreeId, git, on, news, every]);
    return useHeads((all) => (git ? all[worktreeId] : undefined));
+}
+// The files changed since the last commit, for every file tile of a worktree: they share one read, and make none of their own while the
+// Git tab or the Git column reads. What a stage or a commit there changes shows in all of them at once.
+// VI: Các file đã đổi từ commit gần nhất, cho mọi ô file của một worktree: chúng dùng chung một lần đọc, và không tự đọc khi tab Git hay cột
+// VI: Git đang đọc. Stage hay commit ở đó đổi gì thì mọi ô thấy ngay.
+export function useChanged(worktreeId: string, on: boolean) {
+   const git = isGit(worktreeId);
+   useEffect(() => {
+      if (!git || !on) return;
+      const stale = () => {
+         const last = full.get(worktreeId);
+         if (!document.hidden && (!last || (last.done && Date.now() - last.at >= STALE))) void readGit(worktreeId).catch(() => {});
+      };
+      stale();
+      const timer = setInterval(stale, 1000);
+      return () => clearInterval(timer);
+   }, [worktreeId, git, on]);
+   return useChanges((all) => (git ? all[worktreeId]?.paths : undefined));
+}
+// What was read last about the folder a command starts in. VI: Lần đọc gần nhất về thư mục mà một lệnh bắt đầu chạy.
+export function headAt(folder: string) {
+   const worktree = worktreeOf(folder);
+   const head = worktree && useHeads.getState()[worktree.id];
+   return worktree && { branch: head?.branch ?? worktree.branch, changed: head?.changed ?? 0 };
 }

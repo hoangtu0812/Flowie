@@ -3,6 +3,7 @@
 // VI: Cách duy nhất giao diện nói chuyện với tiến trình chính: các kênh trong src/ai/ipc.ts. Yêu cầu thất
 // VI: bại thì ném ra Failure, để nơi gọi hiện lỗi ngay tại chỗ.
 import { ipcRenderer } from 'electron';
+import type { PullRow } from '../ai/readable-more';
 import type { Spawned } from '../ai/pty';
 import type {
    Branches,
@@ -244,7 +245,7 @@ export const api = {
       end: (pid: number, startedAt: string, how: 'stop' | 'quit' | 'force') => call<void>('processes:end', pid, startedAt, how),
    },
    git: {
-      status: (id: string) => call<SourceStatus>('git:status', id),
+      status: (id: string, counted = false) => call<SourceStatus>('git:status', id, counted),
       head: (id: string) => call<GitHead>('git:head', id),
       diff: (id: string, path: string, staged: boolean) =>
          call<FileDiff>('git:diff', id, path, staged),
@@ -267,6 +268,7 @@ export const api = {
       commit: (id: string, message: string) => call<void>('git:commit', id, message),
       push: (id: string) => call<void>('git:push', id),
       pullRequest: (id: string) => call<PullRequestView>('git:pr', id),
+      pullRows: (id: string, project: string, numbers: number[]) => call<PullRow[]>('git:pr-rows', id, project, numbers),
       pipelines: (id: string, top: number, pipeline?: number) => call<Pipelines>('git:pipelines', id, top, pipeline),
       pipelineSteps: (id: string, run: PipelineRun) => call<PipelineStep[]>('git:pipeline-steps', id, run.project, run.id),
       pipelinePlan: (id: string, run: PipelineRun) => call<PlannedJob[]>('git:pipeline-plan', id, run.project, run.id),
@@ -281,6 +283,7 @@ export const api = {
       openChatFile: (id: string, path: string, lang: 'en' | 'vi', x: number, y: number) =>
          call<ChatFile | undefined>('files:open-chat', id, path, lang, x, y),
       list: (id: string) => call<string[]>('files:list', id),
+      folder: (id: string, folder: string) => call<[name: string, folder: boolean][]>('files:folder', id, folder),
       search: (id: string, query: string) => call<FoundLines>('files:search', id, query),
       open: (id: string, path: string, asText = false) => call<OpenedFile>('files:open', id, path, asText),
       look: (id: string, path: string, known?: string) => call<FileLook | undefined>('files:look', id, path, known),

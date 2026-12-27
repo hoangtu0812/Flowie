@@ -224,7 +224,7 @@ test('a phone pairs with a one-time QR ticket and sees the worktrees, chats and 
       await pane.keyboard.press('Control+Enter');
       await pane.getByRole('dialog').waitFor({ state: 'detached' });
    }
-   await until('the shell', async () => /[>$#%] *$/m.test(await pane.locator('.xterm-rows').last().innerText()));
+   await until('the shell', async () => /[>$#%❯] *$/m.test(await pane.locator('.xterm-rows').last().innerText()));
    await new Promise((resolve) => setTimeout(resolve, 800));
    const made = await daemonCall('mobile.offer');
    assert.match(made.qr, /^data:image\/png;base64,/);

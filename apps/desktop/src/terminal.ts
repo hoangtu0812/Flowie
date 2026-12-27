@@ -5,35 +5,13 @@
 // VI: Flowie hay terminal khác. Dừng tiến trình này là đóng terminal và mọi thứ đang chạy trong đó, nên
 // VI: chỉ có một cách đóng, dù người dùng đóng, Flowie thoát hay Flowie bị sập.
 import { userInfo } from 'node:os';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { spawn } from 'node-pty';
+import { BASH_LOADS, SAYS_PLACE } from './ai/shell-marks';
 import { isMouseReport, MOUSE_OFF } from './ai/terminal-modes';
 
-const { cwd, cols, rows, zdotdir } = JSON.parse(process.argv[2]);
+const { cwd, cols, rows, zdotdir, sizes } = JSON.parse(process.argv[2]);
 const windows = process.platform === 'win32';
-
-// `cd` in PowerShell never changes the process's own folder, so its prompt says where it is, as Windows Terminal has it
-// (OSC 9;9), ahead of the person's own prompt, which still finds `$?` and `$LASTEXITCODE` as the last command left them.
-// The same prompt says where a command ended and how (OSC 133 D and A), and the reader of the line says which one starts
-// (C), so the screen can tell one command from the next; with no PSReadLine nothing says so, and all else works.
-// Plain text, not -EncodedCommand, which antivirus programs distrust; it holds no double quote, so it needs no escaping.
-// VI: `cd` trong PowerShell không đổi thư mục của chính tiến trình, nên dấu nhắc của nó báo đang ở đâu, theo cách của Windows
-// VI: Terminal (OSC 9;9), đặt trước dấu nhắc riêng của người dùng; dấu nhắc đó vẫn thấy `$?` và `$LASTEXITCODE` như lệnh cuối để
-// VI: lại. Cũng dấu nhắc ấy báo một lệnh kết thúc ở đâu và ra sao (OSC 133 D và A), còn phần đọc dòng lệnh báo lệnh nào bắt đầu
-// VI: (C), để màn hình phân biệt được từng lệnh; không có PSReadLine thì không báo gì, mọi thứ khác vẫn chạy.
-// VI: Viết dạng chữ thường, không dùng -EncodedCommand vì phần mềm diệt virus nghi ngờ nó; không có dấu nháy kép nên khỏi escape.
-const SAYS_PLACE = [
-   '$global:FlowiePrompt = $function:prompt',
-   'function global:prompt { $ok = $?; $code = $global:LASTEXITCODE; $esc = [string][char]27; $end = [string][char]7',
-   "$ran = if ($global:FlowieRan) { $esc + ']133;D;' + $(if ($ok) { 0 } elseif ($code) { $code } else { 1 }) + $end }; $global:FlowieRan = $false",
-   "$at = if ($PWD.Provider.Name -eq 'FileSystem') { $esc + ']9;9;' + $PWD.ProviderPath + $end }",
-   "if (!$ok) { Write-Error 'x' -ErrorAction Ignore }",
-   "$text = & $global:FlowiePrompt; $global:LASTEXITCODE = $code; [string]$ran + $esc + ']133;A' + $end + $at + $text }",
-   'if ($function:PSConsoleHostReadLine) { $global:FlowieRead = $function:PSConsoleHostReadLine',
-   'function global:PSConsoleHostReadLine { $line = & $global:FlowieRead',
-   "try { if ($line.Trim()) { $global:FlowieRan = $true; [Console]::Write([char]27 + ']133;C;cmdline_url=' + [Uri]::EscapeDataString($line.Substring(0, [Math]::Min(300, $line.Length))) + [char]7) } } catch {}",
-   '$line } }',
-].join('; ');
 
 // An app opened from the Dock has neither the person's PATH nor a language. A login shell sets the
 // first; without the second, bash takes one Vietnamese letter for several.
@@ -42,7 +20,14 @@ const SAYS_PLACE = [
 const shell = windows ? 'powershell.exe' : (userInfo().shell ?? '/bin/zsh');
 // zsh reads Flowie's `.zshenv` (ai/shell-marks.ts) in place of the person's, which that file hands back to at once.
 // VI: zsh đọc `.zshenv` của Flowie (ai/shell-marks.ts) thay cho file của người dùng, và file đó trả lại ngay.
-const marked = zdotdir && basename(shell) === 'zsh' ? { ZDOTDIR: zdotdir, ...(process.env.ZDOTDIR && { FLOWIE_ZDOTDIR: process.env.ZDOTDIR }) } : {};
+// A daemon of a version before this one has no file for bash, and no FLOWIE_PROMPT. VI: Daemon của bản cũ hơn không có file cho bash, và không có FLOWIE_PROMPT.
+const marked = !zdotdir
+   ? {}
+   : basename(shell) === 'zsh'
+     ? { ZDOTDIR: zdotdir, ...(process.env.ZDOTDIR && { FLOWIE_ZDOTDIR: process.env.ZDOTDIR }) }
+     : basename(shell) === 'bash' && process.env.FLOWIE_PROMPT && !process.env.PROMPT_COMMAND
+       ? { FLOWIE_BASH: join(zdotdir, 'bash'), PROMPT_COMMAND: BASH_LOADS }
+       : {};
 const terminal = spawn(
    shell,
    windows ? ['-NoExit', '-Command', SAYS_PLACE] : ['-l'],
@@ -83,6 +68,8 @@ process.parentPort.on('message', ({ data }) => {
    } else {
       terminal.resize(data.cols, data.rows);
       // Said back in line with the output, so each piece of it is known to be made for one size. VI: Báo lại theo đúng thứ tự với output, để biết mỗi đoạn được in cho cỡ nào.
-      process.parentPort.postMessage({ cols: data.cols, rows: data.rows });
+      // Only to a daemon that asks: one of 0.46.1 or before, still at work after an update, takes every message for text and would then wait for ever.
+      // VI: Chỉ báo cho daemon có xin: daemon 0.46.1 trở về trước, còn chạy sau khi cập nhật, coi mọi tin là chữ và sẽ chờ mãi.
+      if (sizes) process.parentPort.postMessage({ cols: data.cols, rows: data.rows });
    }
 });

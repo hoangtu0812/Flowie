@@ -294,6 +294,19 @@ test('a refused command says so on its card, and Escape stops a turn', async () 
    await send('split the fee');
    await card('Đọc').waitFor();
    await chat().locator('[data-working-for]').waitFor();
+   // A list floating over the tiles goes first and keeps the key, also with nothing in focus.
+   // VI: Danh sách đang nổi trên các ô đóng trước và giữ phím đó, kể cả khi không gì giữ bàn phím.
+   const floating = pane.locator('[data-desk-list][data-floating]');
+   const listKey = `${process.platform === 'darwin' ? 'Meta' : 'Control'}+b`;
+   if (!(await pane.locator('[data-desk-list]').count())) await pane.keyboard.press(listKey);
+   if (!(await floating.count())) await pane.locator('[data-desk-list]').getByRole('button', { name: /^(Bỏ ghim|Unpin)/ }).click();
+   if (!(await floating.count())) await pane.keyboard.press(listKey);
+   await floating.waitFor();
+   await pane.evaluate(() => document.activeElement.blur());
+   await pane.keyboard.press('Escape');
+   await floating.waitFor({ state: 'detached' });
+   await pane.waitForTimeout(300);
+   assert.equal(await chat().locator('[data-working-for]').count(), 1);
    await input().press('Escape');
    await chat().locator('[data-working-for]').waitFor({ state: 'detached' });
    assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /in control_request interrupt/);

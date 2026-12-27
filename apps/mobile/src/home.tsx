@@ -405,7 +405,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       <KeyboardAvoidingView enabled={Platform.OS === 'android'} behavior="padding" style={{ flex: 1, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: colors.bg }}>
          {fall && front && <Falling fall={fall} />}
          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: side ? 52 : 60, gap: side ? 8 : 0, paddingHorizontal: 8 }}>
-            <Landscape live={live} color={colors.muted} ground={colors.bg} />
+            <Landscape live={live && works} color={colors.muted} ground={colors.bg} />
             <Pressable
                android_ripple={{ color: colors.border }}
                accessibilityRole="button"

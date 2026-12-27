@@ -1,39 +1,39 @@
-// The results of commands that read as a list (ai/readable.ts), drawn over the rows of their own text (DTD-2112). The text itself is
-// never changed: it is under the list, one press away, and is what gets copied and searched. The words come from programs, so they are
-// only ever drawn as plain text: nothing here is a link or runs anything.
-// VI: Kết quả của các lệnh đọc được thành danh sách (ai/readable.ts), vẽ đè lên đúng các hàng chữ của nó (DTD-2112). Chữ gốc không bao giờ bị
-// VI: đổi: nó nằm dưới danh sách, bấm một lần là thấy, và là thứ được chép, được tìm. Lời ở đây do chương trình in ra, nên chỉ vẽ thành
-// VI: chữ thường: không có gì là liên kết hay chạy lệnh.
+// The results of commands that read as a table (ai/readable.ts), each drawn on the rows it has been given in place of its text (DTD-2153,
+// folds.ts). The text is kept whole: one press shows it, and it is what gets copied and searched. The words come from programs, so they are
+// only ever drawn as plain text; the one thing that can be pressed besides is the place of an error, and only a file of a project opens.
+// VI: Kết quả của các lệnh đọc được thành bảng (ai/readable.ts), mỗi bảng vẽ trên các hàng đã nhận thay cho chữ của nó (DTD-2153, folds.ts).
+// VI: Chữ gốc được giữ nguyên: bấm một lần là hiện, và là thứ được chép, được tìm. Lời ở đây do chương trình in ra nên chỉ vẽ thành chữ
+// VI: thường; ngoài ra chỉ bấm được vị trí của lỗi, và chỉ mở được file của một dự án.
 import type { Terminal } from '@xterm/xterm';
-import { Check, Copy } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { File, Folder } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Tab } from '../ai/types';
-import { showRaw, useRaw, type Command, type Commands, type Result } from './commands';
-import { MOST, type Kind, type Layout, type Row } from '../ai/readable';
-import { showProblem, useApp, useSay } from './store';
-import { cn, IconButton, shortTimeAgo } from './ui';
+import { HEAD, LEFT, MOST, ROW, type Kind, type Place, type Row, type Tone, type Words } from '../ai/readable';
+import { completed } from '../ai/readable-more';
+import { showRaw, type Command, type Commands, type Result } from './commands';
+import { faceOf, initials } from './GitView';
+import { come } from './motion';
+import { inWorktree } from './result-extras';
+import { openContentTab, useApp, useSay } from './store';
+import { cn } from './ui';
 
 export function useReadable() {
    const off = useApp((state) => state.settings?.readable);
    return (kind: Kind) => off?.[kind] !== false;
 }
 
-const TONES = { good: 'text-agent-done', bad: 'text-destructive', warn: 'text-agent-question', dim: 'text-muted-foreground' };
-type Seen = { y: number; cell: number; results: Result[] };
+const TONES: Record<Tone, string> = { good: 'text-added', bad: 'text-removed', warn: 'text-agent-working', dim: 'text-muted-foreground', info: 'text-hot' };
+const BARS: Record<Tone, string> = { good: '--added', bad: '--removed', warn: '--agent-working', dim: '--muted-foreground', info: '--hot' };
+type Seen = { y: number; cell: number; busy?: number; results: Result[] };
 const NONE: Seen = { y: 0, cell: 0, results: [] };
 const same = (one: Seen, other: Seen) =>
-   one.results.length === other.results.length && (!one.results.length || (one.y === other.y && one.cell === other.cell)) &&
-   one.results.every((result, index) => (['command', 'read', 'top', 'rows'] as const).every((key) => result[key] === other.results[index]![key]));
+   one.results.length === other.results.length && one.busy === other.busy && ((!one.results.length && one.busy === undefined) || (one.y === other.y && one.cell === other.cell)) &&
+   one.results.every((result, index) => (['command', 'read', 'as', 'top', 'rows', 'extras'] as const).every((key) => result[key] === other.results[index]![key]));
 
 export function Results({ tab, screen, commands }: { tab: Tab; screen: Terminal; commands: Commands }) {
    const say = useSay();
-   const readable = useReadable();
-   const raw = useRaw();
-   // A search marks the text itself. VI: Tìm chữ thì đánh dấu trên chính chữ gốc.
-   const searching = useApp((state) => state.finding?.tabId === tab.id);
    const [seen, setSeen] = useState(NONE);
-   const [copied, setCopied] = useState<Command>();
    // Inside xterm's own screen, where a turn of the wheel still scrolls it. VI: Nằm trong chính màn hình của xterm, nơi lăn chuột vẫn cuộn được nó.
    const host = useMemo(() => Object.assign(document.createElement('div'), { className: 'pointer-events-none absolute inset-0 z-[8] overflow-hidden' }), []);
    useEffect(() => {
@@ -42,9 +42,19 @@ export function Results({ tab, screen, commands }: { tab: Tab; screen: Terminal;
       // xterm takes a press for the start of its own selection. VI: xterm coi cú bấm là bắt đầu bôi chọn của nó.
       const mine = (event: Event) => event.stopPropagation();
       host.addEventListener('mousedown', mine);
+      // A selection that runs over a table copies its text. VI: Vùng bôi chọn đi qua một bảng thì chép chữ gốc của nó.
+      const copy = (event: ClipboardEvent) => {
+         const text = screen.hasSelection() ? commands.selected() : undefined;
+         if (text === undefined) return;
+         event.clipboardData?.setData('text/plain', text);
+         event.preventDefault();
+         event.stopPropagation();
+      };
+      screen.element!.addEventListener('copy', copy, true);
       const look = () => {
          const results = commands.results();
-         const next = results.length ? { y: screen.buffer.active.viewportY, cell: area.clientHeight / screen.rows, results } : NONE;
+         const busy = commands.busy();
+         const next = results.length || busy !== undefined ? { y: screen.buffer.active.viewportY, cell: area.clientHeight / screen.rows, busy, results } : NONE;
          setSeen((before) => (same(before, next) ? before : next));
       };
       const drawn = screen.onRender(look);
@@ -52,16 +62,16 @@ export function Results({ tab, screen, commands }: { tab: Tab; screen: Terminal;
       return () => {
          drawn.dispose();
          host.removeEventListener('mousedown', mine);
+         screen.element?.removeEventListener('copy', copy, true);
          host.remove();
       };
    }, [screen, commands, host]);
-   const { y, cell } = seen;
-   const shown = searching ? [] : seen.results.filter(({ command, read }) => readable(read.kind) && !raw[command.at.id]);
-   // The tile is glass, so nothing can cover the text under a list: it is cut out there, and steps back where it stays in sight above.
-   // VI: Ô là kính nên không gì che được phần chữ dưới danh sách: phần đó bị cắt bỏ, và phần còn thấy phía trên thì lùi về sau.
-   const cuts = shown.toSorted((one, other) => one.top - other.top).map(({ top, rows, above }) => {
-      const [from, at, to] = [top - above - y, top - y, top + rows - y].map((row) => `${row * cell}px`);
-      return `#000 ${from}, rgb(0 0 0 / 0.45) ${from} ${at}, transparent ${at} ${to}, #000 ${to}`;
+   const { y, cell, busy, results } = seen;
+   // The tile is glass, so nothing can cover the text while it is back for a new size: it is cut out there.
+   // VI: Ô là kính nên không gì che được chữ gốc trong lúc nó quay lại vì đổi cỡ: chỗ đó bị cắt bỏ.
+   const cuts = results.filter(({ as }) => as === 'over').toSorted((one, other) => one.top - other.top).map(({ top, rows }) => {
+      const [from, to] = [top - y, top + rows - y].map((row) => `${row * cell}px`);
+      return `#000 ${from}, transparent ${from} ${to}, #000 ${to}`;
    });
    const mask = cuts.length ? `linear-gradient(${cuts.join(', ')})` : '';
    useLayoutEffect(() => {
@@ -71,54 +81,145 @@ export function Results({ tab, screen, commands }: { tab: Tab; screen: Terminal;
          for (const one of text) one.style.mask = '';
       };
    }, [screen, mask]);
-   if (searching) return null;
+   const change = (command: Command, raw: boolean) => {
+      showRaw(command, raw);
+      screen.focus();
+   };
    return createPortal(
-      shown.map(({ command, read, layout, top, rows }) => {
-         const { height } = layout;
-         // The rows breathe where the text had more room. VI: Các hàng giãn ra khi chữ gốc có nhiều chỗ hơn.
-         const line = Math.max(cell, Math.min(23, Math.floor((rows * cell) / height)));
-         return (
-            <div key={command.at.id} data-result={read.kind} className="pointer-events-auto absolute inset-x-0 cursor-default font-sans text-[13px] select-text" onMouseUp={() => getSelection()?.isCollapsed && screen.focus()} style={{ top: (top - y) * cell, height: rows * cell }}>
-               <div className="max-h-full overflow-hidden border-l-2 border-foreground/12 pl-3" style={{ lineHeight: `${line}px` }}>
-                  <div className="flex items-center gap-2.5 whitespace-nowrap" style={{ height: line }}>
-                     <span className="min-w-0 flex-1 truncate" title={read.sums.map(([words]) => say(words)).join(' · ')}>
-                        {read.sums.map(([words, tone], index) => <span key={index} className={cn('mr-2.5', tone ? TONES[tone] : 'font-medium', index < 2 && 'font-medium')}>{say(words)}</span>)}
-                     </span>
-                     <IconButton label={say({ vi: 'Chép chữ gốc', en: 'Copy the raw text' })} className="size-[18px] shrink-0 [&_svg]:size-3.5" onClick={() => void navigator.clipboard.writeText(commands.output(command)).then(() => setCopied(command), showProblem)}>
-                        {copied === command ? <Check /> : <Copy />}
-                     </IconButton>
-                     <button
-                        type="button"
-                        data-raw
-                        onClick={() => {
-                           showRaw(command, true);
-                           screen.focus();
-                        }}
-                        className="shrink-0 rounded-[5px] border border-border px-1.5 text-xs leading-4 text-muted-foreground hover:bg-foreground/6 hover:text-foreground"
-                     >
-                        {say({ vi: 'Chữ gốc', en: 'Raw text' })}
-                     </button>
-                  </div>
-                  {read.rows.slice(0, MOST).map((row, index) => <Line key={index} row={row} layout={layout} height={line} />)}
-                  {read.rows.length > MOST && <div className="text-muted-foreground">{say({ vi: `Còn ${read.rows.length - MOST} dòng nữa trong chữ gốc`, en: `${read.rows.length - MOST} more in the raw text` })}</div>}
-               </div>
-            </div>
-         );
-      }),
+      <>
+         {results.map((result) => {
+            const { command, read, as, top, rows } = result;
+            const place = { top: (top - y) * cell, height: rows * cell };
+            if (as === 'raw') {
+               return (
+                  <button key={`${command.at.id} raw`} type="button" data-table onClick={() => change(command, false)} className="pointer-events-auto absolute left-0 cursor-pointer font-mono text-[12.5px] text-muted-foreground underline underline-offset-[3px] hover:text-foreground" style={{ top: place.top + (rows - 1) * cell, lineHeight: `${cell}px` }}>
+                     {say({ vi: 'Hiện dạng bảng', en: 'Show as a table' })}
+                  </button>
+               );
+            }
+            return (
+               <Table key={command.at.id} result={result} style={place} onMouseUp={() => getSelection()?.isCollapsed && screen.focus()}>
+                  <button type="button" data-raw onClick={() => change(command, true)} className="ml-auto h-[22px] shrink-0 cursor-pointer rounded-md px-2 text-xs opacity-80 hover:bg-foreground/8 hover:text-foreground hover:opacity-100">
+                     {say({ vi: 'Chữ gốc', en: 'Raw text' })}
+                  </button>
+               </Table>
+            );
+         })}
+         {busy !== undefined && (
+            <span data-result-busy role="status" aria-label={say({ vi: 'đang chạy', en: 'running' })} className="absolute left-2.5 flex items-center" style={{ top: (busy - y) * cell, height: cell }}>
+               <span className="chat-beat"><i /><i /><i /></span>
+            </span>
+         )}
+      </>,
       host
    );
 }
 
-function Line({ row: { mark, tone, text, side, under, at, details = [] }, layout: { two, details: most }, height }: { row: Row; layout: Layout; height: number }) {
+// The parts are as high as heightOf (ai/readable.ts) says: the rows of the screen were counted from it. VI: Các phần cao đúng như heightOf (ai/readable.ts) nói: số hàng trên màn hình được tính từ đó.
+function Table({ result: { command, read: printed, extras }, style, onMouseUp, children }: { result: Result; style: { top: number; height: number }; onMouseUp: () => void; children: ReactNode }) {
    const say = useSay();
-   const more = [side && say(side), under, at && shortTimeAgo(at)].filter(Boolean).join(' · ');
-   const below = two && (!!under || most > 0);
+   const box = useRef<HTMLDivElement>(null);
+   // Only as the command ends, not each time it scrolls into sight. VI: Chỉ lúc lệnh vừa xong, không phải mỗi lần cuộn tới.
+   useLayoutEffect(() => void (command.over && performance.now() - command.over < 1000 && come(box.current, 6)), [command]);
+   const read = completed(printed, extras);
+   const lines = read.rows.slice(0, MOST).map((row, index) => <Line key={index} row={row} folder={command.folder} dim={read.kind === 'files' && row.icon === 'file'} />);
    return (
-      <div className={cn('flex gap-2 whitespace-nowrap', below && 'flex-wrap gap-y-0')}>
-         {mark && <span className={cn('w-3.5 shrink-0 text-center font-medium', tone && TONES[tone])} style={{ height }}>{mark}</span>}
-         <span className={cn('truncate', below ? 'min-w-0 flex-1' : 'min-w-0 shrink')} title={text}>{text}</span>
-         {more && <span className={cn('truncate text-xs text-muted-foreground', below ? cn('basis-full', mark && 'pl-[22px]') : 'min-w-0 shrink-[3]')} style={{ lineHeight: `${height}px` }} title={more}>{more}</span>}
-         {details.slice(0, most).map((line, index) => <span key={index} className={cn('basis-full truncate font-mono text-xs whitespace-pre text-muted-foreground', mark && 'pl-[22px]')} style={{ lineHeight: `${height}px` }}>{line}</span>)}
+      <div data-result={read.kind} className="pointer-events-auto absolute inset-x-0 cursor-default overflow-hidden font-sans text-[13px] select-text" style={style} onMouseUp={onMouseUp}>
+         <div ref={box} className="ml-2.5 border-l-2 border-[color-mix(in_srgb,var(--c)_70%,transparent)] pl-[11px]" style={{ '--c': `var(${BARS[read.tone]})`, marginTop: 2 } as object}>
+            <header className="flex items-center gap-2.5 whitespace-nowrap text-muted-foreground" style={{ height: HEAD }}>
+               {read.sums.map(([words, tone], index) =>
+                  index ? <span key={index} className={cn('min-w-0 shrink truncate @max-[450px]/tile:hidden', tone && TONES[tone])}>{say(words)}</span> : <b key={index} className="truncate font-medium text-foreground" title={say(words)}>{say(words)}</b>
+               )}
+               {children}
+            </header>
+            {read.meter && (
+               <div aria-hidden data-meter className="mt-[5px] mb-[7px] flex h-[5px] gap-0.5 overflow-hidden rounded-[5px] [&_i]:rounded-[5px]">
+                  {!!read.meter[0] && <i className="bg-added" style={{ flex: read.meter[0] }} />}
+                  {!!read.meter[1] && <i className="min-w-[9px] bg-removed" style={{ flex: read.meter[1] }} />}
+               </div>
+            )}
+            {read.grid ? <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-3.5">{lines}</div> : lines}
+            {read.rows.length > MOST && <div className="flex items-center text-muted-foreground" style={{ height: ROW }}>{say({ vi: `Còn ${read.rows.length - MOST} dòng nữa trong chữ gốc`, en: `${read.rows.length - MOST} more in the raw text` })}</div>}
+         </div>
       </div>
    );
+}
+
+const MONO = 'shrink-0 font-mono text-xs';
+function Line({ row: { mark, tone, icon, hash, who, dir, text, side, plus, minus, end, endTone, place, at, box }, folder, dim }: { row: Row; folder?: string; dim: boolean }) {
+   const say = useSay();
+   const right = (mono: ReactNode, className = 'text-muted-foreground') => <span className={cn(MONO, className)}>{mono}</span>;
+   const all = (plus ?? 0) + (minus ?? 0);
+   // Five squares by the share of each; one that is there at all gets a square. VI: Năm ô chia theo tỉ lệ; bên nào có thì được ít nhất một ô.
+   const green = plus && minus ? Math.min(4, Math.max(1, Math.round((5 * plus) / all))) : plus ? 5 : 0;
+   return (
+      <>
+         <div data-row className={cn('-mx-2 flex items-center gap-2.5 rounded-md px-2 whitespace-nowrap hover:bg-foreground/5', dim && 'text-muted-foreground')} style={{ height: ROW }}>
+            {mark && <span className={cn('w-[15px] shrink-0 text-center font-mono text-xs font-medium', tone && TONES[tone])}>{mark}</span>}
+            {icon && (icon === 'folder' ? <Folder aria-hidden className="size-[15px] shrink-0 text-hot" strokeWidth={1.7} /> : <File aria-hidden className="size-[15px] shrink-0" strokeWidth={1.7} />)}
+            {hash && <span className={cn(MONO, 'text-(--terminal-yellow)')}>{hash}</span>}
+            {who && <span title={who} className="grid size-[19px] shrink-0 place-items-center rounded-full text-[8.5px] font-semibold text-white" style={{ background: faceOf(who) }}>{initials(who)}</span>}
+            <span className="min-w-0 truncate" title={`${dir ?? ''}${text}${side ? ` ${say(side)}` : ''}`}>
+               {dir && <span className="text-muted-foreground">{dir}</span>}
+               {text}
+               {side && <span className="text-muted-foreground"> {say(side)}</span>}
+            </span>
+            <span className="ml-auto flex shrink-0 items-center gap-2.5">
+               {all > 0 && (
+                  <>
+                     <span aria-hidden data-share={green} className="inline-flex gap-0.5">
+                        {[0, 1, 2, 3, 4].map((index) => <i key={index} className={cn('size-[7px] rounded-[2px]', index < green ? 'bg-added' : 'bg-removed')} />)}
+                     </span>
+                     {right([plus && `+${plus}`, minus && `−${minus}`].filter(Boolean).join(' '), 'min-w-[58px] text-right text-muted-foreground')}
+                  </>
+               )}
+               {end && right(say(end), TONES[endTone ?? 'dim'])}
+               {place && <At place={place} folder={folder} />}
+               {!!at && right(say(ago(at)))}
+            </span>
+         </div>
+         {box && (
+            <div data-failure className="mt-0.5 mb-[7px] ml-[25px] rounded-[7px] bg-[color-mix(in_srgb,var(--removed)_9%,transparent)] px-[11px] py-[7px] font-mono text-xs leading-[19px] [&>div]:h-[19px] [&>div]:truncate">
+               {box.expected !== undefined && (
+                  <div title={`${box.expected} / ${box.received}`}>
+                     <span className="text-muted-foreground">{say({ vi: 'chờ', en: 'expected' })} </span>
+                     <span className="text-(--terminal-green)">{box.expected}</span>
+                     <span className="text-muted-foreground">{'  '}{say({ vi: 'nhận', en: 'received' })} </span>
+                     <span className="text-(--terminal-red)">{box.received}</span>
+                  </div>
+               )}
+               {box.lines.map((line, index) => <div key={index} title={line} className="whitespace-pre">{line}</div>)}
+               {box.place && <div><At place={box.place} folder={folder} /></div>}
+            </div>
+         )}
+      </>
+   );
+}
+
+// Where an error is. A file of a project here opens at that line; any other is only said. VI: Vị trí của lỗi. File thuộc một dự án ở đây thì mở ra đúng dòng đó; file khác thì chỉ ghi lại.
+function At({ place: { file, line, column }, folder }: { place: Place; folder?: string }) {
+   const say = useSay();
+   const known = folder ? inWorktree(folder, file) : undefined;
+   const words = (
+      <>
+         <span className="text-muted-foreground">{file.replace(/^.*[\\/]/, '')}:</span>
+         <span className="text-(--terminal-blue)">{[line, column].filter(Boolean).join(':')}</span>
+      </>
+   );
+   if (!known) return <span className={MONO} title={file}>{words}</span>;
+   return (
+      <button type="button" data-place title={say({ vi: `Mở ${known.path} ở dòng ${line}`, en: `Open ${known.path} at line ${line}` })} className={cn(MONO, 'cursor-pointer hover:underline')} onClick={() => openContentTab(known.worktree.id, { contentType: 'file', path: known.path, line, column })}>
+         {words}
+      </button>
+   );
+}
+
+const DAY = 86_400_000;
+function ago(at: number): Words {
+   const minutes = Math.floor((Date.now() - at) / 60_000);
+   if (minutes < 1) return { vi: 'vừa xong', en: 'now' };
+   if (minutes < 60) return { vi: `${minutes} phút`, en: `${minutes} min` };
+   if (minutes < 24 * 60) return { vi: `${Math.floor(minutes / 60)} giờ`, en: `${Math.floor(minutes / 60)} h` };
+   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY);
+   return days < 2 ? { vi: 'hôm qua', en: 'yesterday' } : { vi: `${days} ngày`, en: `${days} days` };
 }

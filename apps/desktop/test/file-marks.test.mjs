@@ -3,7 +3,8 @@
 // VI: Ô file đúng bản mẫu đã duyệt (DTD-2157), trong app thật: những gì đã đổi so với index ở lề, con trỏ và vị trí của nó, agent
 // VI: sửa file trong lúc đang đọc, việc được tích trong trang Markdown, và Lùi, Tới.
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { showTab, until } from './wait.mjs';
@@ -34,8 +35,12 @@ const caret = (name) => file(name).locator('[data-caret-line]').getAttribute('da
 const top = (name) => file(name).locator('[data-find]').evaluate((view) => view.scrollTop);
 const css = (locator, name, pseudo) => locator.evaluate((node, [name, pseudo]) => getComputedStyle(node, pseudo)[name], [name, pseudo]);
 
+// Git writes one file here for each time it is run. VI: Git ghi một file ở đây cho mỗi lần nó được chạy.
+let runs;
 before(async () => {
+   runs = await mkdtemp(join(tmpdir(), 'flowie-git-runs-'));
    work = await openWorkspaceApp({
+      env: { GIT_TRACE2_EVENT: runs },
       tabs: [
          { contentType: 'file', path: FEE },
          { contentType: 'file', path: 'README.md' },
@@ -58,7 +63,22 @@ before(async () => {
    await showTab(pane, 'file', 'shipping-fee.ts');
    await file(FEE).locator('[data-changes]').waitFor();
 });
-after(() => work?.end());
+after(async () => {
+   await work?.end();
+   if (runs) await rm(runs, { recursive: true, force: true });
+});
+
+test('the file tiles of one worktree share one read of git, and looking at them runs it no more often', async () => {
+   const ran = async (words) => (await Promise.all((await readdir(runs)).map((name) => readFile(join(runs, name), 'utf8')))).filter((text) => text.includes(words)).length;
+   const full = () => ran('"status","--porcelain=v1"');
+   const lists = () => ran('"worktree","list"');
+   assert.ok((await pane.locator('[data-file]:visible').count()) >= 2, 'at least two file tiles are seen');
+   const before = [await full(), await lists()];
+   await new Promise((done) => setTimeout(done, 12_000));
+   const [reads, listed] = [(await full()) - before[0], (await lists()) - before[1]];
+   assert.ok(reads >= 1 && reads <= 3, `${reads} full reads in twelve seconds`);
+   assert.ok(listed <= 4, `the worktrees were listed ${listed} times in twelve seconds`);
+});
 
 test('the margin shows added, changed and removed lines with a sign, a bar and a tint, and the strip where they are', async () => {
    const rows = await file(FEE).locator('[data-row]').evaluateAll((all) => all.map((row) => [row.dataset.kind, ...[...row.children].map((one) => one.textContent)]));

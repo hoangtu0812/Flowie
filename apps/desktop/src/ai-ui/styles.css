@@ -112,6 +112,12 @@
    --code-name: #6639ba;
    --code-type: #8a3500;
    --code-comment: #5c636b;
+   --terminal-red: #c4262e;
+   --terminal-green: #15784b;
+   --terminal-yellow: #8a6400;
+   --terminal-blue: #2a5be0;
+   --terminal-magenta: #7639ba;
+   --terminal-cyan: #0b6f86;
    --hot: #2a5be0;
    --glow: 20%;
    --glass: 72%;
@@ -145,6 +151,12 @@
    --code-name: #d2a8ff;
    --code-type: #ffa657;
    --code-comment: #9da5ae;
+   --terminal-red: #ff7b7f;
+   --terminal-green: #52d49b;
+   --terminal-yellow: #e8bf55;
+   --terminal-blue: #7aa2ff;
+   --terminal-magenta: #c4a3ff;
+   --terminal-cyan: #63cfe8;
    --hot: #7aa2ff;
    --glow: 36%;
    --glass: 76%;

@@ -77,8 +77,12 @@ export function DeskList({ floating }: { floating: boolean }) {
       const aside = box.current!;
       const before = document.activeElement as HTMLElement | null;
       if (!aside.contains(before)) (aside.querySelector<HTMLElement>('[data-row-on] button') ?? aside.querySelector<HTMLElement>('[aria-current]') ?? aside.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
-      const escape = ({ key, target }: KeyboardEvent) => {
-         if (key === 'Escape' && !(target instanceof HTMLInputElement) && (target === document.body || aside.contains(target as Node))) useApp.setState({ sidebarOpen: false });
+      const escape = (event: KeyboardEvent) => {
+         const { key, target } = event;
+         if (key !== 'Escape' || target instanceof HTMLInputElement || (target !== document.body && !aside.contains(target as Node))) return;
+         // Used up here, so the chat behind does not stop its turn. VI: Phím đã dùng ở đây, để chat phía sau không dừng lượt của nó.
+         event.preventDefault();
+         useApp.setState({ sidebarOpen: false });
       };
       addEventListener('keydown', escape);
       return () => {
@@ -104,7 +108,7 @@ export function DeskList({ floating }: { floating: boolean }) {
       // The gap beside it is for the edge of a tile that asks or gets what is typed, which lies outside the tile.
       // VI: Nằm trên các ô, vì khi vừa ghim các ô trượt ra từ bên dưới nó: nếu nằm đè lên, chúng sẽ nhận mất cú bấm vào một dòng.
       // VI: Khoảng hở bên cạnh dành cho viền của ô đang hỏi hoặc đang nhận chữ gõ, viền này nằm ngoài ô.
-      <aside ref={box} data-desk-list aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col room', layout === 'joined' ? 'w-[268px] border-r border-border' : layout === 'side' ? 'mr-0.5 w-[304px]' : 'mr-0.5 w-[266px]')}>
+      <aside ref={box} data-desk-list data-floating={floating || undefined} aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col room', layout === 'joined' ? 'w-[268px] border-r border-border' : layout === 'side' ? 'mr-0.5 w-[304px]' : 'mr-0.5 w-[266px]')}>
          <NeedsYou still={pointed} />
          <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
             <Nest.Provider value={nest}>
