@@ -28,3 +28,29 @@ export function quoteOf(path: string, lines: CodeLine[], diff: boolean) {
    const language = diff ? 'diff' : (/\.([a-z\d]+)$/i.exec(path)?.[1] ?? '');
    return `\`${path}${place}\`\n${fenced(code, language)}\n`;
 }
+
+// The lines of a diff. The counts of each hunk say where it ends, so a changed line that itself looks like a header of the
+// diff ("-- a comment") stays a line. VI: Các dòng của một diff. Số đếm của mỗi khối cho biết khối kết thúc ở đâu, nên một
+// VI: dòng thay đổi trông giống phần đầu diff ("-- ghi chú") vẫn là một dòng.
+export function diffLines(text: string): CodeLine[] {
+   const lines: CodeLine[] = [];
+   let [old, now, oldLeft, nowLeft] = [0, 0, 0, 0];
+   text.split('\n').forEach((line, raw) => {
+      if (oldLeft > 0 || nowLeft > 0) {
+         if (line.startsWith('\\')) return;
+         const sign = line[0];
+         if (sign !== '+') oldLeft--;
+         if (sign !== '-') nowLeft--;
+         if (sign === '+') lines.push({ kind: 'add', text: line.slice(1), now: now++, raw });
+         else if (sign === '-') lines.push({ kind: 'del', text: line.slice(1), old: old++, raw });
+         else lines.push({ kind: 'same', text: line.slice(1), old: old++, now: now++, raw });
+         return;
+      }
+      const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+      if (hunk) {
+         [old, oldLeft, now, nowLeft] = [Number(hunk[1]), Number(hunk[2] ?? 1), Number(hunk[3]), Number(hunk[4] ?? 1)];
+         lines.push({ kind: 'hunk', text: line, raw });
+      } else if (/^Binary files |^old mode |^new mode |^rename /.test(line)) lines.push({ kind: 'meta', text: line });
+   });
+   return lines;
+}

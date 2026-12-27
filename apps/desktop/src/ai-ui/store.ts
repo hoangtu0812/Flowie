@@ -81,6 +81,7 @@ type State = WorkspaceSession & {
    // The grid of blocks: 'tile' puts what is chosen in the tile in front, 'block' in a new one; 'file' only looks for a file.
    // VI: Lưới các khối: 'tile' đưa thứ được chọn vào ô đang ở trước, 'block' vào một ô mới; 'file' chỉ tìm file.
    // With `ask` it opens on that block's own question, such as which project. VI: Có `ask` thì mở thẳng câu hỏi của khối đó, ví dụ dự án nào.
+   themes?: boolean;
    palette?: boolean | 'tile' | 'block' | 'file' | { ask: string };
    // Every desk in small, over the window (Desks.tsx). VI: Mọi bàn thu nhỏ, phủ lên cửa sổ (Desks.tsx).
    overview: boolean;

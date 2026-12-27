@@ -6,7 +6,7 @@ import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown'
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
-import { chatFileOf, chatHrefFile, chatTextLinks, chatWebUrl } from '../../ai/chat-links';
+import { chatFileOf, chatHrefFile, chatTextLinks, chatWebUrl, type ChatFile } from '../../ai/chat-links';
 import { mathOf } from '../../ai/chat-math';
 import { commandOf, fenceOf } from '../../ai/command-block';
 import type { Diagram, DiagramLook } from '../../ai/types';
@@ -25,6 +25,12 @@ export const RunCommand = createContext<((command: string) => void) | undefined>
 export const OpenFile = createContext<string | undefined>(undefined);
 // The folder of a Markdown file in its tab, which its own relative links start from. VI: Thư mục của file Markdown trong tab, nơi các link tương đối của nó bắt đầu.
 export const FileFolder = createContext('');
+// A page in a file tile (DTD-2157): where its links open, and what ticks the task written at a place in the text. Without the
+// second, tasks are only shown.
+// VI: Một trang trong ô file (DTD-2157): link của nó mở ở đâu, và thứ tích việc được viết tại một vị trí trong chữ. Không có thứ hai
+// VI: thì việc chỉ để xem.
+export type FilePage = { open: (file: ChatFile) => void; tick?: (at: number) => void };
+export const InPage = createContext<FilePage | undefined>(undefined);
 // The Markdown being drawn, so a block can look at its own source. VI: Markdown đang vẽ, để khối nhìn được nguồn của chính nó.
 const Source = createContext('');
 
@@ -322,6 +328,7 @@ const cellOf = (node: ExtraProps['node']) => ({
 function Link({ node, children }: ExtraProps & { children?: ReactNode }) {
    const scope = useContext(OpenFile);
    const folder = useContext(FileFolder);
+   const page = useContext(InPage);
    const lang = useApp((state) => state.lang);
    const target = node?.properties.dataChatTarget;
    const web = typeof target === 'string' && chatWebUrl(target);
@@ -337,11 +344,18 @@ function Link({ node, children }: ExtraProps & { children?: ReactNode }) {
             else if (scope) {
                const bounds = event.currentTarget.getBoundingClientRect();
                const file = folder && !/^(?:[\\/~]|[a-z]:)/i.test(target) ? `${folder}/${target}` : target;
-               void api.files.openChatFile(scope, file, lang, bounds.left, bounds.bottom).then((tab) => {
-                  if (tab) openContentTab(scope, { contentType: 'file', ...tab });
-               }, showProblem);
+               const find = (path: string) => api.files.openChatFile(scope, path, lang, bounds.left, bounds.bottom);
+               // A path written in a page is as often from the top of the project as from the page's folder.
+               // VI: Đường dẫn viết trong trang tính từ gốc dự án cũng nhiều như tính từ thư mục của trang.
+               void find(file)
+                  .catch((cause) => (file === target ? Promise.reject(cause) : find(target).catch(() => Promise.reject(cause))))
+                  .then((tab) => {
+                     if (tab) page ? page.open(tab) : openContentTab(scope, { contentType: 'file', ...tab });
+                  })
+                  .catch(showProblem);
             }
          }}
+         data-file-link={web ? undefined : ''}
          className="break-all text-unread underline underline-offset-2"
       >
          {children}
@@ -377,6 +391,47 @@ const components: Components = {
    img: ({ alt }) => <span className="text-muted-foreground">[{alt || 'image'}]</span>,
 };
 
+// Puts each task of a list and its words into a label, up to the first block below them, with where it is written.
+// VI: Đưa mỗi việc của danh sách cùng chữ của nó vào một nhãn, tới khối đầu tiên bên dưới, kèm vị trí nó được viết.
+const BLOCKS = new Set(['ul', 'ol', 'p', 'pre', 'blockquote', 'table', 'div', 'math']);
+function taskLabels() {
+   const walk = (node: MarkdownNode) => {
+      for (const child of node.children ?? []) walk(child);
+      const classes = node.properties?.className;
+      if (node.tagName !== 'li' || !Array.isArray(classes) || !classes.includes('task-list-item')) return;
+      const first = node.children?.find(({ tagName }) => tagName === 'p' || tagName === 'input');
+      const inside = first?.tagName === 'p' ? first : node;
+      const all = inside.children ?? [];
+      const from = all.findIndex(({ tagName }) => tagName === 'input');
+      if (from < 0) return;
+      const below = all.findIndex(({ tagName }, index) => index > from && BLOCKS.has(tagName ?? ''));
+      const end = below < 0 ? all.length : below;
+      const label: MarkdownNode = {
+         type: 'element',
+         tagName: 'label',
+         properties: { dataTask: node.position?.start.offset, dataDone: !!all[from]!.properties?.checked },
+         children: [{ type: 'element', tagName: 'span', properties: {}, children: all.slice(from + 1, end) }],
+      };
+      inside.children = [...all.slice(0, from), label, ...all.slice(end)];
+   };
+   return walk;
+}
+
+function Task({ node, children }: ExtraProps & { children?: ReactNode }) {
+   const tick = useContext(InPage)?.tick;
+   const at = node?.properties.dataTask as number | undefined;
+   return (
+      <label>
+         <input type="checkbox" checked={!!node?.properties.dataDone} disabled={!tick || at === undefined} onChange={() => tick!(at!)} />
+         {children}
+      </label>
+   );
+}
+
+// A page has headings of its own size; styles.css draws them under `.file-page`. VI: Trang có tiêu đề cỡ riêng; styles.css vẽ chúng dưới `.file-page`.
+const plain = (Tag: 'h1' | 'h2' | 'h3' | 'ul' | 'ol' | 'li') => ({ className, children }: { className?: string; children?: ReactNode }) => <Tag className={className}>{children}</Tag>;
+const pageComponents: Components = { ...components, h1: plain('h1'), h2: plain('h2'), h3: plain('h3'), ul: plain('ul'), ol: plain('ol'), li: plain('li'), label: Task };
+
 // One message that fails to draw shows as its plain text instead of taking the whole page down with it; a new text
 // tries Markdown again.
 // VI: Một tin vẽ lỗi thì hiện chữ thường của nó thay vì kéo cả trang sập theo; chữ mới thì thử vẽ Markdown lại.
@@ -400,6 +455,7 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { fa
 const TEX = { output: 'mathml', strict: false, errorColor: 'inherit' } as const;
 
 export const Markdown = memo(function Markdown({ text: answer }: { text: string }) {
+   const page = !!useContext(InPage);
    const { text, single } = useMemo(() => mathOf(answer), [answer]);
    return (
       <div className="min-w-0 break-words select-text">
@@ -407,8 +463,8 @@ export const Markdown = memo(function Markdown({ text: answer }: { text: string 
             <Source.Provider value={text}>
                <ReactMarkdown
                   remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: single }]]}
-                  rehypePlugins={[numberColumns, chatLinks, [rehypeKatex, TEX]]}
-                  components={components}
+                  rehypePlugins={page ? [numberColumns, chatLinks, taskLabels, [rehypeKatex, TEX]] : [numberColumns, chatLinks, [rehypeKatex, TEX]]}
+                  components={page ? pageComponents : components}
                   skipHtml
                >
                   {text}

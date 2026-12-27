@@ -23,8 +23,18 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop has three layouts, chosen in Settings › Appearance or in the command palette: loose tiles as before, joined tiles with lower bars and no gaps, and tabs at the side, where each session is two lines that say its name and what it is doing now. Changing it stops nothing. Rebuild Flowie Desktop. (DTD-2158) (#PRNUM)
   VI: Flowie Desktop có ba kiểu bố cục, chọn trong Settings › Giao diện hoặc trong bảng lệnh: ô rời như trước, liền khối với thanh thấp hơn và không khoảng hở, và tab bên cạnh, nơi mỗi phiên là hai dòng cho biết tên và việc đang làm. Đổi kiểu không làm dừng gì. Cần build lại Flowie Desktop.
+- Flowie Desktop: a theme picker, from Change theme… in the command palette and from Settings › Appearance. Moving to a theme paints the whole window with it, terminals, code and Git included; Enter or a press keeps it, Escape or a press outside brings the old one back. The lights, the tile in front and the code now take their colours from the theme. (DTD-2156) (#658)
+  VI: Flowie Desktop: bảng chọn theme, mở từ Đổi theme… trong bảng lệnh và từ Cài đặt › Giao diện. Đi tới theme nào thì cả cửa sổ đổi theo theme đó, gồm terminal, code và Git; Enter hoặc bấm thì dùng, Esc hoặc bấm ra ngoài thì về theme cũ. Quầng sáng, ô đang chọn và code giờ lấy màu từ theme.
+- Two dark themes, Deep Night and Blue Steel, on Flowie Desktop and in the web's preferences. Rebuild `web`; there is no migration. (DTD-2156) (#658)
+  VI: Hai theme tối, Đêm sâu và Xanh thép, trên Flowie Desktop và trong Tuỳ chọn của web. Cần dựng lại `web`; không có migration.
 - Flowie Desktop: the bar of a terminal says what it runs and whether that failed, the folder it is in, the branch, how many files changed, the commits to push and to pull, and its size. Press the branch for Git, or the number of files for Diff. A narrow tile leaves parts out one by one and always keeps the command; the bar of a narrow tile no longer scrolls sideways. (DTD-2151) (#654)
   VI: Flowie Desktop: thanh của ô terminal cho biết đang chạy lệnh gì và có lỗi không, đang ở thư mục nào, nhánh, số file đã đổi, số commit chưa đẩy và chưa kéo, và cỡ màn. Bấm nhánh để mở Git, bấm số file để mở Diff. Ô hẹp bỏ dần từng phần và luôn giữ tên lệnh; thanh của ô hẹp không còn cuộn ngang.
+- Flowie Desktop: a file tile shows what changed since the git index. Added, changed and removed lines have a sign, a coloured bar and a tint, a strip on the right shows where they are, and the count in the bar goes to the next one. The bar also says the line, the column and how much is selected. (DTD-2157) (#657)
+  VI: Flowie Desktop: ô file cho thấy những gì đã đổi so với index của git. Dòng thêm, sửa, xoá có dấu, vạch màu và nền nhẹ, dải bên phải cho biết chúng nằm ở đâu, và con số ở đầu ô đưa tới chỗ kế tiếp. Đầu ô còn ghi dòng, cột và đang chọn bao nhiêu.
+- Flowie Desktop: tasks in a Markdown file can be ticked on its page, which changes one character of the file at once. A file that changed on disk meanwhile asks first. (DTD-2157) (#657)
+  VI: Flowie Desktop: tích được việc ngay trên trang của file Markdown, mỗi lần đổi đúng một ký tự trong file và ghi ngay. File đã đổi trên đĩa trong lúc đó thì hỏi trước.
+- Flowie Desktop: a file tile has Back and Forward, also `Alt+←` and `Alt+→` (`⌘[` and `⌘]` on macOS). (DTD-2157) (#657)
+  VI: Flowie Desktop: ô file có nút Lùi và Tới, bấm phím `Alt+←` và `Alt+→` cũng được (`⌘[` và `⌘]` trên macOS).
 - Flowie Desktop: `Esc` stops the agent's turn in the chat in front, as its Stop button does. An open menu, dialog or find box takes the key first. (DTD-2155) (#653)
   VI: Flowie Desktop: `Esc` dừng lượt của agent trong chat đang ở trước, như nút Dừng. Menu, hộp thoại hoặc ô tìm đang mở thì nhận phím trước.
 - Flowie Desktop 0.46.0: a run opened in Checks shows its workflow as a graph: the jobs of GitHub Actions, or the stages of Azure Pipelines, each to the right of what it waits for, with the jobs of a matrix in one box. Press a box to go to it in the list below. (DTD-2136) (#631)
@@ -48,6 +58,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop: thông báo tự rút khi đã đủ thời gian đọc, trừ khi con trỏ đang ở trên nó hoặc cửa sổ không được dùng tới.
 - Flowie Desktop: what failed has a red cross instead of a red dot, everywhere a state is shown. A terminal has the same name and mark in its tile, the list on the left, the shelf and the corner, and a command that ended well has no mark. (DTD-2151) (#654)
   VI: Flowie Desktop: thứ bị lỗi có dấu ✕ đỏ thay cho chấm đỏ, ở mọi nơi hiện trạng thái. Terminal có cùng tên và cùng dấu ở ô, danh sách bên trái, khay và góc màn hình; lệnh chạy xong không lỗi thì không có dấu.
+- Flowie Desktop: a file being read follows the changes an agent makes to it within about a second, keeps the reading place and lights the new lines for a moment, so its Reload button is gone. Links to files in a Markdown page, and the files listed beside an open file, open in the same tile. (DTD-2157) (#657)
+  VI: Flowie Desktop: file đang đọc tự cập nhật trong khoảng một giây khi agent sửa, giữ nguyên chỗ đang đọc và làm sáng các dòng mới trong chốc lát, nên không còn nút Tải lại. Link tới file trong trang Markdown, và danh sách file bên cạnh file đang mở, mở ngay trong cùng ô.
 - Flowie Desktop: the chat shows each thing an agent does as a card with its name, file or command, time and result. An edit shows its lines with their numbers, colours and the words that changed; a command shows its output. The newest turn stays open and folds when the next one begins. The line right over the message box says what the agent is doing, with a running clock, and an answered request shows the answer before it goes. (DTD-2155) (#653)
   VI: Flowie Desktop: chat hiện mỗi việc agent làm thành một thẻ có tên, file hoặc lệnh, thời gian và kết quả. Lần sửa hiện các dòng kèm số dòng, màu và phần chữ đã đổi; lệnh hiện kết quả của nó. Lượt mới nhất để nguyên và gấp lại khi lượt kế tiếp bắt đầu. Dòng ngay trên ô nhập cho biết agent đang làm gì, kèm đồng hồ chạy, và yêu cầu vừa được trả lời hiện câu trả lời rồi mới rút đi.
 - Flowie Desktop: diagrams in a chat take the colours of the theme in use, sit in a frame with a Copy button, and show a light running along their lines. Tables have flat lines with numbers on the right, and the diff tile marks the words that changed inside a line. (DTD-2155) (#653)
@@ -57,6 +69,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: in a file that mixes Windows and Unix line endings, changing a line keeps that line's own ending. (DTD-2157) (#657)
+  VI: Flowie Desktop: trong file lẫn kiểu xuống dòng Windows và Unix, sửa một dòng thì dòng đó giữ kiểu xuống dòng của mình.
 - Flowie Desktop: with Claude Code, a step that asked for permission no longer disappears from the chat once it is asked for. (DTD-2155) (#653)
   VI: Flowie Desktop: với Claude Code, việc đã xin quyền không còn biến mất khỏi chat ngay khi nó xin quyền.
 - Flowie Desktop's test of the chat's cards looks at each step for as long as it needs, so a slow macOS machine no longer misses one. Only the test changes. (DTD-2155) (#653)

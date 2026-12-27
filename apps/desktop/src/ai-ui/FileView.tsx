@@ -1,35 +1,47 @@
-// A file tab (DTD-2015): code in colour with quick editing, Markdown drawn as the chat draws it, pictures, and PDFs in a
-// page of their own. A save never goes over a file that changed meanwhile, for example by an agent.
-// VI: Tab file (DTD-2015): code tô màu và sửa nhanh, Markdown vẽ như trong chat, ảnh, và PDF trong một trang riêng. Lưu không
-// VI: bao giờ đè lên file đã đổi trong lúc đó, ví dụ do agent.
-import { Code, ExternalLink, Eye, FileCode2, Pencil, RefreshCw, Save, Scan, Search } from 'lucide-react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CodeLine } from '../ai/quote';
+// A file tab (DTD-2015, DTD-2157): code in colour with what changed since the index and quick editing, Markdown as a page whose
+// tasks can be ticked, pictures, and PDFs in a page of their own. A save never goes over a file that changed meanwhile, for
+// example by an agent; a file that changes while it is seen is shown again with the reading place kept.
+// VI: Tab file (DTD-2015, DTD-2157): code tô màu kèm những gì đã đổi so với index và sửa nhanh, Markdown dạng trang có việc tích
+// VI: được, ảnh, và PDF trong một trang riêng. Lưu không bao giờ đè lên file đã đổi trong lúc đó, ví dụ do agent; file đổi trong lúc
+// VI: đang xem thì được hiện lại mà giữ nguyên chỗ đang đọc.
+import { ChevronLeft, ChevronRight, Code, ExternalLink, Eye, FileCode2, FileText, Pencil, Save, Scan, Search } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { changedPlaces, fileRows, movedBy, tickAt } from '../ai/file-rows';
+import { diffLines, type CodeLine } from '../ai/quote';
 import type { OpenedFile, Tab } from '../ai/types';
 import { api } from './api';
-import { FileFolder, Markdown, OpenFile } from './chat/Markdown';
-import { CodeRows, diffLines, QuoteButton, reasonOf } from './CodeView';
+import { FileFolder, InPage, Markdown, OpenFile, type FilePage } from './chat/Markdown';
+import { CodeRows, QuoteButton, reasonOf } from './CodeView';
 import { changeEdit, dropEdit, isDirty, saveEdit, setEdit, useEdits } from './edits';
 import { changesOf, readGit } from './git-status';
+import { FileBox, FileRows, offsetOf, placeAt, Position, Ruler, START, topOf, type Caret } from './FileCode';
 import { Guest } from './Guest';
+import { TURN_KEYS, turnOf } from './keys';
+import { move } from './motion';
 import { Explorer } from './RightPanels';
-import { findInTab, isGit, showProblem, useSay } from './store';
+import { findInTab, frontTab, isGit, showProblem, useSay } from './store';
 import { PaneBar, Views } from './Tile';
 import { cn, IconButton } from './ui';
+import { goBack, goTo, trailOf, useVisits, type Stop } from './visits';
 
 const CHECKER = { background: 'repeating-conic-gradient(color-mix(in srgb, var(--foreground) 7%, transparent) 0 25%, transparent 0 50%) 0 0 / 20px 20px' };
 const save = navigator.userAgent.includes('Macintosh') ? '⌘S' : 'Ctrl S';
 const sizeOf = (bytes: number) => (bytes < 1000 ? `${bytes} B` : bytes < 1_000_000 ? `${Math.round(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
-const numbered = (text: string): CodeLine[] => text.split('\n').map((line, index) => ({ kind: 'same', text: line, now: index + 1 }));
+const TOP_LEFT: Caret = { line: 1, column: 1 };
+// Git answers in a tenth of a second; a slow one must not keep the file from being read. VI: Git trả lời trong một phần mười giây; git chậm không được làm file chậm hiện.
+const MOST_WAIT = 500;
+const MOST_LIT = 500;
 
 const barButton = 'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border px-2 font-medium text-foreground hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50';
 
 export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean; onQuote: (quote: string) => void }) {
    const say = useSay();
    const path = tab.path!;
+   const { worktreeId } = tab;
    const svg = /\.svg$/i.test(path);
-   const drawable = svg || /\.(?:md|markdown)$/i.test(path);
-   const [file, setFile] = useState<OpenedFile>();
+   const markdown = /\.(?:md|markdown)$/i.test(path);
+   const drawable = svg || markdown;
+   const [{ file, diff }, setShown] = useState<{ file?: OpenedFile; diff: string }>({ diff: '' });
    const [problem, setProblem] = useState('');
    // Opened at a line, the line is what to see. VI: Mở tới một dòng thì dòng đó là thứ cần thấy.
    const [source, setSource] = useState(!!tab.location);
@@ -37,68 +49,180 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const [natural, setNatural] = useState('');
    const [compared, setCompared] = useState<CodeLine[]>();
    const [busy, setBusy] = useState(false);
+   const [asked, setAsked] = useState<Caret>(TOP_LEFT);
+   // Another file in the same tile starts afresh, or as it was left when it is come back to.
+   // VI: File khác trong cùng ô thì bắt đầu lại từ đầu, hoặc đúng như lúc rời đi khi quay lại nó.
+   const [at, setAt] = useState(path);
+   if (at !== path) {
+      const { here } = trailOf(tab.id);
+      setAt(path);
+      setShown({ diff: '' });
+      setProblem('');
+      setSource(here?.source ?? !!tab.location);
+      setFit('fit');
+      setNatural('');
+      setCompared(undefined);
+      setAsked(here?.caret ?? TOP_LEFT);
+   }
+   const trail = useVisits((all) => all[tab.id]);
    const edit = useEdits((edits) => edits[tab.id]);
+   const scroller = useRef<HTMLDivElement>(null);
    const body = useRef<HTMLDivElement>(null);
    const box = useRef<HTMLTextAreaElement>(null);
-   const start = useRef<{ at: number; preventScroll: boolean }>(undefined);
+   const start = useRef<number>(undefined);
    const asText = svg && source;
    const text = file?.kind === 'text' ? file.text : undefined;
-   const lines = useMemo(() => (text === undefined ? undefined : numbered(text)), [text]);
+   const rows = useMemo(() => (text === undefined ? undefined : fileRows(text, diff)), [text, diff]);
+   const places = useMemo(() => (rows ? changedPlaces(rows) : []), [rows]);
+   const changes = useMemo(() => rows?.filter(({ kind }) => kind !== 'same').length ?? 0, [rows]);
+   // Kept inside the file, which may have fewer lines than a link or the last reading says. While typing the box has its own.
+   // VI: Giữ trong phạm vi file, vì file có thể ít dòng hơn lời của link hay lần đọc trước. Khi đang gõ thì ô soạn tự biết.
+   const caret = useMemo((): Caret => {
+      if (edit || text === undefined) return asked;
+      const lines = text.split('\n');
+      const line = Math.min(asked.line, lines.length);
+      return { line, column: Math.min(asked.column, lines[line - 1]!.length + 1) };
+   }, [asked, text, !edit]);
+   const preview = drawable && !source && !edit;
+   const code = !compared && !preview && (!!edit || !!rows);
 
+   // What is shown now, for what goes on between two drawings. VI: Thứ đang hiện, cho những việc diễn ra giữa hai lần vẽ.
+   const shown = useRef<OpenedFile>(undefined);
+   const place = useRef(START);
+   const page = useRef(0);
+   const lit = useRef<number[]>([]);
+   const reveal = useRef<'center' | 'near'>(undefined);
+   const mark = useRef<string>(undefined);
+   const turn = useRef(0);
+   const reading = useRef<Promise<void>>(undefined);
+   const waiting = useRef(false);
    const twice = useRef<ReturnType<typeof setTimeout>>(undefined);
-   const asked = useRef(0);
-   const reading = useRef<Promise<OpenedFile | undefined>>(undefined);
-   const load = () => {
-      const turn = ++asked.current;
-      setProblem('');
-      reading.current = api.files.open(tab.worktreeId, path, asText).then(
-         (opened) => {
-            if (turn !== asked.current) return opened;
-            // The same text keeps its rows, so a tab shown again is not drawn again. VI: Chữ không đổi thì giữ các dòng, nên tab hiện lại không bị vẽ lại.
-            setFile((before) => (before?.kind === 'text' && opened.kind === 'text' && before.version === opened.version && before.text === opened.text ? before : opened));
-            return opened;
-         },
-         (cause) => {
-            if (turn === asked.current) {
-               setFile(undefined);
-               setProblem(reasonOf(cause));
-            }
-            return undefined;
-         }
-      );
+   const put = (file: OpenedFile | undefined, diff: string | undefined) => {
+      const before = shown.current;
+      // The same text keeps its rows, so a tab shown again is not drawn again. VI: Chữ không đổi thì giữ các dòng, nên tab hiện lại không bị vẽ lại.
+      const same = before?.kind === 'text' && file?.kind === 'text' && before.version === file.version;
+      const next = same ? before : file;
+      shown.current = next;
+      setShown((old) => ({ file: next, diff: diff ?? (same ? old.diff : '') }));
    };
+
+   // Reads the file with its changes. `again` asks whether anything moved since the last look, and then keeps the reading
+   // place, takes the caret along and lights the lines that are new. `mine`: the person wrote it, so nothing lights.
+   // VI: Đọc file cùng các thay đổi. `again` hỏi có gì đổi từ lần nhìn trước không, nếu có thì giữ chỗ đang đọc, đưa con trỏ đi theo và
+   // VI: làm sáng các dòng mới. `mine`: chính người dùng ghi, nên không làm sáng gì.
+   const read = ({ again = false, mine = false } = {}) => {
+      const now = ++turn.current;
+      waiting.current = true;
+      const open = () => api.files.open(worktreeId, path, asText).then((file) => ({ file, cause: undefined }), (cause: unknown) => ({ file: undefined, cause }));
+      const look = api.files.look(worktreeId, path, again ? mark.current : undefined).catch(() => undefined);
+      const opening = again ? undefined : open();
+      const done = (async () => {
+         const seen = await (again ? look : Promise.race([look, new Promise<undefined>((done) => setTimeout(done, MOST_WAIT))]));
+         if (again && !seen) return;
+         const { file, cause } = await (opening ?? open());
+         const before = shown.current;
+         const moved =
+            !mine && now === turn.current && file?.kind === 'text' && before?.kind === 'text' && before.version !== file.version
+               ? await api.files.compare(worktreeId, path, before.text).then(movedBy, () => undefined)
+               : undefined;
+         if (now !== turn.current) return;
+         mark.current = seen?.mark;
+         setProblem(cause === undefined ? '' : reasonOf(cause));
+         if (moved) {
+            lit.current = moved.fresh;
+            place.current = { ...place.current, line: moved.lineOf(place.current.line) };
+            setAsked((caret) => ({ ...caret, line: moved.lineOf(caret.line) }));
+         }
+         put(file, seen?.diff);
+      })().finally(() => {
+         if (now === turn.current) waiting.current = false;
+      });
+      // Only asking whether it changed keeps nobody from editing. VI: Chỉ hỏi xem có đổi không thì không cản ai sửa.
+      if (!again) reading.current = done;
+   };
+   useLayoutEffect(() => {
+      const { here } = trailOf(tab.id);
+      shown.current = undefined;
+      mark.current = undefined;
+      place.current = here?.path === path ? here.place : START;
+      page.current = here?.path === path ? here.page : 0;
+   }, [path]);
    useEffect(() => {
-      if (visible) load();
-   }, [visible, tab.id, asText]);
+      if (visible) read();
+   }, [visible, tab.id, path, asText]);
+   // An agent may change it while it is seen; what is being typed is compared when it is saved.
+   // VI: Agent có thể sửa nó trong lúc đang xem; chữ đang gõ thì so khi lưu.
+   const still = file?.kind === 'pdf' || file?.kind === 'large';
    useEffect(() => {
-      if (tab.location) setSource(true);
+      if (!visible || !!edit || still) return;
+      const timer = setInterval(() => !waiting.current && !document.hidden && read({ again: true }), 1000);
+      return () => clearInterval(timer);
+   }, [visible, path, asText, !!edit, still]);
+   useEffect(() => {
+      if (!tab.location) return;
+      setSource(true);
+      reveal.current = 'center';
+      setAsked({ line: tab.location.line, column: tab.location.column ?? 1 });
    }, [tab.location]);
+
+   // The place read is kept over new rows, over the change between reading and typing, and per file.
+   // VI: Chỗ đang đọc được giữ qua các dòng mới, qua việc chuyển giữa đọc và gõ, và theo từng file.
+   useLayoutEffect(() => {
+      const view = scroller.current!;
+      if (code) view.scrollTop = topOf(place.current, edit ? undefined : rows);
+      else if (preview && text !== undefined) view.scrollTop = page.current;
+      const fresh = new Set(lit.current);
+      lit.current = [];
+      if (!code || edit || !fresh.size) return;
+      let left = MOST_LIT;
+      rows!.forEach(({ now }, index) => {
+         if (!now || !fresh.has(now) || left-- <= 0) return;
+         move(body.current?.children[index], [{ backgroundColor: 'color-mix(in srgb, var(--hot) 45%, transparent)' }, {}], 900, { easing: 'ease-out' });
+      });
+   }, [rows, !edit, code, preview, path]);
+   useLayoutEffect(() => {
+      const mark = visible && reveal.current && code && !edit ? body.current?.querySelector('[data-caret]') : undefined;
+      if (!mark) return;
+      const { top, bottom } = mark.getBoundingClientRect();
+      const view = scroller.current!.getBoundingClientRect();
+      if (reveal.current === 'center' || top < view.top || bottom > view.bottom) mark.scrollIntoView({ block: 'center', inline: 'nearest' });
+      reveal.current = undefined;
+   }, [caret, rows, visible, code]);
+   const scrolled = () => {
+      const { scrollTop } = scroller.current!;
+      if (code) place.current = placeAt(scrollTop, edit ? undefined : rows);
+      else if (preview && text !== undefined) page.current = scrollTop;
+   };
 
    // Right after a save the rows are still the old ones, so the edit begins from the read under way.
    // VI: Ngay sau khi lưu, các dòng vẫn là bản cũ, nên việc sửa bắt đầu từ lần đọc đang chạy.
-   const begin = async (line?: number) => {
-      const file = await reading.current;
+   const begin = async (from: Caret) => {
+      await reading.current;
+      const file = shown.current;
       if (file?.kind !== 'text' || !file.editable || useEdits.getState()[tab.id]) return;
       setSource(true);
-      start.current = {
-         at: line === undefined ? 0 : file.text.split('\n').slice(0, line).join('\n').length + (line ? 1 : 0),
-         preventScroll: line !== undefined,
-      };
+      start.current = offsetOf(file.text, from);
       setEdit({ tab, base: file.text, text: file.text, version: file.version });
+   };
+   // From the button: at the caret, or at the first line in sight when the caret is not. VI: Từ nút: tại con trỏ, hoặc tại dòng đầu đang thấy khi không thấy con trỏ.
+   const beginHere = () => {
+      const view = scroller.current!;
+      const top = rows ? topOf({ line: caret.line, past: 0 }, rows) - view.scrollTop : 0;
+      void begin(preview || (top >= 0 && top < view.clientHeight - 20) ? caret : { line: place.current.line + (place.current.past > 0 ? 1 : 0), column: 1 });
    };
    // The caret is placed before the box is first seen: later, it would move under what is already being typed.
    // VI: Đặt con trỏ trước khi ô soạn hiện ra: muộn hơn thì con trỏ sẽ nhảy trong lúc người dùng đã bắt đầu gõ.
    useLayoutEffect(() => {
-      if (!edit || !start.current) return;
-      const { at, preventScroll } = start.current;
+      if (!edit || start.current === undefined) return;
+      const at = start.current;
       start.current = undefined;
-      box.current?.focus({ preventScroll });
+      box.current?.focus({ preventScroll: true });
       box.current?.setSelectionRange(at, at);
    }, [edit]);
    const leave = () => {
       setCompared(undefined);
       dropEdit(tab.id);
-      load();
+      read({ mine: true });
    };
    const write = (over = false) => {
       if (busy) return;
@@ -107,31 +231,104 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
          .then((saved) => {
             if (!saved) return;
             setCompared(undefined);
-            load();
+            read({ mine: true });
          }, showProblem)
          .finally(() => setBusy(false));
    };
    const compare = () =>
-      void api.files.compare(tab.worktreeId, path, edit!.text).then((diff) => setCompared(diffLines(diff)), showProblem);
+      void api.files.compare(worktreeId, path, edit!.text).then((diff) => setCompared(diffLines(diff)), showProblem);
+
+   const here = useRef<() => Stop>(undefined);
+   here.current = () => ({ path, source, caret, place: place.current, page: page.current });
+   const visit = useCallback((to: { path: string; line?: number; column?: number }) => void goTo(tab, here.current!(), to), [tab]);
+   const turnTo = (by: 'back' | 'ahead') => void goBack(tab, here.current!(), by);
+   useEffect(() => {
+      if (!visible) return;
+      const keys = (event: KeyboardEvent) => {
+         const by = turnOf(event);
+         if (!by || frontTab()?.id !== tab.id || document.querySelector('[role=dialog]') || (event.target instanceof Element && event.target.closest('.xterm'))) return;
+         event.preventDefault();
+         turnTo(by);
+      };
+      addEventListener('keydown', keys, true);
+      return () => removeEventListener('keydown', keys, true);
+   });
+
+   // One after another, each from the text the last one wrote. A file that changed meanwhile is not written: the words become an
+   // edit in conflict, which asks as a save does.
+   // VI: Lần lượt từng việc, mỗi lần từ chữ mà lần trước đã ghi. File đã đổi trong lúc đó thì không ghi: chữ mới thành một lần sửa đang
+   // VI: xung đột, và hỏi như khi lưu.
+   const ticking = useRef(Promise.resolve());
+   const tick = useCallback(
+      (at: number) => {
+         ticking.current = ticking.current
+            .then(async () => {
+               const now = shown.current;
+               const next = now?.kind === 'text' ? tickAt(now.text, at) : undefined;
+               if (now?.kind !== 'text' || next === undefined) return;
+               const saved = await api.files.save(worktreeId, path, next, now.version);
+               if (shown.current !== now) return;
+               if (saved.conflict) return setEdit({ tab, base: now.text, text: next, version: now.version, conflict: saved.version });
+               // A reading under way is of the text before. VI: Lần đọc đang chạy là của chữ trước đó.
+               turn.current++;
+               waiting.current = false;
+               put({ ...now, text: next, version: saved.version }, undefined);
+            })
+            .catch(showProblem);
+      },
+      [tab, path]
+   );
+   const editable = file?.kind === 'text' && file.editable;
+   const filePage = useMemo((): FilePage => ({ open: visit, tick: editable ? tick : undefined }), [visit, tick, editable]);
+
    const outside = (
-      <button type="button" className={barButton} onClick={() => void api.files.openOutside(tab.worktreeId, path).catch(showProblem)}>
+      <button type="button" className={barButton} onClick={() => void api.files.openOutside(worktreeId, path).catch(showProblem)}>
          <ExternalLink className="size-3" />
          {say({ vi: 'Mở bên ngoài', en: 'Open outside' })}
       </button>
    );
    const dirty = isDirty(edit);
-   const preview = drawable && !source && !edit;
-   const marks = useMarks(tab.worktreeId, visible);
+   const marks = useMarks(worktreeId, visible);
    const icon = 'size-7 [&_svg]:size-[17px]';
+   const turnButton = 'h-[26px] w-6 rounded-md [&_svg]:size-[15px] disabled:opacity-30!';
+   const name = path.split('/').pop()!;
+   const Icon = markdown ? FileText : FileCode2;
 
    return (
       <div data-file={path} data-pane={tab.id} className="@container absolute inset-0 flex flex-col bg-background" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          <PaneBar named={false}>
-            <FileCode2 className="size-[18px] shrink-0 text-hot" />
-            <strong title={path} dir="rtl" className="min-w-0 truncate text-sm font-medium text-foreground"><bdi>{path}</bdi></strong>
+            <Icon className="size-[18px] shrink-0 text-hot" />
+            <span className="-mx-1 flex shrink-0">
+               <IconButton label={say({ vi: `Lùi (${TURN_KEYS.back})`, en: `Back (${TURN_KEYS.back})` })} className={turnButton} disabled={!trail?.back.length} onClick={() => turnTo('back')}><ChevronLeft /></IconButton>
+               <IconButton label={say({ vi: `Tới (${TURN_KEYS.ahead})`, en: `Forward (${TURN_KEYS.ahead})` })} className={turnButton} disabled={!trail?.ahead.length} onClick={() => turnTo('ahead')}><ChevronRight /></IconButton>
+            </span>
+            {/* A name too long for the tile loses its beginning. VI: Tên quá dài so với ô thì mất phần đầu. */}
+            <span title={path} dir="rtl" data-file-name className="min-w-0 truncate text-[12.5px]">
+               <bdi>
+                  <span className="@max-[450px]/tile:hidden">{path.slice(0, -name.length)}</span>
+                  <strong className="text-sm font-medium text-foreground">{name}</strong>
+               </bdi>
+            </span>
             <span className="min-w-0 flex-1 truncate font-mono">
                {file && file.kind !== 'text' && ` · ${natural ? `${natural} · ` : ''}${sizeOf(file.size)}`}
             </span>
+            {code && !edit && changes > 0 && (
+               <button
+                  type="button"
+                  data-changes={changes}
+                  title={say({ vi: `${changes} dòng đổi ở ${places.length} chỗ. Bấm để tới chỗ kế tiếp`, en: `${changes} lines changed in ${places.length} places. Press for the next one` })}
+                  onClick={() => {
+                     reveal.current = 'near';
+                     setAsked({ line: places.find((line) => line > caret.line) ?? places[0]!, column: 1 });
+                  }}
+                  className={cn('inline-flex h-[22px] shrink-0 items-center rounded-[7px] bg-agent-working/11 px-2 text-xs whitespace-nowrap text-agent-working hover:bg-agent-working/20 focus-visible:outline-2 focus-visible:outline-ring @max-[350px]/tile:hidden', drawable && '@max-[450px]/tile:hidden')}
+               >
+                  {say({ vi: `${changes} so với index`, en: `${changes} vs index` })}
+               </button>
+            )}
+            {code && (edit || file?.kind === 'text') && (
+               <Position caret={caret} endings={file?.kind === 'text' ? file.endings : undefined} body={body} box={box} className={cn('shrink-0 font-mono whitespace-nowrap @max-[545px]/tile:hidden', (drawable || edit) && '@max-[700px]/tile:hidden')} />
+            )}
             {edit ? (
                <>
                   {dirty && <span>{say({ vi: 'Chưa lưu', en: 'Unsaved' })}</span>}
@@ -146,23 +343,25 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                      {drawable && (file?.kind === 'text' || file?.kind === 'picture') && (
                         <Views
                            value={source ? 'source' : 'preview'}
-                           options={[['preview', say({ vi: 'Xem trước', en: 'Preview' }), <Eye />], ['source', say({ vi: 'Mã nguồn', en: 'Source' }), <Code />]]}
+                           options={[
+                              ['preview', markdown ? say({ vi: 'Trang', en: 'Rendered' }) : say({ vi: 'Xem trước', en: 'Preview' }), <Eye />],
+                              ['source', markdown ? say({ vi: 'Chữ gốc', en: 'Source' }) : say({ vi: 'Mã nguồn', en: 'Source' }), <Code />],
+                           ]}
                            onChange={(value) => setSource(value === 'source')}
                         />
                      )}
                      {file?.kind === 'picture' && (
-                        <Views value={fit} options={[['fit', say({ vi: 'Vừa khung', en: 'Fit' }), <Scan />], ['full', '100%']]} onChange={setFit} />
+                        <span className="contents @max-[330px]/tile:hidden">
+                           <Views value={fit} options={[['fit', say({ vi: 'Vừa khung', en: 'Fit' }), <Scan />], ['full', '100%']]} onChange={setFit} />
+                        </span>
                      )}
                      {file?.kind === 'pdf' && outside}
                      {file?.kind === 'text' && !preview && (
-                        <QuoteButton body={body} tab={tab} lines={lines} visible={visible} onQuote={onQuote} onProblem={setProblem} />
+                        <QuoteButton body={body} tab={tab} lines={rows} visible={visible} onQuote={onQuote} onProblem={setProblem} />
                      )}
                   </span>
                   {file?.kind === 'text' && <IconButton label={say({ vi: 'Tìm trong file này', en: 'Find in this file' })} className={cn(icon, '@max-[330px]/tile:hidden')} onClick={findInTab}><Search /></IconButton>}
-                  {file?.kind === 'text' && file.editable && <IconButton label={say({ vi: 'Sửa', en: 'Edit' })} className={icon} onClick={() => void begin()}><Pencil /></IconButton>}
-                  <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={load} className="tile-more size-6 @max-[420px]/tile:hidden">
-                     <RefreshCw />
-                  </IconButton>
+                  {editable && <IconButton label={say({ vi: 'Sửa', en: 'Edit' })} className={icon} onClick={beginHere}><Pencil /></IconButton>}
                </>
             )}
          </PaneBar>
@@ -185,42 +384,30 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
          {/* The files beside it when the tile is wide enough, as in the mockup. VI: Các file ở bên cạnh khi ô đủ rộng, như mockup. */}
          {visible && (
             <nav aria-label={say({ vi: 'Các file', en: 'Files' })} className="hidden w-[190px] shrink-0 border-r border-border px-1.5 text-[13px] @[560px]:flex">
-               <Explorer worktreeId={tab.worktreeId} current={path} marks={marks} />
+               <Explorer worktreeId={worktreeId} current={path} marks={marks} onOpen={(path) => visit({ path })} />
             </nav>
          )}
          <div
+            ref={scroller}
             data-find
-            className={cn('relative min-h-0 min-w-0 flex-1 overflow-auto', !preview && 'py-2 font-mono text-[12px] leading-5 select-text')}
+            onScroll={scrolled}
+            className={cn('relative min-h-0 min-w-0 flex-1 overflow-auto', !preview && 'select-text', compared && 'py-2 font-mono text-[12px] leading-5')}
             style={file?.kind === 'picture' && !edit ? CHECKER : undefined}
          >
-            {problem && !edit && <p className="px-4 font-sans text-muted-foreground">{problem}</p>}
+            {problem && !edit && <p className="px-4 pt-2 text-muted-foreground">{problem}</p>}
             {compared ? (
-               <CodeRows path={path} lines={compared} diff visible={visible} body={body} />
+               <CodeRows path={path} lines={compared} body={body} />
             ) : edit ? (
-               <div className="flex w-max min-w-full">
-                  <pre aria-hidden className="m-0 w-12 shrink-0 pr-3 text-right text-muted-foreground/60 select-none">
-                     {edit.text.split('\n').map((_line, index) => index + 1).join('\n')}
-                  </pre>
-                  <div className="relative ml-4 flex flex-1">
-                  {/* The same text behind the box, for Find to mark. VI: Cùng chữ đó ở sau ô soạn, để ô Tìm đánh dấu. */}
-                  <pre aria-hidden className="pointer-events-none absolute inset-0 m-0 font-[inherit] text-transparent">{edit.text}</pre>
-                  <textarea
-                     ref={box}
-                     value={edit.text}
-                     readOnly={busy}
-                     spellCheck={false}
-                     wrap="off"
-                     aria-label={path}
-                     onChange={(event) => changeEdit(tab.id, { text: event.target.value })}
-                     onKeyDown={(event) => {
-                        if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.key.toLowerCase() !== 's') return;
-                        event.preventDefault();
-                        if (dirty && edit.conflict === undefined) write();
-                     }}
-                     className="relative m-0 block flex-1 resize-none overflow-hidden border-0 bg-transparent p-0 pr-6 font-mono text-[12px] leading-5 whitespace-pre outline-none [field-sizing:content]"
-                  />
-                  </div>
-               </div>
+               <FileBox
+                  path={path}
+                  text={edit.text}
+                  busy={busy}
+                  box={box}
+                  caret={caret}
+                  onCaret={setAsked}
+                  onChange={(text) => changeEdit(tab.id, { text })}
+                  onSave={() => dirty && edit.conflict === undefined && write()}
+               />
             ) : file?.kind === 'picture' ? (
                <div className={cn('flex p-4', fit === 'fit' ? 'size-full items-center justify-center' : 'min-h-full w-max min-w-full items-center justify-center')}>
                   <img
@@ -232,35 +419,38 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                   />
                </div>
             ) : file?.kind === 'pdf' ? (
-               <Guest partition="flowie-pdf" onReady={(guest) => void api.files.showPdf(tab.worktreeId, path, guest).catch((cause) => setProblem(reasonOf(cause)))} />
+               <Guest key={path} partition="flowie-pdf" onReady={(guest) => void api.files.showPdf(worktreeId, path, guest).catch((cause) => setProblem(reasonOf(cause)))} />
             ) : file?.kind === 'large' ? (
-               <div className="flex flex-col items-start gap-2 px-4 font-sans">
+               <div className="flex flex-col items-start gap-2 px-4 pt-2">
                   <p className="m-0 text-muted-foreground">{say({ vi: 'File quá lớn để hiện ở đây.', en: 'This file is too large to show here.' })}</p>
                   {outside}
                </div>
             ) : preview && text !== undefined ? (
-               <div className="mx-auto max-w-[760px] px-7 py-4 text-[14px]">
-                  <OpenFile.Provider value={tab.worktreeId}>
+               <div className="file-page">
+                  <OpenFile.Provider value={worktreeId}>
                      <FileFolder.Provider value={path.split('/').slice(0, -1).join('/')}>
-                        <Markdown text={text} />
+                        <InPage.Provider value={filePage}>
+                           <Markdown text={text} />
+                        </InPage.Provider>
                      </FileFolder.Provider>
                   </OpenFile.Provider>
                </div>
             ) : (
-               lines && (
+               rows && (
                   <div
                      // A third click picks the whole line, so a double click waits a moment. VI: Bấm lần thứ ba là chọn cả dòng, nên bấm đúp chờ một chút.
                      onClick={({ detail, target }) => {
                         clearTimeout(twice.current);
-                        const row = detail === 2 && (target as HTMLElement).closest<HTMLElement>('[data-row]');
-                        if (row) twice.current = setTimeout(() => void begin(Number(row.dataset.row)), 300);
+                        const line = detail === 2 && (target as HTMLElement).closest<HTMLElement>('[data-line]')?.dataset.line;
+                        if (line) twice.current = setTimeout(() => void begin(caret.line === Number(line) ? caret : { line: Number(line), column: 1 }), 300);
                      }}
                   >
-                     <CodeRows path={path} lines={lines} location={tab.location} visible={visible} body={body} />
+                     <FileRows path={path} rows={rows} caret={caret} target={tab.location?.line} body={body} onCaret={setAsked} onEdit={editable ? (from) => void begin(from) : undefined} />
                   </div>
                )
             )}
          </div>
+         {code && !edit && changes > 0 && <Ruler rows={rows!} />}
          </div>
       </div>
    );

@@ -22,6 +22,7 @@ import { CreateWorktree } from './CreateWorktree';
 import { StartWorker } from './StartWorker';
 import { MAC, shortcutOf, type Shortcut } from './keys';
 import { BrowserStage } from './BrowserView';
+import { ThemePicker } from './ThemePicker';
 import { Palette } from './Palette';
 import { SearchPanel } from './SearchPanel';
 import { Checks, Explorer, SourceControl } from './RightPanels';
@@ -228,6 +229,7 @@ export function App() {
          <BrowserStage />
          <Overview />
          <Palette />
+         <ThemePicker />
          <RemoveWorktree />
          <SwitchBranch />
          <LinkProject />

@@ -4,10 +4,10 @@
 // VI: hay huỷ theo khối hoặc theo dòng đang chọn; ghi chú trên dòng gom ở đây tới khi cùng đưa vào ô nhập của một chat.
 import { FileDiff as FileDiffIcon, MessageSquareShare, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { CodeLine } from '../ai/quote';
+import { diffLines, type CodeLine } from '../ai/quote';
 import type { FileDiff, LinesAction, Tab } from '../ai/types';
 import { api } from './api';
-import { CodeRows, diffLines, QuoteButton, reasonOf } from './CodeView';
+import { CodeRows, QuoteButton, reasonOf } from './CodeView';
 import { dropNotes, isAt, isViewed, notesText, rowOf, saveNote, setViewed, useReview, type Note } from './review';
 import { chatFor, quoteInChat, receiver, showFailure, useApp, useSay } from './store';
 import { UndoButton } from './RightPanels';
@@ -199,7 +199,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                   {say({ vi: 'Không có thay đổi.', en: 'No changes.' })}
                </p>
             )}
-            {lines && <CodeRows path={path} lines={lines} diff visible={visible} body={body} onNote={onNote} under={under as Map<number, ReactNode>} hunk={commit ? undefined : hunk} />}
+            {lines && <CodeRows path={path} lines={lines} body={body} onNote={onNote} under={under as Map<number, ReactNode>} hunk={commit ? undefined : hunk} />}
          </div>
          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-3 py-2.5">
             <SendNotes worktreeId={worktreeId} inTile />
