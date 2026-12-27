@@ -128,7 +128,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie AI: with the themes Flowie Light and Flowie Dark, the marks for "needs you", "working", "done" and "failed" have the same colours as on Desktop. Needs a new build of the phone app. (DTD-2191)
+- Flowie AI: with the themes Flowie Light and Flowie Dark, the marks for "needs you", "working", "done" and "failed" have the same colours as on Desktop. Needs a new build of the phone app. (DTD-2191) (#673)
   VI: Flowie AI: với theme Flowie Light và Flowie Dark, dấu "cần bạn", "đang làm", "xong" và "lỗi" cùng màu với Desktop. Cần bản build mới của app điện thoại. (DTD-2191)
 - Desktop tests: two checks wait for what they are about. The test of "Continue in terminal" with Codex points at the tile first, as its buttons come out only then, and the test of a chat that goes on while the app is closed waits until the turn is over. Only the tests change, nothing to deploy. (DTD-2153) (#670)
   VI: Test Desktop: hai phép kiểm chờ đúng điều chúng cần. Test "Continue in terminal" với Codex trỏ vào ô trước, vì các nút của ô chỉ hiện ra lúc đó, và test chat chạy tiếp khi app đóng thì chờ tới khi lượt xong. Chỉ sửa test, không cần triển khai.
