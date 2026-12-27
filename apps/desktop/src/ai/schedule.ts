@@ -28,8 +28,8 @@ export type AutomationRun = {
    id: string;
    at: number;
    trigger: 'scheduled' | 'manual' | 'event';
-   // Its chat, the desk that stands on, and the agent; a run from when automations belonged to bots has only the chat.
-   // VI: Chat của nó, bàn chứa chat đó, và agent; lượt chạy từ hồi automation còn thuộc về bot chỉ có chat.
+   // Its chat, the desk that stands on, and the agent; one from before 0.42.0 has only the chat.
+   // VI: Chat của nó, bàn chứa chat đó, và agent; lượt chạy từ trước 0.42.0 chỉ có chat.
    chatId?: string;
    worktreeId?: string;
    agent?: AgentId;
@@ -51,10 +51,10 @@ export type Automation = {
    prompt: string;
    schedule: Schedule;
    enabled: boolean;
-   // Where it runs: the project's folder, or the home folder with none. `folder` is the home of the bot it belonged to,
-   // where it goes on running; the project is then the one that bot worked on.
-   // VI: Nơi nó chạy: thư mục của dự án, không có thì là thư mục nhà. `folder` là thư mục nhà của bot từng có nó, nơi nó
-   // VI: tiếp tục chạy; khi đó dự án là dự án mà bot ấy làm.
+   // Where it runs: the project's folder, or the home folder with none. `folder` is that of its `owner`,
+   // where it goes on running; the project is then the one it works on from there.
+   // VI: Nơi nó chạy: thư mục của dự án, không có thì là thư mục nhà. `folder` là thư mục của `owner`, nơi nó
+   // VI: tiếp tục chạy; khi đó dự án là dự án mà nó làm từ đó.
    project?: string;
    folder?: string;
    agent: AgentId;
@@ -62,9 +62,8 @@ export type Automation = {
    model?: string;
    effort?: string;
    permissionMode: ChatPermissionMode;
-   // The bot it belonged to, for phones that still list automations by bot. VI: Bot từng có nó, cho điện thoại còn liệt kê automation theo bot.
-   botId?: string;
-   botName?: string;
+   // Whose it was in a version before 0.42.0 (old-bots.ts). VI: Nó từng của ai ở bản trước 0.42.0 (old-bots.ts).
+   owner?: string;
    nextRunAt?: number;
    lastRunAt?: number;
    createdAt: number;

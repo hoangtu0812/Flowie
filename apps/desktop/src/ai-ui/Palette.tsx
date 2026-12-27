@@ -1,7 +1,7 @@
 // The command palette (DTD-2013), Ctrl/⌘ K: one box to go to a worktree, a tab or a file, or to run
 // a command.
 // VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
-import { ArrowRight, CalendarClock, Columns2, Copy, FileCode2, FileSearch, FileText, FolderGit2, GitBranch, Keyboard, Layers, MessageSquareText, Minus, Palette as PaletteIcon, PanelLeft, PictureInPicture2, Plus, Rows2, Search, Settings, Smartphone, Undo2 } from 'lucide-react';
+import { ArrowRight, CalendarClock, Columns2, Copy, FileCode2, FileSearch, FileText, FolderGit2, GitBranch, History, Keyboard, Layers, MessageSquareText, Minus, Palette as PaletteIcon, PanelLeft, PictureInPicture2, Plus, Rows2, Search, Settings, Smartphone, Undo2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TabContent } from '../ai/types';
 import { openNextWaiting } from './Activity';
@@ -11,7 +11,7 @@ import { canCorner, canTogether, cornerFront, openIntoTile, shelveFront, splitTi
 import { needsYou } from './inbox';
 import { hotkey } from './keys';
 import { matching } from './palette-match';
-import { activateTab, allWorktrees, frontTab, isGit, openContentTab, openSettings, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
+import { activateTab, allWorktrees, frontTab, isGit, openContentTab, openHistory, openSettings, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
 import { showRaw, terminalCommands, useRaw } from './commands';
 import { sendCommand } from './TerminalPane';
 import { CORNER, CORNER_KEYS, SHELVE_KEYS, TabIcon, TOGETHER } from './Tile';
@@ -241,8 +241,7 @@ function Opened() {
       return [...worktrees, ...tabs];
    }, [state.listings, state.agentStatus, state.activeWorktreeId, state.tabsByWorktree, desk, state.lang]);
    const menu = useBlocks(placeOf(state));
-   // On a page that is no desk, only the old chats: they open on one by themselves. VI: Ở trang không phải bàn thì chỉ có chat cũ: chúng tự mở trên một bàn.
-   const blocks = useMemo(() => named(desk ? menu : menu.filter(({ id }) => id === 'old-bots')), [menu, desk]);
+   const blocks = useMemo(() => (desk ? named(menu) : []), [menu, desk]);
    const commands: Entry[] = useMemo(() => {
       const front = frontTab();
       const shell = front && terminalCommands.get(front.id);
@@ -273,6 +272,7 @@ function Opened() {
          ...(state.closedTabs.length ? [{ id: 'reopen', name: say({ vi: 'Mở lại tab vừa đóng', en: 'Reopen closed tab' }), hint: hotkey('Ctrl Shift T'), icon: <Undo2 />, run: reopenTab }] : []),
          { id: 'waiting', name: say({ vi: 'Tới agent đang chờ bạn', en: 'Next agent waiting on you' }), hint: hotkey('Ctrl Shift A'), icon: <ArrowRight />, run: openNextWaiting },
          { id: 'sidebar', name: say({ vi: 'Ẩn/hiện danh sách bên trái', en: 'Toggle the list on the left' }), more: 'sidebar', hint: hotkey('Ctrl B'), icon: <PanelLeft />, run: toggleSidebar },
+         { id: 'history', name: say({ vi: 'Lịch sử phiên', en: 'Session history' }), more: 'history old chats group chat lịch sử chat cũ nhóm', icon: <History />, run: openHistory },
          { id: 'settings', name: say({ vi: 'Cài đặt', en: 'Settings' }), icon: <Settings />, run: () => openSettings() },
          // The pages of the menus, by the words of both languages. VI: Các trang trong menu, theo chữ của cả hai ngôn ngữ.
          { id: 'automations', name: 'Automations', more: 'automation schedule tự động hẹn giờ', icon: <CalendarClock />, run: () => useApp.setState({ view: 'automations' }) },

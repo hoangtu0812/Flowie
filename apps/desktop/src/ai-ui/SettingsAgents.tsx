@@ -119,11 +119,11 @@ export function AgentSettingsPage() {
    // Each installed agent is asked about its account and models once the section opens; slow agents fill in later.
    // VI: Mỗi agent đã cài được hỏi về tài khoản và model khi mục mở; agent chậm thì điền sau.
    useEffect(() => {
-      void api.bots.models().then(setModels, () => {});
+      void api.models().then(setModels, () => {});
       for (const { id, installed } of agents) {
          if (!installed || isCustom(id)) continue;
          void api.agents.inspect(id).then((account) => setAccounts((before) => ({ ...before, [id]: account })), () => {});
-         void api.bots.models(id).then(([one]) => one && setModels((before) => before.map((old) => (old.agent === id ? one : old))), () => {});
+         void api.models(id).then(([one]) => one && setModels((before) => before.map((old) => (old.agent === id ? one : old))), () => {});
       }
    }, [agents]);
    useEffect(() => void api.agents.chatSize().then(setSize, () => {}), []);

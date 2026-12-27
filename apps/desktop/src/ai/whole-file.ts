@@ -8,7 +8,7 @@
 // VI: nó được thử lại, và cuối cùng thì ghi thẳng vào file thay vì để mất thay đổi. Nó không bao giờ ghi qua một liên kết:
 // VI: agent có thể đặt liên kết trong thư mục Flowie ghi vào (theme của nó), và như vậy sẽ làm đổi một file ở nơi khác.
 import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
@@ -54,4 +54,14 @@ export function writeWhole(
    }
    rmSync(temporary, { force: true });
    writeFileSync(file, text, options);
+}
+
+// Whether the journal in `file` holds a conversation: one with no records, or damaged, does not. VI: Journal trong `file` có cuộc trò chuyện không: không có record nào, hay hỏng, thì không.
+export function hasRecords(file: string) {
+   try {
+      return !!(JSON.parse(readFileSync(file, 'utf8')) as { records?: unknown[] } | null)?.records?.length;
+   } catch (cause) {
+      if ((cause as NodeJS.ErrnoException)?.code === 'ENOENT' || cause instanceof SyntaxError) return false;
+      throw cause;
+   }
 }

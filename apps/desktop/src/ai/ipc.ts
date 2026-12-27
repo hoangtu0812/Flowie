@@ -30,8 +30,8 @@ import {
    unstage,
 } from './source';
 import { agentsOf } from './agent-settings';
-import { isChatAgent } from './chat';
-import { oldBots, withoutBots } from './old-bots';
+import { isChatAgent } from './custom-agent';
+import { oldChats, withOldChats, withoutBots } from './old-bots';
 import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
 import { branchesOf, commitDetails, commitDiff, fetchAll, history as commitHistory, pull, switchBranch } from './history';
@@ -472,9 +472,9 @@ export function answerPane(
       AGENT_IDS.has(agent) ? startupCommand(agent, text(prompt, 20_000)) : undefined
    );
 
-   // Tabs of bots and group chats come back as the chats they showed (old-bots.ts). VI: Tab của bot và group chat trở lại thành chat chúng đang hiện (old-bots.ts).
+   // Tabs of kinds that are gone come back as the chats they showed (old-bots.ts). VI: Tab thuộc các loại đã bỏ trở lại thành chat chúng đang hiện (old-bots.ts).
    handle('session:get', () => withoutBots(electronApp.getPath('userData'), store.get().session));
-   handle('old-bots', () => oldBots(electronApp.getPath('userData')));
+   handle('old-chats', () => oldChats(electronApp.getPath('userData')).map(({ chatId, name }) => ({ chatId, name })));
    // Sent, not asked: arrives in order before a quit, which writes the file (mayQuit flushes it).
    // VI: Gửi chứ không hỏi: tới đúng thứ tự trước khi thoát, lúc đó file được ghi (mayQuit gọi flush).
    ipc.on('session:set', (_event, session: WorkspaceSession) => {
@@ -660,11 +660,11 @@ export function answerPane(
    handle('chat:fork', (chatId) => chats.forkCommand(text(chatId, 64)));
    handle('chat:spent', (chatId) => chats.spentIn(text(chatId, 64)));
    // Phones: the daemon pairs them; the pane only asks. VI: Điện thoại: daemon ghép đôi; pane chỉ hỏi.
-   handle('bots:call', (method, ...args) => calls.call(text(method, 64), args));
+   handle('daemon:call', (method, ...args) => calls.call(text(method, 64), args));
    // Agent session history (session-history.ts), read in a worker so the window never waits on it.
    // VI: Lịch sử phiên agent (session-history.ts), đọc trong worker để cửa sổ không phải chờ.
    const history = new SessionReader();
-   handle('history:list', () => history.list());
+   handle('history:list', async () => withOldChats(electronApp.getPath('userData'), await history.list()));
    // Resume in New Chat, or Hand off to agent: a chat in the worktree, with what was said.
    // VI: Resume in New Chat, hoặc Hand off to agent: một chat trong worktree, mang theo những gì đã nói.
    handle('history:adopt', async (key, chatId, worktreeId, agent) => {

@@ -33,8 +33,8 @@ const TRIGGER: Record<AutomationRun['trigger'], { vi: string; en: string }> = {
    event: { vi: 'theo sự kiện', en: 'on an event' },
 };
 
-// Opens a run's chat, also one from while the window was closed. A run from when automations belonged to bots names no desk.
-// VI: Mở chat của một lần chạy, kể cả lần chạy lúc cửa sổ đóng. Lần chạy từ hồi automation còn thuộc về bot không nêu bàn nào.
+// Opens a run's chat, also one from while the window was closed. A run from before 0.42.0 names no desk.
+// VI: Mở chat của một lần chạy, kể cả lần chạy lúc cửa sổ đóng. Lần chạy từ trước 0.42.0 không nêu bàn nào.
 const opens = (run?: AutomationRun) => !!run?.chatId && !!run.worktreeId;
 // One opened by hand names no automation, so it stays until the person closes it. VI: Lần do người dùng tự mở không nêu automation, nên ở lại tới khi họ đóng.
 const openRun = ({ name }: AutomationView, { chatId, worktreeId, agent = 'claude', at }: AutomationRun) =>
@@ -184,12 +184,12 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | Exam
    const [list, setList] = useState<{ agent: AgentId; models: ChatModel[]; effort: string }>();
    useEffect(() => {
       let open = true;
-      void api.bots.models(runs.agent).then(([one]) => open && setList(one), () => {});
+      void api.models(runs.agent).then(([one]) => open && setList(one), () => {});
       return () => void (open = false);
    }, [runs.agent]);
    const models = list?.agent === runs.agent ? list.models : [];
    const efforts = (models.find(({ value }) => value === runs.model) ?? models[0])?.efforts ?? [];
-   // `kept`: the folder of the bot it came from, until another place is chosen. VI: `kept`: thư mục của bot mà nó đến từ đó, tới khi chọn nơi khác.
+   // `kept`: the folder of its `owner`, until another place is chosen. VI: `kept`: thư mục của `owner`, tới khi chọn nơi khác.
    // An example is work on a project, so it asks for one: nothing is chosen yet. VI: Ví dụ là việc trên một dự án nên hỏi dự án: chưa chọn gì.
    const [place, setPlace] = useState(old?.folder ? 'kept' : example ? '' : (old?.project ?? 'home'));
    const [name, setName] = useState(old?.name ?? (example ? say(example.name) : ''));
@@ -363,7 +363,7 @@ function AutomationDialog({ editing, onClose }: { editing: AutomationView | Exam
             <select className={cn(field, 'min-w-0 flex-1')} value={place} onChange={({ target }) => setPlace(target.value)}>
                {old?.folder && (
                   <option value="kept">
-                     {say({ vi: `Thư mục của ${old.botName ?? placeName(old)}`, en: `${old.botName ?? placeName(old)}’s folder` })}
+                     {say({ vi: `Thư mục của ${old.owner ?? placeName(old)}`, en: `${old.owner ?? placeName(old)}’s folder` })}
                      {old.project ? ` · ${placeName({ project: old.project })}` : ''}
                   </option>
                )}
