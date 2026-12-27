@@ -25,6 +25,10 @@ const inVietnamese = (page: Page) =>
       await route.fulfill({ json: body });
    });
 
+// A request may still be in flight when a test ends; left alone it fails the whole run.
+// VI: Có thể còn yêu cầu đang chạy khi test kết thúc; để nguyên thì nó làm hỏng cả lượt chạy.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test('an unknown address uses the account language and theme and leads home', async ({ page }) => {
    await signIn(page);
    await page.evaluate(

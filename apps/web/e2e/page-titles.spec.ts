@@ -9,6 +9,10 @@ const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    issues: { identifier: string; title: string }[];
 };
 
+// A request may still be in flight when a test ends; left alone it fails the whole run.
+// VI: Có thể còn yêu cầu đang chạy khi test kết thúc; để nguyên thì nó làm hỏng cả lượt chạy.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 // Each screen names its tab, objects by their own name, and Back restores the previous title
 // instead of keeping the last one.
 // VI: Mỗi màn hình đặt title riêng cho tab, đối tượng theo tên của chính nó, và Back trả lại title

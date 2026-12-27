@@ -8,6 +8,10 @@ const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    projectId: string;
 };
 
+// A request may still be in flight when a test ends; left alone it fails the whole run.
+// VI: Có thể còn yêu cầu đang chạy khi test kết thúc; để nguyên thì nó làm hỏng cả lượt chạy.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 // Starring a project adds it under Projects in the sidebar at once and opens the project from
 // another page; removing the star removes the entry and leaves no favorite behind for other specs.
 // The sidebar also lists current projects, so the seeded project is reported as Completed in the
