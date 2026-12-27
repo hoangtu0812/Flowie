@@ -115,8 +115,11 @@ const shared = new Map<string, boolean>();
 // (DTD-1783) reach xterm; a colour the theme leaves out keeps xterm's own palette.
 // VI: Màu và font của màn hình lấy từ CSS của pane, để màu `--terminal-*` và font của theme tự tạo (DTD-1783) tới
 // VI: được xterm; màu theme bỏ trống giữ bảng màu riêng của xterm.
+// The tile behind is glass; the theme's own background is what xterm reckons its contrast against.
+// VI: Ô phía sau là kính; xterm tính tương phản theo màu nền của chính theme.
 function colours(holder: HTMLElement) {
    const style = getComputedStyle(holder);
+   const background = style.getPropertyValue('--background').trim();
    const palette = Object.fromEntries(
       TERMINAL_TOKENS.map((token) => [
          token,
@@ -124,10 +127,10 @@ function colours(holder: HTMLElement) {
       ])
    );
    return {
-      background: style.backgroundColor,
+      background,
       foreground: style.color,
       cursor: style.color,
-      cursorAccent: style.backgroundColor,
+      cursorAccent: background,
       selectionBackground: 'rgba(127,127,127,0.35)',
       ...Object.fromEntries(Object.entries(palette).filter(([, colour]) => colour)),
    };
@@ -344,8 +347,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             </PaneBar>
          </div>
          {/* Cut here too, for the lines that come and go below. VI: Cắt cả ở đây, vì các dòng hiện ra rồi mất đi ở bên dưới. */}
-         <div ref={holder} className="min-h-0 w-full flex-1 overflow-clip bg-background" />
-         {/* Over the screen, faint, as xterm paints its own background. VI: Phủ nhạt lên màn hình, vì xterm tự tô nền. */}
+         <div ref={holder} className="min-h-0 w-full flex-1 overflow-clip bg-(--terminal-background)" />
+         {/* Over the screen, faint. VI: Phủ nhạt lên màn hình. */}
          <Landscape visible={visible} className="bottom-0 opacity-30 [--clear:0px_0px_at_0_0]!" />
          {visible && shell && <Results tab={tab} {...shell} />}
          {visible && pointed && <CommandTools tab={tab} pointed={pointed} commands={terminalCommands.get(tab.id)} onDone={() => terminal.current?.focus()} />}

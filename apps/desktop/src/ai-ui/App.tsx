@@ -54,7 +54,7 @@ import {
    useSay,
    worktreeById,
 } from './store';
-import { Button, cn, Dialog, IconButton } from './ui';
+import { Button, cn, Dialog, IconButton, Leave } from './ui';
 import { Workbench } from './Workbench';
 import { openByKey } from './Blocks';
 import { cornerFront, moveFocus, shelveFront, toggleOverview } from './tile-actions';
@@ -180,7 +180,7 @@ export function App() {
    return (
       // What reaches past the window is cut, not scrolled to: bringing a row into sight would move the whole page, bar and all.
       // VI: Phần vượt ra ngoài cửa sổ thì bị cắt chứ không cuộn tới được: nếu không, đưa một dòng vào tầm nhìn sẽ đẩy cả trang, kể cả thanh trên.
-      <div ref={shell} className="relative flex h-full flex-col overflow-clip bg-shell-frame">
+      <div ref={shell} className="room relative flex h-full flex-col overflow-clip">
          <TopBar />
          <div className="relative flex min-h-0 flex-1">
             {/* Settings has its own column of sections, so the list steps aside. It stays mounted, only hidden, so it is as it
@@ -202,7 +202,7 @@ export function App() {
                className={cn(
                   'relative mr-2.5 mb-2.5 flex min-h-0 min-w-0 flex-1',
                   !(sidebarOpen && !floating && view !== 'settings') && 'ml-2.5',
-                  !showWork && 'overflow-hidden rounded-xl border border-border bg-background'
+                  !showWork && 'surface overflow-hidden rounded-xl border border-border'
                )}
             >
                {/* Every desk with tabs stays mounted, so its terminals keep running and drawing.
@@ -260,8 +260,8 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
          ref={box}
          data-right-sidebar={floating ? 'floating' : 'inline'}
          className={cn(
-            'mr-2.5 mb-2.5 flex w-[340px] shrink-0 flex-col rounded-xl border border-border bg-background',
-            floating && 'absolute inset-y-0 right-0 z-30 max-w-[calc(100%-50px)] shadow-floating'
+            'mr-2.5 mb-2.5 flex w-[340px] shrink-0 flex-col rounded-xl border border-border',
+            floating ? 'glass absolute inset-y-0 right-0 z-30 max-w-[calc(100%-50px)]' : 'surface'
          )}
       >
          <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
@@ -542,14 +542,28 @@ function RestartToUpdate() {
    );
 }
 
+// It goes by itself once there was time to read it: not under the pointer or the keys, and not while the person is in another window.
+// VI: Thông báo tự rút khi đã đủ thời gian đọc: không rút khi con trỏ hay bàn phím đang ở đó, hoặc khi người dùng đang ở cửa sổ khác.
 function Problem() {
    const say = useSay();
    const problem = useApp((state) => state.problem);
+   const words = problem && ((problem.vi && say({ vi: problem.vi, en: problem.en ?? '' })) || problem.detail);
+   const [held, setHeld] = useState(false);
+   useEffect(() => {
+      if (!problem) return setHeld(false);
+      if (held) return;
+      const go = () => useApp.setState({ problem: undefined });
+      let timer = setTimeout(function look() {
+         if (document.hasFocus()) go();
+         else timer = setTimeout(look, 2000);
+      }, 3800 + 60 * (words?.length ?? 0));
+      return () => clearTimeout(timer);
+   }, [problem, held, words]);
    if (!problem) return null;
    return (
-      <div className="fixed right-4 bottom-8 z-50 flex max-w-[420px] items-start gap-3 rounded-lg border border-border bg-popover px-4 py-3 shadow-floating">
+      <div data-problem onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)} className="pop-in glass fixed right-4 bottom-8 z-50 flex max-w-[420px] items-start gap-3 rounded-xl border border-border px-4 py-3 [--pop-from:14px]">
          <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
-            {(problem.vi && say({ vi: problem.vi, en: problem.en ?? '' })) || problem.detail}
+            {words}
          </span>
          <IconButton
             label={say({ vi: 'Đóng', en: 'Close' })}
@@ -557,6 +571,7 @@ function Problem() {
          >
             <X />
          </IconButton>
+         <Leave to={8} />
       </div>
    );
 }

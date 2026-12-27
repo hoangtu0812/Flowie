@@ -112,6 +112,8 @@
    --code-type: #8a3500;
    --code-comment: #5c636b;
    --hot: #2a5be0;
+   --glow: 20%;
+   --glass: 72%;
    color-scheme: light;
 }
 
@@ -142,6 +144,8 @@
    --code-type: #ffa657;
    --code-comment: #9da5ae;
    --hot: #7aa2ff;
+   --glow: 36%;
+   --glass: 76%;
    color-scheme: dark;
 }
 
@@ -247,7 +251,7 @@
    }
 }
 
-.xterm .xterm-viewport {
+.xterm :is(.xterm-viewport, .xterm-scrollable-element) {
    background-color: transparent !important;
 }
 
@@ -256,6 +260,49 @@
 .pop-in,
 [data-overview] {
    -webkit-app-region: no-drag;
+}
+
+/* Behind everything: two faint lights in the theme's own accent. Fixed to the window, so what lies over it and must hide what is
+   under itself can wear the same (the list, the ends of the shelf).
+   VI: Phía sau mọi thứ: hai quầng sáng nhẹ theo màu nhấn của theme. Gắn cố định vào cửa sổ, nên thứ nằm đè lên mà cần che phần bên
+   VI: dưới mình thì dùng đúng nền này (danh sách, hai đầu khay). */
+.room,
+[data-shelf-more] {
+   background:
+      radial-gradient(900px 460px at 86% -90px, color-mix(in oklab, var(--hot) var(--glow), transparent), transparent 72%),
+      radial-gradient(760px 420px at -4% 108%, color-mix(in oklab, var(--hot) calc(var(--glow) * 0.55), transparent), transparent 72%),
+      var(--shell-frame);
+   background-attachment: fixed;
+}
+/* A tile, a page or the right column lets some of that light through. VI: Ô, trang hay cột phải để lọt qua một phần ánh sáng đó. */
+.surface,
+.tile {
+   background: color-mix(in srgb, var(--background) var(--glass), transparent);
+}
+/* What floats is glass: the colours behind come through, softened, and the words on it stay readable whatever they are.
+   VI: Thứ nổi lên là kính: màu phía sau lọt qua, đã làm mờ, và chữ trên đó vẫn đọc được dù phía sau là gì. */
+.glass {
+   background: color-mix(in srgb, var(--card) 88%, transparent);
+   box-shadow: 0 30px 80px -24px rgb(0 0 0 / 0.87), 0 2px 6px rgb(0 0 0 / 0.2);
+   backdrop-filter: blur(22px) saturate(1.4);
+}
+:root:not(.dark) .glass {
+   box-shadow: 0 30px 80px -24px rgb(0 0 0 / 0.42), 0 2px 6px rgb(0 0 0 / 0.1);
+}
+/* Behind a dialog. VI: Phía sau hộp thoại. */
+.veil {
+   background: color-mix(in srgb, var(--shell-frame) 55%, transparent);
+   backdrop-filter: blur(3px);
+}
+/* What was closed, on its way out (motion.ts): over everything, and it does not start its own effects again.
+   VI: Thứ vừa đóng, đang rút đi (motion.ts): nằm trên mọi thứ, và không chạy lại các hiệu ứng riêng. */
+.leaving {
+   position: fixed;
+   z-index: 80;
+   pointer-events: none;
+}
+.leaving :is(.veil, .launch-card, .list-row) {
+   animation: none;
 }
 
 /* Frost uses the chat's background over a blurred backdrop. The ledges sit outside the text area and the
@@ -313,14 +360,19 @@
 /* The approved mockup's tiles (DTD-2021). VI: Các ô của mockup đã duyệt (DTD-2021). */
 .tile {
    border-radius: 12px;
-   background: var(--background);
-   box-shadow: 0 0 0 1px var(--border);
+   box-shadow: 0 0 0 1px var(--border), 0 14px 34px -22px rgb(0 0 0 / 0.8);
 }
 .tile[data-front] {
    z-index: 1;
+   box-shadow: 0 0 0 1px var(--border), 0 18px 50px -24px color-mix(in oklab, var(--hot) 60%, transparent);
+}
+[data-zoomed] > .tile,
+.tile[data-corner] {
+   background: var(--background);
 }
 .tile [data-pane] {
    border-radius: 12px;
+   background: linear-gradient(200deg, color-mix(in oklab, var(--hot) 5%, transparent), transparent 42%);
 }
 .tile [data-pane] > :last-child {
    border-end-start-radius: inherit;
@@ -342,7 +394,6 @@
 .tile [data-tile-bar] {
    position: relative;
    z-index: 1;
-   background: var(--background);
    border-radius: 12px 12px 0 0;
 }
 /* Gets what is typed in the others; one left out for now has no ring. VI: Nhận chữ gõ ở các ô khác; ô tạm bỏ qua thì không có viền. */
@@ -425,13 +476,13 @@
 [data-shelf-more='left'] {
    left: 0;
    margin-right: -50px;
-   background: linear-gradient(to left, transparent, var(--shell-frame) 55%);
+   mask: linear-gradient(to left, transparent, #000 55%);
 }
 [data-shelf-more='right'] {
    right: 0;
    justify-content: flex-end;
    margin-left: -50px;
-   background: linear-gradient(to right, transparent, var(--shell-frame) 55%);
+   mask: linear-gradient(to right, transparent, #000 55%);
 }
 @container shelf scroll-state(scrollable: left) {
    [data-shelf-more='left'] {
@@ -487,7 +538,7 @@
 .tile-ring {
    z-index: 5;
    border-radius: 12px;
-   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hot) 45%, transparent);
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hot) 62%, transparent);
    overflow: hidden;
    transition-duration: 480ms;
    transition-property: transform, width, height;
@@ -500,9 +551,9 @@
    content: '';
    position: absolute;
    inset: 0 0 auto;
-   height: 14px;
+   height: 44px;
    border-top: 2px solid var(--hot);
-   background: linear-gradient(color-mix(in srgb, var(--hot) 22%, transparent), transparent);
+   background: linear-gradient(color-mix(in srgb, var(--hot) 15%, transparent), transparent);
 }
 .tile {
    container: tile / size;
@@ -514,13 +565,13 @@
    inset: 0;
    z-index: 3;
    border-radius: inherit;
-   background: var(--shell-frame);
+   background: var(--background);
    opacity: 0;
    pointer-events: none;
    transition: opacity 240ms;
 }
 .tile:not([data-front], [data-ask], [data-corner], :focus-within)::after {
-   opacity: 0.26;
+   opacity: 0.16;
 }
 .opening {
    transition-property: opacity;
@@ -653,25 +704,25 @@
 }
 @media (prefers-reduced-motion: no-preference) {
    .pop-in {
-      animation: pop-in 160ms var(--ease-out);
-   }
-   .launch {
-      animation: launch 420ms var(--spring);
+      animation: pop-in 300ms var(--spring);
    }
    .launch-card {
       animation: launch-card 420ms var(--spring) backwards;
    }
-}
-@keyframes pop-in {
-   from {
-      opacity: 0;
-      transform: translateY(-3px) scale(0.98);
+   .veil {
+      animation: veil 140ms ease-out;
    }
 }
-@keyframes launch {
+/* Readable from its first frame. VI: Đọc được ngay từ khung hình đầu. */
+@keyframes pop-in {
    from {
-      opacity: 0;
-      transform: translateY(-14px) scale(0.94);
+      opacity: 0.55;
+      transform: translateY(var(--pop-from, -8px)) scale(0.97);
+   }
+}
+@keyframes veil {
+   from {
+      opacity: 0.4;
    }
 }
 @keyframes launch-card {
@@ -778,13 +829,11 @@
    .task-streak::after {
       content: none;
    }
-   .spring,
-   .tile-ring {
-      transition: none;
-   }
-   /* A terminal's scrollbar appears and goes without fading; xterm's own rule is more specific, hence !important.
-      VI: Thanh cuộn của terminal hiện và ẩn không mờ dần; luật của xterm cụ thể hơn nên cần !important. */
-   .xterm .scrollbar {
+   /* Colours and places change at once; !important, as xterm's own rule for its scrollbar is more specific.
+      VI: Màu và vị trí đổi ngay; cần !important vì luật riêng của xterm cho thanh cuộn cụ thể hơn. */
+   *,
+   ::before,
+   ::after {
       transition: none !important;
    }
 }

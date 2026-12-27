@@ -583,7 +583,7 @@ export const PRESETS: Theme[] = [
       label: 'Nord',
       base: 'dark',
       colors: palette(
-         '#2e3440 #eceff4 #3b4252 #3b4252f2 #88c0d0 #2e3440 #3b4252 #b2bbcb #434c5e #4c566a #81a1c1 #bf616a #272c36 #434c5e #4c566a #ebcb8b #d08770 #a3be8c #88c0d0 #a3be8c #bf616a'
+         '#2e3440 #eceff4 #3b4252 #3b4252f2 #88c0d0 #2e3440 #3b4252 #b4bdcc #434c5e #4c566a #81a1c1 #bf616a #272c36 #434c5e #4c566a #ebcb8b #d08770 #a3be8c #88c0d0 #a3be8c #bf616a'
       ),
       terminal: ansi('#3b4252 #bf616a #a3be8c #ebcb8b #81a1c1 #b48ead #88c0d0 #e5e9f0 #4c566a #bf616a #a3be8c #ebcb8b #81a1c1 #b48ead #8fbcbb #eceff4'),
    },
@@ -619,7 +619,7 @@ export const PRESETS: Theme[] = [
       label: 'Solarized Light',
       base: 'light',
       colors: palette(
-         '#fdf6e3 #073642 #fffbf0 #fffbf0f0 #268bd2 #fdf6e3 #eee8d5 #586e75 #eee8d5 #e4dcc5 #93a1a1 #dc322f #eee8d5 #e4dcc5 #ddd6c1 #b58900 #cb4b16 #859900 #268bd2 #859900 #dc322f'
+         '#fdf6e3 #073642 #fffbf0 #fffbf0f0 #268bd2 #fdf6e3 #eee8d5 #4b5f66 #eee8d5 #e4dcc5 #93a1a1 #dc322f #eee8d5 #e4dcc5 #ddd6c1 #b58900 #cb4b16 #859900 #268bd2 #859900 #dc322f'
       ),
       terminal: ansi('#073642 #dc322f #859900 #b58900 #268bd2 #d33682 #2aa198 #eee8d5 #586e75 #cb4b16 #586e75 #657b83 #839496 #6c71c4 #93a1a1 #fdf6e3'),
    },
@@ -628,7 +628,7 @@ export const PRESETS: Theme[] = [
       label: 'One Light',
       base: 'light',
       colors: palette(
-         '#fafafa #383a42 #ffffff #fffffff0 #4078f2 #ffffff #f0f0f1 #62656f #e5e5e6 #dbdbdc #a0a1a7 #e45649 #eaeaeb #dbdbdc #d4d4d6 #c18401 #d75f00 #50a14f #4078f2 #50a14f #e45649'
+         '#fafafa #383a42 #ffffff #fffffff0 #4078f2 #ffffff #f0f0f1 #5b5e68 #e5e5e6 #dbdbdc #a0a1a7 #e45649 #eaeaeb #dbdbdc #d4d4d6 #c18401 #d75f00 #50a14f #4078f2 #50a14f #e45649'
       ),
       terminal: ansi('#383a42 #e45649 #50a14f #c18401 #4078f2 #a626a4 #0184bc #a0a1a7 #696c77 #e45649 #50a14f #c18401 #4078f2 #a626a4 #0184bc #fafafa'),
    },

@@ -193,6 +193,13 @@ test('an agent out of sight is answered from the corner card, which waits while 
    await needs('1');
    await goToActivity();
    await activity().getByText('Claude Code · Say hello wants your approval').click();
+   // In front its card says enough; behind another tile the whole tile does. VI: Ở trước thì thẻ hỏi là đủ; khi ô khác ở trước thì cả ô báo.
+   const tile = pane.locator('[data-tile][data-tab-kind="agent-session"]:visible');
+   assert.equal(await tile.getAttribute('data-ask'), null);
+   await pane.getByRole('button', { name: 'Split right' }).click();
+   await pane.locator('[data-tile][data-tab-kind="agent-session"][data-ask]:visible').waitFor();
+   await tile.locator('[data-tile-bar]').click({ position: { x: 60, y: 10 } });
+   await pane.locator('[data-tile][data-tab-kind="agent-session"]:not([data-ask]):visible').waitFor();
    await chat().getByRole('button', { name: 'Skip' }).click();
    await needs('');
 });

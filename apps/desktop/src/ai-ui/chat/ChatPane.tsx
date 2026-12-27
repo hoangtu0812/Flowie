@@ -62,7 +62,7 @@ import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, startWorker, useWorkers } from '../workers';
 import { reasonOf } from '../CodeView';
 import { PaneBar } from '../Tile';
-import { AgentLogo, Button, cn, IconButton, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
+import { AgentLogo, Button, cn, IconButton, Leave, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
 import { create } from 'zustand';
 import { shallow } from 'zustand/shallow';
 import { useShallow } from 'zustand/react/shallow';
@@ -1027,7 +1027,7 @@ function RunningWorkers({ records, tab }: { records: ChatRecord[]; tab: Tab }) {
             {open ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
          </button>
          {open && (
-            <div className="absolute bottom-9 z-20 flex w-[420px] max-w-[90%] flex-col gap-0.5 rounded-xl border border-border bg-card p-1.5 shadow-floating">
+            <div className="pop-in glass absolute bottom-9 z-20 flex w-[420px] max-w-[90%] flex-col gap-0.5 rounded-xl border border-border p-1.5">
                {rows.map(({ tab, status }) => (
                   <button
                      key={tab.id}
@@ -1048,6 +1048,7 @@ function RunningWorkers({ records, tab }: { records: ChatRecord[]; tab: Tab }) {
                   <Network className="size-3.5" />
                   {say({ vi: 'Xem tất cả trong ô Workers', en: 'See all in the Workers tile' })}
                </button>
+               <Leave />
             </div>
          )}
       </div>

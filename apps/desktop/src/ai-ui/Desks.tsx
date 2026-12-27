@@ -13,7 +13,7 @@ import { pictureOf } from './Panes';
 import { activateTab, closeTab, placeOf, selectWorktree, useApp, useSay } from './store';
 import { TabIcon, useTabTitle } from './Tile';
 import { beside, isEmpty, leaves, placed, type Rect } from './tiles';
-import { cn, StatusGlyph } from './ui';
+import { cn, Leave, StatusGlyph } from './ui';
 import { waitsUnder, workerState } from './worker-tree';
 import { useNest, useWorkers } from './workers';
 
@@ -93,8 +93,14 @@ export function Shelf({ worktreeId }: { worktreeId: string }) {
    const places = useRef(new Map<string, { x: number; y: number }>());
    const order = shelved.map(({ tab }) => tab.id).join();
    useLayoutEffect(() => {
-      places.current = row.current ? glide(row.current, places.current) : new Map();
+      places.current = row.current ? glide(row.current, places.current, (id) => inTiles.current.includes(id)) : new Map();
    }, [order]);
+   // The tabs in tiles before the change now being drawn. VI: Các tab nằm trong ô trước thay đổi đang được vẽ.
+   const tiles = useApp((state) => state.tiles[worktreeId]);
+   const inTiles = useRef<string[]>([]);
+   useLayoutEffect(() => {
+      inTiles.current = tiles ? leaves(tiles.root) : [];
+   }, [tiles]);
    if (!shelved.length) return null;
    // Shown by the style sheet while there is more on its side. VI: File style chỉ hiện nút khi phía đó còn nữa.
    const more = (side: 'left' | 'right') => (
@@ -172,6 +178,7 @@ function Opened() {
          <div className="mx-auto grid max-w-[1500px] grid-cols-[repeat(auto-fit,minmax(min(100%,400px),1fr))] gap-x-6 gap-y-7">
             {desks.map((desk, index) => <Desk key={desk.id} {...desk} here={desk.id === here} index={index} />)}
          </div>
+         <Leave to={0} />
       </div>
    );
 }

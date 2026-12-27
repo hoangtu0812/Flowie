@@ -54,8 +54,8 @@ const put = (home: HTMLElement, place: HTMLElement & { moveBefore?: (node: Node,
 // VI: Bản sao tĩnh của một pane, cho màn toàn cảnh. Trang trong tab trình duyệt sẽ bị tải lại và chat rất dài thì quá tốn, nên các
 // VI: pane đó không có bản sao.
 const MOST_PARTS = 5000;
-export function pictureOf(id: string) {
-   const home = homes.get(id);
+export const pictureOf = (id: string) => copyOf(homes.get(id));
+export function copyOf(home?: HTMLElement) {
    if (!home || home.getElementsByTagName('*').length > MOST_PARTS) return undefined;
    const copy = home.cloneNode(true) as HTMLElement;
    copy.querySelectorAll('webview, iframe, video, audio').forEach((one) => one.remove());
