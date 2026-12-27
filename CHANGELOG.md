@@ -128,6 +128,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie AI: the light tap you get when you send a message now also comes when you write to a worker, add one, send your notes on a diff, or run a message again. Needs a new build of the phone app. (DTD-2190) (#672)
+  VI: Flowie AI: cú rung nhẹ khi gửi tin nay có cả khi nhắn cho worker, thêm worker, gửi ghi chú trên diff hoặc chạy lại một tin. Cần bản build mới của app điện thoại. (DTD-2190)
+- Flowie AI: the dotted landscape on the first screen drifts on from where it stopped, and no longer jumps to another shape when an agent starts to work or you come back to the screen. Needs a new build of the phone app. (DTD-2192) (#672)
+  VI: Flowie AI: cảnh chấm ở màn đầu trôi tiếp từ chỗ đã dừng, không còn nhảy sang hình khác khi một agent bắt đầu làm hoặc khi bạn quay lại màn đó. Cần bản build mới của app điện thoại. (DTD-2192)
 - Desktop tests: two checks wait for what they are about. The test of "Continue in terminal" with Codex points at the tile first, as its buttons come out only then, and the test of a chat that goes on while the app is closed waits until the turn is over. Only the tests change, nothing to deploy. (DTD-2153) (#670)
   VI: Test Desktop: hai phép kiểm chờ đúng điều chúng cần. Test "Continue in terminal" với Codex trỏ vào ô trước, vì các nút của ô chỉ hiện ra lúc đó, và test chat chạy tiếp khi app đóng thì chờ tới khi lượt xong. Chỉ sửa test, không cần triển khai.
 - Flowie AI 0.19.0: the terminal of a Windows computer no longer misses lines on the phone after its size changed. (DTD-2160) (#667)
