@@ -39,7 +39,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- CI: a browser test that ends while the page is still loading no longer fails the whole run when every test passed. Tests only, nothing to deploy. (DTD-2147)
+- CI: a browser test that ends while the page is still loading no longer fails the whole run when every test passed. Tests only, nothing to deploy. (DTD-2147) (#650)
   VI: CI: bài test trình duyệt kết thúc khi trang còn đang tải không còn làm hỏng cả lượt chạy dù mọi bài đều đạt. Chỉ sửa test, không cần triển khai.
 - Flowie Desktop's test that 600 tasks scroll smoothly no longer fails when a shared macOS machine pauses once, and now fails when the list is really slow, which it did not before. Only the test changes. (DTD-2148) (#633)
   VI: Bài test cuộn mượt 600 task của Flowie Desktop không còn hỏng khi máy macOS dùng chung khựng một lần, và nay hỏng khi danh sách chậm thật, điều trước đây nó bỏ sót. Chỉ đổi bài test.
