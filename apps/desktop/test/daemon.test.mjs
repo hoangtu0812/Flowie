@@ -191,13 +191,7 @@ test('a terminal and a chat go on while the app is closed, and come back when it
    await chat()
       .getByText(/word59/)
       .waitFor();
-   await until(
-      'the turn ended',
-      async () =>
-         (await chat()
-            .getByText(/^Working for/)
-            .count()) === 0
-   );
+   await until('the turn ended', async () => (await chat().locator('[data-working-for]').count()) === 0);
    assert.equal(await pane.getByRole('button', { name: 'Stop' }).count(), 0);
    const log = await readFile(join(home, 'fake.log'), 'utf8');
    // Only chat sessions carry a session id; the start that only lists Claude's models carries none.
