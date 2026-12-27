@@ -505,7 +505,7 @@ function createPane() {
       if (typeof url === 'string') openLink(url, locale);
    });
    contents.ipc.on('app:caption', (_event, colour: unknown) => paintCaption(colour));
-   contents.ipc.handle('app:diagram', (_event, code: unknown, dark: unknown) => drawDiagram(code, dark));
+   contents.ipc.handle('app:diagram', (_event, code: unknown, look: unknown) => drawDiagram(code, look));
    contents.on('before-input-event', (_event, { control }) =>
       contents.setIgnoreMenuShortcuts(
          process.platform === 'win32' && terminalHasKeys && control

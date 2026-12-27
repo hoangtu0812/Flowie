@@ -87,6 +87,8 @@
 .light {
    --background: #fbfbfa;
    --foreground: #1b1c20;
+   /* The yellow of dark themes cannot be read as words on white. VI: Màu vàng của theme tối viết chữ trên nền trắng thì không đọc được. */
+   --agent-working: #8a6400;
    --card: #ffffff;
    --popover: rgb(255 255 255 / 0.96);
    --primary: #1b1c20;
@@ -100,7 +102,6 @@
    --shell-frame: #ededeb;
    --sidebar-accent: #ffffff;
    --tab-active: rgb(24 26 44 / 0.1);
-   --agent-working: #8a6400;
    --agent-question: #b93c0b;
    --agent-done: #15784b;
    --added: #15784b;
@@ -926,5 +927,452 @@ body:has([data-reply-card='under']) > [data-dim] {
    }
    body:has([data-reply-card='under']) > [data-dim] [aria-modal] {
       max-height: calc(60vh - 80px);
+   }
+}
+
+/* The chat's cards, code, tables and diagrams, as in the approved prototype (DTD-2155). VI: Thẻ, code, bảng và sơ đồ của chat, đúng bản mẫu đã duyệt (DTD-2155). */
+.chat-card {
+   flex: none;
+   overflow: hidden;
+   border: 1px solid var(--border);
+   border-radius: 10px;
+   background: color-mix(in srgb, var(--foreground) 3%, transparent);
+   color: var(--muted-foreground);
+   font-size: 13px;
+}
+.chat-card > button,
+.chat-card > header {
+   display: flex;
+   align-items: center;
+   gap: 9px;
+   width: 100%;
+   height: 35px;
+   padding: 0 9px 0 11px;
+   text-align: left;
+   white-space: nowrap;
+}
+.chat-card > button:hover {
+   background: color-mix(in srgb, var(--foreground) 4%, transparent);
+}
+/* Cards that follow each other stand closer than words do. VI: Các thẻ liền nhau đứng sát hơn các đoạn chữ. */
+.chat-card + .chat-card {
+   margin-top: -5px;
+}
+.chat-code {
+   max-height: 18rem;
+   overflow: auto;
+   color: var(--foreground);
+   font: 12px/20px var(--mono-font);
+   user-select: text;
+}
+.chat-card .chat-code {
+   border-top: 1px solid var(--border);
+   padding: 6px 0;
+}
+.chat-code > div {
+   width: max-content;
+   min-width: 100%;
+}
+.chat-code [data-kind] {
+   display: flex;
+   padding-right: 14px;
+   border-left: 2px solid transparent;
+   white-space: pre;
+}
+.chat-code u {
+   flex: none;
+   width: 38px;
+   padding-right: 9px;
+   color: var(--muted-foreground);
+   opacity: 0.75;
+   text-align: right;
+   text-decoration: none;
+   user-select: none;
+}
+.chat-code s {
+   flex: none;
+   width: 17px;
+   padding-left: 4px;
+   text-decoration: none;
+   user-select: none;
+}
+.chat-code [data-kind='hunk'] {
+   padding-left: 34px;
+   color: var(--muted-foreground);
+}
+.chat-code [data-kind='add'] {
+   border-color: var(--added);
+   background: color-mix(in srgb, var(--added) 11%, transparent);
+}
+.chat-code [data-kind='del'] {
+   border-color: var(--removed);
+   background: color-mix(in srgb, var(--removed) 11%, transparent);
+}
+.chat-code [data-kind='add'] s {
+   color: var(--added);
+}
+.chat-code [data-kind='del'] s {
+   color: var(--removed);
+}
+/* The words that changed in a line, here and in a diff tile. VI: Phần chữ đã đổi trong một dòng, ở đây và trong ô Diff. */
+mark {
+   padding: 1px 0;
+   border-radius: 3px;
+   background: color-mix(in srgb, var(--added) 34%, transparent);
+   color: inherit;
+}
+[data-kind='del'] mark {
+   background: color-mix(in srgb, var(--removed) 36%, transparent);
+}
+.chat-output {
+   max-height: 15rem;
+   margin: 0;
+   overflow: auto;
+   padding: 8px 12px 9px 35px;
+   border-top: 1px solid var(--border);
+   color: var(--foreground);
+   font: 12px/19px var(--mono-font);
+   white-space: pre-wrap;
+   overflow-wrap: anywhere;
+   user-select: text;
+}
+.chat-table {
+   width: 100%;
+   border-collapse: collapse;
+   font-size: 13.5px;
+}
+.chat-table th {
+   padding: 5px 12px 5px 0;
+   border-bottom: 1px solid var(--border);
+   color: var(--muted-foreground);
+   font-weight: 400;
+   text-align: left;
+}
+.chat-table td {
+   padding: 6px 12px 6px 0;
+   border-bottom: 1px solid color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.chat-table [data-number] {
+   padding-right: 6px;
+   text-align: right;
+}
+.chat-table td[data-number] {
+   font: 12.5px var(--mono-font);
+}
+.chat-word {
+   padding: 2px 6px;
+   border-radius: 5px;
+   background: color-mix(in srgb, var(--hot) 13%, transparent);
+   box-decoration-break: clone;
+   color: var(--hot);
+   font: 12px var(--mono-font);
+}
+.chat-word a {
+   color: inherit;
+}
+.chat-beat {
+   display: inline-flex;
+   gap: 3px;
+}
+.chat-beat i {
+   width: 5px;
+   height: 5px;
+   border-radius: 1.5px;
+   background: var(--agent-working);
+   animation: chat-beat 1.2s infinite;
+}
+.chat-beat i:nth-child(2) {
+   animation-delay: 0.16s;
+}
+.chat-beat i:nth-child(3) {
+   animation-delay: 0.32s;
+}
+@keyframes chat-beat {
+   0%,
+   65%,
+   100% {
+      opacity: 0.3;
+   }
+   25% {
+      opacity: 1;
+   }
+}
+.chat-card-in {
+   animation: chat-card-in 300ms var(--spring) backwards;
+}
+@keyframes chat-card-in {
+   from {
+      opacity: 0.55;
+      transform: translateY(10px) scale(0.97);
+   }
+}
+.chat-card-open {
+   animation: chat-card-open 300ms var(--spring) backwards;
+}
+@keyframes chat-card-open {
+   from {
+      opacity: 0.55;
+      transform: translateY(-6px) scale(0.97);
+   }
+}
+.chat-answered[data-leaving] {
+   pointer-events: none;
+   animation: chat-answered 150ms ease-in forwards;
+}
+@keyframes chat-answered {
+   to {
+      opacity: 0;
+      transform: translateY(-5px) scale(0.98);
+   }
+}
+@media (prefers-reduced-motion: reduce) {
+   .chat-beat i,
+   .chat-card-in,
+   .chat-card-open,
+   .chat-answered[data-leaving] {
+      animation: none;
+   }
+}
+
+/* A file tile (DTD-2157), as in the approved prototype. FileCode.tsx counts on the height of a row and the space above the first.
+   VI: Ô file (DTD-2157), đúng bản mẫu đã duyệt. FileCode.tsx dựa vào chiều cao một dòng và khoảng trên dòng đầu. */
+.file-code {
+   padding: 8px 0;
+   font: 12.5px/21px var(--mono-font);
+}
+.file-line {
+   position: relative;
+   display: flex;
+   width: max-content;
+   min-width: 100%;
+   height: 21px;
+   border-left: 3px solid transparent;
+   white-space: pre;
+   cursor: text;
+}
+.file-number {
+   flex: none;
+   width: max(46px, calc(var(--digits, 1) * 1ch + 16px));
+   padding-right: 14px;
+   color: var(--muted-foreground);
+   opacity: 0.7;
+   text-align: right;
+}
+.file-sign {
+   flex: none;
+   width: 14px;
+   margin: 0 2px 0 -8px;
+}
+.file-text {
+   padding-right: 40px;
+}
+.file-line[data-kind='add'] {
+   border-color: var(--added);
+   background: color-mix(in srgb, var(--added) 13%, transparent);
+}
+.file-line[data-kind='changed'] {
+   border-color: var(--agent-working);
+   background: color-mix(in srgb, var(--agent-working) 11%, transparent);
+}
+.file-line[data-kind='del'] {
+   border-color: var(--removed);
+   background: color-mix(in srgb, var(--removed) 13%, transparent);
+}
+.file-line[data-kind='add'] .file-sign {
+   color: var(--added);
+}
+.file-line[data-kind='changed'] .file-sign {
+   color: var(--agent-working);
+}
+.file-line[data-kind='del'] .file-sign {
+   color: var(--removed);
+}
+.file-line[data-kind='del'] .file-text {
+   opacity: 0.55;
+}
+.file-line[data-kind='changed'] mark {
+   background: color-mix(in srgb, var(--agent-working) 32%, transparent);
+}
+.file-line[data-caret-line]::after,
+.file-now {
+   position: absolute;
+   inset: 0;
+   background: color-mix(in srgb, var(--foreground) 4%, transparent);
+   content: '';
+   pointer-events: none;
+}
+.file-now {
+   bottom: auto;
+   height: 21px;
+   padding-left: 3px;
+}
+:is(.file-line[data-caret-line], .file-now) .file-number {
+   color: var(--foreground);
+   opacity: 1;
+}
+.file-caret {
+   display: inline-block;
+   width: 2px;
+   height: 16px;
+   margin-right: -2px;
+   background: var(--hot);
+   vertical-align: -3px;
+   animation: caret-out 1.1s steps(1) infinite;
+}
+@keyframes caret-out {
+   50% {
+      opacity: 0;
+   }
+}
+.file-box {
+   caret-color: var(--hot);
+   caret-animation: manual;
+   animation: caret-clear 1.1s steps(1) infinite;
+}
+@keyframes caret-clear {
+   50% {
+      caret-color: transparent;
+   }
+}
+.file-ruler {
+   position: relative;
+   flex: none;
+   width: 11px;
+   border-left: 1px solid var(--border);
+}
+.file-ruler i {
+   position: absolute;
+   right: 2px;
+   left: 3px;
+   height: 4px;
+   border-radius: 2px;
+}
+.file-ruler [data-kind='add'] {
+   background: var(--added);
+}
+.file-ruler [data-kind='changed'] {
+   background: var(--agent-working);
+}
+.file-ruler [data-kind='del'] {
+   background: var(--removed);
+}
+
+/* A Markdown file as a page. VI: File Markdown dạng trang. */
+.file-page {
+   max-width: 868px;
+   margin: 0 auto;
+   padding: 26px clamp(20px, 8%, 54px);
+   font-size: 14px;
+   line-height: 1.6;
+}
+.file-page h1 {
+   margin: 24px 0 10px;
+   font-size: 23px;
+   font-weight: 600;
+   letter-spacing: -0.015em;
+}
+.file-page h2 {
+   margin: 20px 0 7px;
+   font-size: 15.5px;
+   font-weight: 600;
+}
+.file-page h3 {
+   margin: 16px 0 6px;
+   font-size: 14px;
+   font-weight: 600;
+}
+.file-page :is(h1, h2, h3):first-child {
+   margin-top: 0;
+}
+.file-page ul,
+.file-page ol {
+   margin: 7px 0;
+   padding-left: 17px;
+   list-style: disc;
+}
+.file-page ol {
+   padding-left: 22px;
+   list-style: decimal;
+}
+.file-page li {
+   margin: 5px 0;
+}
+.file-page .contains-task-list {
+   padding-left: 0;
+}
+.file-page .task-list-item {
+   margin: 0;
+   list-style: none;
+}
+.file-page .task-list-item :is(ul, ol) {
+   margin: 0 0 0 28px;
+}
+.file-page label {
+   display: flex;
+   align-items: center;
+   gap: 11px;
+   min-height: 32px;
+   margin: 0 -8px;
+   padding: 0 8px;
+   border-radius: 7px;
+}
+.file-page label:has(input:enabled) {
+   cursor: pointer;
+}
+.file-page label:has(input:enabled):hover {
+   background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.file-page label input {
+   display: grid;
+   flex: none;
+   place-items: center;
+   width: 17px;
+   height: 17px;
+   border: 1.5px solid color-mix(in srgb, var(--foreground) 38%, transparent);
+   border-radius: 5px;
+   appearance: none;
+   cursor: inherit;
+   transition: background 0.15s;
+}
+.file-page label input:focus-visible {
+   outline: 2px solid var(--ring);
+   outline-offset: 2px;
+}
+.file-page label input:checked {
+   border-color: var(--hot);
+   background: var(--hot);
+}
+.file-page label input:checked::after {
+   width: 9px;
+   height: 5px;
+   border: solid var(--background);
+   border-width: 0 0 2px 2px;
+   content: '';
+   transform: rotate(-45deg) translate(1px, -1px);
+}
+.file-page label input:checked + span {
+   color: var(--muted-foreground);
+   text-decoration: line-through;
+   text-decoration-thickness: 1px;
+}
+.file-page a[data-file-link] {
+   padding: 2px 7px;
+   border-radius: 5px;
+   background: color-mix(in srgb, var(--hot) 12%, transparent);
+   color: var(--hot);
+   font: 12.5px var(--mono-font);
+   text-decoration: none;
+}
+.file-page code:has(> a[data-file-link]) {
+   padding: 0;
+   background: none;
+}
+.file-page a[data-file-link]:hover {
+   text-decoration: underline;
+}
+@media (prefers-reduced-motion: reduce) {
+   .file-caret,
+   .file-box {
+      animation: none;
    }
 }
