@@ -128,6 +128,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie AI 0.19.0: the terminal of a Windows computer no longer misses lines on the phone after its size changed. (DTD-2160) (#667)
+  VI: Flowie AI 0.19.0: terminal của máy tính Windows không còn thiếu dòng trên điện thoại sau khi đổi cỡ. (DTD-2160)
 - Flowie Desktop 0.47.0: file tiles of one worktree share one read of git every few seconds instead of each making its own, and make none while the Git tab or the Git column reads; what you stage or commit there shows in every file tile at once. (DTD-2185) (#666)
   VI: Flowie Desktop 0.47.0: các ô file của một worktree dùng chung một lần đọc git mỗi vài giây thay vì ô nào tự đọc ô nấy, và không đọc khi tab Git hay cột Git đang đọc; stage hay commit ở đó thì mọi ô file thấy ngay.
 - Flowie Desktop 0.47.0: a file being read asks the disk alone each second whether it changed; it no longer runs Git in every project of the list each time, which slowed computers with many projects. (DTD-2157) (#660)

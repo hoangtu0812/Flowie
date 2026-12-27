@@ -95,7 +95,10 @@ window.size = (cols, rows) => {
   });
 };
 // Everything printed so far, each part at the size it was made for. VI: Mọi thứ đã in tới giờ, mỗi đoạn ở đúng cỡ nó được in cho.
-window.replay = (parts, cols, rows, again) => {
+// A console of Windows that grows adds rows below, where others take lines back from above; read the other way, lines are lost.
+// VI: Console của Windows khi cao lên thì thêm hàng ở dưới, còn loại khác lấy lại dòng ở trên; hiểu nhầm thì mất dòng.
+window.replay = (parts, cols, rows, again, windows) => {
+  term.options.windowsPty = windows ? { backend: 'conpty' } : {};
   if (again) window.write('\x1bc', true);
   for (const part of parts) {
     window.size(part.cols, part.rows);
