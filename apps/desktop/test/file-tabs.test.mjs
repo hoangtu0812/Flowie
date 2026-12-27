@@ -55,7 +55,7 @@ test('Markdown opens drawn, its own links start from its folder, and raw HTML do
    await work.shot('markdown');
    await button('docs/README.md', 'Source').click();
    await readme.getByText('# Settings').waitFor();
-   await button('docs/README.md', 'Preview').click();
+   await button('docs/README.md', 'Rendered').click();
    await readme.getByText('More', { exact: true }).click();
    await file('docs/more.md').getByText('The other page.').waitFor();
    assert.equal(await pane.evaluate(() => window.hacked), undefined);

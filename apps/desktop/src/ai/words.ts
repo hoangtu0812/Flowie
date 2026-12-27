@@ -57,6 +57,15 @@ const alike = (old: Token[], now: Token[]) => {
    return least > 0 && words(old).filter(({ changed }) => !changed).length / least >= LEAST_ALIKE;
 };
 
+// How alike two lines are, from 0 to 1: the words they share in order, among all of both.
+// VI: Hai dòng giống nhau tới đâu, từ 0 tới 1: các chữ hai bên cùng có theo thứ tự, trên tổng số chữ của cả hai.
+export function alikeness(one: string, other: string) {
+   const [old, now] = [one, other].map((text) => tokensOf([{ kind: 'same', text }], [0]).filter(({ text }) => WORD.test(text))) as [Token[], Token[]];
+   if (!old.length || !now.length || old.length * now.length > MOST_CELLS) return 0;
+   compare(old, now);
+   return (2 * old.filter(({ changed }) => !changed).length) / (old.length + now.length);
+}
+
 // The marks of each row, by its place in the list. VI: Phần tô của từng dòng, theo vị trí trong danh sách.
 export function changedWords(lines: CodeLine[]): Map<number, Range[]> {
    const marks = new Map<number, Range[]>();

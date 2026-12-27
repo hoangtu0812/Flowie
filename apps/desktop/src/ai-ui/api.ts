@@ -39,6 +39,7 @@ import type {
    SourceStatus,
    OpenedFile,
    FileDiff,
+   FileLook,
    LinesAction,
    History,
    CommitDetails,
@@ -273,6 +274,7 @@ export const api = {
       list: (id: string) => call<string[]>('files:list', id),
       search: (id: string, query: string) => call<FoundLines>('files:search', id, query),
       open: (id: string, path: string, asText = false) => call<OpenedFile>('files:open', id, path, asText),
+      look: (id: string, path: string, known?: string) => call<FileLook | undefined>('files:look', id, path, known),
       save: (id: string, path: string, text: string, version: string) =>
          call<SavedFile>('files:save', id, path, text, version),
       // What an unsaved text changes in the file on disk. VI: Chữ chưa lưu thay đổi gì so với file trên đĩa.

@@ -234,9 +234,10 @@ test('a file and a diff are coloured by the name of the file, over lines and on 
    await until('the file', async () => (await rows('shape-tab').count()) === 5);
    assert.deepEqual(await looks('shape-tab'), [
       ['/* a box', 'comment:/* a box'],
-      ['const in comment', 'comment:const in comment'],
+      // The words that changed since the index are marked here too. VI: Chữ đã đổi so với index ở đây cũng được tô.
+      ['const in comment', 'comment:const|comment:in|comment:comment'],
       ['*/', 'comment:*/'],
-      ["const name = 'square';", "keyword:const|string:'square'"],
+      ["const name = 'square';", "keyword:const|string:'|string:square|string:'"],
       ['', ''],
    ]);
    await rows('diff-tab').filter({ hasText: "'box'" }).waitFor();

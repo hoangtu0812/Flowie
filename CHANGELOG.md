@@ -21,6 +21,12 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop: a file tile shows what changed since the git index. Added, changed and removed lines have a sign, a coloured bar and a tint, a strip on the right shows where they are, and the count in the bar goes to the next one. The bar also says the line, the column and how much is selected. (DTD-2157)
+  VI: Flowie Desktop: ô file cho thấy những gì đã đổi so với index của git. Dòng thêm, sửa, xoá có dấu, vạch màu và nền nhẹ, dải bên phải cho biết chúng nằm ở đâu, và con số ở đầu ô đưa tới chỗ kế tiếp. Đầu ô còn ghi dòng, cột và đang chọn bao nhiêu.
+- Flowie Desktop: tasks in a Markdown file can be ticked on its page, which changes one character of the file at once. A file that changed on disk meanwhile asks first. (DTD-2157)
+  VI: Flowie Desktop: tích được việc ngay trên trang của file Markdown, mỗi lần đổi đúng một ký tự trong file và ghi ngay. File đã đổi trên đĩa trong lúc đó thì hỏi trước.
+- Flowie Desktop: a file tile has Back and Forward, also `Alt+←` and `Alt+→` (`⌘[` and `⌘]` on macOS). (DTD-2157)
+  VI: Flowie Desktop: ô file có nút Lùi và Tới, bấm phím `Alt+←` và `Alt+→` cũng được (`⌘[` và `⌘]` trên macOS).
 - Flowie Desktop: `Esc` stops the agent's turn in the chat in front, as its Stop button does. An open menu, dialog or find box takes the key first. (DTD-2155) (#653)
   VI: Flowie Desktop: `Esc` dừng lượt của agent trong chat đang ở trước, như nút Dừng. Menu, hộp thoại hoặc ô tìm đang mở thì nhận phím trước.
 - Flowie Desktop 0.46.0: a run opened in Checks shows its workflow as a graph: the jobs of GitHub Actions, or the stages of Azure Pipelines, each to the right of what it waits for, with the jobs of a matrix in one box. Press a box to go to it in the list below. (DTD-2136) (#631)
@@ -36,6 +42,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie Desktop: a file being read follows the changes an agent makes to it within about a second, keeps the reading place and lights the new lines for a moment, so its Reload button is gone. Links to files in a Markdown page, and the files listed beside an open file, open in the same tile. (DTD-2157)
+  VI: Flowie Desktop: file đang đọc tự cập nhật trong khoảng một giây khi agent sửa, giữ nguyên chỗ đang đọc và làm sáng các dòng mới trong chốc lát, nên không còn nút Tải lại. Link tới file trong trang Markdown, và danh sách file bên cạnh file đang mở, mở ngay trong cùng ô.
 - Flowie Desktop: the chat shows each thing an agent does as a card with its name, file or command, time and result. An edit shows its lines with their numbers, colours and the words that changed; a command shows its output. The newest turn stays open and folds when the next one begins. The line right over the message box says what the agent is doing, with a running clock, and an answered request shows the answer before it goes. (DTD-2155) (#653)
   VI: Flowie Desktop: chat hiện mỗi việc agent làm thành một thẻ có tên, file hoặc lệnh, thời gian và kết quả. Lần sửa hiện các dòng kèm số dòng, màu và phần chữ đã đổi; lệnh hiện kết quả của nó. Lượt mới nhất để nguyên và gấp lại khi lượt kế tiếp bắt đầu. Dòng ngay trên ô nhập cho biết agent đang làm gì, kèm đồng hồ chạy, và yêu cầu vừa được trả lời hiện câu trả lời rồi mới rút đi.
 - Flowie Desktop: diagrams in a chat take the colours of the theme in use, sit in a frame with a Copy button, and show a light running along their lines. Tables have flat lines with numbers on the right, and the diff tile marks the words that changed inside a line. (DTD-2155) (#653)
@@ -45,6 +53,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: in a file that mixes Windows and Unix line endings, changing a line keeps that line's own ending. (DTD-2157)
+  VI: Flowie Desktop: trong file lẫn kiểu xuống dòng Windows và Unix, sửa một dòng thì dòng đó giữ kiểu xuống dòng của mình.
 - Flowie Desktop: with Claude Code, a step that asked for permission no longer disappears from the chat once it is asked for. (DTD-2155) (#653)
   VI: Flowie Desktop: với Claude Code, việc đã xin quyền không còn biến mất khỏi chat ngay khi nó xin quyền.
 - Flowie Desktop's test of the chat's cards waits for the frame in which a card slides in, which a slow macOS machine draws later. Only the test changes. (DTD-2155) (#653)
