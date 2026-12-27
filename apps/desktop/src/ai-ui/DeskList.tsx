@@ -12,14 +12,13 @@ import { CUT } from '../ai/turn';
 import { cleanTitle, DESK, type RepoListing, type Tab, type Worktree } from '../ai/types';
 import { openAgent as openStatus, useTodos } from './Activity';
 import { took } from './chat/activity';
-import { useShells } from './commands';
 import { goTo, useDeskStates, useStates } from './Desks';
 import { GearMenu, useNeeds } from './Chrome';
 import { isDirty, useEdits } from './edits';
 import { glide, move } from './motion';
 import { addProject, DeskMenu, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge } from './Sidebar';
 import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, selectWorktree, SLIM, toggleFolded, togglePin, useApp, useSay } from './store';
-import { RenameBox, TabIcon, useTabTitle } from './Tile';
+import { RenameBox, TabIcon, useTabName } from './Tile';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
 import { stuckOn, waitsFor, waitsUnder, type nestedTabs } from './worker-tree';
@@ -271,8 +270,7 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    const stuck = !!worker && stuckOn(worker, workers).length > 0;
    const foldId = `workers:${tab.id}`;
    const folded = useApp((state) => state.listing.folded.includes(foldId));
-   const title = useTabTitle(tab);
-   const command = useShells((shells) => (tab.launchAgent || tab.customLabel ? undefined : shells[tab.id]?.text));
+   const name = useTabName(tab);
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
    const stateOf = useStates();
    const state = folded && waitsUnder(tab.id, under, stateOf) ? 'waiting' : stateOf(tab);
@@ -287,7 +285,6 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    useTicking(working);
    const now = Date.now();
    const time = !status || waits?.length ? '' : working ? took(now - status.stateStartedAt) : shortTimeAgo(status.stateStartedAt);
-   const name = command || title;
    return (
       <>
       <div ref={line} style={depth ? { paddingLeft: 10 + depth * 18 } : undefined} data-worker-row={depth || undefined} data-tab-row={tab.id} data-kind={tab.contentType} data-row-on={on || undefined} data-state={state} className={cn('list-row group/row isolate', ROW, on ? 'text-foreground' : 'text-foreground/80 hover:bg-foreground/5 hover:text-foreground')} onAuxClick={(event) => event.button === 1 && closeTab(tab)}>

@@ -37,6 +37,8 @@ const apart = (one: string, other: string, prompts = usePrompts.getState()) => o
 // VI: không terminal nào nhận nửa dòng; nhãn trên các ô đọc đúng lựa chọn này.
 export const useLines = create<Record<string, string[] | undefined>>(() => ({}));
 export const leftOut = (one: string, other: string, prompts = usePrompts.getState(), lines = useLines.getState()) => lines[one]?.includes(other) ?? apart(one, other, prompts);
+// Whether a command is the agent whose session the terminal is known by, typed by hand. VI: Lệnh có phải là agent gõ tay, mà terminal đang mang phiên của nó, hay không.
+export const runsAgent = (command?: string, agent?: string) => !!agent && !!command?.includes(agent);
 export const terminalCommands = new Map<string, Commands>();
 
 export function followCommands(screen: Terminal, tabId: string, typedTogether: (tabId: string) => boolean | undefined) {

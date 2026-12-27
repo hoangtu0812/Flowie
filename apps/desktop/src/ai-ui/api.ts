@@ -35,6 +35,7 @@ import type {
    Settings,
    Worktree,
    WorkspaceSession,
+   GitHead,
    SourceStatus,
    OpenedFile,
    FileDiff,
@@ -235,6 +236,7 @@ export const api = {
    },
    git: {
       status: (id: string) => call<SourceStatus>('git:status', id),
+      head: (id: string) => call<GitHead>('git:head', id),
       diff: (id: string, path: string, staged: boolean) =>
          call<FileDiff>('git:diff', id, path, staged),
       rows: (id: string, path: string, action: LinesAction, version: string, rows: number[]) =>

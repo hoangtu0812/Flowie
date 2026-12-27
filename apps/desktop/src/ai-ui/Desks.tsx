@@ -5,13 +5,13 @@
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DESK, type AgentStatus, type Tab } from '../ai/types';
-import { useShells } from './commands';
+import { runsAgent, useShells } from './commands';
 import { room } from './tile-actions';
 import { needsYou, useInbox, type InboxResult } from './inbox';
 import { glide } from './motion';
 import { pictureOf } from './Panes';
 import { activateTab, closeTab, placeOf, selectWorktree, useApp, useSay } from './store';
-import { TabIcon, useTabTitle } from './Tile';
+import { TabIcon, useTabName } from './Tile';
 import { beside, isEmpty, leaves, placed, type Rect } from './tiles';
 import { cn, StatusGlyph } from './ui';
 import { waitsUnder, workerState } from './worker-tree';
@@ -39,11 +39,15 @@ const useAgentStates = () => {
       return state === 'blocked' ? 'waiting' : state === 'inactive' || state === 'idle' ? undefined : state;
    };
 };
-// A plain terminal's is that of its command. VI: Của terminal thường là trạng thái của lệnh trong đó.
+// A plain terminal's is that of its command, and one that ended well needs no mark. VI: Của terminal thường là trạng thái của lệnh trong đó, và lệnh xong êm xuôi thì không cần dấu.
 export const useStates = () => {
    const ofAgent = useAgentStates();
    const shells = useShells();
-   return (tab: Tab) => ofAgent(tab) ?? (tab.launchAgent ? undefined : shells[tab.id]?.state);
+   const statuses = useApp((state) => state.agentStatus);
+   return (tab: Tab) => {
+      const { state, text } = shells[tab.id] ?? {};
+      return ofAgent(tab) ?? (tab.launchAgent || state === 'done' || runsAgent(text, statuses[`${tab.id}:main`]?.agent) ? undefined : state);
+   };
 };
 
 // The one thing to know about each desk, for its tab; a worker under the tab that gave it work shows there. VI: Điều cần biết nhất về mỗi bàn, cho tab của nó; worker nằm dưới tab đã giao việc cho nó thì hiện ở đó.
@@ -70,11 +74,7 @@ export function useDeskOpen() {
    return (id: string) => id === here || !!open[id]?.some((tab) => tiles[id] || !nested.has(tab.id));
 }
 
-function TabName({ tab }: { tab: Tab }) {
-   const title = useTabTitle(tab);
-   const command = useShells((shells) => shells[tab.id]?.text);
-   return <>{(tab.contentType === 'terminal' && !tab.launchAgent && !tab.customLabel && command) || title}</>;
-}
+const TabName = ({ tab }: { tab: Tab }) => <>{useTabName(tab)}</>;
 
 // The tabs of a desk that no tile shows; files and diffs, which pile up, come last. VI: Các tab của bàn mà không ô nào hiện; file và diff hay dồn lại nên đứng cuối.
 export function useShelved(place: string) {

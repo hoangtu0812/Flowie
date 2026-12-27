@@ -14,7 +14,7 @@ const load = createRequire(import.meta.url);
 const { applyRows, openDiff } = load('../dist/ai/patch.js');
 const { branchesOf, commitDetails, commitDiff, history, pull, switchBranch } = load('../dist/ai/history.js');
 const { undoable, undoLast, undoOf } = load('../dist/ai/undo.js');
-const { commit, discard, stage, sourceStatus } = load('../dist/ai/source.js');
+const { commit, discard, headOf, stage, sourceStatus } = load('../dist/ai/source.js');
 const folder = mkdtempSync(join(tmpdir(), 'flowie-git-work-'));
 after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -333,6 +333,33 @@ test('the mark of a change moves with its content', async () => {
    assert.notEqual(await mark(), first);
    await stage(root, ['a.txt']);
    assert.ok((await sourceStatus(root, 'main')).staged[0].mark);
+});
+
+test('the branch and the counts read alone are those of the whole state', async () => {
+   const { root, git, put, save } = repository('head');
+   assert.deepEqual(await headOf(root), { branch: 'main', ahead: 0, behind: 0, changed: 0 });
+   for (const name of ['a.txt', 'b.txt', 'c.txt']) put(name, `${name}\n`.repeat(20));
+   save('first');
+   git('clone', '-q', '--bare', '.', join(folder, 'head-origin.git'));
+   git('remote', 'add', 'origin', join(folder, 'head-origin.git'));
+   save('theirs');
+   git('push', '-q', '-u', 'origin', 'main');
+   git('reset', '-q', '--hard', 'HEAD~1');
+   save('mine');
+   save('mine too');
+   // Staged and changed again is one file, and a rename is one. VI: File đã stage rồi sửa tiếp là một file, và đổi tên cũng là một.
+   put('a.txt', 'staged\n');
+   git('add', 'a.txt');
+   put('a.txt', 'staged, then more\n');
+   git('mv', 'b.txt', '1 renamed.txt');
+   mkdirSync(join(root, 'new'));
+   for (const name of ['new/một.txt', 'new/2 two.txt']) put(name, 'new\n');
+   const { branch, ahead, behind, staged, unstaged } = await sourceStatus(root, 'main');
+   const head = await headOf(root);
+   assert.deepEqual(head, { branch: 'main', ahead: 2, behind: 1, changed: 4 });
+   assert.deepEqual(head, { branch, ahead, behind, changed: new Set([...staged, ...unstaged].map(({ path }) => path)).size });
+   git('checkout', '-q', '--detach');
+   assert.deepEqual(await headOf(root), { branch: '', ahead: 0, behind: 0, changed: 4 });
 });
 
 test('switching goes to the newest main branch, another branch or a new one, and never with changes not committed', async () => {

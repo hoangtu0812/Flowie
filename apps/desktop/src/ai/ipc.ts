@@ -25,6 +25,7 @@ import {
    listFiles,
    MOST_BYTES,
    push,
+   headOf,
    sourceStatus,
    stage,
    unstage,
@@ -275,6 +276,17 @@ export function answerPane(
       const { repo, worktree } = await worktreeOf(id);
       const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
       return { ...(await sourceStatus(worktree.path, base)), undo: await undoOf(worktree.path) };
+   });
+   // Asked every few seconds, so a worktree is looked up once: the list itself runs git in every repository. VI: Được hỏi vài giây một lần, nên chỉ tra worktree một lần: riêng danh sách đã chạy git ở mọi repository.
+   const roots = new Map<string, string>();
+   handle('git:head', async (id) => {
+      const key = text(id);
+      const root = roots.get(key) ?? (await worktreeOf(key)).worktree.path;
+      roots.set(key, root);
+      return headOf(root).catch((cause: unknown) => {
+         roots.delete(key);
+         throw cause;
+      });
    });
    handle('git:diff', async (id, file, staged) => {
       const root = (await worktreeOf(id)).worktree.path;

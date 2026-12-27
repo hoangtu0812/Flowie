@@ -2,7 +2,7 @@
 // VI: Các khối nhỏ theo kiểu Orca: nút icon, dấu trạng thái, logo agent, menu và hộp thoại.
 import { SantaHat } from '@flowie/themes/seasonal';
 import clsx from 'clsx';
-import { CircleCheck, CircleHelp } from 'lucide-react';
+import { CircleCheck, CircleHelp, CircleX } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { AgentId, AgentState } from '../ai/types';
 import { AGENT_MARKS } from './agent-marks';
@@ -82,29 +82,19 @@ export function AgentLogo({ agent, className }: { agent?: AgentId; className?: s
 }
 
 // Orca's status glyphs: a yellow arc spinning while working, an orange question while it needs you, a
-// green check when done, a grey dot otherwise.
+// green check when done, a red cross when it failed, a grey dot otherwise.
 // VI: Dấu trạng thái của Orca: vòng vàng xoay khi đang làm, dấu hỏi cam khi cần bạn, tích xanh khi xong,
-// VI: chấm xám trong các trường hợp khác.
+// VI: dấu ✕ đỏ khi lỗi, chấm xám trong các trường hợp khác.
 export function StatusGlyph({ state }: { state?: AgentState | 'inactive' }) {
    if (state === 'working') {
-      return (
-         <span className="inline-flex size-3 shrink-0 items-center justify-center">
-            <span className="size-[9px] motion-safe:animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
-         </span>
-      );
+      return <span className="size-3 shrink-0 motion-safe:animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />;
    }
    if (state === 'blocked' || state === 'waiting') {
       return <CircleHelp className="size-3 shrink-0 text-agent-question" strokeWidth={2.4} />;
    }
    if (state === 'done')
       return <CircleCheck className="size-3 shrink-0 text-agent-done" strokeWidth={2.2} />;
-   if (state === 'failed') {
-      return (
-         <span className="inline-flex size-3 shrink-0 items-center justify-center">
-            <span className="size-1.5 rounded-full bg-destructive" />
-         </span>
-      );
-   }
+   if (state === 'failed') return <CircleX className="size-[15px] shrink-0 text-removed" strokeWidth={1.7} />;
    return (
       <span className="inline-flex size-3 shrink-0 items-center justify-center">
          <span

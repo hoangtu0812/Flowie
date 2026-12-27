@@ -168,7 +168,7 @@ export const named = (blocks: Block[]): Block[] =>
          : [block]
    );
 
-async function openChange(worktreeId: string) {
+export async function openChange(worktreeId: string) {
    const { staged, unstaged } = await api.git.status(worktreeId);
    const change = unstaged[0] ?? staged[0];
    if (!change) return showFailure({ vi: 'Chưa có thay đổi nào chưa commit.', en: 'There is nothing uncommitted to review.' });
