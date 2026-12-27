@@ -52,9 +52,9 @@ export function chatFileOf(text: string, explicit = false): ChatFile | undefined
    return { path, line, column };
 }
 
-// A Markdown link to a local file:/// URL, as older bot items wrote, becomes the same path the opener resolves.
+// A Markdown link to a local file:/// URL, as older texts have, becomes the same path the opener resolves.
 // file://host/ (a network share) is left as is and refused like any other scheme.
-// VI: Link Markdown tới URL file:/// cục bộ, như các item bot cũ đã viết, thành đúng đường dẫn mà trình mở phân giải.
+// VI: Link Markdown tới URL file:/// cục bộ, như trong các nội dung cũ, thành đúng đường dẫn mà trình mở phân giải.
 // VI: file://host/ (thư mục mạng) giữ nguyên và bị từ chối như mọi scheme khác.
 export function chatHrefFile(href: string) {
    return href.replace(/^file:\/\/\/(?=[a-z]:[\\/])/i, '').replace(/^file:\/\/(?=\/)/i, '');
