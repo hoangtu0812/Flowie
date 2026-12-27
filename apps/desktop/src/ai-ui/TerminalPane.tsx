@@ -286,18 +286,6 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       });
       let drawing = false;
       screen.onResize(({ cols, rows }) => ptyId && !phone && !drawing && api.pty.resize(ptyId, cols, rows));
-      // PowerShell keeps the row its prompt had before a new width wrapped the lines above otherwise, and what is typed then lands beside it.
-      // So it draws the prompt again where it is now, by the key that only Flowie's part of the shell knows. A phone's own size is left alone.
-      // VI: PowerShell nhớ hàng cũ của dấu nhắc, từ trước khi bề rộng mới làm các dòng phía trên xuống dòng khác đi, nên chữ gõ vào bị lệch hàng.
-      // VI: Vì vậy cho nó vẽ lại dấu nhắc ở chỗ hiện tại, bằng phím mà chỉ phần của Flowie trong shell biết. Cỡ của điện thoại thì để yên.
-      let wide = screen.cols;
-      let again = 0;
-      screen.onResize(({ cols }) => {
-         if (cols === wide || drawing) return;
-         wide = cols;
-         clearTimeout(again);
-         if (navigator.userAgent.includes('Windows')) again = window.setTimeout(() => ptyId && !phone && commands.waits() && api.pty.write(ptyId, '\x1b[24;8~'), 300);
-      });
       screen.textarea?.addEventListener('focus', () => api.app.terminalHasKeys(true));
       screen.textarea?.addEventListener('blur', () => api.app.terminalHasKeys(false));
 
@@ -359,7 +347,6 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       const observer = new ResizeObserver(size);
       observer.observe(holder.current!);
       return () => {
-         clearTimeout(again);
          observer.disconnect();
          sight.disconnect();
          stopTrail();
