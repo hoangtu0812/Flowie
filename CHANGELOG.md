@@ -128,6 +128,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie AI: the light tap you get when you send a message now also comes when you write to a worker, add one, send your notes on a diff, or run a message again. Needs a new build of the phone app. (DTD-2190)
+  VI: Flowie AI: cú rung nhẹ khi gửi tin nay có cả khi nhắn cho worker, thêm worker, gửi ghi chú trên diff hoặc chạy lại một tin. Cần bản build mới của app điện thoại. (DTD-2190)
+- Flowie AI: the dotted landscape on the first screen drifts on from where it stopped, and no longer jumps to another shape when an agent starts to work or you come back to the screen. Needs a new build of the phone app. (DTD-2192)
+  VI: Flowie AI: cảnh chấm ở màn đầu trôi tiếp từ chỗ đã dừng, không còn nhảy sang hình khác khi một agent bắt đầu làm hoặc khi bạn quay lại màn đó. Cần bản build mới của app điện thoại. (DTD-2192)
 - Flowie AI 0.19.0: the terminal of a Windows computer no longer misses lines on the phone after its size changed. (DTD-2160) (#667)
   VI: Flowie AI 0.19.0: terminal của máy tính Windows không còn thiếu dòng trên điện thoại sau khi đổi cỡ. (DTD-2160)
 - Flowie Desktop 0.47.0: in the table of `git status` the lines of each file come several times sooner. In the table of a type check the sign under a line of code stands under the mistake. Rebuild Flowie Desktop; there is no migration. (DTD-2153) (#668)
