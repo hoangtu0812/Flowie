@@ -128,6 +128,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop tests: two checks wait for what they are about. The test of "Continue in terminal" with Codex points at the tile first, as its buttons come out only then, and the test of a chat that goes on while the app is closed waits until the turn is over. Only the tests change, nothing to deploy. (DTD-2153)
+  VI: Test Desktop: hai phép kiểm chờ đúng điều chúng cần. Test "Continue in terminal" với Codex trỏ vào ô trước, vì các nút của ô chỉ hiện ra lúc đó, và test chat chạy tiếp khi app đóng thì chờ tới khi lượt xong. Chỉ sửa test, không cần triển khai.
 - Flowie Desktop 0.47.0: in the table of `git status` the lines of each file come several times sooner. In the table of a type check the sign under a line of code stands under the mistake. Rebuild Flowie Desktop; there is no migration. (DTD-2153) (#668)
   VI: Flowie Desktop 0.47.0: trong bảng `git status`, số dòng của từng file hiện nhanh hơn nhiều lần. Trong bảng kiểm tra kiểu, dấu dưới dòng code nằm đúng dưới chỗ sai. Cần build lại Flowie Desktop; không có migration.
 - Desktop tests: two checks no longer depend on how fast the machine is: the dots of a running command, and a worker's request that waits for its coordinator. (DTD-2153) (#668)
