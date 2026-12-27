@@ -128,6 +128,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop tests: two checks wait for what they are about. The test of "Continue in terminal" with Codex points at the tile first, as its buttons come out only then, and the test of a chat that goes on while the app is closed waits until the turn is over. Only the tests change, nothing to deploy. (DTD-2153) (#670)
+  VI: Test Desktop: hai phép kiểm chờ đúng điều chúng cần. Test "Continue in terminal" với Codex trỏ vào ô trước, vì các nút của ô chỉ hiện ra lúc đó, và test chat chạy tiếp khi app đóng thì chờ tới khi lượt xong. Chỉ sửa test, không cần triển khai.
 - Flowie AI 0.19.0: the terminal of a Windows computer no longer misses lines on the phone after its size changed. (DTD-2160) (#667)
   VI: Flowie AI 0.19.0: terminal của máy tính Windows không còn thiếu dòng trên điện thoại sau khi đổi cỡ. (DTD-2160)
 - Flowie Desktop 0.47.0: in the table of `git status` the lines of each file come several times sooner. In the table of a type check the sign under a line of code stands under the mistake. Rebuild Flowie Desktop; there is no migration. (DTD-2153) (#668)
