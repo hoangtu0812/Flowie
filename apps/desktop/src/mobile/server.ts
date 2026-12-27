@@ -44,6 +44,9 @@ const MOST_UNFINISHED = 50;
 const HIGH_WATER = 2 * 1024 * 1024;
 const LOW_WATER = 256 * 1024;
 const TAIL_MS = 1500;
+// How often a phone that holds a terminal's size is asked whether it is still there: one that lost its network never says goodbye.
+// VI: Bao lâu thì hỏi một lần xem điện thoại đang giữ cỡ terminal còn đó không: máy mất mạng không bao giờ chào tạm biệt.
+const PING_MS = Number(process.env.FLOWIE_MOBILE_PING_MS) || 10_000;
 
 export type Device = { id: string; name: string; key: string; pairedAt: number; lastSeen?: number };
 // `sealed` is the desktop's private key sealed with safeStorage; `secret` is the plain key an older version
@@ -60,6 +63,10 @@ type Session = {
    // The terminals whose last lines it shows on its first screen, with the lines it has. VI: Các terminal mà màn đầu tiên của nó hiện các dòng cuối, kèm các dòng nó đã có.
    tails: Map<string, string>;
    dropped: Set<string>;
+   // The terminals it shows at its own size, and whether it still owes the answer to a ping. VI: Các terminal nó đang hiện ở cỡ của mình, và nó còn nợ câu trả lời cho lần ping hay không.
+   id: string;
+   fitted: Set<string>;
+   pinged: boolean;
 };
 // Seals the private key with the system's keychain (Electron's safeStorage in the daemon). Both reject when the
 // person does not allow it; `open` gives undefined for a key that can never be opened again.
@@ -117,7 +124,7 @@ const ALLOWED = new Set([
    'chat.configure',
    'pty.history',
    'pty.write',
-   'pty.resize',
+   'mobile.fitTerminal',
 ]);
 
 // How a call is written to the audit log: what a person typed, and an image's data, only by its length, and the answers to an
@@ -150,6 +157,8 @@ export type MobileHost = {
    // A phone not known before was paired. VI: Một điện thoại chưa từng biết vừa được ghép.
    paired?(name: string): void;
    tail?(ptyId: string): string[];
+   // Shows a terminal at the phone's size; with no size the phone gives it back. VI: Hiện terminal ở cỡ của điện thoại; không có cỡ là điện thoại trả lại.
+   fit?(ptyId: string, by: { id: string; name: string }, size?: { cols: unknown; rows: unknown }): boolean;
 };
 
 // The addresses a phone can reach: Tailscale (100.64.0.0/10) first, then the local network.
@@ -347,7 +356,7 @@ export class MobileServer {
    // A stream a phone sees only while it looks: a terminal's output, a chat's records other than a
    // permission request. VI: Luồng điện thoại chỉ nhận khi đang xem: output terminal, bản ghi chat trừ yêu cầu cấp quyền.
    private static streamOf(channel: string, values: unknown[]) {
-      if (channel === 'ai:pty:data') return `pty:${String(values[0])}`;
+      if (channel === 'ai:pty:data' || channel === 'ai:pty:size') return `pty:${String(values[0])}`;
       if (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind !== 'approval') {
          return `chat:${String(values[0])}`;
       }
@@ -435,9 +444,30 @@ export class MobileServer {
    // go by itself. VI: Từ đây không gì điện thoại gửi được thực hiện và nó không nhận thêm gì. Nó được báo lý do, và bị ngắt hẳn nếu
    // VI: không tự đóng.
    private end(session: Session, code: number, why: string) {
-      this.sessions.delete(session);
+      this.left(session);
       session.socket.close(code, why);
       setTimeout(() => session.socket.terminate(), 1000).unref();
+   }
+
+   // A phone that is gone holds no terminal's size any more. VI: Điện thoại đã đi thì không còn giữ cỡ của terminal nào.
+   private left(session: Session) {
+      this.sessions.delete(session);
+      for (const ptyId of session.fitted) this.host.fit?.(ptyId, { id: session.id, name: session.device.name });
+      session.fitted.clear();
+   }
+
+   private pinging?: NodeJS.Timeout;
+   private ping() {
+      const holding = [...this.sessions].filter(({ fitted }) => fitted.size);
+      for (const session of holding) {
+         if (session.pinged) {
+            session.socket.terminate();
+            continue;
+         }
+         session.pinged = true;
+         session.socket.ping();
+      }
+      if (!holding.length) this.pinging = void clearInterval(this.pinging);
    }
 
    private shut() {
@@ -467,7 +497,7 @@ export class MobileServer {
       socket.on('close', () => {
          clearTimeout(timer);
          finish();
-         if (session) this.sessions.delete(session);
+         if (session) this.left(session);
       });
       socket.on('message', (data) => {
          const frame = data.toString();
@@ -549,7 +579,8 @@ export class MobileServer {
       }
       device.lastSeen = Date.now();
       this.save();
-      const session: Session = { socket, channel, device, tails: new Map(), dropped: new Set() };
+      const session: Session = { socket, channel, device, tails: new Map(), dropped: new Set(), id: toBase64(randomBytes(9)), fitted: new Set(), pinged: false };
+      socket.on('pong', () => (session.pinged = false));
       this.sessions.add(session);
       done(session);
       this.audit(device, 'connected', { address });
@@ -596,6 +627,18 @@ export class MobileServer {
          return reply({ type: 'result', value: null });
       }
       this.audit(device, 'call', { method, args: logged(method, args) });
+      // Kept with the connection, so its end gives the size back. VI: Gắn với kết nối, nên kết nối hết thì cỡ được trả lại.
+      if (method === 'mobile.fitTerminal') {
+         const [ptyId, cols, rows] = args;
+         const by = { id: session.id, name: device.name };
+         const on = typeof ptyId === 'string' && cols != null && (session.fitted.has(ptyId) || session.fitted.size < 50) && !!this.host.fit?.(ptyId, by, { cols, rows });
+         if (on) {
+            session.fitted.add(ptyId);
+            session.pinged = false;
+            this.pinging ??= setInterval(() => this.ping(), PING_MS).unref();
+         } else if (cols == null && session.fitted.delete(String(ptyId))) this.host.fit?.(String(ptyId), by);
+         return reply({ type: 'result', value: on });
+      }
       try {
          const run = () => this.host.call(method, args);
          reply({ type: 'result', value: (await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, run) : run())) ?? null });

@@ -257,6 +257,7 @@ test('the phone chats with the agent and types into the terminal through the sea
       paired.events.some(({ channel, values }) => channel === 'ai:pty:data' && values[1]?.includes('typed-on-the-phone'))
    );
    await assert.rejects(paired.call('pty.kill', paired.shell.ptyId), /Not allowed/);
+   await assert.rejects(paired.call('pty.resize', paired.shell.ptyId, 40, 20), /Not allowed/);
    // The phone's @ lists the worktree's files, narrowed by the typed words; an unknown worktree is refused.
    // VI: @ trên điện thoại liệt kê file của worktree, lọc theo chữ đã gõ; worktree lạ bị từ chối.
    await writeFile(join(folder, 'phone-notes.md'), 'x');
@@ -428,6 +429,46 @@ test('the phone opens a terminal and an agent on the shared desk and in a worktr
    assert.deepEqual(await desk(), []);
    await until('the shell ended', async () => !(await paired.call('pty.history', ptyId)).alive);
    await assert.rejects(paired.call('mobile.closeTab', 'desk', 'gone'), /tab/);
+});
+
+// A real shell at the phone's size (DTD-2139), and the tile on the computer meanwhile. VI: Shell thật ở cỡ của điện thoại (DTD-2139), và ô trên máy tính trong lúc đó.
+test('a terminal has the size of the phone that shows it, says so on the computer, and gets its own back', async () => {
+   const { ptyId } = paired.shell;
+   await goToDesk(pane, 'Shell-work');
+   const note = pane.locator('[data-on-phone]:visible');
+   const now = async (client = paired) => (({ cols, rows }) => ({ cols, rows }))(await client.call('pty.history', ptyId, true));
+   const own = await now();
+   const width = (cols) => until(`${cols} columns in the shell`, async () => {
+      await paired.call('pty.write', ptyId, `node -e "console.log('w='+process.stdout.columns)"\r`);
+      return until('its answer', async () => (await paired.call('pty.history', ptyId)).replay.replace(/\x1b\[[\d;?]*[a-zA-Z]/g, '').match(/w=\d+/g)?.at(-1) === `w=${cols}`, 4000).then(() => true, () => false);
+   });
+   assert.equal(await paired.call('mobile.fitTerminal', ptyId, 44, 21), true);
+   await note.waitFor();
+   assert.match(await note.innerText(), /44 columns wide/);
+   assert.deepEqual(await now(), { cols: 44, rows: 21 });
+   // One larger than the tile is drawn small, whole and from the tile's corner. VI: Cỡ lớn hơn ô thì được thu nhỏ, trọn vẹn và từ góc của ô.
+   await paired.call('mobile.fitTerminal', ptyId, 230, 70);
+   await until('the whole screen in the tile', () => pane.evaluate(() => {
+      const [inner, tile] = ['.xterm-screen', '[data-pane]'].map((one) => [...document.querySelectorAll(one)].find((found) => found.offsetParent && (one !== '[data-pane]' || found.querySelector('.xterm'))).getBoundingClientRect());
+      return inner.width > tile.width / 2 && inner.left >= tile.left && inner.top >= tile.top && inner.right <= tile.right + 1 && inner.bottom <= tile.bottom + 1;
+   }));
+   await paired.call('mobile.fitTerminal', ptyId, 44, 21);
+   await until('the phone’s size again', async () => (await now()).cols === 44);
+   await width(44);
+   // The person at the computer ends it. VI: Người ngồi ở máy tính kết thúc việc đó.
+   await note.getByRole('button').click();
+   await note.waitFor({ state: 'detached' });
+   await until('the size of the tile', async () => (await now()).cols === own.cols);
+   await width(own.cols);
+   // A phone whose connection ends gives it back too. VI: Điện thoại hết kết nối cũng trả lại.
+   const second = await phone(offer, paired.keys);
+   await second.call('mobile.fitTerminal', ptyId, 50, 20);
+   await until('the second phone', async () => (await now()).cols === 50);
+   await note.waitFor();
+   second.socket.terminate();
+   await until('its size back', async () => (await now()).cols === own.cols);
+   await note.waitFor({ state: 'detached' });
+   await until('every row, now the note is gone', async () => (await now()).rows === own.rows);
 });
 
 // The phone's first screen (DTD-2120): the desk as the window has it, and the sessions of this computer.

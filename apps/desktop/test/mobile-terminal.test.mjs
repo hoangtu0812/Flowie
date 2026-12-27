@@ -260,3 +260,58 @@ for (const [length, folder] of [['long', 'C:\\work\\flowie\\workspaces\\acme-web
       assert.equal((await screen.evaluate(() => term.buffer.active.getLine(term.buffer.active.baseY).translateToString(true))), 'clean');
    });
 }
+
+// The computer tells its size (DTD-2139). VI: Máy tính báo cỡ của nó (DTD-2139).
+const rowsShown = () => screen.evaluate(() => Array.from({ length: term.rows }, (_, y) => term.buffer.active.getLine(term.buffer.active.viewportY + y).translateToString(true)));
+const place = () => screen.evaluate(() => ({ cols: term.cols, rows: term.rows, x: panX, y: panY, wide: over().x, high: over().y }));
+const settled = () => screen.evaluate(() => new Promise((done) => term.write('', () => requestAnimationFrame(() => done()))));
+const resizeWindow = (height) => app.evaluate(({ BrowserWindow }, to) => { const [one] = BrowserWindow.getAllWindows(); one.setContentSize(one.getContentSize()[0], to); }, height);
+
+test('what was printed for two sizes is read at each, and a box drawn for the phone is whole', async () => {
+   const [{ cols, rows }] = await screen.evaluate(() => { room = ''; window.said.length = 0; fit(); return window.said.filter(({ type }) => type === 'room'); });
+   assert.ok(cols > 20 && cols < 80 && rows > 10, `the room it has: ${cols}x${rows}`);
+   const box = (width) => `\x1b[2J\x1b[H┌${'─'.repeat(width - 2)}┐\r\n│\x1b[2;${width}H│\r\n└${'─'.repeat(width - 2)}┘`;
+   await screen.evaluate((all) => window.replay(...all), [[{ text: `${'a'.repeat(100)}\r\n`, cols: 120, rows: 30 }, { text: box(cols), cols, rows }], cols, rows, true]);
+   await settled();
+   assert.deepEqual((await rowsShown()).slice(0, 3), [`┌${'─'.repeat(cols - 2)}┐`, `│${' '.repeat(cols - 2)}│`, `└${'─'.repeat(cols - 2)}┘`]);
+   const now = await place();
+   assert.deepEqual([now.cols, now.rows, now.wide, now.high], [cols, rows, 0, 0]);
+   // A redraw over the full width stays one line per row. VI: Vẽ lại hết bề rộng vẫn mỗi hàng một dòng.
+   await write(box(cols));
+   await settled();
+   assert.equal((await rowsShown())[2], `└${'─'.repeat(cols - 2)}┘`);
+});
+
+test('a terminal that keeps the computer’s size slides under the finger, sideways too', async () => {
+   await screen.evaluate((all) => window.replay(...all), [[{ text: `${'x'.repeat(119)}END`, cols: 160, rows: 24 }], 160, 24, true]);
+   await settled();
+   const before = await place();
+   assert.deepEqual([before.cols, before.x], [160, 0]);
+   assert.ok(before.wide > 300);
+   assert.equal(await drag(path(-150, 0)), true, 'the app does not turn the page meanwhile');
+   assert.ok((await place()).x > 100);
+   await drag(path(-150, 0));
+   await screen.evaluate(() => slide(1e6, 0));
+   assert.equal((await place()).x, before.wide);
+   await write('more');
+   await settled();
+   assert.equal((await place()).x, before.wide, 'output does not move it back');
+});
+
+test('the keyboard changes no size, opened and closed many times, and the cursor stays in view', async () => {
+   const [cols, rows] = await screen.evaluate(() => { room = ''; window.said.length = 0; fit(); const { cols, rows } = window.said.find(({ type }) => type === 'room'); return [cols, rows]; });
+   await screen.evaluate((all) => window.replay(...all), [[{ text: Array.from({ length: rows }, (_, index) => `row ${index + 1}`).join('\r\n'), cols, rows }], cols, rows, true]);
+   await settled();
+   const before = await rowsShown();
+   await screen.evaluate(() => void (window.said.length = 0));
+   const high = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize()[1]);
+   for (let n = 0; n < 5; n++) {
+      await resizeWindow(Math.round(high / 2));
+      await until('the last row, with the cursor, in view', async () => { const { y, high: most } = await place(); return most > 100 && Math.abs(y - most) < 2; }, 5000);
+      await resizeWindow(high);
+      await until('the whole page', async () => (await place()).high === 0);
+   }
+   assert.deepEqual(await rowsShown(), before);
+   await new Promise((done) => setTimeout(done, 300));
+   assert.deepEqual(await screen.evaluate(() => window.said.filter(({ type }) => type === 'room')), [], 'no other size is asked for');
+});

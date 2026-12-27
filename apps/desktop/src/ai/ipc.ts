@@ -593,6 +593,7 @@ export function answerPane(
    });
    ipc.on('pty:write', (_event, id, data) => ptys.write(text(id), data));
    ipc.on('pty:resize', (_event, id, cols, rows) => ptys.resize(text(id), cols, rows));
+   ipc.on('pty:take-back', (_event, id) => ptys.takeBack(text(id)));
    ipc.on('pty:read', (_event, id, count) => ptys.read(text(id), count));
    handle('pty:kill', (id) => ptys.kill(text(id)));
    // Native chats. A chat opens only in a worktree the app lists; its agent runs in that folder.

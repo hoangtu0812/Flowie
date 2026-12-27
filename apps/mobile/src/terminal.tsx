@@ -1,16 +1,17 @@
 // A terminal of the computer on the phone, after Orca's terminal webview: xterm draws what the terminal
 // printed with its colours and cursor (the recent output first, then live data), and the person types
-// through a key row (Ctrl and Alt held for the next key or locked by two taps, Esc, Tab, arrows, paste, copy, letter size) and a command box. The phone never resizes the
-// computer's terminal: the desktop stays as it is, and the phone fits its view to its own width. What a finger does on
+// through a key row (Ctrl and Alt held for the next key or locked by two taps, Esc, Tab, arrows, paste, copy, letter size) and a command box. While it is on
+// screen the computer's terminal has the phone's size, as a program draws for one width only, and gets its own back after
+// (DTD-2139); the person may keep the computer's size and slide sideways instead. What a finger does on
 // the text (select, tap a link, find, pinch) is in terminal-page.ts; the menus and sheets for it are here (DTD-2079).
 // VI: Terminal của máy tính trên điện thoại, theo webview terminal của Orca: xterm vẽ những gì terminal đã in với
 // VI: màu và con trỏ (output gần đây trước, rồi dữ liệu trực tiếp), và người dùng gõ qua hàng phím (Ctrl và Alt giữ cho
-// VI: phím kế tiếp hoặc khoá bằng hai lần chạm, Esc, Tab, mũi tên, dán, chép, cỡ chữ) và ô lệnh. Điện thoại không bao giờ đổi cỡ terminal của máy tính: desktop giữ nguyên, điện
-// VI: thoại tự vừa theo bề rộng của nó. Những gì ngón tay làm trên chữ (chọn, chạm link, tìm, chụm) nằm ở
+// VI: phím kế tiếp hoặc khoá bằng hai lần chạm, Esc, Tab, mũi tên, dán, chép, cỡ chữ) và ô lệnh. Khi đang hiện trên màn, terminal của máy tính có cỡ của điện thoại, vì
+// VI: chương trình chỉ vẽ cho một bề rộng, rồi nhận lại cỡ của nó (DTD-2139); người dùng có thể giữ cỡ của máy tính và trượt ngang. Những gì ngón tay làm trên chữ (chọn, chạm link, tìm, chụm) nằm ở
 // VI: terminal-page.ts; menu và bảng của chúng nằm ở đây (DTD-2079).
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, PanResponder, PixelRatio, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, AppState, Keyboard, PanResponder, PixelRatio, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { FileSheet, openFile, type OpenFile } from './file-sheet';
 import { LostAnswer } from './link';
@@ -54,6 +55,11 @@ const KEYS: [label: string, key: string, name: string, held?: Held, up?: { label
 ];
 const SIZES = [8, 22] as const;
 const TWICE_MS = 350;
+// A pinch and a turn of the phone change the size many times; the computer is told the last. VI: Chụm ngón và xoay máy đổi cỡ nhiều lần; máy tính chỉ được báo lần cuối.
+const SETTLE_MS = 150;
+// Computers already named as too old to tell a terminal's size. VI: Các máy tính đã được báo là quá cũ để cho biết cỡ terminal.
+const toldOld = new Set<string>();
+type Printed = { text: string; cols: number; rows: number };
 
 // `slide` is what a slide up on the key does: while the finger is up the key shows that, and lifting it there sends it. The row
 // itself scrolls sideways, so the two never compete. A screen reader has it as an action of the key.
@@ -137,12 +143,13 @@ type Selection = { top: number; bottom: number };
 
 // `worktreeId` is where a tapped file path is read from; the shared desk has none. VI: `worktreeId` là nơi đọc đường dẫn
 // VI: file được chạm; Bàn chung không có.
-export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { hostId: string; ptyId: string; worktreeId?: string; finding: boolean; closeFind: () => void }) {
+// `asComputer` keeps the computer's own size. VI: `asComputer` giữ cỡ của chính máy tính.
+export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComputer, setAsComputer }: { hostId: string; ptyId: string; worktreeId?: string; finding: boolean; closeFind: () => void; asComputer: boolean; setAsComputer: (on: boolean) => void }) {
    const { colors } = useColors();
    const size = useStore((state) => state.settings.terminalSize);
    const view = useRef<WebViewHandle>(null);
    const ready = useRef(false);
-   const waiting = useRef<Parameters<typeof show>[]>([]);
+   const waiting = useRef<string[]>([]);
    const loaded = useRef(false);
    // The system's text size goes into xterm's own size: the webview's zoom would enlarge the letters but not
    // the rows xterm measured, and cut them.
@@ -197,13 +204,43 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
    const [app, setApp] = useState(false);
    const [text, setText] = useState('');
 
-   const show = (data: string, replay = false) => {
-      if (!ready.current) {
-         waiting.current.push([data, replay]);
-         return;
-      }
-      run(`window.write(${JSON.stringify(data)}, ${replay})`);
-   };
+   const later = (script: string) => void (ready.current ? run(script) : waiting.current.push(script));
+   const show = (data: string, replay = false) => later(`window.write(${JSON.stringify(data)}, ${replay})`);
+
+   // The size this phone has room for, asked of the computer while the terminal is what the person looks at.
+   // VI: Cỡ mà điện thoại này chứa được, xin máy tính khi terminal đang là thứ người dùng nhìn.
+   const [room, setRoom] = useState<{ cols: number; rows: number }>();
+   const [sized, setSized] = useState(false);
+   const [front, setFront] = useState(AppState.currentState !== 'background');
+   useEffect(() => {
+      const change = AppState.addEventListener('change', (now) => setFront(now !== 'background'));
+      return () => change.remove();
+   }, []);
+   const top = useStore(({ stack }) => {
+      const last = stack.at(-1);
+      return last?.name === 'terminal' && last.ptyId === ptyId;
+   });
+   const lent = useRef(false);
+   const wants = sized && online && alive && front && top && !asComputer;
+   useEffect(() => {
+      if (!wants) return;
+      return () => {
+         lent.current = false;
+         void call(hostId, 'mobile.fitTerminal', ptyId).catch(() => {});
+      };
+   }, [hostId, ptyId, wants]);
+   useEffect(() => {
+      if (!wants || !room) return;
+      let gone = false;
+      const timer = setTimeout(
+         () => void call<boolean>(hostId, 'mobile.fitTerminal', ptyId, room.cols, room.rows).then((on) => !gone && (lent.current = on), () => {}),
+         SETTLE_MS
+      );
+      return () => {
+         gone = true;
+         clearTimeout(timer);
+      };
+   }, [hostId, ptyId, wants, room]);
    const type = (data: string) => void call(hostId, 'pty.write', ptyId, data).catch(() => {});
    // What the person types is answered at the end, so a terminal scrolled up goes back there. VI: Thứ người dùng gõ được đáp ở cuối, nên terminal đang cuộn lên thì về lại đó.
    const typed = (data: string) => {
@@ -217,11 +254,18 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
       // slow connection. VI: Cả màn hình lần nữa: lúc đầu, sau khi kết nối lại, và sau khi máy tính bỏ qua output vì
       // VI: kết nối chậm.
       const load = () =>
-         void call<{ alive: boolean; replay: string }>(hostId, 'pty.history', ptyId).then(
-            ({ alive: on, replay }) => {
+         void call<{ alive: boolean; replay: string; parts?: Printed[]; cols: number; rows: number }>(hostId, 'pty.history', ptyId, true).then(
+            ({ alive: on, replay, parts, cols, rows }) => {
                setAlive(on);
                setProblem('');
-               show(loaded.current ? `\x1bc${replay}` : replay, true);
+               setSized(!!parts);
+               if (parts) later(`window.replay(${JSON.stringify(parts)}, ${cols}, ${rows}, ${loaded.current})`);
+               else {
+                  // Flowie Desktop up to 0.46.0. VI: Flowie Desktop tới bản 0.46.0.
+                  show(loaded.current ? `\x1bc${replay}` : replay, true);
+                  if (!toldOld.has(hostId)) toast(t('Update Flowie Desktop on {0} so its terminals fit this phone.', hostName(host)));
+                  toldOld.add(hostId);
+               }
                loaded.current = true;
             },
             // Cut off, it is read again once connected. VI: Bị ngắt giữa chừng thì được đọc lại khi có kết nối.
@@ -233,6 +277,15 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
          if (resynced(channel, values, `pty:${ptyId}`)) return load();
          if (values[0] !== ptyId) return;
          if (channel === 'ai:pty:data') show(String(values[1]));
+         if (channel === 'ai:pty:size') {
+            later(`window.size(${Number(values[1])}, ${Number(values[2])})`);
+            // No phone holds it any more though this one did: the person at the computer took it back. VI: Không điện thoại nào còn giữ dù máy này vừa giữ: người ngồi ở máy tính đã lấy lại.
+            if (values[3] == null && lent.current) {
+               lent.current = false;
+               setAsComputer(true);
+               toast(t('The computer took its size back. Slide sideways, or choose “Fit to this phone” in the menu.'));
+            }
+         }
          if (channel === 'ai:pty:exit') {
             setAlive(false);
             show(`\r\n\x1b[2m[${t('the terminal has ended')}]\x1b[0m\r\n`);
@@ -292,12 +345,13 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind }: { ho
                textZoom={100}
                style={{ flex: 1, backgroundColor: colors.terminal }}
                onMessage={(event: WebViewMessageEvent) => {
-                  const message = JSON.parse(event.nativeEvent.data) as { type: string; data?: string; app?: boolean; by?: number; on?: boolean; at?: number; total?: number } & Partial<Selection>;
+                  const message = JSON.parse(event.nativeEvent.data) as { type: string; data?: string; app?: boolean; by?: number; on?: boolean; at?: number; total?: number; cols?: number; rows?: number } & Partial<Selection>;
                   if (message.type === 'ready') {
                      ready.current = true;
                      restyle();
-                     for (const data of waiting.current.splice(0)) show(...data);
+                     for (const script of waiting.current.splice(0)) run(script);
                   }
+                  if (message.type === 'room') setRoom({ cols: message.cols!, rows: message.rows! });
                   if (message.type === 'input' && message.data) type(message.data);
                   if (message.type === 'cursor') setApp(!!message.app);
                   if (message.type === 'selection') setSelection(message.on ? { top: message.top!, bottom: message.bottom! } : undefined);

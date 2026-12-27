@@ -616,6 +616,7 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       'pty.write': (id, data) => ptys.write(id, data),
       'pty.resize': (id, cols, rows) => ptys.resize(id, cols, rows),
+      'pty.takeBack': (id) => ptys.takeBack(String(id)),
       'pty.read': (id, count) => ptys.read(id, count),
       'pty.kill': (id) => {
          agents.forget(String(id));
@@ -1475,7 +1476,7 @@ function serve(home: string, appKey: string, pipe: string) {
          }
          if (method === 'mobile.createAutomation') return phoneCreateAutomation(automations, args[1]);
          if (method === 'mobile.setAutomation') return phoneSetAutomation(automations, args[0], args[1]);
-         if (method === 'pty.history') return ptys.history(String(args[0]));
+         if (method === 'pty.history') return ptys.history(String(args[0]), args[1] === true);
          if (method === 'chat.open') {
             const [chatId, asked, agent] = args as [string, string, AgentId];
             // A chat a bot had stands on the shared desk now. VI: Chat từng có của bot nay ở Bàn chung.
@@ -1499,6 +1500,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (method === 'chat.attachment') return images.thumbnail(args[0], args[1]);
          return methods[method](...args);
       },
+      fit: (ptyId, by, size) => ptys.lend(ptyId, by, size),
       tail: (ptyId) => lastLines(ptys.history(ptyId).replay, ptys.rowsOf(ptyId)),
    }, {
       // The private key is sealed with the system's keychain. VI: Khoá riêng được niêm bằng kho khoá của hệ thống.

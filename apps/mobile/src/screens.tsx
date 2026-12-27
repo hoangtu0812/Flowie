@@ -215,11 +215,18 @@ export function Session({ hostId, worktreeId, tabId }: { hostId: string; worktre
 
 export function TerminalScreen({ hostId, ptyId }: { hostId: string; ptyId: string }) {
    const [finding, setFinding] = useState(false);
+   const [asComputer, setAsComputer] = useState(false);
    const tree = useStore((state) => state.homes[hostId]?.worktrees.find(({ tabs }) => tabs.some((tab) => tab.ptyId === ptyId)));
    return (
-      <Screen page menu={[{ icon: 'Search', label: t('Find in output'), onPress: () => setFinding(true) }]}>
+      <Screen
+         page
+         menu={[
+            { icon: 'Search', label: t('Find in output'), onPress: () => setFinding(true) },
+            { icon: asComputer ? 'ArrowLeftRight' : 'Monitor', label: asComputer ? t('Fit to this phone') : t('Same size as the computer'), onPress: () => setAsComputer(!asComputer) },
+         ]}
+      >
          <Connection hostId={hostId} />
-         <Terminal hostId={hostId} ptyId={ptyId} worktreeId={tree && tree.id !== DESK ? tree.id : undefined} finding={finding} closeFind={() => setFinding(false)} />
+         <Terminal hostId={hostId} ptyId={ptyId} worktreeId={tree && tree.id !== DESK ? tree.id : undefined} finding={finding} closeFind={() => setFinding(false)} asComputer={asComputer} setAsComputer={setAsComputer} />
       </Screen>
    );
 }

@@ -9,8 +9,9 @@ import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal } from '@xterm/xterm';
-import { Check, Copy, FileText, FolderOpen, ListTree, MessageSquareShare, MessageSquareText, Unplug, X } from 'lucide-react';
+import { Check, Copy, FileText, FolderOpen, ListTree, MessageSquareShare, MessageSquareText, Smartphone, Unplug, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import type { Size } from '../ai/pty';
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { took } from './chat/activity';
@@ -40,6 +41,10 @@ export function pasteInto(ptyId: string | undefined, text: string) {
 }
 // The tab whose shell each pty is, to end what it was running. VI: Tab của mỗi pty, để kết thúc lệnh nó đang chạy.
 const tabOf = new Map<string, string>();
+// A phone shows the terminal at a size of its own, and this screen follows it (DTD-2139); each pane here is told when that starts and
+// ends. VI: Điện thoại hiện terminal ở cỡ riêng, và màn hình này theo cỡ đó (DTD-2139); mỗi pane ở đây được báo lúc bắt đầu và kết thúc.
+type Lent = Size & { name: string };
+const lenders = new Map<string, (size: Size, lent?: Lent) => void>();
 let routed = false;
 // A shell can print before the answer that names its terminal is here: the app passes output on at once, and an answer that came
 // with it a step later. While a terminal is asked for, output no screen takes is kept, unread, so the terminal itself stops at its
@@ -84,6 +89,7 @@ function route() {
       else if (asked) early.push({ id, data, sent });
       else api.pty.read(id, data.length);
    });
+   api.pty.onSize((id, cols, rows, name) => lenders.get(id)?.({ cols, rows }, name === undefined ? undefined : { cols, rows, name }));
    api.pty.onExit((id) => {
       ended.add(id);
       terminalCommands.get(tabOf.get(id) ?? '')?.ended();
@@ -153,6 +159,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    const together = useApp((state) => state.together?.place === tab.worktreeId);
    const [folder, setFolder] = useState<string>();
    const [ended, setEnded] = useState(false);
+   const [lent, setLent] = useState<Lent>();
    const [pointed, setPointed] = useState<Pointed>();
    const [shell, setShell] = useState<{ screen: Terminal; commands: Commands }>();
    // Another link to the daemon starts the screen again from what the terminal has. VI: Kết nối lại với daemon thì mở lại màn hình từ những gì terminal đang có.
@@ -224,9 +231,29 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       // VI: xterm giữ chiều cao cũ khi còn tưởng mình bị khuất, và một dòng in ra ngay sau khi đổi cỡ sẽ hất màn hình về dòng đầu tiên. Nên
       // VI: việc đổi cỡ chờ tới khi xterm biết nó đang hiện: observer riêng của nó, tạo trong open(), được báo trước.
       let inSight = true;
+      let phone: Lent | undefined;
       const size = () => {
-         if (inSight && holder.current?.offsetParent) fitting.fit();
+         if (!inSight || !holder.current?.offsetParent) return;
+         if (!phone) return fitting.fit();
+         // The phone's screen drawn small enough to be seen whole here, and the size this tile gets back later kept up to date.
+         // VI: Màn hình của điện thoại được thu nhỏ vừa đủ để thấy trọn ở đây, và cỡ mà ô này nhận lại sau đó vẫn được cập nhật.
+         const own = fitting.proposeDimensions();
+         if (!own) return;
+         screen.element!.style.transformOrigin = '0 0';
+         screen.element!.style.transform = `scale(${Math.min(1, own.cols / screen.cols, own.rows / screen.rows)})`;
+         if (ptyId) api.pty.resize(ptyId, own.cols, own.rows);
       };
+      // In line with the output, which was made for one size before this and for another after it. VI: Đúng thứ tự với output, vì phần trước và phần sau được in cho hai cỡ khác nhau.
+      const lend = (to: Size, now?: Lent) => screen.write('', () => {
+         if (!now && !phone) return;
+         phone = now;
+         setLent(now);
+         screen.element!.style.transform = '';
+         screen.resize(to.cols, to.rows);
+         size();
+      });
+      const paneKey = `${tab.id}:main`;
+      let ptyId: string | undefined;
       const sight = new IntersectionObserver((seen) => {
          inSight = seen.at(-1)!.isIntersecting;
          size();
@@ -234,8 +261,6 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       sight.observe(area);
       fit.current = size;
 
-      const paneKey = `${tab.id}:main`;
-      let ptyId: string | undefined;
       screen.onData((data) => {
          if (!ptyId) return;
          if (data.includes('\r')) setEnded(false);
@@ -251,7 +276,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          else if (over && shared.has(tab.id)) shared.set(tab.id, false);
          if (over) useLines.setState({ [tab.id]: undefined });
       });
-      screen.onResize(({ cols, rows }) => ptyId && api.pty.resize(ptyId, cols, rows));
+      let drawing = false;
+      screen.onResize(({ cols, rows }) => ptyId && !phone && !drawing && api.pty.resize(ptyId, cols, rows));
       screen.textarea?.addEventListener('focus', () => api.app.terminalHasKeys(true));
       screen.textarea?.addEventListener('blur', () => api.app.terminalHasKeys(false));
 
@@ -279,17 +305,32 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             folder: pendingStartupByTabId[tab.id]?.folder,
             agent: tab.launchAgent,
          })
-         .then(({ id, replay, sent, reattached, restored }) => {
+         .then(({ id, replay, parts, lent: held, sent, reattached, restored }) => {
             // Closed before its shell had a name to be stopped by. VI: Đã bị đóng trước khi shell có tên để mà dừng.
             if (!Object.values(useApp.getState().tabsByWorktree).flat().some((one) => one.id === tab.id)) return void api.pty.kill(id);
             ptyId = id;
             setEnded(!!restored && useApp.getState().lostAt === link);
             screens.set(id, screen);
             tabOf.set(id, tab.id);
-            screen.write(replay ?? '', commands.goLive);
+            lenders.set(id, lend);
+            const own = { cols: screen.cols, rows: screen.rows };
+            if (parts) {
+               // Printed for a phone's size and for this one: each piece is read at its own. VI: In cho cỡ của điện thoại và cho cỡ này: mỗi đoạn được đọc ở đúng cỡ của nó.
+               drawing = true;
+               for (const part of parts) {
+                  screen.write('', () => screen.resize(part.cols, part.rows));
+                  screen.write(part.text);
+               }
+               screen.write('', () => {
+                  if (!held) screen.resize(own.cols, own.rows);
+                  drawing = false;
+                  commands.goLive();
+               });
+               if (held) lend(held, held);
+            } else screen.write(replay ?? '', commands.goLive);
             giveEarly(screen, id, reattached, sent);
             setPtyId(tab.id, id);
-            api.pty.resize(id, screen.cols, screen.rows);
+            api.pty.resize(id, own.cols, own.rows);
          }, showProblem)
          .finally(answered);
 
@@ -305,6 +346,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          shared.delete(tab.id);
          useLines.setState({ [tab.id]: undefined });
          if (ptyId) screens.delete(ptyId);
+         if (ptyId) lenders.delete(ptyId);
          terminalSearch.delete(tab.id);
          screen.dispose();
       };
@@ -349,6 +391,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          <Landscape visible={visible} className="bottom-0 opacity-30 [--clear:0px_0px_at_0_0]!" />
          {visible && shell && <Results tab={tab} {...shell} />}
          {visible && pointed && <CommandTools tab={tab} pointed={pointed} commands={terminalCommands.get(tab.id)} onDone={() => terminal.current?.focus()} />}
+         {lent && <OnPhone lent={lent} onTake={() => (api.pty.takeBack(ptyIdOf(tab.id)!), terminal.current?.focus())} />}
          {ended && <Ended onDone={() => (setEnded(false), terminal.current?.focus())} />}
          <Elsewhere tab={tab} visible={visible} said={folder} onMoved={() => terminal.current?.focus()} />
          <ContinueInChat tab={tab} />
@@ -487,6 +530,19 @@ function Elsewhere({ tab, visible, said, onMoved }: { tab: Tab; visible: boolean
 // a shell starts, so the line that the terminal itself has about it is out of sight. Gone with the first command.
 // VI: Sau khi daemon tự kết thúc: dấu nhắc trở lại không phải dấu nhắc trước đó. Nói cả ở đây, vì Windows xoá màn hình khi shell mở, nên
 // VI: dòng mà chính terminal ghi về việc này bị khuất. Mất đi khi chạy lệnh đầu tiên.
+const ptyIdOf = (tabId: string) => useApp.getState().ptyIdByTabId[tabId];
+// The size is a phone's, so the person at the computer sees why their terminal got narrow, and can end it. VI: Cỡ đang là của điện thoại, nên người ngồi ở máy tính thấy vì sao terminal hẹp lại, và kết thúc được.
+function OnPhone({ lent, onTake }: { lent: Lent; onTake: () => void }) {
+   const say = useSay();
+   return (
+      <div data-on-phone className="-mx-1 mt-1 flex min-h-9 shrink-0 items-center gap-2 rounded-lg border border-border bg-foreground/4 pr-1 pl-2.5 text-[13px]">
+         <Smartphone className="size-[14px] shrink-0 text-muted-foreground" />
+         <span role="status" className="min-w-0 flex-1 py-1.5">{say({ vi: `${lent.name} đang xem, nên terminal tạm rộng ${lent.cols} cột.`, en: `${lent.name} is showing this, so it is ${lent.cols} columns wide for now.` })}</span>
+         <Button className="h-7 shrink-0" onClick={onTake}>{say({ vi: 'Lấy lại cỡ', en: 'Take the size back' })}</Button>
+      </div>
+   );
+}
+
 function Ended({ onDone }: { onDone: () => void }) {
    const say = useSay();
    return (
