@@ -169,7 +169,7 @@ export const SAYS_PLACE = [
    '$global:FlowiePrompt = $function:prompt',
    "$global:FlowieOwn = [string]$function:prompt -notmatch '^\\s*.PS \\$\\(\\$executionContext\\.SessionState\\.Path\\.CurrentLocation\\)\\$\\(.>. \\* \\(\\$nestedPromptLevel \\+ 1\\)\\) .;?\\s*(#.*\\s*)*$'",
    '$global:FlowieN = [int][DateTime]::Now.TimeOfDay.TotalSeconds % 2048',
-   'function global:prompt { $ok = $?; $code = $global:LASTEXITCODE; $esc = [string][char]27; $end = [string][char]7',
+   'function global:prompt { if ($global:FlowieStart) { return $global:FlowieStart }; $ok = $?; $code = $global:LASTEXITCODE; $esc = [string][char]27; $end = [string][char]7',
    "$ran = if ($global:FlowieRan) { $esc + ']133;D;' + $(if ($ok) { 0 } elseif ($code) { $code } else { 1 }) + $end }; $global:FlowieRan = $false",
    "$style = if ($env:FLOWIE_PROMPT -and [IO.File]::Exists($env:FLOWIE_PROMPT)) { [IO.File]::ReadAllText($env:FLOWIE_PROMPT).Trim() }",
    "$drawn = $env:FLOWIE_PROMPT -and !$NestedPromptLevel -and !$PSDebugContext -and $(if ($style) { $style -ne 'mine' } else { !$global:FlowieOwn })",
@@ -191,6 +191,14 @@ export const SAYS_PLACE = [
    // Asked for only now that the prompt is in sight: PSReadLine takes a while to load. VI: Chỉ hỏi khi dấu nhắc đã hiện: PSReadLine nạp mất một lúc.
    '$global:FlowieLine = { $options = [Microsoft.PowerShell.PSConsoleReadLine]::GetOptions()',
    'if ($null -eq $global:FlowieExtra) { $global:FlowieExtra = $options.ExtraPromptLineCount',
+   // PSReadLine looks for its row again only where the size differs from that of its last drawing: one that changed and came back left what is
+   // typed next on the old row (DTD-2186). Here it is told the row, reckoned from the cursor, with a prompt that only puts the cursor there.
+   // VI: PSReadLine chỉ tìm lại hàng của nó khi cỡ khác với lần vẽ trước: cỡ đổi rồi trở về như cũ thì chữ gõ sau đó nằm ở hàng cũ (DTD-2186).
+   // VI: Ở đây nó được báo hàng, tính từ con trỏ, bằng một dấu nhắc chỉ đặt con trỏ vào đó.
+   "Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F11' -ScriptBlock { $typed = ''; $here = 0; [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$typed, [ref]$here)",
+   '$wide = [Console]::BufferWidth; $left = $global:FlowieLeft % $wide; $at = $left; $rows = -1',
+   'foreach ($one in $typed.Substring(0, $here).Split([char]10)) { $rows += 1 + [Math]::Floor(($at + $one.Length) / $wide); $at = [Microsoft.PowerShell.PSConsoleReadLine]::GetOptions().ContinuationPrompt.Length }',
+   "try { $global:FlowieStart = [char]27 + '[' + ($left + 1) + 'G'; [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt($null, [int][Math]::Max(0, [Console]::CursorTop - $rows)) } finally { $global:FlowieStart = $null } }",
    // Where the prompt starts is reckoned from the cursor: PSReadLine keeps the row it had before a change of width wrapped the prompt otherwise.
    // VI: Hàng đầu của dấu nhắc tính từ con trỏ: PSReadLine giữ hàng cũ, dù đổi bề rộng đã làm dấu nhắc xuống dòng khác đi.
    "Set-PSReadLineKeyHandler -Chord 'Ctrl+Alt+Shift+F12' -ScriptBlock { $typed = ''; $here = 0; [Microsoft.PowerShell.PSConsoleReadLine]::GetBufferState([ref]$typed, [ref]$here)",
@@ -199,5 +207,6 @@ export const SAYS_PLACE = [
    '$top = [int][Math]::Max(0, [Console]::CursorTop - $rows); $was = [Console]::OutputEncoding',
    "try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); [Console]::SetCursorPosition(0, $top); [Console]::Write(' ' * ($wide * ($rows + 1) - 1))",
    '[Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt($null, $top) } finally { [Console]::OutputEncoding = $was } } }',
-   '$options.ExtraPromptLineCount = $(if ($global:FlowieDrawn) { 2 } else { $global:FlowieExtra }) } }',
+   '$options.ExtraPromptLineCount = $(if ($global:FlowieDrawn) { 2 } else { $global:FlowieExtra })',
+   "$global:FlowieLeft = [Console]::CursorLeft; [Console]::Write([char]27 + ']133;B;flowie' + [char]7) } }",
 ].join('; ');

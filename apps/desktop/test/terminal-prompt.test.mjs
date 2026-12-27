@@ -106,6 +106,22 @@ test('it stays in place as the tile changes its size', async () => {
    }
 });
 
+// PSReadLine looks for its row again only where the size differs from its last drawing, so one that came back left the words rows below the sign.
+// VI: PSReadLine chỉ tìm lại hàng của nó khi cỡ khác lần vẽ trước, nên cỡ trở về như cũ từng để chữ nằm cách dấu nhắc vài hàng phía dưới.
+test('what is typed after the size changed and came back stands beside the sign', async () => {
+   await type(`node '${join(work.repository, 'lines.mjs')}'`);
+   await settled('a full screen', (seen) => waits(seen) && /^line \d+/.test(seen.text[0]));
+   for (const [words, whole] of [['echo beside', '❯ echo beside'], ['-it', '❯ echo beside-it']]) {
+      await width(330);
+      await width(0);
+      await pane.keyboard.type(words);
+      await settled(`typed ${words}`, (seen) => waits(seen) && seen.text.includes(whole));
+   }
+   await shot('typed-after-size');
+   await pane.keyboard.press('Enter');
+   await settled('it ran', (seen) => waits(seen) && seen.text.includes('beside-it'));
+});
+
 test('it goes with the text as that scrolls', async () => {
    await tile().locator('.xterm-screen').hover();
    for (let turn = 0; turn < 14; turn++) {
