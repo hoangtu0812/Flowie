@@ -50,6 +50,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Flowie AI (phone) needs Flowie Desktop 0.42.0 or newer. For a computer with an older one it says so in place of that computer's screens, and works with the other computers as before. Release this phone app before, or together with, the Flowie Desktop that has the change below. (DTD-2163)
+  VI: Flowie AI (điện thoại) cần Flowie Desktop 0.42.0 trở lên. Với máy tính dùng bản cũ hơn, app báo điều đó thay cho các màn của máy ấy, và vẫn dùng bình thường với các máy khác. Phát hành bản app này trước, hoặc cùng lúc với, bản Flowie Desktop có thay đổi bên dưới.
 - Flowie Desktop: chats with bots and group chats from versions before 0.42.0 are in the session history, under their own names, and open from there as the chats they are. The history also opens on the Shared desk, with the button for the right column, `Ctrl+L`, or "Session history" in the command palette. Automations, sessions and settings are kept through the update, also while agents are running. (DTD-2162) (#635)
   VI: Flowie Desktop: chat với bot và group chat từ các bản trước 0.42.0 nằm trong lịch sử phiên, đúng tên của chúng, và mở lại được ngay từ đó. Lịch sử phiên cũng mở được ở Bàn chung, bằng nút cột phải, `Ctrl+L`, hoặc "Lịch sử phiên" trong bảng lệnh. Automation, phiên và cài đặt được giữ nguyên khi cập nhật, kể cả khi agent đang chạy.
 
@@ -70,6 +72,8 @@ pull request and commit references, which are for us.
 
 ### Removed
 
+- Flowie AI (phone) and Flowie Desktop: what was left of bots and group chats on the phone is removed: their lists, questions, notifications and pages. Old chats with them are in the session list like any other. With this Flowie Desktop, phone apps 0.17.0 to 0.18.1 still work, but do not show the line "Automation · name" in a chat and hear of a changed automation later; phone apps 0.16.0 and older no longer work. (DTD-2163)
+  VI: Flowie AI (điện thoại) và Flowie Desktop: bỏ những gì còn lại của bot và group chat trên điện thoại: danh sách, câu hỏi, thông báo và các trang của chúng. Chat cũ với bot nằm trong danh sách phiên như mọi phiên khác. Với bản Flowie Desktop này, app điện thoại 0.17.0 đến 0.18.1 vẫn dùng được, nhưng không hiện dòng "Automation · tên" trong chat và biết automation thay đổi chậm hơn; app 0.16.0 trở về trước không dùng được nữa.
 - Flowie Desktop: the notice that bots are gone and the command "Old chats with bots and groups…" are removed; `flowie bot`, `bots`, `notes` and `reply` are answered as unknown commands. The files the bots left on the computer are not touched. (DTD-2162) (#635)
   VI: Flowie Desktop: bỏ thông báo không còn bot và lệnh "Chat cũ với bot và nhóm…"; `flowie bot`, `bots`, `notes` và `reply` được trả lời như lệnh không có. Các file bot để lại trên máy không bị động tới.
 

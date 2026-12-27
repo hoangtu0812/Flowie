@@ -1,9 +1,7 @@
-// Bots and group chats were taken out (DTD-2124). This is the one place that still knows of them, besides what phones need
-// (src/mobile, until DTD-2163): it reads what they left and turns it into what Flowie has now. `bots.json`, `rooms.json` and
+// Bots and group chats were taken out (DTD-2124). This is the one place that still knows of them: it reads what they left and turns it into what Flowie has now. `bots.json`, `rooms.json` and
 // `~/.flowie/bots` are never written, moved or deleted. A chat with a bot goes on as an ordinary chat in that bot's folder
 // (chat.ts opens it so), and a group chat becomes one chat that holds what everybody said in it.
-// VI: Bot và group chat đã được bỏ (DTD-2124). Đây là nơi duy nhất còn biết về chúng, ngoài phần điện thoại cần (src/mobile, tới
-// VI: DTD-2163): nó đọc những gì chúng để lại và đổi thành thứ Flowie đang có. `bots.json`, `rooms.json` và `~/.flowie/bots` không
+// VI: Bot và group chat đã được bỏ (DTD-2124). Đây là nơi duy nhất còn biết về chúng: nó đọc những gì chúng để lại và đổi thành thứ Flowie đang có. `bots.json`, `rooms.json` và `~/.flowie/bots` không
 // VI: bao giờ bị ghi, dời hay xoá. Chat với bot đi tiếp như một chat thường trong thư mục của bot đó (chat.ts mở nó như vậy), còn
 // VI: group chat thành một chat chứa mọi điều đã nói trong đó.
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
@@ -82,6 +80,10 @@ export const keepsAutomations = (state: { ownAutomations?: true }) => !!(state.o
 export function currentRecord<T>(record: T): T {
    return (record as { kind?: string } | undefined)?.kind === 'bot' ? { ...record, kind: 'note' } : record;
 }
+
+// shortcut: phone apps 0.17.0 to 0.18.1 read this list whenever a chat opens and fail without it; delete it once nobody has those.
+// VI: app điện thoại 0.17.0 tới 0.18.1 đọc danh sách này mỗi lần mở chat và lỗi nếu thiếu; xoá khi không còn ai dùng các bản đó.
+export const forOldPhones = { bots: [] };
 
 // ---- Mail between bots in orchestration.json. VI: Thư giữa các bot trong orchestration.json.
 

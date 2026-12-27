@@ -65,7 +65,7 @@ import { accountOf, readTiers } from './ai/accounts';
 import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePull, phoneRerun, phoneRead, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, type TabHost } from './mobile/phone';
 import { readsGuide, unwrapped } from './ai/flowie-command';
 import { isChatAgent } from './ai/custom-agent';
-import { automationsOfBots, botsRoot, botsWereOff, currentPlace, oldTalk, withoutBots } from './ai/old-bots';
+import { automationsOfBots, botsRoot, botsWereOff, currentPlace, forOldPhones, oldTalk, withoutBots } from './ai/old-bots';
 import { checkFailure, mergeWays, pullEvents, reviewNotes } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
@@ -262,7 +262,7 @@ function serve(home: string, appKey: string, pipe: string) {
    const event = (channel: string, ...values: unknown[]) => {
       everyone({ type: 'event', channel, values, order: { epoch, seq: ++made } });
       // The phone app knows this one by its old name, until DTD-2163. VI: App điện thoại biết sự kiện này bằng tên cũ, tới DTD-2163.
-      mobile?.event(channel === 'ai:automations:changed' ? 'ai:bots:changed' : channel, values.map((value) => withoutPaths(value)));
+      mobile?.event(channel, values.map((value) => withoutPaths(value)));
    };
 
    // Chats in a turn, or whose background work still runs. A worker's background work is left to `pending`, which stops
@@ -1134,9 +1134,7 @@ function serve(home: string, appKey: string, pipe: string) {
          worktrees,
          needs: needs(),
          automations: phoneAutomations(automations.list()),
-         // Phones up to 0.16.0 expect the bots there once were. VI: Điện thoại tới bản 0.16.0 vẫn chờ danh sách bot từng có.
-         bots: [],
-         rooms: [],
+         ...forOldPhones,
          sessions: ptys.list().filter(({ alive }) => alive).length + working(),
       };
    };
@@ -1160,7 +1158,7 @@ function serve(home: string, appKey: string, pipe: string) {
       for (const { sessionId, ptyId, worktreeId } of agents.list()) {
          if (sessionId && ptyId && ptys.list().some(({ id, alive }) => id === ptyId && alive)) open.set(sessionId, { worktreeId, ptyId });
       }
-      return { worktrees: worktrees.filter(({ path }) => !gone.has(path)), botsRoot: botsRoot(), open, chats: saved };
+      return { worktrees: worktrees.filter(({ path }) => !gone.has(path)), oldRoot: botsRoot(), open, chats: saved };
    };
    // Two calls for one session at once, a double tap or two phones, get one chat. VI: Hai lời gọi cùng lúc cho một phiên, do chạm hai lần hoặc hai điện thoại, nhận cùng một chat.
    const continuing = new Map<string, ReturnType<typeof openSession>>();
@@ -1498,10 +1496,6 @@ function serve(home: string, appKey: string, pipe: string) {
             if (method === 'mobile.diff') return phoneDiff(root, String(args[1] ?? '').slice(0, 2000), args[2] === true);
             if (method === 'mobile.stage') return phoneStage(root, args[1], args[2] === true);
             return phoneCommit(root, String(args[1] ?? '').slice(0, 20_000), args[2]);
-         }
-         // Phone app 0.16.0 still offers what bots did, for one it opened before this. VI: App điện thoại 0.16.0 vẫn có những việc của bot, cho bot nó mở từ trước.
-         if (/^(rooms|bots)\./.test(method) || method === 'mobile.newChat' || (method === 'mobile.createAutomation' && args[0])) {
-            throw new Problem('Flowie không còn bot và group chat. Hãy cập nhật app điện thoại.', 'Flowie has no bots or group chats any more. Update the phone app.');
          }
          if (method === 'mobile.openOptions') return { agents: await phoneAgents() };
          if (method === 'mobile.openTab') return phoneOpenTab(tabHost, args[0], args[1]);

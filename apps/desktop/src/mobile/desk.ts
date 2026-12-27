@@ -102,9 +102,9 @@ export class GoneFolders {
 // ---- Agent sessions. VI: Phiên agent.
 
 export type Places = {
-   // The worktrees Flowie knows, and the folder with the homes of the bots there once were. VI: Các worktree mà Flowie biết, và thư mục chứa nhà của các bot từng có.
+   // The worktrees Flowie knows, and the folder where chats of versions before 0.42.0 worked (old-bots.ts). VI: Các worktree mà Flowie biết, và thư mục nơi các chat của bản trước 0.42.0 từng làm việc (old-bots.ts).
    worktrees: { id: string; path: string; name: string }[];
-   botsRoot: string;
+   oldRoot: string;
    // What is open in Flowie now, and the chats it saved, both by the agent's session id. VI: Những gì đang mở trong Flowie, và các chat đã lưu, đều theo id phiên của agent.
    open: Map<string, NonNullable<PhoneSession['open']>>;
    chats: Map<string, { chatId: string; worktreeId: string; at: number }>;
@@ -134,7 +134,7 @@ export function continueOf({ agent, sessionId, cwd = '', updatedAt }: HistorySes
    const around = exact ?? places.worktrees.filter(({ path }) => folder.startsWith(`${plain(path)}/`)).sort((one, other) => other.path.length - one.path.length)[0];
    const chat = places.chats.get(sessionId);
    const kept = chat && (chat.worktreeId === DESK || places.worktrees.some(({ id }) => id === chat.worktreeId)) ? chat : undefined;
-   const isBot = !around && folder.startsWith(`${plain(places.botsRoot)}/`);
+   const isOld = !around && folder.startsWith(`${plain(places.oldRoot)}/`);
    const live = now - updatedAt < LIVE && !(chat && chat.at > updatedAt - 10_000);
    const how: PhoneSession['how'] = kept && !live ? 'same' : exact ? (!live ? 'same' : agent === 'claude' ? 'copy' : 'new') : 'new';
    return {
@@ -142,9 +142,9 @@ export function continueOf({ agent, sessionId, cwd = '', updatedAt }: HistorySes
       live,
       place: kept && how === 'same' ? kept.worktreeId : (around?.id ?? DESK),
       chatId: kept && how === 'same' ? kept.chatId : undefined,
-      name: around?.name ?? (chat?.worktreeId === DESK && !isBot ? '' : basename(cwd.replaceAll('\\', '/'))),
-      from: (isBot ? 'bot' : chat ? 'flowie' : 'outside') as PhoneSession['from'],
-      known: !!(around || chat || isBot),
+      name: around?.name ?? (chat?.worktreeId === DESK && !isOld ? '' : basename(cwd.replaceAll('\\', '/'))),
+      from: (chat || isOld ? 'flowie' : 'outside') as PhoneSession['from'],
+      known: !!(around || chat || isOld),
    };
 }
 

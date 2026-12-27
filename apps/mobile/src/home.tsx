@@ -12,15 +12,15 @@ import { FileRow, useFound } from './files';
 import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
 import { AwayNeeds, NeedList } from './needs';
 import { PULL_STATES } from './pulls';
-import { filePlace, groupOf, matches, oldChats, placeName, projectsOf, projectWords, rowsOf, runningOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
+import { filePlace, groupOf, matches, placeName, projectsOf, projectWords, rowsOf, runningOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
 import { type OverviewWorktree, type PhoneSession } from './protocol';
 import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useStore, useWide } from './store';
-import { OldChatRow, SessionRow } from './sessions';
+import { SessionRow } from './sessions';
 import { ListRow, TabRow } from './tab-row';
 import { Text } from './text';
 import { Falling, Hat, Lights } from './effects';
 import { STATE, useColors } from './theme';
-import { Button, Chip, Connection, Dot, Icon, IconButton, NeedsButton, SearchField, Segments, Skeleton, useBottom, usePull } from './ui';
+import { Button, Chip, Connection, Dot, Icon, IconButton, NeedsButton, SearchField, Segments, Skeleton, TooOld, useBottom, usePull } from './ui';
 import { t } from './words';
 
 const MOST_SESSIONS = 4;
@@ -169,6 +169,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const host = useStore((state) => state.hosts.find(({ id }) => id === hostId));
    const status = useStore((state) => state.status[hostId]);
    const view = useStore((state) => state.homes[hostId]);
+   const tooOld = useStore((state) => !!state.tooOld[hostId]);
    const kept = useStore((state) => state.sessions[hostId]);
    const needs = useNeeds();
    const desks = useDesks(hostId);
@@ -217,7 +218,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const place = filePlace(view, desks);
    const files = useFound(hostId, words ? place?.id : undefined, words);
    const foundSessions = useFoundSessions(hostId, words);
-   const sessions = Array.isArray(kept) ? kept : [];
+   const sessions = !tooOld && Array.isArray(kept) ? kept : [];
    // Those not shown above. One that goes on in a terminal outside Flowie comes first, whatever its folder. VI: Các phiên chưa hiện ở trên. Phiên đang chạy trong terminal ngoài Flowie đứng trước, bất kể thư mục nào.
    const notIn = (rows: Row[]) => {
       const ids = new Set(rows.map(({ chatId, tab }) => chatId ?? tab?.ptyId));
@@ -225,16 +226,14 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    };
    const isPast = notIn(open);
    const recent = [...sessions.filter((one) => one.live && isPast(one)), ...sessions.filter((one) => one.known && !one.live && isPast(one))].slice(0, MOST_SESSIONS);
-   const old = view ? oldChats(hostId, view) : [];
    const projects = view ? projectsOf(view) : [];
    // Not before the sessions came, or the list would fold again under the finger. VI: Không tính trước khi các phiên tới, kẻo danh sách lại gập ngay dưới ngón tay.
-   const isEmpty = !!view && !!kept && !open.length && !recent.length && !old.length;
+   const isEmpty = !!view && !!kept && !open.length && !recent.length;
    const isOpen = unfolded ?? isEmpty;
    const projectRows = (list: OverviewWorktree[]) => list.map((tree) => <ProjectRow key={tree.id} hostId={hostId} tree={tree} hasGit={!!view?.changes} />);
 
    const found = () => {
       const tabs = open.filter((row) => matches(words, row.title, row.place, AGENT_NAMES[row.agent ?? '']));
-      const past = old.filter((row) => matches(words, row.title, row.place, AGENT_NAMES[row.agent ?? ''])).slice(0, MOST_FOUND);
       // One that is open but was found by what was said in it, not by its name, is listed too. VI: Phiên đang mở mà tìm thấy nhờ nội dung đã nói, không phải nhờ tên, cũng được liệt kê.
       const others = (foundSessions ?? []).filter(notIn(tabs)).slice(0, MOST_FOUND);
       const trees = projects.filter((tree) => matches(words, placeName(tree), tree.name)).slice(0, MOST_FOUND);
@@ -250,10 +249,10 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       return (
          <>
             {part(t('Open now'), tabs.map((row) => <TabRow key={row.key} hostId={hostId} row={row} place={row.place} onPress={() => (endSearch(), show(row.route))} />))}
-            {part(t('Sessions'), [...past.map((row) => <OldChatRow key={row.key} hostId={hostId} row={row} />), ...others.map((one) => <SessionRow key={one.key} hostId={hostId} session={one} />)])}
+            {part(t('Sessions'), others.map((one) => <SessionRow key={one.key} hostId={hostId} session={one} />))}
             {part(t('Projects'), projectRows(trees))}
             {part(t('Files in {0}', place?.name), paths.map((path) => <FileRow key={path} path={path} onPress={() => place && openFile(hostId, place.id, path, setFile)} />))}
-            {isAsking ? <Skeleton rows={2} /> : !tabs.length && !past.length && !others.length && !trees.length && !paths.length && nothing(t('Nothing found'))}
+            {isAsking ? <Skeleton rows={2} /> : !tabs.length && !others.length && !trees.length && !paths.length && nothing(t('Nothing found'))}
          </>
       );
    };
@@ -306,17 +305,21 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
             </View>
          )}
          {needsList}
-         {!view && (status === 'connecting' || online) && !lost.current && <Skeleton />}
+         {tooOld ? (
+            <TooOld />
+         ) : (
+            !view && (status === 'connecting' || online) && !lost.current && <Skeleton />
+         )}
          {looseRows}
          {desks.map((desk) => (
             <DeskPart key={desk.id} hostId={hostId} desk={desk} live={live} here={here} working={false} />
          ))}
-         {(!!recent.length || !!old.length || !!sessions.length) && (
+         {!!sessions.length && (
             <View>
                <Title
                   name={t('Recent sessions')}
                   right={
-                     (sessions.length > recent.length || old.length > MOST_SESSIONS) && (
+                     sessions.length > recent.length && (
                         <Pressable accessibilityRole="button" accessibilityLabel={t('All sessions')} onPress={() => navigate({ name: 'sessions', hostId })} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 6, marginVertical: -8 }}>
                            <Text style={{ fontSize: 14, fontWeight: '500', color: colors.muted }}>{t('All')}</Text>
                            <Icon name="ChevronRight" size={16} color={colors.muted} />
@@ -324,13 +327,10 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                      )
                   }
                />
-               {!!(recent.length || old.length) && (
+               {!!recent.length && (
                   <List>
                      {recent.map((one) => (
                         <SessionRow key={one.key} hostId={hostId} session={one} />
-                     ))}
-                     {old.slice(0, MOST_SESSIONS).map((row) => (
-                        <OldChatRow key={row.key} hostId={hostId} row={row} />
                      ))}
                   </List>
                )}

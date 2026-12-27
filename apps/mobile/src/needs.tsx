@@ -2,13 +2,13 @@
 // VI: Những gì cần người dùng: một dòng trong danh sách, và một bảng để trả lời ngay từ mọi màn mà không rời danh sách.
 import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
-import { askTitle, canAnswerInList, desksOf, groupOf, isCut, isWhole, needLine, oldChats, rowsOf, runningOf } from './places';
+import { askTitle, canAnswerInList, desksOf, groupOf, isCut, isWhole, needLine, rowsOf, runningOf } from './places';
 import { CLOSED, needKey, type NeedItem } from './protocol';
 import { ask, call, endAsking, hostName, hostOf, openPlace, refresh, show, stopAsking, toast, useAway, useNeeds, useStore } from './store';
 import { ListRow, TabRow } from './tab-row';
-import { Text, TextInput } from './text';
+import { Text } from './text';
 import { MONO, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Button, Heading, Icon, IconButton, Sheet, useCalm } from './ui';
+import { AGENT_NAMES, AgentIcon, ago, Button, Heading, IconButton, Sheet, useCalm } from './ui';
 import { t } from './words';
 
 // A plan and an agent's questions are read and answered in the chat. VI: Kế hoạch và câu hỏi của agent được đọc và trả lời trong chat.
@@ -26,7 +26,7 @@ export function NeedRow({ hostId, need, place }: { hostId: string; need: NeedIte
    };
    return (
       <ListRow
-         icon={need.kind === 'bot' ? <Icon name="MessageSquare" size={22} color={colors.text} /> : <AgentIcon agent={need.agent} size={22} />}
+         icon={<AgentIcon agent={need.agent} size={22} />}
          title={title}
          about={place ? `${place} · ${text}` : text}
          right={<Text style={{ fontSize: 13, color: colors.muted }}>{ago(need.at)}</Text>}
@@ -43,13 +43,13 @@ function useSend(hostId: string, then?: () => void) {
    const [sending, setSending] = useState(false);
    // An answer that was not sent stays here with why, to be sent again. VI: Câu trả lời chưa gửi được thì còn ở đây kèm lý do, để gửi lại.
    const [problem, setProblem] = useState('');
-   const send = (said: string, args: [method: string, ...rest: unknown[]], stays = false) => {
+   const send = (said: string, args: [method: string, ...rest: unknown[]]) => {
       setSending(true);
       setProblem('');
       void call(hostId, ...args).then(
          () => {
             refresh(hostId, 0);
-            if (!stays) then?.();
+            then?.();
             toast(said);
          },
          (cause: Error) => {
@@ -147,7 +147,7 @@ export function NeedSheet() {
          left={need && asking?.all && <IconButton name="ChevronLeft" label={t('Back')} onPress={stopAsking} />}
       >
          {asking?.hostId && need ? (
-            <Answer key={asking.key + (need.kind === 'bot' ? `:${need.question}:${need.version}` : '')} hostId={asking.hostId} computer={hostName(host)} need={need} />
+            <Answer key={asking.key} hostId={asking.hostId} computer={hostName(host)} need={need} />
          ) : (
             asking?.all && <Everything />
          )}
@@ -166,7 +166,7 @@ function Everything() {
    const working = online.flatMap((host) => {
       const view = homes[host.id];
       if (!view) return [];
-      return [...rowsOf(desksOf(host.id, view)), ...runningOf(host.id, view), ...oldChats(host.id, view)].filter(({ state }) => groupOf(state) === 'working').map((row) => ({ hostId: host.id, row, place: host.id === shown ? undefined : hostName(host) }));
+      return [...rowsOf(desksOf(host.id, view)), ...runningOf(host.id, view)].filter(({ state }) => groupOf(state) === 'working').map((row) => ({ hostId: host.id, row, place: host.id === shown ? undefined : hostName(host) }));
    });
    return (
       <>
@@ -199,17 +199,11 @@ function Everything() {
 function Answer({ hostId, computer, need }: { hostId: string; computer: string; need: NeedItem }) {
    const { colors } = useColors();
    const calm = useCalm();
-   const bots = useStore((state) => state.homes[hostId]?.bots);
-   const [text, setText] = useState('');
    const { busy, problem, send } = useSend(hostId, stopAsking);
-   // An item with another question stays open for it. VI: Item còn câu hỏi khác thì ở lại để trả lời tiếp.
-   const more = need.kind === 'bot' && !need.asks && (need.question ?? 0) + 1 < (need.questions ?? 1);
-   const act = (said: string, ...args: [method: string, ...rest: unknown[]]) => send(said, args, more);
    const leave = (go: () => void) => {
       endAsking();
       go();
    };
-   const homeOf = (id: string) => 'bot::' + bots?.find((bot) => bot.id === id)?.folder;
    const heading = { color: colors.text, fontSize: 17, lineHeight: 22, fontWeight: '600' } as const;
    const about = (words: string) => <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>{words}</Text>;
    const code = (words: string) =>
@@ -234,169 +228,35 @@ function Answer({ hostId, computer, need }: { hostId: string; computer: string; 
          </View>
       );
    }
-   if (need.kind === 'approval') {
-      const inChat = isInChat(need.tool);
-      const answer = (decision: 'allow' | 'allow-session' | 'deny') =>
-         act(decision === 'deny' ? t('Denied') : t('Allowed'), 'chat.answer', need.chatId, need.approvalId, { decision });
-      const open = () => leave(() => openPlace(hostId, need.worktreeId, need.chatId));
-      return (
-         <View style={body} {...calm}>
-            {about(`${AGENT_NAMES[need.agent] ?? need.agent} · ${need.worktree} · ${computer}`)}
-            <Text style={heading}>
-               {need.tool === 'AskUserQuestion' ? t('Agent question') : need.tool === 'ExitPlanMode' ? t('Review plan') : askTitle(need.tool, need.detail)}
-            </Text>
-            {code(need.detail)}
-            {!inChat && !isWhole(need.tool, need.detail) && (
-               <Text style={{ color: colors.attention, fontSize: 14, lineHeight: 19 }}>
-                  {isCut(need.detail) ? t('This is only the start. Open the chat to read all of it.') : t('Open the chat to see all of what it would do.')}
-               </Text>
-            )}
-            {failed}
-            {inChat ? (
-               <Button wide variant="primary" label={t('Open chat')} onPress={open} />
-            ) : (
-               <>
-                  <Button wide variant="primary" label={t('Allow')} disabled={busy} onPress={() => answer('allow')} />
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                     <Button wide variant="secondary" label={t('Allow for session')} disabled={busy} onPress={() => answer('allow-session')} style={{ flex: 1 }} />
-                     <Button wide variant="secondary" label={t('Deny')} disabled={busy} onPress={() => answer('deny')} style={{ flex: 1 }} />
-                  </View>
-                  <Button variant="ghost" label={t('Open chat')} onPress={open} />
-               </>
-            )}
-         </View>
-      );
-   }
-   if (need.asks) {
-      return (
-         <View style={body} {...calm}>
-            {about(`#${need.number} ${need.title} · ${computer}`)}
-            <Questions number={need.number} asks={need.asks} busy={busy} send={(picks) => act(t('Sent'), 'bots.answerQuestions', need.botId, need.number, picks, need.version)} />
-            {failed}
-            <Button variant="ghost" label={t('Open chat')} onPress={() => leave(() => openPlace(hostId, homeOf(need.botId), need.chatId))} />
-         </View>
-      );
-   }
-   const reply = (words: string) => act(t('Sent'), 'bots.answer', need.botId, need.number, words, need.question, need.version);
+   const inChat = isInChat(need.tool);
+   const answer = (decision: 'allow' | 'allow-session' | 'deny') =>
+      send(decision === 'deny' ? t('Denied') : t('Allowed'), ['chat.answer', need.chatId, need.approvalId, { decision }]);
+   const open = () => leave(() => openPlace(hostId, need.worktreeId, need.chatId));
    return (
       <View style={body} {...calm}>
-         {about(`#${need.number} ${need.title} · ${computer}`)}
-         <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>
-            {(need.questions ?? 1) > 1 ? `${(need.question ?? 0) + 1}/${need.questions} · ` : ''}
-            {need.ask}
+         {about(`${AGENT_NAMES[need.agent] ?? need.agent} · ${need.worktree} · ${computer}`)}
+         <Text style={heading}>
+            {need.tool === 'AskUserQuestion' ? t('Agent question') : need.tool === 'ExitPlanMode' ? t('Review plan') : askTitle(need.tool, need.detail)}
          </Text>
-         {need.options.map((option, index) => (
-            <Button key={option} wide variant={need.recommended === index + 1 ? 'primary' : 'secondary'} label={option} disabled={busy} onPress={() => reply(option)} />
-         ))}
-         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
-            <TextInput
-               accessibilityLabel={t('Answer #{0}', need.number)}
-               value={text}
-               onChangeText={setText}
-               placeholder={need.options.length ? t('Another answer…') : t('Answer…')}
-               placeholderTextColor={colors.muted}
-               multiline
-               style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, lineHeight: 22, color: colors.text }}
-            />
-            <IconButton name="ArrowUp" label={t('Send answer')} round primary={!!text.trim()} disabled={busy || !text.trim()} onPress={() => reply(text.trim())} />
-         </View>
+         {code(need.detail)}
+         {!inChat && !isWhole(need.tool, need.detail) && (
+            <Text style={{ color: colors.attention, fontSize: 14, lineHeight: 19 }}>
+               {isCut(need.detail) ? t('This is only the start. Open the chat to read all of it.') : t('Open the chat to see all of what it would do.')}
+            </Text>
+         )}
          {failed}
-         <Button variant="ghost" label={t('Open chat')} onPress={() => leave(() => openPlace(hostId, homeOf(need.botId), need.chatId))} />
-      </View>
-   );
-}
-
-type Pick = { answer: string } | { skip: true };
-
-// An item's questions after Desktop's card (QuestionCard in BotHome.tsx): one open at a time, the others a line with
-// what was chosen, each answered or skipped, and one Send for all of them.
-// VI: Các câu hỏi của một item theo thẻ của Desktop (QuestionCard trong BotHome.tsx): mỗi lúc mở một câu, các câu khác là
-// VI: một dòng kèm lựa chọn, mỗi câu được trả lời hoặc bỏ qua, và một nút Send cho tất cả.
-export function Questions({ number, asks, busy, send }: { number: number; asks: { text: string; options: string[]; recommended?: number }[]; busy: boolean; send: (picks: Pick[]) => void }) {
-   const { colors } = useColors();
-   const [picks, setPicks] = useState<(Pick | undefined)[]>(() => asks.map(() => undefined));
-   const [at, setAt] = useState(0);
-   const [text, setText] = useState('');
-   const go = (index: number) => {
-      const pick = picks[index];
-      setAt(index);
-      setText(pick && 'answer' in pick && !asks[index].options.includes(pick.answer) ? pick.answer : '');
-   };
-   const choose = (pick: Pick) => {
-      const now = picks.map((one, index) => (index === at ? pick : one));
-      setPicks(now);
-      setText('');
-      // On to the next question without an answer; -1 closes them all. VI: Sang câu kế chưa trả lời; -1 là đóng hết.
-      setAt([...asks.keys()].find((index) => index > at && !now[index]) ?? now.findIndex((one) => !one));
-   };
-   const answered = picks.filter(Boolean).length;
-   return (
-      <View style={{ gap: 10 }}>
-         {asks.map((ask, index) => {
-            const pick = picks[index];
-            const said = !pick ? '' : 'skip' in pick ? t('Skipped') : pick.answer;
-            if (index !== at) {
-               return (
-                  <Pressable
-                     key={index}
-                     accessibilityRole="button"
-                     accessibilityLabel={t('Question {0}: {1} {2}', index + 1, ask.text, said || t('Not answered'))}
-                     onPress={() => go(index)}
-                     style={({ pressed }) => ({ flexDirection: 'row', gap: 10, minHeight: 44, alignItems: 'center', opacity: pressed ? 0.6 : 1 })}
-                  >
-                     <View style={{ width: 20, alignItems: 'center' }}>
-                        {pick ? <Icon name="Check" size={18} color={colors.link} /> : <View style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: colors.muted }} />}
-                     </View>
-                     <View style={{ flex: 1 }}>
-                        <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>
-                           {ask.text}
-                        </Text>
-                        {!!said && (
-                           <Text numberOfLines={2} style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>
-                              {said}
-                           </Text>
-                        )}
-                     </View>
-                  </Pressable>
-               );
-            }
-            return (
-               <View key={index} style={{ gap: 8 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
-                     <Text style={{ flex: 1, paddingTop: 10, color: colors.text, fontSize: 16, lineHeight: 24, fontWeight: '600' }}>{ask.text}</Text>
-                     <Button variant="ghost" label={t('Skip')} accessibilityLabel={t('Skip question {0}', index + 1)} disabled={busy} onPress={() => choose({ skip: true })} />
-                  </View>
-                  {ask.options.map((option, place) => (
-                     <Button
-                        key={option}
-                        wide
-                        radio
-                        variant={pick && 'answer' in pick && pick.answer === option ? 'primary' : 'secondary'}
-                        selected={!!pick && 'answer' in pick && pick.answer === option}
-                        label={ask.recommended === place + 1 ? t('{0} · Recommended', option) : option}
-                        disabled={busy}
-                        onPress={() => choose({ answer: option })}
-                     />
-                  ))}
-                  <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
-                     <TextInput
-                        accessibilityLabel={t('Answer #{0}, question {1}', number, index + 1)}
-                        value={text}
-                        onChangeText={setText}
-                        placeholder={ask.options.length ? t('Another answer…') : t('Answer…')}
-                        placeholderTextColor={colors.muted}
-                        multiline
-                        style={{ flex: 1, minHeight: 44, maxHeight: 120, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, lineHeight: 22, color: colors.text }}
-                     />
-                     <IconButton name="Check" label={t('Use this answer')} round disabled={busy || !text.trim()} onPress={() => choose({ answer: text.trim() })} />
-                  </View>
+         {inChat ? (
+            <Button wide variant="primary" label={t('Open chat')} onPress={open} />
+         ) : (
+            <>
+               <Button wide variant="primary" label={t('Allow')} disabled={busy} onPress={() => answer('allow')} />
+               <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Button wide variant="secondary" label={t('Allow for session')} disabled={busy} onPress={() => answer('allow-session')} style={{ flex: 1 }} />
+                  <Button wide variant="secondary" label={t('Deny')} disabled={busy} onPress={() => answer('deny')} style={{ flex: 1 }} />
                </View>
-            );
-         })}
-         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Text style={{ flex: 1, color: colors.muted, fontSize: 14 }}>{t('{0} of {1} answered', answered, asks.length)}</Text>
-            <Button variant="primary" label={t('Send')} disabled={busy || answered < asks.length} onPress={() => send(picks as Pick[])} />
-         </View>
+               <Button variant="ghost" label={t('Open chat')} onPress={open} />
+            </>
+         )}
       </View>
    );
 }
