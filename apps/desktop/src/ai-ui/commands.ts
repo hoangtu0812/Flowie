@@ -122,7 +122,7 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
    };
 
    // The results whose rows are not those of their text now, and that text. VI: Các kết quả mà hàng trên màn hình lúc này không phải là chữ của chúng, và chữ đó.
-   type Fold = { as: 'table' | 'raw'; lines: Line[]; said: string; seen: [number, string][] };
+   type Fold = { as: 'table' | 'raw'; lines: Line[]; seen: [number, string][] };
    const folds = new Map<Command, Fold>();
    const rows = foldRows(screen);
    // While the screen takes a new size the text of every result is back in it, as Windows prints it again by its own rows.
@@ -205,7 +205,7 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       while (lines.length && !lines.at(-1)!.text.trim()) lines.pop();
       return lines;
    };
-   const output = (command: Command) => folds.get(command)?.said ?? linesOf(command).map((line) => line.text).join('\n').trimEnd();
+   const output = (command: Command) => results.get(command)?.text ?? linesOf(command).map((line) => line.text).join('\n').trimEnd();
 
    // Read once, and drawn only over the rows that hold exactly its text. After a change of width the text is wrapped again, and Windows prints
    // the screen again, so the rows are looked for anew, near the command; until they are found nothing is drawn, as other words may stand there.
@@ -214,7 +214,8 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
    // `said` is the text without its spaces and line ends, and `skip` how much of it comes before the list. VI: `said` là chữ bỏ khoảng trắng và xuống dòng, `skip` là phần đứng trước danh sách.
    // `tail` is the empty rows after it, which the table takes too, as it takes those before it. `seen` is what two of its rows hold, by how far down they are: it is still there while they do.
    // VI: `tail` là các hàng trống sau nó, bảng chiếm luôn, như các hàng trống trước nó. `seen` là chữ của hai hàng, theo khoảng cách từ trên xuống: còn đúng thì kết quả còn ở đó.
-   type Read = { read: Readable; said: string; skip: number; tail: number; cols: number; top: number; rows: number; seen: [number, string][] };
+   // `text` is all it printed and `own` the part the table stands for, as they were when it ended. VI: `text` là toàn bộ phần đã in và `own` là phần mà bảng thay cho, đúng như lúc lệnh kết thúc.
+   type Read = { read: Readable; text: string; own: string; said: string; skip: number; tail: number; cols: number; top: number; rows: number; seen: [number, string][] };
    const results = new WeakMap<Command, Read | undefined>();
    const bare = (words: string) => words.replace(/\s/g, '');
    const emptyAfter = (row: number, most: number) => {
@@ -222,7 +223,7 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       while (count < most && !text(row + count).trim()) count++;
       return count;
    };
-   const placed = (command: Command, read: Pick<Read, 'read' | 'said' | 'skip' | 'tail'>, start: number, last: number): Read => {
+   const placed = (command: Command, read: Pick<Read, 'read' | 'text' | 'own' | 'said' | 'skip' | 'tail'>, start: number, last: number): Read => {
       let end = last + 1;
       while (screen.buffer.normal.getLine(end)?.isWrapped) end++;
       const seen = [start, end - 1];
@@ -237,7 +238,7 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       const last = lines.at(-1)?.row ?? 0;
       const tail = command.end ? 0 : emptyAfter(last + 1, (command.to?.line ?? 0) - last - 1);
       const start = lines.slice(read?.from).find((line) => line.text.trim())?.row ?? 0;
-      return read && placed(command, { read, said: bare(words(lines)), skip: bare(words(lines.slice(0, read.from))).length, tail }, start, last);
+      return read && placed(command, { read, text: words(lines).trimEnd(), own: words(lines.slice(read.from)).trimEnd(), said: bare(words(lines)), skip: bare(words(lines.slice(0, read.from))).length, tail }, start, last);
    };
    // The rows of a result: its command, its first, the one after it, and the first and last of its list. VI: Các hàng của một kết quả: lệnh, hàng đầu, hàng ngay sau nó, và hàng đầu, hàng cuối của danh sách.
    type Place = { at: number; from: number; to: number; start: number; last: number };
@@ -272,7 +273,23 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
             break;
          }
       }
-      return found;
+      // At a new size Windows prints again what it still has, and not always on the rows it came from: a few lines in the middle can be written
+      // over or stand there twice. What is left right under the line of the command, up to the last words of the result, is still that result.
+      // VI: Khi đổi cỡ, Windows in lại phần nó còn giữ, và không phải lúc nào cũng đúng hàng cũ: vài dòng ở giữa có thể bị ghi đè hoặc lặp lại.
+      // VI: Phần còn lại ngay dưới dòng lệnh, tới những chữ cuối của kết quả, vẫn là kết quả đó.
+      for (let line = Math.max(0, first - screen.rows); typed && line <= last; line++) {
+         if (!words(line).endsWith(typed) || found.some(({ at, to }) => line >= at && line < to)) continue;
+         let end: number | undefined;
+         let start: number | undefined;
+         for (let row = line + 1; row < screen.buffer.normal.length && said.includes(words(row)); row++) {
+            if (!words(row)) continue;
+            if (!skip || !said.slice(0, skip).includes(words(row))) start ??= row;
+            if (said.endsWith(words(row))) end = row;
+         }
+         const at = end === undefined || start === undefined || start >= end || !free(start, end + 1) ? undefined : lineAbove(line + 1);
+         if (at !== undefined) found.push({ at, from: line + 1, to: end! + 1 + emptyAfter(end! + 1, tail), start: start!, last: end! });
+      }
+      return found.sort((one, other) => one.from - other.from);
    };
    // Puts every result in its place, all of them together: one place has one result. Those of the same text (`git status` run again) can only be
    // told apart by their order, so when one of them has moved they are all placed anew, the last in the last place. The longest text goes
@@ -347,10 +364,9 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
       const { baseY, cursorY } = screen.buffer.normal;
       if (baseY + cursorY < start + read.rows) return;
       const lines = now?.lines ?? rows.take(start, read.rows);
-      const said = output(command);
       const shown = as === 'table' ? Array.from({ length: want! }, rows.stand) : as ? [...lines, rows.stand()] : lines;
       rows.replace(start, read.rows, shown);
-      if (as) folds.set(command, { as, lines, said, seen: now?.seen ?? read.seen });
+      if (as) folds.set(command, { as, lines, seen: now?.seen ?? read.seen });
       else folds.delete(command);
       const own = now?.seen ?? read.seen;
       const seen: Read['seen'] = as === 'table' ? [[0, STAND], [shown.length - 1, STAND]] : as ? [...own, [lines.length, STAND]] : own;
@@ -420,11 +436,11 @@ export function followCommands(screen: Terminal, tabId: string, typedTogether: (
          const range = screen.getSelectionPosition();
          if (!range) return undefined;
          const [from, to] = [range.start.y + Number(range.start.x > 0), range.end.y - Number(!range.end.x)];
-         const covered = [...folds].map(([command, one]) => ({ one, top: command.from.line + results.get(command)!.top, rows: results.get(command)!.rows }))
+         const covered = [...folds].map(([command, { as }]) => ({ as, own: results.get(command)!.own, top: command.from.line + results.get(command)!.top, rows: results.get(command)!.rows }))
             .filter(({ top, rows }) => top <= to && top + rows > from).sort((one, other) => one.top - other.top);
          return screen.getSelection().replace(new RegExp(`(${STAND}\\r?\\n)*${STAND}(\\r?\\n)?`, 'g'), (_all, _row, end = '') => {
-            const { one } = covered.shift() ?? {};
-            return one?.as === 'table' ? one.lines.map((line) => line.translateToString(true)).join('\n') + end : '';
+            const one = covered.shift();
+            return one?.as === 'table' ? one.own + end : '';
          });
       },
       result,
