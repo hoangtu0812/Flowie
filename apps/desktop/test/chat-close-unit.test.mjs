@@ -478,6 +478,26 @@ test('a request that ends without an answer keeps why it ended', async () => {
    }
 });
 
+// Read at the very moment the window is told, so the speed of the computer does not matter (DTD-2182).
+// VI: Đọc đúng lúc cửa sổ được báo, nên máy nhanh hay chậm không ảnh hưởng (DTD-2182).
+test('a question is on disk by the time the chat says it waits', async () => {
+   const chatId = crypto.randomUUID();
+   const kept = [];
+   const open = new Chats(
+      join(folder, 'journals'),
+      (channel, id, state) => {
+         if (channel === 'ai:chat:state' && id === chatId && state.status === 'waiting') kept.push(JSON.parse(readFileSync(join(folder, 'journals', `${chatId}.json`), 'utf8')).records.map(({ kind }) => kind));
+      },
+      async () => folder
+   );
+   chats.push(open);
+   open.open(chatId, 'wt', 'claude');
+   await open.message(chatId, 'You are a dispatched worker: hold for approval');
+   await until('the question', async () => kept.length > 0);
+   assert.ok(kept[0].includes('approval'), `on disk then: ${kept[0]}`);
+   open.close(chatId);
+});
+
 // A message whose task is still being read belongs to nobody yet (DTD-2132). VI: Tin có task còn đang được đọc thì chưa thuộc về ai (DTD-2132).
 function briefed() {
    let answer;
