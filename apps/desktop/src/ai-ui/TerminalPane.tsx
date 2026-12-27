@@ -331,7 +331,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             lenders.set(id, lend);
             const own = { cols: screen.cols, rows: screen.rows };
             if (parts) {
-               // Printed for the sizes this tile, or a phone, had by then: each piece is read at its own. VI: In cho các cỡ mà ô này, hay điện thoại, có lúc đó: mỗi đoạn được đọc ở đúng cỡ của nó.
+               // Printed for a phone's size and for this one: each piece is read at its own. VI: In cho cỡ của điện thoại và cho cỡ này: mỗi đoạn được đọc ở đúng cỡ của nó.
                drawing = true;
                for (const part of parts) {
                   screen.write('', () => screen.resize(part.cols, part.rows));

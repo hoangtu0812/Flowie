@@ -10,3 +10,12 @@ export const MOUSE_OFF = off([9, 1000, 1002, 1003, 1005, 1006, 1015, 1016]);
 export const PLAIN_MODES = `${MOUSE_OFF}${off([1004, 2004])}\x1b[!p`;
 // Input made only of reports of the mouse, never of keys. VI: Đầu vào chỉ gồm báo cáo chuột, không phải phím.
 export const isMouseReport = (text: string) => /^(?:\x1b\[<\d+;\d+;\d+[Mm])+$/.test(text);
+
+// Before each prompt zsh prints a `%`, spaces up to the width it has, and goes back over the `%`. Read again at another width the spaces wrap and
+// the `%` stays above the prompt, inside the result of the command. At the start of a line it says nothing, so there it is left out; after a
+// last line without an end it stays, as it is how zsh says so. The spaces and the way back tell it from a `%` that a program printed.
+// VI: Trước mỗi dấu nhắc, zsh in `%`, rồi khoảng trắng cho đủ bề rộng, rồi quay lại xoá `%`. Đọc lại ở bề rộng khác thì khoảng trắng bị xuống
+// VI: dòng và `%` ở lại phía trên dấu nhắc, nằm trong kết quả của lệnh. Ở đầu dòng nó không nói lên điều gì nên được bỏ; sau dòng cuối thiếu
+// VI: xuống dòng thì giữ, vì đó là cách zsh báo điều này. Khoảng trắng và bước quay lại phân biệt nó với `%` do chương trình in ra.
+const ZSH_LINE_MARK = /(^|\n)((?:\x1b\[[\d;?]*[HJKhlm]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))*)[%#](?:\x1b\[[\d;]*m)* {8,}\r \r/g;
+export const withoutLineMarks = (text: string) => text.replace(ZSH_LINE_MARK, '$1$2\x1b[0m');

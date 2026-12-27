@@ -87,7 +87,7 @@ test('each piece of output keeps its size, for the phone and for a window that o
    const { ptys, id, made, again } = await terminal();
    made.emit('message', 'wide ');
    made.emit('message', 'still wide');
-   assert.deepEqual((await again()).parts, [{ text: 'wide still wide', cols: 160, rows: 40 }]);
+   assert.equal((await again()).parts, undefined, 'a terminal no phone has shown is as before');
    ptys.lend(id, phone, { cols: 48, rows: 30 });
    made.emit('message', 'narrow');
    const parts = [{ text: 'wide still wide', cols: 160, rows: 40 }, { text: 'narrow', cols: 48, rows: 30 }];
@@ -97,13 +97,19 @@ test('each piece of output keeps its size, for the phone and for a window that o
    assert.deepEqual([opened.parts, opened.lent.name, opened.replay], [parts, 'Pixel', 'wide still widenarrow']);
 });
 
-test('a window that opens again gets each piece with the width it was printed for, though no phone was there', async () => {
-   const { ptys, id, made, again } = await terminal();
-   made.emit('message', 'before');
-   ptys.resize(id, 126, 37);
-   made.emit('message', 'after');
-   const { parts, lent } = await again();
-   assert.deepEqual([parts, lent], [[{ text: 'before', cols: 160, rows: 40 }, { text: 'after', cols: 126, rows: 37 }], undefined]);
+test('the `%` zsh prints and takes back before a prompt is left out for a window that opens again; any other stays', async () => {
+   const { made, again } = await terminal();
+   const mark = `\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m${' '.repeat(159)}\r \r`;
+   const reset = '\x1b[0m';
+   const clear = '\x1b[3J\x1b[H\x1b[2J';
+   const ran = '\x1b]133;C;git\x07';
+   made.emit('message', `${mark}first\r\n${ran}${mark}second\r\n${clear}${mark}third\r\nno end${mark}fourth\r\n100%\r\n% of ${' '.repeat(20)}x\r\n`);
+   const { replay } = await again();
+   assert.equal(replay.replaceAll('\x1b[1m\x1b[7m\x1b[0m', reset), `${reset}first\r\n${ran}${reset}second\r\n${clear}${reset}third\r\nno end${mark}fourth\r\n100%\r\n% of ${' '.repeat(20)}x\r\n`);
+   const started = performance.now();
+   made.emit('message', `\n${'\x1b[1m'.repeat(60_000)}%${' '.repeat(100_000)}`);
+   await again();
+   assert.ok(performance.now() - started < 1000, 'a long screen is read at once');
 });
 
 test('a size that is none, too large, or for a terminal that is gone is refused', async () => {

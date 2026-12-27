@@ -16,7 +16,7 @@ import { writeWhole } from './whole-file';
 import { masked } from './caller-token';
 import type { SessionRoot } from './processes';
 import { BASHRC, ZSHENV } from './shell-marks';
-import { PLAIN_MODES } from './terminal-modes';
+import { PLAIN_MODES, withoutLineMarks } from './terminal-modes';
 import type { AgentId } from './types';
 
 // The longest a shell is given to exit by itself, and then a stopped terminal process to be gone.
@@ -78,12 +78,14 @@ type Pty = {
    own: Size;
    // The phones showing it at a size of theirs, by connection; the last to ask is the one that counts. VI: Các điện thoại đang hiện nó ở cỡ của mình, theo kết nối; máy xin sau cùng được dùng.
    lent: Map<string, Size & { name: string }>;
+   // Its replay holds output made for a phone. VI: Replay của nó có output in cho điện thoại.
+   wasLent: boolean;
    // Characters printed, and how many of them were read. VI: Số ký tự đã in, và bao nhiêu đã được đọc.
    sent: number;
    acked: number;
 };
 
-// What a window gets for a terminal it opens; `parts` only for one that ran already, `lent` only while a phone shows it. VI: Cửa sổ nhận gì cho terminal nó mở; `parts` chỉ có với terminal đang chạy sẵn, `lent` chỉ có khi điện thoại đang hiện nó.
+// What a window gets for a terminal it opens; `parts` and `lent` only once a phone has shown it. VI: Cửa sổ nhận gì cho terminal nó mở; `parts` và `lent` chỉ có khi từng có điện thoại hiện nó.
 export type Spawned = { id: string; replay: string; parts?: Part[]; lent?: Size & { name: string }; sent?: number; reattached: boolean; restored?: boolean };
 
 export type SpawnOptions = {
@@ -215,11 +217,8 @@ export class Ptys {
          this.release(known);
          return {
             id: known.id,
-            replay: textOf(known),
-            // At another width a line wraps elsewhere and what was printed to take a row back misses it: zsh leaves a `%` over each prompt.
-            // VI: Ở bề rộng khác, dòng bị ngắt chỗ khác và phần in ra để xoá một hàng sẽ trượt: zsh để lại dấu `%` trên mỗi dấu nhắc.
-            parts: partsOf(known),
-            lent: this.lentTo(known),
+            replay: withoutLineMarks(textOf(known)),
+            ...(known.wasLent && { parts: partsOf(known), lent: this.lentTo(known) }),
             sent: known.sent,
             reattached: true,
          };
@@ -239,7 +238,7 @@ export class Ptys {
          // The cursor is saved before the alternate screen is left, which puts it back where it was last saved.
          // VI: Lưu con trỏ trước khi rời màn hình phụ, vì lệnh rời đưa con trỏ về chỗ được lưu gần nhất.
          restored =
-            `${kept.replay}\x1b7\x1b[?1049l${PLAIN_MODES}\x1b[0m\r\n\x1b[2m── Restored from ${when}` +
+            `${withoutLineMarks(kept.replay)}\x1b7\x1b[?1049l${PLAIN_MODES}\x1b[0m\r\n\x1b[2m── Restored from ${when}` +
             `${command ? ` · resuming the ${kept.agent === 'codex' ? 'Codex' : 'Claude Code'} session` : ''} ──\x1b[0m\r\n`;
          // A Windows terminal starts by clearing the screen: what came back is moved up into the scrollback first.
          // VI: Terminal Windows bắt đầu bằng việc xoá màn hình: phần khôi phục được đẩy lên vùng cuộn trước.
@@ -280,6 +279,7 @@ export class Ptys {
          now: { cols: options.cols, rows: options.rows },
          own: { cols: options.cols, rows: options.rows },
          lent: new Map(),
+         wasLent: false,
          sent: 0,
          acked: 0,
       };
@@ -351,6 +351,7 @@ export class Ptys {
       if (!isSize(cols, 500) || !isSize(rows, 300)) return false;
       pty.lent.delete(by.id);
       pty.lent.set(by.id, { name: by.name, cols: cols as number, rows: rows as number });
+      pty.wasLent = true;
       this.fit(pty);
       return true;
    }
