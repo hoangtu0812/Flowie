@@ -29,6 +29,7 @@ async function launch() {
          FLOWIE_CLAUDE_PATH: FAKE,
          FLOWIE_THEMES_DIR: join(home, 'themes'),
          FAKE_CLAUDE_LOG: join(home, 'fake.log'),
+         FAKE_CLAUDE_HOLD: join(home, 'hold'),
          // `claude --version` finds the stand-in first. VI: `claude --version` gặp bản giả trước.
          PATH: `${bin}${delimiter}${process.env.PATH}`,
       },
@@ -55,6 +56,8 @@ async function quit() {
 
 const chat = () => pane.locator('[data-chat]').first();
 const input = () => pane.locator('[data-chat-input]').first();
+// The step the stand-in stays at until the next call. VI: Bước mà agent giả dừng lại cho tới lần gọi sau.
+const hold = (tool) => writeFile(join(home, 'hold'), tool);
 async function send(text) {
    await input().fill(text);
    await input().press('Enter');
@@ -145,6 +148,7 @@ test('a step runs in a 35 px card, slides in, and the line over the box says wha
       globalThis.slides = [];
       addEventListener('animationstart', ({ animationName, target }) => globalThis.slides.push([animationName, target.getAnimations?.().find((one) => one.animationName === animationName)?.effect.getTiming().duration]), true);
    });
+   await hold('Read');
    await send('split the fee');
    const read = card('Đọc');
    await read.waitFor();
@@ -170,14 +174,16 @@ test('a step runs in a 35 px card, slides in, and the line over the box says wha
    const status = chat().locator('[data-chat-status]');
    assert.equal(await status.innerText(), 'Đang làm');
    assert.equal(await colour(status, 'color'), await variable('--agent-working'));
+   await hold('Edit');
    await line.getByText('Đang sửa').waitFor();
    await shot('run');
+   await hold('Bash');
 });
 
 test('an edit shows its lines with their numbers, colours, edge and changed words', async () => {
    const edit = card('Sửa');
    await edit.locator('[data-chat-diff]').waitFor();
-   assert.match(await edit.locator('button').first().innerText(), /phi-van-chuyen\.ts\s*\+3 −2\s*1,\d s\s*Xong/);
+   assert.match(await edit.locator('button').first().innerText(), /phi-van-chuyen\.ts\s*\+3 −2\s*\d+,\d s\s*Xong/);
    const rows = await edit.locator('.chat-code [data-kind]').evaluateAll((all) => all.map((row) => [row.dataset.kind, row.querySelector('u').textContent, row.querySelector('s').textContent, [...row.querySelectorAll('mark')].map((one) => one.textContent)]));
    assert.deepEqual(rows.map((row) => row.slice(0, 3)), [['same', '6', ''], ['del', '7', '−'], ['del', '8', '−'], ['add', '7', '+'], ['add', '8', '+'], ['add', '9', '+'], ['same', '10', '']]);
    assert.ok(/\bphi\b/.test(rows[1][3].join()) && !rows[1][3].join().includes('PHI_MAC_DINH'), JSON.stringify(rows[1]));
@@ -188,6 +194,7 @@ test('an edit shows its lines with their numbers, colours, edge and changed word
    assert.equal(await colour(added, 'borderLeftColor'), await variable('--added'));
    await chat().locator('[data-working-for]').getByText('Đang chạy test').waitFor();
    await shot('test');
+   await hold('');
 });
 
 test('a test run shows coloured ticks and faint times', async () => {
