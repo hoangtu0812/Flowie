@@ -266,11 +266,15 @@ async function ranCommand(command, ms, failed = false) {
 // One step with its result as Claude Code sends it: `about` is what it tells the app beside the words for the model, such as
 // the hunks of an edit. `asks` waits for the person first. VI: Một bước cùng kết quả như Claude Code gửi: `about` là phần nó báo cho
 // VI: app bên cạnh chữ dành cho model, như các hunk của lần sửa. `asks` thì chờ người dùng trước.
+// While FAKE_CLAUDE_HOLD is a file that holds the tool's name, the step goes on: a test looks at it as long as it needs.
+// VI: Khi file FAKE_CLAUDE_HOLD ghi tên công cụ này thì bước đó còn chạy: test xem nó bao lâu cũng được.
+const held = (name) => existsSync(process.env.FAKE_CLAUDE_HOLD ?? '') && readFileSync(process.env.FAKE_CLAUDE_HOLD, 'utf8') === name;
 async function step(name, input, ms, content, { about, asks } = {}) {
    const id = `toolu_${randomUUID().replaceAll('-', '')}`;
    out({ type: 'assistant', ...base(), message: { id: `msg_${randomUUID()}`, role: 'assistant', model, content: [{ type: 'tool_use', id, name, input }] } });
    const allowed = !asks || (await ask(name, input, id))?.behavior === 'allow';
    if (allowed) await wait(ms);
+   while (held(name)) await wait(50);
    out({ type: 'user', ...base(), tool_use_result: about, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: !allowed, content: allowed ? content : 'Denied' }] } });
    return allowed;
 }
