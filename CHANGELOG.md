@@ -128,7 +128,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop on Windows: after a terminal changes its size and goes back to what it was, what you type stands beside `❯` again; it could land some rows below it. (DTD-2186)
+- Flowie Desktop on Windows: after a terminal changes its size and goes back to what it was, what you type stands beside `❯` again; it could land some rows below it. (DTD-2186) (#674)
   VI: Flowie Desktop trên Windows: sau khi terminal đổi cỡ rồi trở về như cũ, chữ bạn gõ lại nằm ngay cạnh `❯`; trước đây nó có thể rơi xuống vài hàng phía dưới.
 - Flowie AI 0.19.0: the terminal of a Windows computer no longer misses lines on the phone after its size changed. (DTD-2160) (#667)
   VI: Flowie AI 0.19.0: terminal của máy tính Windows không còn thiếu dòng trên điện thoại sau khi đổi cỡ. (DTD-2160)
