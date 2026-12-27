@@ -116,7 +116,7 @@ export function Leave({ to }: { to?: number }) {
    const mark = useRef<HTMLSpanElement>(null);
    useLayoutEffect(() => {
       const box = mark.current!.parentElement!;
-      return () => leave(box, to, box.matches('.veil') ? box.querySelector<HTMLElement>('[aria-modal]') : null);
+      return () => leave(box, to, box.querySelector<HTMLElement>('[aria-modal]'));
    }, [to]);
    return <span ref={mark} hidden />;
 }

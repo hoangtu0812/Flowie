@@ -291,6 +291,10 @@
 :root:not(.dark) .glass {
    box-shadow: 0 30px 80px -24px rgb(0 0 0 / 0.42), 0 2px 6px rgb(0 0 0 / 0.1);
 }
+/* Glass with the warmth of what waits for an answer. VI: Kính mang sắc ấm của thứ đang chờ trả lời. */
+[data-reply-card] {
+   background: color-mix(in oklab, var(--agent-question) 7%, color-mix(in srgb, var(--card) 88%, transparent));
+}
 /* A theme's row in the picker shows the app in small. VI: Mỗi dòng trong bảng chọn theme vẽ app thu nhỏ. */
 .theme-thumb {
    display: grid;
@@ -484,7 +488,7 @@
 .tile[data-typed]:not(:has([data-typed-mark='left'])) {
    box-shadow: 0 0 0 2px var(--agent-question);
 }
-.tile[data-typed]::after {
+.tile[data-typed]:not([data-ask])::after {
    opacity: 0 !important;
 }
 /* What is kept in the corner has the corner's own bar. VI: Thứ được giữ ở góc dùng thanh riêng của góc. */
@@ -642,7 +646,7 @@
    container: tile / size;
 }
 /* The other tiles step back a little; one that waits for an answer does not. VI: Các ô khác lùi lại một chút; ô đang chờ trả lời thì không. */
-.tile::after {
+.tile:not([data-ask])::after {
    content: '';
    position: absolute;
    inset: 0;

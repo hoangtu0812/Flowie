@@ -75,8 +75,14 @@ test('moving over the list paints the whole window and writes nothing; Escape gi
    await pane.keyboard.press('ArrowUp');
    assert.equal(await chosen(), order.at(-1));
    assert.equal(kept(), false);
+   // Read as it fades out: its box must not jump back to the start of coming in. VI: Đọc lúc nó đang mờ dần: hộp không được nhảy về lúc bắt đầu hiện ra.
+   await pane.evaluate(() => {
+      window.left = [];
+      new MutationObserver((all) => all.forEach(({ addedNodes }) => addedNodes.forEach((one) => one.className === 'leaving' && window.left.push(one.querySelectorAll('.pop-in').length)))).observe(document.body, { childList: true });
+   });
    await pane.keyboard.press('Escape');
    await picker().waitFor({ state: 'detached' });
+   assert.deepEqual(await pane.evaluate(() => window.left), [0]);
    assert.equal(await painted(), '');
    assert.equal(kept(), false);
 });

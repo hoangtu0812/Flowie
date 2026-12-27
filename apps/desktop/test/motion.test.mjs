@@ -236,6 +236,7 @@ test('a notice rises, stays while it is pointed at, and then goes by itself', as
 });
 
 test('with reduced motion nothing moves and nothing stays behind', async () => {
+   await gone();
    await pane.emulateMedia({ reducedMotion: 'reduce' });
    await watch();
    await pane.keyboard.press(`${KEY}+k`);

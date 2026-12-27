@@ -69,6 +69,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: a chat that waits for an answer has the light round its tile also while another tile is in front. The card of a waiting agent is glass, like the other floating parts. (DTD-2154) (#660)
+  VI: Flowie Desktop: chat đang chờ trả lời có viền sáng quanh ô cả khi ô khác đang ở trước. Thẻ của agent đang chờ là kính, như các phần nổi khác.
 - Flowie Desktop: in a file that mixes Windows and Unix line endings, changing a line keeps that line's own ending. (DTD-2157) (#657)
   VI: Flowie Desktop: trong file lẫn kiểu xuống dòng Windows và Unix, sửa một dòng thì dòng đó giữ kiểu xuống dòng của mình.
 - Flowie Desktop: with Claude Code, a step that asked for permission no longer disappears from the chat once it is asked for. (DTD-2155) (#653)
