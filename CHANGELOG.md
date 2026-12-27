@@ -21,11 +21,11 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie Desktop: the Tasks tile can be narrowed by sub project and by label, on the board, the list and the Gantt chart. A task in several sub projects, such as one that changes both the web and the mobile app, is found under each. Every repository's desk remembers its own choice, so two repositories of one Flowie project can show different tasks. The label filter needs the server's `api` rebuilt; until then only the sub project filter shows. (DTD-2135)
+- Flowie Desktop: the Tasks tile can be narrowed by sub project and by label, on the board, the list and the Gantt chart. A task in several sub projects, such as one that changes both the web and the mobile app, is found under each. Every repository's desk remembers its own choice, so two repositories of one Flowie project can show different tasks. The label filter needs the server's `api` rebuilt; until then only the sub project filter shows. (DTD-2135) (#630)
   VI: Flowie Desktop: ô Tasks lọc được theo sub project và theo nhãn, trên board, list và Gantt. Task thuộc nhiều sub project, ví dụ sửa cả web lẫn ứng dụng mobile, hiện ở từng sub project đó. Bàn của mỗi repository nhớ lựa chọn riêng, nên hai repository của cùng một dự án Flowie xem được các task khác nhau. Bộ lọc nhãn cần dựng lại `api` ở server; trước đó chỉ có bộ lọc sub project.
-- Flowie Desktop: a terminal tile has the same bar as the other tiles, with the session's name, so it no longer has to be looked up in the list on the left. (DTD-2135)
+- Flowie Desktop: a terminal tile has the same bar as the other tiles, with the session's name, so it no longer has to be looked up in the list on the left. (DTD-2135) (#630)
   VI: Flowie Desktop: ô terminal có thanh trên như các ô khác, kèm tên phiên, nên không còn phải tìm tên ở danh sách bên trái.
-- MCP: each task from `search_issues` carries its labels. Rebuild `api`; there is no migration. (DTD-2135)
+- MCP: each task from `search_issues` carries its labels. Rebuild `api`; there is no migration. (DTD-2135) (#630)
   VI: MCP: mỗi task từ `search_issues` kèm các nhãn của nó. Cần dựng lại `api`; không có migration.
 - Flowie Desktop 0.44.0: see your Flowie tasks in the app and give one to an agent by dragging it onto its session. (DTD-2132) (#628)
   VI: Flowie Desktop 0.44.0: xem task Flowie ngay trong app và giao task cho agent bằng cách kéo vào phiên của nó.
@@ -56,7 +56,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: a terminal whose agent is not running shows its tab's name instead of the path of the Windows shell program. (DTD-2135)
+- Flowie Desktop: a terminal whose agent is not running shows its tab's name instead of the path of the Windows shell program. (DTD-2135) (#630)
   VI: Flowie Desktop: terminal không có agent đang chạy hiện tên của tab thay cho đường dẫn chương trình shell của Windows.
 - Flowie Desktop 0.44.1: a terminal in which you typed `claude` yourself resumes that session after the app restarts, as one Flowie started does. Once you leave Claude Code for the shell, nothing is resumed. (DTD-2134) (#629)
   VI: Flowie Desktop 0.44.1: terminal mà bạn tự gõ `claude` nối lại đúng phiên đó sau khi khởi động lại app, giống terminal do Flowie mở. Đã thoát Claude Code về shell thì không nối lại gì.
