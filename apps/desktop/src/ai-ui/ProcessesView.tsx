@@ -68,7 +68,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
    const places = useRef(new Map<string, { x: number; y: number }>());
    const order = rows.map(({ pid }) => pid).join();
    useLayoutEffect(() => {
-      if (visible && body.current) places.current = glide(body.current, places.current);
+      if (visible && body.current) places.current = glide(body.current, places.current, undefined, { backgroundColor: 'var(--background)' });
    }, [order, visible]);
 
    const end = (row: ProcessRow, how: 'stop' | 'quit' | 'force') => {

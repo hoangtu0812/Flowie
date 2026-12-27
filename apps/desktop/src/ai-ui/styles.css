@@ -581,6 +581,18 @@
    mask: linear-gradient(90deg, transparent, #000 8% 92%, transparent), linear-gradient(#000 65%, transparent), radial-gradient(var(--clear, 200px 44px at 50% 60px), transparent 55%, #000);
    mask-composite: intersect;
 }
+/* A long first message lifts the agent's name up to the bar of a tile that is not tall: only there the bar hides what is under it.
+   VI: Tin đầu tiên dài đẩy tên agent lên tới thanh của ô không cao: chỉ khi đó thanh mới che phần bên dưới. */
+@container tile (height < 580px) {
+   .tile:has([data-opening]) [data-tile-bar] {
+      background: var(--background);
+   }
+}
+/* As large as the text, so that a list over a command can cut both alike (Results.tsx). VI: To bằng phần chữ, để danh sách đè lên lệnh cắt được cả hai như nhau (Results.tsx). */
+.xterm .xterm-selection {
+   right: 0;
+   bottom: 0;
+}
 /* A lower tile has less room above its box: all of it shrinks, and then goes, so nothing covers the bar or the tile above.
    VI: Ô thấp có ít chỗ phía trên ô nhập hơn: mọi thứ thu nhỏ rồi ẩn đi, để không che thanh của ô hay ô phía trên. */
 @container tile (height < 430px) {

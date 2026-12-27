@@ -66,10 +66,12 @@ export function leave(element: HTMLElement, to = -5, body?: HTMLElement | null) 
 }
 
 // Slides every `[data-flip]` in a list from where it was to where it is now. Returns the places for the next call.
-// `flying` says whose tile is still on its way to it: that one comes once the tile is there.
+// `flying` says whose tile is still on its way to it: that one comes once the tile is there. `behind` is what they have on the way,
+// such as a background for rows whose words pass over each other.
 // VI: Trượt mọi `[data-flip]` trong danh sách từ chỗ cũ tới chỗ hiện tại. Trả về các vị trí cho lần gọi sau.
-// VI: `flying` cho biết phần tử nào có ô còn đang bay tới nó: phần tử đó hiện ra khi ô đã tới nơi.
-export function glide(list: HTMLElement, before: Map<string, { x: number; y: number }>, flying = (_id: string) => false) {
+// VI: `flying` cho biết phần tử nào có ô còn đang bay tới nó: phần tử đó hiện ra khi ô đã tới nơi. `behind` là thứ chúng mang
+// VI: theo lúc trượt, như nền cho các hàng có chữ lướt qua nhau.
+export function glide(list: HTMLElement, before: Map<string, { x: number; y: number }>, flying = (_id: string) => false, behind: Keyframe = {}) {
    const base = list.getBoundingClientRect();
    const now = new Map<string, { x: number; y: number }>();
    for (const element of list.querySelectorAll<HTMLElement>('[data-flip]')) {
@@ -80,7 +82,7 @@ export function glide(list: HTMLElement, before: Map<string, { x: number; y: num
       const old = before.get(id);
       now.set(id, place);
       if (old && (Math.abs(old.x - place.x) > 1 || Math.abs(old.y - place.y) > 1)) {
-         move(element, [{ transform: `translate(${old.x - place.x}px, ${old.y - place.y}px)`, zIndex: 1 }, { transform: 'none', zIndex: 1 }], 550);
+         move(element, [{ transform: `translate(${old.x - place.x}px, ${old.y - place.y}px)`, zIndex: 1, ...behind }, { transform: 'none', zIndex: 1, ...behind }], 550);
       } else if (!old && (before.size || flying(id))) {
          move(element, [{ opacity: 0.3, transform: 'scale(0.92)' }, { opacity: 1, transform: 'none' }], TIMES.chip, { delay: flying(id) ? TIMES.shelve : 0 });
          if (flying(id)) move(element, [{ opacity: 0 }, { opacity: 0 }], TIMES.shelve);

@@ -89,6 +89,8 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
       // VI: Giữ tới khi biết kích thước mới: việc ẩn cột được vẽ trước, khi các ô vẫn như cũ.
       const left = resized ? board.current!.getBoundingClientRect().left : before.left;
       last.current = { rects, size, visible, left, around, alone };
+      const ring = board.current!.querySelector<HTMLElement>('[data-tile-ring]');
+      if (ring) ring.style.transitionDelay = '';
       if (!visible || dragging || !size.width) return;
       if (resized && before.size.width && before.around !== around) return;
       const beside = resized && before.around === around && before.size.width !== size.width;
@@ -114,7 +116,7 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
             ghost.style.zIndex = '9';
             leaving = move(ghost, [{ transformOrigin: '0 0', transform: 'none', opacity: 1 }, { transformOrigin: '0 0', transform: there, opacity: 0.2 }], TIMES.shelve, { easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' });
             wait = TIMES.shelve;
-         } else if (covers) leaving = move(ghost, [{ opacity: 1 }, { opacity: 1 }], TIMES.slide);
+         } else if (covers && tiles && leaves(tiles.root).includes(id)) leaving = move(ghost, [{ opacity: 1 }, { opacity: 1 }], TIMES.slide);
          else {
             leaving = move(ghost, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.95)' }], TIMES.go, { easing: 'ease-in', fill: 'forwards' });
             wait ||= TIMES.go;
@@ -122,7 +124,6 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
          leaving!.onfinish = () => ghost.remove();
       }
 
-      const ring = board.current!.querySelector<HTMLElement>('[data-tile-ring]');
       if (ring) ring.style.transitionDelay = `${wait}ms`;
       const [was, is] = [before.rects.get(tiles?.active ?? ''), rects.get(tiles?.active ?? '')];
       if (beside && was && is) move(ring, [{ transform: `translate(${was.left + shift}px, ${was.top}px)` }, { transform: `translate(${is.left}px, ${is.top}px)` }], 400);

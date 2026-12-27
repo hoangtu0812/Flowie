@@ -12,6 +12,7 @@ import {
    X,
 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import { DESK, type RemoveCheck } from '../ai/types';
 import { ActivityPage, openNextWaiting } from './Activity';
@@ -542,8 +543,10 @@ function RestartToUpdate() {
    );
 }
 
-// It goes by itself once there was time to read it: not under the pointer or the keys, and not while the person is in another window.
-// VI: Thông báo tự rút khi đã đủ thời gian đọc: không rút khi con trỏ hay bàn phím đang ở đó, hoặc khi người dùng đang ở cửa sổ khác.
+// It goes by itself once there was time to read it: not under the pointer or the keys, and the time starts again when the person comes
+// back from another window. Beside the app, so it stands above the dialog whose action failed.
+// VI: Thông báo tự rút khi đã đủ thời gian đọc: không rút khi con trỏ hay bàn phím đang ở đó, và tính lại từ đầu khi người dùng quay về
+// VI: từ cửa sổ khác. Nằm cạnh app nên đứng trên hộp thoại có thao tác vừa hỏng.
 function Problem() {
    const say = useSay();
    const problem = useApp((state) => state.problem);
@@ -552,16 +555,24 @@ function Problem() {
    useEffect(() => {
       if (!problem) return setHeld(false);
       if (held) return;
-      const go = () => useApp.setState({ problem: undefined });
-      let timer = setTimeout(function look() {
-         if (document.hasFocus()) go();
-         else timer = setTimeout(look, 2000);
-      }, 3800 + 60 * (words?.length ?? 0));
-      return () => clearTimeout(timer);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const away = () => clearTimeout(timer);
+      const read = () => {
+         away();
+         timer = setTimeout(() => useApp.setState({ problem: undefined }), 3800 + 60 * (words?.length ?? 0));
+      };
+      if (document.hasFocus()) read();
+      addEventListener('focus', read);
+      addEventListener('blur', away);
+      return () => {
+         away();
+         removeEventListener('focus', read);
+         removeEventListener('blur', away);
+      };
    }, [problem, held, words]);
    if (!problem) return null;
-   return (
-      <div data-problem onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)} className="pop-in glass fixed right-4 bottom-8 z-50 flex max-w-[420px] items-start gap-3 rounded-xl border border-border px-4 py-3 [--pop-from:14px]">
+   return createPortal(
+      <div data-problem role="alert" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)} className="pop-in glass fixed right-4 bottom-8 z-50 flex max-w-[420px] items-start gap-3 rounded-xl border border-border px-4 py-3 [--pop-from:14px]">
          <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
             {words}
          </span>
@@ -572,6 +583,7 @@ function Problem() {
             <X />
          </IconButton>
          <Leave to={8} />
-      </div>
+      </div>,
+      document.body
    );
 }

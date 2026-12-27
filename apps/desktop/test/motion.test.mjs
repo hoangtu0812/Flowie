@@ -171,6 +171,18 @@ test('a zoomed tile covers the others, which neither close nor open again', asyn
    assert.deepEqual((await seen()).filter((one) => one.tile && one.duration !== 460), []);
 });
 
+test('a zoomed tile that is closed fades away over the others', async () => {
+   await button('git', 'Zoom tile');
+   await ghosts();
+   await watch();
+   await button('git', 'Close tile');
+   const fades = (await seen()).filter(({ ghost }) => ghost);
+   assert.deepEqual(fades.map(({ duration, frames }) => [duration, frames.at(-1).opacity]), [[150, '0']]);
+   await ghosts();
+   await pane.keyboard.press(`${KEY}+Shift+t`);
+   await tile('git').waitFor();
+});
+
 test('a closed tile fades where it is, with its content, then the others slide; a new one rises', async () => {
    await watch();
    await button('file', 'Close tile');
