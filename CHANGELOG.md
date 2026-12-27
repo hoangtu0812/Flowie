@@ -23,7 +23,7 @@ pull request and commit references, which are for us.
 
 - Flowie AI: a phone on its side has a layout of its own. The tabs stand in the header, a terminal keeps the computer's size with all its columns
   in view, the keys stand beside the command box, the message box takes one row, the commit box too, and the first screen has two columns. Tablets do not
-  change. What you were reading or typing stays when you turn the phone, in a chat too. Phone app only. (DTD-2143)
+  change. What you were reading or typing stays when you turn the phone, in a chat too. Phone app only. (DTD-2143) (#669)
   VI: Flowie AI: điện thoại nằm ngang có bố cục riêng. Các tab nằm trong đầu trang, terminal giữ cỡ của máy tính và hiện đủ số cột, hàng
   phím nằm cạnh ô lệnh, ô nhập tin và ô commit gọn trên một hàng, và màn đầu có hai cột. Máy tính bảng không đổi. Xoay máy
   vẫn giữ chỗ đang đọc và chữ đang gõ, kể cả trong chat. Chỉ đổi app điện thoại.
