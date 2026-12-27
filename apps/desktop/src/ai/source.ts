@@ -23,8 +23,9 @@ export function inside(root: string, file: string) {
 }
 
 // What tells one content of a changed file from the next. VI: Thứ phân biệt nội dung này của file thay đổi với nội dung kế.
-const workMark = (root: string, file: string) =>
-   stat(join(root, file)).then(({ mtimeMs, size }) => `${mtimeMs}:${size}`, () => 'gone');
+export const fileMark = (full: string) =>
+   stat(full).then(({ mtimeMs, size }) => `${mtimeMs}:${size}`, () => 'gone');
+export const workMark = (root: string, file: string) => fileMark(join(root, file));
 // ":mode mode old new letter" then the path. VI: ":mode mode cũ mới chữ" rồi tới đường dẫn.
 const stagedMarks = async (root: string, ...files: string[]) => {
    const raw = (await git(root, '--literal-pathspecs', 'diff', '--cached', '--raw', '--no-renames', '-z', '--', ...files).catch(() => '')).split('\0');

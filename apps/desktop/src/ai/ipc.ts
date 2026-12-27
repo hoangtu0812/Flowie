@@ -36,7 +36,7 @@ import { oldChats, withOldChats, withoutBots } from './old-bots';
 import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
 import { branchesOf, commitDetails, commitDiff, fetchAll, history as commitHistory, pull, switchBranch } from './history';
-import { applyRows, openDiff } from './patch';
+import { applyRows, lookAt, openDiff } from './patch';
 import { searchFiles } from './search';
 import { undoable, undoLast, undoOf } from './undo';
 import { openFile, realInside, saveFile } from './file-edit';
@@ -439,6 +439,7 @@ export function answerPane(
    ipc.handle('files:open', (_event, id, file, asText) =>
       attempt(async (): Promise<OpenedFile> => openFile((await worktreeOf(id)).worktree.path, text(file, 2000), asText === true))
    );
+   handle('files:look', async (id, file, known) => lookAt((await worktreeOf(id)).worktree.path, text(file, 2000), known == null ? undefined : text(known, 200)));
    handle('files:save', async (id, file, content, version) => {
       if (typeof content !== 'string' || content.length > MOST_BYTES * 2) {
          throw new Problem('File quá lớn để lưu ở đây.', 'This file is too large to save here.');

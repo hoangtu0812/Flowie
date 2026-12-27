@@ -6,6 +6,7 @@ import { CircleCheck, CircleHelp, CircleX } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { AgentId, AgentState } from '../ai/types';
 import { AGENT_MARKS } from './agent-marks';
+import { leave } from './motion';
 import { createPortal } from 'react-dom';
 import { say, useApp } from './store';
 
@@ -22,7 +23,7 @@ export function IconButton({
    why,
 }: {
    label: string;
-   onClick?: () => void;
+   onClick?: (event: React.MouseEvent) => void;
    children: ReactNode;
    active?: boolean;
    className?: string;
@@ -105,6 +106,19 @@ export function StatusGlyph({ state }: { state?: AgentState | 'inactive' }) {
          />
       </span>
    );
+}
+
+// Put last in anything that floats: it fades out instead of vanishing, wherever it is closed from. In a dialog's dim layer,
+// which covers the window, only the dialog itself moves.
+// VI: Đặt cuối cùng trong bất cứ thứ gì nổi lên: nó mờ dần thay vì tắt phụt, dù được đóng từ đâu. Trong lớp mờ của hộp thoại, vốn phủ
+// VI: cả cửa sổ, chỉ chính hộp thoại di chuyển.
+export function Leave({ to }: { to?: number }) {
+   const mark = useRef<HTMLSpanElement>(null);
+   useLayoutEffect(() => {
+      const box = mark.current!.parentElement!;
+      return () => leave(box, to, box.matches('.veil') ? box.querySelector<HTMLElement>('[aria-modal]') : null);
+   }, [to]);
+   return <span ref={mark} hidden />;
 }
 
 // A popover that closes on a click elsewhere or Escape. `anchor` is what opens it: a press there is not a click
@@ -210,11 +224,12 @@ export function Popover({
       <div
          ref={box}
          className={cn(
-            'pop-in absolute min-w-56 overflow-visible rounded-xl border border-border bg-popover p-1 shadow-floating backdrop-blur-xl',
+            'pop-in glass absolute min-w-56 overflow-visible rounded-xl border border-border p-1',
             className
          )}
       >
          {children}
+         <Leave />
       </div>
    );
 }
@@ -258,6 +273,7 @@ export function Dialog({
    width = 'w-[540px]',
    bare = false,
    role = 'dialog',
+   clear = false,
 }: {
    open: boolean;
    onClose: () => void;
@@ -267,6 +283,8 @@ export function Dialog({
    bare?: boolean;
    // `alertdialog` for one that asks before something is lost. VI: `alertdialog` cho hộp thoại hỏi trước khi mất gì đó.
    role?: 'dialog' | 'alertdialog';
+   // Leaves what is behind it as it is, for one that changes how that looks. VI: Để nguyên phần phía sau, cho hộp thoại đổi chính vẻ ngoài của nó.
+   clear?: boolean;
 }) {
    const hat = useApp((state) => state.settings?.effects !== false && state.theme?.effects?.seasonal?.hat === true);
    const box = useRef<HTMLDivElement>(null);
@@ -317,7 +335,7 @@ export function Dialog({
          aria-modal
          tabIndex={-1}
          className={cn(
-            'pop-in pointer-events-auto flex outline-none max-h-[90vh] flex-col rounded-2xl border border-border bg-card shadow-floating',
+            'pop-in glass pointer-events-auto flex outline-none max-h-[90vh] flex-col rounded-2xl border border-border',
             // A bare dialog lets its pickers float outside it, as Orca's do. VI: Hộp thoại bare cho bộ chọn nổi ra ngoài, như của Orca.
             bare ? 'overflow-visible p-0' : 'gap-4 overflow-auto p-6',
             width
@@ -330,7 +348,7 @@ export function Dialog({
    return createPortal(
       <div
          data-dim={bare ? undefined : ''}
-         className="fixed inset-0 z-50 flex items-center justify-center bg-black/45"
+         className={cn('fixed inset-0 z-50 flex justify-center', clear ? 'items-start pt-[clamp(40px,14vh,150px)]' : 'veil items-center')}
          onMouseDown={(event) => event.target === event.currentTarget && onClose()}
       >
          {hat ? (
@@ -341,6 +359,7 @@ export function Dialog({
                {dialog}
             </div>
          ) : dialog}
+         <Leave />
       </div>,
       document.body
    );

@@ -13,7 +13,7 @@ import { pictureOf } from './Panes';
 import { activateTab, closeTab, placeOf, selectWorktree, useApp, useSay } from './store';
 import { TabIcon, useTabName } from './Tile';
 import { beside, isEmpty, leaves, placed, type Rect } from './tiles';
-import { cn, StatusGlyph } from './ui';
+import { cn, Leave, StatusGlyph } from './ui';
 import { waitsUnder, workerState } from './worker-tree';
 import { useNest, useWorkers } from './workers';
 
@@ -93,8 +93,14 @@ export function Shelf({ worktreeId }: { worktreeId: string }) {
    const places = useRef(new Map<string, { x: number; y: number }>());
    const order = shelved.map(({ tab }) => tab.id).join();
    useLayoutEffect(() => {
-      places.current = row.current ? glide(row.current, places.current) : new Map();
+      places.current = row.current ? glide(row.current, places.current, (id) => inTiles.current.includes(id)) : new Map();
    }, [order]);
+   // The tabs in tiles before the change now being drawn. VI: Các tab nằm trong ô trước thay đổi đang được vẽ.
+   const tiles = useApp((state) => state.tiles[worktreeId]);
+   const inTiles = useRef<string[]>([]);
+   useLayoutEffect(() => {
+      inTiles.current = tiles ? leaves(tiles.root) : [];
+   }, [tiles]);
    if (!shelved.length) return null;
    // Shown by the style sheet while there is more on its side. VI: File style chỉ hiện nút khi phía đó còn nữa.
    const more = (side: 'left' | 'right') => (
@@ -172,6 +178,7 @@ function Opened() {
          <div className="mx-auto grid max-w-[1500px] grid-cols-[repeat(auto-fit,minmax(min(100%,400px),1fr))] gap-x-6 gap-y-7">
             {desks.map((desk, index) => <Desk key={desk.id} {...desk} here={desk.id === here} index={index} />)}
          </div>
+         <Leave to={0} />
       </div>
    );
 }
@@ -234,10 +241,11 @@ function Small({ rect, scale, tab, front, empty, onOpen }: { rect: Rect; scale: 
    const now = tab && state(tab);
    const id = tab?.id;
    const dark = useApp((state) => state.dark);
+   const theme = useApp((state) => state.theme);
    useEffect(() => {
       const drawn = id && pictureOf(id);
       if (drawn) picture.current!.replaceChildren(drawn);
-   }, [id, dark]);
+   }, [id, dark, theme]);
    return (
       <button type="button" data-small={id} data-state={now} onClick={() => onOpen(tab)} className="group/small absolute overflow-hidden rounded-[7px] bg-background text-left shadow-[0_0_0_1px_var(--border)] outline-none hover:shadow-[0_0_0_2px_var(--hot)] focus-visible:shadow-[0_0_0_2px_var(--hot)]" style={{ left: rect.left * scale, top: rect.top * scale, width: rect.width * scale, height: rect.height * scale }}>
          <div ref={picture} aria-hidden inert data-front={front || undefined} className="tile absolute top-0 left-0 origin-top-left" style={{ width: rect.width, height: rect.height, transform: `scale(${scale})` }} />

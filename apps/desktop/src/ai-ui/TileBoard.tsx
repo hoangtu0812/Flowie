@@ -8,14 +8,19 @@ import type { Tab } from '../ai/types';
 import { focusTile, moveTile, resizeTiles, room, stopTogether } from './tile-actions';
 import { FindBox } from './Find';
 import { markTabRead, needsYou, useInbox } from './inbox';
-import { move } from './motion';
-import { PaneSlot } from './Panes';
+import { come, move, still, TIMES } from './motion';
+import { copyOf, PaneSlot } from './Panes';
 import { Blocks } from './Blocks';
 import { cornered, TWO, useApp, useSay } from './store';
 import { TileButtons, useTabTitle } from './Tile';
 import { dropAt, isEmpty, leaves, placed, type Rect } from './tiles';
 
 const style = ({ left, top, width, height }: Rect) => ({ left, top, width, height });
+const chipOf = (id: string) => document.querySelector(`[data-shelved="${id}"]`)?.getBoundingClientRect();
+// How far a tile's shadow reaches, in pixels. VI: Bóng của ô lan xa bao nhiêu, tính bằng pixel.
+const SHADOW = 60;
+// What puts the lists in a copy where they were scrolled to, once it is on the page. VI: Đưa các danh sách trong bản sao về đúng chỗ đang cuộn, khi nó đã ở trên trang.
+const putBack = new WeakMap<HTMLElement, () => void>();
 
 export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible: boolean }) {
    const say = useSay();
@@ -54,52 +59,91 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
       if (!order.current.includes(id)) order.current.splice(index ? order.current.indexOf(all[index - 1]!) + 1 : 0, 0, id);
    });
 
+   // The places on the shelf that tabs left for a tile, read while they are still on the page. VI: Chỗ trên khay mà các tab vừa rời để vào ô, đọc khi chúng còn trên trang.
+   const chips = useRef(new Map<string, DOMRect>());
+   const pictures = useRef(new Map<string, HTMLElement>());
+   const last = useRef({ rects, size, visible: false, left: 0, around: '', alone });
+   if (visible && last.current.visible) {
+      for (const id of rects.keys()) {
+         const chip = last.current.rects.has(id) ? undefined : chipOf(id);
+         if (chip) chips.current.set(id, chip);
+      }
+   }
+
    // Every tile is laid out in its new place at once and only its picture travels, so a terminal is resized one time.
    // VI: Mỗi ô được đặt ngay vào chỗ mới và chỉ hình của nó di chuyển, nên terminal chỉ đổi cỡ một lần.
    // The same when a column beside the tiles comes or goes: the whole board shifts, and they travel from where they stood in the
    // window, as long as the desks above do (TopBar). VI: Khi cột bên cạnh hiện hay ẩn cũng vậy: cả bảng dời đi, và các ô trượt từ chỗ
    // VI: cũ của chúng trong cửa sổ, lâu bằng các bàn phía trên (TopBar).
-   const last = useRef({ rects, size, visible: false, left: 0, window: 0 });
    useLayoutEffect(() => {
+      // The first chip of the shelf takes room from the tiles: laid out again before anything moves. VI: Tab đầu tiên của khay lấy bớt chỗ của các ô: xếp lại trước khi có gì chuyển động.
+      const { clientWidth: width, clientHeight: height } = board.current!;
+      if (visible && size.width && (width !== size.width || height !== size.height)) return setSize({ width, height });
       const before = last.current;
+      const [grown, drawn] = [new Map(chips.current), new Map(pictures.current)];
+      chips.current.clear();
+      pictures.current.clear();
       const resized = before.size.width !== size.width || before.size.height !== size.height;
+      const around = `${innerWidth} ${innerHeight}`;
       // Kept until the new size is known: a column that goes is drawn first, with the tiles as they were.
       // VI: Giữ tới khi biết kích thước mới: việc ẩn cột được vẽ trước, khi các ô vẫn như cũ.
       const left = resized ? board.current!.getBoundingClientRect().left : before.left;
-      last.current = { rects, size, visible, left, window: innerWidth };
+      last.current = { rects, size, visible, left, around, alone };
+      const ring = board.current!.querySelector<HTMLElement>('[data-tile-ring]');
+      if (ring) ring.style.transitionDelay = '';
       if (!visible || dragging || !size.width) return;
-      const beside = resized && before.window === innerWidth && before.size.height === size.height;
-      if (resized && before.size.width && !beside) return;
+      if (resized && before.size.width && before.around !== around) return;
+      const beside = resized && before.around === around && before.size.width !== size.width;
       const shift = beside ? before.left - left : 0;
-      const time = beside ? 400 : 520;
+      // A tile zoomed over the others, or back among them: they stay as they are under it. VI: Ô được phóng to đè lên các ô khác, hoặc thu lại: các ô kia vẫn nằm yên bên dưới.
+      const covers = before.visible && before.alone !== alone;
+
+      // First the tile that goes, then the others take its room. VI: Ô rời đi trước, rồi các ô khác mới lấy chỗ của nó.
+      let wait = 0;
+      for (const [id, old] of before.visible ? before.rects : []) {
+         if (rects.has(id) || still()) continue;
+         const ghost = drawn.get(id) ?? Object.assign(document.createElement('div'), { className: 'tile absolute' });
+         Object.assign(ghost.style, Object.fromEntries(Object.entries(style(old)).map(([key, value]) => [key, `${value}px`])));
+         Object.assign(ghost, { inert: true, ariaHidden: 'true' });
+         ghost.dataset.ghost = '';
+         board.current!.prepend(ghost);
+         putBack.get(ghost)?.();
+         const chip = chipOf(id);
+         const base = board.current!.getBoundingClientRect();
+         let leaving;
+         if (chip) {
+            const there = `translate(${chip.left - base.left - old.left}px, ${chip.top - base.top - old.top}px) scale(${chip.width / old.width}, ${chip.height / old.height})`;
+            ghost.style.zIndex = '9';
+            leaving = move(ghost, [{ transformOrigin: '0 0', transform: 'none', opacity: 1 }, { transformOrigin: '0 0', transform: there, opacity: 0.2 }], TIMES.shelve, { easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' });
+            wait = TIMES.shelve;
+         } else if (covers && tiles && leaves(tiles.root).includes(id)) leaving = move(ghost, [{ opacity: 1 }, { opacity: 1 }], TIMES.slide);
+         else {
+            leaving = move(ghost, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.95)' }], TIMES.go, { easing: 'ease-in', fill: 'forwards' });
+            wait ||= TIMES.go;
+         }
+         leaving!.onfinish = () => ghost.remove();
+      }
+
+      if (ring) ring.style.transitionDelay = `${wait}ms`;
       const [was, is] = [before.rects.get(tiles?.active ?? ''), rects.get(tiles?.active ?? '')];
-      if (beside && was && is) move(board.current!.querySelector('[data-tile-ring]'), [{ transform: `translate(${was.left + shift}px, ${was.top}px)` }, { transform: `translate(${is.left}px, ${is.top}px)` }], time);
+      if (beside && was && is) move(ring, [{ transform: `translate(${was.left + shift}px, ${was.top}px)` }, { transform: `translate(${is.left}px, ${is.top}px)` }], 400);
       let added = 0;
       for (const [id, now] of rects) {
          const element = board.current!.querySelector(`[data-tile="${id}"]`);
          const old = before.visible ? before.rects.get(id) : undefined;
-         if (!old) {
-            move(element, [{ opacity: 0, transform: 'translateY(14px) scale(0.94)' }, { opacity: 1, transform: 'none' }], 520, { delay: added++ * 50 });
+         const chip = grown.get(id);
+         if (!old && chip) {
+            const base = board.current!.getBoundingClientRect();
+            const from = `translate(${chip.left - base.left - now.left}px, ${chip.top - base.top - now.top}px) scale(${chip.width / now.width}, ${chip.height / now.height})`;
+            move(element, [{ transformOrigin: '0 0', transform: from, opacity: 0.3, zIndex: 9 }, { transformOrigin: '0 0', transform: 'none', opacity: 1, zIndex: 9 }], TIMES.unshelve);
+         } else if (!old) {
+            if (!covers) come(element, 10, added++ * 50);
          } else if (shift || old.left !== now.left || old.top !== now.top || old.width !== now.width || old.height !== now.height) {
-            const cut = `inset(0 ${Math.max(0, now.width - old.width)}px ${Math.max(0, now.height - old.height)}px 0 round 12px)`;
-            move(element, [{ transform: `translate(${old.left + shift - now.left}px, ${old.top - now.top}px)`, clipPath: cut }, { transform: 'none', clipPath: 'inset(0 0 0 0 round 12px)' }], time);
+            // Cut only where it grows, so its shadow is there all the way. VI: Chỉ cắt ở phía nó to ra, để bóng của nó luôn hiện suốt đường đi.
+            const cut = (one: number) => `${one > 0 ? one : -SHADOW}px`;
+            const clipPath = `inset(-${SHADOW}px ${cut(now.width - old.width)} ${cut(now.height - old.height)} -${SHADOW}px round 12px)`;
+            move(element, [{ transform: `translate(${old.left + shift - now.left}px, ${old.top - now.top}px)`, clipPath }, { transform: 'none', clipPath: `inset(-${SHADOW}px round 12px)` }], beside ? 400 : TIMES.slide, { delay: wait });
          }
-      }
-      for (const [id, old] of before.visible ? before.rects : []) {
-         if (rects.has(id)) continue;
-         // The tile that left fades from where it was. VI: Ô vừa rời đi mờ dần tại chỗ cũ.
-         const ghost = document.createElement('div');
-         ghost.className = 'tile pointer-events-none absolute';
-         Object.assign(ghost.style, Object.fromEntries(Object.entries(style(old)).map(([key, value]) => [key, `${value}px`])));
-         // One put on the shelf goes down to its place there. VI: Ô được cất vào khay thì bay xuống chỗ của nó ở đó.
-         const chip = document.querySelector(`[data-shelved="${id}"]`)?.getBoundingClientRect();
-         const base = board.current!.getBoundingClientRect();
-         const gone = chip ? `translate(${chip.left - base.left - old.left}px, ${chip.top - base.top - old.top}px) scale(${chip.width / old.width}, ${chip.height / old.height})` : 'scale(0.94)';
-         if (chip) Object.assign(ghost.style, { transformOrigin: 'top left', zIndex: 9 });
-         const fading = move(ghost, [{ opacity: 1, transform: 'none' }, { opacity: chip ? 0.4 : 0, transform: gone }], chip ? 300 : 200, { easing: chip ? 'cubic-bezier(0.3, 0, 0.2, 1)' : 'ease-in', fill: 'forwards' });
-         if (!fading) continue;
-         board.current!.prepend(ghost);
-         fading.onfinish = () => ghost.remove();
       }
    });
 
@@ -193,9 +237,9 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
    const only = !!tiles && leaves(tiles.root).length === 1;
    const heldTab = held && tabs?.find(({ id }) => id === held.id);
    return (
-      <div ref={board} data-tiles className="absolute inset-0" style={{ visibility: visible ? 'visible' : 'hidden' }}>
+      <div ref={board} data-tiles data-zoomed={tiles?.zoom || undefined} className="absolute inset-0" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          {order.current.map((id) => (
-            <Tile key={id} id={id} worktreeId={worktreeId} tab={tabs?.find((tab) => tab.id === id)} rect={rects.get(id)!} visible={visible} front={id === tiles?.active} only={only} held={held?.id === id} pointed={pointed === id} />
+            <Tile key={id} id={id} worktreeId={worktreeId} tab={tabs?.find((tab) => tab.id === id)} rect={rects.get(id)!} visible={visible} front={id === tiles?.active} only={only} pictures={pictures.current} held={held?.id === id} pointed={pointed === id} />
          ))}
          {seams.map(({ path, direction, around, at }) => {
             const row = direction === 'horizontal';
@@ -231,20 +275,39 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
    );
 }
 
-function Tile({ id, worktreeId, tab, rect, visible, front, only, held, pointed }: { id: string; worktreeId: string; tab?: Tab; rect: Rect; visible: boolean; front: boolean; only: boolean; held: boolean; pointed: boolean }) {
+function Tile({ id, worktreeId, tab, rect, visible, front, only, pictures, held, pointed }: { id: string; worktreeId: string; tab?: Tab; rect: Rect; visible: boolean; front: boolean; only: boolean; pictures: Map<string, HTMLElement>; held: boolean; pointed: boolean }) {
    const say = useSay();
+   const box = useRef<HTMLElement>(null);
+   // As it goes, a still copy of it is left for the board to move away: its pane is parked or closed by then.
+   // VI: Khi ô rời đi, một bản sao tĩnh được để lại cho bảng đưa đi: lúc đó pane của nó đã được cất hoặc đã đóng.
+   useLayoutEffect(() => {
+      const section = box.current!;
+      return () => {
+         if (still() || !section.checkVisibility({ visibilityProperty: true })) return;
+         const copy = copyOf(section);
+         if (!copy) return;
+         const parts = [...section.querySelectorAll('[data-pane] *')];
+         const scrolled = parts.flatMap((one, index) => (one.scrollTop || one.scrollLeft ? [[index, one.scrollTop, one.scrollLeft] as const] : []));
+         const copied = [...copy.querySelectorAll('[data-pane] *')];
+         if (copied.length === parts.length) putBack.set(copy, () => scrolled.forEach(([index, top, left]) => copied[index]!.scrollTo({ top, left, behavior: 'instant' })));
+         for (const name of ['data-tile', 'data-tab-kind', 'data-ask', 'data-held', 'data-pointed']) copy.removeAttribute(name);
+         pictures.set(id, copy);
+      };
+   }, [id, pictures]);
    const finding = useApp((state) => state.finding?.tabId === id);
    // The corner has its pane now (Corner.tsx). VI: Góc đang giữ pane của nó (Corner.tsx).
    const away = useApp((state) => cornered(state)?.id === id);
    const unseen = useInbox((inbox) => visible && inbox.results.some(({ tabId, read }) => tabId === id && !read));
-   // A chat's own card glows; a terminal has none, so its tile does. VI: Chat có thẻ hỏi riêng để phát sáng; terminal thì không, nên cả ô phát sáng.
-   const asks = useApp((state) => tab?.contentType === 'terminal' && !!state.agentStatus[`${id}:main`] && needsYou(state.agentStatus[`${id}:main`]!));
+   // A chat's own card glows, which is enough while its tile is in front; a terminal has none.
+   // VI: Chat có thẻ hỏi riêng để phát sáng, vậy là đủ khi ô của nó đang ở trước; terminal thì không có thẻ.
+   const asks = useApp((state) => (tab?.contentType === 'terminal' || (tab?.contentType === 'agent-session' && !front)) && !!state.agentStatus[`${id}:main`] && needsYou(state.agentStatus[`${id}:main`]!));
    const typed = useApp((state) => state.together?.ids.includes(id));
    useEffect(() => {
       if (unseen) markTabRead(id);
    }, [id, unseen]);
    return (
       <section
+         ref={box}
          data-tile={id}
          data-tab-kind={tab?.contentType}
          data-front={front || undefined}

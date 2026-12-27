@@ -56,7 +56,7 @@ test('zoom, shelf and close can be pressed in every kind of tile, 200 to 520 px 
       await pressTile(tile, 'Zoom tile', { position: { x: 60, y: 23 } });
       // It grows from under a clip, which hides its right side until it is done. VI: Ô lớn dần dưới một vùng cắt, vùng này che phía phải tới khi xong.
       await until(`${kind} is zoomed`, () => tile.evaluate((node) => !node.getAnimations().length));
-      if (kind.startsWith('file')) await tile.getByRole('button', { name: kind.endsWith('source') ? 'Source' : 'Preview' }).click();
+      if (kind.startsWith('file')) await tile.getByRole('button', { name: kind.endsWith('source') ? 'Source' : kind.includes('.md') ? 'Rendered' : 'Preview' }).click();
       await tile.hover({ position: { x: 60, y: 23 } });
       // The words of one language are wider than the other's. VI: Chữ của ngôn ngữ này rộng hơn của ngôn ngữ kia.
       for (const [lang, width] of ['vi', 'en'].flatMap((lang) => [522, 440, 400, 360, 330, 301, 244, 200].map((width) => [lang, width]))) {

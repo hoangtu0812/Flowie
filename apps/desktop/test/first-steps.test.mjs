@@ -71,7 +71,8 @@ test('a request that comes up over a page stands below it, not on its buttons', 
       const card = pane.locator('[data-reply-card]');
       await card.getByRole('button', { name: 'Allow', exact: true }).waitFor();
       const page = await pane.locator('[data-automations]').boundingBox();
-      assert.ok((await card.boundingBox()).y >= page.y + page.height, 'the card is below the page');
+      // It rises 8 px as it comes. VI: Nó trượt 8 px khi hiện ra.
+      await until('the card is below the page', async () => (await card.boundingBox()).y >= page.y + page.height);
       await shot(`card-${width}-${height}`);
       // With the form open both can be read and pressed. VI: Khi form mở, đọc và bấm được cả hai.
       await pane.getByRole('button', { name: 'New automation' }).click();

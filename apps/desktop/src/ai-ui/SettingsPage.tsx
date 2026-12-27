@@ -27,7 +27,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { KINDS } from '../ai/readable';
 import { PromptLine } from './Prompts';
-import { themeVars, type ThemeEffects, type ThemeEntry } from '../ai/theme-format';
+import { paneVars, type ThemeEffects, type ThemeEntry } from '../ai/theme-format';
 import type { AgentAccount, AgentId, Settings, UsageAgent } from '../ai/types';
 import { api, RequestFailed } from './api';
 import {
@@ -50,6 +50,7 @@ import { OrchestrationSettings, ORCHESTRATION_TEXT } from './SettingsOrchestrati
 import { Heading, withCode, type Words } from './settings-ui';
 import { plain } from './palette-match';
 import { AgentLogo, Button, cn, IconButton } from './ui';
+import { nameOf } from './ThemePicker';
 import { EffectsLayer, FrostDecoration, frostStyle, useFrost, useThemeEffects } from './effects';
 
 export type SectionId = 'general' | 'flowie' | 'agents' | 'orchestration' | 'appearance' | 'notifications' | 'usage';
@@ -105,6 +106,7 @@ const TEXT = {
       inUse: { vi: 'Đang dùng', en: 'In use' },
       defaultFollowFlowie: { vi: 'Mặc định — theo Flowie', en: 'Default — follow Flowie' },
       lightOrDarkAs: { vi: 'Sáng hay tối theo trang Flowie. Agent đổi được theme bằng `flowie theme`.', en: 'Light or dark as the Flowie page is. Agents can change the theme with `flowie theme`.' },
+      choose: { vi: 'Xem thử và chọn…', en: 'Preview and choose…' },
       useDefault: { vi: 'Về mặc định', en: 'Use default' },
       dark: { vi: 'Tối', en: 'Dark' },
       light: { vi: 'Sáng', en: 'Light' },
@@ -682,6 +684,9 @@ function AppearanceSettings() {
                   )}
                </div>
             </div>
+            <Button className="h-7" onClick={() => useApp.setState({ themes: true })}>
+               {say(TEXT.appearance.choose)}
+            </Button>
             {active ? (
                <Button className="h-7" onClick={() => act(api.themes.reset())}>
                   {say(TEXT.appearance.useDefault)}
@@ -786,7 +791,7 @@ function AppearanceSettings() {
                         entry.base,
                         'flex h-9 w-[92px] shrink-0 items-center gap-1 rounded-md border border-border bg-background px-1.5 text-foreground'
                      )}
-                     style={themeVars(entry.theme)}
+                     style={paneVars(entry.theme)}
                   >
                      <span className="text-xs font-semibold">Aa</span>
                      <span className="size-2.5 rounded-full bg-primary" />
@@ -798,7 +803,7 @@ function AppearanceSettings() {
                   <div className="h-9 w-[92px] shrink-0 rounded-md border border-dashed border-destructive/60" />
                )}
                <div className="min-w-[140px] flex-1">
-                  <b>{entry.label}</b> <span className="font-mono text-xs text-muted-foreground">{entry.id}</span>
+                  <b>{say(nameOf(entry))}</b> <span className="font-mono text-xs text-muted-foreground">{entry.id}</span>
                   <div className="text-xs text-muted-foreground">
                      {entry.problems ? (
                         <span className="text-destructive">{entry.problems.join(' ')}</span>

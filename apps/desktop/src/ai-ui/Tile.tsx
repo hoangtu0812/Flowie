@@ -141,11 +141,12 @@ export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: 
             </span>
          )}
          {!isEmpty(id) && (
-            <IconButton label={say({ vi: `Cất vào khay, vẫn chạy tiếp (${SHELVE_KEYS})`, en: `Put on the shelf, still running (${SHELVE_KEYS})` })} className="size-6" onClick={() => shelveTile(worktreeId, id)}>
+            <IconButton label={say({ vi: `Cất vào khay, vẫn chạy tiếp (${SHELVE_KEYS})`, en: `Put on the shelf, still running (${SHELVE_KEYS})` })} className="size-6" onClick={({ detail }) => detail < 2 && shelveTile(worktreeId, id)}>
                <Minus />
             </IconButton>
          )}
-         <IconButton label={say({ vi: 'Đóng ô', en: 'Close tile' })} className="size-6" onClick={() => closeTile(worktreeId, id)}>
+         {/* The second press of a double one lands on the tile that took the room. VI: Cú bấm thứ hai của bấm đúp rơi vào ô vừa lấy chỗ. */}
+         <IconButton label={say({ vi: 'Đóng ô', en: 'Close tile' })} className="size-6" onClick={({ detail }) => detail < 2 && closeTile(worktreeId, id)}>
             <X />
          </IconButton>
       </span>

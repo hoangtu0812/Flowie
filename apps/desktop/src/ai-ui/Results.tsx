@@ -6,7 +6,7 @@
 // VI: chữ thường: không có gì là liên kết hay chạy lệnh.
 import type { Terminal } from '@xterm/xterm';
 import { Check, Copy } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Tab } from '../ai/types';
 import { showRaw, useRaw, type Command, type Commands, type Result } from './commands';
@@ -55,17 +55,30 @@ export function Results({ tab, screen, commands }: { tab: Tab; screen: Terminal;
          host.remove();
       };
    }, [screen, commands, host]);
-   if (searching) return null;
    const { y, cell } = seen;
+   const shown = searching ? [] : seen.results.filter(({ command, read }) => readable(read.kind) && !raw[command.at.id]);
+   // The tile is glass, so nothing can cover the text under a list: it is cut out there, and steps back where it stays in sight above.
+   // VI: Ô là kính nên không gì che được phần chữ dưới danh sách: phần đó bị cắt bỏ, và phần còn thấy phía trên thì lùi về sau.
+   const cuts = shown.toSorted((one, other) => one.top - other.top).map(({ top, rows, above }) => {
+      const [from, at, to] = [top - above - y, top - y, top + rows - y].map((row) => `${row * cell}px`);
+      return `#000 ${from}, rgb(0 0 0 / 0.45) ${from} ${at}, transparent ${at} ${to}, #000 ${to}`;
+   });
+   const mask = cuts.length ? `linear-gradient(${cuts.join(', ')})` : '';
+   useLayoutEffect(() => {
+      const text = screen.element!.querySelectorAll<HTMLElement>('.xterm-rows, .xterm-selection');
+      for (const one of text) one.style.mask = mask;
+      return () => {
+         for (const one of text) one.style.mask = '';
+      };
+   }, [screen, mask]);
+   if (searching) return null;
    return createPortal(
-      seen.results.filter(({ command, read }) => readable(read.kind) && !raw[command.at.id]).map(({ command, read, layout, top, rows, above }) => {
+      shown.map(({ command, read, layout, top, rows }) => {
          const { height } = layout;
          // The rows breathe where the text had more room. VI: Các hàng giãn ra khi chữ gốc có nhiều chỗ hơn.
          const line = Math.max(cell, Math.min(23, Math.floor((rows * cell) / height)));
          return (
-            <div key={command.at.id} data-result={read.kind} className="pointer-events-auto absolute inset-x-0 cursor-default bg-background font-sans text-[13px] select-text" onMouseUp={() => getSelection()?.isCollapsed && screen.focus()} style={{ top: (top - y) * cell, height: rows * cell }}>
-               {/* Its text that stays in sight steps back. VI: Phần chữ của nó còn thấy thì lùi về sau. */}
-               {above > 0 && <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-full bg-background/55" style={{ height: above * cell }} />}
+            <div key={command.at.id} data-result={read.kind} className="pointer-events-auto absolute inset-x-0 cursor-default font-sans text-[13px] select-text" onMouseUp={() => getSelection()?.isCollapsed && screen.focus()} style={{ top: (top - y) * cell, height: rows * cell }}>
                <div className="max-h-full overflow-hidden border-l-2 border-foreground/12 pl-3" style={{ lineHeight: `${line}px` }}>
                   <div className="flex items-center gap-2.5 whitespace-nowrap" style={{ height: line }}>
                      <span className="min-w-0 flex-1 truncate" title={read.sums.map(([words]) => say(words)).join(' · ')}>
