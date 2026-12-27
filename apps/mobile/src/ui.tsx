@@ -311,8 +311,8 @@ export function Disclosure({ label, children }: { label: string; children: React
    );
 }
 
-// A section title with its count beside it in a lighter tone, as Orca's "Bots  1"; `right` holds its buttons.
-// VI: Tiêu đề mục kèm số đếm màu nhạt hơn bên cạnh, như "Bots  1" của Orca; `right` chứa các nút của nó.
+// A section title with its count beside it in a lighter tone, as Orca's; `right` holds its buttons.
+// VI: Tiêu đề mục kèm số đếm màu nhạt hơn bên cạnh, như của Orca; `right` chứa các nút của nó.
 // In a list of rows it lines up with them (`list`), and `toggle` folds what is under it.
 // VI: Trong danh sách các dòng thì nó thẳng hàng với chúng (`list`), và `toggle` gập phần bên dưới.
 export function Heading({
@@ -666,8 +666,8 @@ function TabMenu({ route, title, menu }: { route: Route; title: string; menu: Me
    const items: MenuItem[] = [
       ...menu,
       ...(spot && view?.desks ? [{ icon: 'Monitor' as const, label: t('Bring to the front on the computer'), onPress: () => void front() }] : []),
-      ...(hasFiles && view?.changes && !worktreeId.startsWith('bot::') && route.name !== 'changes' ? [{ icon: 'GitBranch' as const, label: t('Changes and commits'), onPress: () => navigate({ name: 'changes', hostId, worktreeId, chatId: spot?.row.chatId }) }] : []),
-      ...(hasFiles && view?.tasks && !worktreeId.startsWith('bot::') ? [{ icon: 'SquareKanban' as const, label: t('Tasks of the project'), onPress: () => navigate({ name: 'tasks', hostId, worktreeId }) }] : []),
+      ...(hasFiles && view?.changes && route.name !== 'changes' ? [{ icon: 'GitBranch' as const, label: t('Changes and commits'), onPress: () => navigate({ name: 'changes', hostId, worktreeId, chatId: spot?.row.chatId }) }] : []),
+      ...(hasFiles && view?.tasks ? [{ icon: 'SquareKanban' as const, label: t('Tasks of the project'), onPress: () => navigate({ name: 'tasks', hostId, worktreeId }) }] : []),
       ...(hasFiles ? [{ icon: 'Folder' as const, label: t('Project files'), onPress: () => navigate({ name: 'files', hostId, worktreeId }) }] : []),
       { icon: 'Plus', label: t('Open new on this desk'), onPress: () => openNew(worktreeId) },
       ...(closing ? [{ icon: 'X' as const, label: t('Close on the computer'), ink: colors.error, onPress: () => closeTab(closing) }] : []),
@@ -1096,6 +1096,10 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
       </View>
    );
 }
+
+// In place of what a computer with a Flowie Desktop older than this app takes would show (`isTooOld` in places.ts).
+// VI: Hiện thay cho nội dung của máy tính có Flowie Desktop cũ hơn mức app này nhận (`isTooOld` trong places.ts).
+export const TooOld = () => <Empty title={t('Update Flowie Desktop on this computer')}>{t('This app needs Flowie Desktop 0.42.0 or newer there.')}</Empty>;
 
 const MOODS = {
    idle: [w('Idle'), 'idle'],
