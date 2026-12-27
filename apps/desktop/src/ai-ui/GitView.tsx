@@ -7,9 +7,10 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Commit, CommitDetails, SourceStatus, Tab } from '../ai/types';
 import { api } from './api';
 import { reasonOf } from './CodeView';
+import { changesOf, readGit } from './git-status';
 import { graphOf, type GraphRow } from './graph';
 import { UndoButton } from './RightPanels';
-import { openContentTab, patchTab, refresh, showProblem, useApp, useSay, worktreeById } from './store';
+import { openContentTab, patchTab, showProblem, useApp, useSay, worktreeById } from './store';
 import { PaneBar } from './Tile';
 import { cn, IconButton, shortTimeAgo } from './ui';
 
@@ -150,11 +151,9 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
    const load = useCallback(async () => {
       try {
          const known = version.current?.most === most ? version.current.is : undefined;
-         const [read, state] = await Promise.all([api.git.history(worktreeId, most, known), api.git.status(worktreeId)]);
+         const [read, state] = await Promise.all([api.git.history(worktreeId, most, known), readGit(worktreeId)]);
          setProblem('');
          setStatus((before) => (JSON.stringify(before) === JSON.stringify(state) ? before : state));
-         // Switched in a terminal or by an agent: the list on the left follows. VI: Vừa được chuyển trong terminal hoặc bởi agent: danh sách bên trái đổi theo.
-         if (state.branch !== worktreeById(worktreeId)?.branch) void refresh();
          setNow(Date.now());
          if (!read.commits) return;
          version.current = { most, is: read.version };
@@ -171,7 +170,7 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
       return () => clearInterval(timer);
    }, [visible, load]);
 
-   const changes = status ? new Set([...status.staged, ...status.unstaged].map(({ path }) => path)).size : 0;
+   const changes = status ? changesOf(status).size : 0;
    const head = commits?.find(({ refs }) => refs.some(({ kind }) => kind === 'head'))?.hash;
    const unstaged = status?.unstaged.length ?? 0;
    const all = useMemo((): Commit[] => {

@@ -34,6 +34,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Rea
 import type { Change, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable } from '../ai/types';
 import { api } from './api';
 import { reasonOf } from './CodeView';
+import { readGit } from './git-status';
 import { PipelineRuns } from './PipelineRuns';
 import { SendNotes } from './DiffView';
 import { MAC } from './keys';
@@ -58,7 +59,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
    const [status, setStatus] = useState<SourceStatus>();
    const [message, setMessage] = useState('');
    const [busy, setBusy] = useState(false);
-   const load = () => void api.git.status(worktreeId).then(setStatus, showProblem);
+   const load = () => void readGit(worktreeId).then(setStatus, showProblem);
    const pull = useApp((state) => state.pullRequests[worktreeId]);
    const [creating, setCreating] = useState(false);
    const [writing, setWriting] = useState(false);

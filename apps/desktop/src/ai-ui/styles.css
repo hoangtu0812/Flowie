@@ -502,16 +502,8 @@
 /* A narrow tile keeps what closes and moves it: the chat's own buttons go first, then its state while the tile is pointed at.
    VI: Ô hẹp giữ lại các nút đóng và dời ô: các nút riêng của chat biến mất trước, rồi tới trạng thái của nó khi trỏ vào ô. */
 @container tile (width < 440px) {
-   /* What does not fit scrolls away under the tile's own buttons, which stay at the edge. VI: Phần không đủ chỗ cuộn khuất dưới các nút của ô, còn các nút đó luôn ở mép. */
-   .tile [data-tile-bar] {
-      overflow-x: auto;
-      scrollbar-width: none;
-   }
    .tile [data-tile-buttons] {
-      position: sticky;
-      right: 0;
       margin-inline-start: auto;
-      background: var(--background);
    }
    [data-chat-toolbar] .tile-more {
       display: none !important;

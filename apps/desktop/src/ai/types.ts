@@ -440,6 +440,8 @@ export type CheckFailure = { places: { path: string; line?: number; text: string
 // VI: Một chuỗi nhận xét review còn mở, hoặc nhận xét cho cả pull request (không có `path`).
 export type ReviewNote = { id: string; who: string; text: string; path?: string; line?: number };
 
+// What the bar of a terminal says about its worktree; `branch` is empty on a detached commit. VI: Những gì thanh của terminal nói về worktree của nó; `branch` trống khi đang ở một commit không có nhánh.
+export type GitHead = { branch: string; ahead: number; behind: number; changed: number };
 export type SourceStatus = {
    branch: string;
    base: string;
