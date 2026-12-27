@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie AI, Git on the phone: push and pull the branch you see, with a clear reason when the remote refuses, a commit message written for you, branch lines in the history, and a new worktree with an agent in it. Flowie Desktop's Mobile page has a switch that refuses pushes from phones. Needs both the new Desktop and the new phone app. (DTD-2168)
+- Flowie AI, Git on the phone: push and pull the branch you see, with a clear reason when the remote refuses, a commit message written for you, branch lines in the history, and a new worktree with an agent in it. Flowie Desktop's Mobile page has a switch that refuses pushes from phones. Needs both the new Desktop and the new phone app. (DTD-2168) (#643)
   VI: Flowie AI, Git trên điện thoại: push và pull nhánh đang xem, nêu rõ lý do khi remote từ chối, viết hộ nội dung commit, vẽ đường nhánh trong lịch sử, và tạo worktree mới kèm agent. Trang Mobile của Flowie Desktop có công tắc để từ chối push từ điện thoại. Cần cả bản Desktop mới và app điện thoại mới.
 - Flowie AI, the phone's terminal: tap a command to see its output, copy all of it, put it in an agent's message box to read and send, or run it again. The extra keys go to the command before or after. (DTD-2167) (#642)
   VI: Flowie AI, terminal trên điện thoại: chạm vào một lệnh để xem output, chép toàn bộ, đưa vào ô nhập của một agent để đọc rồi tự gửi, hoặc chạy lại. Hàng phím mở rộng có phím đi tới lệnh trước, lệnh sau.
