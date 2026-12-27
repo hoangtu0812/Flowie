@@ -190,8 +190,8 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
                         style={{ flex: side ? 1 : undefined, maxHeight: side ? 72 : 120, minHeight: 46, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
                      />
                      <View style={{ flexDirection: 'row', gap: 8 }}>
-                        {git && !message.trim() && <Button wide variant="secondary" label={t('Write it for me')} busy={doing === 'write'} disabled={!online || !!blocked || !!doing} onPress={() => void write()} />}
-                        <Button wide variant="primary" style={{ flex: 1 }} label={t('Commit {0}', files(staged))} busy={busy && !doing} disabled={!online || !message.trim() || !!blocked} onPress={() => setAsking('commit')} />
+                        {git && !message.trim() && <Button wide={!side} variant="secondary" label={t('Write it for me')} busy={doing === 'write'} disabled={!online || !!blocked || !!doing} onPress={() => void write()} />}
+                        <Button wide={!side} variant="primary" style={{ flex: side ? undefined : 1 }} label={t('Commit {0}', files(staged))} busy={busy && !doing} disabled={!online || !message.trim() || !!blocked} onPress={() => setAsking('commit')} />
                      </View>
                   </View>
                </View>

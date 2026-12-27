@@ -23,7 +23,7 @@ pull request and commit references, which are for us.
 
 - Flowie AI: a phone on its side has a layout of its own. The tabs stand in the header, a terminal keeps the computer's size with all its columns
   in view, the keys stand beside the command box, the message box takes one row, the commit box too, and the first screen has two columns. Tablets do not
-  change. Phone app only. (DTD-2143)
+  change. What you were reading or typing stays when you turn the phone, in a chat too. Phone app only. (DTD-2143)
   VI: Flowie AI: điện thoại nằm ngang có bố cục riêng. Các tab nằm trong đầu trang, terminal giữ cỡ của máy tính và hiện đủ số cột, hàng
   phím nằm cạnh ô lệnh, ô nhập tin và ô commit gọn trên một hàng, và màn đầu có hai cột. Máy tính bảng không đổi. Chỉ đổi app điện thoại.
 - Flowie Desktop 0.47.0: every command in a terminal starts with one tidy bar: the folder and the branch as tags, how many files changed, how long the command took and when it ran, with a green `❯`, or a red one once a command you ran has failed. A narrow tile leaves parts out one by one, and the bar never wraps or runs past its edge. Settings › Appearance › Terminal prompt has three kinds, with a picture of each: Flowie, Plain, and Keep mine; open PowerShell and zsh terminals change as soon as you are back at them, bash from its next prompt on. A prompt you made yourself, with oh-my-posh, Starship or your own profile, stays as it is until you choose. Your shell's files are never edited, and copied text has only what the shell printed. It works in PowerShell, zsh and bash, in terminals opened from this version on. (DTD-2152) (#661)
