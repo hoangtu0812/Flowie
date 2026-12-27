@@ -264,7 +264,6 @@ function serve(home: string, appKey: string, pipe: string) {
    let made = 0;
    const event = (channel: string, ...values: unknown[]) => {
       everyone({ type: 'event', channel, values, order: { epoch, seq: ++made } });
-      // The phone app knows this one by its old name, until DTD-2163. VI: App điện thoại biết sự kiện này bằng tên cũ, tới DTD-2163.
       mobile?.event(channel, values.map((value) => withoutPaths(value)));
    };
 

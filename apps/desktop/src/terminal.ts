@@ -10,7 +10,7 @@ import { spawn } from 'node-pty';
 import { BASH_LOADS, SAYS_PLACE } from './ai/shell-marks';
 import { isMouseReport, MOUSE_OFF } from './ai/terminal-modes';
 
-const { cwd, cols, rows, zdotdir } = JSON.parse(process.argv[2]);
+const { cwd, cols, rows, zdotdir, sizes } = JSON.parse(process.argv[2]);
 const windows = process.platform === 'win32';
 
 // An app opened from the Dock has neither the person's PATH nor a language. A login shell sets the
@@ -68,6 +68,8 @@ process.parentPort.on('message', ({ data }) => {
    } else {
       terminal.resize(data.cols, data.rows);
       // Said back in line with the output, so each piece of it is known to be made for one size. VI: Báo lại theo đúng thứ tự với output, để biết mỗi đoạn được in cho cỡ nào.
-      process.parentPort.postMessage({ cols: data.cols, rows: data.rows });
+      // Only to a daemon that asks: one of 0.46.1 or before, still at work after an update, takes every message for text and would then wait for ever.
+      // VI: Chỉ báo cho daemon có xin: daemon 0.46.1 trở về trước, còn chạy sau khi cập nhật, coi mọi tin là chữ và sẽ chờ mãi.
+      if (sizes) process.parentPort.postMessage({ cols: data.cols, rows: data.rows });
    }
 });

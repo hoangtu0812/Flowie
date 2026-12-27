@@ -251,7 +251,7 @@ export class Ptys {
       const id = randomUUID();
       const started = utilityProcess.fork(
          join(__dirname, '..', 'terminal.js'),
-         [JSON.stringify({ cwd: options.cwd, cols: options.cols, rows: options.rows, zdotdir: this.zdotdir })],
+         [JSON.stringify({ cwd: options.cwd, cols: options.cols, rows: options.rows, zdotdir: this.zdotdir, sizes: true })],
          {
             serviceName: 'Flowie Terminal',
             env: withFlowie(

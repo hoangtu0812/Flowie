@@ -61,11 +61,12 @@ export function withEndings(before: string, edited: string) {
    let end = 0;
    while (end < old.length - start && end < now.length - start && same(old[old.length - 1 - end]!, now[now.length - 1 - end]!)) end += 1;
    // As many lines as before: each keeps the ending of the one it stands for, also in a file that mixes both.
-   // VI: Vẫn bằng ấy dòng: mỗi dòng giữ kiểu xuống dòng của dòng mà nó thay, kể cả trong file lẫn cả hai kiểu.
-   const each = old.length === now.length;
+   // A last line had none to keep. VI: Vẫn bằng ấy dòng: mỗi dòng giữ kiểu xuống dòng của dòng mà nó thay, kể cả trong file lẫn cả hai kiểu.
+   // VI: Dòng cuối thì không có kiểu nào để giữ.
+   const was = old.length === now.length ? old : [];
    return [
       ...old.slice(0, start),
-      ...now.slice(start, now.length - end).map((line, index) => ((each ? old[start + index]!.endsWith('\r\n') : windows) ? line.replace(/\n$/, '\r\n') : line)),
+      ...now.slice(start, now.length - end).map((line, index) => ((was[start + index]?.endsWith('\n') ? was[start + index]!.endsWith('\r\n') : windows) ? line.replace(/\n$/, '\r\n') : line)),
       ...old.slice(old.length - end),
    ].join('');
 }
