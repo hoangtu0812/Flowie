@@ -32,7 +32,7 @@ CONTAINER ID   IMAGE                COMMAND                  CREATED        STAT
 test('docker ps: how each container stands, its image, and its port or the words of its error', () => {
    const found = read('docker ps', DOCKER);
    assert.deepEqual([sums(found), sums(found, 'vi'), found.tone], [['3 containers', '1 with an error'], ['3 container', '1 lỗi'], 'good']);
-   assert.deepEqual(rowsOf(found), ['good | ● | flowie-db | postgres:16-alpine | :5432', 'good | ● | flowie-redis | redis:7 | running', 'bad | ● | flowie-api | flowie-api | error, restarting | bad']);
+   assert.deepEqual(rowsOf(found), ['good | ● | flowie-db | postgres:16-alpine | :5432', 'good | ● | flowie-redis | redis:7 | running', 'bad | ● | flowie-api | restarting | error | bad']);
 });
 test('docker ps: nothing running, stopped ones, a daemon that is not there, and a status it does not know', () => {
    const head = DOCKER.split('\n')[1];
@@ -40,8 +40,8 @@ test('docker ps: nothing running, stopped ones, a daemon that is not there, and 
    assert.deepEqual(sums(read('docker ps -a', head)), ['No containers']);
    const at = (status) => read('docker ps -a', `${head}\n${'7cc1d2e3f4a5   flowie-api           "uvicorn"'.padEnd(head.indexOf('STATUS'))}${status.padEnd(head.indexOf('NAMES') - head.indexOf('STATUS'))}api`);
    assert.deepEqual(rowsOf(at('Exited (0) 3 days ago')), ['dim | ● | api | flowie-api | not running | dim']);
-   assert.deepEqual(rowsOf(at('Exited (137) 3 days ago')), ['bad | ● | api | flowie-api | error, code 137 | bad']);
-   assert.deepEqual(rowsOf(at('Up 3 days (unhealthy)')), ['bad | ● | api | flowie-api | unhealthy | bad']);
+   assert.deepEqual(rowsOf(at('Exited (137) 3 days ago')), ['bad | ● | api | code 137 | error | bad']);
+   assert.deepEqual(rowsOf(at('Up 3 days (unhealthy)')), ['bad | ● | api | unhealthy | error | bad']);
    assert.equal(at('Sleeping'), undefined);
    assert.equal(read('docker ps', 'failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct', 1), undefined);
    assert.equal(read('docker ps -q', '1f0c2c8a7f11'), undefined);

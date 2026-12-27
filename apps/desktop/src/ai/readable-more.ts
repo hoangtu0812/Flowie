@@ -32,10 +32,10 @@ function standing(status: string): [Tone, Words] | undefined {
    if (/^Up .*\(health: starting\)/.test(status)) return ['warn', { vi: 'đang khởi động', en: 'starting' }];
    if (/^Up .*\(Paused\)/.test(status)) return ['warn', { vi: 'tạm dừng', en: 'paused' }];
    if (/^Up /.test(status)) return ['good', { vi: 'đang chạy', en: 'running' }];
-   if (/^Restarting \(/.test(status)) return ['bad', { vi: 'lỗi, đang chạy lại', en: 'error, restarting' }];
-   if (/^Dead/.test(status)) return ['bad', { vi: 'lỗi', en: 'dead' }];
+   if (/^Restarting \(/.test(status)) return ['bad', { vi: 'đang chạy lại', en: 'restarting' }];
+   if (/^Dead/.test(status)) return ['bad', { vi: 'hỏng hẳn', en: 'dead' }];
    if (code === '0' || /^(Created|Removal In Progress)/.test(status)) return ['dim', { vi: 'không chạy', en: 'not running' }];
-   return code ? ['bad', { vi: `lỗi, mã ${code}`, en: `error, code ${code}` }] : undefined;
+   return code ? ['bad', { vi: `mã ${code}`, en: `code ${code}` }] : undefined;
 }
 function docker(all: string[], command: string): Read | undefined {
    const lines = dropBlank(all);
@@ -47,7 +47,8 @@ function docker(all: string[], command: string): Read | undefined {
       if (!tone || !name) return undefined;
       // Only those that this computer can reach, once for IPv4 and IPv6 together. VI: Chỉ các cổng mà máy này vào được, gộp IPv4 và IPv6 làm một.
       const open = [...new Set([...ports.matchAll(/:(\d+(?:-\d+)?)->/g)].map(([, port]) => `:${port}`))].join(' ');
-      rows.push({ mark: '●', tone, text: name, ...(image && { side: same(image) }), end: tone === 'good' && open ? same(open) : words!, ...(tone === 'good' ? {} : { endTone: tone }) });
+      const [side, end] = tone === 'bad' ? [words!, { vi: 'lỗi', en: 'error' }] : [image && same(image), tone === 'good' && open ? same(open) : words!];
+      rows.push({ mark: '●', tone, text: name, ...(side && { side }), end, ...(tone === 'good' ? {} : { endTone: tone }) });
    }
    const also = flagged(command, /^(-a|--all|-n.*|--last.*|-l|--latest)$/);
    if (!rows.length) return { tone: 'info', sums: [[also ? { vi: 'Không có container nào', en: 'No containers' } : { vi: 'Không có container nào đang chạy', en: 'No containers running' }]], rows };
