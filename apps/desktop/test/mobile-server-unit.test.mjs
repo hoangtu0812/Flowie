@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { freePort } from './free-port.mjs';
@@ -16,7 +16,7 @@ import { freePort } from './free-port.mjs';
 process.env.FLOWIE_MOBILE_PORT = String(await freePort());
 process.env.FLOWIE_MOBILE_PING_MS = '150';
 const require = createRequire(import.meta.url);
-const { MobileServer } = require('../dist/mobile/server.js');
+const { MobileServer, unplaced } = require('../dist/mobile/server.js');
 const P = require('../dist/mobile/protocol.js');
 let home;
 
@@ -247,6 +247,31 @@ test('the size of a terminal goes back when the phone leaves it, is taken off th
    assert.deepEqual(asked.splice(0).slice(2), [['p2', 'c', 'Phone c', undefined]]);
    assert.deepEqual([...server.sessions].map(({ id }) => id), ['b']);
    for (const session of [...server.sessions]) server.left(session);
+});
+
+test('an error tells a phone and the log no full path, and keeps what is needed to understand it', async () => {
+   for (const [said, told] of [
+      [`fatal: '${homedir()}/My work/1. Code/app' already exists`, "fatal: 'app' already exists"],
+      [`cannot open ${homedir()}: denied`, 'cannot open ~: denied'],
+      ['"D:\\a b\\c d.txt" is in use', '"c d.txt" is in use'],
+      ['C:/work/x y/z.ts:12: bad', 'z.ts:12: bad'],
+      ['/srv/app/hook.sh: line 3: tsc: not found', 'hook.sh: line 3: tsc: not found'],
+      ['\\\\server\\share\\a.txt is gone', 'a.txt is gone'],
+      ['To https://github.com/a/b.git', 'To https://github.com/a/b.git'],
+      ['git@ssh.dev.azure.com:v3/a/b/c', 'git@ssh.dev.azure.com:v3/a/b/c'],
+      ['src/a.ts is not on origin/main, run /login or 1/2', 'src/a.ts is not on origin/main, run /login or 1/2'],
+   ]) assert.equal(unplaced(said), told);
+   const folder = await mkdtemp(join(tmpdir(), 'flowie-paths-'));
+   const host = { call: async () => { throw Object.assign(new Error(), { vi: `Hỏng ở ${folder}/hook.sh`, en: `Failed in ${folder}/hook.sh` }); } };
+   const server = new MobileServer(folder, host, keys);
+   const answers = [];
+   const session = { device: { id: 'a', name: 'P' }, socket: { readyState: 1, OPEN: 1, send: (answer) => answers.push(answer) }, channel: { seal: (body) => body } };
+   server.sessions.add(session);
+   await server.call(session, { type: 'call', id: 1, method: 'mobile.pull', args: ['w', 'main', 'abc'] });
+   assert.deepEqual(answers[0].error, { vi: 'Hỏng ở hook.sh', en: 'Failed in hook.sh', message: 'Failed in hook.sh' });
+   const log = (await readFile(join(folder, 'mobile-audit.log'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+   assert.equal(log.at(-1).failed, 'Failed in hook.sh');
+   await rm(folder, { recursive: true, force: true });
 });
 
 test('a phone cannot push while the computer does not let it, even by calling it straight, and both are written down', async () => {

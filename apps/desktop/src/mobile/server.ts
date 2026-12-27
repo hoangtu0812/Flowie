@@ -9,7 +9,7 @@
 // VI: kể cả gõ vào terminal, theo lựa chọn của người dùng; mọi lời gọi được ghi vào mobile-audit.log, và thiết bị
 // VI: có thể bị thu hồi ngay.
 import { appendFileSync, chmodSync, readFileSync } from 'node:fs';
-import { hostname, networkInterfaces } from 'node:os';
+import { homedir, hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import QRCode from 'qrcode';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -157,6 +157,13 @@ const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mo
 const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.search': 1, 'mobile.commit': 1, 'mobile.tellWorker': 2, 'mobile.startWorker': 1 };
 const WORDS = new Set(['prompt', 'name', 'message', 'answer']);
 const lengthOf = (value: unknown) => `${String(value ?? '').length} chars`;
+// What went wrong, in words that may leave this computer: of each full path only its last name stays, and the home folder, whose name is
+// the person's, is `~`. Addresses and paths inside a project stay as they are.
+// VI: Lỗi bằng những lời được phép rời máy này: mỗi đường dẫn đầy đủ chỉ còn tên cuối cùng, và thư mục nhà, vốn mang tên người dùng, thành
+// VI: `~`. Địa chỉ web và đường dẫn bên trong dự án giữ nguyên.
+const HOME = new RegExp(`${homedir().split(/[\\/]+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]+')}(?![\\p{L}\\p{N}_-])`, 'giu');
+const FOLDERS = /(?:(?<![A-Za-z\d])[A-Za-z]:[\\/]+|(?<![\w\\.])\\\\(?=\w)|~[\\/]+|(?<![\w/.~\\-])\/(?=[^\\/\s:'"`]+\/))(?:[^\\/\n:'"`]+[\\/]+)*/g;
+export const unplaced = (text: string) => text.replace(HOME, '~').replace(FOLDERS, '');
 export function audited(arg: unknown): unknown {
    if (typeof arg === 'string') return arg.slice(0, 200);
    if (Array.isArray(arg)) return arg.map(audited);
@@ -686,8 +693,9 @@ export class MobileServer {
          const error = cause as { vi?: string; en?: string; message?: string; code?: string; syscall?: string };
          // The system's own words name the full path of a file here; its code says enough. VI: Lời báo của hệ thống nêu cả đường dẫn file trên máy này; mã lỗi là đủ.
          const { vi, en } = error.syscall ? { vi: `Máy tính không làm được việc này (${error.code}).`, en: `The computer could not do this (${error.code}).` } : error;
-         settled(en ?? error.message ?? 'failed');
-         reply({ type: 'error', error: { vi, en, message: en ?? error.message } });
+         const message = unplaced(en ?? error.message ?? 'failed');
+         settled(message);
+         reply({ type: 'error', error: { vi: vi && unplaced(vi), en: en && message, message } });
       }
    }
 
