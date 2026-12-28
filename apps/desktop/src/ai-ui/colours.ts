@@ -7,7 +7,7 @@ import type { CodeLine } from '../ai/quote';
 import { api } from './api';
 import { canColour, colouredLines, sizeOf, type Piece } from './code-colours';
 
-// The slowest language takes about 25 ms for this much. VI: Ngôn ngữ chậm nhất mất khoảng 25 ms cho chừng này chữ.
+// The slowest language takes about 50 ms for this much, and four times that for twice as much. VI: Ngôn ngữ chậm nhất mất khoảng 50 ms cho chừng này chữ, và gấp đôi chữ thì gấp bốn thời gian.
 const SHORT = 2_000;
 // Drawing holds the window too. A line of more pieces than this stays plain: React takes the square of their number to put them in a line
 // that is there. The others come in groups of about this many pieces.
@@ -69,7 +69,8 @@ export function useColours(path: string, lines: CodeLine[]): Coloured {
          if (gone) return;
          got.current = { path, lines, pieces };
          draw();
-      });
+         // One text that fails must not keep the colours from all that come after it. VI: Một đoạn bị lỗi không được làm mọi đoạn sau đó mất màu.
+      }).catch(console.error);
       return () => {
          gone = true;
       };
