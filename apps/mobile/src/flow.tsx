@@ -4,7 +4,7 @@
 // VI: Quy trình của một dự án trên điện thoại (DTD-2284): các lần chạy, sơ đồ của lần đang chọn, và điều người dùng phải quyết định. Chạm một bước
 // VI: thì mở bảng có việc nó làm và phiên của nó. Cho deploy đi thì được hỏi hai lần, và mọi câu trả lời mang theo commit đã hiện: máy tính chỉ nhận
 // VI: cho đúng commit đó.
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { Problem, useWords, Words } from './crew';
 import type { Flow } from './flow.generated';
@@ -14,6 +14,8 @@ import { asksAgain, busyOf, doing, nowOf, runsAt, say, STEP_STATES, taskFrom, ta
 import { buzz } from './haptics';
 import { LostAnswer } from './link';
 import { Markdown } from './markdown';
+import { Covered } from './motion';
+import { mix } from './palette';
 import { DESK, matches, onePerProject, placeName, problemText } from './places';
 import { Pressable } from './press';
 import type { PhoneFlowAsk, PhoneFlowRun, PhoneFlowStep, PhoneTask, PhoneTasks } from './protocol';
@@ -35,14 +37,23 @@ export function FlowPage({ hostId, worktreeId, runId }: { hostId: string; worktr
    const [picked, setPicked] = useState<string>();
    const [giving, setGiving] = useState(false);
    const [setsUp, setSetsUp] = useState(false);
+   const [ended, setEnded] = useState(false);
+   const side = useSide();
+   const covered = useContext(Covered);
    // Why the last answer was not taken. It outlives its question, as code that moved brings a new one. VI: Vì sao câu trả lời vừa rồi không được nhận. Nó ở lại lâu hơn câu hỏi, vì code đổi thì có câu hỏi mới.
    const [problem, setProblem] = useState('');
    const runs = runsAt(view?.flows?.runs ?? [], worktreeId);
    const run = runs.find(({ id }) => id === chosen) ?? runs[0];
    const ask = run?.asks[0];
    const now = run && busyOf(run);
-   const step = run?.steps.find(({ id }) => id === picked);
    const tree = view?.worktrees.find(({ id }) => id === (run?.worktreeId ?? worktreeId));
+   // The lead's step names no agent: it is the one of the chat that leads. VI: Bước của trưởng nhóm không ghi agent: đó là agent của chat đang dẫn.
+   const leader = run?.steps.find(({ kind }) => kind === 'in')?.agent ?? view?.worktrees.flatMap(({ tabs }) => tabs).find(({ chatId }) => !!chatId && chatId === run?.lead)?.agent;
+   const drawn = run && { ...run, steps: run.steps.map((one) => (one.kind === 'in' ? { ...one, agent: leader } : one)) };
+   const step = drawn?.steps.find(({ id }) => id === picked);
+   // Those that ended stand behind a button, so the chart stays in sight. VI: Những lần đã kết thúc nằm sau một nút, để sơ đồ vẫn trong tầm mắt.
+   const listed = runs.filter((one) => ended || !one.endedAt || one === run);
+   const past = runs.filter((one) => one.endedAt && one !== run).length;
    const give = () => setGiving(true);
    const modes = (
       <View style={{ paddingHorizontal: 12, paddingBottom: 10 }}>
@@ -53,9 +64,9 @@ export function FlowPage({ hostId, worktreeId, runId }: { hostId: string; worktr
       </View>
    );
    const pills = run && now && (
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 12, paddingBottom: 10 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 12, paddingBottom: 10 }}>
          <Pill here icon={<Icon name="Workflow" size={16} color={colors.text} />} label={t('Flow')} />
-         <Pill icon={<AgentIcon agent={run.steps.find(({ kind }) => kind === 'in')?.agent ?? 'claude'} size={16} />} label={t('Lead')} press={() => openChat(hostId, run.worktreeId, run.lead)} />
+         <Pill icon={leader ? <AgentIcon agent={leader} size={16} /> : <Icon name="MessageSquare" size={16} color={colors.muted} />} label={t('Lead')} press={() => openChat(hostId, run.worktreeId, run.lead)} />
          {now.kind !== 'in' && <Pill icon={now.agent ? <AgentIcon agent={now.agent} size={16} /> : <StepChip step={now} size={16} />} label={say(now.name)} press={() => (setSetsUp(false), setPicked(now.id))} />}
       </ScrollView>
    );
@@ -72,32 +83,37 @@ export function FlowPage({ hostId, worktreeId, runId }: { hostId: string; worktr
          }
       >
          <Connection hostId={hostId} />
-         {pills}
+         {!side && pills}
          {view?.flows && modes}
-         <ScrollView refreshControl={pull} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingBottom: 16 }}>
-            {runs.length > 1 ? (
-               <View style={{ padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
-                  {runs.map((one) => <RunRow key={one.id} run={one} here={one === run} press={() => (setProblem(''), setChosen(one.id))} />)}
-               </View>
-            ) : run && (
-               <Text accessibilityRole="header" style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 20, color: colors.text }}>
-                  {!!run.task.identifier && <Text style={{ color: colors.muted }}>{`${run.task.identifier}  `}</Text>}
-                  {run.task.title}
-               </Text>
-            )}
-            {run ? (
-               <>
-                  <FlowChart key={run.id} run={run} press={({ id }) => setPicked(id)} />
-                  {!!run.endedAt && <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', fontSize: 14, lineHeight: 20, color: run.state === 'done' ? colors.added : colors.muted }}>{nowOf(run)}</Text>}
-               </>
-            ) : !view ? (
-               <Skeleton rows={4} />
-            ) : view.flows ? (
-               <Empty title={t('No task runs through a flow yet')}>{t('Give one: a lead writes the briefs, agents write and review the code, and you approve before anything is deployed.')}</Empty>
-            ) : (
-               <Empty title={t('Update Flowie Desktop on this computer')}>{t('The Flowie Desktop there has no flows yet.')}</Empty>
-            )}
-         </ScrollView>
+         {/* What moves rests under a sheet, so typing there stays light. VI: Thứ đang chuyển động đứng yên khi có bảng che, để gõ chữ ở đó vẫn nhẹ. */}
+         <Covered.Provider value={covered || !!step || giving}>
+            <ScrollView refreshControl={pull} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingBottom: 16 }}>
+               {runs.length > 1 ? (
+                  <View style={{ padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+                     {listed.map((one) => <RunRow key={one.id} run={one} here={one === run} press={() => (setProblem(''), setChosen(one.id))} />)}
+                     {!!past && <Button small variant="ghost" icon={ended ? 'ChevronUp' : 'ChevronDown'} label={ended ? t('Hide those that ended') : t('{0} that ended', past)} onPress={() => setEnded(!ended)} />}
+                  </View>
+               ) : run && (
+                  <Text accessibilityRole="header" style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 20, color: colors.text }}>
+                     {!!run.task.identifier && <Text style={{ color: colors.muted }}>{`${run.task.identifier}  `}</Text>}
+                     {run.task.title}
+                  </Text>
+               )}
+               {run ? (
+                  <>
+                     {/* It keeps its own margins. VI: Nó tự chừa lề của mình. */}
+                     <View style={{ marginHorizontal: -12 }}><FlowChart key={run.id} run={drawn!} press={({ id }) => setPicked(id)} /></View>
+                     {!!run.endedAt && <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', fontSize: 14, lineHeight: 20, color: run.state === 'done' ? colors.added : colors.muted }}>{nowOf(run)}</Text>}
+                  </>
+               ) : !view ? (
+                  <Skeleton rows={4} />
+               ) : view.flows ? (
+                  <Empty title={t('No task runs through a flow yet')}>{t('Give one: a lead writes the briefs, agents write and review the code, and you approve before anything is deployed.')}</Empty>
+               ) : (
+                  <Empty title={t('Update Flowie Desktop on this computer')}>{t('The Flowie Desktop there has no flows yet.')}</Empty>
+               )}
+            </ScrollView>
+         </Covered.Provider>
          {run && <StepSheet hostId={hostId} run={run} step={step} close={() => setPicked(undefined)} />}
          {view?.flows && <GiveSheet hostId={hostId} worktreeId={run?.worktreeId ?? worktreeId} open={giving} close={() => setGiving(false)} given={setChosen} />}
       </Screen>
@@ -126,7 +142,7 @@ function RunRow({ run, here, press }: { run: PhoneFlowRun; here: boolean; press:
    return (
       <ListRow
          here={here}
-         icon={<StepGlyph state={run.state === 'ask' ? 'ask' : run.state === 'stopped' ? 'skip' : run.state} size={18} />}
+         icon={<View style={{ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle }}><StepGlyph state={run.state === 'ask' ? 'ask' : run.state === 'stopped' ? 'skip' : run.state} size={16} /></View>}
          title={taskName(run)}
          about={nowOf(run)}
          attention={!!run.asks.length}
@@ -178,12 +194,15 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
    const about = [run.branch, short(ask.commit)].filter(Boolean).join(' · ');
    const more = !!ask.said || ask.facts.length > warnings.length;
    const off = !!busy || !online;
+   // A little lighter than the question's own ground. VI: Sáng hơn nền của câu hỏi một chút.
+   const plain = { flexGrow: 1, flexBasis: side ? '45%' : 'auto' } as const;
+   const quiet = mix(colors.text, mix(colors.attention, colors.card, 0.11), 0.08);
    const tell = !!problem && <Text accessibilityLiveRegion="polite" style={{ fontSize: 13, lineHeight: 18, color: colors.error }}>{problem}</Text>;
    return (
       // At the lower edge over its whole width, and never taller than leaves some of the chart in view: its words scroll, its answers stay. On a
       // phone on its side the two stand beside each other. VI: Nằm sát mép dưới, rộng hết màn, và không cao tới mức che hết sơ đồ: chữ thì cuộn, các
       // VI: câu trả lời luôn thấy. Khi điện thoại nằm ngang, hai phần đứng cạnh nhau.
-      <View {...calm} style={{ flexDirection: side ? 'row' : 'column', gap: side ? 14 : 10, maxHeight: height * (side ? 0.7 : 0.62), marginBottom: -bottom, padding: 14, paddingBottom: 14 + bottom, borderTopWidth: 1.5, borderColor: colors.attention, backgroundColor: colors.card }}>
+      <View {...calm} style={{ flexDirection: side ? 'row' : 'column', gap: side ? 14 : 10, maxHeight: height * (side ? 0.5 : 0.62), marginBottom: -bottom, padding: 14, paddingBottom: 14 + bottom, borderTopWidth: 1.5, borderColor: colors.attention, backgroundColor: colors.card }}>
          <View pointerEvents="none" style={{ position: 'absolute', inset: 0, backgroundColor: colors.attention, opacity: 0.11 }} />
          <ScrollView style={{ flexGrow: side ? 1 : 0, flexShrink: 1, flexBasis: side ? 0 : 'auto' }} contentContainerStyle={{ gap: 8 }}>
             <View accessible accessibilityLiveRegion="polite">
@@ -197,10 +216,10 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
             {run.asks.length > 1 && <Text style={{ textAlign: 'center', fontSize: 13, lineHeight: 18, color: colors.muted }}>{t('{0} more after this one', run.asks.length - 1)}</Text>}
          </ScrollView>
          {/* Very large letters make even the answers scroll before they leave the screen. VI: Chữ rất to thì chính các câu trả lời cũng cuộn được, thay vì ra khỏi màn hình. */}
-         <ScrollView style={{ flexGrow: side ? 1 : 0, flexShrink: side ? 1 : 0, flexBasis: side ? 0 : 'auto', maxHeight: side ? undefined : height * 0.42 }} contentContainerStyle={{ gap: 8 }}>
+         <ScrollView style={{ flexGrow: side ? 1 : 0, flexShrink: side ? 1 : 0, flexBasis: side ? 0 : 'auto', maxHeight: side ? undefined : height * 0.42 }} contentContainerStyle={{ flexDirection: side ? 'row' : 'column', flexWrap: side ? 'wrap' : 'nowrap', gap: 8 }}>
             {!reading && tell}
             {ask.options.map(({ id, label, main }) => (
-               <Button key={id} wide variant={main ? 'primary' : 'outline'} label={say(label)} disabled={off} busy={busy === id && !reading} onPress={() => press(id)} />
+               <Button key={id} wide variant={main ? 'primary' : 'outline'} style={[plain, !main && { backgroundColor: quiet, borderColor: quiet }]} label={say(label)} disabled={off} busy={busy === id && !reading} onPress={() => press(id)} />
             ))}
          </ScrollView>
          <Sheet

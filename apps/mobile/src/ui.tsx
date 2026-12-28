@@ -1015,6 +1015,8 @@ export function Sheet({
       const inner = list.current?.getInnerViewRef();
       if (inner) NativeInput.State.currentlyFocusedInput()?.measureLayout(inner, (_, y, __, tall) => list.current?.scrollTo({ y: Math.max(0, y + tall + 12 - room) }), () => {});
    };
+   // A frame later: until then the list still has its old sizes. VI: Chậm một khung hình: trước đó danh sách vẫn mang kích thước cũ.
+   const toEnd = () => void requestAnimationFrame(() => list.current?.scrollToEnd({ animated: false }));
    return (
       <Overlay open={open} close={close} long={long}>
          {({ grip, hidden, turn, tall }) => (
@@ -1037,7 +1039,7 @@ export function Sheet({
                      <View style={{ minWidth: 8, flexGrow: 1, flexBasis: 0, alignItems: 'flex-end' }}>{right}</View>
                   </View>
                </View>
-               <ScrollView ref={list} onContentSizeChange={() => stick && list.current?.scrollToEnd({ animated: false })} onLayout={({ nativeEvent }) => showField(nativeEvent.layout.height)} keyboardShouldPersistTaps="handled" style={{ flexGrow: long ? 1 : 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: hidden }}>
+               <ScrollView ref={list} onContentSizeChange={() => stick && toEnd()} onLayout={({ nativeEvent }) => (stick ? toEnd() : showField(nativeEvent.layout.height))} keyboardShouldPersistTaps="handled" style={{ flexGrow: long ? 1 : 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: hidden }}>
                   <View onLayout={({ nativeEvent }) => setContent(nativeEvent.layout.height)}>{children}</View>
                </ScrollView>
                {footer}
@@ -1272,14 +1274,14 @@ export function ago(at?: number) {
 
 // How long something has run, counting on by itself so the list around it is not drawn every second.
 // VI: Một việc đã chạy bao lâu, tự đếm tiếp để danh sách chứa nó không phải vẽ lại mỗi giây.
-export function Ran({ since }: { since: number }) {
+export function Ran({ since, most }: { since: number; most?: number }) {
    const { colors } = useColors();
    const [, tick] = useState(0);
    useEffect(() => {
       const timer = setInterval(() => tick(Date.now()), 1000);
       return () => clearInterval(timer);
    }, []);
-   return <Text style={{ fontSize: 13, lineHeight: 17, color: colors.muted, fontVariant: ['tabular-nums'] }}>{ranFor(Date.now() - since)}</Text>;
+   return <Text maxFontSizeMultiplier={most} style={{ fontSize: 13, lineHeight: 17, color: colors.muted, fontVariant: ['tabular-nums'] }}>{ranFor(Date.now() - since)}</Text>;
 }
 
 // "3h 22m", "5d 16h" until a time. VI: "3h 22m", "5d 16h" tới một thời điểm.
