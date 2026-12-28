@@ -282,8 +282,11 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                const next = now?.kind === 'text' ? tickAt(now.text, at) : undefined;
                if (now?.kind !== 'text' || next === undefined) return;
                const saved = await api.files.save(worktreeId, path, next, now.version);
-               if (standing.current !== path || shown.current !== now) return;
-               if (saved.conflict) return setEdit({ tab, base: now.text, text: next, version: now.version, conflict: saved.version });
+               if (standing.current !== path) return;
+               // Said also when the page shows the newer text by now; an edit begun meanwhile is kept, and asks when it is saved.
+               // VI: Vẫn báo cả khi trang đã hiện chữ mới hơn; lần sửa vừa bắt đầu trong lúc đó được giữ, và sẽ hỏi khi lưu.
+               if (saved.conflict) return useEdits.getState()[tab.id] ? undefined : setEdit({ tab, base: now.text, text: next, version: now.version, conflict: saved.version });
+               if (shown.current !== now) return;
                // A reading under way is of the text before. VI: Lần đọc đang chạy là của chữ trước đó.
                turn.current++;
                waiting.current = false;

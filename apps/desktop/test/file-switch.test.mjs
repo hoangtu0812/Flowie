@@ -13,7 +13,7 @@ import { openWorkspaceApp } from './workspace-app.mjs';
 const HOME = (n) => `# Home\n\n- [ ] Home task\n- [ ] Second home task\n\n[Code](code${n}.ts) and [tasks](tasks${n}.md)\n`;
 const TASKS = '# Tasks\n\n- [ ] One\n- [ ] Two\n';
 const CODE = 'export const one = 1;\nexport const two = 2;\nexport const three = 3;\n';
-const ALL = [1, 2, 3, 4, 5, 6];
+const ALL = [1, 2, 3, 4, 5, 6, 7];
 const MAC = process.platform === 'darwin';
 const SAVE = MAC ? 'Meta+s' : 'Control+s';
 let work, pane;
@@ -25,7 +25,7 @@ const onDisk = (name) => readFile(join(work.repository, name), 'utf8');
 const write = (name, text) => writeFile(join(work.repository, name), text);
 const back = () => pane.keyboard.press(MAC ? 'Meta+[' : 'Alt+ArrowLeft');
 const later = (ms) => new Promise((done) => setTimeout(done, ms));
-// A call of this channel about this file waits so long, or fails so many times. VI: Lần gọi kênh này cho file này phải chờ chừng ấy, hoặc lỗi chừng ấy lần.
+// A call of this channel about this file waits so long, or until it is let go, or fails so many times. VI: Lần gọi kênh này cho file này phải chờ chừng ấy, hoặc tới khi được thả, hoặc lỗi chừng ấy lần.
 const hold = (channel, name, how) => work.app.evaluate((_electron, [key, how]) => void (globalThis.held[key] = how), [`${channel} ${name}`, how]);
 const open = async (n, name) => {
    await showTab(pane, 'file', `home${n}.md`);
@@ -71,6 +71,7 @@ before(async () => {
             }
             const answer = call(event, id, name, ...rest);
             if (how?.wait) await new Promise((done) => setTimeout(done, how.wait));
+            while (how?.kept && globalThis.held[`${channel} ${name}`] === how) await new Promise((done) => setTimeout(done, 20));
             return answer;
          });
       }
@@ -161,6 +162,25 @@ test('a tick refused after its tab was closed leaves no edit behind', async () =
    await file('tasks5.md').getByText('Three').first().waitFor();
    assert.equal(await file('tasks5.md').getByRole('alert').count(), 0);
    assert.equal(await onDisk('tasks5.md'), other);
+});
+
+test('a tick refused after the page shows what changed on disk still says so', async () => {
+   await open(7, 'tasks7.md');
+   const other = TASKS.replace('# Tasks', '# Other tasks');
+   // Pressed on the old page, answered on the new one. VI: Bấm trên trang cũ, có câu trả lời khi đã là trang mới.
+   for (const channel of ['files:open', 'files:save']) await hold(channel, 'tasks7.md', { kept: true });
+   await write('tasks7.md', other);
+   await ticks('tasks7.md').first().click();
+   await hold('files:open', 'tasks7.md');
+   await file('tasks7.md').getByText('Other tasks').waitFor();
+   assert.equal(await file('tasks7.md').getByRole('alert').count(), 0);
+   await hold('files:save', 'tasks7.md');
+   await file('tasks7.md').getByRole('alert').getByText('This file changed on disk').waitFor();
+   assert.equal(await onDisk('tasks7.md'), other);
+   await file('tasks7.md').getByRole('button', { name: 'Use the file on disk' }).click();
+   await file('tasks7.md').getByText('Other tasks').waitFor();
+   assert.equal(await ticks('tasks7.md').first().isChecked(), false);
+   assert.equal(await onDisk('tasks7.md'), other);
 });
 
 test('a file that could not be read once is read again by itself', async () => {
