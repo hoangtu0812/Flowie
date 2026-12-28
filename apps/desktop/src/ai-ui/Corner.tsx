@@ -30,7 +30,8 @@ function Kept({ tab }: { tab: Tab }) {
    const state = useStates()(tab);
    // Over the shelf, which stays free to press. VI: Nằm trên khay, để khay vẫn bấm được.
    const shelf = useShelved(useApp(placeOf)).length > 0;
-   const raised = useApp(({ view }) => view === 'workspace') && shelf;
+   const docked = useApp(({ layout }) => layout === 'dock');
+   const raised = useApp(({ view }) => view === 'workspace') && shelf && !docked;
    const asks = useApp(({ agentStatus }) => tab.contentType === 'terminal' && !!agentStatus[`${tab.id}:main`] && needsYou(agentStatus[`${tab.id}:main`]!));
    const unseen = useInbox((inbox) => inbox.results.some(({ tabId, read }) => tabId === tab.id && !read));
    useEffect(() => {
@@ -107,7 +108,7 @@ function Kept({ tab }: { tab: Tab }) {
          aria-label={say({ vi: `Giữ ở góc: ${title}`, en: `In the corner: ${title}` })}
          data-corner={`${top ? 'top' : 'bottom'}-${left ? 'left' : 'right'}`}
          data-ask={asks || undefined}
-         className={cn('tile absolute z-30 flex h-[300px] max-h-[55%] w-[440px] max-w-[calc(100%-24px)] flex-col', top ? 'top-3' : raised ? 'bottom-[54px]' : 'bottom-3', left ? 'left-3' : 'right-3')}
+         className={cn('tile absolute z-30 flex h-[300px] max-h-[55%] w-[440px] max-w-[calc(100%-24px)] flex-col', top ? (docked ? 'top-[58px]' : 'top-3') : raised ? 'bottom-[54px]' : 'bottom-3', left ? 'left-3' : 'right-3')}
       >
          {asks && <Light />}
          <div onPointerDown={drag} className="flex h-9 shrink-0 cursor-grab touch-none items-center gap-2 border-b border-border pr-1.5 pl-3 text-[13px]">

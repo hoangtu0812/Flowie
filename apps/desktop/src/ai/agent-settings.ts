@@ -45,6 +45,11 @@ export const AGENTS_DEFAULTS: AgentsSettings = {
 
 export const agentsOf = (settings: Pick<Settings, 'agents'> | undefined): AgentsSettings => ({ ...AGENTS_DEFAULTS, ...settings?.agents });
 
+// Permission modes from the narrowest to the widest, and whether one lets an agent do more than another.
+// VI: Các chế độ quyền từ hẹp nhất tới rộng nhất, và một chế độ có cho agent làm nhiều hơn chế độ kia không.
+export const MODES: ChatPermissionMode[] = ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'];
+export const wider = (one: ChatPermissionMode, other: ChatPermissionMode) => MODES.indexOf(one) > MODES.indexOf(other);
+
 // The permission mode an agent has for the one asked: only Claude Code has Auto, and an added agent has no Plan; they ask
 // instead.
 // VI: Chế độ quyền agent có, ứng với chế độ được yêu cầu: chỉ Claude Code có Auto, và agent tự thêm không có Plan; khi đó agent
