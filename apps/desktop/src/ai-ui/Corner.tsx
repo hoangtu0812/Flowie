@@ -14,7 +14,7 @@ import { PaneSlot } from './Panes';
 import { cornered, keysToFront, placeOf, useApp, useSay, worktreeById } from './store';
 import { CORNER, CORNER_KEYS, TabIcon, useTabName } from './Tile';
 import { leaveCorner } from './tile-actions';
-import { cn, IconButton, StatusGlyph } from './ui';
+import { cn, IconButton, Light, StatusGlyph } from './ui';
 
 export function Corner() {
    const tab = useApp(cornered);
@@ -109,6 +109,7 @@ function Kept({ tab }: { tab: Tab }) {
          data-ask={asks || undefined}
          className={cn('tile absolute z-30 flex h-[300px] max-h-[55%] w-[440px] max-w-[calc(100%-24px)] flex-col', top ? 'top-3' : raised ? 'bottom-[54px]' : 'bottom-3', left ? 'left-3' : 'right-3')}
       >
+         {asks && <Light />}
          <div onPointerDown={drag} className="flex h-9 shrink-0 cursor-grab touch-none items-center gap-2 border-b border-border pr-1.5 pl-3 text-[13px]">
             <TabIcon tab={tab} />
             <button type="button" onClick={go} title={say({ vi: 'Tới bàn của nó', en: 'Go to its desk' })} className="flex min-w-0 items-baseline gap-2 rounded text-left hover:text-hot">

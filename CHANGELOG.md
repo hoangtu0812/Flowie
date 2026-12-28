@@ -39,6 +39,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: the light round what waits for your approval, and round a task or a job being worked on, no longer keeps a computer without a graphics card busy; two chats waiting side by side took about a whole processor core and could make a click take seconds. It looks as before. Needs a new build of Flowie Desktop. (DTD-2195) (#682)
+  VI: Flowie Desktop: ánh sáng quanh thứ đang chờ bạn duyệt, và quanh task hay job đang chạy, không còn làm máy không có card đồ hoạ bận liên tục; trước đây hai chat cùng chờ cạnh nhau tốn khoảng trọn một nhân và có thể khiến một cú bấm mất vài giây. Hình thức vẫn như cũ. Cần bản build mới của Flowie Desktop.
 - Flowie Desktop: opening or changing a file that takes long to colour no longer freezes the window; a C++ file of 40,000 characters held it for over four seconds. In file tiles, diff tiles and the edit cards of a chat, long code shows its words first and its colours after. Code that takes more than two seconds, and very long single lines, stay plain. (DTD-2187) (#681)
   VI: Flowie Desktop: mở hoặc sửa một file lâu tô màu không còn làm đứng cửa sổ; trước đây một file C++ 40.000 ký tự làm đứng hơn bốn giây. Ở ô file, ô diff và thẻ sửa file trong chat, code dài hiện chữ trước, màu tới sau. Code tô quá hai giây và dòng đơn rất dài thì để chữ thường.
 - The check of the packaged Desktop app also asks for the colours of code, which would only be missing without an error. (DTD-2187) (#681)

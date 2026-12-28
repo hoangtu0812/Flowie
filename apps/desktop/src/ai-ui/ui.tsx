@@ -82,6 +82,10 @@ export function AgentLogo({ agent, className }: { agent?: AgentId; className?: s
    );
 }
 
+// The light round what waits for the person or is worked on now; styles.css says where it shows.
+// VI: Ánh sáng quanh thứ đang chờ người dùng hoặc đang được làm; styles.css quyết định nó hiện ở đâu.
+export const Light = () => <span aria-hidden className="light"><i /></span>;
+
 // Orca's status glyphs: a yellow arc spinning while working, an orange question while it needs you, a
 // green check when done, a red cross when it failed, a grey dot otherwise.
 // VI: Dấu trạng thái của Orca: vòng vàng xoay khi đang làm, dấu hỏi cam khi cần bạn, tích xanh khi xong,

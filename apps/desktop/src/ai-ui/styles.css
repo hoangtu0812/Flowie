@@ -752,37 +752,67 @@
 .composer-folded [data-composer-tools] > :not(:last-child) {
    display: none;
 }
-@property --orbit {
-   syntax: '<angle>';
-   inherits: false;
-   initial-value: 0deg;
+/* Light that goes round an edge (Light in ui.tsx). A square as wide as the box's diagonal turns behind a mask that shows only the edge: it is
+   painted once and then only turned. A gradient whose angle moves is painted anew for every frame, over the whole tile, and that kept a
+   computer without a graphics card so busy that a click took seconds.
+   VI: Ánh sáng chạy quanh viền (Light trong ui.tsx). Một hình vuông rộng bằng đường chéo của hộp quay sau lớp mặt nạ chỉ để lộ viền: nó được
+   VI: vẽ một lần rồi chỉ quay. Dải màu đổi góc thì bị vẽ lại ở mỗi khung hình, trên cả ô, và đã làm máy không có card đồ hoạ bận tới mức
+   VI: một cú bấm mất vài giây. */
+.light {
+   display: none;
+   position: absolute;
+   inset: -1px;
+   z-index: 6;
+   overflow: hidden;
+   border-radius: inherit;
+   pointer-events: none;
+   container-type: size;
+   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-/* What waits for the person's answer: light that goes round its edge. VI: Thứ đang chờ người dùng trả lời: ánh sáng chạy quanh viền. */
+.light > i {
+   position: absolute;
+   top: 50%;
+   left: 50%;
+   /* The container's own padding is not in cqw. VI: cqw không tính phần padding của chính khung chứa. */
+   width: calc(hypot(100cqw, 100cqh) + 6px);
+   aspect-ratio: 1;
+   translate: -50% -50%;
+   will-change: transform;
+   animation: spin var(--turn, 2.6s) linear infinite;
+}
+:is([data-ask], .task-working) > .light {
+   display: block;
+}
+/* What waits for the person's answer. VI: Thứ đang chờ người dùng trả lời. */
 [data-ask] {
    position: relative;
    border-color: transparent;
 }
-[data-ask]::after {
-   content: '';
-   position: absolute;
-   inset: -1px;
-   z-index: 6;
+[data-ask] > .light {
    padding: 1.5px;
-   border-radius: inherit;
-   pointer-events: none;
-   background: conic-gradient(from var(--orbit), var(--agent-question), color-mix(in srgb, var(--agent-question) 20%, transparent) 25%, color-mix(in srgb, var(--agent-question) 20%, transparent) 50%, #ffe0ae 75%, var(--agent-question));
-   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-   animation: orbit 2.6s linear infinite;
+}
+[data-ask] > .light > i {
+   background: conic-gradient(var(--agent-question), color-mix(in srgb, var(--agent-question) 20%, transparent) 25%, color-mix(in srgb, var(--agent-question) 20%, transparent) 50%, #ffe0ae 75%, var(--agent-question));
 }
 .tile[data-ask] {
    position: absolute;
 }
-/* A task its agent works on now: light that goes round its card, and across its bar. Still while the tile is out of sight.
-   VI: Task mà agent đang làm ngay lúc này: ánh sáng chạy quanh thẻ, và lướt qua thanh Gantt. Đứng yên khi không ai nhìn thấy ô. */
+/* A task its agent works on now: light that goes round its card, and across its bar. Still while the tile is out of sight. The border lies
+   outside what a clipped box shows, hence the margin.
+   VI: Task mà agent đang làm ngay lúc này: ánh sáng chạy quanh thẻ, và lướt qua thanh Gantt. Đứng yên khi không ai nhìn thấy ô. Viền nằm
+   VI: ngoài phần mà hộp bị cắt cho thấy, nên cần thêm lề. */
 .task-working {
+   overflow: clip;
+   overflow-clip-margin: 1px;
    border-color: transparent;
-   background: linear-gradient(var(--card), var(--card)) padding-box, conic-gradient(from var(--orbit), var(--border) 55%, var(--agent-working) 85%, var(--border)) border-box;
-   animation: orbit 2.4s linear infinite;
+   background: var(--card) padding-box;
+}
+.task-working > .light {
+   padding: 1px;
+}
+.task-working > .light > i {
+   background: conic-gradient(var(--border) 55%, var(--agent-working) 85%, var(--border));
+   --turn: 2.4s;
 }
 .task-streak::after {
    content: '';
@@ -810,7 +840,8 @@
       stroke-dashoffset: -10;
    }
 }
-[data-still] :is(.task-working, .task-streak::after) {
+[data-still] .light > i,
+[data-still] .task-streak::after {
    animation-play-state: paused;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -840,11 +871,6 @@
    from {
       opacity: 0;
       transform: translateY(12px);
-   }
-}
-@keyframes orbit {
-   to {
-      --orbit: 360deg;
    }
 }
 .beat {
@@ -928,14 +954,16 @@
    [class*='animate-'] {
       animation: none !important;
    }
-   [data-ask]::after,
-   .task-working,
+   .light > i,
    .graph-flow,
    .beat {
       animation: none;
    }
    .task-working {
       border-color: var(--agent-working);
+   }
+   .task-working > .light {
+      display: none;
    }
    .task-streak::after {
       content: none;

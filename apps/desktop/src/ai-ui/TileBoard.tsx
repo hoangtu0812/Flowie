@@ -14,6 +14,7 @@ import { Blocks } from './Blocks';
 import { tabsByDesk } from './desk-of';
 import { cornered, TWO, useApp, useSay } from './store';
 import { TileButtons, useTabTitle } from './Tile';
+import { Light } from './ui';
 import { dropAt, GAPS, isEmpty, leaves, placed, type Rect } from './tiles';
 
 const style = ({ left, top, width, height }: Rect) => ({ left, top, width, height });
@@ -327,6 +328,7 @@ function Tile({ id, worktreeId, tab, rect, visible, front, only, pictures, held,
          style={style(rect)}
          onPointerDown={() => !front && focusTile(worktreeId, id)}
       >
+         {asks && <Light />}
          {/* The tile's name for a screen reader. VI: Tên ô cho trình đọc màn hình. */}
          {tab && <h2 className="sr-only"><Name tab={tab} /></h2>}
          {tab && !away && <PaneSlot id={id} />}

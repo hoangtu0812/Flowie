@@ -6,7 +6,7 @@ import type { PipelineStep } from '../ai/types';
 import { took } from './chat/activity';
 import { CheckGlyph } from './RightPanels';
 import { useSay } from './store';
-import { cn, useTicking } from './ui';
+import { cn, Light, useTicking } from './ui';
 import type { Graph, GraphNode, NodeState } from './workflow-graph';
 
 const [WIDTH, HEIGHT, ACROSS, DOWN] = [188, 46, 52, 12];
@@ -56,6 +56,7 @@ export function WorkflowGraph({ graph: { nodes, edges }, onOpen }: { graph: Grap
                      style={{ left: left(node), top: top(node), width: WIDTH, height: HEIGHT }}
                      className={cn('absolute flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 text-left text-xs enabled:hover:border-foreground/35 focus-visible:outline-2 focus-visible:outline-ring', state === 'pending' && 'task-working', (state === 'waiting' || state === 'skipped') && 'text-muted-foreground')}
                   >
+                     {state === 'pending' && <Light />}
                      <CheckGlyph state={state} />
                      <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
                      <span className="shrink-0 text-muted-foreground tabular-nums">
