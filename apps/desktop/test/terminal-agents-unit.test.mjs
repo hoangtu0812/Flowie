@@ -215,6 +215,83 @@ test('a Claude Code typed by hand gives its session while it runs', async (t) =>
    assert.equal(agents.sessionOf('p4').sessionId, 'kept-session');
 });
 
+// Claude Code runs no hook when the person stops its turn or refuses its request (DTD-2212): its own record of the session tells.
+// VI: Claude Code không chạy hook nào khi người dùng dừng lượt hay từ chối yêu cầu của nó (DTD-2212): chính bản ghi phiên của nó cho biết.
+test('a turn the person stopped comes to rest, a quiet one goes on', async (t) => {
+   const home = await mkdtemp(join(tmpdir(), 'flowie-stopped-'));
+   process.env.FLOWIE_HISTORY_HOME = home;
+   t.after(async () => {
+      delete process.env.FLOWIE_HISTORY_HOME;
+      await rm(home, { recursive: true, force: true });
+   });
+   await mkdir(join(home, '.claude', 'sessions'), { recursive: true });
+   const record = (status) => writeFile(join(home, '.claude', 'sessions', '4242.json'), JSON.stringify({ pid: 4242, sessionId: 'the-session', startedAt: 1, kind: 'interactive', status }));
+   t.mock.timers.enable({ apis: ['setTimeout'] });
+   const pass = async (ms) => {
+      t.mock.timers.tick(ms);
+      await new Promise((done) => setImmediate(done));
+   };
+   const { agents, last } = watch();
+   agents.track('p1', 'w', 'tab:main', 'claude');
+   agents.output('p1', '\x1b]133;C;cmdline=claude\x07');
+   const hook = (hook_event_name, more) => agents.hook('p1', 'claude', { hook_event_name, session_id: 'the-session', ...more });
+   const works = () => hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'sleep 99' } });
+   // Idle in the record, but no key was pressed: nobody stopped it. VI: Bản ghi nói đang nghỉ, nhưng không có phím nào: không ai dừng nó.
+   await record('idle');
+   works();
+   agents.typed('p1', 'next, ');
+   await pass(1_000);
+   await pass(4_000);
+   assert.equal(last().state, 'working');
+   // Esc that only closed a menu: it goes on, however quiet. VI: Esc chỉ đóng một menu: nó vẫn chạy, dù im lặng tới đâu.
+   await record('busy');
+   agents.typed('p1', '\x1b');
+   await pass(1_000);
+   await pass(4_000);
+   assert.equal(last().state, 'working');
+   for (const key of ['\x1b', '\x03']) {
+      works();
+      agents.typed('p1', key);
+      await record('idle');
+      await pass(1_000);
+      assert.deepEqual([last().state, last().detail], ['idle', undefined]);
+   }
+   // A hook that was on its way as the turn stopped. VI: Một hook đang trên đường tới lúc lượt dừng.
+   works();
+   assert.equal(last().state, 'working');
+   await pass(4_000);
+   assert.equal(last().state, 'idle');
+   // Its request: moving through the answers leaves it waiting, refusing ends the turn. VI: Yêu cầu của nó: di chuyển giữa các câu trả lời thì vẫn chờ, từ chối thì kết thúc lượt.
+   hook('PermissionRequest', { tool_name: 'Edit', tool_input: { file_path: 'a.ts' } });
+   await record('waiting');
+   agents.typed('p1', '\x1b[B');
+   await pass(1_000);
+   await pass(4_000);
+   assert.equal(last().state, 'blocked');
+   await record('idle');
+   agents.typed('p1', '\r');
+   await pass(1_000);
+   assert.equal(last().state, 'idle');
+});
+
+test('an agent whose terminal ended is at rest, and its session is still known', () => {
+   for (const works of [
+      (agents) => agents.hook('p1', 'claude', { hook_event_name: 'UserPromptSubmit', prompt: 'go', session_id: 'the-session' }),
+      (agents) => agents.output('p1', osc('state=working:id=t')),
+      (agents) => agents.output('p1', '\x1b]0;⠋ Building\x07'),
+   ]) {
+      const { agents, last } = watch();
+      agents.track('p1', 'w', 'tab:main', 'claude', 'the-session');
+      works(agents);
+      assert.equal(last().state, 'working');
+      agents.ended('p1');
+      assert.equal(last().state, 'idle');
+      assert.deepEqual(agents.list().map(({ state }) => state), ['idle']);
+      assert.equal(agents.sessionOf('p1').sessionId, 'the-session');
+      assert.equal(agents.hears('p1'), 'none');
+   }
+});
+
 test('typed commands get Flowie’s hooks; a session resumes only with a safe id', () => {
    const files = { claudeSettings: 'C:\\Users\\A B\\hooks\\claude-settings.json', notify: ['node', 'C:/Users/A B/cli.js', 'hook', 'codex'] };
    assert.equal(withHooks('claude', files), 'claude --settings "C:/Users/A B/hooks/claude-settings.json"');
