@@ -2,6 +2,7 @@
 
 import { withBasePath } from '@/lib/base-path';
 import { useSharedThemeStore } from '@/store/shared-theme-store';
+import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import './tet-decorations.css';
 
@@ -214,6 +215,9 @@ function useReducedMotion() {
 export function TetDecorations({ night }: { night: boolean }) {
    const hidden = useSharedThemeStore((state) => state.selection.hiddenDecorations);
    const reducedMotion = useReducedMotion();
+   // Nothing falls on or covers a timeline: it is a data view.
+   // VI: Không có gì rơi hay che lên timeline: đây là màn hình dữ liệu.
+   const dataView = /\/timeline$/.test(usePathname() ?? '');
    const tray = useRef<HTMLImageElement>(null);
    const flower = night ? 'dao' : 'mai';
    const branches = !hidden?.branches;
@@ -240,7 +244,7 @@ export function TetDecorations({ night }: { night: boolean }) {
    return (
       <>
          {(branches || lanterns) && <span data-tet-band="" hidden />}
-         {!hidden?.tray && <span data-tet-tray="" hidden />}
+         {!hidden?.tray && !dataView && <span data-tet-tray="" hidden />}
          {/* The warm light stays behind the content. VI: Ánh sáng ấm nằm sau nội dung. */}
          <div className={night ? 'tet tet-night' : 'tet'} aria-hidden="true" style={{ zIndex: -1 }}>
             <div className="tet-glow" />
@@ -252,7 +256,9 @@ export function TetDecorations({ night }: { night: boolean }) {
             data-tet=""
          >
             {branches && <Garland flower={`flower-${flower}`} lanterns={lanterns} />}
-            {!hidden?.petals && !reducedMotion && <Sky flower={flower} night={night} />}
+            {!hidden?.petals && !reducedMotion && !dataView && (
+               <Sky flower={flower} night={night} />
+            )}
             <div className="tet-corner">
                {lanterns && (
                   <>
@@ -273,7 +279,7 @@ export function TetDecorations({ night }: { night: boolean }) {
                   </>
                )}
             </div>
-            {!hidden?.tray && (
+            {!hidden?.tray && !dataView && (
                <img className="tet-tray" ref={tray} src={tetImage('banhchung')} alt="" />
             )}
          </div>

@@ -14,6 +14,8 @@ from .commands import (
 from .issue_activity import _write_activity
 from .issue_queries import issue_row
 from .queries import (
+    ADD_ISSUE_RELATION_LOCK_BLOCKS,
+    ADD_ISSUE_RELATION_SELECT_BLOCKS_LOOP,
     ADD_ISSUE_RELATION_SELECT_ISSUE_RELATIONS,
 )
 
@@ -40,6 +42,14 @@ async def _add_issue_relation(
         if relation_type == "RELATED"
         else (related["id"], issue["id"])
     )
+    if relation_type == "BLOCKS":
+        await db.execute(ADD_ISSUE_RELATION_LOCK_BLOCKS, {"workspace_id": workspace_id})
+        loop = await db.execute(
+            ADD_ISSUE_RELATION_SELECT_BLOCKS_LOOP,
+            {"workspace_id": workspace_id, "source_id": source_issue_id, "target_id": target_issue_id},
+        )
+        if loop.first():
+            raise ApiError(400, "That would make the issues block each other in a loop.", "Bad Request")
     existing = await db.execute(
         ADD_ISSUE_RELATION_SELECT_ISSUE_RELATIONS,
         {

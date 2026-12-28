@@ -14,7 +14,10 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { flushSync } from 'react-dom';
 import {
    BIWEEKLY_DATES,
+   addDays,
    dateAtOffset,
+   dayWidthOf,
+   LIST_WIDTH,
    monthCells,
    monthWidthOf,
    offsetFor,
@@ -25,19 +28,41 @@ import {
    type TimelineZoom,
 } from './timeline-scale';
 
+/** The part of the canvas on screen, and a way to bring another date into it. VI: Phần khung đang thấy, và cách đưa một ngày khác vào đó. */
+export type TimelineView = { left: number; width: number; scrollTo: (offset: number) => void };
+
+/** Day width from which every day gets its own number. VI: Độ rộng ngày từ đó mỗi ngày có số riêng. */
+const EVERY_DAY_WIDTH = 22;
+/** Height of the month and day scale. VI: Chiều cao thang tháng và ngày. */
+const SCALE_HEIGHT = 46;
+
+/** The days on screen, with where each one starts. Drawing only these keeps 13 years of canvas cheap. */
+/** VI: Các ngày đang thấy và vị trí bắt đầu. Chỉ vẽ chúng để khung dài 13 năm vẫn nhẹ. */
+function daysIn(from: number, width: number, monthWidth: number) {
+   const days: { iso: string; left: number; weekday: number }[] = [];
+   for (let iso = dateAtOffset(from, monthWidth); days.length < 500; iso = addDays(iso, 1)) {
+      const left = offsetFor(iso, monthWidth);
+      if (left > from + width) break;
+      days.push({ iso, left, weekday: new Date(`${iso}T00:00:00Z`).getUTCDay() });
+   }
+   return days;
+}
+
 /**
  * Scrollable timeline canvas shared by the project and sub-issue timelines: a toolbar with Today
- * and the zoom menu, the month scale with weekly ticks and day labels, month grid lines and the
- * today line. Rows come from `children(monthWidth)` so every row is placed on the current zoom;
- * each row keeps its own sticky label column. It opens scrolled to `focusIso` (default today)
- * without animation. `className` sizes the frame (the project tab fills its page, the sub-issue
- * section uses a bounded height).
+ * and the zoom menu, the month scale with day numbers, a grid of days with shaded weekends and a
+ * line on every 1st, and the today line. Rows come from `children(monthWidth, view)` so every row is
+ * placed on the current zoom and knows what is on screen; each row keeps its own sticky label
+ * column, whose width the caller gives as `listWidth` (`listHeader` names its two sides). It opens
+ * scrolled to `focusIso` (default today) without animation. `className` sizes the frame (the project
+ * tab fills its page, the sub-issue section uses a bounded height).
  * VI: Khung timeline cuộn được, dùng chung cho timeline project và sub-issue: thanh công cụ có
- * VI: Today và menu zoom, thang tháng với vạch tuần và nhãn ngày, đường lưới tháng và vạch hôm nay.
- * VI: Các hàng lấy từ `children(monthWidth)` để mọi hàng đặt theo mức zoom hiện tại; mỗi hàng tự
- * VI: giữ cột nhãn sticky của nó. Khi mở, khung cuộn tới `focusIso` (mặc định hôm nay) không hiệu
- * VI: ứng. `className` đặt kích thước khung (tab project chiếm cả trang, khu sub-issue có chiều cao
- * VI: giới hạn).
+ * VI: Today và menu zoom, thang tháng có số ngày, lưới ngày tô cuối tuần và vạch ở mỗi ngày 1, và
+ * VI: vạch hôm nay. Các hàng lấy từ `children(monthWidth, view)` để đặt theo mức zoom hiện tại và
+ * VI: biết phần nào đang thấy; mỗi hàng tự giữ cột nhãn sticky, độ rộng do nơi gọi đưa qua
+ * VI: `listWidth` (`listHeader` đặt tên hai phía). Khi mở, khung cuộn tới `focusIso` (mặc định hôm
+ * VI: nay) không hiệu ứng. `className` đặt kích thước khung (tab project chiếm cả trang, khu
+ * VI: sub-issue có chiều cao giới hạn).
  */
 export function TimelineFrame({
    children,
@@ -46,8 +71,13 @@ export function TimelineFrame({
    toolbarStart,
    className,
    onViewChange,
+   listWidth = LIST_WIDTH,
+   listHeader,
 }: {
-   children: (monthWidth: number) => ReactNode;
+   children: (monthWidth: number, view: TimelineView) => ReactNode;
+   listWidth?: number;
+   /** Heading of the label column, drawn left of the month scale. VI: Tiêu đề cột nhãn, nằm bên trái thang tháng. */
+   listHeader?: ReactNode;
    defaultZoom?: TimelineZoom;
    focusIso?: string;
    toolbarStart?: ReactNode;
@@ -62,6 +92,22 @@ export function TimelineFrame({
    const { locale } = useAccountTime();
    const months = useMemo(() => monthCells(locale), [locale]);
    const scrollRef = useRef<HTMLDivElement>(null);
+   const [box, setBox] = useState({ left: 0, width: 1600 });
+   const frame = useRef(0);
+   const measure = useCallback(() => {
+      cancelAnimationFrame(frame.current);
+      frame.current = requestAnimationFrame(() => {
+         const element = scrollRef.current;
+         if (element) setBox({ left: element.scrollLeft, width: element.clientWidth });
+      });
+   }, []);
+   useEffect(() => {
+      const element = scrollRef.current;
+      if (!element) return;
+      const observer = new ResizeObserver(measure);
+      observer.observe(element);
+      return () => observer.disconnect();
+   }, [measure]);
 
    const monthWidth = monthWidthOf(zoom);
    const totalWidth = totalWidthOf(monthWidth);
@@ -69,7 +115,16 @@ export function TimelineFrame({
    const todayOffset = todayIso ? offsetFor(todayIso, monthWidth) : null;
    const todayLabel = todayIso ? formatDay(todayIso, true).toUpperCase() : null;
 
-   const anchorOf = (element: HTMLElement) => Math.max(element.clientWidth / 3, 300);
+   // The anchor sits in the chart, right of the list column, which would otherwise cover it. The
+   // width is read through a ref so a resize does not reposition the view.
+   // VI: Điểm neo nằm trong phần biểu đồ, bên phải cột danh sách, nếu không sẽ bị cột che. Độ rộng
+   // VI: đọc qua ref để việc đổi độ rộng không làm khung nhảy vị trí.
+   const listRef = useRef(listWidth);
+   useEffect(() => {
+      listRef.current = listWidth;
+   }, [listWidth]);
+   const anchorOf = (element: HTMLElement) =>
+      listRef.current + Math.max((element.clientWidth - listRef.current) / 4, 80);
    const reportView = (nextZoom: TimelineZoom) => {
       const element = scrollRef.current;
       if (!element || !onViewChange) return;
@@ -113,6 +168,16 @@ export function TimelineFrame({
       // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [scrollToOffset]);
 
+   const dayWidth = dayWidthOf(monthWidth);
+   const days = daysIn(box.left, box.width, monthWidth);
+   const everyDay = dayWidth >= EVERY_DAY_WIDTH;
+   // Month columns follow the dates, so a month line is exactly on the 1st.
+   // VI: Cột tháng theo đúng ngày, nên vạch tháng nằm đúng ngày 1.
+   const widthOfMonth = (key: string) => {
+      const next = new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)), 1));
+      return offsetForTime(next.getTime(), monthWidth) - offsetFor(`${key}-01`, monthWidth);
+   };
+
    return (
       <div className={cn('w-full flex flex-col overflow-hidden', className)}>
          <div className="flex items-center justify-end gap-2 px-6 h-10 border-b shrink-0">
@@ -144,77 +209,117 @@ export function TimelineFrame({
 
          <div
             ref={scrollRef}
-            onScroll={() => reportView(zoom)}
+            onScroll={() => {
+               measure();
+               reportView(zoom);
+            }}
             className="w-full flex-1 min-h-0 overflow-auto"
          >
             <div style={{ width: totalWidth }} className="relative min-h-full">
-               {/* Month scale: month names, weekly ticks and date labels */}
-               <div className="sticky top-0 z-20 border-b bg-container select-none">
-                  <div className="relative flex">
+               <div className="sticky top-0 z-30 border-b bg-container select-none">
+                  {/* As wide as its column: a sticky box filling the canvas has nowhere to stick.
+                   * VI: Rộng đúng bằng cột: hộp sticky phủ cả khung thì không có chỗ để dính. */}
+                  <div className="sticky left-0 z-20 h-0 w-max">
+                     <div
+                        className="flex items-end justify-between border-r border-border bg-container pl-4 pr-3 pb-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground"
+                        style={{ width: listWidth, height: SCALE_HEIGHT }}
+                     >
+                        {listHeader}
+                     </div>
+                  </div>
+                  <div className="relative flex h-6">
                      {months.map((month) => (
                         <div
                            key={month.key}
-                           style={{ width: monthWidth }}
-                           className="shrink-0 px-2 pt-1.5 pb-0.5 text-[11px] font-medium text-muted-foreground uppercase tracking-wide whitespace-nowrap overflow-hidden"
+                           style={{ width: widthOfMonth(month.key) }}
+                           className="shrink-0 border-l border-border pt-1 font-mono text-[11px] font-medium uppercase tracking-wider text-foreground whitespace-nowrap"
                         >
-                           {month.label}
+                           <span className="sticky inline-block px-2" style={{ left: listWidth }}>
+                              {month.label}
+                           </span>
                         </div>
                      ))}
-                     <div className="absolute inset-x-0 bottom-0 pointer-events-none">
-                        {WEEKLY_DATES.map((date) => (
-                           <span
-                              key={date.time}
-                              className="absolute bottom-0 h-1 w-px bg-muted-foreground/30"
-                              style={{ left: offsetForTime(date.time, monthWidth) }}
-                           />
-                        ))}
-                     </div>
                   </div>
-                  <div className="relative h-5">
-                     {scaleDates.map((date) => {
-                        const left = offsetForTime(date.time, monthWidth);
-                        // The today pill owns this stretch of the scale.
-                        if (todayOffset !== null && Math.abs(left - todayOffset) < 30) return null;
-                        return (
-                           <span
-                              key={date.time}
-                              className="absolute top-0 -translate-x-1/2 text-[10px] text-muted-foreground/80 whitespace-nowrap"
-                              style={{ left }}
-                           >
-                              {date.day}
-                           </span>
-                        );
-                     })}
+                  <div className="relative h-[22px]">
+                     {(everyDay
+                        ? days
+                        : scaleDates.map((date) => ({
+                             iso: String(date.time),
+                             left: offsetForTime(date.time, monthWidth),
+                             weekday: 1,
+                          }))
+                     ).map((day) => (
+                        <span
+                           key={day.iso}
+                           className={cn(
+                              'absolute top-0.5 font-mono text-[10px] tabular-nums whitespace-nowrap',
+                              everyDay && 'text-center',
+                              day.weekday === 1
+                                 ? 'font-semibold text-foreground'
+                                 : 'text-muted-foreground',
+                              (day.weekday === 0 || day.weekday === 6) && 'opacity-50'
+                           )}
+                           style={{ left: day.left, width: everyDay ? dayWidth : undefined }}
+                        >
+                           {everyDay
+                              ? Number(day.iso.slice(8, 10))
+                              : new Date(Number(day.iso)).getUTCDate()}
+                        </span>
+                     ))}
                      {todayOffset !== null && (
                         <span
-                           className="absolute -top-0.5 -translate-x-1/2 text-[10px] font-semibold bg-violet-500 text-white rounded-full px-1.5 py-px uppercase whitespace-nowrap pointer-events-none z-10"
-                           style={{ left: todayOffset }}
+                           className="absolute top-0 z-10 rounded-sm bg-primary px-1 py-px font-mono text-[10px] font-semibold uppercase whitespace-nowrap text-primary-foreground pointer-events-none"
+                           style={{
+                              left: todayOffset,
+                              width: everyDay ? dayWidth : undefined,
+                              textAlign: 'center',
+                           }}
+                           title={todayLabel ?? undefined}
                         >
-                           {todayLabel}
+                           {everyDay ? Number(todayIso?.slice(8, 10)) : todayLabel}
                         </span>
                      )}
                   </div>
                </div>
 
-               {/* Month grid lines */}
-               <div className="absolute inset-0 top-7 flex pointer-events-none">
-                  {months.map((month) => (
-                     <div
-                        key={month.key}
-                        style={{ width: monthWidth }}
-                        className="shrink-0 border-r border-border/25 h-full"
+               {/* Grid: weekends shaded, a line per week, a stronger one per month.
+                * VI: Lưới: tô cuối tuần, vạch mỗi tuần, vạch đậm hơn mỗi tháng. */}
+               <div
+                  className="absolute inset-x-0 bottom-0 pointer-events-none"
+                  style={{ top: SCALE_HEIGHT }}
+               >
+                  {days.map((day) => (
+                     <span
+                        key={day.iso}
+                        className={cn(
+                           'absolute inset-y-0 border-l',
+                           day.iso.endsWith('-01')
+                              ? 'border-muted-foreground/40'
+                              : day.weekday === 1
+                                ? 'border-border'
+                                : everyDay
+                                  ? 'border-border/35'
+                                  : 'border-transparent',
+                           (day.weekday === 0 || day.weekday === 6) && 'bg-muted/70'
+                        )}
+                        style={{ left: day.left, width: dayWidth }}
                      />
                   ))}
                </div>
 
                {todayOffset !== null && (
                   <div
-                     className="absolute top-7 bottom-0 w-px bg-violet-500 z-10 pointer-events-none"
-                     style={{ left: todayOffset }}
+                     className="absolute bottom-0 w-px bg-primary z-[4] pointer-events-none"
+                     style={{ left: todayOffset, top: SCALE_HEIGHT }}
                   />
                )}
 
-               <div className="relative z-[5] pb-8">{children(monthWidth)}</div>
+               <div className="relative z-[5] pb-8">
+                  {children(monthWidth, {
+                     ...box,
+                     scrollTo: (offset) => scrollToOffset(offset),
+                  })}
+               </div>
             </div>
          </div>
       </div>

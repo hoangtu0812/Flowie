@@ -1,4 +1,5 @@
 import { PRESETS, type Theme } from '@flowie/themes';
+import { TECH_THEMES } from './tech-theme';
 
 // Tet Dinh Mui 2027 is a web-only season (DTD-2200): these two themes stay out of the shared presets, so Flowie
 // Desktop and the phone app are unchanged.
@@ -60,7 +61,7 @@ export const TET_THEMES: Theme[] = [
    }),
 ];
 
-export const WEB_THEMES: Theme[] = [...TET_THEMES, ...PRESETS];
+export const WEB_THEMES: Theme[] = [...TET_THEMES, ...TECH_THEMES, ...PRESETS];
 
 export const isTetTheme = (id: string) => TET_THEMES.some((item) => item.id === id);
 
