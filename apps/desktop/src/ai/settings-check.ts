@@ -185,7 +185,7 @@ function checkAgents(value: unknown) {
       !given || typeof given !== 'object' ||
       Object.keys(given).sort().join() !== Object.keys(AGENTS_DEFAULTS).sort().join() ||
       !oneOf(OPENS, given.opens) || !oneOf(START_PERMISSIONS, given.permission) || !oneOf(CLI_UPDATES, given.updates) || !oneOf(AWAKE, given.awake) ||
-      [given.deleteChats, given.screen, given.hooks, given.nameTabs, given.cacheTimer].some((one) => typeof one !== 'boolean') ||
+      [given.deleteChats, given.screen, given.hooks, given.nameTabs, given.cacheTimer, given.soundNeeds, given.soundDone].some((one) => typeof one !== 'boolean') ||
       !each || typeof each !== 'object' || Object.entries(each).some(([id, one]) => !(AGENTS.has(id) || isCustom(id)) || !choice(one)) ||
       !Array.isArray(given.custom) || given.custom.length > MOST_CUSTOM || !given.custom.every(isCustomAgent) ||
       new Set(given.custom.map(({ id }: CustomAgent) => id)).size !== given.custom.length

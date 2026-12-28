@@ -32,6 +32,10 @@ import type {
    ChatTask,
    FlowieTask,
    FlowieTeam,
+   FlowieComment,
+   FlowieRights,
+   Named,
+   NewFlowieTask,
    Spent,
    CreateWorktreeRequest,
    Prepared,
@@ -43,6 +47,8 @@ import type {
    WorkspaceSession,
    GitHead,
    SourceStatus,
+   ConflictSide,
+   ConflictView,
    OpenedFile,
    FileDiff,
    FileLook,
@@ -69,6 +75,8 @@ import type { TaskFacts } from '../ai/task-brief';
 import type { HistoryEntry } from '../ai/old-bots';
 import type { Mark, PickedPage } from '../ai/page-notes';
 import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
+import type { Flow } from '../ai/flow';
+import type { RunView } from '../ai/flow-runs';
 import type { Shown } from '../ai/orchestration';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
 import type { ChatFile } from '../ai/chat-links';
@@ -113,6 +121,12 @@ export const api = {
       team: (teamId: string) => call<FlowieTeam>('flowie:team', teamId),
       reaches: (agent: AgentId, worktreeId: string) => call<boolean | undefined>('flowie:reaches', agent, worktreeId),
       task: (identifier: string) => call<TaskFacts>('flowie:task', identifier),
+      rights: () => call<FlowieRights>('flowie:rights'),
+      teams: () => call<Named[]>('flowie:teams'),
+      comments: (id: string, cursor?: string) => call<{ items: FlowieComment[]; older?: string }>('flowie:comments', id, cursor),
+      comment: (id: string, words: string, key: string) => call<void>('flowie:comment', id, words, key),
+      move: ({ id, version }: FlowieTask, status: string, reason: string, key: string) => call<Pick<FlowieTask, 'statusName' | 'category' | 'version'>>('flowie:move', id, version, status, reason, key),
+      create: (task: NewFlowieTask, key: string) => call<string>('flowie:create', task, key),
       link: (repoId: string, projectId: string | null) => call<void>('flowie:link', repoId, projectId),
    },
    worktrees: {
@@ -169,6 +183,16 @@ export const api = {
    models: (agent?: AgentId) => call<{ agent: AgentId; models: ChatModel[]; effort: string }[]>('daemon:call', 'agents.models', agent),
    workers: () => call<Shown[]>('daemon:call', 'orch.workers'),
    onWorkers: (listen: () => void) => ipcRenderer.on('ai:workers:changed', () => listen()),
+   // Tasks run through a flow (DTD-2281). VI: Task chạy theo quy trình (DTD-2281).
+   flows: {
+      list: (lang: 'vi' | 'en') => call<Flow[]>('daemon:call', 'flow.list', lang),
+      runs: () => call<RunView[]>('daemon:call', 'flow.runs'),
+      start: (given: Record<string, unknown>) => call<RunView>('daemon:call', 'flow.start', given),
+      answer: (runId: string, askId: string, option: string, commit?: string) => call<RunView>('daemon:call', 'flow.answer', runId, askId, option, commit),
+      stop: (runId: string) => call<RunView>('daemon:call', 'flow.stop', runId),
+      forget: (runId: string) => call<void>('daemon:call', 'flow.forget', runId),
+      onChange: (listen: () => void) => ipcRenderer.on('flow:changed', () => listen()),
+   },
    // Runs a `flowie` command as the chat or terminal it names would (daemon.ts `orch.person`). VI: Chạy một lệnh `flowie` như chính chat hay terminal được nêu chạy (`orch.person` trong daemon.ts).
    asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'worker.seen' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('daemon:call', 'orch.person', command, options, coordinator),
    // AI Workspace's themes, kept by the daemon (src/ai/themes.ts). VI: Theme của AI Workspace, do daemon giữ (src/ai/themes.ts).
@@ -279,6 +303,11 @@ export const api = {
       discard: (id: string, paths: string[]) => call<void>('git:discard', id, paths),
       commit: (id: string, message: string) => call<void>('git:commit', id, message),
       push: (id: string) => call<void>('git:push', id),
+      bring: (id: string, branch: string) => call<void>('git:bring', id, branch),
+      conflict: (id: string, path: string) => call<ConflictView>('git:conflict', id, path),
+      resolve: (id: string, path: string, side: ConflictSide, version: string, part?: number) => call<void>('git:resolve', id, path, side, version, part),
+      finishMerge: (id: string) => call<void>('git:finish-merge', id),
+      abortMerge: (id: string) => call<void>('git:abort-merge', id),
       pullRequest: (id: string) => call<PullRequestView>('git:pr', id),
       pullRows: (id: string, project: string, numbers: number[]) => call<PullRow[]>('git:pr-rows', id, project, numbers),
       pipelines: (id: string, top: number, pipeline?: number) => call<Pipelines>('git:pipelines', id, top, pipeline),
@@ -359,8 +388,9 @@ export const api = {
       // The app menu, from the title bar. VI: Menu của app, từ thanh tiêu đề.
       menu: (x: number, y: number) => ipcRenderer.send('app:menu', x, y),
       terminalHasKeys: (value: boolean) => ipcRenderer.send('app:terminal-has-keys', value),
-      // The colour of the window buttons' symbols (Windows). VI: Màu biểu tượng của các nút cửa sổ (Windows).
-      captionColour: (colour: string) => ipcRenderer.send('app:caption', colour),
+      // The colour of the window buttons' symbols (Windows), and whether they lie in the bar of a tile, as in the Dock look.
+      // VI: Màu biểu tượng của các nút cửa sổ (Windows), và chúng có nằm trong thanh của một ô không, như ở kiểu Dock.
+      caption: (colour: string, docked: boolean) => ipcRenderer.send('app:caption', colour, docked),
       openLink: (url: string) => ipcRenderer.send('app:open-link', url),
       // A Mermaid diagram as an SVG, undefined when it cannot be drawn. VI: Sơ đồ Mermaid dạng SVG, undefined khi không vẽ được.
       diagram: (code: string, look: DiagramLook) =>
@@ -400,6 +430,7 @@ export const api = {
             | 'app:ask-unsaved'
             | 'app:worktrees-changed'
             | 'app:worktrees-cleaning'
+            | 'ai:notify:sound'
             | 'ai:resync'
             | 'ai:sessions-gone'
             | 'ai:orch:open'

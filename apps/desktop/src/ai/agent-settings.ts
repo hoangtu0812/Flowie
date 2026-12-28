@@ -22,6 +22,9 @@ export type AgentsSettings = {
    hooks: boolean;
    nameTabs: boolean;
    cacheTimer: boolean;
+   // A sound while Flowie is in front (ai-ui/sound.ts). VI: Âm báo khi Flowie đang ở phía trước (ai-ui/sound.ts).
+   soundNeeds: boolean;
+   soundDone: boolean;
 };
 
 export const OPENS: OpensIn[] = ['chat', 'terminal'];
@@ -41,9 +44,16 @@ export const AGENTS_DEFAULTS: AgentsSettings = {
    hooks: true,
    nameTabs: true,
    cacheTimer: false,
+   soundNeeds: false,
+   soundDone: false,
 };
 
 export const agentsOf = (settings: Pick<Settings, 'agents'> | undefined): AgentsSettings => ({ ...AGENTS_DEFAULTS, ...settings?.agents });
+
+// Permission modes from the narrowest to the widest, and whether one lets an agent do more than another.
+// VI: Các chế độ quyền từ hẹp nhất tới rộng nhất, và một chế độ có cho agent làm nhiều hơn chế độ kia không.
+export const MODES: ChatPermissionMode[] = ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'];
+export const wider = (one: ChatPermissionMode, other: ChatPermissionMode) => MODES.indexOf(one) > MODES.indexOf(other);
 
 // The permission mode an agent has for the one asked: only Claude Code has Auto, and an added agent has no Plan; they ask
 // instead.

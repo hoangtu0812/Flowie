@@ -148,20 +148,24 @@ const PART = /(\\x1b\\[\\?25l)?(\\x1b\\[8;\\d+;\\d+t)?(\\x1b\\[m)?(\\x1b\\[\\d+;
 // VI: hình đó đè lên màn hình ở đây. xterm đặt màn hình ở chỗ khác: thấp hơn thì dòng hiện hai lần, cao hơn thì dòng bị đè mất
 // VI: (DTD-2189). Vì vậy hàng đầu được đặt theo quy tắc của console, dựa vào vị trí các hàng chứ không dựa vào nội dung: chương trình có
 // VI: thể in hai dòng giống hệt nhau.
+// Flowie Desktop follows the same rule in apps/desktop/src/ai-ui/console-size.ts, and this page can import nothing: a change of it goes into both.
+// VI: Flowie Desktop theo cùng quy tắc trong apps/desktop/src/ai-ui/console-size.ts, mà trang này không import được gì: đổi quy tắc thì phải sửa cả hai nơi.
 // A full-screen program covers that screen. The console wraps what is under it once, as the program ends, from the size it had when
 // the program began; so what it held then is kept until the program ends.
 // VI: Chương trình toàn màn hình che màn hình đó. Console chỉ ngắt lại phần bên dưới một lần, khi chương trình kết thúc, tính từ cỡ lúc
 // VI: chương trình bắt đầu; nên những gì nó có lúc đó được giữ tới khi chương trình kết thúc.
-let covered;
+// The column of a cursor that went on to a row of its own, counted from the start of its line. VI: Cột của con trỏ đã sang một hàng riêng, đếm từ đầu dòng của nó.
+let covered, beyond = 0;
 term.buffer.onBufferChange(() => { covered = undefined; });
 function resizeAsConsole(cols, rows) {
   const buffer = term._core.buffers.normal, { lines } = buffer, old = term.cols, full = term.buffer.active.type !== 'normal';
   if (cols === old && !full) return term.resize(cols, rows);
   const wrapped = (y) => !!lines.get(y)?.isWrapped, words = (y) => lines.get(y).translateToString(true).trim();
   const ends = () => { let y = lines.length - 1; while (y > 0 && !words(y)) y--; return y; };
+  const startOf = (y) => { while (y > 0 && wrapped(y)) y--; return y; };
   let last = ends();
   const known = covered, atEnd = buffer.ydisp === buffer.ybase;
-  let { empty, under, count } = known ?? { empty: last < buffer.ybase || !words(last), under: Math.max(0, buffer.ybase + buffer.y - last), count: 0 };
+  let { empty, under, count, column } = known ?? { empty: last < buffer.ybase || !words(last), under: Math.max(0, buffer.ybase + buffer.y - last), count: 0, column: 0 };
   // The console knows nothing of the rows above its screen. VI: Console không biết gì về các hàng ở trên màn hình của nó.
   if (!known) lines.get(buffer.ybase).isWrapped = false;
   for (let y = buffer.ybase; !known && y <= last; y++) {
@@ -173,11 +177,22 @@ function resizeAsConsole(cols, rows) {
     while (x > 0 && line.getString(x - 1) === ' ' && !line.getBg(x - 1)) x--;
     if (x < old) line.replaceCells(x, old, buffer.getNullCell());
   }
-  if (full) covered = { empty, under, count };
+  if (!known) {
+    // Where the cursor is in the last line, when it stands there. VI: Con trỏ đang ở đâu trong dòng cuối, khi nó đứng ở đó.
+    if (!empty && buffer.ybase + buffer.y === last) column = (last - startOf(last)) * old + buffer.x;
+    // On the row the last size took it to, it still belongs to the line above. VI: Ở hàng mà cỡ trước đã đưa nó tới, nó vẫn thuộc dòng ở trên.
+    else if (beyond && startOf(last) + Math.floor(beyond / old) === buffer.ybase + buffer.y && beyond % old === buffer.x) { column = beyond; under = 0; }
+    beyond = 0;
+  }
+  if (full) covered = { empty, under, count, column };
   term.resize(cols, rows);
   last = ends();
   let top = last + 1;
   while (top > 0 && count) if (!wrapped(--top)) count--;
+  // The space after a prompt can be all that goes on to another row, and takes the cursor there. VI: Dấu cách sau dấu nhắc có thể là thứ duy nhất sang hàng khác, và kéo con trỏ theo.
+  const kept = under;
+  if (column) under = Math.max(under, startOf(last) + Math.floor(column / cols) - last);
+  if (under > kept) beyond = column;
   const first = empty ? last + (words(last) ? 1 : 0) : Math.max(top, last + under - rows + 1);
   while (lines.length > first + rows) lines.pop();
   // A full buffer drops its oldest row for each new one. VI: Buffer đã đầy thì mỗi hàng mới làm mất hàng cũ nhất.
@@ -196,12 +211,16 @@ window.replay = (parts, cols, rows, again, fromWindows) => {
   term.options.reflowCursorLine = windows;
   if (again) window.write('\x1bc', true);
   for (const part of parts) {
+    // Drawn only once all is read, or the older parts would flash by. Said for each part, as a program's own text can end it.
+    // VI: Chỉ vẽ khi đã đọc hết, nếu không các đoạn cũ sẽ chớp qua. Báo lại ở mỗi đoạn, vì chữ của chính chương trình có thể kết thúc nó.
+    term.write('\\x1b[?2026h');
     window.size(part.cols, part.rows);
     // Nothing was printed before it, or it holds no screen printed again. VI: Trước nó chưa in gì, hoặc nó không có lần in lại màn hình nào.
     if (part === parts[0] || !AGAIN.test(part.text)) come();
     window.write(part.text, true);
   }
   window.size(cols, rows);
+  term.write('\\x1b[?2026l');
 };
 // The keyboard makes the page lower, not the terminal: a page much lower than it was keeps its rows. Measured once the page has
 // settled, as some phones slide the keyboard in step by step. VI: Bàn phím làm trang thấp đi, không làm terminal thấp đi: trang thấp hơn hẳn trước đó vẫn giữ số hàng. Đo khi

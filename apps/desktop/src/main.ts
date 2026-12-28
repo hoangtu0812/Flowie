@@ -150,6 +150,9 @@ function openMenuPage(name: unknown) {
    if (typeof name === 'string' && Object.hasOwn(MENU_PAGES, name)) openOutside(MENU_PAGES[name] ?? flowie().href);
 }
 
+// Where macOS puts the window's buttons in the bar on top. VI: Chỗ macOS đặt các nút cửa sổ trong thanh trên.
+const BUTTONS = { x: 12, y: 11 };
+
 function openMainWindow() {
    const { width, height } = screen.getPrimaryDisplay().workAreaSize;
    // The tests get one size on every screen: a small one (Remote Desktop from a phone, a CI machine) would give them the
@@ -169,7 +172,7 @@ function openMainWindow() {
       ...(windows ? { icon: join(__dirname, '../icons/icon.ico') } : {}),
       titleBarStyle: mac ? 'hiddenInset' : 'hidden',
       ...(mac
-         ? { trafficLightPosition: { x: 12, y: 11 } }
+         ? { trafficLightPosition: BUTTONS }
          : { titleBarOverlay: { color: '#ededeb', symbolColor: '#1b1c20', height: 36 } }),
    });
    mainWindow = window;
@@ -179,13 +182,20 @@ function openMainWindow() {
    // VI: Màu chữ của pane khi đã vẽ: lúc đó nút cửa sổ trong suốt, nên thanh tiêu đề của pane là nền của chúng ở mọi
    // VI: theme. Trước đó, và sau khi renderer sập, chúng dùng màu của hệ thống.
    let paneText: string | undefined;
+   // In the Dock look there is no bar on top: the buttons lie in the bar of the tile in the corner, and are in line with it.
+   // VI: Ở kiểu Dock không có thanh trên: các nút nằm trong thanh của ô ở góc, và thẳng hàng với thanh đó.
+   let docked = false;
    const paintCaption = () => {
-      if (mac || window.isDestroyed()) return;
-      window.setTitleBarOverlay(paneText
-         ? { color: '#00000000', symbolColor: paneText }
-         : nativeTheme.shouldUseDarkColors
-            ? { color: '#070709', symbolColor: '#ededed' }
-            : { color: '#ededeb', symbolColor: '#1b1c20' });
+      if (window.isDestroyed()) return;
+      if (mac) return window.setWindowButtonPosition(docked ? { x: 20, y: 23 } : BUTTONS);
+      window.setTitleBarOverlay({
+         height: docked ? 58 : 36,
+         ...(paneText
+            ? { color: '#00000000', symbolColor: paneText }
+            : nativeTheme.shouldUseDarkColors
+               ? { color: '#070709', symbolColor: '#ededed' }
+               : { color: '#ededeb', symbolColor: '#1b1c20' }),
+      });
    };
    paintCaption();
    nativeTheme.on('updated', paintCaption);
@@ -193,9 +203,10 @@ function openMainWindow() {
    attachWorkspace(window, {
       // Only a computed CSS colour is taken from the pane; undefined, after a crash, goes back to the system's.
       // VI: Chỉ nhận từ pane một màu CSS đã tính; undefined, sau khi sập, là quay về màu hệ thống.
-      paintCaption: (colour) => {
+      paintCaption: (colour, inTile) => {
          if (colour !== undefined && !(typeof colour === 'string' && /^rgba?\([\d., ]+\)$/.test(colour))) return;
          paneText = colour;
+         docked = inTile === true;
          paintCaption();
       },
       openLink: (url, language) => void openFromPane(url, language).catch(console.error),

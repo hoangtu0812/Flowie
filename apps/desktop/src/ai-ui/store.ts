@@ -84,9 +84,11 @@ type State = WorkspaceSession & {
    // VI: Lưới các khối: 'tile' đưa thứ được chọn vào ô đang ở trước, 'block' vào một ô mới; 'file' chỉ tìm file.
    // With `ask` it opens on that block's own question, such as which project. VI: Có `ask` thì mở thẳng câu hỏi của khối đó, ví dụ dự án nào.
    themes?: boolean;
-   palette?: boolean | 'tile' | 'block' | 'file' | { ask: string };
+   palette?: boolean | 'tile' | 'block' | 'file' | { ask: string; into?: boolean };
    // Every desk in small, over the window (Desks.tsx). VI: Mọi bàn thu nhỏ, phủ lên cửa sổ (Desks.tsx).
    overview: boolean;
+   // What is open over the Dock: one of its menus, or the menu of a desk as `desk:<id>` (Dock.tsx). VI: Thứ đang mở phía trên thanh Dock: một menu của nó, hoặc menu của một bàn dạng `desk:<mã>` (Dock.tsx).
+   dockOpen?: string;
    // Which tabs of each desk show and where (tile-actions.ts), kept on this computer. VI: Những tab đang hiện của mỗi bàn và vị trí của chúng (tile-actions.ts), lưu trên máy này.
    tiles: Record<string, Tiles>;
    // What is typed of a commit message, for each worktree; for this run only. VI: Nội dung commit đang gõ dở của từng worktree; chỉ giữ trong lần chạy này.
@@ -310,6 +312,9 @@ export const listWidth = ({ layout }: Pick<State, 'layout'>) => (layout === 'sid
 export const RIGHT = 340;
 export const MIDDLE = 420;
 export const TWO = 740;
+// The Dock leaves the tiles 8 px more of the window than the loose look does, so there the same window counts as too narrow for two.
+// VI: Kiểu Dock chừa cho các ô nhiều hơn kiểu ô rời 8 px, nên ở đó cùng một cửa sổ mới được tính là quá hẹp cho hai ô.
+export const twoIn = ({ layout }: Pick<State, 'layout'>) => (layout === 'dock' ? TWO + 8 : TWO);
 // What the tiles need beside a column. It follows the widest desk, not the one in sight, so going from desk to desk never
 // makes a column come and go. VI: Bề rộng các ô cần khi đứng cạnh một cột. Tính theo bàn rộng nhất, không theo bàn đang xem, nên
 // VI: đi từ bàn này sang bàn khác không làm cột lúc hiện lúc ẩn.
@@ -946,7 +951,7 @@ export function useSay() {
 export const detailIn = (words: ReturnType<typeof useSay>, detail?: string) => (detail === CUT.en ? words(CUT) : detail);
 
 // The tabs named after what they are. VI: Các tab mang tên theo chính loại của chúng.
-const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', workers: 'Workers', tasks: 'Tasks', diff: 'Diff', file: 'File', browser: 'Browser' };
+const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', workers: 'Workers', flow: 'Flow', tasks: 'Tasks', diff: 'Diff', file: 'File', browser: 'Browser' };
 
 // Git and the browser are one tab per worktree, whatever commit or page they show. VI: Mỗi worktree có một tab Git và một tab trình duyệt, dù đang hiện commit hay trang nào.
 const sameContent = (one: Pick<Tab, 'contentType' | 'path' | 'staged' | 'commit'>, other: typeof one) =>
@@ -994,7 +999,7 @@ export function openContentTab(
       id: uid(),
       worktreeId,
       contentType,
-      label: label ?? (path ? path.split('/').pop()! : NAMES[contentType]),
+      label: label ?? (path ? path.split('/').pop()! : contentType === 'flow' && get().lang === 'vi' ? 'Quy trình' : NAMES[contentType]),
       customLabel: null,
       path,
       staged,

@@ -343,6 +343,9 @@ Work in other agents (read \`flowie skills get orchestration\` first):
 - \`worker start\` gives a task to an agent in its own worktree (a brief with goal, files and what is known); then end your turn, its update wakes you.
 - \`worker stop\` cancels one of yours; \`worker approve\` and \`worker deny\` answer what it waits for;
   \`worker done\` is what a worker itself runs at the end.
+- \`run show\`, \`run skip\`, \`run done\`, \`run open\`: only for a chat that leads a flow, a task Flowie takes from step to step:
+  where it stands, leaving out an optional step, ending your own step, and asking the person at a gate that has a condition.
+  Its steps start with \`worker start --step\`. Only the person approves a gate or a deploy, in the app.
 - \`send\` writes to a worker or your coordinator. \`check\` prints new mail (\`--wait\` waits for some) and
   \`inbox\` all of it; Flowie wakes you with mail anyway, so do not poll.
 - \`worktree create\` makes a worktree, \`worktree rm\` removes one, \`worktree prune\` removes merged ones

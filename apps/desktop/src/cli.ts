@@ -16,10 +16,11 @@ import { placeName, type Automation } from './ai/schedule';
 export const USAGE = `flowie — Flowie orchestration
 
   flowie worker start --task "<task>" [--agent <claude|codex|antigravity|opencode>] [--worktree new-child|current|<id>] [--name <name>] [--model <id>] [--effort low|medium|high|xhigh|max] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--after <worker-id|name>]... [--join] [--no-mcp] [--keep-open] [--request-id <id>]
-  flowie worker done --summary "<what you did>"
+  flowie worker done --summary "<what you did>" [--verdict pass|fail]
   flowie worker stop <worker-id|name>
   flowie worker approve <worker-id|name> <request-id> [--answer "<answer>"...] | deny <worker-id|name> <request-id> [--reason "<why>"]
   flowie worker list [--all]
+  flowie run show | skip <step> --why "<reason>" | done <step> --summary "<what you decided>" | open <gate>   (from a chat that leads a flow; its steps start with: flowie worker start --step <step> --task "<brief>")
   flowie send --to <worker-id|coordinator> [--type question|status|handoff] "<message>"
   flowie check [--wait]
   flowie inbox
@@ -96,6 +97,7 @@ export function commandOf(words: string[], options: Record<string, string | bool
          },
       };
    }
+   if (first === 'run' && second) return { command: `run.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    if (first === 'pair' && (second === 'devices' || second === 'revoke')) {
       return { command: `pair.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    }
@@ -202,6 +204,7 @@ function recent(all: Listed[], old: (one: Listed) => boolean) {
 
 export function show(command: string, value: unknown): string {
    if (command.startsWith('browser.')) return (value as { text: string }).text;
+   if (typeof value === 'string') return value;
    if (command === 'skills.get') return String((value as { guide: string }).guide);
    if (Array.isArray(value)) {
       if (!value.length) return command === 'check' ? 'No new mail.' : 'Nothing.';

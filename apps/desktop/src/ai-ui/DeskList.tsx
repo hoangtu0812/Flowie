@@ -6,7 +6,7 @@
 // VI: và từng worktree với các tab đang mở, rồi các dự án với những worktree chưa mở gì. Được ghim thì đứng cạnh các ô, không thì là
 // VI: ngăn kéo nổi trên các ô. Thứ tự là do người dùng chọn và không chạy theo việc của agent, còn việc cần người dùng có chỗ riêng
 // VI: ở phía trên, nên không gì tự dời dưới con trỏ.
-import { Bell, CalendarClock, ChevronRight, FolderGit2, FolderPlus, GitFork, LayoutGrid, Pencil, Pin, Plus, Smartphone, X } from 'lucide-react';
+import { Bell, CalendarClock, ChevronRight, FolderGit2, FolderPlus, GitFork, LayoutGrid, Pencil, Pin, Plus, Smartphone, Workflow, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CUT } from '../ai/turn';
 import { cleanTitle, DESK, SETUP, type RepoListing, type Tab, type Worktree } from '../ai/types';
@@ -16,6 +16,7 @@ import { goTo, useDeskStates, useStates } from './Desks';
 import { Doing } from './Doing';
 import { GearMenu, useNeeds } from './Chrome';
 import { isDirty, useEdits } from './edits';
+import { MAC } from './keys';
 import { glide, move } from './motion';
 import { addProject, DeskMenu, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge } from './Sidebar';
 import { isAway, tabsByDesk } from './desk-of';
@@ -24,6 +25,7 @@ import { RENAME, RenameBox, TabIcon, useTabName } from './Tile';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
 import { SETUP_WORDS, stuckOn, waitsFor, waitsUnder, type nestedTabs } from './worker-tree';
+import { useFlowAsks } from './flows';
 import { useNest, useReports, useWorkers } from './workers';
 
 const NO_TABS: Tab[] = [];
@@ -111,7 +113,9 @@ export function DeskList({ floating }: { floating: boolean }) {
       // The gap beside it is for the edge of a tile that asks or gets what is typed, which lies outside the tile.
       // VI: Nằm trên các ô, vì khi vừa ghim các ô trượt ra từ bên dưới nó: nếu nằm đè lên, chúng sẽ nhận mất cú bấm vào một dòng.
       // VI: Khoảng hở bên cạnh dành cho viền của ô đang hỏi hoặc đang nhận chữ gõ, viền này nằm ngoài ô.
-      <aside ref={box} data-desk-list data-floating={floating || undefined} aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col room', layout === 'joined' ? 'w-[268px] border-r border-border' : layout === 'side' ? 'mr-0.5 w-[304px]' : 'mr-0.5 w-[266px]')}>
+      <aside ref={box} data-desk-list data-floating={floating || undefined} aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col', layout !== 'dock' ? 'room' : floating ? 'glass' : 'surface', layout === 'joined' ? 'w-[268px] border-r border-border' : layout === 'side' ? 'mr-0.5 w-[304px]' : layout === 'dock' ? 'mr-2 w-[258px] overflow-clip rounded-xl border border-border' : 'mr-0.5 w-[266px]')}>
+         {/* Room for the window's own buttons, which lie here on macOS. VI: Chỗ cho các nút cửa sổ, trên macOS chúng nằm ở đây. */}
+         {layout === 'dock' && MAC && <div data-drag className="h-11 shrink-0" />}
          <NeedsYou still={pointed} />
          <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
             <Nest.Provider value={nest}>
@@ -175,10 +179,10 @@ const Heading = ({ children }: { children: ReactNode }) => <div className="mt-3 
 // VI: theo ngôn ngữ ngay.
 function NeedsYou({ still }: { still: boolean }) {
    const say = useSay();
-   const now = { todo: useTodos(), reports: useReports() };
+   const now = { todo: useTodos(), reports: useReports(), asks: useFlowAsks() };
    const held = useRef(now);
    if (!still) held.current = now;
-   const { todo, reports } = held.current;
+   const { todo, reports, asks } = held.current;
    const tabs = useApp((state) => state.tabsByWorktree);
    const inner = useRef<HTMLDivElement>(null);
    const [height, setHeight] = useState<number>();
@@ -205,9 +209,10 @@ function NeedsYou({ still }: { still: boolean }) {
          <span className="shrink-0 text-xs text-[color-mix(in_oklab,var(--agent-question)_80%,var(--foreground))]">{chip}</span>
       </button>
    );
-   const shown = (!!todo.length || !!reports.length) && (
+   const shown = (!!todo.length || !!reports.length || !!asks.length) && (
       <section aria-label={say({ vi: 'Cần bạn', en: 'Needs you' })} className="px-2">
          <Heading>{say({ vi: 'Cần bạn', en: 'Needs you' })}</Heading>
+         {asks.map(({ run, ask, open }) => row(`flow:${ask.id}`, <Workflow className="size-4 shrink-0 text-hot" />, run.task.identifier ? `${run.task.identifier} · ${say(ask.title)}` : say(ask.title), ask.why === 'gate' || ask.why === 'start' ? say({ vi: 'chờ duyệt', en: 'to approve' }) : say({ vi: 'hỏi bạn', en: 'asks you' }), open, run.task.title))}
          {todo.map((status) =>
             row(
                status.paneKey,

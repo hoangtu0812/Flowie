@@ -87,6 +87,7 @@ function setup(modes = {}, pace = {}, seed) {
             removed.push(given);
             return {};
          }
+         hooks.made = given;
          const id = `r::/w${++made}`;
          known.add(id);
          hooks.whenMade?.(id);
@@ -125,6 +126,7 @@ function setup(modes = {}, pace = {}, seed) {
       },
       chatAgent: (chatId) => (open.has(chatId) ? 'claude' : undefined),
       chatPermission: (chatId) => modes[chatId],
+      lower: (chatId, mode) => (hooks.lowered ??= []).push([chatId, mode]),
       chatRuns: (chatId) => hooks.runs?.[chatId],
       tiers: () => hooks.tiers,
       turnOf: (chatId) => turns[chatId] ?? { reply: '', failed: false },
@@ -288,6 +290,71 @@ test('--permission never widens access: an Ask chat, a Plan chat and a terminal 
    await assert.rejects(run.run('worker.start', { task: 'x', permission: 'yolo' }, { chatId: 'asks' }), /Unknown permission yolo/);
    assert.deepEqual(asked, []);
    assert.deepEqual(run.workers(), []);
+});
+
+test('a chat given less access takes every worker under it down, and one given more raises none', async () => {
+   const modes = { asks: 'bypassPermissions', other: 'bypassPermissions' };
+   const { run, opened, hooks } = setup(modes);
+   await run.run('worker.start', { task: 'child' }, { chatId: 'asks' });
+   const child = opened[0].chatId;
+   modes[child] = 'bypassPermissions';
+   await run.run('worker.start', { task: 'nested' }, { chatId: child });
+   const nested = opened[1].chatId;
+   await run.run('worker.start', { task: 'not its own' }, { chatId: 'other' });
+   // The person sets a chat's mode, as daemon.ts passes it on. VI: Người dùng đặt chế độ của chat, như daemon.ts chuyển tiếp.
+   const set = (chatId, mode) => {
+      const before = modes[chatId];
+      modes[chatId] = mode;
+      hooks.lowered = [];
+      run.modeChanged(chatId, before);
+      return hooks.lowered;
+   };
+   assert.deepEqual(set('asks', 'default'), [[child, 'default'], [nested, 'default']]);
+   assert.deepEqual(set('asks', 'bypassPermissions'), []);
+   assert.deepEqual(set('asks', 'bypassPermissions'), []);
+   // Its own worker is lowered alone, and its coordinator is not. VI: Chỉ worker của chính nó bị hạ, coordinator của nó thì không.
+   assert.deepEqual(set(child, 'acceptEdits'), [[nested, 'acceptEdits']]);
+   // One that ended is reopened by mail with the mode it kept, so it goes down too. VI: Worker đã kết thúc được thư mở lại với chế độ nó giữ, nên cũng bị hạ.
+   await run.run('worker.stop', { id: run.workers().find(({ chatId }) => chatId === nested).id }, { chatId: child });
+   assert.deepEqual(set(child, 'default'), [[nested, 'default']]);
+});
+
+test('a worker whose worktree is still being made opens with the access its chat has by then', async () => {
+   const modes = { asks: 'bypassPermissions' };
+   const { run, opened, hooks } = setup(modes);
+   hooks.beforeShow = () => (modes.asks = 'default');
+   await run.run('worker.start', { task: 'x', worktree: 'r::/idle' }, { chatId: 'asks' });
+   hooks.beforeShow = () => (modes.asks = 'bypassPermissions');
+   await run.run('worker.start', { task: 'y', worktree: 'r::/idle' }, { chatId: 'asks' });
+   assert.deepEqual(opened.map(({ mode }) => mode), ['default', 'default']);
+});
+
+test('what still waits for its worktree to be ready is lowered with the chat that asked, a worker and a chat of its own alike', async () => {
+   const modes = { asks: 'bypassPermissions', other: 'bypassPermissions' };
+   const { run, opened, hooks } = setup(modes);
+   hooks.setup = 'running';
+   await run.run('worker.start', { task: 'x' }, { chatId: 'asks' });
+   const [{ chatId: worker }] = opened;
+   const make = (chatId) => run.run('worktree.create', { name: 'x', agent: 'claude', prompt: 'Go.' }, { chatId });
+   await make('asks');
+   // Asked by the worker, so two steps below. VI: Do worker yêu cầu, nên nằm dưới hai bậc.
+   modes[worker] = 'bypassPermissions';
+   await make(worker);
+   await make('other');
+   assert.deepEqual(opened.map(({ mode }) => mode), Array(4).fill('bypassPermissions'));
+   const lower = (to) => {
+      const before = modes.asks;
+      modes.asks = to;
+      hooks.lowered = [];
+      run.modeChanged('asks', before);
+      return hooks.lowered;
+   };
+   assert.deepEqual(lower('acceptEdits'), opened.slice(0, 3).map(({ chatId }) => [chatId, 'acceptEdits']));
+   assert.deepEqual(lower('bypassPermissions'), [], 'a wider mode is not passed on');
+   // Once it has its prompt the chat is on its own; the worker is not. VI: Đã nhận prompt thì chat tự đứng riêng; worker thì không.
+   for (const one of opened) run.prepared(one.worktreeId, { state: 'done' });
+   await until('all have begun', () => hooks.asked?.length === 3 && run.workers()[0].setup === undefined);
+   assert.deepEqual(lower('default'), [[worker, 'default']]);
 });
 
 test('worker stop ends its own running worker, by id or by name, and closes its chat and tab', async () => {
@@ -1598,4 +1665,28 @@ test('after a restart a waiting worker still waits, and one whose wait ended mea
 test('the CLI passes --after, --join and --no-mcp', () => {
    const { words, options } = cli.parse(['worker', 'start', '--task', 'x', '--after', 'a', '--after=b', '--join', '--no-mcp']);
    assert.deepEqual(cli.commandOf(words, options), { command: 'worker.start', options: { task: 'x', after: ['a', 'b'], join: true, noMcp: true } });
+});
+
+test('a step of a flow is a worker of its lead: never more access than the lead has, and taken down with it (DTD-2281)', async () => {
+   const modes = { lead: 'acceptEdits' };
+   const { run, opened, hooks } = setup(modes);
+   const began = [];
+   const step = (permission) => ({ runId: 'run', step: { id: 'c1' }, commit: 'abc', words: 'You do the step "Code".', place: 'r::/idle', options: { name: 'Code', agent: 'claude', permission, worktree: 'r::/idle' } });
+   // Only what startWorker asks of the runs. VI: Chỉ những gì startWorker hỏi các lần chạy.
+   run.flows = { has: () => false, broke: () => {}, resumed: () => {}, leadBy: () => undefined, prepare: async () => step(run.wants), began: async (plan, id) => began.push(id) };
+   for (const wants of ['bypassPermissions', 'default']) {
+      run.wants = wants;
+      await run.run('worker.start', { step: 'c1', task: 'x' }, lead);
+   }
+   assert.deepEqual(opened.map(({ mode }) => mode), ['acceptEdits', 'default']);
+   assert.equal(began.length, 2);
+   // DTD-2215 lowers running workers with their chat; steps are among them. VI: DTD-2215 hạ worker đang chạy theo chat của nó; các bước cũng nằm trong đó.
+   for (const { chatId, mode } of opened) modes[chatId] = mode;
+   modes.lead = 'default';
+   run.modeChanged('lead', 'acceptEdits');
+   assert.deepEqual(hooks.lowered, opened.map(({ chatId }) => [chatId, 'default']));
+   // A worktree of its own is made at the commit of the run, so what prepares it runs on the right code. VI: Worktree riêng được tạo ngay tại commit của lần chạy, nên việc chuẩn bị nó chạy trên đúng code.
+   run.flows.prepare = async () => ({ ...step('default'), options: { ...step('default').options, worktree: 'new-child' } });
+   await run.run('worker.start', { step: 'c1', task: 'x' }, lead);
+   assert.equal(hooks.made.start, 'abc');
 });

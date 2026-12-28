@@ -122,6 +122,19 @@ test('a new worktree gets the files and the command; one of a project without a 
    assert.equal((await workspaces.create({ repoId, name: 'two' })).prepared, undefined);
 });
 
+test('the worktree of a step of a flow is prepared at the commit it starts from', async () => {
+   const { at, repo, workspaces, repoId, over } = await project();
+   const start = git(repo, 'rev-parse', 'HEAD');
+   writeFileSync(join(repo, 'a.txt'), 'later\n');
+   git(repo, 'commit', '-qam', 'later');
+   git(repo, 'push', '-q');
+   writeFileSync(join(repo, '.env'), 'KEY=main');
+   workspaces.setPrepare(repoId, ['.env'], script(at, 'seen.mjs', "import { execSync } from 'node:child_process'; import { existsSync, readFileSync, writeFileSync } from 'node:fs'; writeFileSync('seen.local', [execSync('git rev-parse HEAD').toString().trim(), readFileSync('a.txt', 'utf8').trim(), existsSync('.env')].join(' '));"));
+   const step = await workspaces.create({ repoId, name: 'step', start });
+   assert.equal((await over(step.id)).state, 'done');
+   assert.equal(readFileSync(join(step.path, 'seen.local'), 'utf8'), `${start} a true`);
+});
+
 test('a command that fails keeps the worktree and says why; run again, it can end well', async () => {
    const { at, workspaces, repoId, news, over } = await project();
    const flag = join(at, 'ready');

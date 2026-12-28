@@ -276,6 +276,90 @@
    -webkit-app-region: no-drag;
 }
 
+/* The Dock look (DTD-2278) has no bar on top. What moves the window is the empty part of the bars of the top tiles: their name, icon and
+   buttons stay the tile's own. Areas that move the window are gathered in the order of the page, so the list floating over the tiles,
+   which comes before them, could not take its part back: while it is there nothing moves the window.
+   VI: Kiểu Dock (DTD-2278) không có thanh trên. Thứ dời cửa sổ là chỗ trống trên thanh của các ô trên cùng: tên, icon và các nút vẫn
+   VI: thuộc về ô. Các vùng dời cửa sổ được gom theo thứ tự trong trang, nên danh sách nổi trên các ô, vốn đứng trước chúng, không lấy lại
+   VI: được phần của mình: khi nó đang hiện thì không gì dời cửa sổ. */
+[data-layout='dock']:not(:has([data-drawer])) :is(.tile[data-edge] [data-tile-bar], [data-drag]) {
+   -webkit-app-region: drag;
+}
+[data-layout='dock'] :is([data-tile-bar] > :not(.flex-1), [data-tile-bar] > .flex-1 > *, [data-empty-buttons], .tile[data-corner], [data-right-sidebar] button) {
+   -webkit-app-region: no-drag;
+}
+/* The window's own buttons lie in the bar of the tile in that corner. A gap and a line keep the tile's Close away from them, and the
+   bar then fits itself to what is left, by the same rules as in a narrow tile.
+   VI: Nút cửa sổ nằm trong thanh của ô ở góc đó. Một khoảng trống và một vạch giữ nút Đóng của ô cách xa chúng, và thanh tự xếp vừa phần
+   VI: còn lại, theo cùng quy tắc như ở ô hẹp. */
+[data-caption='right'] .tile[data-edge~='right'] [data-tile-bar] {
+   container: tile / inline-size;
+   padding-right: 160px;
+}
+[data-caption='left'] .tile[data-edge~='left'] [data-tile-bar] {
+   container: tile / inline-size;
+   padding-left: 84px;
+}
+[data-caption='right'] .tile[data-edge~='right'] :is([data-tile-bar], [data-drag])::after {
+   content: '';
+   position: absolute;
+   top: 14px;
+   right: 145px;
+   width: 1px;
+   height: 18px;
+   background: var(--border);
+}
+[data-caption='right'] .tile[data-edge~='right'] > [data-empty-buttons] {
+   right: 160px;
+}
+/* The pointer is not followed over what moves the window, so there the tile's buttons keep their place while they are not shown.
+   VI: Trên chỗ dời cửa sổ thì không theo dõi được con trỏ, nên ở đó các nút của ô giữ sẵn chỗ khi chưa hiện. */
+@container tile (width >= 360px) {
+   .tile[data-edge] [data-tile-buttons] {
+      max-width: none;
+   }
+}
+/* The Dock itself: its ends fade where more desks are, and the mark under a tab says that a tile has it.
+   VI: Chính thanh Dock: hai đầu mờ dần khi còn bàn khác, và dấu dưới một tab cho biết nó đang ở trong một ô. */
+.dock-desks {
+   --from: #000;
+   --to: #000;
+   mask: linear-gradient(90deg, var(--from), #000 26px calc(100% - 26px), var(--to));
+}
+.dock-desks[data-more~='left'] {
+   --from: transparent;
+}
+.dock-desks[data-more~='right'] {
+   --to: transparent;
+}
+.dock-tab::after {
+   content: '';
+   position: absolute;
+   bottom: 1px;
+   width: 9px;
+   height: 2px;
+   border-radius: 2px;
+   background: color-mix(in srgb, var(--foreground) 45%, transparent);
+   transition: width 180ms var(--spring), background-color 180ms;
+}
+.dock-tab[data-front]::after {
+   width: 15px;
+   background: var(--hot);
+}
+.dock-tab[data-shelved]::after {
+   display: none;
+}
+.dock-tab[data-shelved] > :first-child {
+   opacity: 0.5;
+}
+[data-dock] .pop-in {
+   --pop-from: 14px;
+   transform-origin: 50% 100%;
+}
+body:has(> [data-dim]) [data-dock-neck] {
+   display: none;
+}
+
 /* Behind everything: two faint lights in the theme's own accent. Fixed to the window, so what lies over it and must hide what is
    under itself can wear the same (the list, the ends of the shelf).
    VI: Phía sau mọi thứ: hai quầng sáng nhẹ theo màu nhấn của theme. Gắn cố định vào cửa sổ, nên thứ nằm đè lên mà cần che phần bên
@@ -1007,6 +1091,8 @@ body:has(> [data-dim]) [data-reply-card='under'] {
    z-index: 60;
    top: 52px;
    right: 14px;
+   bottom: auto;
+   left: auto !important;
    margin: 0;
    max-height: calc(100vh - 66px);
 }
@@ -1469,5 +1555,178 @@ mark {
    .file-caret,
    .file-box {
       animation: none;
+   }
+}
+
+/* The chart of a flow (DTD-2281). VI: Sơ đồ của quy trình (DTD-2281). */
+.flow-lines path {
+   fill: none;
+   stroke: color-mix(in srgb, var(--foreground) 26%, transparent);
+   stroke-width: 1.6;
+}
+.flow-lines .done {
+   stroke: color-mix(in srgb, var(--agent-done) 70%, transparent);
+}
+.flow-lines .off {
+   stroke: color-mix(in srgb, var(--foreground) 16%, transparent);
+   stroke-dasharray: 3 5;
+}
+.flow-lines .live {
+   stroke: var(--agent-working);
+   stroke-dasharray: 6 6;
+   animation: flow-go 0.7s linear infinite;
+}
+.flow-lines .back {
+   stroke: color-mix(in srgb, var(--foreground) 15%, transparent);
+   stroke-dasharray: 3 5;
+}
+.flow-lines .back.on {
+   stroke: var(--agent-question);
+   stroke-width: 2;
+   stroke-dasharray: 7 6;
+   animation: flow-go 0.7s linear infinite;
+}
+.flow-lines .back.tip {
+   stroke-dasharray: none;
+   animation: none;
+}
+@keyframes flow-go {
+   to {
+      stroke-dashoffset: -12;
+   }
+}
+.flow-step {
+   position: absolute;
+   display: flex;
+   flex-direction: column;
+   justify-content: center;
+   gap: 2px;
+   padding: 0 11px;
+   border-radius: 11px;
+   text-align: left;
+   background: var(--card);
+   box-shadow: 0 0 0 1px var(--border), 0 8px 20px -14px rgb(0 0 0 / 0.5);
+   transition: box-shadow 0.2s, opacity 0.2s;
+}
+.flow-step:hover {
+   box-shadow: 0 0 0 1px color-mix(in srgb, var(--foreground) 34%, transparent);
+}
+.flow-step[data-state='run'] {
+   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--agent-working) 65%, transparent);
+}
+.flow-step[data-ask] {
+   position: absolute;
+   background: color-mix(in srgb, var(--agent-question) 9%, var(--card));
+   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--agent-question) 60%, transparent);
+}
+.flow-step[data-state='fail'] {
+   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--destructive) 60%, transparent);
+}
+.flow-step[data-state='skip'] {
+   background: none;
+   box-shadow: none;
+   outline: 1px dashed color-mix(in srgb, var(--foreground) 24%, transparent);
+   outline-offset: -1px;
+   color: var(--muted-foreground);
+}
+.flow-step[aria-pressed='true'],
+.flow-step:focus-visible {
+   outline: 2px solid var(--hot);
+   outline-offset: 3px;
+}
+.flow-step:focus-visible {
+   outline-color: var(--ring);
+}
+.flow-step.gate {
+   align-items: center;
+   gap: 3px;
+   padding: 0;
+}
+.flow-step.gate small {
+   font-size: 11px;
+   color: var(--muted-foreground);
+}
+.flow-step.gate.row {
+   flex-direction: row;
+   gap: 8px;
+}
+.flow-step.gate.row small {
+   font-size: 12.5px;
+}
+[data-still] :is(.flow-lines .live, .flow-lines .back.on) {
+   animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+   .flow-lines path {
+      animation: none !important;
+   }
+   .flow-step {
+      transition: none;
+   }
+   /* The coloured ring round it stays. VI: Viền màu quanh nó vẫn còn. */
+   .flow .light {
+      display: none !important;
+   }
+   .flow-ask {
+      border-color: color-mix(in srgb, var(--agent-question) 60%, transparent);
+   }
+}
+
+/* The marks on a chat's scrollbar (SentMarks.tsx). VI: Các vạch trên thanh cuộn của chat (SentMarks.tsx). */
+.sent-marks {
+   position: absolute;
+   inset: 6px 3px 6px auto;
+   z-index: 4;
+   width: 20px;
+   border-radius: 8px;
+   touch-action: none;
+   transition: background-color 150ms;
+}
+.sent-marks:is(:hover, :focus-visible, [data-held]) {
+   background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.sent-marks:focus-visible {
+   outline: 2px solid var(--ring);
+}
+.sent-marks > * {
+   position: absolute;
+   top: 0;
+   pointer-events: none;
+}
+.sent-marks > span {
+   inset-inline: 3px;
+   border-radius: 6px;
+   background: color-mix(in srgb, var(--foreground) 13%, transparent);
+   transition: background-color 150ms;
+}
+.sent-marks:is(:hover, [data-held]) > span {
+   background: color-mix(in srgb, var(--foreground) 20%, transparent);
+}
+.sent-marks > i {
+   right: 5px;
+   width: var(--long);
+   height: 2px;
+   border-radius: 2px;
+   background: color-mix(in srgb, var(--foreground) 50%, transparent);
+   transition: width 180ms var(--spring), height 180ms, right 180ms, background-color 180ms;
+}
+.sent-marks > i:is([data-now], [data-over]) {
+   right: 3px;
+   width: 14px;
+}
+.sent-marks > i[data-now] {
+   height: 3px;
+   background: var(--hot);
+}
+.sent-marks > i[data-over] {
+   background: var(--foreground);
+}
+[data-reached] > :last-child {
+   box-shadow: 0 0 0 2px color-mix(in srgb, var(--hot) 75%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+   .sent-marks,
+   .sent-marks > * {
+      transition: none;
    }
 }

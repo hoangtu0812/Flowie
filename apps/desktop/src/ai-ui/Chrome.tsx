@@ -1,13 +1,14 @@
 // The Flowie mark, the count of what needs the person, the gear menu and the list of keyboard shortcuts.
 // VI: Logo Flowie, số việc cần người dùng, menu bánh răng và danh sách phím tắt.
 import { BookOpen, ExternalLink, Github, Keyboard, MessageSquareText, RefreshCw, RotateCcw, ScrollText, Settings, UserRound, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { useUnread } from './automation-store';
+import { useFlowAsks } from './flows';
 import { needsYou } from './inbox';
 import { hotkey, MAC, TURN_KEYS } from './keys';
 import { openSettings, useApp, useSay } from './store';
-import { Dialog, IconButton, MenuItem, Popover } from './ui';
+import { Dialog, IconButton, menuKeys, MenuItem, Popover } from './ui';
 import { useReports } from './workers';
 
 // The Flowie mark, drawn small. VI: Logo Flowie, vẽ nhỏ.
@@ -24,7 +25,7 @@ export function FlowieMark() {
 export function useNeeds() {
    const statuses = useApp((state) => state.agentStatus);
    const unread = useUnread();
-   return Object.values(statuses).filter(needsYou).length + unread + useReports().length;
+   return Object.values(statuses).filter(needsYou).length + unread + useReports().length + useFlowAsks().length;
 }
 
 // Orca's gear menu, at the foot of the list, kept to what Flowie has: the Flowie account and Settings; the
@@ -47,30 +48,14 @@ export function GearMenu() {
    const close = useCallback(() => setOpen(false), []);
    const anchor = useRef<HTMLSpanElement>(null);
    const list = useRef<HTMLDivElement>(null);
-   const items = () => [...(list.current?.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled)') ?? [])];
-   // A menu button's keys: opening focuses the first item, the arrows (and Home, End) move among the items that
-   // can be used, from the gear too, and Escape (Popover) closes and gives the focus back to the gear.
-   // VI: Phím của nút menu: mở thì focus mục đầu, các phím mũi tên (và Home, End) chuyển giữa các mục dùng được, kể
-   // VI: cả khi đang ở nút bánh răng, còn Escape (Popover) đóng menu và trả focus về nút bánh răng.
+   // Opening focuses the first item, and Escape (Popover) closes and gives the focus back to the gear.
+   // VI: Mở thì focus mục đầu, còn Escape (Popover) đóng menu và trả focus về nút bánh răng.
    useEffect(() => {
-      if (open) items()[0]?.focus();
+      if (open) list.current?.querySelector<HTMLElement>('[role=menuitem]:not(:disabled)')?.focus();
    }, [open]);
-   const move = (event: KeyboardEvent) => {
-      const all = open ? items() : [];
-      const at = all.indexOf(document.activeElement as HTMLElement);
-      const next = {
-         ArrowDown: (at + 1) % all.length,
-         ArrowUp: at <= 0 ? all.length - 1 : at - 1,
-         Home: 0,
-         End: all.length - 1,
-      }[event.key];
-      if (!all.length || next === undefined) return;
-      event.preventDefault();
-      all[next]!.focus();
-   };
    const outside = <ExternalLink className="size-3!" />;
    return (
-      <span ref={anchor} data-gear className="relative" onKeyDown={move}>
+      <span ref={anchor} data-gear className="relative" onKeyDown={menuKeys(list)}>
          <IconButton
             label={say({ vi: 'Menu cài đặt', en: 'Settings menu' })}
             active={open || view === 'settings'}
@@ -182,6 +167,7 @@ export function Shortcuts() {
             [MAC ? '⌥ ⌘ P' : 'Ctrl Alt P', { vi: 'Thu agent hoặc terminal vào góc, hoặc trả về chỗ cũ', en: 'Shrink the agent or terminal into the corner, or put it back' }],
             [`${TURN_KEYS.back} · ${TURN_KEYS.ahead}`, { vi: 'Trong ô file: lùi, tới file vừa xem', en: 'In a file tile: back and forward through its files' }],
             ['Ctrl Shift O', { vi: 'Toàn cảnh các bàn', en: 'All desks at a glance' }],
+            [MAC ? '⌥ ↑↓' : 'Alt ↑↓', { vi: 'Trong chat: tới tin trước, tin sau của bạn', en: 'In a chat: your message before, the one after' }],
             ['Ctrl Shift ↑↓', { vi: 'Trong terminal: tới lệnh trước, lệnh sau', en: 'In a terminal: the command before, the one after' }],
             [MAC ? '⌘ ⌥ ←↑→↓' : 'Ctrl Alt ←↑→↓', { vi: 'Tới ô ở phía đó', en: 'Go to the tile on that side' }],
          ],

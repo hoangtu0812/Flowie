@@ -1,31 +1,30 @@
-// The Tasks tile (DTD-2132): the tasks of a linked Flowie project as a board, a list or a Gantt chart. It only reads: changing a
-// task stays with the web, which each task's card opens.
-// VI: Ô Tasks (DTD-2132): task của một dự án Flowie đã liên kết, dạng board, list hoặc biểu đồ Gantt. Ô chỉ đọc: sửa task vẫn làm
-// VI: trên web, và thẻ của mỗi task mở được trang đó.
-import { ChartGantt, Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleX, ExternalLink, Kanban, List, RefreshCw } from 'lucide-react';
-import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+// The Tasks tile (DTD-2132): the tasks of a linked Flowie project as a board, a list or a Gantt chart. A task's status, its comments
+// and a new task are done here (DTD-2273, TaskEdit.tsx); every other change stays with the web, which each task's card opens.
+// VI: Ô Tasks (DTD-2132): task của một dự án Flowie đã liên kết, dạng board, list hoặc biểu đồ Gantt. Đổi trạng thái, bình luận và tạo
+// VI: task làm được ngay ở đây (DTD-2273, TaskEdit.tsx); mọi thay đổi khác vẫn làm trên web, và thẻ của mỗi task mở được trang đó.
+import { ChartGantt, ExternalLink, Kanban, List, Plus, RefreshCw, Workflow } from 'lucide-react';
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TaskFacts } from '../ai/task-brief';
-import { DESK, type AgentState, type ChatTask, type FlowieCategory, type FlowieTask, type Repo, type Tab } from '../ai/types';
+import { DESK, type AgentState, type ChatTask, type FlowieTask, type FlowieTeam, type Repo, type Tab } from '../ai/types';
 import { api, type Failure } from './api';
 import { took } from './chat/activity';
 import { Markdown } from './chat/Markdown';
 import { reasonOf } from './CodeView';
 import { plain } from './palette-match';
 import { goTo } from './Desks';
-import { AGENT_NAMES, linkOf, newChatTab, openSettings, preferredAgent, useApp, useSay } from './store';
+import { AGENT_NAMES, linkOf, newChatTab, openSettings, preferredAgent, showProblem, useApp, useSay } from './store';
+import { giveTask } from './flows';
 import { dropTask, handTask, takesTasks, useHolders, warningsFor, type Holder } from './task-hands';
-import { startTaskDrag, TaskDrag } from './TaskDrag';
-import { byStatus, choicesOf, dayNumber, isoOf, rangeOf, shownTasks, spanOf, statusColor, ticksOf, todayIso, type TaskPrefs, type TaskZoom } from './task-view';
-import { chooseProject, prefsOf, readTasks, setPrefs, useTasks } from './tasks';
+import { startTaskDrag, TaskDrag, type ToColumn } from './TaskDrag';
+import { Comments, MissingRights, NewTask, PRIORITY, StatusButton, StatusMark, useComments, useRights, WriteComment } from './TaskEdit';
+import { byStatus, choicesOf, dayNumber, isoOf, rangeOf, shownTasks, spanOf, statusColor, statusesOf, ticksOf, todayIso, type TaskPrefs, type TaskZoom } from './task-view';
+import { chooseProject, moveTask, prefsOf, readTasks, setPrefs, useTasks } from './tasks';
 import { PaneBar, TabIcon, useTabTitle, Views } from './Tile';
 import { AgentLogo, Button, cn, Dialog, IconButton, Light, StatusGlyph, useTicking } from './ui';
 
 type Link = NonNullable<Repo['flowie']>;
 type Say = ReturnType<typeof useSay>;
 const EVERY = 30_000;
-const PRIORITY: Record<FlowieTask['priority'], { vi: string; en: string }> = {
-   URGENT: { vi: 'Khẩn', en: 'Urgent' }, HIGH: { vi: 'Cao', en: 'High' }, MEDIUM: { vi: 'Vừa', en: 'Medium' }, LOW: { vi: 'Thấp', en: 'Low' }, NONE: { vi: 'Không ưu tiên', en: 'No priority' },
-};
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dayText = (iso: string, say: Say) => {
    const [day, month] = [Number(iso.slice(8, 10)), Number(iso.slice(5, 7))];
@@ -96,6 +95,7 @@ function Project({ link, links, visible, place, repoId }: { link: Link; links: L
    const [typed, setTyped] = useState('');
    const words = useDeferredValue(typed);
    const [open, setOpen] = useState<FlowieTask>();
+   const [making, setMaking] = useState(false);
    const { done } = prefs;
    useEffect(() => {
       if (!seen) return;
@@ -122,6 +122,18 @@ function Project({ link, links, visible, place, repoId }: { link: Link; links: L
    const shared: Shared = { people, today, holders, onOpen: setOpen };
    const filtered = !!words.trim() || prefs.mine || !!prefs.priority || !!prefs.subProject || !!prefs.label;
    const again = () => void readTasks(link, { done, full: true });
+   // Every card gets the same one, so a card is drawn again only when its own task changes. VI: Mọi thẻ dùng chung một hàm, nên thẻ chỉ vẽ lại khi chính task của nó đổi.
+   const toColumn = useCallback<ToColumn>((task, status) => {
+      const to = task.statusName !== status && statusesOf(useTasks.getState().boards[link.projectId].team, task).find(({ name }) => name === status);
+      return to ? () => void moveTask(task, { statusName: to.name, category: to.category }, link).catch(showProblem) : undefined;
+   }, [link.projectId, link.teamId]);
+   const made = async (id: string) => {
+      setMaking(false);
+      await readTasks(link, { done, now: true });
+      setOpen(useTasks.getState().boards[link.projectId]?.tasks.find((task) => task.id === id));
+   };
+   // As it is now, not as it was when the card was opened. VI: Task như hiện tại, không phải như lúc mở thẻ.
+   const shown = open && (board?.tasks.find(({ id }) => id === open.id) ?? open);
    const at = board?.readAt && new Date(board.readAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
    return (
       <>
@@ -161,6 +173,7 @@ function Project({ link, links, visible, place, repoId }: { link: Link; links: L
                   <option value="quarter">{say({ vi: 'Quý', en: 'Quarter' })}</option>
                </select>
             )}
+            {!!board?.readAt && <button type="button" onClick={() => setMaking(true)} className={cn(FIELD, 'inline-flex items-center gap-1 whitespace-nowrap hover:bg-foreground/6')}><Plus aria-hidden className="size-3.5" />{say({ vi: 'Task mới', en: 'New task' })}</button>}
          </div>
          {board?.problem && !!board.readAt && <Trouble problem={board.problem} at={at || ''} onAgain={again} />}
          {!board?.readAt ? (
@@ -185,7 +198,7 @@ function Project({ link, links, visible, place, repoId }: { link: Link; links: L
                </Nothing>
             )
          ) : prefs.view === 'board' ? (
-            <BoardOf columns={byStatus(tasks, board.team, done)} {...shared} />
+            <BoardOf columns={byStatus(tasks, board.team, done)} toColumn={toColumn} {...shared} />
          ) : prefs.view === 'list' ? (
             <ListOf columns={byStatus(tasks, board.team, done)} {...shared} />
          ) : (
@@ -197,7 +210,8 @@ function Project({ link, links, visible, place, repoId }: { link: Link; links: L
             <IconButton label={say({ vi: 'Đọc lại task', en: 'Read the tasks again' })} className="size-6" onClick={again}><RefreshCw className={cn(board?.loading && 'animate-spin motion-reduce:animate-none')} /></IconButton>
          </div>
          {visible && <TaskDrag />}
-         {open && <TaskDialog task={open} person={people.get(open.assigneeId ?? '')} holder={holders.get(open.identifier)} place={place} onClose={() => setOpen(undefined)} />}
+         {shown && <TaskDialog key={shown.id} task={shown} team={board!.team} link={link} person={people.get(shown.assigneeId ?? '')} holder={holders.get(shown.identifier)} place={place} onClose={() => setOpen(undefined)} />}
+         {making && <NewTask link={link} members={board!.team.members} onClose={() => setMaking(false)} onMade={(id) => void made(id)} />}
       </>
    );
 }
@@ -247,12 +261,6 @@ function Mark({ holder: { agent, task }, className }: { holder: Holder; classNam
 }
 type Column = ReturnType<typeof byStatus>[number];
 
-// The shape tells the kind of status apart where the colours are alike or not seen. VI: Hình cho biết nhóm trạng thái khi màu giống nhau hoặc không nhìn ra màu.
-const SHAPES: Record<FlowieCategory, typeof Circle> = { TRIAGE: CircleAlert, BACKLOG: CircleDashed, UNSTARTED: Circle, STARTED: CircleDot, COMPLETED: CircleCheck, CANCELED: CircleX };
-function StatusMark({ name, category }: { name: string; category: FlowieCategory }) {
-   const Shape = SHAPES[category] ?? Circle;
-   return <span data-status={name} title={name} className="flex shrink-0" style={{ color: statusColor(name, category) }}><Shape aria-hidden className="size-3.5" strokeWidth={2.5} /></span>;
-}
 function ColumnTitle({ column: { name, category, tasks }, className }: { column: Column; className: string }) {
    return (
       <h4 title={name} className={cn('flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium', className)} style={{ background: `color-mix(in srgb, ${statusColor(name, category)} 14%, transparent)` }}>
@@ -271,10 +279,10 @@ function Due({ task, today }: { task: FlowieTask; today: string }) {
 }
 
 // Cards out of sight are not laid out, so hundreds of tasks scroll smoothly. VI: Thẻ ngoài tầm nhìn không được dàn trang, nên hàng trăm task vẫn cuộn mượt.
-const Card = memo(function Card({ task, person, today, holder, onOpen }: Row) {
+const Card = memo(function Card({ task, person, today, holder, onOpen, toColumn }: Row & { toColumn: ToColumn }) {
    const say = useSay();
    return (
-      <button type="button" data-task={task.identifier} onPointerDown={(event) => startTaskDrag(event, task)} onClick={() => onOpen(task)} className={cn('relative block w-full shrink-0 rounded-[10px] border border-border bg-card px-2.5 py-2 text-left text-[13px] [contain-intrinsic-size:auto_84px] [content-visibility:auto] focus-visible:outline-2 focus-visible:outline-ring', holder?.task.state === 'working' ? 'task-working' : holder?.task.state === 'asks' ? 'border-agent-question' : 'hover:border-muted-foreground')}>
+      <button type="button" data-task={task.identifier} onPointerDown={(event) => startTaskDrag(event, task, toColumn)} onClick={() => onOpen(task)} className={cn('relative block w-full shrink-0 rounded-[10px] border border-border bg-card px-2.5 py-2 text-left text-[13px] [contain-intrinsic-size:auto_84px] [content-visibility:auto] focus-visible:outline-2 focus-visible:outline-ring', holder?.task.state === 'working' ? 'task-working' : holder?.task.state === 'asks' ? 'border-agent-question' : 'hover:border-muted-foreground')}>
          {holder?.task.state === 'working' && <Light />}
          <span className="text-xs text-muted-foreground">{task.identifier}</span>
          <span className="mt-0.5 mb-1.5 line-clamp-3 [overflow-wrap:anywhere]">{task.title}</span>
@@ -288,14 +296,14 @@ const Card = memo(function Card({ task, person, today, holder, onOpen }: Row) {
    );
 });
 
-function BoardOf({ columns, people, today, holders, onOpen }: Shared & { columns: Column[] }) {
+function BoardOf({ columns, people, today, holders, onOpen, toColumn }: Shared & { columns: Column[]; toColumn: ToColumn }) {
    return (
       <div data-board className="flex min-h-0 flex-1 gap-2.5 overflow-x-auto p-2.5">
          {columns.map((column) => (
             <section key={column.name} data-column={column.name} aria-label={column.name} className="flex min-w-[170px] flex-1 basis-0 flex-col">
                <ColumnTitle column={column} className="mt-0 mb-2 shrink-0" />
                <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pb-2">
-                  {column.tasks.map((task) => <Card key={task.id} task={task} person={people.get(task.assigneeId ?? '')} today={today} holder={holders.get(task.identifier)} onOpen={onOpen} />)}
+                  {column.tasks.map((task) => <Card key={task.id} task={task} person={people.get(task.assigneeId ?? '')} today={today} holder={holders.get(task.identifier)} onOpen={onOpen} toColumn={toColumn} />)}
                </div>
             </section>
          ))}
@@ -412,12 +420,16 @@ function Gantt({ tasks, zoom, people, today, holders, onOpen }: Shared & { tasks
    );
 }
 
-function TaskDialog({ task, person, holder, place, onClose }: { task: FlowieTask; person?: string; holder?: Holder; place: string; onClose: () => void }) {
+function TaskDialog({ task, team, link, person, holder, place, onClose }: { task: FlowieTask; team: FlowieTeam; link: Link; person?: string; holder?: Holder; place: string; onClose: () => void }) {
    const say = useSay();
    const connection = useApp((state) => state.settings?.flowie);
    const [facts, setFacts] = useState<TaskFacts>();
    const [problem, setProblem] = useState('');
    const [giving, setGiving] = useState(false);
+   const [refused, setRefused] = useState('');
+   const rights = useRights();
+   const comments = useComments(task.id);
+   const page = useRef<HTMLDivElement>(null);
    useEffect(() => {
       let gone = false;
       void api.flowie.task(task.identifier).then((found) => !gone && setFacts(found), (cause) => !gone && setProblem(reasonOf(cause)));
@@ -428,7 +440,8 @@ function TaskDialog({ task, person, holder, place, onClose }: { task: FlowieTask
       <Dialog open onClose={onClose} width="w-[560px]">
          <div data-task-card={task.identifier} className="flex min-h-0 flex-col gap-3">
             <div>
-               <p className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground"><StatusMark name={task.statusName} category={task.category} />{[task.identifier, task.statusName, task.priority !== 'NONE' && say(PRIORITY[task.priority])].filter(Boolean).join(' · ')}</p>
+               <p className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground"><StatusMark name={task.statusName} category={task.category} /><span>{task.identifier} · <StatusButton task={task} team={team} link={link} disabled={rights?.move === false} onProblem={setRefused} />{task.priority !== 'NONE' && ` · ${say(PRIORITY[task.priority])}`}</span></p>
+               {refused && <p role="alert" data-refused className="m-0 mt-1 text-xs text-destructive">{refused}</p>}
                <h2 className="m-0 mt-1 text-lg font-semibold [overflow-wrap:anywhere]">{task.title}</h2>
                <p className="m-0 mt-1 text-xs text-muted-foreground">
                   {[person ?? say({ vi: 'Chưa giao ai', en: 'Nobody assigned' }), span ? `${dayText(isoOf(span.from), say)} – ${dayText(isoOf(span.to), say)}` : say({ vi: 'chưa có lịch', en: 'no dates' }), task.dueDate && say({ vi: `hạn ${dayText(task.dueDate, say)}`, en: `due ${dayText(task.dueDate, say)}` })].filter(Boolean).join(' · ')}
@@ -442,11 +455,15 @@ function TaskDialog({ task, person, holder, place, onClose }: { task: FlowieTask
                   <Button className="h-7" onClick={() => void dropTask(holder)}>{say({ vi: 'Gỡ khỏi phiên', en: 'Take off the session' })}</Button>
                </div>
             )}
-            {giving ? <Sessions task={task} place={place} onDone={onClose} /> : <div className="max-h-[45vh] overflow-auto text-[13px]">
+            {giving ? <Sessions task={task} place={place} onDone={onClose} /> : <div ref={page} className="max-h-[45vh] overflow-auto text-[13px]">
                {problem ? <p role="alert" className="m-0 text-destructive">{problem}</p> : !facts ? <p role="status" className="m-0 text-muted-foreground">{say({ vi: 'Đang đọc mô tả…', en: 'Reading the description…' })}</p> : facts.description?.trim() ? <Markdown text={facts.description} /> : <p className="m-0 text-muted-foreground">{say({ vi: 'Task này chưa có mô tả.', en: 'This task has no description.' })}</p>}
+               <Comments {...comments} />
             </div>}
+            {!giving && rights?.comment !== false && <WriteComment task={task} onSent={() => void comments.read().then(() => requestAnimationFrame(() => page.current?.scrollTo({ top: page.current.scrollHeight })))} />}
+            {rights && <MissingRights lacks={(['move', 'comment'] as const).filter((one) => !rights[one])} onLeave={onClose} />}
             <div className="flex flex-wrap justify-end gap-2">
                <Button primary={!giving} aria-expanded={giving} onClick={() => setGiving(!giving)}>{giving ? say({ vi: 'Quay lại mô tả', en: 'Back to the description' }) : say({ vi: 'Giao cho phiên…', en: 'Give to a session…' })}</Button>
+               <Button onClick={() => (onClose(), giveTask({ place, task }))}><Workflow className="size-3.5" />{say({ vi: 'Giao cho quy trình…', en: 'Give to a flow…' })}</Button>
                {connection && <Button onClick={() => api.app.openLink(`flowie://${connection.workspace.slug}/issue/${task.identifier}`)}><ExternalLink className="size-3.5" />{say({ vi: 'Mở trên web', en: 'Open on the web' })}</Button>}
                <Button onClick={onClose}>{say({ vi: 'Đóng', en: 'Close' })}</Button>
             </div>

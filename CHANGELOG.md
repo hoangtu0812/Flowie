@@ -21,8 +21,51 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie Desktop can get new worktrees ready by itself: in a project's menu, "Set up new worktrees…" takes the files to copy from the main worktree, such as `.env`, and one command to run, such as an install. It applies to worktrees made by hand, by `flowie`, from the phone and for workers. A bar on the worktree's desk shows how it goes, with its output, Stop and Run again; a command that fails keeps the worktree. An agent opened with the worktree, and a worker, start once it is ready, and whoever gave a worker its task hears when it could not be. The files and the command are given only in the window and stay on this computer; nothing is read from the repository, no file is overwritten and no link is followed. Needs a new build of Flowie Desktop. (DTD-2275) (#706)
-  VI: Flowie Desktop tự chuẩn bị được worktree mới: trong menu của dự án, "Chuẩn bị worktree mới…" nhận các file cần chép từ worktree chính, như `.env`, và một lệnh cần chạy, như lệnh cài đặt. Áp dụng cho worktree tạo bằng tay, bằng `flowie`, từ điện thoại và cho worker. Một thanh trên bàn của worktree cho biết việc đó tới đâu, kèm kết quả, nút Dừng và Chạy lại; lệnh lỗi thì worktree vẫn được giữ. Agent mở cùng worktree, và worker, bắt đầu khi worktree đã sẵn sàng; bên giao việc cho worker được báo khi chuẩn bị không xong. File và lệnh chỉ khai được trong cửa sổ và chỉ lưu trên máy này; không có gì được đọc từ kho mã, không ghi đè file nào và không đi theo liên kết. Cần bản Flowie Desktop mới.
+- Flowie Desktop can get new worktrees ready by itself: in a project's menu, "Set up new worktrees…" takes the files to copy from the main worktree, such as `.env`, and one command to run, such as an install. It applies to worktrees made by hand, by `flowie`, from the phone and for workers. A bar on the worktree's desk shows how it goes, with its output, Stop and Run again; a command that fails keeps the worktree. An agent opened with the worktree, and a worker, start once it is ready, and whoever gave a worker its task hears when it could not be. The files and the command are given only in the window and stay on this computer; nothing is read from the repository, no file is overwritten and no link is followed. While an agent waits for its worktree, taking access away from the chat that asked for it takes it from that agent too. Needs a new build of Flowie Desktop. (DTD-2275) (#706)
+  VI: Flowie Desktop tự chuẩn bị được worktree mới: trong menu của dự án, "Chuẩn bị worktree mới…" nhận các file cần chép từ worktree chính, như `.env`, và một lệnh cần chạy, như lệnh cài đặt. Áp dụng cho worktree tạo bằng tay, bằng `flowie`, từ điện thoại và cho worker. Một thanh trên bàn của worktree cho biết việc đó tới đâu, kèm kết quả, nút Dừng và Chạy lại; lệnh lỗi thì worktree vẫn được giữ. Agent mở cùng worktree, và worker, bắt đầu khi worktree đã sẵn sàng; bên giao việc cho worker được báo khi chuẩn bị không xong. File và lệnh chỉ khai được trong cửa sổ và chỉ lưu trên máy này; không có gì được đọc từ kho mã, không ghi đè file nào và không đi theo liên kết. Trong lúc một agent chờ worktree, hạ quyền của chat đã yêu cầu thì agent đó cũng bị hạ theo. Cần bản Flowie Desktop mới.
+- Flowie Desktop takes a task through a flow: a lead writes the briefs, agents write and review the code, and the deploy step starts only when you press the button.
+  A flow is a chart of steps and lines, and Flowie keeps its order, its rounds and its approvals; an agent cannot approve anything, whatever it types. Give a
+  task from the Tasks tile, a chat's Workers menu, the command palette or the new Flow tile, by a button or by dragging it there. The Flow tile shows every
+  run, the step it is at and what it needs from you; press a step to open its session beside it. A review reads one commit, and code that changes later is
+  read again. The approval holds back the deploy step, not the shell: an agent with Auto or Full access could still type a deploy command itself. An approval holds for one commit and one deploy, and a run goes on where it was after the computer starts again. Two flows come with the app,
+  Full and Short. No step has more access than the lead. Flowie Desktop needs a new build. (DTD-2281) (#707)
+  VI: Flowie Desktop đưa một task đi theo quy trình: trưởng nhóm viết đề bài, các agent viết và review code, và bước deploy chỉ bắt đầu khi bạn bấm.
+  Quy trình là sơ đồ các bước và dây nối; Flowie giữ thứ tự, số vòng và các chốt duyệt, agent gõ gì cũng không tự duyệt được. Giao task từ ô Tasks, từ menu
+  Workers của một chat, từ bảng lệnh hoặc từ ô Quy trình mới, bằng nút hoặc kéo thả. Ô Quy trình hiện mọi lần chạy, đang ở bước nào và cần gì ở bạn; bấm một
+  bước thì phiên của nó mở bên cạnh. Mỗi review đọc đúng một commit, code đổi sau đó thì phải đọc lại. Chốt duyệt giữ bước deploy, không giữ shell: agent có quyền Auto hoặc Full access vẫn tự gõ được lệnh deploy. Một lần duyệt chỉ dùng cho một commit và một lần
+  deploy, và lần chạy tiếp tục đúng chỗ sau khi mở lại máy. Có sẵn hai quy trình, Đầy đủ và Đường ngắn. Không bước nào có nhiều quyền hơn trưởng nhóm. Cần
+  bản Flowie Desktop mới. (DTD-2281) (#707)
+
+- Flowie Desktop can play a sound while it is in front and an agent in another tile needs you or finishes a turn: two switches in Settings › Agents › Sounds, off by default, each with a Listen button. Agents that finish together sound once, and nothing is told by both a sound and a system notification. Quiet hours apply. Needs a new build of Flowie Desktop; a session service left running by the older version tells of nothing until it restarts. (DTD-2271) (#710)
+  VI: Flowie Desktop có thể phát âm báo khi đang ở phía trước mà agent ở ô khác cần bạn hoặc xong lượt: hai công tắc ở Settings › Agent › Âm báo, mặc định tắt, mỗi dòng có nút Nghe thử. Nhiều agent xong cùng lúc chỉ kêu một lần, và không việc nào vừa có âm vừa có thông báo hệ điều hành. Giờ yên lặng cũng áp dụng. Cần bản Flowie Desktop mới; dịch vụ phiên của bản cũ còn chạy thì chưa báo gì cho tới khi nó khởi động lại.
+- The plan usage in Flowie Desktop says when a limit will be reached before it resets: at the pace so far, a window that will not last shows a clock and the estimated time in the top bar, and a line in the usage panel. Nothing is said early in a window, once the limit is reached, or when the provider gives no reset time, and usage is not read any more often than before. Needs a new build of Flowie Desktop. (DTD-2270) (#708)
+  VI: Mức dùng gói trong Flowie Desktop báo trước khi sẽ hết hạn mức trước lúc làm mới: theo đà từ đầu kỳ tới nay, kỳ nào không đủ thì thanh trên hiện dấu đồng hồ kèm giờ ước tính, và bảng mức dùng có thêm một dòng. Không báo khi mới đầu kỳ, khi đã hết lượt hoặc khi nhà cung cấp không cho giờ làm mới, và không đọc mức dùng thường xuyên hơn trước. Cần bản Flowie Desktop mới.
+- Flowie Desktop puts merge conflicts right without a terminal. Where Checks says the branch conflicts, a button brings the target branch in after a question;
+  the Git column then lists the files in conflict apart from other changes, also when the merge began in a terminal. Each place shows both versions: keep this
+  branch's, take the other's, keep both, or open the file. A file deleted on one side, or a binary one, is chosen whole. The files can be given to an agent,
+  and the merge finished or given up, which brings the worktree back as it was. Changes not committed stop the merge before it starts. A rebase, cherry-pick
+  or revert is recognised and its files listed, but is still finished in a terminal. Needs a new build of Flowie Desktop only. (DTD-2274) (#705)
+  VI: Flowie Desktop xử lý được xung đột merge mà không cần terminal. Ở chỗ Checks báo nhánh xung đột có nút đưa nhánh đích vào, hỏi trước khi làm; cột Git
+  sau đó liệt kê các file xung đột tách khỏi thay đổi khác, cả khi merge bắt đầu từ terminal. Mỗi chỗ hiện cả hai bản: giữ của nhánh này, lấy của nhánh kia, giữ
+  cả hai, hoặc mở file. File bị xoá ở một bên và file nhị phân thì chọn bên cho cả file. Có thể giao các file cho agent, rồi hoàn tất hoặc huỷ merge; huỷ
+  thì worktree trở về như trước. Còn thay đổi chưa commit thì không bắt đầu merge. Rebase, cherry-pick và revert được nhận ra và liệt kê file, nhưng vẫn phải
+  hoàn tất trong terminal. Chỉ cần bản build mới của Flowie Desktop.
+- In Flowie Desktop's Tasks tile you can now change a task's status, by dragging its card to another column or from its card, read and write its comments, and
+  create a task. When Flowie cannot take a change the card goes back and says why, and what you typed is kept. A task that somebody else changed first is read
+  again, never written over. Each status change also leaves a short comment on the task. This needs a connection token that can edit tasks, change their status
+  and write comments; with a read-only one the tile says what is missing. Dragging a card to a chat still gives the task to it. Needs a new build of Flowie Desktop; the server does not change. (DTD-2273) (#703)
+  VI: Trong ô Tasks của Flowie Desktop, giờ bạn đổi được trạng thái task (kéo thẻ sang cột khác hoặc đổi trong thẻ), đọc và viết bình luận, và tạo task mới. Khi
+  Flowie không nhận thay đổi thì thẻ về chỗ cũ kèm lý do, còn chữ đã gõ được giữ nguyên. Task đã được người khác sửa trước thì được đọc lại, không bị ghi đè. Mỗi
+  lần đổi trạng thái cũng để lại một bình luận ngắn trong task. Cần token có quyền sửa task, đổi trạng thái và viết bình luận; token chỉ đọc thì ô nói rõ còn thiếu
+  quyền gì. Kéo thẻ vào chat vẫn là giao task cho chat đó. Cần bản Flowie Desktop mới; server không đổi.
+- Flowie Desktop: a fourth layout, Dock. There is no bar on top and no shelf: the tiles take the whole window, and one bar at the foot has the desks, the
+  tabs of the open desk as icons, the command field, what needs you, the AI usage, the bell and the rest. Its menus, the command palette and the cards that ask for
+  your approval rise from it, and a tile you put away flies to its icon. Move the window by the empty part of the bars of the top tiles. Choose it in
+  Settings › Appearance, where each layout now has a picture, or in the command palette; loose tiles stay the default. Needs a new build of Flowie Desktop. (DTD-2278) (#702)
+  VI: Flowie Desktop: kiểu bố cục thứ tư, Dock. Không còn thanh trên và hàng khay: các ô chiếm hết cửa sổ, và một thanh ở đáy có các bàn, tab của bàn đang mở
+  dưới dạng icon, ô lệnh, việc cần bạn, hạn mức AI, chuông và những thứ còn lại. Menu, bảng lệnh và thẻ xin quyền mở lên từ thanh, ô cất đi thì bay về
+  icon của nó. Dời cửa sổ bằng chỗ trống trên thanh của các ô trên cùng. Chọn ở Settings › Giao diện, nơi mỗi kiểu nay có hình, hoặc trong bảng lệnh; ô rời vẫn là
+  mặc định. Cần bản build mới của Flowie Desktop.
 - Flowie AI 0.21.0 on an Android tablet shows a desk as up to four tiles, chats and terminals side by side, with the list beside them or in a drawer when the
   tablet stands upright. Drag a tile's name to swap two tiles, the bar between them to resize, or hold a row of the list to put it in a tile. A desk opened
   for the first time gets a different page in each tile, then keeps its layout on the device; the computer's own layout does not change. A real keyboard types straight into a terminal and has shortcuts; Ctrl + /
@@ -33,6 +76,19 @@ pull request and commit references, which are for us.
   có mỗi ô một trang khác nhau, rồi nhớ bố cục riêng trên thiết bị; bố cục trên máy tính không đổi. Bàn phím rời gõ thẳng vào terminal và có phím tắt; bấm Ctrl + / để xem.
   Phím tới đúng thứ tự đã bấm, cả khi bấm Enter hoặc phím tắt ngay sau một từ, và ô đang chọn nhận chữ ngay sau khi mở app (DTD-2260). Điện thoại có
   nối bàn phím cũng gõ như vậy; không nối thì app giữ nguyên như trước. Cần bản app điện thoại mới; Flowie Desktop không đổi.
+- Flowie Desktop: a chat with two messages or more has a mark on its scrollbar for each message you sent, with every agent. Point at a mark to read the
+  message, or the ones around it where marks are crowded; press it to go there. Alt + ↑ and Alt + ↓ go to your message before and after, also while you
+  type (⌥ ↑ and ⌥ ↓ on a Mac). The marks can be used with the keyboard alone and are read out. A long chat no longer jumps while you scroll through turns you had not seen yet.
+  Needs a new build of Flowie Desktop. (DTD-2268) (#696)
+  VI: Flowie Desktop: chat có từ hai tin trở lên có vạch trên thanh cuộn cho mỗi tin bạn đã gửi, với mọi agent. Rê vào vạch để đọc tin, hoặc các tin lân
+  cận ở chỗ vạch dày; bấm để nhảy tới. Alt + ↑ và Alt + ↓ tới tin trước, tin sau của bạn, kể cả khi đang gõ (⌥ ↑ và ⌥ ↓ trên Mac). Dải vạch dùng được
+  chỉ bằng bàn phím và được trình đọc màn hình đọc ra. Chat dài không còn nhảy khi bạn cuộn qua các lượt chưa xem. Cần bản build mới của Flowie Desktop.
+- Flowie Desktop: a Markdown file has an outline. A button in its tile lists the headings, set in by level, with the one you are reading marked; pick one
+  to go there, in the page or in the source, by mouse or with the keyboard alone. A `#` inside a code block is not a heading, and two headings of the same
+  name each go to their own place. A tile under 240 px wide leaves the button out. Needs a new build of Flowie Desktop. (DTD-2269) (#695)
+  VI: Flowie Desktop: file Markdown có mục lục. Một nút trên ô file liệt kê các đề mục, thụt theo cấp, có đánh dấu đề mục đang đọc; chọn một đề mục để
+  nhảy tới, ở dạng trang hay chữ gốc, bằng chuột hoặc chỉ bằng bàn phím. Dấu `#` trong khối code không phải đề mục, và hai đề mục trùng tên nhảy đúng
+  chỗ của mình. Ô hẹp dưới 240 px thì bỏ nút này. Cần bản build mới của Flowie Desktop.
 
 ### Changed
 
@@ -54,6 +110,21 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Tests only: the Windows test of a cleanup refused for a file that another program holds waits for that program to say so. It used to try the file itself, which on CI still opened when the test file was run alone. (DTD-2275) (#711)
+  VI: Chỉ test: test Windows về việc dọn bị từ chối vì chương trình khác đang giữ file nay chờ chính chương trình đó báo đã giữ. Trước đây test tự thử mở file, mà trên CI khi chạy riêng file test này thì vẫn mở được.
+- On the phone, a Windows terminal keeps the line above a prompt that exactly fills its row, and a terminal opened again shows its last screen at once
+  instead of flashing through older output. Needs a new build of the phone app. (DTD-2189) (#709)
+  VI: Trên điện thoại, terminal Windows giữ được dòng phía trên một dấu nhắc vừa khít bề rộng, và terminal mở lại hiện ngay màn hình cuối thay vì chớp qua
+  phần cũ. Cần bản app điện thoại mới. (DTD-2189) (#709)
+
+- Flowie Desktop on Windows: a terminal keeps every printed line, once, when its tile gets narrower or wider: dragging the bar between tiles or the
+  window, zooming a tile, changing desks or the letter size, a phone borrowing the size, and after a full-screen program ends. Dragging without a pause
+  while a program prints fast can still lose or repeat a few lines. macOS does not change. Opening a terminal again no longer shows its older screens for a moment, whether or not a phone had shown it. Needs a new build of Flowie Desktop. (DTD-2266) (#701)
+  VI: Flowie Desktop trên Windows: terminal giữ đủ mọi dòng đã in, mỗi dòng một lần, khi ô hẹp lại hoặc rộng ra: kéo vạch giữa các ô hoặc kéo cửa sổ, phóng
+  to ô, đổi bàn hoặc cỡ chữ, điện thoại mượn cỡ, và sau khi chương trình toàn màn hình kết thúc. Kéo liên tục trong lúc chương trình in nhanh vẫn có thể
+  mất hoặc lặp vài dòng. macOS không đổi. Mở lại terminal không còn thoáng hiện các màn hình cũ, dù từng có điện thoại hiện nó hay chưa. Cần bản build mới của Flowie Desktop.
+- Desktop: giving a chat less access now also lowers every worker under it that has more, nested workers and ones set by hand included. A worker can be raised by hand again afterwards, and giving the chat more access never raises a worker. Codex takes a new mode from its next turn, as its mode menu now says. Needs a new build of Flowie Desktop. (DTD-2215) (#700)
+  VI: Desktop: hạ quyền một chat giờ cũng hạ mọi worker bên dưới đang có quyền rộng hơn, kể cả worker lồng nhau và worker đã chỉnh tay. Sau đó vẫn nâng lại từng worker bằng tay được, và nâng quyền chat thì không bao giờ nâng worker. Codex nhận chế độ mới từ lượt sau, như menu chế độ quyền của nó giờ ghi rõ. Cần bản build mới của Flowie Desktop.
 - Flowie AI: long lines in the terminal of a Windows computer are read once and none is missing after the phone turns or its text size changes,
   also when a full-screen program was open then. Needs a new build of the phone app; Flowie Desktop is unchanged. (DTD-2189) (#694)
   VI: Flowie AI: dòng dài trong terminal của máy tính Windows chỉ hiện một lần và không bị thiếu sau khi xoay điện thoại hoặc đổi cỡ chữ,

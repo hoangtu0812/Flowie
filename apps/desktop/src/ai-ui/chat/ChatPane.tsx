@@ -30,6 +30,7 @@ import {
    Check,
    Copy,
    Send,
+   Workflow,
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../../ai/custom-agent';
@@ -62,6 +63,7 @@ import { pickTask, usePicked } from '../task-hands';
 import { move, still } from '../motion';
 import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, showWorkerChat, startWorker, useWorkers } from '../workers';
+import { giveTask } from '../flows';
 import { reasonOf } from '../CodeView';
 import { PaneBar, TileName } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, Leave, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
@@ -77,6 +79,7 @@ import { isQuiet, runsBehind } from '../../ai/turn';
 import { Composer, effortLabel } from './Composer';
 import { Opening } from './Opening';
 import { Plan } from './Plan';
+import { SentMarks } from './SentMarks';
 import { TurnUse } from './Use';
 import { typedOf } from '../../ai/command-block';
 import { activeWallpaperOpacity } from '../../ai/theme-format';
@@ -321,6 +324,7 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
    const records = chat?.records;
    const state = chat?.state;
    const turns = records ? turnsOf(records) : [];
+   const marked = !!records && records.filter(({ kind }) => kind === 'user').length > 1;
    const plan = records ? planOf(records) : [];
    const approval = records
       ?.slice()
@@ -366,12 +370,13 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
    useEffect(() => {
       const box = scroller.current;
       if (!box) return;
+      const pane = box.closest<HTMLElement>('[data-pane]')!;
       const observer = new ResizeObserver(() => {
          if (stuck.current) box.scrollTop = box.scrollHeight;
-         setLow(box.parentElement!.clientHeight < 430);
+         setLow(pane.clientHeight < 430);
       });
       observer.observe(box.firstElementChild!);
-      observer.observe(box.parentElement!);
+      observer.observe(pane);
       return () => observer.disconnect();
    }, []);
 
@@ -456,6 +461,8 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
             <StatusChip state={status?.state ?? 'idle'} cut={wasCut(chat?.records)} />
             {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} />}
          </PaneBar>
+         {/* With two messages or more, their marks take the scrollbar's place. VI: Có từ hai tin trở lên thì các vạch của chúng thay thanh cuộn. */}
+         <div className="relative flex min-h-0 flex-1">
          <div
             ref={scroller}
             data-find
@@ -467,7 +474,7 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
                else if (box.scrollTop < lastTop.current) stuck.current = false;
                lastTop.current = box.scrollTop;
             }}
-            className="min-h-0 flex-1 overflow-auto px-[22px] pt-3 pb-2.5"
+            className={cn('min-w-0 flex-1 overflow-auto pt-3 pb-2.5 pl-[22px]', marked ? 'pr-[26px] [scrollbar-width:none]' : 'pr-[22px]')}
          >
             <div className="mx-auto flex max-w-[var(--chat-width)] flex-col gap-3.5 leading-[1.6]" style={{ fontSize: view.size }}>
                {!chat && !failed && <p className="text-muted-foreground">…</p>}
@@ -495,6 +502,8 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
                   </RunCommand.Provider>
                ))}
             </div>
+         </div>
+         {marked && <SentMarks view={scroller} stuck={stuck} records={records!} pane={tab.id} visible={visible} front={front} size={view.size} />}
          </div>
          {state && state.queued.some(({ quiet }) => !quiet) && (
             <div className="flex flex-col gap-1.5 pb-1.5">
@@ -717,6 +726,7 @@ function DrawTurn({
    );
    return (
       <div
+         data-turn
          // Turns out of view are not laid out or painted. One with a box open is, since the box may reach past the turn.
          // VI: Lượt ngoài khung nhìn không được xếp chỗ hay vẽ. Lượt có hộp đang mở thì có, vì hộp có thể vượt ra ngoài lượt.
          className={cn(
@@ -743,7 +753,7 @@ function DrawTurn({
 function Said({ user }: { user: NonNullable<Turn['user']> }) {
    const sent = user.text ? splitNotes(user.text) : undefined;
    return (
-      <div className="flex max-w-[80%] flex-col items-end gap-1.5 self-end">
+      <div data-said={user.id} className="flex max-w-[80%] flex-col items-end gap-1.5 self-end">
          {!!user.attachments?.length && (
             <div className="flex flex-wrap justify-end gap-1.5" data-sent-attachments>
                {user.attachments.map((file) => (
@@ -1229,6 +1239,12 @@ function ChatToolbar({ chatId, state, tab }: { chatId: string; state: ChatState;
                   <Plus />
                   {say({ vi: 'Giao việc cho worker…', en: 'Give work to a worker…' })}
                </MenuItem>
+               {tab.worktreeId !== DESK && (
+                  <MenuItem onClick={() => (setMenu(null), giveTask({ place: tab.worktreeId, from: tab }))}>
+                     <Workflow />
+                     {say({ vi: 'Giao task cho quy trình…', en: 'Give a task to a flow…' })}
+                  </MenuItem>
+               )}
                <MenuItem hint={given || undefined} onClick={() => (setMenu(null), openWorkers(tab.worktreeId, tab))}>
                   <Network />
                   {say({ vi: 'Xem các worker của chat này', en: 'See this chat’s workers' })}

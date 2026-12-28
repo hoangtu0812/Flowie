@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, goToDesk, newWorktree, readJson, tabRows, until } from './wait.mjs';
+import { callDaemon, goToDesk, newWorktree, painted, readJson, tabRows, until } from './wait.mjs';
 
 const LEAD = '50000000-0000-4000-8000-000000002275';
 let work, bin, say;
@@ -26,6 +26,13 @@ const shot = async (name) => {
 };
 // The command waits for this file: "ok" ends it well, "bad" with code 3. VI: Lệnh chờ file này: "ok" thì xong, "bad" thì lỗi mã 3.
 const tell = (words) => writeFileSync(say, words);
+// Puts another of the four layouts on. VI: Bật một trong bốn bố cục khác.
+const layout = async (name) => {
+   await pane().getByRole('button', { name: /^Command palette/ }).click();
+   await painted(pane());
+   await pane().getByRole('combobox').fill(`layout ${name}`);
+   await pane().keyboard.press('Enter');
+};
 const settings = async () => {
    await pane().getByText('Checkout', { exact: true }).first().hover();
    await pane().getByRole('button', { name: 'Project actions' }).first().click();
@@ -126,10 +133,27 @@ test('a worker waits, its coordinator hears of a failure, and it starts by itsel
       await work.theme('light');
       await until('English again', () => pane().evaluate(() => document.documentElement.lang === 'en'));
    }
+   // With the Dock it stands between the tiles and the bar at the foot, and covers neither. VI: Với Dock, nó đứng giữa các ô và thanh ở đáy, không che cái nào.
+   await layout('Dock');
+   await pane().locator('[data-dock-bar]').waitFor();
+   const edges = (locator) => locator.evaluate((one) => (({ top, bottom }) => ({ top, bottom }))(one.getBoundingClientRect()));
+   await until('it is between them', async () => {
+      const [setup, foot] = [await edges(bar()), await edges(pane().locator('[data-dock-bar]'))];
+      const tiles = await Promise.all((await pane().locator('[data-tile]:visible').all()).map(edges));
+      return tiles.length > 0 && tiles.every(({ bottom }) => bottom <= setup.top) && setup.bottom <= foot.top;
+   });
+   await shot('dock');
+   if (process.env.FLOWIE_SHOTS) {
+      await work.theme('dark');
+      await shot('dock-dark');
+      await work.theme('light');
+   }
    tell('ok');
    await press(bar(), 'Run again');
    await until('the worker has its task', async () => (await readJson(join(work.profile, 'orchestration.json'))).workers[0].setup === undefined);
    await pane().locator('[data-tile]:visible').getByText('hold for approval').first().waitFor();
+   await layout('Loose tiles');
+   await pane().locator('[data-dock-bar]').waitFor({ state: 'detached' });
 });
 
 test('quitting stops the command; opened again, the worktree says so and the waiting agent still has its request', async () => {

@@ -153,7 +153,7 @@ test('"/" opens the grid of everything a tile can show, and typing there finds o
    await pane.evaluate(() => document.activeElement?.blur());
    await pane.keyboard.press('/');
    const box = pane.locator('[role=dialog] input');
-   assert.deepEqual(await pane.locator('[data-launcher] [data-card]').evaluateAll((all) => all.map((one) => one.dataset.card.split(':')[0])), ['terminal', 'processes', 'workers', 'tasks', 'agent', 'git', 'diff', 'checks', 'file', 'browser']);
+   assert.deepEqual(await pane.locator('[data-launcher] [data-card]').evaluateAll((all) => all.map((one) => one.dataset.card.split(':')[0])), ['terminal', 'processes', 'workers', 'flow', 'tasks', 'agent', 'git', 'diff', 'checks', 'file', 'browser']);
    await settled();
    await work.shot('dev-launcher');
    await box.fill('Work agents gave');

@@ -38,6 +38,7 @@ import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
 import { branchesOf, commitDetails, commitDiff, fetchAll, history as commitHistory, pull, switchBranch } from './history';
 import { inThread } from './colours';
+import { abortMerge, bringIn, conflictOf, finishMerge, mergeOf, resolveConflict } from './merge';
 import { applyRows, lookAt, openDiff } from './patch';
 import { searchFiles } from './search';
 import { undoable, undoLast, undoOf } from './undo';
@@ -88,6 +89,10 @@ const GIT_WRITES: Record<string, string> = {
    'git:undo': 'undo',
    'git:create-pr': 'pull request',
    'git:merge-pr': 'merge',
+   'git:bring': 'merge',
+   'git:resolve': 'merge',
+   'git:finish-merge': 'merge',
+   'git:abort-merge': 'merge',
    'worktrees:create': 'worktree',
    'worktrees:remove': 'worktree',
    'worktrees:prune-merged': 'worktree',
@@ -286,7 +291,7 @@ export function answerPane(
    handle('git:status', async (id) => {
       const { repo, worktree } = await worktreeOf(id);
       const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
-      return { ...(await sourceStatus(worktree.path, base)), undo: await undoOf(worktree.path) };
+      return { ...(await sourceStatus(worktree.path, base)), undo: await undoOf(worktree.path), merge: await mergeOf(worktree.path) };
    });
    // For what is asked every second or few: a worktree is looked up once, since the list itself runs git in every repository.
    // VI: Cho những gì được hỏi mỗi giây hay vài giây: chỉ tra worktree một lần, vì riêng danh sách đã chạy git ở mọi repository.
@@ -358,6 +363,15 @@ export function answerPane(
       const words = text(message, 20_000);
       return undoable(root, { kind: 'commit', what: words.trim().split('\n')[0].slice(0, 80) }, [], () => commit(root, words));
    });
+   // Conflicts of a merge (merge.ts). VI: Xung đột của một lần merge (merge.ts).
+   handle('git:bring', async (id, branch) => bringIn((await worktreeOf(id)).worktree.path, text(branch, 250)));
+   handle('git:conflict', async (id, file) => conflictOf((await worktreeOf(id)).worktree.path, text(file, 2000)));
+   handle('git:resolve', async (id, file, side, version, part) => {
+      if (side !== 'ours' && side !== 'theirs' && side !== 'both' && side !== 'done') throw new Error('Not a side');
+      return resolveConflict((await worktreeOf(id)).worktree.path, text(file, 2000), side, text(version, 64), Number.isInteger(part) ? (part as number) : undefined);
+   });
+   handle('git:finish-merge', async (id) => finishMerge((await worktreeOf(id)).worktree.path));
+   handle('git:abort-merge', async (id) => abortMerge((await worktreeOf(id)).worktree.path));
    handle('git:push', async (id) => push((await worktreeOf(id)).worktree.path));
    // Pull requests and checks (hosting.ts), and Generate (commit-message.ts).
    // VI: Pull request và checks (hosting.ts), và Generate (commit-message.ts).
@@ -567,6 +581,14 @@ export function answerPane(
    handle('flowie:team', (teamId) => flowie.team(text(teamId)));
    handle('flowie:reaches', async (agent, worktreeId) => flowie.reaches(text(agent, 64), worktreeId === DESK ? undefined : (await worktreeOf(worktreeId)).worktree.path));
    handle('flowie:task', (identifier) => flowie.task(text(identifier)));
+   handle('flowie:rights', () => flowie.rights());
+   handle('flowie:teams', () => flowie.teams());
+   handle('flowie:comments', (id, cursor) => flowie.comments(text(id), text(cursor, 2000) || undefined));
+   handle('flowie:comment', (id, words, key) => flowie.comment(text(id), text(words, 20_000), text(key, 128)));
+   handle('flowie:move', (id, version, status, reason, key) => flowie.move({ id: text(id), version: Number(version), status: text(status), reason: text(reason) }, text(key, 128)));
+   handle('flowie:create', (task, key) =>
+      flowie.create({ projectId: text(task?.projectId), teamId: text(task?.teamId), title: text(task?.title, 500), description: text(task?.description, 10_000), priority: task?.priority, assigneeId: text(task?.assigneeId) || null, dueDate: text(task?.dueDate) || null }, text(key, 128))
+   );
    // Where a token is made: the MCP page of the connected workspace, else the server's first page, which signs in first.
    // VI: Nơi tạo token: trang MCP của workspace đang kết nối, không thì trang đầu của server, nơi đăng nhập trước.
    handle('flowie:token-page', (typed) => {
