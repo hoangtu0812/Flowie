@@ -21,6 +21,14 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop: a fourth layout, Dock. There is no bar on top and no shelf: the tiles take the whole window, and one bar at the foot has the desks, the
+  tabs of the open desk as icons, the command field, what needs you, the AI usage, the bell and the rest. Its menus, the command palette and the cards that ask for
+  your approval rise from it, and a tile you put away flies to its icon. Move the window by the empty part of the bars of the top tiles. Choose it in
+  Settings › Appearance, where each layout now has a picture, or in the command palette; loose tiles stay the default. Needs a new build of Flowie Desktop. (DTD-2278) (#702)
+  VI: Flowie Desktop: kiểu bố cục thứ tư, Dock. Không còn thanh trên và hàng khay: các ô chiếm hết cửa sổ, và một thanh ở đáy có các bàn, tab của bàn đang mở
+  dưới dạng icon, ô lệnh, việc cần bạn, hạn mức AI, chuông và những thứ còn lại. Menu, bảng lệnh và thẻ xin quyền mở lên từ thanh, ô cất đi thì bay về
+  icon của nó. Dời cửa sổ bằng chỗ trống trên thanh của các ô trên cùng. Chọn ở Settings › Giao diện, nơi mỗi kiểu nay có hình, hoặc trong bảng lệnh; ô rời vẫn là
+  mặc định. Cần bản build mới của Flowie Desktop.
 - Flowie AI 0.21.0 on an Android tablet shows a desk as up to four tiles, chats and terminals side by side, with the list beside them or in a drawer when the
   tablet stands upright. Drag a tile's name to swap two tiles, the bar between them to resize, or hold a row of the list to put it in a tile. A desk opened
   for the first time gets a different page in each tile, then keeps its layout on the device; the computer's own layout does not change. A real keyboard types straight into a terminal and has shortcuts; Ctrl + /

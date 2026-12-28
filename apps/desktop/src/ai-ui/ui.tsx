@@ -139,12 +139,15 @@ export function Popover({
    className,
    children,
    anchor,
+   leaveTo,
 }: {
    open: boolean;
    onClose: () => void;
    className?: string;
    children: ReactNode;
    anchor?: RefObject<HTMLElement | null>;
+   // As in Leave. VI: Như trong Leave.
+   leaveTo?: number;
 }) {
    const box = useRef<HTMLDivElement>(null);
    useEffect(() => {
@@ -233,7 +236,7 @@ export function Popover({
          )}
       >
          {children}
-         <Leave />
+         <Leave to={leaveTo} />
       </div>
    );
 }

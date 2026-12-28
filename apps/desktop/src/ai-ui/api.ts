@@ -350,8 +350,9 @@ export const api = {
       // The app menu, from the title bar. VI: Menu của app, từ thanh tiêu đề.
       menu: (x: number, y: number) => ipcRenderer.send('app:menu', x, y),
       terminalHasKeys: (value: boolean) => ipcRenderer.send('app:terminal-has-keys', value),
-      // The colour of the window buttons' symbols (Windows). VI: Màu biểu tượng của các nút cửa sổ (Windows).
-      captionColour: (colour: string) => ipcRenderer.send('app:caption', colour),
+      // The colour of the window buttons' symbols (Windows), and whether they lie in the bar of a tile, as in the Dock look.
+      // VI: Màu biểu tượng của các nút cửa sổ (Windows), và chúng có nằm trong thanh của một ô không, như ở kiểu Dock.
+      caption: (colour: string, docked: boolean) => ipcRenderer.send('app:caption', colour, docked),
       openLink: (url: string) => ipcRenderer.send('app:open-link', url),
       // A Mermaid diagram as an SVG, undefined when it cannot be drawn. VI: Sơ đồ Mermaid dạng SVG, undefined khi không vẽ được.
       diagram: (code: string, look: DiagramLook) =>
