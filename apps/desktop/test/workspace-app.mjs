@@ -87,7 +87,7 @@ export async function openWorkspaceApp({ make, tabs = [], env = {}, settings = {
       running = app.process();
       await until('the workspace opens', () => app.windows().some((window) => window.url().endsWith('ai.html')));
       const pane = app.windows().find((window) => window.url().endsWith('ai.html'));
-      await pane.locator('[data-title-bar]').waitFor();
+      await pane.locator('[data-title-bar], [data-dock]').waitFor();
       return pane;
    };
    const app = await launch();

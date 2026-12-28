@@ -309,7 +309,10 @@ function serve(home: string, appKey: string, pipe: string) {
          started: ({ id, worktreeId, paneKey, agent, sessionId }) => agents.track(id, worktreeId, paneKey, agent, sessionId),
          output: (id, text) => agents.output(id, text),
          typed: (id, text) => agents.typed(id, text),
-         ended: (id) => callers.revoke(`pty:${id}`),
+         ended: (id) => {
+            agents.ended(id);
+            callers.revoke(`pty:${id}`);
+         },
          sessionOf: (id) => agents.sessionOf(id),
          prepare: (command) => (agentsSettings().hooks ? withHooks(command, hookFiles) : command),
          resume: resumeCommand,
@@ -538,6 +541,7 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       tiers,
       chatPermission: (chatId) => chats.stateOf(chatId)?.permissionMode,
+      lower: (chatId, mode) => void chats.lower(chatId, mode).catch((cause: unknown) => console.error('[daemon] lowering a worker:', cause)),
       // A chat that failed outside a turn (its agent's process died) has its error in the last error notice.
       // VI: Chat thất bại ngoài lượt (tiến trình agent chết) có lỗi nằm ở thông báo lỗi cuối cùng.
       turnOf: (chatId) => {
@@ -603,6 +607,13 @@ function serve(home: string, appKey: string, pipe: string) {
       return snapshot;
    };
 
+   // The terminals of a worktree, and then what was known of their agents. VI: Các terminal của một worktree, rồi tới những gì đã biết về agent của chúng.
+   const endTerminals = async (worktreeId: string) => {
+      const inside = ptys.running(worktreeId);
+      await ptys.killWorktree(worktreeId);
+      for (const { id } of inside) agents.forget(id);
+   };
+
    // The methods a client may call, and nothing else. VI: Các method client được gọi, ngoài ra không gì khác.
    const methods: Record<string, (...args: any[]) => unknown> = {
       // A terminal that was still starting when its worktree got reserved is stopped again at once.
@@ -624,9 +635,10 @@ function serve(home: string, appKey: string, pipe: string) {
       'pty.resize': (id, cols, rows) => ptys.resize(id, cols, rows),
       'pty.takeBack': (id) => ptys.takeBack(String(id)),
       'pty.read': (id, count) => ptys.read(id, count),
-      'pty.kill': (id) => {
+      // Its agent is followed until it has ended: one that does not stop goes on. VI: Agent của nó được theo dõi tới khi đã dừng: terminal không dừng được thì vẫn chạy tiếp.
+      'pty.kill': async (id) => {
+         await ptys.kill(id);
          agents.forget(String(id));
-         return ptys.kill(id);
       },
       // A terminal that goes on in another worktree, so removing the one it left does not end it.
       // VI: Terminal chạy tiếp ở worktree khác, để việc xoá worktree cũ không dừng nó.
@@ -698,10 +710,9 @@ function serve(home: string, appKey: string, pipe: string) {
          }
          removing.add(id);
          try {
-            for (const { id: ptyId } of ptys.running(id)) agents.forget(ptyId);
             orchestration.endWorktree(id);
             chats.closeWorktree(id);
-            await ptys.killWorktree(id);
+            await endTerminals(id);
             // Agents need a moment to let go of the folder. VI: Agent cần một chút để buông thư mục.
             await new Promise((resolve) => setTimeout(resolve, 500));
          } catch (error) {
@@ -719,11 +730,10 @@ function serve(home: string, appKey: string, pipe: string) {
          if (typeof worktreeId !== 'string' || !worktreeId) {
             throw new Problem('Không có worktree này.', 'There is no such worktree.');
          }
-         for (const { id } of ptys.running(worktreeId)) agents.forget(id);
          orchestration.beforeKill(String(worktreeId), typeof ticket === 'string' ? ticket : undefined);
          orchestration.endWorktree(String(worktreeId));
          chats.closeWorktree(worktreeId);
-         await ptys.killWorktree(worktreeId);
+         await endTerminals(worktreeId);
          // Agents need a moment to let go of the folder. VI: Agent cần một chút để buông thư mục.
          await new Promise((resolve) => setTimeout(resolve, 500));
       },
@@ -752,7 +762,12 @@ function serve(home: string, appKey: string, pipe: string) {
       'chat.stop': (chatId) => chats.stop(chatId),
       'browser.access': () => browser.list(),
       'browser.stop': (chatId) => browser.stop(String(chatId)),
-      'chat.configure': (chatId, change) => chats.configure(chatId, change),
+      'chat.configure': (chatId, change) => {
+         const before = chats.stateOf(chatId)?.permissionMode;
+         const done = chats.configure(chatId, change);
+         orchestration.modeChanged(chatId, before);
+         return done;
+      },
       'chat.forkCommand': (chatId) => chats.forkCommand(chatId),
       'chat.spentIn': (chatId) => chats.spentIn(String(chatId)),
       // A worker's tab closed by hand ends the worker too, so mail opens it again instead of failing.

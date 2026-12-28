@@ -1,7 +1,7 @@
 // Chat Markdown renders raw HTML inert and routes web and file clicks through Desktop's main process.
 // VI: Markdown trong chat không chạy HTML thô và chuyển thao tác mở web hoặc file qua tiến trình chính.
 import { Check, Code, Copy, Network, Play, Workflow } from 'lucide-react';
-import { Component, createContext, createElement, memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Component, createContext, createElement, memo, useContext, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
@@ -36,7 +36,8 @@ const Source = createContext('');
 
 // The text of a hast node, as it is shown. VI: Chữ của một node hast, đúng như đang hiện.
 const textOf = (node: unknown): string => {
-   const { type, value, children } = node as { type: string; value?: string; children?: unknown[] };
+   const { type, value, tagName, properties, children } = node as MarkdownNode;
+   if (tagName === 'img') return `[${properties?.alt || 'image'}]`;
    return type === 'text' ? (value ?? '') : (children ?? []).map(textOf).join('');
 };
 
@@ -427,9 +428,47 @@ function Task({ node, children }: ExtraProps & { children?: ReactNode }) {
    );
 }
 
+// A heading of a Markdown file: where it starts in the text, which tells apart two of the same name, its level and its words.
+// VI: Một đề mục của file Markdown: nó bắt đầu ở đâu trong chữ, nhờ vậy phân biệt được hai đề mục cùng tên, cấp và chữ của nó.
+export type Heading = { at: number; level: number; text: string };
+// Writes on each heading its place and words, before a formula in it is drawn. The heading of the footnotes is not in the text and gets none.
+// VI: Ghi lên mỗi đề mục vị trí và chữ của nó, trước khi công thức trong đó được vẽ. Đề mục của phần chú thích không có trong chữ nên không có.
+function markHeadings() {
+   const walk = (node: MarkdownNode) => {
+      const at = /^h[1-6]$/.test(node.tagName ?? '') ? node.position?.start.offset : undefined;
+      const words = at === undefined ? '' : textOf(node).trim();
+      if (words) node.properties = { ...node.properties, dataHeading: at, dataWords: words };
+      else node.children?.forEach(walk);
+   };
+   return walk;
+}
+// The headings of a page that is drawn. VI: Các đề mục của một trang đã vẽ.
+export const drawnHeadings = (page: HTMLElement): Heading[] =>
+   [...page.querySelectorAll<HTMLElement>('[data-heading]')].map(({ tagName, dataset }) => ({ at: Number(dataset.heading), level: Number(tagName[1]), text: dataset.words! }));
+// The same headings from the text alone, for a file shown as its source. ReactMarkdown has no hooks, so it can be called for what its
+// plugins see; nothing is drawn.
+// shortcut: it holds the window, about 0.6 s for 800,000 characters; read it in main as the colours are when that is felt.
+// VI: Cũng các đề mục đó nhưng chỉ từ chữ, cho file đang hiện dạng chữ gốc. ReactMarkdown không có hook nên gọi được để lấy thứ mà các
+// VI: plugin của nó thấy; không vẽ gì.
+// VI: shortcut: việc này giữ cửa sổ, khoảng 0,6 giây với 800.000 ký tự; khi thấy chậm thì đọc ở tiến trình chính như phần tô màu.
+export function headingsOf(source: string): Heading[] {
+   const { text, single } = mathOf(source);
+   const found: Heading[] = [];
+   const collect = () => (tree: MarkdownNode) => {
+      const walk = ({ tagName, properties, children }: MarkdownNode): void => {
+         if (properties?.dataHeading === undefined) children?.forEach(walk);
+         else found.push({ at: Number(properties.dataHeading), level: Number(tagName![1]), text: String(properties.dataWords) });
+      };
+      walk(tree);
+      tree.children = [];
+   };
+   ReactMarkdown({ children: text, remarkPlugins: remarkPlugins(single), rehypePlugins: [markHeadings, collect], skipHtml: true });
+   return found;
+}
+
 // A page has headings of its own size; styles.css draws them under `.file-page`. VI: Trang có tiêu đề cỡ riêng; styles.css vẽ chúng dưới `.file-page`.
-const plain = (Tag: 'h1' | 'h2' | 'h3' | 'ul' | 'ol' | 'li') => ({ className, children }: { className?: string; children?: ReactNode }) => <Tag className={className}>{children}</Tag>;
-const pageComponents: Components = { ...components, h1: plain('h1'), h2: plain('h2'), h3: plain('h3'), ul: plain('ul'), ol: plain('ol'), li: plain('li'), label: Task };
+const plain = (Tag: 'ul' | 'ol' | 'li') => ({ className, children }: { className?: string; children?: ReactNode }) => <Tag className={className}>{children}</Tag>;
+const pageComponents: Components = { ...components, h1: 'h1', h2: 'h2', h3: 'h3', ul: plain('ul'), ol: plain('ol'), li: plain('li'), label: Task };
 
 // One message that fails to draw shows as its plain text instead of taking the whole page down with it; a new text
 // tries Markdown again.
@@ -452,6 +491,7 @@ class PlainOnError extends Component<{ text: string; children: ReactNode }, { fa
 // VI: KaTeX ghi MathML, Chromium vẽ được mà không cần stylesheet hay font riêng của KaTeX; TeX sai thì hiện đúng như đã viết.
 // VI: Link và HTML trong TeX vẫn bị tắt (`trust`, mặc định của KaTeX).
 const TEX = { output: 'mathml', strict: false, errorColor: 'inherit' } as const;
+const remarkPlugins = (single: boolean): ComponentProps<typeof ReactMarkdown>['remarkPlugins'] => [remarkGfm, [remarkMath, { singleDollarTextMath: single }]];
 
 export const Markdown = memo(function Markdown({ text: answer }: { text: string }) {
    const page = !!useContext(InPage);
@@ -461,8 +501,8 @@ export const Markdown = memo(function Markdown({ text: answer }: { text: string 
          <PlainOnError text={text}>
             <Source.Provider value={text}>
                <ReactMarkdown
-                  remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: single }]]}
-                  rehypePlugins={page ? [numberColumns, chatLinks, taskLabels, [rehypeKatex, TEX]] : [numberColumns, chatLinks, [rehypeKatex, TEX]]}
+                  remarkPlugins={remarkPlugins(single)}
+                  rehypePlugins={page ? [markHeadings, numberColumns, chatLinks, taskLabels, [rehypeKatex, TEX]] : [numberColumns, chatLinks, [rehypeKatex, TEX]]}
                   components={page ? pageComponents : components}
                   skipHtml
                >

@@ -14,7 +14,7 @@ import { until } from './wait.mjs';
 
 const skip = process.platform === 'darwin';
 let work, pane;
-const see = (text) => ({ color: '#00000000', symbolColor: text });
+const see = (text) => ({ height: 36, color: '#00000000', symbolColor: text });
 const applied = () => work.app.evaluate(() => globalThis.captions);
 const last = async () => (await applied()).at(-1);
 const textColour = () => pane.evaluate(() => getComputedStyle(document.querySelector('#root > div')).color);
@@ -81,5 +81,5 @@ test('a crashed pane gets the system colours until it has drawn again', { skip }
       webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).emit('render-process-gone', {}, { reason: 'crashed' });
    });
    await until('the pane drawn again', async () => (await last())?.color === '#00000000');
-   assert.deepEqual((await applied())[0], { color: '#070709', symbolColor: '#ededed' });
+   assert.deepEqual((await applied())[0], { height: 36, color: '#070709', symbolColor: '#ededed' });
 });

@@ -29,6 +29,14 @@ pull request and commit references, which are for us.
   Flowie không nhận thay đổi thì thẻ về chỗ cũ kèm lý do, còn chữ đã gõ được giữ nguyên. Task đã được người khác sửa trước thì được đọc lại, không bị ghi đè. Mỗi
   lần đổi trạng thái cũng để lại một bình luận ngắn trong task. Cần token có quyền sửa task, đổi trạng thái và viết bình luận; token chỉ đọc thì ô nói rõ còn thiếu
   quyền gì. Kéo thẻ vào chat vẫn là giao task cho chat đó. Cần bản Flowie Desktop mới; server không đổi.
+- Flowie Desktop: a fourth layout, Dock. There is no bar on top and no shelf: the tiles take the whole window, and one bar at the foot has the desks, the
+  tabs of the open desk as icons, the command field, what needs you, the AI usage, the bell and the rest. Its menus, the command palette and the cards that ask for
+  your approval rise from it, and a tile you put away flies to its icon. Move the window by the empty part of the bars of the top tiles. Choose it in
+  Settings › Appearance, where each layout now has a picture, or in the command palette; loose tiles stay the default. Needs a new build of Flowie Desktop. (DTD-2278) (#702)
+  VI: Flowie Desktop: kiểu bố cục thứ tư, Dock. Không còn thanh trên và hàng khay: các ô chiếm hết cửa sổ, và một thanh ở đáy có các bàn, tab của bàn đang mở
+  dưới dạng icon, ô lệnh, việc cần bạn, hạn mức AI, chuông và những thứ còn lại. Menu, bảng lệnh và thẻ xin quyền mở lên từ thanh, ô cất đi thì bay về
+  icon của nó. Dời cửa sổ bằng chỗ trống trên thanh của các ô trên cùng. Chọn ở Settings › Giao diện, nơi mỗi kiểu nay có hình, hoặc trong bảng lệnh; ô rời vẫn là
+  mặc định. Cần bản build mới của Flowie Desktop.
 - Flowie AI 0.21.0 on an Android tablet shows a desk as up to four tiles, chats and terminals side by side, with the list beside them or in a drawer when the
   tablet stands upright. Drag a tile's name to swap two tiles, the bar between them to resize, or hold a row of the list to put it in a tile. A desk opened
   for the first time gets a different page in each tile, then keeps its layout on the device; the computer's own layout does not change. A real keyboard types straight into a terminal and has shortcuts; Ctrl + /
@@ -39,6 +47,19 @@ pull request and commit references, which are for us.
   có mỗi ô một trang khác nhau, rồi nhớ bố cục riêng trên thiết bị; bố cục trên máy tính không đổi. Bàn phím rời gõ thẳng vào terminal và có phím tắt; bấm Ctrl + / để xem.
   Phím tới đúng thứ tự đã bấm, cả khi bấm Enter hoặc phím tắt ngay sau một từ, và ô đang chọn nhận chữ ngay sau khi mở app (DTD-2260). Điện thoại có
   nối bàn phím cũng gõ như vậy; không nối thì app giữ nguyên như trước. Cần bản app điện thoại mới; Flowie Desktop không đổi.
+- Flowie Desktop: a chat with two messages or more has a mark on its scrollbar for each message you sent, with every agent. Point at a mark to read the
+  message, or the ones around it where marks are crowded; press it to go there. Alt + ↑ and Alt + ↓ go to your message before and after, also while you
+  type (⌥ ↑ and ⌥ ↓ on a Mac). The marks can be used with the keyboard alone and are read out. A long chat no longer jumps while you scroll through turns you had not seen yet.
+  Needs a new build of Flowie Desktop. (DTD-2268) (#696)
+  VI: Flowie Desktop: chat có từ hai tin trở lên có vạch trên thanh cuộn cho mỗi tin bạn đã gửi, với mọi agent. Rê vào vạch để đọc tin, hoặc các tin lân
+  cận ở chỗ vạch dày; bấm để nhảy tới. Alt + ↑ và Alt + ↓ tới tin trước, tin sau của bạn, kể cả khi đang gõ (⌥ ↑ và ⌥ ↓ trên Mac). Dải vạch dùng được
+  chỉ bằng bàn phím và được trình đọc màn hình đọc ra. Chat dài không còn nhảy khi bạn cuộn qua các lượt chưa xem. Cần bản build mới của Flowie Desktop.
+- Flowie Desktop: a Markdown file has an outline. A button in its tile lists the headings, set in by level, with the one you are reading marked; pick one
+  to go there, in the page or in the source, by mouse or with the keyboard alone. A `#` inside a code block is not a heading, and two headings of the same
+  name each go to their own place. A tile under 240 px wide leaves the button out. Needs a new build of Flowie Desktop. (DTD-2269) (#695)
+  VI: Flowie Desktop: file Markdown có mục lục. Một nút trên ô file liệt kê các đề mục, thụt theo cấp, có đánh dấu đề mục đang đọc; chọn một đề mục để
+  nhảy tới, ở dạng trang hay chữ gốc, bằng chuột hoặc chỉ bằng bàn phím. Dấu `#` trong khối code không phải đề mục, và hai đề mục trùng tên nhảy đúng
+  chỗ của mình. Ô hẹp dưới 240 px thì bỏ nút này. Cần bản build mới của Flowie Desktop.
 
 ### Changed
 
@@ -60,6 +81,25 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop on Windows: a terminal keeps every printed line, once, when its tile gets narrower or wider: dragging the bar between tiles or the
+  window, zooming a tile, changing desks or the letter size, a phone borrowing the size, and after a full-screen program ends. Dragging without a pause
+  while a program prints fast can still lose or repeat a few lines. macOS does not change. Opening a terminal again no longer shows its older screens for a moment, whether or not a phone had shown it. Needs a new build of Flowie Desktop. (DTD-2266) (#701)
+  VI: Flowie Desktop trên Windows: terminal giữ đủ mọi dòng đã in, mỗi dòng một lần, khi ô hẹp lại hoặc rộng ra: kéo vạch giữa các ô hoặc kéo cửa sổ, phóng
+  to ô, đổi bàn hoặc cỡ chữ, điện thoại mượn cỡ, và sau khi chương trình toàn màn hình kết thúc. Kéo liên tục trong lúc chương trình in nhanh vẫn có thể
+  mất hoặc lặp vài dòng. macOS không đổi. Mở lại terminal không còn thoáng hiện các màn hình cũ, dù từng có điện thoại hiện nó hay chưa. Cần bản build mới của Flowie Desktop.
+- Desktop: giving a chat less access now also lowers every worker under it that has more, nested workers and ones set by hand included. A worker can be raised by hand again afterwards, and giving the chat more access never raises a worker. Codex takes a new mode from its next turn, as its mode menu now says. Needs a new build of Flowie Desktop. (DTD-2215) (#700)
+  VI: Desktop: hạ quyền một chat giờ cũng hạ mọi worker bên dưới đang có quyền rộng hơn, kể cả worker lồng nhau và worker đã chỉnh tay. Sau đó vẫn nâng lại từng worker bằng tay được, và nâng quyền chat thì không bao giờ nâng worker. Codex nhận chế độ mới từ lượt sau, như menu chế độ quyền của nó giờ ghi rõ. Cần bản build mới của Flowie Desktop.
+- Flowie AI: long lines in the terminal of a Windows computer are read once and none is missing after the phone turns or its text size changes,
+  also when a full-screen program was open then. Needs a new build of the phone app; Flowie Desktop is unchanged. (DTD-2189) (#694)
+  VI: Flowie AI: dòng dài trong terminal của máy tính Windows chỉ hiện một lần và không bị thiếu sau khi xoay điện thoại hoặc đổi cỡ chữ,
+  kể cả khi lúc đó đang mở một chương trình toàn màn hình. Cần bản
+  build mới của app điện thoại; Flowie Desktop không đổi.
+- Flowie Desktop: a Claude Code session in a terminal stops spinning once you stop its turn with Esc or Ctrl + C, or refuse what it asks, and a terminal that has
+  ended no longer shows its agent at work or waiting. Before, the row and its clock went on until the tab was closed, and the restart warning still counted that
+  agent. An agent that is only quiet still shows as working, also in a session resumed after a crash. Needs a new build of Flowie Desktop. (DTD-2212) (#697)
+  VI: Flowie Desktop: phiên Claude Code trong terminal thôi xoay khi bạn dừng lượt của nó bằng Esc hoặc Ctrl + C, hay từ chối điều nó xin, và terminal đã
+  thoát không còn hiện agent đang làm hay đang chờ. Trước đây dòng đó và đồng hồ cứ chạy tới khi đóng tab, và cảnh báo khởi động lại vẫn đếm agent đó.
+  Agent chỉ đang im lặng thì vẫn hiện là đang làm, kể cả trong phiên được nối lại sau khi bị sập. Cần bản build mới của Flowie Desktop.
 - Flowie Desktop: "Needs you" follows the language at once, also with the pointer over the list. When GitHub or Azure DevOps answers in a way Flowie cannot read,
   Checks says so in your language instead of showing the program's own error. In a narrow window the name of the open desk stays whole in the top bar on a
   page such as Automations. Needs a new build of Flowie Desktop. (DTD-2276) (#698)
