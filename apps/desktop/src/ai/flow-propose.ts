@@ -86,16 +86,22 @@ const REFUSED = (vi: string, en: string) => new Problem(`Không dùng được �
 // goes on with the first branch only those on each. One that may be passed over does not count.
 // VI: Các chốt và chỗ chờ duyệt không ai đi vòng được trên đường tới một bước: bước đợi mọi nhánh thì tính hết, bước chạy khi nhánh
 // VI: đầu tiên xong thì chỉ tính những chốt có ở mọi nhánh. Chốt có thể bị bỏ qua thì không tính.
+// `known`: each step is worked out once (as `gatesFor`), and its set is only read afterwards, never added to.
+// VI: `known`: mỗi bước chỉ tính một lần (như `gatesFor`), và sau đó tập kết quả của nó chỉ được đọc, không bao giờ thêm vào.
 const stops = (one: FlowStep) => one.kind === 'gate' || !!one.hold;
 const certain = (flow: Flow, one: FlowStep) => one.when === 'always' && !into(flow, one.id).some(({ kind }) => kind === 'if');
-function mustPass(flow: Flow, id: string): Set<string> {
+function mustPass(flow: Flow, id: string, known = new Map<string, Set<string>>()): Set<string> {
+   const had = known.get(id);
+   if (had) return had;
    const ways = into(flow, id).map(({ a }) => {
       const early = find(flow, a)!;
-      const found = mustPass(flow, a);
-      return stops(early) && certain(flow, early) ? found.add(a) : found;
+      const found = mustPass(flow, a, known);
+      return stops(early) && certain(flow, early) ? new Set([...found, a]) : found;
    });
    const all = new Set(ways.flatMap((one) => [...one]));
-   return find(flow, id)!.join === 'any' ? new Set([...all].filter((one) => ways.every((way) => way.has(one)))) : all;
+   const passed = find(flow, id)!.join === 'any' ? new Set([...all].filter((one) => ways.every((way) => way.has(one)))) : all;
+   known.set(id, passed);
+   return passed;
 }
 // What an agent may not change by itself: a gate or an approval the flow has, and what stands behind it.
 // VI: Điều agent không được tự đổi: chốt hoặc chỗ chờ duyệt mà quy trình đang có, và những bước nằm sau nó.
