@@ -53,17 +53,19 @@ pull request and commit references, which are for us.
 ### Fixed
 
 - Flowie AI 0.21.0: with a real keyboard, Ctrl with A, C, X and V selects, copies, cuts and pastes in the message box of a chat. The keys of 0.21.0 kept them
-  from the box, so this never reached anyone. Needs a new build of the phone app. (DTD-2144)
+  from the box, so this never reached anyone. Needs a new build of the phone app. (DTD-2144) (#699)
   VI: Flowie AI 0.21.0: có bàn phím rời thì Ctrl cùng A, C, X và V chọn hết, chép, cắt và dán được trong ô soạn tin của chat. Phần xử lý phím của 0.21.0 đã giữ
   lại các phím này, nên lỗi chưa tới tay ai. Cần bản app điện thoại mới.
 - Flowie AI 0.21.0: with a real keyboard, what is typed for one tile of a tablet never lands in another. Typed for a terminal whose computer was offline, a
   line could go into the message box of the chat; typed right after touching another tile, or just as the connection came back, it could go into the tile
   that was left. Letters typed for a tile that takes none now are dropped; its notice says that the computer is offline. Touching or scrolling a chat no longer
-  takes the caret out of its message box. Needs a new build of the phone app. (DTD-2144)
+  takes the caret out of its message box. On a tablet that is very busy, or while its connection breaks and comes back, a line typed right after changing tiles
+  can still be lost or cut short: read it before you rely on it. Needs a new build of the phone app. (DTD-2144) (#699)
   VI: Flowie AI 0.21.0: khi dùng bàn phím rời, chữ gõ cho một ô trên máy tính bảng không bao giờ rơi vào ô khác. Trước đó, dòng gõ cho terminal của máy
   đang ngoại tuyến có thể vào ô soạn tin của chat; chữ gõ ngay sau khi chạm sang ô khác, hoặc đúng lúc vừa có kết nối lại, có thể vào ô vừa rời. Chữ gõ
   cho ô lúc đó không nhận chữ thì bị bỏ; thông báo trong ô cho biết máy tính đang ngoại tuyến. Chạm hoặc vuốt trong chat không còn làm mất con trỏ của ô soạn
-  tin. Cần bản app điện thoại mới.
+  tin. Khi máy tính bảng quá tải, hoặc lúc mạng đứt rồi nối lại, dòng gõ ngay sau khi đổi ô vẫn có thể mất hoặc thiếu chữ: hãy đọc lại trước khi dùng. Cần bản
+  app điện thoại mới.
 - Desktop CI: the real pointer of the machine waits at the edge of the screen, off the app, so the window of one test no longer tells the
   app of another that its pointer left. Tests run on a person's own computer leave the pointer alone. Nothing to deploy. (DTD-2265) (#692)
   VI: CI của Desktop: con trỏ thật của máy đứng chờ ở mép màn hình, ngoài app, nên cửa sổ của test này không còn làm app của test khác tưởng
