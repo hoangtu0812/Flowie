@@ -19,6 +19,8 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+## [0.37.0] — 2026-12-28 11:50 +07
+
 ### Added
 
 - Project Timeline: link two issues by dragging the dot at the end of one bar onto another; an arrow shows which waits for which and turns red when the dates overlap. "Shift N dependent" moves the waiting issues later, all together or not at all, and clicking an arrow removes the link. (DTD-2217) (#685)
