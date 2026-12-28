@@ -33,7 +33,7 @@ pull request and commit references, which are for us.
   nối bàn phím cũng gõ như vậy; không nối thì app giữ nguyên như trước. Cần bản app điện thoại mới; Flowie Desktop không đổi.
 - Flowie Desktop: a Markdown file has an outline. A button in its tile lists the headings, set in by level, with the one you are reading marked; pick one
   to go there, in the page or in the source, by mouse or with the keyboard alone. A `#` inside a code block is not a heading, and two headings of the same
-  name each go to their own place. Needs a new build of Flowie Desktop. (DTD-2269) (#PR)
+  name each go to their own place. Needs a new build of Flowie Desktop. (DTD-2269) (#695)
   VI: Flowie Desktop: file Markdown có mục lục. Một nút trên ô file liệt kê các đề mục, thụt theo cấp, có đánh dấu đề mục đang đọc; chọn một đề mục để
   nhảy tới, ở dạng trang hay chữ gốc, bằng chuột hoặc chỉ bằng bàn phím. Dấu `#` trong khối code không phải đề mục, và hai đề mục trùng tên nhảy đúng
   chỗ của mình. Cần bản build mới của Flowie Desktop.
