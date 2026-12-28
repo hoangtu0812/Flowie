@@ -8,8 +8,8 @@ import { numbersOf, quoteOf, type CodeLine } from '../ai/quote';
 import type { Tab } from '../ai/types';
 import { changedWords } from '../ai/words';
 import { RequestFailed } from './api';
-import { colouredLines } from './code-colours';
-import { drawPieces, markPieces } from './highlight';
+import { useColours } from './colours';
+import { CodeText } from './highlight';
 import { cn } from './ui';
 import { say as sayNow, useSay } from './store';
 
@@ -122,12 +122,11 @@ export const CodeRows = memo(function CodeRows({ path, lines, body, onNote, unde
    under?: Map<number, ReactNode>;
    hunk?: (row: number) => ReactNode;
 }) {
-   const coloured = useMemo(() => colouredLines(path, lines), [lines, path]);
+   const coloured = useColours(path, lines);
    const words = useMemo(() => changedWords(lines), [lines]);
    return (
       <div className="w-max min-w-full" ref={body}>
          {lines.map((line, index) => {
-            const pieces = markPieces(coloured?.[index] ?? [{ text: line.text, colours: [] }], words.get(index));
             const number = line.now ?? line.old;
             const row = (
                <div
@@ -170,7 +169,7 @@ export const CodeRows = memo(function CodeRows({ path, lines, body, onNote, unde
                   {/* In a narrow tile the buttons of a block lie where its header is, which says no more than the numbers under it.
                       VI: Ở ô hẹp, các nút của khối nằm đúng chỗ dòng tiêu đề, dòng này không nói gì hơn các số dòng bên dưới. */}
                   <span className={cn('pr-6 whitespace-pre', line.kind === 'hunk' && hunk && '@max-[400px]/tile:invisible')}>
-                     {drawPieces(pieces)}
+                     <CodeText text={line.text} pieces={coloured?.[index]} marks={words.get(index)} />
                   </span>
                   {/* No width of its own, so the buttons never make a short diff scroll sideways. VI: Không chiếm bề ngang, để các nút không làm diff ngắn phải cuộn ngang. */}
                   {line.kind === 'hunk' && hunk && <span className="sticky right-2 ml-auto flex w-0 justify-end gap-1 font-sans whitespace-nowrap select-none *:shrink-0">{hunk(index)}</span>}

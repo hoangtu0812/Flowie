@@ -17,7 +17,7 @@ export type Nodes = ReturnType<typeof lowlight.highlight>['children'];
 // `mark` is on the words that changed. VI: `mark` nằm ở phần chữ đã đổi.
 export type Piece = { text: string; colours: string[]; mark?: boolean };
 
-// A tab holds more than a chat: 300,000 characters take about 0.1 s. VI: Tab chứa nhiều hơn chat: 300.000 ký tự mất khoảng 0,1 giây.
+// A tab holds more than a chat. VI: Tab chứa nhiều hơn chat.
 const MOST_IN_TAB = 300_000;
 
 function linesOf(code: string, language: string): Piece[][] {
@@ -41,9 +41,12 @@ function linesOf(code: string, language: string): Piece[][] {
 // its lines, so a diff is read twice per hunk: as it was and as it is.
 // VI: Các dòng của tab được tô màu theo tên file, hoặc undefined khi để chữ thường. Màu đi theo comment hay chuỗi qua nhiều
 // VI: dòng, nên diff được đọc hai lần cho mỗi hunk: bản cũ và bản mới.
+const languageOf = (path: string) => path.split(/[\\/.]/).at(-1)!.toLowerCase();
+export const sizeOf = (lines: CodeLine[]) => lines.reduce((size, { text }) => size + text.length + 1, 0);
+export const canColour = (path: string, lines: CodeLine[]) => lowlight.registered(languageOf(path)) && sizeOf(lines) <= MOST_IN_TAB;
 export function colouredLines(path: string, lines: CodeLine[]): Piece[][] | undefined {
-   const language = path.split(/[\\/.]/).at(-1)!.toLowerCase();
-   if (!lowlight.registered(language) || lines.reduce((size, { text }) => size + text.length + 1, 0) > MOST_IN_TAB) return undefined;
+   if (!canColour(path, lines)) return undefined;
+   const language = languageOf(path);
    const rows: Piece[][] = lines.map(({ text }) => [{ text, colours: [] }]);
    let from = 0;
    for (let to = 0; to <= lines.length; to++) {
@@ -57,6 +60,21 @@ export function colouredLines(path: string, lines: CodeLine[]): Piece[][] | unde
       from = to + 1;
    }
    return rows;
+}
+
+// The same rows as numbers, to be sent to the window: [length, look, length, look, …], where a look is a place in the list of classes.
+// VI: Vẫn các dòng đó dưới dạng số, để gửi cho cửa sổ: [độ dài, kiểu, độ dài, kiểu, …], mỗi kiểu là một vị trí trong danh sách lớp màu.
+export function colourRuns(path: string, lines: CodeLine[]) {
+   const looks: string[][] = [];
+   const places = new Map<string, number>();
+   const rows = colouredLines(path, lines)?.map((pieces) =>
+      pieces.flatMap(({ text, colours }) => {
+         const key = colours.join('\n');
+         if (!places.has(key)) places.set(key, looks.push(colours) - 1);
+         return [text.length, places.get(key)!];
+      })
+   );
+   return rows && { looks, rows };
 }
 
 // The colours for a phone, which has no classes: 1 keyword, 2 string, 3 value, 4 name, 5 type, 6 comment, as styles.css gives them.
