@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { findClaude, findCodex } from './agent-path';
 import { git, Problem } from './git';
 import { nodeOn } from './node-path';
+import { stopTree } from './process-tree';
 
 const MOST_DIFF = 30_000;
 const ASK =
@@ -28,7 +29,8 @@ export async function diffToCommit(root: string) {
    return text.length > MOST_DIFF ? `${text.slice(0, MOST_DIFF)}\n… (diff cut)` : text;
 }
 
-function runOnce(program: string, args: string[], cwd: string, input: string) {
+// Runs an agent for one answer, stopped after `limit` or by `signal`. VI: Chạy agent lấy một câu trả lời, dừng sau `limit` hoặc theo `signal`.
+export function runOnce(program: string, args: string[], cwd: string, input: string, { limit = 120_000, signal }: { limit?: number; signal?: AbortSignal } = {}) {
    const js = /\.[cm]?js$/i.test(program);
    return new Promise<string>((resolve, reject) => {
       const child = spawn(js ? nodeOn() : program, js ? [program, ...args] : args, {
@@ -38,14 +40,25 @@ function runOnce(program: string, args: string[], cwd: string, input: string) {
       });
       let out = '';
       let err = '';
-      const timer = setTimeout(() => child.kill(), 120_000);
-      child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()));
-      child.stderr.on('data', (chunk: Buffer) => (err += chunk.toString()));
+      const stop = () => stopTree(child);
+      const timer = setTimeout(stop, limit);
+      signal?.addEventListener('abort', stop, { once: true });
+      if (signal?.aborted) stop();
+      // Decoded as a stream, so a letter cut between two chunks stays whole. VI: Giải mã theo luồng, nên chữ bị cắt giữa hai phần vẫn nguyên.
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => (out += chunk));
+      child.stderr.setEncoding('utf8').on('data', (chunk: string) => (err += chunk));
       child.on('error', reject);
+      // Gone before it read everything: its exit says why. VI: Thoát trước khi đọc hết: mã thoát cho biết lý do.
+      child.stdin.on('error', () => {});
       child.on('close', (code) => {
          clearTimeout(timer);
+         signal?.removeEventListener('abort', stop);
          if (code === 0) resolve(out);
-         else reject(new Error(err.trim().split('\n').slice(-2).join(' ') || `exit ${code}`));
+         else {
+            // The line that names the error, when there is one: a usage text may follow it. VI: Dòng nêu lỗi, nếu có: sau nó có thể là đoạn hướng dẫn dùng lệnh.
+            const lines = err.trim().split(/\r?\n/);
+            reject(new Error(lines.find((one) => /^error:/i.test(one)) ?? (lines.slice(-2).join(' ') || `exit ${code}`)));
+         }
       });
       child.stdin.end(input);
    });

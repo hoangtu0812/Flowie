@@ -33,6 +33,14 @@ if (argv[0] === '-p') {
    process.stdin.setEncoding('utf8');
    for await (const chunk of process.stdin) diff += chunk;
    if (process.env.FAKE_CLAUDE_LOG) appendFileSync(process.env.FAKE_CLAUDE_LOG, `oneshot ${JSON.stringify(argv)} diff ${diff.length} ${/promo\.ts/.test(diff)}\n`);
+   // Asked to build a flow: what the test wrote for it, once that is there. VI: Được nhờ dựng quy trình: trả lời điều test đã viết sẵn, khi nó có mặt.
+   if (/^You design a flow for Flowie/.test(diff)) {
+      const file = process.env.FAKE_FLOW_ANSWER;
+      writeFileSync(`${file}.asked`, JSON.stringify({ argv, cwd: process.cwd(), diff }));
+      while (!existsSync(file)) await new Promise((resolve) => setTimeout(resolve, 50));
+      process.stdout.write(readFileSync(file, 'utf8'));
+      process.exit(0);
+   }
    process.stdout.write('Apply VAT before EU promo discounts\n\n- Compute VAT on the full price first\n');
    process.exit(0);
 }
@@ -534,9 +542,16 @@ async function turn(prompt) {
       }
       await say('Led on.');
    } else if (/You do the step "/.test(prompt)) {
-      // The worker of a step. It waits while the test holds it. VI: Worker của một bước. Nó chờ khi test đang giữ.
-      while (process.env.FAKE_FLOW_HOLD && existsSync(process.env.FAKE_FLOW_HOLD)) await wait(100);
       const [, step] = /You do the step "([^"]+)"/.exec(prompt);
+      // The worker of a step. It waits while the test holds it; a name written in that file lets its step go on. VI: Worker của một bước. Nó chờ khi test đang giữ; tên ghi trong file đó cho bước ấy đi tiếp.
+      const held = () => {
+         try {
+            return !readFileSync(process.env.FAKE_FLOW_HOLD, 'utf8').split('\n').includes(step);
+         } catch {
+            return false;
+         }
+      };
+      while (process.env.FAKE_FLOW_HOLD && held()) await wait(100);
       const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: process.cwd(), encoding: 'utf8' });
       if (/^Code \d/.test(step)) {
          const file = existsSync('cancel.md') ? 'owner.md' : 'cancel.md';
@@ -548,6 +563,8 @@ async function turn(prompt) {
          const bad = /^Security/.test(step) && !existsSync('owner.md');
          flowie('worker', 'done', '--verdict', bad ? 'fail' : 'pass', '--summary', bad ? 'cancel.md:1 does not check whose order it is' : 'Good');
       } else flowie('worker', 'done', '--summary', step === 'Analyst' ? 'Four rules\nA customer cancels within 30 minutes.' : 'Done');
+      // One that asks the person after its step is done. VI: Một bước còn hỏi người dùng sau khi bước đã xong.
+      if (/^Asks/.test(step)) await useTool('Write', { file_path: 'asked.md', content: 'asked' });
       await say(`The part ${step} is done.`);
    } else if (/You are a dispatched worker[\s\S]*hold for approval/.test(prompt)) {
       // A worker that stops at a permission request and waits. VI: Worker dừng ở một lần xin quyền và chờ.
