@@ -409,6 +409,7 @@ export const api = {
             | 'app:ask-unsaved'
             | 'app:worktrees-changed'
             | 'app:worktrees-cleaning'
+            | 'ai:notify:sound'
             | 'ai:resync'
             | 'ai:sessions-gone'
             | 'ai:orch:open'

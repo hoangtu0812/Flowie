@@ -154,7 +154,8 @@ test('notices are gathered, skipped while focused or quiet, and the first look t
    const settings = { needs: true, done: true, failed: true, quietFrom: '', quietTo: '' };
    let focused = false;
    const shown = [];
-   const notices = new Notices({ settings: () => settings, focused: () => focused, show: (notice) => shown.push(notice), open: () => {} });
+   const rung = [];
+   const notices = new Notices({ settings: () => settings, focused: () => focused, show: (notice) => shown.push(notice), open: () => {}, sound: (kind, place) => rung.push([kind, place.chatId ?? place.tabId]) });
    const need = (id) => ({ kind: 'approval', chatId: 'c', worktreeId: 'w', worktree: 'Say-hello', agent: 'claude', approvalId: id, tool: 'Bash', detail: 'pnpm test', at: 1 });
    notices.needs([need('a')]);
    await wait(400);
@@ -165,8 +166,22 @@ test('notices are gathered, skipped while focused or quiet, and the first look t
    assert.equal(shown.length, 1);
    assert.equal(shown[0].title, '1 việc cần bạn');
    assert.deepEqual(shown[0].place, { activity: true });
+   // In front the app is told to sound instead, whatever notices are turned off, and never in the quiet hours: one or the other, not both.
+   // VI: Ở phía trước thì app được báo để phát âm thay vào đó, dù loại thông báo nào đang tắt, và không trong giờ yên lặng: hoặc cái này hoặc cái kia, không cả hai.
+   notices.heard('done', { tabId: 't' });
+   assert.deepEqual(rung, []);
    focused = true;
+   settings.failed = false;
    notices.needs([need('a'), need('b'), need('c')]);
+   notices.result({ chatId: 'd', worktreeId: 'w', worktree: 'Say-hello', agent: 'codex', failed: true, text: '', at: 3 });
+   notices.heard('done', { tabId: 't' });
+   assert.deepEqual(rung, [['needs', 'c'], ['done', 'd'], ['done', 't']]);
+   const now = new Date().getHours();
+   Object.assign(settings, { quietFrom: `${now}:00`, quietTo: `${(now + 2) % 24}:00` });
+   notices.heard('done', { tabId: 't' });
+   notices.needs([need('e')]);
+   assert.equal(rung.length, 3);
+   Object.assign(settings, { failed: true, quietFrom: '', quietTo: '' });
    await wait(400);
    assert.equal(shown.length, 1);
    assert.equal(quiet({ ...settings, quietFrom: '22:00', quietTo: '07:00' }, new Date(2027, 0, 1, 23, 30)), true);
@@ -203,6 +218,68 @@ test('a permission request and a finished turn notify while Flowie is not in fro
    assert.equal((await logged()).length, before);
    await pane.getByRole('button', { name: 'Allow', exact: true }).click();
    await shownChat().getByText('Done writing.').last().waitFor();
+});
+
+// The pane draws from its preload's own world, so its AudioContext is counted there. VI: Pane vẽ từ thế giới riêng của preload, nên đếm AudioContext ở đó.
+const inPane = (code) => app.evaluate(({ webContents }, code) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).executeJavaScriptInIsolatedWorld(999, [{ code }]), code);
+const rings = () => inPane('window.rings');
+
+test('a sound tells of an agent in another tile while Flowie is in front: off at first, once for several, and never with a notice (DTD-2271)', async () => {
+   await inPane('window.rings = 0; { const Real = AudioContext; window.AudioContext = class extends Real { constructor() { super(); window.rings += 1; } }; } 0');
+   const { chatId } = (await logged()).find(({ title }) => title === 'Claude Code cần bạn · Say-hello').place;
+   const say = (text) => daemonCall('chat.message', chatId, text);
+   const echoes = (count) => until(`${count} answers`, async () => (await pane.getByText(/^Echo: ring/).count()) >= count);
+   const openAgents = async () => {
+      await pane.getByRole('button', { name: 'Settings menu' }).click();
+      await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
+      await pane.locator('[data-settings-section="agents"]').click();
+      await pane.getByRole('switch', { name: 'Sound when an agent finishes' }).waitFor();
+   };
+   const back = () => pane.getByRole('button', { name: 'Back to app' }).click();
+   const notices = (await logged()).length;
+
+   await openAgents();
+   for (const name of ['Sound when an agent needs you', 'Sound when an agent finishes']) assert.equal(await pane.getByRole('switch', { name }).getAttribute('aria-checked'), 'false', name);
+   await say('ring off');
+   await wait(1500);
+   assert.equal(await rings(), 0, 'off until chosen');
+   await pane.getByRole('button', { name: 'Listen Sound when an agent finishes' }).click();
+   assert.equal(await rings(), 1, 'tried out');
+   for (const name of ['Sound when an agent needs you', 'Sound when an agent finishes']) await pane.getByRole('switch', { name }).click();
+   await until('the switches are saved', async () => {
+      const agents = (await readJson(join(profile, 'ai-workspace.json')))?.settings?.agents;
+      return agents?.soundNeeds && agents?.soundDone;
+   });
+   await pane.getByRole('switch', { name: 'Sound when an agent finishes' }).scrollIntoViewIfNeeded();
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'settings-sounds.png') });
+   await say('ring now');
+   await until('the turn is heard', async () => (await rings()) === 2);
+   // Two that end at once, told as the daemon tells them. VI: Hai agent xong cùng lúc, báo đúng như daemon báo.
+   await wait(1600);
+   await app.evaluate(({ webContents }) => {
+      const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+      for (const [kind, tabId] of [['done', 'a'], ['done', 'b'], ['needs', 'c'], ['done', 'd'], ['needs', 'e']]) view.send('ai:notify:sound', { kind, place: { tabId } });
+   });
+   await wait(300);
+   assert.equal(await rings(), 4, 'once for those that finished, once for those that wait');
+
+   // The tile in use stays silent. VI: Ô đang dùng thì im lặng.
+   await wait(1600);
+   await back();
+   await shownChat().waitFor();
+   await say('ring here');
+   await echoes(3);
+   await wait(500);
+   assert.equal(await rings(), 4, 'the chat in the tile in use');
+   assert.equal((await logged()).length, notices, 'no notice for what was in front');
+
+   await daemonCall('app.focus', false);
+   await openAgents();
+   await say('ring behind');
+   await until('its notice', async () => (await logged()).length > notices);
+   assert.equal(await rings(), 4, 'a notice and no sound');
+   await daemonCall('app.focus', true);
+   await back();
 });
 
 test('quiet hours and switches in Settings stop notices', async () => {
