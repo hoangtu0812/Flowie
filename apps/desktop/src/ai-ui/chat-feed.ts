@@ -9,7 +9,7 @@
 // daemon is always shown. An event or snapshot without a place, from a daemon older than this, is laid over as it
 // comes, as before. While an open waits, each record keeps only its newest version, so the wait holds no more than
 // the chat itself. Closing a chat drops its opens: a snapshot that comes back afterwards, or one older than what is
-// shown, changes nothing.
+// shown, changes nothing. An event can also arrive after the snapshot that already has it: `stale` says so.
 // VI: Những gì chat hiện khi được mở: snapshot của daemon, cộng các sự kiện tới pane trong lúc lời mở đang đi và
 // VI: mới hơn snapshot đó. Tiến trình chính chuyển sự kiện của chat đi ngay nhưng câu trả lời cho lời mở thì chậm một
 // VI: nhịp, nên sự kiện gửi sau lúc chụp snapshot có thể tới trước nó; sự kiện gửi trước lúc chụp cũng có thể còn đang
@@ -20,7 +20,7 @@
 // VI: trả lời đều lỗi, và snapshot của daemon mới luôn được hiện. Sự kiện hay snapshot không có vị trí, từ daemon cũ hơn
 // VI: thay đổi này, được đặt lên theo thứ tự tới như trước. Trong lúc chờ mở, mỗi bản ghi chỉ giữ bản mới
 // VI: nhất, nên việc chờ không giữ nhiều hơn chính chat đó. Đóng chat thì bỏ các lời mở của nó: snapshot về sau đó, hoặc
-// VI: cũ hơn cái đang hiện, không thay đổi gì.
+// VI: cũ hơn cái đang hiện, không thay đổi gì. Sự kiện cũng có thể tới sau chính snapshot đã có nó: `stale` cho biết điều đó.
 import type { ChatOrder, ChatRecord, ChatState, OpenedChat } from '../ai/types';
 
 export type ChatView = { state: ChatState; records: ChatRecord[]; partial?: boolean };
@@ -68,6 +68,12 @@ export function chatFeed() {
          let list = records;
          for (const late of opening.records.values()) if (after(late.order, order)) list = upsert(list, late.record);
          return { state: opening.state && after(opening.state.order, order) ? opening.state.state : state, records: list };
+      },
+      // Whether an event is one the snapshot on screen already has, so showing it would bring back an older state.
+      // VI: Sự kiện có phải là thứ snapshot đang hiện đã có rồi không; hiện nó thì sẽ đưa trạng thái cũ hơn trở lại.
+      stale(chatId: string, order?: ChatOrder) {
+         const at = shown.get(chatId);
+         return !!order && order.epoch === at?.epoch && order.seq <= at.seq;
       },
       fail(chatId: string, opening: Opening) {
          done(chatId, opening);

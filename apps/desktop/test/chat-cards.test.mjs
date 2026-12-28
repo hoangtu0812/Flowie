@@ -214,12 +214,17 @@ test('an answered request stays 420 ms with its answer, leaves in 150 ms, then t
    assert.equal(await chat().locator('[data-tool-card]', { hasText: 'git push' }).count(), 0);
    await shot('ask');
    await pane.evaluate(() => {
+      // With the time of the frame before: what is first seen in one frame came at some moment after the one before it, and frames are far
+      // apart on a loaded machine. VI: Kèm giờ của khung hình trước đó: thứ thấy lần đầu ở một khung hình đã xuất hiện vào lúc nào đó sau khung
+      // VI: hình trước, mà máy đang tải thì các khung hình cách nhau xa.
       const seen = (globalThis.seen = []);
-      const note = (name) => seen.some(([one]) => one === name) || seen.push([name, performance.now()]);
+      let last = performance.now();
+      const note = (name) => seen.some(([one]) => one === name) || seen.push([name, performance.now(), last]);
       const look = () => {
          const answered = document.querySelector('[data-answered]');
          if (answered) note(answered.dataset.leaving ? 'leaving' : answered.innerText.trim());
          if ([...document.querySelectorAll('[data-tool-card]')].some((one) => one.textContent.includes('git push'))) note('card');
+         last = performance.now();
          if (!seen.some(([one]) => one === 'card')) requestAnimationFrame(look);
       };
       look();
@@ -228,8 +233,8 @@ test('an answered request stays 420 ms with its answer, leaves in 150 ms, then t
    await card('git push').waitFor();
    const seen = await pane.evaluate(() => globalThis.seen);
    assert.deepEqual(seen.map(([name]) => name), ['Đã cho phép', 'leaving', 'card']);
-   assert.ok(seen[1][1] - seen[0][1] >= 380, JSON.stringify(seen));
-   assert.ok(seen[2][1] - seen[1][1] >= 110, JSON.stringify(seen));
+   assert.ok(seen[1][1] - seen[0][2] >= 418, JSON.stringify(seen));
+   assert.ok(seen[2][1] - seen[1][2] >= 148, JSON.stringify(seen));
    await chat().getByText('Đã đẩy lên').waitFor();
    const status = chat().locator('[data-chat-status]');
    await until('done', async () => (await status.innerText()) === 'Xong');
@@ -291,17 +296,20 @@ test('a refused command says so on its card, and Escape stops a turn', async () 
    await chat().getByText('Tôi chưa đẩy lên').waitFor();
    await chat().locator('[data-working-for]').waitFor({ state: 'detached' });
 
-   await send('split the fee');
-   await card('Đọc').waitFor();
-   await chat().locator('[data-working-for]').waitFor();
-   // A list floating over the tiles goes first and keeps the key, also with nothing in focus.
-   // VI: Danh sách đang nổi trên các ô đóng trước và giữ phím đó, kể cả khi không gì giữ bàn phím.
+   // The list floats before the turn begins: the turn works for five seconds only and then asks, which hides its working line.
+   // VI: Danh sách nổi lên trước khi lượt bắt đầu: lượt chỉ làm trong năm giây rồi hỏi quyền, và lúc đó dòng đang làm bị ẩn.
    const floating = pane.locator('[data-desk-list][data-floating]');
    const listKey = `${process.platform === 'darwin' ? 'Meta' : 'Control'}+b`;
    if (!(await pane.locator('[data-desk-list]').count())) await pane.keyboard.press(listKey);
    if (!(await floating.count())) await pane.locator('[data-desk-list]').getByRole('button', { name: /^(Bỏ ghim|Unpin)/ }).click();
    if (!(await floating.count())) await pane.keyboard.press(listKey);
    await floating.waitFor();
+   await send('split the fee');
+   await card('Đọc').waitFor();
+   await chat().locator('[data-working-for]').waitFor();
+   // A list floating over the tiles goes first and keeps the key, also with nothing in focus.
+   // VI: Danh sách đang nổi trên các ô đóng trước và giữ phím đó, kể cả khi không gì giữ bàn phím.
+   assert.equal(await floating.count(), 1);
    await pane.evaluate(() => document.activeElement.blur());
    await pane.keyboard.press('Escape');
    await floating.waitFor({ state: 'detached' });
