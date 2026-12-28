@@ -53,11 +53,12 @@ function keepNames() {
    }
 }
 
+const readWorkers = () => api.workers().then((workers) => (useWorkers.setState({ workers }), keepNames()));
 let timer: ReturnType<typeof setTimeout> | undefined;
 export function refreshWorkers() {
    timer ??= setTimeout(() => {
       timer = undefined;
-      void api.workers().then((workers) => (useWorkers.setState({ workers }), keepNames()), () => {});
+      void readWorkers().catch(() => {});
    }, 300);
 }
 
@@ -85,12 +86,22 @@ export function useNest() {
 // VI: nơi đó, để người dùng ở nguyên chỗ đã giao việc (DTD-2195). Worker đã được đưa về bàn riêng thì tìm thấy ở đó.
 export function showTab(tab: Tab) {
    const state = useApp.getState();
-   const lead = tab.chatId && state.shownOn[tab.id] !== tab.worktreeId && !inSight(state, tab.id)
-      ? leadOf(tab.chatId, Object.values(state.tabsByWorktree).flat(), useWorkers.getState().workers, state.ptyIdByTabId)
-      : undefined;
-   if (lead) return showBeside(tab, lead);
+   const { chatId } = tab;
+   const beside = () => {
+      const { shownOn, tabsByWorktree, ptyIdByTabId } = useApp.getState();
+      const lead = chatId && shownOn[tab.id] !== tab.worktreeId ? leadOf(chatId, Object.values(tabsByWorktree).flat(), useWorkers.getState().workers, ptyIdByTabId) : undefined;
+      if (lead) showBeside(tab, lead);
+      return !!lead;
+   };
+   const seen = inSight(state, tab.id);
+   if (!seen && beside()) return;
    selectWorktree(deskOf(state, tab));
    activateTab(tab.worktreeId, tab.id);
+   // The tab of a new worker comes before the word on who gave it work. The press is answered at once, and put right when that is read,
+   // unless the person has gone on by then (DTD-2261).
+   // VI: Tab của worker mới tới trước thông tin ai đã giao việc cho nó. Cú bấm được đáp ngay, rồi sửa lại khi đọc được thông tin đó, trừ khi
+   // VI: người dùng đã đi chỗ khác (DTD-2261).
+   if (!seen && chatId && !useWorkers.getState().workers.some((worker) => worker.chatId === chatId)) void readWorkers().then(() => frontTab()?.id === tab.id && beside(), () => {});
 }
 
 // Opens a chat tab on screen. A worktree the person chose to keep hidden is listed again for it (only that
