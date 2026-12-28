@@ -185,6 +185,23 @@ test('a tile put away flies to its icon, and the icon brings it back', async () 
    await still();
 });
 
+// Four of the five hours gone and 90% used: out in under half an hour. VI: Qua bốn trong năm giờ mà đã dùng 90%: hết trong chưa tới nửa giờ.
+test('the usage in the bar says when a limit will be reached before it resets (DTD-2270)', async () => {
+   const use = (agent, usedPercent) => ({ agent, checkedAt: Date.now(), windows: [{ key: 'session', label: '5 hours', usedPercent, minutes: 300, resetsAt: Date.now() + 3_600_000 }] });
+   const mark = dock().locator('[data-usage-out]');
+   await send('ai:usage', [use('claude', 90), use('codex', 20)]);
+   await mark.getByText(/^~(\w{3},? )?\d{2}:\d{2}$/).waitFor();
+   assert.match(await mark.getAttribute('title'), /^5 hours · Estimate: at this pace it runs out around /);
+   assert.ok(await pane.evaluate(() => document.querySelector('[data-dock]').scrollWidth <= innerWidth), 'the bar still fits');
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'usage-dock.png') });
+   // Another agent's is only a mark that names it. VI: Của agent khác thì chỉ là dấu có ghi tên agent đó.
+   await send('ai:usage', [{ ...use('claude', 95), windows: [{ ...use('claude', 95).windows[0], minutes: undefined }] }, use('codex', 90)]);
+   await until('the mark names Codex', async () => /^Codex · 5 hours · Estimate/.test((await mark.getAttribute('title').catch(() => '')) ?? ''));
+   assert.equal((await mark.innerText()).trim(), '');
+   await send('ai:usage', [use('claude', 20)]);
+   await mark.waitFor({ state: 'detached' });
+});
+
 test('every menu rises from its button, one at a time, and closes with Escape', async () => {
    await send('ai:usage', [{ agent: 'claude', checkedAt: Date.now(), windows: [{ key: 'session', usedPercent: 41, resetsAt: Date.now() + 3_600_000 }, { key: 'weekly', usedPercent: 12, resetsAt: Date.now() + 86_400_000 }] }]);
    await dock().locator('[data-usage]').waitFor();
