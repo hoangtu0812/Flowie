@@ -1,8 +1,8 @@
-// Notifications on the phone, after Orca's mobile notifications: a new request for the person
+// Notifications on the phone: a new request for the person
 // (a permission card) and, if chosen, a finished or failed turn, shown while the app
 // is not in front. Tapping one opens that chat. They come from the live link, so they arrive while the
 // system keeps the app running; there is no push service between the computer and the phone.
-// VI: Thông báo trên điện thoại, theo thông báo mobile của Orca: yêu cầu mới cần người dùng (thẻ xin
+// VI: Thông báo trên điện thoại: yêu cầu mới cần người dùng (thẻ xin
 // VI: quyền) và, nếu chọn, lượt đã xong hay bị lỗi, hiện khi app không ở phía trước. Bấm vào thì mở đúng chat
 // VI: đó. Chúng đến từ kết nối trực tiếp, nên đến khi hệ điều hành còn giữ app chạy; không có dịch vụ push nào giữa
 // VI: máy tính và điện thoại.

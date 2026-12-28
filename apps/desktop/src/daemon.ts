@@ -1,8 +1,8 @@
-// The session daemon, after Orca's process host: Flowie started again with --flowie-daemon=<userData>,
+// The session daemon: Flowie started again with --flowie-daemon=<userData>,
 // without a window. It runs the AI Workspace terminals (Ptys) and native chats (Chats), so terminals,
 // the agents in them and chat agents go on while the app is closed, and the app finds them again when
 // it comes back. Each terminal still runs in a process of its own (terminal.js).
-// VI: Daemon phiên, theo process host của Orca: chính Flowie được mở lại với --flowie-daemon=<userData>, không
+// VI: Daemon phiên: chính Flowie được mở lại với --flowie-daemon=<userData>, không
 // VI: có cửa sổ. Nó chạy terminal (Ptys) và chat native (Chats) của AI Workspace, nên terminal, agent trong đó và
 // VI: agent chat vẫn chạy khi app đã đóng, và app tìm lại được chúng khi mở lại. Mỗi terminal vẫn chạy trong
 // VI: tiến trình riêng (terminal.js).

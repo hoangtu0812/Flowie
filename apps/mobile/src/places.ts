@@ -38,11 +38,11 @@ export function tokenAt(text: string, caret: number) {
 }
 
 // The files one finished tool call changed, with lines added and removed, read from what the chat already
-// holds, for Orca's "Changed N files +x −y" under a turn: Claude's and Antigravity's Edit, MultiEdit and Write,
+// holds, for "Changed N files +x −y" under a turn: Claude's and Antigravity's Edit, MultiEdit and Write,
 // and Codex's Patch (its changes carry a unified diff, or the whole text of an added or deleted file). A Write
 // counts every line as added, since the old text is not in the record.
 // VI: Các file mà một lệnh gọi tool đã xong thay đổi, kèm số dòng thêm và bớt, đọc từ dữ liệu chat đã có, cho dòng
-// VI: "Changed N files +x −y" dưới một lượt như Orca: Edit, MultiEdit và Write của Claude và Antigravity, và Patch của
+// VI: "Changed N files +x −y" dưới một lượt: Edit, MultiEdit và Write của Claude và Antigravity, và Patch của
 // VI: Codex (thay đổi kèm unified diff, hoặc toàn bộ nội dung file được thêm hay xoá). Write tính mọi dòng là thêm,
 // VI: vì bản ghi không có nội dung cũ.
 export type FileChange = { path: string; added: number; removed: number };

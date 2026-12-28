@@ -1,9 +1,9 @@
-// The phone side of the session daemon, after Orca's paired runtime (src/main/runtime/rpc/*): a
+// The phone side of the session daemon: a
 // WebSocket server on port 6780 that is open only while the person has mobile turned on. A phone pairs
 // once with a QR code and its own key; after that every frame is end-to-end encrypted (protocol.ts).
 // A paired phone may do what the app does with chats and terminals, including typing into a terminal,
 // as the person chose; every call is written to mobile-audit.log, and a device can be revoked at once.
-// VI: Phía điện thoại của daemon phiên, theo runtime ghép đôi của Orca: máy chủ WebSocket cổng 6780 chỉ mở khi
+// VI: Phía điện thoại của daemon phiên: máy chủ WebSocket cổng 6780 chỉ mở khi
 // VI: người dùng bật mobile. Điện thoại ghép đôi một lần bằng mã QR và khoá riêng của nó; sau đó mọi khung tin
 // VI: được mã hoá đầu cuối (protocol.ts). Điện thoại đã ghép đôi làm được những gì app làm với chat và terminal,
 // VI: kể cả gõ vào terminal, theo lựa chọn của người dùng; mọi lời gọi được ghi vào mobile-audit.log, và thiết bị
@@ -30,8 +30,8 @@ import {
    toBase64,
 } from './protocol';
 
-// Orca's own phone server takes 6768, and both apps may run on one computer.
-// VI: Server điện thoại của Orca chiếm 6768, và hai app có thể cùng chạy trên một máy.
+// Not 6768: the phone server of another agent app takes it, and both may run on one computer.
+// VI: Không dùng 6768: server điện thoại của một app agent khác chiếm cổng đó, và hai app có thể cùng chạy trên một máy.
 export const MOBILE_PORT = Number(process.env.FLOWIE_MOBILE_PORT) || 6780;
 // A handshake that is not done by then is cut. VI: Bắt tay chưa xong sau chừng này thì bị cắt.
 const HANDSHAKE_TIME = 10_000;

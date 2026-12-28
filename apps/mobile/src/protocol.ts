@@ -1,5 +1,5 @@
 // The Flowie mobile protocol, shared word for word by the desktop and the phone app (a test keeps
-// apps/mobile/src/protocol.ts identical). After Orca's paired E2EE, a phone is paired by a QR code
+// apps/mobile/src/protocol.ts identical). A phone is paired by a QR code
 // and every frame after the handshake is end-to-end encrypted:
 //
 // - The pairing code `flowie://pair?code=<base64url JSON>` carries the desktop's addresses, its static
@@ -14,7 +14,7 @@
 // - The phone's first sealed frame is `auth`, with the ticket when it is being paired.
 //
 // VI: Giao thức mobile của Flowie, desktop và app điện thoại dùng y hệt nhau (một test giữ cho
-// VI: apps/mobile/src/protocol.ts giống hệt). Theo E2EE ghép đôi của Orca, điện thoại được ghép đôi bằng mã
+// VI: apps/mobile/src/protocol.ts giống hệt). Điện thoại được ghép đôi bằng mã
 // VI: QR và mọi khung tin sau bước bắt tay đều được mã hoá đầu cuối:
 // VI: - Mã ghép đôi `flowie://pair?code=<base64url JSON>` chứa địa chỉ desktop, khoá công khai X25519 tĩnh của
 // VI:   desktop (điện thoại ghim lại) và một vé dùng một lần, hết hạn sau mười phút.
@@ -65,9 +65,9 @@ export type OverviewTab = {
    // A terminal agent's state, worked out in the daemon. VI: Trạng thái agent trong terminal, tính ở daemon.
    agentState?: string;
 };
-// `branch`, `pr` and `at` (last activity) are what Orca's phone shows beside a worktree; an older desktop sends
+// `branch`, `pr` and `at` (last activity) are what the phone shows beside a worktree; an older desktop sends
 // none, and `pr` comes only once the desktop has asked the worktree's hosting in the background.
-// VI: `branch`, `pr` và `at` (lần hoạt động cuối) là những gì điện thoại Orca hiện cạnh worktree; desktop cũ không
+// VI: `branch`, `pr` và `at` (lần hoạt động cuối) là những gì điện thoại hiện cạnh worktree; desktop cũ không
 // VI: gửi, và `pr` chỉ có sau khi desktop đã hỏi dịch vụ hosting của worktree ở nền.
 export type OverviewWorktree = {
    id: string;
