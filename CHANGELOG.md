@@ -29,7 +29,6 @@ pull request and commit references, which are for us.
   Việc đang chờ bạn đứng đầu danh sách, có ở chuông và trong thông báo, bấm vào là mở đúng lần chạy. Duyệt deploy phải bấm hai lần, và bảng thứ hai nói rõ deploy việc gì, từ nhánh và commit nào, Flowie đã kiểm những gì và
   agent đã viết gì. Câu trả lời chỉ tính một lần và chỉ cho đúng commit đó; code đổi trong lúc đó thì bạn được hỏi lại. Máy tính ghi lại điện thoại nào trả lời và lúc nào. Chạm một bước để xem việc của nó, mở phiên hoặc nhắn cho nó, với trưởng nhóm thì nhắn được tới khi lần chạy kết thúc, và
   Giao task chạy một quy trình đã lưu khi Flowie Desktop đang mở. Ở mục Thiết lập bạn sửa được chính các quy trình: chạm một bước hoặc một dây, bấm dấu cộng để thêm bước, giữ rồi kéo một bước sang chỗ khác, chạy thử, hoặc nhờ agent vẽ và xem khác biệt trước khi áp dụng. Lúc chọn agent, bạn thấy gói của nó còn bao nhiêu. Chỉ khi bấm Lưu thì thay đổi mới có hiệu lực, và ô Quy trình đang mở trên máy tính hiện ngay bản vừa lưu. Cần bản mới của app điện thoại và Flowie Desktop; với Desktop cũ, app không hiện phần này. (DTD-2284)
-
 - Flowie Desktop has a drawing board for your flows: drag steps, join them, and set up each one, or ask an agent to draw the flow for you.
   Press Set up in the Flow tile. Drag a step from the row onto the board or onto a line, pull its dot to another step to join them, and pull it back to an
   earlier step to make a round of repairs with a limit. Each step has its own icon, agent, model, access and instructions. Undo and redo, zoom, tidy up,
@@ -147,13 +146,15 @@ pull request and commit references, which are for us.
   Until now the answer was refused as it should be, but the question went away and nobody was told. An answer that carries another commit than the one asked about is still refused, and the question stays. Flowie Desktop needs a new build. (DTD-2284)
   VI: Trong Flowie Desktop, quy trình không còn đứng yên khi code đổi lúc đang chờ bạn trả lời: nó hỏi lại cho commit mới, hoặc báo trưởng nhóm biết cần kiểm lại bước nào.
   Trước đây câu trả lời vẫn bị từ chối đúng, nhưng câu hỏi biến mất và không ai được báo. Câu trả lời mang commit khác với commit được hỏi vẫn bị từ chối, và câu hỏi còn nguyên. Cần bản Flowie Desktop mới. (DTD-2284)
+- On macOS Flowie Desktop closes completely while the Keychain question about "Flowie Safe Storage" is still open, as it can be right after an update. The key that seals the runs of flows kept the background process alive until someone answered. (DTD-2281) (#717)
+  VI: Trên macOS, Flowie Desktop đóng hẳn được cả khi câu hỏi của Keychain về "Flowie Safe Storage" còn mở, như ngay sau khi cập nhật. Trước đó, khoá niêm các lần chạy quy trình giữ tiến trình nền sống tới khi có người trả lời.
+- Desktop tests: the clean-up also ends a terminal process that hung when its daemon was killed, so it no longer holds the test folder. (DTD-2257) (#712)
+  VI: Test Desktop: bước dọn dừng luôn tiến trình terminal bị treo khi daemon của nó bị kill, nên thư mục test không còn bị giữ.
 - On an Android tablet with a keyboard, letters typed while another tile is being opened are no longer lost when the device is very busy: they wait for that
   tile, for up to two minutes. If you go somewhere else before they are in, they are dropped and a notice says so; they never go into another tile. Needs a
   new build of the phone app. (DTD-2285) (#718)
   VI: Trên máy tính bảng Android có bàn phím, chữ gõ trong lúc đang sang ô khác không còn bị mất khi máy rất bận: chúng chờ ô đó, tối đa hai phút. Nếu bạn
   chuyển sang chỗ khác trước khi chữ kịp vào, chữ bị bỏ và có thông báo; chữ không bao giờ vào ô khác. Cần bản app điện thoại mới.
-- - Desktop tests: the clean-up also ends a terminal process that hung when its daemon was killed, so it no longer holds the test folder. (DTD-2257) (#712)
-  VI:   VI: Test Desktop: bước dọn dừng luôn tiến trình terminal bị treo khi daemon của nó bị kill, nên thư mục test không còn bị giữ.
 - On an Android phone, a command or a chat message typed fast and sent at once arrives as it was typed. Before, the last word sent could come back at the start
   of the next one, above all with a Vietnamese keyboard. Going on within about a tenth of a second after Enter can still cost a first letter, and on a very slow
   phone a little later too. Needs a new build of the phone app. (DTD-2259) (#713)
@@ -206,6 +207,10 @@ pull request and commit references, which are for us.
   cho ô lúc đó không nhận chữ thì bị bỏ; thông báo trong ô cho biết máy tính đang ngoại tuyến. Chạm hoặc vuốt trong chat không còn làm mất con trỏ của ô soạn
   tin. Khi máy tính bảng quá tải, hoặc lúc mạng đứt rồi nối lại, dòng gõ ngay sau khi đổi ô vẫn có thể mất hoặc thiếu chữ: hãy đọc lại trước khi dùng. Cần bản
   app điện thoại mới.
+- In the drawing board of a flow, Ctrl+Z pressed right after Delete always brings the step back; on a slow computer it could go unheard. (DTD-2282) (#714)
+  VI: Trong bảng vẽ quy trình, bấm Ctrl+Z ngay sau Delete luôn đưa bước trở lại; trên máy chậm trước đây phím này có thể bị bỏ qua.
+- Desktop tests: the test that the session beside a flow stays while it holds words now empties the box on a Mac too. (DTD-2282) (#714)
+  VI: Test Desktop: test kiểm tra phiên đứng cạnh quy trình được giữ yên khi còn chữ chưa gửi nay xoá được ô nhập cả trên máy Mac.
 - Desktop CI: the real pointer of the machine waits at the edge of the screen, off the app, so the window of one test no longer tells the
   app of another that its pointer left. Tests run on a person's own computer leave the pointer alone. Nothing to deploy. (DTD-2265) (#692)
   VI: CI của Desktop: con trỏ thật của máy đứng chờ ở mép màn hình, ngoài app, nên cửa sổ của test này không còn làm app của test khác tưởng
@@ -235,6 +240,11 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop 0.49.0 trên Windows: xoá thư mục theme, hoặc thư mục dữ liệu của app, khi Flowie đang chạy không còn làm bận gần trọn một nhân CPU tới khi tiến trình nền của Flowie dừng. Khi thư mục theme bị xoá, AI Workspace quay về kiểu sáng hoặc tối của Flowie; theme được đặt lại sẽ được nhận ở lần đọc kế tiếp.
 - Desktop tests: a test file ends its app before its session daemon, so the app cannot start another one, and fails when a daemon of its own is still running. (DTD-2216) (#684)
   VI: Test của Desktop: mỗi file test dừng app trước daemon phiên, để app không kịp mở daemon khác, và báo trượt khi daemon của chính nó còn chạy.
+
+### Security
+
+- In Flowie Desktop and the phone app, the agent that writes a commit message can now only answer. A change can hold words from someone else, and until now Claude Code started your MCP servers and the project's own, and ran the project's hooks, while Codex could run reading commands and read files outside the project. Now neither gets an MCP server, a command or a file, for that run only and without a change to your settings. Codex keeps the model and provider of your config.toml, but not the rest of it. If that provider has its key or headers written in the file, Flowie says so and does not run Codex: use env_key or env_http_headers instead. If your Codex does not take one of the switches, Flowie asks you to update. The same holds for "Ask an agent to build it" in the flow board, where Codex could still open files. An MCP server that an administrator set for the whole computer still starts. Flowie Desktop needs a new build. (DTD-2286) (#719)
+  VI: Trong Flowie Desktop và app điện thoại, agent viết lời commit nay chỉ trả lời được. Thay đổi trong mã có thể chứa chữ của người khác, mà trước đây Claude Code khởi động MCP server của bạn và của dự án, chạy cả hook của dự án, còn Codex chạy được lệnh đọc và đọc được file ngoài dự án. Nay cả hai không có MCP server, lệnh hay file nào, chỉ trong lần chạy đó và không đổi cài đặt của bạn. Codex vẫn dùng model và nhà cung cấp trong config.toml, nhưng không dùng phần còn lại. Nếu nhà cung cấp đó ghi thẳng khoá hoặc header trong file, Flowie báo rõ và không chạy Codex: hãy đổi sang env_key hoặc env_http_headers. Nếu bản Codex không nhận một cờ, Flowie nhắc bạn cập nhật. "Nhờ agent dựng" ở bảng vẽ quy trình cũng vậy, vì ở đó Codex vẫn mở được file. MCP server do quản trị viên đặt cho cả máy vẫn khởi động. Cần bản Flowie Desktop mới.
 
 ## [0.37.0] — 2026-12-28 11:50 +07
 
