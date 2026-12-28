@@ -3,7 +3,7 @@
 // VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
 import { ArrowRight, CalendarClock, Columns2, Copy, FileCode2, FileSearch, FileText, FolderGit2, GitBranch, History, Keyboard, Layers, MessageSquareText, Minus, Palette as PaletteIcon, PanelLeft, PanelsTopLeft, Pencil, PictureInPicture2, Plus, Rows2, Search, Settings, Smartphone, Undo2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { TabContent } from '../ai/types';
+import { DESK, type TabContent } from '../ai/types';
 import { openNextWaiting } from './Activity';
 import { api } from './api';
 import { blockKey, named, useBlocks, useGroups, type Block, type Choice } from './Blocks';
@@ -13,7 +13,7 @@ import { hotkey } from './keys';
 import { LAYOUTS } from './Layouts';
 import { matching } from './palette-match';
 import { isAway, tabsByDesk } from './desk-of';
-import { activateTab, allWorktrees, chooseLayout, frontTab, isGit, openContentTab, openHistory, openSettings, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay, worktreeById } from './store';
+import { activateTab, allWorktrees, chooseLayout, frontTab, isGit, openContentTab, openHistory, openSettings, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay, workOf, worktreeById } from './store';
 import { showRaw, terminalCommands, useRaw } from './commands';
 import { sendCommand } from './TerminalPane';
 import { CORNER, CORNER_KEYS, OWN_DESK, renameInTile, SHELVE_KEYS, TabIcon, tabTitle, TOGETHER } from './Tile';
@@ -61,9 +61,10 @@ function Launcher({ open }: { open: 'tile' | 'block' | 'file' | { ask: string } 
    const before = useRef(document.activeElement as HTMLElement | null);
    const desk = useApp(placeOf);
    const tabs = useApp((state) => tabsByDesk(state)[desk]);
-   const blocks = useBlocks(desk);
-   const groups = useGroups(desk);
-   const files = useFiles(useApp((state) => state.activeWorktreeId));
+   const work = useApp(workOf);
+   const blocks = useBlocks(work);
+   const groups = useGroups(work);
+   const files = useFiles(work === DESK ? null : work);
    const ask = blocks.find(({ id }) => id === step)?.ask;
    const typed = query.trim();
    const shownCards: (Choice & Partial<Block>)[] = open === 'file' ? [] : matching(ask ? ask.choices() : typed ? named(blocks).map((block) => ({ ...block, more: block.what })) : blocks.filter(({ card }) => card), typed);
@@ -192,7 +193,9 @@ function Opened() {
    const [picked, setPicked] = useState(0);
    const list = useRef<HTMLDivElement>(null);
    const state = useApp();
-   const worktreeId = state.view === 'workspace' ? state.activeWorktreeId : null;
+   // What the tile in front works on; at the shared desk there may be none. VI: Nơi ô đang ở trước làm việc; ở Bàn chung thì có thể không có.
+   const work = workOf(state);
+   const worktreeId = state.view === 'workspace' && work !== DESK ? work : null;
    // Where a new tab goes: the worktree, or the shared desk. VI: Nơi tab mới mở ra: worktree, hoặc Bàn chung.
    const desk = state.view === 'workspace' ? placeOf(state) : null;
    const before = useRef(document.activeElement as HTMLElement | null);
@@ -242,7 +245,7 @@ function Opened() {
       }));
       return [...worktrees, ...tabs];
    }, [state.listings, state.agentStatus, state.activeWorktreeId, state.tabsByWorktree, state.shownOn, desk, state.lang]);
-   const menu = useBlocks(placeOf(state));
+   const menu = useBlocks(work);
    const blocks = useMemo(() => (desk ? named(menu) : []), [menu, desk]);
    const commands: Entry[] = useMemo(() => {
       const front = frontTab();

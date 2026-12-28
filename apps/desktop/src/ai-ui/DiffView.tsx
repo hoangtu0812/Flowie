@@ -9,7 +9,7 @@ import type { FileDiff, LinesAction, Tab } from '../ai/types';
 import { api } from './api';
 import { CodeRows, QuoteButton, reasonOf } from './CodeView';
 import { dropNotes, isAt, isViewed, notesText, rowOf, saveNote, setViewed, useReview, type Note } from './review';
-import { chatFor, quoteInChat, receiver, showFailure, useApp, useSay } from './store';
+import { chatFor, confirmIn, quoteInChat, receiver, showFailure, useApp, useSay } from './store';
 import { UndoButton } from './RightPanels';
 import { PaneBar, Views } from './Tile';
 import { Button, cn, IconButton } from './ui';
@@ -74,7 +74,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       const { version } = diff;
       if (
          action === 'discard' &&
-         !confirm(say({ vi: `Huỷ ${rows.length} dòng thay đổi của ${path}?`, en: `Discard ${rows.length} changed line${rows.length === 1 ? '' : 's'} of ${path}?` }))
+         !confirmIn(worktreeId, say({ vi: `Huỷ ${rows.length} dòng thay đổi của ${path}?`, en: `Discard ${rows.length} changed line${rows.length === 1 ? '' : 's'} of ${path}?` }))
       ) return;
       await act(() => api.git.rows(worktreeId, path, action, version, rows));
    };
@@ -163,7 +163,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       </IconButton>
    );
 
-   const undo = !commit && diff?.undo && <UndoButton undo={diff.undo} disabled={busy} onUndo={() => void act(() => api.git.undo(worktreeId, diff.undo!))} />;
+   const undo = !commit && diff?.undo && <UndoButton worktreeId={worktreeId} undo={diff.undo} disabled={busy} onUndo={() => void act(() => api.git.undo(worktreeId, diff.undo!))} />;
    return (
       <div
          data-pane={tab.id}

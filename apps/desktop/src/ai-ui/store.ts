@@ -89,6 +89,8 @@ type State = WorkspaceSession & {
    overview: boolean;
    // Which tabs of each desk show and where (tile-actions.ts), kept on this computer. VI: Những tab đang hiện của mỗi bàn và vị trí của chúng (tile-actions.ts), lưu trên máy này.
    tiles: Record<string, Tiles>;
+   // What is typed of a commit message, for each worktree; for this run only. VI: Nội dung commit đang gõ dở của từng worktree; chỉ giữ trong lần chạy này.
+   commitDrafts: Record<string, string>;
    // The desk of each tab that shows elsewhere than at its worktree (desk-of.ts), kept with the tiles. VI: Bàn của mỗi tab hiện ở nơi khác bàn của worktree nó (desk-of.ts), lưu cùng các ô.
    shownOn: Record<string, string>;
    // The one agent or terminal kept in a corner in place of its tile (Corner.tsx). `front`: it has the keys; `from`: its desk's tiles before and after it left. No restart keeps these two.
@@ -241,6 +243,7 @@ const keptLayout = readLayout();
 
 export const useApp = create<State>(() => ({
    activeWorktreeId: null,
+   commitDrafts: {},
    tabsByWorktree: {},
    activeTabByWorktree: {},
    pendingStartupByTabId: {},
@@ -277,17 +280,17 @@ const get = useApp.getState;
 
 // Ctrl+L and the button of the top bar. VI: Ctrl+L và nút trên thanh trên.
 export function toggleRight() {
-   const { view, activeWorktreeId, loaded } = get();
+   const { view, loaded } = get();
    // A page has none, and must not leave one open for the next desk. VI: Trang không có cột này, và không được để nó mở sẵn cho bàn kế tiếp.
    // Until the session is read no worktree is known, which is not the shared desk. VI: Phiên chưa đọc xong thì chưa biết worktree nào, đó không phải là Bàn chung.
    if (view !== 'workspace' || !loaded) return;
    if (rightShows(get())) showColumn('right', false);
-   else if (activeWorktreeId) showColumn('right', true);
+   else if (workOf(get()) !== DESK) showColumn('right', true);
    else openHistory();
 }
 // The right column is about one worktree; the shared desk, which has none, shows only the history of sessions there.
 // VI: Cột phải nói về một worktree; Bàn chung không có worktree nên ở đó chỉ hiện lịch sử phiên.
-export const rightShows = ({ rightOpen, rightPanel, activeWorktreeId }: Pick<State, 'rightOpen' | 'rightPanel' | 'activeWorktreeId'>) => rightOpen && (rightPanel === 'agents' || !!activeWorktreeId);
+export const rightShows = (state: State) => state.rightOpen && (state.rightPanel === 'agents' || workOf(state) !== DESK);
 // The sessions agents had on this computer, from any page. VI: Các phiên agent từng có trên máy này, mở được từ mọi trang.
 export function openHistory() {
    set({ view: 'workspace', rightPanel: 'agents' });
@@ -395,16 +398,34 @@ export function cornered(state: State) {
 }
 
 // The tab of the tile in front; none on a page such as Settings, or in an empty tile. VI: Tab của ô đang ở trước; không có khi đang ở trang như Settings, hoặc ở ô trống.
-export function frontTab() {
-   const state = get();
+export function frontTab(state = get()) {
    const place = placeOf(state);
    return state.view === 'workspace' ? tabsByDesk(state)[place]?.find(({ id }) => id === state.tiles[place]?.active) : undefined;
 }
 
 // Search in files, in the right column, with `query` or what was searched last. VI: Tìm trong file, ở cột phải, với `query` hoặc chữ đã tìm lần trước.
+// The worktree the right column, the search and the keys for Git, a change or a terminal are about: that of the tile in front, which on
+// a desk with a worker of another worktree may not be the desk's own (DTD-2195).
+// VI: Worktree mà cột phải, việc tìm trong file và các phím mở Git, thay đổi hay terminal nói tới: worktree của ô đang ở trước, có thể
+// VI: không phải của bàn khi bàn đang hiện worker của worktree khác (DTD-2195).
+export const workOf = (state: State) => frontTab(state)?.worktreeId ?? placeOf(state);
+
+// What a worktree is called and its branch, to say which one is meant; its project too when that is not the one of the desk in sight.
+// VI: Tên của một worktree và nhánh của nó, để nói rõ đang nhắc tới worktree nào; kèm dự án khi đó không phải dự án của bàn đang xem.
+export function whereOf(worktreeId: string) {
+   const worktree = worktreeById(worktreeId);
+   if (!worktree) return undefined;
+   const project = worktree.repoId === worktreeById(placeOf(get()))?.repoId ? '' : `${get().listings.find(({ repo }) => repo.id === worktree.repoId)?.repo.displayName} · `;
+   return { name: project + (worktree.displayName || worktree.name), branch: worktree.branch || worktree.head?.slice(0, 8) };
+}
+export const confirmIn = (worktreeId: string, question: string) => {
+   const where = whereOf(worktreeId);
+   return confirm(where ? `${question}\n\n${where.name} · ${where.branch}` : question);
+};
+
 export function searchInFiles(query?: string) {
-   const { view, activeWorktreeId, fileSearch } = get();
-   if (view !== 'workspace' || !activeWorktreeId) return;
+   const { view, fileSearch } = get();
+   if (view !== 'workspace' || workOf(get()) === DESK) return;
    set({ rightOpen: true, rightPanel: 'search', fileSearch: { query: query ?? fileSearch.query, asked: fileSearch.asked + 1 } });
 }
 
@@ -902,6 +923,7 @@ export function forgetWorktree(worktreeId: string) {
          tabsByWorktree: without(state.tabsByWorktree),
          activeTabByWorktree: without(state.activeTabByWorktree),
          tiles: without(state.tiles),
+         commitDrafts: without(state.commitDrafts),
          // Tabs of other worktrees that were shown there go back to their own. VI: Tab của worktree khác từng hiện ở đó trở về bàn của mình.
          shownOn: stillShown({ tabsByWorktree: without(state.tabsByWorktree), shownOn: state.shownOn }, (id) => id !== worktreeId),
          activeWorktreeId: state.activeWorktreeId === worktreeId ? null : state.activeWorktreeId,

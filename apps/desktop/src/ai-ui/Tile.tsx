@@ -8,7 +8,7 @@ import { deskOf, tabsByDesk } from './desk-of';
 import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, openOwnDesk, shelveTile, toggleTogether, zoomTile } from './tile-actions';
 import { MAC } from './keys';
 import { glide } from './motion';
-import { renameTab, useApp, useSay, worktreeById } from './store';
+import { renameTab, useApp, useSay, whereOf } from './store';
 import { leftOut, runsAgent, useLines, usePrompts, useShells } from './commands';
 import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
@@ -183,16 +183,15 @@ export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: 
 // Whose files a tile shown at another desk works on, and the way to a desk of its own (DTD-2195). A very narrow tile keeps the mark,
 // which says the rest when pointed at. VI: Ô đang hiện ở bàn khác làm việc trên file của ai, và lối về bàn riêng của nó (DTD-2195). Ô rất hẹp
 // VI: chỉ giữ biểu tượng, trỏ vào thì thấy đủ.
-function WorksIn({ tab, desk }: { tab: Tab; desk: string }) {
+function WorksIn({ tab }: { tab: Tab }) {
    const say = useSay();
-   const listings = useApp((state) => state.listings);
-   const worktree = listings.flatMap(({ worktrees }) => worktrees).find(({ id }) => id === tab.worktreeId);
-   if (!worktree) return null;
-   const project = worktree.repoId === worktreeById(desk)?.repoId ? '' : `${listings.find(({ repo }) => repo.id === worktree.repoId)?.repo.displayName} · `;
-   const [name, branch] = [project + (worktree.displayName || worktree.name), worktree.branch || worktree.head?.slice(0, 8)];
+   useApp((state) => state.listings);
+   const where = whereOf(tab.worktreeId);
+   if (!where) return null;
+   const { name, branch } = where;
    return (
       <>
-         <span data-works-in={worktree.id} title={say({ vi: `Làm việc trên worktree ${name}\nNhánh ${branch}`, en: `Works in the worktree ${name}\nBranch ${branch}` })} className="inline-flex h-[22px] max-w-[45%] min-w-6 items-center gap-1 rounded-md bg-hot/10 px-1.5 text-xs text-foreground [&_svg]:size-[13px] [&_svg]:shrink-0">
+         <span data-works-in={tab.worktreeId} title={say({ vi: `Làm việc trên worktree ${name}\nNhánh ${branch}`, en: `Works in the worktree ${name}\nBranch ${branch}` })} className="inline-flex h-[22px] max-w-[45%] min-w-6 items-center gap-1 rounded-md bg-hot/10 px-1.5 text-xs text-foreground [&_svg]:size-[13px] [&_svg]:shrink-0">
             <FolderGit2 aria-hidden />
             <span className="min-w-0 truncate @max-[300px]/tile:sr-only">{name}</span>
             {branch && <GitBranch aria-hidden className="@max-[300px]/tile:hidden" />}
@@ -207,6 +206,20 @@ function WorksIn({ tab, desk }: { tab: Tab; desk: string }) {
    );
 }
 
+// The same for the right column and for a question that acts on a worktree. VI: Cũng vậy cho cột phải và cho câu hỏi tác động lên một worktree.
+export function Where({ worktreeId }: { worktreeId: string }) {
+   useApp((state) => state.listings);
+   const where = whereOf(worktreeId);
+   return where ? (
+      <span data-where={worktreeId} title={`${where.name} · ${where.branch}`} className="flex min-w-0 items-center gap-1 text-[13px] text-foreground [&_svg]:size-[14px] [&_svg]:shrink-0 [&_svg]:text-muted-foreground">
+         <FolderGit2 aria-hidden />
+         <span className="min-w-0 truncate">{where.name}</span>
+         {where.branch && <GitBranch aria-hidden className="ml-1" />}
+         {where.branch && <span className="min-w-0 truncate font-mono text-xs">{where.branch}</span>}
+      </span>
+   ) : null;
+}
+
 // `named` is false for a pane whose own bar already names it. VI: `named` là false cho pane mà thanh của nó đã có tên.
 export function PaneBar({ children, className, named = true }: { children?: ReactNode; className?: string; named?: boolean }) {
    const tab = useContext(InTile);
@@ -218,7 +231,7 @@ export function PaneBar({ children, className, named = true }: { children?: Reac
          {named && <TileTitle tab={tab} />}
          {/* The tile's buttons are at its right edge, also with nothing before them. VI: Các nút của ô nằm ở mép phải, kể cả khi trước chúng không có gì. */}
          {children ?? <span className="flex-1" />}
-         {away && !naming && <WorksIn tab={tab} desk={desk!} />}
+         {away && !naming && <WorksIn tab={tab} />}
          {!naming && <TileButtons worktreeId={desk!} id={tab.id} />}
       </div>
    ) : (

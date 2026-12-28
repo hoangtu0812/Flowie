@@ -1,14 +1,15 @@
 // A worker shown on the desk of the chat that gave it work (DTD-2195), in the real app: beside that chat in all three layouts, never in its
-// place when the desk is full, on a desk of its own when the person asks, and found again after a restart.
+// place when the desk is full, on a desk of its own when the person asks, and found again after a restart. The right column follows the tile in front.
 // VI: Worker hiện trên bàn của chat đã giao việc cho nó (DTD-2195), trong app thật: cạnh chat đó ở cả ba bố cục, không bao giờ chiếm chỗ của
-// VI: chat khi bàn đã đầy, ở bàn riêng khi người dùng yêu cầu, và vẫn đúng chỗ sau khi mở lại app.
+// VI: chat khi bàn đã đầy, ở bàn riêng khi người dùng yêu cầu, và vẫn đúng chỗ sau khi mở lại app. Cột phải đi theo ô đang ở trước.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, goToDesk, openMenu, pressTile, tabRows, until } from './wait.mjs';
+import { callDaemon, goToDesk, openMenu, openRight, pressTile, tabRows, until } from './wait.mjs';
 
 const LEAD = '50000000-0000-4000-8000-000000002195';
 let work, bin;
@@ -88,6 +89,8 @@ test('a second one shares the side of the first, and a full desk keeps the chat'
    const order = await tiles().evaluateAll((all) => all.map((one) => ({ id: one.dataset.tile, left: one.getBoundingClientRect().left })));
    assert.equal(order.toSorted((a, b) => a.left - b.left)[0].id, await idOf('Lead'));
    await shot('three');
+   // From the chat, so they are the desk's own. VI: Mở từ chat, nên chúng là của chính bàn này.
+   await go('Lead');
    for (const words of ['Git', 'Processes', 'New terminal']) {
       await openMenu(pane(), words);
       await pane().keyboard.press('Enter');
@@ -117,6 +120,78 @@ test('a desk of its own is made on request, keeps what was typed, and is where t
    assert.equal(await shows('third-part'), false);
    await go('third-part');
    await until('at its own desk again', async () => (await tiles().count()) === 1 && (await shows('third-part')));
+});
+
+test('the right column follows the tile in front, and what it asks about stays with its worktree', async () => {
+   await goToDesk(pane(), 'main');
+   await go('first-part');
+   const { worktreeId } = await workerOf('first-part');
+   const folder = worktreeId.slice(worktreeId.indexOf('::') + 2);
+   await writeFile(join(folder, 'part.md'), 'The first part\n');
+   await writeFile(join(work.repository, 'own.md'), 'The desk\n');
+   // The card of the workers that ask elsewhere lies over the head of the column. VI: Thẻ của các worker đang hỏi ở nơi khác nằm đè lên đầu cột.
+   const card = pane().locator('[data-reply-card]');
+   const hidden = () => until('no card', async () => !(await card.count()) || void (await card.getByRole('button', { name: 'Hide card' }).click({ timeout: 2_000 }).catch(() => {})));
+   await hidden();
+   await openRight(pane());
+   const right = pane().locator('[data-right-sidebar]');
+   const where = right.locator('[data-column-where] [data-where]');
+   const message = right.locator('textarea');
+   const at = async (name) => (await go(name), await hidden(), await until(`the column at ${name}`, async () => (await right.getByText(name === 'Lead' ? 'own.md' : 'part.md').count()) === 1 && (await where.count()) === (name === 'Lead' ? 0 : 1)));
+   await at('first-part');
+   assert.equal(await where.getAttribute('data-where'), worktreeId);
+   assert.match(await where.innerText(), /first-part\s+\S*first-part/);
+   // What is typed is kept for each. VI: Chữ đang gõ được giữ riêng cho từng worktree.
+   await message.fill('Add the first part');
+   await at('Lead');
+   assert.equal(await message.inputValue(), '');
+   await message.fill('Half a message');
+   await at('first-part');
+   assert.equal(await message.inputValue(), 'Add the first part');
+   await shot('column');
+   // A commit goes to the worktree it was pressed in, wherever the person goes next. VI: Commit vào đúng worktree lúc bấm, dù người dùng đi đâu ngay sau đó.
+   const last = (cwd) => execFileSync('git', ['log', '-1', '--format=%s'], { cwd, encoding: 'utf8' }).trim();
+   await right.getByRole('button', { name: 'Commit all' }).click();
+   await at('Lead');
+   await until('the commit', async () => last(folder) === 'Add the first part');
+   assert.equal(last(work.repository), 'first');
+   assert.equal(await message.inputValue(), 'Half a message');
+   await go('first-part');
+   await until('its box is empty', async () => (await where.count()) === 1 && (await message.inputValue()) === '');
+   // A question that is open names its worktree, and stays with it while another tile comes to the front.
+   // VI: Câu hỏi đang mở ghi tên worktree của nó, và ở lại với worktree đó khi ô khác lên trước.
+   await right.getByRole('button', { name: /^Undo the commit/ }).click();
+   const asks = right.locator('[data-undo]');
+   assert.equal(await asks.locator('[data-where]').getAttribute('data-where'), worktreeId);
+   await shot('asks');
+   const before = await front().getAttribute('data-tile');
+   for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) if ((await front().getAttribute('data-tile')) === before) await pane().keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Alt+${key}`);
+   assert.notEqual(await front().getAttribute('data-tile'), before);
+   assert.equal(await where.getAttribute('data-where'), worktreeId, 'the column waits for the answer');
+   await asks.getByRole('button', { name: 'Undo', exact: true }).click();
+   await until('undone there', async () => last(folder) === 'first');
+   await until('and then the column follows', async () => (await where.count()) === 0);
+   assert.equal(await message.inputValue(), 'Half a message');
+   // So does a push, though the person has left before it ends. VI: Push cũng vậy, dù người dùng đã rời đi trước khi nó xong.
+   const remote = join(work.folder, 'remote.git');
+   execFileSync('git', ['init', '-q', '--bare', remote]);
+   work.git('remote', 'add', 'origin', remote);
+   await at('first-part');
+   await right.getByRole('button', { name: 'Publish branch' }).click();
+   await at('Lead');
+   const pushed = () => execFileSync('git', ['for-each-ref', '--format=%(refname:short)', 'refs/heads'], { cwd: remote, encoding: 'utf8' }).trim();
+   await until('the push', async () => !!pushed());
+   assert.equal(pushed(), 'test/first-part');
+   // The keys follow too: Git opened from the worker is that of its worktree, on the desk in sight.
+   // VI: Phím tắt cũng đi theo: Git mở từ worker là của worktree nó, ngay trên bàn đang xem.
+   await at('first-part');
+   await right.getByRole('button', { name: /^Hide right sidebar/ }).click();
+   await pane().keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Alt+g`);
+   await until('Git of the worker', async () => (await front().getAttribute('data-tab-kind')) === 'git');
+   assert.equal(await front().locator('[data-works-in]').getAttribute('data-works-in'), worktreeId);
+   assert.ok(await pane().locator('[data-worktree-tab]').count() === 2, 'no other desk was opened');
+   await tabRows(pane(), 'git', 'first-part').first().hover();
+   await tabRows(pane(), 'git', 'first-part').first().getByRole('button', { name: /^Close/ }).click();
 });
 
 test('both places come back after a restart, and closing the chat moves nothing', async () => {
