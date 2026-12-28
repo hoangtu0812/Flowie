@@ -38,6 +38,7 @@ import type {
    NewFlowieTask,
    Spent,
    CreateWorktreeRequest,
+   Prepared,
    RemoveCheck,
    Repo,
    RepoListing,
@@ -106,6 +107,8 @@ export const api = {
       remove: (repoId: string) => call<void>('repos:remove', repoId),
       hideFound: (repoId: string) => call<void>('repos:hide-found', repoId),
       reveal: (worktreeId: string) => call<void>('repos:reveal', worktreeId),
+      // What new worktrees get (prepare.ts); nothing named turns it off. VI: Worktree mới được chuẩn bị gì (prepare.ts); không nêu gì là tắt.
+      prepare: (repoId: string, files: string[], command: string) => call<void>('repos:prepare', repoId, files, command),
    },
    // The connected Flowie (flowie-link.ts). The token goes one way: in. VI: Flowie đang kết nối (flowie-link.ts). Token chỉ đi một chiều: vào.
    flowie: {
@@ -130,6 +133,12 @@ export const api = {
       suggestName: (repoId: string) => call<string>('worktrees:suggest-name', repoId),
       baseRef: (repoId: string) => call<{ default: string }>('worktrees:base-ref', repoId),
       create: (request: CreateWorktreeRequest) => call<Worktree>('worktrees:create', request),
+      prepareAgain: (id: string) => call<void>('worktrees:prepare-again', id),
+      prepareStop: (id: string) => call<void>('worktrees:prepare-stop', id),
+      prepareOutput: (id: string) => call<string>('worktrees:prepare-output', id),
+      prepareClose: (id: string) => call<void>('worktrees:prepare-close', id),
+      // The agent that waits for it, given out once. VI: Agent đang chờ việc đó, chỉ đưa ra một lần.
+      prepareAgent: (id: string) => call<Prepared['then']>('worktrees:prepare-agent', id),
       checkRemoval: (id: string) => call<RemoveCheck>('worktrees:check-removal', id),
       setParent: (id: string, parentId: string | null) =>
          call<void>('worktrees:set-parent', id, parentId),
