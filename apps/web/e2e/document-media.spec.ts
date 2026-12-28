@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { pinWebAppearance } from './web-appearance';
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8'));
 const api = 'http://localhost:4000/api/v1';
 const created: string[] = [];
@@ -291,6 +292,8 @@ test('media toolbar keeps zoom together, leaves a sticky inset and uses compact 
    context,
 }, testInfo) => {
    test.setTimeout(60000);
+   // Checks the web appearance, light then dark. VI: Kiểm tra giao diện web, sáng rồi tối.
+   await pinWebAppearance(page);
    await page.goto('/auth/login');
    await page.getByLabel('Email', { exact: true }).fill(fixture.email);
    await page.getByLabel('Password', { exact: true }).fill(fixture.password);

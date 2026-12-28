@@ -35,7 +35,7 @@ test('an unknown address uses the account language and theme and leads home', as
       (id) =>
          localStorage.setItem(
             `flowie:shared-theme:${id}`,
-            JSON.stringify({ themeId: 'flowie-winter' })
+            JSON.stringify({ themeId: 'flowie-winter', season: 'tet-2027' })
          ),
       fixture.userId
    );
@@ -56,7 +56,7 @@ test('a page that breaks while rendering says so in the account language and the
       (id) =>
          localStorage.setItem(
             `flowie:shared-theme:${id}`,
-            JSON.stringify({ themeId: 'flowie-winter' })
+            JSON.stringify({ themeId: 'flowie-winter', season: 'tet-2027' })
          ),
       fixture.userId
    );
