@@ -12,6 +12,7 @@ import { openWorkspaceApp } from './workspace-app.mjs';
 const LONG = '20000000-0000-4000-8000-000000000011';
 const FEW = '20000000-0000-4000-8000-000000000012';
 const ONE = '20000000-0000-4000-8000-000000000013';
+const MANY = '20000000-0000-4000-8000-000000000014';
 const TURNS = 200;
 const turn = (n, lines, joined) => [
    { kind: 'user', id: `u${n}`, text: `Question ${n + 1}`, at: 1_790_000_000_000 + n * 60_000 },
@@ -67,13 +68,14 @@ before(async () => {
          git('add', '.');
          git('commit', '-qm', 'one');
       },
-      tabs: [LONG, FEW, ONE].map((chatId, index) => ({ contentType: 'agent-session', chatId, launchAgent: ['claude', 'codex', 'claude'][index], label: ['Long', 'Few', 'One'][index], customLabel: ['Long', 'Few', 'One'][index] })),
+      tabs: [LONG, FEW, ONE, MANY].map((chatId, index) => ({ contentType: 'agent-session', chatId, launchAgent: ['claude', 'codex', 'claude', 'claude'][index], label: ['Long', 'Few', 'One', 'Many'][index], customLabel: ['Long', 'Few', 'One', 'Many'][index] })),
       seed: (profile, worktreeId) => {
          mkdirSync(join(profile, 'ai-chats'), { recursive: true });
          const write = (chatId, agent, records) => writeFileSync(join(profile, 'ai-chats', `${chatId}.json`), JSON.stringify({ chatId, worktreeId, agent, permissionMode: 'default', started: false, records }));
          write(LONG, 'claude', Array.from({ length: TURNS }, (_, n) => turn(n, 1 + ((n * 7) % 23), n % 40 === 5)).flat());
          write(FEW, 'codex', Array.from({ length: 8 }, (_, n) => turn(n, 14)).flat());
          write(ONE, 'claude', turn(0, 60));
+         write(MANY, 'claude', Array.from({ length: 300 }, (_, n) => turn(n, 1 + ((n * 7) % 23))).flat());
       },
    });
    ({ pane } = work);
@@ -196,7 +198,8 @@ test('dragging scrolls, a press beside the marks turns a page, and no frame is l
    // The message box unfolding can put a chat that is at its end there again. VI: Ô nhập mở ra có thể đưa chat đang ở cuối về lại cuối.
    const toStart = () =>
       until('the marks say the first message', async () => {
-         await box(FEW).evaluate((one) => (one.scrollTop = 0));
+         // A turned page may still be moving; the wheel ends that. VI: Trang vừa lật có thể còn đang trượt; bánh xe chuột làm nó dừng.
+         await box(FEW).evaluate((one) => (one.dispatchEvent(new WheelEvent('wheel')), (one.scrollTop = 0)));
          return (await rail(FEW).getAttribute('aria-valuenow')) === '1';
       });
    await toStart();
@@ -248,4 +251,42 @@ test('a chat of one message keeps its own scrollbar, and with reduced motion a j
    assert.equal(await chat(FEW).locator('[data-reached]').count(), 1);
    await until('the light goes', async () => (await chat(FEW).locator('[data-reached]').count()) === 0);
    await pane.emulateMedia({ reducedMotion: 'no-preference' });
+});
+
+// A frame that measures draws at least one turn out of view, which its style shows; the app's own calls cannot be counted from here,
+// since its code runs apart from the page's.
+// VI: Khung hình nào có đo thì vẽ ít nhất một lượt ngoài khung nhìn, và style của lượt cho thấy điều đó; từ đây không đếm được lời gọi của
+// VI: chính app, vì mã của nó chạy tách khỏi mã của trang.
+test('a chat that stands still is not measured, and a turn that never keeps its height is not measured for ever', async () => {
+   await showTab(pane, 'agent-session', 'Many');
+   await chat(MANY).getByText('End of turn 300.').waitFor();
+   await box(MANY).evaluate((view) => {
+      globalThis.measured = 0;
+      new MutationObserver((changes) => (measured += changes.some(({ target }) => target.style.contentVisibility === 'visible') ? 1 : 0)).observe(view, { subtree: true, attributes: true, attributeFilter: ['style'] });
+   });
+   const count = async (ms) => {
+      await pane.evaluate(() => (globalThis.measured = 0));
+      await pane.waitForTimeout(ms);
+      return pane.evaluate(() => measured);
+   };
+   const tile = pane.locator('[data-tile][data-front]');
+   await tile.evaluate((node) => (node.style.width = '330px'));
+   assert.ok((await count(2000)) > 0, 'another width is measured');
+   await until('it is measured', async () => !(await count(1000)));
+   const idle = await count(3000);
+   console.log(`300 turns at rest: ${idle} frames measuring`);
+   assert.equal(idle, 0);
+   await box(MANY).evaluate((view) => {
+      const one = view.querySelectorAll('[data-turn]')[20];
+      let high = 1000;
+      globalThis.restless = setInterval(() => (one.style.minHeight = `${(high += 20)}px`), 50);
+   });
+   const first = await count(3000);
+   const later = await count(3000);
+   console.log(`a turn that grows 20 times a second: ${first} frames measuring, then ${later}`);
+   assert.ok(first > 0, 'it was measured again');
+   assert.equal(later, 0, 'and then left alone');
+   await pane.evaluate(() => clearInterval(restless));
+   await steady(MANY);
+   await right(MANY, 'after it came to rest');
 });

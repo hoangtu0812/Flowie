@@ -25,6 +25,9 @@ const ABOVE = 16;
 // How long a frame may spend on turns not measured yet, and how long a new width has to last. VI: Mỗi khung hình được dành bao lâu cho các lượt chưa đo, và bề rộng mới phải giữ nguyên bao lâu.
 const SHARE = 8;
 const SETTLED = 150;
+// How often a turn out of view is measured again at one width, when it does not stand at the height it was measured at.
+// VI: Một lượt ngoài khung nhìn được đo lại bao nhiêu lần ở cùng một bề rộng, khi nó không cao đúng bằng lúc đã đo.
+const AGAIN = 3;
 
 const clamp = (value: number, least: number, most: number) => Math.max(least, Math.min(most, value));
 const textOf = (one?: Sent) => {
@@ -70,6 +73,7 @@ export function SentMarks({ view, stuck, records, pane, visible, front, size }: 
    useLayoutEffect(() => {
       const box = view.current!;
       let known = new WeakMap<Element, { high: number; said: { id: string; top: number; middle: number }[] }>();
+      let again = new WeakMap<Element, number>();
       let width = 0;
       let queued = 0;
       let later: ReturnType<typeof setTimeout> | undefined;
@@ -141,12 +145,23 @@ export function SentMarks({ view, stuck, records, pane, visible, front, size }: 
             later = width ? setTimeout(() => ((later = undefined), measure()), SETTLED) : undefined;
             width = wide;
             known = new WeakMap();
+            again = new WeakMap();
          }
          for (const { target } of entries) {
             if (!(target instanceof HTMLElement) || target.dataset.turn === undefined) continue;
             if (target.firstElementChild?.checkVisibility({ contentVisibilityAuto: true }) ?? true) read(target);
-            // Out of view it has to stand at the height it was measured at. VI: Ngoài khung nhìn, nó phải cao đúng bằng lúc đã đo.
-            else if (Math.abs((known.get(target)?.high ?? 0) - target.offsetHeight) > 2) known.delete(target);
+            else {
+               // Out of view it has to stand at the height it was measured at. One that never does is taken as it stands, with its
+               // messages where they were last: measuring it for ever would keep the computer busy.
+               // VI: Ngoài khung nhìn, nó phải cao đúng bằng lúc đã đo. Lượt không bao giờ như vậy thì được tính theo chiều cao hiện có, các
+               // VI: tin của nó ở chỗ đo lần cuối: đo mãi sẽ làm máy bận không dứt.
+               const was = known.get(target);
+               if (!was || Math.abs(was.high - target.offsetHeight) <= 2) continue;
+               const times = again.get(target) ?? 0;
+               again.set(target, times + 1);
+               if (times < AGAIN) known.delete(target);
+               else was.high = target.offsetHeight;
+            }
          }
          look();
          measure();
