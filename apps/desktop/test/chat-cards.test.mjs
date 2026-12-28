@@ -233,7 +233,8 @@ test('an answered request stays 420 ms with its answer, leaves in 150 ms, then t
    });
    await request.getByRole('button', { name: /^Cho phép/ }).first().click();
    await card('git push').waitFor();
-   const seen = await pane.evaluate(() => globalThis.seen);
+   // The card is there before the frame that notes it. VI: Thẻ có mặt trước khung hình ghi nhận nó.
+   const seen = await until('the card, noted', () => pane.evaluate(() => globalThis.seen.some(([one]) => one === 'card') && globalThis.seen));
    assert.deepEqual(seen.map(([name]) => name), ['Đã cho phép', 'leaving', 'card']);
    assert.ok(seen[1][1] - seen[0][2] >= 418, JSON.stringify(seen));
    assert.ok(seen[2][1] - seen[1][2] >= 148, JSON.stringify(seen));
