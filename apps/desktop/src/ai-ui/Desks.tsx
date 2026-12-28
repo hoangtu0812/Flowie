@@ -151,6 +151,8 @@ function Opened() {
    const say = useSay();
    const here = useApp(placeOf);
    const isOpen = useDeskOpen();
+   // Above the Dock, which stays. VI: Nằm phía trên thanh Dock, thanh vẫn ở lại.
+   const docked = useApp((state) => state.layout === 'dock');
    const listings = useApp((state) => state.listings);
    const box = useRef<HTMLDivElement>(null);
    const desks = [
@@ -178,11 +180,11 @@ function Opened() {
       return () => removeEventListener('keydown', keys, true);
    }, []);
    return (
-      <div ref={box} role="dialog" aria-modal aria-label={say({ vi: 'Toàn cảnh các bàn', en: 'All desks' })} data-overview className="overview fixed inset-0 z-50 overflow-auto px-8 pt-[66px] pb-10" onMouseDown={(event) => event.target === event.currentTarget && close()}>
+      <div ref={box} role="dialog" aria-modal aria-label={say({ vi: 'Toàn cảnh các bàn', en: 'All desks' })} data-overview className={cn('overview fixed z-50 overflow-auto px-8 pt-[66px] pb-10', docked ? 'inset-x-1.5 top-1.5 bottom-[54px] rounded-xl border border-border' : 'inset-0')} onMouseDown={(event) => event.target === event.currentTarget && close()}>
          <div className="mx-auto grid max-w-[1500px] grid-cols-[repeat(auto-fit,minmax(min(100%,400px),1fr))] gap-x-6 gap-y-7">
             {desks.map((desk, index) => <Desk key={desk.id} {...desk} here={desk.id === here} index={index} />)}
          </div>
-         <Leave to={0} />
+         <Leave to={docked ? 10 : 0} />
       </div>
    );
 }

@@ -16,6 +16,7 @@ import { goTo, useDeskStates, useStates } from './Desks';
 import { Doing } from './Doing';
 import { GearMenu, useNeeds } from './Chrome';
 import { isDirty, useEdits } from './edits';
+import { MAC } from './keys';
 import { glide, move } from './motion';
 import { addProject, DeskMenu, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge } from './Sidebar';
 import { isAway, tabsByDesk } from './desk-of';
@@ -112,7 +113,9 @@ export function DeskList({ floating }: { floating: boolean }) {
       // The gap beside it is for the edge of a tile that asks or gets what is typed, which lies outside the tile.
       // VI: Nằm trên các ô, vì khi vừa ghim các ô trượt ra từ bên dưới nó: nếu nằm đè lên, chúng sẽ nhận mất cú bấm vào một dòng.
       // VI: Khoảng hở bên cạnh dành cho viền của ô đang hỏi hoặc đang nhận chữ gõ, viền này nằm ngoài ô.
-      <aside ref={box} data-desk-list data-floating={floating || undefined} aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col room', layout === 'joined' ? 'w-[268px] border-r border-border' : layout === 'side' ? 'mr-0.5 w-[304px]' : 'mr-0.5 w-[266px]')}>
+      <aside ref={box} data-desk-list data-floating={floating || undefined} aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col', layout !== 'dock' ? 'room' : floating ? 'glass' : 'surface', layout === 'joined' ? 'w-[268px] border-r border-border' : layout === 'side' ? 'mr-0.5 w-[304px]' : layout === 'dock' ? 'mr-2 w-[258px] overflow-clip rounded-xl border border-border' : 'mr-0.5 w-[266px]')}>
+         {/* Room for the window's own buttons, which lie here on macOS. VI: Chỗ cho các nút cửa sổ, trên macOS chúng nằm ở đây. */}
+         {layout === 'dock' && MAC && <div data-drag className="h-11 shrink-0" />}
          <NeedsYou still={pointed} />
          <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
             <Nest.Provider value={nest}>

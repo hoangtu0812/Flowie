@@ -222,22 +222,27 @@ function TodoRow({ status }: { status: AgentStatus }) {
    );
 }
 
+// What a result says, and the way to what it is about. VI: Lời của một kết quả, và lối tới thứ nó nói về.
+export function resultTitle(result: InboxResult, say: ReturnType<typeof useSay>) {
+   const name = result.agent ? AGENT_NAMES[result.agent] : 'Agent';
+   return result.kind === 'done'
+      ? `${name} finished${result.title ? ` · ${result.title}` : ''}`
+      : `${result.detail === CUT.en ? say({ vi: `${name} bị ngắt`, en: `${name} was interrupted` }) : `${name} · Last turn failed`}${result.title ? ` · ${result.title}` : ''}`;
+}
+export const openResult = (result: InboxResult) =>
+   result.run && result.agent ? void showWorkerChat({ worktreeId: result.worktreeId, chatId: result.run.chatId, agent: result.agent, name: result.title }).catch(showProblem) : openAgent(result.worktreeId, result.tabId);
+
 function ResultRow({ result }: { result: InboxResult }) {
    const say = useSay();
-   const name = result.agent ? AGENT_NAMES[result.agent] : 'Agent';
    return (
       <Row
          agent={result.agent}
-         title={
-            result.kind === 'done'
-               ? `${name} finished${result.title ? ` · ${result.title}` : ''}`
-               : `${result.detail === CUT.en ? say({ vi: `${name} bị ngắt`, en: `${name} was interrupted` }) : `${name} · Last turn failed`}${result.title ? ` · ${result.title}` : ''}`
-         }
+         title={resultTitle(result, say)}
          detail={detailIn(say, result.detail)}
          place={placeOf(result.worktreeId)}
          at={result.at}
          unread={!result.read}
-         onClick={() => (result.run && result.agent ? void showWorkerChat({ worktreeId: result.worktreeId, chatId: result.run.chatId, agent: result.agent, name: result.title }).catch(showProblem) : openAgent(result.worktreeId, result.tabId))}
+         onClick={() => openResult(result)}
       />
    );
 }

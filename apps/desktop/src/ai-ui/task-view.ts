@@ -40,6 +40,9 @@ export function byStatus(tasks: FlowieTask[], { statuses }: FlowieTeam, done: bo
    return [...columns.values()];
 }
 
+// The statuses a task can have: its own team's. VI: Các trạng thái một task có thể nhận: của chính team nó.
+export const statusesOf = ({ statuses }: FlowieTeam, { teamId }: Pick<FlowieTask, 'teamId'>) => statuses.filter((one) => !one.teamId || one.teamId === teamId);
+
 // A status's colour, as the web draws it (apps/web/lib/status-presentations.tsx): by its name, else by its category. The server's
 // MCP answers carry no colour. The web's greys follow the theme here.
 // VI: Màu của trạng thái, đúng như web vẽ (apps/web/lib/status-presentations.tsx): theo tên, không có thì theo nhóm. Câu trả lời MCP

@@ -161,6 +161,24 @@ test('no agent gets past the gate of the deploy, and it still waits after the ap
    const [now] = await runs();
    assert.deepEqual([now.asks, now.steps.map(({ state }) => state)], [before.asks, before.steps.map(({ state }) => state)]);
 
+   // In the Dock layout what waits is in the list of its button, from any page. VI: Ở bố cục Dock, việc đang chờ nằm trong danh sách của nút, từ trang nào cũng mở được.
+   const layout = async (name) => (await openMenu(work.pane, `Layout: ${name}`), work.pane.keyboard.press('Enter'));
+   await layout('Dock');
+   const dock = work.pane.locator('[data-dock]');
+   await dock.getByRole('button', { name: 'Menu', exact: true }).click();
+   await dock.getByRole('button', { name: 'Automations' }).click();
+   await tile().waitFor({ state: 'detached' });
+   await dock.getByRole('button', { name: 'Needs you: 1' }).click();
+   const waits = dock.locator('[data-dock-requests]').getByRole('button', { name: 'KV-131 · Deploy KV-131?' });
+   await waits.waitFor();
+   await shots('dock');
+   if (!(await waits.isVisible())) await dock.getByRole('button', { name: 'Needs you: 1' }).click();
+   await waits.click();
+   await ask().getByText('Deploy KV-131?').waitFor();
+   await shots('dock-tile');
+   await layout('Loose tiles');
+   await dock.waitFor({ state: 'detached' });
+
    await ask().getByRole('button', { name: 'Deploy', exact: true }).click();
    await until('the run ended', async () => (await tile().locator('[data-run]').getAttribute('data-state')) === 'done', 60_000);
    assert.equal(await at('dep'), 'done');

@@ -7,10 +7,12 @@
 import { Problem } from './git';
 
 // `address`: something answers, but not Flowie. `offline`: nothing answers. `server`: Flowie is failing. `token`: wrong, ended or
-// taken back. `scope`: the token may not read this. `old`: the server lacks a tool the app needs. `busy`: asked too often.
+// taken back. `scope`: the token may not read this. `old`: the server lacks a tool the app needs. `busy`: asked too often. `write`: the
+// token may only read. `role`: the person may not change this. `changed`: somebody else changed it first.
 // VI: `address`: có trả lời nhưng không phải Flowie. `offline`: không gì trả lời. `server`: Flowie đang lỗi. `token`: sai, hết hạn
-// VI: hoặc đã thu hồi. `scope`: token không được đọc mục này. `old`: server thiếu tool app cần. `busy`: hỏi quá dày.
-export type FlowieTrouble = 'address' | 'offline' | 'server' | 'token' | 'scope' | 'old' | 'busy';
+// VI: hoặc đã thu hồi. `scope`: token không được đọc mục này. `old`: server thiếu tool app cần. `busy`: hỏi quá dày. `write`: token chỉ
+// VI: được đọc. `role`: người dùng không được sửa mục này. `changed`: người khác đã sửa trước.
+export type FlowieTrouble = 'address' | 'offline' | 'server' | 'token' | 'scope' | 'old' | 'busy' | 'write' | 'role' | 'changed';
 
 const WORDS: Record<FlowieTrouble, [vi: string, en: string]> = {
    address: ['Địa chỉ này trả lời nhưng không phải Flowie. Kiểm tra phần sau tên miền, ví dụ /flowie.', 'This address answers, but it is not Flowie. Check the part after the host name, such as /flowie.'],
@@ -19,6 +21,9 @@ const WORDS: Record<FlowieTrouble, [vi: string, en: string]> = {
    token: ['Token sai hoặc đã hết hạn. Tạo token mới trên web rồi dán lại.', 'The token is wrong or has expired. Create a new one on the web and paste it here.'],
    scope: ['Token chưa có quyền đọc task. Tạo kết nối có quyền đọc dự án và task.', 'The token may not read tasks. Create a connection that can read projects and tasks.'],
    old: ['Server chưa có phần Desktop cần. Nhờ người quản trị cập nhật Flowie.', 'The server lacks a part Desktop needs. Ask your administrator to update Flowie.'],
+   write: ['Token đang dùng chưa có quyền làm việc này. Tạo kết nối có quyền tạo và sửa task, đổi trạng thái và viết bình luận, rồi dán token mới.', 'The token in use may not do this. Create a connection that can create and edit tasks, change their status and write comments, then paste its token.'],
+   role: ['Flowie không cho tài khoản này ghi. Nhờ người quản trị kiểm tra quyền của bạn.', 'Flowie does not let this account write. Ask your administrator to check your role.'],
+   changed: ['Task vừa được sửa ở nơi khác nên chưa đổi gì. Task đã được đọc lại: xem rồi thử lại.', 'The task was just changed elsewhere, so nothing was changed here. It has been read again: look, then try again.'],
    busy: ['Flowie đang giới hạn số lần đọc. Chờ một phút rồi thử lại.', 'Flowie is limiting how often it is read. Wait a minute, then try again.'],
 };
 
@@ -61,9 +66,15 @@ export class FlowieServer {
       private readonly token: string
    ) {}
 
+   // Changes something. `key` names this one change: sent again with the same key after a lost answer, the server does it once.
+   // VI: Thay đổi dữ liệu. `key` là tên của đúng thay đổi này: gửi lại với cùng key sau khi mất câu trả lời thì server chỉ làm một lần.
+   async write<T>(tool: string, key: string, args: Record<string, unknown>) {
+      return (await this.call<{ data: T }>(tool, { ...args, idempotencyKey: key }, true)).data;
+   }
+
    // Calls one tool. A failure is a FlowieProblem when its cause is known, else what the server said.
    // VI: Gọi một tool. Lỗi là FlowieProblem khi biết nguyên nhân, không thì là lời của server.
-   async call<T>(tool: string, args: Record<string, unknown> = {}): Promise<T> {
+   async call<T>(tool: string, args: Record<string, unknown> = {}, writes = false): Promise<T> {
       const answer = await this.ask(`${this.address}/mcp/`, {
          method: 'POST',
          headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${this.token}` },
@@ -89,7 +100,8 @@ export class FlowieServer {
       if (isError) {
          const { statusCode, message } = value as { statusCode?: number; message?: string };
          if (statusCode === 401) throw new FlowieProblem('token');
-         if (statusCode === 403) throw new FlowieProblem('scope');
+         if (statusCode === 403) throw new FlowieProblem(!writes ? 'scope' : /scope/.test(message ?? '') ? 'write' : 'role');
+         if (statusCode === 409 && writes) throw new FlowieProblem('changed');
          if (statusCode === 429) throw new FlowieProblem('busy');
          if (statusCode === 404 && message === 'Tool not found.') throw new FlowieProblem('old');
          if (statusCode && statusCode >= 500) throw new FlowieProblem('server');

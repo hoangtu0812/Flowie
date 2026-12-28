@@ -91,7 +91,10 @@ function Form({ giving }: { giving: Giving }) {
       setWay(next);
       ways.current?.querySelectorAll<HTMLElement>('[role=radio]')[next]?.focus();
    };
-   const reach = REACH.indexOf(REACH_OF[leads ? (known.state.permissionMode ?? 'default') : mode]);
+   const given = leads ? (known.state.permissionMode ?? 'default') : mode;
+   const reach = REACH.indexOf(REACH_OF[given]);
+   // These two run commands without asking, so an agent could deploy by itself in its shell. VI: Hai mức này chạy lệnh mà không hỏi, nên agent có thể tự deploy trong shell của nó.
+   const unasked = given === 'auto' || given === 'bypassPermissions';
    const held = flows?.[way]?.steps.filter(({ kind, access }) => kind !== 'in' && access && REACH.indexOf(access) > reach).map((step) => say(nameOf(step))) ?? [];
    const ready = !!flows?.length && (leads || !!places.length);
    return (
@@ -164,7 +167,7 @@ function Form({ giving }: { giving: Giving }) {
                </label>
             </div>
          )}
-         <p className="m-0 text-xs text-muted-foreground">{say({ vi: 'Không bước nào có nhiều quyền hơn trưởng nhóm. Deploy luôn chờ bạn bấm, dù chọn quyền nào.', en: 'No step has more access than the lead. A deploy always waits for your press, whatever the access.' })}{!!held.length && ` ${say({ vi: `Với quyền này, ${held.join(', ')} sẽ hỏi bạn nhiều hơn quy trình định.`, en: `With this access, ${held.join(', ')} will ask you more than the flow means them to.` })}`}</p>
+         <p className="m-0 text-xs text-muted-foreground">{say({ vi: 'Không bước nào có nhiều quyền hơn trưởng nhóm. Bước deploy luôn chờ bạn bấm mới bắt đầu.', en: 'No step has more access than the lead. The deploy step never starts before you press.' })}{unasked && ` ${say({ vi: 'Nhưng với quyền này, agent vẫn có thể tự gõ lệnh deploy trong shell mà không hỏi bạn.', en: 'With this access, though, an agent could still type a deploy command in its shell without asking you.' })}`}{!!held.length && ` ${say({ vi: `Với quyền này, ${held.join(', ')} sẽ hỏi bạn nhiều hơn quy trình định.`, en: `With this access, ${held.join(', ')} will ask you more than the flow means them to.` })}`}</p>
          {!leads && !places.length && <p className="m-0 text-[13px] text-muted-foreground">{say({ vi: 'Quy trình chạy trong một dự án Git. Thêm dự án ở danh sách bên trái trước.', en: 'A flow runs in a Git project. Add one in the list on the left first.' })}</p>}
          {problem && <p role="alert" className="m-0 text-[13px] text-destructive">{problem}</p>}
          <div className="flex items-center justify-end gap-2">

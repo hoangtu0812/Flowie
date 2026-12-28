@@ -593,14 +593,10 @@ export class FlowRuns {
    }
 
    // Said right before the worker gets its task: the commit must still be the one looked at. VI: Gọi ngay trước khi worker nhận việc: commit vẫn phải là commit đã xem.
-   async began({ runId, step, commit, options }: Prepared, workerId: string) {
+   async began({ runId, step, commit }: Prepared, workerId: string) {
       const run = this.runOf(runId);
       return this.alone(run, async () => {
          const head = await this.head(run);
-         // A worktree of its own begins where the run is, not at the project's main branch. Nothing is in it yet.
-         // VI: Worktree riêng bắt đầu từ chỗ của lần chạy, không phải từ nhánh chính của dự án. Trong đó chưa có gì.
-         const own = this.host.worker(workerId)?.worktreeId;
-         if (own && options.worktree === 'new-child') await this.host.git(this.host.folderOf(own), 'reset', '-q', '--hard', commit);
          if (run.endedAt || run.steps[step.id]!.state === 'run' || head !== commit) throw new Problem('Lần chạy vừa đổi; hãy thử lại.', 'The run changed meanwhile, so the step was not started. Look at `flowie run show` and try again.');
          for (const early of before(run.flow, step.id)) {
             // The lead's own step ends as it hands work on. VI: Bước của chính trưởng nhóm kết thúc khi nó giao việc đi.

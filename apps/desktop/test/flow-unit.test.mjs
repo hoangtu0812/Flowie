@@ -69,7 +69,7 @@ async function begin(given, { start = true } = {}) {
       const id = prepared.again ?? `w${workers.size + 1}`;
       const apart = prepared.options.worktree === 'new-child' && !prepared.again;
       const where = apart ? `${root}-${id}` : (workers.get(id)?.worktreeId ?? root);
-      if (apart) git(root, 'worktree', 'add', '-q', '-b', id, where);
+      if (apart) git(root, 'worktree', 'add', '-q', '-b', id, where, prepared.commit);
       workers.set(id, { id, chatId: `chat-${id}`, worktreeId: where, agent: prepared.options.agent, status: 'running' });
       await all.it.began(prepared, id);
       return { ...prepared, id, where };

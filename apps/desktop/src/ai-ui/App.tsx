@@ -1,7 +1,7 @@
-// The AI Workspace shell: the top bar with the desks, the list on the left, the tiles of the desk in sight, and the right
-// column; Settings and the other pages take the place of the tiles on a card.
-// VI: Khung AI Workspace: thanh trên cùng có các bàn, danh sách bên trái, các ô của bàn đang xem, và cột phải; Settings và các trang
-// VI: khác chiếm chỗ của các ô, trên một thẻ.
+// The AI Workspace shell: the top bar with the desks, or the Dock at the foot in its place, the list on the left, the tiles of the desk in
+// sight, and the right column; Settings and the other pages take the place of the tiles on a card.
+// VI: Khung AI Workspace: thanh trên cùng có các bàn, hoặc thanh Dock ở đáy thay cho nó, danh sách bên trái, các ô của bàn đang xem, và cột
+// VI: phải; Settings và các trang khác chiếm chỗ của các ô, trên một thẻ.
 import {
    Files,
    FileSearch,
@@ -66,6 +66,7 @@ import { cornerFront, moveFocus, shelveFront, toggleOverview } from './tile-acti
 import { Corner } from './Corner';
 import { Overview } from './Desks';
 import { DeskList, PinButton } from './DeskList';
+import { Dock } from './Dock';
 import { TopBar, useWindowWidth } from './TopBar';
 import { MobilePage } from './MobilePage';
 import { move } from './motion';
@@ -145,13 +146,24 @@ export function App() {
    const opened = useApp(
       useShallow((state) => [...new Set([...Object.keys(tabsByDesk(state)), placeOf(state)])].sort())
    );
-   const joined = useApp((state) => state.layout === 'joined');
+   const layout = useApp((state) => state.layout);
+   const joined = layout === 'joined';
+   const docked = layout === 'dock';
    const theme = useApp((state) => state.theme);
    const dark = useApp((state) => state.dark);
    // Every change of theme, light or dark, read after the classes are on the page.
    // VI: Mỗi lần đổi theme, sáng/tối, đọc sau khi các class đã nằm trên trang.
    const shell = useRef<HTMLDivElement>(null);
-   useEffect(() => api.app.captionColour(getComputedStyle(shell.current!).color), [dark, theme]);
+   useEffect(() => api.app.caption(getComputedStyle(shell.current!).color, docked), [dark, theme, docked]);
+   // The bar that takes over comes from its own edge, and a page rises from the Dock. VI: Thanh vừa thay chỗ đi vào từ phía mép của nó, và trang thì mọc lên từ thanh Dock.
+   const page = useRef<HTMLElement>(null);
+   const before = useRef({ docked, view });
+   useLayoutEffect(() => {
+      const old = before.current;
+      before.current = { docked, view };
+      if (old.docked !== docked) move(shell.current!.querySelector(docked ? '[data-dock]' : '[data-title-bar]'), [{ opacity: 0.3, transform: `translateY(${docked ? 58 : -50}px)` }, { opacity: 1, transform: 'none' }], 520);
+      else if (docked && view !== 'workspace' && old.view !== view) move(page.current, [{ opacity: 0.4, transform: 'translateY(26px) scale(0.965)', transformOrigin: '0 100%' }, { opacity: 1, transform: 'none', transformOrigin: '0 100%' }], 420);
+   }, [docked, view]);
 
    useEffect(() => {
       const keys = (event: KeyboardEvent) => {
@@ -185,19 +197,23 @@ export function App() {
    const showWork = view === 'workspace';
    const work = useApp(workOf);
    const worktree = useApp(() => worktreeById(work));
+   const listBeside = sidebarOpen && !floating && view !== 'settings';
+   const right = showWork && rightShown && (!!worktree || work === DESK);
+   // The corner of the tiles that the window's own buttons lie in: none while a column stands there. VI: Góc của các ô mà nút cửa sổ nằm vào: không có khi một cột đang đứng ở đó.
+   const caption = docked && (MAC ? !listBeside && 'left' : !(right && !rightFloats) && 'right');
    return (
       // What reaches past the window is cut, not scrolled to: bringing a row into sight would move the whole page, bar and all.
       // VI: Phần vượt ra ngoài cửa sổ thì bị cắt chứ không cuộn tới được: nếu không, đưa một dòng vào tầm nhìn sẽ đẩy cả trang, kể cả thanh trên.
-      <div ref={shell} data-layout={joined ? 'joined' : undefined} className="room relative flex h-full flex-col overflow-clip">
-         <TopBar />
-         <div className="relative flex min-h-0 flex-1">
+      <div ref={shell} data-layout={joined || docked ? layout : undefined} className="room relative flex h-full flex-col overflow-clip">
+         {!docked && <TopBar />}
+         <div className={cn('relative flex min-h-0 flex-1', docked && 'mb-[54px] px-1.5 pt-1.5')}>
             {/* Settings has its own column of sections, so the list steps aside. It stays mounted, only hidden, so it is as it
                 was after Settings. VI: Settings có cột mục riêng, nên danh sách tạm ẩn. Nó vẫn được gắn, chỉ bị ẩn, nên sau khi rời
                 VI: Settings nó vẫn như cũ. */}
             {sidebarOpen && (
                <div
                   data-drawer={floating || undefined}
-                  className={view === 'settings' ? 'hidden' : floating ? 'absolute inset-0 -top-px z-40 flex bg-foreground/20' : 'contents'}
+                  className={view === 'settings' ? 'hidden' : floating ? cn('absolute inset-0 z-40 flex bg-foreground/20', docked ? 'px-1.5 pt-1.5' : '-top-px') : 'contents'}
                   // The press leaves the keys in the list, which gives them back as it closes. VI: Cú nhấn để bàn phím ở lại danh sách, danh sách trả lại khi đóng.
                   onMouseDown={(event) => event.target === event.currentTarget && event.preventDefault()}
                   onClick={(event) => floating && event.target === event.currentTarget && useApp.setState({ sidebarOpen: false })}
@@ -207,10 +223,11 @@ export function App() {
             )}
             <div className="flex min-w-0 flex-1 flex-col">
             <main
+               ref={page}
+               data-caption={caption || undefined}
                className={cn(
                   'relative flex min-h-0 min-w-0 flex-1',
-                  !joined && 'mr-2.5 mb-2.5',
-                  !joined && !(sidebarOpen && !floating && view !== 'settings') && 'ml-2.5',
+                  !joined && !docked && ['mr-2.5 mb-2.5', !listBeside && 'ml-2.5'],
                   !showWork && ['surface overflow-hidden', !joined && 'rounded-xl border border-border']
                )}
             >
@@ -220,15 +237,19 @@ export function App() {
                   <Workbench key={id} worktreeId={id} desk={showWork ? place : undefined} />
                ))}
                <Corner />
-               {view === 'settings' && <SettingsPage />}
-               {view === 'activity' && <ActivityPage />}
-               {view === 'mobile' && <MobilePage />}
-               {view === 'automations' && <AutomationsPage />}
+               {docked && !showWork && <div data-drag className="absolute inset-x-0 top-0 h-10" />}
+               <div className={docked && !showWork ? 'absolute inset-x-0 top-10 bottom-0 flex' : 'contents'}>
+                  {view === 'settings' && <SettingsPage />}
+                  {view === 'activity' && <ActivityPage />}
+                  {view === 'mobile' && <MobilePage />}
+                  {view === 'automations' && <AutomationsPage />}
+               </div>
             </main>
-            <ReplyCard under={!showWork} />
+            <ReplyCard under={!showWork} docked={docked} />
             </div>
-            {showWork && rightShown && (worktree || work === DESK) && <RightSidebar follows={work} floating={rightFloats} />}
+            {right && <RightSidebar follows={work} floating={rightFloats} />}
          </div>
+         {docked && <Dock />}
          <CreateWorktree />
          <StartWorker />
          <GiveTask />
@@ -262,7 +283,9 @@ function RightSidebar({ follows, floating }: { follows: string; floating: boolea
    const away = useApp((state) => worktreeId !== placeOf(state));
    const panel = useApp((state) => state.rightPanel);
    const pinned = useApp((state) => state.columns.right.pinned);
-   const joined = useApp((state) => state.layout === 'joined') && !floating;
+   const layout = useApp((state) => state.layout);
+   const joined = layout === 'joined' && !floating;
+   const docked = layout === 'dock';
    const box = useRef<HTMLElement>(null);
    useEffect(() => void move(box.current, [{ opacity: 0, transform: 'translateX(24px)' }, { opacity: 1, transform: 'none' }], 420), []);
    const worktree = worktreeById(worktreeId);
@@ -279,11 +302,11 @@ function RightSidebar({ follows, floating }: { follows: string; floating: boolea
          data-right-sidebar={floating ? 'floating' : 'inline'}
          className={cn(
             'flex w-[340px] shrink-0 flex-col border-border',
-            joined ? 'border-l' : 'mr-2.5 mb-2.5 rounded-xl border',
-            floating ? 'glass absolute inset-y-0 right-0 z-30 max-w-[calc(100%-50px)]' : 'surface'
+            joined ? 'border-l' : docked ? 'rounded-xl border' : 'mr-2.5 mb-2.5 rounded-xl border',
+            floating ? cn('glass absolute z-30 max-w-[calc(100%-50px)]', docked ? 'top-1.5 right-1.5 bottom-0' : 'inset-y-0 right-0') : cn('surface', docked && 'ml-2')
          )}
       >
-         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
+         <div className={cn('flex shrink-0 items-center border-b border-border px-2', docked ? 'h-[46px] gap-0.5' : 'h-9 gap-1')}>
             {items.map(([key, icon, label]) => (
                <IconButton
                   key={key}
@@ -294,14 +317,17 @@ function RightSidebar({ follows, floating }: { follows: string; floating: boolea
                   {icon}
                </IconButton>
             ))}
-            <span className="flex-1" />
+            {/* In the Dock look the window's own buttons lie here, and the button that hides the column is in the Dock. VI: Ở kiểu Dock, nút cửa sổ nằm ở đây, còn nút ẩn cột nằm trong thanh Dock. */}
+            {!docked && <span className="flex-1" />}
             <PinButton side="right" pinned={pinned} floating={floating} />
-            <IconButton
-               label={say({ vi: 'Ẩn cột phải (Ctrl+L)', en: 'Hide right sidebar (Ctrl+L)' })}
-               onClick={() => showColumn('right', false)}
-            >
-               <PanelRight />
-            </IconButton>
+            {docked ? <span data-drag className="h-full flex-1" /> : (
+               <IconButton
+                  label={say({ vi: 'Ẩn cột phải (Ctrl+L)', en: 'Hide right sidebar (Ctrl+L)' })}
+                  onClick={() => showColumn('right', false)}
+               >
+                  <PanelRight />
+               </IconButton>
+            )}
          </div>
          {away && worktree && <div data-column-where className="flex shrink-0 border-b border-border bg-hot/10 px-3 py-1.5"><Where worktreeId={worktreeId} /></div>}
          <HoldColumn.Provider value={hold}>
@@ -571,6 +597,7 @@ function RestartToUpdate() {
 // VI: từ cửa sổ khác. Nằm cạnh app nên đứng trên hộp thoại có thao tác vừa hỏng.
 function Problem() {
    const say = useSay();
+   const docked = useApp((state) => state.layout === 'dock');
    const problem = useApp((state) => state.problem);
    const words = problem && ((problem.vi && say({ vi: problem.vi, en: problem.en ?? '' })) || problem.detail);
    const [held, setHeld] = useState(false);
@@ -594,7 +621,7 @@ function Problem() {
    }, [problem, held, words]);
    if (!problem) return null;
    return createPortal(
-      <div data-problem role="alert" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)} className="pop-in glass fixed right-4 bottom-8 z-50 flex max-w-[420px] items-start gap-3 rounded-xl border border-border px-4 py-3 [--pop-from:14px]">
+      <div data-problem role="alert" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)} className={cn('pop-in glass fixed right-4 z-50 flex max-w-[420px] items-start gap-3 rounded-xl border border-border px-4 py-3 [--pop-from:14px]', docked ? 'bottom-[62px]' : 'bottom-8')}>
          <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
             {words}
          </span>

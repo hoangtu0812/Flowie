@@ -389,6 +389,18 @@ test('a coordinator on Full access starts a Full access worker, which ends even 
       readFile(join(profile, 'ai-chats', `${chatId}.json`), 'utf8').then((text) => JSON.parse(text).permissionMode, () => undefined);
    await until('the worker journal', async () => (await mode()) !== undefined);
    assert.equal(await mode(), 'bypassPermissions');
+   // Less access for the coordinator is less for its worker, whose agent is told in the middle of its work; more is not passed on.
+   // VI: Hạ quyền coordinator thì hạ cả worker, và agent của nó được báo ngay giữa lúc làm; nâng quyền thì không truyền xuống.
+   const told = async () => (await readFile(join(home, 'claude.log'), 'utf8')).split('"mode":"default"').length;
+   const before = await told();
+   await coordinator().getByRole('button', { name: 'Full access' }).click();
+   await pane.getByRole('button', { name: /Ask for approval/ }).last().click();
+   await until('the worker lowered', async () => (await mode()) === 'default');
+   assert.equal(await told(), before + 2);
+   await coordinator().getByRole('button', { name: /Ask for approval/ }).click();
+   await pane.getByRole('button', { name: /Full access/ }).last().click();
+   await coordinator().getByRole('button', { name: 'Full access' }).waitFor();
+   assert.equal(await mode(), 'default');
    // git keeps a worktree with an untracked file, yet the worker in it has ended.
    // VI: git giữ lại worktree có file chưa track, nhưng worker trong đó đã kết thúc.
    await send('remove the worktree of full-child');
