@@ -32,6 +32,10 @@ import type {
    ChatTask,
    FlowieTask,
    FlowieTeam,
+   FlowieComment,
+   FlowieRights,
+   Named,
+   NewFlowieTask,
    Spent,
    CreateWorktreeRequest,
    RemoveCheck,
@@ -110,6 +114,12 @@ export const api = {
       team: (teamId: string) => call<FlowieTeam>('flowie:team', teamId),
       reaches: (agent: AgentId, worktreeId: string) => call<boolean | undefined>('flowie:reaches', agent, worktreeId),
       task: (identifier: string) => call<TaskFacts>('flowie:task', identifier),
+      rights: () => call<FlowieRights>('flowie:rights'),
+      teams: () => call<Named[]>('flowie:teams'),
+      comments: (id: string, cursor?: string) => call<{ items: FlowieComment[]; older?: string }>('flowie:comments', id, cursor),
+      comment: (id: string, words: string, key: string) => call<void>('flowie:comment', id, words, key),
+      move: ({ id, version }: FlowieTask, status: string, reason: string, key: string) => call<Pick<FlowieTask, 'statusName' | 'category' | 'version'>>('flowie:move', id, version, status, reason, key),
+      create: (task: NewFlowieTask, key: string) => call<string>('flowie:create', task, key),
       link: (repoId: string, projectId: string | null) => call<void>('flowie:link', repoId, projectId),
    },
    worktrees: {
@@ -350,8 +360,9 @@ export const api = {
       // The app menu, from the title bar. VI: Menu của app, từ thanh tiêu đề.
       menu: (x: number, y: number) => ipcRenderer.send('app:menu', x, y),
       terminalHasKeys: (value: boolean) => ipcRenderer.send('app:terminal-has-keys', value),
-      // The colour of the window buttons' symbols (Windows). VI: Màu biểu tượng của các nút cửa sổ (Windows).
-      captionColour: (colour: string) => ipcRenderer.send('app:caption', colour),
+      // The colour of the window buttons' symbols (Windows), and whether they lie in the bar of a tile, as in the Dock look.
+      // VI: Màu biểu tượng của các nút cửa sổ (Windows), và chúng có nằm trong thanh của một ô không, như ở kiểu Dock.
+      caption: (colour: string, docked: boolean) => ipcRenderer.send('app:caption', colour, docked),
       openLink: (url: string) => ipcRenderer.send('app:open-link', url),
       // A Mermaid diagram as an SVG, undefined when it cannot be drawn. VI: Sơ đồ Mermaid dạng SVG, undefined khi không vẽ được.
       diagram: (code: string, look: DiagramLook) =>

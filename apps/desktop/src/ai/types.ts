@@ -290,6 +290,7 @@ export type FlowieTask = {
    targetDate?: string | null;
    dueDate: string | null;
    updatedAt: string;
+   version: number;
    // A task may be in several of each. A server that does not send labels yet leaves them out. VI: Một task có thể thuộc nhiều cái mỗi loại. Server chưa gửi nhãn thì để trống.
    subProjects?: Named[];
    labels?: Named[];
@@ -297,7 +298,11 @@ export type FlowieTask = {
 export type Named = { id: string; name: string };
 export type FlowieCategory = 'TRIAGE' | 'BACKLOG' | 'UNSTARTED' | 'STARTED' | 'COMPLETED' | 'CANCELED';
 // The statuses in the team's own order, and who can be assigned. VI: Các trạng thái theo đúng thứ tự của team, và những ai được giao việc.
-export type FlowieTeam = { statuses: { name: string; category: FlowieCategory }[]; members: { id: string; name: string }[] };
+export type FlowieTeam = { statuses: { name: string; category: FlowieCategory; teamId?: string }[]; members: { id: string; name: string }[] };
+export type FlowieComment = { id: string; author?: string; at: number; text: string; reply: boolean };
+// What the token may change. VI: Token được thay đổi những gì.
+export type FlowieRights = { move: boolean; comment: boolean; create: boolean };
+export type NewFlowieTask = Pick<FlowieTask, 'title' | 'priority' | 'assigneeId' | 'dueDate' | 'teamId'> & { projectId: string; description: string };
 
 export type NoticeSettings = {
    needs: boolean;

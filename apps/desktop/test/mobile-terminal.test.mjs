@@ -452,6 +452,40 @@ test('a Windows terminal whose history is full changes its width too', async () 
    assert.deepEqual([lines.slice(-101), rows], [[...long(5901, 6000), 'PS>'], 33]);
 });
 
+test('the space after a prompt that fills its row goes on to the next one in a Windows console, and comes back', async () => {
+   const prompt = `PS C:\\${'folder\\'.repeat(9)}>`;
+   const short = Array.from({ length: 20 }, (_, n) => `line ${n + 1}`);
+   const from = `\x1b[?25l\x1b[H${short.slice(12).join('\x1b[K\r\n')}\x1b[K\r\n${prompt}`;
+   const wide = { cols: 80, rows: 10 }, same = { cols: prompt.length, rows: 10 }, narrow = { cols: prompt.length - 1, rows: 10 };
+   const parts = [{ text: `${short.join('\r\n')}\r\n${prompt} `, ...wide }, { text: `${from}\r\n\x1b[K\x1b[1C\x1b[?25h`, ...same }];
+   await screen.evaluate((all) => window.replay(...all), [parts, same.cols, same.rows, true, true]);
+   await settled();
+   assert.deepEqual(await whole(), { lines: [...short, prompt], rows: 10 });
+   // One narrower: the prompt takes both rows itself. VI: Hẹp hơn một cột: chính dấu nhắc chiếm cả hai hàng.
+   await screen.evaluate(([{ cols, rows }, words]) => { window.size(cols, rows); window.write(words); }, [narrow, `${from}\x1b[K\x1b[1C\x1b[?25h`]);
+   await settled();
+   assert.deepEqual(await whole(), { lines: [...short, prompt], rows: 10 });
+});
+
+test('a terminal opened again shows its last screen at once, never the pieces before it', async () => {
+   const [desk, phone] = [{ cols: 120, rows: 30 }, { cols: 51, rows: 33 }];
+   const last = 'x'.repeat(30);
+   const parts = [{ text: printed(1, 4000), ...desk }, { text: `${again(3985, 4000)}\r\n${printed(1, 4000)}`, ...phone }, { text: `\x1b[2J\x1b[H${last}`, ...phone }];
+   for (const windows of [true, false]) {
+      await write('\x1bcbefore', true);
+      await settled();
+      const seen = await screen.evaluate((all) => new Promise((done) => {
+         const { active } = term.buffer, shown = [];
+         const draws = term.onRender(() => shown.push(term.buffer.active.getLine(term.buffer.active.viewportY).translateToString(true)));
+         window.replay(...all);
+         term.write('', () => setTimeout(() => (draws.dispose(), done([...new Set(shown)])), 200));
+      }), [parts, phone.cols, phone.rows, true, windows]);
+      // What was on the screen may stay there until all is read. VI: Thứ đang có trên màn hình được ở lại tới khi đọc hết.
+      assert.deepEqual(seen.filter((one) => one !== last && one !== 'before'), [], windows ? 'Windows' : 'elsewhere');
+      assert.ok(seen.includes(last));
+   }
+});
+
 test('a terminal that keeps the computer’s size slides under the finger, sideways too', async () => {
    await screen.evaluate((all) => window.replay(...all), [[{ text: `${'x'.repeat(119)}END`, cols: 160, rows: 24 }], 160, 24, true]);
    await settled();

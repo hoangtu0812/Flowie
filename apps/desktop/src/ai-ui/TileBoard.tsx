@@ -12,7 +12,7 @@ import { come, move, still, TIMES } from './motion';
 import { copyOf, PaneSlot } from './Panes';
 import { Blocks } from './Blocks';
 import { tabsByDesk } from './desk-of';
-import { cornered, TWO, useApp, useSay } from './store';
+import { cornered, twoIn, useApp, useSay } from './store';
 import { TileButtons, useTabTitle } from './Tile';
 import { Light } from './ui';
 import { dropAt, GAPS, isEmpty, leaves, placed, type Rect } from './tiles';
@@ -51,7 +51,7 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
    // A window made narrow shows one tile only. VI: Cửa sổ bị thu hẹp chỉ hiện một ô.
    useEffect(() => stopTogether(), [size.width]);
    // A window too narrow for two tiles shows the one in front. VI: Cửa sổ quá hẹp cho hai ô thì chỉ hiện ô ở trước.
-   const alone = tiles && (tiles.zoom || size.width < TWO);
+   const alone = tiles && (tiles.zoom || size.width < twoIn({ layout }));
    const { tiles: rects, seams } = !tiles || !size.width ? { tiles: new Map<string, Rect>(), seams: [] } : alone ? { tiles: new Map([[tiles.active, box]]), seams: [] } : placed(tiles.root, box, GAPS[layout]);
    const front = tiles && rects.get(tiles.active);
    // The elements keep their order while tiles change places: moving one in the page would lose its focus and scroll places.
@@ -230,7 +230,11 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
       if (!visible) return;
       // At once: the buttons move those beside them, and a press can follow right after. VI: Ngay lập tức: các nút này đẩy những nút bên cạnh, và cú bấm có thể tới liền sau đó.
       const over = ({ target }: Event) => flushSync(() => setPointed((target as Element).closest<HTMLElement>('[data-tile]')?.dataset.tile));
-      const gone = () => setPointed(undefined);
+      // Where a bar moves the window (the Dock look) the system takes the pointer from the page, which is told that it left: the tile it
+      // is still over keeps its buttons, or they would be gone on the way to them.
+      // VI: Ở chỗ thanh của ô dời được cửa sổ (kiểu Dock), hệ điều hành lấy con trỏ khỏi trang và trang được báo là nó đã rời đi: ô mà con
+      // VI: trỏ vẫn đang ở trên thì giữ các nút, nếu không chúng sẽ biến mất trên đường tới đó.
+      const gone = ({ clientX, clientY }: PointerEvent) => setPointed(document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('[data-tile]')?.dataset.tile);
       // Moving counts too: a page told by mistake that the pointer left hears no `pointerover` until it meets another element, and
       // the buttons would stay away under a moving pointer.
       // VI: Di chuyển cũng tính: khi trang bị báo nhầm là con trỏ đã rời đi, nó không nhận `pointerover` cho tới khi con trỏ gặp phần tử
@@ -243,11 +247,14 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
       };
    }, [visible]);
    const only = !!tiles && leaves(tiles.root).length === 1;
+   // Which edges of the board a tile lies at: in the Dock look the top ones carry the window's buttons and move it (styles.css).
+   // VI: Ô nằm ở những cạnh nào của bảng: ở kiểu Dock, các ô trên cùng mang nút cửa sổ và dời được cửa sổ (styles.css).
+   const edges = ({ left, top, width }: Rect) => (layout === 'dock' && visible && !top ? `top${left ? '' : ' left'}${left + width >= size.width - 1 ? ' right' : ''}` : undefined);
    const heldTab = held && tabs?.find(({ id }) => id === held.id);
    return (
       <div ref={board} data-tiles data-zoomed={tiles?.zoom || undefined} className="absolute inset-0" style={{ visibility: visible ? 'visible' : 'hidden' }}>
          {order.current.map((id) => (
-            <Tile key={id} id={id} worktreeId={worktreeId} tab={tabs?.find((tab) => tab.id === id)} rect={rects.get(id)!} visible={visible} front={id === tiles?.active} only={only} pictures={pictures.current} held={held?.id === id} pointed={pointed === id} />
+            <Tile key={id} id={id} worktreeId={worktreeId} tab={tabs?.find((tab) => tab.id === id)} rect={rects.get(id)!} edges={edges(rects.get(id)!)} visible={visible} front={id === tiles?.active} only={only} pictures={pictures.current} held={held?.id === id} pointed={pointed === id} />
          ))}
          {seams.map(({ path, direction, around, at }) => {
             const row = direction === 'horizontal';
@@ -284,7 +291,7 @@ export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible
    );
 }
 
-function Tile({ id, worktreeId, tab, rect, visible, front, only, pictures, held, pointed }: { id: string; worktreeId: string; tab?: Tab; rect: Rect; visible: boolean; front: boolean; only: boolean; pictures: Map<string, HTMLElement>; held: boolean; pointed: boolean }) {
+function Tile({ id, worktreeId, tab, rect, edges, visible, front, only, pictures, held, pointed }: { id: string; worktreeId: string; tab?: Tab; rect: Rect; edges?: string; visible: boolean; front: boolean; only: boolean; pictures: Map<string, HTMLElement>; held: boolean; pointed: boolean }) {
    const say = useSay();
    const box = useRef<HTMLElement>(null);
    // As it goes, a still copy of it is left for the board to move away: its pane is parked or closed by then.
@@ -319,6 +326,7 @@ function Tile({ id, worktreeId, tab, rect, visible, front, only, pictures, held,
          ref={box}
          data-tile={id}
          data-tab-kind={tab?.contentType}
+         data-edge={edges}
          data-front={front || undefined}
          data-ask={asks || undefined}
          data-typed={typed || undefined}
@@ -334,8 +342,9 @@ function Tile({ id, worktreeId, tab, rect, visible, front, only, pictures, held,
          {tab && !away && <PaneSlot id={id} />}
          {isEmpty(id) && (
             <>
+               {edges && <div data-drag className="absolute inset-x-0 top-0 h-9" />}
                {!only && (
-                  <div className="absolute top-2 right-2 z-10">
+                  <div data-empty-buttons className="absolute top-2 right-2 z-10">
                      <TileButtons worktreeId={worktreeId} id={id} grip />
                   </div>
                )}

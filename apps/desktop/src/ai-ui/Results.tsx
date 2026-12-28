@@ -215,7 +215,7 @@ function At({ place: { file, line, column }, folder }: { place: Place; folder?: 
 }
 
 const DAY = 86_400_000;
-function ago(at: number): Words {
+export function ago(at: number): Words {
    const minutes = Math.floor((Date.now() - at) / 60_000);
    if (minutes < 1) return { vi: 'vừa xong', en: 'now' };
    if (minutes < 60) return { vi: `${minutes} phút`, en: `${minutes} min` };

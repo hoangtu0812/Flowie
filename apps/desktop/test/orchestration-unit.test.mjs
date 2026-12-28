@@ -124,6 +124,7 @@ function setup(modes = {}, pace = {}, seed) {
       },
       chatAgent: (chatId) => (open.has(chatId) ? 'claude' : undefined),
       chatPermission: (chatId) => modes[chatId],
+      lower: (chatId, mode) => (hooks.lowered ??= []).push([chatId, mode]),
       chatRuns: (chatId) => hooks.runs?.[chatId],
       tiers: () => hooks.tiers,
       turnOf: (chatId) => turns[chatId] ?? { reply: '', failed: false },
@@ -287,6 +288,43 @@ test('--permission never widens access: an Ask chat, a Plan chat and a terminal 
    await assert.rejects(run.run('worker.start', { task: 'x', permission: 'yolo' }, { chatId: 'asks' }), /Unknown permission yolo/);
    assert.deepEqual(asked, []);
    assert.deepEqual(run.workers(), []);
+});
+
+test('a chat given less access takes every worker under it down, and one given more raises none', async () => {
+   const modes = { asks: 'bypassPermissions', other: 'bypassPermissions' };
+   const { run, opened, hooks } = setup(modes);
+   await run.run('worker.start', { task: 'child' }, { chatId: 'asks' });
+   const child = opened[0].chatId;
+   modes[child] = 'bypassPermissions';
+   await run.run('worker.start', { task: 'nested' }, { chatId: child });
+   const nested = opened[1].chatId;
+   await run.run('worker.start', { task: 'not its own' }, { chatId: 'other' });
+   // The person sets a chat's mode, as daemon.ts passes it on. VI: Người dùng đặt chế độ của chat, như daemon.ts chuyển tiếp.
+   const set = (chatId, mode) => {
+      const before = modes[chatId];
+      modes[chatId] = mode;
+      hooks.lowered = [];
+      run.modeChanged(chatId, before);
+      return hooks.lowered;
+   };
+   assert.deepEqual(set('asks', 'default'), [[child, 'default'], [nested, 'default']]);
+   assert.deepEqual(set('asks', 'bypassPermissions'), []);
+   assert.deepEqual(set('asks', 'bypassPermissions'), []);
+   // Its own worker is lowered alone, and its coordinator is not. VI: Chỉ worker của chính nó bị hạ, coordinator của nó thì không.
+   assert.deepEqual(set(child, 'acceptEdits'), [[nested, 'acceptEdits']]);
+   // One that ended is reopened by mail with the mode it kept, so it goes down too. VI: Worker đã kết thúc được thư mở lại với chế độ nó giữ, nên cũng bị hạ.
+   await run.run('worker.stop', { id: run.workers().find(({ chatId }) => chatId === nested).id }, { chatId: child });
+   assert.deepEqual(set(child, 'default'), [[nested, 'default']]);
+});
+
+test('a worker whose worktree is still being made opens with the access its chat has by then', async () => {
+   const modes = { asks: 'bypassPermissions' };
+   const { run, opened, hooks } = setup(modes);
+   hooks.beforeShow = () => (modes.asks = 'default');
+   await run.run('worker.start', { task: 'x', worktree: 'r::/idle' }, { chatId: 'asks' });
+   hooks.beforeShow = () => (modes.asks = 'bypassPermissions');
+   await run.run('worker.start', { task: 'y', worktree: 'r::/idle' }, { chatId: 'asks' });
+   assert.deepEqual(opened.map(({ mode }) => mode), ['default', 'default']);
 });
 
 test('worker stop ends its own running worker, by id or by name, and closes its chat and tab', async () => {

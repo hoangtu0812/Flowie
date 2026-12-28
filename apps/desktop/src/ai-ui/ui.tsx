@@ -139,12 +139,15 @@ export function Popover({
    className,
    children,
    anchor,
+   leaveTo,
 }: {
    open: boolean;
    onClose: () => void;
    className?: string;
    children: ReactNode;
    anchor?: RefObject<HTMLElement | null>;
+   // As in Leave. VI: Như trong Leave.
+   leaveTo?: number;
 }) {
    const box = useRef<HTMLDivElement>(null);
    useEffect(() => {
@@ -233,7 +236,7 @@ export function Popover({
          )}
       >
          {children}
-         <Leave />
+         <Leave to={leaveTo} />
       </div>
    );
 }
@@ -265,6 +268,22 @@ export function MenuItem({
       </button>
    );
 }
+
+// The keys of a `role="menu"` list, from its button too: the arrows, Home and End move among the items that can be used.
+// VI: Phím của danh sách `role="menu"`, kể cả khi đang ở nút của nó: mũi tên, Home và End chuyển giữa các mục dùng được.
+export const menuKeys = (list: RefObject<HTMLElement | null>) => (event: React.KeyboardEvent) => {
+   const all = [...(list.current?.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled)') ?? [])];
+   const at = all.indexOf(document.activeElement as HTMLElement);
+   const next = {
+      ArrowDown: (at + 1) % all.length,
+      ArrowUp: at <= 0 ? all.length - 1 : at - 1,
+      Home: 0,
+      End: all.length - 1,
+   }[event.key];
+   if (!all.length || next === undefined) return;
+   event.preventDefault();
+   all[next]!.focus();
+};
 
 export const MenuLabel = ({ children }: { children: ReactNode }) => (
    <div className="px-2 pt-1.5 pb-0.5 text-2xs text-muted-foreground">{children}</div>
