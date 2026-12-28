@@ -56,8 +56,9 @@ async function pick(...uris) {
    await addImages('pc', 'pty', 'library', true);
    await settled();
 }
+// Another computer each time: two picks in one millisecond carry the same ids. VI: Mỗi lần là một máy tính khác: hai lần chọn trong cùng một mili giây mang id giống nhau.
 function again() {
-   Object.assign(computer, { inTerminal: [], fails: () => undefined });
+   Object.assign(computer, { inTerminal: [], answered: new Set(), fails: () => undefined });
    delete state.drafts['pc:pty'];
 }
 

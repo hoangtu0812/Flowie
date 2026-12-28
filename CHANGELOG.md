@@ -159,6 +159,10 @@ pull request and commit references, which are for us.
   máy tính, loại bạn chọn đứng trước, và mỗi lần kết nối, điện thoại biết thêm các địa chỉ máy tính đang có. Địa chỉ vào được lần trước được thử trước. Nếu Flowie
   Desktop của người khác trả lời ở một địa chỉ cũ, điện thoại thử tiếp địa chỉ sau. Điện thoại đã ghép từ trước được sửa ở lần kết nối đầu tiên sau khi cập nhật cả hai
   app. Cần bản mới của app điện thoại và Flowie Desktop. (DTD-2289)
+- The computer's log of what phones did no longer grows while a phone that was taken off the list keeps calling: the same refusal from the same address is written once an hour. Needs a new build of Flowie Desktop. (DTD-2289) (#723)
+  VI: Nhật ký các việc điện thoại đã làm trên máy tính không còn dài ra khi một điện thoại đã bị gỡ cứ gọi lại: cùng một lần từ chối từ cùng địa chỉ chỉ được ghi mỗi giờ một lần. Cần bản Flowie Desktop mới. (DTD-2289)
+- Tests only: the check of images sent into a terminal no longer fails now and then, when two of its picks fall in the same millisecond. (DTD-2272) (#723)
+  VI: Chỉ là test: bài kiểm ảnh gửi vào terminal không còn thỉnh thoảng bị đỏ khi hai lần chọn ảnh rơi vào cùng một mili giây. (DTD-2272)
 - In Flowie Desktop a flow no longer stands still after the code changed while it waited for your answer: it asks again for the new commit, or the lead is told which check to do once more.
   Until now the answer was refused as it should be, but the question went away and nobody was told. An answer that carries another commit than the one asked about is still refused, and the question stays. Flowie Desktop needs a new build. (DTD-2284) (#720)
   VI: Trong Flowie Desktop, quy trình không còn đứng yên khi code đổi lúc đang chờ bạn trả lời: nó hỏi lại cho commit mới, hoặc báo trưởng nhóm biết cần kiểm lại bước nào.

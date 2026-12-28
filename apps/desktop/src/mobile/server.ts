@@ -247,6 +247,7 @@ export class MobileServer {
    private readonly sessions = new Set<Session>();
    private readonly tickets = new Map<string, number>();
    private readonly tries = new Map<string, number[]>();
+   private readonly refusals = new Map<string, number>();
    private unfinished = 0;
    private secret = '';
    private unlocking?: Promise<void>;
@@ -564,8 +565,16 @@ export class MobileServer {
          if (!finished) this.unfinished -= 1;
          finished = true;
       };
+      // A phone taken off the list may go on calling every few seconds, so before it is known a refusal for the same reason is written down once
+      // an hour for each address. VI: Điện thoại đã bị gỡ có thể vẫn gọi vài giây một lần, nên khi chưa biết đó là ai, một lần từ chối vì cùng lý do
+      // VI: chỉ được ghi mỗi giờ một lần cho mỗi địa chỉ.
       const fail = (why: string) => {
-         this.audit(session?.device, 'refused', { address, why });
+         const same = `${address} ${why}`;
+         if (session || Date.now() - (this.refusals.get(same) ?? 0) > 3_600_000) {
+            this.audit(session?.device, 'refused', { address, why });
+            this.refusals.set(same, Date.now());
+            if (this.refusals.size > 1000) this.refusals.delete(this.refusals.keys().next().value!);
+         }
          socket.close(4000, 'refused');
       };
       const timer = setTimeout(() => !session && fail('handshake timed out'), HANDSHAKE_TIME);

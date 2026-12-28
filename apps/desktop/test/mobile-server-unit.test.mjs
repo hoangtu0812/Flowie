@@ -114,6 +114,21 @@ test('a pairing code and the greeting carry every address, the chosen kind first
    again.socket.close();
 });
 
+test('a phone that keeps calling after it was taken off the list is written down once an hour', async (t) => {
+   const at = await mkdtemp(join(tmpdir(), 'flowie-refusals-'));
+   const server = new MobileServer(at, { call: async () => null }, keys);
+   t.after(() => server.enable(false));
+   const offer = P.decodeOffer((await server.offer()).url);
+   const refused = async () => (await readFile(join(at, 'mobile-audit.log'), 'utf8')).split('\n').filter((line) => /"event":"refused"/.test(line)).length;
+   const stranger = P.newKeyPair();
+   for (let time = 0; time < 5; time++) assert.equal((await phone(process.env.FLOWIE_MOBILE_PORT, offer, stranger, { ticket: '' })).refused, 4000);
+   assert.equal(await refused(), 1);
+   const now = Date.now();
+   t.mock.method(Date, 'now', () => now + 3_700_000);
+   await phone(process.env.FLOWIE_MOBILE_PORT, offer, stranger, { ticket: '' });
+   assert.equal(await refused(), 2);
+});
+
 test('a slow phone skips streams, gets small events, and is told to read again once caught up', () => {
    const server = new MobileServer(home, { call: async () => null }, keys);
    const sent = [];
