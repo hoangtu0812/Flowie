@@ -116,6 +116,10 @@ try {
       'FolderSearch',
       'RotateCcw',
       'ArrowRight',
+      'SignalLow',
+      'SignalMedium',
+      'SignalHigh',
+      'Repeat2',
    ]) {
       await draw(renderToStaticMarkup(React.createElement(lucide[name], { strokeWidth: 1.8 })), name);
    }

@@ -21,7 +21,7 @@ import { call, callOnce, newOnce, refresh, reload, show, toast, useSide, useStor
 import { ListRow } from './tab-row';
 import { Text } from './text';
 import { MONO, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, Button, Chip, Connection, Empty, Icon, IconButton, PickRow, Screen, Section, Segments, Sheet, SheetRow, Skeleton, useBottom, useCalm, usePull } from './ui';
+import { AGENT_NAMES, AgentIcon, Button, Chip, Connection, Empty, Icon, IconButton, NeedsButton, PickRow, Screen, Section, Segments, Sheet, SheetRow, Skeleton, useBottom, useCalm, usePull } from './ui';
 import { language, t } from './words';
 
 const openChat = (hostId: string, worktreeId: string, chatId: string) => show({ name: 'session', hostId, worktreeId, tabId: chatId });
@@ -52,12 +52,19 @@ export function FlowPage({ hostId, worktreeId, runId }: { hostId: string; worktr
          </Segments>
       </View>
    );
-   if (setsUp && view?.flows) return <FlowSetup hostId={hostId} worktreeId={worktreeId} modes={modes} />;
+   const pills = run && now && (
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 12, paddingBottom: 10 }}>
+         <Pill here icon={<Icon name="Workflow" size={16} color={colors.text} />} label={t('Flow')} />
+         <Pill icon={<AgentIcon agent={run.steps.find(({ kind }) => kind === 'in')?.agent ?? 'claude'} size={16} />} label={t('Lead')} press={() => openChat(hostId, run.worktreeId, run.lead)} />
+         {now.kind !== 'in' && <Pill icon={now.agent ? <AgentIcon agent={now.agent} size={16} /> : <StepChip step={now} size={16} />} label={say(now.name)} press={() => (setSetsUp(false), setPicked(now.id))} />}
+      </ScrollView>
+   );
+   if (setsUp && view?.flows) return <FlowSetup hostId={hostId} worktreeId={worktreeId} pills={pills} modes={modes} />;
    return (
       <Screen
          lead={<Icon name="Workflow" size={22} color={colors.text} />}
          subtitle={tree && placeName(tree)}
-         right={ask && <IconButton name="Plus" label={t('Give a task')} onPress={give} />}
+         right={<>{ask && <IconButton name="Plus" label={t('Give a task')} onPress={give} />}<NeedsButton /></>}
          footer={
             !view?.flows ? undefined
             : run && ask ? <Question key={ask.id} hostId={hostId} run={run} ask={ask} problem={problem} setProblem={setProblem} />
@@ -65,13 +72,7 @@ export function FlowPage({ hostId, worktreeId, runId }: { hostId: string; worktr
          }
       >
          <Connection hostId={hostId} />
-         {run && now && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 12, paddingBottom: 10 }}>
-               <Pill here icon={<Icon name="Workflow" size={16} color={colors.text} />} label={t('Flow')} />
-               <Pill icon={<AgentIcon agent={run.steps.find(({ kind }) => kind === 'in')?.agent ?? 'claude'} size={16} />} label={t('Lead')} press={() => openChat(hostId, run.worktreeId, run.lead)} />
-               {now.kind !== 'in' && <Pill icon={now.agent ? <AgentIcon agent={now.agent} size={16} /> : <StepChip step={now} size={16} />} label={say(now.name)} press={() => setPicked(now.id)} />}
-            </ScrollView>
-         )}
+         {pills}
          {view?.flows && modes}
          <ScrollView refreshControl={pull} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingBottom: 16 }}>
             {runs.length > 1 ? (

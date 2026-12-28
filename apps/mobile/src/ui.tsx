@@ -135,6 +135,10 @@ export const icons = {
    FolderSearch: require('./art/FolderSearch.png'),
    RotateCcw: require('./art/RotateCcw.png'),
    ArrowRight: require('./art/ArrowRight.png'),
+   SignalLow: require('./art/SignalLow.png'),
+   SignalMedium: require('./art/SignalMedium.png'),
+   SignalHigh: require('./art/SignalHigh.png'),
+   Repeat2: require('./art/Repeat2.png'),
    FileDiff: require('./art/FileDiff.png'),
    antigravity: require('./art/antigravity.png'),
    claude: require('./art/claude.png'),
@@ -1149,12 +1153,14 @@ export function SheetRow({
    about,
    checked,
    ink,
+   right,
    disabled,
    onPress,
 }: {
    icon: ReactNode;
    label: string;
    about?: string;
+   right?: ReactNode;
    checked?: boolean;
    ink?: string;
    disabled?: boolean;
@@ -1175,6 +1181,7 @@ export function SheetRow({
             <Text style={{ fontSize: 16, lineHeight: 22, color: ink ?? colors.text }}>{label}</Text>
             {!!about && <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{about}</Text>}
          </View>
+         {right}
          {checked && <Icon name="Check" color={colors.text} />}
       </Pressable>
    );

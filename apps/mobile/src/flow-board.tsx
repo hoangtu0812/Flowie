@@ -14,6 +14,7 @@ import { TIER_WORDS } from './flow-words.generated';
 import { find, holds, KINDS, nameOf, type FlowStep } from './flow.generated';
 import { say, STEP_STATES } from './flows';
 import { buzz } from './haptics';
+import { mix } from './palette';
 import { AGENT_NAMES } from './places';
 import { Pressable } from './press';
 import { Text } from './text';
@@ -220,7 +221,7 @@ function Step({ hostId, flow, step, box, state, mark, faded, over, press, lift }
             onLongPress={lift && (({ nativeEvent }) => lift(nativeEvent.pageX, nativeEvent.pageY))}
             style={{ flex: 1, flexDirection: tight ? 'column' : 'row', alignItems: 'center', justifyContent: 'center', gap: tight ? 3 : 9, paddingHorizontal: tight ? 4 : 9, borderRadius: 12, borderWidth: asks ? 0 : edge === colors.border ? 1 : 2, borderStyle: optional && edge === colors.border ? 'dashed' : 'solid', borderColor: edge, backgroundColor: colors.card }}
          >
-            {asks && <Ring kind="ask" color={colors.attention} radius={12} fill={colors.card} />}
+            {asks && <Ring kind="ask" color={colors.attention} radius={12} fill={mix(colors.attention, colors.card, 0.09)} />}
             <StepChip step={{ kind: step.kind, icon: step.icon ?? KINDS[step.kind].icon }} size={tight ? 20 : 28} />
             <View style={{ flex: tight ? undefined : 1, maxWidth: '100%' }}>
                <Text maxFontSizeMultiplier={1.15} numberOfLines={gate || tight ? 1 : 2} style={{ fontSize: tight ? 13 : 14, lineHeight: 17, fontWeight: '500', color: colors.text }}>{name}</Text>
@@ -231,9 +232,11 @@ function Step({ hostId, flow, step, box, state, mark, faded, over, press, lift }
                   </View>
                )}
             </View>
-            {state && !tight && <StepGlyph state={state} />}
          </Pressable>
-         {waits && (
+         {/* While it is tried out the corner says how the step stands, and a lock only that its turn is still to come.
+             VI: Khi chạy thử, góc ô cho biết bước tới đâu, còn ổ khoá chỉ hiện khi chưa tới lượt. */}
+         {state && !(waits && state === 'idle') && <View pointerEvents="none" style={{ position: 'absolute', right: -8, top: -8, borderRadius: 999, backgroundColor: colors.card }}><StepGlyph state={state} size={18} /></View>}
+         {waits && (!state || state === 'idle') && (
             <View pointerEvents="none" style={{ position: 'absolute', right: -7, top: -8, width: 20, height: 20, alignItems: 'center', justifyContent: 'center', borderRadius: 999, borderWidth: 1.5, borderColor: colors.attention, backgroundColor: colors.card }}>
                <Icon name="Lock" size={11} color={colors.attention} />
             </View>

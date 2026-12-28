@@ -1014,4 +1014,12 @@ export const VI: Record<string, string> = {
    '{0} is reading the guides and drawing the flow': '{0} đang đọc hướng dẫn và vẽ quy trình',
    'Watch': 'Theo dõi',
    'Set up': 'Thiết lập',
+   'Add a step in between': 'Thêm bước vào giữa',
+   'Add the next step': 'Thêm bước kế tiếp',
+   'Signed in · {0}% of the plan left': 'Đã đăng nhập · còn {0}% hạn mức',
+   'Edit the line': 'Sửa dây nối',
+   'Edit the step': 'Sửa bước',
+   'Duplicate the step': 'Nhân đôi bước',
+   'The agent that builds: {0}': 'Agent dựng quy trình: {0}',
+   'The agent that builds': 'Agent dựng quy trình',
 };

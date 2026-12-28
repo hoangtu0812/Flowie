@@ -69,7 +69,7 @@ const rgb = (hex: string): Rgb => {
    return [0, 2, 4].map((at) => parseInt(digits.slice(at, at + 2), 16)) as Rgb;
 };
 const alphaOf = (hex: string) => (hex.length === 9 ? parseInt(hex.slice(7), 16) / 255 : 1);
-const mix = (over: string, under: string, share: number) =>
+export const mix = (over: string, under: string, share: number) =>
    '#' + rgb(over).map((value, at) => Math.round(value * share + rgb(under)[at] * (1 - share)).toString(16).padStart(2, '0')).join('');
 // A colour that lets what is under it through, as it is seen there. VI: Một màu trong suốt, như khi nhìn thấy trên nền của nó.
 export const flat = (hex: string, under: string) => mix(hex, under, alphaOf(hex));

@@ -9,6 +9,7 @@ import { layOut } from './flow-layout.generated';
 import { KINDS, type StepKind } from './flow.generated';
 import { piecesOf, say, doing, STEP_STATES } from './flows';
 import { useBeat } from './motion';
+import { mix } from './palette';
 import { ranFor } from './places';
 import { Pressable } from './press';
 import type { PhoneFlowRun, PhoneFlowState, PhoneFlowStep } from './protocol';
@@ -129,7 +130,7 @@ function Node({ step, box, press }: { step: PhoneFlowStep; box: { x: number; y: 
             borderWidth: asks ? 0 : state === 'run' || state === 'fail' ? 1.5 : 1, borderStyle: state === 'skip' ? 'dashed' : 'solid', borderColor: edge, backgroundColor: state === 'skip' ? 'transparent' : colors.card,
          }}
       >
-         {asks && <Ring kind="ask" color={colors.attention} radius={12} fill={colors.card} />}
+         {asks && <Ring kind="ask" color={colors.attention} radius={12} fill={mix(colors.attention, colors.card, 0.09)} />}
          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: gate ? 'center' : 'flex-start', gap: 7 }}>
             {gate ? <Icon name={state === 'idle' ? 'UserCheck' : GLYPHS[state === 'run' ? 'ask' : state]} size={18} color={state === 'idle' ? colors.muted : ink} /> : !narrow && <StepChip step={step} />}
             <Text maxFontSizeMultiplier={1.15} numberOfLines={1} style={{ flex: gate ? undefined : 1, flexShrink: 1, fontSize: gate ? 13 : 14, lineHeight: 20, fontWeight: gate ? '400' : '500', color: gate || state === 'skip' ? colors.muted : colors.text }}>

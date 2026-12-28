@@ -119,4 +119,27 @@ assert.equal(setup.isDirty(now()), false, 'a proposal changes nothing');
 assert.equal(setup.shown(now()).steps[0].what, 'Write less code.');
 setup.take(project);
 assert.ok(setup.isDirty(now()));
+
+// What was typed stays with its flow, whatever is pressed before the pause is over. VI: Chữ vừa gõ ở lại với quy trình của nó, dù bấm gì trước khi hết quãng chờ.
+const typing = loaded('flow-typed.ts', { './flow-setup.generated': setup });
+const names = () => now().flows.map(({ name }) => name);
+const rename = (name) => typing.typed('name', () => typing.edit(project, (own) => void (own.name = name), 'name'));
+await setup.load(project, place, true);
+const [, second] = names();
+setup.goTo(project, 0);
+rename('Typed');
+typing.goTo(project, 1);
+assert.deepEqual(names().slice(0, 2), ['Typed', second], 'another flow is opened');
+typing.goTo(project, 0);
+rename('Copied');
+typing.edit(project, (own, all) => (all.push({ ...structuredClone(own), name: 'Copy' }), { at: all.length - 1 }));
+assert.deepEqual([names()[0], names().at(-1)], ['Copied', 'Copy'], 'it is duplicated');
+typing.goTo(project, 0);
+rename('Gone');
+typing.edit(project, (own, all) => (all.splice(all.indexOf(own), 1), { at: 0 }));
+assert.deepEqual([names()[0], names().includes('Gone')], [second, false], 'it is removed');
+rename('Later');
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(names()[0], 'Later', 'the pause is over');
+
 console.log('ok check-flow-setup');
