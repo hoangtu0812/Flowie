@@ -1,6 +1,6 @@
-// Repos and their worktrees, after Orca (src/main/ipc/repos, src/main/ipc/worktrees): adding a repo,
+// Repos and their worktrees: adding a repo,
 // listing the worktrees git knows with the ones shown and hidden, creating and removing worktrees.
-// VI: Repo và worktree của nó, theo Orca: thêm repo, liệt kê worktree git biết cùng các worktree hiện và
+// VI: Repo và worktree của nó: thêm repo, liệt kê worktree git biết cùng các worktree hiện và
 // VI: ẩn, tạo và xoá worktree.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -116,8 +116,8 @@ export class Workspaces {
          path = basename(common) === '.git' ? dirname(common) : await repoRoot(folder);
          kind = 'git';
       } catch {
-         // Not git: Orca lets a plain folder be a project too. VI: Không phải git: Orca vẫn cho thư mục
-         // VI: thường làm dự án.
+         // Not git: a plain folder may be a project too. VI: Không phải git: thư mục
+         // VI: thường cũng làm dự án được.
       }
       const known = this.repos().find((repo) => samePath(repo.path, path));
       if (known) return known;
@@ -165,9 +165,9 @@ export class Workspaces {
       });
    }
 
-   // The worktrees git lists. In Orca's rules the main checkout and the ones this app made are shown;
+   // The worktrees git lists. The main checkout and the ones this app made are shown;
    // the others are flagged discovered, and the ones the person chose to keep hidden are left out.
-   // VI: Các worktree git liệt kê. Theo quy tắc của Orca, bản checkout chính và worktree app này tạo được
+   // VI: Các worktree git liệt kê. Bản checkout chính và worktree app này tạo được
    // VI: hiện; các worktree khác được đánh dấu là tìm thấy, còn worktree người dùng chọn giữ ẩn thì bỏ ra.
    async list(): Promise<RepoListing[]> {
       return Promise.all(
@@ -267,9 +267,9 @@ export class Workspaces {
          .map(({ worktreeId: child }) => child);
    }
 
-   // Sets or clears a worktree's parent, as Orca's "Set Parent Worktree…". A worktree cannot be its own
+   // Sets or clears a worktree's parent. A worktree cannot be its own
    // ancestor, and both must be in the same project.
-   // VI: Đặt hoặc bỏ worktree cha, như "Set Parent Worktree…" của Orca. Worktree không thể là tổ tiên của chính
+   // VI: Đặt hoặc bỏ worktree cha. Worktree không thể là tổ tiên của chính
    // VI: nó, và cả hai phải cùng dự án.
    setParent(id: string, parentId: string | null) {
       if (parentId) {
@@ -320,9 +320,9 @@ export class Workspaces {
       return { default: repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path)) };
    }
 
-   // Orca's creation: a safe name, a branch `<prefix>/<name>` (or one that exists), a folder
+   // Makes a worktree: a safe name, a branch `<prefix>/<name>` (or one that exists), a folder
    // `<workspaceDir>/<repo>/<name>`, `git worktree add`, then the meta that marks it as made here.
-   // VI: Cách Orca tạo: tên an toàn, nhánh `<tiền tố>/<tên>` (hoặc nhánh có sẵn), thư mục
+   // VI: Tạo một worktree: tên an toàn, nhánh `<tiền tố>/<tên>` (hoặc nhánh có sẵn), thư mục
    // VI: `<workspaceDir>/<repo>/<tên>`, `git worktree add`, rồi meta đánh dấu do app này tạo.
    async create(request: CreateWorktreeRequest): Promise<Worktree> {
       const repo = this.repo(request.repoId);

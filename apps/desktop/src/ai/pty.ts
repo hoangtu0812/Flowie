@@ -1,7 +1,7 @@
-// Terminals for AI Workspace tabs, behind the interface Orca's pty daemon offers (createOrAttach, write,
+// Terminals for AI Workspace tabs, behind a small interface (createOrAttach, write,
 // resize, kill): each runs in a process of its own (terminal.js). They live in the session daemon
 // (daemon.ts), so they go on while the app is closed.
-// VI: Terminal cho các tab của AI Workspace, sau giao diện mà daemon pty của Orca cung cấp (createOrAttach,
+// VI: Terminal cho các tab của AI Workspace, sau một giao diện nhỏ (createOrAttach,
 // VI: write, resize, kill): mỗi terminal chạy trong tiến trình riêng (terminal.js). Chúng sống trong daemon
 // VI: phiên (daemon.ts), nên vẫn chạy khi app đã đóng.
 import { randomUUID } from 'node:crypto';
@@ -25,8 +25,8 @@ const STOP_MS = Number(process.env.FLOWIE_TERMINAL_STOP_MS) || 3000;
 
 // What a reattaching screen is given back to draw. VI: Những gì màn hình gắn lại được trả về để vẽ.
 const REPLAY = 400_000;
-// The end of a terminal kept on disk, after Orca's daemon history, and how often it is written.
-// VI: Phần cuối của terminal giữ trên đĩa, theo lịch sử daemon của Orca, và tần suất ghi.
+// The end of a terminal kept on disk, for when the daemon starts again, and how often it is written.
+// VI: Phần cuối của terminal giữ trên đĩa, dành cho lúc daemon mở lại, và tần suất ghi.
 const KEPT = 200_000;
 const SAVE_EVERY = 2_000;
 const KEEP_DAYS = 30;

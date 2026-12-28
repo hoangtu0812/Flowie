@@ -1,7 +1,7 @@
-// Orca's message box: Enter sends and Shift+Enter starts a new line; `/` offers the agent's commands
+// The message box: Enter sends and Shift+Enter starts a new line; `/` offers the agent's commands
 // and `@` the worktree's files. Below it: the permission mode (with Plan), the model and effort, and Send,
 // which becomes Stop while the agent works. A message sent while it works is queued.
-// VI: Ô nhập của Orca: Enter để gửi, Shift+Enter xuống dòng; `/` gợi ý lệnh của agent và `@` gợi ý file
+// VI: Ô nhập: Enter để gửi, Shift+Enter xuống dòng; `/` gợi ý lệnh của agent và `@` gợi ý file
 // VI: trong worktree. Bên dưới: chế độ quyền (kèm Plan), model và effort, và nút Gửi, thành Stop khi agent
 // VI: đang làm. Tin nhắn gửi lúc agent đang làm được xếp hàng.
 import {
@@ -79,7 +79,7 @@ export const MODES: Record<
    },
 };
 
-// Codex names the same modes after its sandbox, as Orca does. VI: Codex gọi các chế độ theo sandbox, như Orca.
+// Codex names the same modes after its sandbox. VI: Codex gọi các chế độ này theo sandbox của nó.
 const CODEX_MODES: Partial<typeof MODES> = {
    default: {
       ...MODES.default,
@@ -599,9 +599,8 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                   onClose={() => setMenu(null)}
                   className="bottom-8 left-0 w-72 overflow-y-auto"
                >
-                  {/* Picking another agent's model moves the chat to that agent, as in Orca's
-                      harness switch. VI: Chọn model của agent khác thì chuyển chat sang agent đó, như
-                      harness switch của Orca. */}
+                  {/* Picking another agent's model moves the chat to that agent.
+                      VI: Chọn model của agent khác thì chuyển chat sang agent đó. */}
                   {sections.map(({ agent, models: list }) => (
                      <div key={agent}>
                         <MenuLabel>{AGENT_NAMES[agent]}</MenuLabel>

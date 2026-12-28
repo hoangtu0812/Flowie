@@ -1,11 +1,11 @@
-// A terminal of the computer on the phone, after Orca's terminal webview: xterm draws what the terminal
+// A terminal of the computer on the phone, in a webview: xterm draws what the terminal
 // printed with its colours and cursor (the recent output first, then live data), and the person types
 // through a key row (Ctrl and Alt held for the next key or locked by two taps, Esc, Tab, arrows, paste, copy, letter size) and a command box. While it is on
 // screen the computer's terminal has the phone's size, as a program draws for one width only, and gets its own back after
 // (DTD-2139); the person may keep the computer's size and slide sideways instead. What a finger does on
 // the text (select, tap a link, find, pinch) is in terminal-page.ts; the menus and sheets for it are here (DTD-2079).
 // The box is the one place to type: its words go at Enter, or every letter at once with Live on (DTD-2140).
-// VI: Terminal của máy tính trên điện thoại, theo webview terminal của Orca: xterm vẽ những gì terminal đã in với
+// VI: Terminal của máy tính trên điện thoại, trong một webview: xterm vẽ những gì terminal đã in với
 // VI: màu và con trỏ (output gần đây trước, rồi dữ liệu trực tiếp), và người dùng gõ qua hàng phím (Ctrl và Alt giữ cho
 // VI: phím kế tiếp hoặc khoá bằng hai lần chạm, Esc, Tab, mũi tên, dán, chép, cỡ chữ) và ô lệnh. Khi đang hiện trên màn, terminal của máy tính có cỡ của điện thoại, vì
 // VI: chương trình chỉ vẽ cho một bề rộng, rồi nhận lại cỡ của nó (DTD-2139); người dùng có thể giữ cỡ của máy tính và trượt ngang. Những gì ngón tay làm trên chữ (chọn, chạm link, tìm, chụm) nằm ở

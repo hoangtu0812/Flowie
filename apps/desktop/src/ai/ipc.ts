@@ -1,7 +1,7 @@
-// The AI Workspace channels, on the pane's own webContents.ipc so that no other page can call them, in
-// Orca's `<namespace>:<verb>` naming. Every request answers `{ value }` or `{ error }`.
+// The AI Workspace channels, on the pane's own webContents.ipc so that no other page can call them,
+// named `<namespace>:<verb>`. Every request answers `{ value }` or `{ error }`.
 // VI: Các kênh của AI Workspace, gắn vào webContents.ipc của riêng pane nên không trang nào khác gọi được,
-// VI: đặt tên theo kiểu `<namespace>:<verb>` của Orca. Mỗi yêu cầu trả về `{ value }` hoặc `{ error }`.
+// VI: đặt tên theo kiểu `<namespace>:<verb>`. Mỗi yêu cầu trả về `{ value }` hoặc `{ error }`.
 import { clipboard, dialog, Menu, shell, type BaseWindow, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import { SessionReader } from './session-reader';
 import { commitMessage } from './commit-message';

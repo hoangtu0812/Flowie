@@ -277,8 +277,8 @@ export function App() {
    );
 }
 
-// The right sidebar's icon row, as Orca's activity bar; its panels come with later steps.
-// VI: Hàng icon của cột phải, như activity bar của Orca; các phần bên trong có ở các bước sau.
+// The right sidebar's icon row, one icon for each panel.
+// VI: Hàng icon của cột phải, mỗi panel một icon.
 // `follows`: the worktree of the tile in front. While a question asked here is open the column stays with the worktree it was asked about.
 // VI: `follows`: worktree của ô đang ở trước. Khi một câu hỏi mở từ đây còn hiện, cột ở lại với worktree mà câu hỏi đó nói tới.
 function RightSidebar({ follows, floating }: { follows: string; floating: boolean }) {
@@ -349,8 +349,8 @@ function RightSidebar({ follows, floating }: { follows: string; floating: boolea
    );
 }
 
-// Orca's delete: says what would be lost, refuses the main worktree, keeps an unmerged branch.
-// VI: Cách xoá của Orca: nói rõ những gì sẽ mất, không xoá worktree chính, giữ nhánh chưa merge.
+// Deletes a worktree: says what would be lost, refuses the main worktree, keeps an unmerged branch.
+// VI: Xoá một worktree: nói rõ những gì sẽ mất, không xoá worktree chính, giữ nhánh chưa merge.
 function RemoveWorktree() {
    const say = useSay();
    const removing = useApp((state) => state.removing);

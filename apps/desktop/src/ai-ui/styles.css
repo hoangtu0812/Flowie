@@ -1,7 +1,7 @@
-/* AI Workspace styles. The layout follows Orca (stablyai/orca, MIT); the colours, type sizes, radii and motion follow
+/* AI Workspace styles. The colours, type sizes, radii and motion follow
    Tern's Geist theme (stencil-hq/tern, MIT): neutral surfaces a step apart, hairlines of the ink, flat controls, and
    colour only for state, links and focus. apps/mobile/src/theme.ts holds the same colours for the phone.
-   VI: Style của AI Workspace. Bố cục theo Orca (stablyai/orca, MIT); màu, cỡ chữ, bo góc và chuyển động theo theme Geist
+   VI: Style của AI Workspace. Màu, cỡ chữ, bo góc và chuyển động theo theme Geist
    của Tern (stencil-hq/tern, MIT): các mặt nền trung tính cách nhau một bậc, đường kẻ mảnh lấy từ màu chữ, nút phẳng, và
    màu chỉ dành cho trạng thái, liên kết và focus. apps/mobile/src/theme.ts giữ cùng bảng màu cho điện thoại. */
 @import 'tailwindcss' source('.');

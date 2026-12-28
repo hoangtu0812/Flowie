@@ -1,7 +1,7 @@
-// Whether a newer Flowie AI was released, after Orca's app update check: the app's version tags on GitHub, the
+// Whether a newer Flowie AI was released: the app's version tags on GitHub, the
 // newest release above this one that carries an APK. It is only told; `installUpdate` in store.ts downloads it when the
 // person asks. Free of React Native so scripts/check-updates.mjs can test it in Node.
-// VI: Có bản Flowie AI mới hơn hay không, theo cách kiểm tra cập nhật của Orca: các tag phiên bản của app trên GitHub, bản
+// VI: Có bản Flowie AI mới hơn hay không: các tag phiên bản của app trên GitHub, bản
 // VI: phát hành mới nhất cao hơn bản này và có kèm APK. App chỉ báo; `installUpdate` trong store.ts tải về khi người dùng
 // VI: yêu cầu. Không phụ thuộc React Native để scripts/check-updates.mjs kiểm thử được bằng Node.
 // `sha256` is what GitHub says the APK hashes to, in lower-case hex; a release without it is downloaded in the browser.

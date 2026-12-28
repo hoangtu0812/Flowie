@@ -1,7 +1,7 @@
-// The AI Workspace model, after Orca's (stablyai/orca, MIT): a Repo owns git worktrees; each worktree
+// The AI Workspace model: a Repo owns git worktrees; each worktree
 // has tabs, shown in tiles; a terminal tab runs a pty, and an agent runs in a terminal.
 // Shared by the main process and the interface, so it holds plain data only.
-// VI: Mô hình AI Workspace, theo Orca (stablyai/orca, MIT): một Repo có các git worktree; mỗi worktree có
+// VI: Mô hình AI Workspace: một Repo có các git worktree; mỗi worktree có
 // VI: các tab, hiện trong các ô; tab terminal chạy một pty, và agent chạy trong terminal.
 // VI: Dùng chung cho tiến trình chính và giao diện, nên chỉ chứa dữ liệu thuần.
 
@@ -243,10 +243,10 @@ export type Settings = {
    // Which agents' plan usage the window shows, and as used or left.
    // VI: Cửa sổ hiện usage gói của agent nào, và hiện phần đã dùng hay còn lại.
    usage: { claude: boolean; codex: boolean; antigravity: boolean; show: 'used' | 'left' };
-   // Orca's orchestration settings: whether agents may start workers, how deep workers may nest, whether
+   // The orchestration settings: whether agents may start workers, how deep workers may nest, whether
    // a settled worker closes after two minutes, and whether the coordinator may answer its workers'
    // permission requests (kept for later).
-   // VI: Cài đặt điều phối của Orca: agent có được mở worker không, worker lồng nhau sâu bao nhiêu, worker xong
+   // VI: Cài đặt điều phối: agent có được mở worker không, worker lồng nhau sâu bao nhiêu, worker xong
    // VI: có tự đóng sau hai phút không, và agent điều phối có được trả lời xin quyền của worker không (lưu để sau).
    orchestration: {
       enabled: boolean;
@@ -515,9 +515,9 @@ export type ConflictView = {
 };
 export type ConflictSide = 'ours' | 'theirs' | 'both' | 'done';
 
-// A native chat with a coding agent, after Orca's structured agent sessions: what the person and the
+// A native chat with a coding agent: what the person and the
 // agent said, the tools it ran with their results, the permissions it asked for, and each finished turn.
-// VI: Chat native với coding agent, theo phiên agent có cấu trúc của Orca: người dùng và agent nói gì,
+// VI: Chat native với coding agent: người dùng và agent nói gì,
 // VI: tool agent đã chạy cùng kết quả, các lần xin quyền, và từng lượt đã xong.
 export type ChatPermissionMode = 'default' | 'acceptEdits' | 'auto' | 'plan' | 'bypassPermissions';
 // Reasoning effort as the agent names it: Claude's low…max, or what each Codex model lists.
@@ -591,12 +591,12 @@ export type ChatRecord =
      }
    // `ms`: the turn that this error ended had run so long. VI: `ms`: lượt bị lỗi này kết thúc đã chạy bao lâu.
    | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error'; ms?: number }
-   // The chat moved to another agent here, after Orca's harness switch divider.
-   // VI: Chat chuyển sang agent khác tại đây, theo vạch harness switch của Orca.
+   // The chat moved to another agent here; the pane draws a line across it.
+   // VI: Chat chuyển sang agent khác tại đây; pane vẽ một vạch ngang ở chỗ đó.
    | { kind: 'switch'; id: string; from: AgentId; to: AgentId; at: number }
-   // Orca's orchestration cards: a worker this agent started, an update a worker sent, or the task a
+   // An orchestration card: a worker this agent started, an update a worker sent, or the task a
    // coordinator gave this agent.
-   // VI: Thẻ điều phối của Orca: worker mà agent này đã mở, cập nhật worker gửi về, hoặc task mà agent điều
+   // VI: Thẻ điều phối: worker mà agent này đã mở, cập nhật worker gửi về, hoặc task mà agent điều
    // VI: phối giao cho agent này.
    | {
         kind: 'orchestration';
@@ -686,9 +686,9 @@ export type OpenedChat = ChatSnapshot & { order?: ChatOrder };
 // A file sent with a chat message, kept by Flowie (attachments.ts). VI: File gửi kèm tin nhắn chat, Flowie giữ (attachments.ts).
 export type ChatAttachment = { name: string; mime: string; path: string; size: number };
 
-// Why a request ended without an answer, after Orca's: its chat was closed, Stop was pressed, its turn ended, the
+// Why a request ended without an answer: its chat was closed, Stop was pressed, its turn ended, the
 // agent's process ended, Flowie restarted, or the agent withdrew it.
-// VI: Vì sao một yêu cầu kết thúc mà không có câu trả lời, theo Orca: chat bị đóng, bấm Stop, lượt của nó kết thúc,
+// VI: Vì sao một yêu cầu kết thúc mà không có câu trả lời: chat bị đóng, bấm Stop, lượt của nó kết thúc,
 // VI: tiến trình agent kết thúc, Flowie khởi động lại, hoặc agent tự rút lại.
 export type CancelReason = 'dismissed' | 'aborted' | 'turnEnded' | 'agentEnded' | 'restarted' | 'superseded';
 

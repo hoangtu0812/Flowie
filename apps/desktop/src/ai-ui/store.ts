@@ -1,7 +1,7 @@
-// The interface's state, one zustand store as in Orca (src/renderer/src/store): repos and worktrees from
+// The interface's state, one zustand store: repos and worktrees from
 // the main process, tabs and their tiles per worktree, agent status per pane, and
 // what the screen shows. The tab part is saved as the session and comes back after a restart.
-// VI: Trạng thái giao diện, một store zustand như Orca: repo và worktree từ tiến trình chính, tab và các
+// VI: Trạng thái giao diện, một store zustand: repo và worktree từ tiến trình chính, tab và các
 // VI: ô theo worktree, trạng thái agent theo khung, và những gì màn hình đang hiện. Phần tab
 // VI: được lưu thành phiên và có lại sau khi mở lại app.
 import { create } from 'zustand';
@@ -145,17 +145,17 @@ type State = WorkspaceSession & {
    update: UpdateStatus;
    askRestart?: UpdateNotice;
    // How the sidebar lists worktrees, kept on this computer. `folded` holds the folded section
-   // 'projects' and project repo ids, as Orca keeps its folded groups across restarts.
+   // 'projects' and project repo ids, so they stay folded after a restart.
    // VI: Cách sidebar liệt kê worktree, lưu trên máy này. `folded` giữ nhóm 'projects' đang thu gọn
-   // VI: và repo id của dự án đang thu gọn, như Orca giữ nhóm thu gọn qua lần mở app.
+   // VI: và repo id của dự án đang thu gọn, để mở lại app thì chúng vẫn thu gọn.
    listing: { sort: 'default' | 'recent' | 'name'; hideMain: boolean; folded: string[] };
    chatView: ChatLook;
    // What the pane last read about each worktree's pull request. VI: Những gì pane đọc gần nhất về pull request của mỗi worktree.
    pullRequests: Record<string, PullRequestView>;
 };
 
-// The chat's text size and width, after Orca's chat display settings; kept on this computer.
-// VI: Cỡ chữ và độ rộng của chat, theo cài đặt hiển thị chat của Orca; lưu trên máy này.
+// The chat's text size and width; kept on this computer.
+// VI: Cỡ chữ và độ rộng của chat; lưu trên máy này.
 export type ChatLook = { size: number; width: 'comfortable' | 'wide' | 'full' };
 export const CHAT_SIZE = { least: 11, most: 18, normal: 14 };
 export const CHAT_WIDTHS: Record<ChatLook['width'], string> = { comfortable: '720px', wide: '960px', full: '100%' };
@@ -529,9 +529,9 @@ export async function load() {
       },
       () => {}
    );
-   // Sent whenever the tab part changes, as Orca's session patch; the main process writes it a little
+   // Sent whenever the tab part changes; the main process writes it a little
    // later, and at once on quit.
-   // VI: Gửi mỗi khi phần tab đổi, như session patch của Orca; tiến trình chính ghi xuống chậm một chút, và
+   // VI: Gửi mỗi khi phần tab đổi; tiến trình chính ghi xuống chậm một chút, và
    // VI: ghi ngay khi thoát.
    const keys = [
       'activeWorktreeId',
@@ -673,8 +673,8 @@ const withTab = (state: State, tab: Tab, behind = false, desk = landing(state, t
    activeTabByWorktree: { ...state.activeTabByWorktree, [desk]: (behind && state.activeTabByWorktree[desk]) || tab.id },
 });
 
-// A terminal tab, with an agent started in it when one is asked for, as Orca's launch in a tab.
-// VI: Một tab terminal, mở agent trong đó khi được yêu cầu, như cách Orca mở agent trong tab.
+// A terminal tab, with an agent started in it when one is asked for.
+// VI: Một tab terminal, mở agent trong đó khi được yêu cầu.
 export async function newTab(
    worktreeId: string,
    {
@@ -747,9 +747,9 @@ export function quoteInChat(worktreeId: string, text: string, files?: File[]) {
    addToBox(chat.chatId!, text, files);
 }
 
-// A native chat tab, after Orca's agent-session tabs. The first request waits as the tab's pending
+// A native chat tab. The first request waits as the tab's pending
 // startup until the chat has opened, so a restart in between does not lose it.
-// VI: Tab chat native, theo tab agent-session của Orca. Yêu cầu đầu tiên nằm trong pending startup của tab
+// VI: Tab chat native. Yêu cầu đầu tiên nằm trong pending startup của tab
 // VI: cho tới khi chat mở xong, nên mở lại app giữa chừng cũng không mất.
 export function newChatTab(
    worktreeId: string,
@@ -974,8 +974,8 @@ export const isGit = (worktreeId: string) => {
    return get().listings.some(({ repo }) => repo.id === repoId && repo.kind === 'git');
 };
 
-// Opens a tab for something, reusing the one already showing it, as Orca's editor tabs.
-// VI: Mở tab cho một nội dung, dùng lại tab đang hiện nó, như tab editor của Orca.
+// Opens a tab for something, reusing the one already showing it.
+// VI: Mở tab cho một nội dung, dùng lại tab đang hiện nó.
 export function openContentTab(
    worktreeId: string,
    { contentType, path, staged, commit, from, line, column, label, behind }: {
@@ -1177,9 +1177,9 @@ export async function loadPullRequest(worktreeId: string) {
    return view;
 }
 
-// "Continue in chat", after Orca's resume-in-chat button: the terminal's agent stops, and a chat tab
+// "Continue in chat": the terminal's agent stops, and a chat tab
 // resumes its session in place of the terminal tab.
-// VI: "Continue in chat", theo nút resume-in-chat của Orca: agent trong terminal dừng, và một tab chat
+// VI: "Continue in chat": agent trong terminal dừng, và một tab chat
 // VI: resume phiên đó thay cho tab terminal.
 export async function continueInChat(tab: Tab) {
    const ptyId = get().ptyIdByTabId[tab.id];

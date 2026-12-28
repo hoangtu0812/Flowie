@@ -1,8 +1,7 @@
-// What agents are told about Flowie's orchestration, after Orca's skill
-// (src/cli/skills/guides/orchestration.md): a one-line hint in every agent's instructions, the full
+// What agents are told about Flowie's orchestration: a one-line hint in every agent's instructions, the full
 // guide `flowie skills get orchestration` prints, and the preamble a dispatched worker starts with.
 // The guide ships with the CLI, so it always matches the version that runs.
-// VI: Những gì agent được cho biết về điều phối của Flowie, theo skill của Orca: một dòng gợi ý trong chỉ dẫn
+// VI: Những gì agent được cho biết về điều phối của Flowie: một dòng gợi ý trong chỉ dẫn
 // VI: của mọi agent, hướng dẫn đầy đủ mà `flowie skills get orchestration` in ra, và phần mở đầu của một worker
 // VI: được giao việc. Hướng dẫn đi kèm CLI nên luôn khớp với phiên bản đang chạy.
 import { USAGE } from '../cli';
