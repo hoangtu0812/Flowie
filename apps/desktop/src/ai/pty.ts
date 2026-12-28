@@ -85,7 +85,9 @@ type Pty = {
    acked: number;
 };
 
-// What a window gets for a terminal it opens; `parts` and `lent` only once a phone has shown it. VI: Cửa sổ nhận gì cho terminal nó mở; `parts` và `lent` chỉ có khi từng có điện thoại hiện nó.
+// What a window gets for a terminal it opens; `lent` only while a phone shows it, and `parts` once one did, or where Windows printed for another
+// size than the window has. VI: Cửa sổ nhận gì cho terminal nó mở; `lent` chỉ có khi điện thoại đang hiện nó, còn `parts` có khi từng có điện
+// VI: thoại hiện nó, hoặc khi Windows đã in cho một cỡ khác cỡ của cửa sổ.
 export type Spawned = { id: string; replay: string; parts?: Part[]; lent?: Size & { name: string }; sent?: number; reattached: boolean; restored?: boolean };
 
 export type SpawnOptions = {
@@ -218,7 +220,7 @@ export class Ptys {
          return {
             id: known.id,
             replay: withoutLineMarks(textOf(known)),
-            ...(known.wasLent && { parts: partsOf(known), lent: this.lentTo(known) }),
+            ...((known.wasLent || (process.platform === 'win32' && known.replay.some(({ cols, rows }) => cols !== options.cols || rows !== options.rows))) && { parts: partsOf(known), lent: this.lentTo(known) }),
             sent: known.sent,
             reattached: true,
          };

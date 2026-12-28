@@ -52,6 +52,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop on Windows: a terminal keeps every printed line, once, when its tile gets narrower or wider: dragging the bar between tiles or the
+  window, zooming a tile, changing desks or the letter size, a phone borrowing the size, and after a full-screen program ends. Dragging without a pause
+  while a program prints fast can still lose or repeat a few lines. macOS does not change. Needs a new build of Flowie Desktop. (DTD-2266)
+  VI: Flowie Desktop trên Windows: terminal giữ đủ mọi dòng đã in, mỗi dòng một lần, khi ô hẹp lại hoặc rộng ra: kéo vạch giữa các ô hoặc kéo cửa sổ, phóng
+  to ô, đổi bàn hoặc cỡ chữ, điện thoại mượn cỡ, và sau khi chương trình toàn màn hình kết thúc. Kéo liên tục trong lúc chương trình in nhanh vẫn có thể
+  mất hoặc lặp vài dòng. macOS không đổi. Cần bản build mới của Flowie Desktop.
 - Desktop CI: the real pointer of the machine waits at the edge of the screen, off the app, so the window of one test no longer tells the
   app of another that its pointer left. Tests run on a person's own computer leave the pointer alone. Nothing to deploy. (DTD-2265) (#692)
   VI: CI của Desktop: con trỏ thật của máy đứng chờ ở mép màn hình, ngoài app, nên cửa sổ của test này không còn làm app của test khác tưởng
