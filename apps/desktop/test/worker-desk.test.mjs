@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, goToDesk, openMenu, openRight, pressTile, tabRows, until } from './wait.mjs';
+import { callDaemon, goToDesk, openMenu, openRight, tabRows, until } from './wait.mjs';
 
 const LEAD = '50000000-0000-4000-8000-000000002195';
 let work, bin;
@@ -109,8 +109,9 @@ test('a second one shares the side of the first, and a full desk keeps the chat'
 
 test('a desk of its own is made on request, keeps what was typed, and is where the worker is found from then on', async () => {
    await front().locator('[data-chat-input]').fill('Half a thought');
-   await pressTile(front(), 'Open its own desk');
-   await until('its own desk', async () => (await tiles().count()) === 1 && (await pane().locator('[data-worktree-tab]').count()) === 2);
+   // Pressed until its desk is there: the button goes with the first press. VI: Bấm tới khi có bàn của nó: nút mất ngay sau cú bấm đầu.
+   await until('its own desk', async () => (await pane().locator('[data-worktree-tab]').count()) === 2 || void (await front().getByRole('button', { name: 'Open its own desk' }).click({ timeout: 2_000 }).catch(() => {})));
+   await until('it is alone there', async () => (await tiles().count()) === 1);
    assert.equal(await front().locator('[data-chat-input]').innerText().catch(() => '') || await front().locator('[data-chat-input]').inputValue(), 'Half a thought');
    assert.equal(await front().locator('[data-works-in]').count(), 0);
    assert.equal((await workerOf('third-part')).status, 'running');

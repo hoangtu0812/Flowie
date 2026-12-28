@@ -197,7 +197,7 @@ function WorksIn({ tab }: { tab: Tab }) {
             {branch && <GitBranch aria-hidden className="@max-[300px]/tile:hidden" />}
             {branch && <span className="min-w-0 truncate @max-[300px]/tile:sr-only">{branch}</span>}
          </span>
-         <span className="contents @max-[380px]/tile:hidden">
+         <span className="contents @max-[300px]/tile:hidden">
             <IconButton label={say(OWN_DESK)} className="size-6" onClick={() => openOwnDesk(tab)}>
                <PanelsTopLeft />
             </IconButton>
