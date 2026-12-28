@@ -308,7 +308,8 @@ export type NoticeSettings = {
 };
 
 export type UsageAgent = 'claude' | 'codex' | 'antigravity';
-export type UsageWindow = { key: string; label: string; usedPercent: number; resetsAt?: number };
+// `minutes` is how long the window is, when known. VI: `minutes` là độ dài của cửa sổ, khi biết.
+export type UsageWindow = { key: string; label: string; usedPercent: number; resetsAt?: number; minutes?: number };
 // One agent's plan usage. `checkedAt` is when the numbers were read (0: never); `problem` says why the
 // last read failed, while older numbers may still be shown.
 // VI: Usage gói của một agent. `checkedAt` là lúc đọc số liệu (0: chưa đọc); `problem` cho biết vì sao lần
