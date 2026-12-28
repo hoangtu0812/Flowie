@@ -65,7 +65,7 @@ import { SessionReader } from './ai/session-reader';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers } from './ai/accounts';
-import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePull, phoneRerun, phoneRead, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, type TabHost, taskSessions } from './mobile/phone';
+import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePull, phoneRenameTab, phoneRerun, phoneRead, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, type TabHost, taskSessions } from './mobile/phone';
 import { readsGuide, unwrapped } from './ai/flowie-command';
 import { isChatAgent } from './ai/custom-agent';
 import { automationsOfBots, botsRoot, botsWereOff, currentPlace, forOldPhones, oldTalk, withoutBots } from './ai/old-bots';
@@ -1123,6 +1123,7 @@ function serve(home: string, appKey: string, pipe: string) {
          folders: true,
          tasks: true,
          crew: true,
+         renames: true,
          inUse: (inUse = atComputer()),
          machine: machine || undefined,
          doing: doing(),
@@ -1554,9 +1555,10 @@ function serve(home: string, appKey: string, pipe: string) {
          }
          if (method === 'mobile.openOptions') return { agents: await phoneAgents() };
          if (method === 'mobile.openTab') return phoneOpenTab(tabHost, args[0], args[1]);
-         if (method === 'mobile.closeTab') {
+         if (method === 'mobile.closeTab' || method === 'mobile.renameTab') {
             // Never a file, which may hold changes nobody saved. VI: Không bao giờ là file, vì có thể có thay đổi chưa ai lưu.
             const tabs = overview(true).find(({ id }) => id === args[0])?.tabs.filter(({ kind }) => kind === 'chat' || kind === 'terminal') ?? [];
+            if (method === 'mobile.renameTab') return phoneRenameTab(tabHost, tabs, args[1], args[2]);
             closedByPhone.add(phoneCloseTab(tabHost, tabs, args[1]));
             return;
          }

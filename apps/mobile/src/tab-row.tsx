@@ -1,16 +1,16 @@
 // One open tab as a row, for lists, searches and the workers under a chat: what it is, what it says, and how it stands. Beside it
-// the question before a tab is closed.
-// VI: Một tab đang mở thành một dòng, cho danh sách, tìm kiếm và các worker dưới một chat: là gì, đang nói gì, và ra sao. Bên cạnh là câu
-// VI: hỏi trước khi đóng một tab.
-import type { ReactNode } from 'react';
+// what holding a tab offers, and the question before one is closed.
+// VI: Một tab đang mở thành một dòng, cho danh sách, tìm kiếm và các worker dưới một chat: là gì, đang nói gì, và ra sao. Bên cạnh là
+// VI: những gì có khi giữ một tab, và câu hỏi trước khi đóng một tab.
+import { useEffect, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { Ring } from './effects';
 import { groupOf, placeName, ranFor, sayOf, type Row } from './places';
 import { Pressable } from './press';
-import { askClose, closeTab, endTab, hostName, useStore } from './store';
-import { Text } from './text';
+import { askClose, closeTab, endTab, holdTab, hostName, letTabGo, renameTab, useStore } from './store';
+import { Text, TextInput } from './text';
 import { STATE, useColors } from './theme';
-import { ago, Button, closingOf, KindIcon, Ran, Sheet } from './ui';
+import { ago, Button, closingOf, Icon, KindIcon, Ran, Sheet, SheetRow } from './ui';
 import { t } from './words';
 
 // How a tab stands, in a word. VI: Tình trạng của tab, bằng một từ.
@@ -69,7 +69,7 @@ export function TabRow({ hostId, row, place, small, say, front, here, onPress }:
             hint={front ? t('In front on the computer') : undefined}
             right={<Standing hostId={hostId} row={row} />}
             onPress={onPress}
-            onLongPress={closing && (() => askClose(closing))}
+            onLongPress={closing && (() => holdTab(closing))}
             close={closing && (() => closeTab(closing))}
          />
          {front && <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 14, bottom: 14, width: 3, borderRadius: 999, backgroundColor: colors.link }} />}
@@ -104,6 +104,54 @@ export function ListRow({ icon, title, lines = 1, about, attention, small, right
          </View>
          {right}
       </Pressable>
+   );
+}
+
+// What holding a tab offers, and the box for its name. VI: Những gì có khi giữ một tab, và ô nhập tên của nó.
+export function TabSheet() {
+   const { colors } = useColors();
+   const held = useStore((state) => state.held);
+   const [name, setName] = useState<string>();
+   useEffect(() => setName(held?.naming ? held.title : undefined), [held]);
+   const save = () => {
+      if (held && name !== undefined && name.trim() !== held.title) void renameTab(held, name);
+      letTabGo();
+   };
+   return (
+      <Sheet title={held?.title ?? ''} open={!!held} close={letTabGo}>
+         {held && name === undefined && !held.naming && (
+            <>
+               <SheetRow icon={<Icon name="Pencil" color={colors.text} />} label={t('Rename')} onPress={() => setName(held.title)} />
+               <SheetRow
+                  icon={<Icon name="X" color={colors.error} />}
+                  label={t('Close on the computer')}
+                  ink={colors.error}
+                  onPress={() => {
+                     letTabGo();
+                     closeTab(held);
+                  }}
+               />
+            </>
+         )}
+         {name !== undefined && (
+            <View style={{ gap: 10, paddingHorizontal: 16 }}>
+               <TextInput
+                  autoFocus
+                  selectTextOnFocus
+                  accessibilityLabel={t('Name')}
+                  value={name}
+                  onChangeText={setName}
+                  onSubmitEditing={save}
+                  maxLength={80}
+                  placeholder={t('Automatic name')}
+                  placeholderTextColor={colors.muted}
+                  style={{ minHeight: 48, paddingHorizontal: 14, borderRadius: 12, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
+               />
+               <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('The name changes on the computer too. Leave it empty for the automatic name.')}</Text>
+               <Button wide variant="primary" label={t('Save')} onPress={save} />
+            </View>
+         )}
+      </Sheet>
    );
 }
 

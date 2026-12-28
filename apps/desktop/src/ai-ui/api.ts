@@ -390,7 +390,8 @@ export const api = {
             | 'ai:resync'
             | 'ai:sessions-gone'
             | 'ai:orch:open'
-            | 'ai:orch:close',
+            | 'ai:orch:close'
+            | 'ai:tab:rename',
          listen: (value: any) => void
       ) => ipcRenderer.on(channel, (_event, value) => listen(value)),
    },

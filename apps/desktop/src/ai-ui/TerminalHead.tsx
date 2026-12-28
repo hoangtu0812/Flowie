@@ -9,7 +9,7 @@ import { useShells } from './commands';
 import { useStates } from './Desks';
 import { useHead, worktreeOf } from './git-status';
 import { openContentTab, placeOf, selectWorktree, showProblem, useApp, useSay } from './store';
-import { PaneBar, TabIcon, TypedMark, useTabName } from './Tile';
+import { PaneBar, TabIcon, TileName, TypedMark, useTabName } from './Tile';
 import { cn, StatusGlyph } from './ui';
 
 export function TerminalHead({ tab, visible, folder, screen }: { tab: Tab; visible: boolean; folder?: string; screen?: Terminal }) {
@@ -48,7 +48,9 @@ export function TerminalHead({ tab, visible, folder, screen }: { tab: Tab; visib
          </span>
          {/* Short of room, the name gives way first, down to a few letters, and only then the folder and the branch. VI: Thiếu chỗ thì tên co lại trước, tới khi còn vài chữ, sau đó mới tới thư mục và nhánh. */}
          <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-clip text-[12.5px] whitespace-nowrap [overflow-clip-margin:4px]">
-            <strong title={name} className={cn('min-w-10 shrink-[1000000000] truncate text-[13px] font-medium text-foreground', !tab.launchAgent && 'font-mono')}>{name}</strong>
+            <TileName tab={tab}>
+               <strong title={name} className={cn('min-w-10 shrink-[1000000000] truncate text-[13px] font-medium text-foreground', !tab.launchAgent && 'font-mono')}>{name}</strong>
+            </TileName>
             {path && (
                <span data-head-folder title={path} className="max-w-24 min-w-0 truncate @max-[350px]/tile:hidden">
                   <span className="sr-only">{say({ vi: 'Thư mục', en: 'Folder' })} </span>

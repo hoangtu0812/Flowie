@@ -484,6 +484,20 @@ test('the phone opens a terminal and an agent on the shared desk and in a worktr
       (await paired.call('mobile.overview')).find(({ id }) => id === paired.worktree).tabs.some((tab) => tab.chatId === inTree.chatId));
 
    await until('both desk tabs', async () => (await desk()).length === 2);
+   // Renamed from the phone, the window shows it at once, and a name changed there reaches the phone (DTD-2193).
+   // VI: Đổi tên từ điện thoại thì cửa sổ hiện ngay, và tên đổi ở đó cũng tới điện thoại (DTD-2193).
+   assert.equal((await paired.call('mobile.home')).renames, true);
+   const row = (id) => pane.locator(`[data-desk-list] [data-tab-row="${id}"]`);
+   for (const [kind, name] of [['chat', 'Phone chat'], ['terminal', 'Phone shell']]) {
+      const { id, label } = (await desk()).find((tab) => tab.kind === kind);
+      const named = async () => (await desk()).find((tab) => tab.id === id).label;
+      await paired.call('mobile.renameTab', 'desk', id, ` ${name} `);
+      await until(`${name} in the window`, async () => (await row(id).textContent()).includes(name));
+      await until(`${name} on the phone`, async () => (await named()) === name);
+      await paired.call('mobile.renameTab', 'desk', id, '');
+      await until('the automatic name again', async () => (await named()) === label);
+   }
+   await assert.rejects(paired.call('mobile.renameTab', paired.worktree, (await desk())[0].id, 'Elsewhere'), /tab/);
    for (const tab of await desk()) await paired.call('mobile.closeTab', 'desk', tab.id);
    assert.deepEqual(await desk(), []);
    await until('the shell ended', async () => !(await paired.call('pty.history', ptyId)).alive);
