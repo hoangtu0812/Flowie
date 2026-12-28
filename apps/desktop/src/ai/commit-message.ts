@@ -54,7 +54,11 @@ export function runOnce(program: string, args: string[], cwd: string, input: str
          clearTimeout(timer);
          signal?.removeEventListener('abort', stop);
          if (code === 0) resolve(out);
-         else reject(new Error(err.trim().split('\n').slice(-2).join(' ') || `exit ${code}`));
+         else {
+            // The line that names the error, when there is one: a usage text may follow it. VI: Dòng nêu lỗi, nếu có: sau nó có thể là đoạn hướng dẫn dùng lệnh.
+            const lines = err.trim().split(/\r?\n/);
+            reject(new Error(lines.find((one) => /^error:/i.test(one)) ?? (lines.slice(-2).join(' ') || `exit ${code}`)));
+         }
       });
       child.stdin.end(input);
    });

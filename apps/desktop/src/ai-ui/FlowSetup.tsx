@@ -62,7 +62,7 @@ function useModelName(step: FlowStep, say: Say) {
    return offered?.models.find(({ value }) => value === id)?.label ?? step.model ?? (step.tier ? say(TIERS[step.tier][1]) : '');
 }
 
-export function FlowSetup({ project, setup, visible }: { project: string; setup: Setup; visible: boolean }) {
+export function FlowSetup({ project, place, setup, visible }: { project: string; place: string; setup: Setup; visible: boolean }) {
    const say = useSay();
    const lang = useApp((state) => state.lang);
    const root = useRef<HTMLDivElement>(null);
@@ -151,7 +151,7 @@ export function FlowSetup({ project, setup, visible }: { project: string; setup:
                         </button>
                      ))}
                   </div>
-                  {setup.side === 'ai' ? <Helper project={project} setup={setup} /> : (
+                  {setup.side === 'ai' ? <Helper project={project} place={place} setup={setup} /> : (
                      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3.5 pt-1 pb-4 [scrollbar-width:thin]">
                         {setup.offer ? <Differences now={flow} offer={setup.offer} />
                            : setup.trial ? <p className="m-0 text-muted-foreground">{say({ vi: 'Đang chạy thử. Dừng để sửa tiếp.', en: 'A trial is running. Stop it to go on editing.' })}</p>
@@ -795,7 +795,7 @@ function Differences({ now, offer }: { now: Board; offer: Offer }) {
 
 /* ---- the agent that builds ---- */
 const BUILDERS = ['claude', 'codex', 'antigravity'] as const;
-function Helper({ project, setup }: { project: string; setup: Setup }) {
+function Helper({ project, place, setup }: { project: string; place: string; setup: Setup }) {
    const say = useSay();
    const usable = useUsableAgents().filter(({ installed }) => installed).map(({ id }) => id);
    const agents = BUILDERS.filter((one) => usable.includes(one));
@@ -806,7 +806,7 @@ function Helper({ project, setup }: { project: string; setup: Setup }) {
    }, [agent, setup.agent, project]);
    const log = useRef<HTMLDivElement>(null);
    useEffect(() => void log.current?.scrollTo({ top: log.current.scrollHeight }), [talk.length, !!building]);
-   const send = (text: string, guides = false) => void build(project, text, guides);
+   const send = (text: string, guides = false) => void build(project, place, text, guides);
    const scan = say({ vi: 'Dựng quy trình theo hướng dẫn có sẵn trong dự án', en: 'Build a flow from the guides of this project' });
    const ideas = [
       say({ vi: 'Sửa lỗi gấp: code, chạy test, tôi duyệt, deploy', en: 'Urgent fix: code, run tests, I approve, deploy' }), say({ vi: 'Thêm chạy test sau code', en: 'Add running the tests after the code' }),

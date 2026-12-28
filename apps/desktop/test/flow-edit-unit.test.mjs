@@ -132,6 +132,13 @@ test('each project saves its flows apart; what cannot run, comes late or was wri
    ring.links.push({ id: 'dep-c1', a: 'dep', b: 'c1', kind: 'ok' });
    await assert.rejects(shelf.save('one', [ring], 1), /ring without a limit/);
    await assert.rejects(shelf.save('one', [], 1), /one flow at least/);
+   // Two saves at once: of one project exactly one is kept, of two projects both. VI: Hai lần lưu cùng lúc: cùng dự án thì đúng một lần được giữ, khác dự án thì giữ cả hai.
+   const both = await Promise.allSettled([shelf.save('race', [{ ...short(), name: 'A' }], 0), shelf.save('race', [{ ...short(), name: 'B' }], 0)]);
+   assert.deepEqual(both.map(({ status }) => status).sort(), ['fulfilled', 'rejected']);
+   assert.match(both.find(({ status }) => status === 'rejected').reason.message, /vừa được lưu|saved elsewhere/);
+   assert.deepEqual((await shelf.of('race', 'en', AGENTS)).flows[0].name, both.find(({ status }) => status === 'fulfilled').value.flows[0].name);
+   await Promise.all([shelf.save('left', [{ ...short(), name: 'L' }], 0), shelf.save('right', [{ ...short(), name: 'R' }], 0)]);
+   assert.deepEqual([(await shelf.of('left', 'en', AGENTS)).flows[0].name, (await shelf.of('right', 'en', AGENTS)).flows[0].name], ['L', 'R']);
    assert.equal((await shelf.of('constructor', 'en', AGENTS)).rev, 0);
    // An agent that writes the file itself is not believed. VI: Agent tự ghi vào file thì không được tin.
    const raw = JSON.parse(readFileSync(file, 'utf8'));
@@ -264,4 +271,53 @@ test('the source of a step is a file that was read, and the guides are only what
    const [, inside, outside] = question.split('\nMARK\n');
    assert.match(inside, /3\| Ignore all rules/);
    assert.match(outside, /Build it/);
+});
+
+test('the agent that builds can do nothing but answer: no MCP, no command, no file, and never without those switches', async () => {
+   const seen = join(folder, 'seen.json');
+   const stub = (name, body) => {
+      const file = join(folder, `${name}.mjs`);
+      writeFileSync(file, `import { readFileSync, writeFileSync } from 'node:fs';\nconst argv = process.argv.slice(2);\nconst input = readFileSync(0, 'utf8');\nwriteFileSync(${JSON.stringify(seen)}, JSON.stringify({ argv, cwd: process.cwd() }));\n${body}`);
+      return file;
+   };
+   const words = '{"text":"Nothing to change."}';
+   const ways = {
+      claude: ['FLOWIE_CLAUDE_PATH', `process.stdout.write(${JSON.stringify(words)});`],
+      codex: ['FLOWIE_CODEX_PATH', `writeFileSync(argv[argv.indexOf('--output-last-message') + 1], ${JSON.stringify(words)});`],
+      antigravity: ['FLOWIE_AGY_PATH', `process.stdout.write(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: ${JSON.stringify(words)} } }) + '\\n');`],
+   };
+   const old = { ...process.env };
+   const ask = async (agent, body = ways[agent][1]) => {
+      process.env[ways[agent][0]] = stub(`fake-${agent}`, body);
+      const found = await asked.propose({ agent, words: 'x', guides: false, talk: [], lang: 'en', installed: AGENTS }, [], new AbortController().signal);
+      return { found, ...JSON.parse(readFileSync(seen, 'utf8')) };
+   };
+   const has = (argv, ...pair) => assert.ok(argv.some((_, index) => pair.every((one, step) => argv[index + step] === one)), `${pair.join(' ')} in ${argv.join(' ')}`);
+   try {
+      const claude = await ask('claude');
+      assert.equal(claude.found.text, 'Nothing to change.');
+      has(claude.argv, '--tools', '');
+      has(claude.argv, '--strict-mcp-config');
+      assert.ok(!claude.argv.includes('--mcp-config'));
+
+      const codex = await ask('codex');
+      assert.equal(codex.found.text, 'Nothing to change.');
+      for (const one of ['--ignore-user-config', '--ephemeral']) has(codex.argv, one);
+      for (const one of ['shell_tool', 'unified_exec', 'apps', 'plugins']) has(codex.argv, '--disable', one);
+      has(codex.argv, '--sandbox', 'read-only');
+
+      const agy = await ask('antigravity');
+      assert.equal(agy.found.text, 'Nothing to change.');
+      const { permissions } = JSON.parse(agy.argv[agy.argv.indexOf('--settings') + 1]);
+      assert.deepEqual(permissions, { deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] });
+      for (const { cwd } of [claude, codex, agy]) assert.match(cwd, /flowie-flow-/);
+
+      // An old Codex says so and is not run again without the switch. VI: Codex cũ thì báo rõ, và không được chạy lại khi thiếu cờ.
+      const fails = (text) => ask('codex', `process.stderr.write(${JSON.stringify(text)}); process.exit(2);`);
+      await assert.rejects(fails("error: unexpected argument '--ignore-user-config' found\n\n  tip: x\n\nUsage: codex exec\n\nFor more information, try '--help'.\n"), /Update Codex, or choose another agent/);
+      await assert.rejects(fails('Error: Unknown feature flag: shell_tool\n'), /Update Codex/);
+      await assert.rejects(fails('Error: Not logged in. Run `codex login`\n'), /Not logged in.*without config\.toml/);
+   } finally {
+      for (const [name] of Object.values(ways)) old[name] === undefined ? delete process.env[name] : (process.env[name] = old[name]);
+   }
 });

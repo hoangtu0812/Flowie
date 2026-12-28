@@ -6,7 +6,7 @@
 // VI: dùng áp dụng rồi bấm Lưu; task kế tiếp dùng bản đã lưu.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -62,6 +62,17 @@ before(async () => {
          await writeFile(join(repository, '.gitignore'), '.env\n');
          git('add', '-A');
          git('commit', '-q', '-m', 'first');
+         git('worktree', 'add', '-q', '-b', 'fix/stock', join(repository, '..', 'stock'));
+      },
+      // A Flow tile in a second worktree of the project. VI: Một ô Quy trình ở worktree thứ hai của dự án.
+      seed: async (profile, worktreeId) => {
+         const file = join(profile, 'ai-workspace.json');
+         const saved = JSON.parse(await readFile(file, 'utf8'));
+         const other = worktreeId.replace(/checkout$/, 'stock');
+         saved.worktreeMeta = { [other]: { flowieCreatedAt: 1 } };
+         saved.session.tabsByWorktree[other] = [{ id: 'other-0', worktreeId: other, customLabel: null, createdAt: 1, label: 'Flow', contentType: 'flow' }];
+         saved.session.activeTabByWorktree[other] = 'other-0';
+         await writeFile(file, JSON.stringify(saved));
       },
    });
    work.pane.setDefaultTimeout(20_000);
@@ -291,4 +302,24 @@ test('the next task uses what was saved, and less motion stops the lines', async
    await tile().locator('[data-flow-trial="ask"]').waitFor();
    await pane.emulateMedia({ reducedMotion: null });
    await button('Stop').click();
+});
+
+test('what was drawn in a worktree that is gone is saved from another tile of the project', async () => {
+   const { pane } = work;
+   const desk = (name) => pane.locator('[data-worktree-tab]', { hasText: name });
+   await desk('stock').click();
+   await button('Set up').click();
+   await tile().locator('[data-flow-tab]', { hasText: 'Short' }).click();
+   await tile().getByRole('button', { name: 'Details' }).click();
+   await tile().getByLabel('Name of the flow').fill('Drawn in stock');
+   const { rev } = await stored();
+   work.git('worktree', 'remove', '--force', join(work.repository, '..', 'stock'));
+   await pane.locator(`[data-worktree-row="${work.worktreeId}"]`).click();
+   await openMenu(pane, 'Flow');
+   await pane.locator('[data-launcher]').getByText('Flow', { exact: true }).first().click();
+   await button('Set up').click();
+   await tile().locator('[data-flow-tab]', { hasText: 'Drawn in stock' }).waitFor();
+   await button('Save').click();
+   await until('it is saved', async () => (await stored()).rev === rev + 1);
+   assert.ok((await stored()).flows.some(({ name }) => name === 'Drawn in stock'));
 });

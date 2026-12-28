@@ -17,7 +17,6 @@ export type Said = { me?: string; by?: AgentId; text?: string; list?: string[]; 
 export type Offer = Proposal & { flow: Board };
 export type Setup = {
    // The worktree the daemon knows the project by. VI: Worktree để daemon biết là dự án nào.
-   place: string;
    rev: number;
    saved: string;
    note?: Words;
@@ -69,7 +68,7 @@ export async function load(project: string, place: string, again = false) {
    useSetups.setState({
       [project]: {
          side: 'set', hide: false, talk: [], words: '', ...(before && { side: before.side, hide: before.hide, talk: before.talk, words: before.words, agent: before.agent, building: before.building }),
-         ...EMPTY, place, rev, note, flows: boards, saved: JSON.stringify(boards), at: Math.min(before?.at ?? Math.max(0, boards.findIndex(({ main }) => main)), boards.length - 1), past: [], redo: [], last: '', fit: (before?.fit ?? 0) + 1,
+         ...EMPTY, rev, note, flows: boards, saved: JSON.stringify(boards), at: Math.min(before?.at ?? Math.max(0, boards.findIndex(({ main }) => main)), boards.length - 1), past: [], redo: [], last: '', fit: (before?.fit ?? 0) + 1,
       },
    });
 }
@@ -87,11 +86,12 @@ export function speak(project: string, lang: keyof Words) {
       return { flows, saved: JSON.stringify(all(JSON.parse(now.saved) as Board[])), past: now.past.map(older), redo: now.redo.map(older), ...(now.offer && { offer: { ...now.offer, flow: inLang(now.offer.flow, lang) } }) };
    });
 }
-export async function save(project: string) {
+// `place` is the worktree of the tile that asks: another tile of the project may stand in one that is gone. VI: `place` là worktree của ô đang gọi: ô khác cùng dự án có thể nằm ở một worktree đã mất.
+export async function save(project: string, place: string) {
    const now = get(project)!;
    const sent = JSON.stringify(now.flows);
    try {
-      const { rev } = await api.flows.save(now.place, now.flows, now.rev);
+      const { rev } = await api.flows.save(place, now.flows, now.rev);
       // What was changed while it was saved is still to be saved. VI: Phần đổi trong lúc đang lưu thì vẫn chưa lưu.
       change(project, { rev, saved: sent, savedAt: Date.now(), problem: undefined, note: undefined });
    } catch (cause) {
@@ -130,7 +130,7 @@ export const goTo = (project: string, at: number) => change(project, (now) => ({
 
 /* ---- the agent that builds ---- */
 const spoken = ({ me, text, list, ask, problem }: Said) => (me ? `Person: ${me}` : `You: ${[text, ...(list ?? []), ask, problem?.en].filter(Boolean).join(' ')}`);
-export async function build(project: string, words: string, guides = false) {
+export async function build(project: string, place: string, words: string, guides = false) {
    const now = get(project)!;
    if (now.building || !now.agent || (!words.trim() && !guides)) return;
    const id = crypto.randomUUID();
@@ -140,7 +140,7 @@ export async function build(project: string, words: string, guides = false) {
    const say = (said: Said, more: Partial<Setup> = {}) => change(project, (then) => (then.building?.id === id ? { building: undefined, talk: [...then.talk, { by: now.agent, ...said }], ...more } : {}));
    change(project, { ...EMPTY, building: { id, guides }, side: 'ai', hide: false, words: guides ? now.words : '', talk: [...now.talk, { me: words.trim() }] });
    try {
-      const found = await api.flows.build(id, now.place, { agent: now.agent, words, guides, lang, talk: now.talk.map(spoken), ...(own.steps.length && { flow: own as Flow }), ...(now.offer && { draft: now.offer.flow as Flow }) });
+      const found = await api.flows.build(id, place, { agent: now.agent, words, guides, lang, talk: now.talk.map(spoken), ...(own.steps.length && { flow: own as Flow }), ...(now.offer && { draft: now.offer.flow as Flow }) });
       const { text, list, ask, reads, notes, flow, fresh } = found;
       const then = get(project);
       if (!then) return;

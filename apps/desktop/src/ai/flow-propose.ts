@@ -175,6 +175,21 @@ export function readAnswer(answer: string, wish: Pick<Wish, 'agent' | 'flow'>, r
 }
 
 /* ---- the agent ---- */
+// The words of the project stand in the question, so an agent must not be able to act on them. For this one run, and without touching the
+// person's settings: Codex leaves out their config.toml, which is where MCP servers stand and which its read-only sandbox does not hold, and
+// has no shell, connectors, plugins or web; Antigravity is refused every action, and a refusal wins over what their settings allow.
+// VI: Chữ của dự án nằm trong câu hỏi, nên agent không được có khả năng làm theo. Chỉ cho lần chạy này và không đụng cài đặt của người dùng:
+// VI: Codex bỏ qua config.toml của họ, nơi khai báo MCP server mà sandbox chỉ đọc không giữ được, và không có shell, connector, plugin hay
+// VI: web; Antigravity bị từ chối mọi hành động, và lời từ chối thắng những gì cài đặt của họ cho phép.
+const DENIED = JSON.stringify({ permissions: { deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] } });
+const CODEX = ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', ...['shell_tool', 'unified_exec', 'apps', 'plugins'].flatMap((one) => ['--disable', one]), '-c', 'web_search=disabled', '--sandbox', 'read-only'];
+// A Codex that lacks one of these is never run without it. VI: Codex không có một trong các cờ này thì không bao giờ được chạy thiếu nó.
+function codexFailure(cause: Error) {
+   if (/unexpected argument|unknown (feature|configuration)/i.test(cause.message)) {
+      return new Problem('Bản Codex trên máy chưa cho tắt MCP và lệnh riêng cho một lần chạy, nên Flowie không nhờ nó dựng quy trình. Hãy cập nhật Codex, hoặc chọn agent khác.', 'The Codex on this computer cannot turn MCP and commands off for one run, so Flowie does not ask it to build a flow. Update Codex, or choose another agent.');
+   }
+   return new Problem(`Codex không trả lời được: ${cause.message}. Ở đây Codex chạy không dùng config.toml, nên model và nhà cung cấp đặt riêng trong đó không có tác dụng.`, `Codex could not answer: ${cause.message}. It runs without config.toml here, so a model or provider set there has no effect.`);
+}
 export async function propose(wish: Wish, files: { file: string; text: string }[], signal: AbortSignal): Promise<Proposal> {
    const question = questionFor(wish, files);
    const folder = mkdtempSync(join(tmpdir(), 'flowie-flow-'));
@@ -183,10 +198,12 @@ export async function propose(wish: Wish, files: { file: string; text: string }[
    try {
       if (wish.agent === 'codex') {
          const file = join(folder, 'answer.txt');
-         await runOnce(await findCodex(), ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '--output-last-message', file, '-'], folder, question, once);
+         await runOnce(await findCodex(), [...CODEX, '--output-last-message', file, '-'], folder, question, once).catch((cause: Error) => {
+            throw signal.aborted ? cause : codexFailure(cause);
+         });
          answer = readFileSync(file, 'utf8');
       } else if (wish.agent === 'antigravity') {
-         const told = await runOnce(await findAntigravity(), ['--mode', 'plan', '--sandbox', '--disable-slash-commands', '--input-format', 'stream-json', '--output-format', 'stream-json'], folder, `${JSON.stringify({ event: 'user', message: { role: 'user', content: question } })}\n`, once);
+         const told = await runOnce(await findAntigravity(), ['--sandbox', '--disable-slash-commands', '--settings', DENIED, '--input-format', 'stream-json', '--output-format', 'stream-json'], folder, `${JSON.stringify({ event: 'user', message: { role: 'user', content: question } })}\n`, once);
          const last = told.split('\n').findLast((one) => one.startsWith('{"event":"result"'));
          const { status, response, error } = (JSON.parse(last ?? '{}') as { result?: { status?: string; response?: string; error?: string } }).result ?? {};
          if (status !== 'SUCCESS') throw new Error(error || status || 'no answer');

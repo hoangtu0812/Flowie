@@ -21,10 +21,12 @@ export class FlowShelf {
    ) {}
 
    // Read each time: it is small, and only the setup screen and the dialog ask. VI: Đọc lại mỗi lần: file nhỏ, và chỉ màn thiết lập cùng hộp giao task hỏi tới.
-   private async read(): Promise<{ all: Record<string, SavedFlows>; broken?: true }> {
-      const key = await this.key.catch(() => {
+   private unlocked() {
+      return this.key.catch(() => {
          throw new Problem('Hệ thống chưa cho Flowie đọc khoá của nó, nên chưa mở được quy trình đã lưu. Hãy thoát rồi mở lại Flowie và cho phép.', 'The system did not let Flowie read its key, so the saved flows cannot be opened. Quit Flowie, open it again and allow it.');
       });
+   }
+   private read(key: string): { all: Record<string, SavedFlows>; broken?: true } {
       try {
          const { flows, seal } = JSON.parse(readFileSync(this.file, 'utf8')) as { flows: string; seal: string };
          if (sealHolds(seal, key, 'flows', flows)) return { all: JSON.parse(flows) as Record<string, SavedFlows> };
@@ -37,7 +39,7 @@ export class FlowShelf {
    }
 
    async of(repoId: string, lang: keyof Words, installed: AgentId[]): Promise<SavedFlows> {
-      const { all, broken } = await this.read();
+      const { all, broken } = this.read(await this.unlocked());
       const own = Object.hasOwn(all, repoId) ? all[repoId] : undefined;
       if (own) return { ...own, flows: own.flows.map((one) => inLang(one, lang)) };
       return {
@@ -58,14 +60,16 @@ export class FlowShelf {
          throw new Problem(`Chưa lưu được “${name}”: ${checked.problem.vi}`, `“${name}” was not saved: ${checked.problem.en}`);
       });
       const main = Math.max(0, flows.findIndex((one) => one.main));
-      const { all, broken } = await this.read();
+      const key = await this.unlocked();
+      // Nothing waits from here to the write, so of two saves at once the later one sees the earlier. VI: Từ đây tới lúc ghi không chờ gì, nên hai lần lưu cùng lúc thì lần sau thấy được lần trước.
+      const { all, broken } = this.read(key);
       const now = Object.hasOwn(all, repoId) ? all[repoId]!.rev : 0;
       if (now !== rev) throw new Problem('Quy trình của dự án này vừa được lưu ở nơi khác. Bấm Bỏ thay đổi để tải bản mới nhất.', 'The flows of this project were just saved elsewhere. Press Discard to load the latest.');
       const own = { flows: flows.map(({ main: _, ...one }, index) => (index === main ? { ...one, main: true } : one)), rev: now + 1 };
       // Never written over: the person may still want what it held. VI: Không ghi đè: người dùng có thể vẫn cần những gì nó chứa.
       if (broken) copyFileSync(this.file, `${this.file}.damaged-${Date.now()}`);
       const text = JSON.stringify({ ...all, [repoId]: own });
-      writeWhole(this.file, JSON.stringify({ flows: text, seal: sealOf(await this.key, 'flows', text) }));
+      writeWhole(this.file, JSON.stringify({ flows: text, seal: sealOf(key, 'flows', text) }));
       return own;
    }
 }

@@ -107,7 +107,7 @@ function Board({ places, place, onPlace, visible, views }: { places: string[]; p
    const dirty = !!setup && isDirty(setup);
    const keep = () => {
       setSaving(true);
-      void save(project).finally(() => setSaving(false));
+      void save(project, place).finally(() => setSaving(false));
    };
    return (
       <>
@@ -136,7 +136,7 @@ function Board({ places, place, onPlace, visible, views }: { places: string[]; p
             </p>
          )}
          {setup?.note && <p role="status" className="m-0 shrink-0 border-b border-border bg-agent-question/8 px-3.5 py-2">{say(setup.note)}</p>}
-         {setup ? <FlowSetup key={project} project={project} setup={setup} visible={visible} /> : !place && <p className="m-0 px-4 pt-4 text-muted-foreground">{say({ vi: 'Quy trình thuộc về một dự án Git. Thêm dự án ở danh sách bên trái trước.', en: 'A flow belongs to a Git project. Add one in the list on the left first.' })}</p>}
+         {setup ? <FlowSetup key={project} project={project} place={place} setup={setup} visible={visible} /> : !place && <p className="m-0 px-4 pt-4 text-muted-foreground">{say({ vi: 'Quy trình thuộc về một dự án Git. Thêm dự án ở danh sách bên trái trước.', en: 'A flow belongs to a Git project. Add one in the list on the left first.' })}</p>}
          {fresh && <p role="status" data-flow-saved className="glass absolute bottom-[18px] left-1/2 z-20 m-0 flex w-max max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-[11px] px-[15px] py-[9px]"><Check className="size-4 text-agent-done" />{say({ vi: 'Đã lưu. Áp dụng từ task kế tiếp.', en: 'Saved. It is used from the next task on.' })}</p>}
       </>
    );
