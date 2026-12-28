@@ -284,10 +284,14 @@ function serve(home: string, appKey: string, pipe: string) {
    };
 
    // Each terminal's agent, from its hooks and its screen (terminal-agents.ts). VI: Agent của từng terminal, từ hook và màn hình (terminal-agents.ts).
+   const busyAgents = new Set<string>();
    const agents = new TerminalAgents(
       (status) => {
          event('ai:agent:status', status);
          checkNeeds();
+         // Its end is only heard: the computer's notifications are about chats. VI: Lúc nó xong chỉ có âm báo: thông báo của máy tính là về chat.
+         if (['working', 'blocked', 'waiting'].includes(status.state)) busyAgents.add(status.paneKey);
+         else if (busyAgents.delete(status.paneKey) && ['done', 'failed'].includes(status.state)) notices.heard('done', { worktreeId: status.worktreeId, tabId: status.tabId });
          const count = (...wanted: string[]) => agents.list().filter(({ state }) => wanted.includes(state)).length;
          const [now, asking] = [count('working'), count('blocked', 'waiting')];
          if (now !== inTerminals || asking !== askingInTerminals) {
@@ -1265,6 +1269,7 @@ function serve(home: string, appKey: string, pipe: string) {
          toast.show();
       },
       open: openPlace,
+      sound: (kind, place) => event('ai:notify:sound', { kind, place }),
    });
    let needsTimer: NodeJS.Timeout | undefined;
    function checkNeeds() {
