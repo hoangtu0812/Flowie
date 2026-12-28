@@ -266,6 +266,15 @@ export function useWide() {
    return width >= 840 && height >= 540;
 }
 
+// A phone on its side: too low for a header, a row of tabs and a message box one over the other, so they share rows. A tablet is
+// higher, and a split screen may be wider than high without having the width.
+// VI: Điện thoại nằm ngang: quá thấp để đầu trang, dải tab và ô nhập nằm chồng lên nhau, nên chúng nằm chung hàng. Máy tính bảng cao
+// VI: hơn, còn màn hình chia đôi có thể rộng hơn cao mà vẫn không đủ rộng.
+export function useSide() {
+   const { width, height } = useWindowDimensions();
+   return width >= 600 && width > height && height < 540;
+}
+
 // The one rule of Back: up one page, and from the first screen out of the app, for which false lets Android act.
 // VI: Quy tắc duy nhất của Back: lên một trang, và từ màn đầu tiên thì rời app, khi đó trả false để Android xử lý.
 export const back = () => {

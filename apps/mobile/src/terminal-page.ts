@@ -86,11 +86,34 @@ function reveal(column, row) {
   const { width, height } = cell(), x = column * width, y = row * height;
   slide(x < panX || x > panX + box.clientWidth - 6 * width ? x - box.clientWidth / 2 : panX, y < panY || y > panY + box.clientHeight - height ? y - box.clientHeight / 2 : panY);
 }
+// The whole width of the computer's terminal in view: on a phone on its side the letters are made just small enough for it. \`bigger\` is what
+// the person adds to that, and then it slides again. Nothing is said about room meanwhile, as none is asked for.
+// VI: Thấy trọn bề rộng terminal của máy tính: trên điện thoại nằm ngang, chữ được thu vừa đủ cho việc đó. \`bigger\` là phần người dùng cộng
+// VI: thêm, và khi đó lại trượt được. Trong lúc này không báo chỗ trống, vì không xin cỡ nào.
+// With the keyboard open little height is left: the letters are small enough for some rows of it too.
+// VI: Khi bàn phím mở, chiều cao còn rất ít: chữ cũng đủ nhỏ để thấy được vài hàng.
+const SMALLEST = 5, LARGEST = 15, FEWEST_ROWS = 5;
+let whole = false, chosen = term.options.fontSize, bigger = 0;
+function letters() {
+  if (!whole || !sized) return void (term.options.fontSize = chosen);
+  const { width } = cell(), share = width / term.options.fontSize;
+  let size = Math.min(LARGEST, Math.ceil((2 * box.clientWidth) / term.cols / share) / 2);
+  for (term.options.fontSize = size; size > SMALLEST && (term.cols * cell().width > box.clientWidth || FEWEST_ROWS * cell().height > box.clientHeight); ) term.options.fontSize = size -= 0.5;
+  term.options.fontSize = Math.max(SMALLEST, size + bigger);
+}
+window.whole = (on, more) => {
+  // Said again once the turn of the phone has settled. VI: Báo lại khi máy đã xoay xong.
+  if (whole && !on) room = 'again';
+  whole = on;
+  bigger = more;
+  fit();
+};
 // In line with what is written: before this it was made for one size, after it for another. VI: Đúng thứ tự với chữ được ghi: trước đó in cho một cỡ, sau đó cho cỡ khác.
 window.size = (cols, rows) => {
   sized = true;
   term.write('', () => {
     if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows);
+    if (whole) letters();
     follow();
   });
 };
@@ -119,10 +142,13 @@ function measure() {
   if (now !== room) say(JSON.parse((room = now)));
 }
 function fit() {
+  letters();
   if (!sized) fitAlone();
   clearTimeout(measuring);
-  if (room) measuring = setTimeout(measure, 200);
-  else measure();
+  if (!whole || !sized) {
+    if (room) measuring = setTimeout(measure, 200);
+    else measure();
+  }
   if (!sized) return;
   following = true;
   slide(panX, panY);
@@ -154,7 +180,8 @@ window.look = (background, foreground, fontSize, link, done, failed, ansi) => {
   document.body.style.color = foreground;
   for (const [name, colour] of Object.entries({ link, done, failed })) document.body.style.setProperty('--' + name, colour);
   term.options.theme = theme(background, foreground, ansi);
-  term.options.fontSize = fontSize;
+  chosen = fontSize;
+  letters();
   setTimeout(fit, 50);
 };
 
