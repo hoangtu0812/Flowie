@@ -21,6 +21,7 @@ export function IssuePagination() {
    return (
       <HStack
          as="footer"
+         align="center"
          gap={3}
          justify="between"
          wrap="wrap"

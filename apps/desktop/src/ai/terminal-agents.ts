@@ -12,7 +12,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readCommand } from '../ai-ui/command-words';
-import { runningClaude, type RunningClaude } from './claude-running';
+import { claudeRests, runningClaude, type RunningClaude } from './claude-running';
 import { taskIdIn } from './task-brief';
 import { cleanTitle, type AgentId, type AgentState, type AgentStatus } from './types';
 
@@ -33,6 +33,9 @@ const CLAUDE = /^(?:& ?)?(?:"[^"]*[\\/]claude(?:\.\w+)?"|'[^']*[\\/]claude(?:\.\
 // VI: Khi nào tìm phiên của một `claude` không có hook nào lên tiếng: sau lúc hook của nó đáng ra đã tới, rồi cho lần mở chậm hay
 // VI: câu nó hỏi trước. shortcut: quá hai phút thì không tìm nữa, tới khi có người chờ lâu hơn thế.
 const LOOKS = [3_000, 7_000, 20_000, 90_000];
+// When to look whether a key stopped Claude Code's turn: once it has had time to stop, and again for a hook that was still on its way.
+// VI: Khi nào xem một phím có dừng lượt của Claude Code không: khi nó đã đủ thời gian để dừng, và lần nữa phòng khi còn một hook đang trên đường tới.
+const STOPPED = [1_000, 4_000];
 
 // The link of a Flowie task, as the Tasks tile types it. VI: Link của một task Flowie, như ô Tasks gõ vào.
 const TASK_LINK = /\/issue\/([A-Za-z][A-Za-z0-9]{1,9}-\d{1,6})\b/;
@@ -60,6 +63,8 @@ type Entry = {
    agentIn?: boolean;
    // The `claude` its shell runs now, and its session once found (claude-running.ts). VI: `claude` mà shell của nó đang chạy, và phiên khi đã tìm thấy (claude-running.ts).
    claude?: { found?: RunningClaude };
+   // The look that goes on for the last key that may have stopped its turn. VI: Lần xem đang diễn ra cho phím gần nhất có thể đã dừng lượt của nó.
+   look?: object;
    // The Flowie task its agent was last sent, null once it surely has none, and whether that came with the task's link. `pasted` names a
    // task in words that stand in the box, not sent yet.
    // VI: Task Flowie được gửi cho agent gần nhất, null khi chắc chắn không còn task nào, và task đó có kèm link hay không. `pasted` là đoạn
@@ -143,18 +148,54 @@ export class TerminalAgents {
       this.all.delete(ptyId);
    }
 
+   // The terminal has exited, so no agent runs in it. Its session stays known, to be resumed.
+   // VI: Terminal đã thoát, nên không còn agent nào chạy trong đó. Phiên của nó vẫn được nhớ, để nối lại.
+   ended(ptyId: string) {
+      const entry = this.all.get(ptyId);
+      if (!entry) return;
+      this.gone(entry);
+      this.publish(entry);
+   }
+
+   // What an agent that is gone last said no longer holds. VI: Điều mà agent không còn nữa nói lần cuối không còn đúng.
+   private gone(entry: Entry) {
+      if (entry.agentIn || entry.hooked || entry.records.size || entry.titled === 'working') {
+         entry.records.clear();
+         [entry.hooked, entry.titled, entry.detail] = [undefined, 'idle', ''];
+      }
+      entry.agentIn = false;
+   }
+
+   // Claude Code runs no hook when the person stops its turn or refuses what it asks, so its record is asked after a key that may have done
+   // that. Only a session that says it is at rest is shown so: a quiet turn goes on, and a request may still wait.
+   // VI: Claude Code không chạy hook nào khi người dùng dừng lượt hay từ chối điều nó hỏi, nên sau phím có thể đã làm việc đó thì hỏi bản ghi
+   // VI: của nó. Chỉ phiên tự nói đang nghỉ mới được hiện là nghỉ: lượt im lặng vẫn đang chạy, và yêu cầu có thể vẫn đang chờ.
+   private async stopped(entry: Entry) {
+      const look = (entry.look = {});
+      for (const wait of STOPPED) {
+         await delay(wait, undefined, { ref: false });
+         if (entry.look !== look || this.all.get(entry.ptyId) !== entry) return;
+         if ((entry.hooked !== 'working' && entry.hooked !== 'blocked') || !claudeRests(entry.sessionId)) continue;
+         [entry.hooked, entry.detail] = ['idle', ''];
+         this.publish(entry);
+      }
+   }
+
    // What the person types in a terminal. An answer to the agent's own request leaves nothing in its message box.
    // VI: Những gì người dùng gõ trong terminal. Trả lời yêu cầu của agent không để lại gì trong ô nhắn của nó.
    typed(ptyId: string, data: string) {
       const entry = this.all.get(ptyId);
       const keys = data.replace(REPORTS, '');
-      if (!entry || !keys || (entry.agentIn && entry.hooked === 'blocked')) return;
+      if (!entry || !keys) return;
+      const stops = keys === '\x1b' || keys === '\x03';
+      if (entry.hooked === 'blocked' || (entry.hooked === 'working' && stops)) void this.stopped(entry);
+      if (entry.agentIn && entry.hooked === 'blocked') return;
       entry.keys += 1;
       // shortcut: only a task pasted or dragged in is seen here, not one typed letter by letter; Claude Code's hook tells those too. Collect the letters when people type ids to other agents.
       // VI: shortcut: ở đây chỉ thấy task được dán hay kéo vào, không thấy task gõ từng chữ; hook của Claude Code thì báo cả loại đó. Hãy gom chữ khi có người gõ mã cho agent khác.
       if (taskIdIn(keys)) entry.pasted = keys;
       // Esc and Ctrl+C stop Codex's turn, which it does not report. VI: Esc và Ctrl+C dừng lượt của Codex, việc mà nó không báo.
-      if (entry.agent === 'codex' && entry.titled === 'working' && (keys === '\x1b' || keys === '\x03')) {
+      if (entry.agent === 'codex' && entry.titled === 'working' && stops) {
          entry.titled = 'idle';
          this.publish(entry);
       }
@@ -233,11 +274,7 @@ export class TerminalAgents {
          if (code === 133) {
             entry.runs = body.startsWith('C');
             // An agent that crashed or was stopped says nothing itself. VI: Agent bị lỗi hay bị dừng thì tự nó không báo gì.
-            if (entry.agentIn || entry.hooked || entry.records.size || entry.titled === 'working') {
-               entry.records.clear();
-               [entry.hooked, entry.titled, entry.detail] = [undefined, 'idle', ''];
-            }
-            entry.agentIn = false;
+            this.gone(entry);
             entry.claude = undefined;
             if (entry.runs && CLAUDE.test(readCommand(body))) void this.follow(entry);
          } else if (code === 7501) this.osc(entry, body);

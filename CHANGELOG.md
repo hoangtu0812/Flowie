@@ -54,6 +54,18 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: a Claude Code session in a terminal stops spinning once you stop its turn with Esc or Ctrl + C, or refuse what it asks, and a terminal that has
+  ended no longer shows its agent at work or waiting. Before, the row and its clock went on until the tab was closed, and the restart warning still counted that
+  agent. An agent that is only quiet still shows as working, also in a session resumed after a crash. Needs a new build of Flowie Desktop. (DTD-2212) (#697)
+  VI: Flowie Desktop: phiên Claude Code trong terminal thôi xoay khi bạn dừng lượt của nó bằng Esc hoặc Ctrl + C, hay từ chối điều nó xin, và terminal đã
+  thoát không còn hiện agent đang làm hay đang chờ. Trước đây dòng đó và đồng hồ cứ chạy tới khi đóng tab, và cảnh báo khởi động lại vẫn đếm agent đó.
+  Agent chỉ đang im lặng thì vẫn hiện là đang làm, kể cả trong phiên được nối lại sau khi bị sập. Cần bản build mới của Flowie Desktop.
+- Flowie Desktop: "Needs you" follows the language at once, also with the pointer over the list. When GitHub or Azure DevOps answers in a way Flowie cannot read,
+  Checks says so in your language instead of showing the program's own error. In a narrow window the name of the open desk stays whole in the top bar on a
+  page such as Automations. Needs a new build of Flowie Desktop. (DTD-2276) (#698)
+  VI: Flowie Desktop: phần "Cần bạn" đổi ngôn ngữ ngay, kể cả khi con trỏ đang ở trên danh sách. Khi GitHub hoặc Azure DevOps trả lời theo cách Flowie không
+  đọc được, Checks nói vậy bằng ngôn ngữ của bạn thay vì hiện lỗi của chương trình. Ở cửa sổ hẹp, tên của bàn đang mở vẫn đọc được trọn trên thanh trên khi
+  ở trang như Automations. Cần bản build mới của Flowie Desktop.
 - Flowie AI 0.21.0: with a real keyboard, Ctrl with A, C, X and V selects, copies, cuts and pastes in the message box of a chat. The keys of 0.21.0 kept them
   from the box, so this never reached anyone. Needs a new build of the phone app. (DTD-2144) (#699)
   VI: Flowie AI 0.21.0: có bàn phím rời thì Ctrl cùng A, C, X và V chọn hết, chép, cắt và dán được trong ô soạn tin của chat. Phần xử lý phím của 0.21.0 đã giữ
