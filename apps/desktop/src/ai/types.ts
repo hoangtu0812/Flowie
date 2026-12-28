@@ -471,7 +471,25 @@ export type SourceStatus = {
    branchRemoved: number;
    commits: { hash: string; subject: string }[];
    undo?: Undoable;
+   merge?: MergeState;
 };
+// What git is in the middle of, and the files it could not put together (merge.ts). `other`: files in conflict with nothing in progress,
+// as after `git stash pop`. `ours`/`theirs` of a file: whether that side still has it; `mark` changes with the file.
+// VI: Git đang làm dở việc gì, và các file nó không tự ghép được (merge.ts). `other`: có file xung đột mà không việc nào dở, như sau
+// VI: `git stash pop`. `ours`/`theirs` của một file: bên đó còn file hay không; `mark` đổi theo file.
+export type MergeState = {
+   kind: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'other';
+   ours: string;
+   theirs: string;
+   files: { path: string; ours: boolean; theirs: boolean; mark: string }[];
+};
+// One file in conflict: its places, or why only the whole file can be chosen. VI: Một file xung đột: các chỗ xung đột, hoặc lý do chỉ chọn được cả file.
+export type ConflictView = {
+   version: string;
+   parts?: { line: number; ours: string; theirs: string }[];
+   why?: 'gone' | 'binary' | 'link' | 'big' | 'marks' | 'module';
+};
+export type ConflictSide = 'ours' | 'theirs' | 'both' | 'done';
 
 // A native chat with a coding agent, after Orca's structured agent sessions: what the person and the
 // agent said, the tools it ran with their results, the permissions it asked for, and each finished turn.
