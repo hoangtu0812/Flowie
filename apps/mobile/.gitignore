@@ -1,8 +1,9 @@
 node_modules/
 dist/
 .expo/
-android/
-ios/
+/android/
+/modules/*/android/build/
+/ios/
 src/terminal-engine.generated.ts
 src/diagram-engine.generated.ts
 src/theme-format.generated.ts

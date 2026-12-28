@@ -2,7 +2,7 @@
 // what holding a tab offers, and the question before one is closed.
 // VI: Một tab đang mở thành một dòng, cho danh sách, tìm kiếm và các worker dưới một chat: là gì, đang nói gì, và ra sao. Bên cạnh là
 // VI: những gì có khi giữ một tab, và câu hỏi trước khi đóng một tab.
-import { useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { Ring } from './effects';
 import { groupOf, placeName, ranFor, sayOf, type Row } from './places';
@@ -49,6 +49,10 @@ function Tile({ row, small }: { row: Row; small?: boolean }) {
    );
 }
 
+// Takes a row off a list that lies beside the tiles of a tablet, to carry it into one of them; without it holding a row opens its sheet.
+// VI: Nhấc một dòng khỏi danh sách nằm cạnh các ô của máy tính bảng để mang vào một ô; không có nó thì giữ lâu một dòng là mở bảng của dòng đó.
+export const Lift = createContext<((row: Row, offer?: () => void) => void) | undefined>(undefined);
+
 // `place` goes before what it says, for a list of tabs of several places; `small` is for the workers under a chat; `say` takes the place of
 // what the tab says; `front` marks the tile in front on the computer and `here` the one open beside the list.
 // VI: `place` đứng trước nội dung, cho danh sách tab ở nhiều nơi; `small` dành cho các worker dưới một chat; `say` thay cho câu của tab; `front`
@@ -58,6 +62,8 @@ export function TabRow({ hostId, row, place, small, say, front, here, onPress }:
    const view = useStore((state) => state.homes[hostId]);
    const { text, step, asks } = sayOf(row, view);
    const closing = closingOf(hostId, row);
+   const ask = closing && (() => holdTab(closing));
+   const lift = useContext(Lift);
    return (
       <View style={[{ borderRadius: 12 }, small && { marginLeft: 22 + 16 * Math.min(row.depth ?? 0, 3) }, here && { backgroundColor: colors.subtle }]}>
          <ListRow
@@ -69,7 +75,7 @@ export function TabRow({ hostId, row, place, small, say, front, here, onPress }:
             hint={front ? t('In front on the computer') : undefined}
             right={<Standing hostId={hostId} row={row} />}
             onPress={onPress}
-            onLongPress={closing && (() => holdTab(closing))}
+            onLongPress={lift ? () => lift(row, ask) : ask}
             close={closing && (() => closeTab(closing))}
          />
          {front && <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 14, bottom: 14, width: 3, borderRadius: 999, backgroundColor: colors.link }} />}
@@ -77,7 +83,7 @@ export function TabRow({ hostId, row, place, small, say, front, here, onPress }:
    );
 }
 
-export function ListRow({ icon, title, lines = 1, about, attention, small, right, hint, onPress, onLongPress, close }: { icon: ReactNode; title: string; lines?: number; about?: string; attention?: boolean; small?: boolean; right?: ReactNode; hint?: string; onPress?: () => void; onLongPress?: () => void; close?: () => void }) {
+export function ListRow({ icon, title, lines = 1, about, attention, small, right, hint, here, onPress, onLongPress, close }: { icon: ReactNode; title: string; lines?: number; about?: string; attention?: boolean; small?: boolean; right?: ReactNode; hint?: string; here?: boolean; onPress?: () => void; onLongPress?: () => void; close?: () => void }) {
    const { colors } = useColors();
    return (
       <Pressable
@@ -89,7 +95,7 @@ export function ListRow({ icon, title, lines = 1, about, attention, small, right
          disabled={!onPress}
          onPress={onPress}
          onLongPress={onLongPress}
-         style={{ flexDirection: 'row', alignItems: 'center', gap: small ? 10 : 12, minHeight: small ? 48 : 58, paddingHorizontal: 10, paddingVertical: small ? 5 : 8, borderRadius: 12, overflow: 'hidden' }}
+         style={{ flexDirection: 'row', alignItems: 'center', gap: small ? 10 : 12, minHeight: small ? 48 : 58, paddingHorizontal: 10, paddingVertical: small ? 5 : 8, borderRadius: 12, overflow: 'hidden', backgroundColor: here ? colors.subtle : undefined }}
       >
          {icon}
          <View style={{ flex: 1 }}>

@@ -10,7 +10,7 @@ import type { PhoneFolder, PhoneFoundLines } from './protocol';
 import { call, isOld, navigate, useStore } from './store';
 import { Text } from './text';
 import { MONO, useColors } from './theme';
-import { Connection, Empty, Icon, Screen, SearchField, Section, Skeleton, usePull } from './ui';
+import { Connection, Empty, Icon, Screen, SearchField, Section, Skeleton, useOpened, usePull } from './ui';
 import { t } from './words';
 
 // A worktree's files as a tab of their own. VI: File của một worktree thành một tab riêng.
@@ -99,7 +99,7 @@ export function FileRow({ path, onPress }: { path: string; onPress: () => void }
 }
 
 const INDENT = 18;
-function TreeRow({ line, onPress }: { line: TreeLine; onPress: () => void }) {
+function TreeRow({ line, here, onPress }: { line: TreeLine; here: boolean; onPress: () => void }) {
    const { colors } = useColors();
    const { name, depth, folder, open, note } = line;
    const paddingLeft = 14 + Math.min(depth, 10) * INDENT;
@@ -117,7 +117,7 @@ function TreeRow({ line, onPress }: { line: TreeLine; onPress: () => void }) {
          accessibilityRole="button"
          accessibilityState={folder ? { expanded: open } : undefined}
          onPress={onPress}
-         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingLeft, paddingRight: 14, borderRadius: 12, overflow: 'hidden' }}
+         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingLeft, paddingRight: 14, borderRadius: 12, overflow: 'hidden', backgroundColor: here ? colors.subtle : undefined }}
       >
          <Icon name={folder ? (open ? 'ChevronDown' : 'ChevronRight') : 'FileText'} size={20} color={colors.muted} />
          <Text numberOfLines={1} ellipsizeMode="middle" style={{ flex: 1, fontSize: 14, lineHeight: 20, fontWeight: folder ? '500' : '400', color: colors.text }}>
@@ -143,6 +143,7 @@ function Tree({ hostId, worktreeId, read }: { hostId: string; worktreeId: string
    useEffect(() => {
       if (online) void loadAll();
    }, [online]);
+   const [shown] = useOpened();
    const press = ({ path, folder, open: shown }: TreeLine) => {
       if (!folder) return read(path);
       setOpen((now) => (shown ? now.filter((one) => one !== path) : [...now, path]));
@@ -154,7 +155,7 @@ function Tree({ hostId, worktreeId, read }: { hostId: string; worktreeId: string
          keyExtractor={({ key }) => key}
          refreshControl={pull}
          contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 16 }}
-         renderItem={({ item }) => <TreeRow line={item} onPress={() => press(item)} />}
+         renderItem={({ item }) => <TreeRow line={item} here={shown?.name === 'file' && !item.folder && shown.path === item.path} onPress={() => press(item)} />}
       />
    );
 }

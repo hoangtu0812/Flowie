@@ -1,0 +1,19 @@
+plugins {
+   id 'com.android.library'
+   id 'expo-module-gradle-plugin'
+}
+
+group = 'vn.com.bsr.flowie.keys'
+version = '1.0.0'
+
+android {
+   namespace "vn.com.bsr.flowie.keys"
+   defaultConfig {
+      versionCode 1
+      versionName '1.0.0'
+   }
+}
+
+dependencies {
+   implementation 'com.facebook.react:react-android'
+}

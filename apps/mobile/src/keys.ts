@@ -5,7 +5,7 @@
 export type Held = { ctrl?: boolean; alt?: boolean; shift?: boolean };
 
 const CURSOR: Record<string, string> = { Up: 'A', Down: 'B', Right: 'C', Left: 'D', Home: 'H', End: 'F' };
-const PAGE: Record<string, string> = { PgUp: '5', PgDn: '6' };
+const PAGE: Record<string, string> = { PgUp: '5', PgDn: '6', Delete: '3' };
 
 export function press(key: string, { ctrl, alt, shift }: Held = {}, app = false): string {
    const held = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
@@ -28,6 +28,24 @@ export function retyped(before: string, after: string) {
    let same = 0;
    while (same < old.length && same < now.length && old[same] === now[same]) same += 1;
    return '\x7f'.repeat(old.length - same) + now.slice(same).join('');
+}
+
+// One step of typing into a terminal with a real keyboard: the words its box holds now, or a key the box has no use for (flowie-keys). The box
+// is never emptied by such a key: the input method may still be giving back a letter, which would get lost or bring the old word along.
+// What it holds is only what the next words are compared with. Backspace comes as a key only while the box is empty.
+// VI: Một bước gõ vào terminal bằng bàn phím thật: chữ mà ô nhập đang giữ, hoặc một phím ô không dùng tới (flowie-keys). Phím như vậy không bao
+// VI: giờ làm trống ô: bộ gõ có thể còn đang trả lại một chữ, chữ đó sẽ mất hoặc kéo theo từ cũ. Thứ ô đang giữ chỉ để so với chữ kế tiếp.
+// VI: Backspace chỉ tới như một phím khi ô đang trống.
+export type Step = { text: string } | (Held & { key: string });
+export function follow(was: string, step: Step, app = false): { was: string; send: string } {
+   if ('text' in step) return { was: step.text, send: retyped(was, step.text) };
+   const { key, ctrl, alt, shift } = step;
+   const send = () => {
+      if (key === 'Enter' && !ctrl && !alt) return shift ? '\n' : '\r';
+      if (key === 'Backspace') return alt ? '\x1b\x7f' : ctrl ? '\x17' : '\x7f';
+      return press(key, { ctrl, alt, shift: shift && key.length > 1 }, app);
+   };
+   return { was, send: send() };
 }
 
 // The one character just typed into a box, if the change is only that. VI: Ký tự vừa gõ thêm vào ô, nếu thay đổi chỉ có vậy.

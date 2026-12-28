@@ -12,14 +12,15 @@
 // VI: terminal-page.ts; menu và bảng của chúng nằm ở đây (DTD-2079).
 // VI: Ô bên dưới là chỗ gõ duy nhất: chữ được gửi khi Enter, hoặc từng chữ ngay khi bật Trực tiếp (DTD-2140).
 import * as Clipboard from 'expo-clipboard';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Alert, AppState, PanResponder, PixelRatio, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
+import { useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Alert, PanResponder, PixelRatio, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { canRunAgain, forAgent, type Ran } from './commands';
 import { LostAnswer } from './link';
-import { press, retyped, typedChar, type Held } from './keys';
+import { follow, press, retyped, typedChar, type Held } from './keys';
 import { openLink } from './links';
-import { mayMove, OPEN_MS } from './motion';
+import { hardKey, useCaret, useFront, useKeysOf, type HardKey } from './keyboard';
+import { Covered, mayMove, OPEN_MS } from './motion';
 import { chooseWords } from './overlay';
 import { isLocalAddress, TERM_LINK, underRoot } from './places';
 import { Pressable } from './press';
@@ -29,7 +30,7 @@ import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
 import { page, type Look } from './terminal-page';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
-import { ago, Button, Icon, IconButton, Sheet } from './ui';
+import { ago, Button, Icon, IconButton, InTile, Sheet, useTop } from './ui';
 import { t, w } from './words';
 
 const ENGINE = { script: XTERM_SCRIPT, style: XTERM_STYLE, font: MONO, links: TERM_LINK.source };
@@ -157,8 +158,10 @@ type Selection = { top: number; bottom: number };
 // `worktreeId` is where a tapped file path is read from; the shared desk has none. VI: `worktreeId` là nơi đọc đường dẫn
 // VI: file được chạm; Bàn chung không có.
 // `asComputer` keeps the computer's own size, and `takenBack` says that the person there wants it back.
+// `bare` with a real keyboard: its letters go straight into the terminal, and the rows of keys and the box are out of sight.
 // VI: `asComputer` giữ cỡ của chính máy tính, còn `takenBack` báo rằng người ngồi ở đó muốn lấy lại cỡ.
-export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComputer, takenBack }: { hostId: string; ptyId: string; worktreeId?: string; finding: boolean; closeFind: () => void; asComputer: boolean; takenBack: () => void }) {
+// VI: `bare` khi có bàn phím thật: chữ của nó đi thẳng vào terminal, còn hàng phím và ô nhập thì khuất đi.
+export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComputer, takenBack, bare }: { hostId: string; ptyId: string; worktreeId?: string; finding: boolean; closeFind: () => void; asComputer: boolean; takenBack: () => void; bare: boolean }) {
    const { colors, ansi } = useColors();
    const size = useStore((state) => state.settings.terminalSize);
    const view = useRef<WebViewHandle>(null);
@@ -236,7 +239,8 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    const [text, setText] = useState('');
    const [more, setMore] = useState(false);
    const box = useRef<ComponentRef<typeof PlainInput>>(null);
-   const live = useStore((state) => state.settings.terminalLive);
+   const atOnce = useStore((state) => state.settings.terminalLive);
+   const live = atOnce || bare;
    // What the box last held, which two quick changes may both need before the next drawing. VI: Nội dung gần nhất của ô; hai thay đổi nhanh liền nhau có thể cùng cần nó trước lần vẽ sau.
    const was = useRef('');
    const fill = (words: string) => setText((was.current = words));
@@ -248,15 +252,10 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    // VI: Cỡ mà điện thoại này chứa được, xin máy tính khi terminal đang là thứ người dùng nhìn.
    const [room, setRoom] = useState<{ cols: number; rows: number }>();
    const [sized, setSized] = useState(false);
-   const [front, setFront] = useState(AppState.currentState !== 'background');
-   useEffect(() => {
-      const change = AppState.addEventListener('change', (now) => setFront(now !== 'background'));
-      return () => change.remove();
-   }, []);
-   const top = useStore(({ stack }) => {
-      const last = stack.at(-1);
-      return last?.name === 'terminal' && last.ptyId === ptyId;
-   });
+   const front = useFront();
+   const isTop = useTop();
+   const isCovered = useContext(Covered);
+   const top = isTop && !isCovered;
    const lent = useRef(false);
    const wants = sized && online && alive && front && top && !asComputer;
    useEffect(() => {
@@ -352,7 +351,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       fill(words);
       if (news) typed(news);
    };
-   const add = (words: string) => change(was.current + words);
+   const add = (words: string) => (bare ? typed(words) : change(was.current + words));
    const switchLive = () => {
       // What waits in the box stays there to be sent, or goes along now. VI: Chữ đang chờ trong ô được gửi theo ngay khi bật.
       if (!live && was.current) typed(was.current);
@@ -368,6 +367,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       if (words && words.length <= LONGEST_COMMAND) setTimeout(() => run(`window.echoed(${JSON.stringify(words)})`), 1500);
    };
    const submit = () => {
+      if (bare) return typed('\r');
       if (live) typed('\r');
       else send(was.current);
       fill('');
@@ -387,9 +387,27 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
          } },
       ]);
    };
+   const active = useContext(InTile)?.active ?? true;
+   const open = alive && online;
+   const [focused, setFocused] = useState(false);
+   useCaret(box, bare && open && active && top && !finding);
+   // The keys the box has no use for. Letters come through the box, where the person's input method has put them together.
+   // VI: Các phím mà ô nhập không dùng tới. Chữ cái đi qua ô nhập, nơi bộ gõ của người dùng đã ghép chúng lại.
+   useKeysOf('terminal', bare && focused);
+   // Nothing here writes into the box meanwhile: written late, it would bring back letters or lose them. VI: Trong lúc đó không gì ở đây ghi vào ô: ghi muộn thì chữ cũ hiện lại hoặc chữ mới mất.
+   const hear = (step: { text: string } | HardKey) => {
+      if ('key' in step && step.ctrl && step.shift && /^[cv]$/i.test(step.key)) return step.key.toLowerCase() === 'c' ? run('window.copySelection()') : void paste();
+      const next = follow(was.current, step, app);
+      was.current = next.was;
+      if (next.send && open) typed(next.send);
+   };
+   // What waits in the box as a keyboard is connected goes along, as with Live. VI: Chữ đang chờ trong ô lúc bàn phím được nối thì gửi theo, như khi bật Trực tiếp.
+   useEffect(() => {
+      if (bare && !atOnce && was.current) typed(was.current);
+      fill('');
+   }, [bare]);
    const resize = (by: number) => void (whole ? setBigger(Math.min(MOST_BIGGER, Math.max(-MOST_SMALLER, bigger + by))) : setSettings({ terminalSize: Math.min(SIZES[1], Math.max(SIZES[0], size + by)) }));
 
-   const open = alive && online;
    const keyOf = ([label, key, name, more, up]: (typeof KEYS)[number]) => (
       <Key key={label} label={label} name={name} disabled={!open} slide={up && { ...up, send: () => tap(up.key) }} onPress={() => tap(key, more)} onLongPress={key === 'Up' ? () => setHistory(true) : undefined} />
    );
@@ -471,8 +489,8 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                <Button variant="primary" label={t('Done')} onPress={closeFind} />
             </View>
          ) : (
-            <View style={{ borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
-               {more && (
+            <View pointerEvents={bare ? 'none' : 'auto'} importantForAccessibility={bare ? 'no-hide-descendants' : 'auto'} style={bare ? { position: 'absolute', left: 0, right: 0, bottom: 0, opacity: 0 } : { borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
+               {more && !bare && (
                   <View style={{ flexDirection: side ? 'row' : 'column', gap: 4, paddingTop: 4, paddingHorizontal: 4 }}>
                      <View style={{ flex: side ? 8 : undefined, flexDirection: 'row', gap: 4 }}>
                         {(['ctrl', 'alt'] as const).map((key) => (
@@ -517,12 +535,20 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                   <Text maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontWeight: '500', color: live ? colors.onPrimary : colors.text }}>{t('Live')}</Text>
                </Pressable>
                <TextInput
+                  key={bare ? 'bare' : 'box'}
                   ref={box}
+                  onFocus={() => setFocused(true)}
+                  onBlur={() => setFocused(false)}
+                  showSoftInputOnFocus={!bare}
                   accessibilityLabel={t('Command')}
                   // The deletes of an empty box are for the terminal's own line. VI: Phím xoá ở ô trống là dành cho dòng lệnh của chính terminal.
-                  onKeyPress={({ nativeEvent }) => live && nativeEvent.key === 'Backspace' && !was.current && typed('\x7f')}
-                  value={text}
-                  onChangeText={change}
+                  onKeyPress={({ nativeEvent }) => {
+                     const key = hardKey(nativeEvent);
+                     if (key) hear(key);
+                     else if (live && !bare && nativeEvent.key === 'Backspace' && !was.current) typed('\x7f');
+                  }}
+                  value={bare ? undefined : text}
+                  onChangeText={bare ? (words) => hear({ text: words }) : change}
                   editable={open}
                   autoCapitalize="none"
                   autoCorrect={false}

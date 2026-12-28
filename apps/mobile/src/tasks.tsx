@@ -15,7 +15,7 @@ import { call, changeDraft, isOld, navigate, openNew, show, useStore } from './s
 import { ListRow, TabRow } from './tab-row';
 import { Text } from './text';
 import { useColors } from './theme';
-import { AgentIcon, Button, Chip, Connection, Dot, Empty, Icon, IconButton, KindIcon, PickRow, Screen, SearchField, Section, Segments, Sheet, SheetRow, Skeleton, usePull, type IconName } from './ui';
+import { AgentIcon, Button, Chip, Connection, Dot, Empty, Icon, IconButton, KindIcon, PickRow, Screen, SearchField, Section, Segments, Sheet, SheetRow, Skeleton, useOpened, usePull, useTop, type IconName } from './ui';
 import { language, t, w } from './words';
 
 type Status = Pick<PhoneTaskColumn, 'name' | 'category' | 'color'>;
@@ -56,14 +56,15 @@ function SessionMark({ session }: { session: PhoneTaskSession }) {
    );
 }
 
-function TaskCard({ task, onPress }: { task: PhoneTask; onPress: () => void }) {
+function TaskCard({ task, here, onPress }: { task: PhoneTask; here: boolean; onPress: () => void }) {
    const { colors } = useColors();
    return (
       <Pressable
          android_ripple={{ color: colors.border }}
          accessibilityRole="button"
+         accessibilityState={{ selected: here }}
          onPress={onPress}
-         style={{ gap: 4, marginBottom: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border, overflow: 'hidden', backgroundColor: colors.card }}
+         style={{ gap: 4, marginBottom: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border, overflow: 'hidden', backgroundColor: here ? colors.subtle : colors.card }}
       >
          <Text numberOfLines={3} style={{ fontSize: 14, lineHeight: 20, fontWeight: '500', color: colors.text }}>{task.title}</Text>
          <Text numberOfLines={2} style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{factsOf(task)}</Text>
@@ -79,7 +80,7 @@ const FRESH = 30_000;
 const held = new Map<string, { at: number; board: PhoneTasks }>();
 function useBoard(hostId: string, worktreeId: string | undefined, done: boolean) {
    const online = useStore((state) => state.status[hostId] === 'online');
-   const front = useStore((state) => state.stack.at(-1)?.name === 'tasks');
+   const front = useTop();
    const key = `${hostId}:${worktreeId?.split('::')[0]}:${done}`;
    const [read, setRead] = useState<{ key: string; board?: PhoneTasks; problem?: string }>();
    const [ask] = useState(newestOnly);
@@ -117,6 +118,8 @@ export function Tasks({ hostId, worktreeId }: { hostId: string; worktreeId?: str
    const [words, setWords] = useState('');
    const { board, problem, again } = useBoard(hostId, chosen, shown.done);
    const pull = usePull(again);
+   const [opened] = useOpened();
+   const isHere = ({ id }: PhoneTask) => opened?.name === 'task' && opened.task.id === id;
    const repoOf = (id = '') => projects.find((tree) => tree.id.split('::')[0] === id.split('::')[0]);
    const isMine = shown.mine && !!board?.person;
    const columns = taskColumns(board?.columns ?? [], words, isMine);
@@ -177,7 +180,7 @@ export function Tasks({ hostId, worktreeId }: { hostId: string; worktreeId?: str
                         refreshControl={pull}
                         contentContainerStyle={{ paddingTop: 8, paddingBottom: 16 }}
                         ListEmptyComponent={<Text style={{ padding: 10, fontSize: 14, color: colors.muted }}>{t('Empty')}</Text>}
-                        renderItem={({ item }) => <TaskCard task={item} onPress={() => open(item, column)} />}
+                        renderItem={({ item }) => <TaskCard task={item} here={isHere(item)} onPress={() => open(item, column)} />}
                      />
                   </View>
                )}
@@ -197,7 +200,7 @@ export function Tasks({ hostId, worktreeId }: { hostId: string; worktreeId?: str
                   </View>
                )}
                renderItem={({ item, section: { column } }) => (
-                  <ListRow icon={<StatusMark status={column} />} title={item.title} lines={2} about={factsOf(item)} right={item.session && <SessionMark session={item.session} />} onPress={() => open(item, column)} />
+                  <ListRow here={isHere(item)} icon={<StatusMark status={column} />} title={item.title} lines={2} about={factsOf(item)} right={item.session && <SessionMark session={item.session} />} onPress={() => open(item, column)} />
                )}
             />
          )}

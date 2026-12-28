@@ -5,30 +5,35 @@
 // VI: thẻ của nó hoặc trượt vào, vuốt ngang để sang ô bên cạnh, còn nút Back của Android, kéo từ mép trái hoặc chụm hai ngón tay để quay
 // VI: về. Quanh đó là thanh trạng thái theo theme, thông báo, và việc tìm phiên bản mới hơn.
 import { StatusBar } from 'expo-status-bar';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, AppState, BackHandler, Keyboard, Linking, PanResponder, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaInsetsContext, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BESIDE_FROM, fills, listIn } from './board';
 import { Commit, Diff, Git } from './changes';
-import { useSpot } from './desks';
+import { useDesks, useSpot } from './desks';
 import { FilesScreen } from './files';
 import { Home } from './home';
+import { KeysView, useShortcuts } from './keyboard';
 import { drawnAnew, LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
 import { nameActions, startNotifications } from './notify';
 import { OpenSheet } from './open';
+import { Pressable } from './press';
 import { Covered, LEAVE, OPEN_MS, run, SETTLE, SPRING } from './motion';
 import { choosesWords, glide, panelOpen, Toast, uncovered } from './overlay';
 import { Pair, Session, Settings, TerminalScreen } from './screens';
 import { Read, Sessions } from './sessions';
 import { pairingFrom } from './link';
 import { ShareSheet } from './share';
-import { back, checkUpdate, load, pairWith, share, turnTo, useSide, useStore, useWide, type Route } from './store';
+import { back, checkUpdate, closeDrawer, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route } from './store';
+import { KeysSheet, shortcut } from './shortcuts';
 import { CloseSheet, TabSheet } from './tab-row';
 import { LookScreen } from './look';
 import { Tasks, TaskPage } from './tasks';
 import { useColors } from './theme';
 import { FilePage, TilePage } from './tiles';
-import { Empty, Here, Screen, TooOld, useTyping } from './ui';
+import { Carried, DeskBar, Tiles } from './tiles-view';
+import { Button, Empty, Here, Screen, TooOld, useTyping } from './ui';
 import { Usage } from './usage';
 import { Automations } from './automations';
 import { t } from './words';
@@ -73,21 +78,22 @@ function pageOf(route: Route) {
          return <LookScreen />;
    }
 }
-// On a wide screen the first screen stands beside the window, whose place it leaves to a word on what to do.
-// VI: Trên màn hình rộng, màn đầu tiên đứng cạnh cửa sổ, và chỗ của nó trong cửa sổ chỉ còn một lời gợi ý.
+// On a tablet the first screen stands beside the tiles, and a tile with nothing in it has a word on what to do.
+// VI: Trên máy tính bảng, màn đầu tiên đứng cạnh các ô, và ô chưa có gì chỉ có một lời gợi ý.
 function FirstScreen({ hostId }: { hostId: string }) {
    const live = useStore((state) => state.stack.length === 1);
-   if (!useWide()) return <Home hostId={hostId} live={live} />;
+   const listed = useListed();
+   if (!useTablet()) return <Home hostId={hostId} live={live} />;
    return (
       <View style={{ flex: 1, justifyContent: 'center' }}>
-         <Empty title={t('Choose something on the left')} />
+         <Empty title={listed ? t('Choose something on the left') : t('Choose something from the list')}>{!listed && <Button label={t('Show the list')} onPress={toggleList} />}</Empty>
       </View>
    );
 }
 // Drawn again only for another route: the pages over it change nothing in it.
 // VI: Chỉ vẽ lại khi là route khác: các trang nằm trên không làm nó thay đổi gì.
-const Shown = memo(function Shown({ route, below }: { route: Route; below?: Route }) {
-   const here = useMemo(() => ({ route, below }), [route, below]);
+const Shown = memo(function Shown({ route, below, beside }: { route: Route; below?: Route; beside: boolean }) {
+   const here = useMemo(() => ({ route, below, beside }), [route, below, beside]);
    // The first screen says it by itself, beside the way to the other computers. VI: Màn đầu tiên tự báo, cạnh lối sang các máy khác.
    const tooOld = useStore((state) => route.name !== 'home' && 'hostId' in route && !!state.tooOld[route.hostId]);
    return <Here.Provider value={here}>{tooOld ? <Screen><TooOld /></Screen> : pageOf(route)}</Here.Provider>;
@@ -120,12 +126,16 @@ const PINCH = 0.75;
 type Moves = { at: Animated.Value; under: Animated.Value; side: Animated.Value };
 const BACK_MS = 220;
 const REVEAL_MS = 260;
-function Screens({ left }: { left: number }) {
+// On a tablet these are the pages of one tile: `left` and `width` are its place in the window, `shown` whether it is seen, and `active`
+// whether it is the chosen one. With room enough, a list keeps the first part of it and what is opened from it slides in over the rest.
+// VI: Trên máy tính bảng, đây là các trang của một ô: `left` và `width` là chỗ của nó trong cửa sổ, `shown` là có đang thấy không, và `active` là có
+// VI: đang được chọn không. Khi đủ chỗ, danh sách giữ phần đầu của ô còn thứ được mở từ nó trượt vào trên phần còn lại.
+const LIST = 340;
+function Screens({ stack, left, width, shown, active }: { stack: Route[]; left: number; width: number; shown: boolean; active: boolean }) {
    const { colors } = useColors();
-   const stack = useStore((state) => state.stack);
-   const turn = useStore((state) => state.turn);
-   const window = useWindowDimensions();
-   const width = window.width - left;
+   const turn = useStore((state) => (active ? state.turn : undefined));
+   const tablet = useTablet();
+   const list = tablet && width >= BESIDE_FROM ? listIn(stack) : -1;
    const top = stack[stack.length - 1];
    const spot = useSpot(top);
    const [before, setBefore] = useState(stack);
@@ -153,11 +163,11 @@ function Screens({ left }: { left: number }) {
       dragged.current = 0;
    }
    useEffect(() => {
-      Keyboard.dismiss();
+      if (active) Keyboard.dismiss();
       setSwiping(false);
       run(movesOf(top).at, 0, OPEN_MS, SPRING);
       run(movesOf(top).under, 0, REVEAL_MS, SETTLE);
-      for (const route of stack.slice(0, -1)) run(movesOf(route).under, 1, OPEN_MS, SPRING);
+      stack.slice(0, -1).forEach((route, index) => run(movesOf(route).under, index === list ? 0 : 1, OPEN_MS, SPRING));
       glide(movesOf(top).side, 0);
       if (leaving) {
          const { at, side } = movesOf(leaving.route);
@@ -167,9 +177,9 @@ function Screens({ left }: { left: number }) {
       }
       const kept = new Set([...stack, ...(leaving ? [leaving.route] : [])].map(keyOf));
       for (const key of moves.keys()) if (!kept.has(key)) moves.delete(key);
-   }, [stack, leaving]);
-   const now = useRef({ stack, width, left, spot });
-   now.current = { stack, width, left, spot };
+   }, [stack, leaving, list]);
+   const now = useRef({ stack, width, left, spot, tablet, list });
+   now.current = { stack, width, left, spot, tablet, list };
    const [pan] = useState(() => {
       let mode: 'edge' | 'swipe' | undefined;
       let apart = 0;
@@ -190,11 +200,13 @@ function Screens({ left }: { left: number }) {
             return false;
          },
          onMoveShouldSetPanResponderCapture: ({ nativeEvent: { touches } }, { moveX, dx, dy }) => {
-            if (panelOpen() || now.current.stack.length < 2) return false;
+            // The tab of a tile stays in it, and beside its list a page has nothing under it. VI: Tab của một ô thì ở lại trong ô, và trang đứng cạnh danh sách thì không có gì bên dưới.
+            const { stack: pages, tablet: isTile, list: from } = now.current;
+            if (panelOpen() || pages.length < 2 || (isTile && (from >= 0 || (pages.length < 3 && !fills(pages))))) return false;
             if (touches.length === 2) {
                const gap = Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
                // In a terminal two fingers set the size of the letters. VI: Trong terminal, hai ngón tay chỉnh cỡ chữ.
-               if (!now.current.spot || now.current.stack.at(-1)!.name === 'terminal') return false;
+               if (isTile || !now.current.spot || pages.at(-1)!.name === 'terminal') return false;
                if (!apart) apart = gap;
                if (gap > apart * PINCH) return false;
                mode = undefined;
@@ -205,7 +217,7 @@ function Screens({ left }: { left: number }) {
             return moveX - dx - now.current.left < EDGE && dx > 12 && dx > 2 * Math.abs(dy);
          },
          onMoveShouldSetPanResponder: ({ nativeEvent: { touches } }, { dx, dy }) => {
-            if (panelOpen() || choosesWords() || touches.length !== 1 || (now.current.spot?.among.length ?? 0) < 2) return false;
+            if (now.current.tablet || panelOpen() || choosesWords() || touches.length !== 1 || (now.current.spot?.among.length ?? 0) < 2) return false;
             mode = 'swipe';
             return Math.abs(dx) > 18 && Math.abs(dx) > 2 * Math.abs(dy);
          },
@@ -236,27 +248,40 @@ function Screens({ left }: { left: number }) {
       });
    });
    const layers = leaving ? [...stack, leaving.route] : stack;
+   const beside = list >= 0 && list < layers.length - 1;
    const between = (value: Animated.Value, away: number) => value.interpolate({ inputRange: [0, 1], outputRange: [0, away] });
    return (
       <View style={{ flex: 1, backgroundColor: colors.page }} {...pan.panHandlers}>
+         {list >= 0 && (
+            <View style={{ position: 'absolute', left: LIST, right: 0, top: 0, bottom: 0, justifyContent: 'center', borderLeftWidth: 1, borderColor: colors.border }}>
+               <Empty title={t('Choose something on the left')} />
+            </View>
+         )}
          {layers.map((route, index) => {
             const { at, under, side } = movesOf(route);
-            const isTop = route === top;
+            const isTop = route === top || index === list;
             const turns = !!leaving?.turn && (isTop || route === leaving.route);
             return (
                <Animated.View
                   key={keyOf(route)}
                   pointerEvents={isTop ? 'auto' : 'none'}
                   importantForAccessibility={isTop ? 'auto' : 'no-hide-descendants'}
+                  onStartShouldSetResponderCapture={() => {
+                     touch(route);
+                     return false;
+                  }}
                   style={[
                      StyleSheet.absoluteFill,
-                     // Nothing from below shows between two tiles. VI: Không để màn bên dưới lộ ra giữa hai ô.
-                     { opacity: !isTop && !turns && (swiping || leaving?.turn) ? 0 : 1 },
+                     index === list && { right: undefined, width: LIST },
+                     list >= 0 && index > list && { left: LIST, borderLeftWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+                     // Nothing from below shows between two tiles, nor beside a list: there a page set aside would lie over the list or in the empty room.
+                     // VI: Không để màn bên dưới lộ ra giữa hai ô, hay cạnh một danh sách: ở đó trang đã dạt sang sẽ đè lên danh sách hoặc nằm trong khoảng trống.
+                     { opacity: !isTop && !turns && (swiping || leaving?.turn || (list >= 0 && route !== leaving?.route)) ? 0 : 1 },
                      { transform: [{ translateX: between(side, width) }, { translateX: between(at, width) }, { translateX: between(under, -0.24 * width) }] },
                   ]}
                >
-                  <Covered.Provider value={!isTop && route !== leaving?.route}>
-                     <Shown route={route} below={layers[index - 1]} />
+                  <Covered.Provider value={!shown || (!isTop && route !== leaving?.route)}>
+                     <Shown route={route} below={layers[index - 1]} beside={beside && index === list + 1} />
                   </Covered.Provider>
                   {/* The spring goes a little past its place: nothing from below shows there. Under the page over it, a screen dims to 60%.
                       VI: Lò xo vượt quá chỗ một chút: không để màn bên dưới lộ ra ở đó. Nằm dưới trang khác thì màn mờ còn 60%. */}
@@ -269,11 +294,12 @@ function Screens({ left }: { left: number }) {
    );
 }
 
-// On a wide screen the first screen stays beside the window. The window is the same view either way, so turning the device keeps every
-// page as it is, with what is being typed in it.
-// VI: Trên màn hình rộng, màn đầu tiên luôn nằm cạnh cửa sổ. Dù thế nào cửa sổ vẫn là cùng một view, nên xoay máy vẫn giữ nguyên mọi trang cùng
-// VI: chữ đang gõ trong đó.
-const BESIDE = 380;
+// On a tablet the list stands beside the tiles, or comes out over them when the tablet is upright. The tiles are the same views on every
+// screen, so turning the device or making its window smaller keeps every page as it is, with what is being typed in it.
+// VI: Trên máy tính bảng, danh sách nằm cạnh các ô, hoặc hiện ra trên chúng khi máy dựng dọc. Các ô là cùng những view đó trên mọi màn hình, nên
+// VI: xoay máy hay thu nhỏ cửa sổ vẫn giữ nguyên mọi trang cùng chữ đang gõ trong đó.
+const BESIDE = 360;
+const NO_INSETS = { top: 0, left: 0, right: 0, bottom: 0 };
 // A phone on its side is so low that the system's bar makes way too while the keyboard is open.
 // VI: Điện thoại nằm ngang thấp tới mức thanh của hệ thống cũng nhường chỗ khi bàn phím đang mở.
 function Bar({ dark }: { dark: boolean }) {
@@ -281,26 +307,59 @@ function Bar({ dark }: { dark: boolean }) {
    return <StatusBar style={dark ? 'light' : 'dark'} hidden={useSide() && typing} />;
 }
 
+// The list over the tiles. While something is carried out of it, it only makes way: gone, it would let the finger go.
+// VI: Danh sách nằm trên các ô. Khi có thứ đang được mang ra khỏi nó, nó chỉ tránh chỗ: nếu mất hẳn thì ngón tay sẽ bị thả ra.
+function Drawer({ children }: { children: ReactNode }) {
+   const open = useStore((state) => !!state.drawer);
+   const away = useStore((state) => !!state.drag);
+   const [at] = useState(() => new Animated.Value(0));
+   const [shown, setShown] = useState(open);
+   if (open && !shown) setShown(true);
+   useEffect(() => run(at, open && !away ? 1 : 0, OPEN_MS, SETTLE, () => !open && setShown(false)), [open, away]);
+   if (!shown) return null;
+   return (
+      <View pointerEvents={open ? 'auto' : 'none'} accessibilityViewIsModal style={StyleSheet.absoluteFill}>
+         <Animated.View style={[StyleSheet.absoluteFill, { opacity: at.interpolate({ inputRange: [0, 1], outputRange: [0, 0.45] }), backgroundColor: '#000' }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('Hide the list')} style={{ flex: 1 }} onPress={closeDrawer} />
+         </Animated.View>
+         <Animated.View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: BESIDE, transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [-BESIDE, 0] }) }] }}>{children}</Animated.View>
+      </View>
+   );
+}
+
 function Shell() {
    const { colors } = useColors();
    const insets = useSafeAreaInsets();
+   const window = useWindowDimensions();
    const [root] = useStore((state) => state.stack);
-   const wide = useWide() && root.name === 'home';
+   const desk = useStore((state) => state.board.desk);
+   const tablet = useTablet();
+   const isHome = root.name === 'home';
+   const known = useDesks(isHome ? root.hostId : '');
+   const wide = useListed() && isHome;
    const left = wide ? BESIDE + insets.left : 0;
+   // The first desk is the one on the computer's screen; what is open already goes there with its own. VI: Bàn đầu tiên là bàn đang hiện trên máy tính; thứ đang mở sẵn thì đi cùng bàn của nó.
+   useEffect(() => {
+      if (tablet && isHome && !desk && known.length) startDesk(root.hostId, (known.find(({ shown }) => shown) ?? known[0]).id);
+   }, [tablet, isHome, desk, known, root]);
+   useShortcuts(tablet && isHome, shortcut);
+   const list = isHome && <Home key={root.hostId} hostId={root.hostId} live />;
    return (
       <View style={{ flex: 1, flexDirection: 'row' }}>
          {wide && (
             <View style={{ width: left }}>
-               <SafeAreaInsetsContext.Provider value={{ ...insets, right: 0 }}>
-                  <Home key={root.hostId} hostId={root.hostId} live />
-               </SafeAreaInsetsContext.Provider>
+               <SafeAreaInsetsContext.Provider value={{ ...insets, right: 0 }}>{list}</SafeAreaInsetsContext.Provider>
             </View>
          )}
-         <View key="window" style={{ flex: 1, overflow: 'hidden', borderLeftWidth: wide ? 1 : 0, borderColor: colors.border }}>
-            <SafeAreaInsetsContext.Provider value={wide ? { ...insets, left: 0 } : insets}>
-               <Screens left={left} />
+         <View key="window" style={{ flex: 1, overflow: 'hidden', borderLeftWidth: wide ? 1 : 0, borderColor: colors.border, ...(tablet ? { paddingTop: insets.top, paddingRight: insets.right, paddingBottom: insets.bottom, paddingLeft: wide ? 0 : insets.left, backgroundColor: colors.bg } : undefined) }}>
+            {tablet && isHome && <DeskBar key="bar" hostId={root.hostId} listed={wide} />}
+            <SafeAreaInsetsContext.Provider key="tiles" value={tablet ? NO_INSETS : insets}>
+               <Tiles page={({ stack }, at) => <Screens stack={stack} {...at} {...(tablet ? undefined : { left: 0, width: window.width })} />} />
             </SafeAreaInsetsContext.Provider>
          </View>
+         {tablet && !wide && isHome && <Drawer>{list}</Drawer>}
+         <Carried />
+         <KeysSheet />
       </View>
    );
 }
@@ -363,7 +422,7 @@ export function App() {
       <SafeAreaProvider>
          <Bar dark={dark} />
          {loaded ? (
-            <View style={{ flex: 1, backgroundColor: colors.bg }}>
+            <KeysView style={{ flex: 1, backgroundColor: colors.bg }}>
                {locked ? (
                   <LockScreen />
                ) : (
@@ -379,7 +438,7 @@ export function App() {
                )}
                <Toast />
                <LockWatch />
-            </View>
+            </KeysView>
          ) : (
             <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }}>
                <ActivityIndicator />

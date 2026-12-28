@@ -8,13 +8,14 @@ import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from 'expo-network';
-import { AppState, Linking, Platform, useWindowDimensions } from 'react-native';
+import { AppState, Dimensions, Linking, Platform, useWindowDimensions } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
-import { DESK, draftsToKeep, isTooOld, leadOf, parsed, sharedImages, tabOf } from './places';
+import { DESK, desksOf, draftsToKeep, isTooOld, leadOf, parsed, rowsOf, sharedImages, spotOf, tabOf } from './places';
 import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneSession, type PhoneTask, type PhoneTaskColumn, type PhoneUsage, type ResultItem } from './protocol';
 import { checkTheme, type Theme } from './theme-format.generated';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
+import { EVEN, fills, hasBeside, holds, isTablet, keptFrom, MOST_TILES, newestKept, sameTab, settled, unshown, type Board, type Kept, type Pane, type Split } from './board';
 import { setLanguage, t, type Language } from './words';
 
 // The first of the stack is a computer's first screen, `home`, or pairing before there is one. What is opened lies over it: a `Tab` is
@@ -70,6 +71,8 @@ export type Settings = {
    notify: { needs: boolean; done: boolean; failed: boolean; quiet: boolean };
    // `after` is in minutes away from the app. VI: `after` là số phút đã rời app.
    lock: { on: boolean; after: number };
+   // On a tablet, the list beside the tiles is put away. VI: Trên máy tính bảng, danh sách cạnh các ô đang được cất đi.
+   noList?: boolean;
    // Commands sent from a terminal's command box, newest first; only on this phone. VI: Lệnh đã gửi từ ô lệnh của terminal,
    // VI: mới nhất trước; chỉ lưu trên điện thoại này.
    commands: { hostId: string; text: string; at: number }[];
@@ -97,6 +100,7 @@ export type Sending = Draft & { id: number; after?: string };
 
 export type Closing = { hostId: string; tree: string; tab: OverviewTab; title: string; busy: boolean };
 
+export type Drag = { title: string; tile?: number; tab?: Tab; over?: number };
 type State = {
    drafts: Record<string, Draft | undefined>;
    sending: Record<string, Sending[] | undefined>;
@@ -118,7 +122,17 @@ type State = {
    // When the turn running in each chat began, by computer and chat. VI: Lúc lượt đang chạy của từng chat bắt đầu, theo máy và chat.
    started: Record<string, Record<string, number | undefined> | undefined>;
    settings: Settings;
+   // The pages of the tile that is chosen; a phone has one tile. VI: Các trang của ô đang chọn; điện thoại chỉ có một ô.
    stack: Route[];
+   board: Board;
+   // The list pulled out over the tiles of an upright tablet, and the sheet of shortcuts.
+   // VI: Danh sách được kéo ra trên các ô khi máy tính bảng dựng dọc, và bảng phím tắt.
+   drawer?: boolean;
+   finding?: boolean;
+   keys?: boolean;
+   // What the finger carries: a tile, by its place, or a tab from the list; `over` is the tile under it.
+   // VI: Thứ ngón tay đang mang: một ô, theo chỗ của nó, hoặc một tab từ danh sách; `over` là ô bên dưới.
+   drag?: Drag;
    // Which side the page on top came from, when it took the place of the one beside it. VI: Trang trên cùng đến từ phía nào, khi nó thay chỗ trang bên cạnh.
    turn?: 1 | -1;
    // The agent sessions of each computer, newest first, or `old` when its Flowie Desktop cannot list them.
@@ -151,6 +165,7 @@ const UPDATE_KEY = 'flowie.update';
 const DRAFTS_KEY = 'flowie.drafts';
 const LAST_KEY = 'flowie.last';
 const THEMES_KEY = 'flowie.themes';
+const BOARDS_KEY = 'flowie.boards';
 
 let state: State = {
    drafts: {},
@@ -167,6 +182,7 @@ let state: State = {
    themes: {},
    settings: { theme: 'desk', effects: true, haptics: true, face: 'mono', chatText: 'medium', language: 'en', terminalSize: 12, terminalLive: false, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
    stack: [{ name: 'pair' }],
+   board: { panes: [{ id: 0, stack: [{ name: 'pair' }] }], at: 0, split: EVEN, zoom: false },
    sessions: {},
    started: {},
    update: { checkedAt: 0 },
@@ -174,7 +190,12 @@ let state: State = {
 };
 const watchers = new Set<() => void>();
 const set = (change: Partial<State> | ((now: State) => Partial<State>)) => {
-   state = { ...state, ...(typeof change === 'function' ? change(state) : change) };
+   const next = { ...state, ...(typeof change === 'function' ? change(state) : change) };
+   // The pages of the chosen tile are `stack`; the board follows it. VI: Các trang của ô đang chọn là `stack`; `board` đi theo nó.
+   const { board, stack } = next;
+   if (board.panes[board.at].stack !== stack) next.board = { ...board, panes: board.panes.map((pane, index) => (index === board.at ? { ...pane, stack } : pane)) };
+   if (next.board !== state.board) keepSoon();
+   state = next;
    for (const watch of watchers) watch();
 };
 export const getState = () => state;
@@ -236,34 +257,190 @@ const homeOf = (hostId: string) => {
 
 // Goes to a computer's first screen; the app opens on the one seen last. VI: Về màn đầu tiên của một máy; app mở ra ở máy đã xem gần nhất.
 export const showHost = (hostId: string) => {
-   set({ stack: [homeOf(hostId)], turn: undefined });
+   leaveDesk();
+   const stack = [homeOf(hostId)];
+   set({ stack, board: { panes: [{ id: ++paneIds, stack }], at: 0, split: EVEN, zoom: false }, turn: undefined });
    void SecureStore.setItemAsync(LAST_KEY, JSON.stringify({ hostId })).catch(() => {});
 };
 // Shows a tab over its computer's first screen, and a worker over the chat it works for. A page already there stays as it is.
 // VI: Hiện một tab trên màn đầu tiên của máy chứa nó, và một worker trên chat mà nó làm việc cho. Trang vốn đang ở đó thì giữ nguyên.
 export function show(tab: Tab) {
+   if (hostOf(state) !== tab.hostId || state.stack[0].name !== 'home') showHost(tab.hostId);
+   // Still so in a window made as small as a phone, where the tiles wait. VI: Vẫn vậy khi cửa sổ thu nhỏ bằng điện thoại, lúc các ô đang chờ.
+   if (onTablet() || state.board.desk) {
+      const desk = deskOf(tab);
+      if (desk && desk !== state.board.desk) openDesk(tab.hostId, desk);
+      set({ drawer: undefined });
+      const at = state.board.panes.findIndex(({ stack }) => holds(settled(stack), tab));
+      if (at >= 0) {
+         chooseTile(at);
+         return set(({ stack }) => ({ stack: stack.slice(0, stack.findIndex((one) => sameTab(one, tab)) + 1), turn: undefined }));
+      }
+   }
+   set(({ stack }) => ({ stack: stackOf(tab, stack), turn: undefined }));
+}
+const stackOf = (tab: Tab, now: Route[] = [homeOf(tab.hostId)]): Route[] => {
    const { hostId } = tab;
    const lead = tab.name === 'session' ? leadOf(state.homes[hostId], tab.tabId) : undefined;
-   if (hostOf(state) !== hostId || state.stack[0].name !== 'home') showHost(hostId);
    const pages: Route[] = [...(lead ? [{ name: 'session' as const, hostId, ...lead }] : []), tab];
-   set(({ stack }) => ({ stack: [stack[0], ...pages.map((page) => stack.find((one) => JSON.stringify(one) === JSON.stringify(page)) ?? page)], turn: undefined }));
-}
+   return [now[0], ...pages.map((page) => now.find((one) => JSON.stringify(one) === JSON.stringify(page)) ?? page)];
+};
 // The tile beside takes the place of the one on top. VI: Ô bên cạnh thay chỗ ô trên cùng.
 export const turnTo = (tab: Tab, turn: 1 | -1) => set(({ stack }) => ({ stack: [...stack.slice(0, -1), tab], turn }));
-// Puts a page over what is on screen. VI: Đặt một trang lên trên những gì đang xem.
-export const navigate = (route: Route) => set((now) => ({ stack: [...now.stack, route], turn: undefined }));
+// Puts a page over the one it was opened from: the page touched last, which on a tablet may be a list with something open beside it.
+// VI: Đặt một trang lên trên trang đã mở nó: trang được chạm gần nhất, mà trên máy tính bảng có thể là một danh sách có thứ đang mở bên cạnh.
+let touched: Route | undefined;
+export const touch = (route?: Route) => void (touched = route);
+export const navigate = (route: Route) =>
+   set(({ stack }) => ({ stack: [...stack.slice(0, touched && onTablet() && stack.includes(touched) ? stack.indexOf(touched) + 1 : undefined), route], turn: undefined, drawer: undefined }));
 // `task` is one to give to the agent of a new worktree. VI: `task` là task sẽ giao cho agent của worktree mới.
 export const openNew = (place?: string, tree?: boolean, task?: { id: string; title: string }) => set({ opening: { place, tree, task } });
 export const endOpening = () => set({ opening: undefined });
 export const askClose = (closing?: Closing) => set({ closing });
 
-// From this size on, a tablet, the first screen stays open beside what was opened from it. A phone on its side is as wide but too low
-// for it: at most 480 dp or so, while a small tablet keeps about 550 beside its system bars.
-// VI: Từ cỡ này, tức máy tính bảng, màn đầu tiên luôn mở bên cạnh thứ được mở từ nó. Điện thoại nằm ngang cũng rộng như thế nhưng quá thấp: cao
-// VI: nhất khoảng 480 dp, còn máy tính bảng nhỏ vẫn còn chừng 550 sau khi trừ các thanh hệ thống.
-export function useWide() {
-   const { width, height } = useWindowDimensions();
-   return width >= 840 && height >= 540;
+// On a tablet the tiles of a desk fill the screen, with the first screen beside them or, upright, in a drawer.
+// VI: Trên máy tính bảng, các ô của một bàn chiếm màn hình, còn màn đầu tiên nằm cạnh chúng hoặc, khi dựng dọc, trong ngăn kéo.
+export const useTablet = () => isTablet(useWindowDimensions());
+// The list stands beside the tiles now. VI: Danh sách đang nằm cạnh các ô.
+export function useListed() {
+   const away = useStore((now) => !!now.settings.noList);
+   return hasBeside(useWindowDimensions()) && !away;
+}
+const onTablet = () => isTablet(Dimensions.get('window'));
+
+// ---- The tiles of a tablet. VI: Các ô của máy tính bảng.
+
+let paneIds = 0;
+// How each desk was left: whole while the app runs, and by the ids of its tabs on the device.
+// VI: Mỗi bàn được để lại ra sao: nguyên vẹn khi app còn chạy, và theo id các tab trên thiết bị.
+const left = new Map<string, Pick<Board, 'panes' | 'at' | 'split'>>();
+let boards: Record<string, Kept> = {};
+let keepingBoards: ReturnType<typeof setTimeout> | undefined;
+const deskKey = (hostId: string, desk: string) => `${hostId}:${desk}`;
+const deskOf = (tab: Route) => {
+   const view = 'hostId' in tab ? state.homes[tab.hostId] : undefined;
+   return (view && 'hostId' in tab && spotOf(desksOf(tab.hostId, view), tab, view)?.desk.id) ?? tabOf(tab, view)?.tree.id ?? ('worktreeId' in tab ? tab.worktreeId : undefined);
+};
+const leaveDesk = () => {
+   const { board } = state;
+   const hostId = hostOf(state);
+   if (!hostId || !board.desk) return;
+   left.set(deskKey(hostId, board.desk), { ...board, panes: board.panes.map((pane) => ({ ...pane, stack: settled(pane.stack) })) });
+   writeBoards();
+};
+function writeBoards() {
+   clearTimeout(keepingBoards);
+   keepingBoards = undefined;
+   const { board } = state;
+   const hostId = hostOf(state);
+   const view = state.homes[hostId ?? ''];
+   // A desk is not written while its tabs are unknown, or it would be kept as empty. VI: Không ghi khi chưa biết các tab của bàn, nếu không bàn sẽ được lưu thành trống.
+   if (!hostId || !board.desk || !view) return;
+   const tabs = board.panes.map(({ stack }) => stack.map((route) => tabOf(route, view)?.tab.id).findLast(Boolean) ?? null);
+   boards = newestKept({ ...boards, [deskKey(hostId, board.desk)]: { tabs, at: board.at, split: board.split, used: Date.now() } });
+   void SecureStore.setItemAsync(BOARDS_KEY, JSON.stringify(boards)).catch(() => {});
+}
+function keepSoon() {
+   clearTimeout(keepingBoards);
+   keepingBoards = setTimeout(writeBoards, 500);
+}
+AppState.addEventListener('change', (now) => now !== 'active' && keepingBoards && writeBoards());
+
+// Puts a desk in the tiles as it was left on this device, or with the first tiles it has on the computer. `most` is how many at first.
+// VI: Đưa một bàn vào các ô đúng như lần trước trên thiết bị này, hoặc với các ô đầu tiên của nó trên máy tính. `most` là số ô lúc đầu.
+export function openDesk(hostId: string, id: string, most = 3) {
+   const view = state.homes[hostId];
+   if (!view) return;
+   if (hostOf(state) !== hostId) showHost(hostId);
+   leaveDesk();
+   const root = homeOf(hostId);
+   const desk = desksOf(hostId, view).find((one) => one.id === id);
+   const rows = desk ? rowsOf([desk]) : [];
+   const key = deskKey(hostId, id);
+   const pane = (stack: Route[]): Pane => ({ id: ++paneIds, stack });
+   const old = left.get(key);
+   const saved = boards[key];
+   let next: Pick<Board, 'panes' | 'at' | 'split'> | undefined;
+   // A tab closed meanwhile leaves its tile empty. VI: Tab đã đóng trong lúc đó để lại ô trống.
+   if (old) next = { ...old, panes: old.panes.map(({ id: own, stack }) => ({ id: own, stack: stack[1] && !tabOf(stack[1], view) && stack[1].name !== 'changes' ? [root] : stack })) };
+   else if (saved) {
+      const panes = saved.tabs.map((tab) => rows.find((row) => row.tab?.id === tab)).map((row) => pane(row ? stackOf(row.route) : [root]));
+      next = { panes, at: saved.at, split: saved.split };
+   }
+   if (!next || next.panes.every(({ stack }) => stack.length === 1)) {
+      const first = unshown((desk?.cards ?? []).map(({ route }) => route), []).slice(0, most).map((route) => pane(stackOf(route)));
+      next = { panes: first.length ? first : [pane([root])], at: 0, split: EVEN };
+   }
+   set({ board: { ...next, desk: id, zoom: false }, stack: next.panes[next.at].stack, turn: undefined });
+}
+
+// The first desk of a visit. What was opened before, as from a notification, is shown on its own desk instead.
+// VI: Bàn đầu tiên của lần mở app. Thứ đã mở từ trước, như từ thông báo, thì được hiện trên bàn của chính nó.
+export function startDesk(hostId: string, shown: string) {
+   const open = state.stack;
+   const at = open.findIndex((route) => tabOf(route, state.homes[hostId]));
+   const last = Object.entries(boards).filter(([key]) => key.startsWith(`${hostId}:`)).sort(([, one], [, other]) => other.used - one.used)[0]?.[0].slice(hostId.length + 1);
+   const there = desksOf(hostId, state.homes[hostId]!).some(({ id }) => id === last);
+   openDesk(hostId, (at > 0 && deskOf(open[at])) || (there && last) || shown);
+   if (at > 0) show(open[at] as Tab);
+   else if (open.length > 1) set({ stack: open });
+}
+
+export function chooseTile(at: number) {
+   const { board, stack } = state;
+   if (at === board.at || !board.panes[at]) return;
+   const own = settled(stack);
+   set({ stack: board.panes[at].stack, board: { ...board, at, panes: board.panes.map((pane, index) => (index === board.at ? { ...pane, stack: own } : pane)) }, turn: undefined });
+}
+// More tiles get what the desk has and none shows yet; with fewer, the chosen one stays. VI: Thêm ô thì lấy những gì bàn có mà chưa ô nào hiện; bớt ô thì ô đang chọn ở lại.
+export function setTiles(count: number) {
+   const { board } = state;
+   const hostId = hostOf(state);
+   const view = state.homes[hostId ?? ''];
+   if (!hostId || count < 1 || count > MOST_TILES) return;
+   const chosen = board.panes[board.at];
+   let panes = board.panes;
+   if (count < panes.length) {
+      panes = panes.slice(0, count);
+      if (!panes.includes(chosen)) panes = [...panes.slice(0, -1), chosen];
+   }
+   const free = view ? unshown((desksOf(hostId, view).find(({ id }) => id === board.desk)?.cards ?? []).map(({ route }) => route), panes) : [];
+   while (panes.length < count) panes = [...panes, { id: ++paneIds, stack: free.length ? stackOf(free.shift()!) : [homeOf(hostId)] }];
+   set({ board: { ...board, panes, at: panes.indexOf(chosen), zoom: false } });
+}
+export function swapTiles(one: number, other: number) {
+   const { board } = state;
+   const panes = [...board.panes];
+   if (one === other || !panes[one] || !panes[other]) return;
+   [panes[one], panes[other]] = [panes[other], panes[one]];
+   set({ board: { ...board, panes, at: panes.indexOf(board.panes[board.at]) } });
+}
+export const zoomTile = () => set(({ board }) => ({ board: { ...board, zoom: !board.zoom && board.panes.length > 1 } }));
+export const setSplit = (split: Split) => set(({ board }) => ({ board: { ...board, split } }));
+export const toggleList = () => (hasBeside(Dimensions.get('window')) ? void setSettings({ noList: !state.settings.noList }) : set({ drawer: !state.drawer }));
+export const closeDrawer = () => set({ drawer: undefined });
+// Brings the list and its search. VI: Mở danh sách cùng ô tìm của nó.
+export function find() {
+   if (hasBeside(Dimensions.get('window'))) void setSettings({ noList: false });
+   else set({ drawer: true });
+   set({ finding: true });
+}
+export const found = () => set({ finding: undefined });
+export const showKeys = (keys?: boolean) => set({ keys });
+export const setDrag = (drag?: Drag) => set({ drag });
+// Lets go of what the finger carries. VI: Thả thứ ngón tay đang mang.
+export function drop() {
+   const { drag } = state;
+   set({ drag: undefined });
+   if (drag?.over === undefined) return;
+   if (drag.tile !== undefined) return swapTiles(drag.tile, drag.over);
+   chooseTile(drag.over);
+   if (!drag.tab) return;
+   // One that another tile shows changes places with this one; one of another desk brings its desk. VI: Tab đang hiện ở ô khác thì đổi chỗ với ô này; tab của bàn khác thì mở bàn đó.
+   const { panes, at } = state.board;
+   swapTiles(panes.findIndex(({ stack }) => holds(settled(stack), drag.tab!)), at);
+   chooseTile(at);
+   show(drag.tab);
 }
 
 // A phone on its side: too low for a header, a row of tabs and a message box one over the other, so they share rows. A tablet is
@@ -278,13 +455,23 @@ export function useSide() {
 // The one rule of Back: up one page, and from the first screen out of the app, for which false lets Android act.
 // VI: Quy tắc duy nhất của Back: lên một trang, và từ màn đầu tiên thì rời app, khi đó trả false để Android xử lý.
 export const back = () => {
-   if (state.locked || state.stack.length === 1) return false;
+   if (state.locked) return false;
+   if (onTablet()) {
+      const { board, stack } = state;
+      if (state.drawer) return set({ drawer: undefined }), true;
+      // The tab of a tile stays in it. VI: Tab của một ô thì ở lại trong ô.
+      if (!fills(stack) && stack.length < 3) {
+         if (!board.zoom) return false;
+         return set({ board: { ...board, zoom: false } }), true;
+      }
+   }
+   if (state.stack.length === 1) return false;
    set((now) => ({ stack: now.stack.slice(0, -1), turn: undefined }));
    return true;
 };
 
 // A pairing link fills the code in, on the pairing screen if it is there already. VI: Link ghép đôi điền sẵn mã, ngay trên màn ghép đôi nếu đang ở đó.
-export const pairWith = (code: string) => (state.stack.at(-1)?.name === 'pair' ? set((now) => ({ stack: [...now.stack.slice(0, -1), { name: 'pair', code }], turn: undefined })) : navigate({ name: 'pair', code }));
+export const pairWith = (code: string) => (touch(), state.stack.at(-1)?.name === 'pair' ? set((now) => ({ stack: [...now.stack.slice(0, -1), { name: 'pair', code }], turn: undefined })) : navigate({ name: 'pair', code }));
 
 // Shows a chat, or the first one of its place when none is named. VI: Hiện một chat, hoặc chat đầu tiên ở nơi đó khi không nêu chat nào.
 export const openPlace = (hostId: string, worktreeId: string, chatId?: string) => show({ name: 'session', hostId, worktreeId, tabId: chatId });
@@ -401,8 +588,8 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
 export async function load() {
    // What cannot be read, or was damaged, counts as never saved, so the app always opens.
    // VI: Thứ không đọc được hoặc bị hỏng thì coi như chưa từng lưu, để app luôn mở được.
-   const [saved, old, settings, update, drafts, place, looks] = await Promise.all(
-      [HOSTS_KEY, OLD_KEY, SETTINGS_KEY, UPDATE_KEY, DRAFTS_KEY, LAST_KEY, THEMES_KEY].map((key) => SecureStore.getItemAsync(key).catch(() => null))
+   const [saved, old, settings, update, drafts, place, looks, desks] = await Promise.all(
+      [HOSTS_KEY, OLD_KEY, SETTINGS_KEY, UPDATE_KEY, DRAFTS_KEY, LAST_KEY, THEMES_KEY, BOARDS_KEY].map((key) => SecureStore.getItemAsync(key).catch(() => null))
    );
    let hosts = (parsed<Pairing[]>(saved, true) ?? []).filter((one) => one?.id && Array.isArray(one.endpoints));
    const first = parsed<Omit<Pairing, 'id' | 'pairedAt'>>(old);
@@ -417,6 +604,7 @@ export async function load() {
    // Up to 0.18.1 "System" was the default; following the computer is now. VI: Tới 0.18.1 mặc định là "Hệ thống"; nay là theo máy tính.
    if (kept.theme === 'system') kept.theme = 'desk';
    setLanguage(kept.language ?? 'en');
+   boards = keptFrom(parsed(desks));
    const checked = parsed<UpdateCheck>(update) ?? state.update;
    const words = Object.entries(parsed<Record<string, unknown>>(drafts) ?? {}).filter((one): one is [string, string] => typeof one[1] === 'string');
    // A notification or a pairing link may already have opened something. VI: Thông báo hoặc link ghép đôi có thể đã mở thứ gì đó.
@@ -491,6 +679,9 @@ export async function forget(hostId: string) {
       else set({ stack: [{ name: 'pair' }], turn: undefined });
    }
    saveDrafts();
+   for (const key of left.keys()) if (key.startsWith(`${hostId}:`)) left.delete(key);
+   boards = Object.fromEntries(Object.entries(boards).filter(([key]) => !key.startsWith(`${hostId}:`)));
+   await SecureStore.setItemAsync(BOARDS_KEY, JSON.stringify(boards)).catch(() => {});
    await clearCommands(hostId);
    await saveHosts();
 }
@@ -632,8 +823,12 @@ export async function endTab({ hostId, tree, tab }: Closing) {
    } catch (cause) {
       return toast(t('Could not close the tab: {0}', (cause as Error).message));
    }
-   const at = state.stack.findIndex((route) => 'hostId' in route && route.hostId === hostId && tabOf(route, state.homes[hostId])?.tab.id === tab.id);
-   if (at > 0) set((now) => ({ stack: now.stack.slice(0, at), turn: undefined }));
+   const cut = (stack: Route[]) => {
+      const at = stack.findIndex((route) => 'hostId' in route && route.hostId === hostId && tabOf(route, state.homes[hostId])?.tab.id === tab.id);
+      return at > 0 ? stack.slice(0, at) : stack;
+   };
+   const panes = state.board.panes.map((pane) => ({ ...pane, stack: cut(pane.stack) }));
+   set((now) => ({ board: { ...now.board, panes }, stack: panes[now.board.at].stack, turn: undefined }));
    refresh(hostId, 0);
 }
 // What holding a tab offers; on a computer that cannot rename, that is only closing it. VI: Những gì có khi giữ một tab; máy tính không đổi tên được thì chỉ có đóng.

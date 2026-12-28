@@ -1,6 +1,6 @@
 // Checks src/keys.ts: what the terminal's keys send. VI: Kiểm tra src/keys.ts: các phím của terminal gửi gì.
 import assert from 'node:assert/strict';
-import { press, retyped, typedChar } from '../src/keys.ts';
+import { follow, press, retyped, typedChar } from '../src/keys.ts';
 
 assert.equal(press('Up'), '\x1b[A');
 assert.equal(press('Up', {}, true), '\x1bOA');
@@ -31,5 +31,30 @@ for (const now of ['t', 'ti', 'tie', 'tiê', 'tiêng', 'tiếng', 'tiếng ', 't
    assert.equal(line.join(''), now.normalize('NFC'));
 }
 assert.equal(retyped('tiê', 'tiế'), '\x7fế');
+// Letters and keys of a real keyboard, mixed: what is sent, byte for byte, in the order typed. The box keeps its words after a key.
+// VI: Chữ và phím của bàn phím thật, xen kẽ: gửi đi đúng từng byte, theo thứ tự đã gõ. Ô nhập giữ nguyên chữ sau một phím.
+const typing = (...typed) => {
+   let box = '', was = '', out = '';
+   for (const one of typed.flatMap((part) => (typeof part === 'string' ? [...part] : [part]))) {
+      const isErase = one.key === 'Backspace' && !one.ctrl && !one.alt && box;
+      if (typeof one === 'string') box += one;
+      else if (one.word) box = box.slice(0, -one.over) + one.word;
+      else if (isErase) box = box.slice(0, -1);
+      const next = follow(was, one.key && !isErase ? one : { text: box });
+      [was, out] = [next.was, out + next.send];
+   }
+   return out;
+};
+const enter = { key: 'Enter' }, up = { key: 'Up' }, erase = { key: 'Backspace' };
+assert.equal(typing('echo one', enter, 'echo two', enter), 'echo one\recho two\r');
+assert.equal(typing('ls', { key: 'Left' }, 'x', { key: 'End' }, enter), 'ls\x1b[Dx\x1b[F\r');
+assert.equal(typing('abc', erase, 'd', enter), 'abc\x7fd\r');
+assert.equal(typing('a', up, erase, erase, 'c', enter), 'a\x1b[A\x7f\x7fc\r');
+assert.equal(typing('sleep', { key: 'c', ctrl: true }, 'sleep', enter), 'sleep\x03sleep\r');
+assert.equal(typing('tie', { over: 2, word: 'iê' }, { over: 1, word: 'ế' }, enter, 't'), 'tie\x7fê\x7fế\rt');
+assert.equal(typing({ key: 'Enter', shift: true }, { key: 'Backspace', ctrl: true }, { key: 'Backspace', alt: true }, { key: 'Tab', shift: true }), '\n\x17\x1b\x7f\x1b[Z');
+assert.equal(typing({ key: 'A', alt: true, shift: true }), '\x1bA');
+
+assert.equal(press('Delete'), '\x1b[3~');
 assert.equal(retyped('ls', 'ls'), '');
 console.log('ok: keys');
