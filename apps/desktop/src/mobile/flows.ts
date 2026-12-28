@@ -8,14 +8,21 @@ import type { Flow } from '../ai/flow';
 import type { RunView } from '../ai/flow-runs';
 import { Problem } from '../ai/git';
 import type { PhoneFlowRun } from './protocol';
+import { unplaced as bare } from './server';
 
 const MOST_ENDED = 10;
 const IDS = new Set(['id', 'worktreeId', 'chatId', 'lead']);
 const folderOf = (worktreeId = '') => worktreeId.slice(worktreeId.indexOf('::') + 2);
 
-// The same value without the folders of this computer in its words: a worktree goes by its name, the home folder is `~`. The rest stays
-// whole, as the person decides by it. VI: Cùng giá trị đó, trong chữ không còn thư mục của máy này: worktree còn tên của nó, thư mục nhà
-// VI: thành `~`. Phần còn lại giữ nguyên vẹn, vì người dùng dựa vào đó để quyết định.
+// Full paths in the words of an agent. A quoted one may hold spaces and goes to `bare`; outside quotes a path ends at a space, so no word
+// after it is lost, and one from `/` counts only under a folder systems have, as `/api/v1/orders` is an address and stays.
+// VI: Đường dẫn đầy đủ trong lời của agent. Đường dẫn trong ngoặc có thể có dấu cách và được giao cho `bare`; ngoài ngoặc thì nó hết ở dấu cách để không mất
+// VI: chữ nào phía sau, và đường dẫn bắt đầu từ `/` chỉ tính khi nằm dưới thư mục mà hệ thống nào cũng có, vì `/api/v1/orders` là địa chỉ và được giữ.
+const QUOTED = /(["'`])((?:[A-Za-z]:[\\/]|\\\\|\/(?:Users|home|root|srv|opt|var|tmp|mnt|media|Volumes|private|etc|usr|[c-e])\/)[^"'`\n]*)\1/g;
+const PLAIN = /(?:(?<![A-Za-z\d])[A-Za-z]:[\\/]+|(?<![\w\\.])\\\\(?=\w)|(?<![\w/.~\\-])\/(?=(?:Users|home|root|srv|opt|var|tmp|mnt|media|Volumes|private|etc|usr|[c-e])\/))(?:[^\\/\s:'"`]+[\\/]+)*/g;
+// The same value without the folders of this computer in its words: a worktree goes by its name, the home folder is `~`, and of any other
+// full path only the last name stays. The rest stays whole, as the person decides by it. VI: Cùng giá trị đó, trong chữ không còn thư mục của máy này:
+// VI: worktree còn tên của nó, thư mục nhà thành `~`, và đường dẫn đầy đủ khác chỉ còn tên cuối. Phần còn lại giữ nguyên vẹn, vì người dùng dựa vào đó để quyết định.
 function unplaced<T>(value: T, folders: string[]): T {
    const known = [...new Set([...folders, homedir()])]
       .filter((folder) => folder.length > 3)
@@ -25,7 +32,7 @@ function unplaced<T>(value: T, folders: string[]): T {
          return [new RegExp(`${parts.join('[\\\\/]+')}(?![\\p{L}\\p{N}_-])`, 'giu'), folder === homedir() ? '~' : basename(folder)] as const;
       });
    const plain = (one: unknown, key = ''): unknown => {
-      if (typeof one === 'string') return IDS.has(key) ? one : known.reduce((text, [place, name]) => text.replace(place, () => name), one);
+      if (typeof one === 'string') return IDS.has(key) ? one : known.reduce((text, [place, name]) => text.replace(place, () => name), one).replace(QUOTED, (_all, mark: string, path: string) => mark + bare(path) + mark).replace(PLAIN, '');
       if (Array.isArray(one)) return one.map((item) => plain(item));
       return one && typeof one === 'object' ? Object.fromEntries(Object.entries(one).map(([name, item]) => [name, plain(item, name)])) : one;
    };

@@ -360,7 +360,7 @@ function GiveSheet({ hostId, worktreeId, open, close, given }: { hostId: string;
       setBusy(true);
       setProblem('');
       try {
-         const run = await callOnce<{ runId: string }>(hostId, (once.current ||= newOnce()), 'mobile.startFlow', place, { flow: at, rev: saved!.rev, task, fresh });
+         const run = await callOnce<{ runId: string }>(hostId, (once.current ||= newOnce()), 'mobile.startFlow', place, { flow: at, rev: saved!.rev, task, fresh, lang: language() });
          once.current = '';
          setText('');
          given(run.runId);

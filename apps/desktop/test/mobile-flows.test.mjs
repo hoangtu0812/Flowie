@@ -48,10 +48,11 @@ test('a phone gives a task to a saved flow, and approves its deploy at the commi
    await assert.rejects(phone.call('mobile.flows', 'x::C:/elsewhere', 'en'), /no such worktree/);
    await assert.rejects(phone.call('mobile.startFlow', main.id, { flow: short, rev: saved.rev + 1, task: { title: 'x' }, fresh: false }), /just changed/);
    for (const method of ['flow.start', 'flow.answer']) await assert.rejects(phone.call(method), /Not allowed/);
-   const made = await phone.call('mobile.startFlow', main.id, { flow: short, rev: saved.rev, task: { identifier: 'KV-7', title: 'Fix the total' }, fresh: true });
+   const made = await phone.call('mobile.startFlow', main.id, { flow: short, rev: saved.rev, task: { identifier: 'KV-7', title: 'Fix the total' }, fresh: true, lang: 'en' });
    const ask = await asked('a question of the flow');
    const { flows, worktrees } = await home();
    const [run] = flows.runs;
+   assert.match(JSON.stringify(run), /Short/, 'in the language of the phone');
    assert.deepEqual([run.id, run.worktreeId, run.task], [made.runId, made.worktreeId, { identifier: 'KV-7', title: 'Fix the total' }]);
    assert.ok(run.worktreeId !== main.id && worktrees.some(({ id }) => id === run.worktreeId), 'in a worktree of its own');
    assert.ok(phone.events.some(({ channel }) => channel === 'flow:changed'));

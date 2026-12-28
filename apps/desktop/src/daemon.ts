@@ -1664,16 +1664,16 @@ function serve(home: string, appKey: string, pipe: string) {
          }
          if (method === 'mobile.answerFlow') {
             const [runId, askId, option] = args.slice(0, 3).map(String) as [string, string, string];
-            await flows.answer(runId, askId, option, typeof args[3] === 'string' ? args[3] : undefined, `phone: ${by}`);
+            await flows.answer(runId, askId, option, typeof args[3] === 'string' ? args[3] : undefined, by);
             return;
          }
          if (method === 'mobile.flowModels') {
             const agent = (await flowAgents()).find((id) => id === args[0]);
             return agent ? ((await methods['agents.models']!(agent)) as unknown[])[0] : undefined;
          }
-         // The id is the phone's own, so no phone stops what another one or the window asked for. VI: Mã đi kèm tên điện thoại, nên không điện thoại nào
+         // The id goes with the phone's own, so no phone stops what another one or the window asked for. VI: Mã đi kèm id của điện thoại, nên không điện thoại nào
          // VI: dừng được việc mà điện thoại khác hoặc cửa sổ đã nhờ.
-         if (method === 'mobile.stopFlowBuild') return void builders.get(`${by}:${String(args[0])}`)?.abort();
+         if (method === 'mobile.stopFlowBuild') return void builders.get(`${by.id}:${String(args[0])}`)?.abort();
          if (['mobile.flows', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow'].includes(method)) {
             const worktreeId = String(args[method === 'mobile.buildFlow' ? 1 : 0] ?? '');
             if (worktreeId === DESK || !overview().some(({ id }) => id === worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
@@ -1682,8 +1682,9 @@ function serve(home: string, appKey: string, pipe: string) {
                event('flow:saved');
                return { rev };
             }
-            if (method === 'mobile.buildFlow') return buildFlow(`${by}:${String(args[0])}`, worktreeId, sized((args[2] ?? {}) as Record<string, unknown>));
-            const saved = await shelf.of(projectOf(worktreeId), args[1] === 'en' ? 'en' : 'vi', await flowAgents());
+            if (method === 'mobile.buildFlow') return buildFlow(`${by.id}:${String(args[0])}`, worktreeId, sized((args[2] ?? {}) as Record<string, unknown>));
+            const lang = method === 'mobile.startFlow' ? (args[1] as { lang?: unknown } | undefined)?.lang : args[1];
+            const saved = await shelf.of(projectOf(worktreeId), lang === 'en' ? 'en' : 'vi', await flowAgents());
             if (method === 'mobile.flows') return saved;
             needApp(tabHost);
             const run = await startFlow({ ...phoneStart(worktreeId, args[1], saved), agent: savedWorkspace().settings?.defaultAgent });

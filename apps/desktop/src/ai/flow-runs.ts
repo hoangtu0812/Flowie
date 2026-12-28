@@ -53,7 +53,10 @@ type StepRun = {
    // The lead judged the condition of its line met. VI: Trưởng nhóm xét điều kiện của dây tới nó là đúng.
    open?: boolean;
 };
-type Grant = { step: string; ask: string; commit?: string; option: string; by: string; at: number };
+// `by` is for a person to read; two phones may have the same name, so `device` says which one. VI: `by` để người đọc; hai điện thoại có thể trùng tên, nên `device` cho biết đúng máy nào.
+type Grant = { step: string; ask: string; commit?: string; option: string; by: string; device?: string; at: number };
+// A phone that answers, and whether it is still one the person has paired. VI: Điện thoại đang trả lời, và nó còn nằm trong số máy người dùng đã ghép không.
+export type Answering = { id: string; name: string; paired(): boolean };
 type Run = {
    id: string;
    rev: number;
@@ -325,7 +328,10 @@ export class FlowRuns {
    // Asks the person before a step, or at a gate. It is tied to the commit it was asked for: any other needs a new answer.
    // VI: Hỏi người dùng trước một bước, hoặc ở một chốt. Nó gắn với commit lúc hỏi: commit khác thì cần câu trả lời mới.
    private async askFor(run: Run, step: FlowStep, why: 'gate' | 'start', commit: string) {
-      const deploys = step.kind === 'dep' || (why === 'gate' && from(run.flow, step.id).some(({ b }) => find(run.flow, b)!.kind === 'dep'));
+      // The deploys a yes at this gate opens, also those with other steps in between: `granted` asks nothing more for them.
+      // VI: Các bước deploy mà lời đồng ý ở chốt này mở ra, kể cả khi còn bước khác ở giữa: `granted` không hỏi gì thêm cho chúng.
+      const opened = why === 'gate' ? run.flow.steps.filter((one) => one.kind === 'dep' && !one.hold && gatesFor(run.flow, one.id)?.includes(step.id)) : [];
+      const deploys = step.kind === 'dep' || !!opened.length;
       const early = into(run.flow, step.id).map(({ a }) => find(run.flow, a)!);
       const name = nameOf(step);
       const what = run.task.identifier ?? run.task.title;
@@ -334,7 +340,9 @@ export class FlowRuns {
       const analyst = why === 'gate' && early.length === 1 && early[0]!.when === 'lead' && !changes(early[0]!) && !checks(run.flow, early[0]!) ? early[0] : undefined;
       const said = early.map((one) => ({ name: nameOf(one).vi, summary: run.steps[one.id]!.summary })).filter(({ summary }) => summary);
       const only = { vi: 'Chỉ bạn bấm được nút này; agent không tự duyệt được.', en: 'Only you can press this; no agent can approve it.' };
-      const fits = onCommit(run.flow, step);
+      const named = (lang: 'vi' | 'en') => opened.map((one) => `“${nameOf(one)[lang]}”`).join(', ');
+      const then = opened.length ? { vi: `Bạn đồng ý thì sau đó ${named('vi')} được chạy ở commit này mà không hỏi lại. `, en: `If you agree, ${named('en')} may then run at this commit without asking again. ` } : { vi: '', en: '' };
+      const fits = deploys || onCommit(run.flow, step);
       run.asks = [
          ...run.asks.filter((one) => one.step !== step.id),
          {
@@ -347,7 +355,7 @@ export class FlowRuns {
             title: deploys ? { vi: `Cho deploy ${what}?`, en: `Deploy ${what}?` }
                : analyst ? { vi: 'Yêu cầu này đúng ý bạn chưa?', en: 'Is this request what you mean?' }
                : why === 'start' ? { vi: `Cho chạy ${name.vi}?`, en: `Start ${name.en}?` } : { vi: `${name.vi}: bạn đồng ý không?`, en: `${name.en}: do you agree?` },
-            text: fits ? { vi: `Commit ${short(commit)}. ${only.vi}`, en: `Commit ${short(commit)}. ${only.en}` } : only,
+            text: fits ? { vi: `Commit ${short(commit)}. ${then.vi}${only.vi}`, en: `Commit ${short(commit)}. ${then.en}${only.en}` } : only,
             facts,
             ...(said.length && { said: (said.length === 1 ? said[0]!.summary! : said.map((one) => `${one.name}\n${one.summary}`).join('\n\n')).slice(0, 6000) }),
             options: [
@@ -767,10 +775,17 @@ export class FlowRuns {
    // The person's answer to one question, for the commit it was asked about. Every other way to it is refused, and a question is
    // answered once. VI: Câu trả lời của người dùng cho một câu hỏi, đúng commit mà nó hỏi. Mọi đường khác tới nó đều bị từ chối, và
    // VI: mỗi câu hỏi chỉ được trả lời một lần.
-   async answer(runId: string, askId: string, option: string, commit?: string, by = 'desktop') {
+   // An answer may wait here behind other work of the run. A phone taken off the list meanwhile has no say any more, so that is looked at when
+   // the answer's turn comes and again when it is taken. VI: Câu trả lời có thể đợi ở đây sau việc khác của lần chạy. Điện thoại bị gỡ trong lúc đó không còn quyền
+   // VI: quyết định, nên điều này được xem khi tới lượt câu trả lời và một lần nữa lúc nhận nó.
+   async answer(runId: string, askId: string, option: string, commit?: string, phone?: Answering) {
+      const allowed = () => {
+         if (phone && !phone.paired()) throw new Problem('Điện thoại này không còn được ghép với máy tính, nên câu trả lời không được tính.', 'This phone is no longer paired with the computer, so its answer does not count.');
+      };
       await this.ready;
       const run = this.runOf(runId);
       return this.alone(run, async () => {
+         allowed();
          const ask = run.endedAt ? undefined : run.asks.find(({ id }) => id === askId);
          if (!ask) throw new Problem('Câu hỏi này đã được trả lời hoặc không còn mở.', 'This question was answered already or is no longer open.');
          if (!ask.options.some(({ id }) => id === option)) throw new Problem('Lựa chọn không hợp lệ.', 'There is no such answer.');
@@ -791,8 +806,9 @@ export class FlowRuns {
                throw new Problem('Code đã đổi sau khi câu hỏi này được đưa ra, nên câu trả lời không được tính. Hãy xem lại.', 'The code changed after this was asked, so the answer does not count. Look at it again.');
             }
          }
+         allowed();
          run.asks = run.asks.filter((one) => one !== ask);
-         const said = this.take(run, step, ask, option, by);
+         const said = this.take(run, step, ask, option, phone);
          await this.advance(run);
          this.save(run);
          this.host.tellLead(run.lead, said, this.told(run));
@@ -817,10 +833,10 @@ export class FlowRuns {
       if (gone.length && !run.endedAt) this.host.tellLead(run.lead, `The code changed, so the person's question about ${gone.join(' and ')} was taken back.`, this.told(run));
    }
 
-   private take(run: Run, step: FlowStep, ask: Ask, option: string, by: string) {
+   private take(run: Run, step: FlowStep, ask: Ask, option: string, phone?: Answering) {
       const at = run.steps[step.id]!;
       const name = nameOf(step).en;
-      run.grants.push({ step: step.id, ask: ask.id, commit: ask.commit, option, by, at: Date.now() });
+      run.grants.push({ step: step.id, ask: ask.id, commit: ask.commit, option, by: phone ? `phone: ${phone.name}` : 'desktop', ...(phone && { device: phone.id }), at: Date.now() });
       if (option === 'yes' || option === 'pr' || option === 'original') {
          if (ask.why === 'gate') run.steps[step.id] = { state: 'done', startedAt: at.startedAt, endedAt: Date.now(), commit: ask.commit, note: { vi: `Đã duyệt ở ${short(ask.commit)}`, en: `Approved at ${short(ask.commit)}` } };
          else run.steps[step.id] = { ...at, state: 'idle', note: { vi: 'Đã duyệt', en: 'Approved' } };

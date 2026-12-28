@@ -261,6 +261,27 @@ test('a deploy that nobody approved stops and asks, and an answer counts once, f
    assert.match((await go('dep')).words, /only a pull request/);
 });
 
+test('a gate that opens a deploy says so, also with a review in between, and one that opens none does not', async () => {
+   const { step, line } = flow;
+   const shape = (hold) => ({ name: 'Late review', use: '', steps: [step('code', 'c1', 'en'), step('gate', 'g', 'en'), step('rc', 'rc', 'en'), { ...step('dep', 'dep', 'en'), hold }], links: [line('c1', 'g'), line('g', 'rc'), line('rc', 'dep')] });
+   for (const hold of [false, true]) {
+      const { go, done, commit, ask, say } = await begin(shape(hold));
+      const { id } = await go('c1');
+      const head = commit('src/a.ts');
+      await done(id);
+      const { deploy, title, text, options } = ask('g');
+      assert.equal(!!deploy, !hold);
+      assert.equal(/^Deploy KV-1\?$/.test(title.en), !hold);
+      assert.equal(options.some((one) => one.id === 'pr'), !hold);
+      assert.match(text.en, hold ? /^Commit \w+\. Only you/ : new RegExp(`^Commit ${head.slice(0, 7)}\\w*\\. If you agree, “Deploy” may then run at this commit without asking again\\.`));
+      assert.equal(/“Deploy” được chạy ở commit này mà không hỏi lại/.test(text.vi), !hold);
+      await say('g', 'yes');
+      await done((await go('rc')).id, 'fine', 'pass');
+      if (hold) await refused(go('dep'), /just asked/);
+      else assert.match((await go('dep')).words, /approved the deploy/);
+   }
+});
+
 test('a run waiting for the person waits on after the daemon starts again, and a file changed outside Flowie is not believed', async () => {
    const all = await begin(samples()[1]);
    const { go, done, commit, file, open, workers } = all;

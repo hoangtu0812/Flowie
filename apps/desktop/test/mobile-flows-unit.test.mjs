@@ -46,18 +46,19 @@ async function begin() {
    const { id } = await it.start({ flow: given, task: { identifier: 'KV-1', title: 'cancel an order' }, worktreeId: `r::${root}`, lead: 'lead' });
    await it.command('run.done', { id: 'in', summary: `Work in ${root}` }, 'lead');
    const home = await mkdtemp(join(folder, 'home-'));
-   const server = new MobileServer(home, {
-      call: async (_method, args, by) => void (await it.answer(args[0], args[1], args[2], args[3], `phone: ${by}`)),
-   }, keys);
-   const send = async (args, once) => {
-      const answers = [];
-      const session = { device: { id: 'a', name: 'My phone' }, socket: { readyState: 1, OPEN: 1, send: (answer) => answers.push(answer) }, channel: { seal: (body) => body } };
+   const server = new MobileServer(home, { call: async (method, args, by) => answers[method](args, by) }, keys);
+   const answers = { 'mobile.answerFlow': async (args, by) => void (await it.answer(args[0], args[1], args[2], args[3], by)) };
+   const device = { id: 'a', name: 'My phone', key: 'k', pairedAt: 1 };
+   server.saved.devices.push(device);
+   const send = async (args, once, method = 'mobile.answerFlow') => {
+      const got = [];
+      const session = { device, socket: { readyState: 1, OPEN: 1, send: (answer) => got.push(answer), close: () => {}, terminate: () => {} }, channel: { seal: (body) => body }, fitted: new Set() };
       server.sessions.add(session);
-      await server.call(session, { type: 'call', id: 1, method: 'mobile.answerFlow', args, once });
-      return answers[0].error?.message ?? 'ok';
+      await server.call(session, { type: 'call', id: 1, method, args, once });
+      return got[0]?.error?.message ?? 'ok';
    };
    const log = async () => (await readFile(join(home, 'mobile-audit.log'), 'utf8')).trim().split('\n').map((one) => JSON.parse(one));
-   return { root, commit, it, id, server, send, log, view: () => it.views().find((one) => one.id === id), saved: async () => JSON.parse(JSON.parse(await readFile(file, 'utf8')).runs)[0] };
+   return { root, commit, it, id, server, answers, send, log, view: () => it.views().find((one) => one.id === id), saved: async () => JSON.parse(JSON.parse(await readFile(file, 'utf8')).runs)[0] };
 }
 
 test('an answer from a phone counts once, for the commit it was shown, and says which phone gave it', async () => {
@@ -80,9 +81,43 @@ test('an answer from a phone counts once, for the commit it was shown, and says 
    assert.match(await send([id, last.id, 'yes', later], 'press-2'), /answered already/);
    await it.ready;
    const { grants } = await saved();
-   assert.deepEqual(grants.map(({ ask: asked, option, by, commit: at }) => [asked, option, by, at]), [[last.id, 'yes', 'phone: My phone', later]]);
+   assert.deepEqual(grants.map(({ ask: asked, option, by, device, commit: at }) => [asked, option, by, device, at]), [[last.id, 'yes', 'phone: My phone', 'a', later]]);
    const results = (await log()).filter(({ event }) => event === 'result');
    assert.deepEqual(results.map(({ name, args, done }) => [name, args[2], args[3], !!done]), [['My phone', 'yes', ask.commit, false], ['My phone', 'yes', ask.commit, false], ['My phone', 'yes', later, true], ['My phone', 'yes', later, true], ['My phone', 'stop', later, false], ['My phone', 'yes', ask.commit, false], ['My phone', 'yes', later, false], ['My phone', 'yes', later, false]]);
+});
+
+test('an answer still in line when its phone is taken off the list does not count', async () => {
+   const { it, id, server, send, view, saved, log } = await begin();
+   const [ask] = view().asks;
+   // Other work of the run holds the answer up. VI: Việc khác của lần chạy giữ câu trả lời lại.
+   let go;
+   const busy = it.alone(it.runOf(id), () => new Promise((done) => (go = done)));
+   const sent = send([id, ask.id, 'yes', ask.commit], 'press');
+   await new Promise((done) => setTimeout(done, 50));
+   server.revoke('a');
+   go();
+   await Promise.all([busy, sent]);
+   assert.equal(view().asks[0].id, ask.id, 'the question stays');
+   assert.match((await log()).at(-1).failed, /no longer paired/);
+   // The computer still answers it. VI: Máy tính vẫn trả lời được.
+   await it.answer(id, ask.id, 'yes', ask.commit);
+   assert.deepEqual((await saved()).grants.map(({ by, device }) => [by, device]), [['desktop', undefined]]);
+});
+
+test("a phone's call leaves no typed word of a flow in the log, keeps no long text, and is answered however deep it is", async () => {
+   const { server, answers, send, log } = await begin();
+   for (const method of ['mobile.saveFlows', 'mobile.buildFlow']) {
+      answers[method] = async () => { throw new Error('“PRIVATE step” leads nowhere'); };
+      assert.match(await send(['w', [], {}], undefined, method), /PRIVATE step/, 'the phone itself hears why');
+      assert.equal((await log()).at(-1).failed, 'not done');
+   }
+   answers['mobile.saveFlows'] = async () => null;
+   assert.equal(await send(['w', [{ use: 'x'.repeat(100_000) }], 1], 'long', 'mobile.saveFlows'), 'ok');
+   assert.ok([...server.done.values()].every(({ said }) => said.length < 60));
+   const deep = JSON.parse(`${'['.repeat(100_000)}${']'.repeat(100_000)}`);
+   answers['mobile.flows'] = async () => null;
+   assert.equal(await send([deep, { name: deep }], undefined, 'mobile.flows'), 'ok');
+   assert.match(await send([deep], 'deep'), /./);
 });
 
 test('a phone gets the runs without the folders of the computer, and only the newest of those that ended', async () => {
@@ -92,6 +127,15 @@ test('a phone gets the runs without the folders of the computer, and only the ne
    const [sent] = phone.phoneFlows([run]);
    const name = root.split(/[\\/]/).at(-1);
    assert.equal(sent.asks[0].said, `See ${name}\\a.txt, ${name}/a.txt, ${root.replace(homedir(), '~')}er and ${join('~', 'notes.md')}; GET /api/v1/orders stays.`);
+   for (const [said, told] of [
+      ['See D:\\work\\secret\\.env and src/a.ts', 'See .env and src/a.ts'],
+      ['Read `D:\\My work\\a b\\.env`, "/srv/my app/x.ts" and it is fine', 'Read `.env`, "x.ts" and it is fine'],
+      ['/Users/other/app/x.ts:3, /c/work/y.ts and \\\\server\\share\\z.ts', 'x.ts:3, y.ts and z.ts'],
+      ['GET /api/v1/orders and src/a.ts; https://a.b/c/d and/or "it"', 'GET /api/v1/orders and src/a.ts; https://a.b/c/d and/or "it"'],
+   ]) {
+      run.asks[0].said = said;
+      assert.equal(phone.phoneFlows([run])[0].asks[0].said, told);
+   }
    assert.equal(sent.steps.find(({ id }) => id === 'in').note.en, `Work in ${name}`);
    assert.ok(!('rev' in sent) && sent.steps.every((step) => !('workerId' in step)));
    assert.equal(sent.worktreeId, run.worktreeId);
