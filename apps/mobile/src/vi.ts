@@ -872,6 +872,7 @@ export const VI: Record<string, string> = {
    '{0} more after this one': 'Còn {0} câu nữa sau câu này',
    'This approval is written down: who, when, from which device and for which commit.': 'Lần duyệt này được ghi lại: ai duyệt, lúc nào, từ máy nào, commit nào.',
    'What the agent wrote': 'Lời của agent',
+   'Before the deploy': 'Trước khi deploy',
    'Only you can press this': 'Chỉ bạn bấm được',
    'Its part: {0}': 'Vai này: {0}',
    'Write to {0}': 'Nhắn {0}',

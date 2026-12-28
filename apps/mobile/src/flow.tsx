@@ -5,9 +5,8 @@
 // VI: thì mở bảng có việc nó làm và phiên của nó. Cho deploy đi thì được hỏi hai lần, và mọi câu trả lời mang theo commit đã hiện: máy tính chỉ nhận
 // VI: cho đúng commit đó.
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { Problem, useWords, Words } from './crew';
-import { Ring } from './effects';
 import type { Flow } from './flow.generated';
 import { FlowChart, StepChip, StepGlyph, useStepInk } from './flow-chart';
 import { asksAgain, busyOf, doing, nowOf, runsAt, say, STEP_STATES, taskFrom, taskName } from './flows';
@@ -17,11 +16,11 @@ import { Markdown } from './markdown';
 import { DESK, matches, onePerProject, placeName, problemText } from './places';
 import { Pressable } from './press';
 import type { PhoneFlowAsk, PhoneFlowRun, PhoneFlowStep, PhoneTask, PhoneTasks } from './protocol';
-import { call, callOnce, newOnce, refresh, reload, show, toast, useStore } from './store';
+import { call, callOnce, newOnce, refresh, reload, show, toast, useSide, useStore } from './store';
 import { ListRow } from './tab-row';
 import { Text } from './text';
 import { MONO, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, Button, Connection, Empty, Icon, IconButton, PickRow, Screen, Section, Sheet, SheetRow, Skeleton, useCalm, usePull } from './ui';
+import { AGENT_NAMES, AgentIcon, Button, Connection, Empty, Icon, IconButton, PickRow, Screen, Section, Sheet, SheetRow, Skeleton, useBottom, useCalm, usePull } from './ui';
 import { language, t } from './words';
 
 const openChat = (hostId: string, worktreeId: string, chatId: string) => show({ name: 'session', hostId, worktreeId, tabId: chatId });
@@ -51,7 +50,7 @@ export function FlowPage({ hostId, worktreeId, runId }: { hostId: string; worktr
          footer={
             !view?.flows ? undefined
             : run && ask ? <Question key={ask.id} hostId={hostId} run={run} ask={ask} problem={problem} setProblem={setProblem} />
-            : <View style={{ padding: 14, paddingBottom: 6 }}><Button wide variant="primary" label={t('Give a task')} onPress={give} /></View>
+            : <View style={{ padding: 14, paddingBottom: 6 }}><Button wide variant="secondary" icon="Plus" label={t('Give a task')} onPress={give} /></View>
          }
       >
          <Connection hostId={hostId} />
@@ -131,6 +130,9 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
    const { colors } = useColors();
    const online = useStore((state) => state.status[hostId] === 'online');
    const calm = useCalm(ask.id);
+   const bottom = useBottom();
+   const { height } = useWindowDimensions();
+   const side = useSide();
    const [busy, setBusy] = useState('');
    const [reading, setReading] = useState(false);
    const [sure, setSure] = useState<string>();
@@ -165,9 +167,12 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
    const off = !!busy || !online;
    const tell = !!problem && <Text accessibilityLiveRegion="polite" style={{ fontSize: 13, lineHeight: 18, color: colors.error }}>{problem}</Text>;
    return (
-      <View {...calm} style={{ marginHorizontal: 10, marginTop: 6, borderRadius: 16 }}>
-         <Ring kind="ask" color={colors.attention} radius={16} fill={colors.card} />
-         <View style={{ gap: 8, padding: 14 }}>
+      // At the lower edge over its whole width, and never taller than leaves some of the chart in view: its words scroll, its answers stay. On a
+      // phone on its side the two stand beside each other. VI: Nằm sát mép dưới, rộng hết màn, và không cao tới mức che hết sơ đồ: chữ thì cuộn, các
+      // VI: câu trả lời luôn thấy. Khi điện thoại nằm ngang, hai phần đứng cạnh nhau.
+      <View {...calm} style={{ flexDirection: side ? 'row' : 'column', gap: side ? 14 : 10, maxHeight: height * (side ? 0.7 : 0.62), marginBottom: -bottom, padding: 14, paddingBottom: 14 + bottom, borderTopWidth: 1.5, borderColor: colors.attention, backgroundColor: colors.card }}>
+         <View pointerEvents="none" style={{ position: 'absolute', inset: 0, backgroundColor: colors.attention, opacity: 0.11 }} />
+         <ScrollView style={{ flexGrow: side ? 1 : 0, flexShrink: 1, flexBasis: side ? 0 : 'auto' }} contentContainerStyle={{ gap: 8 }}>
             <View accessible accessibilityLiveRegion="polite">
                <Text style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>{say(ask.title)}</Text>
                <Text prose style={{ fontSize: 14, lineHeight: 20, color: colors.muted }}>{say(ask.text)}</Text>
@@ -175,14 +180,15 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
             {!!about && <Text numberOfLines={1} ellipsizeMode="middle" style={{ fontFamily: MONO, fontSize: 13, lineHeight: 18, color: colors.muted }}>{about}</Text>}
             {warnings.map(({ words }) => <Fact key={words.en} ok={false} text={say(words)} />)}
             {!reading && tell}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-               {ask.options.map(({ id, label, main }) => (
-                  <Button key={id} variant={main ? 'primary' : 'secondary'} label={say(label)} disabled={off} busy={busy === id && !reading} onPress={() => press(id)} style={{ flexGrow: 1, minHeight: 46 }} />
-               ))}
-            </View>
             {more && <Button variant="ghost" label={t('Read more before you decide')} onPress={() => (setSure(undefined), setReading(true))} />}
             {run.asks.length > 1 && <Text style={{ textAlign: 'center', fontSize: 13, lineHeight: 18, color: colors.muted }}>{t('{0} more after this one', run.asks.length - 1)}</Text>}
-         </View>
+         </ScrollView>
+         {/* Very large letters make even the answers scroll before they leave the screen. VI: Chữ rất to thì chính các câu trả lời cũng cuộn được, thay vì ra khỏi màn hình. */}
+         <ScrollView style={{ flexGrow: side ? 1 : 0, flexShrink: side ? 1 : 0, flexBasis: side ? 0 : 'auto', maxHeight: side ? undefined : height * 0.42 }} contentContainerStyle={{ gap: 8 }}>
+            {ask.options.map(({ id, label, main }) => (
+               <Button key={id} wide variant={main ? 'primary' : 'outline'} label={say(label)} disabled={off} busy={busy === id && !reading} onPress={() => press(id)} />
+            ))}
+         </ScrollView>
          <Sheet
             title={say(ask.title)}
             open={reading}
@@ -203,6 +209,7 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
                   <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.text }}>{taskName(run)}</Text>
                   {!!about && <Text selectable style={{ fontFamily: MONO, fontSize: 13, lineHeight: 19, color: colors.muted }}>{about}</Text>}
                </View>
+               {!!ask.deploy && !!ask.facts.length && <Section>{t('Before the deploy')}</Section>}
                {ask.facts.map(({ ok, words }) => <Fact key={words.en} ok={ok} text={say(words)} />)}
                {!!ask.said && (
                   <View>
@@ -226,8 +233,9 @@ function Fact({ ok, text }: { ok: boolean; text: string }) {
    );
 }
 
-// One step: who does it, how it stands, what it is for and what it said last. One at work can be written to from here.
-// VI: Một bước: ai làm, tình trạng ra sao, để làm gì và vừa nói gì. Bước đang làm thì nhắn được ngay từ đây.
+// One step: who does it, how it stands, what it is for and what it said last. A worker at work can be written to from here, and the lead for
+// as long as the run goes on. VI: Một bước: ai làm, tình trạng ra sao, để làm gì và vừa nói gì. Worker đang làm thì nhắn được ngay từ đây, còn trưởng
+// VI: nhóm thì nhắn được chừng nào lần chạy chưa kết thúc.
 function StepSheet({ hostId, run, step, close }: { hostId: string; run: PhoneFlowRun; step?: PhoneFlowStep; close: () => void }) {
    const { colors } = useColors();
    const ink = useStepInk();
@@ -238,7 +246,8 @@ function StepSheet({ hostId, run, step, close }: { hostId: string; run: PhoneFlo
    last.current = step ?? last.current;
    const one = last.current;
    if (!one) return null;
-   const { chatId, worktreeId = run.worktreeId } = one.kind === 'in' ? { chatId: run.lead } : one;
+   const leads = one.kind === 'in';
+   const { chatId, worktreeId = run.worktreeId } = leads ? { chatId: run.lead } : one;
    const said = view?.worktrees.flatMap(({ tabs }) => tabs).find((tab) => !!chatId && tab.chatId === chatId)?.last;
    const who = one.kind === 'gate' ? t('Only you can press this') : [AGENT_NAMES[one.agent ?? ''], one.model].filter(Boolean).join(' · ');
    return (
@@ -253,7 +262,7 @@ function StepSheet({ hostId, run, step, close }: { hostId: string; run: PhoneFlo
             {!!one.note && <Text prose style={{ fontSize: 14, lineHeight: 21, color: colors.text }}>{doing(one)}</Text>}
             {!!said && said !== (one.note && say(one.note)) && <Text prose numberOfLines={8} style={{ fontSize: 14, lineHeight: 21, color: colors.text }}>{said}</Text>}
             {!!one.what && <Text prose style={{ fontSize: 14, lineHeight: 21, color: colors.muted }}>{t('Its part: {0}', one.what)}</Text>}
-            {one.state === 'run' && one.kind !== 'in' && !!chatId && view?.crew && (
+            {!!chatId && !run.endedAt && (leads || (one.state === 'run' && view?.crew)) && (
                <>
                   <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
                      <Words label={t('Write to {0}', say(one.name))} text={words.text} write={words.write} />
@@ -265,7 +274,7 @@ function StepSheet({ hostId, run, step, close }: { hostId: string; run: PhoneFlo
                         disabled={words.busy || !words.text.trim()}
                         onPress={() => {
                            buzz();
-                           void words.run('mobile.tellWorker', run.lead, chatId, words.text.trim());
+                           void (leads ? words.run('chat.message', chatId, words.text.trim()) : words.run('mobile.tellWorker', run.lead, chatId, words.text.trim()));
                         }}
                      />
                   </View>
