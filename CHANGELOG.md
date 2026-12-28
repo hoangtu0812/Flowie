@@ -144,6 +144,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop tests: the test that deletes the worktree of a worker waits up to a minute for it, as Windows is slow to see which programs hold a folder on a busy machine. (DTD-2164)
+  VI: Test của Desktop: bài test xoá worktree của worker chờ tối đa một phút, vì trên máy đang bận Windows xem chương trình nào giữ thư mục rất chậm.
 - In Flowie Desktop a deploy that stopped half way, out of usage or with an error, goes on only while the code is still what you approved. When the code changed, Flowie asks you again for the new commit, after the reviews it needs. Agents can no longer write to the worker of a deploy that stopped or is done; you still can. A flow with very many lines no longer makes the app stand still. Flowie Desktop needs a new build. (DTD-2287) (#721)
   VI: Trong Flowie Desktop, một lần deploy dừng giữa chừng, vì hết hạn mức hoặc bị lỗi, chỉ làm tiếp khi code vẫn đúng là code bạn đã duyệt. Code đã đổi thì Flowie hỏi lại bạn cho commit mới, sau các bước review cần có. Agent không còn nhắn được cho worker của bước deploy đã dừng hoặc đã xong; bạn thì vẫn nhắn được. Quy trình có rất nhiều dây không còn làm app đứng yên. Cần bản Flowie Desktop mới.
 - On macOS Flowie Desktop closes completely while the Keychain question about "Flowie Safe Storage" is still open, as it can be right after an update. The key that seals the runs of flows kept the background process alive until someone answered. (DTD-2281) (#717)

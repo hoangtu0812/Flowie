@@ -203,6 +203,9 @@ test('once its worktree is deleted from its line, a worker offers no message and
    await line(name).getByRole('button', { name: 'Open its chat' }).waitFor();
    await line(name).getByRole('button', { name: 'Delete its worktree…' }).click();
    await pane.getByRole('button', { name: 'Delete', exact: true }).click();
+   // The dialog closes once the worktree is gone. Windows first scans for programs that hold the folder, which is slow on a loaded machine.
+   // VI: Hộp thoại đóng khi worktree đã xoá xong. Windows quét trước xem chương trình nào giữ thư mục, việc này chậm khi máy tải nặng.
+   await pane.getByRole('dialog').waitFor({ state: 'detached', timeout: 60_000 });
    for (const gone of ['Open its chat', 'Send', 'Delete its worktree…']) await line(name).getByRole('button', { name: gone }).waitFor({ state: 'detached' });
    await line(name).getByText('Its task').waitFor();
    await line(name).locator('[data-worker-head]').click();
