@@ -24,9 +24,41 @@ pull request and commit references, which are for us.
 - Flowie Desktop: an Antigravity or OpenCode chat on Full access no longer asks before a command. Full access now counts at once in a turn that runs: an open request is allowed, and once you leave Full access the next command is asked for again; before, the agent went on without asking until your next message. A question with several answers still waits for you, and what an agent asks after you press Stop is refused. An agent you added yourself that offers only "always allow" is now asked about on Full access and Accept edits too. (DTD-2214) (#683)
   VI: Flowie Desktop: chat Antigravity hoặc OpenCode ở Full access không còn hỏi trước khi chạy lệnh. Full access giờ có tác dụng ngay trong lượt đang chạy: yêu cầu đang chờ được cho phép luôn, và khi bạn bỏ Full access thì lệnh kế tiếp hỏi lại; trước đây agent vẫn làm mà không hỏi tới tin nhắn tiếp theo của bạn. Câu hỏi có nhiều lựa chọn vẫn chờ bạn, và điều agent xin sau khi bạn bấm Dừng thì bị từ chối. Agent bạn tự thêm mà chỉ đưa ra "luôn cho phép" thì giờ cũng hỏi bạn ở Full access và Accept edits.
 - Flowie Desktop: the card in the corner that asks for your approval no longer blinks away for a moment, and the lines of the Workers tile no longer change places under the pointer, when an agent asks just as its chat is opened. Needs a new build of Flowie Desktop. (DTD-2197) (#678)
+- Flowie Desktop on Windows: deleting the themes folder, or the app's data folder, while Flowie runs no longer keeps most of a processor core busy until Flowie's background process ends. When the themes folder is deleted, AI Workspace goes back to Flowie's light or dark look; themes put back are found the next time they are read. (DTD-2216) (#684)
+  VI: Flowie Desktop trên Windows: xoá thư mục theme, hoặc thư mục dữ liệu của app, khi Flowie đang chạy không còn làm bận gần trọn một nhân CPU tới khi tiến trình nền của Flowie dừng. Khi thư mục theme bị xoá, AI Workspace quay về kiểu sáng hoặc tối của Flowie; theme được đặt lại sẽ được nhận ở lần đọc kế tiếp.
+- Desktop tests: a test file ends its app before its session daemon, so the app cannot start another one, and fails when a daemon of its own is still running. (DTD-2216) (#684)
+  VI: Test của Desktop: mỗi file test dừng app trước daemon phiên, để app không kịp mở daemon khác, và báo trượt khi daemon của chính nó còn chạy.
+
+## [0.37.0] — 2026-12-28 11:50 +07
+
+### Added
+
+- Project Timeline: link two issues by dragging the dot at the end of one bar onto another; an arrow shows which waits for which and turns red when the dates overlap. "Shift N dependent" moves the waiting issues later, all together or not at all, and clicking an arrow removes the link. (DTD-2217) (#685, 57ccb2f0)
+  VI: Timeline dự án: nối hai issue bằng cách kéo chấm ở cuối thanh này sang issue kia; mũi tên cho biết issue nào phải chờ và chuyển đỏ khi lịch chồng nhau. Nút "Shift N dependent" dời các issue đang chờ ra sau, tất cả cùng dời hoặc không gì cả, và bấm vào mũi tên để gỡ.
+- Two "Kỹ thuật" themes, light and dark, for the web app: a technical typeface, sharper corners and denser tables. Choose them in Settings → Preferences. (DTD-2217) (#685, 57ccb2f0)
+  VI: Hai theme "Kỹ thuật", sáng và tối, cho bản web: font chữ kỹ thuật, góc vuông hơn và bảng gọn hơn. Chọn tại Settings → Preferences.
+
+### Changed
+
+- Project Timeline has a resizable issue column with identifier, assignee and end date, day numbers and shaded weekends, days overdue, sub-issue progress, a chip that scrolls to a bar outside the view, and a button to hide issues without dates. (DTD-2217) (#685, 57ccb2f0)
+  VI: Timeline dự án có cột issue kéo đổi độ rộng được, gồm mã, người làm và ngày kết thúc; có số ngày và tô cuối tuần, số ngày quá hạn, tiến độ sub-issue, chip để cuộn tới thanh nằm ngoài khung, và nút ẩn issue chưa có ngày.
+- Tet petals and the tray of cakes no longer cover the project Timeline. (DTD-2217) (#685, 57ccb2f0)
+  VI: Hoa rơi và mâm bánh Tết không còn che Timeline dự án.
+- The API refuses a "blocks" relation that would make issues block each other in a loop. (DTD-2217) (#685, 57ccb2f0)
+  VI: API từ chối quan hệ "chặn" làm các issue chặn nhau thành vòng.
+
+### Fixed
+
+- Timeline bars now include the end day: an issue ending on the 10th reaches the end of the 10th, and a one-day issue is one day wide. (DTD-2217) (#685, 57ccb2f0)
+  VI: Thanh trên timeline nay tính cả ngày kết thúc: issue kết thúc ngày 10 kéo hết ngày 10, và issue một ngày rộng đúng một ngày.
+- Flowie Desktop: opening or changing a file that takes long to colour no longer freezes the window; a C++ file of 40,000 characters held it for over four seconds. In file tiles, diff tiles and the edit cards of a chat, long code shows its words first and its colours after. Code that takes more than two seconds, and very long single lines, stay plain. (DTD-2187) (#681, bc181bd4)
+  VI: Flowie Desktop: mở hoặc sửa một file lâu tô màu không còn làm đứng cửa sổ; trước đây một file C++ 40.000 ký tự làm đứng hơn bốn giây. Ở ô file, ô diff và thẻ sửa file trong chat, code dài hiện chữ trước, màu tới sau. Code tô quá hai giây và dòng đơn rất dài thì để chữ thường.
+- The check of the packaged Desktop app also asks for the colours of code, which would only be missing without an error. (DTD-2187) (#681, bc181bd4)
+  VI: Phép kiểm app Desktop đã đóng gói thử cả việc tô màu code, vì khi hỏng thì màu chỉ mất đi mà không báo lỗi.
+- Flowie Desktop: the card in the corner that asks for your approval no longer blinks away for a moment, and the lines of the Workers tile no longer change places under the pointer, when an agent asks just as its chat is opened. Needs a new build of Flowie Desktop. (DTD-2197) (#678, 590b5273)
   VI: Flowie Desktop: thẻ xin phép ở góc màn hình không còn nháy rồi mất trong chốc lát, và các dòng trong ô Workers không còn đổi chỗ ngay dưới con trỏ, khi agent hỏi đúng lúc chat của nó vừa được mở. Cần bản build mới của Flowie Desktop.
-- Desktop tests: the tests of the chat's cards no longer fail on a slow machine: how long an answer stays is measured from the frame before it was seen, and the floating list is opened before the turn it is tested in. (DTD-2197) (#678)
-  VI: Test của Desktop: test các thẻ trong chat không còn trượt trên máy chậm: thời gian câu trả lời ở lại được đo từ khung hình trước lúc thấy nó, và danh sách nổi được mở trước khi lượt chạy dùng để thử bắt đầu.
+- Desktop tests: the tests of the chat's cards no longer fail on a slow machine: how long an answer stays is measured from the frame before it was seen, and the floating list is opened before the turn it is tested in; how long a card slides is read from its style, and its coming once it is drawn; the test of the Git tab looks in the real tile, not in its copy that fades out. (DTD-2197, DTD-2187) (#678, 590b5273, #681, bc181bd4)
+  VI: Test của Desktop: test các thẻ trong chat không còn trượt trên máy chậm: thời gian câu trả lời ở lại được đo từ khung hình trước lúc thấy nó, và danh sách nổi được mở trước khi lượt chạy dùng để thử bắt đầu; thời lượng thẻ trượt được đọc từ style, và lúc thẻ tới được đọc sau khi nó đã vẽ; test của tab Git tìm trong ô thật, không phải bản sao đang mờ dần của nó.
 
 ## [0.36.0] — 2026-12-28 09:42 +07
 

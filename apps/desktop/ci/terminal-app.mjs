@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { app, utilityProcess } from 'electron';
+import colours from '../dist/ai/colours.js';
 
 const [ending, node, script] = process.argv.slice(-3);
 const windows = process.platform === 'win32';
@@ -66,6 +67,12 @@ function open() {
 }
 
 async function check() {
+   // The colours of code come from a thread, which reads a file outside the archive and says nothing when it cannot: code would only stay plain.
+   // VI: Màu của code đến từ một luồng riêng, luồng này đọc một file nằm ngoài gói và im lặng khi không đọc được: code chỉ hiện chữ thường.
+   const runs = await colours.inThread('colourRuns', ['a.ts', [{ kind: 'same', text: 'const a = 1;' }]], 20_000);
+   if (!runs?.looks.flat().includes('hljs-keyword')) throw new Error('no colours from the package');
+   console.log('ok: the colours of code');
+
    const first = open();
    first.send('echo "sum-$(echo 42)"\r');
    await first.see('a command and its result', /sum-42/);

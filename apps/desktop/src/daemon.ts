@@ -25,7 +25,7 @@
 // VI:   thể tự duyệt yêu cầu cấp quyền của mình hay tự nới quyền.
 // VI: Gửi gì khác là bị cắt kết nối. Tên pipe cũng ngẫu nhiên, nên tài khoản khác trên máy không thể mở trước.
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
@@ -80,6 +80,7 @@ import { isQuiet, runsBehind } from './ai/turn';
 import type { ChatRecord } from './ai/types';
 import { writeWhole } from './ai/whole-file';
 import { recordCrash } from './crash-log';
+import { watchFolder } from './watch-folder';
 import { claim, clearSocket, daemonFile, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
 // Left with nothing running and nobody connected, the daemon waits this long before it ends.
@@ -1022,13 +1023,12 @@ function serve(home: string, appKey: string, pipe: string) {
       mobile?.event('mobile:changed', []);
    };
    try {
-      const saved = watch(home, (_, name) => {
+      // Without the folder this ends and the daemon stays, as sessions may be running. VI: Mất thư mục thì thôi theo dõi, còn daemon ở lại vì có thể có phiên đang chạy.
+      watchFolder(home, (name) => {
          if (name === 'ai-workspace.json') telling ??= setTimeout(tellPhones, 300).unref();
       });
-      // Without it a phone still asks again when a chat or terminal changes. VI: Không có nó thì điện thoại vẫn hỏi lại khi chat hay terminal đổi.
-      saved.on('error', () => saved.close()).unref();
    } catch {
-      // As above. VI: Như trên.
+      // Without it a phone still asks again when a chat or terminal changes. VI: Không có nó thì điện thoại vẫn hỏi lại khi chat hay terminal đổi.
    }
    // Plan usage for the phone's Usage tab, read only once a phone asks, with the settings Desktop's pane uses.
    // VI: Usage gói cho tab Usage của điện thoại, chỉ đọc khi có điện thoại hỏi, theo cài đặt mà pane của Desktop dùng.
