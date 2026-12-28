@@ -7,6 +7,7 @@ import { Animated, Keyboard, PanResponder, ScrollView, StyleSheet, View } from '
 import { barsOf, boxesOf, EVEN, fills, MOST_TILES, overKeyboard, sized, splitBy, type Box, type Pane } from './board';
 import { carried, ground } from './carry';
 import { useDesks } from './desks';
+import { moveCaret, wasGiven } from './keyboard';
 import { groupOf, rowsOf, spotOf, type Desk } from './places';
 import { Pressable } from './press';
 import { chooseTile, getState, openDesk, setSplit, setTiles, show, toggleList, useStore, useTablet } from './store';
@@ -80,16 +81,18 @@ export function Tiles({ page }: { page: (pane: Pane, at: { left: number; width: 
                      pointerEvents={seen ? 'auto' : 'none'}
                      importantForAccessibility={seen ? 'auto' : 'no-hide-descendants'}
                      // Whatever is touched or typed in is the chosen tile, before the touch does anything. VI: Chạm hay gõ vào đâu thì đó là ô được chọn, trước khi cú chạm làm gì.
+                     // `active` is of the last drawing, and two quick touches come before the next one. VI: `active` là của lần vẽ trước, mà hai cú chạm nhanh tới trước lần vẽ kế tiếp.
                      onStartShouldSetResponderCapture={() => {
-                        if (!active) {
+                        if (index !== getState().board.at) {
+                           moveCaret('left');
                            Keyboard.dismiss();
                            chooseTile(index);
                         }
                         return false;
                      }}
-                     onFocus={() => {
+                     onFocus={({ nativeEvent }) => {
                         setTyping(pane.id);
-                        chooseTile(index);
+                        if (!wasGiven(nativeEvent.target)) chooseTile(index);
                      }}
                      onBlur={() => setTyping((now) => (now === pane.id ? undefined : now))}
                      style={[
