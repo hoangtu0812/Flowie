@@ -19,7 +19,7 @@ import { t } from './words';
 
 // Lucide's name for an icon is what Desktop sends; the picture goes by the name in capitals. VI: Desktop gửi tên icon kiểu của Lucide; ảnh thì đặt tên viết hoa đầu từ.
 const named = (icon: string) => icon.replace(/(^|-)([a-z0-9])/g, (_, __, letter: string) => letter.toUpperCase());
-const iconOf = (icon: string): IconName => (named(icon) in icons ? (named(icon) as IconName) : 'Puzzle');
+export const iconOf = (icon: string): IconName => (named(icon) in icons ? (named(icon) as IconName) : 'Puzzle');
 export function StepChip({ step, size = 20 }: { step: Pick<PhoneFlowStep, 'kind' | 'icon'>; size?: number }) {
    const tone = KINDS[step.kind as StepKind]?.tone ?? KINDS.own.tone;
    return (
@@ -43,7 +43,7 @@ export function StepGlyph({ state, size = 16 }: { state: PhoneFlowState; size?: 
 }
 
 type Look = { color: ColorValue; thick?: number; dash?: [long: number, gap: number]; moves?: boolean; faint?: number };
-const Wire = memo(function Wire({ d, color, thick = 1.6, long, gap = 0, moves = false, faint = 1 }: { d: string; color: ColorValue; thick?: number; long?: number; gap?: number; moves?: boolean; faint?: number }) {
+export const Wire = memo(function Wire({ d, color, thick = 1.6, long, gap = 0, moves = false, faint = 1 }: { d: string; color: ColorValue; thick?: number; long?: number; gap?: number; moves?: boolean; faint?: number }) {
    const beat = useBeat(700, moves);
    const every = (long ?? 0) + gap;
    return piecesOf(d).map((piece, index) => (

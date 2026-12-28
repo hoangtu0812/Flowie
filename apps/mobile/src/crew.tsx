@@ -45,17 +45,17 @@ export function useWords(hostId: string, done: () => void) {
    return { text, write, busy, problem, run };
 }
 
-export function Words({ label, tall, ...words }: { label: string; tall?: boolean; text: string; write: (text: string) => void }) {
+export function Words({ label, holder = label, tall, single, ...words }: { label: string; holder?: string; tall?: boolean; single?: boolean; text: string; write: (text: string) => void }) {
    const { colors } = useColors();
    return (
       <TextInput
          accessibilityLabel={label}
-         placeholder={label}
+         placeholder={holder}
          placeholderTextColor={colors.muted}
          value={words.text}
          onChangeText={words.write}
-         multiline
-         style={{ flex: tall ? undefined : 1, minHeight: tall ? 110 : 48, maxHeight: 200, textAlignVertical: 'top', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, lineHeight: 22, color: colors.text, backgroundColor: colors.subtle }}
+         multiline={!single}
+         style={{ flex: tall || single ? undefined : 1, minHeight: tall ? 110 : 48, maxHeight: 200, textAlignVertical: 'top', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, lineHeight: 22, color: colors.text, backgroundColor: colors.subtle }}
       />
    );
 }

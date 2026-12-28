@@ -143,6 +143,10 @@ const ALLOWED = new Set([
    'mobile.answerFlow',
    'mobile.flows',
    'mobile.startFlow',
+   'mobile.flowModels',
+   'mobile.saveFlows',
+   'mobile.buildFlow',
+   'mobile.stopFlowBuild',
 ]);
 
 // Refused here, before anything else hears of them, while phones may not push. VI: Bị từ chối ngay ở đây, trước khi phần nào khác nghe thấy, khi điện thoại không được push.
@@ -150,9 +154,9 @@ const PUSHING = new Set(['mobile.push', 'mobile.mergePr']);
 // Calls whose id stands for exactly this answer or task: with other words it is refused, not taken for the first. A message sent again may
 // name its images anew. VI: Các lệnh mà id chỉ ứng với đúng câu trả lời hay task đó: nội dung khác thì bị từ chối, không bị coi là lệnh đầu. Tin nhắn
 // VI: gửi lại thì có thể mang id ảnh mới.
-const BOUND = new Set(['mobile.answerFlow', 'mobile.startFlow']);
+const BOUND = new Set(['mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow']);
 // How these ended is written down too. VI: Kết quả của những lời gọi này cũng được ghi lại.
-const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr', 'mobile.answerFlow', 'mobile.startFlow']);
+const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr', 'mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow']);
 
 // How a call is written to the audit log: what a person typed, and an image's data, only by its length, and the answers to an
 // agent's questions only by their number, so the log never holds private words or a secret an agent asked for. TYPED says which
@@ -183,8 +187,17 @@ export function audited(arg: unknown): unknown {
       ])
    );
 }
-export const logged = (method: string, args: unknown[]) =>
-   method === 'chat.attach' ? [args[0], lengthOf(args[3])] : args.map((arg, at) => (at === TYPED[method] ? lengthOf(arg) : audited(arg)));
+export const logged = (method: string, args: unknown[]) => {
+   if (method === 'chat.attach') return [args[0], lengthOf(args[3])];
+   // The steps of a flow hold the person's words all through: how many flows, and which agent is asked, is what the log says.
+   // VI: Các bước của một quy trình chỗ nào cũng có chữ của người dùng: nhật ký chỉ ghi bao nhiêu quy trình, và nhờ agent nào.
+   if (method === 'mobile.saveFlows') return [audited(args[0]), `${Array.isArray(args[1]) ? args[1].length : 0} flows`, audited(args[2])];
+   if (method === 'mobile.buildFlow') {
+      const { agent, guides, words } = (args[2] ?? {}) as { agent?: unknown; guides?: unknown; words?: unknown };
+      return [audited(args[0]), audited(args[1]), { agent: audited(agent), guides: guides === true, words: lengthOf(words) }];
+   }
+   return args.map((arg, at) => (at === TYPED[method] ? lengthOf(arg) : audited(arg)));
+};
 
 export type MobileHost = {
    // `by` is the name of the phone that calls. VI: `by` là tên của điện thoại đang gọi.

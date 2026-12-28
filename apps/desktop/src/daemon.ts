@@ -66,7 +66,7 @@ import { PhoneImages, withoutPaths } from './mobile/images';
 import { machineName, WorktreePulls } from './mobile/machine';
 import { continueOf, GoneFolders, lastLines, phoneSaid, phoneSessions, type Places } from './mobile/desk';
 import { SessionReader } from './ai/session-reader';
-import { phoneFlows, phoneStart } from './mobile/flows';
+import { phoneFlows, phoneStart, sized } from './mobile/flows';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers, tiersOf } from './ai/accounts';
@@ -1657,9 +1657,22 @@ function serve(home: string, appKey: string, pipe: string) {
             await flows.answer(runId, askId, option, typeof args[3] === 'string' ? args[3] : undefined, `phone: ${by}`);
             return;
          }
-         if (method === 'mobile.flows' || method === 'mobile.startFlow') {
-            const worktreeId = String(args[0] ?? '');
+         if (method === 'mobile.flowModels') {
+            const agent = (await flowAgents()).find((id) => id === args[0]);
+            return agent ? ((await methods['agents.models']!(agent)) as unknown[])[0] : undefined;
+         }
+         // The id is the phone's own, so no phone stops what another one or the window asked for. VI: Mã đi kèm tên điện thoại, nên không điện thoại nào
+         // VI: dừng được việc mà điện thoại khác hoặc cửa sổ đã nhờ.
+         if (method === 'mobile.stopFlowBuild') return void builders.get(`${by}:${String(args[0])}`)?.abort();
+         if (['mobile.flows', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow'].includes(method)) {
+            const worktreeId = String(args[method === 'mobile.buildFlow' ? 1 : 0] ?? '');
             if (worktreeId === DESK || !overview().some(({ id }) => id === worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+            if (method === 'mobile.saveFlows') {
+               const { rev } = await shelf.save(projectOf(worktreeId), sized(args[1]), args[2]);
+               event('flow:saved');
+               return { rev };
+            }
+            if (method === 'mobile.buildFlow') return buildFlow(`${by}:${String(args[0])}`, worktreeId, sized((args[2] ?? {}) as Record<string, unknown>));
             const saved = await shelf.of(projectOf(worktreeId), args[1] === 'en' ? 'en' : 'vi', await flowAgents());
             if (method === 'mobile.flows') return saved;
             needApp(tabHost);

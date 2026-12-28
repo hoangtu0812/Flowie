@@ -55,8 +55,8 @@ const CODEX_MODES: typeof MODES = {
 };
 
 const EFFORT_LABELS: { [effort: string]: string } = { low: w('Low'), medium: w('Med'), high: w('High'), xhigh: w('XHigh'), max: w('Max') };
-const effortLabel = (effort: string) => (EFFORT_LABELS[effort] && t(EFFORT_LABELS[effort])) ?? effort.charAt(0).toUpperCase() + effort.slice(1);
-const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const effortLabel = (effort: string) => (EFFORT_LABELS[effort] && t(EFFORT_LABELS[effort])) ?? effort.charAt(0).toUpperCase() + effort.slice(1);
+export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 // The agent the next message goes to, its models, and what is picked. VI: Agent nhận tin nhắn kế tiếp, model của nó, và lựa chọn hiện tại.
 function choiceOf(state: ChatOptions) {

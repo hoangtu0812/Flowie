@@ -121,6 +121,20 @@ export const icons = {
    Brain: require('./art/Brain.png'),
    CircleMinus: require('./art/CircleMinus.png'),
    Timer: require('./art/Timer.png'),
+   Star: require('./art/Star.png'),
+   SlidersHorizontal: require('./art/SlidersHorizontal.png'),
+   Undo2: require('./art/Undo2.png'),
+   Redo2: require('./art/Redo2.png'),
+   Play: require('./art/Play.png'),
+   Trash2: require('./art/Trash2.png'),
+   Lock: require('./art/Lock.png'),
+   Split: require('./art/Split.png'),
+   Layers: require('./art/Layers.png'),
+   Eye: require('./art/Eye.png'),
+   FilePen: require('./art/FilePen.png'),
+   FolderSearch: require('./art/FolderSearch.png'),
+   RotateCcw: require('./art/RotateCcw.png'),
+   ArrowRight: require('./art/ArrowRight.png'),
    FileDiff: require('./art/FileDiff.png'),
    antigravity: require('./art/antigravity.png'),
    claude: require('./art/claude.png'),
@@ -970,6 +984,7 @@ export function Sheet({
    left,
    right,
    whole,
+   stick,
    children,
 }: {
    title: string;
@@ -979,6 +994,8 @@ export function Sheet({
    left?: ReactNode;
    right?: ReactNode;
    whole?: boolean;
+   // Shows the end whenever more is added, as a talk does. VI: Luôn hiện phần cuối khi có thêm nội dung, như một cuộc nói chuyện.
+   stick?: boolean;
    children: ReactNode;
 }) {
    const { colors } = useColors();
@@ -1015,7 +1032,7 @@ export function Sheet({
                      <View style={{ minWidth: 8, flexGrow: 1, flexBasis: 0, alignItems: 'flex-end' }}>{right}</View>
                   </View>
                </View>
-               <ScrollView ref={list} onLayout={({ nativeEvent }) => showField(nativeEvent.layout.height)} keyboardShouldPersistTaps="handled" style={{ flexGrow: long ? 1 : 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: hidden }}>
+               <ScrollView ref={list} onContentSizeChange={() => stick && list.current?.scrollToEnd({ animated: false })} onLayout={({ nativeEvent }) => showField(nativeEvent.layout.height)} keyboardShouldPersistTaps="handled" style={{ flexGrow: long ? 1 : 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: hidden }}>
                   <View onLayout={({ nativeEvent }) => setContent(nativeEvent.layout.height)}>{children}</View>
                </ScrollView>
                {footer}

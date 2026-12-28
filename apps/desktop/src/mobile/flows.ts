@@ -41,6 +41,15 @@ export function phoneFlows(runs: RunView[]) {
    return [...runs.filter(({ endedAt }) => !endedAt), ...ended].map(phoneRun);
 }
 
+// Flows a phone sends, to be saved or to be shown to an agent, may take this many letters: the longest a project of thirty full ones needs in
+// practice, far below a frame of the connection. VI: Quy trình điện thoại gửi, để lưu hoặc để cho agent xem, được tối đa chừng này ký tự: đủ cho dự án có ba
+// VI: mươi quy trình đầy đủ trên thực tế, và nhỏ hơn nhiều so với một khung của kết nối.
+const MOST_FLOWS = 1_000_000;
+export function sized<T>(given: T): T {
+   if ((JSON.stringify(given) ?? '').length > MOST_FLOWS) throw new Problem('Các quy trình này quá dài để gửi từ điện thoại. Hãy sửa trên máy tính.', 'These flows are too long to send from a phone. Change them on the computer.');
+   return given;
+}
+
 // What starts a run from a phone. The flow is named by its place in the saved list, so a phone runs only what was saved, and only the list
 // it was shown. VI: Những gì mở một lần chạy từ điện thoại. Quy trình được gọi theo vị trí trong danh sách đã lưu, nên điện thoại chỉ chạy được thứ
 // VI: đã lưu, và đúng danh sách nó đã thấy.

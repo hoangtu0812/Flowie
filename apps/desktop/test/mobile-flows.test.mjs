@@ -3,13 +3,14 @@
 // VI: Một task đi qua quy trình từ điện thoại (DTD-2284), trong app thật cùng daemon: điện thoại đọc các quy trình đã lưu, giao task cho một quy
 // VI: trình, đọc lần chạy mà không thấy thư mục nào của máy tính, và duyệt deploy đúng commit nó đã thấy.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { freePort } from './free-port.mjs';
 import { P, phone as pair } from './phone.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, openMenu, until } from './wait.mjs';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 
 let work, bin, phone, main;
@@ -21,7 +22,7 @@ before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-phone-flows-'));
    const port = await freePort();
    work = await openWorkspaceApp({
-      env: { ...(await claudeOnPath(bin)), FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_MOBILE_PORT: String(port) },
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_ANSWER: join(bin, 'answer.json'), FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_MOBILE_PORT: String(port) },
       settings: { defaultAgent: 'claude', agents: { permission: 'acceptEdits', each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false } },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
@@ -69,4 +70,50 @@ test('a phone gives a task to a saved flow, and approves its deploy at the commi
    const answers = log.filter(({ event, method }) => event === 'result' && method === 'mobile.answerFlow');
    assert.deepEqual(answers.map(({ name, args, done }) => [name, args[2], !!done]), [['Test phone', 'yes', false], ['Test phone', 'yes', true], ['Test phone', 'yes', false]]);
    assert.ok(!JSON.stringify(log).includes('Fix the total'), 'the words of a task stay out of the log');
+});
+
+test('a phone saves the flows of a project and has one proposed, by the same rules as the computer', async () => {
+   const now = await phone.call('mobile.flows', main.id, 'en');
+   // The drawing board is open on the computer, with nothing changed on it. VI: Bảng vẽ đang mở trên máy tính và chưa ai sửa gì.
+   const { pane } = work;
+   await openMenu(pane, 'Flow');
+   await pane.locator('[data-launcher]').getByText('Flow', { exact: true }).first().click();
+   await pane.getByRole('button', { name: 'Set up', exact: true }).click();
+   await pane.locator('[data-flow-tab]').getByText('Short', { exact: true }).waitFor();
+   const flows = structuredClone(now.flows);
+   Object.assign(flows[1], { name: 'My way', use: 'PRIVATE' });
+   flows[1].steps[0].x = 40;
+   flows[1].steps[0].y = 90;
+   const { rev } = await phone.call('mobile.saveFlows', main.id, flows, now.rev);
+   await pane.locator('[data-flow-tab]').getByText('My way', { exact: true }).waitFor({ timeout: 20_000 });
+   const kept = await phone.call('mobile.flows', main.id, 'en');
+   assert.deepEqual([kept.rev, kept.flows[1].name, kept.flows[1].steps[0].x, kept.flows[1].steps[0].y], [rev, 'My way', 40, 90]);
+   await assert.rejects(phone.call('mobile.saveFlows', main.id, flows, now.rev), /just saved elsewhere/);
+   const [ring] = structuredClone(flows);
+   ring.links.push({ id: 'ring', a: ring.links[0].b, b: ring.links[0].a, kind: 'ok' });
+   await assert.rejects(phone.call('mobile.saveFlows', main.id, [ring], rev), /ring without a limit/);
+   await assert.rejects(phone.call('mobile.saveFlows', main.id, [{ ...flows[0], use: 'x'.repeat(1_000_001) }], rev), /too long/);
+   await assert.rejects(phone.call('mobile.saveFlows', 'x::C:/elsewhere', flows, rev), /no such worktree/);
+   assert.equal((await phone.call('mobile.flows', main.id, 'en')).rev, rev, 'nothing refused was saved');
+
+   const { models, tiers } = await phone.call('mobile.flowModels', 'claude');
+   assert.ok(models.length && Object.values(tiers).every((one) => models.some(({ value }) => value === one)));
+   assert.equal(await phone.call('mobile.flowModels', 'codex'), null, 'an agent that is off');
+
+   const answer = join(bin, 'answer.json');
+   const next = structuredClone(flows[1]);
+   next.steps[0].what = 'Write less code.';
+   await writeFile(answer, JSON.stringify({ text: 'I propose this:', new: false, flow: next }));
+   const wish = { agent: 'claude', words: 'PRIVATE', guides: false, lang: 'en', talk: [], flow: flows[1] };
+   const offer = await phone.call('mobile.buildFlow', 'b1', main.id, wish);
+   assert.deepEqual([offer.by, offer.flow.steps[0].what, offer.fresh], ['claude', 'Write less code.', false]);
+   assert.equal((await phone.call('mobile.flows', main.id, 'en')).rev, rev, 'a proposal changes nothing');
+   // Stopped by the phone that asked. VI: Chính điện thoại đã nhờ thì dừng được.
+   await rm(answer);
+   await rm(`${answer}.asked`);
+   const stopped = assert.rejects(phone.call('mobile.buildFlow', 'b2', main.id, wish), /was stopped/);
+   await until('the agent was asked', () => existsSync(`${answer}.asked`));
+   await phone.call('mobile.stopFlowBuild', 'b2');
+   await stopped;
+   assert.ok(!(await readFile(join(work.profile, 'mobile-audit.log'), 'utf8')).includes('PRIVATE'), 'the words of a flow stay out of the log');
 });

@@ -9,6 +9,7 @@ import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { Problem, useWords, Words } from './crew';
 import type { Flow } from './flow.generated';
 import { FlowChart, StepChip, StepGlyph, useStepInk } from './flow-chart';
+import { FlowSetup } from './flow-setup';
 import { asksAgain, busyOf, doing, nowOf, runsAt, say, STEP_STATES, taskFrom, taskName } from './flows';
 import { buzz } from './haptics';
 import { LostAnswer } from './link';
@@ -20,7 +21,7 @@ import { call, callOnce, newOnce, refresh, reload, show, toast, useSide, useStor
 import { ListRow } from './tab-row';
 import { Text } from './text';
 import { MONO, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, Button, Connection, Empty, Icon, IconButton, PickRow, Screen, Section, Sheet, SheetRow, Skeleton, useBottom, useCalm, usePull } from './ui';
+import { AGENT_NAMES, AgentIcon, Button, Chip, Connection, Empty, Icon, IconButton, PickRow, Screen, Section, Segments, Sheet, SheetRow, Skeleton, useBottom, useCalm, usePull } from './ui';
 import { language, t } from './words';
 
 const openChat = (hostId: string, worktreeId: string, chatId: string) => show({ name: 'session', hostId, worktreeId, tabId: chatId });
@@ -33,6 +34,7 @@ export function FlowPage({ hostId, worktreeId, runId }: { hostId: string; worktr
    const [chosen, setChosen] = useState(runId);
    const [picked, setPicked] = useState<string>();
    const [giving, setGiving] = useState(false);
+   const [setsUp, setSetsUp] = useState(false);
    // Why the last answer was not taken. It outlives its question, as code that moved brings a new one. VI: Vì sao câu trả lời vừa rồi không được nhận. Nó ở lại lâu hơn câu hỏi, vì code đổi thì có câu hỏi mới.
    const [problem, setProblem] = useState('');
    const runs = runsAt(view?.flows?.runs ?? [], worktreeId);
@@ -42,6 +44,15 @@ export function FlowPage({ hostId, worktreeId, runId }: { hostId: string; worktr
    const step = run?.steps.find(({ id }) => id === picked);
    const tree = view?.worktrees.find(({ id }) => id === (run?.worktreeId ?? worktreeId));
    const give = () => setGiving(true);
+   const modes = (
+      <View style={{ paddingHorizontal: 12, paddingBottom: 10 }}>
+         <Segments>
+            <Chip selected={!setsUp} onPress={() => setSetsUp(false)}>{t('Watch')}</Chip>
+            <Chip selected={setsUp} onPress={() => setSetsUp(true)}>{t('Set up')}</Chip>
+         </Segments>
+      </View>
+   );
+   if (setsUp && view?.flows) return <FlowSetup hostId={hostId} worktreeId={worktreeId} modes={modes} />;
    return (
       <Screen
          lead={<Icon name="Workflow" size={22} color={colors.text} />}
@@ -61,6 +72,7 @@ export function FlowPage({ hostId, worktreeId, runId }: { hostId: string; worktr
                {now.kind !== 'in' && <Pill icon={now.agent ? <AgentIcon agent={now.agent} size={16} /> : <StepChip step={now} size={16} />} label={say(now.name)} press={() => setPicked(now.id)} />}
             </ScrollView>
          )}
+         {view?.flows && modes}
          <ScrollView refreshControl={pull} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingBottom: 16 }}>
             {runs.length > 1 ? (
                <View style={{ padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
@@ -175,16 +187,17 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
          <ScrollView style={{ flexGrow: side ? 1 : 0, flexShrink: 1, flexBasis: side ? 0 : 'auto' }} contentContainerStyle={{ gap: 8 }}>
             <View accessible accessibilityLiveRegion="polite">
                <Text style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>{say(ask.title)}</Text>
-               <Text prose style={{ fontSize: 14, lineHeight: 20, color: colors.muted }}>{say(ask.text)}</Text>
             </View>
-            {!!about && <Text numberOfLines={1} ellipsizeMode="middle" style={{ fontFamily: MONO, fontSize: 13, lineHeight: 18, color: colors.muted }}>{about}</Text>}
+            {/* What was not good enough comes before the words, so it is seen without a scroll. VI: Điều chưa đạt đứng trước lời dẫn, để thấy được mà không phải cuộn. */}
             {warnings.map(({ words }) => <Fact key={words.en} ok={false} text={say(words)} />)}
-            {!reading && tell}
+            <Text prose style={{ fontSize: 14, lineHeight: 20, color: colors.muted }}>{say(ask.text)}</Text>
+            {!!about && <Text numberOfLines={1} ellipsizeMode="middle" style={{ fontFamily: MONO, fontSize: 13, lineHeight: 18, color: colors.muted }}>{about}</Text>}
             {more && <Button variant="ghost" label={t('Read more before you decide')} onPress={() => (setSure(undefined), setReading(true))} />}
             {run.asks.length > 1 && <Text style={{ textAlign: 'center', fontSize: 13, lineHeight: 18, color: colors.muted }}>{t('{0} more after this one', run.asks.length - 1)}</Text>}
          </ScrollView>
          {/* Very large letters make even the answers scroll before they leave the screen. VI: Chữ rất to thì chính các câu trả lời cũng cuộn được, thay vì ra khỏi màn hình. */}
          <ScrollView style={{ flexGrow: side ? 1 : 0, flexShrink: side ? 1 : 0, flexBasis: side ? 0 : 'auto', maxHeight: side ? undefined : height * 0.42 }} contentContainerStyle={{ gap: 8 }}>
+            {!reading && tell}
             {ask.options.map(({ id, label, main }) => (
                <Button key={id} wide variant={main ? 'primary' : 'outline'} label={say(label)} disabled={off} busy={busy === id && !reading} onPress={() => press(id)} />
             ))}

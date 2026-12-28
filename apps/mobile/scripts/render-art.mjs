@@ -102,6 +102,20 @@ try {
       'Brain',
       'CircleMinus',
       'Timer',
+      'Star',
+      'SlidersHorizontal',
+      'Undo2',
+      'Redo2',
+      'Play',
+      'Trash2',
+      'Lock',
+      'Split',
+      'Layers',
+      'Eye',
+      'FilePen',
+      'FolderSearch',
+      'RotateCcw',
+      'ArrowRight',
    ]) {
       await draw(renderToStaticMarkup(React.createElement(lucide[name], { strokeWidth: 1.8 })), name);
    }

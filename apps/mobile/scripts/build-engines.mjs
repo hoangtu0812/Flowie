@@ -51,3 +51,20 @@ copied('ai-ui/flow-layout.ts', 'flow-layout.generated.ts', [
    ["import { columns } from '../ai/flow';", "import { columns } from './flow.generated.ts';"],
    ["import type { RunView } from '../ai/flow-runs';", "import type { PhoneFlowRun as RunView } from './protocol';"],
 ]);
+// The rules of the drawing board, its words, and what is on it with undo, proposals and trials. `flow-calls.ts` stands in for Desktop's window.
+// VI: Luật của bảng vẽ, lời của nó, và những gì đang trên bảng cùng hoàn tác, đề xuất và chạy thử. `flow-calls.ts` thay cho cửa sổ của Desktop.
+const FLOW = ["'../ai/flow';", "'./flow.generated.ts';"];
+const EDIT = ["'../ai/flow-edit';", "'./flow-edit.generated.ts';"];
+const TIER = ["import type { Tier } from '../ai/accounts';", "type Tier = 'cheap' | 'good' | 'strong' | 'strongest';"];
+copied('ai/flow-edit.ts', 'flow-edit.generated.ts', [["'./flow';", "'./flow.generated.ts';"]]);
+copied('ai-ui/flow-words.ts', 'flow-words.generated.ts', [TIER, FLOW, EDIT]);
+copied('ai-ui/flow-setup.ts', 'flow-setup.generated.ts', [
+   TIER,
+   FLOW,
+   EDIT,
+   ["import { create } from 'zustand';\n", ''],
+   ["import type { Builder, Proposal } from '../ai/flow-propose';\n", ''],
+   ["import type { AgentId, ChatModel } from '../ai/types';\n", ''],
+   ["import { api, RequestFailed } from './api';\n", ''],
+   ["import { useApp } from './store';", "import { api, create, crypto, RequestFailed, useApp, type AgentId, type Builder, type ChatModel, type Proposal } from './flow-calls';"],
+]);
