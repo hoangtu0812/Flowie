@@ -3,6 +3,10 @@
 AI Workspace (`src/ai`, `src/ai-ui`) follows the design, data model and behaviour of
 **Orca** (https://github.com/stablyai/orca): its colour tokens, worktree and tab model,
 naming rules and screen layout were studied from its source and re-implemented here.
+So were its native agent chats, terminals and the daemon that keeps them (`src/daemon.ts`), session history,
+pull requests and checks, automations, plan usage, notifications and settings pages, the orchestration of
+workers with the guide agents get for it and the command they run (`src/cli.ts`), and the pairing, connection
+and screens of the phone (`src/mobile` and the phone app, `apps/mobile`).
 
 > MIT License
 >
