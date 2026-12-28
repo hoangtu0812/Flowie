@@ -18,6 +18,9 @@ test('Docs front matter configures Mermaid and all image kinds expand in flow wi
    context,
 }, testInfo) => {
    test.setTimeout(90000);
+   // Drags at fixed screen coordinates, so it runs without the seasonal lanes.
+   // VI: Kéo chuột theo toạ độ màn hình cố định, nên chạy không có dải trang trí theo mùa.
+   await pinWebAppearance(page);
    await page.goto('/auth/login');
    await page.getByLabel('Email', { exact: true }).fill(fixture.email);
    await page.getByLabel('Password', { exact: true }).fill(fixture.password);
