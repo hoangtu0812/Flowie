@@ -279,13 +279,18 @@ test('model, effort and the permission modes reach OpenCode; no Auto; a mode cha
    await send('and now');
    await chat()
       .getByText(
-         /Echo: and now \| model oc\/pro \| effort high \| mode build \| edit allow \| bash allow \| resumed/
+         /Echo: and now \| model oc\/pro \| effort high \| mode build \| edit ask \| bash ask \| resumed/
       )
       .waitFor();
    const permissions = (await starts()).map(
       ({ permission }) => permission.edit + '/' + permission.bash
    );
-   assert.deepEqual(permissions, ['ask/ask', 'allow/ask', 'ask/ask', 'allow/allow']);
+   // Full access has no rules of its own: OpenCode asks and Flowie allows. VI: Full access không có luật riêng: OpenCode hỏi và Flowie cho phép.
+   assert.deepEqual(permissions, ['ask/ask', 'allow/ask', 'ask/ask']);
+   const passed = () => chat().getByText('Tests passed.').count();
+   const before = await passed();
+   await send('run the tests');
+   await until('the command ran without a card', async () => (await passed()) > before);
 });
 
 test('Stop cancels the turn at once', async () => {

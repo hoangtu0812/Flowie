@@ -117,6 +117,18 @@ async function prompt(session, params) {
    };
    const done = () => ({ stopReason: session.cancelled ? 'cancelled' : 'end_turn', usage: { inputTokens: 200, cachedReadTokens: 800, outputTokens: 100, totalTokens: 1100 } });
 
+   // One command after another; "insist" asks for each whatever the rules say, as OpenCode does for a folder outside the project.
+   // VI: Hết lệnh này tới lệnh khác; "insist" thì lệnh nào cũng hỏi bất kể luật, như OpenCode làm với thư mục ngoài dự án.
+   if (/\bsteps\b/.test(last)) {
+      const kind = last.includes('insist') ? 'external_directory' : 'bash';
+      if (kind !== 'bash') permission[kind] = 'ask';
+      for (let step = 1; step <= 3 && !session.cancelled; step++) {
+         log({ step, ran: await allowed(session, kind, { toolCallId: `call-${step}`, title: `Run step ${step}`, kind: 'execute', rawInput: { command: `step ${step}` } }) });
+         await sleep(100);
+      }
+      return done();
+   }
+
    if (/\brun\b/.test(last)) {
       update({
          sessionUpdate: 'tool_call',
