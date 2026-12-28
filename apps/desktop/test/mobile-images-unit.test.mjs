@@ -1,9 +1,10 @@
 // Chat images from a phone without the app (DTD-1761): only images of that very chat are taken, read by
 // their content, and no path of the computer reaches the phone or the audit log.
+// So for the images of a terminal (DTD-2272), which only that terminal gets.
 // VI: Ảnh chat từ điện thoại, không cần app (DTD-1761): chỉ nhận ảnh của đúng chat đó, xét theo nội dung file, và
-// VI: không đường dẫn nào của máy tính tới điện thoại hay nhật ký.
+// VI: không đường dẫn nào của máy tính tới điện thoại hay nhật ký. Ảnh cho terminal (DTD-2272) cũng vậy, và chỉ terminal đó nhận được.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,8 +12,9 @@ import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const { Attachments, MOST_IMAGE_BYTES } = require('../dist/ai/attachments.js');
-const { PhoneImages, withoutPaths } = require('../dist/mobile/images.js');
+const { PhoneImages, TerminalImages, withoutPaths } = require('../dist/mobile/images.js');
 const { MobileServer } = require('../dist/mobile/server.js');
+const { quoteForShell } = require('../dist/ai/agents.js');
 
 const home = mkdtempSync(join(tmpdir(), 'flowie-images-'));
 after(() => rmSync(home, { recursive: true, force: true }));
@@ -100,6 +102,58 @@ test('an older phone app sends no images and goes on working', () => {
    assert.deepEqual(images.take('never opened', undefined), []);
 });
 
+// Terminals as the daemon has them: which run, and what was pasted into each. VI: Terminal như daemon có: cái nào đang chạy, và đã dán gì vào từng cái.
+function desk(name, agents = []) {
+   const folder = join(home, name);
+   const running = new Set([mine, other]);
+   const pasted = [];
+   const ptys = { isAlive: (id) => running.has(id), paste: (id, text) => running.has(id) && !!pasted.push([id, text]) };
+   return { folder, running, pasted, images: new TerminalImages(folder, ptys, (id) => agents.includes(id)) };
+}
+// The path in what was pasted, as the shell of this system reads it. VI: Đường dẫn trong phần đã dán, theo cách shell của hệ này đọc.
+const pathIn = (text) => (assert.match(text, /^'.*' $/), text.slice(1, -2).replaceAll(process.platform === 'win32' ? "''" : "'\\''", "'"));
+
+test('an image for a terminal is put there as a path that a space does not break, one after the other, without Enter', () => {
+   const { folder, pasted, images } = desk("Tu's images");
+   assert.equal(images.add(mine, 'a', base64.slice(0, 50), false), null);
+   assert.deepEqual(pasted, []);
+   // The phone is told nothing about where it is. VI: Điện thoại không được cho biết nó nằm ở đâu.
+   assert.equal(images.add(mine, 'a', base64.slice(50), true), null);
+   const jpeg = Buffer.from('\xff\xd8\xff\xe0', 'latin1');
+   images.add(mine, 'b', jpeg.toString('base64'), true);
+   assert.deepEqual(pasted.map(([id]) => id), [mine, mine]);
+   const [first, second] = pasted.map(([, text]) => pathIn(text));
+   assert.deepEqual([readFileSync(first), readFileSync(second)], [png, jpeg]);
+   assert.ok(first.startsWith(folder) && first.endsWith('.png') && second.endsWith('.jpeg'));
+   assert.ok(!pasted.some(([, text]) => /[\r\n]/.test(text)));
+   // Nothing in it reads as a task's id. VI: Không có gì trong đó bị đọc thành mã task.
+   assert.doesNotMatch(first.slice(folder.length), /\b[a-z][a-z0-9]{1,9}-\d{1,6}\b/i);
+});
+
+test('an agent gets a path with a quote in it the way it reads one', () => {
+   const { folder, pasted, images } = desk("O'Brien", [mine]);
+   for (const id of [mine, other]) images.add(id, 'a', base64, true);
+   const [toAgent, toShell] = pasted.map(([, text]) => text);
+   assert.ok(toAgent.startsWith(`"${folder}`) && toAgent.endsWith('.png" '), toAgent);
+   assert.equal(toShell, `${quoteForShell(pathIn(toShell))} `);
+});
+
+test('a terminal that is closed gets no image, and its own images go with it', () => {
+   const { folder, running, pasted, images } = desk('closing');
+   for (const id of [mine, other]) images.add(id, 'a', base64, true);
+   images.add(mine, 'half', base64.slice(0, 50), false);
+   running.delete(mine);
+   images.forget(mine);
+   const [gone, stays] = pasted.map(([, text]) => pathIn(text));
+   assert.deepEqual([existsSync(gone), existsSync(stays)], [false, true]);
+   for (const id of [mine, `../${other}`, other.replaceAll('-', ''), '', undefined, { id: other }]) assert.throws(() => images.add(id, 'half', base64.slice(50), true), /closed/);
+   assert.equal(pasted.length, 2);
+   assert.equal(readdirSync(folder).length, 1);
+   // What a daemon that was cut off left behind goes as the next one starts. VI: Những gì daemon bị ngắt để lại sẽ mất khi daemon sau khởi động.
+   desk('closing');
+   assert.ok(!existsSync(folder));
+});
+
 test('records, the queue and a whole chat lose their paths on the way to the phone', () => {
    const attachments = [{ name: 'a.png', mime: 'image/png', size: 3, path: join(root, mine, '00000000-a.png') }];
    const record = { kind: 'user', id: 'r', text: '', attachments };
@@ -121,8 +175,9 @@ test('the phone server passes image calls on and logs only their length', async 
    server.sessions.add(session);
    await server.call(session, { type: 'call', id: 1, method: 'chat.attach', args: [mine, 'a.png', 'u', base64, true] });
    await server.call(session, { type: 'call', id: 2, method: 'chat.attachment', args: [mine, 'ref'] });
-   assert.deepEqual(calls, [['chat.attach', 5], ['chat.attachment', 2]]);
+   await server.call(session, { type: 'call', id: 3, method: 'pty.attach', args: [mine, 'u', base64, true] });
+   assert.deepEqual(calls, [['chat.attach', 5], ['chat.attachment', 2], ['pty.attach', 4]]);
    const log = readFileSync(join(home, 'mobile-audit.log'), 'utf8');
    assert.ok(!log.includes(base64.slice(0, 40)));
-   assert.ok(log.includes(`${base64.length} chars`));
+   assert.equal(log.split(`${base64.length} chars`).length, 3);
 });

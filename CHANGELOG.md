@@ -21,6 +21,15 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Send images from the phone into a terminal, for Claude Code or another agent that runs there. The image button on the terminal's key row takes them from the
+  library or the camera; Flowie Desktop keeps each one until the terminal closes and puts its path where you type, in the order the row shows, without
+  pressing Enter. Images on their way show above the keys, and one that failed can be sent again.
+  With Live on, correcting a word typed after an image leaves its path alone. This needs both
+  a new Flowie Desktop and a new phone app; with an older Desktop the button says to update it. (DTD-2272) (#715)
+  VI: Gửi ảnh từ điện thoại vào terminal, cho Claude Code hoặc agent khác đang chạy ở đó. Nút ảnh trên hàng phím của terminal lấy ảnh từ thư viện hoặc camera;
+  Flowie Desktop giữ từng ảnh tới khi terminal đóng và đặt đường dẫn vào chỗ bạn đang gõ, đúng thứ tự trên hàng ảnh, không nhấn Enter. Ảnh đang gửi hiện phía trên
+  hàng phím, ảnh lỗi thì gửi lại được. Khi bật Live, sửa một từ gõ sau ảnh không đụng tới đường dẫn của ảnh. Cần cả bản Flowie Desktop mới và app điện thoại mới; với Desktop
+  cũ, nút này nhắc cập nhật.
 - Flowie Desktop has a drawing board for your flows: drag steps, join them, and set up each one, or ask an agent to draw the flow for you.
   Press Set up in the Flow tile. Drag a step from the row onto the board or onto a line, pull its dot to another step to join them, and pull it back to an
   earlier step to make a round of repairs with a limit. Each step has its own icon, agent, model, access and instructions. Undo and redo, zoom, tidy up,

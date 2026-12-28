@@ -4,9 +4,12 @@
 // VI: Ảnh trong chat cho điện thoại. Điện thoại không bao giờ gửi hay nhận đường dẫn của máy này: ảnh được gọi bằng
 // VI: mã tham chiếu, tức tên file trong thư mục của chat đó, và mọi mã đều được kiểm tra tại đây, trong daemon, vì lời
 // VI: gọi của điện thoại không đi qua cửa sổ app (ai/ipc.ts).
-import { basename } from 'node:path';
-import { imageTypeOf, MOST_ATTACHMENTS, MOST_IMAGE_BYTES, type Attachments } from '../ai/attachments';
+import { rmSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { quoteForShell } from '../ai/agents';
+import { Attachments, imageTypeOf, MOST_ATTACHMENTS, MOST_IMAGE_BYTES } from '../ai/attachments';
 import { Problem } from '../ai/git';
+import type { Ptys } from '../ai/pty';
 import type { ChatAttachment } from '../ai/types';
 import type { PhoneAttachment } from './protocol';
 
@@ -49,7 +52,7 @@ export class PhoneImages {
       }
       const mime = imageTypeOf(Buffer.from(data.slice(0, 64), 'base64'));
       if (!mime) throw new Problem('Chỉ gửi được ảnh PNG, JPEG, GIF hoặc WebP.', 'Only PNG, JPEG, GIF or WebP images can be sent.');
-      return named(this.kept.save(chat, typeof name === 'string' ? name : 'photo', mime, data));
+      return named(this.kept.save(chat, typeof name === 'string' ? name : `photo.${mime.slice('image/'.length)}`, mime, data));
    }
 
    async thumbnail(chatId: unknown, ref: unknown) {
@@ -75,6 +78,58 @@ export class PhoneImages {
          if (!found) throw new Problem('Máy tính không có ảnh này trong cuộc chat.', 'The computer does not have this image in this chat.');
          return found.file;
       });
+   }
+}
+
+// Images for the program that runs in a terminal. A terminal takes text only, so this computer keeps the image and puts its
+// path where the person types, without Enter; the phone learns neither the path nor the name. Each terminal has a folder of
+// its own, which goes when the terminal ends; a daemon that starts has no terminal yet, so what is left there is swept.
+// VI: Ảnh cho chương trình chạy trong terminal. Terminal chỉ nhận chữ, nên máy này giữ ảnh và đặt đường dẫn vào chỗ người dùng
+// VI: đang gõ, không nhấn Enter; điện thoại không biết đường dẫn hay tên file. Mỗi terminal có thư mục riêng, mất khi terminal kết
+// VI: thúc; daemon vừa khởi động chưa có terminal nào, nên những gì còn sót ở đó được dọn.
+export class TerminalImages {
+   private readonly images: PhoneImages;
+
+   constructor(
+      private readonly root: string,
+      private readonly ptys: Pick<Ptys, 'isAlive' | 'paste'>,
+      // Whether an agent has the terminal, not the shell. VI: Terminal đang do agent dùng, không phải shell.
+      private readonly hasAgent: (ptyId: string) => boolean
+   ) {
+      this.sweep();
+      this.images = new PhoneImages(new Attachments(root), () => true, async () => undefined);
+   }
+
+   // Without the hyphens: `abcd-1234` inside an id would be read as a task that was pasted (terminal-agents.ts).
+   // VI: Bỏ dấu gạch: `abcd-1234` nằm trong id sẽ bị đọc thành một task vừa được dán (terminal-agents.ts).
+   private folder = (ptyId: string) => ptyId.replaceAll('-', '');
+
+   // One part of an image; after the last one its path is in the terminal. VI: Một phần của ảnh; sau phần cuối, đường dẫn đã ở trong terminal.
+   add(ptyId: unknown, upload: unknown, part: unknown, last: unknown) {
+      const closed = () => new Problem('Terminal này đã đóng, nên ảnh không được gửi.', 'This terminal is closed, so the image was not sent.');
+      if (typeof ptyId !== 'string' || !this.ptys.isAlive(ptyId)) throw closed();
+      const folder = this.folder(ptyId);
+      const kept = this.images.save(folder, undefined, upload, part, last);
+      if (!kept) return null;
+      const [{ path }] = this.images.take(folder, [kept.ref]);
+      // An agent takes off the quotes around a path, but does not read a shell's way of writing a quote inside them.
+      // VI: Agent bỏ dấu nháy bao quanh đường dẫn, nhưng không hiểu cách shell viết dấu nháy nằm bên trong.
+      const quoted = path.includes("'") && this.hasAgent(ptyId) ? `"${path}"` : quoteForShell(path);
+      if (!this.ptys.paste(ptyId, `${quoted} `)) throw closed();
+      return null;
+   }
+
+   forget(ptyId: string) {
+      this.sweep(this.folder(ptyId));
+   }
+
+   // A file still open in another program stays until the next sweep. VI: File đang được chương trình khác mở thì ở lại tới lần dọn sau.
+   private sweep(folder = '') {
+      try {
+         rmSync(join(this.root, folder), { recursive: true, force: true });
+      } catch (cause) {
+         console.error('[mobile] terminal images not removed:', (cause as NodeJS.ErrnoException).code);
+      }
    }
 }
 
