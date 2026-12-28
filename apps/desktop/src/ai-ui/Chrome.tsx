@@ -166,6 +166,7 @@ export function Shortcuts() {
             [MAC ? '⌥ ⌘ P' : 'Ctrl Alt P', { vi: 'Thu agent hoặc terminal vào góc, hoặc trả về chỗ cũ', en: 'Shrink the agent or terminal into the corner, or put it back' }],
             [`${TURN_KEYS.back} · ${TURN_KEYS.ahead}`, { vi: 'Trong ô file: lùi, tới file vừa xem', en: 'In a file tile: back and forward through its files' }],
             ['Ctrl Shift O', { vi: 'Toàn cảnh các bàn', en: 'All desks at a glance' }],
+            [MAC ? '⌥ ↑↓' : 'Alt ↑↓', { vi: 'Trong chat: tới tin trước, tin sau của bạn', en: 'In a chat: your message before, the one after' }],
             ['Ctrl Shift ↑↓', { vi: 'Trong terminal: tới lệnh trước, lệnh sau', en: 'In a terminal: the command before, the one after' }],
             [MAC ? '⌘ ⌥ ←↑→↓' : 'Ctrl Alt ←↑→↓', { vi: 'Tới ô ở phía đó', en: 'Go to the tile on that side' }],
          ],

@@ -31,6 +31,13 @@ pull request and commit references, which are for us.
   có mỗi ô một trang khác nhau, rồi nhớ bố cục riêng trên thiết bị; bố cục trên máy tính không đổi. Bàn phím rời gõ thẳng vào terminal và có phím tắt; bấm Ctrl + / để xem.
   Phím tới đúng thứ tự đã bấm, cả khi bấm Enter hoặc phím tắt ngay sau một từ, và ô đang chọn nhận chữ ngay sau khi mở app (DTD-2260). Điện thoại có
   nối bàn phím cũng gõ như vậy; không nối thì app giữ nguyên như trước. Cần bản app điện thoại mới; Flowie Desktop không đổi.
+- Flowie Desktop: a chat with two messages or more has a mark on its scrollbar for each message you sent, with every agent. Point at a mark to read the
+  message, or the ones around it where marks are crowded; press it to go there. Alt + ↑ and Alt + ↓ go to your message before and after, also while you
+  type (⌥ ↑ and ⌥ ↓ on a Mac). The marks can be used with the keyboard alone and are read out. A long chat no longer jumps while you scroll through turns you had not seen yet.
+  Needs a new build of Flowie Desktop. (DTD-2268) (#696)
+  VI: Flowie Desktop: chat có từ hai tin trở lên có vạch trên thanh cuộn cho mỗi tin bạn đã gửi, với mọi agent. Rê vào vạch để đọc tin, hoặc các tin lân
+  cận ở chỗ vạch dày; bấm để nhảy tới. Alt + ↑ và Alt + ↓ tới tin trước, tin sau của bạn, kể cả khi đang gõ (⌥ ↑ và ⌥ ↓ trên Mac). Dải vạch dùng được
+  chỉ bằng bàn phím và được trình đọc màn hình đọc ra. Chat dài không còn nhảy khi bạn cuộn qua các lượt chưa xem. Cần bản build mới của Flowie Desktop.
 - Flowie Desktop: a Markdown file has an outline. A button in its tile lists the headings, set in by level, with the one you are reading marked; pick one
   to go there, in the page or in the source, by mouse or with the keyboard alone. A `#` inside a code block is not a heading, and two headings of the same
   name each go to their own place. A tile under 240 px wide leaves the button out. Needs a new build of Flowie Desktop. (DTD-2269) (#695)
