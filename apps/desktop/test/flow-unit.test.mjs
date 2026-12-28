@@ -263,20 +263,23 @@ test('a deploy that nobody approved stops and asks, and an answer counts once, f
 
 test('a gate that opens a deploy says so, also with a review in between, and one that opens none does not', async () => {
    const { step, line } = flow;
-   const shape = (hold) => ({ name: 'Late review', use: '', steps: [step('code', 'c1', 'en'), step('gate', 'g', 'en'), step('rc', 'rc', 'en'), { ...step('dep', 'dep', 'en'), hold }], links: [line('c1', 'g'), line('g', 'rc'), line('rc', 'dep')] });
+   const shape = (hold) => ({ name: 'Late review', use: '', steps: [step('code', 'c1', 'en'), step('gate', 'g', 'en'), step('rs', 'rs', 'en'), { ...step('dep', 'dep', 'en'), hold }], links: [line('c1', 'g'), line('g', 'rs'), line('rs', 'dep')] });
    for (const hold of [false, true]) {
       const { go, done, commit, ask, say } = await begin(shape(hold));
       const { id } = await go('c1');
       const head = commit('src/a.ts');
       await done(id);
-      const { deploy, title, text, options } = ask('g');
+      const { deploy, title, text, options, facts } = ask('g');
+      // A review that comes after the gate is not passed yet, and not missing either. VI: Review nằm sau chốt thì chưa đạt, mà cũng không phải là không có.
+      const open = facts.filter(({ ok }) => !ok).map(({ words }) => words.en);
+      assert.deepEqual(open, ['Security review: not done yet, it runs only after you approve']);
       assert.equal(!!deploy, !hold);
       assert.equal(/^Deploy KV-1\?$/.test(title.en), !hold);
       assert.equal(options.some((one) => one.id === 'pr'), !hold);
       assert.match(text.en, hold ? /^Commit \w+\. Only you/ : new RegExp(`^Commit ${head.slice(0, 7)}\\w*\\. If you agree, “Deploy” may then run at this commit without asking again\\.`));
       assert.equal(/“Deploy” được chạy ở commit này mà không hỏi lại/.test(text.vi), !hold);
       await say('g', 'yes');
-      await done((await go('rc')).id, 'fine', 'pass');
+      await done((await go('rs')).id, 'fine', 'pass');
       if (hold) await refused(go('dep'), /just asked/);
       else assert.match((await go('dep')).words, /approved the deploy/);
    }

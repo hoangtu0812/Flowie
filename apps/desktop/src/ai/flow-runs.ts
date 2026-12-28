@@ -304,7 +304,9 @@ export class FlowRuns {
       return given.find((one) => one!.option === 'pr') ?? given[0];
    }
 
-   private async factsFor(run: Run, step: FlowStep, commit: string) {
+   // `opened` are the deploys a yes lets go: a check that comes only after this question, on the way to them, is said to be still open, and a security review always.
+   // VI: `opened` là các bước deploy mà lời đồng ý cho đi: bước kiểm nằm sau câu hỏi này, trên đường tới chúng, được nói là chưa chạy; review bảo mật thì luôn được nói.
+   private async factsFor(run: Run, step: FlowStep, commit: string, opened: FlowStep[]) {
       const facts: Ask['facts'] = [];
       const add = (ok: boolean, vi: string, en: string) => facts.push({ ok, words: { vi, en } });
       if (!onCommit(run.flow, step)) return facts;
@@ -316,7 +318,10 @@ export class FlowRuns {
          else if (read === commit) add(true, `${name.vi}: đạt ở ${short(read)}`, `${name.en}: passed at ${short(read)}`);
          else add(false, `${name.vi}: đạt ở ${short(read)}, sau đó file còn được sửa thêm`, `${name.en}: passed at ${short(read)}, and files were changed after it`);
       }
-      if (!early.some(({ kind }) => kind === 'rs')) add(false, 'Quy trình này không có review bảo mật', 'This flow has no security review');
+      const [later, way] = [after(run.flow, step.id), opened.flatMap(({ id }) => [...before(run.flow, id)])];
+      const still = run.flow.steps.filter((one) => later.has(one.id) && checks(run.flow, one) && (one.kind === 'rs' || way.includes(one.id)));
+      for (const name of still.map(nameOf)) add(false, `${name.vi}: chưa chạy, chỉ chạy sau khi bạn duyệt`, `${name.en}: not done yet, it runs only after you approve`);
+      if (![...early, ...still].some(({ kind }) => kind === 'rs')) add(false, 'Quy trình này không có review bảo mật', 'This flow has no security review');
       const files = await this.files(run);
       add(true, `${files.length} file đổi từ lúc bắt đầu`, `${files.length} ${files.length === 1 ? 'file' : 'files'} changed since the start`);
       const data = files.filter((file) => DATABASE.test(file));
@@ -335,7 +340,7 @@ export class FlowRuns {
       const early = into(run.flow, step.id).map(({ a }) => find(run.flow, a)!);
       const name = nameOf(step);
       const what = run.task.identifier ?? run.task.title;
-      const facts = await this.factsFor(run, step, commit);
+      const facts = await this.factsFor(run, step, commit, opened);
       const target = this.returnTo(run, step.id);
       const analyst = why === 'gate' && early.length === 1 && early[0]!.when === 'lead' && !changes(early[0]!) && !checks(run.flow, early[0]!) ? early[0] : undefined;
       const said = early.map((one) => ({ name: nameOf(one).vi, summary: run.steps[one.id]!.summary })).filter(({ summary }) => summary);
