@@ -2,7 +2,7 @@
 // VI: Ảnh trong chat: hàng ảnh đang chờ ở ô soạn, và ảnh của tin nhắn đã gửi.
 import { createContext, useContext, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, ScrollView, View } from 'react-native';
-import { heldThumbnail, MOST_IMAGES, thumbnail, upload } from './images';
+import { heldThumbnail, MOST_IMAGES, retry, thumbnail } from './images';
 import { Pressable } from './press';
 import { Arrive } from './rows';
 import type { PhoneAttachment } from './protocol';
@@ -55,7 +55,7 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
                      accessibilityRole={image.state === 'failed' && !image.unreadable ? 'button' : 'image'}
                      accessibilityLabel={t('Image {0}, {1}', index + 1, image.unreadable ? t('cannot be read') : image.state === 'failed' ? t('not uploaded, try again') : image.state === 'sending' ? t('uploading') : t('ready'))}
                      disabled={image.state !== 'failed' || image.unreadable}
-                     onPress={() => upload(hostId, chatId, image)}
+                     onPress={() => retry(hostId, chatId, image)}
                      style={{ borderRadius: 12, overflow: 'hidden', backgroundColor: colors.subtle }}
                   >
                      <Image
@@ -113,7 +113,7 @@ export function DraftImages({ hostId, chatId, images }: { hostId: string; chatId
             ))}
          </ScrollView>
          {!!failed && (
-            <Text style={{ color: colors.error, fontSize: 13 }}>{failed.unreadable ? t('This image could not be read. Remove it to send.') : t('Image not uploaded: {0} Tap it to try again.', failed.problem)}</Text>
+            <Text style={{ color: colors.error, fontSize: 13 }}>{failed.terminal ? (failed.unreadable ? t('This image could not be read.') : failed.problem) : failed.unreadable ? t('This image could not be read. Remove it to send.') : t('Image not uploaded: {0} Tap it to try again.', failed.problem)}</Text>
          )}
          {over > 0 && (
             <Text

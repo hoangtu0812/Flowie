@@ -1,8 +1,9 @@
 // The size of a terminal a phone shows (DTD-2139), with a stand-in for the terminal process: a phone borrows the size, the
 // window's own size waits, it comes back once every phone is gone or the person takes it back, and each piece of output keeps the
-// size it was made for.
+// size it was made for. Also what a paste looks like to a program that asked to be told of one (DTD-2272).
 // VI: Cỡ của terminal mà điện thoại đang hiện (DTD-2139), với bản giả của tiến trình terminal: điện thoại mượn cỡ, cỡ của cửa sổ phải
-// VI: chờ, cỡ đó quay lại khi mọi điện thoại đã đi hoặc người dùng lấy lại, và mỗi đoạn output giữ cỡ mà nó được in cho.
+// VI: chờ, cỡ đó quay lại khi mọi điện thoại đã đi hoặc người dùng lấy lại, và mỗi đoạn output giữ cỡ mà nó được in cho. Cả dạng của
+// VI: một lần dán khi chương trình đã yêu cầu được báo (DTD-2272).
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
@@ -35,7 +36,9 @@ after(() => rm(folder, { recursive: true, force: true }));
 // Answers a size as terminal.ts does: once it is set, in line with the output. VI: Trả lời cỡ như terminal.ts: sau khi đã đặt, đúng thứ tự với output.
 class Terminal extends EventEmitter {
    sizes = [];
+   typed = [];
    postMessage(message) {
+      if (typeof message === 'string') this.typed.push(message);
       if (!message?.cols || message.cwd) return;
       this.sizes.push(`${message.cols}x${message.rows}`);
       this.emit('message', { cols: message.cols, rows: message.rows });
@@ -140,6 +143,26 @@ test('a long screen without the mark is read at once', async () => {
       await again();
       assert.ok(performance.now() - started < 1000, `${JSON.stringify(text.slice(0, 12))} took ${performance.now() - started} ms`);
    }
+});
+
+test('words are pasted as a paste only while the program asks for that, and never into a terminal that ended', async () => {
+   const { ptys, id, made } = await terminal();
+   const pasted = () => (assert.equal(ptys.paste(id, 'x y'), true), made.typed.at(-1));
+   assert.equal(pasted(), 'x y');
+   // Asked for in two pieces, and among other modes. VI: Yêu cầu tới thành hai mảnh, và nằm giữa các mode khác.
+   for (const piece of ['\x1b[?20', '04h']) made.emit('message', piece);
+   assert.equal(pasted(), '\x1b[200~x y\x1b[201~');
+   made.emit('message', 'long '.repeat(100_000));
+   assert.equal(pasted(), '\x1b[200~x y\x1b[201~');
+   made.emit('message', '\x1b[?2004l');
+   assert.equal(pasted(), 'x y');
+   made.emit('message', '\x1b[?1004;2004h');
+   assert.equal(pasted(), '\x1b[200~x y\x1b[201~');
+   const count = made.typed.length;
+   made.emit('exit', 0);
+   assert.equal(ptys.paste(id, 'x y'), false);
+   assert.equal(ptys.paste('gone', 'x y'), false);
+   assert.equal(made.typed.length, count);
 });
 
 test('a size that is none, too large, or for a terminal that is gone is refused', async () => {

@@ -21,6 +21,14 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Send images from the phone into a terminal, for Claude Code or another agent that runs there. The image button on the terminal's key row takes them from the
+  library or the camera; Flowie Desktop keeps each one until the terminal closes and puts its path where you type, in the order you picked them, without
+  pressing Enter. Images on their way show above the keys, and one that failed can be sent again. The phone never gets a path of the computer. This needs both
+  a new Flowie Desktop and a new phone app; with an older Desktop the button says to update it. (DTD-2272)
+  VI: Gửi ảnh từ điện thoại vào terminal, cho Claude Code hoặc agent khác đang chạy ở đó. Nút ảnh trên hàng phím của terminal lấy ảnh từ thư viện hoặc camera;
+  Flowie Desktop giữ từng ảnh tới khi terminal đóng và đặt đường dẫn vào chỗ bạn đang gõ, đúng thứ tự đã chọn, không nhấn Enter. Ảnh đang gửi hiện phía trên
+  hàng phím, ảnh lỗi thì gửi lại được. Điện thoại không bao giờ nhận đường dẫn của máy tính. Cần cả bản Flowie Desktop mới và app điện thoại mới; với Desktop
+  cũ, nút này nhắc cập nhật.
 - Flowie Desktop takes a task through a flow: a lead writes the briefs, agents write and review the code, and the deploy step starts only when you press the button.
   A flow is a chart of steps and lines, and Flowie keeps its order, its rounds and its approvals; an agent cannot approve anything, whatever it types. Give a
   task from the Tasks tile, a chat's Workers menu, the command palette or the new Flow tile, by a button or by dragging it there. The Flow tile shows every

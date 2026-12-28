@@ -137,6 +137,7 @@ const ALLOWED = new Set([
    'chat.answer',
    'chat.stop',
    'chat.configure',
+   'pty.attach',
    'pty.history',
    'pty.write',
    'mobile.fitTerminal',
@@ -177,7 +178,7 @@ export function audited(arg: unknown): unknown {
    );
 }
 export const logged = (method: string, args: unknown[]) =>
-   method === 'chat.attach' ? [args[0], lengthOf(args[3])] : args.map((arg, at) => (at === TYPED[method] ? lengthOf(arg) : audited(arg)));
+   method === 'chat.attach' ? [args[0], lengthOf(args[3])] : method === 'pty.attach' ? [args[0], lengthOf(args[2])] : args.map((arg, at) => (at === TYPED[method] ? lengthOf(arg) : audited(arg)));
 
 export type MobileHost = {
    call(method: string, args: unknown[]): Promise<unknown>;

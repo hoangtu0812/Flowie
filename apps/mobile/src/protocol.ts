@@ -305,6 +305,9 @@ export type HomeView = {
    // Someone used this computer in the last two minutes, so a phone may stay quiet. VI: Có người dùng máy này trong hai phút qua, nên điện thoại có thể im.
    inUse?: boolean;
    images?: boolean;
+   // The computer takes images for a terminal: `pty.attach(terminal, upload, part, last)` puts the path where the person types.
+   // VI: Máy tính nhận ảnh cho terminal: `pty.attach(terminal, lượt tải, phần, phần cuối)` đặt đường dẫn vào chỗ người dùng đang gõ.
+   terminalImages?: boolean;
    machine?: string;
    doing?: { [chatId: string]: { tool: string; target: string } };
    // Who gave each worker's chat its work, by the worker's chat: the ids only while that chat is open, and the workers
