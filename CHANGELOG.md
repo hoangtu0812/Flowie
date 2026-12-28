@@ -21,23 +21,23 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Project Timeline: link two issues by dragging the dot at the end of one bar onto another; an arrow shows which waits for which and turns red when the dates overlap. "Shift N dependent" moves the waiting issues later, all together or not at all, and clicking an arrow removes the link. (DTD-2217)
+- Project Timeline: link two issues by dragging the dot at the end of one bar onto another; an arrow shows which waits for which and turns red when the dates overlap. "Shift N dependent" moves the waiting issues later, all together or not at all, and clicking an arrow removes the link. (DTD-2217) (#685)
   VI: Timeline dự án: nối hai issue bằng cách kéo chấm ở cuối thanh này sang issue kia; mũi tên cho biết issue nào phải chờ và chuyển đỏ khi lịch chồng nhau. Nút "Shift N dependent" dời các issue đang chờ ra sau, tất cả cùng dời hoặc không gì cả, và bấm vào mũi tên để gỡ.
-- Two "Kỹ thuật" themes, light and dark, for the web app: a technical typeface, sharper corners and denser tables. Choose them in Settings → Preferences. (DTD-2217)
+- Two "Kỹ thuật" themes, light and dark, for the web app: a technical typeface, sharper corners and denser tables. Choose them in Settings → Preferences. (DTD-2217) (#685)
   VI: Hai theme "Kỹ thuật", sáng và tối, cho bản web: font chữ kỹ thuật, góc vuông hơn và bảng gọn hơn. Chọn tại Settings → Preferences.
 
 ### Changed
 
-- Project Timeline has a resizable issue column with identifier, assignee and end date, day numbers and shaded weekends, days overdue, sub-issue progress, a chip that scrolls to a bar outside the view, and a button to hide issues without dates. (DTD-2217)
+- Project Timeline has a resizable issue column with identifier, assignee and end date, day numbers and shaded weekends, days overdue, sub-issue progress, a chip that scrolls to a bar outside the view, and a button to hide issues without dates. (DTD-2217) (#685)
   VI: Timeline dự án có cột issue kéo đổi độ rộng được, gồm mã, người làm và ngày kết thúc; có số ngày và tô cuối tuần, số ngày quá hạn, tiến độ sub-issue, chip để cuộn tới thanh nằm ngoài khung, và nút ẩn issue chưa có ngày.
-- Tet petals and the tray of cakes no longer cover the project Timeline. (DTD-2217)
+- Tet petals and the tray of cakes no longer cover the project Timeline. (DTD-2217) (#685)
   VI: Hoa rơi và mâm bánh Tết không còn che Timeline dự án.
-- The API refuses a "blocks" relation that would make issues block each other in a loop. (DTD-2217)
+- The API refuses a "blocks" relation that would make issues block each other in a loop. (DTD-2217) (#685)
   VI: API từ chối quan hệ "chặn" làm các issue chặn nhau thành vòng.
 
 ### Fixed
 
-- Timeline bars now include the end day: an issue ending on the 10th reaches the end of the 10th, and a one-day issue is one day wide. (DTD-2217)
+- Timeline bars now include the end day: an issue ending on the 10th reaches the end of the 10th, and a one-day issue is one day wide. (DTD-2217) (#685)
   VI: Thanh trên timeline nay tính cả ngày kết thúc: issue kết thúc ngày 10 kéo hết ngày 10, và issue một ngày rộng đúng một ngày.
 - Flowie Desktop: opening or changing a file that takes long to colour no longer freezes the window; a C++ file of 40,000 characters held it for over four seconds. In file tiles, diff tiles and the edit cards of a chat, long code shows its words first and its colours after. Code that takes more than two seconds, and very long single lines, stay plain. (DTD-2187) (#681)
   VI: Flowie Desktop: mở hoặc sửa một file lâu tô màu không còn làm đứng cửa sổ; trước đây một file C++ 40.000 ký tự làm đứng hơn bốn giây. Ở ô file, ô diff và thẻ sửa file trong chat, code dài hiện chữ trước, màu tới sau. Code tô quá hai giây và dòng đơn rất dài thì để chữ thường.
