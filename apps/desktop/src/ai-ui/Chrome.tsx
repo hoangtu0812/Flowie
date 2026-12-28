@@ -4,6 +4,7 @@ import { BookOpen, ExternalLink, Github, Keyboard, MessageSquareText, RefreshCw,
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import { useUnread } from './automation-store';
+import { useFlowAsks } from './flows';
 import { needsYou } from './inbox';
 import { hotkey, MAC, TURN_KEYS } from './keys';
 import { openSettings, useApp, useSay } from './store';
@@ -24,7 +25,7 @@ export function FlowieMark() {
 export function useNeeds() {
    const statuses = useApp((state) => state.agentStatus);
    const unread = useUnread();
-   return Object.values(statuses).filter(needsYou).length + unread + useReports().length;
+   return Object.values(statuses).filter(needsYou).length + unread + useReports().length + useFlowAsks().length;
 }
 
 // Orca's gear menu, at the foot of the list, kept to what Flowie has: the Flowie account and Settings; the

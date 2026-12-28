@@ -19,6 +19,7 @@ import { ActivityPage, openNextWaiting } from './Activity';
 import { answerFront, ReplyCard } from './ReplyCard';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
+import { GiveTask } from './GiveTask';
 import { StartWorker } from './StartWorker';
 import { MAC, shortcutOf, type Shortcut } from './keys';
 import { BrowserStage } from './BrowserView';
@@ -251,6 +252,7 @@ export function App() {
          {docked && <Dock />}
          <CreateWorktree />
          <StartWorker />
+         <GiveTask />
          <BrowserStage />
          <Overview />
          <Palette />

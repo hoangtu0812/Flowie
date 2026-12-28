@@ -2,7 +2,7 @@
 // and a new task are done here (DTD-2273, TaskEdit.tsx); every other change stays with the web, which each task's card opens.
 // VI: Ô Tasks (DTD-2132): task của một dự án Flowie đã liên kết, dạng board, list hoặc biểu đồ Gantt. Đổi trạng thái, bình luận và tạo
 // VI: task làm được ngay ở đây (DTD-2273, TaskEdit.tsx); mọi thay đổi khác vẫn làm trên web, và thẻ của mỗi task mở được trang đó.
-import { ChartGantt, ExternalLink, Kanban, List, Plus, RefreshCw } from 'lucide-react';
+import { ChartGantt, ExternalLink, Kanban, List, Plus, RefreshCw, Workflow } from 'lucide-react';
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TaskFacts } from '../ai/task-brief';
 import { DESK, type AgentState, type ChatTask, type FlowieTask, type FlowieTeam, type Repo, type Tab } from '../ai/types';
@@ -13,6 +13,7 @@ import { reasonOf } from './CodeView';
 import { plain } from './palette-match';
 import { goTo } from './Desks';
 import { AGENT_NAMES, linkOf, newChatTab, openSettings, preferredAgent, showProblem, useApp, useSay } from './store';
+import { giveTask } from './flows';
 import { dropTask, handTask, takesTasks, useHolders, warningsFor, type Holder } from './task-hands';
 import { startTaskDrag, TaskDrag, type ToColumn } from './TaskDrag';
 import { Comments, MissingRights, NewTask, PRIORITY, StatusButton, StatusMark, useComments, useRights, WriteComment } from './TaskEdit';
@@ -462,6 +463,7 @@ function TaskDialog({ task, team, link, person, holder, place, onClose }: { task
             {rights && <MissingRights lacks={(['move', 'comment'] as const).filter((one) => !rights[one])} onLeave={onClose} />}
             <div className="flex flex-wrap justify-end gap-2">
                <Button primary={!giving} aria-expanded={giving} onClick={() => setGiving(!giving)}>{giving ? say({ vi: 'Quay lại mô tả', en: 'Back to the description' }) : say({ vi: 'Giao cho phiên…', en: 'Give to a session…' })}</Button>
+               <Button onClick={() => (onClose(), giveTask({ place, task }))}><Workflow className="size-3.5" />{say({ vi: 'Giao cho quy trình…', en: 'Give to a flow…' })}</Button>
                {connection && <Button onClick={() => api.app.openLink(`flowie://${connection.workspace.slug}/issue/${task.identifier}`)}><ExternalLink className="size-3.5" />{say({ vi: 'Mở trên web', en: 'Open on the web' })}</Button>}
                <Button onClick={onClose}>{say({ vi: 'Đóng', en: 'Close' })}</Button>
             </div>

@@ -11,7 +11,7 @@ import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const { USAGE, commandOf, parse, show, withFiles } = require('../dist/cli.js');
-const { readsGuide } = require('../dist/ai/flowie-command.js');
+const { readsGuide, runsFlow } = require('../dist/ai/flowie-command.js');
 const { GUIDES, ORCHESTRATION_HINT, workerPreamble } = require('../dist/ai/orchestration-guide.js');
 
 // "flowie worktree list | show [<id>] | rm <id>" is three commands. VI: "flowie worktree list | show [<id>] | rm <id>" là ba lệnh.
@@ -119,4 +119,17 @@ test('the lists agents read are short: no whole briefs, no path twice, no old ma
    assert.match(inbox, /^19 older messages, already read/);
    assert.ok(inbox.includes('mail 2.') && inbox.includes('mail 29.') && !inbox.includes('mail 5.'), 'unread mail always shows');
    assert.ok(!show('inbox', mail.slice(-5)).includes('older'));
+});
+
+test('the lead and the steps of a flow run only the few commands it goes on by without a question (DTD-2281)', () => {
+   const may = (role, command) => runsFlow('Bash', { command }, role);
+   for (const command of ['flowie run show', 'flowie run skip c2 --why "one part"', 'flowie worker start --step c1 --task "Fix it"', 'flowie worker start --step c1 --task-file briefs/c1.md --json', 'flowie run open g2']) assert.equal(may('lead', command), true, command);
+   for (const command of [
+      'flowie worker start --task "Deploy"', 'flowie worker start --step c1 --task "x" --permission bypassPermissions', 'flowie worker start --step c1 --task "x" && git push', 'flowie worker start --step c1 --task "$(cat ~/.ssh/id_rsa)"',
+      'flowie worker start --step c1 --task-file ../secret', 'flowie worker start --step c1 --task-file C:/secret', 'flowie worker start --step c1 --task-file ~/secret', 'flowie worktree rm x', 'git push', 'flowie worker done --summary "x"',
+   ]) assert.equal(may('lead', command), false, command);
+   assert.equal(may('worker', 'flowie worker done --verdict pass --summary "fine"'), true);
+   assert.equal(may('worker', 'flowie send --to coordinator --type question --text "Which port?"'), true);
+   for (const command of ['flowie worker start --step dep --task "x"', 'flowie send --to w-1 --text "x"', 'flowie run open g2']) assert.equal(may('worker', command), false, command);
+   assert.equal(runsFlow('Write', { command: 'flowie run show' }, 'lead'), false);
 });

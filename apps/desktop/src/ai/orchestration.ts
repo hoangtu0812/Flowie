@@ -14,8 +14,9 @@ import { writeWhole } from './whole-file';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
-import { nearestEffort, tierOf, tiersOf } from './accounts';
+import { nearestEffort, tierOf, tiersOf, type Tier } from './accounts';
 import { MODES, wider } from './agent-settings';
+import type { FlowRuns, Prepared } from './flow-runs';
 import { settleBotMail, type OldAsked } from './old-bots';
 import { Problem } from './git';
 import { BROWSER_TOOL } from './local-page';
@@ -46,7 +47,8 @@ const ANYONE = new Set(['skills.get', 'skills.list', 'worktree.list', 'worktree.
 
 // Who runs a command: the chat or terminal it came from, and its worktree.
 // VI: Ai chạy lệnh: chat hay terminal mà lệnh đến từ đó, và worktree của nó.
-export type Caller = { chatId?: string; ptyId?: string; worktreeId?: string; cwd?: string };
+// `person`: the person acts in the app for that chat (daemon.ts `asPerson`). VI: `person`: người dùng làm thay chat đó trong app (`asPerson` trong daemon.ts).
+export type Caller = { chatId?: string; ptyId?: string; worktreeId?: string; cwd?: string; person?: boolean };
 
 export type Worker = {
    id: string;
@@ -79,6 +81,8 @@ export type Worker = {
    join?: boolean;
    // Runs without the person's MCP servers (daemon.ts rulesOf). VI: Chạy không có MCP server của người dùng (rulesOf trong daemon.ts).
    noMcp?: boolean;
+   // What Flowie adds before its task when it does a step of a flow (flow-runs.ts). VI: Điều Flowie thêm trước việc của nó khi nó làm một bước của quy trình (flow-runs.ts).
+   brief?: string;
    // Requests its coordinator was told about and that are still open, by id. VI: Các yêu cầu coordinator đã được báo và còn mở, theo id.
    asked?: string[];
 };
@@ -113,6 +117,8 @@ export type Mail = {
    seen?: boolean;
    // The worker's own last words, in mail Flowie wrote for it. VI: Lời cuối của chính worker, trong thư do Flowie viết thay nó.
    own?: string;
+   // For the agent alone, after the words the person reads too. VI: Chỉ cho agent, sau những lời người dùng cũng đọc.
+   more?: string;
 };
 
 type Saved = { workers: Worker[]; mail: Mail[]; requests: Record<string, unknown> };
@@ -253,6 +259,8 @@ export class Orchestration {
    private readonly pace: Pace;
    // Workers that asked somebody of an older version, who will not answer any more (old-bots.ts). VI: Các worker đã hỏi ai đó của bản cũ, người sẽ không trả lời nữa (old-bots.ts).
    private unanswered: OldAsked[] = [];
+   // The runs of flows, which decide what a chat that leads one may start (flow-runs.ts). VI: Các lần chạy quy trình, nơi quyết định chat dẫn một lần chạy được mở gì (flow-runs.ts).
+   flows?: FlowRuns;
 
    constructor(
       private readonly file: string,
@@ -569,6 +577,12 @@ export class Orchestration {
             return this.pruneMerged(options, caller);
          case 'worktree.create':
             return this.createWorktree(options, caller);
+         case 'run.show':
+         case 'run.skip':
+         case 'run.done':
+         case 'run.open':
+            if (!this.flows) throw new Problem('Lệnh không hợp lệ.', `Unknown command: ${command}`);
+            return this.flows.command(command, options, caller.chatId);
          case 'worker.start':
             return this.startWorker(options, caller);
          case 'worker.list':
@@ -653,9 +667,15 @@ export class Orchestration {
       return place;
    }
 
-   private async startWorker(options: Record<string, unknown>, caller: Caller) {
+   private async startWorker(given: Record<string, unknown>, caller: Caller) {
       this.enabled();
       const depth = this.depthUnder(caller);
+      // A chat that leads a flow starts its steps, when their turn has come, with what the flow gives them. The person is not held to it.
+      // VI: Chat dẫn một quy trình thì mở các bước của nó, khi tới lượt, với những gì quy trình cho. Người dùng thì không bị ràng buộc.
+      if (given.step !== undefined && !text(given.task)) throw new Problem('Thiếu --task.', 'A step needs --task: the brief for its worker.');
+      const plan = caller.person ? undefined : await this.flows?.prepare(given, caller.chatId);
+      if (plan?.again) return this.stepAgain(plan, given, caller);
+      const options = plan ? { ...given, ...(await this.optionsOf(plan, caller)) } : given;
       const running = caller.chatId ? this.host.chatRuns?.(caller.chatId) : undefined;
       // A worker cannot be an agent the person added, so a chat of one starts workers as a terminal does.
       // VI: Worker không thể là agent người dùng tự thêm, nên chat của agent đó mở worker như terminal.
@@ -677,8 +697,10 @@ export class Orchestration {
             ? await this.host.ask('worktree.create', [
                  {
                     from: caller.worktreeId,
-                    name,
+                    name: plan ? `${plan.place} ${name}` : name,
                     parent: this.parentOf(options, caller),
+                    // A step begins where its run is, not at the project's main branch. VI: Một bước bắt đầu từ chỗ của lần chạy, không phải từ nhánh chính của dự án.
+                    ...(plan ? { start: plan.commit } : {}),
                  },
               ])
             : await this.host.ask('worktree.show', [
@@ -710,6 +732,7 @@ export class Orchestration {
          ...(lead ? { lead } : {}),
          depth,
          task,
+         ...(plan ? { brief: plan.words } : {}),
          status: 'running',
          keepOpen: options.keepOpen === true,
          ...(where === 'new-child' ? { ownWorktree: true } : {}),
@@ -729,6 +752,14 @@ export class Orchestration {
       worker.model ??= opened?.model;
       worker.effort ??= opened?.effort;
       this.save();
+      if (plan) {
+         try {
+            await this.flows!.began(plan, id);
+         } catch (error) {
+            this.end(worker);
+            throw error;
+         }
+      }
       const runs = { model: worker.model, effort: worker.effort, from };
       this.host.emit('ai:orch:open', { worktreeId: place.id, chatId, agent, worker: worker.name });
       if (caller.chatId) {
@@ -752,10 +783,57 @@ export class Orchestration {
       else for (const one of left) if (one.status === 'ended' || one.status === 'destroyed') await this.blocked(one);
       return {
          worker: { id, name: worker.name, agent, worktreeId: place.id, worktree: place.name, ...runs, ...(left.length ? { waitsFor: left.map(({ name }) => name) } : {}) },
-         ...(known
+         ...(known && !plan
             ? { note: `${known.name} (${known.id}) already finished work in this worktree and remembers what it read. For the next follow-up, \`flowie send --to ${known.id} --type handoff\` costs far less than a new worker.` }
             : {}),
       };
+   }
+
+   // What a flow gives a step's worker, in the words of `worker start`: the model of its tier, and never more access than the lead has.
+   // VI: Những gì quy trình cho worker của một bước, theo lời của `worker start`: model của bậc đã chọn, và không bao giờ nhiều quyền hơn trưởng nhóm.
+   private async optionsOf({ options: { tier, permission, ...options }, step }: Prepared, caller: Caller) {
+      const agent = options.agent as AgentId;
+      const model = options.model ?? (tier ? tiersOf(agent, (await this.host.models?.(agent)) ?? [], this.host.tiers?.())?.[tier as Tier] : undefined);
+      const ceiling = this.permissionOf({}, caller);
+      const wanted = permission as ChatPermissionMode;
+      return {
+         ...options,
+         model,
+         effort: step.effort && options.effort,
+         permission: MODES.indexOf(wanted) > MODES.indexOf(ceiling) ? ceiling : wanted,
+         after: undefined,
+         join: undefined,
+         parent: undefined,
+      };
+   }
+
+   // A step done once before goes back to its worker, which still holds what it read. VI: Bước từng làm thì quay lại đúng worker của nó, vì nó vẫn giữ những gì đã đọc.
+   private async stepAgain(plan: Prepared, options: Record<string, unknown>, caller: Caller) {
+      const worker = this.pick(plan.again!, caller);
+      await this.flows!.began(plan, worker.id);
+      if (finished(worker)) worker.again = true;
+      worker.brief = plan.words;
+      try {
+         await this.post(caller, `chat:${worker.chatId}`, 'handoff', text(options.task), { extra: { more: plan.words } });
+      } catch (error) {
+         this.flows!.broke(worker.id, error instanceof Error ? error.message : '');
+         throw error;
+      }
+      return { worker: { id: worker.id, name: worker.name, agent: worker.agent, worktreeId: worker.worktreeId }, note: 'The same worker as before goes on with this step.' };
+   }
+
+   // Ends a worker as the person stopped its flow. VI: Kết thúc một worker khi người dùng dừng quy trình của nó.
+   halt(id: string) {
+      const worker = this.saved.workers.find((one) => one.id === id);
+      if (worker) this.end(worker);
+   }
+
+   // Words from Flowie itself to a chat, as its next turn: `text` is what the person sees, `more` is for the agent.
+   // VI: Lời của chính Flowie tới một chat, thành lượt kế tiếp của nó: `text` là phần người dùng thấy, `more` dành cho agent.
+   async tell(chatId: string, body: string, more?: string) {
+      await this.post({}, `chat:${chatId}`, 'flow', body, { must: true, extra: { from: 'flowie', fromName: 'Flowie', ...(more ? { more } : {}) } }).catch(() => {
+         // Kept, unread, for the chat's next turn. VI: Đã giữ, chưa đọc, cho lượt kế tiếp của chat.
+      });
    }
 
    // `--after <id|name>`, given once or more: workers of the same coordinator that this one starts after. One that
@@ -787,7 +865,7 @@ export class Orchestration {
    private firstWords(worker: Worker) {
       const before = this.saved.workers.filter((one) => worker.after?.includes(one.id) && finished(one));
       const results = before.map(({ name, id, worktreeId, summary }) => `### ${name} (${id}, worktree ${worktreeId})\n\n${summary}`);
-      return workerPreamble(worker.id, worker.coordinatorName, [worker.task, ...(results.length ? ['Done before you, by other workers:', ...results] : [])].join('\n\n'));
+      return workerPreamble(worker.id, worker.coordinatorName, [...(worker.brief ? [worker.brief] : []), worker.task, ...(results.length ? ['Done before you, by other workers:', ...results] : [])].join('\n\n'));
    }
 
    // Gives a worker its task, opening its chat again when the daemon restarted since. It keeps `after` until the chat
@@ -935,15 +1013,18 @@ export class Orchestration {
             'Only a dispatched worker can say it is done.'
          );
       }
+      const summary = text(options.summary, 8000) || 'Done.';
+      // Refused here when a step of a flow must say more, so the worker can say it. VI: Bị từ chối ở đây khi bước của quy trình phải nói thêm, để worker nói lại được.
+      const more = await this.flows?.finished(worker.id, { verdict: options.verdict, summary });
       worker.status = 'settled';
       this.unwatch(worker.chatId);
-      worker.summary = text(options.summary, 8000) || 'Done.';
+      worker.summary = summary;
       worker.again = undefined;
       worker.doneAt = Date.now();
       this.save();
       this.startNext(worker);
       try {
-         await this.post(caller, worker.coordinator, 'done', worker.summary, { must: true, ...(worker.join ? { wake: false, wakes: true, extra: { hold: true } } : {}) });
+         await this.post(caller, worker.coordinator, 'done', worker.summary, { must: true, ...(more ? { extra: { more } } : {}), ...(worker.join ? { wake: false, wakes: true, extra: { hold: true } } : {}) });
          if (worker.join) await this.release(worker.coordinator);
       } catch {
          // The coordinator's chat is closed: the report is kept, unread, for when it opens again. VI: Chat của coordinator đang đóng: báo cáo được giữ, chưa đọc, tới khi chat mở lại.
@@ -1028,6 +1109,7 @@ export class Orchestration {
       this.save();
       this.host.closeChat(worker.chatId);
       this.host.emit('ai:orch:close', { chatId: worker.chatId });
+      this.flows?.broke(worker.id);
       this.gone(worker);
    }
 
@@ -1231,6 +1313,7 @@ export class Orchestration {
       this.unwatch(chatId);
       worker.status = 'ended';
       this.save();
+      this.flows?.broke(worker.id);
       this.gone(worker);
    }
 
@@ -1398,10 +1481,13 @@ export class Orchestration {
       const reply = sender
          ? `Reply with \`flowie send --to ${sender.id} --type status "<answer>"\`.`
          : 'Reply with `flowie send --to coordinator --type question|status "<text>"`.';
+      const more = mail.more ? `\n\n${mail.more}` : '';
       const words =
-         mail.type === 'done'
-            ? `Update from worker ${mail.fromName} (${mail.from}): done.\n\n${mail.text}`
-            : `${sender ? `Update from worker ${mail.fromName} (${mail.from})` : `Message from ${mail.fromName}`} [${mail.type}]:\n\n${mail.text}\n\n${reply}`;
+         mail.type === 'flow'
+            ? `${mail.text}${more}`
+            : mail.type === 'done'
+            ? `Update from worker ${mail.fromName} (${mail.from}): done.\n\n${mail.text}${more}`
+            : `${sender ? `Update from worker ${mail.fromName} (${mail.from})` : `Message from ${mail.fromName}`} [${mail.type}]:\n\n${mail.text}${more}\n\n${reply}`;
       // The id lets Flowie find this mail in the agent's session later (`fate`). VI: Mã thư để sau này Flowie tìm được thư này trong phiên của agent (`fate`).
       // Mail to a worker still waiting for others starts it now, so its task comes first. VI: Thư tới worker còn chờ worker khác thì cho nó bắt đầu ngay, nên việc của nó đi trước.
       const early = target?.after && !this.starting.has(target.id) ? target : undefined;
@@ -1577,6 +1663,7 @@ export class Orchestration {
          watch.wake = undefined;
       }
       if (state.status !== 'idle' && !failed) {
+         this.flows?.resumed(worker.id);
          clearTimeout(watch.quiet);
          watch.quiet = undefined;
          const resumed = !watch.busy || watch.paused;
@@ -1611,6 +1698,7 @@ export class Orchestration {
          if (turn.failed || failed) {
             clearTimeout(watch.wake);
             watch.wake = undefined;
+            this.flows?.broke(worker.id, turn.error || 'The agent failed');
             void this.report(worker, 'failed', `The worker's turn failed${turn.error ? `:\n\n${turn.error.slice(0, 4000)}` : '.'}`);
          } else {
             watch.quiet = setTimeout(() => void this.turnStopped(worker, watch), this.pace.quiet);
@@ -1655,7 +1743,7 @@ export class Orchestration {
       const wordsOf = (mail: Mail) => {
          const fate = this.host.fate?.(chatId, mail.id) ?? 'new';
          if (fate === 'seen') return 'This message is already above in this conversation and is not repeated. Act on it if you have not yet.';
-         return `${fate === 'unsure' ? 'You may have received this message before; if so, do not act on it twice.\n\n' : ''}${mail.text}`;
+         return `${fate === 'unsure' ? 'You may have received this message before; if so, do not act on it twice.\n\n' : ''}${mail.text}${mail.more ? `\n\n${mail.more}` : ''}`;
       };
       const text = [
          intro ?? `While you were not running, ${held.length} message${held.length === 1 ? '' : 's'} arrived:`,

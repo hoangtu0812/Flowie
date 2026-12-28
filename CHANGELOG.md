@@ -21,6 +21,33 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop takes a task through a flow: a lead writes the briefs, agents write and review the code, and the deploy step starts only when you press the button.
+  A flow is a chart of steps and lines, and Flowie keeps its order, its rounds and its approvals; an agent cannot approve anything, whatever it types. Give a
+  task from the Tasks tile, a chat's Workers menu, the command palette or the new Flow tile, by a button or by dragging it there. The Flow tile shows every
+  run, the step it is at and what it needs from you; press a step to open its session beside it. A review reads one commit, and code that changes later is
+  read again. The approval holds back the deploy step, not the shell: an agent with Auto or Full access could still type a deploy command itself. An approval holds for one commit and one deploy, and a run goes on where it was after the computer starts again. Two flows come with the app,
+  Full and Short. No step has more access than the lead. Flowie Desktop needs a new build. (DTD-2281) (#707)
+  VI: Flowie Desktop đưa một task đi theo quy trình: trưởng nhóm viết đề bài, các agent viết và review code, và bước deploy chỉ bắt đầu khi bạn bấm.
+  Quy trình là sơ đồ các bước và dây nối; Flowie giữ thứ tự, số vòng và các chốt duyệt, agent gõ gì cũng không tự duyệt được. Giao task từ ô Tasks, từ menu
+  Workers của một chat, từ bảng lệnh hoặc từ ô Quy trình mới, bằng nút hoặc kéo thả. Ô Quy trình hiện mọi lần chạy, đang ở bước nào và cần gì ở bạn; bấm một
+  bước thì phiên của nó mở bên cạnh. Mỗi review đọc đúng một commit, code đổi sau đó thì phải đọc lại. Chốt duyệt giữ bước deploy, không giữ shell: agent có quyền Auto hoặc Full access vẫn tự gõ được lệnh deploy. Một lần duyệt chỉ dùng cho một commit và một lần
+  deploy, và lần chạy tiếp tục đúng chỗ sau khi mở lại máy. Có sẵn hai quy trình, Đầy đủ và Đường ngắn. Không bước nào có nhiều quyền hơn trưởng nhóm. Cần
+  bản Flowie Desktop mới. (DTD-2281) (#707)
+
+- Flowie Desktop can play a sound while it is in front and an agent in another tile needs you or finishes a turn: two switches in Settings › Agents › Sounds, off by default, each with a Listen button. Agents that finish together sound once, and nothing is told by both a sound and a system notification. Quiet hours apply. Needs a new build of Flowie Desktop; a session service left running by the older version tells of nothing until it restarts. (DTD-2271) (#710)
+  VI: Flowie Desktop có thể phát âm báo khi đang ở phía trước mà agent ở ô khác cần bạn hoặc xong lượt: hai công tắc ở Settings › Agent › Âm báo, mặc định tắt, mỗi dòng có nút Nghe thử. Nhiều agent xong cùng lúc chỉ kêu một lần, và không việc nào vừa có âm vừa có thông báo hệ điều hành. Giờ yên lặng cũng áp dụng. Cần bản Flowie Desktop mới; dịch vụ phiên của bản cũ còn chạy thì chưa báo gì cho tới khi nó khởi động lại.
+- The plan usage in Flowie Desktop says when a limit will be reached before it resets: at the pace so far, a window that will not last shows a clock and the estimated time in the top bar, and a line in the usage panel. Nothing is said early in a window, once the limit is reached, or when the provider gives no reset time, and usage is not read any more often than before. Needs a new build of Flowie Desktop. (DTD-2270) (#708)
+  VI: Mức dùng gói trong Flowie Desktop báo trước khi sẽ hết hạn mức trước lúc làm mới: theo đà từ đầu kỳ tới nay, kỳ nào không đủ thì thanh trên hiện dấu đồng hồ kèm giờ ước tính, và bảng mức dùng có thêm một dòng. Không báo khi mới đầu kỳ, khi đã hết lượt hoặc khi nhà cung cấp không cho giờ làm mới, và không đọc mức dùng thường xuyên hơn trước. Cần bản Flowie Desktop mới.
+- Flowie Desktop puts merge conflicts right without a terminal. Where Checks says the branch conflicts, a button brings the target branch in after a question;
+  the Git column then lists the files in conflict apart from other changes, also when the merge began in a terminal. Each place shows both versions: keep this
+  branch's, take the other's, keep both, or open the file. A file deleted on one side, or a binary one, is chosen whole. The files can be given to an agent,
+  and the merge finished or given up, which brings the worktree back as it was. Changes not committed stop the merge before it starts. A rebase, cherry-pick
+  or revert is recognised and its files listed, but is still finished in a terminal. Needs a new build of Flowie Desktop only. (DTD-2274) (#705)
+  VI: Flowie Desktop xử lý được xung đột merge mà không cần terminal. Ở chỗ Checks báo nhánh xung đột có nút đưa nhánh đích vào, hỏi trước khi làm; cột Git
+  sau đó liệt kê các file xung đột tách khỏi thay đổi khác, cả khi merge bắt đầu từ terminal. Mỗi chỗ hiện cả hai bản: giữ của nhánh này, lấy của nhánh kia, giữ
+  cả hai, hoặc mở file. File bị xoá ở một bên và file nhị phân thì chọn bên cho cả file. Có thể giao các file cho agent, rồi hoàn tất hoặc huỷ merge; huỷ
+  thì worktree trở về như trước. Còn thay đổi chưa commit thì không bắt đầu merge. Rebase, cherry-pick và revert được nhận ra và liệt kê file, nhưng vẫn phải
+  hoàn tất trong terminal. Chỉ cần bản build mới của Flowie Desktop.
 - In Flowie Desktop's Tasks tile you can now change a task's status, by dragging its card to another column or from its card, read and write its comments, and
   create a task. When Flowie cannot take a change the card goes back and says why, and what you typed is kept. A task that somebody else changed first is read
   again, never written over. Each status change also leaves a short comment on the task. This needs a connection token that can edit tasks, change their status
@@ -83,6 +110,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Tests only: the Windows test of a cleanup refused for a file that another program holds waits for that program to say so. It used to try the file itself, which on CI still opened when the test file was run alone. (DTD-2275) (#711)
+  VI: Chỉ test: test Windows về việc dọn bị từ chối vì chương trình khác đang giữ file nay chờ chính chương trình đó báo đã giữ. Trước đây test tự thử mở file, mà trên CI khi chạy riêng file test này thì vẫn mở được.
 - On the phone, a Windows terminal keeps the line above a prompt that exactly fills its row, and a terminal opened again shows its last screen at once
   instead of flashing through older output. Needs a new build of the phone app. (DTD-2189) (#709)
   VI: Trên điện thoại, terminal Windows giữ được dòng phía trên một dấu nhắc vừa khít bề rộng, và terminal mở lại hiện ngay màn hình cuối thay vì chớp qua

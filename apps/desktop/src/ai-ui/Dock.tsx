@@ -5,7 +5,7 @@
 // VI: Thanh Dock (DTD-2278), theo bản mẫu đã duyệt: một thanh ở đáy cửa sổ thay cho thanh trên và khay. Nó chứa các bàn, tab của bàn đang
 // VI: xem dưới dạng icon, ô lệnh, việc cần người dùng và mọi thứ khác của thanh trên; menu của nó mở lên từ thanh. Nút cửa sổ nằm trong
 // VI: thanh của ô ở góc, và thanh của các ô trên cùng dời được cửa sổ (styles.css, TileBoard.tsx).
-import { Activity, AppWindow, Bell, CalendarClock, Layers, LayoutGrid, PanelLeft, PanelRight, Plus, RefreshCw, Search, Settings, Smartphone, SquareTerminal, X } from 'lucide-react';
+import { Activity, AppWindow, Bell, CalendarClock, Layers, LayoutGrid, PanelLeft, PanelRight, Plus, RefreshCw, Search, Settings, Smartphone, SquareTerminal, Workflow, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { DESK, type Tab, type Worktree } from '../ai/types';
 import { openAgent, openNextWaiting, openResult, resultTitle, useTodos } from './Activity';
@@ -27,7 +27,8 @@ import { TabIcon, useTabName } from './Tile';
 import { isEmpty, leaves } from './tiles';
 import { useWindowWidth } from './TopBar';
 import { AgentLogo, cn, IconButton, MenuItem, MenuLabel, Popover, shortTimeAgo, StatusGlyph } from './ui';
-import { mostUsed, sessionOf, sessionsText, shown, summary, tone, UpdatePill, UsagePanel, useSessions } from './UsageBar';
+import { useFlowAsks } from './flows';
+import { mostUsed, outOf, RunsOut, sessionOf, sessionsText, shown, summary, tone, UpdatePill, UsagePanel, useSessions } from './UsageBar';
 import { showTab, useReports, useWorkers } from './workers';
 
 // What leaves the bar, in this order, while the desks have less room than the number beside it. Each is still in the Flowie menu or has
@@ -104,7 +105,7 @@ export function Dock() {
    const tabs = useApp((state) => tabsByDesk(state)[placeOf(state)]) ?? NO_TABS;
    const isOpen = useDeskOpen();
    const sessions = useSessions();
-   const needs = useTodos().length + useReports().length;
+   const needs = useTodos().length + useReports().length + useFlowAsks().length;
    const unseen = useResults().filter(({ read }) => !read).length;
    const [asked, setAsked] = useState<{ id: string; ask: DeskAsk }>();
    const desks: { id: string; name: string; worktree?: Worktree }[] = [
@@ -118,7 +119,7 @@ export function Dock() {
    const strip = useRef<HTMLDivElement>(null);
    // As in the top bar: measured again only when one of these changes, so a number that counts makes no button go.
    // VI: Như ở thanh trên: chỉ đo lại khi một trong những thứ này đổi, nên con số tự nhảy không làm nút nào biến mất.
-   const holds = useApp((state) => JSON.stringify([!state.usage.length, state.update.ready, state.update.available, state.update.waits === undefined, state.update.percent === undefined, state.lang]));
+   const holds = useApp((state) => JSON.stringify([!state.usage.length, state.usage.some(outOf), state.update.ready, state.update.available, state.update.waits === undefined, state.update.percent === undefined, state.lang]));
    const showing = JSON.stringify([width, holds, typing, !!needs, place, tabs.map(({ id }) => id), desks.map(({ id, name }) => [id, name])]);
    const [fit, setFit] = useState({ showing, gone: 0 });
    const gone = fit.showing === showing ? fit.gone : 0;
@@ -245,6 +246,8 @@ export function Dock() {
                            <AgentLogo agent={most.agent} />
                            {session && <span className="h-1.5 w-11 overflow-hidden rounded-full bg-foreground/12"><span className={cn('block h-full', tone(session.usedPercent))} style={{ width: `${Math.min(100, session.usedPercent)}%` }} /></span>}
                            {session && `${shown(session, left)}%`}
+                           {/* The time beside a number is that agent's; another's is only marked. VI: Giờ đứng cạnh con số là của agent đó; agent khác thì chỉ có dấu. */}
+                           {outOf(most) ? <RunsOut usage={[most]} /> : <RunsOut usage={usage} short />}
                         </button>
                         <Rise name="usage" className="right-0 w-[310px]">{() => <UsagePanel />}</Rise>
                      </span>
@@ -466,6 +469,7 @@ function NeedsYou() {
    const say = useSay();
    const todos = useTodos();
    const reports = useReports();
+   const asks = useFlowAsks();
    const requests = useRequests();
    const answering = useWorkers((state) => state.answering);
    const tabs = useApp((state) => state.tabsByWorktree);
@@ -488,6 +492,7 @@ function NeedsYou() {
             );
          })}
          {reports.map(({ worker, words, open }) => <Line key={worker.id} icon={<AgentLogo agent={worker.agent} />} onClick={leave(open)}><b className="font-semibold">{worker.name}</b> · {words}</Line>)}
+         {asks.map(({ run, ask, open }) => <Line key={ask.id} icon={<Workflow />} onClick={leave(open)}><b className="font-semibold">{run.task.identifier ?? run.task.title}</b> · {say(ask.title)}</Line>)}
       </div>
    );
 }

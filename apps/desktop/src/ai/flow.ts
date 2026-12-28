@@ -1,0 +1,206 @@
+// A flow (DTD-2281): the steps a task goes through and the lines between them, as plain data, with the rules that read the graph.
+// Nothing here knows an order of roles: the two flows Flowie brings are data like any other. Shared by the window and the daemon,
+// so it reads no file and starts nothing.
+// VI: Một quy trình (DTD-2281): các bước một task đi qua và dây nối giữa chúng, là dữ liệu thuần, kèm các quy tắc đọc sơ đồ. Ở đây
+// VI: không biết thứ tự vai nào: hai quy trình có sẵn của Flowie cũng chỉ là dữ liệu. Cửa sổ và daemon dùng chung, nên không đọc
+// VI: file và không mở gì.
+import type { Tier } from './accounts';
+import type { AgentId } from './types';
+
+export type Words = { vi: string; en: string };
+export type StepKind = 'in' | 'ba' | 'code' | 'rc' | 'rs' | 'test' | 'doc' | 'cmd' | 'gate' | 'dep' | 'own';
+export type StepAccess = 'read' | 'ask' | 'edit' | 'auto' | 'full';
+export type FlowStep = {
+   id: string;
+   kind: StepKind;
+   // Empty: the kind's own name. VI: Rỗng: dùng tên của loại bước.
+   name: string;
+   icon?: string;
+   agent?: AgentId;
+   // A model by id, or else the tier it is taken from. VI: Model theo id, không có thì lấy theo bậc.
+   model?: string;
+   tier?: Tier;
+   effort?: string;
+   access: StepAccess;
+   what: string;
+   // `lead`: the lead may pass it over. `any`: one step before it is enough. `hold`: it asks the person first.
+   // VI: `lead`: trưởng nhóm được bỏ qua. `any`: chỉ cần một bước trước nó xong. `hold`: hỏi người dùng trước khi chạy.
+   when: 'always' | 'lead';
+   join: 'all' | 'any';
+   hold?: boolean;
+};
+// `ok`: when the step before is done. `fail`: back to be put right, at most `rounds` rounds. `if`: the lead judges `text`.
+// VI: `ok`: khi bước trước xong. `fail`: quay lại để sửa, tối đa `rounds` vòng. `if`: trưởng nhóm xét điều kiện `text`.
+export type FlowLink = { id: string; a: string; b: string; kind: 'ok' | 'fail' | 'if'; rounds?: number; text?: string };
+export type Flow = { name: string; use: string; steps: FlowStep[]; links: FlowLink[] };
+
+type Kind = { name: Words; what: Words; icon: string; tone: string; access: StepAccess; agent?: AgentId; tier?: Tier };
+export const KINDS: Record<StepKind, Kind> = {
+   in: { name: { vi: 'Trưởng nhóm', en: 'Lead' }, what: { vi: 'Đọc task, chọn đường đi, viết đề bài cho từng vai. Không tự code.', en: 'Reads the task, chooses the way, writes the brief of each role. Writes no code.' }, icon: 'crown', tone: '#8b8fa3', access: 'ask' },
+   ba: { name: { vi: 'BA', en: 'Analyst' }, what: { vi: 'Làm rõ yêu cầu: quy tắc, trường hợp đặc biệt, tiêu chí nghiệm thu. Hỏi khi thiếu, không tự đoán.', en: 'Makes the request clear: rules, special cases, acceptance criteria. Asks when something is missing, does not guess.' }, icon: 'user-round-search', tone: '#9b7bf0', access: 'read', agent: 'claude', tier: 'good' },
+   code: { name: { vi: 'Code', en: 'Code' }, what: { vi: 'Viết code và test. Chạy test liên quan và commit trước khi báo xong.', en: 'Writes the code and its tests. Runs the tests concerned and commits before saying done.' }, icon: 'code-xml', tone: '#4c8dff', access: 'edit', agent: 'claude', tier: 'good' },
+   rc: { name: { vi: 'Review code', en: 'Code review' }, what: { vi: 'Đọc thay đổi và mã liên quan. Tìm lỗi logic, trường hợp thiếu, test thiếu.', en: 'Reads the change and the code around it. Looks for wrong logic, missing cases, missing tests.' }, icon: 'scan-eye', tone: '#22a6b8', access: 'read', agent: 'codex', tier: 'strong' },
+   rs: { name: { vi: 'Review bảo mật', en: 'Security review' }, what: { vi: 'Tìm lỗi phân quyền, dữ liệu lộ, đầu vào không kiểm tra, khoá bí mật trong mã.', en: 'Looks for wrong access checks, exposed data, unchecked input, secrets in the code.' }, icon: 'shield-check', tone: '#e0607e', access: 'read', agent: 'antigravity', tier: 'strong' },
+   test: { name: { vi: 'Chạy test', en: 'Run tests' }, what: { vi: 'Chạy test và thử màn hình. Ghi lại bước gây lỗi, không sửa mã.', en: 'Runs the tests and tries the screens. Writes down how to see a failure, changes no code.' }, icon: 'flask-conical', tone: '#3aa76d', access: 'ask', agent: 'claude', tier: 'cheap' },
+   doc: { name: { vi: 'Viết tài liệu', en: 'Write documents' }, what: { vi: 'Cập nhật tài liệu và ghi chú phát hành theo thay đổi, rồi commit.', en: 'Brings the documents and release notes up to date with the change, then commits.' }, icon: 'file-text', tone: '#c79a2b', access: 'edit', agent: 'claude', tier: 'cheap' },
+   cmd: { name: { vi: 'Chạy lệnh', en: 'Run a command' }, what: { vi: '', en: '' }, icon: 'square-terminal', tone: '#7d8794', access: 'ask', agent: 'claude', tier: 'cheap' },
+   gate: { name: { vi: 'Bạn duyệt', en: 'You approve' }, what: { vi: '', en: '' }, icon: 'user-check', tone: '#e07a2f', access: 'read' },
+   dep: { name: { vi: 'Deploy', en: 'Deploy' }, what: { vi: 'Mở pull request, chờ CI, chạy các bước phát hành của dự án.', en: 'Opens the pull request, waits for CI, runs the release steps of the project.' }, icon: 'rocket', tone: '#d06bd0', access: 'ask', agent: 'claude', tier: 'good' },
+   own: { name: { vi: 'Bước tự đặt', en: 'Own step' }, what: { vi: '', en: '' }, icon: 'puzzle', tone: '#7d8794', access: 'ask', agent: 'claude', tier: 'good' },
+};
+export const nameOf = ({ kind, name }: Pick<FlowStep, 'kind' | 'name'>): Words => (name ? { vi: name, en: name } : KINDS[kind].name);
+
+const step = (kind: StepKind, id: string, lang: keyof Words, more: Partial<FlowStep> = {}): FlowStep => {
+   const { agent, tier, access, what } = KINDS[kind];
+   return { id, kind, name: '', ...(agent && { agent, tier }), access, what: what[lang], when: 'always', join: 'all', ...more };
+};
+const line = (a: string, b: string, kind: FlowLink['kind'] = 'ok'): FlowLink => ({ id: `${a}-${b}`, a, b, kind, ...(kind === 'fail' && { rounds: 3 }) });
+
+// The two flows a project starts with, in the person's language. A role whose agent this computer does not have goes to the first
+// one it has. VI: Hai quy trình một dự án có lúc đầu, theo ngôn ngữ của người dùng. Vai có agent mà máy chưa cài thì giao cho agent
+// VI: đầu tiên máy có.
+export function sampleFlows(lang: keyof Words, installed: AgentId[]): Flow[] {
+   const has = (agent?: AgentId) => (agent && !installed.includes(agent) ? (installed[0] ?? agent) : agent);
+   const flow = (name: Words, use: Words, steps: FlowStep[], links: FlowLink[]): Flow => ({
+      name: name[lang],
+      use: use[lang],
+      steps: steps.map((one) => (one.agent ? { ...one, agent: has(one.agent) } : one)),
+      links,
+   });
+   return [
+      flow(
+         { vi: 'Đầy đủ', en: 'Full' },
+         { vi: 'Tính năng mới, sửa lớn, việc chạm dữ liệu hoặc quyền', en: 'New features, large changes, work that touches data or access' },
+         [
+            step('in', 'in', lang),
+            step('ba', 'ba', lang, { when: 'lead' }),
+            step('gate', 'g1', lang, { name: { vi: 'Duyệt yêu cầu', en: 'Approve the request' }[lang] }),
+            step('code', 'c1', lang, { name: 'Code 1' }),
+            step('code', 'c2', lang, { name: 'Code 2', agent: 'codex', tier: 'strong', when: 'lead' }),
+            step('rc', 'rc', lang),
+            step('rs', 'rs', lang),
+            step('gate', 'g2', lang, { name: { vi: 'Duyệt deploy', en: 'Approve the deploy' }[lang] }),
+            step('dep', 'dep', lang),
+         ],
+         [line('in', 'ba'), line('ba', 'g1'), line('g1', 'c1'), line('g1', 'c2'), line('c1', 'rc'), line('c1', 'rs'), line('c2', 'rc'), line('c2', 'rs'), line('rc', 'g2'), line('rs', 'g2'), line('g2', 'dep'), line('rc', 'c1', 'fail'), line('rs', 'c2', 'fail')]
+      ),
+      flow(
+         { vi: 'Đường ngắn', en: 'Short' },
+         { vi: 'Sửa chữ hiển thị, tài liệu, lỗi nhỏ', en: 'Wording, documents, small faults' },
+         [step('code', 'c1', lang), step('rc', 'rc', lang), step('dep', 'dep', lang)],
+         [line('c1', 'rc'), line('rc', 'dep'), line('rc', 'c1', 'fail')]
+      ),
+   ];
+}
+
+/* ---- the graph ---- */
+export const find = (flow: Flow, id: string) => flow.steps.find((one) => one.id === id);
+const onward = (flow: Flow) => flow.links.filter(({ kind }) => kind !== 'fail');
+export const into = (flow: Flow, id: string) => onward(flow).filter(({ b }) => b === id);
+export const from = (flow: Flow, id: string) => onward(flow).filter(({ a }) => a === id);
+// Every step after this one, or before it, itself left out. VI: Mọi bước nằm sau bước này, hoặc trước nó, không kể chính nó.
+export const after = (flow: Flow, id: string, seen = new Set<string>()): Set<string> => {
+   for (const { b } of from(flow, id)) if (!seen.has(b)) after(flow, b, seen.add(b));
+   return seen;
+};
+export const before = (flow: Flow, id: string, seen = new Set<string>()): Set<string> => {
+   for (const { a } of into(flow, id)) if (!seen.has(a)) before(flow, a, seen.add(a));
+   return seen;
+};
+// Whether a step may change files: only read access rules it out. VI: Bước có thể sửa file không: chỉ quyền đọc mới loại trừ được.
+export const changes = ({ kind, access }: FlowStep) => kind !== 'gate' && access !== 'read';
+// Says whether the change is good enough, for one commit. VI: Bước nói thay đổi đạt hay chưa, cho đúng một commit.
+export const checks = (flow: Flow, { id, kind }: FlowStep) => ['rc', 'rs', 'test'].includes(kind) || flow.links.some((link) => link.kind === 'fail' && link.a === id);
+// Works on the change itself, so it needs everything committed first. VI: Làm trên chính thay đổi, nên cần mọi thứ đã commit trước.
+export const onCommit = (flow: Flow, one: FlowStep) =>
+   checks(flow, one) || one.kind === 'dep' || (!['code', 'in', 'ba'].includes(one.kind) && [...before(flow, one.id)].some((id) => ((early) => early.kind !== 'in' && changes(early))(find(flow, id)!)));
+// The person's gates a step rests on: those met going back over steps that cannot change a file. None when a way to it has no gate
+// after the last step that can. VI: Các chốt mà một bước dựa vào: gặp khi đi ngược qua các bước không sửa được file. Không có gì
+// VI: khi một đường tới nó thiếu chốt sau bước cuối có thể sửa file.
+export function gatesFor(flow: Flow, id: string): string[] | undefined {
+   const links = into(flow, id);
+   if (!links.length) return undefined;
+   const found = new Set<string>();
+   for (const { a } of links) {
+      const early = find(flow, a)!;
+      if (early.kind === 'gate') found.add(a);
+      else {
+         const more = changes(early) ? undefined : gatesFor(flow, a);
+         if (!more) return undefined;
+         for (const one of more) found.add(one);
+      }
+   }
+   return [...found];
+}
+// The steps in columns, each right of everything it waits for. VI: Các bước theo cột, mỗi bước nằm bên phải mọi thứ nó chờ.
+export function columns(flow: Pick<Flow, 'links'> & { steps: { id: string }[] }): string[][] {
+   const known = new Map<string, number>();
+   const depth = (id: string): number => {
+      if (!known.has(id)) known.set(id, Math.max(-1, ...flow.links.filter(({ kind, b }) => kind !== 'fail' && b === id).map(({ a }) => depth(a))) + 1);
+      return known.get(id)!;
+   };
+   const found: string[][] = [];
+   for (const { id } of flow.steps) (found[depth(id)] ??= []).push(id);
+   return found;
+}
+
+/* ---- the check ---- */
+const AGENTS = ['claude', 'codex', 'antigravity', 'opencode'];
+const ACCESS = ['read', 'ask', 'edit', 'auto', 'full'];
+const TIERS = ['cheap', 'good', 'strong', 'strongest'];
+export const MOST_ROUNDS = 5;
+const words = (value: unknown, most: number) => (typeof value === 'string' ? value.trim().slice(0, most) : '');
+const one = <T extends string>(value: unknown, of: readonly string[]) => (typeof value === 'string' && of.includes(value) ? (value as T) : undefined);
+
+// A flow from outside, read field by field: only what is known is kept, and one that cannot run is refused with the reason.
+// Nothing in it can lift the gate of a deploy, as the daemon works that out from the graph itself (flow-runs.ts).
+// VI: Một quy trình từ bên ngoài, đọc từng trường: chỉ giữ những gì đã biết, và quy trình không chạy được thì bị từ chối kèm lý do.
+// VI: Không gì trong đó bỏ được chốt của deploy, vì daemon tự tính điều đó từ sơ đồ (flow-runs.ts).
+export function checkFlow(given: unknown): { flow: Flow } | { problem: Words } {
+   const raw = (given && typeof given === 'object' ? given : {}) as Record<string, unknown>;
+   const no = (vi: string, en: string) => ({ problem: { vi, en } });
+   const list = (value: unknown) => (Array.isArray(value) ? value : []).filter((item): item is Record<string, unknown> => !!item && typeof item === 'object');
+   const [rawSteps, rawLinks] = [list(raw.steps), list(raw.links)];
+   if (!rawSteps.length) return no('Quy trình chưa có bước nào.', 'The flow has no step.');
+   if (rawSteps.length > 40 || rawLinks.length > 200) return no('Quy trình quá lớn: tối đa 40 bước và 200 dây nối.', 'The flow is too large: at most 40 steps and 200 lines.');
+   const steps: FlowStep[] = [];
+   for (const item of rawSteps) {
+      const id = typeof item.id === 'string' && /^[\w-]{1,40}$/.test(item.id) ? item.id : '';
+      const kind = one<StepKind>(item.kind, Object.keys(KINDS));
+      if (!id || !kind || steps.some((other) => other.id === id)) return no('Có bước thiếu mã, trùng mã hoặc không rõ loại.', 'A step has no id, an id used twice, or an unknown kind.');
+      const name = words(item.name, 60);
+      const worked = kind !== 'gate' && kind !== 'in';
+      const agent = worked ? one<AgentId>(item.agent, AGENTS) : undefined;
+      const access = worked ? one<StepAccess>(item.access, ACCESS) : KINDS[kind].access;
+      const label = name || KINDS[kind].name.vi;
+      if (worked && !agent) return no(`Bước “${label}” chưa có agent.`, `The step “${label}” has no agent.`);
+      if (!access || (access === 'auto' && agent !== 'claude')) return no(`Quyền của bước “${label}” không dùng được với agent này.`, `The access of the step “${label}” does not work with its agent.`);
+      const [icon, model, effort] = [words(item.icon, 40), words(item.model, 200), words(item.effort, 20)];
+      const tier = one<Tier>(item.tier, TIERS);
+      steps.push({
+         id, kind, name, access,
+         ...(icon && { icon }), ...(agent && { agent }), ...(agent && model && { model }), ...(agent && tier && { tier }), ...(agent && effort && effort !== 'auto' && { effort }),
+         what: words(item.what, 4000),
+         when: item.when === 'lead' ? 'lead' : 'always',
+         join: item.join === 'any' ? 'any' : 'all',
+         ...(item.hold === true && { hold: true }),
+      });
+   }
+   const links: FlowLink[] = [];
+   for (const item of rawLinks) {
+      const [a, b] = [item.a, item.b].map((id) => steps.find((other) => other.id === id)?.id);
+      const kind = one<FlowLink['kind']>(item.kind, ['ok', 'fail', 'if']);
+      if (!a || !b || a === b || !kind) return no('Có dây nối không tới bước nào, hoặc nối một bước với chính nó.', 'A line leads to no step, or from a step to itself.');
+      if (links.some((other) => other.a === a && other.b === b)) continue;
+      const rounds = Number(item.rounds);
+      if (kind === 'fail' && !(Number.isInteger(rounds) && rounds >= 1 && rounds <= MOST_ROUNDS)) return no(`Dây “chưa đạt” cần giới hạn từ 1 tới ${MOST_ROUNDS} vòng.`, `A “not good enough” line needs a limit of 1 to ${MOST_ROUNDS} rounds.`);
+      links.push({ id: `${a}-${b}`, a, b, kind, ...(kind === 'fail' && { rounds }), ...(kind === 'if' && { text: words(item.text, 300) }) });
+   }
+   const flow: Flow = { name: words(raw.name, 60) || 'Quy trình', use: words(raw.use, 200), steps, links };
+   if (steps.some(({ id }) => after(flow, id).has(id))) return no('Các bước nối thành vòng không có giới hạn. Dây quay lại phải là “khi chưa đạt”.', 'The steps form a ring without a limit. A line that goes back must be “not good enough”.');
+   const stray = links.find(({ a, b, kind }) => kind === 'fail' && !before(flow, a).has(b));
+   if (stray) return no('Dây “chưa đạt” phải quay về một bước nằm trước.', 'A “not good enough” line must go back to an earlier step.');
+   const doubled = links.find(({ a, kind }, at) => kind === 'fail' && links.some((other, index) => index > at && other.kind === 'fail' && other.a === a));
+   if (doubled) return no('Mỗi bước chỉ có một dây “chưa đạt”.', 'A step has one “not good enough” line at most.');
+   return { flow };
+}

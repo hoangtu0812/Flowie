@@ -39,13 +39,35 @@ export function unwrapped(command: string) {
 // VI: Hướng dẫn của chính Flowie, agent nào cũng đọc được mà không cần hỏi: chữ đi kèm app, và nếu không thì worker được dặn đọc
 // VI: sẽ dừng ở đó tới khi có người vào. Chỉ nhận đúng một lệnh thường, không có gì khác để shell chạy hay khai triển.
 export function readsGuide(toolName: string, input: Record<string, unknown>) {
-   if (toolName !== 'Bash') return false;
-   const command = unwrapped(String(input.command ?? '').trim());
-   if (runsMore(command, true) || !/^[\p{L}\p{N} :.,@/+=_-]*$/u.test(command.replace(/"[^"]*"|'[^']*'/g, ''))) return false;
-   const [program, ...args] = wordsOf(command);
-   const { words, options } = parse(args);
-   if (program !== 'flowie' || words[0] !== 'skills' || Object.keys(options).some((key) => key !== 'json')) return false;
+   const { words, options } = flowieOnly(toolName, input) ?? { words: [], options: {} };
+   if (words[0] !== 'skills' || Object.keys(options).some((key) => key !== 'json')) return false;
    return (words[1] === 'get' && words.length === 3) || (words[1] === 'list' && words.length === 2);
+}
+
+// What `flowie` is asked when the command is that one program and nothing more. VI: `flowie` được nhờ gì, khi lệnh chỉ gồm đúng chương trình đó.
+function flowieOnly(toolName: string, input: Record<string, unknown>) {
+   if (toolName !== 'Bash') return undefined;
+   const command = unwrapped(String(input.command ?? '').trim());
+   if (runsMore(command, true) || !/^[\p{L}\p{N} :.,@/+=_-]*$/u.test(command.replace(/"[^"]*"|'[^']*'/g, ''))) return undefined;
+   const [program, ...args] = wordsOf(command);
+   return program === 'flowie' ? parse(args) : undefined;
+}
+
+// The few commands a run of a flow goes on by, which the person allowed by starting it (DTD-2281): the lead starts its steps and says
+// where it stands, a step's worker reports. Flowie itself decides what each may do (flow-runs.ts). A file is taken only from the folder
+// the agent works in, so nothing it could not read is passed on.
+// VI: Vài lệnh mà một lần chạy quy trình cần để đi tiếp, người dùng đã cho phép khi bắt đầu nó (DTD-2281): trưởng nhóm mở các bước và
+// VI: xem đang ở đâu, worker của một bước báo cáo. Flowie tự quyết mỗi lệnh được làm gì (flow-runs.ts). File chỉ được lấy trong thư
+// VI: mục agent đang làm, để không thứ gì nó không đọc được lại được chuyển đi.
+export function runsFlow(toolName: string, input: Record<string, unknown>, role: 'lead' | 'worker') {
+   const { words, options } = flowieOnly(toolName, input) ?? { words: [], options: {} };
+   const command = words.slice(0, words[0] === 'send' ? 1 : 2).join(' ');
+   const taken: Record<string, string[]> =
+      role === 'lead'
+         ? { 'run show': [], 'run skip': ['why'], 'run done': ['summary'], 'run open': [], 'worker start': ['step', 'task', 'task-file', 'name', 'worktree', 'request-id'], 'worker list': [], send: ['to', 'type', 'text', 'text-file'], check: [] }
+         : { 'worker done': ['summary', 'summary-file', 'verdict'], send: ['to', 'type', 'text', 'text-file'], check: [] };
+   if (!Object.hasOwn(taken, command) || (command === 'worker start' && !options.step) || (role === 'worker' && command === 'send' && options.to !== 'coordinator')) return false;
+   return Object.entries(options).every(([key, value]) => key === 'json' || (taken[command]!.includes(key) && (!key.endsWith('-file') || (typeof value === 'string' && !/^([\\/~]|[A-Za-z]:)|(^|[\\/])\.\.([\\/]|$)/.test(value)))));
 }
 
 // The command's words with their quotes taken off. VI: Các từ của lệnh, đã bỏ dấu nháy.

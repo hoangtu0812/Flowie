@@ -7,6 +7,7 @@ import { listenToAutomations, openPlace, refreshAutomations } from './automation
 import { createRoot } from 'react-dom/client';
 import { api } from './api';
 import { App } from './App';
+import { listenToFlows, refreshFlows } from './flows';
 import { KeepRest } from './KeepRest';
 import { listenToBrowser, readAccess } from './browser';
 import { listenToTiles } from './tile-actions';
@@ -28,6 +29,7 @@ import {
 } from './store';
 import type { UpdateNotice } from '../ai/types';
 import { SPRING } from './motion';
+import { heard } from './sound';
 import { listenToWorkers, refreshWorkers } from './workers';
 import { listenToTheme, loadTheme, setPageDark } from './theme';
 
@@ -71,12 +73,14 @@ api.app.on('app:open-place', (place) => {
    if (useApp.getState().loaded) openPlace(place);
    else pendingPlace = place;
 });
+api.app.on('ai:notify:sound', ({ kind, place }) => heard(kind, place));
 api.app.on('ai:sessions-gone', sessionsGone);
 api.app.on('ai:resync', (relinked) => {
    resync(relinked === true);
    readAccess();
    refreshAutomations();
    refreshWorkers();
+   void refreshFlows();
    void loadTheme();
 });
 // Worktrees and workers the `flowie` CLI made or ended. VI: Worktree và worker mà CLI `flowie` tạo hay kết thúc.
@@ -113,6 +117,7 @@ addEventListener('DOMContentLoaded', () => {
       </KeepRest>
    );
    listenToTiles();
+   listenToFlows();
    void load().then(() => {
       // Runs from while the window was closed need its tabs. VI: Các lần chạy lúc cửa sổ đóng cần các tab của nó.
       refreshAutomations();

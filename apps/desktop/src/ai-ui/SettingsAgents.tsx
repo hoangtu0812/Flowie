@@ -2,7 +2,7 @@
 // here with their own choices, those that can be added, their CLI updates, saved chats, and this computer.
 // VI: Settings › Agent (DTD-1796, DTD-1826), theo trang của Orca: agent mở bằng gì, agent mới bắt đầu với gì, các agent
 // VI: trên máy cùng lựa chọn riêng, agent có thể cài thêm, cập nhật CLI, chat đã lưu, và máy này.
-import { ChevronDown, Copy, ExternalLink, FolderOpen, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ChevronDown, Copy, ExternalLink, FolderOpen, Pencil, Plus, RefreshCw, Trash2, Volume2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AWAKE, CLI_UPDATES, isNewer, OPENS, START_PERMISSIONS, type AgentChoice, type OpensIn, type StartPermission } from '../ai/agent-settings';
 import { commandWords, customId, isCustom, MOST_CUSTOM, type CustomAgent } from '../ai/custom-agent';
@@ -11,6 +11,7 @@ import { api } from './api';
 import { effortLabel, modesOf } from './chat/Composer';
 import { CARD, FIELD, Heading, Row, ROW, Segments, Switch, withCode, type Words } from './settings-ui';
 import { agentSettings, detectAgents, setAgentSettings, setDefaultAgent, showProblem, useApp, useSay } from './store';
+import { play } from './sound';
 import { AgentLogo, Button, cn, IconButton } from './ui';
 
 export const AGENTS_TEXT = {
@@ -70,6 +71,13 @@ export const AGENTS_TEXT = {
    edit: { vi: 'Sửa', en: 'Edit' },
    remove: { vi: 'Xóa', en: 'Remove' },
    notFound: { vi: 'Không tìm thấy lệnh này trên máy', en: 'This command was not found on this computer' },
+   sounds: { vi: 'Âm báo', en: 'Sounds' },
+   soundsAbout: { vi: 'Khi Flowie đang ở phía trước và agent đó không ở ô đang dùng. Flowie ở nền thì vẫn dùng thông báo của máy.', en: 'While Flowie is in front and that agent is not in the tile in use. Behind other windows, the computer’s notifications tell you instead.' },
+   soundNeeds: { vi: 'Kêu khi agent cần bạn', en: 'Sound when an agent needs you' },
+   soundNeedsAbout: { vi: 'Xin quyền, kế hoạch chờ duyệt, câu hỏi.', en: 'Permission requests, plans to review, questions.' },
+   soundDone: { vi: 'Kêu khi agent xong lượt', en: 'Sound when an agent finishes' },
+   soundDoneAbout: { vi: 'Cả khi lượt bị lỗi. Nhiều agent xong cùng lúc chỉ kêu một lần.', en: 'Also when the turn failed. Agents that finish together sound once.' },
+   listen: { vi: 'Nghe thử', en: 'Listen' },
    cli: { vi: 'Cập nhật CLI của agent', en: 'Agent CLI updates' },
    whenNew: { vi: 'Khi có bản mới', en: 'When a new version is out' },
    whenNewAbout: {
@@ -212,6 +220,20 @@ export function AgentSettingsPage() {
          )}
 
          <CustomAgents />
+
+         <Heading title={say(T.sounds)} about={say(T.soundsAbout)} />
+         <div className={CARD}>
+            {([['soundNeeds', T.soundNeeds, T.soundNeedsAbout, 'needs'], ['soundDone', T.soundDone, T.soundDoneAbout, 'done']] as const).map(([key, title, about, kind]) => (
+               <Row key={key} title={say(title)} about={say(about)}>
+                  <Button className="h-7" onClick={() => play(kind)}>
+                     <Volume2 className="size-3.5" />
+                     {say(T.listen)}
+                     <span className="sr-only">{say(title)}</span>
+                  </Button>
+                  <Switch on={settings[key]} label={say(title)} onChange={(on) => change({ [key]: on })} />
+               </Row>
+            ))}
+         </div>
 
          <Heading title={say(T.cli)} />
          <div className={CARD}>

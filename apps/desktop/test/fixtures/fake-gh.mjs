@@ -39,7 +39,7 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
                     statusCheckRollup: checks,
                     baseRefName: pr.base,
                     headRefOid: pr.headRefOid ?? 'a'.repeat(40),
-                    mergeable: 'MERGEABLE',
+                    mergeable: pr.mergeable ?? 'MERGEABLE',
                     latestReviews: state.reviews,
                     reviewRequests: state.reviewRequests,
                  },
