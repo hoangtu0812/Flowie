@@ -1,7 +1,7 @@
-// What an agent is doing and has done, in the words Orca's chat uses: consecutive steps fold into "Ran 4
+// What an agent is doing and has done, in few words: consecutive steps fold into "Ran 4
 // commands · 1 failed" ("Running 2 commands" while one runs), worker updates into "3 updates", and the
 // step running now, with how long, becomes the line the sidebar, the "N running" list and Activity show.
-// VI: Agent đang làm gì và đã làm gì, theo cách chat của Orca diễn đạt: các bước liên tiếp gộp thành "Ran 4 commands ·
+// VI: Agent đang làm gì và đã làm gì, nói ngắn gọn: các bước liên tiếp gộp thành "Ran 4 commands ·
 // VI: 1 failed" ("Running 2 commands" khi còn lệnh đang chạy), cập nhật của worker gộp thành "3 updates", và bước đang chạy
 // VI: cùng thời gian của nó thành dòng mà sidebar, danh sách "N running" và Activity hiện.
 import { browserStep } from '../../ai/local-page';
@@ -45,8 +45,8 @@ const isStep = (record: ChatRecord) => topLevel(record) && ((record.kind === 'to
 // VI: cập nhật của worker và ghi chú được gộp lại với nhau.
 const isUpdate = (record: ChatRecord) => (record.kind === 'orchestration' && record.event === 'update') || record.kind === 'note';
 
-// Records grouped as Orca shows a turn: runs of two or more tool steps, and of two or more updates.
-// VI: Bản ghi gom như Orca hiện một lượt: chuỗi từ hai bước tool trở lên, và từ hai cập nhật trở lên.
+// Records grouped as a turn shows them: runs of two or more tool steps, and of two or more updates.
+// VI: Bản ghi gom theo cách một lượt hiện chúng: chuỗi từ hai bước tool trở lên, và từ hai cập nhật trở lên.
 export function groupWork(records: ChatRecord[]): WorkItem[] {
    const items: WorkItem[] = [];
    let at = 0;
@@ -160,7 +160,7 @@ export function planOf(records: ChatRecord[]): Step[] {
    return [...steps.values()].filter(({ text }) => text);
 }
 
-// "4s", "1m 12s", as Orca writes how long something took. VI: "4s", "1m 12s", như Orca ghi thời gian một việc.
+// How long something took: "4s", "1m 12s". VI: Một việc mất bao lâu: "4s", "1m 12s".
 export function took(ms: number) {
    const seconds = Math.max(0, Math.round(ms / 1000));
    return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;

@@ -90,6 +90,8 @@ export function FlowSetup({ project, place, setup, visible }: { project: string;
       if (command && event.key.toLowerCase() === 'z') undo(project, event.shiftKey ? 'redo' : 'past');
       else if (command && event.key.toLowerCase() === 'y') undo(project, 'redo');
       else if (/^(Delete|Backspace)$/.test(event.key) && live && (setup.pick || setup.wire)) {
+         // Before the step that has the keys goes, so an Undo pressed at once is heard. VI: Làm trước khi bước đang giữ phím biến mất, để Hoàn tác bấm ngay sau đó vẫn được nhận.
+         board.current?.focus();
          edit(project, (own) => (setup.pick ? drop(own, setup.pick) : void (own.links = own.links.filter(({ id }) => id !== setup.wire)), { pick: '', wire: '' }));
       } else if (move && step && live && !command && !event.altKey) edit(project, (own) => void Object.assign(find(own, step)!, { x: (find(own, step) as Placed).x + move[0]!, y: (find(own, step) as Placed).y + move[1]! }), `move ${step}`);
       else return;

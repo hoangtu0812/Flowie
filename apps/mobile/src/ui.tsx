@@ -25,7 +25,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { carry } from './carry';
 import { useSpot } from './desks';
 import { Falling, Gifts, Ledge } from './effects';
-import { hardKey, settled, useCaret, useHardKeyboard, useKeysOf } from './keyboard';
+import { hardKey, settled, useCaret, useEmptied, useHardKeyboard, useKeysOf } from './keyboard';
 import { Covered, useBeat } from './motion';
 import { Overlay, uncoveredSince } from './overlay';
 import { veil } from './palette';
@@ -253,6 +253,7 @@ export function Composer({
    const top = useTop();
    useCaret(box, hard && !!active && top);
    useKeysOf('message', hard && focused);
+   const { emptied, heard } = useEmptied();
    // On its side everything is on one row: the words beside the buttons, as wide as those are.
    // VI: Khi nằm ngang mọi thứ trên một hàng: chữ nằm cạnh các nút, chừa đúng bề rộng của chúng.
    const isRow = useSide();
@@ -283,7 +284,7 @@ export function Composer({
                accessibilityHint={guess ?? placeholder}
                multiline
                value={value}
-               onChangeText={onChange}
+               onChangeText={(words) => heard(words) || onChange(words)}
                onKeyPress={({ nativeEvent }) => {
                   if (!hardKey(nativeEvent)) return;
                   send();
@@ -310,7 +311,7 @@ export function Composer({
             {!!guess && <IconButton name="ChevronsRight" label={t('Use suggestion: {0}', guess)} onPress={() => onChange(guess)} />}
             {stop && <IconButton name="Square" label={t('Stop')} round size={16} onPress={stop} />}
             {(!stop || open || isRow) && (
-               <IconButton name="ArrowUp" label={stop ? t('Add to queue') : t('Send')} primary={ready} round disabled={!ready} onPress={send} />
+               <IconButton name="ArrowUp" label={stop ? t('Add to queue') : t('Send')} primary={ready} round disabled={!ready} onPress={() => (focused ? emptied(send) : send())} />
             )}
          </View>
       </View>

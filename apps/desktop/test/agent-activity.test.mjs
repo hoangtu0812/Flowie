@@ -1,7 +1,7 @@
-// What an agent is doing, live, as Orca shows it (DTD-1697): commands fold into "Running 3 commands"
+// What an agent is doing, live (DTD-1697): commands fold into "Running 3 commands"
 // with the one running now and "· 1 failed", the worktree card says what runs and for how long, and a
 // finished turn reads "Ran 3 commands" with each command's time.
-// VI: Agent đang làm gì, trực tiếp, như Orca hiện (DTD-1697): các lệnh gộp thành "Running 3 commands" kèm lệnh đang chạy và
+// VI: Agent đang làm gì, trực tiếp (DTD-1697): các lệnh gộp thành "Running 3 commands" kèm lệnh đang chạy và
 // VI: "· 1 failed", thẻ worktree cho biết đang chạy gì và bao lâu, và lượt đã xong ghi "Ran 3 commands" kèm thời gian từng lệnh.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

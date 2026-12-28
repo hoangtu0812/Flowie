@@ -728,6 +728,18 @@ def search_page_select_sql_3(sql, cursor_clause, manual, finished) -> TextClause
     )
 
 
+# The issues of every group, and of every sub-group inside each. DISTINCT, because an issue with
+# several sub projects has a row for each. VI: Số issue của từng nhóm, và của từng sub-group trong mỗi
+# nhóm. Có DISTINCT vì issue có nhiều sub project thì có một dòng cho mỗi sub project.
+def search_page_select_sql_4(sql, group, sub_group) -> TextClause:
+    return text(
+        "SELECT group_id,sub_id,COUNT(DISTINCT id) FROM (SELECT i.id,"
+        + f"{group} AS group_id,{sub_group} AS sub_id "
+        + sql
+        + ") grouped GROUP BY GROUPING SETS ((group_id),(group_id,sub_id))"
+    )
+
+
 def sorted_page_select_sql(ranked) -> TextClause:
     return text("SELECT ordinal FROM (" + ranked + ") ranked WHERE id=:anchor_id")
 

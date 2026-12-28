@@ -1,9 +1,8 @@
-// Codex behind a native chat, after Orca's Codex sessions (src/main/codex/app-server/* and
-// structured/*): one `codex app-server` per chat, spoken to in JSON-RPC, one JSON message per line on
+// Codex behind a native chat: one `codex app-server` per chat, spoken to in JSON-RPC, one JSON message per line on
 // stdin and stdout. A chat is a Codex thread; each message starts a turn; Codex streams the turn's items
 // (messages, reasoning, commands, file changes, tool calls) and asks before it runs a command or changes
 // a file when the permission mode says so.
-// VI: Codex phía sau một chat native, theo phiên Codex của Orca: mỗi chat một `codex app-server`, nói chuyện
+// VI: Codex phía sau một chat native: mỗi chat một `codex app-server`, nói chuyện
 // VI: bằng JSON-RPC, mỗi dòng một JSON trên stdin và stdout. Một chat là một thread Codex; mỗi tin nhắn mở
 // VI: một lượt; Codex gửi dần các item của lượt (tin nhắn, suy luận, lệnh, thay đổi file, lời gọi tool) và hỏi
 // VI: trước khi chạy lệnh hay sửa file khi chế độ quyền yêu cầu.
@@ -42,9 +41,9 @@ const less = (a: TokenUse, b: TokenUse): TokenUse => ({
    output: Math.max(0, a.output - b.output),
 });
 
-// The four permission modes in Codex's terms, as Orca maps them: who is asked, and what the sandbox
+// The four permission modes in Codex's terms: who is asked, and what the sandbox
 // lets commands touch. Plan mode reads only, and asks Codex to plan through its collaboration mode.
-// VI: Bốn chế độ quyền theo cách Codex hiểu, như Orca ánh xạ: hỏi ai, và sandbox cho lệnh chạm tới đâu.
+// VI: Bốn chế độ quyền theo cách Codex hiểu: hỏi ai, và sandbox cho lệnh chạm tới đâu.
 // VI: Chế độ Plan chỉ đọc, và yêu cầu Codex lên kế hoạch qua collaboration mode.
 export function codexPolicy(mode: ChatPermissionMode, cwd: string) {
    switch (mode) {
@@ -525,8 +524,8 @@ export class CodexEngine implements Engine {
                        ? str(error?.message) || 'The turn failed.'
                        : undefined,
             });
-            // A plan written in plan mode waits for the person, as Orca's "Implement this plan?".
-            // VI: Kế hoạch viết trong chế độ Plan chờ người dùng, như "Implement this plan?" của Orca.
+            // A plan written in plan mode waits for the person to approve it.
+            // VI: Kế hoạch viết trong chế độ Plan chờ người dùng duyệt.
             if (status === 'completed' && this.plan && room.state.permissionMode === 'plan') {
                const id = `p:${Date.now()}`;
                this.pending.set(id, { kind: 'plan' });

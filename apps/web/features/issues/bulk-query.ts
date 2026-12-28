@@ -11,11 +11,22 @@ export function bulkQuery(encoded: string): Record<string, unknown> {
       'query',
    ]);
    for (const [key, value] of new URLSearchParams(encoded)) {
-      // Sort and ordering change only the row order, never which issues match, so a sorted
-      // list can still be exported or bulk-changed.
-      // VI: Sort và ordering chỉ đổi thứ tự dòng, không đổi công việc nào khớp, nên danh sách
-      // VI: đang sort vẫn xuất hoặc sửa hàng loạt được.
-      if (['workspaceId', 'limit', 'cursor', 'sort', 'ordering', 'finished'].includes(key))
+      // Sort, ordering and grouping change only how rows are laid out, never which issues match,
+      // so such a list can still be exported or bulk-changed.
+      // VI: Sort, ordering và cách chia nhóm chỉ đổi cách bày các dòng, không đổi công việc nào
+      // VI: khớp, nên danh sách đó vẫn xuất hoặc sửa hàng loạt được.
+      if (
+         [
+            'workspaceId',
+            'limit',
+            'cursor',
+            'sort',
+            'ordering',
+            'finished',
+            'group',
+            'subGroup',
+         ].includes(key)
+      )
          continue;
       if (allowed.has(key)) result[key] = value;
       else if (key === 'categories') result[key] = value.split(',');

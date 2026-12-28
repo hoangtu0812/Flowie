@@ -52,7 +52,7 @@ export function IssueLine({
    const columns = useIssueColumns();
    const instantDay = useInstantDayFormatter();
    const { visible: displayProperties, order, widths } = columns;
-   const { cycles } = useIssuesStore();
+   const { cycles, issueMutationEpoch } = useIssuesStore();
    const cycle =
       displayProperties.cycle && issue.cycleId
          ? cycles.find((candidate) => candidate.id === issue.cycleId)
@@ -112,6 +112,11 @@ export function IssueLine({
          <ContextMenuTrigger asChild>
             <motion.div
                {...(layoutId && { layoutId: `issue-line-${issue.identifier}` })}
+               // Rows glide when an issue changes, not when a page of the list comes in above them:
+               // gliding there drags the row being read, and keeps WebKit from holding its place.
+               // VI: Dòng trượt khi một issue thay đổi, không trượt khi có trang mới chèn phía trên:
+               // VI: trượt lúc đó kéo dòng đang đọc đi, và làm WebKit không giữ được vị trí của nó.
+               layoutDependency={issueMutationEpoch}
                className="flex items-center justify-start h-11 px-6 hover:bg-sidebar/50 max-sm:h-auto max-sm:min-w-0! max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-1.5"
                style={{ minWidth: issueListMinWidth(columns) }}
             >

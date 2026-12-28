@@ -7,7 +7,7 @@
 import { ChevronRight, Network, Plus } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Worker } from '../ai/orchestration';
-import type { ChatRecord, Tab } from '../ai/types';
+import { SETUP, type ChatRecord, type Tab } from '../ai/types';
 import { api } from './api';
 import { ApprovalCard, askWords } from './chat/Approval';
 import { took } from './chat/activity';
@@ -16,7 +16,7 @@ import { effortLabel } from './chat/Composer';
 import { PaneBar, tabTitle } from './Tile';
 import { agentWord, detailIn, showProblem, useApp, useChats, useSay, worktreeById } from './store';
 import { AgentLogo, Button, cn, IconButton, StatusGlyph, useTicking } from './ui';
-import { coordinatorOf, ownWords, ranFor, stuckOn, treeOf, waitsFor, workerState, type Under } from './worker-tree';
+import { coordinatorOf, ownWords, ranFor, SETUP_WORDS, stuckOn, treeOf, waitsFor, workerState, type Under } from './worker-tree';
 import { refreshWorkers, showWorkerChat, startWorker, useWorkers } from './workers';
 
 const DAY = 24 * 60 * 60_000;
@@ -159,10 +159,12 @@ function Row({ worker, depth, open, visible, onToggle }: Under & { open: boolean
    if (worker.said || !open) told.current = worker.said;
    const said = told.current;
    const asked = approval ? say(askWords(approval, place?.path)) : live && needs(live.state) ? live.detail : said?.text.split('\n')[0];
-   const words = stuck.length
+   const words = stuck.includes(SETUP)
+      ? say({ vi: 'Chưa bắt đầu: chưa chuẩn bị xong worktree', en: 'Not started: its worktree could not be prepared' })
+      : stuck.length
       ? say({ vi: `${stuck.join(', ')} đã dừng khi chưa xong, nên worker này sẽ không tự bắt đầu`, en: `${stuck.join(', ')} stopped unfinished, so this one will not start by itself` })
       : waits.length
-        ? `${say({ vi: 'Chờ', en: 'Waits for' })} ${waits.join(', ')}`
+        ? `${say({ vi: 'Chờ', en: 'Waits for' })} ${waits.map((one) => (one === SETUP ? say(SETUP_WORDS) : one)).join(', ')}`
         : asks
           ? `${say({ vi: 'Cần bạn', en: 'Needs you' })}${asked ? `: ${asked}` : ''}`
           : state === 'working'
@@ -241,6 +243,7 @@ function Row({ worker, depth, open, visible, onToggle }: Under & { open: boolean
          {!!stuck.length && (
             <div style={{ paddingLeft: indent.paddingLeft + 20 }} className="pr-3.5 pb-3">
                <Button className="h-7" onClick={() => void api.asCoordinator('send', { to: worker.id, type: 'status', text: `Start now, without waiting for ${stuck.join(', ')}.` }, worker.coordinator).catch(showProblem)}>{say({ vi: 'Bắt đầu ngay', en: 'Start it now' })}</Button>
+               {stuck.includes(SETUP) && <Button className="ml-2 h-7" onClick={() => void api.worktrees.prepareAgain(worker.worktreeId).catch(showProblem)}>{say({ vi: 'Chuẩn bị lại', en: 'Set up again' })}</Button>}
             </div>
          )}
          {open && (
