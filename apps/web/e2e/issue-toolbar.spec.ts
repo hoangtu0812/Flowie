@@ -111,15 +111,24 @@ test('list commands stay in the toolbar, report errors recover and dialogs resto
    expect(errors).toEqual([]);
 });
 
-test('partial lists paginate at the bottom and remove the footer after the last page', async ({
+test('partial lists load to the end by themselves and drop the button after the last page', async ({
    page,
 }) => {
+   const pages: { data: { id: string }[]; meta: { total: number } }[] = [];
    // Keep real database cursors while reducing page size to exercise pagination with a small fixture.
    await page.route('**/api/v1/issues?**', async (route) => {
       const url = new URL(route.request().url());
       url.searchParams.set('limit', '1');
-      await route.fulfill({ response: await route.fetch({ url: url.toString() }) });
+      const response = await route.fetch({ url: url.toString() });
+      if (url.searchParams.has('cursor')) {
+         await looked;
+         pages.push(await response.json());
+      }
+      await route.fulfill({ response });
    });
+   // Held until the footer was looked at. VI: Giữ lại tới khi đã xem xong footer.
+   let release = () => {};
+   const looked = new Promise<void>((resolve) => (release = resolve));
    const firstPage = page.waitForResponse((response) => {
       const url = new URL(response.url());
       return url.pathname === '/api/v1/issues' && !url.searchParams.has('cursor') && response.ok();
@@ -127,41 +136,18 @@ test('partial lists paginate at the bottom and remove the footer after the last 
    // Without status groups: an open status group with nothing loaded fetches its own page.
    // VI: Không nhóm theo status, vì nhóm status đang mở mà chưa có issue nào sẽ tự tải thêm.
    await page.goto(`/${fixture.slug}/team/GEN/all?group=none`);
-   const initial = await (await firstPage).json();
+   pages.push(await (await firstPage).json());
    const footer = page.getByRole('contentinfo');
    await expect(footer).toContainText(/1 of \d+ issues loaded/);
    const header = page.getByText('Title', { exact: true });
    const footBox = await footer.boundingBox();
    const headBox = await header.boundingBox();
    expect(footBox!.y).toBeGreaterThan(headBox!.y);
-   let loaded = initial.data.length;
-   let cursor: string | null = initial.meta.nextCursor;
-   const cursors = new Set<string>();
-   while (cursor) {
-      expect(cursors.has(cursor)).toBe(false);
-      cursors.add(cursor);
-      const requested = cursor;
-      const nextPage = page.waitForResponse((response) => {
-         const url = new URL(response.url());
-         return (
-            url.pathname === '/api/v1/issues' &&
-            url.searchParams.get('cursor') === requested &&
-            response.ok()
-         );
-      });
-      await footer.getByRole('button', { name: 'Load more issues', exact: true }).click();
-      const payload = await (await nextPage).json();
-      loaded += payload.data.length;
-      cursor = payload.meta.nextCursor;
-      expect(loaded).toBeLessThanOrEqual(initial.meta.total);
-      if (cursor) {
-         await expect(footer).toContainText(`${loaded} of ${initial.meta.total} issues loaded`);
-         await expect(
-            footer.getByRole('button', { name: 'Load more issues', exact: true })
-         ).toBeEnabled();
-      }
-   }
-   expect(loaded).toBe(initial.meta.total);
-   await expect(footer).toHaveCount(0);
+   release();
+   await expect(footer.getByRole('button')).toHaveCount(0);
+   await expect(footer).toHaveText(`${pages[0].meta.total} issues`);
+   const ids = pages.flatMap(({ data }) => data.map(({ id }) => id));
+   expect(new Set(ids).size).toBe(pages[0].meta.total);
+   expect(ids.length).toBe(pages[0].meta.total);
    await expect(page.getByRole('button', { name: 'Issue actions', exact: true })).toBeEnabled();
 });

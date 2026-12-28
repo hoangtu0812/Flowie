@@ -90,16 +90,14 @@ test('status groups open for work to do and finished issues load after open ones
       await expect(group('Paused', 1)).toHaveAttribute('aria-expanded', 'true');
       await expect(group('Done', 5)).toHaveAttribute('aria-expanded', 'false');
 
-      // Opening a group with nothing loaded fetches it, and it pages on its own.
-      // VI: Mở nhóm chưa tải gì thì nhóm tự tải, và có phân trang riêng.
+      // Opening a group with nothing loaded fetches it, then its next page as its end is in sight.
+      // VI: Mở nhóm chưa tải gì thì nhóm tự tải, rồi tải tiếp trang sau vì cuối nhóm đang trong tầm nhìn.
       await page.reload();
       await group('Done', 5).click();
       await expect(title('Done item 7')).toBeVisible();
-      await expect(title('Done item 3')).toHaveCount(0);
-      await page.getByRole('button', { name: 'Load more in Done (2 left)', exact: true }).click();
       await expect(title('Done item 3')).toBeVisible();
       await expect(group('Done', 5)).toBeVisible();
-      await expect(footer).toHaveCount(0);
+      await expect(footer).toHaveText('8 issues');
 
       // A status filter asks for that status, so its group is open.
       // VI: Lọc theo status là đang cần xem status đó, nên nhóm của nó mở sẵn.
@@ -113,8 +111,8 @@ test('status groups open for work to do and finished issues load after open ones
       await page.goto(`${list}?group=assignee&subgroup=status`);
       await expect(group('Todo', 1)).toHaveAttribute('aria-expanded', 'true');
       await expect(group('Paused', 1)).toHaveAttribute('aria-expanded', 'false');
-      await footer.getByRole('button', { name: 'Load more issues', exact: true }).click();
-      await expect(group('Done', 3)).toHaveAttribute('aria-expanded', 'false');
+      // The sub-group shows its real total. VI: Sub-group hiện tổng thật.
+      await expect(group('Done', 5)).toHaveAttribute('aria-expanded', 'false');
 
       // On the Board too, a column of work to do fills itself; a finished one waits for its button.
       // VI: Ở Board cũng vậy: cột việc cần làm tự tải, cột đã xong chờ bấm nút.
@@ -129,7 +127,7 @@ test('status groups open for work to do and finished issues load after open ones
       await page.goto(`${list}?layout=list&group=status&completed=none`);
       await expect(group('Todo', 1)).toBeVisible();
       await expect(page.getByRole('button', { name: /^Done, / })).toHaveCount(0);
-      await expect(footer).toHaveCount(0);
+      await expect(footer).toHaveText('3 issues');
    } finally {
       for (const id of issues) await context.request.delete(`${api}/issues/${id}?${workspace}`);
       await context.request.delete(`${api}/projects/${project.id}?${workspace}`);
