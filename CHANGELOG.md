@@ -21,12 +21,12 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie AI on an Android tablet shows a desk as up to four tiles, chats and terminals side by side, with the list beside them or in a drawer when the
+- Flowie AI 0.21.0 on an Android tablet shows a desk as up to four tiles, chats and terminals side by side, with the list beside them or in a drawer when the
   tablet stands upright. Drag a tile's name to swap two tiles, the bar between them to resize, or hold a row of the list to put it in a tile. A desk opened
   for the first time gets a different page in each tile, then keeps its layout on the device; the computer's own layout does not change. A real keyboard types straight into a terminal and has shortcuts; Ctrl + /
   lists them. Its keys arrive in the order they were pressed, also when an Enter or a shortcut follows a word at once, and a chosen tile takes letters right
   after the app is opened (DTD-2260). A phone with a keyboard joined to it types the same way; without one it looks and works as before. Needs a new build of the phone app; Flowie Desktop does not change. (DTD-2144) (#671)
-  VI: Flowie AI trên máy tính bảng Android hiện một bàn thành tối đa bốn ô, chat và terminal cạnh nhau, còn danh sách nằm bên cạnh hoặc trong ngăn
+  VI: Flowie AI 0.21.0 trên máy tính bảng Android hiện một bàn thành tối đa bốn ô, chat và terminal cạnh nhau, còn danh sách nằm bên cạnh hoặc trong ngăn
   kéo khi dựng máy dọc. Kéo tên ô để đổi chỗ hai ô, kéo vạch giữa để đổi cỡ, hoặc giữ một dòng trong danh sách để đưa vào ô. Bàn mở lần đầu
   có mỗi ô một trang khác nhau, rồi nhớ bố cục riêng trên thiết bị; bố cục trên máy tính không đổi. Bàn phím rời gõ thẳng vào terminal và có phím tắt; bấm Ctrl + / để xem.
   Phím tới đúng thứ tự đã bấm, cả khi bấm Enter hoặc phím tắt ngay sau một từ, và ô đang chọn nhận chữ ngay sau khi mở app (DTD-2260). Điện thoại có
