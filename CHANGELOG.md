@@ -53,9 +53,9 @@ pull request and commit references, which are for us.
 ### Fixed
 
 - On the phone, a Windows terminal keeps the line above a prompt that exactly fills its row, and a terminal opened again shows its last screen at once
-  instead of flashing through older output. Needs a new build of the phone app. (DTD-2189)
+  instead of flashing through older output. Needs a new build of the phone app. (DTD-2189) (#709)
   VI: Trên điện thoại, terminal Windows giữ được dòng phía trên một dấu nhắc vừa khít bề rộng, và terminal mở lại hiện ngay màn hình cuối thay vì chớp qua
-  phần cũ. Cần bản app điện thoại mới. (DTD-2189)
+  phần cũ. Cần bản app điện thoại mới. (DTD-2189) (#709)
 
 - Flowie AI: long lines in the terminal of a Windows computer are read once and none is missing after the phone turns or its text size changes,
   also when a full-screen program was open then. Needs a new build of the phone app; Flowie Desktop is unchanged. (DTD-2189) (#694)
