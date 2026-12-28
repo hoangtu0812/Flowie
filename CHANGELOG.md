@@ -129,6 +129,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- In Flowie Desktop a flow no longer stands still after the code changed while it waited for your answer: it asks again for the new commit, or the lead is told which check to do once more.
+  Until now the answer was refused as it should be, but the question went away and nobody was told. An answer that carries another commit than the one asked about is still refused, and the question stays. Flowie Desktop needs a new build. (DTD-2284)
+  VI: Trong Flowie Desktop, quy trình không còn đứng yên khi code đổi lúc đang chờ bạn trả lời: nó hỏi lại cho commit mới, hoặc báo trưởng nhóm biết cần kiểm lại bước nào.
+  Trước đây câu trả lời vẫn bị từ chối đúng, nhưng câu hỏi biến mất và không ai được báo. Câu trả lời mang commit khác với commit được hỏi vẫn bị từ chối, và câu hỏi còn nguyên. Cần bản Flowie Desktop mới. (DTD-2284)
 - Tests only: the Windows test of a cleanup refused for a file that another program holds waits for that program to say so. It used to try the file itself, which on CI still opened when the test file was run alone. (DTD-2275) (#711)
   VI: Chỉ test: test Windows về việc dọn bị từ chối vì chương trình khác đang giữ file nay chờ chính chương trình đó báo đã giữ. Trước đây test tự thử mở file, mà trên CI khi chạy riêng file test này thì vẫn mở được.
 - On the phone, a Windows terminal keeps the line above a prompt that exactly fills its row, and a terminal opened again shows its last screen at once
