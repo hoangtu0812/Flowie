@@ -274,8 +274,9 @@ function Screens({ stack, left, width, shown, active }: { stack: Route[]; left: 
                      StyleSheet.absoluteFill,
                      index === list && { right: undefined, width: LIST },
                      list >= 0 && index > list && { left: LIST, borderLeftWidth: 1, borderColor: colors.border, overflow: 'hidden' },
-                     // Nothing from below shows between two tiles. VI: Không để màn bên dưới lộ ra giữa hai ô.
-                     { opacity: !isTop && !turns && (swiping || leaving?.turn) ? 0 : 1 },
+                     // Nothing from below shows between two tiles, nor beside a list: there a page set aside would lie over the list or in the empty room.
+                     // VI: Không để màn bên dưới lộ ra giữa hai ô, hay cạnh một danh sách: ở đó trang đã dạt sang sẽ đè lên danh sách hoặc nằm trong khoảng trống.
+                     { opacity: !isTop && !turns && (swiping || leaving?.turn || (list >= 0 && route !== leaving?.route)) ? 0 : 1 },
                      { transform: [{ translateX: between(side, width) }, { translateX: between(at, width) }, { translateX: between(under, -0.24 * width) }] },
                   ]}
                >

@@ -15,7 +15,7 @@ import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type Phon
 import { checkTheme, type Theme } from './theme-format.generated';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
-import { EVEN, fills, hasBeside, holds, isTablet, keptFrom, MOST_TILES, newestKept, sameTab, settled, type Board, type Kept, type Pane, type Split } from './board';
+import { EVEN, fills, hasBeside, holds, isTablet, keptFrom, MOST_TILES, newestKept, sameTab, settled, unshown, type Board, type Kept, type Pane, type Split } from './board';
 import { setLanguage, t, type Language } from './words';
 
 // The first of the stack is a computer's first screen, `home`, or pairing before there is one. What is opened lies over it: a `Tab` is
@@ -366,7 +366,7 @@ export function openDesk(hostId: string, id: string, most = 3) {
       next = { panes, at: saved.at, split: saved.split };
    }
    if (!next || next.panes.every(({ stack }) => stack.length === 1)) {
-      const first = (desk?.cards ?? []).slice(0, most).map(({ route }) => pane(stackOf(route)));
+      const first = unshown((desk?.cards ?? []).map(({ route }) => route), []).slice(0, most).map((route) => pane(stackOf(route)));
       next = { panes: first.length ? first : [pane([root])], at: 0, split: EVEN };
    }
    set({ board: { ...next, desk: id, zoom: false }, stack: next.panes[next.at].stack, turn: undefined });
@@ -402,8 +402,8 @@ export function setTiles(count: number) {
       panes = panes.slice(0, count);
       if (!panes.includes(chosen)) panes = [...panes.slice(0, -1), chosen];
    }
-   const free = view ? (desksOf(hostId, view).find(({ id }) => id === board.desk)?.cards ?? []).filter(({ route }) => !panes.some(({ stack }) => holds(stack, route))) : [];
-   while (panes.length < count) panes = [...panes, { id: ++paneIds, stack: free.length ? stackOf(free.shift()!.route) : [homeOf(hostId)] }];
+   const free = view ? unshown((desksOf(hostId, view).find(({ id }) => id === board.desk)?.cards ?? []).map(({ route }) => route), panes) : [];
+   while (panes.length < count) panes = [...panes, { id: ++paneIds, stack: free.length ? stackOf(free.shift()!) : [homeOf(hostId)] }];
    set({ board: { ...board, panes, at: panes.indexOf(chosen), zoom: false } });
 }
 export function swapTiles(one: number, other: number) {

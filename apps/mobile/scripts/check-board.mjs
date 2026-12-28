@@ -3,7 +3,7 @@
 // VI: Kiểm tra src/board.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): các ô của bàn nằm ở đâu trên máy tính bảng, ô nào nhường chỗ cho
 // VI: bàn phím, trang nào dùng hết chỗ và những gì được đọc lại từ thiết bị.
 import assert from 'node:assert/strict';
-import { barsOf, boxesOf, EVEN, fills, GAP, hasBeside, isTablet, keptFrom, listIn, newestKept, overKeyboard, sameTab, settled, sized, splitBy, tileAt } from '../src/board.ts';
+import { barsOf, boxesOf, EVEN, fills, GAP, hasBeside, isTablet, keptFrom, listIn, newestKept, overKeyboard, sameTab, settled, sized, splitBy, tileAt, unshown } from '../src/board.ts';
 
 assert.equal(isTablet({ width: 900, height: 411 }), false, 'a phone on its side is no tablet');
 assert.equal(isTablet({ width: 820, height: 1180 }) && !hasBeside({ width: 820, height: 1180 }), true, 'upright the list is a drawer');
@@ -50,8 +50,10 @@ assert.deepEqual(settled([host, chat, git, diff]), [host, chat], 'a tile that is
 assert.deepEqual(settled([host, git, diff]), [host, git, diff]);
 assert.equal(listIn([host, chat, git, diff]), 2);
 assert.equal(listIn([host, chat]), -1);
+assert.equal(listIn([host, git, diff, { name: 'settings' }]), -1, 'Settings takes all the room');
 assert.equal(sameTab({ name: 'terminal', hostId: 'h', ptyId: 'p', title: 'a' }, { name: 'terminal', hostId: 'h', ptyId: 'p', title: 'b' }), true);
 assert.equal(sameTab(chat, { ...chat, tabId: 'd' }), false);
+assert.deepEqual(unshown([chat, git, { ...git }, { ...chat, tabId: 'd' }], [{ stack: [host, chat] }]), [git, { ...chat, tabId: 'd' }], 'no page fills two tiles');
 
 assert.deepEqual(keptFrom({ a: { tabs: ['1', 2, null, '4', '5'], at: 9, split: { x: 'no', y: 7 }, used: 3 }, b: null, c: { tabs: [] } }), { a: { tabs: ['1', null, null, '4'], at: 3, split: { x: 0.5, y: 0.75 }, used: 3 } });
 assert.deepEqual(keptFrom(null), {});

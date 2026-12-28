@@ -106,7 +106,9 @@ export const settled = (stack: Route[]) => {
 // The page in a stack that stands beside what was opened from it, when there is room. VI: Trang trong chồng sẽ đứng cạnh thứ được mở từ nó, khi đủ chỗ.
 export const BESIDE_FROM = 760;
 const LISTS = new Set<Route['name']>(['changes', 'files', 'sessions', 'tasks']);
-export const listIn = (stack: Route[]) => stack.findLastIndex(({ name }) => LISTS.has(name));
+// These were not opened from a list, whatever lies under them. VI: Các trang này không mở từ danh sách nào, dù bên dưới có gì.
+const ALONE = new Set<Route['name']>(['settings', 'look', 'usage', 'automations', 'pair']);
+export const listIn = (stack: Route[]) => (ALONE.has(stack[stack.length - 1].name) ? -1 : stack.findLastIndex(({ name }) => LISTS.has(name)));
 
 // Whether two routes show the same thing, whatever they were opened with. VI: Hai route có cho xem cùng một thứ không, bất kể được mở kèm gì.
 export const sameTab = (one: Route | undefined, other: Route) => {
@@ -114,6 +116,9 @@ export const sameTab = (one: Route | undefined, other: Route) => {
    return !!one && plain(one) === plain(other);
 };
 export const holds = (stack: Route[], tab: Tab) => stack.some((route) => sameTab(route, tab));
+// The tabs to fill tiles with: none that a tile has, and each page once, for every Git tab of a worktree opens the same one.
+// VI: Các tab để lấp vào ô: bỏ tab đã có ô hiện, và mỗi trang chỉ một lần, vì mọi tab Git của một worktree đều mở cùng một trang.
+export const unshown = (tabs: Tab[], panes: Pick<Pane, 'stack'>[]) => tabs.filter((tab, index) => tabs.findIndex((one) => sameTab(one, tab)) === index && !panes.some(({ stack }) => holds(stack, tab)));
 
 // What was saved, read with care; the desks used last are kept. VI: Phần đã lưu, đọc một cách cẩn thận; giữ các bàn dùng gần nhất.
 export function keptFrom(given: unknown): Record<string, Kept> {
