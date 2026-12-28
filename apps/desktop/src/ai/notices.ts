@@ -9,6 +9,7 @@
 // VI: trong Settings. Không hiện gì khi cửa sổ Flowie đang được focus hay trong giờ yên lặng; các thông báo đến sát
 // VI: nhau được gộp làm một. Bấm vào thì mở chat hoặc Activity tương ứng. Khi có cửa sổ đang được focus thì app được báo thay vào đó, và có
 // VI: thể phát âm (ai-ui/sound.ts).
+import type { RunView } from './flow-runs';
 import { appendFileSync } from 'node:fs';
 import { needKey, type NeedItem, type ResultItem } from '../mobile/protocol';
 import type { NoticeSettings } from './types';
@@ -19,7 +20,7 @@ export type { NoticeSettings };
 export const NOTICES: NoticeSettings = { needs: true, done: true, failed: true, quietFrom: '', quietTo: '' };
 
 // Where a click goes. VI: Nơi một cú bấm dẫn tới.
-export type Place = { worktreeId?: string; chatId?: string; tabId?: string; activity?: boolean };
+export type Place = { worktreeId?: string; chatId?: string; tabId?: string; activity?: boolean; flow?: string };
 export type Notice = { title: string; body: string; place: Place; kind: 'needs' | 'done' | 'failed' };
 export type Heard = 'needs' | 'done';
 
@@ -88,6 +89,18 @@ export class Notices {
                     place: { worktreeId: need.worktreeId, tabId: need.tabId },
                  }
          );
+      }
+   }
+
+   // A flow waits for a decision (flow-runs.ts); told once for each question. VI: Một quy trình chờ quyết định (flow-runs.ts); mỗi câu hỏi báo một lần.
+   private readonly asked = new Set<string>();
+   flows(runs: RunView[], fresh = true) {
+      for (const { id: flow, task, worktreeId, asks } of runs) {
+         for (const ask of asks) {
+            if (this.asked.has(ask.id)) continue;
+            this.asked.add(ask.id);
+            if (fresh) this.add({ kind: 'needs', title: `Quy trình cần bạn · ${task.identifier ?? task.title}`, body: ask.title.vi, place: { worktreeId, flow } });
+         }
       }
    }
 

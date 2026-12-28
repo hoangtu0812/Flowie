@@ -236,6 +236,7 @@ export function Opened({ docked }: { docked?: boolean }) {
          checks: 'Checks',
          processes: 'Processes',
          workers: 'Workers',
+         flow: say({ vi: 'quy trình', en: 'flow' }),
          browser: say({ vi: 'trình duyệt', en: 'browser' }),
       };
       const tabs = (desk ? (tabsByDesk(state)[desk] ?? []) : []).map((tab) => ({

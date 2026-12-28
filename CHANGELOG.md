@@ -21,6 +21,19 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop takes a task through a flow: a lead writes the briefs, agents write and review the code, and the deploy step starts only when you press the button.
+  A flow is a chart of steps and lines, and Flowie keeps its order, its rounds and its approvals; an agent cannot approve anything, whatever it types. Give a
+  task from the Tasks tile, a chat's Workers menu, the command palette or the new Flow tile, by a button or by dragging it there. The Flow tile shows every
+  run, the step it is at and what it needs from you; press a step to open its session beside it. A review reads one commit, and code that changes later is
+  read again. The approval holds back the deploy step, not the shell: an agent with Auto or Full access could still type a deploy command itself. An approval holds for one commit and one deploy, and a run goes on where it was after the computer starts again. Two flows come with the app,
+  Full and Short. No step has more access than the lead. Flowie Desktop needs a new build. (DTD-2281) (#707)
+  VI: Flowie Desktop đưa một task đi theo quy trình: trưởng nhóm viết đề bài, các agent viết và review code, và bước deploy chỉ bắt đầu khi bạn bấm.
+  Quy trình là sơ đồ các bước và dây nối; Flowie giữ thứ tự, số vòng và các chốt duyệt, agent gõ gì cũng không tự duyệt được. Giao task từ ô Tasks, từ menu
+  Workers của một chat, từ bảng lệnh hoặc từ ô Quy trình mới, bằng nút hoặc kéo thả. Ô Quy trình hiện mọi lần chạy, đang ở bước nào và cần gì ở bạn; bấm một
+  bước thì phiên của nó mở bên cạnh. Mỗi review đọc đúng một commit, code đổi sau đó thì phải đọc lại. Chốt duyệt giữ bước deploy, không giữ shell: agent có quyền Auto hoặc Full access vẫn tự gõ được lệnh deploy. Một lần duyệt chỉ dùng cho một commit và một lần
+  deploy, và lần chạy tiếp tục đúng chỗ sau khi mở lại máy. Có sẵn hai quy trình, Đầy đủ và Đường ngắn. Không bước nào có nhiều quyền hơn trưởng nhóm. Cần
+  bản Flowie Desktop mới. (DTD-2281) (#707)
+
 - Flowie Desktop can play a sound while it is in front and an agent in another tile needs you or finishes a turn: two switches in Settings › Agents › Sounds, off by default, each with a Listen button. Agents that finish together sound once, and nothing is told by both a sound and a system notification. Quiet hours apply. Needs a new build of Flowie Desktop; a session service left running by the older version tells of nothing until it restarts. (DTD-2271) (#710)
   VI: Flowie Desktop có thể phát âm báo khi đang ở phía trước mà agent ở ô khác cần bạn hoặc xong lượt: hai công tắc ở Settings › Agent › Âm báo, mặc định tắt, mỗi dòng có nút Nghe thử. Nhiều agent xong cùng lúc chỉ kêu một lần, và không việc nào vừa có âm vừa có thông báo hệ điều hành. Giờ yên lặng cũng áp dụng. Cần bản Flowie Desktop mới; dịch vụ phiên của bản cũ còn chạy thì chưa báo gì cho tới khi nó khởi động lại.
 - The plan usage in Flowie Desktop says when a limit will be reached before it resets: at the pace so far, a window that will not last shows a clock and the estimated time in the top bar, and a line in the usage panel. Nothing is said early in a window, once the limit is reached, or when the provider gives no reset time, and usage is not read any more often than before. Needs a new build of Flowie Desktop. (DTD-2270) (#708)

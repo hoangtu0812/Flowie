@@ -5,6 +5,7 @@
 // VI: (notices.ts): một việc hoặc do thông báo của máy tính báo, hoặc báo ở đây, không bao giờ cả hai. Tắt cho tới khi được bật trong Settings.
 // VI: Âm được tạo ngay tại đây, mỗi âm hai nốt, nên không có file và không có giấy phép phải giữ.
 import type { Heard, Place } from '../ai/notices';
+import { runsAt, useFlows } from './flows';
 import { agentSettings, frontTab } from './store';
 
 const TOGETHER = 1500;
@@ -35,6 +36,8 @@ export function heard(kind: Heard, place: Place) {
    if (!(kind === 'needs' ? settings.soundNeeds : settings.soundDone)) return;
    const front = frontTab();
    if (front && (place.tabId ? front.id === place.tabId : !!place.chatId && front.chatId === place.chatId)) return;
+   // The Flow tile in front shows the question itself. VI: Ô Quy trình ở trước mặt đã hiện chính câu hỏi đó.
+   if (place.flow && front?.contentType === 'flow' && runsAt(useFlows.getState().runs, front.worktreeId).some(({ id }) => id === place.flow)) return;
    const now = Date.now();
    if (last && now - last.at < TOGETHER && (kind === 'done' || last.kind === 'needs')) return;
    last = { at: now, kind };

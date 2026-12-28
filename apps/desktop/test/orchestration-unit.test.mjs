@@ -87,6 +87,7 @@ function setup(modes = {}, pace = {}, seed) {
             removed.push(given);
             return {};
          }
+         hooks.made = given;
          const id = `r::/w${++made}`;
          known.add(id);
          return { id, name: `w${made}`, path: `/w${made}` };
@@ -1560,4 +1561,28 @@ test('after a restart a waiting worker still waits, and one whose wait ended mea
 test('the CLI passes --after, --join and --no-mcp', () => {
    const { words, options } = cli.parse(['worker', 'start', '--task', 'x', '--after', 'a', '--after=b', '--join', '--no-mcp']);
    assert.deepEqual(cli.commandOf(words, options), { command: 'worker.start', options: { task: 'x', after: ['a', 'b'], join: true, noMcp: true } });
+});
+
+test('a step of a flow is a worker of its lead: never more access than the lead has, and taken down with it (DTD-2281)', async () => {
+   const modes = { lead: 'acceptEdits' };
+   const { run, opened, hooks } = setup(modes);
+   const began = [];
+   const step = (permission) => ({ runId: 'run', step: { id: 'c1' }, commit: 'abc', words: 'You do the step "Code".', place: 'r::/idle', options: { name: 'Code', agent: 'claude', permission, worktree: 'r::/idle' } });
+   // Only what startWorker asks of the runs. VI: Chỉ những gì startWorker hỏi các lần chạy.
+   run.flows = { has: () => false, broke: () => {}, resumed: () => {}, leadBy: () => undefined, prepare: async () => step(run.wants), began: async (plan, id) => began.push(id) };
+   for (const wants of ['bypassPermissions', 'default']) {
+      run.wants = wants;
+      await run.run('worker.start', { step: 'c1', task: 'x' }, lead);
+   }
+   assert.deepEqual(opened.map(({ mode }) => mode), ['acceptEdits', 'default']);
+   assert.equal(began.length, 2);
+   // DTD-2215 lowers running workers with their chat; steps are among them. VI: DTD-2215 hạ worker đang chạy theo chat của nó; các bước cũng nằm trong đó.
+   for (const { chatId, mode } of opened) modes[chatId] = mode;
+   modes.lead = 'default';
+   run.modeChanged('lead', 'acceptEdits');
+   assert.deepEqual(hooks.lowered, opened.map(({ chatId }) => [chatId, 'default']));
+   // A worktree of its own is made at the commit of the run, so what prepares it runs on the right code. VI: Worktree riêng được tạo ngay tại commit của lần chạy, nên việc chuẩn bị nó chạy trên đúng code.
+   run.flows.prepare = async () => ({ ...step('default'), options: { ...step('default').options, worktree: 'new-child' } });
+   await run.run('worker.start', { step: 'c1', task: 'x' }, lead);
+   assert.equal(hooks.made.start, 'abc');
 });

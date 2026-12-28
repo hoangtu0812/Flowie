@@ -1,6 +1,6 @@
 // What a tab looks like as a tile (DTD-2021): its icon and title, and the bar at its top.
 // VI: Một tab trông thế nào khi là ô (DTD-2021): icon và tiêu đề, và thanh trên cùng.
-import { Activity, FileCode2, FileDiff, FolderGit2, GitBranch, Globe, GripVertical, Keyboard, ListChecks, Maximize2, Minimize2, Minus, Network, PanelsTopLeft, Pencil, PictureInPicture2, SquareKanban, SquareTerminal, X } from 'lucide-react';
+import { Activity, FileCode2, FileDiff, FolderGit2, GitBranch, Globe, GripVertical, Keyboard, ListChecks, Maximize2, Minimize2, Minus, Network, PanelsTopLeft, Pencil, PictureInPicture2, SquareKanban, SquareTerminal, Workflow, X } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
 import { cleanTitle, type Tab, type TabContent } from '../ai/types';
@@ -14,7 +14,7 @@ import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
 
 const ICONS: Record<Exclude<TabContent, 'agent-session'>, typeof X> = {
-   terminal: SquareTerminal, diff: FileDiff, file: FileCode2, git: GitBranch, checks: ListChecks, processes: Activity, workers: Network, tasks: SquareKanban, browser: Globe,
+   terminal: SquareTerminal, diff: FileDiff, file: FileCode2, git: GitBranch, checks: ListChecks, processes: Activity, workers: Network, flow: Workflow, tasks: SquareKanban, browser: Globe,
 };
 export function TabIcon({ tab, className = 'size-[15px]' }: { tab: Tab; className?: string }) {
    const Icon = tab.contentType === 'agent-session' ? undefined : ICONS[tab.contentType];

@@ -155,7 +155,7 @@ test('notices are gathered, skipped while focused or quiet, and the first look t
    let focused = false;
    const shown = [];
    const rung = [];
-   const notices = new Notices({ settings: () => settings, focused: () => focused, show: (notice) => shown.push(notice), open: () => {}, sound: (kind, place) => rung.push([kind, place.chatId ?? place.tabId]) });
+   const notices = new Notices({ settings: () => settings, focused: () => focused, show: (notice) => shown.push(notice), open: () => {}, sound: (kind, place) => rung.push([kind, place.chatId ?? place.tabId ?? place.flow]) });
    const need = (id) => ({ kind: 'approval', chatId: 'c', worktreeId: 'w', worktree: 'Say-hello', agent: 'claude', approvalId: id, tool: 'Bash', detail: 'pnpm test', at: 1 });
    notices.needs([need('a')]);
    await wait(400);
@@ -176,6 +176,11 @@ test('notices are gathered, skipped while focused or quiet, and the first look t
    notices.result({ chatId: 'd', worktreeId: 'w', worktree: 'Say-hello', agent: 'codex', failed: true, text: '', at: 3 });
    notices.heard('done', { tabId: 't' });
    assert.deepEqual(rung, [['needs', 'c'], ['done', 'd'], ['done', 't']]);
+   // What a flow asks is told once for each question, by the same sound. VI: Điều quy trình hỏi được báo một lần cho mỗi câu, bằng chính âm đó.
+   const run = { id: 'f', worktreeId: 'w', task: { title: 'Fees' }, asks: [{ id: 'q', title: { vi: 'Deploy?', en: 'Deploy?' } }] };
+   notices.flows([run]);
+   notices.flows([run]);
+   assert.deepEqual(rung.splice(3), [['needs', 'f']]);
    const now = new Date().getHours();
    Object.assign(settings, { quietFrom: `${now}:00`, quietTo: `${(now + 2) % 24}:00` });
    notices.heard('done', { tabId: 't' });

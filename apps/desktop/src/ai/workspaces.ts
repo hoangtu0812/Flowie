@@ -367,7 +367,7 @@ export class Workspaces {
          );
       }
       const base = request.baseRef?.trim() || (await this.baseRefs(repo.id)).default;
-      await addWorktree(repo.path, path, branch, { existing, base });
+      await addWorktree(repo.path, path, branch, { existing, base: request.start ?? base });
 
       const created = (await listWorktrees(repo.path)).find((one) => samePath(one.path, path));
       if (!created) throw new Error(`git did not list ${path}`);

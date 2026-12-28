@@ -74,6 +74,8 @@ import type { TaskFacts } from '../ai/task-brief';
 import type { HistoryEntry } from '../ai/old-bots';
 import type { Mark, PickedPage } from '../ai/page-notes';
 import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
+import type { Flow } from '../ai/flow';
+import type { RunView } from '../ai/flow-runs';
 import type { Shown } from '../ai/orchestration';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
 import type { ChatFile } from '../ai/chat-links';
@@ -172,6 +174,16 @@ export const api = {
    models: (agent?: AgentId) => call<{ agent: AgentId; models: ChatModel[]; effort: string }[]>('daemon:call', 'agents.models', agent),
    workers: () => call<Shown[]>('daemon:call', 'orch.workers'),
    onWorkers: (listen: () => void) => ipcRenderer.on('ai:workers:changed', () => listen()),
+   // Tasks run through a flow (DTD-2281). VI: Task chạy theo quy trình (DTD-2281).
+   flows: {
+      list: (lang: 'vi' | 'en') => call<Flow[]>('daemon:call', 'flow.list', lang),
+      runs: () => call<RunView[]>('daemon:call', 'flow.runs'),
+      start: (given: Record<string, unknown>) => call<RunView>('daemon:call', 'flow.start', given),
+      answer: (runId: string, askId: string, option: string, commit?: string) => call<RunView>('daemon:call', 'flow.answer', runId, askId, option, commit),
+      stop: (runId: string) => call<RunView>('daemon:call', 'flow.stop', runId),
+      forget: (runId: string) => call<void>('daemon:call', 'flow.forget', runId),
+      onChange: (listen: () => void) => ipcRenderer.on('flow:changed', () => listen()),
+   },
    // Runs a `flowie` command as the chat or terminal it names would (daemon.ts `orch.person`). VI: Chạy một lệnh `flowie` như chính chat hay terminal được nêu chạy (`orch.person` trong daemon.ts).
    asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'worker.seen' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('daemon:call', 'orch.person', command, options, coordinator),
    // AI Workspace's themes, kept by the daemon (src/ai/themes.ts). VI: Theme của AI Workspace, do daemon giữ (src/ai/themes.ts).

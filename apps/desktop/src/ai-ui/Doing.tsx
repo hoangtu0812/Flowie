@@ -12,6 +12,7 @@ import { runningStep } from './chat/activity';
 import { describeTool } from './chat/tools';
 import { useFolders, useShells } from './commands';
 import { STALE, useHead, worktreeOf } from './git-status';
+import { runsAt, useFlows } from './flows';
 import { needsYou } from './inbox';
 import { plain } from './palette-match';
 import { checksSummary } from './RightPanels';
@@ -134,13 +135,20 @@ function Workers() {
    return say({ vi: `${open} worker đang mở`, en: `${open} ${open === 1 ? 'worker' : 'workers'} open` });
 }
 
+function Flow({ tab }: { tab: Tab }) {
+   const say = useSay();
+   const runs = runsAt(useFlows((state) => state.runs), tab.worktreeId).filter(({ endedAt }) => !endedAt);
+   const waits = runs.filter(({ state }) => state === 'ask').length;
+   return waits ? say({ vi: `${waits} cần bạn`, en: `${waits} need${waits === 1 ? 's' : ''} you` }) : say({ vi: `${runs.length} task đang chạy`, en: `${runs.length} ${runs.length === 1 ? 'task' : 'tasks'} running` });
+}
+
 function Browser({ tab }: { tab: Tab }) {
    const url = useBrowser(({ pages }) => (pages[tab.id] ?? NO_PAGE).url) || tab.path || '';
    return url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 }
 
 const KINDS: Record<TabContent, ComponentType<{ tab: Tab }>> = {
-   'agent-session': Agent, terminal: Shell, git: Git, tasks: Tasks, file: Paper, diff: Paper, checks: Checks, processes: Processes, workers: Workers, browser: Browser,
+   'agent-session': Agent, terminal: Shell, git: Git, tasks: Tasks, file: Paper, diff: Paper, checks: Checks, processes: Processes, workers: Workers, flow: Flow, browser: Browser,
 };
 // A terminal an agent was started in, or has reported from, is that agent's. VI: Terminal mà agent được mở trong đó, hoặc đã báo từ đó, là của agent.
 export function Doing({ tab }: { tab: Tab }) {

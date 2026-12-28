@@ -101,7 +101,7 @@ export type AgentVersions = Partial<Record<AgentId, string>>;
 // VI: Điều agent cho biết về tài khoản của nó. `signedIn: null` nghĩa là chưa biết cho tới khi agent chạy.
 export type AgentAccount = { signedIn: boolean | null; plan?: string; mcp: boolean };
 
-export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'workers' | 'tasks' | 'browser';
+export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'workers' | 'flow' | 'tasks' | 'browser';
 // The desk that belongs to no project (DTD-2052): it stands where a worktree id does, so its tabs and tiles are kept like a
 // worktree's. Its terminals start in the home folder.
 // VI: Bàn không thuộc dự án nào (DTD-2052): đứng ở chỗ của mã worktree, nên tab và ô của nó được giữ như của một worktree.
@@ -345,6 +345,8 @@ export type CreateWorktreeRequest = {
    // VI: 'new' tạo nhánh mới từ nhánh gốc; 'existing' mở nhánh đã có.
    branchMode?: 'new' | 'existing';
    baseRef?: string;
+   // The commit a new branch starts at, when that is not the base its changes go to. VI: Commit mà nhánh mới bắt đầu, khi đó không phải nhánh gốc mà thay đổi sẽ về.
+   start?: string;
    agent?: AgentId | null;
    prompt?: string;
    parentWorktreeId?: string;
