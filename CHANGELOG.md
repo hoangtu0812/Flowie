@@ -81,6 +81,11 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- On the phone, a Windows terminal keeps the line above a prompt that exactly fills its row, and a terminal opened again shows its last screen at once
+  instead of flashing through older output. Needs a new build of the phone app. (DTD-2189) (#709)
+  VI: Trên điện thoại, terminal Windows giữ được dòng phía trên một dấu nhắc vừa khít bề rộng, và terminal mở lại hiện ngay màn hình cuối thay vì chớp qua
+  phần cũ. Cần bản app điện thoại mới. (DTD-2189) (#709)
+
 - Flowie Desktop on Windows: a terminal keeps every printed line, once, when its tile gets narrower or wider: dragging the bar between tiles or the
   window, zooming a tile, changing desks or the letter size, a phone borrowing the size, and after a full-screen program ends. Dragging without a pause
   while a program prints fast can still lose or repeat a few lines. macOS does not change. Opening a terminal again no longer shows its older screens for a moment, whether or not a phone had shown it. Needs a new build of Flowie Desktop. (DTD-2266) (#701)
