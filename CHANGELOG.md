@@ -114,7 +114,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- On macOS Flowie Desktop closes completely while the Keychain question about "Flowie Safe Storage" is still open, as it can be right after an update. The key that seals the runs of flows kept the background process alive until someone answered. (DTD-2281)
+- On macOS Flowie Desktop closes completely while the Keychain question about "Flowie Safe Storage" is still open, as it can be right after an update. The key that seals the runs of flows kept the background process alive until someone answered. (DTD-2281) (#717)
   VI: Trên macOS, Flowie Desktop đóng hẳn được cả khi câu hỏi của Keychain về "Flowie Safe Storage" còn mở, như ngay sau khi cập nhật. Trước đó, khoá niêm các lần chạy quy trình giữ tiến trình nền sống tới khi có người trả lời.
 - Desktop tests: the clean-up also ends a terminal process that hung when its daemon was killed, so it no longer holds the test folder. (DTD-2257) (#712)
   VI: Test Desktop: bước dọn dừng luôn tiến trình terminal bị treo khi daemon của nó bị kill, nên thư mục test không còn bị giữ.
