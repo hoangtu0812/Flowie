@@ -24,7 +24,7 @@ pull request and commit references, which are for us.
 - Flowie Desktop: opening a worker shows it beside the chat or terminal that gave it work, on the same desk, instead of taking you to the desk of its
   worktree. Its tile says which worktree and branch it works on, and "Open its own desk" on the tile or in the command palette gives it a desk of its own.
   On a full desk another worker gives its tile up, never the chat. Needs a new build of Flowie Desktop, and ships together with the right column that
-  follows the tile you are in. (DTD-2195)
+  follows the tile you are in. (DTD-2195) (#680)
   VI: Flowie Desktop: mở một worker thì nó hiện cạnh chat hoặc terminal đã giao việc, trên cùng bàn, thay vì đưa bạn sang bàn của worktree nó. Ô của
   worker ghi rõ nó làm việc trên worktree và nhánh nào, và "Mở bàn riêng" trên ô hoặc trong bảng lệnh cho nó một bàn riêng. Khi bàn đã đầy, một worker
   khác nhường ô, không bao giờ là chat. Cần bản build mới của Flowie Desktop, và ra cùng bản với cột phải đi theo ô bạn đang đứng.
