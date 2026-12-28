@@ -1,0 +1,144 @@
+/* Tet decorations (DTD-2200). They sit in a band of their own above the content, so no control is covered; only the
+   falling petals and the banh chung tray lie over the page, and neither takes the pointer. */
+div:has(> [data-tet-band]) {
+   padding-top: 92px;
+}
+div:has(> [data-tet-tray]) {
+   padding-bottom: 32px;
+}
+.tet {
+   position: absolute;
+   inset: 0;
+   pointer-events: none;
+   overflow: hidden;
+   border-radius: inherit;
+}
+.tet img {
+   display: block;
+   user-select: none;
+   max-width: none;
+}
+.tet-glow {
+   position: absolute;
+   top: -180px;
+   right: -160px;
+   width: 640px;
+   height: 520px;
+   background: radial-gradient(closest-side, rgb(255 190 40 / 0.22), transparent);
+}
+.tet-night .tet-glow {
+   background: radial-gradient(closest-side, rgb(255 120 40 / 0.2), transparent);
+}
+.tet canvas {
+   position: absolute;
+   inset: 0;
+   width: 100%;
+   height: 100%;
+}
+.tet-branch {
+   position: absolute;
+   top: -30px;
+   right: -8px;
+   width: 290px;
+   filter: drop-shadow(0 8px 7px rgb(60 20 0 / 0.22));
+   transform-origin: 100% 20%;
+   animation: tet-breeze 7s ease-in-out infinite;
+}
+.tet-branch-left {
+   position: absolute;
+   top: -34px;
+   left: -6px;
+   width: 250px;
+   scale: -1 1;
+   filter: drop-shadow(0 8px 7px rgb(60 20 0 / 0.22));
+   transform-origin: 50% 20%;
+   animation: tet-breeze 8s ease-in-out -3s infinite;
+}
+.tet-hang {
+   position: absolute;
+   transform-origin: 50% 0;
+   animation: tet-sway 4.6s ease-in-out infinite;
+}
+.tet-hang > img:first-child {
+   position: relative;
+   z-index: 1;
+}
+.tet-lamp {
+   filter: drop-shadow(0 0 18px rgb(255 110 20 / 0.35)) drop-shadow(0 7px 6px rgb(40 0 0 / 0.25));
+}
+.tet-night .tet-lamp {
+   filter: drop-shadow(0 0 18px rgb(255 120 30 / 0.75)) drop-shadow(0 7px 6px rgb(40 0 0 / 0.25));
+}
+.tet-tassel {
+   margin: var(--lift) auto 0;
+   transform-origin: 50% 0;
+   animation: tet-sway 4.6s ease-in-out 0.5s infinite;
+}
+.tet-garland {
+   position: absolute;
+   top: 0;
+   left: 0;
+   right: 0;
+   display: flex;
+   height: 36px;
+   overflow: hidden;
+}
+.tet-swag {
+   position: relative;
+   flex: 0 0 96px;
+   height: 36px;
+}
+.tet-swag > svg {
+   position: absolute;
+   inset: 0;
+}
+.tet-tray {
+   position: absolute;
+   right: 6px;
+   bottom: -6px;
+   width: 210px;
+   transition: opacity 0.25s;
+}
+@keyframes tet-sway {
+   0%,
+   100% {
+      rotate: -2.6deg;
+   }
+   50% {
+      rotate: 2.6deg;
+   }
+}
+@keyframes tet-breeze {
+   0%,
+   100% {
+      rotate: -0.35deg;
+   }
+   50% {
+      rotate: 0.5deg;
+   }
+}
+@media (prefers-reduced-motion: reduce) {
+   .tet * {
+      animation: none !important;
+   }
+}
+/* A phone has no room for a tall band: a short one with the right corner alone. */
+@media (max-width: 640px) {
+   div:has(> [data-tet-band]) {
+      padding-top: 52px;
+   }
+   div:has(> [data-tet-tray]) {
+      padding-bottom: 0;
+   }
+   .tet-corner {
+      position: absolute;
+      inset: 0;
+      scale: 0.58;
+      transform-origin: 100% 0;
+   }
+   /* Two classes: `.tet img` would otherwise keep the tray shown. */
+   .tet .tet-left,
+   .tet .tet-tray {
+      display: none;
+   }
+}

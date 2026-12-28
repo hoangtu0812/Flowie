@@ -6,7 +6,8 @@ import {
    DropdownMenuItem,
    DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { PRESETS } from '@flowie/themes';
+import { isTetTheme, TET_DECORATIONS, WEB_THEMES } from '@/lib/tet-theme';
+import type { SeasonalEffects } from '@flowie/themes';
 import { SeasonalHat } from '@/components/layout/seasonal-hat';
 import { type Decoration, useSharedTheme, useSharedThemeStore } from '@/store/shared-theme-store';
 import { Switch } from '@/components/ui/switch';
@@ -25,6 +26,10 @@ interface ThemeOption {
 }
 
 const DECORATIONS: Record<Decoration, string> = {
+   branches: 'Blossom branches',
+   lanterns: 'Lanterns and lucky envelopes',
+   petals: 'Falling petals and fireworks',
+   tray: 'Banh chung tray',
    sleigh: 'Santa and reindeer',
    gifts: 'Gift boxes',
    hat: 'Santa hats',
@@ -58,7 +63,7 @@ const DARK_VARIANTS = ['dark', 'magic-blue', 'classic-dark'].map(option);
 const ALL_OPTIONS = [option('system'), ...LIGHT_VARIANTS, ...DARK_VARIANTS, option('custom')];
 const SHARED_OPTIONS: ThemeOption[] = [
    { ...option('system'), id: '', label: 'Use web appearance' },
-   ...PRESETS.map(({ id, label, base, colors }) => ({
+   ...WEB_THEMES.map(({ id, label, base, colors }) => ({
       id,
       label,
       swatch: {
@@ -103,7 +108,10 @@ function ThemeSelect({
             {current.label}
             <ChevronDown className="size-3.5 text-muted-foreground" />
          </DropdownMenuTrigger>
-         <DropdownMenuContent align="end" className="min-w-52">
+         <DropdownMenuContent
+            align="end"
+            className="min-w-52 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto"
+         >
             {options.map((candidate) => (
                <DropdownMenuItem
                   key={candidate.id}
@@ -245,7 +253,7 @@ export function ThemePreferences() {
                      />
                   }
                />
-               {shared?.effects && (
+               {shared && (shared.effects || isTetTheme(shared.id)) && (
                   <SettingsRow
                      title="Theme effects"
                      trailing={
@@ -259,7 +267,10 @@ export function ThemePreferences() {
                )}
                {selection.effects &&
                   (Object.keys(DECORATIONS) as Decoration[]).map((key) =>
-                     shared?.effects?.seasonal?.[key] ? (
+                     (shared &&
+                        isTetTheme(shared.id) &&
+                        (TET_DECORATIONS as readonly string[]).includes(key)) ||
+                     shared?.effects?.seasonal?.[key as keyof SeasonalEffects] ? (
                         <SettingsRow
                            key={key}
                            title={DECORATIONS[key]}
