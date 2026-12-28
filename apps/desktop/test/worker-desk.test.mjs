@@ -8,11 +8,11 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, goToDesk, openMenu, openRight, tabRows, until } from './wait.mjs';
+import { APP, claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
+import { callDaemon, goToDesk, openMenu, openRight, readJson, tabRows, until } from './wait.mjs';
 
 const LEAD = '50000000-0000-4000-8000-000000002195';
-let work, bin;
+let work, bin, hosted;
 const pane = () => work.pane;
 const saved = async () => JSON.parse(await readFile(join(work.profile, 'orchestration.json'), 'utf8'));
 const row = (name) => tabRows(pane(), 'agent-session', name).first();
@@ -30,6 +30,12 @@ async function choose(words) {
 }
 const start = (name, coordinator = `chat:${LEAD}`) => callDaemon(work.profile, work.app, 'orch.person', 'worker.start', { task: 'hold for approval', name, worktree: 'new-child', parent: work.worktreeId }, coordinator);
 const workerOf = async (name) => (await saved()).workers.find((one) => one.name === name);
+// Another tile comes to the front by its key. VI: Một ô khác lên trước bằng phím.
+async function another() {
+   const before = await front().getAttribute('data-tile');
+   for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) if ((await front().getAttribute('data-tile')) === before) await pane().keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Alt+${key}`);
+   return (await front().getAttribute('data-tile')) !== before;
+}
 const shot = async (name) => {
    if (!process.env.FLOWIE_SHOTS) return;
    await pane().waitForTimeout(600);
@@ -38,8 +44,16 @@ const shot = async (name) => {
 
 before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-worker-desk-'));
+   hosted = join(bin, 'gh.json');
+   // Each worktree has a pull request of its own. VI: Mỗi worktree có một pull request riêng.
+   await writeFile(hosted, JSON.stringify({ created: [['test/first-part', 7], ['main', 8]].map(([head, number]) => ({ number, head, base: 'release', title: head, draft: false })) }));
    work = await openWorkspaceApp({
-      env: await claudeOnPath(bin),
+      env: {
+         ...(await claudeOnPath(bin)),
+         FLOWIE_GH_PATH: join(APP, 'test', 'fixtures', 'fake-gh.mjs'),
+         FLOWIE_GIT_HOSTING: 'github',
+         FAKE_GH_STATE: hosted,
+      },
       settings: { defaultAgent: 'claude', usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       tabs: [{ contentType: 'agent-session', launchAgent: 'claude', chatId: LEAD, label: 'Lead', customLabel: 'Lead' }],
       make: async (repository, git) => {
@@ -165,9 +179,7 @@ test('the right column follows the tile in front, and what it asks about stays w
    const asks = right.locator('[data-undo]');
    assert.equal(await asks.locator('[data-where]').getAttribute('data-where'), worktreeId);
    await shot('asks');
-   const before = await front().getAttribute('data-tile');
-   for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) if ((await front().getAttribute('data-tile')) === before) await pane().keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+Alt+${key}`);
-   assert.notEqual(await front().getAttribute('data-tile'), before);
+   assert.ok(await another());
    assert.equal(await where.getAttribute('data-where'), worktreeId, 'the column waits for the answer');
    await asks.getByRole('button', { name: 'Undo', exact: true }).click();
    await until('undone there', async () => last(folder) === 'first');
@@ -183,6 +195,21 @@ test('the right column follows the tile in front, and what it asks about stays w
    const pushed = () => execFileSync('git', ['for-each-ref', '--format=%(refname:short)', 'refs/heads'], { cwd: remote, encoding: 'utf8' }).trim();
    await until('the push', async () => !!pushed());
    assert.equal(pushed(), 'test/first-part');
+   // A merge cannot be taken back, so only the pull request asked about is merged. VI: Merge thì không lấy lại được, nên chỉ pull request được hỏi mới bị merge.
+   await right.getByRole('button', { name: 'Checks' }).click();
+   await right.getByRole('button', { name: 'Refresh' }).click();
+   await right.getByText('#8').first().waitFor();
+   await go('first-part');
+   await right.getByText('#7').first().waitFor();
+   await right.getByRole('button', { name: 'Merge…' }).click();
+   const merge = pane().getByRole('dialog').filter({ hasText: 'Merge #7?' });
+   assert.equal(await merge.locator('[data-where]').getAttribute('data-where'), worktreeId);
+   await merge.getByRole('radio', { name: 'Squash into one commit' }).waitFor();
+   assert.equal(await another(), false, 'its dialog keeps the keys from the tiles');
+   await merge.getByRole('button', { name: 'Merge', exact: true }).click();
+   await until('merged', async () => (await readJson(hosted))?.merged);
+   assert.equal((await readJson(hosted)).merged[2], '7');
+   await right.getByRole('button', { name: 'Source Control' }).click();
    // The keys follow too: Git opened from the worker is that of its worktree, on the desk in sight.
    // VI: Phím tắt cũng đi theo: Git mở từ worker là của worktree nó, ngay trên bàn đang xem.
    await at('first-part');
