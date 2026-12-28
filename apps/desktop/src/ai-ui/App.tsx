@@ -33,6 +33,7 @@ import { SettingsPage } from './SettingsPage';
 import { editsIn, settleEdits, UnsavedChanges } from './edits';
 import { SwitchBranch } from './SwitchBranch';
 import { LinkProject } from './LinkProject';
+import { PrepareProject, startPrepared } from './Prepare';
 import { Shortcuts } from './Chrome';
 import {
    checkMerged,
@@ -181,6 +182,10 @@ export function App() {
       return () => removeEventListener('keydown', keys, true);
    }, []);
 
+   // Agents that waited for their worktree open as it becomes ready. VI: Agent đã chờ worktree thì mở khi nó sẵn sàng.
+   const listings = useApp((state) => state.listings);
+   useEffect(startPrepared, [listings]);
+
    const showWork = view === 'workspace';
    const work = useApp(workOf);
    const worktree = useApp(() => worktreeById(work));
@@ -237,6 +242,7 @@ export function App() {
          <RemoveWorktree />
          <SwitchBranch />
          <LinkProject />
+         <PrepareProject />
          <CleanUpMerged />
          <MobileDialog />
          <ChatFeeds />

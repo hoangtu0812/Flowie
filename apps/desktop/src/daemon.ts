@@ -46,6 +46,7 @@ import type { Sessions } from './ai/processes';
 import { claudeTranscript } from './ai/adopt';
 import { claudeIn } from './ai/claude-running';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
+import type { Setup } from './ai/prepare';
 import { DESK, inWorktree, type AgentId, type ChatState, type Settings, type WorkspaceSession } from './ai/types';
 import type {
    HomeView,
@@ -827,6 +828,7 @@ function serve(home: string, appKey: string, pipe: string) {
       // VI: sâu và quyền vẫn giữ. Chỉ app gọi được; agent thì phải chứng minh mình là ai (`verified`).
       'orch.person': asPerson,
       'orch.workers': () => orchestration.shown(),
+      'orch.prepared': (worktreeId, setup) => orchestration.prepared(String(worktreeId), setup as Setup),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),
       'worktree.busy': (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && busyIn(id)) : []),
       state,
@@ -1141,7 +1143,7 @@ function serve(home: string, appKey: string, pipe: string) {
          workers: Object.fromEntries(
             orchestration.workers().filter(({ chatId }, at, { length }) => at >= length - 20 || chats.stateOf(chatId)).map((worker) => {
                const { chatId, coordinator, coordinatorName } = worker;
-               const waits = orchestration.leftOf(worker).map(({ name }) => name);
+               const waits = orchestration.waitsOf(worker);
                const from = coordinator.startsWith('chat:') ? chats.stateOf(coordinator.slice(5)) : undefined;
                return [
                   chatId,

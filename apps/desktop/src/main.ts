@@ -6,7 +6,7 @@ import { cancelRestart, checkNow, versionItems, watchUpdates } from './updates';
 import { chatWebUrl } from './ai/chat-links';
 import { letGoOfPrograms } from './ai/process-tree';
 import {
-   askUnsaved, attachWorkspace, connectedAddress, endInTime, gitDone, isPane, keepLinkHost, leaveDaemon, linkHosts, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, updatePolicy,
+   askUnsaved, attachWorkspace, connectedAddress, endInTime, gitDone, isPane, keepLinkHost, leaveDaemon, linkHosts, lockPane, mayQuit, openPlace, openWorkspace, stopDaemon, stopPreparing, updatePolicy,
 } from './workspace';
 
 // The address of the links the app opens in the browser: the Flowie the person connected (Settings › Flowie), else this one,
@@ -281,6 +281,7 @@ if (app.requestSingleInstanceLock()) {
          }
          // Before the daemon is asked: one that does not answer is waited for much longer. VI: Đặt trước khi hỏi daemon: daemon không trả lời sẽ bị chờ lâu hơn nhiều.
          setTimeout(() => app.exit(0), 15_000).unref();
+         await stopPreparing();
          if (answer === 'stop') await stopDaemon();
          quitting = true;
          // What the page kept, such as the layout, is on disk before the process may be ended from outside. VI: Những gì trang đã lưu, như bố cục, nằm trên đĩa trước khi tiến trình có thể bị kết thúc từ bên ngoài.

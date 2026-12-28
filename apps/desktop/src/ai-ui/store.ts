@@ -124,6 +124,8 @@ type State = WorkspaceSession & {
    // The project whose Flowie project is being chosen (LinkProject.tsx); `added` when it was just added.
    // VI: Dự án đang được chọn dự án Flowie (LinkProject.tsx); `added` khi vừa được thêm.
    linking?: { repoId: string; added?: boolean };
+   // The project whose setup for new worktrees is being given (Prepare.tsx). VI: Dự án đang được khai việc chuẩn bị worktree mới (Prepare.tsx).
+   preparing?: string;
    // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
    // project whose "Clean up merged worktrees" dialog is open.
    // VI: Worktree đã merge vào nhánh mặc định của dự án, không có gì để mất và không worker nào chạy, và dự án đang mở

@@ -162,6 +162,10 @@ export function answerPane(
    handle('repos:git-name', (folder) => workspaces.gitName(onThisComputer(folder)));
    handle('repos:add', (folder) => workspaces.addRepo(onThisComputer(folder)));
    handle('repos:remove', (repoId) => workspaces.removeRepo(text(repoId)));
+   // Only the window sets this: the daemon, and so `flowie` and the phone, has no call for it. VI: Chỉ cửa sổ đặt được điều này: daemon, và do đó `flowie` cùng điện thoại, không có lệnh nào cho nó.
+   handle('repos:prepare', (repoId, files, command) =>
+      workspaces.setPrepare(text(repoId), Array.isArray(files) ? files.slice(0, 50).map((file) => text(file)) : [], text(command, 2000))
+   );
    handle('repos:hide-found', (repoId) => workspaces.hideFound(text(repoId)));
    handle('repos:reveal', (worktreeId) => workspaces.reveal(text(worktreeId)));
 
@@ -179,6 +183,11 @@ export function answerPane(
          parentWorktreeId: text(request?.parentWorktreeId) || undefined,
       })
    );
+   handle('worktrees:prepare-again', (id) => workspaces.prepareAgain(text(id)));
+   handle('worktrees:prepare-stop', (id) => workspaces.preparing.stop(text(id)));
+   handle('worktrees:prepare-output', (id) => workspaces.preparing.output(text(id)));
+   handle('worktrees:prepare-close', (id) => workspaces.preparing.close(text(id)));
+   handle('worktrees:prepare-agent', (id) => workspaces.preparing.takeAgent(text(id)));
    handle('worktrees:check-removal', (id) =>
       workspaces.checkRemoval(text(id), ptys.running(text(id)).length)
    );

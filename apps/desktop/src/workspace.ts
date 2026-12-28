@@ -7,6 +7,7 @@ import { Usage } from './ai/usage';
 import { Store } from './ai/store';
 import { flowieAddress } from './ai/flowie';
 import { FlowieLink } from './ai/flowie-link';
+import { setupState } from './ai/prepare';
 import { originRepo, Workspaces } from './ai/workspaces';
 import { Problem } from './ai/git';
 import { AgentCare } from './agent-care';
@@ -146,6 +147,7 @@ let flowie: FlowieLink | undefined;
 
 function model() {
    store = settingsStore();
+   const first = !workspaces;
    workspaces ??= new Workspaces(store);
    // Terminals and chats run in the session daemon; its events go on to the pane.
    // VI: Terminal và chat chạy trong daemon phiên; sự kiện của nó được chuyển tới pane.
@@ -173,6 +175,15 @@ function model() {
    const settings = store;
    // The setting is read by the daemon, which holds the chats. VI: Daemon, nơi giữ các chat, đọc cài đặt này.
    workspaces.removed = (id) => Promise.all([daemon!.call('orch.forgetWorktree', id), daemon!.call('chat.forgetWorktree', id)]);
+   if (first) {
+      // The window shows how a worktree's preparation goes, and the daemon holds the agents that wait for it.
+      // VI: Cửa sổ hiện việc chuẩn bị worktree đi tới đâu, và daemon giữ các agent đang chờ nó.
+      workspaces.preparing.changed = (id, setup) => {
+         liveContents(pane)?.send('app:worktrees-changed');
+         void daemon!.call('orch.prepared', id, setup).catch(() => {});
+      };
+      workspaces.preparing.recover();
+   }
    care ??= new AgentCare(
       () => agentsOf(settings.get().settings),
       () => !!daemon && daemon.state.working + (daemon.state.inTerminals ?? 0) > 0,
@@ -219,6 +230,7 @@ async function answerDaemon(method: string, args: unknown[]) {
       path: worktree.path,
       branch: worktree.branch,
       parentWorktreeId: worktree.parentWorktreeId,
+      setup: setupState(worktree.prepared),
    });
    const changed = () => pane?.webContents.send('app:worktrees-changed');
    // The task for a chat's brief (DTD-1823): none, and nothing asked, while the app has no connection to Flowie. One that is only
@@ -379,6 +391,9 @@ export async function gitDone() {
    }
    return true;
 }
+
+// Ends the commands that prepare worktrees; each is written down as stopped and can be run again. VI: Kết thúc các lệnh đang chuẩn bị worktree; mỗi lệnh được ghi là đã dừng và chạy lại được.
+export const stopPreparing = () => workspaces?.preparing.stopAll();
 
 export function mayQuit(): 'quit' | 'stop' | 'stay' {
    store?.flush();
