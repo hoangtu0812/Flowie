@@ -39,6 +39,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop tests: the test that the list on the left keeps still under the pointer no longer hears the real pointer of the computer, which could tell the
+  app that the pointer had left when another window came over it. The app is unchanged. Nothing to deploy. (DTD-2258) (#691)
+  VI: Test của Desktop: bài kiểm danh sách bên trái đứng yên dưới con trỏ không còn nghe con trỏ thật của máy, thứ có thể báo cho app rằng con trỏ đã
+  rời đi khi một cửa sổ khác hiện đè lên nó. App không đổi. Không cần triển khai gì.
 - Flowie Desktop 0.49.1: a worker pressed the moment its line appears comes beside the chat that gave it work, as one pressed later does; before, it took you to
   the desk of its worktree. Needs a new build of Flowie Desktop. (DTD-2261) (#689)
   VI: Flowie Desktop 0.49.1: bấm vào worker ngay lúc dòng của nó vừa hiện thì nó mở cạnh chat đã giao việc, như khi bấm muộn hơn; trước đây app đưa bạn sang

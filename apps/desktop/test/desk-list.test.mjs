@@ -48,6 +48,19 @@ const make = async (repository, git) => {
 };
 const front = () => pane().locator('[data-tile][data-front]:visible');
 const boxOf = (locator) => locator.boundingBox();
+// Moves the pointer and leaves it there. Until `moved` is called the page hears of no other: the real pointer of the computer also speaks up,
+// from where it is, when it moves or a window comes over it, and the list would then rightly take the pointer as gone (DTD-2258).
+// VI: Đưa con trỏ tới rồi để yên. Tới khi gọi `moved`, trang không nghe con trỏ nào khác: con trỏ thật của máy cũng lên tiếng, từ chỗ của nó,
+// VI: khi nó di chuyển hay có cửa sổ hiện đè lên nó, và khi đó danh sách coi con trỏ đã rời đi là đúng (DTD-2258).
+async function rest(x, y) {
+   await pane().mouse.move(x, y);
+   await pane().evaluate(([x, y]) => {
+      window.moved = new AbortController();
+      const ours = ({ clientX, clientY }) => Math.abs(clientX - x) < 2 && Math.abs(clientY - y) < 2;
+      for (const type of ['pointerover', 'pointerout', 'pointermove']) addEventListener(type, (event) => ours(event) || event.stopImmediatePropagation(), { capture: true, signal: window.moved.signal });
+   }, [x, y]);
+}
+const moved = () => pane().evaluate(() => window.moved.abort());
 const usage = (percent) => ({ agent: 'claude', plan: 'Max', checkedAt: Date.now(), windows: [{ key: 'session', label: '5h', usedPercent: percent, resetsAt: Date.now() + 3_600_000 }] });
 
 before(async () => {
@@ -180,11 +193,12 @@ test('the list, the columns and the top bar', async (t) => {
          await box.click();
          await pane().keyboard.type('please write the notes');
          const git = await boxOf(row('Git'));
-         await pane().mouse.move(git.x + 60, git.y + 10);
+         await rest(git.x + 60, git.y + 10);
          await pane().keyboard.press('Enter');
          await pane().locator('[data-bell-count]').waitFor();
          await settled();
          assert.equal((await boxOf(row('Git'))).y, git.y, 'nothing moves under the pointer');
+         await moved();
          await pane().mouse.move(900, 300);
          await list().locator('[data-needs]').first().waitFor();
          await settled();
