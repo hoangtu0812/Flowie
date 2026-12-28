@@ -170,12 +170,16 @@ export function sizeWithConsole(screen: Terminal, ask: (size: Size) => void) {
       // What was printed before this screen was here, each piece at the size it was made for. VI: Những gì đã in trước khi có màn hình này, mỗi đoạn ở đúng cỡ nó được in cho.
       replay: (parts: Part[]) => {
          for (const [index, { text, ...own }] of parts.entries()) {
+            // Drawn only once all is read, or the older pieces would flash by. Said for each piece, as a program's own text can end it.
+            // VI: Chỉ vẽ khi đã đọc hết, nếu không các đoạn cũ sẽ chớp qua. Báo lại ở mỗi đoạn, vì chữ của chính chương trình có thể kết thúc nó.
+            plain('\x1b[?2026h');
             if (!same(own, size)) wait(own);
             // Nothing was printed before the first, or it holds no screen printed again. VI: Trước đoạn đầu chưa in gì, hoặc đoạn đó không có lần in lại nào.
             if (!index || !AGAIN.test(text)) come();
             screen.write(text);
          }
          come();
+         plain('\x1b[?2026l');
       },
       stop: () => clearTimeout(waiting),
    };

@@ -130,9 +130,14 @@ test('what is under a full-screen program is whole when it ends, whatever sizes 
 });
 
 test('a terminal opened again reads each piece at the size it was printed for', async () => {
-   const { sizes, write, lines, now } = open(LOW);
-   sizes.replay([{ ...DESK, text: printed(1, 40) }, { ...NARROW, text: again(25, 40) }]);
+   const { screen, sizes, write, lines, now } = open(LOW);
+   const held = [];
+   screen.onLineFeed(() => held.push(screen.modes.synchronizedOutputMode));
+   // The first piece ends with a program letting the screen be drawn. VI: Đoạn đầu kết thúc bằng việc một chương trình cho vẽ màn hình.
+   sizes.replay([{ ...DESK, text: `${printed(1, 40)}\x1b[?2026l` }, { ...NARROW, text: again(25, 40) }]);
    await write('');
+   assert.ok(held.length > 40 && held.every(Boolean), 'nothing is drawn before all is read');
+   assert.equal(screen.modes.synchronizedOutputMode, false);
    assert.equal(now(), '51x33');
    assert.deepEqual(lines(), [...long(1, 40), 'PS>']);
 });
