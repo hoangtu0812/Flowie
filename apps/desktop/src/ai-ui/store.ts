@@ -1065,10 +1065,12 @@ export function listenToChats() {
    // VI: Chat chưa mở ở đây vẫn được theo dõi từ những gì daemon báo, với các bản ghi từ lúc đó trở đi.
    api.chat.onState((chatId, state, order) => {
       feed.state(chatId, state, order);
+      if (feed.stale(chatId, order)) return;
       useChats.setState((chats) => ({ [chatId]: chats[chatId] ? { ...chats[chatId], state } : { records: [], state, partial: true } }));
    });
    api.chat.onRecord((chatId, record, order) => {
       feed.record(chatId, record, order);
+      if (feed.stale(chatId, order)) return;
       useChats.setState((chats) => {
          const chat = chats[chatId];
          return chat ? { [chatId]: { ...chat, records: upsert(chat.records, record) } } : {};

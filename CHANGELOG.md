@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Flowie Desktop: the card in the corner that asks for your approval no longer blinks away for a moment, and the lines of the Workers tile no longer change places under the pointer, when an agent asks just as its chat is opened. Needs a new build of Flowie Desktop. (DTD-2197)
+  VI: Flowie Desktop: thẻ xin phép ở góc màn hình không còn nháy rồi mất trong chốc lát, và các dòng trong ô Workers không còn đổi chỗ ngay dưới con trỏ, khi agent hỏi đúng lúc chat của nó vừa được mở. Cần bản build mới của Flowie Desktop.
+
 ## [0.35.0] — 2026-12-28 07:59 +07
 
 ### Added
