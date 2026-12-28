@@ -1,7 +1,7 @@
-// Lets the person point at elements of a page (DTD-2044), after Orca's Design Mode: an outline follows the mouse, a click takes
+// Lets the person point at elements of a page (DTD-2044): an outline follows the mouse, a click takes
 // the element under it instead of reaching the page, and the elements noted keep their numbers. It runs in the same world of its
 // own as page-script.ts, and is sent as source, so it may use nothing from outside the function.
-// VI: Cho người dùng chỉ vào phần tử trên trang (DTD-2044), theo Design Mode của Orca: khung viền đi theo chuột, cú bấm lấy phần tử
+// VI: Cho người dùng chỉ vào phần tử trên trang (DTD-2044): khung viền đi theo chuột, cú bấm lấy phần tử
 // VI: bên dưới thay vì tới trang, và các phần tử đã ghi chú giữ số của chúng. Nó chạy ở cùng thế giới riêng với page-script.ts, và
 // VI: được gửi đi dạng mã nguồn, nên không được dùng gì ở ngoài hàm.
 import type { Mark, Picked } from './ai/page-notes';

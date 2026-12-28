@@ -20,6 +20,7 @@ import com.facebook.react.bridge.ReactContext
 import com.facebook.react.uimanager.UIManagerHelper
 import com.facebook.react.uimanager.events.Event
 import expo.modules.kotlin.AppContext
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.views.ExpoView
@@ -112,6 +113,7 @@ class FlowieKeysModule : Module() {
     }
     Function("leave") { main.post { root?.requestFocus() } }
     Function("settled") { caret: String, tag: Int, of: Double -> main.post { settled(caret, tag, of) } }
+    AsyncFunction("empty") { -> empty() }.runOnQueue(Queues.MAIN)
     Function("listen") { nextMode: String, withShortcuts: Boolean ->
       mode = nextMode
       shortcuts = withShortcuts
@@ -344,6 +346,15 @@ class FlowieKeysModule : Module() {
     isBound = false
     main.removeCallbacks(moved)
     main.postDelayed(moved, MOVE_MS)
+  }
+
+  // Empties the box being typed in, here and not by the app's own drawing, which comes so late that the input method goes on with the old word. Answers
+  // whether there was anything; if so the box tells of it as of any change, after the letters before it.
+  // VI: Làm trống ô đang gõ, ở đây thay vì qua lần vẽ của app, vốn tới muộn tới mức bộ gõ viết tiếp vào từ cũ. Trả lời là ô có chữ hay không; nếu có thì ô
+  // VI: báo như mọi thay đổi khác, sau các chữ trước đó.
+  private fun empty(): Boolean {
+    val words = focused()?.text ?: return false
+    return words.isNotEmpty().also { if (it) words.clear() }
   }
 
   private fun focused() = appContext.currentActivity?.currentFocus as? EditText

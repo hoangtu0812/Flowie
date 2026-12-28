@@ -71,6 +71,13 @@ before(async () => {
    });
    pane = work.pane;
    pane.setDefaultTimeout(15_000);
+   // No plan is read here, and the app says so each time a chat comes to rest: that would wipe the numbers the tests send.
+   // VI: Ở đây không đọc gói nào, và app báo vậy mỗi khi một chat nghỉ: tin đó sẽ xoá các con số mà test gửi vào.
+   await work.app.evaluate(({ webContents }) => {
+      const contents = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+      const sends = contents.send.bind(contents);
+      contents.send = (channel, ...values) => (channel === 'ai:usage' && !values[0].length ? undefined : sends(channel, ...values));
+   });
    await size(1440, 900);
    await tile('terminal').locator('.xterm-screen').click();
    await until('the shell', async () => /checkout/.test(await tile('terminal').locator('.xterm-rows').innerText()));
@@ -308,9 +315,10 @@ test('what needs the person is counted, rises from its button on every page, and
    await card.waitFor();
    await until('it may be read', () => card.evaluate((one) => !one.inert));
    await still();
-   const [asks, from, bar] = [await box(card), await box(needs), await box(dock())];
-   assert.ok(asks.bottom <= bar.top && bar.top - asks.bottom < 14, 'just over the bar');
-   assert.ok(asks.left < from.left && asks.right > from.right, 'over its button');
+   await until('it is just over the bar and over its button', async () => {
+      const [asks, from, bar] = [await box(card), await box(needs), await box(dock())];
+      return asks.bottom <= bar.top && bar.top - asks.bottom < 14 && asks.left < from.left && asks.right > from.right;
+   });
    await pane.locator('[data-dock-neck]').waitFor();
    await work.shot('dock-card');
    await needs.getByRole('button', { name: 'Needs you: 1' }).click();
@@ -425,6 +433,8 @@ test('with many desks the bar scrolls under the wheel, keeps the one in sight in
 test('with reduced motion nothing slides, and the bar on top comes back as it was', async () => {
    await pane.emulateMedia({ reducedMotion: 'reduce' });
    await size(1440, 900);
+   // What still slid from before is over first. VI: Đợi những gì còn đang trượt từ trước dừng hẳn.
+   await still();
    const quiet = () => pane.evaluate(() => ![...document.querySelectorAll('[data-tile], [data-dock-bar], [data-title-bar], [popover]')].some((one) => one.getAnimations().some(({ effect }) => effect.getKeyframes().some(({ transform }) => transform && transform !== 'none'))));
    await button('Just finished').click();
    await popover('[data-dock-finished]').waitFor();

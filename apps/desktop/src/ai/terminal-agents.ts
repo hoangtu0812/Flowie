@@ -1,9 +1,8 @@
-// The state of the agent in each terminal, worked out in the session daemon after Orca's agent hooks
-// (src/main/agent-hooks): Claude Code's hooks and Codex's notify say what the agent does and which session
+// The state of the agent in each terminal, worked out in the session daemon: Claude Code's hooks and Codex's notify say what the agent does and which session
 // it runs; without them, what the program prints about itself (OSC 7501, then its title) is read from the
 // terminal's own output. A hook outranks the screen. Because this runs in the daemon, the phone, the
 // computer's notifications and Activity know an agent waits for approval even with no window open.
-// VI: Trạng thái agent trong từng terminal, tính ở daemon phiên theo agent hooks của Orca (src/main/agent-hooks):
+// VI: Trạng thái agent trong từng terminal, tính ở daemon phiên:
 // VI: hook của Claude Code và notify của Codex cho biết agent đang làm gì và chạy phiên nào; không có chúng thì đọc
 // VI: điều chương trình tự in về mình (OSC 7501, rồi tiêu đề) từ chính output của terminal. Hook được ưu tiên hơn
 // VI: màn hình. Vì chạy trong daemon nên điện thoại, thông báo của máy và Activity biết agent đang chờ duyệt kể cả

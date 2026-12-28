@@ -1,7 +1,7 @@
-// Settings as two columns, after Orca's: the left column holds Back to app, the search and the sections in groups,
+// Settings as two columns: the left column holds Back to app, the search and the sections in groups,
 // with shortcuts to Mobile and Automations; the right one the breadcrumb, the close button and the section. The
 // list on the left steps aside meanwhile. Run as on a CI machine: no agent CLI installed, and narrow windows.
-// VI: Settings hai cột, theo Orca: cột trái có Back to app, ô tìm và các mục theo nhóm, cùng lối tắt tới Mobile và
+// VI: Settings hai cột: cột trái có Back to app, ô tìm và các mục theo nhóm, cùng lối tắt tới Mobile và
 // VI: Automations; cột phải có breadcrumb, nút đóng và nội dung mục. Sidebar worktree tạm ẩn trong lúc đó. Chạy như trên
 // VI: máy CI: không cài agent CLI nào, và cửa sổ hẹp.
 import assert from 'node:assert/strict';

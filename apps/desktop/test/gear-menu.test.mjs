@@ -51,7 +51,7 @@ afterEach(async () => {
 
 after(() => endApp({ profile, running, server, folder: profile }));
 
-test('the menu holds Orca’s items Flowie has, beside the rail, and closes on Escape or a click elsewhere', async () => {
+test('the menu holds the account, settings, help and update items, beside the rail, and closes on Escape or a click elsewhere', async () => {
    await gear().click();
    const items = await menu().getByRole('menuitem').allInnerTexts();
    assert.deepEqual(

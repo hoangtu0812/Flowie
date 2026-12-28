@@ -110,7 +110,7 @@ test('a project lists its main worktree, and found worktrees stay folded until o
    await until('the line gone', async () => (await pane.getByText('Hiding 1').count()) === 0);
 });
 
-test('Create worktree makes a branch and folder as Orca does and opens a terminal in it', async () => {
+test('Create worktree makes a branch and folder and opens a terminal in it', async () => {
    await newWorktree(pane);
    await pane.getByRole('dialog').waitFor();
    await pane.locator('[role=dialog] select').nth(1).selectOption('');
@@ -139,7 +139,7 @@ test('a second terminal gets a tile of its own, and both come back after a resta
    await until('both terminals again', async () => (await pane.locator('[data-tile] .xterm').count()) === 2);
 });
 
-test('Projects and each project fold from their titles, as Orca’s, and stay folded after a restart', async () => {
+test('Projects and each project fold from their titles and stay folded after a restart', async () => {
    // The worktree that is open keeps its line above whatever is folded. VI: Worktree đang mở giữ dòng của nó ở trên, dù thu gọn gì.
    const cards = () => pane.locator('[data-worktree-row]').count();
    await until('the cards', async () => (await cards()) > 0);
