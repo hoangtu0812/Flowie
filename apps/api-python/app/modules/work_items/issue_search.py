@@ -15,6 +15,7 @@ from .queries import (
     search_page_select_sql,
     search_page_select_sql_2,
     search_page_select_sql_3,
+    search_page_select_sql_4,
 )
 
 OPTION_COLUMNS = {
@@ -34,6 +35,15 @@ OPTION_COLUMNS = {
 # VI: Bảng liên kết lọc theo "có bất kỳ / tất cả / không có id nào"; cả hai đặt khoá label là label_id.
 MULTI_OPTION_TABLES = {"labels": "issue_labels", "subProjects": "issue_sub_project_labels"}
 FINISHED = "(s.category::text IN ('COMPLETED','CANCELED'))"
+# What the list can be split by, as the id of the group an issue is in. An issue is in the group of
+# each of its sub projects, so that one gives a row per sub project.
+# VI: Các cách chia nhóm của danh sách, dưới dạng id nhóm chứa issue. Issue thuộc nhóm của từng sub
+# VI: project của nó, nên cách chia đó trả một dòng cho mỗi sub project.
+GROUPS = {
+    "none": "'all'",
+    "subProject": "unnest(COALESCE((SELECT array_agg(isl.label_id) FROM issue_sub_project_labels isl WHERE isl.issue_id=i.id),ARRAY['no-sub-project']))",
+    **{key: OPTION_COLUMNS[key] for key in ("status", "assignee", "priority", "project", "milestone")},
+}
 
 
 # Today and the first day of this week for the person asking, from their time settings; an account
@@ -274,9 +284,21 @@ async def search_page(
     # VI: chiếm chỗ của issue chưa xong ở trang đầu.
     finished_last = options.get("finished") == "last"
     finished = FINISHED if finished_last else "false"
-    # Only the web list asks for `finished`, and only it needs the totals of its status groups.
-    # VI: Chỉ danh sách trên web gửi `finished`, và chỉ nó cần tổng của từng nhóm status.
-    totals = {"statusTotals": status_totals} if options.get("finished") else {}
+    # Only the web list asks for `finished` and `group`, and only it needs the totals of its groups.
+    # Pages opened before `group` existed still read `statusTotals`.
+    # VI: Chỉ danh sách trên web gửi `finished` và `group`, và chỉ nó cần tổng của từng nhóm. Các
+    # VI: trang mở từ trước khi có `group` vẫn đọc `statusTotals`.
+    totals: dict = {"statusTotals": status_totals} if options.get("finished") else {}
+    if group := options.get("group"):
+        sub_group = options.get("subGroup") or "none"
+        counted = await db.execute(
+            search_page_select_sql_4(sql, GROUPS[group], GROUPS[sub_group]), params
+        )
+        totals["groupTotals"] = [
+            {"id": identifier, "subId": sub_id, "count": count}
+            for identifier, sub_id, count in counted
+            if sub_id is None or sub_group != "none"
+        ]
     codec = CursorCodec(
         secret,
         f"{user}:{workspace}",

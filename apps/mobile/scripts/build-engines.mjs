@@ -1,8 +1,7 @@
 // Writes src/terminal-engine.generated.ts and src/diagram-engine.generated.ts: xterm's script, styles and font, and Mermaid's
-// script, as strings, so their webviews work without the internet, as Orca's build-terminal-webview-engine.mjs does.
+// script, as strings, so their webviews work without the internet.
 // VI: Ghi src/terminal-engine.generated.ts và src/diagram-engine.generated.ts: script, style và font của xterm cùng script của
-// VI: Mermaid dưới dạng chuỗi, để webview của chúng chạy
-// VI: không cần Internet, như build-terminal-webview-engine.mjs của Orca.
+// VI: Mermaid dưới dạng chuỗi, để webview của chúng chạy không cần Internet.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';

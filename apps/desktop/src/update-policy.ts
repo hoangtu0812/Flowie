@@ -1,9 +1,9 @@
-// How Flowie updates itself in the background, after Orca's Settings › General › Updates: Off (no background
+// How Flowie updates itself in the background, as chosen in Settings › General › Updates: Off (no background
 // check), Check (look and say so, download when asked) or Install (look and download, as Flowie always did), and a
 // delay in days before a new release is offered at all. The delay and the behaviour only steer the background check
 // every 4 hours; Check for Updates, which a person asks for, always looks at once and downloads what it finds.
 // Kept free of Electron so the rules can be tested on their own (test/update-policy-unit.test.mjs).
-// VI: Cách Flowie tự cập nhật trong nền, theo Settings › General › Updates của Orca: Off (không kiểm tra nền), Check (tìm
+// VI: Cách Flowie tự cập nhật trong nền, theo lựa chọn ở Settings › General › Updates: Off (không kiểm tra nền), Check (tìm
 // VI: và báo, tải khi được yêu cầu) hoặc Install (tìm và tải, như Flowie vẫn làm), cùng số ngày chờ trước khi một bản mới
 // VI: được đưa ra. Độ trễ và cách cập nhật chỉ điều khiển lần kiểm tra nền mỗi 4 giờ; Check for Updates, do người dùng
 // VI: yêu cầu, luôn tìm ngay và tải bản tìm thấy. Không phụ thuộc Electron để kiểm thử riêng các quy tắc
