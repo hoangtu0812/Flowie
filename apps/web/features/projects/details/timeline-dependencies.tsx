@@ -2,6 +2,7 @@
 
 import { barGeometry } from '@/components/common/timeline/timeline-scale';
 import { issueSpan, type ScheduledIssue } from '@/lib/issue-span';
+import { X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isUndated, overlaps, type Link } from './timeline-schedule';
 
@@ -128,96 +129,87 @@ export function DependencyLayer({
       ];
    });
 
+   const open = onUnlink ? arrows.find((arrow) => arrow.key === selected) : undefined;
+
    return (
-      <svg
-         ref={ref}
-         className="absolute inset-0 z-10 h-full w-full overflow-visible pointer-events-none"
-      >
-         <defs>
-            {['muted-foreground', 'destructive'].map((tone) => (
-               <marker
-                  key={tone}
-                  id={`dependency-${tone}`}
-                  viewBox="0 0 8 8"
-                  refX="7"
-                  refY="4"
-                  markerWidth="7"
-                  markerHeight="7"
-                  orient="auto"
-               >
-                  <path d="M0 0 L8 4 L0 8 z" style={{ fill: `var(--${tone})` }} />
-               </marker>
-            ))}
-         </defs>
-         {arrows.map(({ link, key, path, late, name, mid }) => {
-            const tone = late ? 'destructive' : 'muted-foreground';
-            const open = selected === key;
-            const remove = () => {
-               setSelected(null);
-               onUnlink?.(link);
-            };
-            return (
-               <g key={key}>
-                  <path
-                     d={path}
-                     fill="none"
-                     strokeWidth={open ? 2.5 : 1.25}
-                     strokeDasharray={late ? '4 3' : undefined}
-                     style={{ stroke: `var(--${tone})` }}
-                     markerEnd={`url(#dependency-${tone})`}
-                     data-dependency={late ? 'late' : 'ok'}
-                     aria-label={name}
-                  />
-                  {onUnlink && (
+      <>
+         <svg
+            ref={ref}
+            className="absolute inset-0 z-10 h-full w-full overflow-visible pointer-events-none"
+         >
+            <defs>
+               {['muted-foreground', 'destructive'].map((tone) => (
+                  <marker
+                     key={tone}
+                     id={`dependency-${tone}`}
+                     viewBox="0 0 8 8"
+                     refX="7"
+                     refY="4"
+                     markerWidth="7"
+                     markerHeight="7"
+                     orient="auto"
+                  >
+                     <path d="M0 0 L8 4 L0 8 z" style={{ fill: `var(--${tone})` }} />
+                  </marker>
+               ))}
+            </defs>
+            {arrows.map(({ key, path, late, name }) => {
+               const tone = late ? 'destructive' : 'muted-foreground';
+               return (
+                  <g key={key}>
                      <path
                         d={path}
                         fill="none"
-                        stroke="transparent"
-                        strokeWidth={10}
-                        className="cursor-pointer"
-                        style={{ pointerEvents: 'stroke' }}
-                        data-testid={`dependency-hit-${name}`}
-                        onClick={() => setSelected(open ? null : key)}
+                        strokeWidth={selected === key ? 2.5 : 1.25}
+                        strokeDasharray={late ? '4 3' : undefined}
+                        style={{ stroke: `var(--${tone})` }}
+                        markerEnd={`url(#dependency-${tone})`}
+                        data-dependency={late ? 'late' : 'ok'}
+                        aria-label={name}
                      />
-                  )}
-                  {open && (
-                     <g
-                        role="button"
-                        tabIndex={0}
-                        aria-label={`Remove link: ${name}`}
-                        className="cursor-pointer pointer-events-auto"
-                        onClick={remove}
-                        onKeyDown={(event) => {
-                           if (event.key === 'Enter' || event.key === ' ') remove();
-                        }}
-                     >
-                        <circle
-                           cx={mid.x}
-                           cy={mid.y}
-                           r={8}
-                           style={{ fill: 'var(--container)', stroke: 'var(--destructive)' }}
-                        />
+                     {onUnlink && (
                         <path
-                           d={`M${mid.x - 3} ${mid.y - 3} l6 6 m0 -6 l-6 6`}
-                           style={{ stroke: 'var(--destructive)' }}
-                           strokeWidth={1.5}
+                           d={path}
+                           fill="none"
+                           stroke="transparent"
+                           strokeWidth={10}
+                           className="cursor-pointer"
+                           style={{ pointerEvents: 'stroke' }}
+                           data-testid={`dependency-hit-${name}`}
+                           onClick={() => setSelected(selected === key ? null : key)}
                         />
-                     </g>
-                  )}
-               </g>
-            );
-         })}
-         {drawing && (
-            <line
-               x1={drawing.x1}
-               y1={drawing.y1}
-               x2={drawing.x}
-               y2={drawing.y}
-               strokeWidth={1.5}
-               strokeDasharray="4 3"
-               style={{ stroke: 'var(--primary)' }}
-            />
+                     )}
+                  </g>
+               );
+            })}
+            {drawing && (
+               <line
+                  x1={drawing.x1}
+                  y1={drawing.y1}
+                  x2={drawing.x}
+                  y2={drawing.y}
+                  strokeWidth={1.5}
+                  strokeDasharray="4 3"
+                  style={{ stroke: 'var(--primary)' }}
+               />
+            )}
+         </svg>
+         {/* An HTML button, not a shape in the drawing: browsers agree on where it is.
+          * VI: Nút HTML chứ không phải hình trong bản vẽ: trình duyệt nào cũng xác định đúng vị trí. */}
+         {open && (
+            <button
+               type="button"
+               aria-label={`Remove link: ${open.name}`}
+               className="absolute z-[15] flex size-4 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-destructive bg-container text-destructive"
+               style={{ left: open.mid.x, top: open.mid.y }}
+               onClick={() => {
+                  setSelected(null);
+                  onUnlink?.(open.link);
+               }}
+            >
+               <X className="size-2.5" />
+            </button>
          )}
-      </svg>
+      </>
    );
 }
