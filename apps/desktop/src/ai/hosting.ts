@@ -107,6 +107,18 @@ async function call(name: 'gh' | 'az', root: string, args: string[]) {
    }
 }
 
+// What `gh` or `az` answered. Something else than JSON, as from an extension or a proxy in between, is told in the person's words: where
+// the parser stopped means nothing to them.
+// VI: Điều `gh` hoặc `az` trả lời. Thứ không phải JSON, như từ một phần mở rộng hay proxy ở giữa, được báo bằng lời của người dùng: chỗ mà bộ
+// VI: đọc dừng lại không có nghĩa gì với họ.
+function answerOf(text: string) {
+   try {
+      return JSON.parse(text);
+   } catch {
+      throw new Problem('GitHub hoặc Azure DevOps trả lời theo cách Flowie không đọc được. Hãy thử lại sau.', 'GitHub or Azure DevOps gave an answer that Flowie cannot read. Try again later.');
+   }
+}
+
 const gitHubState = (value: string): CheckState => {
    const text = value.toUpperCase();
    if (['SUCCESS', 'NEUTRAL'].includes(text)) return 'success';
@@ -132,12 +144,12 @@ export async function pullNumberOf(root: string, branch: string): Promise<{ numb
    if (hosting === 'none' || !branch) return undefined;
    try {
       if (hosting === 'github') {
-         const [pr] = JSON.parse(
+         const [pr] = answerOf(
             await call('gh', root, ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '1', '--json', 'number,state,isDraft'])
          ) as { number: number; state: string; isDraft: boolean }[];
          return pr && { number: pr.number, state: pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : pr.isDraft ? 'draft' : 'open' };
       }
-      const [pr] = JSON.parse(
+      const [pr] = answerOf(
          await call('az', root, ['repos', 'pr', 'list', '--source-branch', branch, '--status', 'all', '--top', '1', '--output', 'json'])
       ) as { pullRequestId: number; status: string; isDraft?: boolean }[];
       return pr && { number: pr.pullRequestId, state: pr.status === 'completed' ? 'merged' : pr.status === 'abandoned' ? 'closed' : pr.isDraft ? 'draft' : 'open' };
@@ -156,7 +168,7 @@ export async function pullRowsOf(root: string, project: string, numbers: number[
    const asked = numbers.filter((number) => Number.isSafeInteger(number) && number > 0).slice(0, 100);
    if (!owner || !name || !asked.length) return [];
    const query = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${asked.map((number) => `p${number}:pullRequest(number:${number}){...row}`).join(' ')}}} ${LISTED}`;
-   const { data } = JSON.parse(await call('gh', root, ['api', 'graphql', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${query}`])) as {
+   const { data } = answerOf(await call('gh', root, ['api', 'graphql', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${query}`])) as {
       data: { repository: Record<string, { number: number; title: string; state: string; author?: { login: string; name?: string | null } | null; commits: { nodes: { commit: { statusCheckRollup?: { contexts: { nodes: { status?: string; conclusion?: string | null; state?: string }[] } } | null } }[] } }> };
    };
    return Object.values(data.repository).map(({ number, title, state, author, commits }) => {
@@ -172,7 +184,7 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
    if (hosting === 'none' || !branch) return { hosting };
    try {
       if (hosting === 'github') {
-         const found = JSON.parse(
+         const found = answerOf(
             await call('gh', root, ['pr', 'list', '--head', branch, '--state', 'all', '--limit', '1', '--json', 'number,url,title,state,isDraft,statusCheckRollup,baseRefName,headRefOid,mergeable,latestReviews,reviewRequests'])
          ) as {
             number: number;
@@ -217,12 +229,12 @@ export async function pullRequestOf(root: string, branch: string): Promise<PullR
             },
          };
       }
-      const found = JSON.parse(
+      const found = answerOf(
          await call('az', root, ['repos', 'pr', 'list', '--source-branch', branch, '--status', 'all', '--top', '1', '--output', 'json'])
       ) as { pullRequestId: number; title: string; status: string; isDraft?: boolean; repository?: { webUrl?: string }; targetRefName?: string; mergeStatus?: string; lastMergeSourceCommit?: { commitId?: string }; reviewers?: { displayName?: string; vote?: number }[] }[];
       const pr = found[0];
       if (!pr) return { hosting };
-      const policies = JSON.parse(
+      const policies = answerOf(
          await call('az', root, ['repos', 'pr', 'policy', 'list', '--id', String(pr.pullRequestId), '--output', 'json']).catch(() => '[]')
       ) as AzurePolicy[];
       return {
@@ -309,7 +321,7 @@ export type MergeWay = 'merge' | 'squash' | 'rebase';
 // VI: Các cách repository cho phép, cách nó đề nghị đứng đầu. Azure DevOps nhận merge hoặc squash qua `az`.
 export async function mergeWays(root: string): Promise<MergeWay[]> {
    if ((await hostingOf(root)) !== 'github') return ['merge', 'squash'];
-   const repo = JSON.parse(
+   const repo = answerOf(
       await call('gh', root, ['repo', 'view', '--json', 'mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,viewerDefaultMergeMethod'])
    ) as { mergeCommitAllowed: boolean; squashMergeAllowed: boolean; rebaseMergeAllowed: boolean; viewerDefaultMergeMethod?: string };
    const ways: MergeWay[] = [...(repo.mergeCommitAllowed ? ['merge' as const] : []), ...(repo.squashMergeAllowed ? ['squash' as const] : []), ...(repo.rebaseMergeAllowed ? ['rebase' as const] : [])];
@@ -377,12 +389,12 @@ const plainLog = (text: string) => {
 };
 
 const azureRest = async <T>(root: string, area: string, resource: string, route: string[]) =>
-   JSON.parse(await call('az', root, ['devops', 'invoke', '--area', area, '--resource', resource, '--route-parameters', ...route, '--api-version', '7.0', '--output', 'json'])) as T;
+   answerOf(await call('az', root, ['devops', 'invoke', '--area', area, '--resource', resource, '--route-parameters', ...route, '--api-version', '7.0', '--output', 'json'])) as T;
 
 // The project and repository of a pull request, as Azure DevOps' own addresses need them.
 // VI: Project và repository của một pull request, theo cách địa chỉ của Azure DevOps cần.
 async function azureRoute(root: string, number: number) {
-   const { repository } = JSON.parse(await call('az', root, ['repos', 'pr', 'show', '--id', String(number), '--output', 'json'])) as {
+   const { repository } = answerOf(await call('az', root, ['repos', 'pr', 'show', '--id', String(number), '--output', 'json'])) as {
       repository: { id: string; project: { id: string } };
    };
    return [`project=${repository.project.id}`, `repositoryId=${repository.id}`, `pullRequestId=${number}`];
@@ -404,14 +416,14 @@ export async function checkFailure(root: string, branch: string, name: string): 
          call('gh', root, ['run', 'view', '--job', job, '--log-failed']),
       ]);
       return {
-         places: (JSON.parse(notes) as { path: string; start_line?: number; annotation_level?: string; message?: string }[])
+         places: (answerOf(notes) as { path: string; start_line?: number; annotation_level?: string; message?: string }[])
             // GitHub puts notes about the run itself under `.github`. VI: GitHub để ghi chú về chính lượt chạy dưới `.github`.
             .filter((note) => note.annotation_level === 'failure' && note.path !== '.github')
             .map((note) => ({ path: note.path, line: note.start_line, text: (note.message ?? '').slice(0, 2000) })),
          log: plainLog(log),
       };
    }
-   const policies = JSON.parse(await call('az', root, ['repos', 'pr', 'policy', 'list', '--id', String(pr.number), '--output', 'json'])) as AzurePolicy[];
+   const policies = answerOf(await call('az', root, ['repos', 'pr', 'policy', 'list', '--id', String(pr.number), '--output', 'json'])) as AzurePolicy[];
    const build = policies.find(({ evaluationId }) => !!evaluationId && evaluationId === check.rerun)?.context?.buildId;
    if (!build) return { places: [], log: '' };
    const [project] = await azureRoute(root, pr.number);
@@ -443,10 +455,10 @@ export async function pipelinesOf(root: string, top: number, pipeline?: number):
 
 async function workflowsOf(root: string, top: number, workflow?: number): Promise<Pipelines> {
    const [all, runs] = await Promise.all([
-      call('gh', root, ['workflow', 'list', '--limit', '200', '--json', 'id,name']).then((text) => JSON.parse(text) as { id: number; name: string }[]),
+      call('gh', root, ['workflow', 'list', '--limit', '200', '--json', 'id,name']).then((text) => answerOf(text) as { id: number; name: string }[]),
       call('gh', root, ['run', 'list', '--limit', String(top), ...(workflow ? ['--workflow', String(workflow)] : []), '--json', 'databaseId,number,workflowName,headBranch,status,conclusion,createdAt,url']).then(
          (text) =>
-            JSON.parse(text) as { databaseId: number; number: number; workflowName: string; headBranch: string; status: string; conclusion?: string; createdAt: string; url: string }[]
+            answerOf(text) as { databaseId: number; number: number; workflowName: string; headBranch: string; status: string; conclusion?: string; createdAt: string; url: string }[]
       ),
    ]);
    return {
@@ -472,7 +484,7 @@ const workflowState = (status: string, conclusion?: string) =>
 // VI: GitHub giữ một log cho cả job, có khi job đã xong, nên mỗi bước của job được hỏi bằng số của job.
 async function workflowSteps(root: string, run: number): Promise<PipelineStep[]> {
    type Part = { name: string; status: string; conclusion?: string; startedAt?: string; completedAt?: string };
-   const { jobs } = JSON.parse(await call('gh', root, ['run', 'view', String(run), '--json', 'jobs'])) as { jobs: (Part & { databaseId: number; steps?: (Part & { number: number })[] })[] };
+   const { jobs } = answerOf(await call('gh', root, ['run', 'view', String(run), '--json', 'jobs'])) as { jobs: (Part & { databaseId: number; steps?: (Part & { number: number })[] })[] };
    const drawn = (part: Part) => {
       const tookMs = Date.parse(part.completedAt ?? '') - Date.parse(part.startedAt ?? '');
       return { name: part.name, state: workflowState(part.status, part.conclusion), tookMs: tookMs > 0 ? tookMs : undefined, since: part.status === 'in_progress' ? Date.parse(part.startedAt ?? '') || undefined : undefined };
@@ -496,7 +508,7 @@ export async function pipelinePlan(root: string, project: string, run: number): 
    if (!Number.isSafeInteger(run)) throw new Error('Not a pipeline run');
    if ((await hostingOf(root)) !== 'github') return stagesOf((await azureRest<{ value: string[] }>(root, 'build', 'logs', [...ofRun(project, run), 'logId=1'])).value.join('\n'));
    const repo = 'repos/{owner}/{repo}';
-   const { path = '', head_sha: commit = '' } = JSON.parse(await call('gh', root, ['api', `${repo}/actions/runs/${run}`])) as { path?: string; head_sha?: string };
+   const { path = '', head_sha: commit = '' } = answerOf(await call('gh', root, ['api', `${repo}/actions/runs/${run}`])) as { path?: string; head_sha?: string };
    const [file] = path.split('@');
    if (!/^\.github\/workflows\/[^/?#]+\.ya?ml$/.test(file!) || !/^[\da-f]{40,64}$/.test(commit)) return [];
    return jobsOf(await call('gh', root, ['api', '-H', 'Accept: application/vnd.github.raw+json', `${repo}/contents/${encodeURI(file!)}?ref=${commit}`]));
@@ -504,10 +516,10 @@ export async function pipelinePlan(root: string, project: string, run: number): 
 
 async function azurePipelinesOf(root: string, top: number, pipeline?: number): Promise<Pipelines> {
    const [all, runs] = await Promise.all([
-      call('az', root, ['pipelines', 'list', '--output', 'json']).then((text) => JSON.parse(text) as { id: number; name: string }[]),
+      call('az', root, ['pipelines', 'list', '--output', 'json']).then((text) => answerOf(text) as { id: number; name: string }[]),
       call('az', root, ['pipelines', 'runs', 'list', '--top', String(top), '--query-order', 'QueueTimeDesc', ...(pipeline ? ['--pipeline-ids', String(pipeline)] : []), '--output', 'json']).then(
          (text) =>
-            JSON.parse(text) as {
+            answerOf(text) as {
                id: number;
                buildNumber: string;
                definition: { name: string };
@@ -618,7 +630,7 @@ export async function reviewNotes(root: string, branch: string): Promise<ReviewN
    if (!pr) return [];
    const notes: ReviewNote[] = [];
    if (hosting === 'github') {
-      const { data } = JSON.parse(
+      const { data } = answerOf(
          await call('gh', root, ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-F', `number=${pr.number}`, '-f', `query=${THREADS}`])
       ) as {
          data: {
@@ -695,7 +707,7 @@ export async function pullEvents(root: string, kind: PullEventKind): Promise<Pul
    };
    if (hosting === 'github') {
       if (kind === 'comment') {
-         const { data } = JSON.parse(await call('gh', root, ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-f', `query=${MINE}`])) as {
+         const { data } = answerOf(await call('gh', root, ['api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-f', `query=${MINE}`])) as {
             data: { viewer: { login: string }; repository: { pullRequests: { nodes: MinePull[] } } };
          };
          const me = data.viewer.login;
@@ -714,7 +726,7 @@ export async function pullEvents(root: string, kind: PullEventKind): Promise<Pul
                )
             );
       }
-      const pulls = JSON.parse(
+      const pulls = answerOf(
          await call('gh', root, ['pr', 'list', '--state', 'open', '--limit', '100', '--json', 'number,title,url,author,headRefName,headRefOid,statusCheckRollup'])
       ) as { number: number; title: string; url: string; author?: { login?: string }; headRefName: string; headRefOid: string; statusCheckRollup?: { name?: string; context?: string; conclusion?: string; state?: string }[] }[];
       return pulls.flatMap((pr) => {
@@ -724,7 +736,7 @@ export async function pullEvents(root: string, kind: PullEventKind): Promise<Pul
          return failedChecks.length ? [{ key: `${pr.number}@${pr.headRefOid}`, facts: { ...facts, failedChecks } }] : [];
       });
    }
-   const pulls = JSON.parse(
+   const pulls = answerOf(
       await call('az', root, ['repos', 'pr', 'list', '--status', 'active', '--top', kind === 'pr' ? '100' : '20', ...(kind === 'comment' ? ['--creator', 'me'] : []), '--output', 'json'])
    ) as { pullRequestId: number; title: string; sourceRefName?: string; createdBy?: { id?: string; displayName?: string }; repository?: { webUrl?: string }; lastMergeSourceCommit?: { commitId?: string } }[];
    const events: PullEvent[] = [];
@@ -733,7 +745,7 @@ export async function pullEvents(root: string, kind: PullEventKind): Promise<Pul
       const facts = { pullRequest: number, title: pr.title, by: pr.createdBy?.displayName, branch: pr.sourceRefName?.replace(/^refs\/heads\//, ''), url: `${pr.repository?.webUrl ?? ''}/pullrequest/${number}` };
       if (kind === 'pr') events.push({ key: String(number), facts });
       else if (kind === 'check') {
-         const policies = JSON.parse(await call('az', root, ['repos', 'pr', 'policy', 'list', '--id', String(number), '--output', 'json'])) as AzurePolicy[];
+         const policies = answerOf(await call('az', root, ['repos', 'pr', 'policy', 'list', '--id', String(number), '--output', 'json'])) as AzurePolicy[];
          const failedChecks = policies.filter(({ status }) => azureState(status) === 'failure').map(({ configuration }) => configuration?.type?.displayName ?? 'Policy');
          if (failedChecks.length) events.push({ key: `${number}@${pr.lastMergeSourceCommit?.commitId ?? ''}`, facts: { ...facts, failedChecks } });
       } else {

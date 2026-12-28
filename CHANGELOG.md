@@ -39,6 +39,19 @@ pull request and commit references, which are for us.
   có mỗi ô một trang khác nhau, rồi nhớ bố cục riêng trên thiết bị; bố cục trên máy tính không đổi. Bàn phím rời gõ thẳng vào terminal và có phím tắt; bấm Ctrl + / để xem.
   Phím tới đúng thứ tự đã bấm, cả khi bấm Enter hoặc phím tắt ngay sau một từ, và ô đang chọn nhận chữ ngay sau khi mở app (DTD-2260). Điện thoại có
   nối bàn phím cũng gõ như vậy; không nối thì app giữ nguyên như trước. Cần bản app điện thoại mới; Flowie Desktop không đổi.
+- Flowie Desktop: a chat with two messages or more has a mark on its scrollbar for each message you sent, with every agent. Point at a mark to read the
+  message, or the ones around it where marks are crowded; press it to go there. Alt + ↑ and Alt + ↓ go to your message before and after, also while you
+  type (⌥ ↑ and ⌥ ↓ on a Mac). The marks can be used with the keyboard alone and are read out. A long chat no longer jumps while you scroll through turns you had not seen yet.
+  Needs a new build of Flowie Desktop. (DTD-2268) (#696)
+  VI: Flowie Desktop: chat có từ hai tin trở lên có vạch trên thanh cuộn cho mỗi tin bạn đã gửi, với mọi agent. Rê vào vạch để đọc tin, hoặc các tin lân
+  cận ở chỗ vạch dày; bấm để nhảy tới. Alt + ↑ và Alt + ↓ tới tin trước, tin sau của bạn, kể cả khi đang gõ (⌥ ↑ và ⌥ ↓ trên Mac). Dải vạch dùng được
+  chỉ bằng bàn phím và được trình đọc màn hình đọc ra. Chat dài không còn nhảy khi bạn cuộn qua các lượt chưa xem. Cần bản build mới của Flowie Desktop.
+- Flowie Desktop: a Markdown file has an outline. A button in its tile lists the headings, set in by level, with the one you are reading marked; pick one
+  to go there, in the page or in the source, by mouse or with the keyboard alone. A `#` inside a code block is not a heading, and two headings of the same
+  name each go to their own place. A tile under 240 px wide leaves the button out. Needs a new build of Flowie Desktop. (DTD-2269) (#695)
+  VI: Flowie Desktop: file Markdown có mục lục. Một nút trên ô file liệt kê các đề mục, thụt theo cấp, có đánh dấu đề mục đang đọc; chọn một đề mục để
+  nhảy tới, ở dạng trang hay chữ gốc, bằng chuột hoặc chỉ bằng bàn phím. Dấu `#` trong khối code không phải đề mục, và hai đề mục trùng tên nhảy đúng
+  chỗ của mình. Ô hẹp dưới 240 px thì bỏ nút này. Cần bản build mới của Flowie Desktop.
 
 ### Changed
 
@@ -60,6 +73,37 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie AI: long lines in the terminal of a Windows computer are read once and none is missing after the phone turns or its text size changes,
+  also when a full-screen program was open then. Needs a new build of the phone app; Flowie Desktop is unchanged. (DTD-2189) (#694)
+  VI: Flowie AI: dòng dài trong terminal của máy tính Windows chỉ hiện một lần và không bị thiếu sau khi xoay điện thoại hoặc đổi cỡ chữ,
+  kể cả khi lúc đó đang mở một chương trình toàn màn hình. Cần bản
+  build mới của app điện thoại; Flowie Desktop không đổi.
+- Flowie Desktop: a Claude Code session in a terminal stops spinning once you stop its turn with Esc or Ctrl + C, or refuse what it asks, and a terminal that has
+  ended no longer shows its agent at work or waiting. Before, the row and its clock went on until the tab was closed, and the restart warning still counted that
+  agent. An agent that is only quiet still shows as working, also in a session resumed after a crash. Needs a new build of Flowie Desktop. (DTD-2212) (#697)
+  VI: Flowie Desktop: phiên Claude Code trong terminal thôi xoay khi bạn dừng lượt của nó bằng Esc hoặc Ctrl + C, hay từ chối điều nó xin, và terminal đã
+  thoát không còn hiện agent đang làm hay đang chờ. Trước đây dòng đó và đồng hồ cứ chạy tới khi đóng tab, và cảnh báo khởi động lại vẫn đếm agent đó.
+  Agent chỉ đang im lặng thì vẫn hiện là đang làm, kể cả trong phiên được nối lại sau khi bị sập. Cần bản build mới của Flowie Desktop.
+- Flowie Desktop: "Needs you" follows the language at once, also with the pointer over the list. When GitHub or Azure DevOps answers in a way Flowie cannot read,
+  Checks says so in your language instead of showing the program's own error. In a narrow window the name of the open desk stays whole in the top bar on a
+  page such as Automations. Needs a new build of Flowie Desktop. (DTD-2276) (#698)
+  VI: Flowie Desktop: phần "Cần bạn" đổi ngôn ngữ ngay, kể cả khi con trỏ đang ở trên danh sách. Khi GitHub hoặc Azure DevOps trả lời theo cách Flowie không
+  đọc được, Checks nói vậy bằng ngôn ngữ của bạn thay vì hiện lỗi của chương trình. Ở cửa sổ hẹp, tên của bàn đang mở vẫn đọc được trọn trên thanh trên khi
+  ở trang như Automations. Cần bản build mới của Flowie Desktop.
+- Flowie AI 0.21.0: with a real keyboard, Ctrl with A, C, X and V selects, copies, cuts and pastes in the message box of a chat. The keys of 0.21.0 kept them
+  from the box, so this never reached anyone. Needs a new build of the phone app. (DTD-2144) (#699)
+  VI: Flowie AI 0.21.0: có bàn phím rời thì Ctrl cùng A, C, X và V chọn hết, chép, cắt và dán được trong ô soạn tin của chat. Phần xử lý phím của 0.21.0 đã giữ
+  lại các phím này, nên lỗi chưa tới tay ai. Cần bản app điện thoại mới.
+- Flowie AI 0.21.0: with a real keyboard, what is typed for one tile of a tablet never lands in another. Typed for a terminal whose computer was offline, a
+  line could go into the message box of the chat; typed right after touching another tile, or just as the connection came back, it could go into the tile
+  that was left. Letters typed for a tile that takes none now are dropped; its notice says that the computer is offline. Touching or scrolling a chat no longer
+  takes the caret out of its message box. On a tablet that is very busy, or while its connection breaks and comes back, a line typed right after changing tiles
+  can still be lost or cut short: read it before you rely on it. Needs a new build of the phone app. (DTD-2144) (#699)
+  VI: Flowie AI 0.21.0: khi dùng bàn phím rời, chữ gõ cho một ô trên máy tính bảng không bao giờ rơi vào ô khác. Trước đó, dòng gõ cho terminal của máy
+  đang ngoại tuyến có thể vào ô soạn tin của chat; chữ gõ ngay sau khi chạm sang ô khác, hoặc đúng lúc vừa có kết nối lại, có thể vào ô vừa rời. Chữ gõ
+  cho ô lúc đó không nhận chữ thì bị bỏ; thông báo trong ô cho biết máy tính đang ngoại tuyến. Chạm hoặc vuốt trong chat không còn làm mất con trỏ của ô soạn
+  tin. Khi máy tính bảng quá tải, hoặc lúc mạng đứt rồi nối lại, dòng gõ ngay sau khi đổi ô vẫn có thể mất hoặc thiếu chữ: hãy đọc lại trước khi dùng. Cần bản
+  app điện thoại mới.
 - Desktop CI: the real pointer of the machine waits at the edge of the screen, off the app, so the window of one test no longer tells the
   app of another that its pointer left. Tests run on a person's own computer leave the pointer alone. Nothing to deploy. (DTD-2265) (#692)
   VI: CI của Desktop: con trỏ thật của máy đứng chờ ở mép màn hình, ngoài app, nên cửa sổ của test này không còn làm app của test khác tưởng

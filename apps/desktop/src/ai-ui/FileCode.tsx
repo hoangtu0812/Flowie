@@ -11,7 +11,7 @@ import { useSay } from './store';
 
 // As `.file-code` in styles.css has them. VI: Đúng như `.file-code` trong styles.css.
 const ROW = 21;
-const TOP = 8;
+export const TOP = 8;
 export type Caret = { line: number; column: number };
 // The line at the top of the view, and how far the view has gone past its upper edge. VI: Dòng ở đầu vùng nhìn, và vùng nhìn đã qua mép trên của nó bao xa.
 export type Place = { line: number; past: number };
@@ -35,7 +35,7 @@ export const offsetOf = (text: string, { line, column }: Caret) => {
    const before = lines.slice(0, line - 1);
    return Math.min(text.length, before.join('\n').length + (before.length ? 1 : 0) + Math.min(column - 1, lines[line - 1]?.length ?? 0));
 };
-const caretAt = (text: string, at: number): Caret => {
+export const caretAt = (text: string, at: number): Caret => {
    const before = text.slice(0, at);
    const start = before.lastIndexOf('\n') + 1;
    return { line: before.split('\n').length, column: at - start + 1 };
