@@ -52,6 +52,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: "Needs you" follows the language at once, also with the pointer over the list. When GitHub or Azure DevOps answers in a way Flowie cannot read,
+  Checks says so in your language instead of showing the program's own error. In a narrow window the name of the open desk stays whole in the top bar on a
+  page such as Automations. Needs a new build of Flowie Desktop. (DTD-2276) (#698)
+  VI: Flowie Desktop: phần "Cần bạn" đổi ngôn ngữ ngay, kể cả khi con trỏ đang ở trên danh sách. Khi GitHub hoặc Azure DevOps trả lời theo cách Flowie không
+  đọc được, Checks nói vậy bằng ngôn ngữ của bạn thay vì hiện lỗi của chương trình. Ở cửa sổ hẹp, tên của bàn đang mở vẫn đọc được trọn trên thanh trên khi
+  ở trang như Automations. Cần bản build mới của Flowie Desktop.
 - Flowie AI 0.21.0: with a real keyboard, Ctrl with A, C, X and V selects, copies, cuts and pastes in the message box of a chat. The keys of 0.21.0 kept them
   from the box, so this never reached anyone. Needs a new build of the phone app. (DTD-2144) (#699)
   VI: Flowie AI 0.21.0: có bàn phím rời thì Ctrl cùng A, C, X và V chọn hết, chép, cắt và dán được trong ô soạn tin của chat. Phần xử lý phím của 0.21.0 đã giữ

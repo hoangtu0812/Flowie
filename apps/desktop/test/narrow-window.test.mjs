@@ -95,6 +95,23 @@ test('in a wide window again, the list stands beside the middle', async () => {
    assert.equal(await drawer().count(), 0);
 });
 
+// On a page over the desks no tab is chosen, and the name of the open desk was cut to two letters (DTD-2276).
+// VI: Ở trang phủ lên các bàn thì không tab nào được chọn, và tên của bàn đang mở từng bị cắt còn hai chữ (DTD-2276).
+test('beside the pinned list at 760 px, the open desk can be read on a page too', async () => {
+   await goToDesk(pane, 'main');
+   await pane.locator('[data-desk-list]').getByRole('button', { name: 'Automations' }).click();
+   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0].setContentSize(760, 800));
+   await until('760 px, the list still beside the page', async () => (await pane.evaluate(() => innerWidth)) === 760 && (await pane.locator('main').evaluate((node) => node.getBoundingClientRect().left)) > 260);
+   await until('the tab of the open desk, whole', () =>
+      pane.locator('[data-worktree-tab]').evaluate((tab) => {
+         const [strip, box] = [tab.parentElement.getBoundingClientRect(), tab.getBoundingClientRect()];
+         return box.left >= strip.left - 1 && box.right <= strip.right + 1;
+      })
+   );
+   await shot('page');
+   await size(1280);
+});
+
 test('a window with no room for the pinned right column closes it, so it covers the tiles only once asked for', async () => {
    await goToDesk(pane, 'main');
    await openRight(pane);
