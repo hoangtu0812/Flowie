@@ -28,8 +28,12 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop: opening or changing a file that takes long to colour no longer freezes the window; a C++ file of 40,000 characters held it for over four seconds. In file tiles, diff tiles and the edit cards of a chat, long code shows its words first and its colours after. Code that takes more than two seconds, and very long single lines, stay plain. (DTD-2187)
   VI: Flowie Desktop: mở hoặc sửa một file lâu tô màu không còn làm đứng cửa sổ; trước đây một file C++ 40.000 ký tự làm đứng hơn bốn giây. Ở ô file, ô diff và thẻ sửa file trong chat, code dài hiện chữ trước, màu tới sau. Code tô quá hai giây và dòng đơn rất dài thì để chữ thường.
+- Flowie Desktop: the card in the corner that asks for your approval no longer blinks away for a moment, and the lines of the Workers tile no longer change places under the pointer, when an agent asks just as its chat is opened. Needs a new build of Flowie Desktop. (DTD-2197) (#678)
+  VI: Flowie Desktop: thẻ xin phép ở góc màn hình không còn nháy rồi mất trong chốc lát, và các dòng trong ô Workers không còn đổi chỗ ngay dưới con trỏ, khi agent hỏi đúng lúc chat của nó vừa được mở. Cần bản build mới của Flowie Desktop.
 - Flowie Desktop 0.48.0 on Windows: after a terminal changes its size and goes back to what it was, what you type stands beside `❯` again; it could land some rows below it. (DTD-2186) (#674)
   VI: Flowie Desktop 0.48.0 trên Windows: sau khi terminal đổi cỡ rồi trở về như cũ, chữ bạn gõ lại nằm ngay cạnh `❯`; trước đây nó có thể rơi xuống vài hàng phía dưới.
+- Desktop tests: the tests of the chat's cards no longer fail on a slow machine: how long an answer stays is measured from the frame before it was seen, and the floating list is opened before the turn it is tested in. (DTD-2197) (#678)
+  VI: Test của Desktop: test các thẻ trong chat không còn trượt trên máy chậm: thời gian câu trả lời ở lại được đo từ khung hình trước lúc thấy nó, và danh sách nổi được mở trước khi lượt chạy dùng để thử bắt đầu.
 - Desktop tests: the test of the bash and zsh prompts waits until its shells have left before it removes their folder, so it no longer fails on macOS now and then. (DTD-2186) (#674)
   VI: Test của Desktop: test dấu nhắc bash và zsh chờ shell thoát hẳn rồi mới xoá thư mục của chúng, nên không còn lúc trượt lúc đạt trên macOS.
 - Flowie Desktop 0.48.0: a terminal you had open on the phone shows its prompt again when you bring it back after reopening the app; it could stay at its first lines until you typed. (DTD-2188) (#677)
