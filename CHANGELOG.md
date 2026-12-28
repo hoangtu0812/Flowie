@@ -81,6 +81,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- On an Android phone, a command or a chat message typed fast and sent at once arrives as it was typed. Before, the last word sent could come back at the start
+  of the next one, above all with a Vietnamese keyboard. Going on within about a tenth of a second after Enter can still cost a first letter, and on a very slow
+  phone a little later too. Needs a new build of the phone app. (DTD-2259) (#713)
+  VI: Trên điện thoại Android, lệnh hoặc tin chat gõ nhanh rồi gửi ngay sẽ tới đúng như đã gõ. Trước đây từ cuối vừa gửi có thể quay lại ở đầu câu kế tiếp, nhất
+  là với bàn phím tiếng Việt. Gõ tiếp trong khoảng một phần mười giây sau Enter vẫn có thể mất chữ đầu, và trên máy rất chậm thì lâu hơn một chút cũng vậy. Cần
+  bản app điện thoại mới.
 - Tests only: the Windows test of a cleanup refused for a file that another program holds waits for that program to say so. It used to try the file itself, which on CI still opened when the test file was run alone. (DTD-2275) (#711)
   VI: Chỉ test: test Windows về việc dọn bị từ chối vì chương trình khác đang giữ file nay chờ chính chương trình đó báo đã giữ. Trước đây test tự thử mở file, mà trên CI khi chạy riêng file test này thì vẫn mở được.
 - On the phone, a Windows terminal keeps the line above a prompt that exactly fills its row, and a terminal opened again shows its last screen at once

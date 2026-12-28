@@ -19,7 +19,7 @@ import { canRunAgain, forAgent, type Ran } from './commands';
 import { LostAnswer } from './link';
 import { follow, press, retyped, typedChar, type Held } from './keys';
 import { openLink } from './links';
-import { giveCaret, hardKey, useCaret, useFront, useKeysOf, type HardKey } from './keyboard';
+import { giveCaret, hardKey, useCaret, useEmptied, useFront, useKeysOf, type HardKey } from './keyboard';
 import { Covered, mayMove, OPEN_MS } from './motion';
 import { chooseWords } from './overlay';
 import { isLocalAddress, TERM_LINK, underRoot } from './places';
@@ -339,8 +339,11 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       // The line in the terminal may be another now, so the box no longer speaks of it. VI: Dòng lệnh trong terminal có thể đã khác, nên ô không còn nói về nó nữa.
       if (live) fill('');
    };
+   const { emptied, heard } = useEmptied();
+   const afterLetters = (act: () => void) => (bare || !focused ? act() : emptied(act));
    // With Ctrl or Alt down, a letter goes at once and never into the box. VI: Khi giữ Ctrl hoặc Alt, chữ gõ được gửi ngay và không vào ô.
    const change = (words: string) => {
+      if (heard(words)) return;
       const before = was.current;
       const char = held.ctrl || held.alt ? typedChar(before, words) : undefined;
       if (char) {
@@ -372,6 +375,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       else send(was.current);
       fill('');
    };
+   const row = (key: string, more?: Held) => (live && !bare ? afterLetters(() => tap(key, more)) : tap(key, more));
    // One line goes into the box, to be read before Enter; several could run line by line, so the person is asked first.
    // VI: Một dòng thì vào ô, để đọc lại trước khi Enter; nhiều dòng có thể chạy lần lượt, nên hỏi trước.
    const paste = async () => {
@@ -409,7 +413,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    const resize = (by: number) => void (whole ? setBigger(Math.min(MOST_BIGGER, Math.max(-MOST_SMALLER, bigger + by))) : setSettings({ terminalSize: Math.min(SIZES[1], Math.max(SIZES[0], size + by)) }));
 
    const keyOf = ([label, key, name, more, up]: (typeof KEYS)[number]) => (
-      <Key key={label} label={label} name={name} disabled={!open} slide={up && { ...up, send: () => tap(up.key) }} onPress={() => tap(key, more)} onLongPress={key === 'Up' ? () => setHistory(true) : undefined} />
+      <Key key={label} label={label} name={name} disabled={!open} slide={up && { ...up, send: () => row(up.key) }} onPress={() => row(key, more)} onLongPress={key === 'Up' ? () => setHistory(true) : undefined} />
    );
    return (
       <View style={{ flex: 1 }}>
@@ -556,7 +560,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                   submitBehavior="submit"
                   placeholder={alive ? (locked.ctrl || locked.alt || (live && !held.ctrl && !held.alt) ? t('Letters go at once') : held.ctrl || held.alt ? t('Type one letter') : t('Type a command')) : t('Session ended')}
                   placeholderTextColor={colors.muted}
-                  onSubmitEditing={submit}
+                  onSubmitEditing={() => afterLetters(submit)}
                   style={{
                      flex: 1,
                      fontFamily: MONO,
@@ -568,7 +572,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                      backgroundColor: colors.subtle,
                   }}
                />
-               <Button variant="primary" label={t('Enter')} disabled={!open} onPress={submit} />
+               <Button variant="primary" label={t('Enter')} disabled={!open} onPress={() => afterLetters(submit)} />
                </View>
                </View>
             </View>
