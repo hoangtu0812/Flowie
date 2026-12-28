@@ -122,7 +122,7 @@ test('the tile stays as it is while the person is in it, has words there, or is 
    await stays(3);
    await chat.locator('[data-chat-input]').click();
    // The focus alone. VI: Chỉ riêng tiêu điểm.
-   await pane.keyboard.press('Control+a');
+   await pane.keyboard.press('ControlOrMeta+a');
    await pane.keyboard.press('Delete');
    await away();
    await stays(3);

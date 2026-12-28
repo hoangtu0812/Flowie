@@ -175,6 +175,8 @@ pull request and commit references, which are for us.
   cho ô lúc đó không nhận chữ thì bị bỏ; thông báo trong ô cho biết máy tính đang ngoại tuyến. Chạm hoặc vuốt trong chat không còn làm mất con trỏ của ô soạn
   tin. Khi máy tính bảng quá tải, hoặc lúc mạng đứt rồi nối lại, dòng gõ ngay sau khi đổi ô vẫn có thể mất hoặc thiếu chữ: hãy đọc lại trước khi dùng. Cần bản
   app điện thoại mới.
+- Desktop tests: the test that the session beside a flow stays while it holds words now empties the box on a Mac too. (DTD-2282) (#714)
+  VI: Test Desktop: test kiểm tra phiên đứng cạnh quy trình được giữ yên khi còn chữ chưa gửi nay xoá được ô nhập cả trên máy Mac.
 - Desktop CI: the real pointer of the machine waits at the edge of the screen, off the app, so the window of one test no longer tells the
   app of another that its pointer left. Tests run on a person's own computer leave the pointer alone. Nothing to deploy. (DTD-2265) (#692)
   VI: CI của Desktop: con trỏ thật của máy đứng chờ ở mép màn hình, ngoài app, nên cửa sổ của test này không còn làm app của test khác tưởng
