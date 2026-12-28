@@ -26,13 +26,13 @@ pull request and commit references, which are for us.
   task from the Tasks tile, a chat's Workers menu, the command palette or the new Flow tile, by a button or by dragging it there. The Flow tile shows every
   run, the step it is at and what it needs from you; press a step to open its session beside it. A review reads one commit, and code that changes later is
   read again. An approval holds for one commit and one deploy, and a run goes on where it was after the computer starts again. Two flows come with the app,
-  Full and Short. No step has more access than the lead. Flowie Desktop needs a new build. (DTD-2281)
+  Full and Short. No step has more access than the lead. Flowie Desktop needs a new build. (DTD-2281) (#707)
   VI: Flowie Desktop đưa một task đi theo quy trình: trưởng nhóm viết đề bài, các agent viết và review code, và không có gì được deploy trước khi bạn bấm.
   Quy trình là sơ đồ các bước và dây nối; Flowie giữ thứ tự, số vòng và các chốt duyệt, agent gõ gì cũng không tự duyệt được. Giao task từ ô Tasks, từ menu
   Workers của một chat, từ bảng lệnh hoặc từ ô Quy trình mới, bằng nút hoặc kéo thả. Ô Quy trình hiện mọi lần chạy, đang ở bước nào và cần gì ở bạn; bấm một
   bước thì phiên của nó mở bên cạnh. Mỗi review đọc đúng một commit, code đổi sau đó thì phải đọc lại. Một lần duyệt chỉ dùng cho một commit và một lần
   deploy, và lần chạy tiếp tục đúng chỗ sau khi mở lại máy. Có sẵn hai quy trình, Đầy đủ và Đường ngắn. Không bước nào có nhiều quyền hơn trưởng nhóm. Cần
-  bản Flowie Desktop mới. (DTD-2281)
+  bản Flowie Desktop mới. (DTD-2281) (#707)
 
 - Flowie AI 0.21.0 on an Android tablet shows a desk as up to four tiles, chats and terminals side by side, with the list beside them or in a drawer when the
   tablet stands upright. Drag a tile's name to swap two tiles, the bar between them to resize, or hold a row of the list to put it in a tile. A desk opened
