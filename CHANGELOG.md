@@ -39,6 +39,19 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop 0.49.1: a worker pressed the moment its line appears comes beside the chat that gave it work, as one pressed later does; before, it took you to
+  the desk of its worktree. Needs a new build of Flowie Desktop. (DTD-2261) (#689)
+  VI: Flowie Desktop 0.49.1: bấm vào worker ngay lúc dòng của nó vừa hiện thì nó mở cạnh chat đã giao việc, như khi bấm muộn hơn; trước đây app đưa bạn sang
+  bàn của worktree nó. Cần bản build mới của Flowie Desktop.
+- Desktop tests: files, Git, a terminal, a desk of its own and a restart are checked for a worker in all three layouts, and the phone test of the next
+  message waits for the news of the other worker, and that of a tile's buttons for the pointer, so a slow computer no longer fails them. Nothing to
+  deploy. (DTD-2195) (#687)
+  VI: Test của Desktop: file, Git, terminal, bàn riêng và việc mở lại app được kiểm cho worker ở cả ba kiểu bố cục, và bài test tin nhắn kế tiếp trên
+  điện thoại chờ tin của worker còn lại, bài test các nút của ô chờ con trỏ, nên máy chậm không còn làm chúng trượt. Không cần triển khai gì.
+- Flowie Desktop 0.49.1: an Antigravity or OpenCode chat on Full access no longer asks before a command. Full access now counts at once in a turn that runs: an open request is allowed, and once you leave Full access the next command is asked for again; before, the agent went on without asking until your next message. A question with several answers still waits for you, and what an agent asks after you press Stop is refused. An agent you added yourself that offers only "always allow" is now asked about on Full access and Accept edits too. (DTD-2214) (#683)
+  VI: Flowie Desktop 0.49.1: chat Antigravity hoặc OpenCode ở Full access không còn hỏi trước khi chạy lệnh. Full access giờ có tác dụng ngay trong lượt đang chạy: yêu cầu đang chờ được cho phép luôn, và khi bạn bỏ Full access thì lệnh kế tiếp hỏi lại; trước đây agent vẫn làm mà không hỏi tới tin nhắn tiếp theo của bạn. Câu hỏi có nhiều lựa chọn vẫn chờ bạn, và điều agent xin sau khi bạn bấm Dừng thì bị từ chối. Agent bạn tự thêm mà chỉ đưa ra "luôn cho phép" thì giờ cũng hỏi bạn ở Full access và Accept edits.
+- Flowie Desktop 0.49.1: ticking a task in a Markdown page just as another program changes the file always says that the file changed on disk; now and then the tick was dropped without a word. Nothing was overwritten. (DTD-2256) (#686)
+  VI: Flowie Desktop 0.49.1: tích một việc trong trang Markdown đúng lúc chương trình khác sửa file thì luôn có lời báo file đã đổi trên đĩa; trước đây đôi khi cú tích bị bỏ mà không báo gì. Không có gì bị ghi đè.
 - Flowie Desktop 0.49.0: the light round what waits for your approval, and round a task or a job being worked on, no longer keeps a computer without a graphics card busy; two chats waiting side by side took about a whole processor core and could make a click take seconds. It looks as before; without a graphics card the light goes on in ten small steps a second. Needs a new build of Flowie Desktop. (DTD-2195) (#682)
   VI: Flowie Desktop 0.49.0: ánh sáng quanh thứ đang chờ bạn duyệt, và quanh task hay job đang chạy, không còn làm máy không có card đồ hoạ bận liên tục; trước đây hai chat cùng chờ cạnh nhau tốn khoảng trọn một nhân và có thể khiến một cú bấm mất vài giây. Hình thức vẫn như cũ; máy không có card đồ hoạ thì ánh sáng tiến mười bước nhỏ mỗi giây. Cần bản build mới của Flowie Desktop.
 - Desktop tests: a press that has taken its tile away counts as done although its answer came late, and the corner card is measured once it has stopped gliding, and the test of the guessed next message waits until the chat is at rest, so a slow computer no longer fails them. (DTD-2195) (#682)

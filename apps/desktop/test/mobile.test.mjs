@@ -366,6 +366,8 @@ test('the phone gives a chat a worker, writes to it and stops it, and the chat i
 test("the phone gets Claude Code's guess at the next message", async () => {
    // A guess that comes while the chat has another message is out of date and left out, and the chat was just told that its worker was stopped.
    // VI: Gợi ý tới khi chat có tin khác thì đã cũ và bị bỏ, mà chat vừa được báo là worker của nó bị dừng.
+   // The other worker’s news may still be on its way to a chat at rest. VI: Chat đang rảnh thì tin của worker còn lại vẫn có thể đang trên đường tới.
+   await until('the other worker’s news', () => paired.events.some(({ channel, values }) => channel === 'ai:chat:record' && values[0] === paired.chat.chatId && /SQL part done/.test(JSON.stringify(values[1]))));
    await until('the chat at rest', () => paired.events.findLast(({ channel, values }) => channel === 'ai:chat:state' && values[0] === paired.chat.chatId)?.values[1].status === 'idle');
    await paired.call('chat.message', paired.chat.chatId, 'suggest next');
    await until('the guess', () => paired.events.some(({ channel, values }) => channel === 'ai:chat:state' && values[1]?.suggestion === 'run the tests'));
