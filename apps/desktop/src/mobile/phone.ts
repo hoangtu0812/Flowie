@@ -6,12 +6,12 @@
 // VI: đổi quyền của nó.
 import { randomUUID } from 'node:crypto';
 import { lstat, opendir, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { Worker } from 'node:worker_threads';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { git, ignoredGitPaths, isValidBranchName, Problem } from '../ai/git';
 import type { Automations } from '../ai/automations';
 import { placeName, type AutomationView } from '../ai/schedule';
 import { branchesOf, commitDetails, commitDiff, history, pull } from '../ai/history';
+import { inThread } from '../ai/colours';
 import { commitMessage } from '../ai/commit-message';
 import { hostingOf, mergePullRequest, pullRequestOf, rerunFailed } from '../ai/hosting';
 import { openDiff } from '../ai/patch';
@@ -103,23 +103,10 @@ export async function phoneSearch(root: string, query: string): Promise<PhoneFou
    return { lines: lines.filter(({ path }) => real.get(path)).map(({ path, line, text }) => ({ path, line, text })), more: more || undefined };
 }
 
-// Text for a phone that asked for its colours. They are worked out in a thread of their own: the daemon holds every terminal and chat,
-// and some text takes seconds, C++ with many plain words above all. Past the time the thread is ended and the text goes without colours.
-// VI: Chữ cho điện thoại có xin màu. Màu được tính trong một luồng riêng: daemon giữ mọi terminal và chat, mà có những đoạn chữ mất vài
-// VI: giây, nhất là C++ có nhiều từ thường. Quá giờ thì luồng bị kết thúc và chữ được gửi không kèm màu.
-const COLOUR_MS = 2000;
-const COLOURS = `const { parentPort, workerData: { from, args } } = require('node:worker_threads'); parentPort.postMessage(require(from).inkedRows(...args));`;
-export async function phoneCode(path: string, text: string, isDiff: boolean, most = COLOUR_MS): Promise<PhoneCode> {
-   // A thread cannot read inside the app's archive (electron-builder.yml). VI: Luồng không đọc được bên trong gói của app (electron-builder.yml).
-   const from = join(__dirname, '..', 'ai-ui', 'code-colours.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
-   const worker = new Worker(COLOURS, { eval: true, workerData: { from, args: [path, text, isDiff] } });
-   const colours = await new Promise<PhoneCode['colours']>((done) => {
-      const timer = setTimeout(done, most, undefined);
-      worker.once('message', done).once('error', () => done(undefined)).once('exit', () => (clearTimeout(timer), done(undefined)));
-   });
-   void worker.terminate();
-   return { text, colours };
-}
+// Text for a phone that asked for its colours; without them when they take too long. VI: Chữ cho điện thoại có xin màu; tô quá lâu thì gửi không kèm màu.
+export const phoneCode = async (path: string, text: string, isDiff: boolean, most?: number): Promise<PhoneCode> => ({
+   text, colours: await inThread('inkedRows', [path, text, isDiff], most),
+});
 
 // Require an unchanged canonical path. Even an in-root link is skipped, so aliases cannot expose hidden files.
 // VI: Yêu cầu đường dẫn thực không đổi. Bỏ cả liên kết trong gốc để tên thay thế không thể làm lộ file ẩn.

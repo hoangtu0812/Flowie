@@ -7,6 +7,8 @@ import { HStack, Layout, LayoutContent, LayoutFooter } from '@astryxdesign/core/
 import { PRESETS } from '@flowie/themes';
 import { LightString, SantaHat } from '@flowie/themes/seasonal';
 import { DesignSurface } from '@/components/common/design-surface';
+import { TetLantern } from '@/components/layout/tet-decorations';
+import { isTetSeason, TET_THEMES } from '@/lib/tet-theme';
 import { withBasePath } from '@/lib/base-path';
 import { useUiPreferencesStore } from '@/store/ui-preferences-store';
 import { APP_VERSION, releaseAnnouncement } from '@/lib/release';
@@ -55,6 +57,7 @@ import { recordSeenRelease } from './account-preferences';
  */
 // The announcement always wears Christmas, whatever theme the account picked, as the owner asked (DTD-1821).
 // VI: Thông báo luôn mặc theme Giáng sinh, bất kể tài khoản chọn theme nào, theo yêu cầu của chủ dự án (DTD-1821).
+// Through the Tet season it wears Tet instead (DTD-2200). VI: Trong mùa Tết thì mặc theme Tết (DTD-2200).
 const CHRISTMAS = PRESETS.find((preset) => preset.id === 'flowie-christmas');
 // The red band carries its own text colours: the theme's secondary green-grey is unreadable on red.
 // VI: Dải đỏ dùng màu chữ riêng: màu phụ xanh xám của theme không đọc được trên nền đỏ.
@@ -73,6 +76,9 @@ export function ReleaseAnnouncement() {
    const accountId = useUiPreferencesStore((state) => state.accountId);
    const [isOpen, setIsOpen] = useState(false);
    const settled = useRef(false);
+   // Read when the dialog opens, so the server's render never disagrees with the browser's clock.
+   // VI: Đọc lúc mở dialog, để bản server render không lệch với giờ của trình duyệt.
+   const [tet, setTet] = useState(false);
 
    const record = useCallback(() => {
       if (accountId) void recordSeenRelease(accountId, APP_VERSION).catch(() => {});
@@ -84,7 +90,10 @@ export function ReleaseAnnouncement() {
       if (decision === 'idle' || decision === 'wait') return;
       settled.current = true;
       if (decision === 'adopt') record();
-      else setIsOpen(true);
+      else {
+         setTet(isTetSeason());
+         setIsOpen(true);
+      }
    }, [lastSeen, syncStatus, record]);
 
    const copy = (en: string, vi: string) => (locale === 'vi' ? vi : en);
@@ -93,7 +102,7 @@ export function ReleaseAnnouncement() {
       record();
    };
    return (
-      <DesignSurface preset={CHRISTMAS}>
+      <DesignSurface preset={tet ? TET_THEMES[0] : CHRISTMAS}>
          <Dialog
             isOpen={isOpen}
             onOpenChange={(value) => {
@@ -120,14 +129,43 @@ export function ReleaseAnnouncement() {
                         aria-hidden="true"
                         className="absolute inset-x-0 top-0 pointer-events-none"
                      >
-                        <LightString />
+                        {tet ? (
+                           // Lanterns hang beside the close button. VI: Đèn lồng treo cạnh nút đóng.
+                           isOpen && (
+                              <>
+                                 <TetLantern
+                                    name="lantern-a"
+                                    right={70}
+                                    top={-8}
+                                    width={40}
+                                    delay={0}
+                                 />
+                                 <TetLantern
+                                    name="lantern-b"
+                                    right={124}
+                                    top={-12}
+                                    width={30}
+                                    delay={-2}
+                                 />
+                              </>
+                           )
+                        ) : (
+                           <LightString />
+                        )}
                      </span>
                      <DialogHeader
                         title={copy("What's new in Flowie", 'Flowie có gì mới')}
-                        subtitle={copy(
-                           'Merry Christmas! Flowie was updated. Here is what changed in this release.',
-                           'Giáng sinh an lành! Flowie vừa được cập nhật. Dưới đây là những thay đổi của bản này.'
-                        )}
+                        subtitle={
+                           tet
+                              ? copy(
+                                   'Happy New Year! Flowie was updated. Here is what changed in this release.',
+                                   'Chúc mừng năm mới! Flowie vừa được cập nhật. Dưới đây là những thay đổi của bản này.'
+                                )
+                              : copy(
+                                   'Merry Christmas! Flowie was updated. Here is what changed in this release.',
+                                   'Giáng sinh an lành! Flowie vừa được cập nhật. Dưới đây là những thay đổi của bản này.'
+                                )
+                        }
                         startContent={
                            <span className="relative grid size-11 shrink-0 place-items-center rounded-xl bg-[#fff8ee]">
                               {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG icon */}
@@ -136,7 +174,9 @@ export function ReleaseAnnouncement() {
                                  alt=""
                                  className="size-7"
                               />
-                              <SantaHat className="absolute -top-5 -start-3 w-10 h-auto -rotate-[16deg]" />
+                              {!tet && (
+                                 <SantaHat className="absolute -top-5 -start-3 w-10 h-auto -rotate-[16deg]" />
+                              )}
                            </span>
                         }
                         onOpenChange={(value) => {

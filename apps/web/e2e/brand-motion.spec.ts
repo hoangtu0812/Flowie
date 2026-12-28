@@ -18,18 +18,16 @@ test('supplied branding loads locally and motion respects reduced-motion prefere
       if (message.type() === 'error' && /hydration|hydrating|#418|#425/i.test(message.text()))
          hydrationErrors.push(message.text());
    });
+   await page.clock.setFixedTime(new Date(2026, 11, 29, 9));
    await page.goto(`${base}/auth/login`);
    const logo = page.getByRole('img', { name: 'Flowie', exact: true });
    await expect(logo).toBeVisible();
-   // Signed out there is no theme choice to read, so the login page keeps the default Christmas theme, which is
-   // dark even on a light system (DTD-1821); the light logo is still served for the web appearance.
-   // VI: Khi chưa đăng nhập không có lựa chọn theme nào để đọc, nên trang đăng nhập giữ theme Giáng sinh mặc định,
-   // VI: vốn tối kể cả khi hệ thống sáng (DTD-1821); logo sáng vẫn được phục vụ cho giao diện web.
-   await expect(page.locator('html')).toHaveClass(/dark/);
-   await expect(logo.locator('image')).toHaveAttribute(
-      'href',
-      `${base}/brand/flowie-logo-dark.svg`
-   );
+   // Signed out there is no theme choice to read, so the login page keeps the seasonal default: the light Tet theme
+   // through 20 February 2027, even on a dark system (DTD-2200).
+   // VI: Khi chưa đăng nhập không có lựa chọn theme nào để đọc, nên trang đăng nhập giữ theme theo mùa: theme Tết
+   // nền sáng đến hết 20/02/2027, kể cả khi hệ thống tối (DTD-2200).
+   await expect(page.locator('html')).toHaveClass(/light/);
+   await expect(logo.locator('image')).toHaveAttribute('href', `${base}/brand/flowie-logo.svg`);
    const icon = await context.request.get(`${base}/flowie-icon.svg`);
    expect(icon.ok()).toBeTruthy();
    const iconMarkup = await icon.text();
@@ -52,14 +50,11 @@ test('supplied branding loads locally and motion respects reduced-motion prefere
    // VI: Một hình chữ nhật nền sẽ thành mảng sáng trên theme tối.
    expect(markup).not.toContain('<rect');
    expect(markup).not.toMatch(/<script|foreignObject|<use |https?:\/\/(?!www\.w3\.org)/);
-   await page.screenshot({ path: testInfo.outputPath('brand-auth-christmas.png') });
+   await page.screenshot({ path: testInfo.outputPath('brand-auth-season.png') });
    await page.emulateMedia({ colorScheme: 'dark' });
    await page.reload();
-   await expect(page.locator('html')).toHaveClass(/dark/);
-   await expect(logo.locator('image')).toHaveAttribute(
-      'href',
-      `${base}/brand/flowie-logo-dark.svg`
-   );
+   await expect(page.locator('html')).toHaveClass(/light/);
+   await expect(logo.locator('image')).toHaveAttribute('href', `${base}/brand/flowie-logo.svg`);
    await page.screenshot({ path: testInfo.outputPath('brand-auth-dark.png') });
    await page.evaluate(() =>
       localStorage.setItem(
@@ -71,16 +66,10 @@ test('supplied branding loads locally and motion respects reduced-motion prefere
    await page.reload();
    // The app's own theme wins over the system preference, both times.
    // VI: Theme của app thắng tuỳ chọn hệ thống, ở cả hai lần tải.
-   await expect(page.locator('html')).toHaveClass(/dark/);
-   await expect(logo.locator('image')).toHaveAttribute(
-      'href',
-      `${base}/brand/flowie-logo-dark.svg`
-   );
+   await expect(page.locator('html')).toHaveClass(/light/);
+   await expect(logo.locator('image')).toHaveAttribute('href', `${base}/brand/flowie-logo.svg`);
    await page.reload();
-   await expect(logo.locator('image')).toHaveAttribute(
-      'href',
-      `${base}/brand/flowie-logo-dark.svg`
-   );
+   await expect(logo.locator('image')).toHaveAttribute('href', `${base}/brand/flowie-logo.svg`);
 
    const probe = await context.newPage();
    for (const variant of ['flowie-motion.svg', 'flowie-motion-dark.svg']) {
@@ -158,7 +147,7 @@ test('supplied branding loads locally and motion respects reduced-motion prefere
    await expect(image).toBeVisible();
    await expect
       .poll(() => image.evaluate((el) => (el as HTMLImageElement).currentSrc))
-      .toContain('/brand/flowie-motion-dark.svg');
+      .toContain('/brand/flowie-motion.svg');
    // Submitting must not resize the logo, or the form jumps under the pointer.
    // VI: Lúc gửi form logo không được đổi kích thước, nếu không form nhảy dưới con trỏ.
    expect((await image.boundingBox())!.width).toBeCloseTo(logoBefore.width, 0);
@@ -166,12 +155,12 @@ test('supplied branding loads locally and motion respects reduced-motion prefere
    await page.emulateMedia({ reducedMotion: 'reduce' });
    await expect
       .poll(() => image.evaluate((el) => (el as HTMLImageElement).currentSrc))
-      .toContain('/brand/flowie-logo-dark.svg');
+      .toContain('/brand/flowie-logo.svg');
    await page.screenshot({ path: testInfo.outputPath('brand-loading-reduced-mobile.png') });
    await page.emulateMedia({ reducedMotion: 'no-preference' });
    await expect
       .poll(() => image.evaluate((el) => (el as HTMLImageElement).currentSrc))
-      .toContain('/brand/flowie-motion-dark.svg');
+      .toContain('/brand/flowie-motion.svg');
    release();
    await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/`));
    let releaseIssue!: () => void;
@@ -189,7 +178,7 @@ test('supplied branding loads locally and motion respects reduced-motion prefere
    await expect(loadingLogo).toBeVisible();
    await expect
       .poll(() => loadingLogo.evaluate((el) => (el as HTMLImageElement).currentSrc))
-      .toContain('/brand/flowie-motion-dark.svg');
+      .toContain('/brand/flowie-motion.svg');
    expect((await loadingLogo.boundingBox())!.width).toBe(256);
    expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
@@ -212,7 +201,7 @@ test('supplied branding loads locally and motion respects reduced-motion prefere
    await page.emulateMedia({ reducedMotion: 'reduce' });
    await expect
       .poll(() => loadingLogo.evaluate((el) => (el as HTMLImageElement).currentSrc))
-      .toContain('/brand/flowie-logo-dark.svg');
+      .toContain('/brand/flowie-logo.svg');
    await page.screenshot({ path: testInfo.outputPath('brand-shared-loading.png') });
    releaseIssue();
    await page.unrouteAll({ behavior: 'wait' });
