@@ -376,6 +376,82 @@ test('a Windows console that grew keeps the lines above it, any other takes them
    assert.deepEqual(await left([printed], false), { above: 57, lines: numbers });
 });
 
+// What a Windows console does, as recorded on Windows 11: it prints its screen again from the first row it still shows (DTD-2189).
+// VI: Đúng như console Windows làm, theo bản ghi trên Windows 11: nó in lại màn hình từ hàng đầu tiên nó còn hiện (DTD-2189).
+const long = (from, to) => Array.from({ length: to - from + 1 }, (_, n) => `${'x'.repeat(85)} said ${String(Math.ceil((from + n) / 2)).padStart(4, '0')}`);
+const printed = (from, to) => `${long(from, to).join('\r\n')}\r\nPS>`;
+const again = (from, to, first = '') => `\x1b[?25l${first}\x1b[H${printed(from, to)}\x1b[J\x1b[?25h`;
+const whole = () => screen.evaluate(() => {
+   const { active } = term.buffer, lines = [];
+   for (let y = 0; y < active.length; y++) {
+      const line = active.getLine(y);
+      if (line.isWrapped) lines[lines.length - 1] += line.translateToString(true);
+      else lines.push(line.translateToString(true));
+   }
+   return { lines: lines.filter(Boolean), rows: active.length - active.baseY };
+});
+
+test('long lines of a Windows console are read once each after its width changed, also two that say the same', async () => {
+   const [turned, phone, desk] = [{ cols: 104, rows: 14 }, { cols: 51, rows: 33 }, { cols: 120, rows: 30 }];
+   const parts = [
+      { text: printed(1, 20), ...turned },
+      // All of the screen still fits. VI: Cả màn hình vẫn vừa.
+      { text: again(8, 20), ...phone },
+      { text: `${again(8, 20)}\x1b[14;1H${printed(21, 45)}`, ...desk },
+      // Twice as many rows as fit: only the last 33 are printed again. VI: Số hàng gấp đôi chỗ có: chỉ 33 hàng cuối được in lại.
+      { text: again(30, 45), ...phone },
+   ];
+   await screen.evaluate((all) => window.replay(...all), [parts, phone.cols, phone.rows, true, true]);
+   await settled();
+   assert.deepEqual(await whole(), { lines: [...long(1, 45), 'PS>'], rows: 33 });
+});
+
+test('while a Windows console prints, its size changes for the phone when it prints its screen again', async () => {
+   const [phone, turned] = [{ cols: 51, rows: 33 }, { cols: 104, rows: 14 }];
+   await screen.evaluate((all) => window.replay(...all), [[{ text: long(1, 40).join('\r\n'), ...turned }], turned.cols, turned.rows, true, true]);
+   await screen.evaluate(([{ cols, rows }, late, screenAgain]) => { window.size(cols, rows); window.write(late); window.write(screenAgain); }, [phone, `\r\n${printed(41, 42)}`, again(30, 42, '\x1b[8;33;51t')]);
+   await settled();
+   assert.deepEqual(await whole(), { lines: [...long(1, 42), 'PS>'], rows: 33 });
+   await screen.evaluate(() => window.size(60, 20));
+   await until('the new size without a screen printed again', () => screen.evaluate(() => term.cols === 60 && term.rows === 20));
+});
+
+test('a Windows console that starts to print its screen again in two pieces is understood wherever it is cut', async () => {
+   const [turned, phone] = [{ cols: 104, rows: 14 }, { cols: 51, rows: 33 }];
+   const start = '\x1b[?25l\x1b[8;33;51t\x1b[m\x1b[H';
+   for (let at = 1; at < start.length; at++) {
+      await screen.evaluate((all) => window.replay(...all), [[{ text: printed(1, 20), ...turned }], turned.cols, turned.rows, true, true]);
+      await screen.evaluate(([{ cols, rows }, one, two]) => { window.size(cols, rows); window.write(one); window.write(two); }, [phone, start.slice(0, at), `${start.slice(at)}${printed(8, 20)}\x1b[J\x1b[?25h`]);
+      await settled();
+      assert.deepEqual(await whole(), { lines: [...long(1, 20), 'PS>'], rows: 33 }, `cut after ${at}`);
+   }
+});
+
+test('what stands under a full-screen program of a Windows console is whole once it ends, whatever sizes it had', async () => {
+   const [desk, phone, turned] = [{ cols: 120, rows: 30 }, { cols: 51, rows: 33 }, { cols: 104, rows: 14 }];
+   const frame = ({ cols, rows }) => `\x1b[?25l\x1b[H${Array.from({ length: rows }, (_, y) => `${y + 1} of ${cols}\x1b[K`).join('\r\n')}`;
+   const parts = [
+      { text: `${printed(1, 40)}\x1b[?1049h${frame(desk)}`, ...desk },
+      { text: frame(turned), ...turned },
+      { text: frame(phone), ...phone },
+   ];
+   await screen.evaluate((all) => window.replay(...all), [parts, phone.cols, phone.rows, true, true]);
+   await settled();
+   assert.deepEqual(await whole(), { lines: Array.from({ length: 33 }, (_, y) => `${y + 1} of 51`), rows: 33 });
+   // The last 33 rows of what stood on the 30 rows of the desk. VI: 33 hàng cuối của những gì đứng trên 30 hàng của máy tính.
+   await write(`\x1b[?1049l${again(25, 40)}`);
+   await settled();
+   assert.deepEqual(await whole(), { lines: [...long(1, 40), 'PS>'], rows: 33 });
+});
+
+test('a Windows terminal whose history is full changes its width too', async () => {
+   const [desk, phone] = [{ cols: 120, rows: 30 }, { cols: 51, rows: 33 }];
+   await screen.evaluate((all) => window.replay(...all), [[{ text: printed(1, 6000), ...desk }, { text: again(5985, 6000), ...phone }], phone.cols, phone.rows, true, true]);
+   await settled();
+   const { lines, rows } = await whole();
+   assert.deepEqual([lines.slice(-101), rows], [[...long(5901, 6000), 'PS>'], 33]);
+});
+
 test('a terminal that keeps the computer’s size slides under the finger, sideways too', async () => {
    await screen.evaluate((all) => window.replay(...all), [[{ text: `${'x'.repeat(119)}END`, cols: 160, rows: 24 }], 160, 24, true]);
    await settled();
