@@ -541,6 +541,7 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       tiers,
       chatPermission: (chatId) => chats.stateOf(chatId)?.permissionMode,
+      lower: (chatId, mode) => void chats.lower(chatId, mode).catch((cause: unknown) => console.error('[daemon] lowering a worker:', cause)),
       // A chat that failed outside a turn (its agent's process died) has its error in the last error notice.
       // VI: Chat thất bại ngoài lượt (tiến trình agent chết) có lỗi nằm ở thông báo lỗi cuối cùng.
       turnOf: (chatId) => {
@@ -761,7 +762,12 @@ function serve(home: string, appKey: string, pipe: string) {
       'chat.stop': (chatId) => chats.stop(chatId),
       'browser.access': () => browser.list(),
       'browser.stop': (chatId) => browser.stop(String(chatId)),
-      'chat.configure': (chatId, change) => chats.configure(chatId, change),
+      'chat.configure': (chatId, change) => {
+         const before = chats.stateOf(chatId)?.permissionMode;
+         const done = chats.configure(chatId, change);
+         orchestration.modeChanged(chatId, before);
+         return done;
+      },
       'chat.forkCommand': (chatId) => chats.forkCommand(chatId),
       'chat.spentIn': (chatId) => chats.spentIn(String(chatId)),
       // A worker's tab closed by hand ends the worker too, so mail opens it again instead of failing.

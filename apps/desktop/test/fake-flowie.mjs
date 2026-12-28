@@ -1,13 +1,14 @@
 // A stand-in for Flowie's MCP endpoint, under `/flowie` as the real one stands. `state.tools` answers each tool, `state.token` is
-// the token it takes, and `state.asked` keeps what came in.
+// the token it takes, `state.asked` keeps what came in, and a tool named in `state.lose` does its work but its answer is lost.
 // VI: Bản giả của endpoint MCP của Flowie, nằm dưới `/flowie` như server thật. `state.tools` trả lời từng tool, `state.token` là
-// VI: token nó nhận, còn `state.asked` giữ những gì đã tới.
+// VI: token nó nhận, `state.asked` giữ những gì đã tới, còn tool có tên trong `state.lose` vẫn làm việc nhưng câu trả lời bị mất.
 import { createServer } from 'node:http';
 
 export async function fakeFlowie(tools = {}) {
    const state = {
       token: 'token-one',
       asked: [],
+      lose: new Set(),
       tools: {
          get_my_access: () => ({ workspaceId: 'w1', scopes: ['context:read', 'issues:read', 'projects:read'], userId: 'u1', userName: 'Minh' }),
          list_workspaces: () => ({ items: [{ id: 'w1', name: 'Team one', slug: 'team-one' }] }),
@@ -24,6 +25,7 @@ export async function fakeFlowie(tools = {}) {
       if (request.headers.authorization !== `Bearer ${state.token}`) return answer(401, { error: 'invalid_token' });
       const tool = state.tools[params.name];
       const value = tool ? await tool(params.arguments) : { error: 'Not Found', message: 'Tool not found.', statusCode: 404 };
+      if (state.lose.has(params.name)) return response.destroy();
       answer(200, { jsonrpc: '2.0', id, result: { isError: !!value.statusCode, structuredContent: value, content: [{ type: 'text', text: JSON.stringify(value) }] } });
    });
    await new Promise((done) => server.listen(0, '127.0.0.1', done));
