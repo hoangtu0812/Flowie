@@ -9,11 +9,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import {
-   closeSync,
    copyFileSync,
    existsSync,
    mkdirSync,
-   openSync,
    readFileSync,
    renameSync,
    symlinkSync,
@@ -44,6 +42,36 @@ before(async () => {
 });
 // The stores write a moment after a change. VI: Store ghi sau khi đổi một lúc.
 after(() => new Promise((resolve) => setTimeout(resolve, 600)).then(() => rm(home, { recursive: true, force: true, maxRetries: 5 })));
+
+// A PowerShell that holds `file` open, sharing it as `share` says, once it said so itself; otherwise the test fails with what it said.
+// Whether this process can still open the file does not tell: on CI, where these tests are started from Git Bash when run by
+// themselves, Node went on opening a file that was held and shared nothing.
+// VI: Một PowerShell đang giữ `file` mở, chia sẻ theo `share`, sau khi chính nó báo đã giữ; không thì test hỏng kèm điều nó nói. Tiến trình
+// VI: này còn mở được file hay không thì không nói lên gì: trên CI, nơi các test này được mở từ Git Bash khi chạy riêng, Node vẫn mở được
+// VI: file đang bị giữ và không chia sẻ gì.
+function holding(file, share) {
+   const script = `while (!$f) { try { $f = [IO.File]::Open($env:HELD, 'Open', 'Read', '${share}') } catch { [Console]::Out.WriteLine($_); Start-Sleep -Milliseconds 100 } }; [Console]::Out.WriteLine('it is held'); Start-Sleep 60`;
+   const holder = spawn('powershell.exe', ['-NoProfile', '-Command', script], { env: { ...process.env, HELD: file }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+   return new Promise((resolve, reject) => {
+      let said = '';
+      const failed = (why) => {
+         clearTimeout(timer);
+         holder.kill();
+         reject(new Error(`the holder ${why}; it said: ${said.trim() || 'nothing'}`));
+      };
+      const timer = setTimeout(() => failed('did not open the file in 30 s'), 30_000);
+      holder.on('error', (cause) => failed(`did not start (${cause.message})`));
+      holder.on('exit', (code) => failed(`ended with ${code}`));
+      for (const out of [holder.stdout, holder.stderr]) {
+         out.on('data', (text) => {
+            said += text;
+            if (!/^it is held\r?$/m.test(said)) return;
+            clearTimeout(timer);
+            resolve(holder);
+         });
+      }
+   });
+}
 
 // A folder nested until its path is longer than Windows' MAX_PATH. VI: Thư mục lồng tới khi đường dẫn dài hơn MAX_PATH.
 function deep(root) {
@@ -393,23 +421,8 @@ test('Windows: a file another program holds refuses the cleanup with that progra
    // VI: Index được ghi sau a.txt đủ lâu, để status tin dấu thời gian và không cần mở file.
    await new Promise((resolve) => setTimeout(resolve, 1500));
    git(merged.path, 'update-index', '--really-refresh');
-   // Refused while the check below has the file open for a moment, so it tries again. VI: Bị từ chối khi bước kiểm tra bên dưới đang mở file trong chốc lát, nên thử lại.
-   const holder = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-Command', "while (!$f) { try { $f = [IO.File]::Open($env:HELD, 'Open', 'Read', 'None') } catch { Start-Sleep -Milliseconds 30 } }; Start-Sleep 60"],
-      { env: { ...process.env, HELD: file }, stdio: 'ignore', windowsHide: true }
-   );
+   const holder = await holding(file, 'None');
    try {
-      // Opened by the holder once this process can no longer open it. VI: Holder đã mở khi tiến trình này không mở được nữa.
-      for (let tries = 0; ; tries += 1) {
-         try {
-            closeSync(openSync(file, 'r'));
-         } catch {
-            break;
-         }
-         assert.ok(tries < 300, 'the holder never opened the file');
-         await new Promise((resolve) => setTimeout(resolve, 100));
-      }
       await assert.rejects(workspaces.remove(merged.id, false, { merged: true }), (error) => {
          assert.match(error.en, /PowerShell.*\(\d+\).* is in use/i);
          return true;
@@ -440,21 +453,8 @@ test('round 3, 2 (Windows): a file in node_modules held without delete sharing r
    mkdirSync(join(merged.path, 'node_modules'));
    const file = join(merged.path, 'node_modules', 'locked.txt');
    writeFileSync(file, 'x\n');
-   const holder = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-Command', "while (!$f) { try { $f = [IO.File]::Open($env:LOCKFILE, 'Open', 'Read', 'Read') } catch { Start-Sleep -Milliseconds 30 } }; Start-Sleep 60"],
-      { env: { ...process.env, LOCKFILE: file }, stdio: 'ignore', windowsHide: true }
-   );
+   const holder = await holding(file, 'Read');
    try {
-      for (let tries = 0; ; tries += 1) {
-         try {
-            closeSync(openSync(file, 'r+'));
-         } catch {
-            break;
-         }
-         assert.ok(tries < 300, 'the holder never opened the file');
-         await new Promise((resolve) => setTimeout(resolve, 100));
-      }
       assert.equal(await workspaces.isMerged(merged.id), true);
       await assert.rejects(workspaces.remove(merged.id, false, { merged: true }), (error) => {
          assert.match(error.en, /locked\.txt.* is in use/);
