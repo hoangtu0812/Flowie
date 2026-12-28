@@ -81,6 +81,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- - Desktop tests: the clean-up also ends a terminal process that hung when its daemon was killed, so it no longer holds the test folder. (DTD-2257)
+  VI:   VI: Test Desktop: bước dọn dừng luôn tiến trình terminal bị treo khi daemon của nó bị kill, nên thư mục test không còn bị giữ.
 - Tests only: the Windows test of a cleanup refused for a file that another program holds waits for that program to say so. It used to try the file itself, which on CI still opened when the test file was run alone. (DTD-2275) (#711)
   VI: Chỉ test: test Windows về việc dọn bị từ chối vì chương trình khác đang giữ file nay chờ chính chương trình đó báo đã giữ. Trước đây test tự thử mở file, mà trên CI khi chạy riêng file test này thì vẫn mở được.
 - On the phone, a Windows terminal keeps the line above a prompt that exactly fills its row, and a terminal opened again shows its last screen at once

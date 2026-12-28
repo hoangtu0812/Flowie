@@ -30,32 +30,42 @@ export async function endApp({ profile, running, server, folder }) {
    if (profile) stopDaemon(profile);
    server.closeAllConnections();
    server.close();
-   const left = profile ? await daemonsLeft(basename(folder ?? profile)) : [];
-   left.forEach(endTree);
+   const { daemons: left, children } = profile ? await electronLeft(basename(folder ?? profile)) : { daemons: [], children: [] };
+   // On Windows a terminal process whose daemon was killed just as it opened its shell can hang for good and hold the folder (DTD-2257).
+   // Its parent is gone, so no tree reaches it. It hangs inside Electron, where this code cannot help it, so it does not fail the file.
+   // VI: Trên Windows, tiến trình terminal mà daemon bị kill đúng lúc nó đang mở shell có thể treo mãi và giữ thư mục (DTD-2257).
+   // VI: Cha đã mất nên không dừng được nó theo cây. Nó treo bên trong Electron, nơi mã này không can thiệp được, nên không làm hỏng file test.
+   [...children, ...left].forEach(endTree);
    if (folder) await within('deleting the test folder', 30_000, rm(folder, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 }));
    if (left.length) throw new Error(`[clean-up] a session daemon was still running after its app was stopped (pid ${left.join(', ')})`);
 }
 
-// The daemons whose command line has this folder's random name; one that is ending has five seconds to go.
-// VI: Các daemon có tên ngẫu nhiên của thư mục này trong dòng lệnh; daemon đang thoát có năm giây để đi hẳn.
-async function daemonsLeft(name) {
+// The daemons whose command line has this folder's random name, and Electron's child processes with it; a daemon that is ending has
+// five seconds to go.
+// VI: Các daemon có tên ngẫu nhiên của thư mục này trong dòng lệnh, và các tiến trình con của Electron có tên đó; daemon đang thoát
+// VI: có năm giây để đi hẳn.
+async function electronLeft(name) {
    for (let turn = 0; ; turn += 1) {
       await new Promise((done) => setTimeout(done, 500));
-      const left = daemonsNaming(name);
-      if (!left.length || turn === 9) return left;
+      const left = electronNaming(name);
+      if (!left.daemons.length || turn === 9) return left;
    }
 }
 
-export function daemonsNaming(name) {
-   if (!WINDOWS) return psTable().filter(([, , , , command]) => command.includes('--flowie-daemon=') && command.includes(name)).map(([pid]) => pid);
+export function electronNaming(name) {
+   const pids = (flag) => (WINDOWS
+      ? rows.filter(([, kind]) => kind === flag)
+      : rows.filter(([, , , , command]) => command.includes(flag) && command.includes(name))).map(([pid]) => Number(pid));
+   let rows = [];
    try {
-      return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-         `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and "$($_.CommandLine)".Contains('--flowie-daemon=') -and $_.CommandLine.Contains('${name}') } | ForEach-Object { $_.ProcessId }`],
-      { encoding: 'utf8', windowsHide: true, timeout: 15_000, env: withoutModulePath }).split(/\s+/).filter(Boolean).map(Number);
+      rows = !WINDOWS ? psTable() : execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+         `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and "$($_.CommandLine)".Contains('${name}') } | ForEach-Object {
+            if ($_.CommandLine.Contains('--flowie-daemon=')) { "$($_.ProcessId) --flowie-daemon=" } elseif ($_.CommandLine.Contains('--type=')) { "$($_.ProcessId) --type=" } }`],
+      { encoding: 'utf8', windowsHide: true, timeout: 15_000, env: withoutModulePath }).split(/\r?\n/).filter(Boolean).map((line) => line.split(' '));
    } catch {
       // Not known; the sweep of the test run ends what is left. VI: Không biết được; phần dọn của bộ chạy test sẽ dừng những gì còn lại.
-      return [];
    }
+   return { daemons: pids('--flowie-daemon='), children: pids('--type=') };
 }
 
 function endTree(pid) {
