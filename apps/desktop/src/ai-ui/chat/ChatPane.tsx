@@ -30,6 +30,7 @@ import {
    Check,
    Copy,
    Send,
+   Workflow,
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../../ai/custom-agent';
@@ -62,6 +63,7 @@ import { pickTask, usePicked } from '../task-hands';
 import { move, still } from '../motion';
 import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, showWorkerChat, startWorker, useWorkers } from '../workers';
+import { giveTask } from '../flows';
 import { reasonOf } from '../CodeView';
 import { PaneBar, TileName } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, Leave, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
@@ -1229,6 +1231,12 @@ function ChatToolbar({ chatId, state, tab }: { chatId: string; state: ChatState;
                   <Plus />
                   {say({ vi: 'Giao việc cho worker…', en: 'Give work to a worker…' })}
                </MenuItem>
+               {tab.worktreeId !== DESK && (
+                  <MenuItem onClick={() => (setMenu(null), giveTask({ place: tab.worktreeId, from: tab }))}>
+                     <Workflow />
+                     {say({ vi: 'Giao task cho quy trình…', en: 'Give a task to a flow…' })}
+                  </MenuItem>
+               )}
                <MenuItem hint={given || undefined} onClick={() => (setMenu(null), openWorkers(tab.worktreeId, tab))}>
                   <Network />
                   {say({ vi: 'Xem các worker của chat này', en: 'See this chat’s workers' })}

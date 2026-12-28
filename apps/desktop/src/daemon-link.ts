@@ -664,6 +664,13 @@ const PANE_METHODS = new Set([
    'orch.workers',
    // The person gives a worker out, messages it or stops it, as the chat it belongs to. VI: Người dùng giao việc cho worker, nhắn hay dừng nó, với tư cách chat mà nó thuộc về.
    'orch.person',
+   // Runs of flows (DTD-2281). VI: Các lần chạy quy trình (DTD-2281).
+   'flow.list',
+   'flow.runs',
+   'flow.start',
+   'flow.answer',
+   'flow.stop',
+   'flow.forget',
 ]);
 export function callsOf(daemon: Daemon) {
    return {

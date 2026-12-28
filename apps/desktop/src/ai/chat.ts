@@ -91,7 +91,10 @@ const NAMED_WAIT = 3_000;
 export type ChatRules = {
    // Requests allowed without asking, beside what the chat's own mode allows; anything else goes its usual way.
    // VI: Các yêu cầu được cho phép mà không hỏi, ngoài những gì chế độ của chat cho phép; mọi thứ khác đi như thường.
-   allow?: (toolName: string, input: Record<string, unknown>) => boolean;
+   // `never` refuses at once, as an edit from a chat that may only read. VI: `never` từ chối ngay, như yêu cầu sửa file từ chat chỉ được đọc.
+   allow?: (toolName: string, input: Record<string, unknown>) => boolean | 'never';
+   // Its agent goes without the tools that write files. VI: Agent của nó không có công cụ ghi file.
+   readOnly?: boolean;
    // The person's MCP servers stay out, which spares their share of every request (DTD-1827). VI: Bỏ MCP server của người dùng, đỡ phần token của chúng trong mọi yêu cầu (DTD-1827).
    noMcp?: boolean;
    // A worker's chat: its coordinator writes the next message, so guessing one for the person is wasted.
@@ -577,15 +580,15 @@ export class Chats {
    // VI: hiện gì, hoặc tin rời hàng đợi mà chưa giao (Stop, chat thất bại, đóng hay daemon dừng; xem `release`). Tin có
    // VI: `done` thuộc về người gửi, nơi giữ nó trên đĩa và gửi lại, nên chỉ các tin khác được lưu cùng hàng đợi. `mails`
    // VI: là mã các thư nó mang, được ghi vào journal trước khi agent nhận (`fate`).
-   async notify(chatId: string, card: ChatRecord, text: string, done?: (delivered: boolean) => void, mails: string[] = [], attachments: ChatAttachment[] = []) {
+   async notify(chatId: string, card: ChatRecord, text: string, done?: (delivered: boolean) => void, mails: string[] = [], attachments: ChatAttachment[] = [], task?: string) {
       const chat = this.chat(chatId);
       if (chat.state.status === 'idle' || chat.state.status === 'failed') {
-         await this.deliver(chat, text, card, attachments, done, mails);
+         await this.deliver(chat, text, card, attachments, done, mails, task);
       } else {
          const id = randomUUID();
          this.cards.set(id, card);
          if (done) this.outcomes.set(id, { done, mails });
-         chat.state.queued.push({ id, text, quiet: true, ...(attachments.length ? { attachments } : {}) });
+         chat.state.queued.push({ id, text, quiet: true, ...(attachments.length ? { attachments } : {}), ...(task && { task }) });
          this.publish(chat);
          this.save(chat);
       }
@@ -1270,13 +1273,14 @@ export class Chats {
       // VI: Yêu cầu mà luật của chat quyết định thì được trả lời ngay, bất kể engine nào.
       // Flowie's own always wait for the person. VI: Yêu cầu của chính Flowie luôn chờ người dùng.
       if (record.kind === 'approval' && record.state === 'pending' && !this.own.has(record.id)) {
-         decided = this.rulesOf(chat.state).allow?.(record.toolName, record.input) ?? false;
+         const ruled = this.rulesOf(chat.state).allow?.(record.toolName, record.input) ?? false;
+         decided = ruled !== false;
          if (decided) {
             this.deciding.add(chat.state.chatId);
             setImmediate(() => {
                this.deciding.delete(chat.state.chatId);
                try {
-                  this.answer(chat.state.chatId, record.id, { decision: 'allow' });
+                  this.answer(chat.state.chatId, record.id, ruled === 'never' ? { decision: 'deny', message: 'This step may only read: change no file.' } : { decision: 'allow' });
                } catch {
                   // The request ended meanwhile. VI: Yêu cầu đã kết thúc trong lúc đó.
                }

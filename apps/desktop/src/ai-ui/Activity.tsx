@@ -18,6 +18,7 @@ import {
 import { AGENT_NAMES, detailIn, openActivity, selectWorktree, showProblem, useApp, useSay, worktreeById } from './store';
 import { AgentLogo, Button, cn, shortTimeAgo, StatusGlyph } from './ui';
 import { useResults } from './automation-store';
+import { useFlowAsks } from './flows';
 import { showTab, showWorkerChat, useReports } from './workers';
 
 type Filter = 'needs' | 'done' | 'failed' | 'all';
@@ -64,7 +65,8 @@ export function ActivityPage() {
    const results = useResults();
    const todo = useTodos();
    const reports = useReports();
-   const waiting = todo.length + reports.length;
+   const asks = useFlowAsks();
+   const waiting = todo.length + reports.length + asks.length;
    const earlier = results.filter(
       ({ kind }) => filter === 'all' || (filter !== 'needs' && kind === filter)
    );
@@ -119,6 +121,9 @@ export function ActivityPage() {
             {showTodo && !!waiting && (
                <>
                   <Heading>To do</Heading>
+                  {asks.map(({ run, ask, open }) => (
+                     <Row key={ask.id} agent={run.steps.find(({ id }) => id === ask.step)?.agent} title={say(ask.title)} detail={[run.task.identifier, run.task.title].filter(Boolean).join(' · ')} place={placeOf(run.worktreeId)} at={ask.at} unread onClick={open} />
+                  ))}
                   {reports.map(({ worker, said, words, open }) => (
                      <Row key={worker.id} agent={worker.agent} title={worker.name} detail={words} place={placeOf(worker.worktreeId)} at={said.at} unread onClick={open} />
                   ))}

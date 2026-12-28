@@ -1471,3 +1471,117 @@ mark {
       animation: none;
    }
 }
+
+/* The chart of a flow (DTD-2281). VI: Sơ đồ của quy trình (DTD-2281). */
+.flow-lines path {
+   fill: none;
+   stroke: color-mix(in srgb, var(--foreground) 26%, transparent);
+   stroke-width: 1.6;
+}
+.flow-lines .done {
+   stroke: color-mix(in srgb, var(--agent-done) 70%, transparent);
+}
+.flow-lines .off {
+   stroke: color-mix(in srgb, var(--foreground) 16%, transparent);
+   stroke-dasharray: 3 5;
+}
+.flow-lines .live {
+   stroke: var(--agent-working);
+   stroke-dasharray: 6 6;
+   animation: flow-go 0.7s linear infinite;
+}
+.flow-lines .back {
+   stroke: color-mix(in srgb, var(--foreground) 15%, transparent);
+   stroke-dasharray: 3 5;
+}
+.flow-lines .back.on {
+   stroke: var(--agent-question);
+   stroke-width: 2;
+   stroke-dasharray: 7 6;
+   animation: flow-go 0.7s linear infinite;
+}
+.flow-lines .back.tip {
+   stroke-dasharray: none;
+   animation: none;
+}
+@keyframes flow-go {
+   to {
+      stroke-dashoffset: -12;
+   }
+}
+.flow-step {
+   position: absolute;
+   display: flex;
+   flex-direction: column;
+   justify-content: center;
+   gap: 2px;
+   padding: 0 11px;
+   border-radius: 11px;
+   text-align: left;
+   background: var(--card);
+   box-shadow: 0 0 0 1px var(--border), 0 8px 20px -14px rgb(0 0 0 / 0.5);
+   transition: box-shadow 0.2s, opacity 0.2s;
+}
+.flow-step:hover {
+   box-shadow: 0 0 0 1px color-mix(in srgb, var(--foreground) 34%, transparent);
+}
+.flow-step[data-state='run'] {
+   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--agent-working) 65%, transparent);
+}
+.flow-step[data-ask] {
+   position: absolute;
+   background: color-mix(in srgb, var(--agent-question) 9%, var(--card));
+   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--agent-question) 60%, transparent);
+}
+.flow-step[data-state='fail'] {
+   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--destructive) 60%, transparent);
+}
+.flow-step[data-state='skip'] {
+   background: none;
+   box-shadow: none;
+   outline: 1px dashed color-mix(in srgb, var(--foreground) 24%, transparent);
+   outline-offset: -1px;
+   color: var(--muted-foreground);
+}
+.flow-step[aria-pressed='true'],
+.flow-step:focus-visible {
+   outline: 2px solid var(--hot);
+   outline-offset: 3px;
+}
+.flow-step:focus-visible {
+   outline-color: var(--ring);
+}
+.flow-step.gate {
+   align-items: center;
+   gap: 3px;
+   padding: 0;
+}
+.flow-step.gate small {
+   font-size: 11px;
+   color: var(--muted-foreground);
+}
+.flow-step.gate.row {
+   flex-direction: row;
+   gap: 8px;
+}
+.flow-step.gate.row small {
+   font-size: 12.5px;
+}
+[data-still] :is(.flow-lines .live, .flow-lines .back.on) {
+   animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+   .flow-lines path {
+      animation: none !important;
+   }
+   .flow-step {
+      transition: none;
+   }
+   /* The coloured ring round it stays. VI: Viền màu quanh nó vẫn còn. */
+   .flow .light {
+      display: none !important;
+   }
+   .flow-ask {
+      border-color: color-mix(in srgb, var(--agent-question) 60%, transparent);
+   }
+}

@@ -220,6 +220,7 @@ export class ClaudeEngine implements Engine {
             systemPrompt: { type: 'preset', preset: 'claude_code', ...(append ? { append } : {}) },
             settingSources: ['user', 'project', 'local'],
             ...(rules.noMcp ? { strictMcpConfig: true } : {}),
+            ...(rules.readOnly ? { disallowedTools: ['Edit', 'Write', 'NotebookEdit'] } : {}),
             permissionMode: state.permissionMode,
             // Lets the person switch to Full access later; the mode itself stays theirs to choose.
             // VI: Cho phép người dùng chuyển sang Full access sau; chế độ vẫn do họ chọn.

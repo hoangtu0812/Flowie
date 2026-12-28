@@ -2,7 +2,7 @@
 // task stays with the web, which each task's card opens.
 // VI: Ô Tasks (DTD-2132): task của một dự án Flowie đã liên kết, dạng board, list hoặc biểu đồ Gantt. Ô chỉ đọc: sửa task vẫn làm
 // VI: trên web, và thẻ của mỗi task mở được trang đó.
-import { ChartGantt, Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleX, ExternalLink, Kanban, List, RefreshCw } from 'lucide-react';
+import { ChartGantt, Circle, CircleAlert, CircleCheck, CircleDashed, CircleDot, CircleX, ExternalLink, Kanban, List, RefreshCw, Workflow } from 'lucide-react';
 import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TaskFacts } from '../ai/task-brief';
 import { DESK, type AgentState, type ChatTask, type FlowieCategory, type FlowieTask, type Repo, type Tab } from '../ai/types';
@@ -13,6 +13,7 @@ import { reasonOf } from './CodeView';
 import { plain } from './palette-match';
 import { goTo } from './Desks';
 import { AGENT_NAMES, linkOf, newChatTab, openSettings, preferredAgent, useApp, useSay } from './store';
+import { giveTask } from './flows';
 import { dropTask, handTask, takesTasks, useHolders, warningsFor, type Holder } from './task-hands';
 import { startTaskDrag, TaskDrag } from './TaskDrag';
 import { byStatus, choicesOf, dayNumber, isoOf, rangeOf, shownTasks, spanOf, statusColor, ticksOf, todayIso, type TaskPrefs, type TaskZoom } from './task-view';
@@ -447,6 +448,7 @@ function TaskDialog({ task, person, holder, place, onClose }: { task: FlowieTask
             </div>}
             <div className="flex flex-wrap justify-end gap-2">
                <Button primary={!giving} aria-expanded={giving} onClick={() => setGiving(!giving)}>{giving ? say({ vi: 'Quay lại mô tả', en: 'Back to the description' }) : say({ vi: 'Giao cho phiên…', en: 'Give to a session…' })}</Button>
+               <Button onClick={() => (onClose(), giveTask({ place, task }))}><Workflow className="size-3.5" />{say({ vi: 'Giao cho quy trình…', en: 'Give to a flow…' })}</Button>
                {connection && <Button onClick={() => api.app.openLink(`flowie://${connection.workspace.slug}/issue/${task.identifier}`)}><ExternalLink className="size-3.5" />{say({ vi: 'Mở trên web', en: 'Open on the web' })}</Button>}
                <Button onClick={onClose}>{say({ vi: 'Đóng', en: 'Close' })}</Button>
             </div>

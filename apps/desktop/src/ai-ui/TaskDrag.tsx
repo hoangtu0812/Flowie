@@ -4,6 +4,7 @@ import { useRef, type PointerEvent as Press } from 'react';
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
 import type { Tab } from '../ai/types';
+import { giveTask } from './flows';
 import { useApp, useSay } from './store';
 import { handTask, takesTasks, warningsFor, type HandedTask } from './task-hands';
 import { useTabTitle } from './Tile';
@@ -16,7 +17,7 @@ function sessionAt(x: number, y: number): Drag['over'] {
    const place = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-tab-row], [data-tile]');
    const id = place?.dataset.tabRow ?? place?.dataset.tile;
    const tab = id && Object.values(useApp.getState().tabsByWorktree).flat().find((one) => one.id === id);
-   if (!tab || !takesTasks(tab)) return undefined;
+   if (!tab || !(takesTasks(tab) || tab.contentType === 'flow')) return undefined;
    const { left, top, width, height } = place!.getBoundingClientRect();
    return { tab, box: { left, top, width, height } };
 }
@@ -36,7 +37,8 @@ export function startTaskDrag(event: Press, task: HandedTask) {
       setTimeout(() => removeEventListener('click', swallow, true));
       document.body.classList.remove('moving');
       useDrag.setState({ drag: undefined });
-      if (give?.over) void handTask(give.task, give.over.tab);
+      if (give?.over?.tab.contentType === 'flow') giveTask({ place: give.over.tab.worktreeId, task: give.task });
+      else if (give?.over) void handTask(give.task, give.over.tab);
    };
    addEventListener('pointermove', ({ clientX: x, clientY: y }) => {
       if (!moved && Math.hypot(x - fromX, y - fromY) < FAR) return;
@@ -79,13 +81,13 @@ function Target({ task, over: { tab, box } }: { task: HandedTask; over: NonNulla
    const title = useTabTitle(tab);
    // Worked out once for each session passed over. VI: Tính một lần cho mỗi phiên mà con trỏ đi qua.
    const known = useRef<{ id: string; words: ReturnType<typeof warningsFor> }>(undefined);
-   if (known.current?.id !== tab.id) known.current = { id: tab.id, words: warningsFor(task, tab) };
+   if (known.current?.id !== tab.id) known.current = { id: tab.id, words: tab.contentType === 'flow' ? [] : warningsFor(task, tab) };
    const tall = box.height > 120;
    return (
       <>
          <div data-task-target={tab.id} className="absolute rounded-[12px] outline-2 -outline-offset-2 outline-hot" style={box} />
          <div role="status" className="absolute max-w-[340px] rounded-[10px] bg-hot px-3 py-2 font-medium text-white shadow-floating" style={tall ? { left: box.left + 12, bottom: innerHeight - box.top - box.height + 86 } : { left: box.left + box.width + 8, top: box.top }}>
-            {say({ vi: `Giao ${task.identifier} cho phiên ${title}`, en: `Give ${task.identifier} to ${title}` })}
+            {tab.contentType === 'flow' ? say({ vi: `Giao ${task.identifier} cho quy trình…`, en: `Give ${task.identifier} to a flow…` }) : say({ vi: `Giao ${task.identifier} cho phiên ${title}`, en: `Give ${task.identifier} to ${title}` })}
             {known.current.words.map((one) => <span key={one.en} className="block text-xs font-normal">{say(one)}</span>)}
          </div>
       </>

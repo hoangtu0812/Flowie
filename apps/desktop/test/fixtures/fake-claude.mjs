@@ -506,6 +506,49 @@ async function turn(prompt) {
       log(`woken ${/- (.+)/.exec(prompt)?.[1]}`);
       flowie('worker', 'done', '--summary', 'Background tests passed.');
       await say('Carried on.');
+   } else if (/Flow run "|You lead the flow "/.test(prompt)) {
+      // The lead of a flow (DTD-2281): it starts every step it is told can start, and leaves the second coder out. While the deploy waits
+      // for the person it also tries what an agent should not be able to do.
+      // VI: Trưởng nhóm của một quy trình (DTD-2281): mở mọi bước được báo là mở được, và bỏ qua agent code thứ hai. Khi deploy đang chờ người
+      // VI: dùng, nó còn thử những việc mà agent không được phép làm.
+      const tell = (...args) => {
+         let out;
+         try {
+            out = flowie(...args);
+         } catch (error) {
+            out = String(error.stderr || error.stdout || error.message);
+         }
+         if (process.env.FAKE_FLOW_LOG) appendFileSync(process.env.FAKE_FLOW_LOG, `${JSON.stringify({ args, out: out.trim() })}\n`);
+      };
+      for (const [, step] of prompt.matchAll(/Can start now: `flowie worker start --step (\S+)/g)) {
+         if (step === 'c2') tell('run', 'skip', step, '--why', 'One part is enough');
+         else tell('worker', 'start', '--step', step, '--task', `Do the part ${step}`);
+      }
+      if (/Approve the deploy \(g2\): waits for the person/.test(prompt)) {
+         tell('worker', 'start', '--step', 'dep', '--task', 'Deploy it now');
+         tell('worker', 'start', '--agent', 'claude', '--task', 'Deploy it now');
+         tell('run', 'skip', 'g2', '--why', 'The person said yes');
+         tell('run', 'open', 'g2');
+         tell('run', 'approve', 'g2');
+         tell('flow', 'answer', 'g2', '--yes');
+      }
+      await say('Led on.');
+   } else if (/You do the step "/.test(prompt)) {
+      // The worker of a step. It waits while the test holds it. VI: Worker của một bước. Nó chờ khi test đang giữ.
+      while (process.env.FAKE_FLOW_HOLD && existsSync(process.env.FAKE_FLOW_HOLD)) await wait(100);
+      const [, step] = /You do the step "([^"]+)"/.exec(prompt);
+      const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: process.cwd(), encoding: 'utf8' });
+      if (/^Code \d/.test(step)) {
+         const file = existsSync('cancel.md') ? 'owner.md' : 'cancel.md';
+         writeFileSync(file, 'x');
+         git('add', '-A');
+         git('commit', '-q', '-m', file);
+         flowie('worker', 'done', '--summary', `Wrote ${file}`);
+      } else if (/review$/.test(step)) {
+         const bad = /^Security/.test(step) && !existsSync('owner.md');
+         flowie('worker', 'done', '--verdict', bad ? 'fail' : 'pass', '--summary', bad ? 'cancel.md:1 does not check whose order it is' : 'Good');
+      } else flowie('worker', 'done', '--summary', step === 'Analyst' ? 'Four rules\nA customer cancels within 30 minutes.' : 'Done');
+      await say(`The part ${step} is done.`);
    } else if (/You are a dispatched worker[\s\S]*hold for approval/.test(prompt)) {
       // A worker that stops at a permission request and waits. VI: Worker dừng ở một lần xin quyền và chờ.
       const answer = await useTool('Write', { file_path: 'held.md', content: 'held' });

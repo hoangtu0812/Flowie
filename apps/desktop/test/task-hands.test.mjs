@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fakeFlowie } from './fake-flowie.mjs';
-import { callDaemon, until } from './wait.mjs';
+import { callDaemon, openMenu, showTab, tabRows, until } from './wait.mjs';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 
 const [ONE, TWO] = ['50000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000002'];
@@ -162,6 +162,30 @@ test('a task chosen in its card, a question, Stop, and taking the task off', asy
    await dialog.getByRole('button', { name: 'Take off the session' }).click();
    await dialog.getByRole('button', { name: 'Close' }).click();
    await card('SH-2').locator('[data-task-state]').waitFor({ state: 'detached' });
+});
+
+test('a task goes to a flow from its card and by a drop on the Flow tile, with its number and its name (DTD-2281)', async () => {
+   const { pane } = work;
+   const give = pane.locator('[data-give-task]');
+   const typed = () => give.getByLabel('Task').inputValue();
+   await card('SH-3').click();
+   await pane.locator('[data-task-card="SH-3"]').getByRole('button', { name: 'Give to a flow…' }).click();
+   assert.equal(await typed(), 'SH-3: Cart keeps its items');
+   await give.getByRole('button', { name: 'Cancel' }).click();
+   await openMenu(pane, 'Flow');
+   await pane.locator('[data-launcher]').getByRole('option', { name: 'Flow', exact: true }).click();
+   const tile = pane.locator('[data-flow]:visible');
+   await tile.waitFor();
+   if (!(await card('SH-2').isVisible())) await showTab(pane, 'tasks', 'Tasks');
+   await drag('SH-2', tile);
+   await pane.locator('[data-task-drag]').getByText('Give SH-2 to a flow…').waitFor();
+   await pane.mouse.up();
+   assert.equal(await typed(), 'SH-2: Export the report');
+   await pane.keyboard.press('Escape');
+   await give.waitFor({ state: 'detached' });
+   const [row] = await tabRows(pane, 'flow').all();
+   await row.hover();
+   await row.getByRole('button', { name: /Close/ }).click();
 });
 
 test('a terminal gets the words and the link typed, without Enter', async () => {

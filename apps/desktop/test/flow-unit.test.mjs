@@ -1,0 +1,419 @@
+// A flow as data and the runs the daemon keeps of it (DTD-2281), against a real Git folder and without the app: what may start, how
+// work goes back, and that only the person's answer, for the commit it was asked about, opens a gate or a deploy.
+// VI: Quy trình dưới dạng dữ liệu và các lần chạy daemon giữ (DTD-2281), với thư mục Git thật và không cần app: bước nào được bắt
+// VI: đầu, việc quay lại ra sao, và chỉ câu trả lời của người dùng, đúng commit được hỏi, mới mở được chốt hay deploy.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { after, before, test } from 'node:test';
+import { build } from 'esbuild';
+
+let folder;
+let flow;
+let runs;
+let count = 0;
+before(async () => {
+   folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-flow-unit-')));
+   const load = async (name) => {
+      const file = join(folder, `${name}.mjs`);
+      await build({ entryPoints: [`src/ai/${name}.ts`], bundle: true, format: 'esm', platform: 'node', outfile: file, logLevel: 'silent', banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } });
+      return import(pathToFileURL(file).href);
+   };
+   [flow, runs] = [await load('flow'), await load('flow-runs')];
+});
+after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
+
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8' }).trim();
+const KEY = 'k'.repeat(40);
+
+// A project with one commit, a run of `given` in it, and the parts the daemon plays. VI: Một dự án có một commit, một lần chạy `given` trong đó, và phần việc của daemon.
+async function begin(given, { start = true } = {}) {
+   const root = join(folder, `p${(count += 1)}`);
+   mkdirSync(root);
+   git(root, 'init', '-q', '-b', 'main');
+   const commit = (file, words = `${Math.random()}`, at = root) => {
+      mkdirSync(join(at, file, '..'), { recursive: true });
+      writeFileSync(join(at, file), words);
+      git(at, 'add', '-A');
+      git(at, 'commit', '-q', '-m', file);
+      return git(at, 'rev-parse', 'HEAD');
+   };
+   commit('readme.md');
+   const workers = new Map();
+   const [told, nudged, stopped] = [[], [], []];
+   const host = {
+      git: async (at, ...args) => git(at, ...args),
+      folderOf: (id) => id,
+      worker: (id) => workers.get(id),
+      stop: (id) => stopped.push(id),
+      tellLead: (chatId, text, more) => told.push([text, more].filter(Boolean).join('\n')),
+      tellWorker: (id, text) => nudged.push([id, text]),
+      waiting: () => false,
+      resets: () => host.at,
+      changed: () => {},
+   };
+   const file = join(folder, `runs-${count}.json`);
+   const open = (key = Promise.resolve(KEY)) => new runs.FlowRuns(file, key, host);
+   const all = { root, file, host, workers, told, nudged, stopped, commit, open, it: open() };
+   if (start) all.id = (await all.it.start({ flow: given, task: { identifier: 'KV-1', title: 'cancel an order' }, worktreeId: root, lead: 'lead' })).id;
+   all.view = () => all.it.views().find(({ id }) => id === all.id);
+   all.state = (step) => all.view().steps.find(({ id }) => id === step).state;
+   all.ask = (step) => all.view().asks.find((one) => one.step === step);
+   // As `flowie worker start --step` does (orchestration.ts). VI: Như `flowie worker start --step` làm (orchestration.ts).
+   all.go = async (step, options = {}) => {
+      const prepared = await all.it.prepare({ step, ...options }, 'lead');
+      const id = prepared.again ?? `w${workers.size + 1}`;
+      const apart = prepared.options.worktree === 'new-child' && !prepared.again;
+      const where = apart ? `${root}-${id}` : (workers.get(id)?.worktreeId ?? root);
+      if (apart) git(root, 'worktree', 'add', '-q', '-b', id, where);
+      workers.set(id, { id, chatId: `chat-${id}`, worktreeId: where, agent: prepared.options.agent, status: 'running' });
+      await all.it.began(prepared, id);
+      return { ...prepared, id, where };
+   };
+   all.done = (id, summary = 'done', verdict) => all.it.finished(id, { summary, verdict });
+   all.say = (step, option, commit = all.ask(step).commit, askId = all.ask(step).id) => all.it.answer(all.id, askId, option, commit);
+   all.lead = (command, id, more = {}) => all.it.command(command, { id, ...more }, 'lead');
+   return all;
+}
+const samples = () => flow.sampleFlows('en', ['claude', 'codex', 'antigravity']);
+const refused = (promise, words) => assert.rejects(promise, (cause) => words.test(cause.en ?? cause.message) || assert.fail(`refused for another reason: ${cause.en ?? cause.message}`));
+
+test('a flow is checked as data from outside: what cannot run is refused with its reason, and unknown fields are dropped', () => {
+   for (const sample of [...samples(), ...flow.sampleFlows('vi', ['claude'])]) assert.deepEqual(flow.checkFlow(sample), { flow: sample });
+   assert.deepEqual([...new Set(flow.sampleFlows('en', ['codex'])[0].steps.map(({ agent }) => agent))], [undefined, 'codex']);
+   const step = (id, more) => ({ id, kind: 'own', agent: 'claude', access: 'read', ...more });
+   const wrong = (given, words) => assert.match(flow.checkFlow(given).problem?.en ?? 'accepted', words);
+   wrong(null, /no step/);
+   wrong({ steps: [] }, /no step/);
+   wrong({ steps: [step('a'), step('a')] }, /used twice/);
+   wrong({ steps: [step('a', { kind: 'boss' })] }, /unknown kind/);
+   wrong({ steps: [step('a', { agent: 'someone' })] }, /no agent/);
+   wrong({ steps: [step('a', { agent: 'codex', access: 'auto' })] }, /access/);
+   wrong({ steps: [step('a'), step('b')], links: [{ a: 'a', b: 'c', kind: 'ok' }] }, /leads to no step/);
+   wrong({ steps: [step('a'), step('b')], links: [{ a: 'a', b: 'b', kind: 'ok' }, { a: 'b', b: 'a', kind: 'ok' }] }, /ring without a limit/);
+   for (const rounds of [undefined, 0, 6, 'many']) wrong({ steps: [step('a'), step('b')], links: [{ a: 'a', b: 'b', kind: 'ok' }, { a: 'b', b: 'a', kind: 'fail', rounds }] }, /limit of 1 to 5/);
+   wrong({ steps: [step('a'), step('b')], links: [{ a: 'a', b: 'b', kind: 'fail', rounds: 2 }] }, /earlier step/);
+   const { flow: kept } = flow.checkFlow({ name: 'x', approved: true, steps: [{ ...step('a', { kind: 'dep' }), approved: true, waits: false }], links: [] });
+   assert.deepEqual(Object.keys(kept), ['name', 'use', 'steps', 'links']);
+   assert.ok(!('approved' in kept.steps[0]) && !('waits' in kept.steps[0]));
+});
+
+test('the full flow: request approved, a fault sent back, both reviews at one commit, and a deploy only after the person', async () => {
+   const { go, done, say, commit, state, view, ask, lead, told, it } = await begin(samples()[0]);
+   assert.equal(state('in'), 'run');
+   await refused(go('c1'), /waits for Approve the request/);
+   const ba = await go('ba');
+   assert.equal(state('in'), 'done');
+   assert.match(ba.words, /only read here/);
+   await done(ba.id, 'Four rules.');
+   assert.deepEqual([state('g1'), ask('g1').said, ask('g1').options.map(({ id }) => id)], ['ask', 'Four rules.', ['yes', 'original', 'stop']]);
+   assert.equal(view().state, 'ask');
+   await refused(go('c1'), /waits for Approve the request/);
+   await say('g1', 'yes');
+   assert.match(told.at(-1), /The person approved "Approve the request"[\s\S]*--step c1/);
+
+   await refused(lead('run.skip', 'c1', { why: 'no' }), /cannot be passed over/);
+   await refused(lead('run.skip', 'c2'), /--why/);
+   await lead('run.skip', 'c2', { why: 'one part only' });
+   const c1 = await go('c1');
+   assert.deepEqual([c1.options.permission, c1.options.worktree], ['acceptEdits', view().worktreeId]);
+   await refused(go('rc'), /waits for Code 1/);
+   const first = commit('src/order.ts');
+   await done(c1.id, '3 files');
+
+   const [rc, rs] = [await go('rc'), await go('rs')];
+   assert.match(rc.words, new RegExp(`commit ${first}`));
+   assert.equal(rc.options.permission, 'default');
+   await refused(done(rc.id), /--verdict/);
+   await done(rs.id, 'order.ts:28 lacks a check', 'fail');
+   // The other review still reads, so the work does not go back under it. VI: Review kia còn đang đọc, nên việc chưa quay lại.
+   assert.deepEqual([state('rs'), state('c1')], ['fail', 'done']);
+   assert.match(await done(rc.id, 'fine', 'pass'), /round 2[\s\S]*--step c1/);
+   assert.deepEqual(['c1', 'c2', 'rc', 'rs'].map(state), ['idle', 'skip', 'idle', 'idle']);
+   assert.deepEqual([view().round, view().links.find(({ active }) => active)?.id], [2, 'rs-c2']);
+
+   const again = await go('c1');
+   assert.equal(again.id, c1.id);
+   const second = commit('src/order.ts');
+   await done(again.id, 'fixed');
+   assert.equal(ask('g2'), undefined);
+   for (const id of ['rc', 'rs']) await done((await go(id)).id, 'fine', 'pass');
+   const gate = ask('g2');
+   assert.deepEqual([gate.why, gate.commit, gate.title.en], ['gate', second, 'Deploy KV-1?']);
+   assert.deepEqual(gate.facts.map(({ ok, words }) => [ok, words.en]), [
+      [true, `Code review: passed at ${second.slice(0, 7)}`], [true, `Security review: passed at ${second.slice(0, 7)}`], [true, '1 file changed since the start'], [true, 'The database does not change'],
+   ]);
+   await refused(go('dep'), /waits for Approve the deploy/);
+   await say('g2', 'yes');
+   const dep = await go('dep');
+   assert.match(dep.words, new RegExp(`approved the deploy of commit ${second}`));
+   await done(dep.id, 'live');
+   assert.equal(view().state, 'done');
+   await refused(it.command('run.show', {}, 'lead'), /leads no flow run/);
+});
+
+// What an agent, or a late press, may try at the gate of a deploy. VI: Những gì một agent, hoặc một cú bấm trễ, có thể thử ở chốt deploy.
+test('a deploy that nobody approved stops and asks, and an answer counts once, for the commit it was asked about', async () => {
+   const { go, done, say, commit, state, ask, lead, it, id, root } = await begin(samples()[1]);
+   await done((await go('c1')).id);
+   commit('src/a.ts');
+   await refused(go('dep'), /waits for Code review/);
+   await refused(lead('run.skip', 'rc', { why: 'small' }), /cannot be passed over/);
+   await done((await go('rc')).id, 'fine', 'pass');
+   await refused(go('dep'), /needs the person, who was just asked/);
+   assert.equal(state('dep'), 'ask');
+   await refused(go('dep'), /waits for the person/);
+   for (const command of ['run.approve', 'run.answer', 'flow.answer', 'run.open', 'run.done', 'run.skip']) await assert.rejects(lead(command, 'dep', { option: 'yes', why: 'x' }));
+   assert.equal(state('dep'), 'ask');
+
+   const first = ask('dep');
+   assert.ok(first.facts.some(({ ok, words }) => !ok && /no security review/.test(words.en)));
+   await refused(say('dep', 'yes', 'f'.repeat(40)), /code changed/);
+   assert.equal(state('dep'), 'idle');
+   await refused(it.answer(id, first.id, 'yes', first.commit), /answered already/);
+   await refused(go('dep'), /just asked/);
+   await refused(say('dep', 'please'), /no such answer/);
+   // The branch moves while the question is open. VI: Nhánh đổi trong lúc câu hỏi còn mở.
+   commit('src/b.ts');
+   await refused(say('dep', 'yes'), /code changed/);
+   assert.deepEqual([state('rc'), state('dep')], ['idle', 'idle']);
+   await refused(go('dep'), /waits for Code review/);
+   await done((await go('rc')).id, 'fine', 'pass');
+   await refused(go('dep'), /just asked/);
+   // Work that is not committed is not what was looked at either. VI: Việc chưa commit cũng không phải thứ đã xem.
+   writeFileSync(join(root, 'src/c.ts'), 'x');
+   await refused(say('dep', 'yes'), /code changed/);
+   await refused(go('dep'), /not committed/);
+   git(root, 'clean', '-fdq');
+   await refused(go('dep'), /just asked/);
+   const open = ask('dep');
+   await say('dep', 'yes');
+   await refused(it.answer(id, open.id, 'yes', open.commit), /answered already/);
+   // The yes is for that commit only, and for one start. VI: Lần đồng ý chỉ cho commit đó, và cho một lần bắt đầu.
+   const kept = git(root, 'rev-parse', 'HEAD');
+   commit('src/d.ts');
+   await refused(go('dep'), /waits for Code review/);
+   git(root, 'reset', '-q', '--hard', kept);
+   await done((await go('rc')).id, 'fine', 'pass');
+   const dep = await go('dep');
+   it.broke(dep.id, 'the process died');
+   await it.command('run.show', {}, 'lead');
+   assert.equal(state('dep'), 'fail');
+   await refused(go('dep'), /just asked/);
+   await say('dep', 'pr');
+   assert.match((await go('dep')).words, /only a pull request/);
+});
+
+test('a run waiting for the person waits on after the daemon starts again, and a file changed outside Flowie is not believed', async () => {
+   const all = await begin(samples()[1]);
+   const { go, done, commit, file, open, workers } = all;
+   await done((await go('c1')).id);
+   commit('src/a.ts');
+   await done((await go('rc')).id, 'fine', 'pass');
+   await refused(go('dep'), /just asked/);
+   const [asked, started] = [all.ask('dep'), workers.size];
+   all.it = open();
+   await all.it.ready;
+   await all.it.tick(Date.now() + 1e9);
+   assert.deepEqual([all.ask('dep'), all.view().state, workers.size, all.nudged.length], [asked, 'ask', started, 0]);
+   all.it = open();
+   await all.it.ready;
+   // An agent that writes the approval into the file, or a run of its own. VI: Agent tự ghi lần duyệt vào file, hoặc tự ghi một lần chạy.
+   const saved = readFileSync(file, 'utf8');
+   const { runs: words, seal } = JSON.parse(saved);
+   const forged = JSON.parse(words);
+   forged[0].grants.push({ step: 'dep', ask: asked.id, commit: asked.commit, option: 'yes', by: 'desktop', at: 1 });
+   for (const bad of [{ runs: JSON.stringify(forged), seal }, { runs: JSON.stringify(forged) }, { runs: forged, seal }, { runs: JSON.stringify(forged), seal: 'é' }]) {
+      writeFileSync(file, JSON.stringify(bad));
+      const it = open();
+      // Asked for at once, before the key is there. VI: Xin ngay, khi khoá còn chưa có.
+      await assert.rejects(it.prepare({ step: 'dep', task: 'x' }, 'lead'));
+      await it.ready;
+      assert.deepEqual(it.views(), []);
+   }
+   writeFileSync(file, saved);
+   // The system does not hand out the key: nothing goes on or is written, and what an agent may not do still holds.
+   // VI: Hệ thống không đưa khoá: không gì đi tiếp hay được ghi, và những gì agent không được làm vẫn có hiệu lực.
+   const held = open(Promise.reject(new Error('Keychain refused')));
+   await assert.rejects(held.answer(all.id, asked.id, 'yes', asked.commit), (cause) => /did not let Flowie read its key/.test(cause.failure?.en ?? cause.en ?? cause.message));
+   await assert.rejects(held.prepare({ step: 'dep', task: 'x' }, 'lead'));
+   assert.ok(held.leadBy('lead') && held.views().length === 0);
+   assert.equal(readFileSync(file, 'utf8'), saved);
+   all.it = open();
+   await all.it.ready;
+   await all.say('dep', 'yes');
+   await all.go('dep');
+});
+
+test('out of rounds the run stops and asks: another step, one more round, or the person', async () => {
+   const reach = async () => {
+      const all = await begin(samples()[1]);
+      for (let round = 1; round <= 3; round += 1) {
+         await all.done((await all.go('c1')).id);
+         all.commit('src/a.ts');
+         await all.done((await all.go('rc')).id, `fault ${round}`, 'fail');
+      }
+      assert.deepEqual([all.state('c1'), all.ask('c1').why, all.ask('c1').said, all.view().round], ['ask', 'rounds', 'fault 3', 3]);
+      await refused(all.go('c1'), /waits for the person/);
+      return all;
+   };
+   const more = await reach();
+   assert.deepEqual(more.ask('c1').options.map(({ id }) => id), ['more', 'me', 'stop']);
+   await more.say('c1', 'more');
+   assert.equal(more.view().round, 4);
+   await more.done((await more.go('c1')).id);
+   more.commit('src/a.ts');
+   await more.done((await more.go('rc')).id, 'still', 'fail');
+   assert.equal(more.ask('c1').why, 'rounds');
+   await more.say('c1', 'me');
+   assert.deepEqual([more.state('c1'), more.state('rc')], ['skip', 'idle']);
+   more.commit('src/a.ts');
+   await more.done((await more.go('rc')).id, 'good', 'pass');
+   await refused(more.go('dep'), /just asked/);
+   await more.say('dep', 'stop');
+   assert.equal(more.view().state, 'stopped');
+
+   // With another step of the kind, that one can take over. VI: Có bước khác cùng loại thì bước đó nhận thay được.
+   const two = await begin({ ...samples()[0], links: samples()[0].links.map((link) => (link.kind === 'fail' ? { ...link, rounds: 1 } : link)) });
+   for (const [step, why] of [['ba', 'clear'], ['c2', 'one part']]) await two.lead('run.skip', step, { why });
+   assert.deepEqual([two.state('g1'), two.state('in')], ['skip', 'run']);
+   await two.done((await two.go('c1')).id);
+   two.commit('src/a.ts');
+   await two.done((await two.go('rc')).id, 'x', 'fail');
+   await two.say('c1', 'step:c2');
+   assert.deepEqual([two.state('c1'), two.state('c2'), two.state('rc')], ['skip', 'idle', 'idle']);
+   await two.done((await two.go('c2')).id);
+   two.commit('src/a.ts');
+   for (const step of ['rc', 'rs']) await two.done((await two.go(step)).id, 'fine', 'pass');
+   assert.equal(two.ask('g2').why, 'gate');
+});
+
+test('two that write at once get a worktree each, their branches must be joined before a review, and a fault goes to the right one', async () => {
+   const { go, done, lead, commit, state, root } = await begin(samples()[0]);
+   await lead('run.skip', 'ba', { why: 'clear' });
+   await lead('run.done', 'in');
+   const c1 = await go('c1');
+   const c2 = await go('c2');
+   assert.deepEqual([c1.where === root, c2.where === root], [true, false]);
+   commit('src/api.ts');
+   await done(c1.id);
+   commit('src/screen.ts', 'one', c2.where);
+   await refused(go('rc'), /waits for Code 2/);
+   assert.match(await done(c2.id), /Can start now: `flowie worker start --step rc/);
+   await refused(go('rc'), /branch of Code 2 is not merged/);
+   git(root, 'merge', '-q', '--no-edit', c2.id);
+   const reviews = [await go('rc'), await go('rs')];
+   await done(reviews[0].id, 'x', 'fail');
+   await done(reviews[1].id, 'fine', 'pass');
+   assert.deepEqual([state('c1'), state('c2')], ['idle', 'done']);
+   // The lead sees the fault lies in the other part. VI: Trưởng nhóm thấy lỗi nằm ở phần kia.
+   assert.equal((await go('c2')).id, c2.id);
+   assert.deepEqual([state('c1'), state('c2')], ['done', 'run']);
+   commit('src/screen.ts', 'two', c2.where);
+   await done(c2.id);
+   await refused(go('rc'), /branch of Code 2 is not merged/);
+});
+
+test('a step that may only read has no result once files changed under it', async () => {
+   const { go, done, state, commit, root, view } = await begin(samples()[1]);
+   await done((await go('c1')).id);
+   commit('src/a.ts');
+   const rc = await go('rc');
+   writeFileSync(join(root, 'src/fix.ts'), 'x');
+   assert.match(await done(rc.id, 'fine', 'pass'), /does not count this result/);
+   assert.equal(state('rc'), 'idle');
+   git(root, 'clean', '-fdq');
+   const next = await go('rc');
+   commit('src/a.ts');
+   assert.match(await done(next.id, 'fine', 'pass'), /does not count this result/);
+   assert.match(view().steps.find(({ id }) => id === 'rc').note.en, /Files changed while it ran/);
+});
+
+test('an agent out of usage stops its step and asks who goes on', async () => {
+   const { go, view, state, ask, say, it, id, host, nudged } = await begin(samples()[1]);
+   host.at = new Date(2026, 11, 29, 23, 10).getTime();
+   const c1 = await go('c1');
+   it.broke(c1.id, "You've hit your limit · resets 11pm");
+   await it.command('run.show', {}, 'lead');
+   assert.deepEqual([state('c1'), ask('c1').options.map((one) => one.id)], ['limit', ['agent:codex', 'wait', 'again']]);
+   assert.match(ask('c1').options[1].label.en, /23:10/);
+   await say('c1', 'wait');
+   await it.tick(host.at - 1);
+   assert.equal(nudged.length, 0);
+   await it.tick(host.at);
+   assert.deepEqual([nudged.length, nudged[0][0]], [1, c1.id]);
+   it.resumed(c1.id);
+   assert.equal(state('c1'), 'run');
+   it.broke(c1.id, 'usage limit reached');
+   await it.command('run.show', {}, 'lead');
+   await say('c1', 'agent:codex');
+   const other = await go('c1');
+   assert.deepEqual([other.options.agent, other.id === c1.id, other.options.model], ['codex', false, undefined]);
+   await it.stop(id);
+   assert.deepEqual([view().state, view().asks], ['stopped', []]);
+   await refused(go('c1'), /leads no flow run/);
+});
+
+// Nothing like the two Flowie brings: no lead step, a condition, a command that must ask, one of two being enough, and documents
+// written after the check. VI: Không giống hai quy trình có sẵn: không có bước trưởng nhóm, có điều kiện, có lệnh phải hỏi, chỉ cần
+// VI: một trong hai, và tài liệu viết sau bước kiểm.
+test('a flow of its own shape runs to its end, and its deploy still asks', async () => {
+   const step = (id, kind, access, more) => ({ id, kind, agent: 'claude', access, what: id, ...more });
+   const line = (a, b, more) => ({ a, b, kind: 'ok', ...more });
+   const { go, done, lead, say, state, ask, view, commit, it } = await begin({
+      name: 'Own',
+      steps: [step('look', 'own', 'read'), step('left', 'own', 'read'), step('right', 'own', 'read'), step('write', 'code', 'full', { join: 'any' }), step('try', 'test', 'ask'), step('data', 'cmd', 'ask', { hold: true }), step('words', 'doc', 'edit'), { id: 'yes', kind: 'gate' }, step('out', 'dep', 'full')],
+      links: [line('look', 'left'), line('look', 'right'), line('left', 'write'), line('right', 'write'), line('write', 'try'), line('try', 'write', { kind: 'fail', rounds: 2 }), line('try', 'data', { kind: 'if', text: 'the tables changed' }), line('try', 'words'), line('words', 'out'), line('data', 'yes'), line('yes', 'out')],
+   });
+   await done((await go('look')).id);
+   await go('left');
+   await done((await go('right')).id);
+   const write = await go('write');
+   assert.equal(write.options.permission, 'bypassPermissions');
+   commit('db/migrations/1.sql');
+   await done(write.id);
+   await done((await go('try')).id, 'ok', 'pass');
+   assert.match(await lead('run.show'), /--step data[^\n]*only if: the tables changed/);
+   await refused(go('data'), /just asked/);
+   assert.ok(ask('data').facts.some(({ ok, words }) => !ok && /1\.sql/.test(words.en)));
+   await say('data', 'yes');
+   await done((await go('data')).id);
+   assert.equal(state('yes'), 'ask');
+   const early = ask('yes').commit;
+   await done((await go('words')).id);
+   await say('yes', 'yes');
+   // The documents come after that yes, and the way through them has no gate: the deploy asks for itself. VI: Tài liệu đến sau lần đồng ý đó, và đường qua nó không có chốt: deploy tự hỏi.
+   await refused(go('out'), /just asked/);
+   assert.equal(ask('out').commit, early);
+   await say('out', 'yes');
+   await done((await go('out')).id);
+   assert.equal(view().steps.find(({ id }) => id === 'out').state, 'done');
+   it.broke('w2', 'closed');
+   await it.tick();
+});
+
+test('documents written after the review keep it, and documents alone may leave the security review out', async () => {
+   const [full] = samples();
+   const after = { ...full, steps: [...full.steps.filter(({ id }) => id !== 'g2'), { id: 'doc', kind: 'doc', agent: 'claude', access: 'edit' }], links: [...full.links.filter(({ a, b }) => a !== 'g2' && b !== 'g2'), { a: 'rc', b: 'doc', kind: 'ok' }, { a: 'rs', b: 'doc', kind: 'ok' }, { a: 'doc', b: 'dep', kind: 'ok' }] };
+   const { go, done, lead, commit, state, ask } = await begin(after);
+   for (const id of ['ba', 'c2']) await lead('run.skip', id, { why: 'clear' });
+   await lead('run.done', 'in');
+   const c1 = await go('c1');
+   commit('src/a.ts');
+   await done(c1.id);
+   await refused(lead('run.skip', 'rs', { why: 'small' }), /cannot be passed over[\s\S]*documents alone/);
+   git(c1.where, 'reset', '-q', '--hard', 'HEAD~1');
+   commit('docs/a.md');
+   await lead('run.skip', 'rs', { why: 'only documents' });
+   await done((await go('rc')).id, 'fine', 'pass');
+   const doc = await go('doc');
+   commit('CHANGELOG.md');
+   await done(doc.id);
+   await refused(go('dep'), /just asked/);
+   assert.equal(state('rc'), 'done');
+   assert.deepEqual(ask('dep').facts.slice(0, 2).map(({ ok, words }) => [ok, words.en.replace(/[\da-f]{7}/, 'x')]), [[false, 'Code review: passed at x, and files were changed after it'], [false, 'Security review: passed over, only documents']]);
+});
