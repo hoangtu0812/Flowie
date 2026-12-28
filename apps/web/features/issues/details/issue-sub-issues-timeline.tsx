@@ -69,7 +69,12 @@ export function IssueSubIssuesTimeline({
    const focus = rows[0] ? issueSpan(rows[0].issue).start : undefined;
    return (
       <div style={{ height: Math.min(rows.length * ROW_HEIGHT + FRAME_CHROME, MAX_HEIGHT) }}>
-         <TimelineFrame defaultZoom="month" focusIso={focus} className="h-full rounded-md border">
+         <TimelineFrame
+            listWidth={240}
+            defaultZoom="month"
+            focusIso={focus}
+            className="h-full rounded-md border"
+         >
             {(monthWidth) => (
                <>
                   {rows.map(({ issue, depth, hasChildren, open, outside }) => {

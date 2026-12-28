@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Geist, Geist_Mono } from 'next/font/google';
+import { Geist, Geist_Mono, IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google';
 import { Toaster } from '@/components/ui/sonner';
 import './globals.css';
 import '@astryxdesign/core/reset.css';
@@ -15,6 +15,20 @@ const geistSans = Geist({
 const geistMono = Geist_Mono({
    variable: '--font-geist-mono',
    subsets: ['latin'],
+});
+
+const plexSans = IBM_Plex_Sans({
+   variable: '--font-plex-sans',
+   subsets: ['latin', 'vietnamese'],
+   weight: ['400', '500', '600', '700'],
+   preload: false,
+});
+
+const plexMono = IBM_Plex_Mono({
+   variable: '--font-plex-mono',
+   subsets: ['latin', 'vietnamese'],
+   weight: ['400', '500', '600'],
+   preload: false,
 });
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
@@ -74,7 +88,7 @@ export default function RootLayout({
    return (
       <html lang="en" suppressHydrationWarning>
          <body
-            className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background`}
+            className={`${geistSans.variable} ${geistMono.variable} ${plexSans.variable} ${plexMono.variable} antialiased bg-background`}
             suppressHydrationWarning
          >
             <NuqsAdapter>
