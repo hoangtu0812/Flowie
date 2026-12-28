@@ -1,5 +1,5 @@
-// Small building blocks in Orca's style: icon buttons, status glyphs, agent logos, menus and dialogs.
-// VI: Các khối nhỏ theo kiểu Orca: nút icon, dấu trạng thái, logo agent, menu và hộp thoại.
+// Small building blocks the whole window shares: icon buttons, status glyphs, agent logos, menus and dialogs.
+// VI: Các khối nhỏ cả cửa sổ dùng chung: nút icon, dấu trạng thái, logo agent, menu và hộp thoại.
 import { SantaHat } from '@flowie/themes/seasonal';
 import clsx from 'clsx';
 import { CircleCheck, CircleHelp, CircleX } from 'lucide-react';
@@ -86,9 +86,9 @@ export function AgentLogo({ agent, className }: { agent?: AgentId; className?: s
 // VI: Ánh sáng quanh thứ đang chờ người dùng hoặc đang được làm; styles.css quyết định nó hiện ở đâu.
 export const Light = () => <span aria-hidden className="light"><i /></span>;
 
-// Orca's status glyphs: a yellow arc spinning while working, an orange question while it needs you, a
+// Status glyphs: a yellow arc spinning while working, an orange question while it needs you, a
 // green check when done, a red cross when it failed, a grey dot otherwise.
-// VI: Dấu trạng thái của Orca: vòng vàng xoay khi đang làm, dấu hỏi cam khi cần bạn, tích xanh khi xong,
+// VI: Dấu trạng thái: vòng vàng xoay khi đang làm, dấu hỏi cam khi cần bạn, tích xanh khi xong,
 // VI: dấu ✕ đỏ khi lỗi, chấm xám trong các trường hợp khác.
 export function StatusGlyph({ state }: { state?: AgentState | 'inactive' }) {
    if (state === 'working') {
@@ -359,7 +359,7 @@ export function Dialog({
          tabIndex={-1}
          className={cn(
             'pop-in glass pointer-events-auto flex outline-none max-h-[90vh] flex-col rounded-2xl border border-border',
-            // A bare dialog lets its pickers float outside it, as Orca's do. VI: Hộp thoại bare cho bộ chọn nổi ra ngoài, như của Orca.
+            // A bare dialog lets its pickers float outside it. VI: Hộp thoại bare cho bộ chọn nổi ra ngoài.
             bare ? 'overflow-visible p-0' : 'gap-4 overflow-auto p-6',
             width
          )}
@@ -430,7 +430,7 @@ export function Button({
 // Tokens in short: "812", "43.6k", "1.2M". VI: Token viết gọn: "812", "43.6k", "1.2M".
 export const countOf = (tokens?: number) => (!tokens ? '–' : tokens < 1000 ? String(tokens) : tokens < 1e6 ? `${(tokens / 1000).toFixed(1)}k` : `${(tokens / 1e6).toFixed(1)}M`);
 
-// "49m", "3h", "now", as Orca's short time ago. VI: "49m", "3h", "now", như thời gian rút gọn của Orca.
+// How long ago, in short: "49m", "3h", "now". VI: Cách đây bao lâu, viết gọn: "49m", "3h", "now".
 export function shortTimeAgo(at?: number, now = Date.now()) {
    if (!at) return '';
    const minutes = Math.floor((now - at) / 60_000);

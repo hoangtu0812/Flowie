@@ -1,6 +1,6 @@
-// The right sidebar's panels, as Orca's: Source Control (staged and unstaged changes, commit, push,
+// The right sidebar's panels: Source Control (staged and unstaged changes, commit, push,
 // commits on the branch) and Explorer (the worktree's files). A row opens its diff or file as a tab.
-// VI: Các panel của cột phải, như của Orca: Source Control (thay đổi đã và chưa stage, commit, push, commit
+// VI: Các panel của cột phải: Source Control (thay đổi đã và chưa stage, commit, push, commit
 // VI: trên nhánh) và Explorer (file của worktree). Bấm một dòng để mở diff hay file thành tab.
 import {
    Check,

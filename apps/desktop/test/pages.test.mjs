@@ -1,6 +1,6 @@
-// Orca's Activity panel and Mobile page (DTD-1708): the bell opens Activity in the sidebar column while the worktree stays, and
+// The Activity panel and the Mobile page (DTD-1708): the bell opens Activity in the sidebar column while the worktree stays, and
 // Mobile is a page with the paired phones and a way to pair one.
-// VI: Panel Activity và trang Mobile của Orca (DTD-1708): chuông mở Activity ở cột sidebar trong khi worktree vẫn giữ nguyên, và
+// VI: Panel Activity và trang Mobile (DTD-1708): chuông mở Activity ở cột sidebar trong khi worktree vẫn giữ nguyên, và
 // VI: Mobile là một trang có các điện thoại đã ghép đôi và cách ghép thêm.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';

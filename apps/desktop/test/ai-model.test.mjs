@@ -100,7 +100,7 @@ test('the claude.cmd shim npm installs on Windows names the program to run', () 
    assert.equal(programInShim('C:/npm', '@echo off'), undefined);
 });
 
-test('the context carried to a new agent keeps the key messages within Orca budgets', () => {
+test('the context carried to a new agent keeps the key messages within its budget', () => {
    const records = [
       { kind: 'user', id: 'u1', text: 'first request', at: 1 },
       ...Array.from({ length: 40 }, (_, index) => [

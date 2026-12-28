@@ -1,8 +1,8 @@
-// Agent session history, after Orca's (DTD-1695): Claude Code and Codex sessions kept on this computer
+// Agent session history (DTD-1695): Claude Code and Codex sessions kept on this computer
 // show by worktree, project or all, with a search; a session resumes in a new chat or in a terminal of its
 // worktree, or is handed off to another agent; and the chat's corner holds Hand off to agent, Continue in
 // terminal, and the text size and width.
-// VI: Lịch sử phiên agent, theo Orca (DTD-1695): phiên Claude Code và Codex trên máy hiện theo worktree, project hay tất
+// VI: Lịch sử phiên agent (DTD-1695): phiên Claude Code và Codex trên máy hiện theo worktree, project hay tất
 // VI: cả, kèm ô tìm; một phiên resume trong chat mới hay trong terminal của worktree, hoặc được trao cho agent khác; và
 // VI: góc của chat có Hand off to agent, Continue in terminal, cùng cỡ chữ và độ rộng.
 import assert from 'node:assert/strict';

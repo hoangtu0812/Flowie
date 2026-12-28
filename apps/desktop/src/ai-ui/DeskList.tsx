@@ -9,7 +9,7 @@
 import { Bell, CalendarClock, ChevronRight, FolderGit2, FolderPlus, GitFork, LayoutGrid, Pencil, Pin, Plus, Smartphone, Workflow, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CUT } from '../ai/turn';
-import { cleanTitle, DESK, type RepoListing, type Tab, type Worktree } from '../ai/types';
+import { cleanTitle, DESK, SETUP, type RepoListing, type Tab, type Worktree } from '../ai/types';
 import { openAgent as openStatus, useTodos } from './Activity';
 import { took } from './chat/activity';
 import { goTo, useDeskStates, useStates } from './Desks';
@@ -24,7 +24,7 @@ import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, 
 import { RENAME, RenameBox, TabIcon, useTabName } from './Tile';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
-import { stuckOn, waitsFor, waitsUnder, type nestedTabs } from './worker-tree';
+import { SETUP_WORDS, stuckOn, waitsFor, waitsUnder, type nestedTabs } from './worker-tree';
 import { useFlowAsks } from './flows';
 import { useNest, useReports, useWorkers } from './workers';
 
@@ -313,7 +313,7 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    const working = status?.state === 'working';
    useTicking(working);
    const side = useApp((state) => state.layout === 'side');
-   const waiting = stuck ? say({ vi: 'Chưa bắt đầu được', en: 'Cannot start' }) : waits?.length ? `${say({ vi: 'Chờ', en: 'Waits for' })} ${waits.join(', ')}` : '';
+   const waiting = stuck ? say({ vi: 'Chưa bắt đầu được', en: 'Cannot start' }) : waits?.length ? `${say({ vi: 'Chờ', en: 'Waits for' })} ${waits.map((one) => (one === SETUP ? say(SETUP_WORDS) : one)).join(', ')}` : '';
    const now = Date.now();
    const time = side ? '' : !status || waits?.length ? '' : working ? took(now - status.stateStartedAt) : shortTimeAgo(status.stateStartedAt);
    return (

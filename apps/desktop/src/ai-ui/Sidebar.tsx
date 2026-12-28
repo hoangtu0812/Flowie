@@ -14,6 +14,7 @@ import {
    Github,
    Globe,
    Link2,
+   PackageCheck,
    Plus,
    Trash2,
    SlidersHorizontal,
@@ -165,6 +166,18 @@ export function ProjectHead({ repo, worktrees, githubOwner, folded }: { repo: Re
                   >
                      <Link2 />
                      {link ? say({ vi: `Flowie: ${link.name}…`, en: `Flowie: ${link.name}…` }) : say({ vi: 'Liên kết dự án Flowie…', en: 'Link a Flowie project…' })}
+                  </MenuItem>
+               )}
+               {repo.kind === 'git' && (
+                  <MenuItem
+                     onClick={() => {
+                        setMenu(false);
+                        useApp.setState({ preparing: repo.id });
+                     }}
+                     hint={repo.prepare ? '✓' : undefined}
+                  >
+                     <PackageCheck />
+                     {say({ vi: 'Chuẩn bị worktree mới…', en: 'Set up new worktrees…' })}
                   </MenuItem>
                )}
                <MenuItem

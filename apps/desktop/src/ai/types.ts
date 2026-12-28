@@ -20,7 +20,27 @@ export type Repo = {
    // The Flowie project it is, on the server at `address`; it counts only while that server is the connected one.
    // VI: Dự án Flowie tương ứng, trên server ở `address`; chỉ có hiệu lực khi đang kết nối đúng server đó.
    flowie?: { address: string; projectId: string; name: string; identifier: string; teamId: string | null };
+   // What the person set up for new worktrees: files copied from the main one, then a command (prepare.ts).
+   // VI: Những gì người dùng khai cho worktree mới: file chép từ worktree chính, rồi một lệnh (prepare.ts).
+   prepare?: { files: string[]; command: string };
 };
+
+// How getting a new worktree ready went. `skipped` names the files that could not be copied, never what is in them; `then` is
+// the agent that opens once it is ready, with what it was asked.
+// VI: Việc chuẩn bị một worktree mới đi tới đâu. `skipped` nêu các file không chép được, không bao giờ nêu nội dung; `then` là agent sẽ
+// VI: mở khi đã sẵn sàng, kèm yêu cầu của nó.
+export type Prepared = {
+   state: 'running' | 'done' | 'failed' | 'stopped' | 'late';
+   code?: number;
+   command: string;
+   skipped: { file: string; vi: string; en: string }[];
+   startedAt: number;
+   endedAt?: number;
+   then?: { agent: AgentId; prompt?: string };
+};
+
+// What a worker waits for, next to other workers, while its worktree is prepared. VI: Thứ worker chờ, bên cạnh các worker khác, khi worktree của nó đang được chuẩn bị.
+export const SETUP = 'worktree setup';
 
 export type WorktreeMeta = {
    displayName?: string;
@@ -39,6 +59,7 @@ export type WorktreeMeta = {
    // VI: Dấu ngẫu nhiên app này cũng ghi vào bản ghi của git về worktree (`<admin>/flowie-mark`) khi tạo nó: checkout tạo
    // VI: lại sau đó ở cùng đường dẫn không có dấu này, nên không bị nhầm là worktree này.
    flowieMark?: string;
+   prepared?: Prepared;
 };
 
 export type Worktree = WorktreeMeta & {

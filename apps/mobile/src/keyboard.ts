@@ -7,6 +7,8 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, 
 import { AppState, findNodeHandle, Keyboard as OnScreen, TextInput, useWindowDimensions, View, type GestureResponderEvent, type ViewProps } from 'react-native';
 import { isTablet } from './board';
 import type { caretAfter } from './keys';
+import { toast } from './store';
+import { t } from './words';
 
 export type HardKey = { key: string; ctrl: boolean; alt: boolean; shift: boolean };
 // The key press of a box, when it is one the module took. VI: Phím nhấn của một ô nhập, khi đó là phím module đã lấy.
@@ -23,7 +25,7 @@ type Native = {
    listen: (mode: Mode, shortcuts: boolean) => void;
    settled: (caret: Caret, tag: number, turn: number) => void;
    leave: () => void;
-   addListener: ((name: 'onKey', heard: (key: { shortcut: string; turn: number }) => void) => { remove: () => void }) & ((name: 'onKeyboard', heard: (now: { kind: Keyboard }) => void) => { remove: () => void });
+   addListener: ((name: 'onKey', heard: (key: { shortcut: string; turn: number }) => void) => { remove: () => void }) & ((name: 'onKeyboard', heard: (now: { kind: Keyboard }) => void) => { remove: () => void }) & ((name: 'onDropped', heard: () => void) => { remove: () => void });
    empty: () => Promise<boolean>;
 };
 const native = requireOptionalNativeModule<Native>('FlowieKeys');
@@ -61,6 +63,8 @@ native?.addListener('onKeyboard', ({ kind }) => {
    there = kind;
    told.forEach((one) => one());
 });
+// Letters that had no box to go to, as when another tile was touched before they were in theirs. VI: Chữ không có ô nào để vào, như khi chạm ô khác trước lúc chúng vào được ô của mình.
+native?.addListener('onDropped', () => toast(t('Some of what you just typed could not be entered. Check it and type it again.')));
 // On a phone only a keyboard joined to it counts: some report one of their own that nobody can type on, and those keep their rows of keys.
 // VI: Trên điện thoại chỉ tính bàn phím được nối vào: vài máy khai có sẵn một bàn phím mà không ai gõ được, và những máy đó giữ các hàng phím.
 export function useHardKeyboard() {

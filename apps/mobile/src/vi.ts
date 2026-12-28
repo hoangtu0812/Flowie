@@ -49,6 +49,7 @@ export const VI: Record<string, string> = {
    Close: 'Đóng',
    Copy: 'Sao chép',
    Copied: 'Đã sao chép',
+   'Some of what you just typed could not be entered. Check it and type it again.': 'Một phần chữ bạn vừa gõ không nhập được. Hãy kiểm tra và gõ lại.',
    Delete: 'Xoá',
    Forget: 'Quên',
    'Forget…': 'Quên máy này…',
