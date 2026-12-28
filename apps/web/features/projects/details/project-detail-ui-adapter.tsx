@@ -38,7 +38,9 @@ export type ProjectDetailUiIssue = Issue & {
    subIssueSort?: SubIssueSort;
    /** The team status as stored (the presentation status is mapped by name), for workflow order.
     * VI: Trạng thái team như đã lưu (trạng thái hiển thị được map theo tên), để sắp theo workflow. */
-   workflowStatus?: { id: string; name: string; position: number };
+   workflowStatus?: { id: string; name: string; position: number; category?: string };
+   /** Ids of the issues this one waits for, for the Timeline's arrows. VI: Id các issue mà issue này phải chờ, cho mũi tên trên Timeline. */
+   blockedBy?: string[];
    /** The project milestone, for the Timeline's "Group: Milestone". VI: Milestone của dự án, cho "Group: Milestone" của Timeline. */
    milestoneId?: string;
 };
@@ -243,11 +245,13 @@ export function toIssueUi(
       manualOrder: issue.manualOrder,
       subIssueSort: issue.subIssueSort,
       milestoneId: issue.milestoneId ?? undefined,
+      blockedBy: issue.blockedBy ?? [],
       subProjectLabels: issue.subProjectLabels ?? [],
       workflowStatus: {
          id: issue.status.id,
          name: issue.status.name,
          position: issue.status.position ?? 0,
+         category: issue.status.category,
       },
    };
 }

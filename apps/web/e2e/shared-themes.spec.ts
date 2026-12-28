@@ -60,6 +60,22 @@ test('Tet replaces an earlier choice once, keeps a later one and ends after 20 F
    await expect(page.locator('.tet-tray')).toBeHidden();
 });
 
+// The web-only technical theme is chosen like any other, survives a reload and changes the typeface (DTD-2217).
+// VI: Theme kỹ thuật chỉ có ở web được chọn như mọi theme, giữ sau khi tải lại và đổi font chữ (DTD-2217).
+test('the technical theme is kept after a reload and changes the typeface', async ({ page }) => {
+   await page.goto('/auth/login');
+   await page.getByLabel('Email', { exact: true }).fill(fixture.email);
+   await page.getByLabel('Password', { exact: true }).fill(fixture.password);
+   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+   await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/`));
+   await page.goto(`/${fixture.slug}/settings/preferences`);
+   await page.getByRole('button', { name: 'Flowie theme: Tết · Xuân' }).click();
+   await page.getByRole('menuitem', { name: /Kỹ thuật · Tối/ }).click();
+   await page.reload();
+   await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'flowie-tech-dark');
+   await expect(page.locator('body')).toHaveCSS('font-family', /Plex.?Sans/);
+});
+
 test('a shared theme applies to the workspace and remembers the effects setting', async ({
    page,
 }) => {

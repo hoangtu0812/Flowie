@@ -575,6 +575,30 @@ ISSUE_ROWS_SELECT_ISSUE_RELEASES = text(
 )
 
 
+# Serialises BLOCKS writes of one workspace, so two requests cannot each add half of a loop.
+# VI: Xếp hàng các lần ghi BLOCKS của một workspace để hai request không cùng tạo ra một vòng.
+ADD_ISSUE_RELATION_LOCK_BLOCKS = text(
+    "SELECT pg_advisory_xact_lock(hashtext('issue-blocks:' || :workspace_id))"
+)
+
+
+# Whether :target_id already blocks :source_id, directly or through a chain. The row between the two
+# themselves is left out because the new relation replaces it; UNION ends on loops saved earlier.
+# VI: :target_id đã chặn :source_id chưa, trực tiếp hoặc qua chuỗi. Bỏ qua dòng giữa chính hai issue
+# VI: này vì quan hệ mới sẽ thay nó; UNION giúp dừng cả khi dữ liệu cũ đã có vòng.
+ADD_ISSUE_RELATION_SELECT_BLOCKS_LOOP = text(
+    """WITH RECURSIVE downstream(id) AS (
+                   SELECT CAST(:target_id AS text)
+                 UNION
+                   SELECT relation.related_issue_id FROM issue_relations relation
+                   JOIN downstream ON relation.issue_id = downstream.id
+                   WHERE relation.workspace_id = :workspace_id AND relation.type = 'BLOCKS'
+                     AND NOT (relation.issue_id = :target_id AND relation.related_issue_id = :source_id)
+               )
+               SELECT 1 FROM downstream WHERE id = :source_id LIMIT 1"""
+)
+
+
 ADD_ISSUE_RELATION_SELECT_ISSUE_RELATIONS = text(
     """SELECT issue_id, related_issue_id, type FROM issue_relations
                WHERE workspace_id = :workspace_id

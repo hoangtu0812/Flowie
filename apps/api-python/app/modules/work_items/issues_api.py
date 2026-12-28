@@ -117,6 +117,20 @@ class UpdateIssueRelationInput(BaseModel):
     type: Literal['RELATED', 'BLOCKS']
 
 
+class RescheduleItem(BaseModel):
+    id: str = Field(min_length=1)
+    startDate: str | None = None
+    targetDate: str | None = None
+    # The version the client read, required so a stale timeline cannot overwrite newer dates.
+    # VI: Version client đã đọc, bắt buộc để timeline cũ không ghi đè ngày mới hơn.
+    expectedVersion: int
+
+
+class RescheduleIssuesInput(BaseModel):
+    workspaceId: str = Field(min_length=1)
+    items: list[RescheduleItem] = Field(min_length=1, max_length=200)
+
+
 class MoveIssueInput(BaseModel):
     workspaceId: str = Field(min_length=1)
     teamId: str | None = Field(default=None, min_length=1)
@@ -897,6 +911,36 @@ async def get_issue(
 
 
 
+
+
+@router.post('/reschedule')
+@public_router.post('/reschedule')
+async def reschedule_issues(
+    payload: RescheduleIssuesInput,
+    user: Any = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+) -> dict[str, dict[str, list[str]]]:
+    """Moves the dates of several issues at once, as the Timeline does for a chain of blocked work.
+    Each item is an ordinary issue update (permissions, version check, date rules, activity) and all
+    of them share one transaction: one refusal leaves every issue as it was.
+    VI: Dời ngày nhiều issue cùng lúc, như Timeline làm với một chuỗi việc bị chặn. Mỗi item là một
+    VI: lần sửa issue bình thường (quyền, version, quy tắc ngày, activity) và tất cả chung một
+    VI: transaction: chỉ một item bị từ chối thì không issue nào đổi.
+    """
+    from ...db.mutations import commit_mutation
+    from .issues import update_issue as operation
+
+    # Locked in id order, so two overlapping batches cannot deadlock.
+    # VI: Khoá theo thứ tự id để hai lô trùng nhau không deadlock.
+    items = sorted(payload.items, key=lambda item: item.id)
+
+    async def apply() -> dict[str, dict[str, list[str]]]:
+        for item in items:
+            changes = UpdateIssueInput(**item.model_dump(exclude={'id'}, exclude_none=True))
+            await operation(issue_id=item.id, payload=changes, workspaceId=payload.workspaceId, user=user, db=db)
+        return {'data': {'ids': [item.id for item in items]}}
+
+    return await commit_mutation(db, apply)
 
 
 @router.patch('/{issue_id}')
