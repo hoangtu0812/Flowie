@@ -143,10 +143,12 @@ test('a step runs in a 35 px card, slides in, and the line over the box says wha
    await pane.getByRole('dialog').waitFor({ state: 'detached' });
    await chat().getByText(/Echo: Cards/).waitFor();
    await app.evaluate(({ webContents }) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('app:theme', { scheme: 'dark', lang: 'vi' }));
-   // Every slide that starts, since each is over in 300 ms. VI: Mọi lần trượt bắt đầu, vì mỗi lần chỉ kéo dài 300 ms.
+   // Every slide that starts, since each is over in 300 ms. Its length is read from the style: on a slow machine the slide is over, and no longer
+   // listed, before this is told. VI: Mọi lần trượt bắt đầu, vì mỗi lần chỉ kéo dài 300 ms. Thời lượng đọc từ style: ở máy chậm, lần trượt đã
+   // VI: xong và không còn trong danh sách trước khi có tin báo.
    await pane.evaluate(() => {
       globalThis.slides = [];
-      addEventListener('animationstart', ({ animationName, target }) => globalThis.slides.push([animationName, target.getAnimations?.().find((one) => one.animationName === animationName)?.effect.getTiming().duration]), true);
+      addEventListener('animationstart', ({ animationName, target }) => globalThis.slides.push([animationName, parseFloat(getComputedStyle(target).animationDuration) * 1000]), true);
    });
    await hold('Read');
    await send('split the fee');
