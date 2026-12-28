@@ -30,8 +30,8 @@ import { diffCounts } from '../../ai/diff';
 import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
 import { diffLines, type CodeLine } from '../../ai/quote';
 import { changedWords } from '../../ai/words';
-import { colouredLines } from '../code-colours';
-import { drawPieces, markPieces } from '../highlight';
+import { useColours } from '../colours';
+import { CodeText } from '../highlight';
 import { say, useApp, useSay } from '../store';
 import { cn } from '../ui';
 import { isCommand, pageStep, took } from './activity';
@@ -183,7 +183,7 @@ export function editLines(before: string, after: string, patch?: string): CodeLi
 // A change as code: numbers, colours, a bar at the edge of changed lines and a darker mark on the words that changed.
 // VI: Một thay đổi dạng code: số dòng, màu cú pháp, vạch ở lề các dòng thay đổi và phần tô đậm trên chữ đã đổi.
 export const ChatDiff = memo(function ChatDiff({ path, lines, bare }: { path: string; lines: CodeLine[]; bare?: boolean }) {
-   const coloured = useMemo(() => colouredLines(path, lines), [path, lines]);
+   const coloured = useColours(path, lines);
    const words = useMemo(() => changedWords(lines), [lines]);
    const numbered = lines.some(({ old, now }) => old !== undefined || now !== undefined);
    return (
@@ -195,7 +195,7 @@ export const ChatDiff = memo(function ChatDiff({ path, lines, bare }: { path: st
                   <div key={index} data-kind={line.kind}>
                      {numbered && <u>{line.now ?? line.old ?? ''}</u>}
                      <s>{line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ''}</s>
-                     <span>{drawPieces(markPieces(coloured?.[index] ?? [{ text: line.text, colours: [] }], words.get(index)))}</span>
+                     <span><CodeText text={line.text} pieces={coloured?.[index]} marks={words.get(index)} /></span>
                   </div>
                )
             )}
