@@ -114,6 +114,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- - Desktop tests: the clean-up also ends a terminal process that hung when its daemon was killed, so it no longer holds the test folder. (DTD-2257) (#712)
+  VI:   VI: Test Desktop: bước dọn dừng luôn tiến trình terminal bị treo khi daemon của nó bị kill, nên thư mục test không còn bị giữ.
 - On an Android phone, a command or a chat message typed fast and sent at once arrives as it was typed. Before, the last word sent could come back at the start
   of the next one, above all with a Vietnamese keyboard. Going on within about a tenth of a second after Enter can still cost a first letter, and on a very slow
   phone a little later too. Needs a new build of the phone app. (DTD-2259) (#713)
