@@ -54,10 +54,10 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop: a Claude Code session in a terminal stops spinning once you stop its turn with Esc or Ctrl + C, or refuse what it asks, and a terminal that has
   ended no longer shows its agent at work or waiting. Before, the row and its clock went on until the tab was closed, and the restart warning still counted that
-  agent. An agent that is only quiet still shows as working. Needs a new build of Flowie Desktop. (DTD-2212) (#697)
+  agent. An agent that is only quiet still shows as working, also in a session resumed after a crash. Needs a new build of Flowie Desktop. (DTD-2212) (#697)
   VI: Flowie Desktop: phiên Claude Code trong terminal thôi xoay khi bạn dừng lượt của nó bằng Esc hoặc Ctrl + C, hay từ chối điều nó xin, và terminal đã
   thoát không còn hiện agent đang làm hay đang chờ. Trước đây dòng đó và đồng hồ cứ chạy tới khi đóng tab, và cảnh báo khởi động lại vẫn đếm agent đó.
-  Agent chỉ đang im lặng thì vẫn hiện là đang làm. Cần bản build mới của Flowie Desktop.
+  Agent chỉ đang im lặng thì vẫn hiện là đang làm, kể cả trong phiên được nối lại sau khi bị sập. Cần bản build mới của Flowie Desktop.
 - Desktop CI: the real pointer of the machine waits at the edge of the screen, off the app, so the window of one test no longer tells the
   app of another that its pointer left. Tests run on a person's own computer leave the pointer alone. Nothing to deploy. (DTD-2265) (#692)
   VI: CI của Desktop: con trỏ thật của máy đứng chờ ở mép màn hình, ngoài app, nên cửa sổ của test này không còn làm app của test khác tưởng

@@ -225,7 +225,9 @@ test('a turn the person stopped comes to rest, a quiet one goes on', async (t) =
       await rm(home, { recursive: true, force: true });
    });
    await mkdir(join(home, '.claude', 'sessions'), { recursive: true });
-   const record = (status) => writeFile(join(home, '.claude', 'sessions', '4242.json'), JSON.stringify({ pid: 4242, sessionId: 'the-session', startedAt: 1, kind: 'interactive', status }));
+   const record = (status, pid = 4242, startedAt = 2) => writeFile(join(home, '.claude', 'sessions', `${pid}.json`), JSON.stringify({ pid, sessionId: 'the-session', startedAt, kind: 'interactive', status }));
+   // Left behind by a process that crashed before the session was resumed. VI: Do một tiến trình bị sập để lại trước khi phiên được nối lại.
+   await record('idle', 17, 1);
    t.mock.timers.enable({ apis: ['setTimeout'] });
    const pass = async (ms) => {
       t.mock.timers.tick(ms);

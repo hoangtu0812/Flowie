@@ -37,9 +37,14 @@ function allRunning() {
    }
 }
 
-// Whether a session surely is at rest: its own record says so. Without a record that tells, the answer is no.
-// VI: Một phiên có chắc chắn đang nghỉ không: chính bản ghi của nó nói vậy. Không có bản ghi cho biết thì câu trả lời là không.
-export const claudeRests = (sessionId?: string) => !!sessionId && allRunning().some((one) => one.sessionId === sessionId && one.status === 'idle');
+// Whether a session surely is at rest: its newest record says so, as a process that crashed leaves its own behind and the session may
+// have been resumed since. Without a record that tells, the answer is no.
+// VI: Một phiên có chắc chắn đang nghỉ không: bản ghi mới nhất của nó nói vậy, vì tiến trình bị sập để lại bản ghi của mình và phiên có thể
+// VI: đã được nối lại sau đó. Không có bản ghi cho biết thì câu trả lời là không.
+export const claudeRests = (sessionId?: string) =>
+   allRunning()
+      .filter((one) => one.sessionId === sessionId)
+      .sort((a, b) => b.startedAt - a.startedAt)[0]?.status === 'idle';
 
 // The one started in this terminal since then. The processes are listed only when a session began at that time, since
 // listing them takes Windows a second or two. The first to start is the one typed; others may have been started by it.
