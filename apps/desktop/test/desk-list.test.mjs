@@ -214,6 +214,16 @@ test('the list, the columns and the top bar', async (t) => {
          assert.match(await list().innerText(), /^Needs you\s+Monthly report\s+to approve/, 'before everything else, under its own name');
          assert.equal(await pane().locator('[data-bell-count]').innerText(), '1');
          await shot('needs-you');
+         // The language changes under the pointer, which keeps the rows still but not their words (DTD-2276).
+         // VI: Đổi ngôn ngữ khi con trỏ đang ở đó: các dòng đứng yên, còn chữ thì không (DTD-2276).
+         const waits = await boxOf(list().locator('[data-needs]').first());
+         await rest(waits.x + 60, waits.y + 10);
+         await work.theme('light', 'vi');
+         await until('its words in Vietnamese', async () => /^Cần bạn\s+Monthly report\s+chờ duyệt/.test(await list().innerText()));
+         assert.deepEqual(await boxOf(list().locator('[data-needs]').first()), waits);
+         await work.theme('light', 'en');
+         await moved();
+         await pane().mouse.move(900, 300);
       });
 
       await t.test('the usage and the sessions stand in the top bar, and nothing moves when they change', async () => {
