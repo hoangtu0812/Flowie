@@ -523,7 +523,9 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                      )}
                   </View>
                )}
-               <TerminalImages hostId={hostId} ptyId={ptyId} choosing={choosing} close={() => setChoosing(false)} />
+               {/* A path stands after the letters sent live, so the box lets go of them: else a letter taken back in it would take back the path's.
+                   VI: Đường dẫn đứng sau các chữ đã gửi trực tiếp, nên ô không giữ chúng nữa: nếu không, xoá một chữ trong ô sẽ xoá chữ của đường dẫn. */}
+               <TerminalImages hostId={hostId} ptyId={ptyId} choosing={choosing} close={() => setChoosing(false)} arrived={() => (live || bare) && afterLetters(() => fill(''))} />
                {/* The same views either way, so turning the phone keeps what is typed. VI: Dù chiều nào cũng cùng các view, nên xoay máy vẫn giữ chữ đang gõ. */}
                <View style={{ flexDirection: side ? 'row' : 'column' }}>
                <View style={{ width: side ? '52%' : undefined, flexDirection: 'row', gap: 4, padding: 4 }}>

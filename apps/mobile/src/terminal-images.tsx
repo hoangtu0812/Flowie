@@ -2,7 +2,7 @@
 // puts the path of each where the person types; none of that comes back here.
 // VI: Ảnh cho chương trình chạy trong terminal (images.ts): lấy từ đâu, và các ảnh đang trên đường đi. Máy tính đặt đường dẫn của
 // VI: từng ảnh vào chỗ người dùng đang gõ; không có gì về việc đó quay lại đây.
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { DraftImages } from './chat-images';
 import { addImages, MOST_IMAGES, retryLost } from './images';
 import { EMPTY_DRAFT, getState, toast, useStore } from './store';
@@ -22,13 +22,19 @@ export function canSendImages(hostId: string, ptyId: string) {
    return !problem;
 }
 
-export function TerminalImages({ hostId, ptyId, choosing, close }: { hostId: string; ptyId: string; choosing: boolean; close: () => void }) {
+// `arrived` runs when an image left the row, as its path is in the terminal then. VI: `arrived` chạy khi một ảnh rời hàng ảnh, vì lúc đó đường dẫn của nó đã ở trong terminal.
+export function TerminalImages({ hostId, ptyId, choosing, close, arrived }: { hostId: string; ptyId: string; choosing: boolean; close: () => void; arrived: () => void }) {
    const { colors } = useColors();
    const images = useStore((state) => (state.drafts[`${hostId}:${ptyId}`] ?? EMPTY_DRAFT).images);
    const online = useStore((state) => state.status[hostId] === 'online');
    useEffect(() => {
       if (online) retryLost(hostId, ptyId);
    }, [hostId, ptyId, online]);
+   const count = useRef(images.length);
+   useEffect(() => {
+      if (images.length < count.current) arrived();
+      count.current = images.length;
+   }, [images.length]);
    return (
       <>
          <DraftImages hostId={hostId} chatId={ptyId} images={images} />

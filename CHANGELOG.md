@@ -22,12 +22,13 @@ pull request and commit references, which are for us.
 ### Added
 
 - Send images from the phone into a terminal, for Claude Code or another agent that runs there. The image button on the terminal's key row takes them from the
-  library or the camera; Flowie Desktop keeps each one until the terminal closes and puts its path where you type, in the order you picked them, without
-  pressing Enter. Images on their way show above the keys, and one that failed can be sent again. The phone never gets a path of the computer. This needs both
+  library or the camera; Flowie Desktop keeps each one until the terminal closes and puts its path where you type, in the order the row shows, without
+  pressing Enter. Images on their way show above the keys, and one that failed can be sent again.
+  With Live on, taking back a letter afterwards never touches the path. This needs both
   a new Flowie Desktop and a new phone app; with an older Desktop the button says to update it. (DTD-2272) (#715)
   VI: Gửi ảnh từ điện thoại vào terminal, cho Claude Code hoặc agent khác đang chạy ở đó. Nút ảnh trên hàng phím của terminal lấy ảnh từ thư viện hoặc camera;
-  Flowie Desktop giữ từng ảnh tới khi terminal đóng và đặt đường dẫn vào chỗ bạn đang gõ, đúng thứ tự đã chọn, không nhấn Enter. Ảnh đang gửi hiện phía trên
-  hàng phím, ảnh lỗi thì gửi lại được. Điện thoại không bao giờ nhận đường dẫn của máy tính. Cần cả bản Flowie Desktop mới và app điện thoại mới; với Desktop
+  Flowie Desktop giữ từng ảnh tới khi terminal đóng và đặt đường dẫn vào chỗ bạn đang gõ, đúng thứ tự trên hàng ảnh, không nhấn Enter. Ảnh đang gửi hiện phía trên
+  hàng phím, ảnh lỗi thì gửi lại được. Khi bật Live, xoá chữ sau đó không đụng tới đường dẫn. Cần cả bản Flowie Desktop mới và app điện thoại mới; với Desktop
   cũ, nút này nhắc cập nhật.
 - Flowie Desktop can get new worktrees ready by itself: in a project's menu, "Set up new worktrees…" takes the files to copy from the main worktree, such as `.env`, and one command to run, such as an install. It applies to worktrees made by hand, by `flowie`, from the phone and for workers. A bar on the worktree's desk shows how it goes, with its output, Stop and Run again; a command that fails keeps the worktree. An agent opened with the worktree, and a worker, start once it is ready, and whoever gave a worker its task hears when it could not be. The files and the command are given only in the window and stay on this computer; nothing is read from the repository, no file is overwritten and no link is followed. While an agent waits for its worktree, taking access away from the chat that asked for it takes it from that agent too. Needs a new build of Flowie Desktop. (DTD-2275) (#706)
   VI: Flowie Desktop tự chuẩn bị được worktree mới: trong menu của dự án, "Chuẩn bị worktree mới…" nhận các file cần chép từ worktree chính, như `.env`, và một lệnh cần chạy, như lệnh cài đặt. Áp dụng cho worktree tạo bằng tay, bằng `flowie`, từ điện thoại và cho worker. Một thanh trên bàn của worktree cho biết việc đó tới đâu, kèm kết quả, nút Dừng và Chạy lại; lệnh lỗi thì worktree vẫn được giữ. Agent mở cùng worktree, và worker, bắt đầu khi worktree đã sẵn sàng; bên giao việc cho worker được báo khi chuẩn bị không xong. File và lệnh chỉ khai được trong cửa sổ và chỉ lưu trên máy này; không có gì được đọc từ kho mã, không ghi đè file nào và không đi theo liên kết. Trong lúc một agent chờ worktree, hạ quyền của chat đã yêu cầu thì agent đó cũng bị hạ theo. Cần bản Flowie Desktop mới.
