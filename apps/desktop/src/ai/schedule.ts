@@ -1,7 +1,7 @@
-// When an automation runs next, after Orca's automation schedules (shared/automations/*): the presets
+// When an automation runs next: the presets
 // hourly, daily, weekdays and weekly at a local time, a five-field cron line, or one time only. Times are
 // the computer's local time, as the person reads them.
-// VI: Khi nào automation chạy lần tới, theo lịch automation của Orca: các mẫu hằng giờ, hằng ngày, ngày thường
+// VI: Khi nào automation chạy lần tới: các mẫu hằng giờ, hằng ngày, ngày thường
 // VI: và hằng tuần vào một giờ địa phương, một dòng cron năm trường, hoặc chỉ một lần. Giờ là giờ địa phương của
 // VI: máy, đúng như người dùng đọc.
 
@@ -204,7 +204,7 @@ export function nextRun(schedule: Schedule, after: number): number | undefined {
    return undefined;
 }
 
-// A short description for the list, as Orca shows it. VI: Mô tả ngắn cho danh sách, như Orca hiện.
+// A short description for the list. VI: Mô tả ngắn cho danh sách.
 export function describeSchedule(schedule: Schedule, language: 'vi' | 'en') {
    const vi = language === 'vi';
    const DAYS = vi ? ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'] : ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

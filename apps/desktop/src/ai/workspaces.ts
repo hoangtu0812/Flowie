@@ -30,6 +30,7 @@ import {
 import { whoHolds } from './holders';
 import { branchFor, sanitizeBranchName, sanitizeWorktreeName, suggestName } from './naming';
 import { defaultSettings, type Store } from './store';
+import { checkedPrepare, Preparations, unchangedCopies } from './prepare';
 import { isTaken, worktreeParent } from './settings-check';
 import type {
    CreateWorktreeRequest,
@@ -81,7 +82,11 @@ export class Workspaces {
    // Told after a worktree was removed. VI: Được báo sau khi một worktree bị xóa.
    removed?: (id: string) => Promise<unknown>;
 
-   constructor(private readonly store: Store) {}
+   readonly preparing: Preparations;
+
+   constructor(private readonly store: Store) {
+      this.preparing = new Preparations(store);
+   }
 
    repos() {
       return this.store.get().repos;
@@ -132,6 +137,22 @@ export class Workspaces {
       this.store.update((state) => {
          state.repos = state.repos.filter(({ id }) => id !== repoId);
       });
+   }
+
+   // What new worktrees of a project get (prepare.ts); nothing named turns it off. VI: Worktree mới của dự án được chuẩn bị gì (prepare.ts); không nêu gì là tắt.
+   setPrepare(repoId: string, files: string[], command: string) {
+      const repo = this.repo(repoId);
+      const prepare = checkedPrepare(files, command);
+      this.store.update(() => {
+         if (prepare) repo.prepare = prepare;
+         else delete repo.prepare;
+      });
+   }
+
+   async prepareAgain(id: string) {
+      const { repo, path, found } = await this.find(id);
+      if (!found || found.isMainWorktree) throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');
+      await this.preparing.again(id, repo, path);
    }
 
    private meta(id: string): WorktreeMeta {
@@ -367,7 +388,7 @@ export class Workspaces {
          );
       }
       const base = request.baseRef?.trim() || (await this.baseRefs(repo.id)).default;
-      await addWorktree(repo.path, path, branch, { existing, base });
+      await addWorktree(repo.path, path, branch, { existing, base: request.start ?? base });
 
       const created = (await listWorktrees(repo.path)).find((one) => samePath(one.path, path));
       if (!created) throw new Error(`git did not list ${path}`);
@@ -393,6 +414,7 @@ export class Workspaces {
             };
          }
       });
+      if (repo.prepare) await this.preparing.start(id, repo, created.path, request.agent ? { agent: request.agent, prompt: request.prompt } : undefined);
       return {
          ...this.meta(id),
          ...created,
@@ -449,7 +471,8 @@ export class Workspaces {
    // - HEAD and the branch tip are in origin's freshly fetched default branch (`mergedHead`), and so is every
    //   commit the worktree's HEAD reflog and the branch reflog name (`reflogInside`), so no commit made there
    //   and left behind (detached, amended, reset) is lost;
-   // - nothing `keptContent` would lose.
+   // - it is not being prepared (prepare.ts), and nothing `keptContent` would lose, apart from the project's copied files
+   //   that are still as they are in the main worktree.
    // git itself checks changed and untracked files and the lock again when it removes.
    // VI: Quy tắc dọn worktree đã merge cho một worktree, trừ phần worker và người gọi (do daemon trả lời). Khi nghi ngờ thì
    // VI: không tính là đã merge:
@@ -460,11 +483,12 @@ export class Workspaces {
    // VI: - HEAD và đầu nhánh nằm trong nhánh mặc định vừa fetch của origin (`mergedHead`), và mọi commit mà reflog HEAD của
    // VI:   worktree và reflog của nhánh nêu cũng vậy (`reflogInside`), để không commit nào làm ở đó rồi bỏ lại (detached,
    // VI:   amend, reset) bị mất;
-   // VI: - không có gì `keptContent` sẽ làm mất.
+   // VI: - nó không đang được chuẩn bị (prepare.ts), và không có gì `keptContent` sẽ làm mất, trừ các file dự án đã chép vào mà
+   // VI:   vẫn y như ở worktree chính.
    // VI: Chính git kiểm tra lại file đã đổi, chưa theo dõi và khoá khi nó xoá.
    private async isMergedWorktree(repo: Repo, worktree: Worktree, fresh: boolean) {
       if (worktree.isMainWorktree || worktree.discovered || worktree.locked || worktree.prunable) return false;
-      if (!worktree.flowieCreatedAt || !worktree.flowieMark) return false;
+      if (!worktree.flowieCreatedAt || !worktree.flowieMark || worktree.prepared?.state === 'running') return false;
       try {
          const listed = (await listWorktrees(repo.path)).some((one) => one.path === worktree.path);
          if (!listed || !(await this.realDirectoryUnderRoot(worktree.path))) return false;
@@ -473,7 +497,7 @@ export class Workspaces {
          const base = await this.originDefault(repo, fresh);
          if (!base || !(await mergedHead(worktree.path, base.commit, worktree.branch))) return false;
          if (!(await reflogInside(worktree.path, base.commit, worktree.branch))) return false;
-         return !(await keptContent(worktree.path)).length;
+         return !(await keptContent(worktree.path, await unchangedCopies(repo.path, worktree.path, repo.prepare?.files))).length;
       } catch {
          return false;
       }
@@ -547,6 +571,7 @@ export class Workspaces {
             'This worktree is no longer merged and clean; it was not deleted.'
          );
       if (merged && !(await this.isMerged(id, true))) throw notMerged();
+      await this.preparing.stop(id);
       if (found) {
          // A terminal stopped just before may take a moment to let go of the folder, so a busy answer is asked
          // again a few times, a second apart, before it refuses; the refusal itself is never relaxed.

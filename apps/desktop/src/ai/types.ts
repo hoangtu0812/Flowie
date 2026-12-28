@@ -20,7 +20,27 @@ export type Repo = {
    // The Flowie project it is, on the server at `address`; it counts only while that server is the connected one.
    // VI: Dự án Flowie tương ứng, trên server ở `address`; chỉ có hiệu lực khi đang kết nối đúng server đó.
    flowie?: { address: string; projectId: string; name: string; identifier: string; teamId: string | null };
+   // What the person set up for new worktrees: files copied from the main one, then a command (prepare.ts).
+   // VI: Những gì người dùng khai cho worktree mới: file chép từ worktree chính, rồi một lệnh (prepare.ts).
+   prepare?: { files: string[]; command: string };
 };
+
+// How getting a new worktree ready went. `skipped` names the files that could not be copied, never what is in them; `then` is
+// the agent that opens once it is ready, with what it was asked.
+// VI: Việc chuẩn bị một worktree mới đi tới đâu. `skipped` nêu các file không chép được, không bao giờ nêu nội dung; `then` là agent sẽ
+// VI: mở khi đã sẵn sàng, kèm yêu cầu của nó.
+export type Prepared = {
+   state: 'running' | 'done' | 'failed' | 'stopped' | 'late';
+   code?: number;
+   command: string;
+   skipped: { file: string; vi: string; en: string }[];
+   startedAt: number;
+   endedAt?: number;
+   then?: { agent: AgentId; prompt?: string };
+};
+
+// What a worker waits for, next to other workers, while its worktree is prepared. VI: Thứ worker chờ, bên cạnh các worker khác, khi worktree của nó đang được chuẩn bị.
+export const SETUP = 'worktree setup';
 
 export type WorktreeMeta = {
    displayName?: string;
@@ -39,6 +59,7 @@ export type WorktreeMeta = {
    // VI: Dấu ngẫu nhiên app này cũng ghi vào bản ghi của git về worktree (`<admin>/flowie-mark`) khi tạo nó: checkout tạo
    // VI: lại sau đó ở cùng đường dẫn không có dấu này, nên không bị nhầm là worktree này.
    flowieMark?: string;
+   prepared?: Prepared;
 };
 
 export type Worktree = WorktreeMeta & {
@@ -101,7 +122,7 @@ export type AgentVersions = Partial<Record<AgentId, string>>;
 // VI: Điều agent cho biết về tài khoản của nó. `signedIn: null` nghĩa là chưa biết cho tới khi agent chạy.
 export type AgentAccount = { signedIn: boolean | null; plan?: string; mcp: boolean };
 
-export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'workers' | 'tasks' | 'browser';
+export type TabContent = 'terminal' | 'agent-session' | 'diff' | 'file' | 'git' | 'checks' | 'processes' | 'workers' | 'flow' | 'tasks' | 'browser';
 // The desk that belongs to no project (DTD-2052): it stands where a worktree id does, so its tabs and tiles are kept like a
 // worktree's. Its terminals start in the home folder.
 // VI: Bàn không thuộc dự án nào (DTD-2052): đứng ở chỗ của mã worktree, nên tab và ô của nó được giữ như của một worktree.
@@ -313,7 +334,8 @@ export type NoticeSettings = {
 };
 
 export type UsageAgent = 'claude' | 'codex' | 'antigravity';
-export type UsageWindow = { key: string; label: string; usedPercent: number; resetsAt?: number };
+// `minutes` is how long the window is, when known. VI: `minutes` là độ dài của cửa sổ, khi biết.
+export type UsageWindow = { key: string; label: string; usedPercent: number; resetsAt?: number; minutes?: number };
 // One agent's plan usage. `checkedAt` is when the numbers were read (0: never); `problem` says why the
 // last read failed, while older numbers may still be shown.
 // VI: Usage gói của một agent. `checkedAt` là lúc đọc số liệu (0: chưa đọc); `problem` cho biết vì sao lần
@@ -344,6 +366,8 @@ export type CreateWorktreeRequest = {
    // VI: 'new' tạo nhánh mới từ nhánh gốc; 'existing' mở nhánh đã có.
    branchMode?: 'new' | 'existing';
    baseRef?: string;
+   // The commit a new branch starts at, when that is not the base its changes go to. VI: Commit mà nhánh mới bắt đầu, khi đó không phải nhánh gốc mà thay đổi sẽ về.
+   start?: string;
    agent?: AgentId | null;
    prompt?: string;
    parentWorktreeId?: string;
@@ -471,7 +495,25 @@ export type SourceStatus = {
    branchRemoved: number;
    commits: { hash: string; subject: string }[];
    undo?: Undoable;
+   merge?: MergeState;
 };
+// What git is in the middle of, and the files it could not put together (merge.ts). `other`: files in conflict with nothing in progress,
+// as after `git stash pop`. `ours`/`theirs` of a file: whether that side still has it; `mark` changes with the file.
+// VI: Git đang làm dở việc gì, và các file nó không tự ghép được (merge.ts). `other`: có file xung đột mà không việc nào dở, như sau
+// VI: `git stash pop`. `ours`/`theirs` của một file: bên đó còn file hay không; `mark` đổi theo file.
+export type MergeState = {
+   kind: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'other';
+   ours: string;
+   theirs: string;
+   files: { path: string; ours: boolean; theirs: boolean; mark: string }[];
+};
+// One file in conflict: its places, or why only the whole file can be chosen. VI: Một file xung đột: các chỗ xung đột, hoặc lý do chỉ chọn được cả file.
+export type ConflictView = {
+   version: string;
+   parts?: { line: number; ours: string; theirs: string }[];
+   why?: 'gone' | 'binary' | 'link' | 'big' | 'marks' | 'module';
+};
+export type ConflictSide = 'ours' | 'theirs' | 'both' | 'done';
 
 // A native chat with a coding agent, after Orca's structured agent sessions: what the person and the
 // agent said, the tools it ran with their results, the permissions it asked for, and each finished turn.

@@ -90,6 +90,7 @@ from .queries import (
 # router đã kiểm tra bên dưới khi adapter giao diện web tương ứng sẵn sàng.
 router = APIRouter(prefix='/api/v1/_native/issues', tags=['native-issues'])
 public_router = APIRouter(prefix='/api/v1/issues', tags=['issues'])
+IssueGrouping = Literal['status', 'assignee', 'priority', 'project', 'subProject', 'milestone', 'none']
 
 IssuePriority = Literal['NONE', 'LOW', 'MEDIUM', 'HIGH', 'URGENT']
 IssueCategory = Literal['TRIAGE', 'BACKLOG', 'UNSTARTED', 'STARTED', 'COMPLETED', 'CANCELED']
@@ -235,6 +236,7 @@ async def list_issues(
     ordering: Literal['manual'] | None = None,
     sort: Annotated[str | None, Query(max_length=2000)] = None,
     finished: Literal['last', 'hide'] | None = None,
+    group: IssueGrouping | None = None, subGroup: IssueGrouping | None = None,
 ) -> dict:
     from ...core.config import Settings
     from .issue_search import search_page
@@ -259,6 +261,9 @@ async def list_issues(
     # VI: Đặt sau insights: báo cáo vẫn đếm mọi issue khớp điều kiện.
     if finished:
         options['finished'] = finished
+    if group:
+        options['group'] = group
+        options['subGroup'] = subGroup
     return await search_page(db, workspaceId, user['id'], settings.auth_jwt_secret, options)
 
 

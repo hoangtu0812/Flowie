@@ -24,8 +24,32 @@ type Native = {
    settled: (caret: Caret, tag: number, turn: number) => void;
    leave: () => void;
    addListener: ((name: 'onKey', heard: (key: { shortcut: string; turn: number }) => void) => { remove: () => void }) & ((name: 'onKeyboard', heard: (now: { kind: Keyboard }) => void) => { remove: () => void });
+   empty: () => Promise<boolean>;
 };
 const native = requireOptionalNativeModule<Native>('FlowieKeys');
+
+// What a box typed in does as its words are sent: the module empties it at once, and `act` runs when the box tells of that, after the letters typed
+// before. Emptied by drawing alone, it comes so late that the input method goes on with the old word. `heard` in its `onChangeText` says whether a
+// change was that. One due act for each time.
+// VI: Việc một ô đang gõ làm khi gửi chữ của nó: module làm trống ô ngay, và `act` chạy khi ô báo việc đó, sau các chữ gõ trước. Nếu chỉ làm trống qua
+// VI: lần vẽ thì quá muộn, bộ gõ viết tiếp vào từ cũ. `heard` trong `onChangeText` cho biết thay đổi có phải là việc đó không. Mỗi lần ứng với một việc
+// VI: đang chờ.
+export function useEmptied() {
+   const due = useRef<(() => void)[]>([]);
+   const next = () => due.current.shift()?.();
+   return {
+      emptied: (act: () => void) => {
+         if (!native) return act();
+         due.current.push(act);
+         native.empty().then((had) => had || next(), next);
+      },
+      heard: (words: string) => {
+         if (words || !due.current.length) return false;
+         next();
+         return true;
+      },
+   };
+}
 
 // Goes around the whole app: the module meets the keys there before the input method does. VI: Bao quanh cả app: ở đó module gặp các phím trước bộ gõ.
 export const KeysView: ComponentType<ViewProps> = native ? requireNativeView<ViewProps>('FlowieKeys') : View;

@@ -38,6 +38,7 @@ import type {
    NewFlowieTask,
    Spent,
    CreateWorktreeRequest,
+   Prepared,
    RemoveCheck,
    Repo,
    RepoListing,
@@ -46,6 +47,8 @@ import type {
    WorkspaceSession,
    GitHead,
    SourceStatus,
+   ConflictSide,
+   ConflictView,
    OpenedFile,
    FileDiff,
    FileLook,
@@ -72,6 +75,8 @@ import type { TaskFacts } from '../ai/task-brief';
 import type { HistoryEntry } from '../ai/old-bots';
 import type { Mark, PickedPage } from '../ai/page-notes';
 import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
+import type { Flow } from '../ai/flow';
+import type { RunView } from '../ai/flow-runs';
 import type { Shown } from '../ai/orchestration';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
 import type { ChatFile } from '../ai/chat-links';
@@ -102,6 +107,8 @@ export const api = {
       remove: (repoId: string) => call<void>('repos:remove', repoId),
       hideFound: (repoId: string) => call<void>('repos:hide-found', repoId),
       reveal: (worktreeId: string) => call<void>('repos:reveal', worktreeId),
+      // What new worktrees get (prepare.ts); nothing named turns it off. VI: Worktree mới được chuẩn bị gì (prepare.ts); không nêu gì là tắt.
+      prepare: (repoId: string, files: string[], command: string) => call<void>('repos:prepare', repoId, files, command),
    },
    // The connected Flowie (flowie-link.ts). The token goes one way: in. VI: Flowie đang kết nối (flowie-link.ts). Token chỉ đi một chiều: vào.
    flowie: {
@@ -126,6 +133,12 @@ export const api = {
       suggestName: (repoId: string) => call<string>('worktrees:suggest-name', repoId),
       baseRef: (repoId: string) => call<{ default: string }>('worktrees:base-ref', repoId),
       create: (request: CreateWorktreeRequest) => call<Worktree>('worktrees:create', request),
+      prepareAgain: (id: string) => call<void>('worktrees:prepare-again', id),
+      prepareStop: (id: string) => call<void>('worktrees:prepare-stop', id),
+      prepareOutput: (id: string) => call<string>('worktrees:prepare-output', id),
+      prepareClose: (id: string) => call<void>('worktrees:prepare-close', id),
+      // The agent that waits for it, given out once. VI: Agent đang chờ việc đó, chỉ đưa ra một lần.
+      prepareAgent: (id: string) => call<Prepared['then']>('worktrees:prepare-agent', id),
       checkRemoval: (id: string) => call<RemoveCheck>('worktrees:check-removal', id),
       setParent: (id: string, parentId: string | null) =>
          call<void>('worktrees:set-parent', id, parentId),
@@ -170,6 +183,16 @@ export const api = {
    models: (agent?: AgentId) => call<{ agent: AgentId; models: ChatModel[]; effort: string }[]>('daemon:call', 'agents.models', agent),
    workers: () => call<Shown[]>('daemon:call', 'orch.workers'),
    onWorkers: (listen: () => void) => ipcRenderer.on('ai:workers:changed', () => listen()),
+   // Tasks run through a flow (DTD-2281). VI: Task chạy theo quy trình (DTD-2281).
+   flows: {
+      list: (lang: 'vi' | 'en') => call<Flow[]>('daemon:call', 'flow.list', lang),
+      runs: () => call<RunView[]>('daemon:call', 'flow.runs'),
+      start: (given: Record<string, unknown>) => call<RunView>('daemon:call', 'flow.start', given),
+      answer: (runId: string, askId: string, option: string, commit?: string) => call<RunView>('daemon:call', 'flow.answer', runId, askId, option, commit),
+      stop: (runId: string) => call<RunView>('daemon:call', 'flow.stop', runId),
+      forget: (runId: string) => call<void>('daemon:call', 'flow.forget', runId),
+      onChange: (listen: () => void) => ipcRenderer.on('flow:changed', () => listen()),
+   },
    // Runs a `flowie` command as the chat or terminal it names would (daemon.ts `orch.person`). VI: Chạy một lệnh `flowie` như chính chat hay terminal được nêu chạy (`orch.person` trong daemon.ts).
    asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'worker.seen' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('daemon:call', 'orch.person', command, options, coordinator),
    // AI Workspace's themes, kept by the daemon (src/ai/themes.ts). VI: Theme của AI Workspace, do daemon giữ (src/ai/themes.ts).
@@ -280,6 +303,11 @@ export const api = {
       discard: (id: string, paths: string[]) => call<void>('git:discard', id, paths),
       commit: (id: string, message: string) => call<void>('git:commit', id, message),
       push: (id: string) => call<void>('git:push', id),
+      bring: (id: string, branch: string) => call<void>('git:bring', id, branch),
+      conflict: (id: string, path: string) => call<ConflictView>('git:conflict', id, path),
+      resolve: (id: string, path: string, side: ConflictSide, version: string, part?: number) => call<void>('git:resolve', id, path, side, version, part),
+      finishMerge: (id: string) => call<void>('git:finish-merge', id),
+      abortMerge: (id: string) => call<void>('git:abort-merge', id),
       pullRequest: (id: string) => call<PullRequestView>('git:pr', id),
       pullRows: (id: string, project: string, numbers: number[]) => call<PullRow[]>('git:pr-rows', id, project, numbers),
       pipelines: (id: string, top: number, pipeline?: number) => call<Pipelines>('git:pipelines', id, top, pipeline),
@@ -402,6 +430,7 @@ export const api = {
             | 'app:ask-unsaved'
             | 'app:worktrees-changed'
             | 'app:worktrees-cleaning'
+            | 'ai:notify:sound'
             | 'ai:resync'
             | 'ai:sessions-gone'
             | 'ai:orch:open'

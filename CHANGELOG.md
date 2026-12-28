@@ -21,6 +21,35 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop can get new worktrees ready by itself: in a project's menu, "Set up new worktrees…" takes the files to copy from the main worktree, such as `.env`, and one command to run, such as an install. It applies to worktrees made by hand, by `flowie`, from the phone and for workers. A bar on the worktree's desk shows how it goes, with its output, Stop and Run again; a command that fails keeps the worktree. An agent opened with the worktree, and a worker, start once it is ready, and whoever gave a worker its task hears when it could not be. The files and the command are given only in the window and stay on this computer; nothing is read from the repository, no file is overwritten and no link is followed. While an agent waits for its worktree, taking access away from the chat that asked for it takes it from that agent too. Needs a new build of Flowie Desktop. (DTD-2275) (#706)
+  VI: Flowie Desktop tự chuẩn bị được worktree mới: trong menu của dự án, "Chuẩn bị worktree mới…" nhận các file cần chép từ worktree chính, như `.env`, và một lệnh cần chạy, như lệnh cài đặt. Áp dụng cho worktree tạo bằng tay, bằng `flowie`, từ điện thoại và cho worker. Một thanh trên bàn của worktree cho biết việc đó tới đâu, kèm kết quả, nút Dừng và Chạy lại; lệnh lỗi thì worktree vẫn được giữ. Agent mở cùng worktree, và worker, bắt đầu khi worktree đã sẵn sàng; bên giao việc cho worker được báo khi chuẩn bị không xong. File và lệnh chỉ khai được trong cửa sổ và chỉ lưu trên máy này; không có gì được đọc từ kho mã, không ghi đè file nào và không đi theo liên kết. Trong lúc một agent chờ worktree, hạ quyền của chat đã yêu cầu thì agent đó cũng bị hạ theo. Cần bản Flowie Desktop mới.
+- Flowie Desktop takes a task through a flow: a lead writes the briefs, agents write and review the code, and the deploy step starts only when you press the button.
+  A flow is a chart of steps and lines, and Flowie keeps its order, its rounds and its approvals; an agent cannot approve anything, whatever it types. Give a
+  task from the Tasks tile, a chat's Workers menu, the command palette or the new Flow tile, by a button or by dragging it there. The Flow tile shows every
+  run, the step it is at and what it needs from you; press a step to open its session beside it. A review reads one commit, and code that changes later is
+  read again. The approval holds back the deploy step, not the shell: an agent with Auto or Full access could still type a deploy command itself. An approval holds for one commit and one deploy, and a run goes on where it was after the computer starts again. Two flows come with the app,
+  Full and Short. No step has more access than the lead. Flowie Desktop needs a new build. (DTD-2281) (#707)
+  VI: Flowie Desktop đưa một task đi theo quy trình: trưởng nhóm viết đề bài, các agent viết và review code, và bước deploy chỉ bắt đầu khi bạn bấm.
+  Quy trình là sơ đồ các bước và dây nối; Flowie giữ thứ tự, số vòng và các chốt duyệt, agent gõ gì cũng không tự duyệt được. Giao task từ ô Tasks, từ menu
+  Workers của một chat, từ bảng lệnh hoặc từ ô Quy trình mới, bằng nút hoặc kéo thả. Ô Quy trình hiện mọi lần chạy, đang ở bước nào và cần gì ở bạn; bấm một
+  bước thì phiên của nó mở bên cạnh. Mỗi review đọc đúng một commit, code đổi sau đó thì phải đọc lại. Chốt duyệt giữ bước deploy, không giữ shell: agent có quyền Auto hoặc Full access vẫn tự gõ được lệnh deploy. Một lần duyệt chỉ dùng cho một commit và một lần
+  deploy, và lần chạy tiếp tục đúng chỗ sau khi mở lại máy. Có sẵn hai quy trình, Đầy đủ và Đường ngắn. Không bước nào có nhiều quyền hơn trưởng nhóm. Cần
+  bản Flowie Desktop mới. (DTD-2281) (#707)
+
+- Flowie Desktop can play a sound while it is in front and an agent in another tile needs you or finishes a turn: two switches in Settings › Agents › Sounds, off by default, each with a Listen button. Agents that finish together sound once, and nothing is told by both a sound and a system notification. Quiet hours apply. Needs a new build of Flowie Desktop; a session service left running by the older version tells of nothing until it restarts. (DTD-2271) (#710)
+  VI: Flowie Desktop có thể phát âm báo khi đang ở phía trước mà agent ở ô khác cần bạn hoặc xong lượt: hai công tắc ở Settings › Agent › Âm báo, mặc định tắt, mỗi dòng có nút Nghe thử. Nhiều agent xong cùng lúc chỉ kêu một lần, và không việc nào vừa có âm vừa có thông báo hệ điều hành. Giờ yên lặng cũng áp dụng. Cần bản Flowie Desktop mới; dịch vụ phiên của bản cũ còn chạy thì chưa báo gì cho tới khi nó khởi động lại.
+- The plan usage in Flowie Desktop says when a limit will be reached before it resets: at the pace so far, a window that will not last shows a clock and the estimated time in the top bar, and a line in the usage panel. Nothing is said early in a window, once the limit is reached, or when the provider gives no reset time, and usage is not read any more often than before. Needs a new build of Flowie Desktop. (DTD-2270) (#708)
+  VI: Mức dùng gói trong Flowie Desktop báo trước khi sẽ hết hạn mức trước lúc làm mới: theo đà từ đầu kỳ tới nay, kỳ nào không đủ thì thanh trên hiện dấu đồng hồ kèm giờ ước tính, và bảng mức dùng có thêm một dòng. Không báo khi mới đầu kỳ, khi đã hết lượt hoặc khi nhà cung cấp không cho giờ làm mới, và không đọc mức dùng thường xuyên hơn trước. Cần bản Flowie Desktop mới.
+- Flowie Desktop puts merge conflicts right without a terminal. Where Checks says the branch conflicts, a button brings the target branch in after a question;
+  the Git column then lists the files in conflict apart from other changes, also when the merge began in a terminal. Each place shows both versions: keep this
+  branch's, take the other's, keep both, or open the file. A file deleted on one side, or a binary one, is chosen whole. The files can be given to an agent,
+  and the merge finished or given up, which brings the worktree back as it was. Changes not committed stop the merge before it starts. A rebase, cherry-pick
+  or revert is recognised and its files listed, but is still finished in a terminal. Needs a new build of Flowie Desktop only. (DTD-2274) (#705)
+  VI: Flowie Desktop xử lý được xung đột merge mà không cần terminal. Ở chỗ Checks báo nhánh xung đột có nút đưa nhánh đích vào, hỏi trước khi làm; cột Git
+  sau đó liệt kê các file xung đột tách khỏi thay đổi khác, cả khi merge bắt đầu từ terminal. Mỗi chỗ hiện cả hai bản: giữ của nhánh này, lấy của nhánh kia, giữ
+  cả hai, hoặc mở file. File bị xoá ở một bên và file nhị phân thì chọn bên cho cả file. Có thể giao các file cho agent, rồi hoàn tất hoặc huỷ merge; huỷ
+  thì worktree trở về như trước. Còn thay đổi chưa commit thì không bắt đầu merge. Rebase, cherry-pick và revert được nhận ra và liệt kê file, nhưng vẫn phải
+  hoàn tất trong terminal. Chỉ cần bản build mới của Flowie Desktop.
 - In Flowie Desktop's Tasks tile you can now change a task's status, by dragging its card to another column or from its card, read and write its comments, and
   create a task. When Flowie cannot take a change the card goes back and says why, and what you typed is kept. A task that somebody else changed first is read
   again, never written over. Each status change also leaves a short comment on the task. This needs a connection token that can edit tasks, change their status
@@ -63,6 +92,10 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Comments and test names in the code say what the code does, no longer that it is like another app; nothing in the apps changes. The notices of Flowie Desktop now carry Tern's copyright line. (DTD-2164) (#716)
+  VI: Ghi chú và tên bài test trong mã nói code làm gì, không còn nói giống một app khác; các app không đổi gì. Phần ghi công của Flowie Desktop nay có dòng bản quyền của Tern.
+- Issue lists load the next 100 issues by themselves as you scroll near the end, and an open status group or Board column loads its own rest. A bar under every list always says how many issues are loaded, shows a failed load and keeps a button for it, and the row you are reading stays in place, in Safari too; a group you open yourself still opens in sight. The total at the top of issue pages and saved views is gone, as the bar has it. Every group and sub-group (assignee, priority, project, sub project, milestone, status) shows its real total from the first page. Rebuild `api` and `web` together; there is no migration. (DTD-2194) (#704)
+  VI: Danh sách issue tự tải 100 issue tiếp theo khi cuộn gần cuối; nhóm status đang mở hoặc cột Board tự tải phần còn lại của nó. Thanh dưới mỗi danh sách luôn cho biết đã tải bao nhiêu issue, hiện lỗi tải và giữ nút để tải lại, và dòng đang đọc đứng yên tại chỗ, kể cả trên Safari; nhóm bạn tự mở vẫn mở ra ngay trong tầm nhìn. Số tổng ở đầu trang issue và đầu view đã lưu được bỏ vì thanh này đã có. Mọi nhóm và sub-group (assignee, priority, project, sub project, milestone, status) hiện tổng thật ngay từ trang đầu. Rebuild `api` và `web` cùng nhau; không có migration.
 - Flowie Desktop 0.49.0: opening a worker shows it beside the chat or terminal that gave it work, on the same desk, instead of taking you to the desk of its
   worktree. Its tile says which worktree and branch it works on, and "Open its own desk" on the tile or in the command palette gives it a desk of its own.
   On a full desk another worker gives its tile up, never the chat. Needs a new build of Flowie Desktop, and ships together with the right column that
@@ -83,6 +116,12 @@ pull request and commit references, which are for us.
 
 - - Desktop tests: the clean-up also ends a terminal process that hung when its daemon was killed, so it no longer holds the test folder. (DTD-2257) (#712)
   VI:   VI: Test Desktop: bước dọn dừng luôn tiến trình terminal bị treo khi daemon của nó bị kill, nên thư mục test không còn bị giữ.
+- On an Android phone, a command or a chat message typed fast and sent at once arrives as it was typed. Before, the last word sent could come back at the start
+  of the next one, above all with a Vietnamese keyboard. Going on within about a tenth of a second after Enter can still cost a first letter, and on a very slow
+  phone a little later too. Needs a new build of the phone app. (DTD-2259) (#713)
+  VI: Trên điện thoại Android, lệnh hoặc tin chat gõ nhanh rồi gửi ngay sẽ tới đúng như đã gõ. Trước đây từ cuối vừa gửi có thể quay lại ở đầu câu kế tiếp, nhất
+  là với bàn phím tiếng Việt. Gõ tiếp trong khoảng một phần mười giây sau Enter vẫn có thể mất chữ đầu, và trên máy rất chậm thì lâu hơn một chút cũng vậy. Cần
+  bản app điện thoại mới.
 - Tests only: the Windows test of a cleanup refused for a file that another program holds waits for that program to say so. It used to try the file itself, which on CI still opened when the test file was run alone. (DTD-2275) (#711)
   VI: Chỉ test: test Windows về việc dọn bị từ chối vì chương trình khác đang giữ file nay chờ chính chương trình đó báo đã giữ. Trước đây test tự thử mở file, mà trên CI khi chạy riêng file test này thì vẫn mở được.
 - On the phone, a Windows terminal keeps the line above a prompt that exactly fills its row, and a terminal opened again shows its last screen at once

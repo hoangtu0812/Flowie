@@ -1,9 +1,9 @@
-// The `flowie` command agents run, after Orca's CLI (src/cli/specs/orchestration*.ts). It runs with
+// The `flowie` command agents run. It runs with
 // plain Node from the shim the daemon writes, finds the daemon through daemon.json and its token,
 // says it is the CLI, and asks the daemon to run one command for the chat or terminal it runs in
 // (FLOWIE_CHAT_ID / FLOWIE_PTY_ID, FLOWIE_WORKTREE_ID). It sits outside the installed archive, so a file
 // of the app that it imports must be listed in `asarUnpack` (electron-builder.yml).
-// VI: Lệnh `flowie` mà agent chạy, theo CLI của Orca. Nó chạy bằng Node thường từ shim daemon ghi ra, tìm daemon
+// VI: Lệnh `flowie` mà agent chạy. Nó chạy bằng Node thường từ shim daemon ghi ra, tìm daemon
 // VI: qua daemon.json và token, xưng là CLI, rồi nhờ daemon chạy một lệnh thay cho chat hay terminal nó đang
 // VI: chạy trong đó (FLOWIE_CHAT_ID / FLOWIE_PTY_ID, FLOWIE_WORKTREE_ID). Nó nằm ngoài gói nén của bản cài, nên file nào
 // VI: của app mà nó nạp phải có trong `asarUnpack` (electron-builder.yml).
@@ -16,10 +16,11 @@ import { placeName, type Automation } from './ai/schedule';
 export const USAGE = `flowie — Flowie orchestration
 
   flowie worker start --task "<task>" [--agent <claude|codex|antigravity|opencode>] [--worktree new-child|current|<id>] [--name <name>] [--model <id>] [--effort low|medium|high|xhigh|max] [--permission default|acceptEdits|auto|bypassPermissions|plan] [--after <worker-id|name>]... [--join] [--no-mcp] [--keep-open] [--request-id <id>]
-  flowie worker done --summary "<what you did>"
+  flowie worker done --summary "<what you did>" [--verdict pass|fail]
   flowie worker stop <worker-id|name>
   flowie worker approve <worker-id|name> <request-id> [--answer "<answer>"...] | deny <worker-id|name> <request-id> [--reason "<why>"]
   flowie worker list [--all]
+  flowie run show | skip <step> --why "<reason>" | done <step> --summary "<what you decided>" | open <gate>   (from a chat that leads a flow; its steps start with: flowie worker start --step <step> --task "<brief>")
   flowie send --to <worker-id|coordinator> [--type question|status|handoff] "<message>"
   flowie check [--wait]
   flowie inbox
@@ -96,6 +97,7 @@ export function commandOf(words: string[], options: Record<string, string | bool
          },
       };
    }
+   if (first === 'run' && second) return { command: `run.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    if (first === 'pair' && (second === 'devices' || second === 'revoke')) {
       return { command: `pair.${second}`, options: { ...given, ...(rest[0] ? { id: rest[0] } : {}) } };
    }
@@ -202,6 +204,7 @@ function recent(all: Listed[], old: (one: Listed) => boolean) {
 
 export function show(command: string, value: unknown): string {
    if (command.startsWith('browser.')) return (value as { text: string }).text;
+   if (typeof value === 'string') return value;
    if (command === 'skills.get') return String((value as { guide: string }).guide);
    if (Array.isArray(value)) {
       if (!value.length) return command === 'check' ? 'No new mail.' : 'Nothing.';

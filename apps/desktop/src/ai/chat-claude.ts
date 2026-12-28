@@ -1,7 +1,6 @@
-// Claude Code behind a native chat, after Orca's structured Claude sessions
-// (src/main/claude/claude-stream-json-connection.ts and structured/*): one long-lived `claude` per chat,
+// Claude Code behind a native chat: one long-lived `claude` per chat,
 // driven by the Agent SDK's query() with a queue of prompts.
-// VI: Claude Code phía sau một chat native, theo phiên Claude có cấu trúc của Orca: mỗi chat một tiến trình
+// VI: Claude Code phía sau một chat native: mỗi chat một tiến trình
 // VI: `claude` sống lâu, điều khiển bằng query() của Agent SDK với hàng đợi prompt.
 import { randomUUID } from 'node:crypto';
 import { base64Of, filesNote, isImage } from './attachments';
@@ -220,6 +219,7 @@ export class ClaudeEngine implements Engine {
             systemPrompt: { type: 'preset', preset: 'claude_code', ...(append ? { append } : {}) },
             settingSources: ['user', 'project', 'local'],
             ...(rules.noMcp ? { strictMcpConfig: true } : {}),
+            ...(rules.readOnly ? { disallowedTools: ['Edit', 'Write', 'NotebookEdit'] } : {}),
             permissionMode: state.permissionMode,
             // Lets the person switch to Full access later; the mode itself stays theirs to choose.
             // VI: Cho phép người dùng chuyển sang Full access sau; chế độ vẫn do họ chọn.

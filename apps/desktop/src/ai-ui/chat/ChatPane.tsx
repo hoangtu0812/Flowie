@@ -30,6 +30,7 @@ import {
    Check,
    Copy,
    Send,
+   Workflow,
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../../ai/custom-agent';
@@ -62,6 +63,7 @@ import { pickTask, usePicked } from '../task-hands';
 import { move, still } from '../motion';
 import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, showWorkerChat, startWorker, useWorkers } from '../workers';
+import { giveTask } from '../flows';
 import { reasonOf } from '../CodeView';
 import { PaneBar, TileName } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, Leave, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
@@ -97,9 +99,9 @@ type Turn = {
 // VI: Các agent nhận tin vào lượt đang chạy; với agent khác thì tin chờ trong hàng đợi (chat.ts).
 const JOINS = new Set<AgentId>(['claude', 'codex']);
 
-// A chat's name from its first request, as Orca names conversations: the first line without Markdown
+// A chat's name from its first request: the first line without Markdown
 // marks or mentions, cut at a word near 40 characters.
-// VI: Tên chat lấy từ yêu cầu đầu tiên, như Orca đặt tên hội thoại: dòng đầu bỏ dấu Markdown và @nhắc, cắt ở ranh
+// VI: Tên chat lấy từ yêu cầu đầu tiên: dòng đầu bỏ dấu Markdown và @nhắc, cắt ở ranh
 // VI: giới từ gần 40 ký tự.
 export function chatTitle(text: string) {
    const line =
@@ -378,8 +380,8 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
       return () => observer.disconnect();
    }, []);
 
-   // Ctrl+= / Ctrl+- / Ctrl+0 change the text size of the chat in view, as in Orca.
-   // VI: Ctrl+= / Ctrl+- / Ctrl+0 đổi cỡ chữ của chat đang xem, như Orca.
+   // Ctrl+= / Ctrl+- / Ctrl+0 change the text size of the chat in view.
+   // VI: Ctrl+= / Ctrl+- / Ctrl+0 đổi cỡ chữ của chat đang xem.
    const view = useApp((app) => app.chatView);
    const theme = useApp((app) => app.theme);
    const wallpaper = theme?.wallpaperUrl;
@@ -862,8 +864,8 @@ function WorkPiece({ item, ...how }: { item: WorkItem } & Shown) {
    );
 }
 
-// Under a finished answer, as in Orca: Copy and when it was said, then what the turn used; a stopped or failed turn keeps the last two.
-// VI: Dưới câu trả lời đã xong, như Orca: Copy và giờ nói, rồi lượt đã dùng bao nhiêu; lượt bị dừng hoặc lỗi giữ hai mục sau.
+// Under a finished answer: Copy and when it was said, then what the turn used; a stopped or failed turn keeps the last two.
+// VI: Dưới câu trả lời đã xong: Copy và giờ nói, rồi lượt đã dùng bao nhiêu; lượt bị dừng hoặc lỗi giữ hai mục sau.
 function TurnActions({ turn, chatId }: { turn: Turn; chatId: string }) {
    const [copied, setCopied] = useState(false);
    const answer = turn.work
@@ -1015,9 +1017,9 @@ function startedWith({ agent, model: id, effort, from }: Extract<ChatRecord, { k
    return (own ? [model, source, effort, own] : [model, effort, source]).filter(Boolean).join(' · ');
 }
 
-// Orca's orchestration cards: "Started worker" (opens the worker), "Update from worker" (its words
+// The orchestration cards: "Started worker" (opens the worker), "Update from worker" (its words
 // shown) and "Task from coordinator" (the task, folded); "Message from" is on cards from before 0.42.0.
-// VI: Thẻ điều phối của Orca: "Started worker" (mở worker), "Update from worker" (hiện lời của worker),
+// VI: Thẻ điều phối: "Started worker" (mở worker), "Update from worker" (hiện lời của worker),
 // VI: và "Task from coordinator" (task, gấp lại); "Message from" có trên thẻ từ trước 0.42.0.
 function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'orchestration' }> }) {
    const [open, setOpen] = useState(record.event === 'update');
@@ -1127,8 +1129,8 @@ function WorkerNow({ chatId }: { chatId: string }) {
    );
 }
 
-// Orca's "N running" above the box: the workers this chat started that are still at it, each with what
-// it is doing now; one opens its chat. VI: "N running" của Orca phía trên ô nhập: các worker chat này đã mở và vẫn đang làm,
+// "N running" above the box: the workers this chat started that are still at it, each with what
+// it is doing now; one opens its chat. VI: "N running" phía trên ô nhập: các worker chat này đã mở và vẫn đang làm,
 // VI: mỗi worker kèm việc đang làm; bấm một worker để mở chat của nó.
 function RunningWorkers({ records, tab }: { records: ChatRecord[]; tab: Tab }) {
    const say = useSay();
@@ -1182,9 +1184,9 @@ function RunningWorkers({ records, tab }: { records: ChatRecord[]; tab: Tab }) {
    );
 }
 
-// The chat's corner, after Orca's: Hand off to agent (the next message goes to another agent with the
+// The chat's corner: Hand off to agent (the next message goes to another agent with the
 // conversation so far), Continue in terminal, and the text size and width.
-// VI: Góc của chat, theo Orca: Hand off to agent (tin nhắn kế tiếp tới agent khác, mang theo cuộc trò chuyện), Continue
+// VI: Góc của chat: Hand off to agent (tin nhắn kế tiếp tới agent khác, mang theo cuộc trò chuyện), Continue
 // VI: in terminal, và cỡ chữ cùng độ rộng.
 function ChatToolbar({ chatId, state, tab }: { chatId: string; state: ChatState; tab: Tab }) {
    const say = useSay();
@@ -1237,6 +1239,12 @@ function ChatToolbar({ chatId, state, tab }: { chatId: string; state: ChatState;
                   <Plus />
                   {say({ vi: 'Giao việc cho worker…', en: 'Give work to a worker…' })}
                </MenuItem>
+               {tab.worktreeId !== DESK && (
+                  <MenuItem onClick={() => (setMenu(null), giveTask({ place: tab.worktreeId, from: tab }))}>
+                     <Workflow />
+                     {say({ vi: 'Giao task cho quy trình…', en: 'Give a task to a flow…' })}
+                  </MenuItem>
+               )}
                <MenuItem hint={given || undefined} onClick={() => (setMenu(null), openWorkers(tab.worktreeId, tab))}>
                   <Network />
                   {say({ vi: 'Xem các worker của chat này', en: 'See this chat’s workers' })}

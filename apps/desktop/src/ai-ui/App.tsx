@@ -19,6 +19,7 @@ import { ActivityPage, openNextWaiting } from './Activity';
 import { answerFront, ReplyCard } from './ReplyCard';
 import { api } from './api';
 import { CreateWorktree } from './CreateWorktree';
+import { GiveTask } from './GiveTask';
 import { StartWorker } from './StartWorker';
 import { MAC, shortcutOf, type Shortcut } from './keys';
 import { BrowserStage } from './BrowserView';
@@ -33,6 +34,7 @@ import { SettingsPage } from './SettingsPage';
 import { editsIn, settleEdits, UnsavedChanges } from './edits';
 import { SwitchBranch } from './SwitchBranch';
 import { LinkProject } from './LinkProject';
+import { PrepareProject, startPrepared } from './Prepare';
 import { Shortcuts } from './Chrome';
 import {
    checkMerged,
@@ -193,6 +195,10 @@ export function App() {
       return () => removeEventListener('keydown', keys, true);
    }, []);
 
+   // Agents that waited for their worktree open as it becomes ready. VI: Agent đã chờ worktree thì mở khi nó sẵn sàng.
+   const listings = useApp((state) => state.listings);
+   useEffect(startPrepared, [listings]);
+
    const showWork = view === 'workspace';
    const work = useApp(workOf);
    const worktree = useApp(() => worktreeById(work));
@@ -251,6 +257,7 @@ export function App() {
          {docked && <Dock />}
          <CreateWorktree />
          <StartWorker />
+         <GiveTask />
          <BrowserStage />
          <Overview />
          <Palette />
@@ -258,6 +265,7 @@ export function App() {
          <RemoveWorktree />
          <SwitchBranch />
          <LinkProject />
+         <PrepareProject />
          <CleanUpMerged />
          <MobileDialog />
          <ChatFeeds />

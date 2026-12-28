@@ -71,6 +71,13 @@ before(async () => {
    });
    pane = work.pane;
    pane.setDefaultTimeout(15_000);
+   // No plan is read here, and the app says so each time a chat comes to rest: that would wipe the numbers the tests send.
+   // VI: Ở đây không đọc gói nào, và app báo vậy mỗi khi một chat nghỉ: tin đó sẽ xoá các con số mà test gửi vào.
+   await work.app.evaluate(({ webContents }) => {
+      const contents = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+      const sends = contents.send.bind(contents);
+      contents.send = (channel, ...values) => (channel === 'ai:usage' && !values[0].length ? undefined : sends(channel, ...values));
+   });
    await size(1440, 900);
    await tile('terminal').locator('.xterm-screen').click();
    await until('the shell', async () => /checkout/.test(await tile('terminal').locator('.xterm-rows').innerText()));
@@ -185,6 +192,23 @@ test('a tile put away flies to its icon, and the icon brings it back', async () 
    await still();
 });
 
+// Four of the five hours gone and 90% used: out in under half an hour. VI: Qua bốn trong năm giờ mà đã dùng 90%: hết trong chưa tới nửa giờ.
+test('the usage in the bar says when a limit will be reached before it resets (DTD-2270)', async () => {
+   const use = (agent, usedPercent) => ({ agent, checkedAt: Date.now(), windows: [{ key: 'session', label: '5 hours', usedPercent, minutes: 300, resetsAt: Date.now() + 3_600_000 }] });
+   const mark = dock().locator('[data-usage-out]');
+   await send('ai:usage', [use('claude', 90), use('codex', 20)]);
+   await mark.getByText(/^~(\w{3},? )?\d{2}:\d{2}$/).waitFor();
+   assert.match(await mark.getAttribute('title'), /^5 hours · Estimate: at this pace it runs out around /);
+   assert.ok(await pane.evaluate(() => document.querySelector('[data-dock]').scrollWidth <= innerWidth), 'the bar still fits');
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'usage-dock.png') });
+   // Another agent's is only a mark that names it. VI: Của agent khác thì chỉ là dấu có ghi tên agent đó.
+   await send('ai:usage', [{ ...use('claude', 95), windows: [{ ...use('claude', 95).windows[0], minutes: undefined }] }, use('codex', 90)]);
+   await until('the mark names Codex', async () => /^Codex · 5 hours · Estimate/.test((await mark.getAttribute('title').catch(() => '')) ?? ''));
+   assert.equal((await mark.innerText()).trim(), '');
+   await send('ai:usage', [use('claude', 20)]);
+   await mark.waitFor({ state: 'detached' });
+});
+
 test('every menu rises from its button, one at a time, and closes with Escape', async () => {
    await send('ai:usage', [{ agent: 'claude', checkedAt: Date.now(), windows: [{ key: 'session', usedPercent: 41, resetsAt: Date.now() + 3_600_000 }, { key: 'weekly', usedPercent: 12, resetsAt: Date.now() + 86_400_000 }] }]);
    await dock().locator('[data-usage]').waitFor();
@@ -291,9 +315,10 @@ test('what needs the person is counted, rises from its button on every page, and
    await card.waitFor();
    await until('it may be read', () => card.evaluate((one) => !one.inert));
    await still();
-   const [asks, from, bar] = [await box(card), await box(needs), await box(dock())];
-   assert.ok(asks.bottom <= bar.top && bar.top - asks.bottom < 14, 'just over the bar');
-   assert.ok(asks.left < from.left && asks.right > from.right, 'over its button');
+   await until('it is just over the bar and over its button', async () => {
+      const [asks, from, bar] = [await box(card), await box(needs), await box(dock())];
+      return asks.bottom <= bar.top && bar.top - asks.bottom < 14 && asks.left < from.left && asks.right > from.right;
+   });
    await pane.locator('[data-dock-neck]').waitFor();
    await work.shot('dock-card');
    await needs.getByRole('button', { name: 'Needs you: 1' }).click();
@@ -408,6 +433,8 @@ test('with many desks the bar scrolls under the wheel, keeps the one in sight in
 test('with reduced motion nothing slides, and the bar on top comes back as it was', async () => {
    await pane.emulateMedia({ reducedMotion: 'reduce' });
    await size(1440, 900);
+   // What still slid from before is over first. VI: Đợi những gì còn đang trượt từ trước dừng hẳn.
+   await still();
    const quiet = () => pane.evaluate(() => ![...document.querySelectorAll('[data-tile], [data-dock-bar], [data-title-bar], [popover]')].some((one) => one.getAnimations().some(({ effect }) => effect.getKeyframes().some(({ transform }) => transform && transform !== 'none'))));
    await button('Just finished').click();
    await popover('[data-dock-finished]').waitFor();

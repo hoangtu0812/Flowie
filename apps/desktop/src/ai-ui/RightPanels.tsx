@@ -1,6 +1,6 @@
-// The right sidebar's panels, as Orca's: Source Control (staged and unstaged changes, commit, push,
+// The right sidebar's panels: Source Control (staged and unstaged changes, commit, push,
 // commits on the branch) and Explorer (the worktree's files). A row opens its diff or file as a tab.
-// VI: Các panel của cột phải, như của Orca: Source Control (thay đổi đã và chưa stage, commit, push, commit
+// VI: Các panel của cột phải: Source Control (thay đổi đã và chưa stage, commit, push, commit
 // VI: trên nhánh) và Explorer (file của worktree). Bấm một dòng để mở diff hay file thành tab.
 import {
    Check,
@@ -35,6 +35,7 @@ import type { Change, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable }
 import { api } from './api';
 import { reasonOf } from './CodeView';
 import { readGit } from './git-status';
+import { Conflicts } from './Conflicts';
 import { PipelineRuns } from './PipelineRuns';
 import { SendNotes } from './DiffView';
 import { MAC } from './keys';
@@ -105,13 +106,16 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
       }
    };
    if (!status) return <p className="m-0 p-3.5 text-muted-foreground">…</p>;
-   const nothingStaged = !status.staged.length;
+   // Files in conflict have their own list. VI: File xung đột có danh sách riêng.
+   const { merge } = status;
+   const [staged, unstaged] = [status.staged, status.unstaged].map((list) => list.filter(({ path }) => !merge?.files.some((file) => file.path === path)));
+   const nothingStaged = !staged.length;
    const commit = () =>
       act(async () => {
          if (nothingStaged)
             await api.git.stage(
                worktreeId,
-               status.unstaged.map(({ path }) => path)
+               unstaged.map(({ path }) => path)
             );
          await api.git.commit(worktreeId, message);
          setMessage('');
@@ -140,6 +144,8 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
             </div>
             {pull?.pr && <PullRequestLine view={pull} />}
             <SendNotes worktreeId={worktreeId} />
+            {merge && <Conflicts worktreeId={worktreeId} merge={merge} unstaged={unstaged.length} busy={busy} act={act} />}
+            {merge?.kind !== 'merge' && <>
             <textarea
                value={message}
                onChange={(event) => setMessage(event.target.value)}
@@ -160,20 +166,21 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                <Button
                   primary
                   className="flex-1"
-                  disabled={busy || !message.trim() || (nothingStaged && !status.unstaged.length)}
+                  disabled={busy || !message.trim() || (nothingStaged && !unstaged.length)}
                   onClick={() => void commit()}
                >
                   <GitCommitHorizontal className="size-4" />
                   {nothingStaged ? say({ vi: 'Commit tất cả', en: 'Commit all' }) : 'Commit'}
                </Button>
                <Button
-                  disabled={busy || writing || (!status.staged.length && !status.unstaged.length)}
+                  disabled={busy || writing || (!staged.length && !unstaged.length)}
                   onClick={generate}
                >
                   <Sparkles className={cn('size-4', writing && 'animate-pulse')} />
                   {writing ? say({ vi: 'Đang viết…', en: 'Writing…' }) : 'Generate'}
                </Button>
             </div>
+            </>}
             {pull && pull.hosting !== 'none' && (!pull.pr || pull.pr.state === 'closed' || pull.pr.state === 'merged') ? (
                <Button disabled={busy || !status.commits.length} onClick={() => setCreating(true)}>
                   <GitPullRequest className="size-4" />
@@ -193,7 +200,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
          </div>
          <Section
             title={say({ vi: 'Đã stage', en: 'Staged Changes' })}
-            changes={status.staged}
+            changes={staged}
             worktreeId={worktreeId}
             staged
             actions={
@@ -204,7 +211,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                      void act(() =>
                         api.git.unstage(
                            worktreeId,
-                           status.staged.map(({ path }) => path)
+                           staged.map(({ path }) => path)
                         )
                      )
                   }
@@ -227,7 +234,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
          />
          <Section
             title={say({ vi: 'Thay đổi', en: 'Changes' })}
-            changes={status.unstaged}
+            changes={unstaged}
             worktreeId={worktreeId}
             actions={
                <>
@@ -245,7 +252,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                         void act(() =>
                            api.git.discard(
                               worktreeId,
-                              status.unstaged.map(({ path }) => path)
+                              unstaged.map(({ path }) => path)
                            )
                         )
                      }
@@ -259,7 +266,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                         void act(() =>
                            api.git.stage(
                               worktreeId,
-                              status.unstaged.map(({ path }) => path)
+                              unstaged.map(({ path }) => path)
                            )
                         )
                      }
@@ -319,7 +326,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                ))}
             </div>
          )}
-         {!status.staged.length && !status.unstaged.length && (
+         {!status.staged.length && !status.unstaged.length && !merge && (
             <p className="m-0 px-3 pt-3 text-muted-foreground">
                {say({ vi: 'Không có thay đổi nào.', en: 'No changes.' })}
             </p>
@@ -788,6 +795,24 @@ function PullRequestActions({ worktreeId, view, inTile, more }: { worktreeId: st
          }, (cause) => setProblem(reasonOf(cause)))
          .finally(() => setBusy(false));
    };
+   const bring = (base: string) => {
+      if (
+         !confirmIn(
+            worktreeId,
+            say({
+               vi: `Merge ${base} mới nhất từ origin vào nhánh này?\n\nChỗ nào xung đột thì xử lý ở cột Git, và lúc đó vẫn huỷ được.`,
+               en: `Merge the newest ${base} from origin into this branch?\n\nConflicts are put right in the Git column, and the merge can still be given up there.`,
+            })
+         )
+      )
+         return;
+      setBusy(true);
+      setProblem('');
+      api.git
+         .bring(worktreeId, base)
+         .then(() => useApp.setState({ rightOpen: true, rightPanel: 'scm' }), (cause) => setProblem(reasonOf(cause)))
+         .finally(() => setBusy(false));
+   };
    const failed = pr.checks.some(({ state, rerun }) => state === 'failure' && rerun);
    const bad = checksSummary({ ...view, pr: asking ?? pr });
    return (
@@ -817,7 +842,17 @@ function PullRequestActions({ worktreeId, view, inTile, more }: { worktreeId: st
                </Button>
             )}
          </div>
-         {pr.conflict && <span className="text-destructive">{say({ vi: 'Nhánh đang xung đột với nhánh đích, chưa merge được.', en: 'The branch conflicts with the one it goes into, so it cannot be merged yet.' })}</span>}
+         {pr.conflict && (
+            <div data-pr-conflict className={cn('flex flex-col items-start gap-2', inTile && 'px-3 pb-2.5 text-[13px]')}>
+               <span className="text-destructive">{say({ vi: 'Nhánh đang xung đột với nhánh đích, chưa merge được.', en: 'The branch conflicts with the one it goes into, so it cannot be merged yet.' })}</span>
+               {pr.base && (
+                  <Button className="max-w-full" disabled={busy} onClick={() => bring(pr.base!)}>
+                     <GitMerge className="size-3.5" />
+                     <span className="truncate">{say({ vi: `Đưa ${pr.base} vào nhánh này`, en: `Bring ${pr.base} into this branch` })}</span>
+                  </Button>
+               )}
+            </div>
+         )}
          {problem && !asking && <span role="alert" className="whitespace-pre-wrap text-destructive">{problem}</span>}
          {asking && (
             <Dialog open onClose={() => !busy && setAsking(undefined)}>

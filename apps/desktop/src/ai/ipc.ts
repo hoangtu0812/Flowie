@@ -38,6 +38,7 @@ import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
 import { branchesOf, commitDetails, commitDiff, fetchAll, history as commitHistory, pull, switchBranch } from './history';
 import { inThread } from './colours';
+import { abortMerge, bringIn, conflictOf, finishMerge, mergeOf, resolveConflict } from './merge';
 import { applyRows, lookAt, openDiff } from './patch';
 import { searchFiles } from './search';
 import { undoable, undoLast, undoOf } from './undo';
@@ -88,6 +89,10 @@ const GIT_WRITES: Record<string, string> = {
    'git:undo': 'undo',
    'git:create-pr': 'pull request',
    'git:merge-pr': 'merge',
+   'git:bring': 'merge',
+   'git:resolve': 'merge',
+   'git:finish-merge': 'merge',
+   'git:abort-merge': 'merge',
    'worktrees:create': 'worktree',
    'worktrees:remove': 'worktree',
    'worktrees:prune-merged': 'worktree',
@@ -162,6 +167,10 @@ export function answerPane(
    handle('repos:git-name', (folder) => workspaces.gitName(onThisComputer(folder)));
    handle('repos:add', (folder) => workspaces.addRepo(onThisComputer(folder)));
    handle('repos:remove', (repoId) => workspaces.removeRepo(text(repoId)));
+   // Only the window sets this: the daemon, and so `flowie` and the phone, has no call for it. VI: Chỉ cửa sổ đặt được điều này: daemon, và do đó `flowie` cùng điện thoại, không có lệnh nào cho nó.
+   handle('repos:prepare', (repoId, files, command) =>
+      workspaces.setPrepare(text(repoId), Array.isArray(files) ? files.slice(0, 50).map((file) => text(file)) : [], text(command, 2000))
+   );
    handle('repos:hide-found', (repoId) => workspaces.hideFound(text(repoId)));
    handle('repos:reveal', (worktreeId) => workspaces.reveal(text(worktreeId)));
 
@@ -179,6 +188,11 @@ export function answerPane(
          parentWorktreeId: text(request?.parentWorktreeId) || undefined,
       })
    );
+   handle('worktrees:prepare-again', (id) => workspaces.prepareAgain(text(id)));
+   handle('worktrees:prepare-stop', (id) => workspaces.preparing.stop(text(id)));
+   handle('worktrees:prepare-output', (id) => workspaces.preparing.output(text(id)));
+   handle('worktrees:prepare-close', (id) => workspaces.preparing.close(text(id)));
+   handle('worktrees:prepare-agent', (id) => workspaces.preparing.takeAgent(text(id)));
    handle('worktrees:check-removal', (id) =>
       workspaces.checkRemoval(text(id), ptys.running(text(id)).length)
    );
@@ -277,7 +291,7 @@ export function answerPane(
    handle('git:status', async (id) => {
       const { repo, worktree } = await worktreeOf(id);
       const base = worktree.baseRef ?? repo.worktreeBaseRef ?? (await defaultBaseRef(repo.path));
-      return { ...(await sourceStatus(worktree.path, base)), undo: await undoOf(worktree.path) };
+      return { ...(await sourceStatus(worktree.path, base)), undo: await undoOf(worktree.path), merge: await mergeOf(worktree.path) };
    });
    // For what is asked every second or few: a worktree is looked up once, since the list itself runs git in every repository.
    // VI: Cho những gì được hỏi mỗi giây hay vài giây: chỉ tra worktree một lần, vì riêng danh sách đã chạy git ở mọi repository.
@@ -349,6 +363,15 @@ export function answerPane(
       const words = text(message, 20_000);
       return undoable(root, { kind: 'commit', what: words.trim().split('\n')[0].slice(0, 80) }, [], () => commit(root, words));
    });
+   // Conflicts of a merge (merge.ts). VI: Xung đột của một lần merge (merge.ts).
+   handle('git:bring', async (id, branch) => bringIn((await worktreeOf(id)).worktree.path, text(branch, 250)));
+   handle('git:conflict', async (id, file) => conflictOf((await worktreeOf(id)).worktree.path, text(file, 2000)));
+   handle('git:resolve', async (id, file, side, version, part) => {
+      if (side !== 'ours' && side !== 'theirs' && side !== 'both' && side !== 'done') throw new Error('Not a side');
+      return resolveConflict((await worktreeOf(id)).worktree.path, text(file, 2000), side, text(version, 64), Number.isInteger(part) ? (part as number) : undefined);
+   });
+   handle('git:finish-merge', async (id) => finishMerge((await worktreeOf(id)).worktree.path));
+   handle('git:abort-merge', async (id) => abortMerge((await worktreeOf(id)).worktree.path));
    handle('git:push', async (id) => push((await worktreeOf(id)).worktree.path));
    // Pull requests and checks (hosting.ts), and Generate (commit-message.ts).
    // VI: Pull request và checks (hosting.ts), và Generate (commit-message.ts).

@@ -1,9 +1,9 @@
-// Native chats with coding agents, after Orca's structured agent sessions: what the agent streams becomes
+// Native chats with coding agents: what the agent streams becomes
 // records the pane draws, a tool that needs permission waits for the person's answer, and a message sent
 // while the agent works waits in a queue. Each agent runs behind an engine (chat-claude.ts drives Claude
 // Code through the Agent SDK, chat-codex.ts drives `codex app-server`); this file keeps what they share:
 // the journal on disk, the queue, Stop, and moving a chat from one agent to another.
-// VI: Chat native với coding agent, theo phiên agent có cấu trúc của Orca: những gì agent gửi về thành bản ghi
+// VI: Chat native với coding agent: những gì agent gửi về thành bản ghi
 // VI: để pane vẽ, tool cần quyền thì chờ người dùng trả lời, và tin nhắn gửi lúc agent đang làm thì xếp hàng.
 // VI: Mỗi agent chạy sau một engine (chat-claude.ts điều khiển Claude Code qua Agent SDK, chat-codex.ts điều
 // VI: khiển `codex app-server`); file này giữ phần dùng chung: journal trên đĩa, hàng đợi, Stop, và việc
@@ -90,7 +90,10 @@ const NAMED_WAIT = 3_000;
 export type ChatRules = {
    // Requests allowed without asking, beside what the chat's own mode allows; anything else goes its usual way.
    // VI: Các yêu cầu được cho phép mà không hỏi, ngoài những gì chế độ của chat cho phép; mọi thứ khác đi như thường.
-   allow?: (toolName: string, input: Record<string, unknown>) => boolean;
+   // `never` refuses at once, as an edit from a chat that may only read. VI: `never` từ chối ngay, như yêu cầu sửa file từ chat chỉ được đọc.
+   allow?: (toolName: string, input: Record<string, unknown>) => boolean | 'never';
+   // Its agent goes without the tools that write files. VI: Agent của nó không có công cụ ghi file.
+   readOnly?: boolean;
    // The person's MCP servers stay out, which spares their share of every request (DTD-1827). VI: Bỏ MCP server của người dùng, đỡ phần token của chúng trong mọi yêu cầu (DTD-1827).
    noMcp?: boolean;
    // A worker's chat: its coordinator writes the next message, so guessing one for the person is wasted.
@@ -529,9 +532,9 @@ export class Chats {
       return this.open(chatId, worktreeId, agent);
    }
 
-   // A message sent while the agent works waits in the queue, as in Orca, and goes after the turn. With `now` it joins the
+   // A message sent while the agent works waits in the queue and goes after the turn. With `now` it joins the
    // turn that runs, where the agent can take it; otherwise it waits like the others.
-   // VI: Tin nhắn gửi lúc agent đang làm nằm trong hàng đợi, như Orca, và được gửi sau lượt hiện tại. Có `now` thì tin vào
+   // VI: Tin nhắn gửi lúc agent đang làm nằm trong hàng đợi và được gửi sau lượt hiện tại. Có `now` thì tin vào
    // VI: thẳng lượt đang chạy, khi agent nhận được; không thì chờ như các tin khác.
    // `task`: the Flowie task this gives the agent. It always has a turn of its own, whose end is how the task is told to stand.
    // VI: `task`: task Flowie mà tin này giao cho agent. Nó luôn có lượt riêng, vì lượt đó kết thúc ra sao cho biết task đang thế nào.
@@ -576,15 +579,15 @@ export class Chats {
    // VI: hiện gì, hoặc tin rời hàng đợi mà chưa giao (Stop, chat thất bại, đóng hay daemon dừng; xem `release`). Tin có
    // VI: `done` thuộc về người gửi, nơi giữ nó trên đĩa và gửi lại, nên chỉ các tin khác được lưu cùng hàng đợi. `mails`
    // VI: là mã các thư nó mang, được ghi vào journal trước khi agent nhận (`fate`).
-   async notify(chatId: string, card: ChatRecord, text: string, done?: (delivered: boolean) => void, mails: string[] = [], attachments: ChatAttachment[] = []) {
+   async notify(chatId: string, card: ChatRecord, text: string, done?: (delivered: boolean) => void, mails: string[] = [], attachments: ChatAttachment[] = [], task?: string) {
       const chat = this.chat(chatId);
       if (chat.state.status === 'idle' || chat.state.status === 'failed') {
-         await this.deliver(chat, text, card, attachments, done, mails);
+         await this.deliver(chat, text, card, attachments, done, mails, task);
       } else {
          const id = randomUUID();
          this.cards.set(id, card);
          if (done) this.outcomes.set(id, { done, mails });
-         chat.state.queued.push({ id, text, quiet: true, ...(attachments.length ? { attachments } : {}) });
+         chat.state.queued.push({ id, text, quiet: true, ...(attachments.length ? { attachments } : {}), ...(task && { task }) });
          this.publish(chat);
          this.save(chat);
       }
@@ -757,8 +760,8 @@ export class Chats {
       chat.state.turnStartedAt = Date.now();
       chat.taking = done;
       this.publish(chat);
-      // The first message to a new agent brings the conversation so far, as Orca's handoff does.
-      // VI: Tin nhắn đầu tiên tới agent mới mang theo cuộc trò chuyện trước đó, như handoff của Orca.
+      // The first message to a new agent brings the conversation so far, since that agent has seen none of it.
+      // VI: Tin nhắn đầu tiên tới agent mới mang theo cuộc trò chuyện trước đó, vì agent đó chưa thấy gì.
       let prompt = chat.carry ? carryOver(chat.records.slice(0, -1), text) : text;
       // A new chat's first message brings the brief of the task it names, when Flowie can read it in time.
       // VI: Tin đầu của chat mới mang theo tóm tắt task nó nhắc tới, khi Flowie đọc được kịp lúc.
@@ -1059,10 +1062,10 @@ export class Chats {
       if (saved.permissionMode && wider(saved.permissionMode, permissionMode)) writeWhole(file, JSON.stringify({ ...saved, permissionMode }));
    }
 
-   // The command a terminal runs to continue this chat's session on its own, after Orca's "Continue in
+   // The command a terminal runs to continue this chat's session on its own, for "Continue in
    // terminal": a fork, so the chat and the terminal never write the same session. agy and OpenCode 2 cannot
    // fork, so their chat lets go of the conversation and the terminal continues it.
-   // VI: Lệnh terminal chạy để tiếp tục phiên của chat này, theo "Continue in terminal" của Orca: một bản fork,
+   // VI: Lệnh terminal chạy để tiếp tục phiên của chat này, dùng cho "Continue in terminal": một bản fork,
    // VI: để chat và terminal không bao giờ cùng ghi một phiên. agy và OpenCode 2 không fork được, nên chat của
    // VI: chúng buông cuộc trò chuyện và terminal tiếp tục nó.
    forkCommand(chatId: string): { agent: ChatAgent; command: string } {
@@ -1293,13 +1296,14 @@ export class Chats {
       // VI: Yêu cầu mà luật của chat quyết định thì được trả lời ngay, bất kể engine nào.
       // Flowie's own always wait for the person. VI: Yêu cầu của chính Flowie luôn chờ người dùng.
       if (record.kind === 'approval' && record.state === 'pending' && !this.own.has(record.id)) {
-         decided = this.rulesOf(chat.state).allow?.(record.toolName, record.input) ?? false;
+         const ruled = this.rulesOf(chat.state).allow?.(record.toolName, record.input) ?? false;
+         decided = ruled !== false;
          if (decided) {
             this.deciding.add(chat.state.chatId);
             setImmediate(() => {
                this.deciding.delete(chat.state.chatId);
                try {
-                  this.answer(chat.state.chatId, record.id, { decision: 'allow' });
+                  this.answer(chat.state.chatId, record.id, ruled === 'never' ? { decision: 'deny', message: 'This step may only read: change no file.' } : { decision: 'allow' });
                } catch {
                   // The request ended meanwhile. VI: Yêu cầu đã kết thúc trong lúc đó.
                }

@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { DESK, type AgentStatus, type Tab } from '../ai/types';
 import { runsAgent, useShells } from './commands';
 import { room } from './tile-actions';
+import { runsAt, useFlows } from './flows';
 import { needsYou, useInbox, type InboxResult } from './inbox';
 import { glide } from './motion';
 import { pictureOf } from './Panes';
@@ -32,7 +33,9 @@ const useAgentStates = () => {
    const statuses = useApp((state) => state.agentStatus);
    const results = useInbox((inbox) => inbox.results);
    const workers = useWorkers((state) => state.workers);
+   const flows = useFlows((state) => state.runs);
    return (tab: Tab): State | undefined => {
+      if (tab.contentType === 'flow') return runsAt(flows, tab.worktreeId).some(({ asks }) => asks.length) ? 'waiting' : undefined;
       const status = statuses[`${tab.id}:main`];
       const worker = tab.chatId && workers.find(({ chatId }) => chatId === tab.chatId);
       if (!worker) return agentState(status, results, tab.id);

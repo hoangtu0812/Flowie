@@ -77,7 +77,7 @@ function setup(modes = {}, pace = {}, seed) {
          if (method === 'worktree.show') {
             await hooks.beforeShow?.();
             if (!known.has(given)) throw new Error('There is no such worktree.');
-            return { id: given, name: given, path: given };
+            return { id: given, name: given, path: given, setup: hooks.setup };
          }
          if (method === 'worktree.remove') {
             if (!known.has(given)) throw new Error('There is no such worktree.');
@@ -87,9 +87,11 @@ function setup(modes = {}, pace = {}, seed) {
             removed.push(given);
             return {};
          }
+         hooks.made = given;
          const id = `r::/w${++made}`;
          known.add(id);
-         return { id, name: `w${made}`, path: `/w${made}` };
+         hooks.whenMade?.(id);
+         return { id, name: `w${made}`, path: `/w${made}`, setup: hooks.setup };
       },
       openChat: (chatId, worktreeId, agent, path, { permissionMode: mode, ...picked } = {}) => {
          open.add(chatId);
@@ -97,7 +99,7 @@ function setup(modes = {}, pace = {}, seed) {
       },
       models: async (agent) => hooks.models?.[agent] ?? [],
       keptAt: (chatId) => hooks.kept?.[chatId],
-      message: async () => {},
+      message: async (chatId, text) => void (hooks.asked ??= []).push({ chatId, text }),
       approval: (chatId, id) => (requests[id]?.state === 'pending' ? requests[id] : undefined),
       answer: (chatId, id, answer) => {
          answers.push({ chatId, id, ...answer });
@@ -325,6 +327,34 @@ test('a worker whose worktree is still being made opens with the access its chat
    hooks.beforeShow = () => (modes.asks = 'bypassPermissions');
    await run.run('worker.start', { task: 'y', worktree: 'r::/idle' }, { chatId: 'asks' });
    assert.deepEqual(opened.map(({ mode }) => mode), ['default', 'default']);
+});
+
+test('what still waits for its worktree to be ready is lowered with the chat that asked, a worker and a chat of its own alike', async () => {
+   const modes = { asks: 'bypassPermissions', other: 'bypassPermissions' };
+   const { run, opened, hooks } = setup(modes);
+   hooks.setup = 'running';
+   await run.run('worker.start', { task: 'x' }, { chatId: 'asks' });
+   const [{ chatId: worker }] = opened;
+   const make = (chatId) => run.run('worktree.create', { name: 'x', agent: 'claude', prompt: 'Go.' }, { chatId });
+   await make('asks');
+   // Asked by the worker, so two steps below. VI: Do worker yêu cầu, nên nằm dưới hai bậc.
+   modes[worker] = 'bypassPermissions';
+   await make(worker);
+   await make('other');
+   assert.deepEqual(opened.map(({ mode }) => mode), Array(4).fill('bypassPermissions'));
+   const lower = (to) => {
+      const before = modes.asks;
+      modes.asks = to;
+      hooks.lowered = [];
+      run.modeChanged('asks', before);
+      return hooks.lowered;
+   };
+   assert.deepEqual(lower('acceptEdits'), opened.slice(0, 3).map(({ chatId }) => [chatId, 'acceptEdits']));
+   assert.deepEqual(lower('bypassPermissions'), [], 'a wider mode is not passed on');
+   // Once it has its prompt the chat is on its own; the worker is not. VI: Đã nhận prompt thì chat tự đứng riêng; worker thì không.
+   for (const one of opened) run.prepared(one.worktreeId, { state: 'done' });
+   await until('all have begun', () => hooks.asked?.length === 3 && run.workers()[0].setup === undefined);
+   assert.deepEqual(lower('default'), [[worker, 'default']]);
 });
 
 test('worker stop ends its own running worker, by id or by name, and closes its chat and tab', async () => {
@@ -1454,6 +1484,81 @@ test('--after gives a worker its task only when every worker it waits for said d
    assert.match(said.at(-1).text, /branch-one/);
 });
 
+test('a worker waits for its worktree to be ready, and starts by itself once a setup that failed has worked', async () => {
+   const { run, said, hooks, file } = setupOpen();
+   const start = startOf(run);
+   hooks.setup = 'running';
+   const one = await start('one');
+   assert.deepEqual(one.waitsFor, ['worktree setup']);
+   const told = () => said.filter(({ chatId }) => chatId === chatOf(run, one));
+   run.prepared(one.worktreeId, { state: 'running' });
+   assert.equal(told().length, 0, 'nothing yet');
+   const why = 'It failed (exit code 3).';
+   run.prepared(one.worktreeId, { state: 'failed', why });
+   run.prepared(one.worktreeId, { state: 'failed', why });
+   const blocked = () => JSON.parse(readFileSync(file, 'utf8')).mail.filter(({ type }) => type === 'blocked');
+   await until('its coordinator is told', () => blocked().length > 0);
+   assert.equal(blocked().length, 1, 'the same news twice is told once');
+   assert.match(blocked()[0].text, /worktree is not ready\. It failed \(exit code 3\)\./);
+   assert.equal(told().length, 0);
+   run.prepared(one.worktreeId, { state: 'running' });
+   run.prepared(one.worktreeId, { state: 'done' });
+   await until('it has its task', () => run.workers()[0].setup === undefined);
+   assert.equal(told().length, 1);
+   assert.match(told()[0].text, /Task:\none/);
+});
+
+test('a setup that ends before the worker is written down, one with --after, and mail that starts it early', async () => {
+   const { run, said, hooks } = setupOpen();
+   const start = startOf(run);
+   hooks.setup = 'running';
+   hooks.whenMade = (id) => run.prepared(id, { state: 'done' });
+   const quick = await start('quick');
+   assert.equal(quick.waitsFor, undefined);
+   assert.equal(said.length, 1, 'it has its task at once');
+   hooks.whenMade = undefined;
+   const both = await start('both', { after: 'quick' });
+   assert.deepEqual(both.waitsFor, ['quick', 'worktree setup']);
+   await doneBy(run, quick, 'done');
+   const told = (worker) => said.filter(({ chatId }) => chatId === chatOf(run, worker));
+   assert.equal(told(both).length, 0, 'its worktree is not ready');
+   run.prepared(both.worktreeId, { state: 'done' });
+   await until('both are over', () => told(both).length === 1);
+   const early = await start('early');
+   await run.run('send', { to: early.id, type: 'status', text: 'Start now.' }, { chatId: 'lead' });
+   await until('mail starts it', () => told(early).length === 1);
+   assert.match(told(early)[0].text, /Task:\nearly[^]*Start now\./);
+   run.prepared(early.worktreeId, { state: 'done' });
+   assert.equal(told(early).length, 1, 'its task is given once');
+   // In a worktree that was there, a setup that failed long ago holds nobody up. VI: Trong worktree có sẵn, việc chuẩn bị lỗi từ trước không giữ ai lại.
+   hooks.setup = 'failed';
+   assert.equal((await start('here', { worktree: 'r::/idle' })).waitsFor, undefined);
+});
+
+test('what `worktree create --agent` asked is sent once the worktree is ready, also after a restart, and with why when it is not', async () => {
+   const { run, hooks, file, open } = setupOpen();
+   hooks.setup = 'running';
+   const make = (prompt) => run.run('worktree.create', { name: 'x', agent: 'claude', prompt }, { chatId: 'lead' });
+   const [one, two] = [await make('first'), await make('second')];
+   assert.equal(one.setup, 'running');
+   assert.equal(hooks.asked, undefined);
+   run.prepared(one.id, { state: 'done' });
+   await until('the first is sent', () => hooks.asked?.length === 1);
+   assert.equal(hooks.asked[0].text, 'first');
+   run.prepared(two.id, { state: 'failed', why: 'It failed (exit code 3).' });
+   await until('the second is sent', () => hooks.asked.length === 2);
+   assert.match(hooks.asked[1].text, /^second\n\n\(This worktree may not be ready to work in\. It failed/);
+   const three = await make('third');
+   const { chatId } = JSON.parse(readFileSync(file, 'utf8')).first.find(({ worktreeId }) => worktreeId === three.id);
+   open.delete(chatId);
+   run.prepared(three.id, { state: 'done' });
+   assert.equal(hooks.asked.length, 2, 'kept while its chat is closed');
+   open.add(chatId);
+   run.chatOpened(chatId);
+   await until('the third is sent', () => hooks.asked.length === 3);
+   assert.equal(JSON.parse(readFileSync(file, 'utf8')).first.length, 0);
+});
+
 test('--after refuses a worker of someone else, one that ended without done and an unknown one, before anything is made', async () => {
    const { run, asked } = setupOpen();
    const start = startOf(run);
@@ -1560,4 +1665,28 @@ test('after a restart a waiting worker still waits, and one whose wait ended mea
 test('the CLI passes --after, --join and --no-mcp', () => {
    const { words, options } = cli.parse(['worker', 'start', '--task', 'x', '--after', 'a', '--after=b', '--join', '--no-mcp']);
    assert.deepEqual(cli.commandOf(words, options), { command: 'worker.start', options: { task: 'x', after: ['a', 'b'], join: true, noMcp: true } });
+});
+
+test('a step of a flow is a worker of its lead: never more access than the lead has, and taken down with it (DTD-2281)', async () => {
+   const modes = { lead: 'acceptEdits' };
+   const { run, opened, hooks } = setup(modes);
+   const began = [];
+   const step = (permission) => ({ runId: 'run', step: { id: 'c1' }, commit: 'abc', words: 'You do the step "Code".', place: 'r::/idle', options: { name: 'Code', agent: 'claude', permission, worktree: 'r::/idle' } });
+   // Only what startWorker asks of the runs. VI: Chỉ những gì startWorker hỏi các lần chạy.
+   run.flows = { has: () => false, broke: () => {}, resumed: () => {}, leadBy: () => undefined, prepare: async () => step(run.wants), began: async (plan, id) => began.push(id) };
+   for (const wants of ['bypassPermissions', 'default']) {
+      run.wants = wants;
+      await run.run('worker.start', { step: 'c1', task: 'x' }, lead);
+   }
+   assert.deepEqual(opened.map(({ mode }) => mode), ['acceptEdits', 'default']);
+   assert.equal(began.length, 2);
+   // DTD-2215 lowers running workers with their chat; steps are among them. VI: DTD-2215 hạ worker đang chạy theo chat của nó; các bước cũng nằm trong đó.
+   for (const { chatId, mode } of opened) modes[chatId] = mode;
+   modes.lead = 'default';
+   run.modeChanged('lead', 'acceptEdits');
+   assert.deepEqual(hooks.lowered, opened.map(({ chatId }) => [chatId, 'default']));
+   // A worktree of its own is made at the commit of the run, so what prepares it runs on the right code. VI: Worktree riêng được tạo ngay tại commit của lần chạy, nên việc chuẩn bị nó chạy trên đúng code.
+   run.flows.prepare = async () => ({ ...step('default'), options: { ...step('default').options, worktree: 'new-child' } });
+   await run.run('worker.start', { step: 'c1', task: 'x' }, lead);
+   assert.equal(hooks.made.start, 'abc');
 });

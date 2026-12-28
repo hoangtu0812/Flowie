@@ -1,7 +1,7 @@
-// The Activity page, after Orca's inbox and prototype v3: filters for what needs you, what is done
+// The Activity page: filters for what needs you, what is done
 // and what failed; "To do" (agents waiting on you) above "Earlier" (results); each row opens its
 // agent's tab and is then read. "Mark all read" leaves the to-dos, which clear only when answered.
-// VI: Trang Activity, theo inbox của Orca và prototype v3: lọc việc cần bạn, việc đã xong và việc lỗi; "To do"
+// VI: Trang Activity: lọc việc cần bạn, việc đã xong và việc lỗi; "To do"
 // VI: (agent đang chờ bạn) ở trên "Earlier" (kết quả); bấm một dòng thì mở tab agent đó và đánh dấu đã đọc.
 // VI: "Mark all read" không đụng tới to-do, vì chúng chỉ hết khi được trả lời.
 import { useState } from 'react';
@@ -18,6 +18,7 @@ import {
 import { AGENT_NAMES, detailIn, openActivity, selectWorktree, showProblem, useApp, useSay, worktreeById } from './store';
 import { AgentLogo, Button, cn, shortTimeAgo, StatusGlyph } from './ui';
 import { useResults } from './automation-store';
+import { useFlowAsks } from './flows';
 import { showTab, showWorkerChat, useReports } from './workers';
 
 type Filter = 'needs' | 'done' | 'failed' | 'all';
@@ -64,7 +65,8 @@ export function ActivityPage() {
    const results = useResults();
    const todo = useTodos();
    const reports = useReports();
-   const waiting = todo.length + reports.length;
+   const asks = useFlowAsks();
+   const waiting = todo.length + reports.length + asks.length;
    const earlier = results.filter(
       ({ kind }) => filter === 'all' || (filter !== 'needs' && kind === filter)
    );
@@ -119,6 +121,9 @@ export function ActivityPage() {
             {showTodo && !!waiting && (
                <>
                   <Heading>To do</Heading>
+                  {asks.map(({ run, ask, open }) => (
+                     <Row key={ask.id} agent={run.steps.find(({ id }) => id === ask.step)?.agent} title={say(ask.title)} detail={[run.task.identifier, run.task.title].filter(Boolean).join(' · ')} place={placeOf(run.worktreeId)} at={ask.at} unread onClick={open} />
+                  ))}
                   {reports.map(({ worker, said, words, open }) => (
                      <Row key={worker.id} agent={worker.agent} title={worker.name} detail={words} place={placeOf(worker.worktreeId)} at={said.at} unread onClick={open} />
                   ))}

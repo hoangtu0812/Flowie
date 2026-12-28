@@ -126,6 +126,8 @@ type State = WorkspaceSession & {
    // The project whose Flowie project is being chosen (LinkProject.tsx); `added` when it was just added.
    // VI: Dự án đang được chọn dự án Flowie (LinkProject.tsx); `added` khi vừa được thêm.
    linking?: { repoId: string; added?: boolean };
+   // The project whose setup for new worktrees is being given (Prepare.tsx). VI: Dự án đang được khai việc chuẩn bị worktree mới (Prepare.tsx).
+   preparing?: string;
    // Worktrees merged into their project's default branch with nothing to lose and no worker running, and the
    // project whose "Clean up merged worktrees" dialog is open.
    // VI: Worktree đã merge vào nhánh mặc định của dự án, không có gì để mất và không worker nào chạy, và dự án đang mở
@@ -949,7 +951,7 @@ export function useSay() {
 export const detailIn = (words: ReturnType<typeof useSay>, detail?: string) => (detail === CUT.en ? words(CUT) : detail);
 
 // The tabs named after what they are. VI: Các tab mang tên theo chính loại của chúng.
-const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', workers: 'Workers', tasks: 'Tasks', diff: 'Diff', file: 'File', browser: 'Browser' };
+const NAMES: Record<OpenedContent, string> = { git: 'Git', checks: 'Checks', processes: 'Processes', workers: 'Workers', flow: 'Flow', tasks: 'Tasks', diff: 'Diff', file: 'File', browser: 'Browser' };
 
 // Git and the browser are one tab per worktree, whatever commit or page they show. VI: Mỗi worktree có một tab Git và một tab trình duyệt, dù đang hiện commit hay trang nào.
 const sameContent = (one: Pick<Tab, 'contentType' | 'path' | 'staged' | 'commit'>, other: typeof one) =>
@@ -997,7 +999,7 @@ export function openContentTab(
       id: uid(),
       worktreeId,
       contentType,
-      label: label ?? (path ? path.split('/').pop()! : NAMES[contentType]),
+      label: label ?? (path ? path.split('/').pop()! : contentType === 'flow' && get().lang === 'vi' ? 'Quy trình' : NAMES[contentType]),
       customLabel: null,
       path,
       staged,

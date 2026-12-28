@@ -99,8 +99,8 @@ Flowie also writes for a worker that goes quiet, so you never wait on one that s
   answer. Allowing for the whole session and approving a plan always take the user.
 - \`[approval_cancelled]\`: that request ended without an answer; the mail says why.
 - \`[failed]\`: its agent failed (the process died, a usage limit). Send it a message to retry, or stop it.
-- \`[blocked]\`: it waits (\`--after\`) for a worker that ended without saying it was done. Start it with a
-  message, or stop it.
+- \`[blocked]\`: it waits (\`--after\`) for a worker that ended without saying it was done, or its worktree
+  could not be prepared (the mail says why). Start it with a message, or stop it.
 - \`[stalled]\`: its turn has shown nothing new for a long time. It may be running a long command; stop
   it only if it is clearly stuck.
 
@@ -119,6 +119,10 @@ background (tests, builds) is waited for: when it ends, Flowie wakes you to carr
     flowie worktree show <id>
     flowie worktree rm <id>
     flowie worktree prune --merged [--dry-run]
+
+A project may have a setup for new worktrees, which the person gives in Flowie Desktop: \`"setup": "running"\` in the
+answer means it is still at work, and \`worktree show\` says when it is \`done\` or \`failed\`. A worker starts by
+itself once its worktree is ready; do not install or copy the same things meanwhile.
 
 \`worktree rm\` refuses a worktree holding a worker, chat or terminal that is not yours. \`worktree prune --merged\`
 removes worktrees Flowie made whose HEAD and branch are already in origin/<default branch> (freshly fetched),
@@ -339,6 +343,9 @@ Work in other agents (read \`flowie skills get orchestration\` first):
 - \`worker start\` gives a task to an agent in its own worktree (a brief with goal, files and what is known); then end your turn, its update wakes you.
 - \`worker stop\` cancels one of yours; \`worker approve\` and \`worker deny\` answer what it waits for;
   \`worker done\` is what a worker itself runs at the end.
+- \`run show\`, \`run skip\`, \`run done\`, \`run open\`: only for a chat that leads a flow, a task Flowie takes from step to step:
+  where it stands, leaving out an optional step, ending your own step, and asking the person at a gate that has a condition.
+  Its steps start with \`worker start --step\`. Only the person approves a gate or a deploy, in the app.
 - \`send\` writes to a worker or your coordinator. \`check\` prints new mail (\`--wait\` waits for some) and
   \`inbox\` all of it; Flowie wakes you with mail anyway, so do not poll.
 - \`worktree create\` makes a worktree, \`worktree rm\` removes one, \`worktree prune\` removes merged ones

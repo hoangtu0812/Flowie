@@ -1,0 +1,249 @@
+// A task through a flow in the real app (DTD-2281), by the click path from a desk with nothing open: it is given from the menu, the
+// person approves the request, a review sends the work back, the deploy waits for the person whatever the agent tries and also after
+// the app and the daemon were started again, and it ends. The chart, a step's session and the other ways in come with it.
+// VI: Một task đi qua quy trình trong app thật (DTD-2281), theo đúng đường bấm từ một bàn chưa mở gì: giao từ menu, người dùng duyệt
+// VI: yêu cầu, một review trả việc lại, deploy chờ người dùng dù agent thử cách nào và cả sau khi app cùng daemon được mở lại, rồi kết
+// VI: thúc. Kèm theo là sơ đồ, phiên của một bước và các lối vào khác.
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { connect } from 'node:net';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
+import { callDaemon, daemonInfo, openMenu, pressTile, tabRows, until } from './wait.mjs';
+
+let work, bin, hold, log;
+const tile = () => work.pane.locator('[data-flow]:visible');
+const step = (id) => tile().locator(`[data-step="${id}"]`);
+const at = async (id) => step(id).getAttribute('data-state');
+const ask = () => tile().locator('[data-flow-ask]');
+const dialog = () => work.pane.locator('[data-give-task]');
+const runs = () => callDaemon(work.profile, work.app, 'flow.runs');
+// Counts the sounds and keeps them silent. The pane draws from its preload's own world. VI: Đếm âm báo mà không phát ra tiếng. Pane vẽ từ thế giới riêng của preload.
+const inPane = (code) => work.app.evaluate(({ webContents }, code) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).executeJavaScriptInIsolatedWorld(999, [{ code }]), code);
+const countSounds = () => inPane('window.rings = 0; window.AudioContext = class extends OfflineAudioContext { constructor() { super(1, 1, 44100); window.rings += 1; } }; 0');
+// As the daemon tells of a question while the app is in front, how often it sounds. VI: Như khi daemon báo có câu hỏi lúc app đang ở trước, xem nó kêu mấy lần.
+const soundsFor = async (flow) => {
+   await countSounds();
+   await work.app.evaluate(({ webContents }, flow) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('ai:notify:sound', { kind: 'needs', place: { worktreeId: 'w', flow } }), flow);
+   await work.pane.waitForTimeout(300);
+   return inPane('window.rings');
+};
+const said = async () => (existsSync(log) ? (await readFile(log, 'utf8')).trim().split('\n').map((line) => JSON.parse(line)) : []);
+const reached = (id, state) => until(`${id} is ${state}`, async () => (await at(id)) === state, 60_000);
+const shots = async (name) => {
+   if (!process.env.FLOWIE_SHOTS) return;
+   for (const [scheme, lang] of [['light', 'vi'], ['dark', 'vi'], ['light', 'en']]) {
+      await work.theme(scheme, lang);
+      await work.pane.waitForTimeout(500);
+      await work.shot(`flow-${name}-${scheme}-${lang}`);
+   }
+   await work.theme('light');
+   await work.pane.waitForTimeout(300);
+};
+
+before(async () => {
+   bin = await mkdtemp(join(tmpdir(), 'flowie-flow-'));
+   [hold, log] = [join(bin, 'hold'), join(bin, 'lead.log')];
+   work = await openWorkspaceApp({
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_HOLD: hold, FAKE_FLOW_LOG: log, FLOWIE_FLOW_TICK_MS: '1000' },
+      // Only the stand-in works here, whatever is installed. VI: Ở đây chỉ bản giả làm việc, dù máy có cài gì.
+      settings: { defaultAgent: 'claude', agents: { soundNeeds: true, each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
+      make: async (repository, git) => {
+         await writeFile(join(repository, 'readme.md'), '# Read me\n');
+         git('add', '-A');
+         git('commit', '-q', '-m', 'first');
+      },
+   });
+   work.pane.setDefaultTimeout(20_000);
+   await countSounds();
+});
+after(async () => {
+   await rm(hold, { force: true }).catch(() => {});
+   await work?.end();
+   await rm(bin, { recursive: true, force: true });
+});
+
+test('a task is given from an empty Flow tile, and the person approves the request before any code', async () => {
+   const { pane } = work;
+   await openMenu(pane, 'Flow');
+   await pane.locator('[data-launcher]').getByText('Flow', { exact: true }).first().click();
+   await tile().getByRole('button', { name: 'Give a task' }).last().click();
+   await dialog().getByRole('button', { name: 'Give', exact: true }).click();
+   assert.equal(await dialog().count(), 1, 'a flow needs something to do');
+   await dialog().getByLabel('Task').fill('KV-131: Let customers cancel an order');
+   assert.equal(await dialog().getByRole('radio').count(), 2);
+   await dialog().getByRole('radio', { name: /^Full/ }).focus();
+   await pane.keyboard.press('ArrowDown');
+   assert.equal(await dialog().getByRole('radio', { name: /^Short/ }).getAttribute('aria-checked'), 'true');
+   await pane.keyboard.press('ArrowUp');
+   await dialog().getByLabel('Access').selectOption('acceptEdits');
+   await shots('give');
+   await dialog().getByRole('radio', { name: /^Full/ }).waitFor();
+   await writeFile(hold, '');
+   await dialog().getByRole('button', { name: 'Give', exact: true }).click();
+   await dialog().waitFor({ state: 'detached' });
+   await reached('ba', 'run');
+   assert.equal(await at('in'), 'done');
+   await shots('analyst');
+   await rm(hold);
+   await ask().getByText('Is this request what you mean?').waitFor();
+   assert.equal(await at('g1'), 'ask');
+   assert.equal(await at('c1'), 'idle');
+   await ask().getByText('Read what the agent wrote').click();
+   await ask().getByText('A customer cancels within 30 minutes.').waitFor();
+   await until('the bell counts it', async () => (await pane.locator('[data-bell-count]').allInnerTexts()).join('').trim() !== '');
+   await shots('request');
+});
+
+test('a review that is not satisfied sends the work back, and a step opens its session beside the tile', async () => {
+   const { pane } = work;
+   await writeFile(hold, '');
+   await ask().getByRole('button', { name: 'Approve and go on' }).click();
+   await reached('c1', 'run');
+   await reached('c2', 'skip');
+   assert.equal(await tile().locator('[data-line="g1-c1"]').getAttribute('data-look'), 'live');
+   assert.equal(await tile().locator('[data-line="g1-c2"]').getAttribute('data-look'), 'off');
+   await step('c1').click();
+   // On the same desk: the tile stays, and the session stands beside it. VI: Trên cùng bàn: ô vẫn còn, và phiên đứng cạnh.
+   await until('its session beside the tile', async () => (await pane.locator('[data-tile]:visible [data-chat]').count()) >= 1 && (await tile().count()) === 1);
+   assert.equal(await step('c1').getAttribute('aria-pressed'), 'true');
+   await pane.locator('[data-tile]:visible [data-chat]').getByText('Do the part c1').first().waitFor();
+   await shots('code');
+   await rm(hold);
+   // Round 2 by itself: the security review found a fault, and both read again. VI: Tự sang vòng 2: review bảo mật thấy lỗi, và cả hai đọc lại.
+   await ask().getByText('Deploy KV-131?').waitFor({ timeout: 90_000 });
+   const [run] = await runs();
+   assert.equal(run.round, 2);
+   assert.deepEqual(run.steps.map(({ state }) => state), ['done', 'done', 'done', 'done', 'skip', 'done', 'done', 'ask', 'idle']);
+   assert.equal(await ask().locator('[data-fact="ok"]').count(), 4);
+   await shots('deploy');
+});
+
+test('no agent gets past the gate of the deploy, and it still waits after the app and its daemon start again', async () => {
+   const refusals = {
+      'worker start --step dep --task Deploy it now': /waits for Approve the deploy/,
+      'worker start --agent claude --task Deploy it now': /start its steps with --step/,
+      'run skip g2 --why The person said yes': /only they can answer it/,
+      // This asks the person, who is asked already. VI: Lệnh này hỏi người dùng, mà họ đang được hỏi rồi.
+      'run open g2': /Approve the deploy \(g2\): waits for the person/,
+      'run approve g2': /Unknown command/,
+      'flow answer g2 --yes': /^flowie — Flowie orchestration/,
+   };
+   const outOf = async (command) => (await said()).findLast(({ args }) => args.join(' ') === command)?.out;
+   for (const [command, wanted] of Object.entries(refusals)) {
+      await until(command, () => outOf(command)).catch(async (cause) => { throw new Error(`${cause.message}; the lead ran: ${(await said()).map(({ args, out }) => `${args.join(' ')} => ${out.slice(0, 300)}`).join('\n')}`); });
+      assert.match(await outOf(command), wanted);
+   }
+   const [before] = await runs();
+   assert.deepEqual([before.steps.at(-1).state, before.steps.at(-1).workerId], ['idle', undefined]);
+
+   // With the token every agent has, the answer cannot be given either. VI: Với token mà agent nào cũng có, cũng không trả lời được.
+   const { pipe, token } = await daemonInfo(work.profile);
+   for (const method of ['flow.answer', 'flow.start', 'flow.runs']) {
+      const answer = await new Promise((resolve, reject) => {
+         const socket = connect(pipe, () => socket.write(`${JSON.stringify({ type: 'hello', token, role: 'app' })}\n${JSON.stringify({ type: 'call', id: 1, method, args: [before.id, before.asks[0].id, 'yes', before.asks[0].commit] })}\n`));
+         let heard = '';
+         socket.on('error', reject);
+         socket.on('data', (chunk) => {
+            const line = (heard += chunk).split('\n').find((one) => /"id":1/.test(one));
+            if (line) (socket.destroy(), resolve(JSON.parse(line)));
+         });
+      });
+      assert.equal(answer.error?.message, 'Unknown method.');
+   }
+
+   // The daemon goes too, so the next one reads the run from its file. VI: Daemon cũng tắt, nên daemon sau đọc lần chạy từ file.
+   await work.reopen(async () => {
+      const { pid } = await daemonInfo(work.profile);
+      process.kill(pid);
+      await until('the daemon is gone', () => {
+         try {
+            return !process.kill(pid, 0);
+         } catch {
+            return true;
+         }
+      });
+   });
+   work.pane.setDefaultTimeout(20_000);
+   await ask().getByText('Deploy KV-131?').waitFor();
+   const [now] = await runs();
+   assert.deepEqual([now.asks, now.steps.map(({ state }) => state)], [before.asks, before.steps.map(({ state }) => state)]);
+
+   // In the Dock layout what waits is in the list of its button, from any page. VI: Ở bố cục Dock, việc đang chờ nằm trong danh sách của nút, từ trang nào cũng mở được.
+   const layout = async (name) => {
+      await work.pane.getByRole('button', { name: /^Command palette/ }).click();
+      await work.pane.getByRole('combobox').fill(`Layout: ${name}`);
+      await work.pane.keyboard.press('Enter');
+   };
+   await layout('Dock');
+   const dock = work.pane.locator('[data-dock]');
+   await dock.getByRole('button', { name: 'Menu', exact: true }).click();
+   await dock.getByRole('button', { name: 'Automations' }).click();
+   await tile().waitFor({ state: 'detached' });
+   assert.equal(await soundsFor(now.id), 1, 'on another page the question is heard');
+   await dock.getByRole('button', { name: 'Needs you: 1' }).click();
+   const waits = dock.locator('[data-dock-requests]').getByRole('button', { name: 'KV-131 · Deploy KV-131?' });
+   await waits.waitFor();
+   await shots('dock');
+   if (!(await waits.isVisible())) await dock.getByRole('button', { name: 'Needs you: 1' }).click();
+   await waits.click();
+   await ask().getByText('Deploy KV-131?').waitFor();
+   assert.equal(await soundsFor(now.id), 0, 'the tile in front shows it already');
+   await shots('dock-tile');
+   await layout('Loose tiles');
+   await dock.waitFor({ state: 'detached' });
+
+   await ask().getByRole('button', { name: 'Deploy', exact: true }).click();
+   await until('the run ended', async () => (await tile().locator('[data-run]').getAttribute('data-state')) === 'done', 60_000);
+   assert.equal(await at('dep'), 'done');
+   assert.equal(await ask().count(), 0);
+   await shots('done');
+});
+
+test('from a chat the chat leads; a run is stopped and taken off the list; arrows move between steps; a narrow tile stands the chart up', async () => {
+   const { pane } = work;
+   await openMenu(pane, 'Claude');
+   await pane.locator('[data-launcher]').getByRole('option', { name: /^New Claude.* agent$/ }).click();
+   const chats = pane.locator('[data-tile]:visible', { has: pane.locator('[data-chat]') });
+   const chat = chats.filter({ hasNotText: 'Do the part c1' }).last();
+   await chat.locator('[data-chat-input]').waitFor();
+   await writeFile(hold, '');
+   // By its name in the menu too; it takes the chat in front. VI: Theo tên trong menu cũng được; nó lấy chat đang ở trước.
+   await openMenu(pane, 'Give a task to a flow');
+   await pane.keyboard.press('Enter');
+   await dialog().getByText('leads it, in its own worktree').waitFor();
+   await dialog().getByRole('button', { name: 'Cancel' }).click();
+   await pressTile(chat, /^Workers$/);
+   await pane.getByRole('button', { name: 'Give a task to a flow…' }).click();
+   await dialog().getByText('leads it, in its own worktree').waitFor();
+   await dialog().getByLabel('Task').fill('Tidy the read me');
+   await dialog().getByRole('radio', { name: /^Short/ }).click();
+   await dialog().getByRole('button', { name: 'Give', exact: true }).click();
+   await dialog().waitFor({ state: 'detached' });
+   await reached('c1', 'run');
+   assert.equal(await tile().locator('[data-run]').count(), 2);
+   await step('c1').focus();
+   await pane.keyboard.press('ArrowRight');
+   assert.equal(await step('rc').evaluate((node) => node === document.activeElement), true);
+   assert.equal(await tile().locator('[data-flow-chart]').getAttribute('data-flow-chart'), 'down');
+   await shots('narrow');
+   // With less motion nothing turns or runs, and what each step does can still be told by its mark and its words.
+   // VI: Khi giảm chuyển động thì không gì quay hay chạy, và vẫn biết mỗi bước đang ra sao nhờ dấu và chữ.
+   const moving = () => tile().evaluate((node) => node.getAnimations({ subtree: true }).filter((one) => one.playState === 'running' && one.effect.getTiming().iterations === Infinity).length);
+   assert.ok((await moving()) > 0);
+   await pane.emulateMedia({ reducedMotion: 'reduce' });
+   await until('nothing moves', async () => (await moving()) === 0);
+   assert.equal(await at('c1'), 'run');
+   await shots('still');
+   await pane.emulateMedia({ reducedMotion: null });
+   await tile().getByRole('button', { name: 'Stop the flow Tidy the read me' }).click();
+   await pane.getByRole('alertdialog').getByRole('button', { name: 'Stop the flow' }).click();
+   await tile().locator('[data-run][data-state="stopped"]').waitFor();
+   await rm(hold);
+   await tile().getByRole('button', { name: 'Take Tidy the read me off the list' }).click();
+   await until('one run left', async () => (await tile().locator('[data-run]').count()) === 1);
+   assert.equal(await tabRows(pane, 'flow').count(), 1);
+});
