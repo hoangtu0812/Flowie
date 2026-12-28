@@ -1,0 +1,152 @@
+// Flows on a phone (DTD-2284), with the real runs in a real Git folder and the real phone server, without the app: what a phone gets of a
+// run, and that an answer from it counts once, for the commit it was shown.
+// VI: Quy trình trên điện thoại (DTD-2284), với các lần chạy thật trong thư mục Git thật và phần phục vụ điện thoại thật, không cần app: điện
+// VI: thoại nhận gì của một lần chạy, và câu trả lời của nó chỉ tính một lần, đúng commit nó đã thấy.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+
+let folder;
+let flow;
+let runs;
+let phone;
+let MobileServer;
+before(async () => {
+   folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-phone-flow-')));
+   const load = async (name) => {
+      const file = join(folder, `${name.replace('/', '-')}.mjs`);
+      await build({ entryPoints: [`src/${name}.ts`], bundle: true, format: 'esm', platform: 'node', outfile: file, logLevel: 'silent', banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } });
+      return import(pathToFileURL(file).href);
+   };
+   [flow, runs, phone, { MobileServer }] = [await load('ai/flow'), await load('ai/flow-runs'), await load('mobile/flows'), await load('mobile/server')];
+});
+after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
+
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8' }).trim();
+const keys = { seal: async (text) => text, open: async (text) => text };
+
+// A run that waits at the gate before its deploy, and a phone paired with the computer that keeps it.
+// VI: Một lần chạy đang chờ ở chốt trước deploy, và một điện thoại đã ghép với máy tính giữ nó.
+async function begin() {
+   const root = await mkdtemp(join(folder, 'project-'));
+   git(root, 'init', '-q', '-b', 'main');
+   const commit = (name) => (writeFileSync(join(root, name), `${Math.random()}`), git(root, 'add', '-A'), git(root, 'commit', '-q', '-m', name), git(root, 'rev-parse', 'HEAD'));
+   commit('a.txt');
+   const given = { name: 'Small', use: '', steps: [flow.step('in', 'in', 'vi'), flow.step('gate', 'g', 'vi'), flow.step('dep', 'dep', 'vi')], links: [flow.line('in', 'g'), flow.line('g', 'dep')] };
+   const file = `${root}.json`;
+   const it = new runs.FlowRuns(file, Promise.resolve('k'.repeat(40)), {
+      git: async (at, ...args) => git(at, ...args), folderOf: () => root, worker: () => undefined, stop: () => {}, interrupt: () => {}, tellLead: () => {}, tellWorker: () => {}, changed: () => {},
+   });
+   const { id } = await it.start({ flow: given, task: { identifier: 'KV-1', title: 'cancel an order' }, worktreeId: `r::${root}`, lead: 'lead' });
+   await it.command('run.done', { id: 'in', summary: `Work in ${root}` }, 'lead');
+   const home = await mkdtemp(join(folder, 'home-'));
+   const server = new MobileServer(home, { call: async (method, args, by) => answers[method](args, by) }, keys);
+   const answers = { 'mobile.answerFlow': async (args, by) => void (await it.answer(args[0], args[1], args[2], args[3], by)) };
+   const device = { id: 'a', name: 'My phone', key: 'k', pairedAt: 1 };
+   server.saved.devices.push(device);
+   const send = async (args, once, method = 'mobile.answerFlow') => {
+      const got = [];
+      const session = { device, socket: { readyState: 1, OPEN: 1, send: (answer) => got.push(answer), close: () => {}, terminate: () => {} }, channel: { seal: (body) => body }, fitted: new Set() };
+      server.sessions.add(session);
+      await server.call(session, { type: 'call', id: 1, method, args, once });
+      return got[0]?.error?.message ?? 'ok';
+   };
+   const log = async () => (await readFile(join(home, 'mobile-audit.log'), 'utf8')).trim().split('\n').map((one) => JSON.parse(one));
+   return { root, commit, it, id, server, answers, send, log, view: () => it.views().find((one) => one.id === id), saved: async () => JSON.parse(JSON.parse(await readFile(file, 'utf8')).runs)[0] };
+}
+
+test('an answer from a phone counts once, for the commit it was shown, and says which phone gave it', async () => {
+   const { it, id, send, log, view, commit, saved } = await begin();
+   const [ask] = view().asks;
+   assert.equal(ask.deploy, true);
+   const later = commit('b.txt');
+   assert.match(await send([id, ask.id, 'yes', ask.commit]), /The code changed/);
+   const [next] = view().asks;
+   assert.deepEqual([next.commit, next.id === ask.id], [later, false]);
+   // The commit of the older question does not open the newer one, which stays. VI: Commit của câu hỏi cũ không mở được câu mới, và câu mới vẫn còn.
+   assert.match(await send([id, next.id, 'yes', ask.commit]), /The code changed/);
+   const [last] = view().asks;
+   assert.equal(last.id, next.id);
+   assert.equal(await send([id, last.id, 'yes', later], 'press-1'), 'ok');
+   // The same press sent again after a lost connection, and another press. VI: Đúng lần bấm đó gửi lại sau khi mất mạng, và một lần bấm khác.
+   assert.equal(await send([id, last.id, 'yes', later], 'press-1'), 'ok');
+   // The id of a press is for that answer alone. VI: Mã của một lần bấm chỉ dành cho đúng câu trả lời đó.
+   for (const other of [[id, last.id, 'stop', later], [id, last.id, 'yes', ask.commit], [id, 'q', 'yes', later]]) assert.match(await send(other, 'press-1'), /id of another one/);
+   assert.match(await send([id, last.id, 'yes', later], 'press-2'), /answered already/);
+   await it.ready;
+   const { grants } = await saved();
+   assert.deepEqual(grants.map(({ ask: asked, option, by, device, commit: at }) => [asked, option, by, device, at]), [[last.id, 'yes', 'phone: My phone', 'a', later]]);
+   const results = (await log()).filter(({ event }) => event === 'result');
+   assert.deepEqual(results.map(({ name, args, done }) => [name, args[2], args[3], !!done]), [['My phone', 'yes', ask.commit, false], ['My phone', 'yes', ask.commit, false], ['My phone', 'yes', later, true], ['My phone', 'yes', later, true], ['My phone', 'stop', later, false], ['My phone', 'yes', ask.commit, false], ['My phone', 'yes', later, false], ['My phone', 'yes', later, false]]);
+});
+
+test('an answer still in line when its phone is taken off the list does not count', async () => {
+   const { it, id, server, send, view, saved, log } = await begin();
+   const [ask] = view().asks;
+   // Other work of the run holds the answer up. VI: Việc khác của lần chạy giữ câu trả lời lại.
+   let go;
+   const busy = it.alone(it.runOf(id), () => new Promise((done) => (go = done)));
+   const sent = send([id, ask.id, 'yes', ask.commit], 'press');
+   await new Promise((done) => setTimeout(done, 50));
+   server.revoke('a');
+   go();
+   await Promise.all([busy, sent]);
+   assert.equal(view().asks[0].id, ask.id, 'the question stays');
+   assert.match((await log()).at(-1).failed, /no longer paired/);
+   // The computer still answers it. VI: Máy tính vẫn trả lời được.
+   await it.answer(id, ask.id, 'yes', ask.commit);
+   assert.deepEqual((await saved()).grants.map(({ by, device }) => [by, device]), [['desktop', undefined]]);
+});
+
+test("a phone's call leaves no typed word of a flow in the log, keeps no long text, and is answered however deep it is", async () => {
+   const { server, answers, send, log } = await begin();
+   for (const method of ['mobile.saveFlows', 'mobile.buildFlow']) {
+      answers[method] = async () => { throw new Error('“PRIVATE step” leads nowhere'); };
+      assert.match(await send(['w', [], {}], undefined, method), /PRIVATE step/, 'the phone itself hears why');
+      assert.equal((await log()).at(-1).failed, 'not done');
+   }
+   answers['mobile.saveFlows'] = async () => null;
+   assert.equal(await send(['w', [{ use: 'x'.repeat(100_000) }], 1], 'long', 'mobile.saveFlows'), 'ok');
+   assert.ok([...server.done.values()].every(({ said }) => said.length < 60));
+   const deep = JSON.parse(`${'['.repeat(100_000)}${']'.repeat(100_000)}`);
+   answers['mobile.flows'] = async () => null;
+   assert.equal(await send([deep, { name: deep }], undefined, 'mobile.flows'), 'ok');
+   assert.match(await send([deep], 'deep'), /./);
+});
+
+test('a phone gets the runs without the folders of the computer, and only the newest of those that ended', async () => {
+   const { root, view } = await begin();
+   const run = view();
+   run.asks[0].said = `See ${root}\\a.txt, ${root.replaceAll('\\', '/')}/a.txt, ${root}er and ${join(homedir(), 'notes.md')}; GET /api/v1/orders stays.`;
+   const [sent] = phone.phoneFlows([run]);
+   const name = root.split(/[\\/]/).at(-1);
+   assert.equal(sent.asks[0].said, `See ${name}\\a.txt, ${name}/a.txt, ${root.replace(homedir(), '~')}er and ${join('~', 'notes.md')}; GET /api/v1/orders stays.`);
+   for (const [said, told] of [
+      ['See D:\\work\\secret\\.env and src/a.ts', 'See .env and src/a.ts'],
+      ['Read `D:\\My work\\a b\\.env`, "/srv/my app/x.ts" and it is fine', 'Read `.env`, "x.ts" and it is fine'],
+      ['/Users/other/app/x.ts:3, /c/work/y.ts and \\\\server\\share\\z.ts', 'x.ts:3, y.ts and z.ts'],
+      ['GET /api/v1/orders and src/a.ts; https://a.b/c/d and/or "it"', 'GET /api/v1/orders and src/a.ts; https://a.b/c/d and/or "it"'],
+   ]) {
+      run.asks[0].said = said;
+      assert.equal(phone.phoneFlows([run])[0].asks[0].said, told);
+   }
+   assert.equal(sent.steps.find(({ id }) => id === 'in').note.en, `Work in ${name}`);
+   assert.ok(!('rev' in sent) && sent.steps.every((step) => !('workerId' in step)));
+   assert.equal(sent.worktreeId, run.worktreeId);
+   const ended = Array.from({ length: 14 }, (_, at) => ({ ...run, id: `e${at}`, endedAt: at + 1 }));
+   assert.deepEqual(phone.phoneFlows([...ended, run]).map(({ id }) => id), [run.id, ...ended.toReversed().slice(0, 10).map(({ id }) => id)]);
+});
+
+test('a phone starts only a saved flow, from the list it was shown', () => {
+   const saved = { flows: flow.sampleFlows('en', ['claude']), rev: 3 };
+   const start = (given) => phone.phoneStart('r::w', given, saved);
+   assert.deepEqual(start({ flow: 1, rev: 3, task: { identifier: 'KV-1', title: ' a\n b ' }, fresh: true }), { flow: saved.flows[1], task: { identifier: 'KV-1', title: 'a b' }, worktreeId: 'r::w', fresh: true });
+   for (const given of [undefined, { flow: 1, rev: 2 }, { flow: 9, rev: 3 }, { flow: { steps: [] }, rev: 3 }]) assert.throws(() => start(given), (cause) => /just changed/.test(cause.en));
+   assert.throws(() => start({ flow: 0, rev: 3, task: { title: '  ' } }), (cause) => /what is to be done/.test(cause.en));
+});

@@ -75,6 +75,36 @@ test('a step put on a line stands between the two, moves what follows aside, and
    valid(board);
 });
 
+test('a step moves into another line or beside another step, and what sent work back does so only while it still leads back', () => {
+   const board = short();
+   const test = edit.add(board, 'test', 'en', { on: 'c1-rc' }).id;
+   edit.moveInto(board, test, 'rc-dep');
+   assert.deepEqual(pairs(board), ['c1>rc', 'rc>c1 fail', `rc>${test}`, `${test}>c1 fail`, `${test}>dep`].sort());
+   valid(board);
+   // On its own line, on one that goes back and on none, nothing moves. VI: Trên dây của chính nó, trên dây quay về, hoặc không trên dây nào thì không gì dời.
+   const same = structuredClone(board);
+   for (const wire of [`rc-${test}`, 'rc-c1', 'none']) edit.moveInto(board, test, wire);
+   for (const other of [test, 'none']) edit.beside(board, test, other);
+   assert.deepEqual(board, same);
+
+   edit.beside(board, test, 'rc');
+   assert.deepEqual(pairs(board), ['c1>rc', `c1>${test}`, 'rc>c1 fail', 'rc>dep', `${test}>c1 fail`, `${test}>dep`].sort());
+   const [one, by] = [flow.find(board, test), flow.find(board, 'rc')];
+   assert.ok(one.x !== by.x || Math.abs(one.y - by.y) >= edit.HIGH, 'not on top of the other');
+   valid(board);
+   // The code now comes after its review, which has nothing left to send back. VI: Code giờ nằm sau bước review, nên review không còn gì để trả về.
+   edit.moveInto(board, 'c1', 'rc-dep');
+   assert.ok(!board.links.some(({ kind }) => kind === 'fail'));
+   valid(board);
+   // A condition goes along with the branch it is on. VI: Điều kiện đi theo nhánh mà nó nằm trên.
+   Object.assign(board.links.find(({ b }) => b === 'dep'), { kind: 'if', text: 'it touches the shop' });
+   const doc = edit.add(board, 'doc', 'en', {}).id;
+   edit.beside(board, doc, 'dep');
+   assert.deepEqual(board.links.filter(({ b }) => b === doc).map(({ a, kind, text }) => [a, kind, text]), board.links.filter(({ b }) => b === 'dep').map(({ a, kind, text }) => [a, kind, text]));
+   assert.ok(board.links.some(({ b, text }) => b === doc && text === 'it touches the shop'));
+   valid(board);
+});
+
 test('a removed step joins what stood round it, and a copy takes over its lines', () => {
    const board = full();
    edit.drop(board, 'ba');

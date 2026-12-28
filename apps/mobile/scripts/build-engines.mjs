@@ -30,3 +30,40 @@ writeFileSync(
    new URL('../src/theme-format.generated.ts', import.meta.url),
    `// Copied from packages/themes by scripts/build-engines.mjs; do not edit.\n${readFileSync(new URL('../../../packages/themes/src/theme-format.ts', import.meta.url), 'utf8')}`
 );
+
+// Desktop's flows and where the steps of one stand, so a phone draws the chart the computer does. Each import is put in this app's own
+// terms; one that is gone stops the build. VI: Quy trình của Desktop và chỗ đứng của từng bước, để điện thoại vẽ đúng sơ đồ mà máy tính vẽ.
+// VI: Mỗi import được đổi theo app này; import nào không còn thì dừng build.
+const copied = (from, to, swaps) => {
+   let text = readFileSync(new URL(`../../desktop/src/${from}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+   for (const [line, own] of swaps) {
+      if (!text.includes(line)) throw new Error(`${from} no longer has: ${line}`);
+      text = text.replace(line, own);
+   }
+   writeFileSync(new URL(`../src/${to}`, import.meta.url), `// Copied from apps/desktop/src/${from} by scripts/build-engines.mjs; do not edit.\n${text}`);
+};
+copied('ai/flow.ts', 'flow.generated.ts', [
+   ["import type { Tier } from './accounts';", "type Tier = 'cheap' | 'good' | 'strong' | 'strongest';"],
+   ["import type { AgentId } from './types';", 'type AgentId = string;'],
+]);
+copied('ai-ui/flow-layout.ts', 'flow-layout.generated.ts', [
+   ["import { columns } from '../ai/flow';", "import { columns } from './flow.generated.ts';"],
+   ["import type { RunView } from '../ai/flow-runs';", "import type { PhoneFlowRun as RunView } from './protocol';"],
+]);
+// The rules of the drawing board, its words, and what is on it with undo, proposals and trials. `flow-calls.ts` stands in for Desktop's window.
+// VI: Luật của bảng vẽ, lời của nó, và những gì đang trên bảng cùng hoàn tác, đề xuất và chạy thử. `flow-calls.ts` thay cho cửa sổ của Desktop.
+const FLOW = ["'../ai/flow';", "'./flow.generated.ts';"];
+const EDIT = ["'../ai/flow-edit';", "'./flow-edit.generated.ts';"];
+const TIER = ["import type { Tier } from '../ai/accounts';", "type Tier = 'cheap' | 'good' | 'strong' | 'strongest';"];
+copied('ai/flow-edit.ts', 'flow-edit.generated.ts', [["'./flow';", "'./flow.generated.ts';"]]);
+copied('ai-ui/flow-words.ts', 'flow-words.generated.ts', [TIER, FLOW, EDIT]);
+copied('ai-ui/flow-setup.ts', 'flow-setup.generated.ts', [
+   TIER,
+   FLOW,
+   EDIT,
+   ["import { create } from 'zustand';\n", ''],
+   ["import type { Builder, Proposal } from '../ai/flow-propose';\n", ''],
+   ["import type { AgentId, ChatModel } from '../ai/types';\n", ''],
+   ["import { api, RequestFailed } from './api';\n", ''],
+   ["import { useApp } from './store';", "import { api, create, crypto, RequestFailed, useApp, type AgentId, type Builder, type ChatModel, type Proposal } from './flow-calls';"],
+]);

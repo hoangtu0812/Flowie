@@ -7,7 +7,7 @@ import { AppState, BackHandler, Keyboard, KeyboardAvoidingView, PanResponder, Pl
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { carried, carry } from './carry';
 import { buzz } from './haptics';
-import { DeskRow } from './desk-rows';
+import { DeskRow, FlowRow } from './desk-rows';
 import { useDesks } from './desks';
 import { FileRow, useFound } from './files';
 import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
@@ -16,7 +16,8 @@ import { Pressable } from './press';
 import { PULL_STATES } from './pulls';
 import { moveCaret, settled } from './keyboard';
 import { commandsFor, filePlace, groupOf, matches, placeName, projectsOf, projectWords, rowsOf, runningOf, spotOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
-import { type OverviewWorktree, type PhoneSession } from './protocol';
+import { runsByDesk } from './flows';
+import { type OverviewWorktree, type PhoneFlowRun, type PhoneSession } from './protocol';
 import { call, drop, found as endFinding, getState, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, setDrag, show, touch, useNeeds, useSide, useStore, useTablet } from './store';
 import { Rows } from './rows';
 import { openSession, SessionRow } from './sessions';
@@ -58,7 +59,7 @@ const atWork = ({ cards, more }: Desk) => [...cards, ...more].filter((row) => [r
 
 // One desk: its tiles, then a line that opens the tabs that are in no tile. An empty one says how to begin. `working` leaves only what is at work.
 // VI: Một bàn: các ô của nó, rồi một dòng mở ra các tab không nằm trong ô nào. Bàn trống thì chỉ cách bắt đầu. `working` chỉ để lại thứ đang làm việc.
-function DeskPart({ hostId, desk, live, here, working: only }: { hostId: string; desk: Desk; live: boolean; here?: string[]; working: boolean }) {
+function DeskPart({ hostId, desk, runs = [], live, here, working: only }: { hostId: string; desk: Desk; runs?: PhoneFlowRun[]; live: boolean; here?: string[]; working: boolean }) {
    const { colors } = useColors();
    const [all, setAll] = useState(false);
    const working = worksOf(desk.more);
@@ -85,8 +86,9 @@ function DeskPart({ hostId, desk, live, here, working: only }: { hostId: string;
                </>
             }
          />
-         {rows.length ? (
+         {rows.length || runs.length ? (
             <List key="tiles">
+               {!!runs.length && (!only || runs.some(({ state }) => state === 'run')) && <FlowRow key="flow" hostId={hostId} runs={runs} />}
                {rows.map((row) => (
                   <DeskRow key={row.key} hostId={hostId} row={row} live={live} front={desk.shown && desk.front === row.tab?.id} here={here} working={only} />
                ))}
@@ -363,7 +365,8 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
       ) : (
          first
       );
-   const deskParts = (some: Desk[], working: boolean) => some.map((desk) => <DeskPart key={desk.id} hostId={hostId} desk={desk} live={live} here={here} working={working} />);
+   const flowRuns = runsByDesk(view?.flows?.runs, desks.map(({ id }) => id), Date.now());
+   const deskParts = (some: Desk[], working: boolean) => some.map((desk) => <DeskPart key={desk.id} hostId={hostId} desk={desk} runs={flowRuns.get(desk.id)} live={live} here={here} working={working} />);
    const atWorkNow = desks.filter((desk) => atWork(desk).length);
    const some = () => (
       <Rows key={only}>

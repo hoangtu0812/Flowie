@@ -95,7 +95,8 @@ function Board({ places, place, onPlace, visible, views }: { places: string[]; p
    const nameOf = (id: string) => names.find(({ repo }) => repo.id === id.split('::')[0])?.repo.displayName ?? worktreeById(id)?.displayName ?? '';
    const [saving, setSaving] = useState(false);
    const [, late] = useState(0);
-   useEffect(() => void (visible && place && load(project, place).catch(showProblem)), [visible, project, place]);
+   const elsewhere = useFlows(({ saved }) => saved);
+   useEffect(() => void (visible && place && load(project, place).catch(showProblem)), [visible, project, place, elsewhere]);
    const lang = useApp((state) => state.lang);
    useEffect(() => speak(project, lang), [project, lang, setup?.rev]);
    const fresh = !!setup?.savedAt && Date.now() - setup.savedAt < 3500;

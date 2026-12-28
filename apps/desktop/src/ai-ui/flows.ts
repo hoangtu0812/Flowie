@@ -20,8 +20,9 @@ export type Giving = { place: string; task?: Pick<HandedTask, 'identifier' | 'ti
 // the step at work, and the tab of the one tile it opened for that.
 // VI: `setUp` là nơi mà ô Quy trình được yêu cầu hiện bảng vẽ. `follow`, theo từng ô Quy trình: phiên bên cạnh có đi theo bước đang chạy
 // VI: không, và tab của đúng một ô mà nó đã mở cho việc đó.
+// `saved` goes up when a phone saves flows, so an open board reads them again. VI: `saved` tăng khi điện thoại lưu quy trình, để bảng vẽ đang mở đọc lại.
 type Follow = { on: boolean; opened?: string };
-export const useFlows = create<{ runs: RunView[]; giving?: Giving; show?: string; setUp?: string; follow: Record<string, Follow | undefined> }>(() => ({ runs: [], follow: {} }));
+export const useFlows = create<{ runs: RunView[]; giving?: Giving; show?: string; setUp?: string; follow: Record<string, Follow | undefined>; saved: number }>(() => ({ runs: [], follow: {}, saved: 0 }));
 const setFollow = (id: string, more: Partial<Follow>) => useFlows.setState(({ follow }) => ({ follow: { ...follow, [id]: { on: false, ...follow[id], ...more } } }));
 
 export const refreshFlows = () =>
@@ -33,6 +34,7 @@ export const refreshFlows = () =>
    );
 export function listenToFlows() {
    api.flows.onChange(() => void refreshFlows());
+   api.flows.onSaved(() => useFlows.setState(({ saved }) => ({ saved: saved + 1 })));
    void refreshFlows();
 }
 

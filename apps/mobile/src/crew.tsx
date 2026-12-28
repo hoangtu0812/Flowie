@@ -19,7 +19,7 @@ import { t } from './words';
 
 // Words for one call. Sent again unchanged after a lost connection they are the same call, so the computer does it once.
 // VI: Lời cho một lệnh. Gửi lại nguyên như cũ sau khi mất kết nối thì vẫn là lệnh đó, nên máy tính chỉ làm một lần.
-function useWords(hostId: string, done: () => void) {
+export function useWords(hostId: string, done: () => void) {
    const [text, setText] = useState('');
    const [busy, setBusy] = useState(false);
    const [problem, setProblem] = useState('');
@@ -45,7 +45,7 @@ function useWords(hostId: string, done: () => void) {
    return { text, write, busy, problem, run };
 }
 
-function Words({ label, tall, ...words }: { label: string; tall?: boolean; text: string; write: (text: string) => void }) {
+export function Words({ label, tall, ...words }: { label: string; tall?: boolean; text: string; write: (text: string) => void }) {
    const { colors } = useColors();
    return (
       <TextInput
@@ -60,7 +60,7 @@ function Words({ label, tall, ...words }: { label: string; tall?: boolean; text:
    );
 }
 
-function Problem({ text }: { text: string }) {
+export function Problem({ text }: { text: string }) {
    const { colors } = useColors();
    // An open panel covers the message at the top. VI: Bảng đang mở che dòng thông báo ở trên.
    return text ? <Text accessibilityLiveRegion="polite" style={{ color: colors.error, fontSize: 14, lineHeight: 20 }}>{text}</Text> : null;

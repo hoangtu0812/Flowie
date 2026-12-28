@@ -23,6 +23,8 @@ export type Ask = {
    // VI: Chốt của quy trình; bước cần được đồng ý riêng; hết số vòng; agent hết hạn mức.
    why: 'gate' | 'start' | 'rounds' | 'limit';
    commit?: string;
+   // A yes lets a deploy go. VI: Đồng ý là cho deploy đi.
+   deploy?: boolean;
    title: Words;
    text: Words;
    // What Flowie checked itself, apart from `said`, the words of agents. VI: Điều Flowie tự kiểm, tách khỏi `said` là lời của agent.
@@ -51,7 +53,10 @@ type StepRun = {
    // The lead judged the condition of its line met. VI: Trưởng nhóm xét điều kiện của dây tới nó là đúng.
    open?: boolean;
 };
-type Grant = { step: string; ask: string; commit?: string; option: string; by: string; at: number };
+// `by` is for a person to read; two phones may have the same name, so `device` says which one. VI: `by` để người đọc; hai điện thoại có thể trùng tên, nên `device` cho biết đúng máy nào.
+type Grant = { step: string; ask: string; commit?: string; option: string; by: string; device?: string; at: number };
+// A phone that answers, and whether it is still one the person has paired. VI: Điện thoại đang trả lời, và nó còn nằm trong số máy người dùng đã ghép không.
+export type Answering = { id: string; name: string; paired(): boolean };
 type Run = {
    id: string;
    rev: number;
@@ -301,7 +306,9 @@ export class FlowRuns {
       return given.find((one) => one!.option === 'pr') ?? given[0];
    }
 
-   private async factsFor(run: Run, step: FlowStep, commit: string) {
+   // `opened` are the deploys a yes lets go: a check that comes only after this question, on the way to them, is said to be still open, and a security review always.
+   // VI: `opened` là các bước deploy mà lời đồng ý cho đi: bước kiểm nằm sau câu hỏi này, trên đường tới chúng, được nói là chưa chạy; review bảo mật thì luôn được nói.
+   private async factsFor(run: Run, step: FlowStep, commit: string, opened: FlowStep[]) {
       const facts: Ask['facts'] = [];
       const add = (ok: boolean, vi: string, en: string) => facts.push({ ok, words: { vi, en } });
       if (!onCommit(run.flow, step)) return facts;
@@ -313,7 +320,10 @@ export class FlowRuns {
          else if (read === commit) add(true, `${name.vi}: đạt ở ${short(read)}`, `${name.en}: passed at ${short(read)}`);
          else add(false, `${name.vi}: đạt ở ${short(read)}, sau đó file còn được sửa thêm`, `${name.en}: passed at ${short(read)}, and files were changed after it`);
       }
-      if (!early.some(({ kind }) => kind === 'rs')) add(false, 'Quy trình này không có review bảo mật', 'This flow has no security review');
+      const [later, way] = [after(run.flow, step.id), opened.flatMap(({ id }) => [...before(run.flow, id)])];
+      const still = run.flow.steps.filter((one) => later.has(one.id) && checks(run.flow, one) && (one.kind === 'rs' || way.includes(one.id)));
+      for (const name of still.map(nameOf)) add(false, `${name.vi}: chưa chạy, chỉ chạy sau khi bạn duyệt`, `${name.en}: not done yet, it runs only after you approve`);
+      if (![...early, ...still].some(({ kind }) => kind === 'rs')) add(false, 'Quy trình này không có review bảo mật', 'This flow has no security review');
       const files = await this.files(run);
       add(true, `${files.length} file đổi từ lúc bắt đầu`, `${files.length} ${files.length === 1 ? 'file' : 'files'} changed since the start`);
       const data = files.filter((file) => DATABASE.test(file));
@@ -325,16 +335,21 @@ export class FlowRuns {
    // Asks the person before a step, or at a gate. It is tied to the commit it was asked for: any other needs a new answer.
    // VI: Hỏi người dùng trước một bước, hoặc ở một chốt. Nó gắn với commit lúc hỏi: commit khác thì cần câu trả lời mới.
    private async askFor(run: Run, step: FlowStep, why: 'gate' | 'start', commit: string) {
-      const deploys = step.kind === 'dep' || (why === 'gate' && from(run.flow, step.id).some(({ b }) => find(run.flow, b)!.kind === 'dep'));
+      // The deploys a yes at this gate opens, also those with other steps in between: `granted` asks nothing more for them.
+      // VI: Các bước deploy mà lời đồng ý ở chốt này mở ra, kể cả khi còn bước khác ở giữa: `granted` không hỏi gì thêm cho chúng.
+      const opened = why === 'gate' ? run.flow.steps.filter((one) => one.kind === 'dep' && !one.hold && gatesFor(run.flow, one.id)?.includes(step.id)) : [];
+      const deploys = step.kind === 'dep' || !!opened.length;
       const early = into(run.flow, step.id).map(({ a }) => find(run.flow, a)!);
       const name = nameOf(step);
       const what = run.task.identifier ?? run.task.title;
-      const facts = await this.factsFor(run, step, commit);
+      const facts = await this.factsFor(run, step, commit, opened);
       const target = this.returnTo(run, step.id);
       const analyst = why === 'gate' && early.length === 1 && early[0]!.when === 'lead' && !changes(early[0]!) && !checks(run.flow, early[0]!) ? early[0] : undefined;
       const said = early.map((one) => ({ name: nameOf(one).vi, summary: run.steps[one.id]!.summary })).filter(({ summary }) => summary);
       const only = { vi: 'Chỉ bạn bấm được nút này; agent không tự duyệt được.', en: 'Only you can press this; no agent can approve it.' };
-      const fits = onCommit(run.flow, step);
+      const named = (lang: 'vi' | 'en') => opened.map((one) => `“${nameOf(one)[lang]}”`).join(', ');
+      const then = opened.length ? { vi: `Bạn đồng ý thì sau đó ${named('vi')} được chạy ở commit này mà không hỏi lại. `, en: `If you agree, ${named('en')} may then run at this commit without asking again. ` } : { vi: '', en: '' };
+      const fits = deploys || onCommit(run.flow, step);
       run.asks = [
          ...run.asks.filter((one) => one.step !== step.id),
          {
@@ -343,10 +358,11 @@ export class FlowRuns {
             step: step.id,
             why,
             commit,
+            ...(deploys && { deploy: true }),
             title: deploys ? { vi: `Cho deploy ${what}?`, en: `Deploy ${what}?` }
                : analyst ? { vi: 'Yêu cầu này đúng ý bạn chưa?', en: 'Is this request what you mean?' }
                : why === 'start' ? { vi: `Cho chạy ${name.vi}?`, en: `Start ${name.en}?` } : { vi: `${name.vi}: bạn đồng ý không?`, en: `${name.en}: do you agree?` },
-            text: fits ? { vi: `Commit ${short(commit)}. ${only.vi}`, en: `Commit ${short(commit)}. ${only.en}` } : only,
+            text: fits ? { vi: `Commit ${short(commit)}. ${then.vi}${only.vi}`, en: `Commit ${short(commit)}. ${then.en}${only.en}` } : only,
             facts,
             ...(said.length && { said: (said.length === 1 ? said[0]!.summary! : said.map((one) => `${one.name}\n${one.summary}`).join('\n\n')).slice(0, 6000) }),
             options: [
@@ -805,10 +821,17 @@ export class FlowRuns {
    // The person's answer to one question, for the commit it was asked about. Every other way to it is refused, and a question is
    // answered once. VI: Câu trả lời của người dùng cho một câu hỏi, đúng commit mà nó hỏi. Mọi đường khác tới nó đều bị từ chối, và
    // VI: mỗi câu hỏi chỉ được trả lời một lần.
-   async answer(runId: string, askId: string, option: string, commit?: string, by = 'desktop') {
+   // An answer may wait here behind other work of the run. A phone taken off the list meanwhile has no say any more, so that is looked at when
+   // the answer's turn comes and again when it is taken. VI: Câu trả lời có thể đợi ở đây sau việc khác của lần chạy. Điện thoại bị gỡ trong lúc đó không còn quyền
+   // VI: quyết định, nên điều này được xem khi tới lượt câu trả lời và một lần nữa lúc nhận nó.
+   async answer(runId: string, askId: string, option: string, commit?: string, phone?: Answering) {
+      const allowed = () => {
+         if (phone && !phone.paired()) throw new Problem('Điện thoại này không còn được ghép với máy tính, nên câu trả lời không được tính.', 'This phone is no longer paired with the computer, so its answer does not count.');
+      };
       await this.ready;
       const run = this.runOf(runId);
       return this.alone(run, async () => {
+         allowed();
          const ask = run.endedAt ? undefined : run.asks.find(({ id }) => id === askId);
          if (!ask) throw new Problem('Câu hỏi này đã được trả lời hoặc không còn mở.', 'This question was answered already or is no longer open.');
          if (!ask.options.some(({ id }) => id === option)) throw new Problem('Lựa chọn không hợp lệ.', 'There is no such answer.');
@@ -816,16 +839,22 @@ export class FlowRuns {
          const step = find(run.flow, ask.step)!;
          if (ask.commit) {
             const head = await this.head(run);
-            const moved = commit !== ask.commit || head !== ask.commit || (onCommit(run.flow, step) && !!(await this.unready(run, step)));
-            if (moved) {
-               if (ask.why === 'start') this.clear(run, step.id);
-               await this.advance(run);
-               this.save(run);
+            const moved = head !== ask.commit || (onCommit(run.flow, step) && !!(await this.unready(run, step)));
+            if (moved || commit !== ask.commit) {
+               // With the code as it was asked about, only the answer was for another commit: the question stands.
+               // VI: Code vẫn như lúc hỏi thì chỉ có câu trả lời là cho commit khác: câu hỏi còn nguyên.
+               if (moved) {
+                  await this.advance(run);
+                  if (ask.why === 'start') await this.askAnew(run, step, ask, head);
+                  this.tellTaken(run, [ask]);
+                  this.save(run);
+               }
                throw new Problem('Code đã đổi sau khi câu hỏi này được đưa ra, nên câu trả lời không được tính. Hãy xem lại.', 'The code changed after this was asked, so the answer does not count. Look at it again.');
             }
          }
+         allowed();
          run.asks = run.asks.filter((one) => one !== ask);
-         const said = this.take(run, step, ask, option, by);
+         const said = this.take(run, step, ask, option, phone);
          await this.advance(run);
          this.save(run);
          this.host.tellLead(run.lead, said, this.told(run));
@@ -833,10 +862,27 @@ export class FlowRuns {
       });
    }
 
-   private take(run: Run, step: FlowStep, ask: Ask, option: string, by: string) {
+   // The question before a step again, for the code as it is now; `advance` does so for a gate. When the step has to wait, there is none.
+   // VI: Hỏi lại câu hỏi trước một bước, cho code hiện giờ; với chốt thì `advance` làm việc đó. Khi bước đó phải chờ thì không còn câu hỏi.
+   private async askAnew(run: Run, step: FlowStep, ask: Ask, head: string) {
+      if (run.asks.includes(ask)) this.clear(run, step.id);
+      if (this.waitsFor(run, step).some((id) => find(run.flow, id)!.kind !== 'in' || run.steps[id]!.state !== 'run')) return;
+      const problem = onCommit(run.flow, step) ? await this.unready(run, step) : undefined;
+      if (problem) run.steps[step.id]!.note = problem;
+      else await this.askFor(run, step, 'start', head);
+   }
+
+   // The lead ended its turn to wait for the answer, so it hears of a question that is gone without one. VI: Trưởng nhóm đã kết thúc lượt để chờ câu
+   // VI: trả lời, nên được báo khi câu hỏi mất đi mà không có câu trả lời.
+   private tellTaken(run: Run, before: Ask[]) {
+      const gone = before.filter(({ step }) => !this.asked(run, step)).map(({ step }) => `"${nameOf(find(run.flow, step)!).en}"`);
+      if (gone.length && !run.endedAt) this.host.tellLead(run.lead, `The code changed, so the person's question about ${gone.join(' and ')} was taken back.`, this.told(run));
+   }
+
+   private take(run: Run, step: FlowStep, ask: Ask, option: string, phone?: Answering) {
       const at = run.steps[step.id]!;
       const name = nameOf(step).en;
-      run.grants.push({ step: step.id, ask: ask.id, commit: ask.commit, option, by, at: Date.now() });
+      run.grants.push({ step: step.id, ask: ask.id, commit: ask.commit, option, by: phone ? `phone: ${phone.name}` : 'desktop', ...(phone && { device: phone.id }), at: Date.now() });
       if (option === 'yes' || option === 'pr' || option === 'original') {
          if (ask.why === 'gate') run.steps[step.id] = { state: 'done', startedAt: at.startedAt, endedAt: Date.now(), commit: ask.commit, note: { vi: `Đã duyệt ở ${short(ask.commit)}`, en: `Approved at ${short(ask.commit)}` } };
          else run.steps[step.id] = { ...at, state: 'idle', note: { vi: 'Đã duyệt', en: 'Approved' } };
@@ -933,8 +979,12 @@ export class FlowRuns {
                this.host.tellWorker(at.workerId, 'Your usage is available again. Carry on with your task from where you stopped.');
                this.save(run);
             }
-            const was = JSON.stringify([run.asks.map(({ id }) => id), run.steps]);
-            if (run.asks.some(({ why }) => why === 'gate')) await this.advance(run);
+            const asks = run.asks;
+            const was = JSON.stringify([asks.map(({ id }) => id), run.steps]);
+            if (asks.some(({ why }) => why === 'gate')) {
+               await this.advance(run);
+               this.tellTaken(run, asks);
+            }
             if (was !== JSON.stringify([run.asks.map(({ id }) => id), run.steps])) this.save(run);
          }).catch((cause: unknown) => console.error('[daemon] flow run:', cause));
       }
