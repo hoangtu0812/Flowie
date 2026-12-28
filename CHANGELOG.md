@@ -134,6 +134,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop on Windows: after a terminal changes its size and goes back to what it was, what you type stands beside `❯` again; it could land some rows below it. (DTD-2186) (#674)
+  VI: Flowie Desktop trên Windows: sau khi terminal đổi cỡ rồi trở về như cũ, chữ bạn gõ lại nằm ngay cạnh `❯`; trước đây nó có thể rơi xuống vài hàng phía dưới.
+- Desktop tests: the test of the bash and zsh prompts waits until its shells have left before it removes their folder, so it no longer fails on macOS now and then. (DTD-2186) (#674)
+  VI: Test của Desktop: test dấu nhắc bash và zsh chờ shell thoát hẳn rồi mới xoá thư mục của chúng, nên không còn lúc trượt lúc đạt trên macOS.
 - Flowie AI: with the themes Flowie Light and Flowie Dark, the marks for "needs you", "working", "done" and "failed" have the same colours as on Desktop. Needs a new build of the phone app. (DTD-2191) (#673)
   VI: Flowie AI: với theme Flowie Light và Flowie Dark, dấu "cần bạn", "đang làm", "xong" và "lỗi" cùng màu với Desktop. Cần bản build mới của app điện thoại. (DTD-2191)
 - Flowie AI: the light tap you get when you send a message now also comes when you write to a worker, add one, send your notes on a diff, or run a message again. Needs a new build of the phone app. (DTD-2190) (#672)
