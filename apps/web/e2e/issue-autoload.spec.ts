@@ -126,6 +126,15 @@ test('a long list loads on while it is scrolled, keeps its place, and offers a r
       await expect(rows).toHaveCount(60);
       expect(new Set(await rows.allTextContents()).size).toBe(60);
       await expect(group('Urgent', 20)).toBeVisible();
+
+      // A group opened by hand is not held back like rows that load: its own rows come into sight.
+      // VI: Nhóm người dùng tự mở không bị giữ lại như các dòng tự tải: các dòng của nó hiện ra ngay.
+      await list.evaluate((element) => element.scrollTo(0, 20));
+      await group('Urgent', 20).click();
+      await expect(rows).toHaveCount(40);
+      await group('Urgent', 20).click();
+      await expect(rows).toHaveCount(60);
+      await expect(page.getByText('Long list 18', { exact: true })).toBeInViewport();
    } finally {
       for (const id of issues) await context.request.delete(`${api}/issues/${id}?${workspace}`);
       await context.request.delete(`${api}/projects/${project.id}?${workspace}`);

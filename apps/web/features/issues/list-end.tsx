@@ -47,29 +47,56 @@ export function ListEnd({ paused, load }: { paused: boolean; load: () => unknown
 }
 
 /**
- * A `ref` for a scrolling list with one child: keeps the row in the middle where it is when rows are
- * added above it. Browsers with `overflow-anchor` do that by themselves; older Safari does not.
- * VI: `ref` cho danh sách cuộn có một phần tử con: giữ dòng ở giữa đứng yên khi có dòng chèn phía
- * VI: trên nó. Trình duyệt có `overflow-anchor` tự làm việc này; Safari cũ thì không.
+ * A `ref` for a scrolling list with one child: keeps the first row in sight where it is when rows are
+ * added above it, before they are painted. Browsers with `overflow-anchor` do that by themselves and
+ * leave nothing to correct, but WebKit can say that it has it and still not do it, so this measures
+ * instead of asking. Headers that stick say nothing about the rows, so they are skipped. After a click
+ * in the list both this and the browser wait for the next scroll: a group the person opens has to push
+ * the rest down, or its rows would open out of sight.
+ * VI: `ref` cho danh sách cuộn có một phần tử con: giữ dòng đầu tiên trong tầm nhìn đứng yên khi có dòng
+ * VI: chèn phía trên nó, trước khi các dòng đó được vẽ ra. Trình duyệt có `overflow-anchor` tự làm việc này
+ * VI: nên không còn gì để chỉnh, nhưng WebKit có thể báo là có mà vẫn không làm, vì vậy ở đây đo chứ không
+ * VI: hỏi. Tiêu đề dính ở đỉnh không cho biết các dòng ở đâu nên được bỏ qua. Sau một cú bấm trong danh
+ * VI: sách thì cả đoạn mã này lẫn trình duyệt chờ tới lần cuộn kế tiếp: nhóm người dùng vừa mở phải đẩy
+ * VI: phần còn lại xuống, nếu không các dòng của nó mở ra ngoài tầm nhìn.
  */
 export function keepPlace(list: HTMLElement | null) {
-   if (!list || CSS.supports('overflow-anchor', 'auto')) return;
+   if (!list) return;
    let row: Element | null = null;
    let top = 0;
+   let clicked = false;
    const remember = () => {
       const box = list.getBoundingClientRect();
-      row = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      row = null;
+      for (let y = box.top + 4; !row && y < box.bottom; y += 16) {
+         const hit = document.elementFromPoint(box.left + box.width / 2, y);
+         if (hit && list.contains(hit) && !hit.closest('.sticky')) row = hit;
+      }
       top = row?.getBoundingClientRect().top ?? 0;
    };
    const resized = new ResizeObserver(() => {
-      if (row?.isConnected && list.scrollTop > 0)
-         list.scrollTop += row.getBoundingClientRect().top - top;
-      remember();
+      if (row?.isConnected && list.scrollTop > 0) {
+         const moved = row.getBoundingClientRect().top - top;
+         if (Math.abs(moved) >= 1) list.scrollTop += moved;
+      }
+      if (!clicked) remember();
    });
    resized.observe(list.firstElementChild!);
-   list.addEventListener('scroll', remember, { passive: true });
+   const scrolled = () => {
+      clicked = false;
+      list.style.overflowAnchor = '';
+      remember();
+   };
+   const click = () => {
+      clicked = true;
+      list.style.overflowAnchor = 'none';
+      row = null;
+   };
+   list.addEventListener('scroll', scrolled, { passive: true });
+   list.addEventListener('click', click);
    return () => {
       resized.disconnect();
-      list.removeEventListener('scroll', remember);
+      list.removeEventListener('scroll', scrolled);
+      list.removeEventListener('click', click);
    };
 }
