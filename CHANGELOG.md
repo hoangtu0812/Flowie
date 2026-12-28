@@ -21,6 +21,15 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- The phone app shows the flow of a project and lets you decide from there, a deploy too: the same steps and lines as on the computer, one under another.
+  What waits for you is first in the list, on the bell and in a notification, and opens the run. A deploy takes two presses, and the second panel says what is deployed, from which branch and commit, what Flowie checked and what
+  the agent wrote. The answer counts once and for that commit only; if the code changed meanwhile you are asked again. The computer writes down which phone answered and when. A step opens what it does, its session and a box to write to it, and
+  Give a task starts a saved flow while Flowie Desktop is open. Setting up flows on the phone comes later. Needs a new build of the phone app and of Flowie Desktop; with an older Desktop the app shows none of this. (DTD-2284)
+  VI: App điện thoại hiện quy trình của dự án và cho bạn quyết định ngay tại đó, kể cả deploy: cùng các bước và dây nối như trên máy tính, xếp dọc.
+  Việc đang chờ bạn đứng đầu danh sách, có ở chuông và trong thông báo, bấm vào là mở đúng lần chạy. Duyệt deploy phải bấm hai lần, và bảng thứ hai nói rõ deploy việc gì, từ nhánh và commit nào, Flowie đã kiểm những gì và
+  agent đã viết gì. Câu trả lời chỉ tính một lần và chỉ cho đúng commit đó; code đổi trong lúc đó thì bạn được hỏi lại. Máy tính ghi lại điện thoại nào trả lời và lúc nào. Chạm một bước để xem việc của nó, mở phiên hoặc nhắn cho nó, và
+  Giao task chạy một quy trình đã lưu khi Flowie Desktop đang mở. Thiết lập quy trình trên điện thoại sẽ có sau. Cần bản mới của app điện thoại và Flowie Desktop; với Desktop cũ, app không hiện phần này. (DTD-2284)
+
 - Flowie Desktop has a drawing board for your flows: drag steps, join them, and set up each one, or ask an agent to draw the flow for you.
   Press Set up in the Flow tile. Drag a step from the row onto the board or onto a line, pull its dot to another step to join them, and pull it back to an
   earlier step to make a round of repairs with a limit. Each step has its own icon, agent, model, access and instructions. Undo and redo, zoom, tidy up,

@@ -11,6 +11,7 @@ import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from
 import { AppState, Dimensions, Linking, Platform, useWindowDimensions } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
 import { DESK, desksOf, draftsToKeep, isTooOld, leadOf, parsed, rowsOf, sharedImages, spotOf, tabOf } from './places';
+import { flowNeeds } from './flows';
 import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneSession, type PhoneTask, type PhoneTaskColumn, type PhoneUsage, type ResultItem } from './protocol';
 import { checkTheme, type Theme } from './theme-format.generated';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
@@ -44,6 +45,8 @@ export type Route =
    | { name: 'usage'; hostId: string }
    | { name: 'automations'; hostId: string }
    | { name: 'tasks'; hostId: string; worktreeId?: string }
+   // The flow of the project of a worktree; `runId` is the run to show first. VI: Quy trình của dự án chứa worktree; `runId` là lần chạy hiện trước.
+   | { name: 'flow'; hostId: string; worktreeId: string; runId?: string }
    // As the list had it, to show while the rest is read. VI: Đúng như danh sách đang có, để hiện trong lúc đọc phần còn lại.
    | { name: 'task'; hostId: string; worktreeId: string; task: PhoneTask; status: Pick<PhoneTaskColumn, 'name' | 'category' | 'color'> }
    | { name: 'pair'; code?: string }
@@ -559,6 +562,7 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
             channel === 'ai:bots:changed' ||
             channel === 'ai:pty:exit' ||
             channel === 'ai:agent:status' ||
+            channel === 'flow:changed' ||
             channel === 'mobile:result' ||
             channel === 'mobile:changed' ||
             (channel === 'ai:chat:record' && (values[1] as { kind?: string })?.kind === 'approval')
@@ -875,13 +879,14 @@ async function loadHome(hostId: string): Promise<void> {
    if (loading.has(hostId)) return void loading.set(hostId, true);
    loading.set(hostId, false);
    try {
-      const view = await call<HomeView>(hostId, 'mobile.home', undefined, { desks: true });
+      const view = await call<HomeView>(hostId, 'mobile.home', undefined, { desks: true, flows: true });
       const tooOld = isTooOld(view);
       if (tooOld !== !!state.tooOld[hostId]) set((now) => ({ tooOld: { ...now.tooOld, [hostId]: tooOld }, ...(tooOld && { homes: { ...now.homes, [hostId]: undefined } }) }));
       if (!tooOld) {
          const before = state.homes[hostId];
          // The shared desk is named in the phone's language. VI: Bàn chung mang tên theo ngôn ngữ của điện thoại.
          for (const tree of view.worktrees) if (tree.id === DESK) tree.name = tree.repo = t('Shared desk');
+         view.needs = [...flowNeeds(view), ...view.needs];
          set((now) => ({ homes: { ...now.homes, [hostId]: view } }));
          if (view.needs.length !== (state.hosts.find(({ id }) => id === hostId)?.waiting ?? 0)) seen([hostId]);
          onNews(hostId, before, view);

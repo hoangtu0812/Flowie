@@ -23,6 +23,8 @@ export type Ask = {
    // VI: Chốt của quy trình; bước cần được đồng ý riêng; hết số vòng; agent hết hạn mức.
    why: 'gate' | 'start' | 'rounds' | 'limit';
    commit?: string;
+   // A yes lets a deploy go. VI: Đồng ý là cho deploy đi.
+   deploy?: boolean;
    title: Words;
    text: Words;
    // What Flowie checked itself, apart from `said`, the words of agents. VI: Điều Flowie tự kiểm, tách khỏi `said` là lời của agent.
@@ -341,6 +343,7 @@ export class FlowRuns {
             step: step.id,
             why,
             commit,
+            ...(deploys && { deploy: true }),
             title: deploys ? { vi: `Cho deploy ${what}?`, en: `Deploy ${what}?` }
                : analyst ? { vi: 'Yêu cầu này đúng ý bạn chưa?', en: 'Is this request what you mean?' }
                : why === 'start' ? { vi: `Cho chạy ${name.vi}?`, en: `Start ${name.en}?` } : { vi: `${name.vi}: bạn đồng ý không?`, en: `${name.en}: do you agree?` },

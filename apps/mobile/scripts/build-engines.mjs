@@ -31,3 +31,23 @@ writeFileSync(
    new URL('../src/theme-format.generated.ts', import.meta.url),
    `// Copied from packages/themes by scripts/build-engines.mjs; do not edit.\n${readFileSync(new URL('../../../packages/themes/src/theme-format.ts', import.meta.url), 'utf8')}`
 );
+
+// Desktop's flows and where the steps of one stand, so a phone draws the chart the computer does. Each import is put in this app's own
+// terms; one that is gone stops the build. VI: Quy trình của Desktop và chỗ đứng của từng bước, để điện thoại vẽ đúng sơ đồ mà máy tính vẽ.
+// VI: Mỗi import được đổi theo app này; import nào không còn thì dừng build.
+const copied = (from, to, swaps) => {
+   let text = readFileSync(new URL(`../../desktop/src/${from}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+   for (const [line, own] of swaps) {
+      if (!text.includes(line)) throw new Error(`${from} no longer has: ${line}`);
+      text = text.replace(line, own);
+   }
+   writeFileSync(new URL(`../src/${to}`, import.meta.url), `// Copied from apps/desktop/src/${from} by scripts/build-engines.mjs; do not edit.\n${text}`);
+};
+copied('ai/flow.ts', 'flow.generated.ts', [
+   ["import type { Tier } from './accounts';", "type Tier = 'cheap' | 'good' | 'strong' | 'strongest';"],
+   ["import type { AgentId } from './types';", 'type AgentId = string;'],
+]);
+copied('ai-ui/flow-layout.ts', 'flow-layout.generated.ts', [
+   ["import { columns } from '../ai/flow';", "import { columns } from './flow.generated.ts';"],
+   ["import type { RunView } from '../ai/flow-runs';", "import type { PhoneFlowRun as RunView } from './protocol';"],
+]);

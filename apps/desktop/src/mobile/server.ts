@@ -140,12 +140,19 @@ const ALLOWED = new Set([
    'pty.history',
    'pty.write',
    'mobile.fitTerminal',
+   'mobile.answerFlow',
+   'mobile.flows',
+   'mobile.startFlow',
 ]);
 
 // Refused here, before anything else hears of them, while phones may not push. VI: Bị từ chối ngay ở đây, trước khi phần nào khác nghe thấy, khi điện thoại không được push.
 const PUSHING = new Set(['mobile.push', 'mobile.mergePr']);
+// Calls whose id stands for exactly this answer or task: with other words it is refused, not taken for the first. A message sent again may
+// name its images anew. VI: Các lệnh mà id chỉ ứng với đúng câu trả lời hay task đó: nội dung khác thì bị từ chối, không bị coi là lệnh đầu. Tin nhắn
+// VI: gửi lại thì có thể mang id ảnh mới.
+const BOUND = new Set(['mobile.answerFlow', 'mobile.startFlow']);
 // How these ended is written down too. VI: Kết quả của những lời gọi này cũng được ghi lại.
-const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr']);
+const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr', 'mobile.answerFlow', 'mobile.startFlow']);
 
 // How a call is written to the audit log: what a person typed, and an image's data, only by its length, and the answers to an
 // agent's questions only by their number, so the log never holds private words or a secret an agent asked for. TYPED says which
@@ -156,7 +163,7 @@ const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mo
 // VI: đối số nào, WORDS là những trường nào của object; chữ khác, như id hay đường dẫn, cắt còn 200 ký tự. Method nhận chữ người dùng
 // VI: gõ thì phải thêm vào đây.
 const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.search': 1, 'mobile.commit': 1, 'mobile.tellWorker': 2, 'mobile.startWorker': 1, 'mobile.renameTab': 2 };
-const WORDS = new Set(['prompt', 'name', 'message', 'answer']);
+const WORDS = new Set(['prompt', 'name', 'message', 'answer', 'title']);
 const lengthOf = (value: unknown) => `${String(value ?? '').length} chars`;
 // What went wrong, in words that may leave this computer: of each full path only its last name stays, and the home folder, whose name is
 // the person's, is `~`. Addresses and paths inside a project stay as they are.
@@ -180,7 +187,8 @@ export const logged = (method: string, args: unknown[]) =>
    method === 'chat.attach' ? [args[0], lengthOf(args[3])] : args.map((arg, at) => (at === TYPED[method] ? lengthOf(arg) : audited(arg)));
 
 export type MobileHost = {
-   call(method: string, args: unknown[]): Promise<unknown>;
+   // `by` is the name of the phone that calls. VI: `by` là tên của điện thoại đang gọi.
+   call(method: string, args: unknown[], by: string): Promise<unknown>;
    // A phone not known before was paired. VI: Một điện thoại chưa từng biết vừa được ghép.
    paired?(name: string): void;
    tail?(ptyId: string): string[];
@@ -219,7 +227,7 @@ export class MobileServer {
    // The keychain has not answered yet. VI: Kho khoá chưa trả lời.
    asking = false;
    // The newest calls that must not be done twice, by phone and id (`doOnce`). VI: Các lệnh gần nhất không được làm hai lần, theo điện thoại và id (`doOnce`).
-   private readonly done = new Map<string, Promise<unknown>>();
+   private readonly done = new Map<string, { said: string; work: Promise<unknown> }>();
 
    constructor(
       private readonly home: string,
@@ -630,14 +638,17 @@ export class MobileServer {
    // the first time. One that failed was not done, so it runs again.
    // VI: Điện thoại bị rớt mạng trước khi nhận câu trả lời sẽ gửi lại đúng tin đó với cùng id, và nhận câu trả lời của lần đầu.
    // VI: Lần bị lỗi thì chưa làm gì, nên được chạy lại.
-   private doOnce(key: string, run: () => Promise<unknown>) {
-      let work = this.done.get(key);
-      if (!work) {
-         work = run();
-         this.done.set(key, work);
-         work.catch(() => this.done.delete(key));
-         if (this.done.size > 200) this.done.delete(this.done.keys().next().value!);
+   // `said` is what the call asks for, where one id may stand for one thing only (`BOUND`). VI: `said` là nội dung của lệnh, với các lệnh mà một id chỉ được ứng với một việc (`BOUND`).
+   private async doOnce(key: string, said: string, run: () => Promise<unknown>) {
+      const known = this.done.get(key);
+      if (known) {
+         if (known.said !== said) throw new Problem('Lệnh này đã dùng mã của một lệnh khác. Hãy thử lại.', 'This call carries the id of another one. Try again.');
+         return known.work;
       }
+      const work = run();
+      this.done.set(key, { said, work });
+      work.catch(() => this.done.delete(key));
+      if (this.done.size > 200) this.done.delete(this.done.keys().next().value!);
       return work;
    }
 
@@ -686,8 +697,8 @@ export class MobileServer {
       }
       const settled = (failed?: string) => SETTLED.has(method) && this.audit(device, 'result', { method, args: logged(method, args), ...(failed ? { failed: failed.slice(0, 500) } : { done: true }) });
       try {
-         const run = () => this.host.call(method, args);
-         const value = await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, run) : run());
+         const run = () => this.host.call(method, args, device.name);
+         const value = await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, BOUND.has(method) ? JSON.stringify([method, args]) : '', run) : run());
          settled();
          reply({ type: 'result', value: value ?? null });
       } catch (cause) {
