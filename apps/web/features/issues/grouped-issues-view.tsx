@@ -22,7 +22,9 @@ import { QueryState } from '@/components/common/query-state';
 import { issueListMinWidth, useIssueColumns } from './issue-columns';
 import { groupBySubProject } from './sub-project-groups';
 import { useDisplayUrl } from './use-display-url';
+import { keepPlace, LIST_SCROLL, ListEnd } from './list-end';
 import { compareMilestones, NO_MILESTONE } from './milestone-groups';
+import { groupIds, subGroupKey } from './status-groups';
 
 interface GroupedIssuesViewProps {
    /** Issues to display (after the filter bar has been applied). */
@@ -44,7 +46,7 @@ interface GroupEntry {
    /** Count of issues in this group before the filter bar. */
    total: number;
    /** Second-level groups of `issues` (List view with a sub-grouping), empty ones left out. */
-   subGroups?: { group: IssueGroupDescriptor; issues: Issue[] }[];
+   subGroups?: { group: IssueGroupDescriptor; issues: Issue[]; count: number }[];
 }
 
 const sortIssues = (issues: Issue[], ordering: string): Issue[] => {
@@ -156,11 +158,11 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
    useDisplayUrl();
    const { filters } = useFilterStore();
    const hasActiveFilters = filters.length > 0;
-   const unloaded = useIssuesStore((state) => state.unloaded);
-   // A status whose issues are all on a later page still has to show, with its real count.
-   // VI: Status có mọi issue nằm ở trang sau vẫn phải hiện, kèm tổng thật.
+   const { unloaded, page, pageError, loadingMore, loadMore } = useIssuesStore();
+   // A group whose issues are all on a later page still has to show, with its real count.
+   // VI: Nhóm có mọi issue nằm ở trang sau vẫn phải hiện, kèm tổng thật.
    const hasIssues = (entry: GroupEntry) =>
-      entry.issues.length > 0 || Boolean(entry.group.status && unloaded[entry.group.status.id]);
+      entry.issues.length > 0 || Boolean(unloaded[entry.group.id]);
 
    const groups = useMemo<GroupEntry[]>(() => {
       const hideDone = (list: Issue[]) =>
@@ -173,6 +175,10 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
 
       const visibleAll = hideDone(issues);
       const scopeAll = hideDone(totalIssues);
+      // Biggest group first, by its real size, so the order holds while pages come in.
+      // VI: Nhóm lớn nhất đứng đầu, theo số thật, để thứ tự giữ nguyên khi tải thêm trang.
+      const biggest = (a: [string, Issue[]], b: [string, Issue[]]) =>
+         b[1].length + (unloaded[b[0]] ?? 0) - a[1].length - (unloaded[a[0]] ?? 0);
 
       const buildGroups = (
          key: GroupingKey,
@@ -181,31 +187,29 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
       ): { group: IssueGroupDescriptor; issues: Issue[]; total: number }[] => {
          switch (key) {
             case 'assignee': {
-               const keyOf = (issue: Issue) => issue.assignee?.id ?? 'no-assignee';
+               const keyOf = (issue: Issue) => groupIds(issue, key)[0];
                const totals = groupByKey(scopeIssues, keyOf);
                const visible = groupByKey(visibleIssues, keyOf);
-               return [...totals.entries()]
-                  .sort((a, b) => b[1].length - a[1].length)
-                  .map(([key, totalGroup]) => {
-                     const assignee = totalGroup[0].assignee;
-                     return {
-                        group: {
-                           id: key,
-                           name: assignee?.name ?? 'No assignee',
-                           color: '#8f9299',
-                           icon: assignee ? (
-                              <Avatar className="size-4">
-                                 <AvatarImage src={assignee.avatarUrl} alt={assignee.name} />
-                                 <AvatarFallback>{assignee.name[0]}</AvatarFallback>
-                              </Avatar>
-                           ) : (
-                              <User className="size-4 text-muted-foreground" />
-                           ),
-                        },
-                        issues: visible.get(key) ?? [],
-                        total: totalGroup.length,
-                     };
-                  });
+               return [...totals.entries()].sort(biggest).map(([key, totalGroup]) => {
+                  const assignee = totalGroup[0].assignee;
+                  return {
+                     group: {
+                        id: key,
+                        name: assignee?.name ?? 'No assignee',
+                        color: '#8f9299',
+                        icon: assignee ? (
+                           <Avatar className="size-4">
+                              <AvatarImage src={assignee.avatarUrl} alt={assignee.name} />
+                              <AvatarFallback>{assignee.name[0]}</AvatarFallback>
+                           </Avatar>
+                        ) : (
+                           <User className="size-4 text-muted-foreground" />
+                        ),
+                     },
+                     issues: visible.get(key) ?? [],
+                     total: totalGroup.length,
+                  };
+               });
             }
             case 'priority': {
                return priorities.map((priority) => ({
@@ -220,25 +224,23 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
                }));
             }
             case 'project': {
-               const keyOf = (issue: Issue) => issue.project?.id ?? 'no-project';
+               const keyOf = (issue: Issue) => groupIds(issue, key)[0];
                const totals = groupByKey(scopeIssues, keyOf);
                const visible = groupByKey(visibleIssues, keyOf);
-               return [...totals.entries()]
-                  .sort((a, b) => b[1].length - a[1].length)
-                  .map(([key, totalGroup]) => {
-                     const project = totalGroup[0].project;
-                     const Icon = project?.icon ?? Box;
-                     return {
-                        group: {
-                           id: key,
-                           name: project?.name ?? 'No project',
-                           color: '#8f9299',
-                           icon: <Icon className="size-4 text-muted-foreground" />,
-                        },
-                        issues: visible.get(key) ?? [],
-                        total: totalGroup.length,
-                     };
-                  });
+               return [...totals.entries()].sort(biggest).map(([key, totalGroup]) => {
+                  const project = totalGroup[0].project;
+                  const Icon = project?.icon ?? Box;
+                  return {
+                     group: {
+                        id: key,
+                        name: project?.name ?? 'No project',
+                        color: '#8f9299',
+                        icon: <Icon className="size-4 text-muted-foreground" />,
+                     },
+                     issues: visible.get(key) ?? [],
+                     total: totalGroup.length,
+                  };
+               });
             }
             case 'subProject': {
                // Totals come from the unfiltered scope so a group emptied by the filter bar still
@@ -324,7 +326,13 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
                ? undefined
                : buildGroups(subKey, entry.issues, entry.issues)
                     .filter((sub) => sub.issues.length > 0)
-                    .map((sub) => ({ group: sub.group, issues: sorted(sub.issues) })),
+                    .map((sub) => ({
+                       group: sub.group,
+                       issues: sorted(sub.issues),
+                       count:
+                          sub.issues.length +
+                          (unloaded[subGroupKey(entry.group.id, sub.group.id)] ?? 0),
+                    })),
       }));
    }, [
       issues,
@@ -336,6 +344,7 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
       ordering,
       columnSorts,
       completedIssues,
+      unloaded,
    ]);
 
    const hiddenCount = Math.max(0, totalIssues.length - issues.length);
@@ -398,29 +407,35 @@ export const GroupedIssuesView: FC<GroupedIssuesViewProps> = ({
    return (
       <DndProvider backend={HTML5Backend}>
          <CustomDragLayer />
-         <div className="h-full overflow-auto">
-            <div
-               className="min-h-full max-sm:min-w-0!"
-               style={{ minWidth: issueListMinWidth(columns) }}
-            >
-               <IssuesListHeader />
-               {loading && <LoadingState label="Loading issues…" className="min-h-40" />}
-               {!loading && listGroups.length === 0 && !showFooter && (
-                  <div className="flex items-center justify-center h-40 text-sm text-muted-foreground">
-                     No issues to show.
-                  </div>
-               )}
-               {!loading &&
-                  listGroups.map((entry) => (
-                     <GroupIssues
-                        key={entry.group.id}
-                        group={entry.group}
-                        issues={entry.issues}
-                        subGroups={entry.subGroups}
-                        count={entry.issues.length}
-                     />
-                  ))}
-               {!loading && showFooter && <HiddenByFiltersFooter hiddenCount={hiddenCount} />}
+         <div className="h-full flex flex-col">
+            <div ref={keepPlace} {...LIST_SCROLL} className="flex-1 min-h-0 overflow-auto">
+               <div
+                  className="min-h-full max-sm:min-w-0!"
+                  style={{ minWidth: issueListMinWidth(columns) }}
+               >
+                  <IssuesListHeader />
+                  {loading && <LoadingState label="Loading issues…" className="min-h-40" />}
+                  {!loading && listGroups.length === 0 && !showFooter && (
+                     <div className="flex items-center justify-center h-40 text-sm text-muted-foreground">
+                        No issues to show.
+                     </div>
+                  )}
+                  {!loading &&
+                     listGroups.map((entry) => (
+                        <GroupIssues
+                           key={entry.group.id}
+                           group={entry.group}
+                           issues={entry.issues}
+                           subGroups={entry.subGroups}
+                           count={entry.issues.length}
+                        />
+                     ))}
+                  {!loading && showFooter && <HiddenByFiltersFooter hiddenCount={hiddenCount} />}
+                  {/* Status groups load their own rest. VI: Nhóm status tự tải phần còn lại của nó. */}
+                  {!loading && grouping !== 'status' && page?.nextCursor && (
+                     <ListEnd paused={loadingMore || Boolean(pageError)} load={loadMore} />
+                  )}
+               </div>
             </div>
             <IssuePagination />
          </div>

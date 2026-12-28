@@ -4,6 +4,7 @@ import { useIssuesStore } from '@/store/issues-store';
 import { useFilterStore } from '@/store/filter-store';
 import { useSearchStore } from '@/store/search-store';
 import { useDisplaySettingsStore } from '@/store/display-settings-store';
+import { useViewStore } from '@/store/view-store';
 import { useParams } from 'next/navigation';
 import type { IssueQuery } from './issue-query';
 
@@ -14,6 +15,8 @@ export function useIssueQuery(teamReference?: string, input: IssueQuery = {}, en
    const columnSorts = useDisplaySettingsStore((state) => state.columnSorts);
    const ordering = useDisplaySettingsStore((state) => state.ordering);
    const grouping = useDisplaySettingsStore((state) => state.grouping);
+   const subGrouping = useDisplaySettingsStore((state) => state.subGrouping);
+   const isList = useViewStore((state) => state.viewType) === 'list';
    const completedIssues = useDisplaySettingsStore((state) => state.completedIssues);
    const includeSubIssues = useDisplaySettingsStore((state) => state.showSubIssues);
    const loadIssues = useIssuesStore((state) => state.loadIssues);
@@ -35,6 +38,10 @@ export function useIssueQuery(teamReference?: string, input: IssueQuery = {}, en
          : !columnSorts?.length || grouping === 'status'
            ? { finished: 'last' as const }
            : {}),
+      group: grouping,
+      ...(isList && subGrouping !== 'none' && subGrouping !== grouping
+         ? { subGroup: subGrouping }
+         : {}),
       ...input,
       filters: [...(input.filters ?? []), ...filters],
       query: isSearchOpen ? searchQuery.trim() : input.query,

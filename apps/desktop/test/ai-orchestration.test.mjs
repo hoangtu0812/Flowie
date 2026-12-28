@@ -1,9 +1,9 @@
-// Orchestration end to end, as Orca's: a Claude chat asked to orchestrate runs the real `flowie` CLI
+// Orchestration end to end: a Claude chat asked to orchestrate runs the real `flowie` CLI
 // to start two workers (Claude and Codex) in child worktrees; each worker gets its task, reports
 // done with `flowie worker done`, and the coordinator is woken with each update. The parent shows
 // "2 children", a request id run twice starts one worker, settled workers close by themselves, the
 // CLI lists worktrees, and deleting the parent can take its children along.
-// VI: Điều phối từ đầu tới cuối, như Orca: chat Claude được bảo điều phối chạy CLI `flowie` thật để mở hai
+// VI: Điều phối từ đầu tới cuối: chat Claude được bảo điều phối chạy CLI `flowie` thật để mở hai
 // VI: worker (Claude và Codex) trong worktree con; mỗi worker nhận task, báo xong bằng `flowie worker done`, và
 // VI: agent điều phối được đánh thức với từng cập nhật. Worktree cha hiện "2 children", một request id chạy hai
 // VI: lần chỉ mở một worker, worker xong tự đóng, CLI liệt kê worktree, và xoá worktree cha có thể xoá kèm con.

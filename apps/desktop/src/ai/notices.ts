@@ -1,10 +1,9 @@
-// The computer's own notifications for AI Workspace, after Orca's notification delivery service
-// (src/main/notifications/notification-delivery-service.ts): a new request for the person (a permission
+// The computer's own notifications for AI Workspace: a new request for the person (a permission
 // card, a plan, an agent's question) and a finished or failed turn, as the person
 // chose in Settings. Nothing shows while a Flowie window has focus or in the quiet hours; notices that
 // come close together are gathered into one. Clicking one opens its chat, or Activity. While a window has focus the app is told instead,
 // and may play a sound (ai-ui/sound.ts).
-// VI: Thông báo của chính máy tính cho AI Workspace, theo dịch vụ gửi thông báo của Orca: yêu cầu mới cần người
+// VI: Thông báo của chính máy tính cho AI Workspace: yêu cầu mới cần người
 // VI: dùng (thẻ xin quyền, kế hoạch, câu hỏi của agent) và lượt đã xong hay bị lỗi, theo lựa chọn
 // VI: trong Settings. Không hiện gì khi cửa sổ Flowie đang được focus hay trong giờ yên lặng; các thông báo đến sát
 // VI: nhau được gộp làm một. Bấm vào thì mở chat hoặc Activity tương ứng. Khi có cửa sổ đang được focus thì app được báo thay vào đó, và có

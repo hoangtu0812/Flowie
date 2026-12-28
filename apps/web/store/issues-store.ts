@@ -5,7 +5,7 @@ import {
    type IssueQuery,
    type PageMetadata,
 } from '@/features/issues/issue-query';
-import { unloadedByStatus } from '@/features/issues/status-groups';
+import { subGroupKey, unloadedByGroup, type GroupKey } from '@/features/issues/status-groups';
 import type { BugFields } from '@/features/issues/bug-fields';
 import { groupIssuesByStatus, Issue, IssueMilestone } from '@/types/issues';
 import { LabelInterface, SubProjectLabel } from '@/types/labels';
@@ -294,6 +294,15 @@ interface FilterOptions {
 
 let issueLoadEpoch = 0;
 
+/** What a page of `query` leaves unloaded in each group. VI: Số issue chưa tải của từng nhóm sau một trang của `query`. */
+const unloadedAfter = (query: URLSearchParams, meta: PageMetadata | undefined, issues: Issue[]) =>
+   unloadedByGroup(
+      meta?.groupTotals,
+      issues,
+      (query.get('group') ?? 'none') as GroupKey,
+      (query.get('subGroup') ?? undefined) as GroupKey | undefined
+   );
+
 interface IssuesState {
    // Data
    issues: Issue[];
@@ -324,7 +333,7 @@ interface IssuesState {
    pageError?: string;
    loadingMore: boolean;
    loadMore: () => Promise<void>;
-   /** Matching issues not loaded yet, by status id. VI: Số issue khớp chưa tải, theo id status. */
+   /** Matching issues not loaded yet, by group and sub-group. VI: Số issue khớp chưa tải, theo nhóm và sub-group. */
    unloaded: Record<string, number>;
    statusCursors: Record<string, string | null>;
    loadingStatuses: string[];
@@ -541,7 +550,7 @@ export const useIssuesStore = create<IssuesState>((set, get) => ({
             page: issuesPayload.meta,
             pageQuery: query.toString(),
             pageError: undefined,
-            unloaded: unloadedByStatus(issuesPayload.meta?.statusTotals, issues),
+            unloaded: unloadedAfter(query, issuesPayload.meta, issues),
             statusCursors: {},
             issues,
             statuses: options.statuses.map(asStatus),
@@ -589,7 +598,7 @@ export const useIssuesStore = create<IssuesState>((set, get) => ({
             issues,
             issuesByStatus: groupIssuesByStatus(issues),
             page: payload.meta,
-            unloaded: unloadedByStatus(payload.meta?.statusTotals, issues),
+            unloaded: unloadedAfter(query, payload.meta, issues),
             loadingMore: false,
          });
       } catch (reason) {
@@ -621,9 +630,20 @@ export const useIssuesStore = create<IssuesState>((set, get) => ({
          data.map(asIssue).forEach((issue) => existing.set(issue.id, issue));
          const issues = [...existing.values()];
          const nextCursor = meta?.nextCursor ?? null;
-         const next = { ...state.unloaded };
-         delete next[statusId];
-         if (nextCursor) Object.assign(next, unloadedByStatus({ [statusId]: meta!.total }, issues));
+         const next = Object.fromEntries(
+            Object.entries(state.unloaded).filter(
+               ([key]) => key !== statusId && !key.startsWith(subGroupKey(statusId, ''))
+            )
+         );
+         if (nextCursor)
+            Object.assign(
+               next,
+               unloadedAfter(
+                  query,
+                  meta,
+                  issues.filter((issue) => issue.status.id === statusId)
+               )
+            );
          set({
             ...done(),
             issues,
@@ -636,6 +656,9 @@ export const useIssuesStore = create<IssuesState>((set, get) => ({
                ? { page: { ...state.page, nextCursor: null } }
                : {}),
          });
+         // The first pages of a status may hold only issues the list already has; go on to new ones.
+         // VI: Các trang đầu của một status có thể chỉ gồm issue danh sách đã có; đi tiếp tới issue mới.
+         if (nextCursor && issues.length === state.issues.length) await get().loadStatus(statusId);
       } catch (reason) {
          if (epoch === issueLoadEpoch) set({ ...done(), ...pageFailure(reason) });
       }

@@ -1,8 +1,7 @@
-// Pull requests and their checks for a worktree's branch, after Orca's src/main/github and
-// src/main/azure-devops: GitHub through the person's `gh`, Azure DevOps through their `az repos`. Both
+// Pull requests and their checks for a worktree's branch: GitHub through the person's `gh`, Azure DevOps through their `az repos`. Both
 // run without a shell (on Windows `az` is started as the Azure CLI's own Python), so a title or a
 // description can never become a command. Anything else is "no hosting": only Push is offered.
-// VI: Pull request và checks của nhánh worktree, theo src/main/github và src/main/azure-devops của Orca: GitHub
+// VI: Pull request và checks của nhánh worktree: GitHub
 // VI: qua `gh` của người dùng, Azure DevOps qua `az repos` của họ. Cả hai chạy không qua shell (trên Windows `az`
 // VI: được mở bằng chính Python của Azure CLI), nên tiêu đề hay mô tả không bao giờ thành lệnh. Nơi khác là
 // VI: "không có hosting": chỉ có Push.

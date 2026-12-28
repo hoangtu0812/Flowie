@@ -1,7 +1,7 @@
-// What Orca's phone shows about a computer and its worktrees that the daemon does not keep: the computer's
+// What the phone shows about a computer and its worktrees that the daemon does not keep: the computer's
 // model and system, and each worktree's branch and pull request. All of it is read lazily and in the
 // background, so `mobile.home` never waits on `reg`, `git`, `gh` or `az`.
-// VI: Những gì điện thoại Orca hiện về máy và worktree mà daemon không lưu sẵn: model và hệ điều hành của máy, và
+// VI: Những gì điện thoại hiện về máy và worktree mà daemon không lưu sẵn: model và hệ điều hành của máy, và
 // VI: nhánh cùng pull request của từng worktree. Tất cả đọc khi cần và ở nền, để `mobile.home` không bao giờ phải
 // VI: chờ `reg`, `git`, `gh` hay `az`.
 import { execFile } from 'node:child_process';

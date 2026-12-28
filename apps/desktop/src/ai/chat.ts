@@ -1,9 +1,9 @@
-// Native chats with coding agents, after Orca's structured agent sessions: what the agent streams becomes
+// Native chats with coding agents: what the agent streams becomes
 // records the pane draws, a tool that needs permission waits for the person's answer, and a message sent
 // while the agent works waits in a queue. Each agent runs behind an engine (chat-claude.ts drives Claude
 // Code through the Agent SDK, chat-codex.ts drives `codex app-server`); this file keeps what they share:
 // the journal on disk, the queue, Stop, and moving a chat from one agent to another.
-// VI: Chat native với coding agent, theo phiên agent có cấu trúc của Orca: những gì agent gửi về thành bản ghi
+// VI: Chat native với coding agent: những gì agent gửi về thành bản ghi
 // VI: để pane vẽ, tool cần quyền thì chờ người dùng trả lời, và tin nhắn gửi lúc agent đang làm thì xếp hàng.
 // VI: Mỗi agent chạy sau một engine (chat-claude.ts điều khiển Claude Code qua Agent SDK, chat-codex.ts điều
 // VI: khiển `codex app-server`); file này giữ phần dùng chung: journal trên đĩa, hàng đợi, Stop, và việc
@@ -532,9 +532,9 @@ export class Chats {
       return this.open(chatId, worktreeId, agent);
    }
 
-   // A message sent while the agent works waits in the queue, as in Orca, and goes after the turn. With `now` it joins the
+   // A message sent while the agent works waits in the queue and goes after the turn. With `now` it joins the
    // turn that runs, where the agent can take it; otherwise it waits like the others.
-   // VI: Tin nhắn gửi lúc agent đang làm nằm trong hàng đợi, như Orca, và được gửi sau lượt hiện tại. Có `now` thì tin vào
+   // VI: Tin nhắn gửi lúc agent đang làm nằm trong hàng đợi và được gửi sau lượt hiện tại. Có `now` thì tin vào
    // VI: thẳng lượt đang chạy, khi agent nhận được; không thì chờ như các tin khác.
    // `task`: the Flowie task this gives the agent. It always has a turn of its own, whose end is how the task is told to stand.
    // VI: `task`: task Flowie mà tin này giao cho agent. Nó luôn có lượt riêng, vì lượt đó kết thúc ra sao cho biết task đang thế nào.
@@ -760,8 +760,8 @@ export class Chats {
       chat.state.turnStartedAt = Date.now();
       chat.taking = done;
       this.publish(chat);
-      // The first message to a new agent brings the conversation so far, as Orca's handoff does.
-      // VI: Tin nhắn đầu tiên tới agent mới mang theo cuộc trò chuyện trước đó, như handoff của Orca.
+      // The first message to a new agent brings the conversation so far, since that agent has seen none of it.
+      // VI: Tin nhắn đầu tiên tới agent mới mang theo cuộc trò chuyện trước đó, vì agent đó chưa thấy gì.
       let prompt = chat.carry ? carryOver(chat.records.slice(0, -1), text) : text;
       // A new chat's first message brings the brief of the task it names, when Flowie can read it in time.
       // VI: Tin đầu của chat mới mang theo tóm tắt task nó nhắc tới, khi Flowie đọc được kịp lúc.
@@ -1062,10 +1062,10 @@ export class Chats {
       if (saved.permissionMode && wider(saved.permissionMode, permissionMode)) writeWhole(file, JSON.stringify({ ...saved, permissionMode }));
    }
 
-   // The command a terminal runs to continue this chat's session on its own, after Orca's "Continue in
+   // The command a terminal runs to continue this chat's session on its own, for "Continue in
    // terminal": a fork, so the chat and the terminal never write the same session. agy and OpenCode 2 cannot
    // fork, so their chat lets go of the conversation and the terminal continues it.
-   // VI: Lệnh terminal chạy để tiếp tục phiên của chat này, theo "Continue in terminal" của Orca: một bản fork,
+   // VI: Lệnh terminal chạy để tiếp tục phiên của chat này, dùng cho "Continue in terminal": một bản fork,
    // VI: để chat và terminal không bao giờ cùng ghi một phiên. agy và OpenCode 2 không fork được, nên chat của
    // VI: chúng buông cuộc trò chuyện và terminal tiếp tục nó.
    forkCommand(chatId: string): { agent: ChatAgent; command: string } {
