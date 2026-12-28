@@ -4,6 +4,9 @@ import { cn } from '@/lib/utils';
 import { type PointerEvent, useEffect, useRef, useState } from 'react';
 import { addDays, barGeometry, type DragMode, dragSchedule } from './timeline-scale';
 
+/** Under this width a title does not fit inside its bar. VI: Hẹp hơn mức này thì tiêu đề không vừa trong thanh. */
+const NARROW_BAR = 90;
+
 /** Dates and save callback that make a bar draggable. VI: Ngày và hàm lưu giúp thanh kéo được. */
 export type BarSchedule = {
    /** Bar start and end as `YYYY-MM-DD` (`end` null for a dashed bar). */
@@ -17,11 +20,13 @@ export type BarSchedule = {
 
 /**
  * One issue on a timeline row, shared by the Project, Initiative and sub-issue timelines so every
- * screen draws the same bar: a container-coloured fill outlined in the status colour, readable text
- * in both themes, a dashed edge when the issue has no end date, and a hover fill. `left` and
- * `width` are pixel offsets from the timeline scale; `label` is the accessible description
- * (identifier, title and date range). `warning` adds an amber outline (a sub-issue outside its
- * parent's dates).
+ * screen draws the same bar: a light tint of the status colour with a solid left edge, readable text
+ * in both themes, a dashed edge when the issue has no end date, and a darker hover. A bar too narrow
+ * for text has its title beside it. `left` and `width` are pixel offsets from the timeline scale;
+ * `label` is the accessible description (identifier, title and date range). `warning` adds an amber
+ * outline (a sub-issue outside its parent's dates), `late` draws an overdue bar in the destructive
+ * colour and `progress` (0 to 1) a line for finished sub-issues. `inset` is how much of the bar is
+ * hidden behind a sticky list column: the title then starts after it instead of being centred.
  *
  * With `schedule` the bar can be dragged: the body moves the whole range, the 6 px handles on each
  * edge move the start or the end. Pixels become whole days (snap per day) and `dragSchedule` keeps
@@ -30,10 +35,13 @@ export type BarSchedule = {
  * is a click; a real drag swallows the click that follows it. Keyboard users open the issue with
  * Enter and change dates in its date fields.
  * VI: Một issue trên dòng timeline, dùng chung cho timeline Project, Initiative và sub-issue để mọi
- * VI: màn hình vẽ cùng một kiểu thanh: nền màu container, viền theo màu trạng thái, chữ đọc rõ ở cả
- * VI: hai theme, viền nét đứt khi issue chưa có ngày kết thúc, và đổi nền khi hover. `left` và
- * VI: `width` là toạ độ pixel theo thang timeline; `label` là mô tả cho trình đọc màn hình (mã, tiêu
- * VI: đề và khoảng ngày). `warning` thêm viền cam (sub-issue nằm ngoài khoảng ngày của cha).
+ * VI: màn hình vẽ cùng một kiểu thanh: nền nhạt theo màu trạng thái với mép trái đậm, chữ đọc rõ ở cả
+ * VI: hai theme, viền nét đứt khi issue chưa có ngày kết thúc, đậm hơn khi hover. Thanh quá hẹp thì
+ * VI: tiêu đề nằm bên cạnh. `left` và `width` là toạ độ pixel theo thang timeline; `label` là mô tả
+ * VI: cho trình đọc màn hình (mã, tiêu đề và khoảng ngày). `warning` thêm viền cam (sub-issue nằm
+ * VI: ngoài khoảng ngày của cha), `late` vẽ thanh quá hạn bằng màu cảnh báo và `progress` (0 đến 1)
+ * VI: là vạch sub-issue đã xong. `inset` là phần thanh bị cột danh sách dính che: khi đó tiêu đề bắt
+ * VI: đầu sau phần bị che thay vì canh giữa.
  * VI:
  * VI: Có `schedule` thì thanh kéo được: thân thanh dời cả khoảng, tay nắm 6 px ở mỗi mép dời ngày
  * VI: bắt đầu hoặc kết thúc. Pixel được đổi thành ngày nguyên (snap theo ngày) và `dragSchedule`
@@ -51,8 +59,15 @@ export function TimelineIssueBar({
    label,
    onClick,
    warning = false,
+   late = false,
+   progress,
+   inset = 0,
    schedule,
 }: {
+   /** Pixels of the bar hidden behind the list column; the label starts after them. */
+   inset?: number;
+   late?: boolean;
+   progress?: number;
    left: number;
    width: number;
    color: string;
@@ -79,7 +94,9 @@ export function TimelineIssueBar({
       start: current.start,
       end:
          current.end ??
-         (mode === 'end' ? addDays(current.start, Math.round(width / current.dayWidth)) : null),
+         (mode === 'end'
+            ? addDays(current.start, Math.max(0, Math.round(width / current.dayWidth) - 1))
+            : null),
    });
    const preview =
       schedule && drag ? dragSchedule(spanFor(drag.mode, schedule), drag.mode, drag.days) : pending;
@@ -140,18 +157,47 @@ export function TimelineIssueBar({
             aria-label={label}
             data-testid="timeline-issue-bar"
             className={cn(
-               'absolute top-1 h-6 rounded border bg-container shadow-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+               'absolute top-1 h-6 flex items-center rounded-sm border shadow-xs transition-[filter] hover:brightness-95 dark:hover:brightness-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                dashed && !preview?.end && 'border-dashed',
                warning && 'outline-2 outline-offset-1 outline-amber-500',
                schedule && 'touch-none cursor-grab',
                drag && 'cursor-grabbing'
             )}
-            style={{ left: box.left, width: box.width, borderColor: color }}
+            style={{
+               left: box.left,
+               width: box.width,
+               borderColor: late ? 'var(--destructive)' : color,
+               borderLeftWidth: 3,
+               backgroundColor: `color-mix(in srgb, ${late ? 'var(--destructive)' : color} 16%, var(--container))`,
+            }}
          >
             {handle('start')}
-            <span className="relative z-10 block truncate px-2 text-xs font-medium text-foreground">
-               {title}
-            </span>
+            {progress !== undefined && (
+               <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 left-0 h-[3px]"
+                  style={{ width: `${progress * 100}%`, backgroundColor: color }}
+               />
+            )}
+            {box.width < NARROW_BAR ? (
+               // Beside the bar, unless the bar itself is behind the list column.
+               // VI: Nằm cạnh thanh, trừ khi chính thanh đang bị cột danh sách che.
+               (inset ?? 0) < box.width && (
+                  <span className="absolute left-full ml-1.5 whitespace-nowrap text-xs text-foreground">
+                     {title}
+                  </span>
+               )
+            ) : (
+               <span
+                  className={cn(
+                     'relative z-10 min-w-0 flex-1 truncate px-2 text-xs font-medium text-foreground',
+                     inset !== undefined && 'text-left'
+                  )}
+                  style={{ marginLeft: Math.min(inset ?? 0, box.width) }}
+               >
+                  {title}
+               </span>
+            )}
             {handle('end')}
          </button>
       </div>

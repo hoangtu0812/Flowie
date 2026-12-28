@@ -3,10 +3,11 @@
 // front of its desk.
 // VI: Các thao tác với ô (DTD-2021): mỗi ô hiện một tab, nên chia, chuyển hay thay ô không bao giờ mở lại terminal hay chat. Các ô
 // VI: thay đổi theo khi tab được mở, chọn hay đóng, và tab của ô đang ở trước là tab đang ở trước của bàn đó.
-import type { Tab } from '../ai/types';
+import { DESK, type Tab } from '../ai/types';
 import { api } from './api';
+import { deskOf, shownAt, tabsByDesk } from './desk-of';
 import { closeTab, cornered, frontTab, inSight, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, TWO, useApp } from './store';
-import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, show, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
+import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, show, showNear, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
 
 type State = ReturnType<typeof useApp.getState>;
 
@@ -70,7 +71,7 @@ export async function layOut(worktreeId: string) {
          const stop = useApp.subscribe(({ agents }) => agents.length && done());
       });
    }
-   const tabs = () => useApp.getState().tabsByWorktree[worktreeId] ?? [];
+   const tabs = () => tabsByDesk(useApp.getState())[worktreeId] ?? [];
    const git = isGit(worktreeId);
    const missing = new Set(PLACES.filter((place) => !tabs().some((tab) => spotOf(tab) === place)));
    const status = git && missing.has('change') ? await api.git.status(worktreeId).catch(() => undefined) : undefined;
@@ -101,13 +102,14 @@ export async function layOut(worktreeId: string) {
    useApp.setState((state) => put(state, worktreeId, { root: twoRows(...rows), active }));
 }
 
+const NONE: Tab[] = [];
 function follow(state: State, before: State) {
    if (!state.loaded) return;
    const id = placeOf(state);
    const arrived = !before.loaded || placeOf(before) !== id;
-   const [tabs, front, now] = [state.tabsByWorktree[id] ?? [], state.activeTabByWorktree[id], state.tiles[id]];
+   const [tabs, front, now] = [tabsByDesk(state)[id] ?? NONE, state.activeTabByWorktree[id], state.tiles[id]];
    const chosen = !!front && (arrived || front !== before.activeTabByWorktree[id]);
-   if (!arrived && !chosen && now && tabs === (before.tabsByWorktree[id] ?? [])) return;
+   if (!arrived && !chosen && now && tabs === (tabsByDesk(before)[id] ?? NONE)) return;
    let next = now && without(now, new Set(tabs.map((tab) => tab.id)));
    if (!next) next = first(front, tabs);
    // A tab opened behind the one in front changes no tile. VI: Tab mở phía sau tab đang ở trước không đổi ô nào.
@@ -124,10 +126,10 @@ function follow(state: State, before: State) {
 export function listenToTiles() {
    useApp.subscribe(follow);
    useApp.subscribe((state, before) => {
-      if (state.tiles !== before.tiles || state.columns !== before.columns || state.corner !== before.corner || state.layout !== before.layout) saveLayout(useApp.getState());
+      if (state.tiles !== before.tiles || state.shownOn !== before.shownOn || state.columns !== before.columns || state.corner !== before.corner || state.layout !== before.layout) saveLayout(useApp.getState());
       stopTogether(state, before);
       // Its own tile came into sight, as when its tab was chosen: it is not in the corner any more. VI: Ô của chính nó vừa hiện, như khi tab của nó được chọn: nó không còn ở góc nữa.
-      if (state.loaded && state.corner && !cornered(state) && deskOf(state.corner.id)) useApp.setState({ corner: undefined });
+      if (state.loaded && state.corner && !cornered(state) && deskWith(state.corner.id)) useApp.setState({ corner: undefined });
       // Closed, and not only on its way to another desk. VI: Đã đóng, chứ không phải đang được dời sang bàn khác.
       if (state.loaded && state.corner && state.tabsByWorktree !== before.tabsByWorktree && !Object.values(state.tabsByWorktree).flat().some(({ id }) => id === state.corner!.id)) useApp.setState({ corner: undefined });
    });
@@ -158,7 +160,7 @@ export const zoomTile = () => {
 
 // Closing a tile closes its tab, as the tab's own × does; an empty tile just goes, and the last one stays empty. VI: Đóng ô là đóng tab của nó, như nút × của tab; ô trống thì chỉ biến mất, còn ô cuối cùng thì ở lại, để trống.
 export function closeTile(worktreeId: string, id: string) {
-   const tab = useApp.getState().tabsByWorktree[worktreeId]?.find((one) => one.id === id);
+   const tab = tabsByDesk(useApp.getState())[worktreeId]?.find((one) => one.id === id);
    if (tab) return closeTab(tab);
    setTiles(worktreeId, (tiles) => {
       const left = dropLeaf(tiles.root, id);
@@ -182,7 +184,7 @@ export const shelveFront = () => {
 // The terminals a person sees on the desk in front: only those can be typed into together. VI: Các terminal đang thấy trên bàn ở trước: chỉ những terminal đó mới gõ chung được.
 const seenShells = (state: State) => {
    const place = placeOf(state);
-   return room.box.width < TWO ? [] : (state.tabsByWorktree[place] ?? []).filter((tab) => tab.contentType === 'terminal' && inSight(state, place, tab.id));
+   return room.box.width < TWO ? [] : (tabsByDesk(state)[place] ?? []).filter((tab) => tab.contentType === 'terminal' && inSight(state, tab.id));
 };
 export const canTogether = (state: State) => seenShells(state).length > 1;
 // An agent does not get it unless its mark is pressed: what is meant for a shell would be a message to it.
@@ -200,16 +202,16 @@ export function stopTogether(state = useApp.getState(), before = state) {
    const { together } = state;
    if (!together) return;
    if (together.place !== placeOf(state) || !canTogether(state)) return useApp.setState({ together: undefined });
-   const ids = together.ids.filter((id) => inSight(state, together.place, id) && (!state.agentStatus[`${id}:main`] || before.agentStatus[`${id}:main`]));
+   const ids = together.ids.filter((id) => inSight(state, id) && (!state.agentStatus[`${id}:main`] || before.agentStatus[`${id}:main`]));
    if (ids.length < together.ids.length) useApp.setState({ together: { ...together, ids } });
 }
 
 // Only what runs is worth watching from another desk. VI: Chỉ thứ đang chạy mới đáng theo dõi từ bàn khác.
 export const canCorner = (tab: Tab | undefined) => tab?.contentType === 'terminal' || tab?.contentType === 'agent-session';
-const deskOf = (id: string) => Object.values(useApp.getState().tabsByWorktree).flat().find((tab) => tab.id === id)?.worktreeId;
+const deskWith = (id: string) => Object.entries(tabsByDesk(useApp.getState())).find(([, tabs]) => tabs.some((tab) => tab.id === id))?.[0];
 // A tile shrinks into the corner at once, in place of the one kept there. VI: Ô thu ngay vào góc, thay cho thứ đang được giữ ở đó.
 export function cornerTab(id: string) {
-   const place = deskOf(id);
+   const place = deskWith(id);
    if (!place) return;
    const { top, left } = useApp.getState().corner ?? {};
    leaveCorner();
@@ -222,7 +224,7 @@ export function cornerTab(id: string) {
 // VI: Trở về bàn của nó: đúng chỗ cũ khi chưa ai đổi các ô của bàn, không thì vào chỗ mà một tab vừa mở sẽ vào.
 export function leaveCorner() {
    const { corner } = useApp.getState();
-   const place = corner && deskOf(corner.id);
+   const place = corner && deskWith(corner.id);
    if (!place) return;
    useApp.setState({ corner: undefined });
    const { id, from } = corner;
@@ -245,8 +247,10 @@ export const moveTile = (worktreeId: string, id: string, to: string, side: Side)
 // VI: Terminal đang chạy sang tiếp ở bàn khác. Bàn đó chưa mở gì thì các ô của dự án nằm cạnh nó (Git, Checks, Processes, trình
 // VI: duyệt) mở ở đó đúng vị trí cũ, để cả màn hình nói về dự án ấy.
 export async function moveTerminal(tab: Tab, place: string) {
-   const { ptyIdByTabId, tiles, tabsByWorktree } = useApp.getState();
-   const [before, beside, bare] = [tiles[tab.worktreeId], tabsByWorktree[tab.worktreeId] ?? [], !tabsByWorktree[place]?.length];
+   const { ptyIdByTabId, tiles } = useApp.getState();
+   const desks = tabsByDesk(useApp.getState());
+   const from = deskOf(useApp.getState(), tab);
+   const [before, beside, bare] = [tiles[from], desks[from] ?? [], !desks[place]?.length];
    await api.pty.move(ptyIdByTabId[tab.id]!, place);
    moveTab(tab, place);
    if (!before || !bare) return;
@@ -260,6 +264,33 @@ export async function moveTerminal(tab: Tab, place: string) {
    }
    const root = renameLeaves(before.root, (id) => names.get(id));
    if (root) useApp.setState((state) => put(state, place, { root, active: tab.id }));
+}
+
+// Shows a worker's tab beside the tab that gave it work, on that tab's desk (DTD-2195).
+// VI: Hiện tab của worker cạnh tab đã giao việc cho nó, trên bàn của tab đó (DTD-2195).
+export function showBeside(tab: Tab, lead: Tab) {
+   useApp.setState((state) => {
+      const desk = deskOf(state, lead);
+      const moved = { ...state, ...shownAt(state, [tab], desk) };
+      const tabs = (tabsByDesk(moved)[desk] ?? []).filter(({ id }) => id !== tab.id);
+      const now = state.tiles[desk] && without(state.tiles[desk], new Set([tab.id, ...tabs.map(({ id }) => id)]));
+      const guests = Object.keys(moved.shownOn).filter((id) => tabs.some((one) => one.id === id && one.worktreeId !== desk));
+      const { shownOn } = moved;
+      return { shownOn, activeWorktreeId: desk === DESK ? null : desk, view: 'workspace', ...put(moved, desk, showNear(now ?? first(lead.id, tabs), tab.id, lead.id, guests, room.box)) };
+   });
+}
+
+// A tab shown at another desk goes to the desk of its worktree, with the others of that worktree beside it. Nothing in them stops.
+// VI: Tab đang hiện ở bàn khác về bàn của worktree nó, cùng các tab khác của worktree đó ở cạnh nó. Không gì trong đó dừng lại.
+export function openOwnDesk({ id, worktreeId }: Tab) {
+   useApp.setState((state) => {
+      const all = state.tabsByWorktree[worktreeId] ?? [];
+      const here = all.find((tab) => tab.id === id);
+      if (!here) return {};
+      const moved = { ...state, ...shownAt(state, all.filter((tab) => deskOf(state, tab) === deskOf(state, here)), worktreeId, true) };
+      const { shownOn, tiles, activeTabByWorktree } = moved;
+      return { shownOn, tiles, activeTabByWorktree: { ...activeTabByWorktree, [worktreeId]: id }, activeWorktreeId: worktreeId, view: 'workspace' };
+   });
 }
 
 export const resizeTiles = (worktreeId: string, path: string, ratio: number) =>

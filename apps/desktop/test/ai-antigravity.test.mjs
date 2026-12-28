@@ -219,7 +219,7 @@ test('a file write shows its diff; Allow for this session writes it, Deny with w
    );
 });
 
-test('model, thinking level and plan mode reach agy; Full access restarts it on the same session', async () => {
+test('model, thinking level and plan mode reach agy; on Full access agy asks and Flowie allows', async () => {
    await pane
       .getByRole('button', { name: /Default/ })
       .last()
@@ -245,13 +245,15 @@ test('model, thinking level and plan mode reach agy; Full access restarts it on 
    await send('and now');
    await chat()
       .getByText(
-         /Echo: and now \| model agy-pro \| effort low \| mode default \| full yes \| resumed/
+         /Echo: and now \| model agy-pro \| effort low \| mode default \| full no/
       )
       .waitFor();
-   assert.match(
-      await agyLog(),
-      /"argv":\["acp","--add-dir",".*","--dangerously-skip-permissions"\]/
-   );
+   // agy's own flag would outlast Full access in the chat. VI: Cờ riêng của agy sẽ còn hiệu lực sau khi chat bỏ Full access.
+   assert.doesNotMatch(await agyLog(), /dangerously-skip-permissions/);
+   const passed = () => chat().getByText('Tests passed.').count();
+   const before = await passed();
+   await send('run the tests');
+   await until('the command ran without a card', async () => (await passed()) > before);
 });
 
 test('Stop cancels the turn at once', async () => {

@@ -154,13 +154,18 @@ export async function openMenu(pane, words = '') {
 }
 
 // Presses a button that a tile shows while it is pointed at. Tiles that still glide, or the computer's real pointer, can take that away
-// between the two, so it points and presses again. VI: Bấm một nút mà ô chỉ hiện khi được trỏ vào. Các ô còn đang trượt, hay con trỏ
-// VI: thật của máy, có thể làm mất trạng thái đó giữa hai bước, nên trỏ rồi bấm lại.
-export const pressTile = (tile, name, at) =>
-   until(`${name} pressed`, async () => {
-      await tile.hover(at);
+// between the two, so it points and presses again. A press that took the tile away has worked, also when its answer came too late.
+// VI: Bấm một nút mà ô chỉ hiện khi được trỏ vào. Các ô còn đang trượt, hay con trỏ thật của máy, có thể làm mất trạng thái đó giữa hai
+// VI: bước, nên trỏ rồi bấm lại. Cú bấm làm ô biến mất là đã ăn, kể cả khi câu trả lời tới quá muộn.
+export async function pressTile(tile, name, at) {
+   let tried = false;
+   await until(`${name} pressed`, async () => {
+      if (tried && !(await tile.count())) return true;
+      await tile.hover({ ...(tried && { timeout: 2_000 }), ...at }).catch((cause) => { if (!tried) throw cause; });
+      tried = true;
       return tile.getByRole('button', { name }).click({ timeout: 2_000 }).then(() => true, () => false);
    });
+}
 
 // What the bell counts: agents waiting on the person and results not seen; '' for none.
 // VI: Con số trên chuông: agent đang chờ và kết quả chưa xem; '' khi không có gì.

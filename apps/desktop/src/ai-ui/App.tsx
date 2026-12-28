@@ -11,7 +11,7 @@ import {
    PanelRight,
    X,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import { DESK, type RemoveCheck } from '../ai/types';
@@ -25,7 +25,7 @@ import { BrowserStage } from './BrowserView';
 import { ThemePicker } from './ThemePicker';
 import { Palette } from './Palette';
 import { SearchPanel } from './SearchPanel';
-import { Checks, Explorer, SourceControl } from './RightPanels';
+import { Checks, Explorer, HoldColumn, SourceControl } from './RightPanels';
 import { SessionHistory } from './SessionHistory';
 import { MobileDialog } from './MobileDialog';
 import { AutomationsPage } from './AutomationsPage';
@@ -54,9 +54,11 @@ import {
    toggleSidebar,
    useApp,
    useSay,
+   workOf,
    worktreeById,
 } from './store';
 import { Button, cn, Dialog, IconButton, Leave } from './ui';
+import { tabsByDesk } from './desk-of';
 import { Workbench } from './Workbench';
 import { openByKey } from './Blocks';
 import { cornerFront, moveFocus, shelveFront, toggleOverview } from './tile-actions';
@@ -66,6 +68,7 @@ import { DeskList, PinButton } from './DeskList';
 import { TopBar, useWindowWidth } from './TopBar';
 import { MobilePage } from './MobilePage';
 import { move } from './motion';
+import { Where } from './Tile';
 import { ChatFeeds } from './chat/ChatFeeds';
 
 // Under SLIM (a phone's remote desktop, a window at the side) the middle takes the whole width: the list and the right column are
@@ -139,7 +142,7 @@ export function App() {
    // The desk in sight and every one with tabs. A new array each time would redraw for ever; useShallow compares the ids.
    // VI: Bàn đang xem và mọi bàn có tab. Mỗi lần một mảng mới sẽ vẽ lại mãi; useShallow so sánh từng mã.
    const opened = useApp(
-      useShallow((state) => [...new Set([...Object.keys(state.tabsByWorktree), placeOf(state)])].sort())
+      useShallow((state) => [...new Set([...Object.keys(tabsByDesk(state)), placeOf(state)])].sort())
    );
    const joined = useApp((state) => state.layout === 'joined');
    const theme = useApp((state) => state.theme);
@@ -179,7 +182,8 @@ export function App() {
    }, []);
 
    const showWork = view === 'workspace';
-   const worktree = useApp(() => worktreeById(place));
+   const work = useApp(workOf);
+   const worktree = useApp(() => worktreeById(work));
    return (
       // What reaches past the window is cut, not scrolled to: bringing a row into sight would move the whole page, bar and all.
       // VI: Phần vượt ra ngoài cửa sổ thì bị cắt chứ không cuộn tới được: nếu không, đưa một dòng vào tầm nhìn sẽ đẩy cả trang, kể cả thanh trên.
@@ -212,7 +216,7 @@ export function App() {
                {/* Every desk with tabs stays mounted, so its terminals keep running and drawing.
                VI: Mọi bàn có tab vẫn được gắn, nên terminal ở đó vẫn chạy và vẫn vẽ. */}
                {opened.map((id) => (
-                  <Workbench key={id} worktreeId={id} visible={showWork && id === place} />
+                  <Workbench key={id} worktreeId={id} desk={showWork ? place : undefined} />
                ))}
                <Corner />
                {view === 'settings' && <SettingsPage />}
@@ -222,7 +226,7 @@ export function App() {
             </main>
             <ReplyCard under={!showWork} />
             </div>
-            {showWork && rightShown && (worktree || place === DESK) && <RightSidebar worktreeId={place} floating={rightFloats} />}
+            {showWork && rightShown && (worktree || work === DESK) && <RightSidebar follows={work} floating={rightFloats} />}
          </div>
          <CreateWorktree />
          <StartWorker />
@@ -246,8 +250,14 @@ export function App() {
 
 // The right sidebar's icon row, as Orca's activity bar; its panels come with later steps.
 // VI: Hàng icon của cột phải, như activity bar của Orca; các phần bên trong có ở các bước sau.
-function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: boolean }) {
+// `follows`: the worktree of the tile in front. While a question asked here is open the column stays with the worktree it was asked about.
+// VI: `follows`: worktree của ô đang ở trước. Khi một câu hỏi mở từ đây còn hiện, cột ở lại với worktree mà câu hỏi đó nói tới.
+function RightSidebar({ follows, floating }: { follows: string; floating: boolean }) {
    const say = useSay();
+   const [asking, hold] = useReducer((open: number, more: number) => open + more, 0);
+   const [worktreeId, setWorktreeId] = useState(follows);
+   if (!asking && worktreeId !== follows) setWorktreeId(follows);
+   const away = useApp((state) => worktreeId !== placeOf(state));
    const panel = useApp((state) => state.rightPanel);
    const pinned = useApp((state) => state.columns.right.pinned);
    const joined = useApp((state) => state.layout === 'joined') && !floating;
@@ -291,13 +301,16 @@ function RightSidebar({ worktreeId, floating }: { worktreeId: string; floating: 
                <PanelRight />
             </IconButton>
          </div>
+         {away && worktree && <div data-column-where className="flex shrink-0 border-b border-border bg-hot/10 px-3 py-1.5"><Where worktreeId={worktreeId} /></div>}
+         <HoldColumn.Provider value={hold}>
          {panel === 'scm' && worktree?.branch !== undefined && (
-            <SourceControl worktreeId={worktreeId} />
+            <SourceControl key={worktreeId} worktreeId={worktreeId} />
          )}
          {panel === 'search' && <SearchPanel worktreeId={worktreeId} />}
          {panel === 'files' && <Explorer worktreeId={worktreeId} />}
-         {panel === 'checks' && <Checks worktreeId={worktreeId} />}
+         {panel === 'checks' && <Checks key={worktreeId} worktreeId={worktreeId} />}
          {panel === 'agents' && <SessionHistory worktreeId={worktreeId} />}
+         </HoldColumn.Provider>
       </aside>
    );
 }
@@ -375,6 +388,7 @@ function RemoveWorktree() {
          <h2 className="m-0 text-lg font-semibold">
             {say({ vi: 'Xoá worktree?', en: 'Delete worktree?' })}
          </h2>
+         {removing && <Where worktreeId={removing} />}
          <p className="m-0 font-mono text-xs break-all text-muted-foreground">{worktree?.path}</p>
          {!check && (
             <p className="m-0 text-muted-foreground">

@@ -11,16 +11,17 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { findOpenCode } from './agent-path';
-import { acpCommand, AntigravityEngine, type AcpDialect } from './chat-antigravity';
+import { acpCommand, AntigravityEngine, fullAccess, type AcpDialect } from './chat-antigravity';
 import type { Room } from './chat';
 import type { ChatModel, ChatPermissionMode } from './types';
 
 const run = promisify(execFile);
 
-// What OpenCode asks about in each permission mode. Full access allows everything, only when the person picks it.
-// VI: OpenCode hỏi gì trong từng chế độ quyền. Full access cho phép hết, chỉ khi người dùng chọn.
+// What OpenCode asks about in each permission mode. These rules hold until it starts again, so it asks on Full access too, and
+// Flowie allows it for as long as the chat is on Full access.
+// VI: OpenCode hỏi gì trong từng chế độ quyền. Các luật này có hiệu lực tới khi nó mở lại, nên ở Full access nó vẫn hỏi, và
+// VI: Flowie cho phép chừng nào chat còn ở Full access.
 export function openCodePermission(mode: ChatPermissionMode): Record<string, 'ask' | 'allow'> {
-   if (mode === 'bypassPermissions') return { edit: 'allow', bash: 'allow', webfetch: 'allow' };
    return { edit: mode === 'acceptEdits' ? 'allow' : 'ask', bash: 'ask', webfetch: 'ask' };
 }
 
@@ -42,6 +43,7 @@ const OPENCODE: AcpDialect = {
       plan: 'plan',
       bypassPermissions: 'build',
    },
+   allows: fullAccess,
 };
 
 export class OpenCodeEngine extends AntigravityEngine {

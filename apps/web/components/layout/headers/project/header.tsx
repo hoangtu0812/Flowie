@@ -64,6 +64,7 @@ function ProjectTabs({ projectId }: { projectId: string }) {
                   key={tab.segment}
                   href={href}
                   aria-current={isActive ? 'page' : undefined}
+                  data-slot="page-tab"
                   className={cn(
                      'shrink-0 px-2.5 h-7 inline-flex items-center rounded-full border text-xs font-medium transition-colors',
                      isActive

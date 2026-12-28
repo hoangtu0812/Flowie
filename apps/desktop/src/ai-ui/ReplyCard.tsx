@@ -28,11 +28,11 @@ function useWaiting() {
    const workers = useWorkers((state) => state.workers);
    const app = useApp();
    const { tabsByWorktree } = app;
-   const seen = (worktreeId: string, tabId: string) => inSight(app, worktreeId, tabId) || cornered(app)?.id === tabId;
+   const seen = (tabId: string) => inSight(app, tabId) || cornered(app)?.id === tabId;
    return Object.values(tabsByWorktree).flat().flatMap((tab) => {
       const chat = tab.chatId ? chats[tab.chatId] : undefined;
       const approval = chat && pendingIn(chat);
-      if (!approval || seen(tab.worktreeId, tab.id)) return [];
+      if (!approval || seen(tab.id)) return [];
       const worktree = worktreeById(tab.worktreeId);
       return [{ key: approval.id, chatId: tab.chatId!, approval, agent: chat.state.agent, who: (workers.some(({ chatId }) => chatId === tab.chatId) && tab.customLabel) || worktree?.displayName || worktree?.name || (tab.worktreeId === DESK ? say({ vi: 'Bàn chung', en: 'Shared desk' }) : ''), root: worktree?.path, open: () => openAgent(tab.worktreeId, tab.id) }];
    });

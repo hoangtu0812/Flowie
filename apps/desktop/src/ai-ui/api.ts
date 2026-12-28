@@ -3,6 +3,8 @@
 // VI: Cách duy nhất giao diện nói chuyện với tiến trình chính: các kênh trong src/ai/ipc.ts. Yêu cầu thất
 // VI: bại thì ném ra Failure, để nơi gọi hiện lỗi ngay tại chỗ.
 import { ipcRenderer } from 'electron';
+import type { CodeLine } from '../ai/quote';
+import type { colourRuns } from './code-colours';
 import type { PullRow } from '../ai/readable-more';
 import type { Spawned } from '../ai/pty';
 import type {
@@ -292,6 +294,7 @@ export const api = {
          call<SavedFile>('files:save', id, path, text, version),
       // What an unsaved text changes in the file on disk. VI: Chữ chưa lưu thay đổi gì so với file trên đĩa.
       compare: (id: string, path: string, text: string) => call<string>('files:compare', id, path, text),
+      colours: (path: string, lines: CodeLine[]) => call<ReturnType<typeof colourRuns>>('files:colours', path, lines),
       showPdf: (id: string, path: string, guest: string) => call<void>('files:show-pdf', id, path, guest),
       openOutside: (id: string, path: string) => call<void>('files:open-outside', id, path),
    },
@@ -379,6 +382,7 @@ export const api = {
       on: (
          channel:
             | 'app:theme'
+            | 'app:software-drawn'
             | 'app:update'
             | 'app:update-notice'
             | 'app:keychain'

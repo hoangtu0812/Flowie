@@ -17,6 +17,7 @@ export function IssueIdBadge({
    const bug = issueType === 'BUG';
    return (
       <span
+         data-slot="issue-id"
          title={epic ? 'Epic' : bug ? 'Bug' : undefined}
          className={cn(
             'inline-flex items-center gap-0.5 rounded px-1 border border-transparent',

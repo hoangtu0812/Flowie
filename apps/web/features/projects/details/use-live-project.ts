@@ -85,6 +85,7 @@ export type LiveProjectIssue = {
    labelLinks: Array<{ label: { id: string; name: string; color: string } }>;
    cycleLinks: Array<{ cycle: { id: string; name: string } }>;
    milestoneId?: string | null;
+   blockedBy?: string[];
    subProjectLabels?: Array<{
       id: string;
       name: string;

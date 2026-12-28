@@ -137,12 +137,12 @@ export const addDays = (iso: string, days: number): string =>
       .toISOString()
       .slice(0, 10);
 
-/** Left offset and width of a bar covering `start`..`end` (`end` null draws a fixed width). */
-/** VI: Toạ độ trái và độ rộng của thanh phủ `start`..`end` (`end` null thì độ rộng cố định). */
+/** Left offset and width of a bar covering `start` up to the close of `end` (`end` null draws a fixed width). */
+/** VI: Toạ độ trái và độ rộng của thanh phủ từ `start` đến hết ngày `end` (`end` null thì độ rộng cố định). */
 export function barGeometry(start: string, end: string | null, monthWidth: number) {
    const left = offsetFor(start, monthWidth);
    const width = end
-      ? Math.max(offsetFor(end, monthWidth) - left, MIN_DATED_BAR_WIDTH)
+      ? Math.max(offsetFor(addDays(end, 1), monthWidth) - left, MIN_DATED_BAR_WIDTH)
       : MIN_UNSCHEDULED_BAR_WIDTH;
    return { left, width };
 }

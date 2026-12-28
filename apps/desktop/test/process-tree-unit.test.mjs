@@ -16,7 +16,7 @@ import { createRequire } from 'node:module';
 import { tmpdir, uptime } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
-import { descendants, killable, killTree, matchesProfile, stopDaemon, withoutModulePath } from './stop-daemon.mjs';
+import { descendants, endApp, killable, killTree, matchesProfile, stopDaemon, withoutModulePath } from './stop-daemon.mjs';
 import { until } from './wait.mjs';
 
 const require = createRequire(import.meta.url);
@@ -436,6 +436,22 @@ test('test cleanup signals only the fixture whose command line names the recorde
    stopDaemon(profile);
    await until('verified test daemon stopped', () => !alive(own.pid), 10_000);
    assert.ok(alive(kept.pid));
+});
+
+test('a daemon still there when a test file has ended its app is stopped, and fails the file', async () => {
+   const folder = mkdtempSync(join(root, 'left-'));
+   const other = mkdtempSync(join(root, 'left-'));
+   // As one whose daemon.json is gone with its profile. VI: Như daemon mà daemon.json đã mất cùng profile.
+   const [left, kept] = [folder, other].map((home) => {
+      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', `--flowie-daemon=${join(home, 'profile')}`], { stdio: 'ignore' });
+      running.push(child);
+      return child;
+   });
+   const server = { closeAllConnections() {}, close() {} };
+   await assert.rejects(endApp({ profile: join(folder, 'profile'), server, folder }), new RegExp(`still running after its app was stopped \\(pid ${left.pid}\\)`));
+   await until('the daemon stopped', () => !alive(left.pid), 10_000);
+   assert.ok(alive(kept.pid));
+   assert.equal(existsSync(folder), false);
 });
 
 test('the journal names an agent while it runs and forgets it when it exits', async () => {

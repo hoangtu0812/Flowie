@@ -2,11 +2,15 @@
 // message per line) as agy 1.5 does: sessions with model, thinking-level and mode config options,
 // prompts streamed as session/update, and permission requests. What a prompt does depends on its
 // words: "run" asks to run a command, "edit" asks to write notes.md, "slow" streams until cancelled;
-// anything else is echoed with the session's settings. `agy --conversation <id>` prints the id.
+// "steps" asks for one command after another, and "choose" asks the person to pick one of two; anything else is
+// echoed with the session's settings. Like agy, it asks for nothing with --dangerously-skip-permissions, except
+// for a prompt with "insist". `agy --conversation <id>` prints the id.
 // VI: Bản giả của `agy` cho test. `agy acp` nói Agent Client Protocol (JSON-RPC 2.0, mỗi dòng một tin) như
 // VI: agy 1.5: phiên có config option model, mức suy nghĩ và mode, prompt gửi dần qua session/update, và yêu
 // VI: cầu xin quyền. Prompt làm gì tuỳ chữ: "run" xin chạy lệnh, "edit" xin ghi notes.md, "slow" gửi chữ tới
-// VI: khi bị huỷ; còn lại được lặp lại kèm thiết lập của phiên. `agy --conversation <id>` in id.
+// VI: khi bị huỷ, "steps" xin chạy hết lệnh này tới lệnh khác, "choose" nhờ người dùng chọn một trong hai; còn lại
+// VI: được lặp lại kèm thiết lập của phiên. Như agy, có --dangerously-skip-permissions thì nó không hỏi gì, trừ
+// VI: prompt có chữ "insist". `agy --conversation <id>` in id.
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -113,6 +117,26 @@ async function prompt(session, params) {
       }
    };
    const done = () => ({ stopReason: session.cancelled ? 'cancelled' : 'end_turn' });
+
+   if (/\b(steps|choose)\b/.test(last)) {
+      const pick = last.includes('choose');
+      for (let step = 1; step <= 3 && !session.cancelled; step++) {
+         const toolCall = { toolCallId: `call-${step}`, title: pick ? 'Which colour?' : `Run step ${step}`, kind: pick ? 'other' : 'execute' };
+         update({ sessionUpdate: 'tool_call', status: 'pending', rawInput: { CommandLine: `step ${step}` }, ...toolCall });
+         const outcome = full && !last.includes('insist') ? 'not asked' : (await ask('session/request_permission', {
+            sessionId: session.id,
+            toolCall,
+            options: pick
+               ? [{ optionId: 'red', name: 'Red', kind: 'allow_once' }, { optionId: 'blue', name: 'Blue', kind: 'allow_once' }, { optionId: 'skip', name: 'Skip', kind: 'reject_once' }]
+               : [{ optionId: 'allow-always', name: 'Always allow', kind: 'allow_always' }, { optionId: 'allow-once', name: 'Allow', kind: 'allow_once' }, { optionId: 'reject-once', name: 'Reject', kind: 'reject_once' }],
+         })).outcome;
+         log({ step, outcome });
+         update({ sessionUpdate: 'tool_call_update', toolCallId: toolCall.toolCallId, status: 'completed' });
+         if (pick) break;
+         await sleep(100);
+      }
+      return done();
+   }
 
    if (/\brun\b/.test(last)) {
       update({

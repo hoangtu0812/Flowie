@@ -32,12 +32,82 @@ pull request and commit references, which are for us.
   Phím tới đúng thứ tự đã bấm, cả khi bấm Enter hoặc phím tắt ngay sau một từ, và ô đang chọn nhận chữ ngay sau khi mở app (DTD-2260). Điện thoại có
   nối bàn phím cũng gõ như vậy; không nối thì app giữ nguyên như trước. Cần bản app điện thoại mới; Flowie Desktop không đổi.
 
+### Changed
+
+- Flowie Desktop 0.49.0: opening a worker shows it beside the chat or terminal that gave it work, on the same desk, instead of taking you to the desk of its
+  worktree. Its tile says which worktree and branch it works on, and "Open its own desk" on the tile or in the command palette gives it a desk of its own.
+  On a full desk another worker gives its tile up, never the chat. Needs a new build of Flowie Desktop, and ships together with the right column that
+  follows the tile you are in. (DTD-2195) (#680)
+  VI: Flowie Desktop 0.49.0: mở một worker thì nó hiện cạnh chat hoặc terminal đã giao việc, trên cùng bàn, thay vì đưa bạn sang bàn của worktree nó. Ô của
+  worker ghi rõ nó làm việc trên worktree và nhánh nào, và "Mở bàn riêng" trên ô hoặc trong bảng lệnh cho nó một bàn riêng. Khi bàn đã đầy, một worker
+  khác nhường ô, không bao giờ là chat. Cần bản build mới của Flowie Desktop, và ra cùng bản với cột phải đi theo ô bạn đang đứng.
+- Flowie Desktop 0.49.0: with a worker of another worktree in front, the right column, the search in files, the switch of branch and the keys for Git, a change
+  and a terminal are about the worker's worktree, and the column says which one it shows. What you type of a commit message is kept for each worktree.
+  Undoing, discarding, merging, opening a pull request, switching the branch and deleting a worktree name the worktree and branch they are about, and
+  stay with it when another tile comes to the front. Needs a new build of Flowie Desktop. (DTD-2195) (#682)
+  VI: Flowie Desktop 0.49.0: khi ô đang ở trước là worker của worktree khác, cột phải, việc tìm trong file, chuyển nhánh và các phím mở Git, thay đổi, terminal
+  đều theo worktree của worker, và cột ghi rõ đang xem worktree nào. Nội dung commit đang gõ dở được giữ riêng cho từng worktree. Hoàn tác, huỷ thay đổi,
+  merge, mở pull request, chuyển nhánh và xoá worktree đều ghi tên worktree và nhánh, và không đổi theo khi ô khác lên trước. Cần bản build mới của
+  Flowie Desktop.
+
 ### Fixed
 
-- Flowie Desktop: the card in the corner that asks for your approval no longer blinks away for a moment, and the lines of the Workers tile no longer change places under the pointer, when an agent asks just as its chat is opened. Needs a new build of Flowie Desktop. (DTD-2197) (#678)
-  VI: Flowie Desktop: thẻ xin phép ở góc màn hình không còn nháy rồi mất trong chốc lát, và các dòng trong ô Workers không còn đổi chỗ ngay dưới con trỏ, khi agent hỏi đúng lúc chat của nó vừa được mở. Cần bản build mới của Flowie Desktop.
-- Desktop tests: the tests of the chat's cards no longer fail on a slow machine: how long an answer stays is measured from the frame before it was seen, and the floating list is opened before the turn it is tested in. (DTD-2197) (#678)
-  VI: Test của Desktop: test các thẻ trong chat không còn trượt trên máy chậm: thời gian câu trả lời ở lại được đo từ khung hình trước lúc thấy nó, và danh sách nổi được mở trước khi lượt chạy dùng để thử bắt đầu.
+- Desktop tests: the test that the list on the left keeps still under the pointer no longer hears the real pointer of the computer, which could tell the
+  app that the pointer had left when another window came over it. The app is unchanged. Nothing to deploy. (DTD-2258) (#691)
+  VI: Test của Desktop: bài kiểm danh sách bên trái đứng yên dưới con trỏ không còn nghe con trỏ thật của máy, thứ có thể báo cho app rằng con trỏ đã
+  rời đi khi một cửa sổ khác hiện đè lên nó. App không đổi. Không cần triển khai gì.
+- Flowie Desktop 0.49.1: a worker pressed the moment its line appears comes beside the chat that gave it work, as one pressed later does; before, it took you to
+  the desk of its worktree. Needs a new build of Flowie Desktop. (DTD-2261) (#689)
+  VI: Flowie Desktop 0.49.1: bấm vào worker ngay lúc dòng của nó vừa hiện thì nó mở cạnh chat đã giao việc, như khi bấm muộn hơn; trước đây app đưa bạn sang
+  bàn của worktree nó. Cần bản build mới của Flowie Desktop.
+- Desktop tests: files, Git, a terminal, a desk of its own and a restart are checked for a worker in all three layouts, and the phone test of the next
+  message waits for the news of the other worker, and that of a tile's buttons for the pointer, so a slow computer no longer fails them. Nothing to
+  deploy. (DTD-2195) (#687)
+  VI: Test của Desktop: file, Git, terminal, bàn riêng và việc mở lại app được kiểm cho worker ở cả ba kiểu bố cục, và bài test tin nhắn kế tiếp trên
+  điện thoại chờ tin của worker còn lại, bài test các nút của ô chờ con trỏ, nên máy chậm không còn làm chúng trượt. Không cần triển khai gì.
+- Flowie Desktop 0.49.1: an Antigravity or OpenCode chat on Full access no longer asks before a command. Full access now counts at once in a turn that runs: an open request is allowed, and once you leave Full access the next command is asked for again; before, the agent went on without asking until your next message. A question with several answers still waits for you, and what an agent asks after you press Stop is refused. An agent you added yourself that offers only "always allow" is now asked about on Full access and Accept edits too. (DTD-2214) (#683)
+  VI: Flowie Desktop 0.49.1: chat Antigravity hoặc OpenCode ở Full access không còn hỏi trước khi chạy lệnh. Full access giờ có tác dụng ngay trong lượt đang chạy: yêu cầu đang chờ được cho phép luôn, và khi bạn bỏ Full access thì lệnh kế tiếp hỏi lại; trước đây agent vẫn làm mà không hỏi tới tin nhắn tiếp theo của bạn. Câu hỏi có nhiều lựa chọn vẫn chờ bạn, và điều agent xin sau khi bạn bấm Dừng thì bị từ chối. Agent bạn tự thêm mà chỉ đưa ra "luôn cho phép" thì giờ cũng hỏi bạn ở Full access và Accept edits.
+- Flowie Desktop 0.49.1: ticking a task in a Markdown page just as another program changes the file always says that the file changed on disk; now and then the tick was dropped without a word. Nothing was overwritten. (DTD-2256) (#686)
+  VI: Flowie Desktop 0.49.1: tích một việc trong trang Markdown đúng lúc chương trình khác sửa file thì luôn có lời báo file đã đổi trên đĩa; trước đây đôi khi cú tích bị bỏ mà không báo gì. Không có gì bị ghi đè.
+- Flowie Desktop 0.49.0: the light round what waits for your approval, and round a task or a job being worked on, no longer keeps a computer without a graphics card busy; two chats waiting side by side took about a whole processor core and could make a click take seconds. It looks as before; without a graphics card the light goes on in ten small steps a second. Needs a new build of Flowie Desktop. (DTD-2195) (#682)
+  VI: Flowie Desktop 0.49.0: ánh sáng quanh thứ đang chờ bạn duyệt, và quanh task hay job đang chạy, không còn làm máy không có card đồ hoạ bận liên tục; trước đây hai chat cùng chờ cạnh nhau tốn khoảng trọn một nhân và có thể khiến một cú bấm mất vài giây. Hình thức vẫn như cũ; máy không có card đồ hoạ thì ánh sáng tiến mười bước nhỏ mỗi giây. Cần bản build mới của Flowie Desktop.
+- Desktop tests: a press that has taken its tile away counts as done although its answer came late, and the corner card is measured once it has stopped gliding, and the test of the guessed next message waits until the chat is at rest, so a slow computer no longer fails them. (DTD-2195) (#682)
+  VI: Test của Desktop: cú bấm đã làm ô biến mất được tính là xong dù câu trả lời tới muộn, và thẻ ở góc được đo khi đã trượt xong, và bài về gợi ý câu kế tiếp chờ tới khi chat rảnh, nên máy chậm không còn làm các bài này trượt.
+- Flowie Desktop 0.49.0 on Windows: deleting the themes folder, or the app's data folder, while Flowie runs no longer keeps most of a processor core busy until Flowie's background process ends. When the themes folder is deleted, AI Workspace goes back to Flowie's light or dark look; themes put back are found the next time they are read. (DTD-2216) (#684)
+  VI: Flowie Desktop 0.49.0 trên Windows: xoá thư mục theme, hoặc thư mục dữ liệu của app, khi Flowie đang chạy không còn làm bận gần trọn một nhân CPU tới khi tiến trình nền của Flowie dừng. Khi thư mục theme bị xoá, AI Workspace quay về kiểu sáng hoặc tối của Flowie; theme được đặt lại sẽ được nhận ở lần đọc kế tiếp.
+- Desktop tests: a test file ends its app before its session daemon, so the app cannot start another one, and fails when a daemon of its own is still running. (DTD-2216) (#684)
+  VI: Test của Desktop: mỗi file test dừng app trước daemon phiên, để app không kịp mở daemon khác, và báo trượt khi daemon của chính nó còn chạy.
+
+## [0.37.0] — 2026-12-28 11:50 +07
+
+### Added
+
+- Project Timeline: link two issues by dragging the dot at the end of one bar onto another; an arrow shows which waits for which and turns red when the dates overlap. "Shift N dependent" moves the waiting issues later, all together or not at all, and clicking an arrow removes the link. (DTD-2217) (#685, 57ccb2f0)
+  VI: Timeline dự án: nối hai issue bằng cách kéo chấm ở cuối thanh này sang issue kia; mũi tên cho biết issue nào phải chờ và chuyển đỏ khi lịch chồng nhau. Nút "Shift N dependent" dời các issue đang chờ ra sau, tất cả cùng dời hoặc không gì cả, và bấm vào mũi tên để gỡ.
+- Two "Kỹ thuật" themes, light and dark, for the web app: a technical typeface, sharper corners and denser tables. Choose them in Settings → Preferences. (DTD-2217) (#685, 57ccb2f0)
+  VI: Hai theme "Kỹ thuật", sáng và tối, cho bản web: font chữ kỹ thuật, góc vuông hơn và bảng gọn hơn. Chọn tại Settings → Preferences.
+
+### Changed
+
+- Project Timeline has a resizable issue column with identifier, assignee and end date, day numbers and shaded weekends, days overdue, sub-issue progress, a chip that scrolls to a bar outside the view, and a button to hide issues without dates. (DTD-2217) (#685, 57ccb2f0)
+  VI: Timeline dự án có cột issue kéo đổi độ rộng được, gồm mã, người làm và ngày kết thúc; có số ngày và tô cuối tuần, số ngày quá hạn, tiến độ sub-issue, chip để cuộn tới thanh nằm ngoài khung, và nút ẩn issue chưa có ngày.
+- Tet petals and the tray of cakes no longer cover the project Timeline. (DTD-2217) (#685, 57ccb2f0)
+  VI: Hoa rơi và mâm bánh Tết không còn che Timeline dự án.
+- The API refuses a "blocks" relation that would make issues block each other in a loop. (DTD-2217) (#685, 57ccb2f0)
+  VI: API từ chối quan hệ "chặn" làm các issue chặn nhau thành vòng.
+
+### Fixed
+
+- Timeline bars now include the end day: an issue ending on the 10th reaches the end of the 10th, and a one-day issue is one day wide. (DTD-2217) (#685, 57ccb2f0)
+  VI: Thanh trên timeline nay tính cả ngày kết thúc: issue kết thúc ngày 10 kéo hết ngày 10, và issue một ngày rộng đúng một ngày.
+- Flowie Desktop 0.49.0: opening or changing a file that takes long to colour no longer freezes the window; a C++ file of 40,000 characters held it for over four seconds. In file tiles, diff tiles and the edit cards of a chat, long code shows its words first and its colours after. Code that takes more than two seconds, and very long single lines, stay plain. (DTD-2187) (#681, bc181bd4)
+  VI: Flowie Desktop 0.49.0: mở hoặc sửa một file lâu tô màu không còn làm đứng cửa sổ; trước đây một file C++ 40.000 ký tự làm đứng hơn bốn giây. Ở ô file, ô diff và thẻ sửa file trong chat, code dài hiện chữ trước, màu tới sau. Code tô quá hai giây và dòng đơn rất dài thì để chữ thường.
+- The check of the packaged Desktop app also asks for the colours of code, which would only be missing without an error. (DTD-2187) (#681, bc181bd4)
+  VI: Phép kiểm app Desktop đã đóng gói thử cả việc tô màu code, vì khi hỏng thì màu chỉ mất đi mà không báo lỗi.
+- Flowie Desktop 0.49.0: the card in the corner that asks for your approval no longer blinks away for a moment, and the lines of the Workers tile no longer change places under the pointer, when an agent asks just as its chat is opened. Needs a new build of Flowie Desktop. (DTD-2197) (#678, 590b5273)
+  VI: Flowie Desktop 0.49.0: thẻ xin phép ở góc màn hình không còn nháy rồi mất trong chốc lát, và các dòng trong ô Workers không còn đổi chỗ ngay dưới con trỏ, khi agent hỏi đúng lúc chat của nó vừa được mở. Cần bản build mới của Flowie Desktop.
+- Desktop tests: the tests of the chat's cards no longer fail on a slow machine: how long an answer stays is measured from the frame before it was seen, and the floating list is opened before the turn it is tested in; how long a card slides is read from its style, and its coming once it is drawn; the test of the Git tab looks in the real tile, not in its copy that fades out. (DTD-2197, DTD-2187) (#678, 590b5273, #681, bc181bd4)
+  VI: Test của Desktop: test các thẻ trong chat không còn trượt trên máy chậm: thời gian câu trả lời ở lại được đo từ khung hình trước lúc thấy nó, và danh sách nổi được mở trước khi lượt chạy dùng để thử bắt đầu; thời lượng thẻ trượt được đọc từ style, và lúc thẻ tới được đọc sau khi nó đã vẽ; test của tab Git tìm trong ô thật, không phải bản sao đang mờ dần của nó.
 
 ## [0.36.0] — 2026-12-28 09:42 +07
 

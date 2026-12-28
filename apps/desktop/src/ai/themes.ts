@@ -18,12 +18,11 @@ import {
    readSync,
    renameSync,
    rmSync,
-   watch,
    writeFileSync,
-   type FSWatcher,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { extname, join } from 'node:path';
+import { watchFolder } from '../watch-folder';
 import { Problem } from './git';
 import { checkTheme, isThemeId, PRESETS, shown, THEME_LIMITS, type ActiveTheme, type Theme, type ThemeEntry } from './theme-format';
 
@@ -73,7 +72,7 @@ function readPlain(file: string, limit: number, tooBig: Problem): Buffer {
 const TOO_BIG = new Problem('File lớn hơn 64 KiB.', 'The file is larger than 64 KiB.');
 
 export class ThemeStore {
-   private watcher?: FSWatcher;
+   private watched = false;
    private timer?: NodeJS.Timeout;
    // Only the daemon watches (it calls watch()); a store made elsewhere, such as in a test, holds no handle on the
    // folder, so the folder can be deleted and the process ends.
@@ -211,6 +210,7 @@ export class ThemeStore {
    }
 
    list(): ThemeEntry[] {
+      if (this.watching) this.watch();
       const active = this.activeId();
       const entries: ThemeEntry[] = PRESETS.filter((theme) => !this.hasFile(theme.id)).map((theme) => ({
          id: theme.id,
@@ -349,6 +349,7 @@ export class ThemeStore {
    // VI: Theme đang dùng kèm hình nền đã đọc, hoặc null để theo trang. Theme đã thành sai thì quay về theo trang; hình nền
    // VI: thiếu, quá lớn, là link hay không phải ảnh thì bỏ hình nền, thay vì làm hỏng pane.
    active(): ActiveTheme | null {
+      if (this.watching) this.watch();
       const id = this.activeId();
       if (!id) return null;
       let theme: Theme;
@@ -377,19 +378,24 @@ export class ThemeStore {
 
    // A hand edit of a theme file reaches the pane without applying it again, as Antigravity reloads its theme
    // files. Quiet for a moment first: an editor writes a file in several steps. Nothing is watched, or made, while
-   // the folder does not exist, so a daemon start leaves ~/.flowie alone.
+   // the folder does not exist, so a daemon start leaves ~/.flowie alone. A folder that was deleted is watched again,
+   // once it is back, from the next time the themes are read.
    // VI: Sửa tay file theme tới được pane mà không cần áp dụng lại, như Antigravity nạp lại file theme. Đợi yên một chút
    // VI: trước: trình soạn thảo ghi file qua nhiều bước. Khi thư mục chưa có thì không theo dõi hay tạo gì, nên daemon khởi
-   // VI: động không đụng tới ~/.flowie.
+   // VI: động không đụng tới ~/.flowie. Thư mục đã bị xoá, khi có lại, được theo dõi lại từ lần đọc theme kế tiếp.
    watch() {
       this.watching = true;
-      if (this.watcher) return;
+      if (this.watched) return;
+      const told = () => {
+         clearTimeout(this.timer);
+         this.timer = setTimeout(this.changed, 200);
+      };
       try {
-         this.watcher = watch(this.root, { persistent: false }, () => {
-            clearTimeout(this.timer);
-            this.timer = setTimeout(this.changed, 200);
+         watchFolder(this.root, told, () => {
+            this.watched = false;
+            told();
          });
-         this.watcher.on('error', () => this.watcher?.close());
+         this.watched = true;
       } catch {
          // No folder yet, or no watching on this file system; the CLI and Settings still repaint.
          // VI: Chưa có thư mục, hoặc không theo dõi được trên hệ thống file này; CLI và Settings vẫn vẽ lại.

@@ -9,10 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { APP, openWorkspaceApp } from './workspace-app.mjs';
-import { openRight, tabRows, until } from './wait.mjs';
+import { openRight, readJson, tabRows, until } from './wait.mjs';
 
 let work, pane, git, state, answer = true, asked = '';
 const tab = (kind) => tabRows(pane, kind);
+// Not in the copy of a pane that fades out as another takes its tile. VI: Không tính bản sao mờ dần của pane khi pane khác vào ô của nó.
+const commit = (words) => pane.locator('[data-pane]:not([data-pane=""]) [data-commit]', { hasText: words });
 const diff = () => pane.locator('[data-diff]:visible');
 // Git takes the file away for a moment as it writes it anew. VI: Git bỏ file đi một lúc khi ghi lại nó.
 const total = () => {
@@ -87,7 +89,7 @@ test('the graph shows every commit with its branches and tags, and changes not c
 });
 
 test('a commit shows what it changed, opens its diff, and starts a worktree', async () => {
-   await pane.locator('[data-commit]', { hasText: 'merge the side' }).click();
+   await commit('merge the side').click();
    const details = pane.locator('[data-commit-details]');
    await details.getByRole('button', { name: /side\.ts/ }).click();
    await line('export const side = 1;').waitFor();
@@ -96,7 +98,7 @@ test('a commit shows what it changed, opens its diff, and starts a worktree', as
    await work.theme('dark');
    await work.shot('git-dark');
    await work.theme('light');
-   await pane.locator('[data-commit]', { hasText: 'first version' }).click();
+   await commit('first version').click();
    await details.getByRole('button', { name: 'New worktree from here' }).click();
    const base = pane.getByRole('textbox', { name: 'Base' });
    assert.equal(await base.inputValue(), git('rev-parse', 'v1.0'));
@@ -206,7 +208,7 @@ test('merging asks first with the state of the checks, and failed checks run aga
    const checks = pane.locator('[data-checks]');
    await checks.getByRole('button', { name: 'Re-run failed' }).click();
    const read = () => JSON.parse(readFileSync(state, 'utf8'));
-   await until('rerun', () => read().reruns?.length === 1);
+   await until('rerun', async () => (await readJson(state))?.reruns?.length === 1);
    assert.deepEqual(read().reruns, [['42', '--failed']]);
    await until('ready again', () => checks.getByRole('button', { name: 'Merge…' }).isEnabled());
    await checks.getByRole('button', { name: 'Merge…' }).click();
@@ -216,7 +218,7 @@ test('merging asks first with the state of the checks, and failed checks run aga
    await pane.getByRole('radio', { name: 'Squash into one commit' }).waitFor();
    await work.shot('merge');
    await pane.getByRole('button', { name: 'Merge', exact: true }).click();
-   await until('merged', () => !!read().merged);
+   await until('merged', async () => (await readJson(state))?.merged);
    assert.deepEqual(read().merged, ['pr', 'merge', '7', '--squash', '--match-head-commit', 'a'.repeat(40)]);
    await until('no longer open', async () => (await checks.getByRole('button', { name: 'Merge…' }).count()) === 0);
 });

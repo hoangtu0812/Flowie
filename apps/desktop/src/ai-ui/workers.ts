@@ -5,12 +5,15 @@
 import { useMemo } from 'react';
 import { create } from 'zustand';
 import type { Shown } from '../ai/orchestration';
-import { DESK, type Tab } from '../ai/types';
+import { DESK, type AgentId, type Tab } from '../ai/types';
 import { useAutomations } from './automation-store';
 import { api } from './api';
-import { frontTab, openContentTab, patchTab, selectWorktree, showFailure, showProblem, showWorkerChat, useApp } from './store';
+import { deskOf } from './desk-of';
+import { forgetResults } from './inbox';
+import { activateTab, frontTab, inSight, newChatTab, openContentTab, ownRun, patchTab, refresh, selectWorktree, showFailure, showProblem, useApp, worktreeById } from './store';
+import { showBeside } from './tile-actions';
 import { tabTitle } from './Tile';
-import { coordinatorOf, nestedTabs, ownWords } from './worker-tree';
+import { coordinatorOf, leadOf, nestedTabs, ownWords } from './worker-tree';
 
 // `from` is the chat or terminal the dialog gives work from; `answering` the workers' chats whose requests a Workers tile shows.
 // VI: `from` là chat hay terminal mà hộp thoại giao việc từ đó; `answering` là chat của các worker có yêu cầu đang hiện trong một ô Workers.
@@ -50,11 +53,12 @@ function keepNames() {
    }
 }
 
+const readWorkers = () => api.workers().then((workers) => (useWorkers.setState({ workers }), keepNames()));
 let timer: ReturnType<typeof setTimeout> | undefined;
 export function refreshWorkers() {
    timer ??= setTimeout(() => {
       timer = undefined;
-      void api.workers().then((workers) => (useWorkers.setState({ workers }), keepNames()), () => {});
+      void readWorkers().catch(() => {});
    }, 300);
 }
 
@@ -76,6 +80,58 @@ export function useNest() {
    return useMemo(() => nestedTabs(Object.values(tabs).flat(), workers, ptys), [tabs, workers, ptys]);
 }
 
+// Goes to a tab: at the desk it shows at, or for a worker beside the chat or terminal at the top of those that gave it work, on that
+// one's desk, so the person stays where the work was given out (DTD-2195). One sent to a desk of its own is found there.
+// VI: Đi tới một tab: ở bàn đang hiện nó, hoặc với worker thì cạnh chat hay terminal trên cùng trong những nơi đã giao việc cho nó, trên bàn của
+// VI: nơi đó, để người dùng ở nguyên chỗ đã giao việc (DTD-2195). Worker đã được đưa về bàn riêng thì tìm thấy ở đó.
+export function showTab(tab: Tab) {
+   const state = useApp.getState();
+   const { chatId } = tab;
+   const beside = () => {
+      const { shownOn, tabsByWorktree, ptyIdByTabId } = useApp.getState();
+      const lead = chatId && shownOn[tab.id] !== tab.worktreeId ? leadOf(chatId, Object.values(tabsByWorktree).flat(), useWorkers.getState().workers, ptyIdByTabId) : undefined;
+      if (lead) showBeside(tab, lead);
+      return !!lead;
+   };
+   const seen = inSight(state, tab.id);
+   if (!seen && beside()) return;
+   selectWorktree(deskOf(state, tab));
+   activateTab(tab.worktreeId, tab.id);
+   // The tab of a new worker comes before the word on who gave it work. The press is answered at once, and put right when that is read,
+   // unless the person has gone on by then (DTD-2261).
+   // VI: Tab của worker mới tới trước thông tin ai đã giao việc cho nó. Cú bấm được đáp ngay, rồi sửa lại khi đọc được thông tin đó, trừ khi
+   // VI: người dùng đã đi chỗ khác (DTD-2261).
+   if (!seen && chatId && !useWorkers.getState().workers.some((worker) => worker.chatId === chatId)) void readWorkers().then(() => frontTab()?.id === tab.id && beside(), () => {});
+}
+
+// Opens a chat tab on screen. A worktree the person chose to keep hidden is listed again for it (only that
+// one), so a worker's chat opens even from there instead of the welcome screen; a worktree that is gone
+// says so. A chat with no tab here yet (the worker started while the pane was closed) gets one.
+// VI: Mở một tab chat lên màn hình. Worktree mà người dùng chọn giữ ẩn được liệt kê lại cho việc này (chỉ
+// VI: riêng nó), để chat của worker mở được cả từ đó thay vì ra màn hình chào; worktree đã mất thì báo ra.
+// VI: Chat chưa có tab ở đây (worker mở lúc pane đóng) được tạo tab.
+export async function showWorkerChat(chat: { worktreeId: string; chatId: string; agent: AgentId; name?: string }) {
+   const gone = () => chat.worktreeId !== DESK && !worktreeById(chat.worktreeId);
+   if (gone()) {
+      await api.repos.reveal(chat.worktreeId).catch(() => {});
+      await refresh();
+   }
+   if (gone()) {
+      return showFailure({
+         vi: 'Worktree của worker không còn nữa.',
+         en: "The worker's worktree is gone.",
+      });
+   }
+   const find = () =>
+      (useApp.getState().tabsByWorktree[chat.worktreeId] ?? []).find(({ chatId }) => chatId === chat.chatId);
+   if (!find()) newChatTab(chat.worktreeId, { agent: chat.agent, chatId: chat.chatId, label: chat.name, behind: true });
+   forgetResults(({ run }) => run?.chatId === chat.chatId);
+   const tab = find();
+   if (!tab) return;
+   ownRun(tab);
+   showTab(tab);
+}
+
 // What workers told an open terminal that has no agent to hear it, or a chat that is closed: it is for the person. Such a chat is
 // opened again, and then it gets the report and goes on; one that is gone leaves the words in the Workers tile.
 // VI: Điều worker báo cho một terminal đang mở mà không có agent để nghe, hoặc cho một chat đã đóng: đó là việc của người dùng. Chat
@@ -93,7 +149,7 @@ export function useReports() {
             if (tabOf(coordinator)) return;
          }
          const tab = tabOf(coordinator);
-         const place = tab?.worktreeId ?? useApp.getState().activeWorktreeId ?? DESK;
+         const place = tab ? deskOf(useApp.getState(), tab) : (useApp.getState().activeWorktreeId ?? DESK);
          selectWorktree(place);
          openWorkers(place, tab, worker.id);
       };

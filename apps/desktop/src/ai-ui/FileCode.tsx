@@ -2,10 +2,11 @@
 // shows where in the file the changes are; and the box it is edited in, with the same measures so nothing jumps between them.
 // VI: Phần code của tab file (DTD-2157): các dòng kèm thay đổi so với index ở lề, con trỏ, và dải cho thấy các chỗ đổi nằm ở đâu
 // VI: trong file; và ô để sửa, cùng kích thước nên không gì nhảy khi chuyển giữa hai bên.
-import { memo, useEffect, useMemo, useState, type CSSProperties, type RefObject } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { FileRow } from '../ai/file-rows';
-import { colouredLines, type Piece } from './code-colours';
-import { drawPieces, markPieces } from './highlight';
+import type { Piece } from './code-colours';
+import { useColours } from './colours';
+import { CodeText, drawPieces, markPieces } from './highlight';
 import { useSay } from './store';
 
 // As `.file-code` in styles.css has them. VI: Đúng như `.file-code` trong styles.css.
@@ -60,8 +61,7 @@ function splitAt(pieces: Piece[], column: number): [Piece[], Piece[]] {
 // VI: Chỉ dòng con trỏ rời đi và dòng nó tới được vẽ lại. Dòng đã xoá chỉ để nhìn, không chọn, chép hay tìm được: nó không có trong file.
 const Row = memo(function Row({ row, index, pieces, column, target }: { row: FileRow; index: number; pieces?: Piece[]; column?: number; target: boolean }) {
    const kind = kindOf(row);
-   const drawn = markPieces(pieces ?? [{ text: row.text, colours: [] }], row.marks);
-   const [before, after] = column === undefined ? [drawn, []] : splitAt(drawn, column - 1);
+   const [before, after] = column === undefined ? [] : splitAt(markPieces(pieces ?? [{ text: row.text, colours: [] }], row.marks), column - 1);
    return (
       <div
          className="file-line"
@@ -74,13 +74,40 @@ const Row = memo(function Row({ row, index, pieces, column, target }: { row: Fil
          <span className="file-number select-none">{row.now ?? ''}</span>
          <span className="file-sign select-none">{SIGN[kind]}</span>
          <span className={kind === 'del' ? 'file-text select-none' : 'file-text'}>
-            {drawPieces(before)}
-            {column !== undefined && <i data-caret aria-hidden className="file-caret" />}
-            {drawPieces(after)}
+            {before && after ? (
+               <>
+                  {drawPieces(before)}
+                  <i data-caret aria-hidden className="file-caret" />
+                  {drawPieces(after)}
+               </>
+            ) : (
+               <CodeText text={row.text} pieces={pieces} marks={row.marks} />
+            )}
          </span>
       </div>
    );
 });
+
+// A key for each row that stays with its words when lines are added or removed above, so only what changed is drawn again.
+// VI: Khoá của mỗi dòng đi theo chữ của nó khi phía trên thêm hoặc bớt dòng, nên chỉ phần đã đổi được vẽ lại.
+function useKeys(rows: FileRow[]) {
+   const was = useRef<{ rows: FileRow[]; keys: number[]; next: number }>({ rows: [], keys: [], next: 0 });
+   return useMemo(() => {
+      const { rows: old, keys } = was.current;
+      let { next } = was.current;
+      const least = Math.min(old.length, rows.length);
+      let start = 0;
+      while (start < least && old[start]!.text === rows[start]!.text) start++;
+      let end = 0;
+      while (end < least - start && old.at(-1 - end)!.text === rows.at(-1 - end)!.text) end++;
+      const now = rows.map((_row, index) => {
+         if (index < start || rows.length === old.length) return keys[index]!;
+         return index >= rows.length - end ? keys[index - rows.length + old.length]! : next++;
+      });
+      was.current = { rows, keys: now, next };
+      return now;
+   }, [rows]);
+}
 
 export function FileRows({ path, rows, caret, target, body, onCaret, onEdit }: {
    path: string;
@@ -92,7 +119,8 @@ export function FileRows({ path, rows, caret, target, body, onCaret, onEdit }: {
    onCaret: (caret: Caret) => void;
    onEdit?: (caret: Caret) => void;
 }) {
-   const coloured = useMemo(() => colouredLines(path, rows), [path, rows]);
+   const coloured = useColours(path, rows);
+   const keys = useKeys(rows);
    const placeOf = (from: HTMLElement): Caret | undefined => {
       const row = from.closest<HTMLElement>('[data-line]');
       if (!row) return undefined;
@@ -125,7 +153,7 @@ export function FileRows({ path, rows, caret, target, body, onCaret, onEdit }: {
          }}
       >
          {rows.map((row, index) => (
-            <Row key={index} row={row} index={index} pieces={coloured?.[index]} column={row.now === caret.line ? caret.column : undefined} target={target !== undefined && row.now === target} />
+            <Row key={keys[index]} row={row} index={index} pieces={coloured?.[index]} column={row.now === caret.line ? caret.column : undefined} target={target !== undefined && row.now === target} />
          ))}
       </div>
    );

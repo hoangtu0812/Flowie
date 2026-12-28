@@ -3,7 +3,7 @@
 // VI: Tô màu code theo ngôn ngữ, dạng phần tử React: code không bao giờ được đổi thành markup. Màu là các biến `--code-*`
 // VI: trong styles.css.
 import type { Range } from '../ai/words';
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, memo, type ReactNode } from 'react';
 import { lowlight, type Nodes, type Piece } from './code-colours';
 
 // Longer code stays plain: colouring it would hold the screen. VI: Code dài hơn thì để chữ thường: tô màu nó sẽ làm khựng màn hình.
@@ -47,6 +47,10 @@ export function markPieces(pieces: Piece[], ranges: Range[] | undefined): Piece[
 const drawPiece = ({ text, colours }: Piece, key: number) => (
    <Fragment key={key}>{colours.reduceRight<ReactNode>((inside, colour) => <span className={colour}>{inside}</span>, text)}</Fragment>
 );
+// The words of one line, drawn again only when they or their colours change. VI: Chữ của một dòng, chỉ vẽ lại khi chữ hoặc màu của nó đổi.
+export const CodeText = memo(function CodeText({ text, pieces, marks }: { text: string; pieces?: Piece[]; marks?: Range[] }) {
+   return drawPieces(markPieces(pieces ?? [{ text, colours: [] }], marks));
+});
 export function drawPieces(pieces: Piece[]): ReactNode {
    if (!pieces.some(({ mark }) => mark)) return pieces.map(drawPiece);
    // Neighbours share one mark, so its corners are round only at its ends. VI: Các đoạn kề nhau chung một phần tô, nên góc chỉ bo ở hai đầu.

@@ -25,7 +25,8 @@ import { isCustom } from '../ai/custom-agent';
 import type { HistoryEntry as Session } from '../ai/old-bots';
 import { DESK, type AgentId, type Worktree } from '../ai/types';
 import { api } from './api';
-import { AGENT_NAMES, isOff, newChatTab, newTab, selectWorktree, showProblem, showWorkerChat, useApp, useSay } from './store';
+import { AGENT_NAMES, isOff, newChatTab, newTab, selectWorktree, showProblem, useApp, useSay } from './store';
+import { showWorkerChat } from './workers';
 import { AgentLogo, cn, IconButton, MenuItem, Popover, shortTimeAgo } from './ui';
 
 type Scope = 'workspace' | 'project' | 'all';

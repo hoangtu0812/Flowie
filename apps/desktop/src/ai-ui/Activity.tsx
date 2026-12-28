@@ -15,10 +15,10 @@ import {
    nextWaiting,
    type InboxResult,
 } from './inbox';
-import { AGENT_NAMES, activateTab, detailIn, openActivity, selectWorktree, showProblem, showWorkerChat, useApp, useSay, worktreeById } from './store';
+import { AGENT_NAMES, detailIn, openActivity, selectWorktree, showProblem, useApp, useSay, worktreeById } from './store';
 import { AgentLogo, Button, cn, shortTimeAgo, StatusGlyph } from './ui';
 import { useResults } from './automation-store';
-import { useReports } from './workers';
+import { showTab, showWorkerChat, useReports } from './workers';
 
 type Filter = 'needs' | 'done' | 'failed' | 'all';
 
@@ -34,8 +34,9 @@ export function openNextWaiting() {
 
 // Opens the agent's worktree and tab. VI: Mở worktree và tab của agent.
 export function openAgent(worktreeId: string, tabId: string) {
-   selectWorktree(worktreeId);
-   activateTab(worktreeId, tabId);
+   const tab = Object.values(useApp.getState().tabsByWorktree).flat().find(({ id }) => id === tabId);
+   if (tab) showTab(tab);
+   else selectWorktree(worktreeId);
    markTabRead(tabId);
 }
 
