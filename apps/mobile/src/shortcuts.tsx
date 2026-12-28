@@ -1,5 +1,7 @@
 // The shortcuts of a real keyboard on a tablet, and the sheet that lists them. VI: Phím tắt của bàn phím thật trên máy tính bảng, và bảng liệt kê chúng.
-import { Keyboard, View } from 'react-native';
+import { View } from 'react-native';
+import { leaveBox, moveCaret, ownCaret } from './keyboard';
+import { caretAfter } from './keys';
 import { askAll, chooseTile, find, getState, showKeys, toggleList, useStore, zoomTile } from './store';
 import { Text } from './text';
 import { MONO, useColors } from './theme';
@@ -16,13 +18,18 @@ const KEYS = [
 ] as const;
 
 export function shortcut(name: string) {
+   const { board, keys } = getState();
+   const caret = caretAfter(name, board.at, board.panes.length);
+   if (caret === 'own') return ownCaret();
+   moveCaret(caret);
    if (name === 'list') return toggleList();
+   if (name === 'zoom') return zoomTile();
    if (name === 'find') return find();
    if (name === 'needs') return askAll();
-   if (name === 'zoom') return zoomTile();
-   if (name === 'keys') return showKeys(!getState().keys);
+   if (name === 'keys') return showKeys(!keys);
+   if (caret === 'stays') return;
    // The box left behind would go on taking the letters. VI: Ô nhập vừa rời sẽ vẫn nhận chữ nếu không thôi gõ ở đó.
-   if (Number(name) - 1 !== getState().board.at) Keyboard.dismiss();
+   leaveBox();
    chooseTile(Number(name) - 1);
 }
 
