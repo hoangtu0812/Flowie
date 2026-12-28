@@ -109,6 +109,33 @@ jobs:
       # VI: Tài khoản của máy chạy CI dùng bash; máy Mac dùng zsh trừ khi chủ máy đổi, nên terminal được test cũng phải vậy.
       - if: runner.os == 'macOS'
         run: sudo dscl . -create "/Users/$USER" UserShell /bin/zsh
+      # The machine's real pointer lies in the middle of the screen, over the app. Whenever the window of another test comes over
+      # it, the app is told that the pointer left, while the test still points at something. So it waits at the left edge: the
+      # app's windows open 40 px from there, and no screen corner, taskbar, Dock or menu bar is near. Only here, never in the
+      # tests, which people run on their own computers. Without it the tests still run.
+      # VI: Con trỏ thật của máy nằm giữa màn hình, trên app. Mỗi khi cửa sổ của test khác hiện đè lên nó, app được báo là con trỏ
+      # VI: đã rời đi trong khi test vẫn đang trỏ vào một chỗ. Vì vậy nó đứng chờ ở mép trái: cửa sổ app mở cách đó 40 px, và gần
+      # VI: đó không có góc màn hình, taskbar, Dock hay thanh menu. Chỉ đặt ở đây, không đặt trong test, vì người ta chạy test trên
+      # VI: máy của mình. Không có bước này thì test vẫn chạy.
+      - name: Keep the real pointer off the app (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          [System.Windows.Forms.Cursor]::Position = [System.Drawing.Point]::new(5, 400)
+          $at = [System.Windows.Forms.Cursor]::Position
+          "The pointer is at $($at.X), $($at.Y)"
+          if ($at.X -ne 5 -or $at.Y -ne 400) { throw 'The pointer did not move' }
+      - name: Keep the real pointer off the app (macOS)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          osascript -l JavaScript -e '
+            ObjC.import("CoreGraphics");
+            $.CGWarpMouseCursorPosition({ x: 5, y: 400 });
+            const at = $.CGEventGetLocation($.CGEventCreate($()));
+            if (Math.round(at.x) !== 5 || Math.round(at.y) !== 400) throw new Error("The pointer did not move: " + at.x + ", " + at.y);
+            "The pointer is at " + at.x + ", " + at.y'
       - if: inputs.files == ''
         run: pnpm test
       # Each round fails by itself: a file that passes only the second time is what this looks for. It stops at the first
