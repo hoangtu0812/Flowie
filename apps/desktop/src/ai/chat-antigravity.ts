@@ -1,9 +1,8 @@
-// Antigravity behind a native chat, after Orca's ACP sessions (src/main/acp/* and the Antigravity
-// dialect in acp-dialects/antigravity-dialect.ts): one `agy acp` per chat, spoken to in the Agent Client
+// Antigravity behind a native chat: one `agy acp` per chat, spoken to in the Agent Client
 // Protocol (JSON-RPC 2.0, one message per line). A chat is an ACP session; each message is a
 // `session/prompt` whose progress arrives as `session/update` notifications; a tool that needs
 // permission arrives as `session/request_permission`. The chat runs on the login `agy` already has.
-// VI: Antigravity phía sau một chat native, theo phiên ACP của Orca: mỗi chat một `agy acp`, nói chuyện bằng
+// VI: Antigravity phía sau một chat native: mỗi chat một `agy acp`, nói chuyện bằng
 // VI: Agent Client Protocol (JSON-RPC 2.0, mỗi dòng một tin). Một chat là một phiên ACP; mỗi tin nhắn là một
 // VI: `session/prompt`, tiến độ tới qua notification `session/update`; tool cần quyền tới qua
 // VI: `session/request_permission`. Chat dùng phiên đăng nhập sẵn có của `agy`.
@@ -177,8 +176,8 @@ const MODE: Record<ChatPermissionMode, string> = {
    bypassPermissions: 'default',
 };
 
-// Antigravity names its command fields in several spellings; Orca reads them all.
-// VI: Antigravity đặt tên trường lệnh theo nhiều kiểu; Orca đọc hết.
+// Antigravity names its command fields in several spellings; all of them are read.
+// VI: Antigravity đặt tên trường lệnh theo nhiều kiểu; kiểu nào cũng đọc.
 function commandOf(raw: Json) {
    return {
       command: str(raw.CommandLine ?? raw.command_line ?? raw.commandLine ?? raw.command),

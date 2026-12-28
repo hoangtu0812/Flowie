@@ -1,8 +1,8 @@
-// Settings, after Orca's: a page of two columns. On the left, Back to app, a search over every section in both
+// Settings: a page of two columns. On the left, Back to app, a search over every section in both
 // languages, and the sections in groups (General; Agents; App) with shortcuts to the Mobile and Automations pages;
 // on the right, the breadcrumb "Settings › <section>", the close button and the section itself. The sections keep
 // their behaviour; General holds the version and Check for updates (workspace.ts, the gear menu's channels).
-// VI: Settings, theo Orca: trang hai cột. Bên trái là Back to app, ô tìm trên mọi mục bằng cả hai ngôn ngữ, và các mục
+// VI: Settings: trang hai cột. Bên trái là Back to app, ô tìm trên mọi mục bằng cả hai ngôn ngữ, và các mục
 // VI: theo nhóm (General; Agents; App) cùng lối tắt tới trang Mobile và Automations; bên phải là breadcrumb
 // VI: "Settings › <mục>", nút đóng và nội dung mục. Các mục giữ nguyên hành vi; General có phiên bản và nút kiểm tra bản
 // VI: mới (workspace.ts, các kênh của menu bánh răng).
@@ -360,11 +360,11 @@ export function SettingsPage() {
    );
 }
 
-// Settings › General, after Orca's: Updates (the version, Check, how the background check behaves and how long a new
+// Settings › General: Updates (the version, Check, how the background check behaves and how long a new
 // release waits) and Workspaces (where worktrees go, a folder per project, the branch prefix, and worktrees from other
 // tools kept hidden). Every change goes through main's checks (settings-check.ts); a refused one shows why here and
 // changes nothing. They apply to the next background check and the next worktree.
-// VI: Settings › General, theo Orca: Cập nhật (phiên bản, nút Kiểm tra, cách kiểm tra nền và bản mới phải chờ bao lâu) và
+// VI: Settings › General: Cập nhật (phiên bản, nút Kiểm tra, cách kiểm tra nền và bản mới phải chờ bao lâu) và
 // VI: Workspace (worktree đặt ở đâu, thư mục theo dự án, tiền tố nhánh, và worktree từ công cụ khác đang ẩn). Mọi thay đổi
 // VI: qua các bước kiểm tra của main (settings-check.ts); thay đổi bị từ chối hiện lý do ở đây và không đổi gì. Chúng áp
 // VI: dụng cho lần kiểm tra nền và worktree kế tiếp.

@@ -83,8 +83,8 @@ export function NavDesktopWorkspaces({ openWorkspace }: { openWorkspace: () => v
       <SidebarMenuItem key={`${repository.name}-${index}`}>
          <SidebarMenuButton onClick={openWorkspace} title={repository.name}>
             {repository.owner ? (
-               // The owner's GitHub picture, like Orca; the folder icon while it loads or offline.
-               // VI: Ảnh GitHub của owner, giống Orca; icon thư mục khi đang tải hoặc offline.
+               // The owner's GitHub picture; the folder icon while it loads or offline.
+               // VI: Ảnh GitHub của owner; icon thư mục khi đang tải hoặc offline.
                <Avatar className="size-4 rounded-sm">
                   <AvatarImage
                      src={`https://avatars.githubusercontent.com/${repository.owner}?s=64`}

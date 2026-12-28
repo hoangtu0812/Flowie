@@ -1,10 +1,10 @@
-// How much of each agent's plan is used, after Orca's rate limits (src/main/rate-limits/*): Claude's
+// How much of each agent's plan is used: Claude's
 // from the OAuth usage endpoint Claude Code itself reads, Codex's from its app-server, Antigravity's from
 // `agy usage --json`. Read every 15 minutes and after an agent's turn, at most every 5 minutes per agent (30 seconds when
 // the person asks), shown stale after 30 minutes. Failures are sorted into kinds that each wait their own time before
 // the next try, and never surface as errors: the bar says "Not checked", "Sign-in expired" or "Usage
 // unavailable".
-// VI: Đã dùng bao nhiêu trong gói của từng agent, theo rate limit của Orca: của Claude lấy từ endpoint OAuth
+// VI: Đã dùng bao nhiêu trong gói của từng agent: của Claude lấy từ endpoint OAuth
 // VI: usage mà chính Claude Code đọc, của Codex lấy từ app-server, của Antigravity lấy từ `agy usage --json`.
 // VI: Đọc mỗi 15 phút và sau một lượt của agent, mỗi agent tối đa 5 phút
 // VI: một lần (30 giây khi người dùng bấm), hiện là cũ sau 30 phút. Lỗi được chia loại, mỗi loại chờ thời gian

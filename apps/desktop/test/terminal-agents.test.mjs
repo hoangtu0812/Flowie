@@ -1,8 +1,8 @@
-// Agents in terminals, after Orca's agent hooks: Claude Code started by Flowie runs Flowie's hooks, so the
+// Agents in terminals: Claude Code started by Flowie runs Flowie's hooks, so the
 // daemon knows when it works, waits for approval (a to-do, a notification and the phone's Activity) and
 // ends a turn; "Continue in chat" hands the session to a native chat with what was said; and a terminal
 // whose daemon was killed, as on a restart, comes back with its screen and resumes the same session.
-// VI: Agent trong terminal, theo agent hooks của Orca: Claude Code do Flowie mở chạy hook của Flowie, nên daemon biết
+// VI: Agent trong terminal: Claude Code do Flowie mở chạy hook của Flowie, nên daemon biết
 // VI: khi nào nó làm việc, chờ duyệt (to-do, thông báo và Activity của điện thoại) và xong lượt; "Continue in chat"
 // VI: chuyển phiên sang chat native cùng những gì đã nói; và terminal có daemon bị tắt đột ngột, như khi khởi động
 // VI: lại máy, quay lại cùng màn hình và resume đúng phiên đó.

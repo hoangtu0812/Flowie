@@ -1,7 +1,6 @@
-// Worktree and branch names, after Orca (src/main/ipc/worktrees/paths/worktree-name-sanitization.ts and
-// src/shared/worktree/naming): Unicode letters stay, so Vietnamese names work; what git or Windows
+// Worktree and branch names: Unicode letters stay, so Vietnamese names work; what git or Windows
 // refuse is replaced; suggested names are sea creatures never used before in the repo.
-// VI: Tên worktree và nhánh, theo Orca: giữ chữ Unicode để tên tiếng Việt dùng được; ký tự git hay Windows
+// VI: Tên worktree và nhánh: giữ chữ Unicode để tên tiếng Việt dùng được; ký tự git hay Windows
 // VI: không nhận thì được thay; tên gợi ý là sinh vật biển chưa từng dùng trong repo.
 
 const WINDOWS_DEVICES = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
@@ -102,8 +101,8 @@ export function suggestName(used: Iterable<string>, random = Math.random) {
    }
 }
 
-// `<prefix>/<name>`, the prefix from the settings (Orca's default is the git user name).
-// VI: `<tiền tố>/<tên>`, tiền tố theo cài đặt (mặc định của Orca là tên người dùng git).
+// `<prefix>/<name>`, the prefix from the settings; with none, the name alone.
+// VI: `<tiền tố>/<tên>`, tiền tố theo cài đặt; không có tiền tố thì chỉ còn tên.
 export function branchFor(name: string, prefix: string) {
    const head = sanitizeBranchName(prefix.toLowerCase().replace(/\s+/g, '-'));
    return head ? `${head}/${name}` : name;

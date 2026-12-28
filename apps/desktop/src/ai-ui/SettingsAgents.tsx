@@ -1,6 +1,6 @@
-// Settings › Agents (DTD-1796, DTD-1826), after Orca's page: how agents open, what a new one starts with, the agents
+// Settings › Agents (DTD-1796, DTD-1826): how agents open, what a new one starts with, the agents
 // here with their own choices, those that can be added, their CLI updates, saved chats, and this computer.
-// VI: Settings › Agent (DTD-1796, DTD-1826), theo trang của Orca: agent mở bằng gì, agent mới bắt đầu với gì, các agent
+// VI: Settings › Agent (DTD-1796, DTD-1826): agent mở bằng gì, agent mới bắt đầu với gì, các agent
 // VI: trên máy cùng lựa chọn riêng, agent có thể cài thêm, cập nhật CLI, chat đã lưu, và máy này.
 import { ChevronDown, Copy, ExternalLink, FolderOpen, Pencil, Plus, RefreshCw, Trash2, Volume2 } from 'lucide-react';
 import { useEffect, useState } from 'react';

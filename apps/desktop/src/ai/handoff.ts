@@ -1,9 +1,8 @@
-// The conversation so far, carried to the agent a chat switches to, after Orca's provider handoff
-// (src/shared/native-chat/transcript/agent-session-handoff-context.ts): what was said and the evidence
+// The conversation so far, carried to the agent a chat switches to: what was said and the evidence
 // of tools, cut to a budget so a long chat does not flood the new agent. The first request, the latest
 // request and the latest answer are kept first; the rest goes newest first; everything is shown in
 // the order it happened.
-// VI: Cuộc trò chuyện trước đó, mang sang agent mà chat chuyển tới, theo handoff của Orca: những gì đã nói
+// VI: Cuộc trò chuyện trước đó, mang sang agent mà chat chuyển tới: những gì đã nói
 // VI: và bằng chứng từ tool, cắt theo hạn mức để chat dài không làm ngập agent mới. Yêu cầu đầu tiên, yêu cầu
 // VI: mới nhất và câu trả lời mới nhất được giữ trước; phần còn lại lấy từ mới tới cũ; tất cả hiện theo thứ
 // VI: tự đã diễn ra.
