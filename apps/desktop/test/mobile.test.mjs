@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises';
 import { fakeFlowie } from './fake-flowie.mjs';
 import { flowieServer } from './flowie-server.mjs';
 import { tmpdir } from 'node:os';
@@ -111,7 +111,8 @@ before(async () => {
    const repository = join(home, 'acme-web');
    git(home, 'clone', '-q', origin, repository);
    git(repository, 'config', 'user.name', 'Tu Pham');
-   profile = join(home, 'profile');
+   // As a person's own folder may have one: a path with a space. VI: Như thư mục của người dùng có thể có: đường dẫn có khoảng trắng.
+   profile = join(home, 'my profile');
    await mkdir(profile);
    // The workspaces folder exists, as one chosen in Settings would. VI: Thư mục workspaces có sẵn, như thư mục chọn trong Settings.
    await mkdir(join(home, 'workspaces'), { recursive: true });
@@ -262,6 +263,30 @@ test('an image sent from the phone reaches the agent, and the phone gets a small
    for (const path of [join(profile, 'mobile.json'), `../${ref}`]) {
       await assert.rejects(paired.call('chat.message', chatId, 'read it', [path]), /does not have this image/);
    }
+});
+
+test('images sent to a terminal are there for the command being typed, in order, and go when it closes', async () => {
+   assert.equal((await paired.call('mobile.home')).terminalImages, true);
+   const [icon, larger] = await Promise.all(['tray.png', 'tray@2x.png'].map((name) => readFile(join(APP, 'icons', name))));
+   const { ptyId } = await paired.call('mobile.openTab', 'desk', 'terminal');
+   const history = async () => (await paired.call('pty.history', ptyId)).replay.replace(/\x1b\[[\d;?]*[a-zA-Z]/g, '');
+   await until('the shell', async () => /[>$#%❯] *$/.test(await history()));
+   await paired.call('pty.write', ptyId, `node -p "'sizes='+process.argv.slice(1).map(f=>require('fs').statSync(f).size)" `);
+   const send = (bytes, name) => {
+      const data = bytes.toString('base64');
+      return paired.call('pty.attach', ptyId, name, data.slice(0, 100), false).then(() => paired.call('pty.attach', ptyId, name, data.slice(100), true));
+   };
+   assert.deepEqual([await send(icon, 'one'), await send(larger, 'two')], [null, null]);
+   const kept = join(profile, 'terminal-images');
+   assert.equal((await readdir(join(kept, ptyId.replaceAll('-', '')))).length, 2);
+   assert.doesNotMatch(await history(), /sizes=\d/, 'nothing pressed Enter');
+   await paired.call('pty.write', ptyId, '\r');
+   await until('the sizes', async () => (await history()).includes(`sizes=${icon.length},${larger.length}`));
+   assert.doesNotMatch(await readFile(join(profile, 'mobile-audit.log'), 'utf8'), /terminal-images/);
+   const tab = (await paired.call('mobile.overview')).find(({ id }) => id === 'desk').tabs.find((one) => one.ptyId === ptyId);
+   await paired.call('mobile.closeTab', 'desk', tab.id);
+   await until('its images gone', async () => !(await readdir(kept)).length);
+   await assert.rejects(paired.call('pty.attach', ptyId, 'three', icon.toString('base64'), true), (cause) => /closed/.test(cause.message) && !cause.message.includes('profile'));
 });
 
 test('a phone gets a terminal’s output only while it watches it, and the desktop key is sealed', async () => {

@@ -31,6 +31,9 @@ const KEPT = 200_000;
 const SAVE_EVERY = 2_000;
 const KEEP_DAYS = 30;
 const ID = /^[0-9a-f-]{36}$/i;
+// A program asks to be told what is pasted (mode 2004), alone or among other modes, or takes that back.
+// VI: Chương trình yêu cầu được báo phần nào là dán (mode 2004), một mình hay cùng các mode khác, hoặc rút lại yêu cầu đó.
+const PASTE_MODE = /\x1b\[\?(?:\d+;)*2004(?:;\d+)*([hl])/g;
 
 // What is kept of a terminal so it can come back after the daemon ended, as on a restart.
 // VI: Những gì giữ lại của terminal để mở lại được sau khi daemon đã dừng, như khi khởi động lại máy.
@@ -83,6 +86,10 @@ type Pty = {
    // Characters printed, and how many of them were read. VI: Số ký tự đã in, và bao nhiêu đã được đọc.
    sent: number;
    acked: number;
+   // Its program asked for pastes to be marked; `end` is the last of its output, as that request may come in two pieces.
+   // VI: Chương trình của nó yêu cầu đánh dấu phần dán; `end` là phần cuối của output, vì yêu cầu đó có thể tới thành hai mảnh.
+   marksPaste: boolean;
+   end: string;
 };
 
 // What a window gets for a terminal it opens; `lent` only while a phone shows it, and `parts` once one did, or where Windows printed for another
@@ -285,6 +292,8 @@ export class Ptys {
          wasLent: false,
          sent: 0,
          acked: 0,
+         marksPaste: false,
+         end: '',
       };
       this.all.set(id, pty);
       this.watch.started?.({ id, worktreeId: pty.worktreeId, paneKey: pty.paneKey, agent: pty.agent, sessionId });
@@ -300,6 +309,9 @@ export class Ptys {
          pty.size += text.length;
          while (pty.size > REPLAY && pty.replay.length > 1) pty.size -= pty.replay.shift()!.text.length;
          pty.sent += text.length;
+         const asked = [...(pty.end + text).matchAll(PASTE_MODE)].at(-1);
+         if (asked) pty.marksPaste = asked[1] === 'h';
+         pty.end = (pty.end + text).slice(-24);
          this.send('ai:pty:data', id, text, pty.sent);
          this.watch.output?.(id, text);
          this.saveSoon(pty);
@@ -323,6 +335,15 @@ export class Ptys {
       if (typeof data !== 'string') return;
       this.watch.typed?.(id, data);
       this.all.get(id)?.process.postMessage(data);
+   }
+
+   // Puts words where the person types, as a paste and without Enter. False: there is no such running terminal.
+   // VI: Đặt chữ vào chỗ người dùng đang gõ, như một lần dán và không nhấn Enter. False: không có terminal đang chạy như vậy.
+   paste(id: string, text: string) {
+      const pty = this.all.get(id);
+      if (!pty?.alive) return false;
+      this.write(id, pty.marksPaste ? `\x1b[200~${text}\x1b[201~` : text);
+      return true;
    }
 
    resize(id: string, cols: unknown, rows: unknown) {
@@ -395,6 +416,7 @@ export class Ptys {
       return { alive: !!pty?.alive, replay: '', parts: pty ? partsOf(pty) : [], ...(pty?.now ?? { cols: 80, rows: 24 }) };
    }
 
+   isAlive = (id: string) => !!this.all.get(id)?.alive;
    rowsOf = (id: string) => this.all.get(id)?.now.rows ?? 24;
 
    // What a client needs to know about each terminal. VI: Điều client cần biết về từng terminal.

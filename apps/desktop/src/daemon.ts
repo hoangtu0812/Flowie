@@ -63,7 +63,7 @@ import type {
    ResultItem,
 } from './mobile/protocol';
 import { runningStep } from './ai-ui/chat/activity';
-import { PhoneImages, withoutPaths } from './mobile/images';
+import { PhoneImages, TerminalImages, withoutPaths } from './mobile/images';
 import { machineName, WorktreePulls } from './mobile/machine';
 import { continueOf, GoneFolders, lastLines, phoneSaid, phoneSessions, type Places } from './mobile/desk';
 import { SessionReader } from './ai/session-reader';
@@ -347,6 +347,7 @@ function serve(home: string, appKey: string, pipe: string) {
          ended: (id) => {
             agents.ended(id);
             callers.revoke(`pty:${id}`);
+            terminalImages.forget(id);
          },
          sessionOf: (id) => agents.sessionOf(id),
          prepare: (command) => (agentsSettings().hooks ? withHooks(command, hookFiles) : command),
@@ -354,6 +355,7 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       join(home, 'terminal-history')
    );
+   const terminalImages = new TerminalImages(join(home, 'terminal-images'), ptys, (ptyId) => agents.hears(ptyId) !== 'none');
    const chats = new Chats(
       join(home, 'ai-chats'),
       (channel, ...values) => {
@@ -1281,6 +1283,7 @@ function serve(home: string, appKey: string, pipe: string) {
       return {
          ...(desks && { desks: { shown: watchers().length ? (savedWorkspace().session?.activeWorktreeId ?? DESK) : undefined }, running: running(worktrees) }),
          images: true,
+         terminalImages: true,
          changes: true,
          git: { push: mobile?.mayPush === true },
          folders: true,
@@ -1752,6 +1755,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (method === 'chat.message') browser.messaged(String(args[0]));
          if (method === 'chat.message') return chats.message(String(args[0]), String(args[1] ?? ''), images.take(args[0], args[2]), false, taskIdIn(String(args[3] ?? '')));
          if (method === 'chat.attach') return images.save(args[0], args[1], args[2], args[3], args[4]);
+         if (method === 'pty.attach') return terminalImages.add(args[0], args[1], args[2], args[3]);
          if (method === 'chat.attachment') return images.thumbnail(args[0], args[1]);
          return methods[method](...args);
       },

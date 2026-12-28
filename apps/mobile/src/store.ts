@@ -90,6 +90,9 @@ export type DraftImage = {
    problem?: string;
    lost?: boolean;
    unreadable?: boolean;
+   // For a terminal, whose id stands in the place of the chat's: it leaves the draft once its path is in the terminal.
+   // VI: Dành cho terminal, có id đứng ở chỗ id của chat: nó rời bản nháp khi đường dẫn đã ở trong terminal.
+   terminal?: boolean;
 };
 // `once` is the id of a message that may have arrived though its answer did not; it goes with the message when sent again.
 // VI: `once` là id của tin có thể đã tới nơi dù câu trả lời không về; nó đi cùng tin đó khi gửi lại.
