@@ -219,6 +219,30 @@ test('a proposal that tries to drop a gate is refused, whatever way it goes', ()
    assert.equal(flow.holds(read(full(), other, { new: true }).flow, flow.find(other, 'dep')), true);
 });
 
+// Forty steps, each after the five before it: more ways through than could ever be walked. VI: Bốn mươi bước, mỗi bước đứng sau năm bước liền trước: số đường đi không bao giờ đi hết được.
+test('a proposal with very many lines is judged at once, and a gate of one way is not counted for another (DTD-2287)', () => {
+   const dense = (gate) => ({
+      name: 'dense', use: '',
+      steps: Array.from({ length: 40 }, (_, at) => flow.step(at === gate ? 'gate' : at === 39 ? 'dep' : 'rc', `s${at}`, 'en')),
+      links: Array.from({ length: 40 }, (_, b) => Array.from({ length: Math.min(b, 5) }, (__, back) => flow.line(`s${b - back - 1}`, `s${b}`))).flat(),
+   });
+   const [now, next] = [dense(0), dense(0)];
+   next.steps[5].what = 'Read it twice.';
+   const start = performance.now();
+   assert.equal(read(now, next).flow.steps.length, 40);
+   assert.ok(performance.now() - start < 1000);
+
+   // a, then g or b, then either is enough for c: c does not rest on g, though g and b both come after a.
+   // VI: a, rồi g hoặc b, rồi c chỉ cần một trong hai: c không dựa vào g, dù g và b đều đứng sau a.
+   const fork = (join) => ({
+      name: 'fork', use: '',
+      steps: [flow.step('ba', 'a', 'en'), flow.step('gate', 'g', 'en'), flow.step('ba', 'b', 'en'), flow.step('ba', 'c', 'en', { join })],
+      links: [flow.line('a', 'g'), flow.line('a', 'b'), flow.line('g', 'c'), flow.line('b', 'c')],
+   });
+   assert.throws(() => read(fork('all'), fork('any')), /start without/);
+   assert.equal(read(fork('any'), { ...fork('any'), use: 'x', steps: fork('any').steps.map((one) => ({ ...one, what: 'x' })) }).fresh, false);
+});
+
 test('a proposal gives no step more access than it had, or than its kind starts with, and says so', () => {
    const next = full();
    Object.assign(flow.find(next, 'rc'), { access: 'full' });

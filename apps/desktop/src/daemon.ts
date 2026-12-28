@@ -627,6 +627,10 @@ function serve(home: string, appKey: string, pipe: string) {
       folderOf: (id) => worktreePath(id),
       worker: (id) => orchestration.workers().find((worker) => worker.id === id),
       stop: (id) => orchestration.halt(id),
+      interrupt: (id) => {
+         const chatId = orchestration.workers().find((worker) => worker.id === id)?.chatId;
+         if (chatId) void chats.stop(chatId).catch((cause: unknown) => console.error('[daemon] stopping a turn:', cause));
+      },
       tellLead: (chatId, text, more) => void orchestration.tell(chatId, text, more),
       tellWorker: (id, text) => {
          const chatId = orchestration.workers().find((worker) => worker.id === id)?.chatId;

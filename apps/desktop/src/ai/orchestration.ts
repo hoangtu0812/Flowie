@@ -1412,6 +1412,9 @@ export class Orchestration {
       // VI: của worker cho `flowie check`, nên không bao giờ khởi động một lượt với quyền của worker (kể cả worker Full
       // VI: access) theo lời người khác.
       const worker = this.pick(to, caller);
+      // The person may write to any worker. VI: Người dùng nhắn được cho mọi worker.
+      const closed = caller.person ? undefined : this.flows?.closedTo(worker.id);
+      if (closed) throw closed;
       const mine = worker.coordinator === keyOf(caller);
       // Set before the mail wakes it, so --after and --join wait for this work too; a refused mail gave none.
       // VI: Đặt trước khi thư đánh thức nó, để --after và --join cũng chờ việc này; thư bị từ chối thì không giao gì.

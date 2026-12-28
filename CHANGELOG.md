@@ -135,6 +135,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- In Flowie Desktop a deploy that stopped half way, out of usage or with an error, goes on only while the code is still what you approved. When the code changed, Flowie asks you again for the new commit, after the reviews it needs. Agents can no longer write to the worker of a deploy that stopped or is done; you still can. A flow with very many lines no longer makes the app stand still. Flowie Desktop needs a new build. (DTD-2287)
+  VI: Trong Flowie Desktop, một lần deploy dừng giữa chừng, vì hết hạn mức hoặc bị lỗi, chỉ làm tiếp khi code vẫn đúng là code bạn đã duyệt. Code đã đổi thì Flowie hỏi lại bạn cho commit mới, sau các bước review cần có. Agent không còn nhắn được cho worker của bước deploy đã dừng hoặc đã xong; bạn thì vẫn nhắn được. Quy trình có rất nhiều dây không còn làm app đứng yên. Cần bản Flowie Desktop mới.
 - On macOS Flowie Desktop closes completely while the Keychain question about "Flowie Safe Storage" is still open, as it can be right after an update. The key that seals the runs of flows kept the background process alive until someone answered. (DTD-2281) (#717)
   VI: Trên macOS, Flowie Desktop đóng hẳn được cả khi câu hỏi của Keychain về "Flowie Safe Storage" còn mở, như ngay sau khi cập nhật. Trước đó, khoá niêm các lần chạy quy trình giữ tiến trình nền sống tới khi có người trả lời.
 - Desktop tests: the clean-up also ends a terminal process that hung when its daemon was killed, so it no longer holds the test folder. (DTD-2257) (#712)

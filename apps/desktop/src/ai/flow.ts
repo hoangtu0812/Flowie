@@ -139,7 +139,13 @@ export const onCommit = (flow: Flow, one: FlowStep) =>
 // The person's gates a step rests on: those met going back over steps that cannot change a file. None when a way to it has no gate
 // after the last step that can. VI: Các chốt mà một bước dựa vào: gặp khi đi ngược qua các bước không sửa được file. Không có gì
 // VI: khi một đường tới nó thiếu chốt sau bước cuối có thể sửa file.
-export function gatesFor(flow: Flow, id: string): string[] | undefined {
+// `known`: each step is worked out once, as the ways through a flow of many lines are far more than its steps.
+// VI: `known`: mỗi bước chỉ tính một lần, vì số đường đi qua một quy trình nhiều dây lớn hơn số bước rất nhiều.
+export function gatesFor(flow: Flow, id: string, known = new Map<string, string[] | undefined>()): string[] | undefined {
+   if (!known.has(id)) known.set(id, gatesBefore(flow, id, known));
+   return known.get(id);
+}
+function gatesBefore(flow: Flow, id: string, known: Map<string, string[] | undefined>) {
    const links = into(flow, id);
    if (!links.length) return undefined;
    const found = new Set<string>();
@@ -147,7 +153,7 @@ export function gatesFor(flow: Flow, id: string): string[] | undefined {
       const early = find(flow, a)!;
       if (early.kind === 'gate') found.add(a);
       else {
-         const more = changes(early) ? undefined : gatesFor(flow, a);
+         const more = changes(early) ? undefined : gatesFor(flow, a, known);
          if (!more) return undefined;
          for (const one of more) found.add(one);
       }
