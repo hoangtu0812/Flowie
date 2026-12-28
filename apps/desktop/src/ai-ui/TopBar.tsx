@@ -81,8 +81,9 @@ export function TopBar() {
    const pill = useRef(new Map<string, { x: number; y: number }>());
    useLayoutEffect(() => {
       pill.current = glide(strip.current!, pill.current);
-      // The desk in front stays in sight, also when something else in the bar takes room. VI: Bàn đang ở trước luôn trong tầm nhìn, kể cả khi thứ khác trên thanh chiếm chỗ.
-      const observer = new ResizeObserver(() => strip.current!.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+      // The open desk stays in sight, also on a page over it and when something else in the bar takes room.
+      // VI: Bàn đang mở luôn trong tầm nhìn, kể cả khi đang ở một trang phủ lên nó và khi thứ khác trên thanh chiếm chỗ.
+      const observer = new ResizeObserver(() => strip.current!.querySelector('[data-open-desk]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
       observer.observe(strip.current!);
       return () => observer.disconnect();
    }, [place, view, worktrees.length, width]);
@@ -114,6 +115,7 @@ export function TopBar() {
                      aria-selected={on}
                      data-worktree-tab={one.id === DESK ? undefined : one.id}
                      data-desk-tab={one.id === DESK || undefined}
+                     data-open-desk={one.id === place || undefined}
                      onClick={() => selectWorktree(one.id)}
                      className={cn('relative isolate flex h-8 max-w-[min(220px,100%)] shrink-0 items-center gap-2 rounded-[9px] px-3 text-[14px]', on ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}
                   >

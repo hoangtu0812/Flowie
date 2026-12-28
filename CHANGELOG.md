@@ -52,6 +52,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: "Needs you" follows the language at once, also with the pointer over the list. When GitHub or Azure DevOps answers in a way Flowie cannot read,
+  Checks says so in your language instead of showing the program's own error. In a narrow window the name of the open desk stays whole in the top bar on a
+  page such as Automations. Needs a new build of Flowie Desktop. (DTD-2276) (#698)
+  VI: Flowie Desktop: phần "Cần bạn" đổi ngôn ngữ ngay, kể cả khi con trỏ đang ở trên danh sách. Khi GitHub hoặc Azure DevOps trả lời theo cách Flowie không
+  đọc được, Checks nói vậy bằng ngôn ngữ của bạn thay vì hiện lỗi của chương trình. Ở cửa sổ hẹp, tên của bàn đang mở vẫn đọc được trọn trên thanh trên khi
+  ở trang như Automations. Cần bản build mới của Flowie Desktop.
 - Desktop CI: the real pointer of the machine waits at the edge of the screen, off the app, so the window of one test no longer tells the
   app of another that its pointer left. Tests run on a person's own computer leave the pointer alone. Nothing to deploy. (DTD-2265) (#692)
   VI: CI của Desktop: con trỏ thật của máy đứng chờ ở mép màn hình, ngoài app, nên cửa sổ của test này không còn làm app của test khác tưởng
