@@ -41,6 +41,11 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop: the light round what waits for your approval, and round a task or a job being worked on, no longer keeps a computer without a graphics card busy; two chats waiting side by side took about a whole processor core and could make a click take seconds. It looks as before; without a graphics card the light goes on in ten small steps a second. Needs a new build of Flowie Desktop. (DTD-2195) (#682)
   VI: Flowie Desktop: ánh sáng quanh thứ đang chờ bạn duyệt, và quanh task hay job đang chạy, không còn làm máy không có card đồ hoạ bận liên tục; trước đây hai chat cùng chờ cạnh nhau tốn khoảng trọn một nhân và có thể khiến một cú bấm mất vài giây. Hình thức vẫn như cũ; máy không có card đồ hoạ thì ánh sáng tiến mười bước nhỏ mỗi giây. Cần bản build mới của Flowie Desktop.
+- Desktop tests: files, Git, a terminal, a desk of its own and a restart are checked for a worker in all three layouts, and the phone test of the next
+  message waits for the news of the other worker, and that of a tile's buttons for the pointer, so a slow computer no longer fails them. Nothing to
+  deploy. (DTD-2195) (#687)
+  VI: Test của Desktop: file, Git, terminal, bàn riêng và việc mở lại app được kiểm cho worker ở cả ba kiểu bố cục, và bài test tin nhắn kế tiếp trên
+  điện thoại chờ tin của worker còn lại, bài test các nút của ô chờ con trỏ, nên máy chậm không còn làm chúng trượt. Không cần triển khai gì.
 - Desktop tests: a press that has taken its tile away counts as done although its answer came late, and the corner card is measured once it has stopped gliding, and the test of the guessed next message waits until the chat is at rest, so a slow computer no longer fails them. (DTD-2195) (#682)
   VI: Test của Desktop: cú bấm đã làm ô biến mất được tính là xong dù câu trả lời tới muộn, và thẻ ở góc được đo khi đã trượt xong, và bài về gợi ý câu kế tiếp chờ tới khi chat rảnh, nên máy chậm không còn làm các bài này trượt.
 - Flowie Desktop on Windows: deleting the themes folder, or the app's data folder, while Flowie runs no longer keeps most of a processor core busy until Flowie's background process ends. When the themes folder is deleted, AI Workspace goes back to Flowie's light or dark look; themes put back are found the next time they are read. (DTD-2216) (#684)
