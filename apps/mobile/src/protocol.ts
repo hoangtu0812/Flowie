@@ -11,7 +11,8 @@
 //   connection's keys are new.
 // - Frames are AES-256-GCM with the frame number as the nonce, which must go up by one each time: a
 //   replayed, reordered or altered frame ends the connection.
-// - The phone's first sealed frame is `auth`, with the ticket when it is being paired.
+// - The phone's first sealed frame is `auth`, with the ticket when it is being paired. The desktop's first is `welcome`, with
+//   the addresses it has now in `endpoints`; a desktop up to 0.49.1 sends none.
 //
 // VI: Giao thức mobile của Flowie, desktop và app điện thoại dùng y hệt nhau (một test giữ cho
 // VI: apps/mobile/src/protocol.ts giống hệt). Theo E2EE ghép đôi của Orca, điện thoại được ghép đôi bằng mã
@@ -24,7 +25,8 @@
 // VI:   mới dẫn xuất được, và mỗi kết nối có khoá mới.
 // VI: - Khung tin dùng AES-256-GCM với số thứ tự làm nonce, phải tăng đúng một mỗi lần: khung bị phát lại, đảo
 // VI:   thứ tự hay sửa đổi sẽ cắt kết nối.
-// VI: - Khung mã hoá đầu tiên của điện thoại là `auth`, kèm vé khi đang ghép đôi.
+// VI: - Khung mã hoá đầu tiên của điện thoại là `auth`, kèm vé khi đang ghép đôi. Khung đầu tiên của desktop là `welcome`, kèm
+// VI:   các địa chỉ nó đang có trong `endpoints`; desktop tới 0.49.1 không gửi.
 import { gcm } from '@noble/ciphers/aes';
 import { x25519 } from '@noble/curves/ed25519';
 import { hkdf } from '@noble/hashes/hkdf';
@@ -43,6 +45,9 @@ export type PairingOffer = {
    ticket: string;
    expires: number;
 };
+
+// Tailscale's own range, 100.64.0.0/10, as a bare address or as an endpoint. VI: Dải riêng của Tailscale, 100.64.0.0/10, dạng địa chỉ trần hoặc endpoint.
+export const isTailscale = (address: string) => /^(ws:\/\/)?100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(address);
 
 export type KeyPair = { secret: Uint8Array; public: Uint8Array };
 

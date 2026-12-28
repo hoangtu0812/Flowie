@@ -151,6 +151,14 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- A phone paired with "Same network" also reaches its computer from elsewhere through Tailscale, and the other way round, without pairing again. The
+  pairing code now holds every address of the computer, the kind you chose first, and each time the phone connects it learns the addresses the computer has
+  now. It tries the one that worked last first. If someone else's Flowie Desktop answers at an old address, the phone goes on to the next one. A phone you paired
+  before is put right the first time it connects once both apps are updated. Needs a new build of the phone app and of Flowie Desktop. (DTD-2289)
+  VI: Điện thoại ghép bằng "Cùng mạng" vẫn tới được máy tính từ nơi khác qua Tailscale, và ngược lại, không phải ghép lại. Mã ghép nay chứa mọi địa chỉ của
+  máy tính, loại bạn chọn đứng trước, và mỗi lần kết nối, điện thoại biết thêm các địa chỉ máy tính đang có. Địa chỉ vào được lần trước được thử trước. Nếu Flowie
+  Desktop của người khác trả lời ở một địa chỉ cũ, điện thoại thử tiếp địa chỉ sau. Điện thoại đã ghép từ trước được sửa ở lần kết nối đầu tiên sau khi cập nhật cả hai
+  app. Cần bản mới của app điện thoại và Flowie Desktop. (DTD-2289)
 - In Flowie Desktop a flow no longer stands still after the code changed while it waited for your answer: it asks again for the new commit, or the lead is told which check to do once more.
   Until now the answer was refused as it should be, but the question went away and nobody was told. An answer that carries another commit than the one asked about is still refused, and the question stays. Flowie Desktop needs a new build. (DTD-2284) (#720)
   VI: Trong Flowie Desktop, quy trình không còn đứng yên khi code đổi lúc đang chờ bạn trả lời: nó hỏi lại cho commit mới, hoặc báo trưởng nhóm biết cần kiểm lại bước nào.

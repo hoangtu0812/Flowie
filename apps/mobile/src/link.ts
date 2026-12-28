@@ -1,8 +1,8 @@
 // The phone's link to one paired computer: the handshake of protocol.ts over a WebSocket, each address
-// of the pairing tried in turn (Tailscale first), sealed calls with answers, the computer's events, and
+// of the pairing tried in turn (the last that worked first), sealed calls with answers, the computer's events, and
 // reconnecting after a drop unless the computer refused or revoked this phone.
 // VI: Kết nối của điện thoại tới một máy tính đã ghép đôi: bắt tay theo protocol.ts qua WebSocket, thử lần lượt
-// VI: từng địa chỉ (Tailscale trước), lời gọi đã niêm có trả lời, sự kiện của máy tính, và tự kết nối lại khi rớt
+// VI: từng địa chỉ (địa chỉ vào được lần trước đứng đầu), lời gọi đã niêm có trả lời, sự kiện của máy tính, và tự kết nối lại khi rớt
 // VI: mạng trừ khi máy tính từ chối hoặc thu hồi điện thoại này.
 import {
    Channel,
@@ -10,6 +10,7 @@ import {
    decodeOffer,
    deriveKeys,
    fromBase64,
+   isTailscale,
    newKeyPair,
    PROTOCOL_VERSION,
    randomBytes,
@@ -49,6 +50,22 @@ export function pairingFrom(code: string) {
    return { pairing, ticket: offer.ticket };
 }
 
+// The addresses to try next time: the one that just worked, then those the computer has now. Its Tailscale address stays known while
+// Tailscale is off there. Anything but `ws://<IPv4>:<port>` is dropped, as some make Android throw; an older Flowie Desktop sends no list.
+// VI: Các địa chỉ để thử lần sau: địa chỉ vừa vào được, rồi các địa chỉ máy tính đang có. Địa chỉ Tailscale vẫn được nhớ khi Tailscale ở đó
+// VI: đang tắt. Bỏ mọi thứ không phải `ws://<IPv4>:<cổng>`, vì có dạng làm Android ném lỗi; Flowie Desktop cũ không gửi danh sách.
+const MOST_ADDRESSES = 8;
+export function addressesFrom(given: unknown, reached: string, known: string[]) {
+   const now = (Array.isArray(given) ? given : [])
+      .filter((one): one is string => {
+         const port = typeof one === 'string' && /^ws:\/\/(?:\d{1,3}\.){3}\d{1,3}:(\d{1,5})$/.exec(one)?.[1];
+         return !!port && +port > 0 && +port < 65536;
+      })
+      .slice(0, MOST_ADDRESSES);
+   const others = !now.length ? known : now.some(isTailscale) ? now : [...now, ...known.filter(isTailscale)];
+   return [...new Set([reached, ...others])];
+}
+
 const SILENCE_MS = 5000;
 const LONGEST_MS = 60_000;
 const FORGET_MS = 10 * 60_000;
@@ -80,9 +97,11 @@ export class Link {
    status: LinkStatus = 'offline';
 
    constructor(
-      private readonly pairing: Pairing,
+      private pairing: Pairing,
       private readonly onEvent: (channel: string, values: unknown[]) => void,
-      private readonly onStatus: (status: LinkStatus) => void
+      private readonly onStatus: (status: LinkStatus) => void,
+      // Told before the status turns online. VI: Được báo trước khi trạng thái thành online.
+      private readonly onAddresses: (endpoints: string[]) => void
    ) {}
 
    // A closed link says nothing more: another one may already speak for the same computer.
@@ -93,18 +112,25 @@ export class Link {
       this.onStatus(status);
    }
 
-   // Tries each address until one welcomes this phone. VI: Thử từng địa chỉ tới khi có địa chỉ chào điện thoại này.
+   // Tries each address until one welcomes this phone. A refusal proves nothing by itself: on another network the address may be someone else's
+   // Flowie Desktop, which closes in the same way before it is known. So this phone counts as refused only when every address refuses it, or
+   // when it is being paired, where a refusal means the code is spent.
+   // VI: Thử từng địa chỉ tới khi có địa chỉ chào điện thoại này. Riêng một lời từ chối chưa chứng minh gì: ở mạng khác, địa chỉ đó có thể là
+   // VI: Flowie Desktop của người khác, và nó đóng kết nối y hệt khi chưa được xác thực. Vì vậy điện thoại chỉ coi là bị từ chối khi mọi địa chỉ
+   // VI: đều từ chối, hoặc khi đang ghép đôi, lúc mà bị từ chối nghĩa là mã đã dùng.
    async connect(ticket?: string): Promise<Outcome> {
       this.stopped = false;
       clearTimeout(this.retry);
       this.set('connecting');
+      const outcomes: Outcome[] = [];
       for (const endpoint of this.pairing.endpoints) {
          const outcome = await this.attempt(endpoint, ticket);
          if (outcome === 'welcome' || this.stopped) return outcome;
-         if (outcome === 'refused') {
-            this.set('refused');
-            return outcome;
-         }
+         outcomes.push(outcome);
+      }
+      if (outcomes.includes('refused') && (ticket || !outcomes.includes('unreachable'))) {
+         this.set('refused');
+         return 'refused';
       }
       this.set('offline');
       this.later();
@@ -173,6 +199,9 @@ export class Link {
                   clearTimeout(timer);
                   this.socket = socket;
                   this.channel = channel;
+                  // Sealed with the key this phone pinned, so only the paired computer can say this. VI: Được niêm bằng khoá điện thoại đã ghim, nên chỉ máy đã ghép mới nói được điều này.
+                  this.pairing = { ...this.pairing, endpoints: addressesFrom(message.endpoints, endpoint, this.pairing.endpoints) };
+                  this.onAddresses(this.pairing.endpoints);
                   this.set('online');
                   return resolve('welcome');
                }
