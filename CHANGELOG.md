@@ -92,6 +92,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- Issue lists load the next 100 issues by themselves as you scroll near the end, and an open status group or Board column loads its own rest. A bar under every list always says how many issues are loaded, shows a failed load and keeps a button for it, and the row you are reading stays in place, in Safari too; a group you open yourself still opens in sight. The total at the top of issue pages and saved views is gone, as the bar has it. Every group and sub-group (assignee, priority, project, sub project, milestone, status) shows its real total from the first page. Rebuild `api` and `web` together; there is no migration. (DTD-2194) (#704)
+  VI: Danh sách issue tự tải 100 issue tiếp theo khi cuộn gần cuối; nhóm status đang mở hoặc cột Board tự tải phần còn lại của nó. Thanh dưới mỗi danh sách luôn cho biết đã tải bao nhiêu issue, hiện lỗi tải và giữ nút để tải lại, và dòng đang đọc đứng yên tại chỗ, kể cả trên Safari; nhóm bạn tự mở vẫn mở ra ngay trong tầm nhìn. Số tổng ở đầu trang issue và đầu view đã lưu được bỏ vì thanh này đã có. Mọi nhóm và sub-group (assignee, priority, project, sub project, milestone, status) hiện tổng thật ngay từ trang đầu. Rebuild `api` và `web` cùng nhau; không có migration.
 - Flowie Desktop 0.49.0: opening a worker shows it beside the chat or terminal that gave it work, on the same desk, instead of taking you to the desk of its
   worktree. Its tile says which worktree and branch it works on, and "Open its own desk" on the tile or in the command palette gives it a desk of its own.
   On a full desk another worker gives its tile up, never the chat. Needs a new build of Flowie Desktop, and ships together with the right column that
@@ -110,6 +112,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- On an Android phone, a command or a chat message typed fast and sent at once arrives as it was typed. Before, the last word sent could come back at the start
+  of the next one, above all with a Vietnamese keyboard. Going on within about a tenth of a second after Enter can still cost a first letter, and on a very slow
+  phone a little later too. Needs a new build of the phone app. (DTD-2259) (#713)
+  VI: Trên điện thoại Android, lệnh hoặc tin chat gõ nhanh rồi gửi ngay sẽ tới đúng như đã gõ. Trước đây từ cuối vừa gửi có thể quay lại ở đầu câu kế tiếp, nhất
+  là với bàn phím tiếng Việt. Gõ tiếp trong khoảng một phần mười giây sau Enter vẫn có thể mất chữ đầu, và trên máy rất chậm thì lâu hơn một chút cũng vậy. Cần
+  bản app điện thoại mới.
 - Tests only: the Windows test of a cleanup refused for a file that another program holds waits for that program to say so. It used to try the file itself, which on CI still opened when the test file was run alone. (DTD-2275) (#711)
   VI: Chỉ test: test Windows về việc dọn bị từ chối vì chương trình khác đang giữ file nay chờ chính chương trình đó báo đã giữ. Trước đây test tự thử mở file, mà trên CI khi chạy riêng file test này thì vẫn mở được.
 - On the phone, a Windows terminal keeps the line above a prompt that exactly fills its row, and a terminal opened again shows its last screen at once
