@@ -21,6 +21,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop on Windows: deleting the themes folder, or the app's data folder, while Flowie runs no longer keeps most of a processor core busy until Flowie's background process ends. When the themes folder is deleted, AI Workspace goes back to Flowie's light or dark look; themes put back are found the next time they are read. (DTD-2216)
+  VI: Flowie Desktop trên Windows: xoá thư mục theme, hoặc thư mục dữ liệu của app, khi Flowie đang chạy không còn làm bận gần trọn một nhân CPU tới khi tiến trình nền của Flowie dừng. Khi thư mục theme bị xoá, AI Workspace quay về kiểu sáng hoặc tối của Flowie; theme được đặt lại sẽ được nhận ở lần đọc kế tiếp.
+- Desktop tests: a test file ends its app before its session daemon, so the app cannot start another one, and fails when a daemon of its own is still running. (DTD-2216)
+  VI: Test của Desktop: mỗi file test dừng app trước daemon phiên, để app không kịp mở daemon khác, và báo trượt khi daemon của chính nó còn chạy.
 - Flowie Desktop: the card in the corner that asks for your approval no longer blinks away for a moment, and the lines of the Workers tile no longer change places under the pointer, when an agent asks just as its chat is opened. Needs a new build of Flowie Desktop. (DTD-2197) (#678)
   VI: Flowie Desktop: thẻ xin phép ở góc màn hình không còn nháy rồi mất trong chốc lát, và các dòng trong ô Workers không còn đổi chỗ ngay dưới con trỏ, khi agent hỏi đúng lúc chat của nó vừa được mở. Cần bản build mới của Flowie Desktop.
 - Desktop tests: the tests of the chat's cards no longer fail on a slow machine: how long an answer stays is measured from the frame before it was seen, and the floating list is opened before the turn it is tested in. (DTD-2197) (#678)
