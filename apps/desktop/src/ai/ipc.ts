@@ -37,6 +37,7 @@ import { oldChats, withOldChats, withoutBots } from './old-bots';
 import { customInfos } from './chat-acp';
 import { inspectChatFile } from './chat-file';
 import { branchesOf, commitDetails, commitDiff, fetchAll, history as commitHistory, pull, switchBranch } from './history';
+import { inThread } from './colours';
 import { applyRows, lookAt, openDiff } from './patch';
 import { searchFiles } from './search';
 import { undoable, undoLast, undoOf } from './undo';
@@ -458,6 +459,7 @@ export function answerPane(
       }
       return saveFile((await worktreeOf(id)).worktree.path, text(file, 2000), content, text(version, 64));
    });
+   handle('files:colours', (path, lines) => inThread('colourRuns', [text(path, 2000), lines]));
    handle('files:compare', async (id, file, content) =>
       diffWithText((await worktreeOf(id)).worktree.path, text(file, 2000), text(content, MOST_BYTES * 2))
    );

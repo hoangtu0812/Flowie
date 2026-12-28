@@ -26,6 +26,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: opening or changing a file that takes long to colour no longer freezes the window; a C++ file of 40,000 characters held it for over four seconds. In file tiles, diff tiles and the edit cards of a chat, long code shows its words first and its colours after. Code that takes more than two seconds, and very long single lines, stay plain. (DTD-2187)
+  VI: Flowie Desktop: mở hoặc sửa một file lâu tô màu không còn làm đứng cửa sổ; trước đây một file C++ 40.000 ký tự làm đứng hơn bốn giây. Ở ô file, ô diff và thẻ sửa file trong chat, code dài hiện chữ trước, màu tới sau. Code tô quá hai giây và dòng đơn rất dài thì để chữ thường.
 - Flowie Desktop 0.48.0 on Windows: after a terminal changes its size and goes back to what it was, what you type stands beside `❯` again; it could land some rows below it. (DTD-2186) (#674)
   VI: Flowie Desktop 0.48.0 trên Windows: sau khi terminal đổi cỡ rồi trở về như cũ, chữ bạn gõ lại nằm ngay cạnh `❯`; trước đây nó có thể rơi xuống vài hàng phía dưới.
 - Desktop tests: the test of the bash and zsh prompts waits until its shells have left before it removes their folder, so it no longer fails on macOS now and then. (DTD-2186) (#674)

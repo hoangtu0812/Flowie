@@ -37,7 +37,8 @@ before(async () => {
 after(() => work?.end());
 
 test('find marks every place in a file, across its colours, and steps through them', async () => {
-   await pane.locator('[data-row]:visible', { hasText: 'export const retries' }).waitFor();
+   // The colours come after the words (DTD-2187), and Find marks anew a moment later. VI: Màu tới sau chữ (DTD-2187), và ô Tìm đánh dấu lại sau đó một chút.
+   await pane.locator('[data-row]:visible', { hasText: 'export const retries' }).locator('.hljs-keyword').first().waitFor();
    await pane.keyboard.press(`${mod}+f`);
    await find().fill('const RETRIES');
    await until('one place', async () => (await count()) === '1 / 1');
