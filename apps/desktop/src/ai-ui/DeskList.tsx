@@ -18,7 +18,8 @@ import { GearMenu, useNeeds } from './Chrome';
 import { isDirty, useEdits } from './edits';
 import { glide, move } from './motion';
 import { addProject, DeskMenu, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge } from './Sidebar';
-import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, selectWorktree, SLIM, toggleFolded, togglePin, useApp, useSay } from './store';
+import { isAway, tabsByDesk } from './desk-of';
+import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, selectWorktree, SLIM, toggleFolded, togglePin, useApp, useSay, worktreeById } from './store';
 import { RENAME, RenameBox, TabIcon, useTabName } from './Tile';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
@@ -45,14 +46,15 @@ export function DeskList({ floating }: { floating: boolean }) {
    const view = useApp((state) => state.view);
    const place = useApp(placeOf);
    const listings = useApp((state) => state.listings);
-   const open = useApp((state) => state.tabsByWorktree);
+   const open = useApp(tabsByDesk);
+   const works = useApp((state) => state.tabsByWorktree);
    const listing = useApp((state) => state.listing);
    const front = useApp((state) => state.tiles[placeOf(state)]?.active);
    const pinned = useApp((state) => state.columns.left.pinned);
    const needs = useNeeds();
    const nest = useNest();
    const folded = listing.folded.includes('projects');
-   const isOpen = ({ id }: Worktree) => id === place || !!open[id]?.length;
+   const isOpen = ({ id }: Worktree) => id === place || !!open[id]?.length || !!works[id]?.length;
    const box = useRef<HTMLElement>(null);
    const list = useRef<HTMLDivElement>(null);
    const [pointed, setPointed] = useState(false);
@@ -226,7 +228,7 @@ function NeedsYou({ still }: { still: boolean }) {
 // A desk's line and its open tabs. VI: Dòng của một bàn và các tab đang mở ở đó.
 function Desk({ id, name, project, worktree }: { id: string; name: string; project?: string; worktree?: Worktree }) {
    const say = useSay();
-   const tabs = useApp((state) => state.tabsByWorktree[id]) ?? NO_TABS;
+   const tabs = useApp((state) => tabsByDesk(state)[id]) ?? NO_TABS;
    const here = useApp((state) => state.view === 'workspace' && placeOf(state) === id);
    const { nested } = useContext(Nest);
    const state = useDeskStates()(id);
@@ -277,9 +279,11 @@ function Desk({ id, name, project, worktree }: { id: string; name: string; proje
 // VI: Dòng của một tab, rồi tới dòng của các worker mà nó đã giao việc, dù worktree của chúng ở đâu; chúng thu gọn được dưới nó.
 function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    const say = useSay();
-   const on = useApp((state) => state.view === 'workspace' && placeOf(state) === tab.worktreeId && state.tiles[tab.worktreeId]?.active === tab.id);
+   const on = useApp((state) => state.view === 'workspace' && state.tiles[placeOf(state)]?.active === tab.id);
    const { under } = useContext(Nest);
    const kids = under.get(tab.id);
+   // What was opened from a worker shown here says whose it is; the worker itself has its name. VI: Thứ mở từ một worker đang hiện ở đây thì ghi là của ai; chính worker thì đã có tên.
+   const of = useApp((state) => (!depth && isAway(state, tab) ? worktreeById(tab.worktreeId)?.name : undefined));
    const workers = useWorkers((state) => state.workers);
    const worker = workers.find(({ chatId }) => chatId === tab.chatId);
    const waits = worker && waitsFor(worker, workers);
@@ -287,6 +291,7 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
    const foldId = `workers:${tab.id}`;
    const folded = useApp((state) => state.listing.folded.includes(foldId));
    const name = useTabName(tab);
+   const whose = of && !name.includes(of) ? of : undefined;
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
    const stateOf = useStates();
    const state = folded && waitsUnder(tab.id, under, stateOf) ? 'waiting' : stateOf(tab);
@@ -332,7 +337,8 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
                className={cn('flex h-full min-w-0 flex-1 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring', !kids && 'group-hover/row:pr-11 group-has-[[data-row-tool]:focus-visible]/row:pr-11', side ? 'flex-col justify-center' : 'items-center gap-2')}
             >
                <span className={cn('max-w-full shrink-0 truncate', side && 'font-medium')}>{name}</span>
-               {side && <span data-doing className="max-w-full truncate text-xs text-muted-foreground">{waiting || <Doing tab={tab} />}</span>}
+               {side && <span data-doing className="max-w-full truncate text-xs text-muted-foreground">{whose && `${whose} · `}{waiting || <Doing tab={tab} />}</span>}
+               {!side && whose && <span data-row-of className="min-w-0 truncate text-2xs text-muted-foreground">{whose}</span>}
                {!side && working && status.detail && <span className="min-w-0 truncate font-mono text-2xs text-muted-foreground">{status.detail}</span>}
                {!side && waiting && <span className="min-w-0 truncate text-2xs text-muted-foreground">{waiting}</span>}
                {!side && status?.detail === CUT.en && <span className="min-w-0 truncate text-2xs text-destructive" title={say(CUT)}>{say(CUT).split(':')[0]}</span>}

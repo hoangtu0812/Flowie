@@ -18,6 +18,7 @@ import { ProcessesView } from './ProcessesView';
 import { WorkersView } from './WorkersView';
 import { TasksView } from './TasksView';
 import { ChecksView } from './RightPanels';
+import { deskOf } from './desk-of';
 import { cornered, quoteInChat, useApp } from './store';
 import { TerminalPane } from './TerminalPane';
 import { InTile } from './Tile';
@@ -101,7 +102,7 @@ const Pane = memo(function Pane({ tab, visible, front }: { tab: Tab; visible: bo
    const onQuote = (quote: string) => quoteInChat(tab.worktreeId, quote);
    return createPortal(
       // A press in a pane brings its tile to the front. VI: Bấm trong pane thì ô của nó lên phía trước.
-      <div className="contents" onPointerDownCapture={() => cornered(useApp.getState())?.id !== tab.id && focusTile(tab.worktreeId, tab.id)}>
+      <div className="contents" onPointerDownCapture={() => cornered(useApp.getState())?.id !== tab.id && focusTile(deskOf(useApp.getState(), tab), tab.id)}>
          <InTile.Provider value={tab}>
             <KeepRest>
                {tab.contentType === 'terminal' ? (
@@ -133,10 +134,12 @@ const Pane = memo(function Pane({ tab, visible, front }: { tab: Tab; visible: bo
 });
 
 const NO_TABS: Tab[] = [];
-export function Panes({ worktreeId, visible }: { worktreeId: string; visible: boolean }) {
+// By the worktree the tabs work in, so a tab shown at another desk is not drawn again; `desk` is the desk in sight, if any.
+// VI: Theo worktree mà các tab làm việc, nên tab hiện sang bàn khác không bị vẽ lại; `desk` là bàn đang thấy, nếu có.
+export function Panes({ worktreeId, desk }: { worktreeId: string; desk?: string }) {
    const tabs = useApp((state) => state.tabsByWorktree[worktreeId]) ?? NO_TABS;
-   const tiles = useApp((state) => state.tiles[worktreeId]);
-   const shown = new Set(!visible || !tiles ? [] : tiles.zoom ? [tiles.active] : leaves(tiles.root));
+   const tiles = useApp((state) => (desk ? state.tiles[desk] : undefined));
+   const shown = new Set(!tiles ? [] : tiles.zoom ? [tiles.active] : leaves(tiles.root));
    const corner = useApp((state) => cornered(state)?.id);
    const cornerFront = useApp((state) => !!state.corner?.front);
    return tabs.map((tab) => <Pane key={tab.id} tab={tab} visible={shown.has(tab.id) || tab.id === corner} front={tab.id === corner ? cornerFront : shown.has(tab.id) && tiles?.active === tab.id} />);

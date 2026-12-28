@@ -9,7 +9,8 @@ import { api } from './api';
 import { reasonOf } from './CodeView';
 import { MAC } from './keys';
 import { glide } from './motion';
-import { activateTab, selectWorktree, showProblem, useApp, useSay } from './store';
+import { showProblem, useApp, useSay } from './store';
+import { showTab } from './workers';
 import { PaneBar, Views } from './Tile';
 import { AgentLogo, countOf, Button, cn, Dialog } from './ui';
 
@@ -181,7 +182,7 @@ export function ProcessesView({ tab, visible }: { tab: Tab; visible: boolean }) 
                </div>
                <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-muted-foreground">
                   {owner && (
-                     <button type="button" className="mr-auto hover:text-foreground" onClick={() => (selectWorktree(owner.worktreeId), activateTab(owner.worktreeId, owner.id))}>
+                     <button type="button" className="mr-auto hover:text-foreground" onClick={() => showTab(owner)}>
                         {say({ vi: 'Tới tab', en: 'Go to tab' })}
                      </button>
                   )}

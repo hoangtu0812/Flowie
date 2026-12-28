@@ -1,21 +1,22 @@
 // The command palette (DTD-2013), Ctrl/⌘ K: one box to go to a worktree, a tab or a file, or to run
 // a command.
 // VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
-import { ArrowRight, CalendarClock, Columns2, Copy, FileCode2, FileSearch, FileText, FolderGit2, GitBranch, History, Keyboard, Layers, MessageSquareText, Minus, Palette as PaletteIcon, PanelLeft, Pencil, PictureInPicture2, Plus, Rows2, Search, Settings, Smartphone, Undo2 } from 'lucide-react';
+import { ArrowRight, CalendarClock, Columns2, Copy, FileCode2, FileSearch, FileText, FolderGit2, GitBranch, History, Keyboard, Layers, MessageSquareText, Minus, Palette as PaletteIcon, PanelLeft, PanelsTopLeft, Pencil, PictureInPicture2, Plus, Rows2, Search, Settings, Smartphone, Undo2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { TabContent } from '../ai/types';
+import { DESK, type TabContent } from '../ai/types';
 import { openNextWaiting } from './Activity';
 import { api } from './api';
 import { blockKey, named, useBlocks, useGroups, type Block, type Choice } from './Blocks';
-import { canCorner, canTogether, cornerFront, openIntoTile, shelveFront, splitTile, toggleOverview, toggleTogether } from './tile-actions';
+import { canCorner, canTogether, cornerFront, openIntoTile, openOwnDesk, shelveFront, splitTile, toggleOverview, toggleTogether } from './tile-actions';
 import { needsYou } from './inbox';
 import { hotkey } from './keys';
 import { LAYOUTS } from './Layouts';
 import { matching } from './palette-match';
-import { activateTab, allWorktrees, chooseLayout, frontTab, isGit, openContentTab, openHistory, openSettings, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
+import { isAway, tabsByDesk } from './desk-of';
+import { activateTab, allWorktrees, chooseLayout, frontTab, isGit, openContentTab, openHistory, openSettings, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay, workOf, worktreeById } from './store';
 import { showRaw, terminalCommands, useRaw } from './commands';
 import { sendCommand } from './TerminalPane';
-import { CORNER, CORNER_KEYS, renameInTile, SHELVE_KEYS, TabIcon, tabTitle, TOGETHER } from './Tile';
+import { CORNER, CORNER_KEYS, OWN_DESK, renameInTile, SHELVE_KEYS, TabIcon, tabTitle, TOGETHER } from './Tile';
 import { cn, Dialog } from './ui';
 
 type Entry = { id: string; name: string; more?: string; word?: string; hint?: string; icon: ReactNode; run: () => void };
@@ -59,10 +60,11 @@ function Launcher({ open }: { open: 'tile' | 'block' | 'file' | { ask: string } 
    const list = useRef<HTMLDivElement>(null);
    const before = useRef(document.activeElement as HTMLElement | null);
    const desk = useApp(placeOf);
-   const tabs = useApp((state) => state.tabsByWorktree[desk]);
-   const blocks = useBlocks(desk);
-   const groups = useGroups(desk);
-   const files = useFiles(useApp((state) => state.activeWorktreeId));
+   const tabs = useApp((state) => tabsByDesk(state)[desk]);
+   const work = useApp(workOf);
+   const blocks = useBlocks(work);
+   const groups = useGroups(work);
+   const files = useFiles(work === DESK ? null : work);
    const ask = blocks.find(({ id }) => id === step)?.ask;
    const typed = query.trim();
    const shownCards: (Choice & Partial<Block>)[] = open === 'file' ? [] : matching(ask ? ask.choices() : typed ? named(blocks).map((block) => ({ ...block, more: block.what })) : blocks.filter(({ card }) => card), typed);
@@ -191,7 +193,9 @@ function Opened() {
    const [picked, setPicked] = useState(0);
    const list = useRef<HTMLDivElement>(null);
    const state = useApp();
-   const worktreeId = state.view === 'workspace' ? state.activeWorktreeId : null;
+   // What the tile in front works on; at the shared desk there may be none. VI: Nơi ô đang ở trước làm việc; ở Bàn chung thì có thể không có.
+   const work = workOf(state);
+   const worktreeId = state.view === 'workspace' && work !== DESK ? work : null;
    // Where a new tab goes: the worktree, or the shared desk. VI: Nơi tab mới mở ra: worktree, hoặc Bàn chung.
    const desk = state.view === 'workspace' ? placeOf(state) : null;
    const before = useRef(document.activeElement as HTMLElement | null);
@@ -231,7 +235,7 @@ function Opened() {
          workers: 'Workers',
          browser: say({ vi: 'trình duyệt', en: 'browser' }),
       };
-      const tabs = (desk ? (state.tabsByWorktree[desk] ?? []) : []).map((tab) => ({
+      const tabs = (desk ? (tabsByDesk(state)[desk] ?? []) : []).map((tab) => ({
          id: tab.id,
          name: tab.customLabel ?? tab.label,
          more: tab.path,
@@ -240,8 +244,8 @@ function Opened() {
          run: () => activateTab(desk!, tab.id),
       }));
       return [...worktrees, ...tabs];
-   }, [state.listings, state.agentStatus, state.activeWorktreeId, state.tabsByWorktree, desk, state.lang]);
-   const menu = useBlocks(placeOf(state));
+   }, [state.listings, state.agentStatus, state.activeWorktreeId, state.tabsByWorktree, state.shownOn, desk, state.lang]);
+   const menu = useBlocks(work);
    const blocks = useMemo(() => (desk ? named(menu) : []), [menu, desk]);
    const commands: Entry[] = useMemo(() => {
       const front = frontTab();
@@ -258,6 +262,7 @@ function Opened() {
               ]
             : []),
          ...(front && canCorner(front) ? [{ id: 'rename', name: say({ vi: 'Đổi tên phiên này', en: 'Rename this session' }), more: 'rename session tab đổi tên phiên', hint: tabTitle(front), icon: <Pencil />, run: () => renameInTile(front.id) }] : []),
+         ...(front && isAway(state, front) ? [{ id: 'own-desk', name: say(OWN_DESK), more: 'worker desk bàn riêng', hint: worktreeById(front.worktreeId)?.name, icon: <PanelsTopLeft />, run: () => openOwnDesk(front) }] : []),
          ...(front ? [{ id: 'shelve', name: say({ vi: 'Cất ô vào khay', en: 'Put the tile on the shelf' }), hint: SHELVE_KEYS, icon: <Minus />, run: shelveFront }] : []),
          ...(state.corner || canCorner(front) ? [{ id: 'corner', name: say(state.corner ? CORNER.leave : CORNER.keep), hint: CORNER_KEYS, icon: <PictureInPicture2 />, run: cornerFront }] : []),
          ...(desk && canTogether(state) ? [{ id: 'together', name: say(state.together ? TOGETHER.stop : TOGETHER.start), icon: <Keyboard />, run: toggleTogether }] : []),
@@ -284,7 +289,7 @@ function Opened() {
          ...LAYOUTS.map(({ id, name, icon: Icon }) => ({ id: `layout-${id}`, name: say({ vi: `Bố cục: ${name.vi}`, en: `Layout: ${name.en}` }), more: 'layout bố cục', hint: id === state.layout ? say({ vi: 'đang dùng', en: 'in use' }) : undefined, icon: <Icon />, run: () => chooseLayout(id) })),
          { id: 'shortcuts', name: say({ vi: 'Phím tắt', en: 'Keyboard shortcuts' }), more: 'keyboard shortcuts phím tắt', icon: <Keyboard />, run: () => useApp.setState({ shortcuts: true }) },
       ];
-   }, [blocks, state.closedTabs.length, state.corner, state.layout, worktreeId, state.lang]);
+   }, [blocks, state.closedTabs.length, state.corner, state.shownOn, state.layout, worktreeId, state.lang]);
 
    const typed = query.trim();
    const found = [...matching(places, typed), ...(typed ? matching(fileEntries, typed, MOST_FILES) : [])];

@@ -11,8 +11,10 @@ import { markTabRead, needsYou, useInbox } from './inbox';
 import { come, move, still, TIMES } from './motion';
 import { copyOf, PaneSlot } from './Panes';
 import { Blocks } from './Blocks';
+import { tabsByDesk } from './desk-of';
 import { cornered, TWO, useApp, useSay } from './store';
 import { TileButtons, useTabTitle } from './Tile';
+import { Light } from './ui';
 import { dropAt, GAPS, isEmpty, leaves, placed, type Rect } from './tiles';
 
 const style = ({ left, top, width, height }: Rect) => ({ left, top, width, height });
@@ -25,7 +27,7 @@ const putBack = new WeakMap<HTMLElement, () => void>();
 export function TileBoard({ worktreeId, visible }: { worktreeId: string; visible: boolean }) {
    const say = useSay();
    const tiles = useApp((state) => state.tiles[worktreeId]);
-   const tabs = useApp((state) => state.tabsByWorktree[worktreeId]);
+   const tabs = useApp((state) => tabsByDesk(state)[worktreeId]);
    const board = useRef<HTMLDivElement>(null);
    // Starts from the last measure, so the panes go straight to their tiles and take the colours and the size there.
    // VI: Bắt đầu từ lần đo trước, để pane vào thẳng ô của mình và lấy màu cùng kích thước tại đó.
@@ -326,6 +328,7 @@ function Tile({ id, worktreeId, tab, rect, visible, front, only, pictures, held,
          style={style(rect)}
          onPointerDown={() => !front && focusTile(worktreeId, id)}
       >
+         {asks && <Light />}
          {/* The tile's name for a screen reader. VI: Tên ô cho trình đọc màn hình. */}
          {tab && <h2 className="sr-only"><Name tab={tab} /></h2>}
          {tab && !away && <PaneSlot id={id} />}

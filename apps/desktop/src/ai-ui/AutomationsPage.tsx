@@ -11,7 +11,8 @@ import { api } from './api';
 import { reasonOf } from './CodeView';
 import { refreshAutomations, useAutomations, useUnreadRuns } from './automation-store';
 import { effortLabel, modesOf } from './chat/Composer';
-import { AGENT_NAMES, agentSettings, preferredAgent, runName, showProblem, showWorkerChat, usableAgents, useApp, useSay } from './store';
+import { AGENT_NAMES, agentSettings, preferredAgent, runName, showProblem, usableAgents, useApp, useSay } from './store';
+import { showWorkerChat } from './workers';
 import { AgentLogo, Button, cn, Dialog, IconButton, shortTimeAgo } from './ui';
 
 const HOME = { vi: 'Thư mục nhà', en: 'Home folder' };

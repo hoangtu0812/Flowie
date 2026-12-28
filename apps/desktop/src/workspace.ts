@@ -548,6 +548,9 @@ function createPane() {
       sendPresentation();
       contents.send('app:update', updateStatus());
       contents.send('app:keychain', keychain);
+      // Without a graphics card (a virtual machine, Remote Desktop, a driver that is blocked) the processor draws every frame.
+      // VI: Không có card đồ hoạ (máy ảo, Remote Desktop, driver bị chặn) thì bộ xử lý phải vẽ mọi khung hình.
+      contents.send('app:software-drawn', !app.getGPUFeatureStatus().gpu_compositing?.startsWith('enabled'));
       // A reloaded pane, also after a renderer crash, starts as hidden until told. VI: Pane vừa tải lại, kể cả sau khi renderer sập, coi như ẩn cho tới khi được báo.
       tellShown();
    });

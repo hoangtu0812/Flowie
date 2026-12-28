@@ -115,7 +115,7 @@ test('Enter sends it with its brief, its card moves while the agent works, and t
    await box(ONE).press('Enter');
    await state('SH-1', 'working');
    assert.equal(await picked(ONE).count(), 0);
-   assert.ok(await card('SH-1').evaluate((node) => node.classList.contains('task-working') && getComputedStyle(node).animationName === 'orbit'));
+   assert.ok(await card('SH-1').evaluate((node) => node.classList.contains('task-working') && /^(spin|orbit)$/.test(getComputedStyle(node.querySelector('.light > i')).animationName)));
    assert.equal(await card('SH-2').locator('[data-task-state]').count(), 0);
    await work.shot('task-working');
 
@@ -190,7 +190,7 @@ test('an agent in a terminal that was sent a task shows on its card: working, as
    await work.pane.keyboard.type(' slow');
    await work.pane.keyboard.press('Enter');
    await state('SH-2', 'working');
-   assert.ok(await card('SH-2').evaluate((node) => node.classList.contains('task-working') && getComputedStyle(node).animationName === 'orbit'));
+   assert.ok(await card('SH-2').evaluate((node) => node.classList.contains('task-working') && /^(spin|orbit)$/.test(getComputedStyle(node.querySelector('.light > i')).animationName)));
    await work.shot('task-terminal-working');
    await drag('SH-2', chat(TWO));
    await work.pane.locator('[data-task-drag]').getByText('Another session has this task.').waitFor();
