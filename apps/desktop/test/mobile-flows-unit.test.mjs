@@ -41,7 +41,7 @@ async function begin() {
    const given = { name: 'Small', use: '', steps: [flow.step('in', 'in', 'vi'), flow.step('gate', 'g', 'vi'), flow.step('dep', 'dep', 'vi')], links: [flow.line('in', 'g'), flow.line('g', 'dep')] };
    const file = `${root}.json`;
    const it = new runs.FlowRuns(file, Promise.resolve('k'.repeat(40)), {
-      git: async (at, ...args) => git(at, ...args), folderOf: () => root, worker: () => undefined, stop: () => {}, tellLead: () => {}, tellWorker: () => {}, changed: () => {},
+      git: async (at, ...args) => git(at, ...args), folderOf: () => root, worker: () => undefined, stop: () => {}, interrupt: () => {}, tellLead: () => {}, tellWorker: () => {}, changed: () => {},
    });
    const { id } = await it.start({ flow: given, task: { identifier: 'KV-1', title: 'cancel an order' }, worktreeId: `r::${root}`, lead: 'lead' });
    await it.command('run.done', { id: 'in', summary: `Work in ${root}` }, 'lead');

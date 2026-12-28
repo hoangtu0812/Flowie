@@ -44,12 +44,13 @@ async function begin(given, { start = true } = {}) {
    };
    commit('readme.md');
    const workers = new Map();
-   const [told, nudged, stopped] = [[], [], []];
+   const [told, nudged, stopped, halted] = [[], [], [], []];
    const host = {
       git: async (at, ...args) => git(at, ...args),
       folderOf: (id) => id,
       worker: (id) => workers.get(id),
       stop: (id) => stopped.push(id),
+      interrupt: (id) => halted.push(id),
       tellLead: (chatId, text, more) => told.push([text, more].filter(Boolean).join('\n')),
       tellWorker: (id, text) => nudged.push([id, text]),
       waiting: () => false,
@@ -58,7 +59,7 @@ async function begin(given, { start = true } = {}) {
    };
    const file = join(folder, `runs-${count}.json`);
    const open = (key = Promise.resolve(KEY)) => new runs.FlowRuns(file, key, host);
-   const all = { root, file, host, workers, told, nudged, stopped, commit, open, it: open() };
+   const all = { root, file, host, workers, told, nudged, stopped, halted, commit, open, it: open() };
    if (start) all.id = (await all.it.start({ flow: given, task: { identifier: 'KV-1', title: 'cancel an order' }, worktreeId: root, lead: 'lead' })).id;
    all.view = () => all.it.views().find(({ id }) => id === all.id);
    all.state = (step) => all.view().steps.find(({ id }) => id === step).state;
@@ -433,6 +434,116 @@ test('an agent out of usage stops its step and asks who goes on', async () => {
    await it.stop(id);
    assert.deepEqual([view().state, view().asks], ['stopped', []]);
    await refused(go('c1'), /leads no flow run/);
+});
+
+// A deploy begins at the commit the person approved. VI: Deploy bắt đầu ở đúng commit người dùng đã duyệt.
+test('a deploy that stopped half way goes on only with the code that was approved, and no agent can wake it (DTD-2287)', async () => {
+   const { go, done, say, commit, state, ask, it, id, told, nudged, halted } = await begin(samples()[1]);
+   const settle = () => it.command('run.show', {}, 'lead').catch(() => {});
+   const review = async () => done((await go('rc')).id, 'fine', 'pass');
+   await done((await go('c1')).id);
+   await review();
+   await refused(go('dep'), /just asked/);
+   assert.equal(it.closedTo('nobody'), undefined);
+   await say('dep', 'yes');
+   const dep = (await go('dep')).id;
+   assert.equal(it.closedTo(dep), undefined);
+
+   // Out of usage, with the code as it was: it goes on. VI: Hết hạn mức, code vẫn như cũ: làm tiếp.
+   it.broke(dep, 'usage limit reached');
+   await settle();
+   assert.match(it.closedTo(dep).en, /not running.*worker start --step dep/);
+   await say('dep', 'again');
+   await it.tick();
+   assert.deepEqual([nudged.length, nudged[0][0]], [1, dep]);
+   it.resumed(dep);
+   await settle();
+   assert.deepEqual([state('dep'), halted], ['run', []]);
+
+   // The code moves before it goes on: not a word to the worker, and the review comes first. VI: Code đổi trước khi làm tiếp: không nhắn gì cho worker, và phải review trước.
+   it.broke(dep, 'usage limit reached');
+   await settle();
+   await say('dep', 'again');
+   commit('src/b.ts');
+   await it.tick();
+   assert.deepEqual([nudged.length, state('dep'), state('rc'), ask('dep')], [1, 'idle', 'idle', undefined]);
+   assert.match(told.at(-1), /changed after the person approved Deploy[\s\S]*--step rc/);
+   await review();
+   await refused(go('dep'), /just asked/);
+   await say('dep', 'yes');
+   assert.equal((await go('dep')).id, dep);
+
+   // It failed, and somebody wrote to it. With the same code it goes on; a commit of the deploy itself was approved by nobody.
+   // VI: Nó bị lỗi, rồi có người nhắn cho nó. Code như cũ thì làm tiếp; commit do chính deploy tạo thì chưa ai duyệt.
+   it.broke(dep, 'the process died');
+   await settle();
+   it.resumed(dep);
+   await settle();
+   assert.deepEqual([state('dep'), halted], ['run', []]);
+   it.broke(dep, 'the process died');
+   await settle();
+   commit('release.md');
+   it.resumed(dep);
+   await settle();
+   assert.deepEqual([state('dep'), halted], ['idle', [dep]]);
+
+   await review();
+   await refused(go('dep'), /just asked/);
+   await say('dep', 'yes');
+   await go('dep');
+   await done(dep);
+   assert.equal(it.views().find((one) => one.id === id).state, 'done');
+   assert.match(it.closedTo(dep).en, /Tell the person/);
+});
+
+test('without a check before it, a deploy whose code moved asks at once for the new commit (DTD-2287)', async () => {
+   const { go, say, commit, state, ask, it, told, nudged } = await begin({ name: 'x', use: '', steps: [flow.step('dep', 'dep', 'en')], links: [] });
+   await refused(go('dep'), /just asked/);
+   await say('dep', 'yes');
+   const dep = (await go('dep')).id;
+   it.broke(dep, 'usage limit reached');
+   await it.command('run.show', {}, 'lead');
+   await say('dep', 'again');
+   const now = commit('b.ts');
+   await it.tick();
+   assert.deepEqual([nudged.length, state('dep'), ask('dep').why, ask('dep').commit], [0, 'ask', 'start', now]);
+   assert.match(told.at(-1), /needs their approval again/);
+   await say('dep', 'yes');
+   assert.equal((await go('dep')).id, dep);
+});
+
+// Forty steps, each after the five before it, have more ways through than could ever be walked. VI: Bốn mươi bước, mỗi bước đứng sau năm bước liền trước, có số đường đi không bao giờ đi hết được.
+const dense = (count) => ({
+   name: 'dense', use: '',
+   steps: Array.from({ length: count }, (_, at) => flow.step(at === 0 ? 'gate' : at === count - 1 ? 'dep' : 'rc', `s${at}`, 'en')),
+   links: Array.from({ length: count }, (_, b) => Array.from({ length: Math.min(b, 5) }, (__, back) => flow.line(`s${b - back - 1}`, `s${b}`))).flat(),
+});
+test('a flow with very many lines is answered at once, and as before (DTD-2287)', () => {
+   const checked = flow.checkFlow(dense(40)).flow;
+   const start = performance.now();
+   assert.deepEqual(flow.gatesFor(checked, 's39'), ['s0']);
+   assert.ok(performance.now() - start < 1000);
+
+   // As it was worked out before, over every way. VI: Cách tính trước đây, đi qua mọi đường.
+   const slowly = (given, id) => {
+      const links = flow.into(given, id);
+      if (!links.length) return undefined;
+      const found = new Set();
+      for (const { a } of links) {
+         const early = flow.find(given, a);
+         const more = early.kind === 'gate' ? [a] : flow.changes(early) ? undefined : slowly(given, a);
+         if (!more) return undefined;
+         more.forEach((one) => found.add(one));
+      }
+      return [...found];
+   };
+   let seed = 7;
+   const next = (most) => (seed = (seed * 16807) % 2147483647) % most;
+   for (let round = 0; round < 300; round += 1) {
+      const steps = Array.from({ length: 4 + next(5) }, (_, at) => flow.step(['gate', 'rc', 'rs', 'ba', 'gate', 'code'][at ? next(6) : 0], `s${at}`, 'en'));
+      const links = steps.flatMap((_, b) => steps.slice(0, b).filter(() => next(5) < 2).map((early) => flow.line(early.id, `s${b}`)));
+      for (const { id } of steps) assert.deepEqual(flow.gatesFor({ steps, links }, id), slowly({ steps, links }, id));
+   }
 });
 
 // Nothing like the two Flowie brings: no lead step, a condition, a command that must ask, one of two being enough, and documents

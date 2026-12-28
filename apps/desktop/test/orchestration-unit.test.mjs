@@ -1689,4 +1689,9 @@ test('a step of a flow is a worker of its lead: never more access than the lead 
    run.flows.prepare = async () => ({ ...step('default'), options: { ...step('default').options, worktree: 'new-child' } });
    await run.run('worker.start', { step: 'c1', task: 'x' }, lead);
    assert.equal(hooks.made.start, 'abc');
+   // A deploy that stopped takes no word from an agent, only from the person (DTD-2287). VI: Deploy đã dừng không nhận lời của agent nào, chỉ nhận lời người dùng (DTD-2287).
+   run.flows.closedTo = (id) => (id === began[0] ? new Error('not running') : undefined);
+   await assert.rejects(run.run('send', { to: began[0], type: 'handoff', text: 'go on' }, lead), /not running/);
+   await run.run('send', { to: began[0], type: 'handoff', text: 'go on' }, { ...lead, person: true });
+   await run.run('send', { to: began[1], type: 'handoff', text: 'go on' }, lead);
 });

@@ -103,6 +103,8 @@ export interface FlowHost {
    folderOf(worktreeId: string): string;
    worker(id: string): FlowWorker | undefined;
    stop(workerId: string): void;
+   // Ends only its turn, as Stop in its chat does; the chat stays open. VI: Chỉ kết thúc lượt của nó, như nút Dừng trong chat; chat vẫn mở.
+   interrupt(workerId: string): void;
    // Words from Flowie to the lead, or to a step's worker, as its next turn. VI: Lời của Flowie tới trưởng nhóm, hoặc tới worker của một bước, thành lượt kế tiếp của nó.
    tellLead(chatId: string, text: string, more?: string): void;
    tellWorker(workerId: string, text: string): void;
@@ -420,7 +422,7 @@ export class FlowRuns {
       const worked = (one: string) => !!run.steps[one]!.workerId && run.steps[one]!.state !== 'skip' && changes(find(run.flow, one)!);
       if (named && worked(named)) return find(run.flow, named);
       const seen = new Set<string>();
-      for (let near = into(run.flow, id).map(({ a }) => a); near.length; near = near.flatMap((one) => into(run.flow, one).map(({ a }) => a)).filter((one) => !seen.has(one))) {
+      for (let near = into(run.flow, id).map(({ a }) => a); near.length; near = [...new Set(near.flatMap((one) => into(run.flow, one).map(({ a }) => a)))].filter((one) => !seen.has(one))) {
          const found = near.find(worked);
          if (found) return find(run.flow, found);
          for (const one of near) seen.add(one);
@@ -748,6 +750,45 @@ export class FlowRuns {
       run.steps[step.id] = { ...at, state: 'run', note: undefined, endedAt: undefined, resumeAt: undefined };
       run.asks = run.asks.filter((one) => one.step !== step.id);
       this.save(run);
+      if (step.kind !== 'dep') return;
+      void this.alone(run, async () => {
+         const now = run.steps[step.id]!;
+         if (now.state !== 'run' || now.workerId !== workerId || !(await this.outdated(run, step))) return;
+         this.host.interrupt(workerId);
+         await this.approveAnew(run, step);
+      }).catch((cause: unknown) => console.error('[daemon] flow run:', cause));
+   }
+
+   // Whether a deploy that stopped half way would go on with other code than the person approved: it began at that commit. Commits
+   // of its own count too, as nobody approved them. VI: Deploy dừng giữa chừng mà làm tiếp thì có chạy với code khác code người dùng đã duyệt
+   // VI: không: nó bắt đầu ở đúng commit đó. Commit do chính nó tạo cũng tính, vì chưa ai duyệt.
+   private outdated = async (run: Run, step: FlowStep) => step.kind === 'dep' && run.steps[step.id]!.from !== (await this.head(run));
+
+   // The deploy waits for a new yes: asked now when its turn has come, else after the checks the lead does again.
+   // VI: Deploy chờ lần đồng ý mới: hỏi ngay khi đã tới lượt nó, không thì hỏi sau các bước kiểm mà trưởng nhóm làm lại.
+   private async approveAnew(run: Run, step: FlowStep) {
+      this.clear(run, step.id, { vi: 'Code đã đổi sau khi duyệt', en: 'The code changed after it was approved' });
+      await this.advance(run);
+      if (!this.waitsFor(run, step).length && !(await this.unready(run, step))) await this.askFor(run, step, 'start', await this.head(run));
+      this.save(run);
+      this.host.tellLead(run.lead, `The code changed after the person approved ${nameOf(step).en} (${step.id}), so it does not go on. It needs their approval again.`, this.told(run));
+   }
+
+   // Why an agent may not write to this worker, if so: an approval is for one deploy, so its worker takes no word from an agent once that
+   // deploy stopped or is done, also when the run has ended. VI: Vì sao agent không được nhắn cho worker này, nếu có: một lần duyệt chỉ cho một lần
+   // VI: deploy, nên khi lần đó đã dừng hoặc đã xong thì worker của nó không nhận lời của agent nào, kể cả khi lần chạy đã kết thúc.
+   closedTo(workerId: string) {
+      for (const run of this.runs) {
+         const step = run.flow.steps.find(({ id, kind }) => kind === 'dep' && run.steps[id]!.workerId === workerId);
+         if (!step || run.steps[step.id]!.state === 'run') continue;
+         const again = !run.endedAt && !settled(run.steps[step.id]!);
+         const name = nameOf(step);
+         return new Problem(
+            `${name.vi} không đang chạy, và mỗi lần duyệt chỉ cho một lần deploy, nên agent không nhắn được cho worker của nó.`,
+            `${name.en} is not running, and an approval is for one deploy, so no agent can write to its worker. ${again ? `Start the step again with \`flowie worker start --step ${step.id} --task "<brief>"\`: Flowie asks the person when they have to approve it.` : 'Tell the person what is still to be done: only they can write to it, in its session.'}`
+         );
+      }
+      return undefined;
    }
 
    /* ---- the person ---- */
@@ -927,9 +968,13 @@ export class FlowRuns {
       if (!this.proven) return;
       for (const run of this.runs.filter(({ endedAt }) => !endedAt)) {
          await this.alone(run, async () => {
-            for (const { id } of run.flow.steps) {
-               const at = run.steps[id]!;
+            for (const step of run.flow.steps) {
+               const at = run.steps[step.id]!;
                if (at.state !== 'limit' || !at.resumeAt || at.resumeAt > now || !at.workerId) continue;
+               if (await this.outdated(run, step)) {
+                  await this.approveAnew(run, step);
+                  continue;
+               }
                at.resumeAt = undefined;
                this.host.tellWorker(at.workerId, 'Your usage is available again. Carry on with your task from where you stopped.');
                this.save(run);
