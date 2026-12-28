@@ -216,7 +216,14 @@ class FlowieKeysModule : Module() {
 
   private fun release() {
     if (awaited != 0 || returned.isNotEmpty()) return
-    while (held.isNotEmpty() && !moving) held.removeFirst().let { if (!take(it)) onward?.dispatchKeyEvent(it) }
+    while (held.isNotEmpty() && !moving) held.removeFirst().let { if (!take(it)) pass(it) }
+  }
+
+  // Android asks for the meaning of Ctrl and a letter, as copy or select all, only for a key it sends itself; one sent on from here is asked for here.
+  // VI: Android chỉ tìm nghĩa của Ctrl và một chữ, như chép hay chọn hết, cho phím do chính nó gửi; phím gửi tiếp từ đây thì phải tìm ở đây.
+  private fun pass(event: KeyEvent) {
+    val next = onward ?: return
+    if (!next.dispatchKeyEvent(event) && event.isCtrlPressed && event.action == KeyEvent.ACTION_DOWN) next.dispatchKeyShortcutEvent(event)
   }
 
   // After the input method: whether the key is ours. A key whose press was taken is taken again as it is let go, so nothing acts on half of it.

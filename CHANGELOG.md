@@ -52,6 +52,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie AI 0.21.0: with a real keyboard, Ctrl with A, C, X and V selects, copies, cuts and pastes in the message box of a chat. The keys of 0.21.0 kept them
+  from the box, so this never reached anyone. Needs a new build of the phone app. (DTD-2144)
+  VI: Flowie AI 0.21.0: có bàn phím rời thì Ctrl cùng A, C, X và V chọn hết, chép, cắt và dán được trong ô soạn tin của chat. Phần xử lý phím của 0.21.0 đã giữ
+  lại các phím này, nên lỗi chưa tới tay ai. Cần bản app điện thoại mới.
 - Flowie AI 0.21.0: with a real keyboard, what is typed for one tile of a tablet never lands in another. Typed for a terminal whose computer was offline, a
   line could go into the message box of the chat; typed right after touching another tile, or just as the connection came back, it could go into the tile
   that was left. Letters typed for a tile that takes none now are dropped; its notice says that the computer is offline. Touching or scrolling a chat no longer
