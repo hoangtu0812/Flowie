@@ -1,5 +1,6 @@
 // Checks src/palette.ts: every theme of Desktop is readable on the phone. VI: Kiểm tra src/palette.ts: mọi theme của Desktop đều đọc được trên điện thoại.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { contrast, flat, LEAST, paletteOf, pickTheme, themeOf } from '../src/palette.ts';
 import { checkTheme, PRESETS } from '../src/theme-format.generated.ts';
 
@@ -16,11 +17,16 @@ for (const theme of [...PRESETS, faint]) {
    for (const ink of colors.code) for (const on of [colors.page, flat(colors.addedFill, colors.page), flat(colors.removedFill, colors.page)]) good(ink, on, 'code');
    good(colors.onPrimary, colors.primary, 'onPrimary');
    good(colors.onDestructive, colors.destructive, 'onDestructive');
-   // White on the plain themes' orange stays as it was. VI: Chữ trắng trên màu cam của theme gốc giữ như trước.
    good(colors.onNeeds, states.needs, 'onNeeds');
    for (const colour of [...Object.values(colors).flat(), ...Object.values(states)]) assert.match(colour, /^#[0-9a-f]{6}([0-9a-f]{2})?$/i, `${theme.id}: ${colour}`);
 }
-// The plain themes look as they always did. VI: Hai theme gốc trông như trước giờ.
+// The plain themes show a state in the colours Desktop's styles.css gives it, light first and then dark.
+// VI: Hai theme gốc hiện trạng thái đúng màu mà styles.css của Desktop quy định, sáng trước rồi tối.
+const desktop = readFileSync(new URL('../../desktop/src/ai-ui/styles.css', import.meta.url), 'utf8');
+for (const [state, name] of [['needs', 'agent-question'], ['working', 'agent-working'], ['done', 'agent-done'], ['failed', 'destructive']]) {
+   const theirs = [...desktop.matchAll(new RegExp(`^\\s*--${name}: (#[0-9a-f]{6});`, 'gm'))].map(([, colour]) => colour);
+   assert.deepEqual(['light', 'dark'].map((id) => paletteOf(themeOf(id)).states[state]), theirs, state);
+}
 assert.deepEqual([paletteOf(themeOf('light')).colors.muted, paletteOf(themeOf('dark')).colors.link], ['#5f6169', '#7aa2ff']);
 assert.ok(paletteOf(themeOf('flowie-winter')).fall && paletteOf(themeOf('flowie-winter')).frost);
 assert.ok(paletteOf(themeOf('flowie-christmas')).seasonal.lights);

@@ -150,7 +150,7 @@ export function NeedList({ above, more }: { above: string; more?: () => void }) 
    const rest = needs.filter(({ need }) => !canAnswerInList(need));
    return (
       <View {...calm}>
-      <Rows up moved={() => setMoves((now) => now + 1)} style={{ gap: 8, paddingTop: 4 }}>
+      <Rows up moved={() => setMoves((now) => now + 1)} style={{ gap: 8, paddingTop: needs.length ? 4 : 0 }}>
          {needs.map(({ hostId, need, place }) => need.kind === 'approval' && canAnswerInList(need) && <NeedCard key={`${hostId}:${needKey(need)}`} hostId={hostId} need={need} place={place} />)}
          {!!rest.length && (
             <Rows key="rest" style={{ padding: 4, borderRadius: 16, backgroundColor: colors.attention + '1f' }}>

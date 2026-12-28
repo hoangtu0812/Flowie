@@ -24,8 +24,8 @@ const light = {
    onPrimary: '#fbfbfa',
    destructive: '#c4262e',
    attention: '#b93c0b',
-   // Words about a mode to be careful with. VI: Chữ nói về một chế độ cần cẩn thận.
-   caution: '#8a5a00',
+   // Work going on, and words about a mode to be careful with. VI: Việc đang làm, và chữ nói về một chế độ cần cẩn thận.
+   caution: '#8a6400',
    link: '#2a5be0',
    error: '#c4262e',
    added: '#15784b',
@@ -50,7 +50,7 @@ const dark: typeof light = {
    onPrimary: '#17171a',
    destructive: '#ff7b7f',
    attention: '#ff8a3d',
-   caution: '#fbbf24',
+   caution: '#eab308',
    link: '#7aa2ff',
    error: '#ff7b7f',
    added: '#3ecf8e',
@@ -59,8 +59,9 @@ const dark: typeof light = {
    removedFill: '#ff7b7f24',
    code: ['#ff8b83', '#a5d6ff', '#79c0ff', '#d2a8ff', '#ffa657', '#9da5ae'],
 };
-// The dots of agents and work, where a theme has no colour of its own. VI: Các chấm trạng thái agent và công việc, khi theme không có màu riêng.
-const STATES = { needs: '#cf4410', thinking: '#3b82f6', working: '#eab308', done: '#2fa673', failed: '#e5484d', idle: '#95a2b3' };
+// The dots with one colour in light and dark; the others follow the palettes above, as on Desktop.
+// VI: Các chấm có một màu cho cả sáng và tối; những chấm khác theo hai bảng ở trên, như trên Desktop.
+const STATES = { thinking: '#3b82f6', idle: '#95a2b3' };
 
 type Rgb = [number, number, number];
 const rgb = (hex: string): Rgb => {
@@ -119,11 +120,11 @@ export function paletteOf(theme: Theme) {
    const destructive = ink(own.destructive ?? base.destructive);
    const attention = ink(own.agentQuestion ?? base.attention);
    const states = {
-      needs: solid(own.agentQuestion ?? STATES.needs),
+      needs: solid(own.agentQuestion ?? base.attention),
       thinking: solid(own.unread ?? STATES.thinking),
-      working: solid(own.agentWorking ?? STATES.working),
-      done: solid(own.agentDone ?? STATES.done),
-      failed: solid(own.destructive ?? STATES.failed),
+      working: solid(own.agentWorking ?? base.caution),
+      done: solid(own.agentDone ?? base.added),
+      failed: solid(own.destructive ?? base.destructive),
       idle: STATES.idle,
    };
    const colors = {
