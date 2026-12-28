@@ -47,8 +47,8 @@ pull request and commit references, which are for us.
   VI: Phép kiểm app Desktop đã đóng gói thử cả việc tô màu code, vì khi hỏng thì màu chỉ mất đi mà không báo lỗi.
 - Flowie Desktop: the card in the corner that asks for your approval no longer blinks away for a moment, and the lines of the Workers tile no longer change places under the pointer, when an agent asks just as its chat is opened. Needs a new build of Flowie Desktop. (DTD-2197) (#678)
   VI: Flowie Desktop: thẻ xin phép ở góc màn hình không còn nháy rồi mất trong chốc lát, và các dòng trong ô Workers không còn đổi chỗ ngay dưới con trỏ, khi agent hỏi đúng lúc chat của nó vừa được mở. Cần bản build mới của Flowie Desktop.
-- Desktop tests: the tests of the chat's cards no longer fail on a slow machine: how long an answer stays is measured from the frame before it was seen, and the floating list is opened before the turn it is tested in; how long a card slides is read from its style, and its coming once it is drawn. (DTD-2197, DTD-2187) (#678, #681)
-  VI: Test của Desktop: test các thẻ trong chat không còn trượt trên máy chậm: thời gian câu trả lời ở lại được đo từ khung hình trước lúc thấy nó, và danh sách nổi được mở trước khi lượt chạy dùng để thử bắt đầu; thời lượng thẻ trượt được đọc từ style, và lúc thẻ tới được đọc sau khi nó đã vẽ.
+- Desktop tests: the tests of the chat's cards no longer fail on a slow machine: how long an answer stays is measured from the frame before it was seen, and the floating list is opened before the turn it is tested in; how long a card slides is read from its style, and its coming once it is drawn; the test of the Git tab looks in the real tile, not in its copy that fades out. (DTD-2197, DTD-2187) (#678, #681)
+  VI: Test của Desktop: test các thẻ trong chat không còn trượt trên máy chậm: thời gian câu trả lời ở lại được đo từ khung hình trước lúc thấy nó, và danh sách nổi được mở trước khi lượt chạy dùng để thử bắt đầu; thời lượng thẻ trượt được đọc từ style, và lúc thẻ tới được đọc sau khi nó đã vẽ; test của tab Git tìm trong ô thật, không phải bản sao đang mờ dần của nó.
 
 ## [0.36.0] — 2026-12-28 09:42 +07
 
