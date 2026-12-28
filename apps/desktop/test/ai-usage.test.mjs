@@ -223,6 +223,20 @@ test("the top bar shows each agent's 5-hour and weekly use with when they reset"
    await cluster('claude').getByText('42%', { exact: true }).waitFor();
 });
 
+// 59% of the week is gone after two fifths of it, so it will not last; the 5 hours will. VI: 59% của tuần đã hết khi mới qua hai phần năm, nên sẽ không đủ; 5 giờ thì đủ.
+test('a window that will run out before it resets says when, as an estimate', async () => {
+   const mark = cluster('claude').locator('[data-usage-out]');
+   await mark.getByText(/^~\w{3},? \d{2}:\d{2}$/).waitFor();
+   assert.match(await mark.getAttribute('title'), /^Weekly · Estimate: at this pace it runs out around /);
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'usage-bar.png') });
+   await cluster('claude').click();
+   const details = pane.locator('[data-usage-details="claude"]');
+   await details.getByText(/^Estimate: at this pace it runs out around \w{3},? \d{2}:\d{2}$/).waitFor();
+   assert.equal(await details.getByText(/^Estimate/).count(), 1, 'for the week only');
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'usage-panel.png') });
+   await pane.keyboard.press('Escape');
+});
+
 test("Antigravity's details list each quota group's 5-hour and weekly windows", async () => {
    await cluster('antigravity').click();
    const details = pane.locator('[data-usage-details="antigravity"]');

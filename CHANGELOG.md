@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- The plan usage in Flowie Desktop says when a limit will be reached before it resets: at the pace so far, a window that will not last shows a clock and the estimated time in the top bar, and a line in the usage panel. Nothing is said early in a window, once the limit is reached, or when the provider gives no reset time, and usage is not read any more often than before. Needs a new build of Flowie Desktop. (DTD-2270) (#708)
+  VI: Mức dùng gói trong Flowie Desktop báo trước khi sẽ hết hạn mức trước lúc làm mới: theo đà từ đầu kỳ tới nay, kỳ nào không đủ thì thanh trên hiện dấu đồng hồ kèm giờ ước tính, và bảng mức dùng có thêm một dòng. Không báo khi mới đầu kỳ, khi đã hết lượt hoặc khi nhà cung cấp không cho giờ làm mới, và không đọc mức dùng thường xuyên hơn trước. Cần bản Flowie Desktop mới.
 - Flowie Desktop puts merge conflicts right without a terminal. Where Checks says the branch conflicts, a button brings the target branch in after a question;
   the Git column then lists the files in conflict apart from other changes, also when the merge began in a terminal. Each place shows both versions: keep this
   branch's, take the other's, keep both, or open the file. A file deleted on one side, or a binary one, is chosen whole. The files can be given to an agent,

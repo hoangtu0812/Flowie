@@ -27,7 +27,7 @@ import { TabIcon, useTabName } from './Tile';
 import { isEmpty, leaves } from './tiles';
 import { useWindowWidth } from './TopBar';
 import { AgentLogo, cn, IconButton, MenuItem, MenuLabel, Popover, shortTimeAgo, StatusGlyph } from './ui';
-import { mostUsed, sessionOf, sessionsText, shown, summary, tone, UpdatePill, UsagePanel, useSessions } from './UsageBar';
+import { mostUsed, outOf, RunsOut, sessionOf, sessionsText, shown, summary, tone, UpdatePill, UsagePanel, useSessions } from './UsageBar';
 import { showTab, useReports, useWorkers } from './workers';
 
 // What leaves the bar, in this order, while the desks have less room than the number beside it. Each is still in the Flowie menu or has
@@ -118,7 +118,7 @@ export function Dock() {
    const strip = useRef<HTMLDivElement>(null);
    // As in the top bar: measured again only when one of these changes, so a number that counts makes no button go.
    // VI: Như ở thanh trên: chỉ đo lại khi một trong những thứ này đổi, nên con số tự nhảy không làm nút nào biến mất.
-   const holds = useApp((state) => JSON.stringify([!state.usage.length, state.update.ready, state.update.available, state.update.waits === undefined, state.update.percent === undefined, state.lang]));
+   const holds = useApp((state) => JSON.stringify([!state.usage.length, state.usage.some(outOf), state.update.ready, state.update.available, state.update.waits === undefined, state.update.percent === undefined, state.lang]));
    const showing = JSON.stringify([width, holds, typing, !!needs, place, tabs.map(({ id }) => id), desks.map(({ id, name }) => [id, name])]);
    const [fit, setFit] = useState({ showing, gone: 0 });
    const gone = fit.showing === showing ? fit.gone : 0;
@@ -245,6 +245,8 @@ export function Dock() {
                            <AgentLogo agent={most.agent} />
                            {session && <span className="h-1.5 w-11 overflow-hidden rounded-full bg-foreground/12"><span className={cn('block h-full', tone(session.usedPercent))} style={{ width: `${Math.min(100, session.usedPercent)}%` }} /></span>}
                            {session && `${shown(session, left)}%`}
+                           {/* The time beside a number is that agent's; another's is only marked. VI: Giờ đứng cạnh con số là của agent đó; agent khác thì chỉ có dấu. */}
+                           {outOf(most) ? <RunsOut usage={[most]} /> : <RunsOut usage={usage} short />}
                         </button>
                         <Rise name="usage" className="right-0 w-[310px]">{() => <UsagePanel />}</Rise>
                      </span>
