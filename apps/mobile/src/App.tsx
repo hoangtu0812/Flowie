@@ -27,7 +27,7 @@ import { pairingFrom } from './link';
 import { ShareSheet } from './share';
 import { back, checkUpdate, closeDrawer, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route } from './store';
 import { KeysSheet, shortcut } from './shortcuts';
-import { CloseSheet } from './tab-row';
+import { CloseSheet, TabSheet } from './tab-row';
 import { LookScreen } from './look';
 import { Tasks, TaskPage } from './tasks';
 import { useColors } from './theme';
@@ -431,6 +431,7 @@ export function App() {
                      <Shell key={language} />
                      <NeedSheet />
                      <OpenSheet />
+                     <TabSheet />
                      <CloseSheet />
                      <ShareSheet />
                   </>

@@ -166,10 +166,10 @@ function useFoundSessions(hostId: string, words: string) {
    return found?.words === words ? found.list : undefined;
 }
 
-// A row held long enough goes with the finger into a tile; let go where it is, it asks whether to close the tab, as on a phone.
-// VI: Dòng được giữ đủ lâu thì đi theo ngón tay vào một ô; thả ngay tại chỗ thì hỏi có đóng tab không, như trên điện thoại.
+// A row held long enough goes with the finger into a tile; let go where it is, it offers what holding a row does on a phone.
+// VI: Dòng được giữ đủ lâu thì đi theo ngón tay vào một ô; thả ngay tại chỗ thì mở bảng như khi giữ một dòng trên điện thoại.
 function useLift(tablet: boolean) {
-   const held = useRef<{ close?: () => void }>(undefined);
+   const held = useRef<{ offer?: () => void }>(undefined);
    const [pan] = useState(() =>
       PanResponder.create({
          // What is opened from here lies over the first page of its tile. VI: Thứ được mở từ đây nằm trên trang đầu của ô.
@@ -187,8 +187,8 @@ function useLift(tablet: boolean) {
          },
       })
    );
-   const [lift] = useState(() => (row: Row, close?: () => void) => {
-      held.current = { close };
+   const [lift] = useState(() => (row: Row, offer?: () => void) => {
+      held.current = { offer };
       carried.setValue({ x: -999, y: -999 });
       setDrag({ title: row.title, tab: row.route });
       buzz();
@@ -201,7 +201,7 @@ function useLift(tablet: boolean) {
          held.current = undefined;
          const still = getState().drag;
          setDrag();
-         if (still) one.close?.();
+         if (still) one.offer?.();
       });
    });
    return tablet ? { lift, handlers: { ...pan.panHandlers, onTouchEnd: end } } : { lift: undefined, handlers: undefined };

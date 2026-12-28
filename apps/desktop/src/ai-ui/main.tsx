@@ -19,6 +19,7 @@ import {
    openStartedTerminal,
    openWorkerTab,
    refresh,
+   renameTab,
    resync,
    sessionsGone,
    showFailure,
@@ -90,6 +91,11 @@ api.app.on('ai:orch:close', ({ chatId, tabId }) => {
    refreshAutomations();
    refreshWorkers();
    closeWorkerTab(chatId, tabId);
+});
+// From a phone. VI: Từ điện thoại.
+api.app.on('ai:tab:rename', ({ tabId, name }) => {
+   const tab = Object.values(useApp.getState().tabsByWorktree).flat().find(({ id }) => id === tabId);
+   if (tab) renameTab(tab, name);
 });
 
 addEventListener('DOMContentLoaded', () => {

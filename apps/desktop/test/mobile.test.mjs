@@ -23,6 +23,7 @@ import { _electron } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
+import { P, phone as connect } from './phone.mjs';
 import { callDaemon, goToDesk, newWorktree, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
@@ -137,75 +138,13 @@ before(async () => {
 after(() => endApp({ profile, running, server, folder: home }));
 
 const require = createRequire(import.meta.url);
-const P = require('../dist/mobile/protocol.js');
 const WebSocket = require('ws');
 
 // Calls the daemon as the app does, to turn mobile on and make pairing codes.
 // VI: Gọi daemon như app, để bật mobile và tạo mã ghép đôi.
 const daemonCall = (method, ...args) => callDaemon(profile, app, method, ...args);
 
-// A phone: its own keys, the handshake, sealed calls and the events it hears.
-// VI: Một điện thoại: khoá riêng, bắt tay, lời gọi đã niêm và các sự kiện nó nghe.
-function phone(offer, keys = P.newKeyPair(), { ticket = offer.ticket, name = 'Test phone' } = {}) {
-   return new Promise((resolve) => {
-      const socket = new WebSocket(`ws://127.0.0.1:${PORT}`);
-      const ephemeral = P.newKeyPair();
-      const nonce = P.randomBytes(16);
-      const events = [];
-      const waiting = new Map();
-      let channel;
-      let next = 1;
-      const client = {
-         socket,
-         keys,
-         events,
-         frames: [],
-         closed: new Promise((done) => socket.on('close', (code) => done(code))),
-         call: (method, ...args) =>
-            new Promise((done, fail) => {
-               const id = next++;
-               waiting.set(id, { done, fail });
-               const frame = channel.seal({ type: 'call', id, method, args });
-               client.frames.push(frame);
-               socket.send(frame);
-            }),
-      };
-      socket.on('close', (code) => resolve({ ...client, refused: code }));
-      socket.on('open', () =>
-         socket.send(
-            JSON.stringify({ t: 'hello', v: 1, key: P.toBase64(keys.public), eph: P.toBase64(ephemeral.public), nonce: P.toBase64(nonce) })
-         )
-      );
-      socket.on('message', (data) => {
-         const text = data.toString();
-         if (!channel) {
-            const challenge = JSON.parse(text);
-            channel = new P.Channel(
-               P.deriveKeys({
-                  side: 'phone',
-                  ourStatic: keys.secret,
-                  theirStatic: P.fromBase64(offer.key),
-                  ourEphemeral: ephemeral.secret,
-                  theirEphemeral: P.fromBase64(challenge.eph),
-                  phoneNonce: nonce,
-                  desktopNonce: P.fromBase64(challenge.nonce),
-               })
-            );
-            client.channel = channel;
-            return socket.send(channel.seal({ t: 'auth', ticket, name }));
-         }
-         const message = channel.open(text);
-         if (message.t === 'welcome') resolve({ ...client, welcome: message });
-         else if (message.type === 'event') events.push(message);
-         else if (waiting.has(message.id)) {
-            const { done, fail } = waiting.get(message.id);
-            waiting.delete(message.id);
-            if (message.type === 'result') done(message.value);
-            else fail(new Error(message.error?.message));
-         }
-      });
-   });
-}
+const phone = (...about) => connect(PORT, ...about);
 
 let offer;
 let paired;
@@ -484,6 +423,20 @@ test('the phone opens a terminal and an agent on the shared desk and in a worktr
       (await paired.call('mobile.overview')).find(({ id }) => id === paired.worktree).tabs.some((tab) => tab.chatId === inTree.chatId));
 
    await until('both desk tabs', async () => (await desk()).length === 2);
+   // Renamed from the phone, the window shows it at once, and a name changed there reaches the phone (DTD-2193).
+   // VI: Đổi tên từ điện thoại thì cửa sổ hiện ngay, và tên đổi ở đó cũng tới điện thoại (DTD-2193).
+   assert.equal((await paired.call('mobile.home')).renames, true);
+   const row = (id) => pane.locator(`[data-desk-list] [data-tab-row="${id}"]`);
+   for (const [kind, name] of [['chat', 'Phone chat'], ['terminal', 'Phone shell']]) {
+      const { id, label } = (await desk()).find((tab) => tab.kind === kind);
+      const named = async () => (await desk()).find((tab) => tab.id === id).label;
+      await paired.call('mobile.renameTab', 'desk', id, ` ${name} `);
+      await until(`${name} in the window`, async () => (await row(id).textContent()).includes(name));
+      await until(`${name} on the phone`, async () => (await named()) === name);
+      await paired.call('mobile.renameTab', 'desk', id, '');
+      await until('the automatic name again', async () => (await named()) === label);
+   }
+   await assert.rejects(paired.call('mobile.renameTab', paired.worktree, (await desk())[0].id, 'Elsewhere'), /tab/);
    for (const tab of await desk()) await paired.call('mobile.closeTab', 'desk', tab.id);
    assert.deepEqual(await desk(), []);
    await until('the shell ended', async () => !(await paired.call('pty.history', ptyId)).alive);

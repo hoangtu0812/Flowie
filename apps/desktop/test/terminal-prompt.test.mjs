@@ -106,6 +106,38 @@ test('it stays in place as the tile changes its size', async () => {
    }
 });
 
+// PSReadLine looks for its row again only where the size differs from its last drawing, so one that came back left the words rows below the sign.
+// VI: PSReadLine chỉ tìm lại hàng của nó khi cỡ khác lần vẽ trước, nên cỡ trở về như cũ từng để chữ nằm cách dấu nhắc vài hàng phía dưới.
+test('what is typed after the size changed and came back stands beside the sign', async () => {
+   await type(`node '${join(work.repository, 'lines.mjs')}'`);
+   await settled('a full screen', (seen) => waits(seen) && /^line \d+/.test(seen.text[0]));
+   for (const [words, whole] of [['echo beside', '❯ echo beside'], ['-it', '❯ echo beside-it']]) {
+      await width(330);
+      await width(0);
+      await pane.keyboard.type(words);
+      await settled(`typed ${words}`, (seen) => waits(seen) && seen.text.includes(whole));
+   }
+   await shot('typed-after-size');
+   await pane.keyboard.press('Enter');
+   await settled('it ran', (seen) => waits(seen) && seen.text.includes('beside-it'));
+});
+
+// Only Windows gets a key of Flowie's before the person's own, and one that a search does not know would end it.
+// VI: Chỉ Windows nhận một phím của Flowie trước phím của người dùng, và phím mà chế độ tìm không biết sẽ kết thúc việc tìm.
+test('a search through the history goes on after the size changed and came back', { skip: process.platform !== 'win32' }, async () => {
+   const searched = (words) => until(`the search for ${words}`, async () => (await look()).text.some((line) => line.startsWith(`bck-i-search: ${words}_`))).catch(async () => assert.fail(`${words}\n${(await look()).text.join('\n')}`));
+   await pane.keyboard.press('Control+r');
+   await pane.keyboard.type('lines');
+   await searched('lines');
+   await width(330);
+   await width(0);
+   await pane.keyboard.type('.mjs');
+   await searched('lines.mjs');
+   await pane.keyboard.press('Escape');
+   await pane.keyboard.press('Control+c');
+   await settled('a prompt again', (seen) => waits(seen) && seen.text.findLast(Boolean) === '❯');
+});
+
 test('it goes with the text as that scrolls', async () => {
    await tile().locator('.xterm-screen').hover();
    for (let turn = 0; turn < 14; turn++) {

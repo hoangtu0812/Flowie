@@ -426,7 +426,7 @@ export type TabHost = {
    startTerminal(place: string, folder: string, paneKey: string): Promise<string>;
    startChat(place: string, folder: string, chatId: string, agent: string): void;
    agents(): Promise<PhoneOpenOptions['agents']>;
-   tell(channel: 'ai:orch:open' | 'ai:orch:close', value: Record<string, unknown>): void;
+   tell(channel: 'ai:orch:open' | 'ai:orch:close' | 'ai:tab:rename', value: Record<string, unknown>): void;
 };
 
 export const needApp = (host: Pick<TabHost, 'attached'>) => {
@@ -508,6 +508,14 @@ export function phoneCloseTab(host: Pick<TabHost, 'attached' | 'tell'>, tabs: Ov
    if (!tab) throw new Problem('Tab này không còn nữa.', 'This tab is gone.');
    host.tell('ai:orch:close', { tabId: tab.id, chatId: tab.chatId });
    return tab.id;
+}
+
+// As long as Desktop's own box lets a name be; an empty one gives the automatic name back. VI: Dài tối đa như ô nhập của Desktop; để trống thì trả lại tên tự động.
+export function phoneRenameTab(host: Pick<TabHost, 'attached' | 'tell'>, tabs: OverviewTab[], tabId: unknown, name: unknown) {
+   needApp(host);
+   if (!tabs.some(({ id }) => id === tabId)) throw new Problem('Tab này không còn nữa.', 'This tab is gone.');
+   if (typeof name !== 'string') throw new Problem('Tên không hợp lệ.', 'That is not a name.');
+   host.tell('ai:tab:rename', { tabId, name: name.replace(/\s+/g, ' ').trim().slice(0, 80) });
 }
 
 // Automations without their prompts or what their runs said. VI: Các automation, không kèm prompt hay lời của các lần chạy.

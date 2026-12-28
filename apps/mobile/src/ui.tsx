@@ -31,7 +31,7 @@ import { Overlay, uncoveredSince } from './overlay';
 import { veil } from './palette';
 import { DESK, groupOf, ranFor, routeName, type Mood, type Row } from './places';
 import { Pressable } from './press';
-import { askAll, back, call, closeTab, hostName, navigate, openNew, reconnect, setDrag, drop, swapTiles, toast, turnTo, useNeeds, useSide, useStore, zoomTile, type Closing, type Route } from './store';
+import { askAll, askName, back, call, closeTab, hostName, navigate, openNew, reconnect, setDrag, drop, swapTiles, toast, turnTo, useNeeds, useSide, useStore, zoomTile, type Closing, type Route } from './store';
 import { TextInput, Text } from './text';
 import { standing } from './tab-row';
 import { STATE, useColors } from './theme';
@@ -745,6 +745,7 @@ function TabMenu({ route, title, menu }: { route: Route; title: string; menu: Me
       ...(hasFiles && view?.tasks ? [{ icon: 'SquareKanban' as const, label: t('Tasks of the project'), onPress: () => navigate({ name: 'tasks', hostId, worktreeId }) }] : []),
       ...(hasFiles ? [{ icon: 'Folder' as const, label: t('Project files'), onPress: () => navigate({ name: 'files', hostId, worktreeId }) }] : []),
       { icon: 'Plus', label: t('Open new on this desk'), onPress: () => openNew(worktreeId) },
+      ...(closing && view?.renames ? [{ icon: 'Pencil' as const, label: t('Rename'), onPress: () => askName(closing) }] : []),
       // What dragging does, for who cannot drag. VI: Những gì thao tác kéo làm được, cho người không kéo được.
       ...(tile && !tile.zoomed && tile.count > 1
          ? [

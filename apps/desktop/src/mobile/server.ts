@@ -76,10 +76,10 @@ type Session = {
 export type KeySeal = { seal(text: string): Promise<string>; open(sealed: string): Promise<string | undefined> };
 
 // The methods a phone may call: the app's own for chats and terminals, plus the phone's own (mobile.*: overview,
-// usage, agent sessions with reading and continuing one, bringing a tab to the front, files of an open worktree, a worktree's changes with staging and committing, its commits, opening and closing a tab, and making, changing, running or deleting an automation,
+// usage, agent sessions with reading and continuing one, bringing a tab to the front, files of an open worktree, a worktree's changes with staging and committing, its commits, opening, closing and renaming a tab, and making, changing, running or deleting an automation,
 // each narrowed in phone.ts). Every call is in the audit log.
 // VI: Các method điện thoại được gọi: chính các method của app cho chat và terminal, cộng các method riêng của điện
-// VI: thoại (mobile.*: tổng quan, usage, phiên agent cùng việc đọc và làm tiếp một phiên, đưa một tab lên trước, file của worktree đang mở, thay đổi của worktree cùng stage và commit, các commit của nó, mở và đóng tab, và tạo, sửa, chạy hoặc xoá
+// VI: thoại (mobile.*: tổng quan, usage, phiên agent cùng việc đọc và làm tiếp một phiên, đưa một tab lên trước, file của worktree đang mở, thay đổi của worktree cùng stage và commit, các commit của nó, mở, đóng và đổi tên tab, và tạo, sửa, chạy hoặc xoá
 // VI: automation, mỗi cái được thu hẹp trong phone.ts). Mọi lời gọi đều có trong nhật ký audit.
 const ALLOWED = new Set([
    'mobile.overview',
@@ -122,6 +122,7 @@ const ALLOWED = new Set([
    'mobile.openOptions',
    'mobile.openTab',
    'mobile.closeTab',
+   'mobile.renameTab',
    'mobile.createAutomation',
    'mobile.setAutomation',
    'mobile.automation',
@@ -154,7 +155,7 @@ const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mo
 // VI: của agent chỉ ghi số lượng, để nhật ký không bao giờ chứa lời riêng tư hay thông tin bí mật mà agent hỏi. TYPED cho biết đó là
 // VI: đối số nào, WORDS là những trường nào của object; chữ khác, như id hay đường dẫn, cắt còn 200 ký tự. Method nhận chữ người dùng
 // VI: gõ thì phải thêm vào đây.
-const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.search': 1, 'mobile.commit': 1, 'mobile.tellWorker': 2, 'mobile.startWorker': 1 };
+const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.search': 1, 'mobile.commit': 1, 'mobile.tellWorker': 2, 'mobile.startWorker': 1, 'mobile.renameTab': 2 };
 const WORDS = new Set(['prompt', 'name', 'message', 'answer']);
 const lengthOf = (value: unknown) => `${String(value ?? '').length} chars`;
 // What went wrong, in words that may leave this computer: of each full path only its last name stays, and the home folder, whose name is

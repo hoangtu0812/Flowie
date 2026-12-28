@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { taskSessions, phoneBranches, phoneChanges, phoneNewWorktree, phoneSync, phoneWriteCommit, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneSearch, phoneCode, phoneOpenTab, phoneCloseTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations, phoneAutomation, phoneChangeAutomation } = require('../dist/mobile/phone.js');
+const { taskSessions, phoneBranches, phoneChanges, phoneNewWorktree, phoneSync, phoneWriteCommit, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneDiff, phoneStage, phoneFiles, phoneFolder, phoneRead, phoneSearch, phoneCode, phoneOpenTab, phoneCloseTab, phoneRenameTab, phoneCreateAutomation, phoneSetAutomation, phoneAutomations, phoneAutomation, phoneChangeAutomation } = require('../dist/mobile/phone.js');
 const { audited, logged } = require('../dist/mobile/server.js');
 const { Automations } = require('../dist/ai/automations.js');
 
@@ -274,7 +274,22 @@ test('nothing opens or closes from a phone while Flowie is not open on the compu
    };
    await assert.rejects(phoneOpenTab(host, 'desk', 'terminal'), /Flowie/);
    assert.throws(() => phoneCloseTab(host, [{ id: 't1', kind: 'terminal' }], 't1'), /Flowie/);
+   assert.throws(() => phoneRenameTab(host, [{ id: 't1', kind: 'terminal' }], 't1', 'Server'), /Flowie/);
    assert.deepEqual(calls, []);
+});
+
+test('a phone names an open tab only, in at most 80 letters, and the log keeps the name out', () => {
+   const told = [];
+   const host = { attached: () => true, tell: (...values) => told.push(values) };
+   const name = (to, id = 't1') => phoneRenameTab(host, [{ id: 't1', kind: 'chat' }], id, to);
+   name('  Fee\n rules ');
+   name('x'.repeat(100));
+   name('  ');
+   assert.deepEqual(told, ['Fee rules', 'x'.repeat(80), ''].map((name) => ['ai:tab:rename', { tabId: 't1', name }]));
+   assert.throws(() => name('Server', 'gone'), /This tab is gone/);
+   assert.throws(() => name({ toString: 'Server' }), /not a name/);
+   assert.equal(told.length, 3);
+   assert.deepEqual(logged('mobile.renameTab', ['desk', 't1', 'SECRET']), ['desk', 't1', '6 chars']);
 });
 
 test('automations from the phone keep their prompt on the computer and change only what the form allows', async () => {
