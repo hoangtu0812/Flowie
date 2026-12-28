@@ -19,6 +19,13 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Flowie Desktop on Windows: deleting the themes folder, or the app's data folder, while Flowie runs no longer keeps most of a processor core busy until Flowie's background process ends. When the themes folder is deleted, AI Workspace goes back to Flowie's light or dark look; themes put back are found the next time they are read. (DTD-2216) (#684)
+  VI: Flowie Desktop trên Windows: xoá thư mục theme, hoặc thư mục dữ liệu của app, khi Flowie đang chạy không còn làm bận gần trọn một nhân CPU tới khi tiến trình nền của Flowie dừng. Khi thư mục theme bị xoá, AI Workspace quay về kiểu sáng hoặc tối của Flowie; theme được đặt lại sẽ được nhận ở lần đọc kế tiếp.
+- Desktop tests: a test file ends its app before its session daemon, so the app cannot start another one, and fails when a daemon of its own is still running. (DTD-2216) (#684)
+  VI: Test của Desktop: mỗi file test dừng app trước daemon phiên, để app không kịp mở daemon khác, và báo trượt khi daemon của chính nó còn chạy.
+
 ## [0.37.0] — 2026-12-28 11:50 +07
 
 ### Added

@@ -5,7 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 export function stopDaemon(profile) {
    try {
@@ -17,19 +17,54 @@ export function stopDaemon(profile) {
    }
 }
 
-// What a test file does when its tests are done: stop the daemon and the app with everything they run, then delete the
+// What a test file does when its tests are done: stop the app and the daemon with everything they run, then delete the
 // folder. Every step has a limit and says its name when it overruns, so a clean-up that cannot finish fails the file in
-// seconds with a reason instead of holding the run until the 300 s test timeout with none.
-// VI: Việc file test làm khi test đã xong: dừng daemon và app cùng mọi thứ chúng chạy, rồi xoá thư mục. Mỗi bước có giới hạn
+// seconds with a reason instead of holding the run until the 300 s test timeout with none. The app goes first, as it starts
+// another daemon as soon as it has lost one. A daemon of this folder that is there after all that is ended and fails the file.
+// VI: Việc file test làm khi test đã xong: dừng app và daemon cùng mọi thứ chúng chạy, rồi xoá thư mục. Mỗi bước có giới hạn
 // VI: và nêu tên khi quá giờ, nên việc dọn dẹp không xong được sẽ làm hỏng file trong vài giây kèm lý do, thay vì giữ lượt
-// VI: chạy tới hết 300 giây của test mà không có lý do nào.
+// VI: chạy tới hết 300 giây của test mà không có lý do nào. App dừng trước, vì nó mở daemon khác ngay khi mất daemon. Daemon của
+// VI: thư mục này mà sau đó vẫn còn thì bị dừng và làm hỏng file test.
 export async function endApp({ profile, running, server, folder }) {
-   if (profile) stopDaemon(profile);
    stopApp(running);
+   if (profile) stopDaemon(profile);
    server.closeAllConnections();
    server.close();
-   await new Promise((done) => setTimeout(done, 500));
+   const left = profile ? await daemonsLeft(basename(folder ?? profile)) : [];
+   left.forEach(endTree);
    if (folder) await within('deleting the test folder', 30_000, rm(folder, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 }));
+   if (left.length) throw new Error(`[clean-up] a session daemon was still running after its app was stopped (pid ${left.join(', ')})`);
+}
+
+// The daemons whose command line has this folder's random name; one that is ending has five seconds to go.
+// VI: Các daemon có tên ngẫu nhiên của thư mục này trong dòng lệnh; daemon đang thoát có năm giây để đi hẳn.
+async function daemonsLeft(name) {
+   for (let turn = 0; ; turn += 1) {
+      await new Promise((done) => setTimeout(done, 500));
+      const left = daemonsNaming(name);
+      if (!left.length || turn === 9) return left;
+   }
+}
+
+export function daemonsNaming(name) {
+   if (!WINDOWS) return psTable().filter(([, , , , command]) => command.includes('--flowie-daemon=') && command.includes(name)).map(([pid]) => pid);
+   try {
+      return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+         `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and "$($_.CommandLine)".Contains('--flowie-daemon=') -and $_.CommandLine.Contains('${name}') } | ForEach-Object { $_.ProcessId }`],
+      { encoding: 'utf8', windowsHide: true, timeout: 15_000, env: withoutModulePath }).split(/\s+/).filter(Boolean).map(Number);
+   } catch {
+      // Not known; the sweep of the test run ends what is left. VI: Không biết được; phần dọn của bộ chạy test sẽ dừng những gì còn lại.
+      return [];
+   }
+}
+
+function endTree(pid) {
+   try {
+      if (WINDOWS) execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', timeout: 15_000 });
+      else for (const one of [...descendants(pid), pid]) process.kill(one, 'SIGKILL');
+   } catch {
+      // Already ended. VI: Đã thoát.
+   }
 }
 
 // On Windows a killed Electron leaves its agents running and holding the folder; the tree goes too.
