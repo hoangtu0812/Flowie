@@ -97,7 +97,7 @@ class FlowieKeysModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("FlowieKeys")
-    Events("onKey", "onKeyboard")
+    Events("onKey", "onKeyboard", "onDropped")
 
     OnCreate { appContext.reactContext?.registerComponentCallbacks(turned) }
     OnDestroy { appContext.reactContext?.unregisterComponentCallbacks(turned) }
@@ -170,17 +170,12 @@ class FlowieKeysModule : Module() {
   // VI: đó sẽ rơi vào ô vừa rời đi, hoặc vào tin vừa gửi.
   private var awaited = 0
   private var moving = false
+  private var moves = 0
   private val returned = mutableListOf<KeyEvent>()
   private val held = ArrayDeque<KeyEvent>()
   private var isShortcut = false
   private var turn = 0.0
   private var isBound = false
-  // The caret is not where it goes in time, or the app has not said where that is: letters are dropped rather than let into a box they are not meant for.
-  // VI: Con trỏ không kịp tới nơi, hoặc app chưa cho biết là nơi nào: chữ bị bỏ thay vì thả vào một ô không phải của chúng.
-  private val moved = Runnable {
-    if (isShortcut) leave()
-    goOn()
-  }
   private val kept = Runnable {
     awaited = 0
     release()
@@ -200,7 +195,7 @@ class FlowieKeysModule : Module() {
   // VI: những gì còn chờ một con trỏ đang trên đường tới nơi khác thì bị bỏ. React Native báo cú chạm cho app, kèm cùng thời điểm đó.
   internal fun touched(event: MotionEvent) {
     if (!shortcuts || !hasKeyboard()) return
-    if (moving) held.clear()
+    if (moving) drop(held.size)
     isShortcut = true
     turn = event.eventTime.toDouble()
     move()
@@ -210,8 +205,7 @@ class FlowieKeysModule : Module() {
   // VI: Cửa sổ bị rời đi, như khi có hộp thoại, có thể không bao giờ thấy lại phím đó, và nó không được giữ các phím khác mãi.
   internal fun left() {
     main.removeCallbacks(kept)
-    main.removeCallbacks(moved)
-    held.clear()
+    drop(held.size)
     awaited = 0
     moving = false
   }
@@ -319,12 +313,14 @@ class FlowieKeysModule : Module() {
     if ((caret == "placed" || caret == "searching") && (focused()?.id != tag || (caret == "placed" && mode == ""))) {
       return Unit.also { main.postDelayed({ settled(caret, tag, of) }, 16) }
     }
-    if (caret == "left") leave()
+    if (caret == "left") {
+      leave()
+      dropLetters(isTold = false)
+    }
     goOn()
   }
 
   private fun goOn() {
-    main.removeCallbacks(moved)
     moving = false
     release()
   }
@@ -333,19 +329,47 @@ class FlowieKeysModule : Module() {
   private fun leave() {
     root?.requestFocus()
     (root?.context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(root?.windowToken, 0)
-    dropLetters()
   }
 
   // A shortcut pressed meanwhile still counts, and what follows it is meant for where it leads. VI: Phím tắt bấm trong lúc đó vẫn có hiệu lực, và chữ sau nó dành cho nơi nó dẫn tới.
-  private fun dropLetters() {
-    while (held.isNotEmpty() && shortcutOf(held.first()) == null) held.removeFirst()
+  private fun dropLetters(isTold: Boolean) = drop(held.indexOfFirst { shortcutOf(it) != null }.let { if (it < 0) held.size else it }, isTold)
+
+  // The first `count` of the keys that wait go nowhere, and the person is told if anything was typed with them.
+  // VI: `count` phím đầu trong số đang chờ không đi đâu cả, và người dùng được báo nếu trong đó có chữ đã gõ.
+  private fun drop(count: Int, isTold: Boolean = true) {
+    val gone = List(count) { held.removeFirst() }
+    if (isTold && gone.any { shortcutOf(it) == null && nameOf(it) != null }) sendEvent("onDropped")
   }
 
   private fun move() {
     moving = true
     isBound = false
-    main.removeCallbacks(moved)
-    main.postDelayed(moved, MOVE_MS)
+    val of = ++moves
+    wait(MOVE_TURNS, of)
+    main.postDelayed({ giveUp(of) }, MOST_MS)
+  }
+
+  // For the app to say where the caret is, and for the caret to get there. Counted in turns of the app's own thread and not by the clock: on a very busy
+  // device that thread may stand still for a minute, and what was typed must not be lost for that (DTD-2285). An app that has had its turns and still
+  // has not said has nothing to say, as after a touch of two fingers: letters are then dropped rather than let into a box they are not meant for.
+  // VI: Chờ app cho biết con trỏ ở đâu, và chờ con trỏ tới đó. Đếm theo số lượt luồng riêng của app được chạy, không theo đồng hồ: trên máy rất bận, luồng
+  // VI: đó có thể đứng cả phút, và chữ đã gõ không được mất vì chuyện đó (DTD-2285). App đã có đủ lượt mà vẫn chưa nói thì tức là không có gì để nói, như
+  // VI: sau cú chạm hai ngón: khi đó chữ bị bỏ thay vì thả vào một ô không phải của chúng.
+  private fun wait(turns: Int, of: Int) {
+    main.postDelayed({
+      if (!moving || of != moves) return@postDelayed
+      val app = appContext.reactContext as? ReactContext
+      if (turns == 0 || app?.runOnJSQueueThread { main.post { wait(turns - 1, of) } } != true) giveUp(of)
+    }, TURN_MS)
+  }
+
+  private fun giveUp(of: Int) {
+    if (!moving || of != moves) return
+    if (isShortcut) {
+      leave()
+      dropLetters(isTold = true)
+    }
+    goOn()
   }
 
   // Empties the box being typed in, here and not by the app's own drawing, which comes so late that the input method goes on with the old word. Answers
@@ -399,9 +423,11 @@ class FlowieKeysModule : Module() {
     // As long as Android itself waits for an input method. VI: Bằng thời gian chính Android chờ một bộ gõ.
     const val KEPT_MS = 2500L
     const val TURNS = 3
-    // Going to another tile takes more than KEPT_MS on a very busy device, and past the time what was typed is lost, so this waits longer.
-    // VI: Trên máy rất bận, sang ô khác mất hơn KEPT_MS, mà quá hạn thì chữ đã gõ bị mất, nên chờ lâu hơn.
-    const val MOVE_MS = 5000L
+    // Five seconds in all on a device that keeps up. VI: Tổng cộng năm giây trên máy chạy kịp.
+    const val MOVE_TURNS = 9
+    const val TURN_MS = 500L
+    // An app that hangs for good never has its turns, and must not gather letters without end. VI: App treo hẳn thì không bao giờ có đủ lượt, và không được gom chữ mãi.
+    const val MOST_MS = 120_000L
     // As keys.ts calls them. VI: Theo cách gọi của keys.ts.
     val NAMES = mapOf(
       KeyEvent.KEYCODE_DPAD_UP to "Up",
