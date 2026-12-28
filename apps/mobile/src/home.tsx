@@ -14,7 +14,7 @@ import { Pressable } from './press';
 import { PULL_STATES } from './pulls';
 import { commandsFor, filePlace, groupOf, matches, placeName, projectsOf, projectWords, rowsOf, runningOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
 import { type OverviewWorktree, type PhoneSession } from './protocol';
-import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useStore, useWide } from './store';
+import { call, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, show, useNeeds, useSide, useStore, useWide } from './store';
 import { Rows } from './rows';
 import { SessionRow } from './sessions';
 import { ListRow, TabRow } from './tab-row';
@@ -179,6 +179,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const kept = useStore((state) => state.sessions[hostId]);
    const needs = useNeeds();
    const desks = useDesks(hostId);
+   const side = useSide();
    const [choosing, setChoosing] = useState(false);
    const [query, setQuery] = useState('');
    const [only, setOnly] = useState<'all' | 'working' | 'needs'>('all');
@@ -284,6 +285,20 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
          </List>
       </Rows>
    );
+   // On its side the list goes on in a second column. VI: Khi nằm ngang, danh sách nối tiếp sang cột thứ hai.
+   const halfOf = (list: Desk[]) => (side ? Math.ceil(list.length / 2) : list.length);
+   const half = halfOf(desks);
+   const columns = (first: ReactNode, second: ReactNode) =>
+      side ? (
+         <View style={{ flexDirection: 'row', gap: 14 }}>
+            <View style={{ flex: 1 }}>{first}</View>
+            <View style={{ flex: 1 }}>{second}</View>
+         </View>
+      ) : (
+         first
+      );
+   const deskParts = (some: Desk[], working: boolean) => some.map((desk) => <DeskPart key={desk.id} hostId={hostId} desk={desk} live={live} here={here} working={working} />);
+   const atWorkNow = desks.filter((desk) => atWork(desk).length);
    const some = () => (
       <Rows key={only}>
          <View key="connection" style={{ marginHorizontal: -16 }}>
@@ -293,27 +308,15 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
             ? [...needsList, !needs.length && nothing(t('Nothing needs you'))]
             : [
                  looseRows,
-                 ...desks.filter((desk) => atWork(desk).length).map((desk) => <DeskPart key={desk.id} hostId={hostId} desk={desk} live={live} here={here} working />),
+                 columns(deskParts(atWorkNow.slice(0, halfOf(atWorkNow)), true), deskParts(atWorkNow.slice(halfOf(atWorkNow)), true)),
                  !working && nothing(t('Nothing is working')),
               ]}
       </Rows>
    );
 
-   const everything = () => (
-      <Rows key="all">
-         <UpdateCard key="update" />
-         {(status !== 'connecting' || lost.current) && (
-            <View key="connection" style={{ marginHorizontal: -16 }}>
-               <Connection hostId={hostId} />
-            </View>
-         )}
-         {needsList}
-         {tooOld ? <TooOld key="old" /> : !view && (status === 'connecting' || online) && !lost.current && <Skeleton key="loading" />}
-         {looseRows}
-         {desks.map((desk) => (
-            <DeskPart key={desk.id} hostId={hostId} desk={desk} live={live} here={here} working={false} />
-         ))}
-         {!!sessions.length && (
+   const everything = () => {
+      const end = [
+         !!sessions.length && (
             <Rows key="sessions">
                <Title
                   name={t('Recent sessions')}
@@ -334,8 +337,8 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                   </List>
                )}
             </Rows>
-         )}
-         {!!projects.length && (
+         ),
+         !!projects.length && (
             <Rows key="projects">
                <Pressable accessibilityRole="button" accessibilityState={{ expanded: isOpen }} onPress={() => setUnfolded(!isOpen)} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48, marginTop: 12, paddingHorizontal: 4 }}>
                   <Text style={{ flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>
@@ -346,17 +349,62 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                </Pressable>
                {isOpen && <List>{projectRows(projects)}</List>}
             </Rows>
-         )}
-      </Rows>
+         ),
+      ];
+      return columns(
+         <Rows key="all">
+            <UpdateCard key="update" />
+            {(status !== 'connecting' || lost.current) && (
+               <View key="connection" style={{ marginHorizontal: -16 }}>
+                  <Connection hostId={hostId} />
+               </View>
+            )}
+            {needsList}
+            {tooOld ? <TooOld key="old" /> : !view && (status === 'connecting' || online) && !lost.current && <Skeleton key="loading" />}
+            {looseRows}
+            {deskParts(desks.slice(0, half), false)}
+            {!side && end}
+         </Rows>,
+         <Rows key="more">
+            {deskParts(desks.slice(half), false)}
+            {end}
+         </Rows>
+      );
+   };
+   const filters = !words && !!view && (
+      <Segments>
+         {(
+            [
+               ['all', t('All'), open.length],
+               ['working', t('Working'), working],
+               ['needs', t('Needs you'), needs.length],
+            ] as const
+         ).map(([value, label, count]) => (
+            <Chip key={value} selected={only === value} label={`${label}, ${count}`} onPress={() => setOnly(value)}>
+               {label} {count}
+            </Chip>
+         ))}
+      </Segments>
+   );
+   const seek = (
+      <>
+         <View style={{ flex: 1 }}>
+            <SearchField label={side ? t('Search') : t('Search, or run a command')} value={query} change={setQuery} />
+         </View>
+         <IconButton round primary name="Plus" size={23} label={t('Open new')} onPress={() => openNew()} />
+      </>
    );
 
    const list = useRef<ComponentRef<typeof ScrollView>>(null);
+   // How far down the list is, as a part of its height: one column and two are not as high, and turning the phone back leads to the same place.
+   // VI: Danh sách đang cuộn tới đâu, tính theo phần của chiều cao: một cột và hai cột cao khác nhau, và xoay máy lại thì về đúng chỗ cũ.
+   const spot = useRef({ side, part: 0, height: 1 });
    useEffect(() => list.current?.scrollTo({ y: 0, animated: false }), [!words, only]);
    if (!host) return null;
    return (
       <KeyboardAvoidingView enabled={Platform.OS === 'android'} behavior="padding" style={{ flex: 1, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: colors.bg }}>
          {fall && front && <Falling fall={fall} />}
-         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingHorizontal: 8 }}>
+         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: side ? 52 : 60, gap: side ? 8 : 0, paddingHorizontal: 8 }}>
             <Landscape live={live && works} color={colors.muted} ground={colors.bg} />
             <Pressable
                android_ripple={{ color: colors.border }}
@@ -364,7 +412,7 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                accessibilityLabel={`${hostName(host)}, ${statusLine(status)}`}
                accessibilityHint={t('Computers, usage and settings')}
                onPress={() => setChoosing(true)}
-               style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 6, borderRadius: 12, overflow: 'hidden' }}
+               style={{ flexGrow: side ? 0 : 1, flexShrink: 1, flexBasis: side ? 'auto' : 0, width: side ? 200 : undefined, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 52, paddingHorizontal: 6, borderRadius: 12, overflow: 'hidden' }}
             >
                <View style={{ width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary }}>
                   <Text style={{ color: colors.onPrimary, fontSize: 17, fontWeight: '600' }}>{hostName(host).charAt(0).toUpperCase()}</Text>
@@ -385,36 +433,31 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
                   </View>
                </View>
             </Pressable>
+            {side && filters && <View style={{ maxWidth: '45%' }}>{filters}</View>}
+            {side && seek}
             <NeedsButton />
          </View>
          {(!!seasonal?.lights || !!seasonal?.sleigh) && <Lights seasonal={seasonal} />}
-         {!words && !!view && (
-            <View style={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 8 }}>
-               <Segments>
-                  {(
-                     [
-                        ['all', t('All'), open.length],
-                        ['working', t('Working'), working],
-                        ['needs', t('Needs you'), needs.length],
-                     ] as const
-                  ).map(([value, label, count]) => (
-                     <Chip key={value} selected={only === value} label={`${label}, ${count}`} onPress={() => setOnly(value)}>
-                        {label} {count}
-                     </Chip>
-                  ))}
-               </Segments>
-            </View>
-         )}
-         <ScrollView ref={list} style={{ flex: 1 }} refreshControl={pull} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 16 }}>
+         {!side && filters && <View style={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 8 }}>{filters}</View>}
+         <ScrollView
+            ref={list}
+            scrollEventThrottle={64}
+            onScroll={({ nativeEvent }) => {
+               if (spot.current.side === side) spot.current.part = nativeEvent.contentOffset.y / spot.current.height;
+            }}
+            onContentSizeChange={(_, height) => {
+               if (spot.current.side !== side) list.current?.scrollTo({ y: spot.current.part * height, animated: false });
+               Object.assign(spot.current, { side, height });
+            }}
+            style={{ flex: 1 }}
+            refreshControl={pull}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 16 + (side ? bottom : 0) }}
+         >
             {words ? found() : only === 'all' ? everything() : some()}
          </ScrollView>
-         {/* Within reach of the thumb. VI: Trong tầm ngón cái. */}
-         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingTop: 8, paddingBottom: bottom + 8 }}>
-            <View style={{ flex: 1 }}>
-               <SearchField label={t('Search, or run a command')} value={query} change={setQuery} />
-            </View>
-            <IconButton round primary name="Plus" size={23} label={t('Open new')} onPress={() => openNew()} />
-         </View>
+         {/* Within reach of the thumb; on its side there is room for it in the header only. VI: Trong tầm ngón cái; khi nằm ngang thì chỉ còn chỗ ở đầu trang. */}
+         {!side && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingTop: 8, paddingBottom: bottom + 8 }}>{seek}</View>}
          <HostsSheet open={choosing} close={() => setChoosing(false)} current={hostId} />
       </KeyboardAvoidingView>
    );

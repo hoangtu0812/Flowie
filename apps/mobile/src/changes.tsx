@@ -13,7 +13,7 @@ import { problemText } from './places';
 import { Pressable } from './press';
 import { PullRequest } from './pull-request';
 import type { PhoneChange, PhoneChanges, PhoneCode, PhoneCommit, PhoneCommitDetails, PhoneCommits } from './protocol';
-import { back, call, hostName, isOld, navigate, toast, turnTo, useStore, type Route } from './store';
+import { back, call, hostName, isOld, navigate, toast, turnTo, useSide, useStore, type Route } from './store';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, ago, Button, Dot, Empty, Group, Icon, IconButton, LineRow, Screen, Section, Sheet, Skeleton, Tabs, usePull } from './ui';
@@ -59,6 +59,7 @@ function FileRow({ file, onPress }: { file: PhoneChange; onPress: () => void }) 
 }
 
 export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId: string; chatId?: string }) {
+   const side = useSide();
    const { colors } = useColors();
    const tree = useTree(hostId, worktreeId);
    const online = useStore((state) => state.status[hostId] === 'online');
@@ -176,20 +177,22 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
                <>
                <NotesBar hostId={hostId} worktreeId={worktreeId} chatId={chatId} />
                {!!staged && (
-               <View style={{ gap: 8, padding: 12 }}>
+               <View style={{ gap: 8, padding: 12, paddingVertical: side ? 6 : 12 }}>
                   {!!blocked && <Text style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 19, color: colors.attention }}>{blocked}</Text>}
-                  <TextInput
-                     accessibilityLabel={t('Commit message')}
-                     placeholder={t('Commit message')}
-                     placeholderTextColor={colors.muted}
-                     value={message}
-                     onChangeText={setMessage}
-                     multiline
-                     style={{ maxHeight: 120, minHeight: 46, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
-                  />
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                     {git && !message.trim() && <Button wide variant="secondary" label={t('Write it for me')} busy={doing === 'write'} disabled={!online || !!blocked || !!doing} onPress={() => void write()} />}
-                     <Button wide variant="primary" style={{ flex: 1 }} label={t('Commit {0}', files(staged))} busy={busy && !doing} disabled={!online || !message.trim() || !!blocked} onPress={() => setAsking('commit')} />
+                  <View style={{ flexDirection: side ? 'row' : 'column', alignItems: side ? 'center' : 'stretch', gap: 8 }}>
+                     <TextInput
+                        accessibilityLabel={t('Commit message')}
+                        placeholder={t('Commit message')}
+                        placeholderTextColor={colors.muted}
+                        value={message}
+                        onChangeText={setMessage}
+                        multiline
+                        style={{ flex: side ? 1 : undefined, maxHeight: side ? 72 : 120, minHeight: 46, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, color: colors.text, backgroundColor: colors.subtle }}
+                     />
+                     <View style={{ flexDirection: 'row', gap: 8 }}>
+                        {git && !message.trim() && <Button wide={!side} variant="secondary" label={t('Write it for me')} busy={doing === 'write'} disabled={!online || !!blocked || !!doing} onPress={() => void write()} />}
+                        <Button wide={!side} variant="primary" style={{ flex: side ? undefined : 1 }} label={t('Commit {0}', files(staged))} busy={busy && !doing} disabled={!online || !message.trim() || !!blocked} onPress={() => setAsking('commit')} />
+                     </View>
                   </View>
                </View>
                )}

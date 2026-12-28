@@ -392,6 +392,31 @@ test('a terminal that keeps the computer’s size slides under the finger, sidew
    assert.equal((await place()).x, before.wide, 'output does not move it back');
 });
 
+// A phone on its side (DTD-2143). VI: Điện thoại nằm ngang (DTD-2143).
+test('with the whole width in view every column fits, and some rows with the keyboard open', async () => {
+   const letters = () => screen.evaluate(() => term.options.fontSize);
+   const before = await letters();
+   const [, height] = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getContentSize());
+   await screen.evaluate((all) => window.replay(...all), [[{ text: `${'x'.repeat(97)}END`, cols: 100, rows: 24 }], 100, 24, true]);
+   await screen.evaluate(() => window.whole(true, 0));
+   await settled();
+   const now = await place();
+   assert.deepEqual([now.cols, now.rows, now.wide], [100, 24, 0], 'the computer’s size, and nothing to slide to');
+   const small = await letters();
+   assert.ok(small < before);
+   await resizeWindow(70);
+   await until('five rows', () => screen.evaluate(() => box.clientHeight < 100 && 5 * cell().height <= box.clientHeight));
+   await resizeWindow(height);
+   await until('the letters it had', async () => (await letters()) === small);
+   // Larger by hand: it slides again. VI: Người dùng tăng cỡ chữ: lại trượt được.
+   await screen.evaluate(() => window.whole(true, 4));
+   await settled();
+   assert.ok((await place()).wide > 100);
+   await screen.evaluate(() => window.whole(false, 0));
+   await settled();
+   assert.equal(await letters(), before);
+});
+
 test('the keyboard changes no size, opened and closed many times, and the cursor stays in view', async () => {
    const [cols, rows] = await screen.evaluate(() => { room = ''; window.said.length = 0; fit(); const { cols, rows } = window.said.find(({ type }) => type === 'room'); return [cols, rows]; });
    await screen.evaluate((all) => window.replay(...all), [[{ text: Array.from({ length: rows }, (_, index) => `row ${index + 1}`).join('\r\n'), cols, rows }], cols, rows, true]);

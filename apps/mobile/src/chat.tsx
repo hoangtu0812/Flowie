@@ -6,8 +6,8 @@
 // VI: của agent, mỗi tool một dòng (thì hiện tại khi đang chạy), Copy và giờ dưới mỗi lượt, thẻ xin quyền với Allow /
 // VI: Allow for session / Deny hoặc lời khác, hàng đợi, và ô nhập kèm chế độ quyền, model và Stop.
 import * as Clipboard from 'expo-clipboard';
-import { createContext, memo, useCallback, useContext, useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, FlatList, ScrollView, StyleSheet, View, type FlatListProps } from 'react-native';
+import { createContext, memo, useCallback, useContext, useMemo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, FlatList, ScrollView, StyleSheet, useWindowDimensions, View, type FlatListProps } from 'react-native';
 import { DraftImages, ImagePlace, SendingMessages, SentFiles, useSending } from './chat-images';
 import { ChatChips, ChatSheets, SwitchNote, type ChatChange, type ChatMenu, type ChatOptions } from './chat-options';
 import { addImages, changeImage, keptImages, MOST_IMAGES, retryLost, thumbnail } from './images';
@@ -20,7 +20,7 @@ import { Arrive, Rows } from './rows';
 import { CLOSED, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
 import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
-import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useStore, watch } from './store';
+import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useSide, useStore, watch } from './store';
 import { Text, TextInput, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, moodColor, moodWord, stateColor, useCalm } from './ui';
@@ -533,6 +533,8 @@ const MORE_ROWS = 60;
 // VI: ảnh vừa gửi sẽ xám cho tới khi agent dừng.
 const VIEWABLE = { itemVisiblePercentThreshold: 1, minimumViewTime: 0 };
 const NONE = new Set<string>();
+// How long the rows may take to settle after the phone is turned. VI: Thời gian để các dòng dàn xong sau khi xoay máy.
+const TURN_MS = 800;
 // Claude's permission request has the id of the tool it asks for. VI: Yêu cầu cấp quyền của Claude mang id của chính tool mà nó xin.
 const rowKey = (record: Row) => (record.kind === 'approval' ? 'approval:' : '') + record.id;
 
@@ -584,6 +586,16 @@ export function Chat({
    const follow = useRef(true);
    const place = useRef({ y: 0, view: 0, content: 0 });
    const [away, setAway] = useState(false);
+   // The row at the top and how far into it the person reads, taken when a scroll by hand ends; none at the end of the chat. Rows take
+   // another height when the phone is turned, so a number of pixels would lead elsewhere.
+   // VI: Dòng ở trên cùng và người dùng đang đọc tới đâu trong dòng đó, ghi lại khi cuộn tay xong; không có khi ở cuối chat. Xoay máy thì các
+   // VI: dòng đổi chiều cao, nên nhớ theo số điểm ảnh sẽ dẫn tới chỗ khác.
+   const spot = useRef<{ row: { offsetTop: number; offsetHeight: number }; part: number }>(undefined);
+   const turning = useRef(0);
+   const toEnd = () => {
+      follow.current = true;
+      spot.current = undefined;
+   };
    // Rows hidden above, counted from the oldest so that new ones never shift what is on screen.
    // VI: Số dòng đang ẩn phía trên, đếm từ dòng cũ nhất để dòng mới không làm xê dịch phần đang xem.
    const [hidden, setHidden] = useState<number>();
@@ -789,7 +801,7 @@ export function Chat({
          </ScrollView>
       ) : undefined;
    const send = () => {
-      follow.current = true;
+      toEnd();
       const message = text.trim();
       const refs = images.flatMap(({ ref }) => (ref ? [ref] : []));
       if (!message && !refs.length) return;
@@ -836,8 +848,25 @@ export function Chat({
    const measured = useRef(false);
    const frame = useRef(0);
    useEffect(() => () => cancelAnimationFrame(frame.current), []);
+   const mark = () => {
+      const { y } = place.current;
+      const row = follow.current ? undefined : [...(list.current?.getNativeScrollRef()?.getInnerViewRef()?.children ?? [])].map((one) => one as unknown as { offsetTop: number; offsetHeight: number }).find((one) => one.offsetTop + one.offsetHeight > y);
+      spot.current = row && { row, part: (y - row.offsetTop) / row.offsetHeight };
+   };
+   const { width } = useWindowDimensions();
+   useLayoutEffect(() => {
+      if (!spot.current) return;
+      turning.current = performance.now() + TURN_MS;
+      stick();
+   }, [width]);
    const stick = (tries = 30) => {
       cancelAnimationFrame(frame.current);
+      if (spot.current?.row.offsetHeight && performance.now() < turning.current) {
+         const { row, part } = spot.current;
+         follow.current = false;
+         list.current?.getNativeScrollRef()?.scrollTo({ y: row.offsetTop + part * row.offsetHeight, animated: false });
+         return setAway(true);
+      }
       const { y, view, content } = place.current;
       const left = content - y - view;
       setAway(!follow.current && left > 48);
@@ -905,6 +934,7 @@ export function Chat({
    const calm = useCalm(`${asks?.id} ${covers}`);
    // Nothing can be answered while the computer cannot be reached. VI: Không tới được máy tính thì không trả lời được gì.
    const off = busy || !online;
+   const side = useSide();
    const configure = (change: ChatChange) => run('chat.configure', change);
    return (
       <ImagePlace.Provider value={imagePlace}>
@@ -954,10 +984,13 @@ export function Chat({
                   const y = e.contentOffset.y;
                   const up = y < place.current.y;
                   place.current = { y, view: e.layoutMeasurement.height, content: e.contentSize.height };
+                  if (performance.now() < turning.current) return;
                   if (y + e.layoutMeasurement.height >= e.contentSize.height - 48) follow.current = true;
                   else if (up) follow.current = false;
                   setAway(!follow.current);
                }}
+               onScrollEndDrag={mark}
+               onMomentumScrollEnd={mark}
                contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, gap: 12 }}
                onContentSizeChange={(_, height) => {
                   place.current.content = height;
@@ -984,14 +1017,14 @@ export function Chat({
                      name="ChevronDown"
                      label={t('Scroll to latest')}
                      onPress={() => {
-                        follow.current = true;
+                        toEnd();
                         stick();
                      }}
                   />
                </View>
             )}
          </View>
-         <Rows up style={{ maxHeight: '72%' }} moved={() => setCovers(false)}>
+         <Rows up style={{ maxHeight: side ? '88%' : '72%' }} moved={() => setCovers(false)}>
          {asks && (
             <AskCard
                key={asks.id}
@@ -1083,8 +1116,9 @@ export function Chat({
                      )
                   ) : (
                      <>
-                        <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={off} onPress={() => answer('allow')} />
+                        {!side && <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={off} onPress={() => answer('allow')} />}
                         <View style={{ flexDirection: 'row', gap: 8 }}>
+                           {side && <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={off} onPress={() => answer('allow')} style={{ flex: 1 }} />}
                            {!plan && (
                               <Button wide variant="secondary" label={t('Allow for session')} disabled={off} onPress={() => answer('allow-session')} style={{ flex: 1 }} />
                            )}
@@ -1246,7 +1280,7 @@ export function Chat({
                                     onPress={() => {
                                        openMenu(undefined);
                                        buzz();
-                                       follow.current = true;
+                                       toEnd();
                                        const { text: words, attachments } = message.asked!;
                                        void sendMessage(hostId, chatId, asked?.id, { text: words, images: keptImages(hostId, chatId, attachments) }, 'chat.message', chatId, words, attachments?.map(({ ref }) => ref) ?? []);
                                     }}

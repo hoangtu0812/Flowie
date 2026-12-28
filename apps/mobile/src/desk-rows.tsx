@@ -15,13 +15,20 @@ const EVERY = 30_000;
 
 type Shown = { hostId: string; row: Row; live: boolean; front?: boolean; here?: string; working?: boolean };
 
-// What Git lists, asked again now and then while the list is looked at. VI: Những gì Git liệt kê, thỉnh thoảng hỏi lại trong lúc danh sách đang được xem.
+// What Git lists, asked again now and then while the list is looked at. The last answer is kept for a row that is made again, as when the
+// phone is turned. VI: Những gì Git liệt kê, thỉnh thoảng hỏi lại trong lúc danh sách đang được xem. Câu trả lời cuối được giữ cho dòng được
+// VI: tạo lại, như khi xoay máy.
+const lists = new Map<string, string>();
 function useGit(hostId: string, tree: string | undefined, live: boolean) {
    const online = useStore((state) => state.status[hostId] === 'online');
-   const [say, setSay] = useState('');
+   const [say, setSay] = useState(lists.get(`${hostId} ${tree}`) ?? '');
    useEffect(() => {
       if (!live || !online || !tree) return;
       let mine = true;
+      const tell = (words: string) => {
+         lists.set(`${hostId} ${tree}`, words);
+         setSay(words);
+      };
       const ask = () =>
          call<PhoneChanges>(hostId, 'mobile.changes', tree).then(
             ({ staged, unstaged }) => {
@@ -29,7 +36,7 @@ function useGit(hostId: string, tree: string | undefined, live: boolean) {
                const files = [...new Map([...staged, ...unstaged].map((file) => [file.path, file])).values()];
                const sum = (pick: 'added' | 'removed') => files.reduce((all, file) => all + file[pick], 0);
                const [added, removed] = [sum('added'), sum('removed')];
-               setSay(files.length ? t('{0} changed', many(files.length, 'file')) + (added || removed ? `, +${added} −${removed}` : '') : t('No changes'));
+               tell(files.length ? t('{0} changed', many(files.length, 'file')) + (added || removed ? `, +${added} −${removed}` : '') : t('No changes'));
             },
             (cause) => mine && setSay(problemText(cause))
          );

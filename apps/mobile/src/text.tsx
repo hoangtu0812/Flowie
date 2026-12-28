@@ -41,7 +41,8 @@ export function Text({ style, prose, ...props }: ComponentProps<typeof PlainText
 }
 
 export function TextInput({ style, prose, ...props }: ComponentProps<typeof PlainInput> & { prose?: boolean }) {
-   return <PlainInput {...props} style={useMono(prose) ? mono(style) : [geist, style]} />;
+   // On its side, Android would cover the app with a page of its own to type in. VI: Khi nằm ngang, Android sẽ che cả app bằng một trang gõ chữ riêng của nó.
+   return <PlainInput disableFullscreenUI {...props} style={useMono(prose) ? mono(style) : [geist, style]} />;
 }
 
 // The size of prose in a chat, by what the person chose. VI: Cỡ chữ phần văn trong chat, theo lựa chọn của người dùng.
