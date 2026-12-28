@@ -23,6 +23,16 @@ pull request and commit references, which are for us.
 
 - The plan usage in Flowie Desktop says when a limit will be reached before it resets: at the pace so far, a window that will not last shows a clock and the estimated time in the top bar, and a line in the usage panel. Nothing is said early in a window, once the limit is reached, or when the provider gives no reset time, and usage is not read any more often than before. Needs a new build of Flowie Desktop. (DTD-2270) (#708)
   VI: Mức dùng gói trong Flowie Desktop báo trước khi sẽ hết hạn mức trước lúc làm mới: theo đà từ đầu kỳ tới nay, kỳ nào không đủ thì thanh trên hiện dấu đồng hồ kèm giờ ước tính, và bảng mức dùng có thêm một dòng. Không báo khi mới đầu kỳ, khi đã hết lượt hoặc khi nhà cung cấp không cho giờ làm mới, và không đọc mức dùng thường xuyên hơn trước. Cần bản Flowie Desktop mới.
+- Flowie Desktop puts merge conflicts right without a terminal. Where Checks says the branch conflicts, a button brings the target branch in after a question;
+  the Git column then lists the files in conflict apart from other changes, also when the merge began in a terminal. Each place shows both versions: keep this
+  branch's, take the other's, keep both, or open the file. A file deleted on one side, or a binary one, is chosen whole. The files can be given to an agent,
+  and the merge finished or given up, which brings the worktree back as it was. Changes not committed stop the merge before it starts. A rebase, cherry-pick
+  or revert is recognised and its files listed, but is still finished in a terminal. Needs a new build of Flowie Desktop only. (DTD-2274) (#705)
+  VI: Flowie Desktop xử lý được xung đột merge mà không cần terminal. Ở chỗ Checks báo nhánh xung đột có nút đưa nhánh đích vào, hỏi trước khi làm; cột Git
+  sau đó liệt kê các file xung đột tách khỏi thay đổi khác, cả khi merge bắt đầu từ terminal. Mỗi chỗ hiện cả hai bản: giữ của nhánh này, lấy của nhánh kia, giữ
+  cả hai, hoặc mở file. File bị xoá ở một bên và file nhị phân thì chọn bên cho cả file. Có thể giao các file cho agent, rồi hoàn tất hoặc huỷ merge; huỷ
+  thì worktree trở về như trước. Còn thay đổi chưa commit thì không bắt đầu merge. Rebase, cherry-pick và revert được nhận ra và liệt kê file, nhưng vẫn phải
+  hoàn tất trong terminal. Chỉ cần bản build mới của Flowie Desktop.
 - In Flowie Desktop's Tasks tile you can now change a task's status, by dragging its card to another column or from its card, read and write its comments, and
   create a task. When Flowie cannot take a change the card goes back and says why, and what you typed is kept. A task that somebody else changed first is read
   again, never written over. Each status change also leaves a short comment on the task. This needs a connection token that can edit tasks, change their status
