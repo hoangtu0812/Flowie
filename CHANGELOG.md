@@ -26,7 +26,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: opening or changing a file that takes long to colour no longer freezes the window; a C++ file of 40,000 characters held it for over four seconds. In file tiles, diff tiles and the edit cards of a chat, long code shows its words first and its colours after. Code that takes more than two seconds, and very long single lines, stay plain. (DTD-2187)
+- Flowie Desktop: opening or changing a file that takes long to colour no longer freezes the window; a C++ file of 40,000 characters held it for over four seconds. In file tiles, diff tiles and the edit cards of a chat, long code shows its words first and its colours after. Code that takes more than two seconds, and very long single lines, stay plain. (DTD-2187) (#681)
   VI: Flowie Desktop: mở hoặc sửa một file lâu tô màu không còn làm đứng cửa sổ; trước đây một file C++ 40.000 ký tự làm đứng hơn bốn giây. Ở ô file, ô diff và thẻ sửa file trong chat, code dài hiện chữ trước, màu tới sau. Code tô quá hai giây và dòng đơn rất dài thì để chữ thường.
 - Flowie Desktop: the card in the corner that asks for your approval no longer blinks away for a moment, and the lines of the Workers tile no longer change places under the pointer, when an agent asks just as its chat is opened. Needs a new build of Flowie Desktop. (DTD-2197) (#678)
   VI: Flowie Desktop: thẻ xin phép ở góc màn hình không còn nháy rồi mất trong chốc lát, và các dòng trong ô Workers không còn đổi chỗ ngay dưới con trỏ, khi agent hỏi đúng lúc chat của nó vừa được mở. Cần bản build mới của Flowie Desktop.
