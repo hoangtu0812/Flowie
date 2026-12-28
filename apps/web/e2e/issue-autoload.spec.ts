@@ -130,9 +130,14 @@ test('a long list loads on while it is scrolled, keeps its place, and offers a r
       // A group opened by hand is not held back like rows that load: its own rows come into sight.
       // VI: Nhóm người dùng tự mở không bị giữ lại như các dòng tự tải: các dòng của nó hiện ra ngay.
       await list.evaluate((element) => element.scrollTo(0, 20));
-      await group('Urgent', 20).click();
+      // Clicked on its name: the button is as wide as all columns, and to reach its middle Firefox
+      // scrolls the list sideways, away from the titles.
+      // VI: Bấm vào tên nhóm: nút rộng bằng tất cả các cột, và để tới giữa nút thì Firefox cuộn ngang
+      // VI: danh sách, làm khuất cột tiêu đề.
+      const name = { position: { x: 40, y: 20 } };
+      await group('Urgent', 20).click(name);
       await expect(rows).toHaveCount(40);
-      await group('Urgent', 20).click();
+      await group('Urgent', 20).click(name);
       await expect(rows).toHaveCount(60);
       await expect(page.getByText('Long list 18', { exact: true })).toBeInViewport();
    } finally {

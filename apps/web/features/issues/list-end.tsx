@@ -51,14 +51,14 @@ export function ListEnd({ paused, load }: { paused: boolean; load: () => unknown
  * added above it, before they are painted. Browsers with `overflow-anchor` do that by themselves and
  * leave nothing to correct, but WebKit can say that it has it and still not do it, so this measures
  * instead of asking. Headers that stick say nothing about the rows, so they are skipped. After a click
- * in the list both this and the browser wait for the next scroll: a group the person opens has to push
- * the rest down, or its rows would open out of sight.
+ * in the list it waits for the next scroll: a group the person opens has to push the rest down, or its
+ * rows would open out of sight.
  * VI: `ref` cho danh sách cuộn có một phần tử con: giữ dòng đầu tiên trong tầm nhìn đứng yên khi có dòng
  * VI: chèn phía trên nó, trước khi các dòng đó được vẽ ra. Trình duyệt có `overflow-anchor` tự làm việc này
  * VI: nên không còn gì để chỉnh, nhưng WebKit có thể báo là có mà vẫn không làm, vì vậy ở đây đo chứ không
  * VI: hỏi. Tiêu đề dính ở đỉnh không cho biết các dòng ở đâu nên được bỏ qua. Sau một cú bấm trong danh
- * VI: sách thì cả đoạn mã này lẫn trình duyệt chờ tới lần cuộn kế tiếp: nhóm người dùng vừa mở phải đẩy
- * VI: phần còn lại xuống, nếu không các dòng của nó mở ra ngoài tầm nhìn.
+ * VI: sách thì chờ tới lần cuộn kế tiếp: nhóm người dùng vừa mở phải đẩy phần còn lại xuống, nếu không
+ * VI: các dòng của nó mở ra ngoài tầm nhìn.
  */
 export function keepPlace(list: HTMLElement | null) {
    if (!list) return;
@@ -84,12 +84,10 @@ export function keepPlace(list: HTMLElement | null) {
    resized.observe(list.firstElementChild!);
    const scrolled = () => {
       clicked = false;
-      list.style.overflowAnchor = '';
       remember();
    };
    const click = () => {
       clicked = true;
-      list.style.overflowAnchor = 'none';
       row = null;
    };
    list.addEventListener('scroll', scrolled, { passive: true });
