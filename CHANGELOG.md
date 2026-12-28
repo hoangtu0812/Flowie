@@ -114,6 +114,11 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- On an Android tablet with a keyboard, letters typed while another tile is being opened are no longer lost when the device is very busy: they wait for that
+  tile, for up to two minutes. If you go somewhere else before they are in, they are dropped and a notice says so; they never go into another tile. Needs a
+  new build of the phone app. (DTD-2285) (#718)
+  VI: Trên máy tính bảng Android có bàn phím, chữ gõ trong lúc đang sang ô khác không còn bị mất khi máy rất bận: chúng chờ ô đó, tối đa hai phút. Nếu bạn
+  chuyển sang chỗ khác trước khi chữ kịp vào, chữ bị bỏ và có thông báo; chữ không bao giờ vào ô khác. Cần bản app điện thoại mới.
 - - Desktop tests: the clean-up also ends a terminal process that hung when its daemon was killed, so it no longer holds the test folder. (DTD-2257) (#712)
   VI:   VI: Test Desktop: bước dọn dừng luôn tiến trình terminal bị treo khi daemon của nó bị kill, nên thư mục test không còn bị giữ.
 - On an Android phone, a command or a chat message typed fast and sent at once arrives as it was typed. Before, the last word sent could come back at the start
