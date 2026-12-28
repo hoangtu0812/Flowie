@@ -6,6 +6,7 @@ import { MOST_NOTES, type PageNote, type PickedPage } from '../ai/page-notes';
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { focusTile, tilesFull } from './tile-actions';
+import { deskOf, landing } from './desk-of';
 import { chatFor, newChatTab, openContentTab, patchTab, preferredAgent, showFailure, showProblem, useApp } from './store';
 
 // `picking`: the person points at elements; `picked`: the one they are writing a note on (DTD-2044).
@@ -80,7 +81,7 @@ export async function addNote(tab: Tab, { id, what, html, css, url, picture }: P
    let chat = chatFor(tab.worktreeId);
    if (!chat) {
       chat = newChatTab(tab.worktreeId, { agent: preferredAgent() });
-      focusTile(tab.worktreeId, tab.id);
+      focusTile(deskOf(useApp.getState(), tab), tab.id);
    }
    const chatId = chat.chatId!;
    const before = useBrowser.getState().notes[chatId] ?? NO_NOTES;
@@ -96,9 +97,10 @@ export const browserTab = (worktreeId: string) => useApp.getState().tabsByWorktr
 // An agent opened a page: its tab comes without covering the chat it works in. VI: Agent mở một trang: tab của nó tới mà không che chat nó đang làm.
 function showFor(worktreeId: string) {
    if (!browserTab(worktreeId)) {
-      const front = tilesFull(worktreeId) ? undefined : useApp.getState().tiles[worktreeId]?.active;
+      const desk = landing(useApp.getState(), worktreeId);
+      const front = tilesFull(desk) ? undefined : useApp.getState().tiles[desk]?.active;
       openContentTab(worktreeId, { contentType: 'browser', behind: !front });
-      if (front) focusTile(worktreeId, front);
+      if (front) focusTile(desk, front);
    }
    const tab = browserTab(worktreeId);
    if (tab) goLive(tab.id);

@@ -146,7 +146,11 @@ test('from its line a worker is answered, sent a message, stopped and opened aga
    await tabRows(pane, 'agent-session', name).waitFor();
    await line(name).getByRole('button', { name: 'Open its chat' }).click();
    await pane.locator('[data-chat]:visible').getByText('hold for approval').first().waitFor();
+   // It comes beside the chat it works for, on the same desk (DTD-2195). VI: Nó tới cạnh chat đã giao việc, trên cùng bàn (DTD-2195).
+   assert.equal(await pane.locator('[data-worktree-tab]').count(), 1);
+   assert.equal(await pane.locator('[data-tile]:visible [data-chat]').count(), 2);
    // A desk the person went to has its tab, and keeps it. VI: Bàn mà người dùng đã vào thì có tab, và giữ tab đó.
+   await pressTile(pane.locator('[data-tile][data-front]:visible'), 'Open its own desk');
    assert.equal(await pane.locator('[data-worktree-tab]').count(), 2);
    await goToDesk(pane, 'main');
    assert.equal(await pane.locator('[data-worktree-tab]').count(), 2);

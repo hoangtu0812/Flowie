@@ -15,6 +15,7 @@ import { STALE, useHead, worktreeOf } from './git-status';
 import { needsYou } from './inbox';
 import { plain } from './palette-match';
 import { checksSummary } from './RightPanels';
+import { landing } from './desk-of';
 import { detailIn, linkOf, placeOf, useApp, useChats, useSay, worktreeById, type ChatView } from './store';
 import { shownTasks } from './task-view';
 import { prefsOf, useTasks } from './tasks';
@@ -64,7 +65,7 @@ function Agent({ tab }: { tab: Tab }) {
 }
 
 const useDeskHead = (worktreeId: string | undefined, news: unknown) => {
-   const here = useApp((state) => placeOf(state) === worktreeId);
+   const here = useApp((state) => !!worktreeId && landing(state, worktreeId) === placeOf(state));
    return useHead(worktreeId, true, news, here ? STALE : OTHER_DESKS);
 };
 

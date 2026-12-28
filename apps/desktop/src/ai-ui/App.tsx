@@ -57,6 +57,7 @@ import {
    worktreeById,
 } from './store';
 import { Button, cn, Dialog, IconButton, Leave } from './ui';
+import { tabsByDesk } from './desk-of';
 import { Workbench } from './Workbench';
 import { openByKey } from './Blocks';
 import { cornerFront, moveFocus, shelveFront, toggleOverview } from './tile-actions';
@@ -139,7 +140,7 @@ export function App() {
    // The desk in sight and every one with tabs. A new array each time would redraw for ever; useShallow compares the ids.
    // VI: Bàn đang xem và mọi bàn có tab. Mỗi lần một mảng mới sẽ vẽ lại mãi; useShallow so sánh từng mã.
    const opened = useApp(
-      useShallow((state) => [...new Set([...Object.keys(state.tabsByWorktree), placeOf(state)])].sort())
+      useShallow((state) => [...new Set([...Object.keys(tabsByDesk(state)), placeOf(state)])].sort())
    );
    const joined = useApp((state) => state.layout === 'joined');
    const theme = useApp((state) => state.theme);
@@ -212,7 +213,7 @@ export function App() {
                {/* Every desk with tabs stays mounted, so its terminals keep running and drawing.
                VI: Mọi bàn có tab vẫn được gắn, nên terminal ở đó vẫn chạy và vẫn vẽ. */}
                {opened.map((id) => (
-                  <Workbench key={id} worktreeId={id} visible={showWork && id === place} />
+                  <Workbench key={id} worktreeId={id} desk={showWork ? place : undefined} />
                ))}
                <Corner />
                {view === 'settings' && <SettingsPage />}

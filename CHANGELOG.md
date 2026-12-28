@@ -19,6 +19,16 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- Flowie Desktop: opening a worker shows it beside the chat or terminal that gave it work, on the same desk, instead of taking you to the desk of its
+  worktree. Its tile says which worktree and branch it works on, and "Open its own desk" on the tile or in the command palette gives it a desk of its own.
+  On a full desk another worker gives its tile up, never the chat. Needs a new build of Flowie Desktop, and ships together with the right column that
+  follows the tile you are in. (DTD-2195)
+  VI: Flowie Desktop: mở một worker thì nó hiện cạnh chat hoặc terminal đã giao việc, trên cùng bàn, thay vì đưa bạn sang bàn của worktree nó. Ô của
+  worker ghi rõ nó làm việc trên worktree và nhánh nào, và "Mở bàn riêng" trên ô hoặc trong bảng lệnh cho nó một bàn riêng. Khi bàn đã đầy, một worker
+  khác nhường ô, không bao giờ là chat. Cần bản build mới của Flowie Desktop, và ra cùng bản với cột phải đi theo ô bạn đang đứng.
+
 ### Added
 
 - Flowie Desktop 0.48.0 and Flowie AI 0.20.0: rename a session where you see it. In Flowie Desktop a pencil stands in the bar of a chat or terminal tile and beside its name in the list, and "Rename this session" is in the command palette; double-click and F2 still work. On the phone, hold a tab or open its menu and choose Rename; the name changes on the computer too. An empty name brings the automatic one back, and a chat you named now shows that name in its bar. Session history still lists sessions by the agent's own title. Needs a new build of Flowie Desktop and of the phone app; with an older Desktop the phone does not offer it. (DTD-2193) (#675)

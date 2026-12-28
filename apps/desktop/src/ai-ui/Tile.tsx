@@ -1,13 +1,14 @@
 // What a tab looks like as a tile (DTD-2021): its icon and title, and the bar at its top.
 // VI: Một tab trông thế nào khi là ô (DTD-2021): icon và tiêu đề, và thanh trên cùng.
-import { Activity, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Keyboard, ListChecks, Maximize2, Minimize2, Minus, Network, Pencil, PictureInPicture2, SquareKanban, SquareTerminal, X } from 'lucide-react';
+import { Activity, FileCode2, FileDiff, FolderGit2, GitBranch, Globe, GripVertical, Keyboard, ListChecks, Maximize2, Minimize2, Minus, Network, PanelsTopLeft, Pencil, PictureInPicture2, SquareKanban, SquareTerminal, X } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
 import { cleanTitle, type Tab, type TabContent } from '../ai/types';
-import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, shelveTile, toggleTogether, zoomTile } from './tile-actions';
+import { deskOf, tabsByDesk } from './desk-of';
+import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, openOwnDesk, shelveTile, toggleTogether, zoomTile } from './tile-actions';
 import { MAC } from './keys';
 import { glide } from './motion';
-import { renameTab, useApp, useSay } from './store';
+import { renameTab, useApp, useSay, worktreeById } from './store';
 import { leftOut, runsAgent, useLines, usePrompts, useShells } from './commands';
 import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
@@ -95,6 +96,7 @@ export const CORNER = {
    keep: { vi: 'Thu vào góc màn hình', en: 'Shrink into the corner' },
    leave: { vi: 'Trả về chỗ cũ', en: 'Back to its place' },
 };
+export const OWN_DESK = { vi: 'Mở bàn riêng', en: 'Open its own desk' };
 export const TOGETHER = {
    start: { vi: 'Gõ vào mọi terminal đang hiện', en: 'Type into every terminal in sight' },
    stop: { vi: 'Thôi gõ vào nhiều terminal', en: 'Stop typing into several terminals' },
@@ -127,8 +129,8 @@ export function TypedMark({ id }: { id: string }) {
 export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: string; grip?: boolean }) {
    const say = useSay();
    const zoomed = useApp((state) => state.tiles[worktreeId]?.zoom);
-   const runs = useApp((state) => canCorner(state.tabsByWorktree[worktreeId]?.find((tab) => tab.id === id)));
-   const shells = useApp((state) => canTogether(state) && state.tabsByWorktree[worktreeId]?.find((tab) => tab.id === id)?.contentType === 'terminal');
+   const runs = useApp((state) => canCorner(tabsByDesk(state)[worktreeId]?.find((tab) => tab.id === id)));
+   const shells = useApp((state) => canTogether(state) && tabsByDesk(state)[worktreeId]?.find((tab) => tab.id === id)?.contentType === 'terminal');
    const typing = useApp((state) => !!state.together);
    return (
       <span data-tile-buttons className="tile-more flex shrink-0 items-center">
@@ -178,16 +180,46 @@ export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: 
    );
 }
 
+// Whose files a tile shown at another desk works on, and the way to a desk of its own (DTD-2195). A very narrow tile keeps the mark,
+// which says the rest when pointed at. VI: Ô đang hiện ở bàn khác làm việc trên file của ai, và lối về bàn riêng của nó (DTD-2195). Ô rất hẹp
+// VI: chỉ giữ biểu tượng, trỏ vào thì thấy đủ.
+function WorksIn({ tab, desk }: { tab: Tab; desk: string }) {
+   const say = useSay();
+   const listings = useApp((state) => state.listings);
+   const worktree = listings.flatMap(({ worktrees }) => worktrees).find(({ id }) => id === tab.worktreeId);
+   if (!worktree) return null;
+   const project = worktree.repoId === worktreeById(desk)?.repoId ? '' : `${listings.find(({ repo }) => repo.id === worktree.repoId)?.repo.displayName} · `;
+   const [name, branch] = [project + (worktree.displayName || worktree.name), worktree.branch || worktree.head?.slice(0, 8)];
+   return (
+      <>
+         <span data-works-in={worktree.id} title={say({ vi: `Làm việc trên worktree ${name}\nNhánh ${branch}`, en: `Works in the worktree ${name}\nBranch ${branch}` })} className="inline-flex h-[22px] max-w-[45%] min-w-6 items-center gap-1 rounded-md bg-hot/10 px-1.5 text-xs text-foreground [&_svg]:size-[13px] [&_svg]:shrink-0">
+            <FolderGit2 aria-hidden />
+            <span className="min-w-0 truncate @max-[300px]/tile:sr-only">{name}</span>
+            {branch && <GitBranch aria-hidden className="@max-[300px]/tile:hidden" />}
+            {branch && <span className="min-w-0 truncate @max-[300px]/tile:sr-only">{branch}</span>}
+         </span>
+         <span className="contents @max-[380px]/tile:hidden">
+            <IconButton label={say(OWN_DESK)} className="size-6" onClick={() => openOwnDesk(tab)}>
+               <PanelsTopLeft />
+            </IconButton>
+         </span>
+      </>
+   );
+}
+
 // `named` is false for a pane whose own bar already names it. VI: `named` là false cho pane mà thanh của nó đã có tên.
 export function PaneBar({ children, className, named = true }: { children?: ReactNode; className?: string; named?: boolean }) {
    const tab = useContext(InTile);
    const naming = useApp((state) => !!tab && state.naming === tab.id);
+   const desk = useApp((state) => tab && deskOf(state, tab));
+   const away = !!tab && desk !== tab.worktreeId;
    return tab ? (
       <div data-tile-bar className="@container flex h-[46px] shrink-0 items-center gap-2 border-b border-border pr-2 pl-3.5 text-xs text-muted-foreground">
          {named && <TileTitle tab={tab} />}
          {/* The tile's buttons are at its right edge, also with nothing before them. VI: Các nút của ô nằm ở mép phải, kể cả khi trước chúng không có gì. */}
          {children ?? <span className="flex-1" />}
-         {!naming && <TileButtons worktreeId={tab.worktreeId} id={tab.id} />}
+         {away && !naming && <WorksIn tab={tab} desk={desk!} />}
+         {!naming && <TileButtons worktreeId={desk!} id={tab.id} />}
       </div>
    ) : (
       <div className={cn('flex min-h-8 shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-0.5 text-xs text-muted-foreground', className)}>{children}</div>

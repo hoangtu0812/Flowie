@@ -36,6 +36,7 @@ import { CUT } from '../ai/turn';
 import { forgetResults, needsYou, noteStatus } from './inbox';
 import { heldBy } from '../ai/chat-tasks';
 import { readSession } from './old-session';
+import { deskOf, landing, shownAt, stillShown, tabsByDesk } from './desk-of';
 import { across, GAPS, isEmpty, leaves, readTree, TILE, type Layout, type LayoutNode, type Tiles } from './tiles';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -68,7 +69,8 @@ type State = WorkspaceSession & {
    agentStatus: Record<string, AgentStatus>;
    view: View;
    // Chat, file and diff tabs closed in this window, newest last. VI: Các tab chat, file, diff đã đóng trong cửa sổ này, mới nhất ở cuối.
-   closedTabs: Tab[];
+   // `desk`: where it was shown, when that was not the desk of its worktree. VI: `desk`: nơi nó từng hiện, khi đó không phải bàn của worktree nó.
+   closedTabs: (Tab & { desk?: string })[];
    lang: 'vi' | 'en';
    dark: boolean;
    // The custom theme in use (DTD-1783); none means following the Flowie page. VI: Theme tự tạo đang dùng (DTD-1783); không có nghĩa là theo trang Flowie.
@@ -87,6 +89,8 @@ type State = WorkspaceSession & {
    overview: boolean;
    // Which tabs of each desk show and where (tile-actions.ts), kept on this computer. VI: Những tab đang hiện của mỗi bàn và vị trí của chúng (tile-actions.ts), lưu trên máy này.
    tiles: Record<string, Tiles>;
+   // The desk of each tab that shows elsewhere than at its worktree (desk-of.ts), kept with the tiles. VI: Bàn của mỗi tab hiện ở nơi khác bàn của worktree nó (desk-of.ts), lưu cùng các ô.
+   shownOn: Record<string, string>;
    // The one agent or terminal kept in a corner in place of its tile (Corner.tsx). `front`: it has the keys; `from`: its desk's tiles before and after it left. No restart keeps these two.
    // VI: Agent hoặc terminal duy nhất được giữ ở góc thay cho ô của nó (Corner.tsx). `front`: nó đang nhận phím; `from`: các ô của bàn trước và sau khi nó rời đi. Hai thứ này không được lưu qua lần mở lại.
    corner?: { id: string; top?: boolean; left?: boolean; front?: boolean; from?: { before: LayoutNode; after: LayoutNode } };
@@ -208,7 +212,7 @@ const COLUMNS: State['columns'] = { left: { pinned: true, open: true }, right: {
 // before that, so their tabs are laid out anew (old-session.ts).
 // VI: `developer: false` do một bản còn bố cục khác ghi, và người dùng đang dùng bố cục đó: ô lưu kèm là từ trước nữa, nên tab của
 // VI: họ được xếp lại (old-session.ts).
-function readLayout(): Pick<State, 'tiles' | 'columns' | 'corner' | 'layout'> {
+function readLayout(): Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 'layout'> {
    try {
       const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<State> & { developer?: boolean };
       const tiles = Object.entries(saved.developer === false ? {} : (saved.tiles ?? {})).flatMap(([id, one]): [string, Tiles][] => {
@@ -220,14 +224,15 @@ function readLayout(): Pick<State, 'tiles' | 'columns' | 'corner' | 'layout'> {
          return { pinned: pinned === true, open: open === true };
       };
       const { id, top, left } = saved.corner ?? {};
-      return { tiles: Object.fromEntries(tiles), columns: { left: column('left'), right: column('right') }, layout: saved.layout && Object.hasOwn(GAPS, saved.layout) ? saved.layout : 'loose', ...(typeof id === 'string' && { corner: { id, top: top === true, left: left === true } }) };
+      const shownOn = Object.fromEntries(Object.entries(saved.shownOn ?? {}).filter(([, desk]) => typeof desk === 'string'));
+      return { tiles: Object.fromEntries(tiles), shownOn, columns: { left: column('left'), right: column('right') }, layout: saved.layout && Object.hasOwn(GAPS, saved.layout) ? saved.layout : 'loose', ...(typeof id === 'string' && { corner: { id, top: top === true, left: left === true } }) };
    } catch {
-      return { tiles: {}, columns: COLUMNS, layout: 'loose' };
+      return { tiles: {}, shownOn: {}, columns: COLUMNS, layout: 'loose' };
    }
 }
-export function saveLayout({ tiles, columns, corner, layout }: Pick<State, 'tiles' | 'columns' | 'corner' | 'layout'>) {
+export function saveLayout({ tiles, shownOn, columns, corner, layout }: Pick<State, 'tiles' | 'shownOn' | 'columns' | 'corner' | 'layout'>) {
    try {
-      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, columns, layout, corner: corner && { ...corner, front: undefined, from: undefined } }));
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({ tiles, shownOn, columns, layout, corner: corner && { ...corner, front: undefined, from: undefined } }));
    } catch {
       // It lasts until the app closes. VI: Giữ tới khi đóng app.
    }
@@ -378,22 +383,22 @@ export function closeDrawer(soon = false) {
 export const placeOf = ({ activeWorktreeId }: Pick<State, 'activeWorktreeId'>) => activeWorktreeId ?? DESK;
 
 // Whether a tile in sight shows a tab. VI: Có ô nào đang thấy hiện một tab hay không.
-export function inSight(state: Pick<State, 'view' | 'activeWorktreeId' | 'tiles'>, worktreeId: string, tabId: string) {
-   const tiles = state.view === 'workspace' && placeOf(state) === worktreeId ? state.tiles[worktreeId] : undefined;
+export function inSight(state: Pick<State, 'view' | 'activeWorktreeId' | 'tiles'>, tabId: string) {
+   const tiles = state.view === 'workspace' ? state.tiles[placeOf(state)] : undefined;
    return !!tiles && (tiles.zoom ? tiles.active === tabId : leaves(tiles.root).includes(tabId));
 }
 // The tab the corner shows now: the one kept there, unless a tile in sight has it. VI: Tab mà góc đang hiện: tab được giữ ở đó, trừ khi một ô đang thấy đã có nó.
 export function cornered(state: State) {
    const { corner } = state;
    const tab = corner && Object.values(state.tabsByWorktree).flat().find(({ id }) => id === corner.id);
-   return tab && !inSight(state, tab.worktreeId, tab.id) ? tab : undefined;
+   return tab && !inSight(state, tab.id) ? tab : undefined;
 }
 
 // The tab of the tile in front; none on a page such as Settings, or in an empty tile. VI: Tab của ô đang ở trước; không có khi đang ở trang như Settings, hoặc ở ô trống.
 export function frontTab() {
    const state = get();
    const place = placeOf(state);
-   return state.view === 'workspace' ? state.tabsByWorktree[place]?.find(({ id }) => id === state.tiles[place]?.active) : undefined;
+   return state.view === 'workspace' ? tabsByDesk(state)[place]?.find(({ id }) => id === state.tiles[place]?.active) : undefined;
 }
 
 // Search in files, in the right column, with `query` or what was searched last. VI: Tìm trong file, ở cột phải, với `query` hoặc chữ đã tìm lần trước.
@@ -457,7 +462,7 @@ export async function load() {
    if (session) {
       const kept = get().tiles;
       const read = readSession(session, kept);
-      set(read);
+      set({ ...read, shownOn: stillShown({ ...read, shownOn: get().shownOn }, (id) => id === DESK || !!worktreeById(id) || !!read.tabsByWorktree[id]?.length) });
       // Someone who had no tiles until now is told once where the tabs went: the session is saved without its groups from here on.
       // VI: Người trước giờ chưa có ô nào thì được báo một lần các tab đã đi đâu: từ đây phiên được lưu không còn nhóm.
       if (!Object.keys(kept).length && Object.keys(read.tiles).length) {
@@ -634,9 +639,10 @@ export const selectWorktree = (worktreeId: string | null) => set({ activeWorktre
 // person at this window did not open, which must not take the keys from what they type in. An empty tile in front is still filled.
 // VI: Trạng thái thêm một tab, đứng trước bàn của nó. `behind`: thứ đang ở trước ở nguyên đó, còn tab chờ trong khay; dành cho tab mà
 // VI: người ngồi trước cửa sổ này không tự mở, không được giành bàn phím khỏi chỗ họ đang gõ. Ô trống ở trước thì vẫn được điền.
-const withTab = (state: State, tab: Tab, behind = false) => ({
+const withTab = (state: State, tab: Tab, behind = false, desk = landing(state, tab.worktreeId)) => ({
    tabsByWorktree: { ...state.tabsByWorktree, [tab.worktreeId]: [...(state.tabsByWorktree[tab.worktreeId] ?? []), tab] },
-   activeTabByWorktree: { ...state.activeTabByWorktree, [tab.worktreeId]: (behind && state.activeTabByWorktree[tab.worktreeId]) || tab.id },
+   ...(desk !== tab.worktreeId && { shownOn: { ...state.shownOn, [tab.id]: desk } }),
+   activeTabByWorktree: { ...state.activeTabByWorktree, [desk]: (behind && state.activeTabByWorktree[desk]) || tab.id },
 });
 
 // A terminal tab, with an agent started in it when one is asked for, as Orca's launch in a tab.
@@ -695,7 +701,7 @@ export function addToBox(chatId: string, text: string, files?: File[], instead?:
 // Puts words in the box of the worktree's chat: the one in the tile in front, or in another, otherwise the newest, otherwise a new one.
 // VI: Đưa chữ vào ô nhập của chat trong worktree: chat ở ô đang ở trước, hoặc ở ô khác, không thì chat mới nhất, không có thì mở chat mới.
 export function chatFor(worktreeId: string) {
-   const { tabsByWorktree, tiles: { [worktreeId]: tiles } } = get();
+   const { tabsByWorktree, tiles: { [landing(get(), worktreeId)]: tiles } } = get();
    const chats = (tabsByWorktree[worktreeId] ?? []).filter(({ chatId }) => chatId);
    const inSight = tiles ? leaves(tiles.root) : [];
    return chats.find(({ id }) => id === tiles?.active) ?? chats.findLast(({ id }) => inSight.includes(id)) ?? chats.at(-1);
@@ -777,11 +783,13 @@ export function meetRun(...chatIds: string[]) {
 
 const MOST_CLOSED = 20;
 
-// Brings a tab to the front of its desk; the tiles follow (tile-actions.ts). VI: Đưa một tab lên trước ở bàn của nó; các ô thay đổi theo (tile-actions.ts).
-export const activateTab = (worktreeId: string, tabId: string) =>
-   set((state) =>
-      state.tabsByWorktree[worktreeId]?.some(({ id }) => id === tabId) ? { activeTabByWorktree: { ...state.activeTabByWorktree, [worktreeId]: tabId } } : {}
-   );
+// Brings a tab to the front of the desk it shows at, named by that desk or by its worktree; the tiles follow (tile-actions.ts).
+// VI: Đưa một tab lên trước ở bàn đang hiện nó, gọi theo bàn đó hoặc theo worktree của nó; các ô thay đổi theo (tile-actions.ts).
+export const activateTab = (place: string, tabId: string) =>
+   set((state) => {
+      const tab = [...(tabsByDesk(state)[place] ?? []), ...(state.tabsByWorktree[place] ?? [])].find(({ id }) => id === tabId);
+      return tab ? { activeTabByWorktree: { ...state.activeTabByWorktree, [deskOf(state, tab)]: tabId } } : {};
+   });
 
 // `byPerson` is false when the app closes a tab itself, which "Reopen closed tab" then leaves out.
 // VI: `byPerson` là false khi chính app đóng tab; "Mở lại tab vừa đóng" khi đó bỏ qua tab này.
@@ -789,7 +797,8 @@ export function closeTab(tab: Tab, byPerson = true) {
    if (useEdits.getState()[tab.id]) return void settleEdits([tab.id]).then((settled) => settled && closeTab(tab, byPerson));
    // A closed terminal has ended, so there is nothing to bring back. VI: Terminal đã đóng là đã kết thúc nên không có gì để mở lại.
    if (byPerson && tab.contentType !== 'terminal') {
-      set(({ closedTabs }) => ({ closedTabs: [...closedTabs, tab].slice(-MOST_CLOSED) }));
+      const desk = deskOf(get(), tab);
+      set(({ closedTabs }) => ({ closedTabs: [...closedTabs, desk === tab.worktreeId ? tab : { ...tab, desk }].slice(-MOST_CLOSED) }));
    }
    forgetResults(({ tabId, run }) => tabId === tab.id && !run);
    // A run whose tab was closed does not come back. VI: Lần chạy đã đóng tab thì không quay lại.
@@ -808,16 +817,19 @@ export function closeTab(tab: Tab, byPerson = true) {
    set((state) => {
       const left = (state.tabsByWorktree[tab.worktreeId] ?? []).filter(({ id }) => id !== tab.id);
       const { [tab.id]: _pty, ...ptyIdByTabId } = state.ptyIdByTabId;
+      const { [tab.id]: _desk, ...shownOn } = state.shownOn;
+      const desk = deskOf(state, tab);
       const { [tab.id]: _pending, ...pendingStartupByTabId } = state.pendingStartupByTabId;
       const agentStatus = Object.fromEntries(
          Object.entries(state.agentStatus).filter(([, entry]) => entry.tabId !== tab.id)
       );
       return {
          tabsByWorktree: { ...state.tabsByWorktree, [tab.worktreeId]: left },
+         shownOn,
          // The tiles say what comes to the front of a desk. VI: Các ô quyết định thứ lên trước ở một bàn.
          activeTabByWorktree:
-            state.activeTabByWorktree[tab.worktreeId] === tab.id
-               ? { ...state.activeTabByWorktree, [tab.worktreeId]: null }
+            state.activeTabByWorktree[desk] === tab.id
+               ? { ...state.activeTabByWorktree, [desk]: null }
                : state.activeTabByWorktree,
          ptyIdByTabId,
          pendingStartupByTabId,
@@ -829,24 +841,28 @@ export function closeTab(tab: Tab, byPerson = true) {
 // The newest closed tab comes back: a chat with its conversation, a file or diff as it is now.
 // VI: Tab đóng gần nhất mở lại: chat kèm cuộc trò chuyện, file hoặc diff theo nội dung hiện tại.
 export function reopenTab() {
-   const tab = get().closedTabs.findLast(({ worktreeId }) => worktreeId === DESK || worktreeById(worktreeId));
-   if (!tab) return;
+   const isDesk = (id: string) => id === DESK || !!worktreeById(id);
+   const closed = get().closedTabs.findLast(({ worktreeId }) => isDesk(worktreeId));
+   if (!closed) return;
+   const { desk, ...tab } = closed;
    const { worktreeId } = tab;
-   set(({ closedTabs }) => ({ closedTabs: closedTabs.filter((one) => one !== tab) }));
-   selectWorktree(worktreeId);
+   set(({ closedTabs }) => ({ closedTabs: closedTabs.filter((one) => one !== closed) }));
    // It may be open again already, from the history or the Explorer. VI: Có thể nó đã được mở lại từ lịch sử hoặc Explorer.
    const open = (get().tabsByWorktree[worktreeId] ?? []).find(
       (one) => one.chatId === tab.chatId && sameContent(one, tab)
    );
+   const place = open ? deskOf(get(), open) : desk && isDesk(desk) ? desk : worktreeId;
+   selectWorktree(place);
    if (open) return activateTab(worktreeId, open.id);
-   set((state) => withTab(state, tab));
+   set((state) => withTab(state, tab, false, place));
 }
 
 // The tab goes on in another worktree, in front there; nothing in it starts again. VI: Tab chạy tiếp ở worktree khác, đứng trước ở đó; không gì trong nó khởi động lại.
 export function moveTab(tab: Tab, worktreeId: string) {
    set((state) => {
       const tabsByWorktree = { ...state.tabsByWorktree, [tab.worktreeId]: (state.tabsByWorktree[tab.worktreeId] ?? []).filter(({ id }) => id !== tab.id) };
-      return withTab({ ...state, tabsByWorktree, activeTabByWorktree: { ...state.activeTabByWorktree, [tab.worktreeId]: null } }, { ...tab, worktreeId });
+      const { [tab.id]: _desk, ...shownOn } = state.shownOn;
+      return { shownOn, ...withTab({ ...state, tabsByWorktree, shownOn, activeTabByWorktree: { ...state.activeTabByWorktree, [deskOf(state, tab)]: null } }, { ...tab, worktreeId }, false, worktreeId) };
    });
    selectWorktree(worktreeId);
 }
@@ -886,6 +902,8 @@ export function forgetWorktree(worktreeId: string) {
          tabsByWorktree: without(state.tabsByWorktree),
          activeTabByWorktree: without(state.activeTabByWorktree),
          tiles: without(state.tiles),
+         // Tabs of other worktrees that were shown there go back to their own. VI: Tab của worktree khác từng hiện ở đó trở về bàn của mình.
+         shownOn: stillShown({ tabsByWorktree: without(state.tabsByWorktree), shownOn: state.shownOn }, (id) => id !== worktreeId),
          activeWorktreeId: state.activeWorktreeId === worktreeId ? null : state.activeWorktreeId,
       };
    });
@@ -944,6 +962,8 @@ export function openContentTab(
    if (known) {
       if (location) patchTab(worktreeId, known.id, { location });
       if (contentType === 'git' && commit) patchTab(worktreeId, known.id, { commit });
+      // It comes to where it is asked for. VI: Nó tới nơi đang gọi nó.
+      set((state) => (deskOf(state, known) === landing(state, worktreeId) ? {} : shownAt(state, [known], landing(state, worktreeId))));
       return activateTab(worktreeId, known.id);
    }
    const tab: Tab = {
@@ -1101,34 +1121,6 @@ export async function openWorkerTab(open: {
    const { activeWorktreeId } = get();
    newChatTab(open.worktreeId, { agent: open.agent, chatId: open.chatId, label: open.worker && open.at ? runName(open.worker, open.at) : open.worker, automation: open.automation, behind: true });
    if (activeWorktreeId !== open.worktreeId) set({ activeWorktreeId });
-}
-
-// Opens a chat tab on screen. A worktree the person chose to keep hidden is listed again for it (only that
-// one), so a worker's chat opens even from there instead of the welcome screen; a worktree that is gone
-// says so. A chat with no tab here yet (the worker started while the pane was closed) gets one.
-// VI: Mở một tab chat lên màn hình. Worktree mà người dùng chọn giữ ẩn được liệt kê lại cho việc này (chỉ
-// VI: riêng nó), để chat của worker mở được cả từ đó thay vì ra màn hình chào; worktree đã mất thì báo ra.
-// VI: Chat chưa có tab ở đây (worker mở lúc pane đóng) được tạo tab.
-export async function showWorkerChat(chat: { worktreeId: string; chatId: string; agent: AgentId; name?: string }) {
-   const gone = () => chat.worktreeId !== DESK && !worktreeById(chat.worktreeId);
-   if (gone()) {
-      await api.repos.reveal(chat.worktreeId).catch(() => {});
-      await refresh();
-   }
-   if (gone()) {
-      return showFailure({
-         vi: 'Worktree của worker không còn nữa.',
-         en: "The worker's worktree is gone.",
-      });
-   }
-   const find = () =>
-      (get().tabsByWorktree[chat.worktreeId] ?? []).find(({ chatId }) => chatId === chat.chatId);
-   if (!find()) newChatTab(chat.worktreeId, { agent: chat.agent, chatId: chat.chatId, label: chat.name });
-   forgetResults(({ run }) => run?.chatId === chat.chatId);
-   const tab = find();
-   if (tab) ownRun(tab);
-   selectWorktree(chat.worktreeId);
-   if (tab) activateTab(tab.worktreeId, tab.id);
 }
 
 // A terminal started for a paired phone: the shell already runs, so the window only adds its tab. VI: Terminal mở cho
