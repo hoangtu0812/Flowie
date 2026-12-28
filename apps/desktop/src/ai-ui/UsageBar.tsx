@@ -1,8 +1,8 @@
-// The plan usage, in the top bar or at the foot of the list, after Orca's usage and prototype v3: per agent a logo, a 48×6 bar
+// The plan usage, in the top bar or at the foot of the list: per agent a logo, a 48×6 bar
 // and the percent of its 5-hour window. The tooltip says "12% 2h 48m · 74% 4d 6h" (that window and the week, each with when it
 // resets), or "Hit limit · resets …". Clicking an agent opens one panel with every agent's windows, plan and when they were
 // read. Nothing here ever shows an error box.
-// VI: Usage gói, ở thanh trên hoặc ở chân danh sách, theo Orca và prototype v3: mỗi agent một logo, thanh 48×6 và phần trăm của cửa sổ
+// VI: Usage gói, ở thanh trên hoặc ở chân danh sách: mỗi agent một logo, thanh 48×6 và phần trăm của cửa sổ
 // VI: 5 giờ. Tooltip ghi "12% 2h 48m · 74% 4d 6h" (cửa sổ đó và tuần, kèm lúc làm mới), hoặc "Hit limit · resets …". Bấm một
 // VI: agent thì mở một bảng gồm cửa sổ, gói và lúc đọc số liệu của mọi agent. Không chỗ nào bung hộp báo lỗi.
 import { ClockAlert, RefreshCw, X } from 'lucide-react';

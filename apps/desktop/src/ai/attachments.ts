@@ -1,8 +1,8 @@
-// Files attached to a chat message, after Orca's agent-session attachments: the pane hands over a
+// Files attached to a chat message: the pane hands over a
 // picked, dropped or pasted file; it is kept under userData/ai-attachments/<chat>/ so the message can
 // name it after a restart; images go to the agent as images, other files by their path. Only files in
 // that folder are ever read back, and sizes are capped (an image must fit the models' 5 MB limit).
-// VI: File đính kèm vào tin nhắn chat, theo đính kèm phiên agent của Orca: pane đưa file đã chọn, kéo thả hay dán;
+// VI: File đính kèm vào tin nhắn chat: pane đưa file đã chọn, kéo thả hay dán;
 // VI: file được giữ ở userData/ai-attachments/<chat>/ để tin nhắn vẫn nêu được sau khi khởi động lại; ảnh gửi cho
 // VI: agent dưới dạng ảnh, file khác gửi bằng đường dẫn. Chỉ file trong thư mục đó mới được đọc lại, và kích thước
 // VI: bị giới hạn (ảnh phải vừa giới hạn 5 MB của model).

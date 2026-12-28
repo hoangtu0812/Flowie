@@ -1,8 +1,8 @@
-// "Continue in chat", after Orca's native-chat conversation adoption: a Claude Code session that ran in a
+// "Continue in chat": a Claude Code session that ran in a
 // terminal shows in the native chat as it was said. Claude Code's transcript (JSON lines) gives the
 // person's messages and the agent's text; tool calls, tool results and Claude Code's own command lines are
 // left out. Only the end of a long transcript is read.
-// VI: "Continue in chat", theo việc nhận cuộc trò chuyện vào chat native của Orca: phiên Claude Code đã chạy trong
+// VI: "Continue in chat": phiên Claude Code đã chạy trong
 // VI: terminal hiện trong chat native như đã nói. Transcript của Claude Code (các dòng JSON) cho tin nhắn của người
 // VI: dùng và chữ của agent; lời gọi tool, kết quả tool và dòng lệnh nội bộ của Claude Code bị bỏ. Transcript dài
 // VI: thì chỉ đọc phần cuối.
