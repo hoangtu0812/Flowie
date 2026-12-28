@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: ticking a task in a Markdown page just as another program changes the file always says that the file changed on disk; now and then the tick was dropped without a word. Nothing was overwritten. (DTD-2256)
+- Flowie Desktop: ticking a task in a Markdown page just as another program changes the file always says that the file changed on disk; now and then the tick was dropped without a word. Nothing was overwritten. (DTD-2256) (#686)
   VI: Flowie Desktop: tích một việc trong trang Markdown đúng lúc chương trình khác sửa file thì luôn có lời báo file đã đổi trên đĩa; trước đây đôi khi cú tích bị bỏ mà không báo gì. Không có gì bị ghi đè.
 - Flowie Desktop: opening or changing a file that takes long to colour no longer freezes the window; a C++ file of 40,000 characters held it for over four seconds. In file tiles, diff tiles and the edit cards of a chat, long code shows its words first and its colours after. Code that takes more than two seconds, and very long single lines, stay plain. (DTD-2187) (#681)
   VI: Flowie Desktop: mở hoặc sửa một file lâu tô màu không còn làm đứng cửa sổ; trước đây một file C++ 40.000 ký tự làm đứng hơn bốn giây. Ở ô file, ô diff và thẻ sửa file trong chat, code dài hiện chữ trước, màu tới sau. Code tô quá hai giây và dòng đơn rất dài thì để chữ thường.
