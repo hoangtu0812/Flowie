@@ -1471,3 +1471,62 @@ mark {
       animation: none;
    }
 }
+
+/* The marks on a chat's scrollbar (SentMarks.tsx). VI: Các vạch trên thanh cuộn của chat (SentMarks.tsx). */
+.sent-marks {
+   position: absolute;
+   inset: 6px 3px 6px auto;
+   z-index: 4;
+   width: 20px;
+   border-radius: 8px;
+   touch-action: none;
+   transition: background-color 150ms;
+}
+.sent-marks:is(:hover, :focus-visible, [data-held]) {
+   background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.sent-marks:focus-visible {
+   outline: 2px solid var(--ring);
+}
+.sent-marks > * {
+   position: absolute;
+   top: 0;
+   pointer-events: none;
+}
+.sent-marks > span {
+   inset-inline: 3px;
+   border-radius: 6px;
+   background: color-mix(in srgb, var(--foreground) 13%, transparent);
+   transition: background-color 150ms;
+}
+.sent-marks:is(:hover, [data-held]) > span {
+   background: color-mix(in srgb, var(--foreground) 20%, transparent);
+}
+.sent-marks > i {
+   right: 5px;
+   width: var(--long);
+   height: 2px;
+   border-radius: 2px;
+   background: color-mix(in srgb, var(--foreground) 50%, transparent);
+   transition: width 180ms var(--spring), height 180ms, right 180ms, background-color 180ms;
+}
+.sent-marks > i:is([data-now], [data-over]) {
+   right: 3px;
+   width: 14px;
+}
+.sent-marks > i[data-now] {
+   height: 3px;
+   background: var(--hot);
+}
+.sent-marks > i[data-over] {
+   background: var(--foreground);
+}
+[data-reached] > :last-child {
+   box-shadow: 0 0 0 2px color-mix(in srgb, var(--hot) 75%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+   .sent-marks,
+   .sent-marks > * {
+      transition: none;
+   }
+}
