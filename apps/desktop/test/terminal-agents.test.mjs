@@ -226,5 +226,20 @@ test('Continue in chat stops the terminal agent and resumes its session in a nat
    await chat.getByText(new RegExp(`Echo: go on .*resumed ${sessionId}`)).waitFor();
    // Only the agent's terminal closed; any other terminal stays. VI: Chỉ terminal của agent đóng; terminal khác vẫn còn.
    assert.equal(await tabRows(pane, 'terminal').count(), terminals - 1);
+});
+
+// The agent goes down with its terminal, so no hook and no shell says anything more (DTD-2212).
+// VI: Agent mất cùng terminal của nó, nên không hook nào và không shell nào báo gì thêm (DTD-2212).
+test('an agent whose terminal ended no longer waits or works, with its tab still open', async () => {
+   await openMenu(pane, 'Claude Code');
+   await pane.locator('[data-launcher]').getByRole('option', { name: 'Claude Code in a terminal' }).click();
+   await until('the hook', async () => !!(await statusOf())?.sessionId);
+   await type('please write the notes');
+   await until('it needs the person', async () => (await bellCount(pane)) === '1');
+   const { ptyId } = await statusOf();
+   process.kill((await daemonCall('sessions.processes')).roots.find((root) => root.ptyId === ptyId).pid);
+   await until('the end of the terminal', async () => (await screenText()).includes('[exited]'));
+   await until('its agent at rest', async () => (await statusOf()).state === 'idle');
+   await until('nothing needs the person', async () => (await bellCount(pane)) === '');
    await quit();
 });

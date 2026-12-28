@@ -52,6 +52,12 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: a Claude Code session in a terminal stops spinning once you stop its turn with Esc or Ctrl + C, or refuse what it asks, and a terminal that has
+  ended no longer shows its agent at work or waiting. Before, the row and its clock went on until the tab was closed, and the restart warning still counted that
+  agent. An agent that is only quiet still shows as working, also in a session resumed after a crash. Needs a new build of Flowie Desktop. (DTD-2212) (#697)
+  VI: Flowie Desktop: phiên Claude Code trong terminal thôi xoay khi bạn dừng lượt của nó bằng Esc hoặc Ctrl + C, hay từ chối điều nó xin, và terminal đã
+  thoát không còn hiện agent đang làm hay đang chờ. Trước đây dòng đó và đồng hồ cứ chạy tới khi đóng tab, và cảnh báo khởi động lại vẫn đếm agent đó.
+  Agent chỉ đang im lặng thì vẫn hiện là đang làm, kể cả trong phiên được nối lại sau khi bị sập. Cần bản build mới của Flowie Desktop.
 - Flowie Desktop: "Needs you" follows the language at once, also with the pointer over the list. When GitHub or Azure DevOps answers in a way Flowie cannot read,
   Checks says so in your language instead of showing the program's own error. In a narrow window the name of the open desk stays whole in the top bar on a
   page such as Automations. Needs a new build of Flowie Desktop. (DTD-2276) (#698)
