@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Flowie Desktop can play a sound while it is in front and an agent in another tile needs you or finishes a turn: two switches in Settings › Agents › Sounds, off by default, each with a Listen button. Agents that finish together sound once, and nothing is told by both a sound and a system notification. Quiet hours apply. Needs a new build of Flowie Desktop; a session service left running by the older version tells of nothing until it restarts. (DTD-2271)
+- Flowie Desktop can play a sound while it is in front and an agent in another tile needs you or finishes a turn: two switches in Settings › Agents › Sounds, off by default, each with a Listen button. Agents that finish together sound once, and nothing is told by both a sound and a system notification. Quiet hours apply. Needs a new build of Flowie Desktop; a session service left running by the older version tells of nothing until it restarts. (DTD-2271) (#710)
   VI: Flowie Desktop có thể phát âm báo khi đang ở phía trước mà agent ở ô khác cần bạn hoặc xong lượt: hai công tắc ở Settings › Agent › Âm báo, mặc định tắt, mỗi dòng có nút Nghe thử. Nhiều agent xong cùng lúc chỉ kêu một lần, và không việc nào vừa có âm vừa có thông báo hệ điều hành. Giờ yên lặng cũng áp dụng. Cần bản Flowie Desktop mới; dịch vụ phiên của bản cũ còn chạy thì chưa báo gì cho tới khi nó khởi động lại.
 - In Flowie Desktop's Tasks tile you can now change a task's status, by dragging its card to another column or from its card, read and write its comments, and
   create a task. When Flowie cannot take a change the card goes back and says why, and what you typed is kept. A task that somebody else changed first is read
