@@ -1,6 +1,6 @@
 // Checks src/keys.ts: what the terminal's keys send. VI: Kiểm tra src/keys.ts: các phím của terminal gửi gì.
 import assert from 'node:assert/strict';
-import { follow, press, retyped, typedChar } from '../src/keys.ts';
+import { caretAfter, follow, press, retyped, typedChar } from '../src/keys.ts';
 
 assert.equal(press('Up'), '\x1b[A');
 assert.equal(press('Up', {}, true), '\x1bOA');
@@ -57,4 +57,6 @@ assert.equal(typing({ key: 'A', alt: true, shift: true }), '\x1bA');
 
 assert.equal(press('Delete'), '\x1b[3~');
 assert.equal(retyped('ls', 'ls'), '');
+// What a shortcut does to the caret, with the second of three tiles chosen. VI: Phím tắt làm gì với con trỏ, khi đang chọn ô thứ hai trong ba ô.
+for (const [name, caret] of Object.entries({ 1: 'left', 2: 'own', 3: 'left', 4: 'stays', list: 'stays', zoom: 'stays', find: 'left', needs: 'covered', keys: 'covered' })) assert.equal(caretAfter(name, 1, 3), caret, name);
 console.log('ok: keys');

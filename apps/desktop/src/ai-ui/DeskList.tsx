@@ -16,6 +16,7 @@ import { goTo, useDeskStates, useStates } from './Desks';
 import { Doing } from './Doing';
 import { GearMenu, useNeeds } from './Chrome';
 import { isDirty, useEdits } from './edits';
+import { MAC } from './keys';
 import { glide, move } from './motion';
 import { addProject, DeskMenu, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge } from './Sidebar';
 import { isAway, tabsByDesk } from './desk-of';
@@ -111,7 +112,9 @@ export function DeskList({ floating }: { floating: boolean }) {
       // The gap beside it is for the edge of a tile that asks or gets what is typed, which lies outside the tile.
       // VI: Nằm trên các ô, vì khi vừa ghim các ô trượt ra từ bên dưới nó: nếu nằm đè lên, chúng sẽ nhận mất cú bấm vào một dòng.
       // VI: Khoảng hở bên cạnh dành cho viền của ô đang hỏi hoặc đang nhận chữ gõ, viền này nằm ngoài ô.
-      <aside ref={box} data-desk-list data-floating={floating || undefined} aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col room', layout === 'joined' ? 'w-[268px] border-r border-border' : layout === 'side' ? 'mr-0.5 w-[304px]' : 'mr-0.5 w-[266px]')}>
+      <aside ref={box} data-desk-list data-floating={floating || undefined} aria-label={say({ vi: 'Danh sách', en: 'List' })} onPointerLeave={() => setPointed(false)} className={cn('relative z-10 flex shrink-0 flex-col', layout !== 'dock' ? 'room' : floating ? 'glass' : 'surface', layout === 'joined' ? 'w-[268px] border-r border-border' : layout === 'side' ? 'mr-0.5 w-[304px]' : layout === 'dock' ? 'mr-2 w-[258px] overflow-clip rounded-xl border border-border' : 'mr-0.5 w-[266px]')}>
+         {/* Room for the window's own buttons, which lie here on macOS. VI: Chỗ cho các nút cửa sổ, trên macOS chúng nằm ở đây. */}
+         {layout === 'dock' && MAC && <div data-drag className="h-11 shrink-0" />}
          <NeedsYou still={pointed} />
          <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
             <Nest.Provider value={nest}>
@@ -168,13 +171,17 @@ const Commit = ({ of }: { of?: Worktree }) => of && !of.branch && of.head ? <spa
 const Heading = ({ children }: { children: ReactNode }) => <div className="mt-3 flex h-7 items-center px-2.5 text-xs text-muted-foreground">{children}</div>;
 
 // What waits on the person, the same as Activity's "To do". It opens and closes smoothly, and with the pointer over the list
-// (`still`) it stays as it is until the pointer leaves: a row must not slide away under a click.
+// (`still`) it stays as it is until the pointer leaves: a row must not slide away under a click. Only what it lists is held, so its words
+// follow the language at once.
 // VI: Những gì đang chờ người dùng, giống "To do" của Activity. Nó mở và thu êm, và khi con trỏ đang ở trên danh sách (`still`) thì
-// VI: giữ nguyên cho tới khi con trỏ rời đi: không để một dòng trượt mất dưới cú bấm.
+// VI: giữ nguyên cho tới khi con trỏ rời đi: không để một dòng trượt mất dưới cú bấm. Chỉ giữ những gì được liệt kê, nên chữ của nó đổi
+// VI: theo ngôn ngữ ngay.
 function NeedsYou({ still }: { still: boolean }) {
    const say = useSay();
-   const todo = useTodos();
-   const reports = useReports();
+   const now = { todo: useTodos(), reports: useReports() };
+   const held = useRef(now);
+   if (!still) held.current = now;
+   const { todo, reports } = held.current;
    const tabs = useApp((state) => state.tabsByWorktree);
    const inner = useRef<HTMLDivElement>(null);
    const [height, setHeight] = useState<number>();
@@ -183,7 +190,6 @@ function NeedsYou({ still }: { still: boolean }) {
       observer.observe(inner.current!);
       return () => observer.disconnect();
    }, []);
-   const shown = useRef<ReactNode>(null);
    const row = (key: string, icon: ReactNode, name: string, chip: string, act: () => void, more?: string) => (
       <button
          key={key}
@@ -202,7 +208,7 @@ function NeedsYou({ still }: { still: boolean }) {
          <span className="shrink-0 text-xs text-[color-mix(in_oklab,var(--agent-question)_80%,var(--foreground))]">{chip}</span>
       </button>
    );
-   if (!still) shown.current = (!!todo.length || !!reports.length) && (
+   const shown = (!!todo.length || !!reports.length) && (
       <section aria-label={say({ vi: 'Cần bạn', en: 'Needs you' })} className="px-2">
          <Heading>{say({ vi: 'Cần bạn', en: 'Needs you' })}</Heading>
          {todo.map((status) =>
@@ -220,7 +226,7 @@ function NeedsYou({ still }: { still: boolean }) {
    );
    return (
       <div className="shrink-0 overflow-hidden transition-[height] duration-400 ease-in-out motion-reduce:transition-none" style={{ height }}>
-         <div ref={inner} className="max-h-[38vh] overflow-y-auto [scrollbar-width:thin]">{shown.current}</div>
+         <div ref={inner} className="max-h-[38vh] overflow-y-auto [scrollbar-width:thin]">{shown}</div>
       </div>
    );
 }

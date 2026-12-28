@@ -9,13 +9,12 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { modeFor } from './agent-settings';
+import { modeFor, MODES } from './agent-settings';
 import type { ChatChange } from './chat';
 import { isChatAgent } from './custom-agent';
 import { Problem } from './git';
 import type { PullEvent } from './hosting';
 import { currentAutomation } from './old-bots';
-import { MODES } from './orchestration';
 import { checkSchedule, describeSchedule, nextRun, ScheduleProblem, type Automation, type AutomationRun, type AutomationView, type PullEventKind, type Schedule } from './schedule';
 import { isQuiet, QUIET, runsBehind } from './turn';
 import { DESK, type AgentId, type ChatPermissionMode, type ChatRecord, type ChatState } from './types';

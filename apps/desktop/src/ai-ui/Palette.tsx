@@ -17,14 +17,16 @@ import { activateTab, allWorktrees, chooseLayout, frontTab, isGit, openContentTa
 import { showRaw, terminalCommands, useRaw } from './commands';
 import { sendCommand } from './TerminalPane';
 import { CORNER, CORNER_KEYS, OWN_DESK, renameInTile, SHELVE_KEYS, TabIcon, tabTitle, TOGETHER } from './Tile';
-import { cn, Dialog } from './ui';
+import { cn, Dialog, Popover } from './ui';
 
 type Entry = { id: string; name: string; more?: string; word?: string; hint?: string; icon: ReactNode; run: () => void };
 const MOST_FILES = 50;
 
 export function Palette() {
    const open = useApp((state) => state.palette);
-   return open === true ? <Opened /> : open ? <Launcher key={typeof open === 'string' ? open : open.ask} open={open} /> : null;
+   // In the Dock look its first page is typed in the bar itself (Dock.tsx). VI: Ở kiểu Dock, trang đầu của nó gõ ngay trong thanh (Dock.tsx).
+   const docked = useApp((state) => state.layout === 'dock');
+   return open === true ? (docked ? null : <Opened />) : open ? <Launcher key={typeof open === 'string' ? open : open.ask} open={open} /> : null;
 }
 
 // The files of a worktree as entries to open. VI: Các file của một worktree thành mục để mở.
@@ -51,7 +53,7 @@ function useFiles(worktreeId: string | null): Entry[] {
 // chat too, and finds the desk's other tabs and files below them. A card that asks shows its choices in place of the menu.
 // VI: Cùng menu với ô trống (Blocks.tsx), nằm trên các ô. Gõ chữ thì lọc các thẻ, cả theo tên từng chat cũ, và tìm các
 // VI: tab và file khác của bàn ở bên dưới. Thẻ nào hỏi thêm thì các lựa chọn của nó hiện thay cho menu.
-function Launcher({ open }: { open: 'tile' | 'block' | 'file' | { ask: string } }) {
+function Launcher({ open }: { open: 'tile' | 'block' | 'file' | { ask: string; into?: boolean } }) {
    const say = useSay();
    const from = typeof open === 'object' ? open.ask : '';
    const [step, setStep] = useState(from);
@@ -86,7 +88,7 @@ function Launcher({ open }: { open: 'tile' | 'block' | 'file' | { ask: string } 
       if (entry.stays) return entry.run();
       if (entry.ask) return goTo(entry.id);
       close(false);
-      if (open === 'tile') openIntoTile();
+      if (open === 'tile' || (typeof open === 'object' && open.into)) openIntoTile();
       entry.run();
    };
    useEffect(() => {
@@ -187,7 +189,8 @@ function Launcher({ open }: { open: 'tile' | 'block' | 'file' | { ask: string } 
    );
 }
 
-function Opened() {
+// `docked`: a box in the Dock with the list over it, in place of a dialog. VI: `docked`: một ô nhập trong thanh Dock với danh sách phía trên, thay cho hộp thoại.
+export function Opened({ docked }: { docked?: boolean }) {
    const say = useSay();
    const [query, setQuery] = useState('');
    const [picked, setPicked] = useState(0);
@@ -329,8 +332,12 @@ function Opened() {
       </div>
    );
    const label = 'px-2.5 pt-2 pb-1 text-2xs text-muted-foreground';
-   return (
-      <Dialog open onClose={close} width="w-[600px] max-w-[calc(100vw-24px)]" bare>
+   const anchor = useRef<HTMLSpanElement>(null);
+   // Closed with its own keys: what had them before gets them back, as a dialog does. VI: Đóng bằng phím của nó: thứ giữ bàn phím trước đó nhận lại, như hộp thoại.
+   useEffect(() => () => {
+      if (docked && document.activeElement === document.body) before.current?.focus?.({ preventScroll: true });
+   }, []);
+   const input = (
          <input
             autoFocus
             role="combobox"
@@ -352,8 +359,11 @@ function Opened() {
             }}
             aria-label={say({ vi: 'Bảng lệnh', en: 'Command palette' })}
             placeholder={say({ vi: 'Tới worktree, tab, file, hoặc chạy một lệnh', en: 'Go to a worktree, tab or file, or run a command' })}
-            className="h-12 w-full shrink-0 rounded-t-xl border-b border-border bg-transparent px-4 text-sm outline-none"
+            className={docked ? 'min-w-0 flex-1 bg-transparent text-[13.5px] text-foreground outline-none' : 'h-12 w-full shrink-0 rounded-t-xl border-b border-border bg-transparent px-4 text-sm outline-none'}
          />
+   );
+   const results = (
+      <>
          <div ref={list} id="palette-list" role="listbox" className="h-[min(420px,60vh)] overflow-auto p-1.5">
             {lists.map(({ title, entries }, at) => (
                <Fragment key={title}>
@@ -373,6 +383,23 @@ function Opened() {
             <span><kbd className="font-mono">Enter</kbd> {say({ vi: 'mở', en: 'open' })}</span>
             <span><kbd className="font-mono">Esc</kbd> {say({ vi: 'đóng', en: 'close' })}</span>
          </div>
+      </>
+   );
+   return docked ? (
+      <span ref={anchor} className="relative mx-[3px] flex w-[440px] min-w-[240px] shrink">
+         <label data-dock-field className="flex h-[30px] min-w-0 flex-1 items-center gap-2 rounded-[9px] bg-background/70 px-[9px] shadow-[0_0_0_1px_color-mix(in_srgb,var(--hot)_62%,transparent)] [&_svg]:size-4 [&_svg]:shrink-0">
+            <Search />
+            {input}
+            <kbd className="font-mono text-2xs text-muted-foreground">Esc</kbd>
+         </label>
+         <Popover open onClose={close} anchor={anchor} leaveTo={6} className="bottom-[44px] left-1/2 -ml-[min(320px,50vw-8px)] w-[min(640px,100vw-16px)] p-0">
+            {results}
+         </Popover>
+      </span>
+   ) : (
+      <Dialog open onClose={close} width="w-[600px] max-w-[calc(100vw-24px)]" bare>
+         {input}
+         {results}
       </Dialog>
    );
 }

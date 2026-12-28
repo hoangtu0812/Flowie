@@ -540,6 +540,7 @@ export function Composer({ chatId, state, tab, folded = false, opening = false, 
                         </MenuItem>
                      </>
                   )}
+                  {next === 'codex' && <p className="m-0 px-2 pt-1 pb-1.5 text-xs text-muted-foreground">{say({ vi: 'Codex nhận chế độ mới từ lượt sau.', en: 'Codex takes a new mode from its next turn.' })}</p>}
                </Popover>
             </div>
             <TileFacts tab={tab} agent={next} folder={state.folder}>

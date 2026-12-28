@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { CLAUDE_MODELS, claudeCommands, ClaudeEngine, listClaudeModels } from './chat-claude';
 import { AntigravityEngine, listAntigravityModels } from './chat-antigravity';
 import { CodexEngine, listCodexModels } from './chat-codex';
-import { modeFor } from './agent-settings';
+import { modeFor, MODES, wider } from './agent-settings';
 import { customDialect } from './chat-acp';
 import { listOpenCodeModels, OpenCodeEngine } from './chat-opencode';
 import { CHAT_AGENTS, defaultEffort, isChatAgent, isCustom, type CustomAgent } from './custom-agent';
@@ -49,7 +49,6 @@ import { tokensOf, type ChatTask } from './types';
 // Kept per chat on disk and in memory. VI: Giới hạn lưu cho mỗi chat trên đĩa và trong bộ nhớ.
 const MOST_RECORDS = 3000;
 const NOTHING: Spent = { turns: 0, tokens: 0, priced: 0, costUsd: 0 };
-const MODES = new Set<ChatPermissionMode>(['default', 'acceptEdits', 'auto', 'plan', 'bypassPermissions']);
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // The agents a chat can run. VI: Các agent mà một chat có thể chạy.
@@ -309,7 +308,7 @@ export class Chats {
                model: typeof saved.model === 'string' ? saved.model : (start.model ?? 'default'),
                runs: typeof saved.runs === 'string' ? saved.runs : undefined,
                permissionMode:
-                  saved.permissionMode && MODES.has(saved.permissionMode)
+                  saved.permissionMode && MODES.includes(saved.permissionMode)
                      ? saved.permissionMode
                      : (start.permissionMode ?? 'default'),
                effort: typeof saved.effort === 'string' ? saved.effort : (start.effort ?? defaultEffort(runs)),
@@ -1023,7 +1022,7 @@ export class Chats {
          if (typeof change.model === 'string' && change.model) {
             state.model = live.model = change.model.slice(0, 200);
          }
-         if (change.permissionMode && MODES.has(change.permissionMode)) {
+         if (change.permissionMode && MODES.includes(change.permissionMode)) {
             state.permissionMode = live.permissionMode = change.permissionMode;
          }
          if (typeof change.effort === 'string' && /^[a-z]{1,20}$/.test(change.effort)) {
@@ -1034,6 +1033,30 @@ export class Chats {
       }
       this.save(chat);
       this.publish(chat);
+   }
+
+   // Takes a chat that runs with more than `mode` down to it, as the chat that gave it work was (orchestration.ts). One that is not open
+   // has it changed in its journal, as mail opens it again with the mode kept there. An agent that refuses Auto, which not every model
+   // has, asks instead.
+   // VI: Hạ chat đang có quyền rộng hơn `mode` xuống mức đó, vì chat giao việc cho nó vừa bị hạ (orchestration.ts). Chat không đang mở thì
+   // VI: được sửa trong journal, vì thư mở lại nó với chế độ được giữ ở đó. Agent từ chối Auto, thứ không phải model nào cũng có, thì
+   // VI: hỏi trước.
+   async lower(chatId: string, mode: ChatPermissionMode): Promise<void> {
+      const state = this.all.get(chatId)?.state;
+      if (state) {
+         const to = modeFor(state.switchTo ?? state.agent, mode);
+         if (!wider(state.permissionMode, to)) return;
+         return this.configure(chatId, { permissionMode: to }).catch((cause) => {
+            if (to !== 'auto') throw cause;
+            return this.configure(chatId, { permissionMode: 'default' });
+         });
+      }
+      const file = this.file(chatId);
+      const saved = JSON.parse(await readFile(file, 'utf8')) as Saved;
+      // Opened while it was read. VI: Được mở trong lúc đang đọc.
+      if (this.all.has(chatId)) return this.lower(chatId, mode);
+      const permissionMode = modeFor(saved.agent ?? 'claude', mode);
+      if (saved.permissionMode && wider(saved.permissionMode, permissionMode)) writeWhole(file, JSON.stringify({ ...saved, permissionMode }));
    }
 
    // The command a terminal runs to continue this chat's session on its own, after Orca's "Continue in
