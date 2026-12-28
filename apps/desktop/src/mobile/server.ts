@@ -139,6 +139,7 @@ const ALLOWED = new Set([
    'chat.answer',
    'chat.stop',
    'chat.configure',
+   'pty.attach',
    'pty.history',
    'pty.write',
    'mobile.fitTerminal',
@@ -198,6 +199,7 @@ export function audited(arg: unknown, depth = 0): unknown {
 }
 export const logged = (method: string, args: unknown[]) => {
    if (method === 'chat.attach') return [args[0], lengthOf(args[3])];
+   if (method === 'pty.attach') return [args[0], lengthOf(args[2])];
    // The steps of a flow hold the person's words all through: how many flows, and which agent is asked, is what the log says.
    // VI: Các bước của một quy trình chỗ nào cũng có chữ của người dùng: nhật ký chỉ ghi bao nhiêu quy trình, và nhờ agent nào.
    if (method === 'mobile.saveFlows') return [audited(args[0]), `${Array.isArray(args[1]) ? args[1].length : 0} flows`, audited(args[2])];

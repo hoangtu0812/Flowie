@@ -28,6 +28,7 @@ import { ChatPicker } from './share';
 import { call, changeDraft, clearCommands, hostName, listen, navigate, rememberCommand, resynced, setSettings, toast, useSide, useStore, watch } from './store';
 import { XTERM_SCRIPT, XTERM_STYLE } from './terminal-engine.generated';
 import { page, type Look } from './terminal-page';
+import { canSendImages, TerminalImages } from './terminal-images';
 import { Text, TextInput } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { ago, Button, Icon, IconButton, InTile, Sheet, useTop } from './ui';
@@ -78,9 +79,9 @@ const toldOld = new Set<string>();
 type Printed = { text: string; cols: number; rows: number };
 
 // `slide` is what a slide up on the key does: while the finger is up the key shows that, and lifting it there sends it. A screen
-// reader has it as an action of the key. Eight keys share the width, at least 40 dp each on a phone 360 dp wide.
+// reader has it as an action of the key. Nine keys share the width, about 35 dp each on a phone 360 dp wide.
 // VI: `slide` là việc của cú vuốt lên trên phím: khi ngón tay đang ở trên thì phím hiện điều đó, nhấc tay ở đó thì gửi. Trình đọc
-// VI: màn hình có nó như một thao tác của phím. Tám phím chia nhau bề ngang, mỗi phím ít nhất 40 dp trên điện thoại rộng 360 dp.
+// VI: màn hình có nó như một thao tác của phím. Chín phím chia nhau bề ngang, mỗi phím khoảng 35 dp trên điện thoại rộng 360 dp.
 const SLIDE = 14;
 function Key({
    label,
@@ -94,7 +95,7 @@ function Key({
    onLongPress,
 }: {
    label?: string;
-   icon?: 'History';
+   icon?: 'History' | 'Image';
    name: string;
    on?: boolean;
    locked?: boolean;
@@ -391,6 +392,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
          } },
       ]);
    };
+   const [choosing, setChoosing] = useState(false);
    const active = useContext(InTile)?.active ?? true;
    const open = alive && online;
    const [focused, setFocused] = useState(false);
@@ -521,10 +523,14 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                      )}
                   </View>
                )}
+               {/* A path stands after the letters sent live, so the box lets go of them: else a letter taken back in it would take back the path's.
+                   VI: Đường dẫn đứng sau các chữ đã gửi trực tiếp, nên ô không giữ chúng nữa: nếu không, xoá một chữ trong ô sẽ xoá chữ của đường dẫn. */}
+               <TerminalImages hostId={hostId} ptyId={ptyId} choosing={choosing} close={() => setChoosing(false)} arrived={() => (live || bare) && afterLetters(() => fill(''))} />
                {/* The same views either way, so turning the phone keeps what is typed. VI: Dù chiều nào cũng cùng các view, nên xoay máy vẫn giữ chữ đang gõ. */}
                <View style={{ flexDirection: side ? 'row' : 'column' }}>
                <View style={{ width: side ? '52%' : undefined, flexDirection: 'row', gap: 4, padding: 4 }}>
                   {KEYS.map(keyOf)}
+                  <Key icon="Image" name={w('Send images')} disabled={!open} onPress={() => setChoosing(canSendImages(hostId, ptyId))} />
                   {/* Lit while Ctrl or Alt is down too, as they are behind it. VI: Cũng sáng khi Ctrl hoặc Alt đang giữ, vì chúng nằm sau nút này. */}
                   <Key label="⋯" name={w('More keys')} on={more || !!held.ctrl || !!held.alt} onPress={() => setMore(!more)} />
                </View>

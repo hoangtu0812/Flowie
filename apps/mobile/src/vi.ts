@@ -181,6 +181,8 @@ export const VI: Record<string, string> = {
    'Image not uploaded: {0} Tap it to try again.': 'Chưa tải được ảnh: {0} Chạm vào ảnh để thử lại.',
    'A message takes at most {0} images.': 'Mỗi tin nhắn có tối đa {0} ảnh.',
    'A message takes at most {0} images. Remove {1} to send.': 'Mỗi tin nhắn có tối đa {0} ảnh. Bỏ bớt {1} ảnh để gửi.',
+   'At most {0} images at a time.': 'Mỗi lần gửi tối đa {0} ảnh.',
+   'Send images': 'Gửi ảnh',
    'Connect to this computer to send images.': 'Kết nối với máy tính này để gửi ảnh.',
    'This image could not be read.': 'Không đọc được ảnh này.',
    'This image could not be read. Remove it to send.': 'Không đọc được ảnh này. Bỏ ảnh để gửi.',

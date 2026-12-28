@@ -9,7 +9,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { Alert, Linking } from 'react-native';
 import type { Row } from './places';
 import type { PhoneAttachment } from './protocol';
-import { call, changeDraft, getState, type DraftImage, toast } from './store';
+import { call, callOnce, changeDraft, getState, type DraftImage, toast } from './store';
 import { t } from './words';
 
 export const MOST_IMAGES = 5;
@@ -49,11 +49,19 @@ export const changeImage = (hostId: string, chatId: string, id: string, change: 
 
 // One image at a time, so five photos never fill the memory together. VI: Mỗi lúc một ảnh, để năm ảnh không cùng chiếm bộ nhớ.
 let line = Promise.resolve();
-export function upload(hostId: string, chatId: string, { id, uri, name }: DraftImage) {
+export function upload(hostId: string, chatId: string, image: DraftImage) {
+   const { id, uri, name, terminal } = image;
    changeImage(hostId, chatId, id, { state: 'sending', problem: undefined, lost: false });
    line = line.then(async () => {
+      const waiting = () => getState().drafts[`${hostId}:${chatId}`]?.images ?? [];
       // Removed while it waited its turn. VI: Đã bị bỏ trong lúc chờ tới lượt.
-      if (!getState().drafts[`${hostId}:${chatId}`]?.images.some((one) => one.id === id)) return;
+      const gone = () => !waiting().some((one) => one.id === id);
+      if (gone()) return;
+      // Each path goes into the terminal as its image arrives, so one picked earlier goes first: after it, or not while it failed.
+      // VI: Đường dẫn vào terminal ngay khi ảnh tới, nên ảnh chọn trước phải đi trước: đi sau nó, hoặc không đi khi nó đang lỗi.
+      const before = terminal && waiting().slice(0, waiting().findIndex((one) => one.id === id)).find((one) => !one.unreadable);
+      if (before && before.state !== 'failed') return upload(hostId, chatId, image);
+      if (before) return changeImage(hostId, chatId, id, { state: 'failed', problem: before.problem, lost: before.lost });
       let base64: string;
       try {
          base64 = await shrink(uri);
@@ -64,18 +72,17 @@ export function upload(hostId: string, chatId: string, { id, uri, name }: DraftI
          const attempt = `${id}-${Date.now()}`;
          let kept: PhoneAttachment | null = null;
          for (let at = 0; at < base64.length; at += PART) {
-            kept = await answered(
-               call<PhoneAttachment | null>(
-                  hostId,
-                  'chat.attach',
-                  chatId,
-                  name,
-                  attempt,
-                  base64.slice(at, at + PART),
-                  at + PART >= base64.length
-               )
+            if (gone()) return;
+            const [part, last] = [base64.slice(at, at + PART), at + PART >= base64.length];
+            // The last part puts the path in the terminal: sent again after its answer got lost, it does so only once.
+            // VI: Phần cuối đặt đường dẫn vào terminal: gửi lại sau khi mất câu trả lời thì vẫn chỉ đặt một lần.
+            kept = await answered<PhoneAttachment | null>(
+               !terminal ? call(hostId, 'chat.attach', chatId, name, attempt, part, last)
+               : last ? callOnce(hostId, `image-${id}`, 'pty.attach', chatId, attempt, part, last)
+               : call(hostId, 'pty.attach', chatId, attempt, part, last)
             );
          }
+         if (terminal) return changeDraft(hostId, chatId, ({ images }) => ({ images: images.filter((one) => one.id !== id) }));
          changeImage(hostId, chatId, id, { state: 'ready', ref: kept?.ref });
       } catch (cause) {
          changeImage(hostId, chatId, id, {
@@ -87,7 +94,7 @@ export function upload(hostId: string, chatId: string, { id, uri, name }: DraftI
    });
 }
 
-export async function addImages(hostId: string, chatId: string, from: 'library' | 'camera') {
+export async function addImages(hostId: string, chatId: string, from: 'library' | 'camera', terminal?: boolean) {
    const held = getState().drafts[`${hostId}:${chatId}`]?.images.length ?? 0;
    const room = MOST_IMAGES - held;
    let result: ImagePicker.ImagePickerResult;
@@ -112,16 +119,17 @@ export async function addImages(hostId: string, chatId: string, from: 'library' 
       return toast(`${from === 'camera' ? t('Could not take a photo') : t('Could not open the photo library')}: ${(cause as Error).message}`);
    }
    // An old Android picker ignores the limit. VI: Bộ chọn ảnh của Android cũ bỏ qua giới hạn.
-   for (const image of waiting(hostId, chatId, (result.assets ?? []).slice(0, room))) upload(hostId, chatId, image);
+   for (const image of waiting(hostId, chatId, (result.assets ?? []).slice(0, room), terminal)) upload(hostId, chatId, image);
 }
 
 // Puts images in a chat's message box, on their way to the computer. VI: Đặt ảnh vào ô nhập của một chat, đang trên đường tới máy tính.
-function waiting(hostId: string, chatId: string, given: { uri: string; fileName?: string | null }[]) {
+function waiting(hostId: string, chatId: string, given: { uri: string; fileName?: string | null }[], terminal?: boolean) {
    const added = given.map(({ uri, fileName }, index): DraftImage => ({
       id: `${Date.now()}-${index}`,
       uri,
       name: `${(fileName ?? 'photo').replace(/\.\w+$/, '')}.jpg`,
       state: 'sending',
+      terminal,
    }));
    changeDraft(hostId, chatId, ({ images }) => ({ images: [...images, ...added] }));
    return added;
@@ -142,6 +150,13 @@ export async function addShared(hostId: string, { route, chatId, agent }: Row, u
 // VI: thì chưa có hình.
 export const keptImages = (hostId: string, chatId: string, attachments: PhoneAttachment[] = []) =>
    attachments.map(({ ref, name }, index): DraftImage => ({ id: `${Date.now()}-${index}`, uri: heldThumbnail(hostId, chatId, ref!) ?? '', name, state: 'ready', ref }));
+
+// Sends a failed image again. Those of a terminal go together, in their order, as they wait for each other.
+// VI: Gửi lại một ảnh bị lỗi. Ảnh của terminal thì đi cùng nhau, đúng thứ tự, vì chúng chờ nhau.
+export function retry(hostId: string, chatId: string, image: DraftImage) {
+   const all = image.terminal ? (getState().drafts[`${hostId}:${chatId}`]?.images ?? []) : [image];
+   for (const one of all) if (one.state === 'failed' && !one.unreadable) upload(hostId, chatId, one);
+}
 
 // Images the connection dropped go again once it is back. VI: Ảnh hỏng do rớt mạng được gửi lại khi có kết nối.
 export function retryLost(hostId: string, chatId: string) {

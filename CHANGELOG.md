@@ -29,6 +29,15 @@ pull request and commit references, which are for us.
   Việc đang chờ bạn đứng đầu danh sách, có ở chuông và trong thông báo, bấm vào là mở đúng lần chạy. Duyệt deploy phải bấm hai lần, và bảng thứ hai nói rõ deploy việc gì, từ nhánh và commit nào, Flowie đã kiểm những gì và
   agent đã viết gì. Câu trả lời chỉ tính một lần và chỉ cho đúng commit đó; code đổi trong lúc đó thì bạn được hỏi lại. Máy tính ghi lại điện thoại nào trả lời và lúc nào, và câu trả lời của điện thoại đã bị gỡ khỏi danh sách không còn được tính, kể cả khi đang trên đường tới. Chạm một bước để xem việc của nó, mở phiên hoặc nhắn cho nó, với trưởng nhóm thì nhắn được tới khi lần chạy kết thúc, và
   Giao task chạy một quy trình đã lưu khi Flowie Desktop đang mở. Ở mục Thiết lập bạn sửa được chính các quy trình: chạm một bước hoặc một dây, bấm dấu cộng để thêm bước, giữ rồi kéo một bước sang chỗ khác, chạy thử, hoặc nhờ agent vẽ và xem khác biệt trước khi áp dụng. Lúc chọn agent, bạn thấy gói của nó còn bao nhiêu. Chỉ khi bấm Lưu thì thay đổi mới có hiệu lực, và ô Quy trình đang mở trên máy tính hiện ngay bản vừa lưu. Cần bản mới của app điện thoại và Flowie Desktop; với Desktop cũ, app không hiện phần này. (DTD-2284) (#720)
+- Send images from the phone into a terminal, for Claude Code or another agent that runs there. The image button on the terminal's key row takes them from the
+  library or the camera; Flowie Desktop keeps each one until the terminal closes and puts its path where you type, in the order the row shows, without
+  pressing Enter. Images on their way show above the keys, and one that failed can be sent again.
+  With Live on, correcting a word typed after an image leaves its path alone. This needs both
+  a new Flowie Desktop and a new phone app; with an older Desktop the button says to update it. (DTD-2272) (#715)
+  VI: Gửi ảnh từ điện thoại vào terminal, cho Claude Code hoặc agent khác đang chạy ở đó. Nút ảnh trên hàng phím của terminal lấy ảnh từ thư viện hoặc camera;
+  Flowie Desktop giữ từng ảnh tới khi terminal đóng và đặt đường dẫn vào chỗ bạn đang gõ, đúng thứ tự trên hàng ảnh, không nhấn Enter. Ảnh đang gửi hiện phía trên
+  hàng phím, ảnh lỗi thì gửi lại được. Khi bật Live, sửa một từ gõ sau ảnh không đụng tới đường dẫn của ảnh. Cần cả bản Flowie Desktop mới và app điện thoại mới; với Desktop
+  cũ, nút này nhắc cập nhật.
 - Flowie Desktop has a drawing board for your flows: drag steps, join them, and set up each one, or ask an agent to draw the flow for you.
   Press Set up in the Flow tile. Drag a step from the row onto the board or onto a line, pull its dot to another step to join them, and pull it back to an
   earlier step to make a round of repairs with a limit. Each step has its own icon, agent, model, access and instructions. Undo and redo, zoom, tidy up,
