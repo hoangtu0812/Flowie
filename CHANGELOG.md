@@ -175,6 +175,8 @@ pull request and commit references, which are for us.
   cho ô lúc đó không nhận chữ thì bị bỏ; thông báo trong ô cho biết máy tính đang ngoại tuyến. Chạm hoặc vuốt trong chat không còn làm mất con trỏ của ô soạn
   tin. Khi máy tính bảng quá tải, hoặc lúc mạng đứt rồi nối lại, dòng gõ ngay sau khi đổi ô vẫn có thể mất hoặc thiếu chữ: hãy đọc lại trước khi dùng. Cần bản
   app điện thoại mới.
+- In the drawing board of a flow, Ctrl+Z pressed right after Delete always brings the step back; on a slow computer it could go unheard. (DTD-2282) (#714)
+  VI: Trong bảng vẽ quy trình, bấm Ctrl+Z ngay sau Delete luôn đưa bước trở lại; trên máy chậm trước đây phím này có thể bị bỏ qua.
 - Desktop tests: the test that the session beside a flow stays while it holds words now empties the box on a Mac too. (DTD-2282) (#714)
   VI: Test Desktop: test kiểm tra phiên đứng cạnh quy trình được giữ yên khi còn chữ chưa gửi nay xoá được ô nhập cả trên máy Mac.
 - Desktop CI: the real pointer of the machine waits at the edge of the screen, off the app, so the window of one test no longer tells the
