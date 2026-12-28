@@ -20,12 +20,12 @@ export class FlowShelf {
       private readonly key: Promise<string>
    ) {}
 
-   // Read each time: it is small, and only the setup screen and the dialog ask. VI: Đọc lại mỗi lần: file nhỏ, và chỉ màn thiết lập cùng hộp giao task hỏi tới.
    private unlocked() {
       return this.key.catch(() => {
          throw new Problem('Hệ thống chưa cho Flowie đọc khoá của nó, nên chưa mở được quy trình đã lưu. Hãy thoát rồi mở lại Flowie và cho phép.', 'The system did not let Flowie read its key, so the saved flows cannot be opened. Quit Flowie, open it again and allow it.');
       });
    }
+   // Read each time: it is small, and only the setup screen and the dialog ask. VI: Đọc lại mỗi lần: file nhỏ, và chỉ màn thiết lập cùng hộp giao task hỏi tới.
    private read(key: string): { all: Record<string, SavedFlows>; broken?: true } {
       try {
          const { flows, seal } = JSON.parse(readFileSync(this.file, 'utf8')) as { flows: string; seal: string };

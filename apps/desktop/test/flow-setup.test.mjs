@@ -311,6 +311,10 @@ test('what was drawn in a worktree that is gone is saved from another tile of th
    await button('Set up').click();
    await tile().locator('[data-flow-tab]', { hasText: 'Short' }).click();
    await tile().getByRole('button', { name: 'Details' }).click();
+   // Loaded again from here, so this worktree is the one the board was last read for. VI: Nạp lại từ đây, nên worktree này là nơi bảng vẽ được đọc lần cuối.
+   await tile().getByLabel('Name of the flow').fill('Dropped');
+   await button('Discard').click();
+   await tile().locator('[data-flow-tab]', { hasText: 'Dropped' }).waitFor({ state: 'detached' });
    await tile().getByLabel('Name of the flow').fill('Drawn in stock');
    const { rev } = await stored();
    work.git('worktree', 'remove', '--force', join(work.repository, '..', 'stock'));

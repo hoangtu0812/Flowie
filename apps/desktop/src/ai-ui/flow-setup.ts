@@ -16,7 +16,6 @@ import { useApp } from './store';
 export type Said = { me?: string; by?: AgentId; text?: string; list?: string[]; ask?: string; reads?: string[]; notes?: Words[]; problem?: Words };
 export type Offer = Proposal & { flow: Board };
 export type Setup = {
-   // The worktree the daemon knows the project by. VI: Worktree để daemon biết là dự án nào.
    rev: number;
    saved: string;
    note?: Words;
