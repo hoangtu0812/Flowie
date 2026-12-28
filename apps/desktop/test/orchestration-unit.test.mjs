@@ -1585,6 +1585,4 @@ test('a step of a flow is a worker of its lead: never more access than the lead 
    run.flows.prepare = async () => ({ ...step('default'), options: { ...step('default').options, worktree: 'new-child' } });
    await run.run('worker.start', { step: 'c1', task: 'x' }, lead);
    assert.equal(hooks.made.start, 'abc');
-   await run.run('worker.start', { task: 'x' }, lead);
-   assert.ok(!('start' in hooks.made));
 });

@@ -21,6 +21,16 @@ const at = async (id) => step(id).getAttribute('data-state');
 const ask = () => tile().locator('[data-flow-ask]');
 const dialog = () => work.pane.locator('[data-give-task]');
 const runs = () => callDaemon(work.profile, work.app, 'flow.runs');
+// Counts the sounds and keeps them silent. The pane draws from its preload's own world. VI: Đếm âm báo mà không phát ra tiếng. Pane vẽ từ thế giới riêng của preload.
+const inPane = (code) => work.app.evaluate(({ webContents }, code) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).executeJavaScriptInIsolatedWorld(999, [{ code }]), code);
+const countSounds = () => inPane('window.rings = 0; window.AudioContext = class extends OfflineAudioContext { constructor() { super(1, 1, 44100); window.rings += 1; } }; 0');
+// As the daemon tells of a question while the app is in front, how often it sounds. VI: Như khi daemon báo có câu hỏi lúc app đang ở trước, xem nó kêu mấy lần.
+const soundsFor = async (flow) => {
+   await countSounds();
+   await work.app.evaluate(({ webContents }, flow) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('ai:notify:sound', { kind: 'needs', place: { worktreeId: 'w', flow } }), flow);
+   await work.pane.waitForTimeout(300);
+   return inPane('window.rings');
+};
 const said = async () => (existsSync(log) ? (await readFile(log, 'utf8')).trim().split('\n').map((line) => JSON.parse(line)) : []);
 const reached = (id, state) => until(`${id} is ${state}`, async () => (await at(id)) === state, 60_000);
 const shots = async (name) => {
@@ -40,7 +50,7 @@ before(async () => {
    work = await openWorkspaceApp({
       env: { ...(await claudeOnPath(bin)), FAKE_FLOW_HOLD: hold, FAKE_FLOW_LOG: log, FLOWIE_FLOW_TICK_MS: '1000' },
       // Only the stand-in works here, whatever is installed. VI: Ở đây chỉ bản giả làm việc, dù máy có cài gì.
-      settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
+      settings: { defaultAgent: 'claude', agents: { soundNeeds: true, each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
          git('add', '-A');
@@ -48,6 +58,7 @@ before(async () => {
       },
    });
    work.pane.setDefaultTimeout(20_000);
+   await countSounds();
 });
 after(async () => {
    await rm(hold, { force: true }).catch(() => {});
@@ -162,12 +173,17 @@ test('no agent gets past the gate of the deploy, and it still waits after the ap
    assert.deepEqual([now.asks, now.steps.map(({ state }) => state)], [before.asks, before.steps.map(({ state }) => state)]);
 
    // In the Dock layout what waits is in the list of its button, from any page. VI: Ở bố cục Dock, việc đang chờ nằm trong danh sách của nút, từ trang nào cũng mở được.
-   const layout = async (name) => (await openMenu(work.pane, `Layout: ${name}`), work.pane.keyboard.press('Enter'));
+   const layout = async (name) => {
+      await work.pane.getByRole('button', { name: /^Command palette/ }).click();
+      await work.pane.getByRole('combobox').fill(`Layout: ${name}`);
+      await work.pane.keyboard.press('Enter');
+   };
    await layout('Dock');
    const dock = work.pane.locator('[data-dock]');
    await dock.getByRole('button', { name: 'Menu', exact: true }).click();
    await dock.getByRole('button', { name: 'Automations' }).click();
    await tile().waitFor({ state: 'detached' });
+   assert.equal(await soundsFor(now.id), 1, 'on another page the question is heard');
    await dock.getByRole('button', { name: 'Needs you: 1' }).click();
    const waits = dock.locator('[data-dock-requests]').getByRole('button', { name: 'KV-131 · Deploy KV-131?' });
    await waits.waitFor();
@@ -175,6 +191,7 @@ test('no agent gets past the gate of the deploy, and it still waits after the ap
    if (!(await waits.isVisible())) await dock.getByRole('button', { name: 'Needs you: 1' }).click();
    await waits.click();
    await ask().getByText('Deploy KV-131?').waitFor();
+   assert.equal(await soundsFor(now.id), 0, 'the tile in front shows it already');
    await shots('dock-tile');
    await layout('Loose tiles');
    await dock.waitFor({ state: 'detached' });

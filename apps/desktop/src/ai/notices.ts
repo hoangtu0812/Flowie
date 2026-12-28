@@ -2,11 +2,13 @@
 // (src/main/notifications/notification-delivery-service.ts): a new request for the person (a permission
 // card, a plan, an agent's question) and a finished or failed turn, as the person
 // chose in Settings. Nothing shows while a Flowie window has focus or in the quiet hours; notices that
-// come close together are gathered into one. Clicking one opens its chat, or Activity.
+// come close together are gathered into one. Clicking one opens its chat, or Activity. While a window has focus the app is told instead,
+// and may play a sound (ai-ui/sound.ts).
 // VI: Thông báo của chính máy tính cho AI Workspace, theo dịch vụ gửi thông báo của Orca: yêu cầu mới cần người
 // VI: dùng (thẻ xin quyền, kế hoạch, câu hỏi của agent) và lượt đã xong hay bị lỗi, theo lựa chọn
 // VI: trong Settings. Không hiện gì khi cửa sổ Flowie đang được focus hay trong giờ yên lặng; các thông báo đến sát
-// VI: nhau được gộp làm một. Bấm vào thì mở chat hoặc Activity tương ứng.
+// VI: nhau được gộp làm một. Bấm vào thì mở chat hoặc Activity tương ứng. Khi có cửa sổ đang được focus thì app được báo thay vào đó, và có
+// VI: thể phát âm (ai-ui/sound.ts).
 import type { RunView } from './flow-runs';
 import { appendFileSync } from 'node:fs';
 import { needKey, type NeedItem, type ResultItem } from '../mobile/protocol';
@@ -20,6 +22,7 @@ export const NOTICES: NoticeSettings = { needs: true, done: true, failed: true, 
 // Where a click goes. VI: Nơi một cú bấm dẫn tới.
 export type Place = { worktreeId?: string; chatId?: string; tabId?: string; activity?: boolean; flow?: string };
 export type Notice = { title: string; body: string; place: Place; kind: 'needs' | 'done' | 'failed' };
+export type Heard = 'needs' | 'done';
 
 const GATHER_MS = Number(process.env.FLOWIE_NOTIFY_GATHER_MS) || 1500;
 const NAMES: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' };
@@ -43,6 +46,7 @@ export type NoticesHost = {
    focused(): boolean;
    show(notice: Notice, click: () => void): void;
    open(place: Place): void;
+   sound(kind: Heard, place: Place): void;
 };
 
 export class Notices {
@@ -116,9 +120,15 @@ export class Notices {
       this.send({ kind: 'needs', title: 'Flowie AI', body: `Phone paired · Đã ghép điện thoại: ${name}`, place: { activity: true } });
    }
 
+   // For the app in front only; the quiet hours hold for it too. VI: Chỉ cho app đang ở phía trước; giờ yên lặng cũng áp dụng cho nó.
+   heard(kind: Heard, place: Place) {
+      if (this.host.focused() && !quiet(this.host.settings())) this.host.sound(kind, place);
+   }
+
    private add(notice: Notice) {
+      if (this.host.focused()) return this.heard(notice.kind === 'needs' ? 'needs' : 'done', notice.place);
       const settings = this.host.settings();
-      if (!settings[notice.kind] || quiet(settings) || this.host.focused()) return;
+      if (!settings[notice.kind] || quiet(settings)) return;
       this.waiting.push(notice);
       if (!this.timer) this.timer = setTimeout(() => this.flush(), GATHER_MS);
    }

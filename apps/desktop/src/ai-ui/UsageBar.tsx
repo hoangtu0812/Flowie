@@ -5,9 +5,10 @@
 // VI: Usage gói, ở thanh trên hoặc ở chân danh sách, theo Orca và prototype v3: mỗi agent một logo, thanh 48×6 và phần trăm của cửa sổ
 // VI: 5 giờ. Tooltip ghi "12% 2h 48m · 74% 4d 6h" (cửa sổ đó và tuần, kèm lúc làm mới), hoặc "Hit limit · resets …". Bấm một
 // VI: agent thì mở một bảng gồm cửa sổ, gói và lúc đọc số liệu của mọi agent. Không chỗ nào bung hộp báo lỗi.
-import { RefreshCw, X } from 'lucide-react';
+import { ClockAlert, RefreshCw, X } from 'lucide-react';
 import { useState } from 'react';
 import type { ProviderUsage, UsageWindow } from '../ai/types';
+import { runsOutAt } from '../ai/usage-pace';
 import { api } from './api';
 import { AGENT_NAMES, useApp, useSay } from './store';
 import { AgentLogo, cn, Popover } from './ui';
@@ -46,6 +47,46 @@ export function summary(usage: ProviderUsage, left: boolean, now = Date.now()) {
       .filter(({ key }) => key === 'session' || key === 'weekly')
       .map((window) => `${shown(window, left)}% ${until(window.resetsAt, now)}`.trim())
       .join(' · ');
+}
+
+// When a window will run out by the pace so far (usage-pace.ts). The numbers may be some minutes old, so it is never a time already
+// past, and nothing once the window has reset. VI: Khi nào một cửa sổ sẽ hết theo đà từ đầu tới nay (usage-pace.ts). Số liệu có thể cũ vài phút, nên không bao giờ là giờ
+// VI: đã qua, và không có gì khi cửa sổ đã được làm mới.
+function outAt(window: UsageWindow, readAt: number) {
+   const at = runsOutAt(window, readAt);
+   return at && window.resetsAt! > Date.now() ? Math.max(at, Date.now()) : undefined;
+}
+// The first of an agent's windows to run out; none once one is used up, which the bar says instead.
+// VI: Cửa sổ hết sớm nhất của một agent; không có khi một cửa sổ đã hết, lúc đó thanh nói điều này.
+export const outOf = ({ windows, checkedAt }: ProviderUsage) =>
+   windows.some(({ usedPercent }) => usedPercent >= 100)
+      ? undefined
+      : windows
+           .map((window) => ({ window, at: outAt(window, checkedAt) ?? Infinity }))
+           .filter(({ at }) => at < Infinity)
+           .sort((one, other) => one.at - other.at)[0];
+
+// "14:05", with the day when that is not today. VI: "14:05", kèm thứ khi không phải hôm nay.
+function clock(at: number, lang: string) {
+   const day = new Date(at).toDateString() === new Date().toDateString() ? {} : ({ weekday: 'short' } as const);
+   return new Date(at).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { ...day, hour: '2-digit', minute: '2-digit' });
+}
+const estimate = (when: string) => ({ vi: `Ước tính: với đà này sẽ hết khoảng ${when}`, en: `Estimate: at this pace it runs out around ${when}` });
+const WARNS = 'text-[color-mix(in_oklab,var(--agent-question)_80%,var(--foreground))]';
+
+// The clock and time of the first of these agents to run out. `short` leaves the time to its title. VI: Đồng hồ và giờ của agent hết sớm nhất trong các agent này. `short` để giờ trong lời chú.
+export function RunsOut({ usage, short }: { usage: ProviderUsage[]; short?: boolean }) {
+   const say = useSay();
+   const lang = useApp((state) => state.lang);
+   const [first] = usage.flatMap((one) => ((out) => (out ? [{ agent: one.agent, ...out }] : []))(outOf(one))).sort((one, other) => one.at - other.at);
+   if (!first) return null;
+   const when = clock(first.at, lang);
+   return (
+      <span data-usage-out title={`${usage.length > 1 ? `${AGENT_NAMES[first.agent]} · ` : ''}${first.window.label} · ${say(estimate(when))}`} className={cn('flex items-center gap-0.5 font-mono text-[11px]', WARNS)}>
+         <ClockAlert role="img" aria-label={say(estimate(when))} className="size-3" />
+         {!short && `~${when}`}
+      </span>
+   );
 }
 
 export const sessionOf = (one: ProviderUsage) => one.windows.find(({ key }) => key === 'session') ?? one.windows[0];
@@ -93,7 +134,7 @@ export function UsageBar({ least, top }: { least?: boolean; top?: boolean }) {
                   )}
                >
                   <AgentLogo agent={one.agent} className="size-[13px]" />
-                  {session && (
+                  {session && (top || !outOf(one)) && (
                      <span className={cn('h-1.5 overflow-hidden rounded-full bg-foreground/12', top ? 'w-12' : 'w-4')}>
                         <span
                            className={cn('block h-full', tone(session.usedPercent))}
@@ -102,12 +143,16 @@ export function UsageBar({ least, top }: { least?: boolean; top?: boolean }) {
                      </span>
                   )}
                   {session && <span className="font-mono text-[11px]">{shown(session, left)}%</span>}
+                  {/* The foot of the list has one line for every agent, so there the mark takes the small bar's place and the time is in its title.
+                      VI: Chân danh sách chỉ có một dòng cho mọi agent, nên ở đó dấu này thay thanh nhỏ và giờ nằm trong lời chú của nó. */}
+                  <RunsOut usage={[one]} short={!top} />
                </button>
             );
          })}
          {usage.length > shownAgents.length && (
-            <button type="button" data-usage-more onClick={() => setOpen(!open)} className="h-[18px] rounded px-1 font-mono text-[11px] hover:bg-foreground/8">
+            <button type="button" data-usage-more onClick={() => setOpen(!open)} className="flex h-[18px] items-center gap-0.5 rounded px-1 font-mono text-[11px] hover:bg-foreground/8">
                +{usage.length - shownAgents.length}
+               <RunsOut usage={mostUsed(usage).slice(1)} short />
             </button>
          )}
          {!top && (
@@ -185,6 +230,7 @@ function ago(at: number, say: ReturnType<typeof useSay>) {
 
 function Details({ usage, left }: { usage: ProviderUsage; left: boolean }) {
    const say = useSay();
+   const lang = useApp((state) => state.lang);
    const stale = usage.checkedAt > 0 && Date.now() - usage.checkedAt > STALE;
    return (
       <div
@@ -208,7 +254,7 @@ function Details({ usage, left }: { usage: ProviderUsage; left: boolean }) {
                     : say({ vi: 'Chưa đọc được usage.', en: 'Usage is not available.' })}
             </span>
          )}
-         {usage.windows.map((window) => (
+         {usage.windows.map((window) => ({ window, out: outAt(window, usage.checkedAt) })).map(({ window, out }) => (
             <div key={window.key} className="flex flex-col gap-1">
                <div className="flex items-center">
                   <span className="flex-1">{window.label}</span>
@@ -227,6 +273,7 @@ function Details({ usage, left }: { usage: ProviderUsage; left: boolean }) {
                      Resets in {until(window.resetsAt)}
                   </span>
                )}
+               {out && <span className={cn('text-xs', WARNS)}>{say(estimate(clock(out, lang)))}</span>}
             </div>
          ))}
          {usage.checkedAt > 0 && (

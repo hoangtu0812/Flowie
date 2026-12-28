@@ -29,6 +29,7 @@ import {
 } from './store';
 import type { UpdateNotice } from '../ai/types';
 import { SPRING } from './motion';
+import { heard } from './sound';
 import { listenToWorkers, refreshWorkers } from './workers';
 import { listenToTheme, loadTheme, setPageDark } from './theme';
 
@@ -72,6 +73,7 @@ api.app.on('app:open-place', (place) => {
    if (useApp.getState().loaded) openPlace(place);
    else pendingPlace = place;
 });
+api.app.on('ai:notify:sound', ({ kind, place }) => heard(kind, place));
 api.app.on('ai:sessions-gone', sessionsGone);
 api.app.on('ai:resync', (relinked) => {
    resync(relinked === true);

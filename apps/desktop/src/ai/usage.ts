@@ -31,6 +31,8 @@ const WAIT: Record<NonNullable<ProviderUsage['problem']>, number> = {
    'unavailable': 30 * 60_000,
 };
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage';
+const FIVE_HOURS = 5 * 60;
+const WEEK = 7 * 24 * 60;
 const AGENTS: UsageAgent[] = ['claude', 'codex', 'antigravity'];
 
 type Json = Record<string, unknown>;
@@ -51,7 +53,7 @@ export function resetTime(value: unknown): number | undefined {
 // VI: Phản hồi usage của Claude thành các cửa sổ: 5 giờ, tuần, và tuần riêng của từng model.
 export function claudeWindows(reply: Json): UsageWindow[] {
    const windows: UsageWindow[] = [];
-   const add = (key: string, label: string, raw: unknown) => {
+   const add = (key: string, label: string, raw: unknown, minutes: number) => {
       const window = raw as { utilization?: number; resets_at?: unknown } | null | undefined;
       if (typeof window?.utilization !== 'number') return;
       windows.push({
@@ -59,10 +61,11 @@ export function claudeWindows(reply: Json): UsageWindow[] {
          label,
          usedPercent: window.utilization,
          resetsAt: resetTime(window.resets_at),
+         minutes,
       });
    };
-   add('session', '5 hours', reply.five_hour);
-   add('weekly', 'Weekly', reply.seven_day);
+   add('session', '5 hours', reply.five_hour, FIVE_HOURS);
+   add('weekly', 'Weekly', reply.seven_day, WEEK);
    const limits = Array.isArray(reply.limits) ? (reply.limits as Json[]) : [];
    for (const limit of limits) {
       const model = (limit.scope as { model?: { display_name?: string } } | null)?.model
@@ -73,6 +76,7 @@ export function claudeWindows(reply: Json): UsageWindow[] {
          label: `Weekly · ${model}`,
          usedPercent: limit.percent,
          resetsAt: resetTime(limit.resets_at),
+         minutes: WEEK,
       });
    }
    return windows;
@@ -93,9 +97,9 @@ export function codexWindows(snapshot: Json): UsageWindow[] {
       if (typeof window?.usedPercent !== 'number') continue;
       const minutes = window.windowDurationMins ?? 0;
       windows.push({
-         key: minutes >= 7 * 24 * 60 ? 'weekly' : minutes ? 'session' : key,
+         key: minutes >= WEEK ? 'weekly' : minutes ? 'session' : key,
          label:
-            minutes >= 7 * 24 * 60
+            minutes >= WEEK
                ? 'Weekly'
                : minutes >= 60
                  ? `${Math.round(minutes / 60)} hours`
@@ -104,6 +108,7 @@ export function codexWindows(snapshot: Json): UsageWindow[] {
                    : 'Weekly',
          usedPercent: window.usedPercent,
          resetsAt: resetTime(window.resetsAt),
+         minutes: minutes || undefined,
       });
    }
    return windows;
@@ -133,6 +138,7 @@ export function antigravityWindows(data: Json): UsageWindow[] {
                label: name ? `${label} · ${name}` : label,
                usedPercent: (1 - bucket.remaining_fraction) * 100,
                resetsAt: resetTime(bucket.reset_time),
+               minutes: kind === 'weekly' ? WEEK : kind ? FIVE_HOURS : undefined,
             },
          ];
       });
