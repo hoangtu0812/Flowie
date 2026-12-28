@@ -21,6 +21,23 @@ pull request and commit references, which are for us.
 
 ### Added
 
+- Flowie Desktop has a drawing board for your flows: drag steps, join them, and set up each one, or ask an agent to draw the flow for you.
+  Press Set up in the Flow tile. Drag a step from the row onto the board or onto a line, pull its dot to another step to join them, and pull it back to an
+  earlier step to make a round of repairs with a limit. Each step has its own icon, agent, model, access and instructions. Undo and redo, zoom, tidy up,
+  the keyboard, and a trial that costs nothing. Claude Code, Codex or Antigravity can propose a flow, from your words or from the guides of the project
+  (AGENTS.md, CLAUDE.md, release documents, CI files; their text goes to the agent you choose). You see what differs and apply it, and nothing is saved
+  until you press Save. A proposal cannot take away an approval or give a step more access. Each project keeps its own flows, and a run that has begun keeps
+  the flow it began with. In the Flow tile, Follow the step at work changes the session beside it with the step; it leaves that tile alone while you are in
+  it, while it holds words you did not send, and while it asks you something. Flowie Desktop needs a new build. (DTD-2282)
+  VI: Flowie Desktop có bảng vẽ quy trình: kéo các bước, nối chúng và chỉnh từng bước, hoặc nhờ một agent vẽ giúp.
+  Bấm Thiết lập trong ô Quy trình. Kéo một bước từ hàng trên xuống bảng hoặc thả lên dây, kéo chấm của nó sang bước khác để nối, kéo ngược về bước trước để
+  tạo vòng sửa có giới hạn. Mỗi bước có biểu tượng, agent, model, quyền và lời hướng dẫn riêng. Có hoàn tác và làm lại, thu phóng, xếp gọn, bàn phím, và chạy
+  thử không tốn gì. Claude Code, Codex hoặc Antigravity đề xuất được quy trình, theo lời bạn hoặc theo hướng dẫn trong dự án (AGENTS.md, CLAUDE.md, tài liệu
+  phát hành, cấu hình CI; nội dung được gửi cho agent bạn chọn). Bạn xem phần khác biệt rồi áp dụng, và chưa bấm Lưu thì chưa gì được lưu. Đề xuất không bỏ
+  được chốt duyệt và không cho bước nào thêm quyền. Mỗi dự án có quy trình riêng, và lần đang chạy giữ quy trình như lúc bắt đầu. Trong ô Quy trình, Theo bước
+  đang chạy đổi phiên bên cạnh theo bước; nó để yên ô đó khi bạn đang ở trong, khi còn chữ chưa gửi, và khi phiên đang hỏi bạn. Cần bản Flowie Desktop mới.
+  (DTD-2282)
+
 - Flowie Desktop takes a task through a flow: a lead writes the briefs, agents write and review the code, and the deploy step starts only when you press the button.
   A flow is a chart of steps and lines, and Flowie keeps its order, its rounds and its approvals; an agent cannot approve anything, whatever it types. Give a
   task from the Tasks tile, a chat's Workers menu, the command palette or the new Flow tile, by a button or by dragging it there. The Flow tile shows every

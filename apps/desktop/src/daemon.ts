@@ -39,8 +39,10 @@ import { defaultBaseRef, git, listWorktrees, Problem } from './ai/git';
 import { fetchAll } from './ai/history';
 import { briefText, filesFor, taskIdIn, taskIdOfBranch, type TaskFacts } from './ai/task-brief';
 import { Automations, type AutomationStart } from './ai/automations';
-import { sampleFlows } from './ai/flow';
+import { checkFlow, sampleFlows } from './ai/flow';
+import { BUILDERS, propose, readGuides } from './ai/flow-propose';
 import { FlowRuns } from './ai/flow-runs';
+import { FlowShelf } from './ai/flow-saved';
 import { Orchestration, type Caller } from './ai/orchestration';
 import { endTreesNow, journalChildren, letGoOfPrograms } from './ai/process-tree';
 import { Ptys } from './ai/pty';
@@ -66,7 +68,7 @@ import { continueOf, GoneFolders, lastLines, phoneSaid, phoneSessions, type Plac
 import { SessionReader } from './ai/session-reader';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
-import { accountOf, readTiers } from './ai/accounts';
+import { accountOf, readTiers, tiersOf } from './ai/accounts';
 import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePull, phoneRenameTab, phoneRerun, phoneRead, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, type TabHost, taskSessions } from './mobile/phone';
 import { readsGuide, runsFlow, unwrapped } from './ai/flowie-command';
 import { isChatAgent, isCustom } from './ai/custom-agent';
@@ -609,7 +611,9 @@ function serve(home: string, appKey: string, pipe: string) {
    });
 
    // The runs of flows (DTD-2281). VI: Các lần chạy quy trình (DTD-2281).
-   const flows = new FlowRuns(join(home, 'flow-runs.json'), flowKey(join(home, 'flow-key')), {
+   const sealKey = flowKey(join(home, 'flow-key'));
+   const shelf = new FlowShelf(join(home, 'flows.json'), sealKey);
+   const flows = new FlowRuns(join(home, 'flow-runs.json'), sealKey, {
       git: (folder, ...args) => git(folder, ...args),
       folderOf: (id) => worktreePath(id),
       worker: (id) => orchestration.workers().find((worker) => worker.id === id),
@@ -639,6 +643,29 @@ function serve(home: string, appKey: string, pipe: string) {
       void flows.tick().finally(() => (ticking = false));
    }, Number(process.env.FLOWIE_FLOW_TICK_MS) || 20_000).unref();
    const flowAgents = async () => (await phoneAgents()).map(({ id }) => id).filter((id) => !isCustom(id));
+   // The project a worktree belongs to, whose flows it uses. VI: Dự án của một worktree, nơi có các quy trình nó dùng.
+   const projectOf = (place: unknown) => (worktreePath(String(place)), String(place).split('::')[0]!);
+   // An agent asked to build a flow, by the id the window gave it, so the window can stop it. VI: Agent đang được nhờ dựng quy trình, theo mã do cửa sổ đặt, để cửa sổ dừng được nó.
+   const builders = new Map<string, AbortController>();
+   const buildFlow = async (id: string, place: unknown, given: Record<string, unknown>) => {
+      const root = worktreePath(String(place));
+      const agent = BUILDERS.find((one) => one === given.agent);
+      if (!agent) throw new Problem('Agent này không dựng quy trình được.', 'This agent cannot build a flow.');
+      const text = (value: unknown, most: number) => (typeof value === 'string' ? value.slice(0, most) : '');
+      const now = given.flow === undefined ? undefined : checkFlow(given.flow);
+      if (now && 'problem' in now) throw new Problem(`Sửa điều này trên bảng vẽ trước đã: ${now.problem.vi}`, `Put this right on the board first: ${now.problem.en}`);
+      const draft = given.draft === undefined ? undefined : checkFlow(given.draft);
+      const stop = new AbortController();
+      builders.set(id, stop);
+      try {
+         const files = given.guides === true ? readGuides(root, (await git(root, 'ls-files', '-z')).split('\0')) : [];
+         if (given.guides === true && !files.length) throw new Problem('Dự án này chưa có file hướng dẫn nào Flowie nhận ra, như AGENTS.md hay cấu hình CI. Hãy tả quy trình bằng lời.', 'This project has no guide Flowie knows, such as AGENTS.md or a CI file. Describe the flow in words.');
+         const talk = Array.isArray(given.talk) ? given.talk.slice(-12).map((one) => text(one, 1000)) : [];
+         return await propose({ agent, words: text(given.words, 4000), guides: given.guides === true, flow: now?.flow, draft: draft && 'flow' in draft ? draft.flow : undefined, talk, lang: given.lang === 'en' ? 'en' : 'vi', installed: await flowAgents() }, files, stop.signal);
+      } finally {
+         builders.delete(id);
+      }
+   };
    // The person gives a task to a flow: in the worktree of the chat that will lead it, in one that is there, or in a new one.
    // VI: Người dùng giao một task cho quy trình: trong worktree của chat sẽ dẫn nó, trong một worktree đã có, hoặc trong worktree mới.
    const startFlow = async (given: Record<string, unknown>) => {
@@ -892,7 +919,7 @@ function serve(home: string, appKey: string, pipe: string) {
       // What a notification's click does, for the app and for tests. VI: Việc cú bấm thông báo làm, cho app và cho test.
       'notify.open': (place) => openPlace((place ?? {}) as Place),
       // The models each agent offers, for the dialogs that start one. VI: Các model mỗi agent có, cho các hộp thoại mở agent.
-      'agents.models': (agent) => chats.models(agent),
+      'agents.models': async (agent) => (await chats.models(agent)).map((one) => ({ ...one, tiers: tiersOf(one.agent, one.models, tiers()) })),
       'automations.list': () => automations.list(),
       'automations.damaged': () => automations.damaged(),
       'automations.create': (options) => automations.create(options ?? {}),
@@ -926,7 +953,14 @@ function serve(home: string, appKey: string, pipe: string) {
       'orch.person': asPerson,
       // Runs of flows. Only the app and paired phones reach these, never `flowie` (see `call`): an answer here is the person's.
       // VI: Các lần chạy quy trình. Chỉ app và điện thoại đã ghép gọi được, không bao giờ là `flowie` (xem `call`): câu trả lời ở đây là của người dùng.
-      'flow.list': async (lang) => sampleFlows(lang === 'en' ? 'en' : 'vi', await flowAgents()),
+      'flow.list': async (lang, place) => {
+         const [language, installed] = [lang === 'en' ? ('en' as const) : ('vi' as const), await flowAgents()];
+         return place ? (await shelf.of(projectOf(place), language, installed)).flows : sampleFlows(language, installed);
+      },
+      'flow.saved': async (place, lang) => shelf.of(projectOf(place), lang === 'en' ? 'en' : 'vi', await flowAgents()),
+      'flow.save': (place, given, rev) => shelf.save(projectOf(place), given, rev),
+      'flow.build': (id, place, given) => buildFlow(String(id), place, (given ?? {}) as Record<string, unknown>),
+      'flow.stopBuild': (id) => builders.get(String(id))?.abort(),
       'flow.runs': () => flows.views(),
       'flow.start': (given) => startFlow((given ?? {}) as Record<string, unknown>),
       'flow.answer': (runId, askId, option, commit) => flows.answer(String(runId), String(askId), String(option), typeof commit === 'string' ? commit : undefined),
@@ -1472,7 +1506,7 @@ function serve(home: string, appKey: string, pipe: string) {
       server.close();
       // A step that fails, as on a full disk, never keeps the daemon: it no longer listens but would still hold the profile.
       // VI: Bước nào lỗi, như khi đầy đĩa, cũng không giữ daemon lại: nó không còn nghe nhưng vẫn sẽ chiếm profile.
-      for (const step of [() => ptys.flush(), () => mobile?.close(), () => chats.closeAll()]) {
+      for (const step of [() => builders.forEach((one) => one.abort()), () => ptys.flush(), () => mobile?.close(), () => chats.closeAll()]) {
          try {
             step();
          } catch (cause) {

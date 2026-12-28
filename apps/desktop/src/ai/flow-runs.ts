@@ -6,10 +6,11 @@
 // VI: người dùng phải đồng ý. Trưởng nhóm (một chat) viết đề bài và mở worker bằng lệnh `flowie`; mọi quy tắc giữ ở đây, không nằm
 // VI: trong lời dặn trưởng nhóm. Lần duyệt chỉ đi qua `answer`, thứ daemon đưa cho app và điện thoại đã ghép, không bao giờ cho lệnh
 // VI: `flowie` (daemon.ts).
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { after, before, changes, checkFlow, checks, find, from, gatesFor, into, KINDS, nameOf, onCommit, type Flow, type FlowStep, type StepAccess, type StepKind, type Words } from './flow';
 import { Problem } from './git';
+import { sealHolds, sealOf } from './sealed';
 import type { AgentId, ChatPermissionMode } from './types';
 import { writeWhole } from './whole-file';
 
@@ -152,8 +153,7 @@ export class FlowRuns {
             this.key = known;
             this.proven = true;
             if (saved.runs === undefined) return;
-            const [given, wanted] = [Buffer.from(String(saved.seal)), Buffer.from(this.seal(String(saved.runs)))];
-            if (given.length === wanted.length && timingSafeEqual(given, wanted)) return;
+            if (sealHolds(saved.seal, known, 'flow-runs', String(saved.runs))) return;
             this.runs = [];
             console.error('[daemon] flow runs: the file was changed outside Flowie, so its runs are left out.');
          },
@@ -165,8 +165,6 @@ export class FlowRuns {
       this.ready.catch(() => {});
    }
 
-   private seal = (runs: string) => createHmac('sha256', this.key).update('flow-runs\n').update(runs).digest('hex');
-
    private save(run?: Run) {
       if (!this.proven) return void this.ready.then(() => this.save(run), () => {});
       if (run) run.rev += 1;
@@ -174,7 +172,7 @@ export class FlowRuns {
       const old = new Set(ended.slice(0, Math.max(0, ended.length - MOST_ENDED)));
       this.runs = this.runs.filter((one) => !old.has(one));
       const runs = JSON.stringify(this.runs);
-      writeWhole(this.file, JSON.stringify({ runs, seal: this.seal(runs) }));
+      writeWhole(this.file, JSON.stringify({ runs, seal: sealOf(this.key, 'flow-runs', runs) }));
       this.host.changed();
    }
 

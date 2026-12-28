@@ -109,7 +109,7 @@ export const modesOf = (agent: AgentId) =>
 const EFFORT_LABELS: Record<string, string> = { medium: 'Med', xhigh: 'XHigh' };
 export const effortLabel = (effort: string) =>
    EFFORT_LABELS[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
-const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 // The word being typed at the caret when it starts with `/` (at the start) or `@`.
 // VI: Từ đang gõ tại con trỏ khi nó bắt đầu bằng `/` (ở đầu) hoặc `@`.

@@ -7,7 +7,7 @@ import { DESK, type Tab } from '../ai/types';
 import { api } from './api';
 import { deskOf, shownAt, tabsByDesk } from './desk-of';
 import { closeTab, cornered, frontTab, inSight, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, twoIn, useApp } from './store';
-import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, show, showNear, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
+import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, replaceLeaf, show, showNear, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
 
 type State = ReturnType<typeof useApp.getState>;
 
@@ -268,7 +268,8 @@ export async function moveTerminal(tab: Tab, place: string) {
 
 // Shows a worker's tab beside the tab that gave it work, on that tab's desk (DTD-2195).
 // VI: Hiện tab của worker cạnh tab đã giao việc cho nó, trên bàn của tab đó (DTD-2195).
-export function showBeside(tab: Tab, lead: Tab) {
+// With `behind` the tile in front stays in front. VI: Có `behind` thì ô đang ở trước vẫn ở trước.
+export function showBeside(tab: Tab, lead: Tab, behind = false) {
    useApp.setState((state) => {
       const desk = deskOf(state, lead);
       const moved = { ...state, ...shownAt(state, [tab], desk) };
@@ -276,9 +277,25 @@ export function showBeside(tab: Tab, lead: Tab) {
       const now = state.tiles[desk] && without(state.tiles[desk], new Set([tab.id, ...tabs.map(({ id }) => id)]));
       const guests = Object.keys(moved.shownOn).filter((id) => tabs.some((one) => one.id === id && one.worktreeId !== desk));
       const { shownOn } = moved;
-      return { shownOn, activeWorktreeId: desk === DESK ? null : desk, view: 'workspace', ...put(moved, desk, showNear(now ?? first(lead.id, tabs), tab.id, lead.id, guests, room.box)) };
+      const next = showNear(now ?? first(lead.id, tabs), tab.id, lead.id, guests, room.box);
+      if (behind && now && leaves(next.root).includes(now.active)) return { shownOn, ...put(moved, desk, { ...next, active: now.active }) };
+      return { shownOn, activeWorktreeId: desk === DESK ? null : desk, view: 'workspace', ...put(moved, desk, next) };
    });
 }
+// Shows a tab in the tile of another on the lead's desk; that one goes to the shelf and nothing in it stops. No other tile changes.
+// VI: Hiện một tab trong ô của tab khác trên bàn của `lead`; tab kia vào khay và không gì trong nó dừng lại. Không ô nào khác đổi.
+export function showInPlaceOf(tab: Tab, old: string, lead: Tab) {
+   useApp.setState((state) => {
+      const desk = deskOf(state, lead);
+      const now = state.tiles[desk];
+      if (!now || !leaves(now.root).includes(old) || leaves(now.root).includes(tab.id)) return {};
+      const moved = { ...state, ...shownAt(state, [tab], desk) };
+      return { shownOn: moved.shownOn, ...put(moved, desk, { ...now, root: replaceLeaf(now.root, old, { type: 'leaf', id: tab.id }), active: now.active === old ? tab.id : now.active }) };
+   });
+}
+// The whole desk for one tile, or back. VI: Cả bàn cho một ô, hoặc trở lại.
+export const zoomOn = (tab: Tab, on: boolean) => setTiles(deskOf(useApp.getState(), tab), ({ zoom: _, ...tiles }) => (on && leaves(tiles.root).includes(tab.id) ? { ...tiles, active: tab.id, zoom: true } : tiles));
+export const isZoomed = (tab: Tab) => !!useApp.getState().tiles[deskOf(useApp.getState(), tab)]?.zoom;
 
 // A tab shown at another desk goes to the desk of its worktree, with the others of that worktree beside it. Nothing in them stops.
 // VI: Tab đang hiện ở bàn khác về bàn của worktree nó, cùng các tab khác của worktree đó ở cạnh nó. Không gì trong đó dừng lại.

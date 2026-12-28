@@ -28,11 +28,16 @@ export type FlowStep = {
    when: 'always' | 'lead';
    join: 'all' | 'any';
    hold?: boolean;
+   // Its place on the drawing board, and the project file it was taken from. VI: Chỗ của nó trên bảng vẽ, và file dự án mà nó được lấy từ đó.
+   x?: number;
+   y?: number;
+   src?: string;
 };
 // `ok`: when the step before is done. `fail`: back to be put right, at most `rounds` rounds. `if`: the lead judges `text`.
 // VI: `ok`: khi bước trước xong. `fail`: quay lại để sửa, tối đa `rounds` vòng. `if`: trưởng nhóm xét điều kiện `text`.
 export type FlowLink = { id: string; a: string; b: string; kind: 'ok' | 'fail' | 'if'; rounds?: number; text?: string };
-export type Flow = { name: string; use: string; steps: FlowStep[]; links: FlowLink[] };
+// `main`: the one a project uses unless another is chosen. VI: `main`: quy trình dự án dùng khi không chọn quy trình khác.
+export type Flow = { name: string; use: string; main?: boolean; steps: FlowStep[]; links: FlowLink[] };
 
 type Kind = { name: Words; what: Words; icon: string; tone: string; access: StepAccess; agent?: AgentId; tier?: Tier };
 export const KINDS: Record<StepKind, Kind> = {
@@ -50,11 +55,11 @@ export const KINDS: Record<StepKind, Kind> = {
 };
 export const nameOf = ({ kind, name }: Pick<FlowStep, 'kind' | 'name'>): Words => (name ? { vi: name, en: name } : KINDS[kind].name);
 
-const step = (kind: StepKind, id: string, lang: keyof Words, more: Partial<FlowStep> = {}): FlowStep => {
+export const step = (kind: StepKind, id: string, lang: keyof Words, more: Partial<FlowStep> = {}): FlowStep => {
    const { agent, tier, access, what } = KINDS[kind];
    return { id, kind, name: '', ...(agent && { agent, tier }), access, what: what[lang], when: 'always', join: 'all', ...more };
 };
-const line = (a: string, b: string, kind: FlowLink['kind'] = 'ok'): FlowLink => ({ id: `${a}-${b}`, a, b, kind, ...(kind === 'fail' && { rounds: 3 }) });
+export const line = (a: string, b: string, kind: FlowLink['kind'] = 'ok'): FlowLink => ({ id: `${a}-${b}`, a, b, kind, ...(kind === 'fail' && { rounds: 3 }) });
 
 // The two flows a project starts with, in the person's language. A role whose agent this computer does not have goes to the first
 // one it has. VI: Hai quy trình một dự án có lúc đầu, theo ngôn ngữ của người dùng. Vai có agent mà máy chưa cài thì giao cho agent
@@ -68,7 +73,7 @@ export function sampleFlows(lang: keyof Words, installed: AgentId[]): Flow[] {
       links,
    });
    return [
-      flow(
+      { ...flow(
          { vi: 'Đầy đủ', en: 'Full' },
          { vi: 'Tính năng mới, sửa lớn, việc chạm dữ liệu hoặc quyền', en: 'New features, large changes, work that touches data or access' },
          [
@@ -83,7 +88,7 @@ export function sampleFlows(lang: keyof Words, installed: AgentId[]): Flow[] {
             step('dep', 'dep', lang),
          ],
          [line('in', 'ba'), line('ba', 'g1'), line('g1', 'c1'), line('g1', 'c2'), line('c1', 'rc'), line('c1', 'rs'), line('c2', 'rc'), line('c2', 'rs'), line('rc', 'g2'), line('rs', 'g2'), line('g2', 'dep'), line('rc', 'c1', 'fail'), line('rs', 'c2', 'fail')]
-      ),
+      ), main: true },
       flow(
          { vi: 'Đường ngắn', en: 'Short' },
          { vi: 'Sửa chữ hiển thị, tài liệu, lỗi nhỏ', en: 'Wording, documents, small faults' },
@@ -132,6 +137,9 @@ export function gatesFor(flow: Flow, id: string): string[] | undefined {
    }
    return [...found];
 }
+// Whether a step stops for the person before it starts: it was asked to, or it is a deploy with a way to it that no gate closes.
+// VI: Bước có dừng chờ người dùng trước khi bắt đầu không: được đặt như vậy, hoặc là deploy có đường tới mà không chốt nào chặn.
+export const holds = (flow: Flow, one: FlowStep) => one.kind !== 'gate' && (!!one.hold || (one.kind === 'dep' && !gatesFor(flow, one.id)));
 // The steps in columns, each right of everything it waits for. VI: Các bước theo cột, mỗi bước nằm bên phải mọi thứ nó chờ.
 export function columns(flow: Pick<Flow, 'links'> & { steps: { id: string }[] }): string[][] {
    const known = new Map<string, number>();
@@ -146,10 +154,12 @@ export function columns(flow: Pick<Flow, 'links'> & { steps: { id: string }[] })
 
 /* ---- the check ---- */
 const AGENTS = ['claude', 'codex', 'antigravity', 'opencode'];
-const ACCESS = ['read', 'ask', 'edit', 'auto', 'full'];
+// From the narrowest on. VI: Từ hẹp nhất trở lên.
+export const ACCESS: readonly StepAccess[] = ['read', 'ask', 'edit', 'auto', 'full'];
 const TIERS = ['cheap', 'good', 'strong', 'strongest'];
 export const MOST_ROUNDS = 5;
 const words = (value: unknown, most: number) => (typeof value === 'string' ? value.trim().slice(0, most) : '');
+const place = (value: unknown) => (typeof value === 'number' && Math.abs(value) < 100_000 ? Math.round(value) : undefined);
 const one = <T extends string>(value: unknown, of: readonly string[]) => (typeof value === 'string' && of.includes(value) ? (value as T) : undefined);
 
 // A flow from outside, read field by field: only what is known is kept, and one that cannot run is refused with the reason.
@@ -177,6 +187,7 @@ export function checkFlow(given: unknown): { flow: Flow } | { problem: Words } {
       if (!access || (access === 'auto' && agent !== 'claude')) return no(`Quyền của bước “${label}” không dùng được với agent này.`, `The access of the step “${label}” does not work with its agent.`);
       const [icon, model, effort] = [words(item.icon, 40), words(item.model, 200), words(item.effort, 20)];
       const tier = one<Tier>(item.tier, TIERS);
+      const [x, y, src] = [place(item.x), place(item.y), words(item.src, 200)];
       steps.push({
          id, kind, name, access,
          ...(icon && { icon }), ...(agent && { agent }), ...(agent && model && { model }), ...(agent && tier && { tier }), ...(agent && effort && effort !== 'auto' && { effort }),
@@ -184,6 +195,8 @@ export function checkFlow(given: unknown): { flow: Flow } | { problem: Words } {
          when: item.when === 'lead' ? 'lead' : 'always',
          join: item.join === 'any' ? 'any' : 'all',
          ...(item.hold === true && { hold: true }),
+         ...(x !== undefined && y !== undefined && { x, y }),
+         ...(src && { src }),
       });
    }
    const links: FlowLink[] = [];
@@ -196,7 +209,7 @@ export function checkFlow(given: unknown): { flow: Flow } | { problem: Words } {
       if (kind === 'fail' && !(Number.isInteger(rounds) && rounds >= 1 && rounds <= MOST_ROUNDS)) return no(`Dây “chưa đạt” cần giới hạn từ 1 tới ${MOST_ROUNDS} vòng.`, `A “not good enough” line needs a limit of 1 to ${MOST_ROUNDS} rounds.`);
       links.push({ id: `${a}-${b}`, a, b, kind, ...(kind === 'fail' && { rounds }), ...(kind === 'if' && { text: words(item.text, 300) }) });
    }
-   const flow: Flow = { name: words(raw.name, 60) || 'Quy trình', use: words(raw.use, 200), steps, links };
+   const flow: Flow = { name: words(raw.name, 60) || 'Quy trình', use: words(raw.use, 200), ...(raw.main === true && { main: true }), steps, links };
    if (steps.some(({ id }) => after(flow, id).has(id))) return no('Các bước nối thành vòng không có giới hạn. Dây quay lại phải là “khi chưa đạt”.', 'The steps form a ring without a limit. A line that goes back must be “not good enough”.');
    const stray = links.find(({ a, b, kind }) => kind === 'fail' && !before(flow, a).has(b));
    if (stray) return no('Dây “chưa đạt” phải quay về một bước nằm trước.', 'A “not good enough” line must go back to an earlier step.');

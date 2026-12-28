@@ -1,0 +1,69 @@
+// The flows each project keeps (DTD-2282), in the app's own data and never in the project: a copy of a project cannot bring a flow
+// along, and an agent that writes to the file is not believed (sealed.ts). A project that saved none has the two samples.
+// VI: Các quy trình mỗi dự án giữ (DTD-2282), nằm trong dữ liệu của app chứ không trong dự án: bản sao của một dự án không mang theo
+// VI: quy trình nào, và agent tự ghi vào file thì không được tin (sealed.ts). Dự án chưa lưu gì thì có hai quy trình mẫu.
+import { readFileSync } from 'node:fs';
+import { checkFlow, sampleFlows, type Flow, type Words } from './flow';
+import { Problem } from './git';
+import { sealHolds, sealOf } from './sealed';
+import type { AgentId } from './types';
+import { writeWhole } from './whole-file';
+
+const MOST = 30;
+// `rev` goes up with each save; 0 is a project that saved none. VI: `rev` tăng sau mỗi lần lưu; 0 là dự án chưa lưu gì.
+export type SavedFlows = { flows: Flow[]; rev: number; note?: Words };
+const failure = (cause: unknown) => (cause as NodeJS.ErrnoException).code;
+
+export class FlowShelf {
+   constructor(
+      private readonly file: string,
+      private readonly key: Promise<string>
+   ) {}
+
+   // Read each time: it is small, and only the setup screen and the dialog ask. VI: Đọc lại mỗi lần: file nhỏ, và chỉ màn thiết lập cùng hộp giao task hỏi tới.
+   private async read(): Promise<{ all: Record<string, SavedFlows>; broken?: true }> {
+      const key = await this.key.catch(() => {
+         throw new Problem('Hệ thống chưa cho Flowie đọc khoá của nó, nên chưa mở được quy trình đã lưu. Hãy thoát rồi mở lại Flowie và cho phép.', 'The system did not let Flowie read its key, so the saved flows cannot be opened. Quit Flowie, open it again and allow it.');
+      });
+      try {
+         const { flows, seal } = JSON.parse(readFileSync(this.file, 'utf8')) as { flows: string; seal: string };
+         if (sealHolds(seal, key, 'flows', flows)) return { all: JSON.parse(flows) as Record<string, SavedFlows> };
+         console.error('[daemon] flows: the file was changed outside Flowie, so it is left out.');
+      } catch (cause) {
+         if (failure(cause) === 'ENOENT') return { all: {} };
+         console.error('[daemon] flows: the file could not be read:', cause);
+      }
+      return { all: {}, broken: true };
+   }
+
+   async of(repoId: string, lang: keyof Words, installed: AgentId[]): Promise<SavedFlows> {
+      const { all, broken } = await this.read();
+      const own = Object.hasOwn(all, repoId) ? all[repoId] : undefined;
+      if (own) return own;
+      return {
+         flows: sampleFlows(lang, installed),
+         rev: 0,
+         ...(broken && { note: { vi: 'File quy trình đã lưu bị hỏng hoặc bị sửa ngoài Flowie nên không được dùng. Đây là hai quy trình mẫu.', en: 'The file with the saved flows is damaged or was changed outside Flowie, so it is not used. These are the two samples.' } }),
+      };
+   }
+
+   // Every flow is checked again here, whoever sends it. VI: Mọi quy trình được kiểm tra lại ở đây, dù ai gửi tới.
+   async save(repoId: string, given: unknown, rev: unknown): Promise<SavedFlows> {
+      if (!Array.isArray(given) || !given.length) throw new Problem('Dự án cần ít nhất một quy trình.', 'A project needs one flow at least.');
+      if (given.length > MOST) throw new Problem(`Mỗi dự án có tối đa ${MOST} quy trình.`, `A project has ${MOST} flows at most.`);
+      const flows = given.map((one) => {
+         const checked = checkFlow(one);
+         if ('flow' in checked) return checked.flow;
+         const name = String((one as Flow | null)?.name ?? '').slice(0, 60);
+         throw new Problem(`Chưa lưu được “${name}”: ${checked.problem.vi}`, `“${name}” was not saved: ${checked.problem.en}`);
+      });
+      const main = Math.max(0, flows.findIndex((one) => one.main));
+      const { all } = await this.read();
+      const now = Object.hasOwn(all, repoId) ? all[repoId]!.rev : 0;
+      if (now !== rev) throw new Problem('Quy trình của dự án này vừa được lưu ở nơi khác. Bấm Bỏ thay đổi để tải bản mới nhất.', 'The flows of this project were just saved elsewhere. Press Discard to load the latest.');
+      const own = { flows: flows.map(({ main: _, ...one }, index) => (index === main ? { ...one, main: true } : one)), rev: now + 1 };
+      const text = JSON.stringify({ ...all, [repoId]: own });
+      writeWhole(this.file, JSON.stringify({ flows: text, seal: sealOf(await this.key, 'flows', text) }));
+      return own;
+   }
+}
