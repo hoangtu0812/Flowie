@@ -150,6 +150,8 @@ async function askCodex<T>(cwd: string, ask: (connection: Connection) => Promise
       (id) => connection.refuse(id, 'No requests here.')
    );
    child.on('error', () => {});
+   // Gone before it answered, as with a config.toml it cannot read: its last words say why. VI: Thoát trước khi trả lời, như khi config.toml không đọc được: lời cuối của nó cho biết lý do.
+   child.on('close', () => connection.dropAll(new Error(connection.stderr.trim().split('\n').at(-1) || 'Codex stopped.')));
    try {
       await handshake(connection);
       return await ask(connection);
@@ -168,6 +170,14 @@ let rateLimitsListener: ((snapshot: Json) => void) | undefined;
 export function onCodexRateLimits(listen: (snapshot: Json) => void) {
    rateLimitsListener = listen;
 }
+
+// The person's settings as Codex reads them, for no project. VI: Cài đặt của người dùng theo cách Codex đọc, không thuộc dự án nào.
+export const readCodexConfig = (cwd: string) =>
+   askCodex(cwd, async (connection) => {
+      const { config } = await connection.request('config/read', { includeLayers: false });
+      if (!config) throw new Error('no config in the answer');
+      return config as Json;
+   });
 
 export const listCodexModels = (cwd: string) => askCodex(cwd, codexModels);
 

@@ -205,6 +205,11 @@ pull request and commit references, which are for us.
 - Desktop tests: a test file ends its app before its session daemon, so the app cannot start another one, and fails when a daemon of its own is still running. (DTD-2216) (#684)
   VI: Test của Desktop: mỗi file test dừng app trước daemon phiên, để app không kịp mở daemon khác, và báo trượt khi daemon của chính nó còn chạy.
 
+### Security
+
+- In Flowie Desktop and the phone app, the agent that writes a commit message can now only answer. A change can hold words from someone else, and until now Claude Code started your MCP servers and the project's own, and ran the project's hooks, while Codex could run reading commands and read files outside the project. Now neither gets an MCP server, a command or a file, for that run only and without a change to your settings. Codex keeps the model and provider of your config.toml, but not the rest of it. If that provider has its key or headers written in the file, Flowie says so and does not run Codex: use env_key or env_http_headers instead. If your Codex does not take one of the switches, Flowie asks you to update. The same holds for "Ask an agent to build it" in the flow board, where Codex could still open files. Flowie Desktop needs a new build. (DTD-2286)
+  VI: Trong Flowie Desktop và app điện thoại, agent viết lời commit nay chỉ trả lời được. Thay đổi trong mã có thể chứa chữ của người khác, mà trước đây Claude Code khởi động MCP server của bạn và của dự án, chạy cả hook của dự án, còn Codex chạy được lệnh đọc và đọc được file ngoài dự án. Nay cả hai không có MCP server, lệnh hay file nào, chỉ trong lần chạy đó và không đổi cài đặt của bạn. Codex vẫn dùng model và nhà cung cấp trong config.toml, nhưng không dùng phần còn lại. Nếu nhà cung cấp đó ghi thẳng khoá hoặc header trong file, Flowie báo rõ và không chạy Codex: hãy đổi sang env_key hoặc env_http_headers. Nếu bản Codex không nhận một cờ, Flowie nhắc bạn cập nhật. "Nhờ agent dựng" ở bảng vẽ quy trình cũng vậy, vì ở đó Codex vẫn mở được file. Cần bản Flowie Desktop mới. (DTD-2286)
+
 ## [0.37.0] — 2026-12-28 11:50 +07
 
 ### Added
