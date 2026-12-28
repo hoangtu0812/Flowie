@@ -166,7 +166,7 @@ function resizeAsConsole(cols, rows) {
   last = ends();
   let top = last + 1;
   while (top > 0 && count) if (!wrapped(--top)) count--;
-  const first = empty ? last + 1 : Math.max(top, last + under - rows + 1);
+  const first = empty ? last + (words(last) ? 1 : 0) : Math.max(top, last + under - rows + 1);
   while (lines.length > first + rows) lines.pop();
   // A full buffer drops its oldest row for each new one. VI: Buffer đã đầy thì mỗi hàng mới làm mất hàng cũ nhất.
   for (let more = first + rows - lines.length; more > 0; more--) lines.push(buffer.getBlankLine(buffer.getNullCell()));
