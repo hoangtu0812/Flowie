@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { pinWebAppearance } from './web-appearance';
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8'));
 const api = 'http://localhost:4000/api/v1';
 const created: string[] = [];
@@ -17,6 +18,9 @@ test('Docs front matter configures Mermaid and all image kinds expand in flow wi
    context,
 }, testInfo) => {
    test.setTimeout(90000);
+   // Drags at fixed screen coordinates, so it runs without the seasonal lanes.
+   // VI: Kéo chuột theo toạ độ màn hình cố định, nên chạy không có dải trang trí theo mùa.
+   await pinWebAppearance(page);
    await page.goto('/auth/login');
    await page.getByLabel('Email', { exact: true }).fill(fixture.email);
    await page.getByLabel('Password', { exact: true }).fill(fixture.password);
@@ -291,6 +295,8 @@ test('media toolbar keeps zoom together, leaves a sticky inset and uses compact 
    context,
 }, testInfo) => {
    test.setTimeout(60000);
+   // Checks the web appearance, light then dark. VI: Kiểm tra giao diện web, sáng rồi tối.
+   await pinWebAppearance(page);
    await page.goto('/auth/login');
    await page.getByLabel('Email', { exact: true }).fill(fixture.email);
    await page.getByLabel('Password', { exact: true }).fill(fixture.password);

@@ -135,3 +135,19 @@ test('a daemon from before numbering sends no places: everything that arrives is
    // A later numbered snapshot is not held against the unnumbered one. VI: Snapshot có số sau đó không bị so với snapshot không số.
    assert.equal(feed.end('c', feed.begin('c'), snapshot(1, 'idle', [])).state.status, 'idle');
 });
+
+test('an event that arrives after the snapshot that already has it is stale', () => {
+   const feed = chatFeed();
+   assert.equal(feed.stale('c', at(5)), false, 'nothing is shown yet');
+   const opening = feed.begin('c');
+   feed.end('c', opening, snapshot(10, 'waiting', [approval('pending')]));
+   // The state from before the request must not hide it again. VI: Trạng thái trước lúc hỏi không được giấu yêu cầu đi lần nữa.
+   assert.equal(feed.stale('c', at(8)), true);
+   assert.equal(feed.stale('c', at(10)), true);
+   assert.equal(feed.stale('c', at(11)), false);
+   // A new daemon counts from the start, and an old one does not count. VI: Daemon mới đếm lại từ đầu, và daemon cũ thì không đánh số.
+   assert.equal(feed.stale('c', at(1, 'd2')), false);
+   assert.equal(feed.stale('c', undefined), false);
+   feed.close('c');
+   assert.equal(feed.stale('c', at(8)), false);
+});

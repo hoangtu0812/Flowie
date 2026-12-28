@@ -153,19 +153,19 @@ test('opening an HTML file or the sign-in page in another tab leaves the theme a
    context,
 }) => {
    test.setTimeout(90000);
-   // Christmas, which is dark, is the default only through 6 January 2027 (DTD-1902).
-   // VI: Giáng sinh, có nền tối, chỉ là mặc định đến hết ngày 06/01/2027 (DTD-1902).
-   await context.clock.setFixedTime(new Date(2026, 11, 24, 9));
+   // Tet, which is light, is the default through 20 February 2027 (DTD-2200); the account takes dark Christmas.
+   // VI: Tết, có nền sáng, là mặc định đến hết 20/02/2027 (DTD-2200); tài khoản chọn Giáng sinh nền tối.
+   await context.clock.setFixedTime(new Date(2026, 11, 29, 9));
    const { ids } = await issueWithFiles(page, context, [['mockup.html', 'text/html', MOCKUP]]);
    const chooseTheme = async (tab: Page, from: string, to: RegExp) => {
       await tab.getByRole('button', { name: `Flowie theme: ${from}` }).click();
       await tab.getByRole('menuitem', { name: to }).click();
    };
    await page.goto(`/${fixture.slug}/settings/preferences`);
-   await chooseTheme(page, 'Christmas', /Winter/);
+   await chooseTheme(page, 'Tết · Xuân', /Christmas/);
    const root = page.locator('html');
-   await expect(root).toHaveAttribute('data-app-theme', 'flowie-winter');
-   await expect(root).toHaveClass(/light/);
+   await expect(root).toHaveAttribute('data-app-theme', 'flowie-christmas');
+   await expect(root).toHaveClass(/dark/);
    await page.evaluate(() => {
       const switches: string[] = [];
       Object.assign(window, { switches });
@@ -181,21 +181,21 @@ test('opening an HTML file or the sign-in page in another tab leaves the theme a
    const other = await context.newPage();
    await other.goto(`/preview/${ids['mockup.html']}`);
    await expect(other.getByRole('heading', { name: 'mockup.html' })).toBeVisible();
-   await expect(other.locator('html')).toHaveAttribute('data-app-theme', 'flowie-winter');
-   await expect(other.locator('html')).toHaveClass(/light/);
-
-   await other.goto('/auth/login');
    await expect(other.locator('html')).toHaveAttribute('data-app-theme', 'flowie-christmas');
    await expect(other.locator('html')).toHaveClass(/dark/);
+
+   await other.goto('/auth/login');
+   await expect(other.locator('html')).toHaveAttribute('data-app-theme', 'flowie-tet-xuan');
+   await expect(other.locator('html')).toHaveClass(/light/);
    expect(await switches()).toEqual([]);
 
    // A theme picked in one tab reaches the other whole, and the two do not write over each other.
    // VI: Theme chọn ở một tab tới tab kia trọn vẹn, và hai tab không ghi đè nhau.
    await other.goto(`/${fixture.slug}/settings/preferences`);
-   await chooseTheme(other, 'Winter', /Christmas/);
-   await expect(root).toHaveAttribute('data-app-theme', 'flowie-christmas');
-   await expect(root).toHaveClass(/dark/);
+   await chooseTheme(other, 'Christmas', /Winter/);
+   await expect(root).toHaveAttribute('data-app-theme', 'flowie-winter');
+   await expect(root).toHaveClass(/light/);
    await other.waitForTimeout(500);
-   await expect(other.locator('html')).toHaveClass(/dark/);
-   expect(await switches()).toEqual(['dark']);
+   await expect(other.locator('html')).toHaveClass(/light/);
+   expect(await switches()).toEqual(['light']);
 });

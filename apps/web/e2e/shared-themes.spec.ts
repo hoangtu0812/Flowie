@@ -9,11 +9,13 @@ const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    password: string;
 };
 
-// Christmas is the default only through 6 January 2027 (DTD-1902).
-// VI: Giáng sinh chỉ là mặc định đến hết ngày 06/01/2027 (DTD-1902).
-test.beforeEach(({ page }) => page.clock.setFixedTime(new Date(2026, 11, 24, 9)));
+// Tet is the default through 20 February 2027 (DTD-2200).
+// VI: Tết là mặc định đến hết ngày 20/02/2027 (DTD-2200).
+test.beforeEach(({ page }) => page.clock.setFixedTime(new Date(2026, 11, 29, 9)));
 
-test('after 6 January 2027 only accounts that chose Christmas keep it', async ({ page }) => {
+test('Tet replaces an earlier choice once, keeps a later one and ends after 20 February 2027', async ({
+   page,
+}) => {
    await page.goto('/auth/login');
    await page.getByLabel('Email', { exact: true }).fill(fixture.email);
    await page.getByLabel('Password', { exact: true }).fill(fixture.password);
@@ -22,24 +24,40 @@ test('after 6 January 2027 only accounts that chose Christmas keep it', async ({
    await page.goto(`/${fixture.slug}/settings/preferences`);
    const root = page.locator('html');
    const theme = (name: string) => page.getByRole('button', { name: `Flowie theme: ${name}` });
-   await expect(root).toHaveAttribute('data-app-theme', 'flowie-christmas');
-   // Turning a decoration off is not choosing the theme. VI: Tắt trang trí không phải là chọn theme.
-   await page.getByRole('switch', { name: 'Gift boxes' }).click();
-
-   await page.clock.setFixedTime(new Date(2027, 0, 6, 23, 59));
+   // A choice made before Tet. VI: Lựa chọn từ trước Tết.
+   await page.evaluate(
+      (id) => localStorage.setItem(`flowie:shared-theme:${id}`, '{"themeId":"flowie-winter"}'),
+      fixture.userId
+   );
    await page.reload();
-   await expect(root).toHaveAttribute('data-app-theme', 'flowie-christmas');
+   await expect(root).toHaveAttribute('data-app-theme', 'flowie-tet-xuan');
+   await expect(page.locator('[data-tet-lantern]').first()).toBeVisible();
 
-   await page.clock.setFixedTime(new Date(2027, 0, 7, 0, 0));
+   // Turning a decoration off is not choosing a theme. VI: Tắt trang trí không phải là chọn theme.
+   await page.getByRole('switch', { name: 'Lanterns and lucky envelopes' }).click();
+   await expect(page.locator('[data-tet-lantern]')).toHaveCount(0);
+
+   // Not picking again brings the earlier choice back after Tet. VI: Không chọn lại thì hết Tết về theme cũ.
+   await page.clock.setFixedTime(new Date(2027, 1, 20, 23, 59));
    await page.reload();
-   await expect(theme('Use web appearance')).toBeVisible();
-   await expect(root).not.toHaveAttribute('data-app-theme', 'flowie-christmas');
+   await expect(root).toHaveAttribute('data-app-theme', 'flowie-tet-xuan');
+   await page.clock.setFixedTime(new Date(2027, 1, 21, 0, 0));
+   await page.reload();
+   await expect(root).toHaveAttribute('data-app-theme', 'flowie-winter');
 
-   await theme('Use web appearance').click();
+   await page.clock.setFixedTime(new Date(2026, 11, 29, 9));
+   await page.reload();
+   await theme('Tết · Xuân').click();
    await page.getByRole('menuitem', { name: /Christmas/ }).click();
-   await expect(root).toHaveAttribute('data-app-theme', 'flowie-christmas');
    await page.reload();
    await expect(root).toHaveAttribute('data-app-theme', 'flowie-christmas');
+
+   // A phone gets the short band without the tray. VI: Điện thoại chỉ có dải thấp, không có mâm bánh.
+   await theme('Christmas').click();
+   await page.getByRole('menuitem', { name: /Giao thừa/ }).click();
+   await expect(page.locator('.tet-tray')).toBeVisible();
+   await page.setViewportSize({ width: 390, height: 844 });
+   await expect(page.locator('.tet-tray')).toBeHidden();
 });
 
 test('a shared theme applies to the workspace and remembers the effects setting', async ({
@@ -52,9 +70,9 @@ test('a shared theme applies to the workspace and remembers the effects setting'
    await expect(page).toHaveURL(new RegExp(`/${fixture.slug}/`));
    await page.goto(`/${fixture.slug}/settings/preferences`);
 
-   // An account that never picked a theme starts on Christmas (DTD-1821).
-   await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'flowie-christmas');
-   await page.getByRole('button', { name: 'Flowie theme: Christmas' }).click();
+   // An account that never picked a theme starts on Tet (DTD-2200).
+   await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'flowie-tet-xuan');
+   await page.getByRole('button', { name: 'Flowie theme: Tết · Xuân' }).click();
    await page.getByRole('menuitem', { name: /Winter/ }).click();
    const root = page.locator('html');
    const snow = page.locator('canvas[data-effects="snow"]');
@@ -75,12 +93,12 @@ test('a shared theme applies to the workspace and remembers the effects setting'
    await page.getByRole('button', { name: 'Flowie theme: Winter' }).click();
    await page.getByRole('menuitem', { name: /Use web appearance/ }).click();
    await expect(root).not.toHaveAttribute('data-app-theme', 'flowie-winter');
-   // Choosing the web appearance is a choice too: it survives a reload instead of falling back to Christmas.
+   // Choosing the web appearance is a choice too: it survives a reload instead of falling back to Tet.
    await page.reload();
    await expect(
       page.getByRole('button', { name: 'Flowie theme: Use web appearance' })
    ).toBeVisible();
-   await expect(root).not.toHaveAttribute('data-app-theme', 'flowie-christmas');
+   await expect(root).not.toHaveAttribute('data-app-theme', 'flowie-tet-xuan');
 });
 
 test('the Christmas theme decorates the workspace and the release announcement', async ({
@@ -118,6 +136,8 @@ test('the Christmas theme decorates the workspace and the release announcement',
    };
 
    try {
+      await page.getByRole('button', { name: 'Flowie theme: Tết · Xuân' }).click();
+      await page.getByRole('menuitem', { name: /Christmas/ }).click();
       await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'flowie-christmas');
       await expect(page.locator('canvas[data-effects="snow"]')).toHaveAttribute(
          'data-effects-state',
@@ -144,27 +164,29 @@ test('the Christmas theme decorates the workspace and the release announcement',
       const values = { ...original.values, locale: 'en', lastSeenReleaseVersion: '0.0.1' };
       await record(values);
       await page.reload();
+      // The announcement wears Tet through the season, whatever the account picked (DTD-2200).
+      // VI: Trong mùa Tết thông báo mặc theme Tết, bất kể tài khoản chọn gì (DTD-2200).
+      await expect(announcement).toBeVisible();
+      await expect(announcement.locator('[data-tet-lantern]')).toHaveCount(2);
+      await expect(announcement.locator('[data-santa-hat]')).toHaveCount(0);
+      if (shots) {
+         await page.screenshot({ path: join(shots, 'DTD-2200-web-release-popup.png') });
+      }
+      await close.click();
+      await waitForDismissal();
+
+      // After the season it is Christmas again, hats switched off or not (DTD-1821).
+      // VI: Hết mùa thì lại là Giáng sinh, dù đã tắt mũ hay chưa (DTD-1821).
+      await page.clock.setFixedTime(new Date(2027, 1, 21, 9));
+      await page.getByRole('switch', { name: 'Santa hats' }).click();
+      await record(values);
+      await page.reload();
       await expect(announcement).toBeVisible();
       const hat = announcement.locator('[data-santa-hat]');
       await expect(hat).toBeVisible();
       await expect(hat).toHaveCSS('pointer-events', 'none');
       const [hatBox, closeBox] = await Promise.all([hat.boundingBox(), close.boundingBox()]);
       expect(hatBox!.x + hatBox!.width).toBeLessThan(closeBox!.x);
-      if (shots) {
-         await page.screenshot({ path: join(shots, 'DTD-1821-web-release-popup.png') });
-      }
-      await close.click();
-      await waitForDismissal();
-
-      // The announcement stays Christmas for an account on another theme with hats switched off.
-      await page.getByRole('switch', { name: 'Santa hats' }).click();
-      await page.getByRole('button', { name: 'Flowie theme: Christmas' }).click();
-      await page.getByRole('menuitem', { name: /Winter/ }).click();
-      await expect(page.locator('html')).toHaveAttribute('data-app-theme', 'flowie-winter');
-      await record(values);
-      await page.reload();
-      await expect(announcement).toBeVisible();
-      await expect(hat).toBeVisible();
       await announcement.getByRole('button', { name: 'Got it', exact: true }).click();
       await waitForDismissal();
    } finally {
