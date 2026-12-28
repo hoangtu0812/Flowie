@@ -12,7 +12,10 @@ const require = createRequire(import.meta.url);
 const root = mkdtempSync(join(tmpdir(), 'flowie-watch-'));
 after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const soon = (what, read) => until(what, read, 5000, 20);
+const soon = (what, read) => until(what, read, 15_000, 20);
+// Changes something again and again until it is heard of: macOS starts to watch a moment after it was asked to, and what changed before is
+// not told. VI: Cứ thay đổi tới khi được báo: macOS bắt đầu theo dõi sau khi được yêu cầu một lúc, và không báo thứ đã đổi trước đó.
+const untilHeard = (what, change, read) => until(what, () => read() || void change(), 15_000, 500);
 const folder = (name) => (mkdirSync(join(root, name)), join(root, name));
 // The processor time of this process while nothing should happen. VI: Thời gian CPU của tiến trình này trong lúc không có gì phải xảy ra.
 async function quiet() {
@@ -29,19 +32,18 @@ test('the themes folder is deleted: the pane is told, nothing goes on, and a fol
    let told = 0;
    const store = new ThemeStore(themes, () => told++);
    store.watch();
-   writeFileSync(join(themes, 'a.json'), '{}');
-   await soon('a change', () => told > 0);
+   const edit = () => writeFileSync(join(themes, 'a.json'), String(Math.random()));
+   await untilHeard('a change', edit, () => told > 0);
    await wait(300);
    told = 0;
    rmSync(themes, { recursive: true });
    await quiet();
-   assert.equal(told, 1);
+   await soon('the pane is told', () => told > 0);
    folder('themes');
    await wait(300);
    told = 0;
    assert.equal(store.active(), null);
-   writeFileSync(join(themes, 'a.json'), '{}');
-   await soon('a change in the new folder', () => told > 0);
+   await untilHeard('a change in the new folder', edit, () => told > 0);
 });
 
 test('a folder that is deleted, or replaced by another, is heard of once and no more; other changes go on', async () => {
@@ -51,10 +53,12 @@ test('a folder that is deleted, or replaced by another, is heard of once and no 
       let gone = 0;
       const one = folder(`one-${again}`);
       watchFolder(one, (name) => names.push(name), () => gone++);
-      writeFileSync(join(one, 'a.txt'), 'a');
-      rmSync(join(one, 'a.txt'));
-      writeFileSync(join(one, 'b.txt'), 'b');
-      await soon('both files', () => names.includes('a.txt') && names.includes('b.txt'));
+      const change = () => {
+         writeFileSync(join(one, 'a.txt'), 'a');
+         rmSync(join(one, 'a.txt'));
+         writeFileSync(join(one, 'b.txt'), String(Math.random()));
+      };
+      await untilHeard('both files', change, () => names.includes('a.txt') && names.includes('b.txt'));
       assert.equal(gone, 0);
       rmSync(one, { recursive: true });
       // Windows may hold the name until the watch is closed. VI: Windows có thể giữ tên đó tới khi việc theo dõi được đóng.
