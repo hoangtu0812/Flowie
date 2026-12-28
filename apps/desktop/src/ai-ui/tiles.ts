@@ -10,7 +10,7 @@ export type Rect = { left: number; top: number; width: number; height: number };
 export type Tiles = { root: LayoutNode; active: string; zoom?: boolean };
 export const MOST_TILES = 6;
 // The looks of the window (Layouts.tsx) and the room each leaves between two tiles, in pixels. VI: Các kiểu của cửa sổ (Layouts.tsx) và khoảng hở giữa hai ô ở mỗi kiểu, tính bằng pixel.
-export const GAPS = { loose: 8, joined: 1, side: 8 };
+export const GAPS = { loose: 8, joined: 1, side: 8, dock: 8 };
 export type Layout = keyof typeof GAPS;
 
 // The least width of a tile among three or more abreast. VI: Bề rộng tối thiểu của một ô khi có từ ba ô nằm ngang.

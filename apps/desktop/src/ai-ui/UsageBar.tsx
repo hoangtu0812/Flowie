@@ -24,7 +24,7 @@ export function until(at: number | undefined, now = Date.now()) {
    return `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
-const tone = (used: number) =>
+export const tone = (used: number) =>
    used >= 90 ? 'bg-destructive' : used >= 70 ? 'bg-amber-500' : 'bg-foreground/70';
 
 export function shown(window: UsageWindow, left: boolean) {
@@ -48,17 +48,12 @@ export function summary(usage: ProviderUsage, left: boolean, now = Date.now()) {
       .join(' · ');
 }
 
-const sessionOf = (one: ProviderUsage) => one.windows.find(({ key }) => key === 'session') ?? one.windows[0];
+export const sessionOf = (one: ProviderUsage) => one.windows.find(({ key }) => key === 'session') ?? one.windows[0];
 
-// `least` shows only the most used agent and how many more. `top` is the top bar: the panel opens downwards from its right end
-// and holds the refresh button. VI: `least` chỉ hiện agent dùng nhiều nhất và số còn lại. `top` là thanh trên: bảng mở xuống từ mép phải và giữ nút làm mới.
-export function UsageBar({ least, top }: { least?: boolean; top?: boolean }) {
-   const say = useSay();
-   const usage = useApp((state) => state.usage);
-   const left = useApp((state) => state.settings?.usage?.show === 'left');
-   const [open, setOpen] = useState(false);
+export const mostUsed = (usage: ProviderUsage[]) => [...usage].sort((a, b) => (sessionOf(b)?.usedPercent ?? -1) - (sessionOf(a)?.usedPercent ?? -1));
+
+function useRefresh() {
    const [busy, setBusy] = useState(false);
-   if (!usage.length) return null;
    const refresh = () => {
       setBusy(true);
       void api.usage
@@ -67,9 +62,19 @@ export function UsageBar({ least, top }: { least?: boolean; top?: boolean }) {
          .catch(() => {})
          .finally(() => setBusy(false));
    };
-   const most = [...usage].sort((a, b) => (sessionOf(b)?.usedPercent ?? -1) - (sessionOf(a)?.usedPercent ?? -1));
-   const shownAgents = least ? most.slice(0, 1) : usage;
-   const read = Math.max(...usage.map(({ checkedAt }) => checkedAt));
+   return [busy, refresh] as const;
+}
+
+// `least` shows only the most used agent and how many more. `top` is the top bar: the panel opens downwards from its right end
+// and holds the refresh button. VI: `least` chỉ hiện agent dùng nhiều nhất và số còn lại. `top` là thanh trên: bảng mở xuống từ mép phải và giữ nút làm mới.
+export function UsageBar({ least, top }: { least?: boolean; top?: boolean }) {
+   const say = useSay();
+   const usage = useApp((state) => state.usage);
+   const left = useApp((state) => state.settings?.usage?.show === 'left');
+   const [open, setOpen] = useState(false);
+   const [busy, refresh] = useRefresh();
+   if (!usage.length) return null;
+   const shownAgents = least ? mostUsed(usage).slice(0, 1) : usage;
    return (
       <span className={cn('relative flex shrink-0 flex-wrap items-center whitespace-nowrap', top ? 'gap-x-3' : 'gap-x-0.5')} data-usage>
          {shownAgents.map((one) => {
@@ -126,35 +131,47 @@ export function UsageBar({ least, top }: { least?: boolean; top?: boolean }) {
             onClose={() => setOpen(false)}
             className={cn('max-h-[calc(100vh-3.5rem)] w-80 overflow-y-auto whitespace-normal', top ? 'top-8 right-0' : 'bottom-6 left-0')}
          >
-            <div className="flex flex-col gap-1 p-1" data-usage-panel>
-               <div className="flex items-center gap-2 px-2 pt-1 text-[13px]">
-                  <b className="flex-1">Usage</b>
-                  {read > 0 && (
-                     <span className="text-xs text-muted-foreground">
-                        {say({ vi: 'cập nhật', en: 'updated' })} {ago(read, say)}
-                     </span>
-                  )}
-                  <button
-                     type="button"
-                     aria-label={say({ vi: 'Làm mới', en: 'Refresh' })}
-                     onClick={refresh}
-                     className="inline-flex size-6 items-center justify-center rounded hover:bg-foreground/8"
-                  >
-                     <RefreshCw className={cn('size-3.5', busy && 'animate-spin')} />
-                  </button>
-               </div>
-               {usage.map((one) => (
-                  <Details key={one.agent} usage={one} left={left} />
-               ))}
-               <div className="px-2 pb-1 text-xs text-muted-foreground">
-                  {say({
-                     vi: 'Hết lượt thì agent dừng và hiện “Hit limit · resets …”.',
-                     en: 'At the limit an agent stops and shows “Hit limit · resets …”.',
-                  })}
-               </div>
-            </div>
+            <UsagePanel />
          </Popover>
       </span>
+   );
+}
+
+// Every agent's limits, with the button that reads them again. VI: Hạn mức của mọi agent, kèm nút đọc lại.
+export function UsagePanel() {
+   const say = useSay();
+   const usage = useApp((state) => state.usage);
+   const left = useApp((state) => state.settings?.usage?.show === 'left');
+   const [busy, refresh] = useRefresh();
+   const read = Math.max(...usage.map(({ checkedAt }) => checkedAt));
+   return (
+      <div className="flex flex-col gap-1 p-1" data-usage-panel>
+         <div className="flex items-center gap-2 px-2 pt-1 text-[13px]">
+            <b className="flex-1">Usage</b>
+            {read > 0 && (
+               <span className="text-xs text-muted-foreground">
+                  {say({ vi: 'cập nhật', en: 'updated' })} {ago(read, say)}
+               </span>
+            )}
+            <button
+               type="button"
+               aria-label={say({ vi: 'Làm mới', en: 'Refresh' })}
+               onClick={refresh}
+               className="inline-flex size-6 items-center justify-center rounded hover:bg-foreground/8"
+            >
+               <RefreshCw className={cn('size-3.5', busy && 'animate-spin')} />
+            </button>
+         </div>
+         {usage.map((one) => (
+            <Details key={one.agent} usage={one} left={left} />
+         ))}
+         <div className="px-2 pb-1 text-xs text-muted-foreground">
+            {say({
+               vi: 'Hết lượt thì agent dừng và hiện “Hit limit · resets …”.',
+               en: 'At the limit an agent stops and shows “Hit limit · resets …”.',
+            })}
+         </div>
+      </div>
    );
 }
 
