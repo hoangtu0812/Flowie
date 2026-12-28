@@ -3,7 +3,7 @@
 // VI: Các quy tắc của bảng vẽ (DTD-2282) không cần cửa sổ: xếp chỗ, nối, chèn, bỏ, khác biệt, chạy thử, phần mỗi dự án lưu, và điều agent
 // VI: được đề xuất. Đề xuất không bao giờ bỏ được chốt hay cho một bước thêm quyền.
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -139,7 +139,29 @@ test('each project saves its flows apart; what cannot run, comes late or was wri
    const after = await shelf.of('one', 'en', AGENTS);
    assert.deepEqual([after.rev, after.flows[0].name], [0, 'Full']);
    assert.match(after.note.en, /changed outside Flowie/);
+   // Nor is it lost: saving keeps the old file beside the new one. VI: Cũng không mất: khi lưu, file cũ được giữ cạnh file mới.
+   const damaged = readFileSync(file, 'utf8');
+   await shelf.save('one', mine, 0);
+   const copies = readdirSync(folder).filter((one) => one.startsWith('flows.json.damaged-'));
+   assert.deepEqual(copies.map((one) => readFileSync(join(folder, one), 'utf8')), [damaged]);
+   writeFileSync(file, '{ not json');
+   assert.equal((await shelf.of('one', 'vi', AGENTS)).flows[0].name, 'Đầy đủ');
    await assert.rejects(new saved.FlowShelf(file, Promise.reject(new Error('locked'))).of('one', 'en', AGENTS), /did not let Flowie read its key/);
+});
+
+test('the words Flowie wrote follow the language, saved or not; what the person wrote stays', async () => {
+   const words = ({ name, use, steps }) => [name, use, ...steps.flatMap((one) => [one.name, one.what])];
+   for (const index of [0, 1]) for (const [from, to] of [['en', 'vi'], ['vi', 'en']]) {
+      assert.deepEqual(flow.inLang(flow.sampleFlows(from, AGENTS)[index], to), flow.sampleFlows(to, AGENTS)[index]);
+   }
+   assert.ok(words(flow.sampleFlows('vi', AGENTS)[0]).includes('Duyệt yêu cầu'));
+   const shelf = new saved.FlowShelf(join(folder, 'words.json'), Promise.resolve('key'.repeat(20)));
+   const mine = full();
+   flow.find(mine, 'c1').name = 'Approve nothing';
+   flow.find(mine, 'rc').what = 'Read twice.';
+   await shelf.save('one', [mine], 0);
+   const { flows: [there] } = await shelf.of('one', 'vi', AGENTS);
+   assert.deepEqual([there.name, flow.find(there, 'g1').name, flow.find(there, 'c1').name, flow.find(there, 'rc').what], ['Đầy đủ', 'Duyệt yêu cầu', 'Approve nothing', 'Read twice.']);
 });
 
 /* ---- what an agent may propose ---- */

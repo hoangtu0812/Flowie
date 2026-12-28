@@ -427,7 +427,7 @@ function Box({ flow, step, state, pressed = false, over, mark, onPress, onGrab, 
    return (
       <div className={cn('flow-box', mark)} style={{ left: step.x, top: step.y, width: wideOf(step), height: HIGH }}>
          <button
-            type="button" data-board-step={mark === 'gone' ? undefined : step.id} data-gone={mark === 'gone' ? step.id : undefined} data-state={state} data-ask={state === 'ask' || undefined} aria-pressed={pressed} aria-label={label} disabled={mark === 'gone'}
+            type="button" data-board-step={mark === 'gone' ? undefined : step.id} data-gone={mark === 'gone' ? step.id : undefined} data-state={state} data-ask={state === 'ask' || undefined} aria-pressed={pressed} aria-label={label} title={name} disabled={mark === 'gone'}
             onPointerDown={onGrab} onClick={onPress} className={cn('flow-step', gate && 'gate', step.when === 'lead' && 'optional', over && 'over')}
          >
             {gate ? (
@@ -761,6 +761,7 @@ function Differences({ now, offer }: { now: Board; offer: Offer }) {
    return (
       <div data-differences className="grid gap-2.5">
          {fresh ? <p className="m-0 text-muted-foreground">{say({ vi: `Quy trình mới “${flow.name}”. Các quy trình đang có giữ nguyên.`, en: `A new flow, “${flow.name}”. The flows you have stay as they are.` })}</p> : null}
+         {offer.notes.map((one) => <p key={one.en} className="m-0 flex gap-[9px] text-agent-question"><Lock className="mt-[3px] size-3.5 shrink-0" /><span>{say(one)}</span></p>)}
          {flow.steps.filter(({ id }) => fresh || added.includes(id)).map((step) => (
             <section key={step.id} data-difference="new" className={cn(card, 'border-agent-done/60')}>
                <Head icon={<Chip step={step} className="size-6 rounded-[7px] [&_svg]:size-3.5" />} title={say(nameOf(step))}>{!fresh && <small className="text-agent-done">{say({ vi: 'mới', en: 'new' })}</small>}</Head>

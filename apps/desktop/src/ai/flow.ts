@@ -98,6 +98,23 @@ export function sampleFlows(lang: keyof Words, installed: AgentId[]): Flow[] {
    ];
 }
 
+// The words Flowie itself put in a flow follow the person's language, saved or not; what the person or an agent wrote stays as it is.
+// VI: Chữ do chính Flowie đặt vào quy trình đi theo ngôn ngữ của người dùng, đã lưu hay chưa; chữ người dùng hoặc agent viết thì giữ nguyên.
+const OWN_WORDS = new Map<string, Words>();
+for (const { what } of Object.values(KINDS)) for (const one of [what.vi, what.en]) if (one) OWN_WORDS.set(one, what);
+sampleFlows('vi', []).forEach((flow, index) => {
+   const other = sampleFlows('en', [])[index]!;
+   const texts = ({ name, use, steps }: Flow) => [name, use, ...steps.map((one) => one.name)];
+   texts(flow).forEach((vi, at) => {
+      const en = texts(other)[at]!;
+      if (vi) OWN_WORDS.set(vi, { vi, en }).set(en, { vi, en });
+   });
+});
+export function inLang<T extends Flow>(flow: T, lang: keyof Words): T {
+   const own = (text: string) => OWN_WORDS.get(text)?.[lang] ?? text;
+   return { ...flow, name: own(flow.name), use: own(flow.use), steps: flow.steps.map((one) => ({ ...one, name: own(one.name), what: own(one.what) })) };
+}
+
 /* ---- the graph ---- */
 export const find = (flow: Flow, id: string) => flow.steps.find((one) => one.id === id);
 const onward = (flow: Flow) => flow.links.filter(({ kind }) => kind !== 'fail');

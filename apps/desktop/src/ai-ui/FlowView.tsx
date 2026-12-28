@@ -11,7 +11,7 @@ import { api } from './api';
 import { took } from './chat/activity';
 import { layOut } from './flow-layout';
 import { Chip, Glyph, STATES } from './flow-parts';
-import { change, isDirty, load, save, useSetups } from './flow-setup';
+import { change, isDirty, load, save, speak, useSetups } from './flow-setup';
 import { FlowSetup, TryOut } from './FlowSetup';
 import { act, giveTask, runsAt, showStep, toggleFollow, useFlows, useFollowing } from './flows';
 import { allWorktrees, isGit, showProblem, useApp, useSay, worktreeById } from './store';
@@ -75,7 +75,7 @@ export function FlowView({ tab, visible }: { tab: Tab; visible: boolean }) {
 
 function Modes({ mode, onGo }: { mode: 'watch' | 'setup'; onGo: (mode: 'watch' | 'setup') => void }) {
    const say = useSay();
-   return <Views value={mode} onChange={onGo} options={[['watch', say({ vi: 'Theo dõi', en: 'Watch' }), <Workflow key="w" />], ['setup', say({ vi: 'Thiết lập', en: 'Set up' }), <SlidersHorizontal key="s" />]]} />;
+   return <Views icons value={mode} onChange={onGo} options={[['watch', say({ vi: 'Theo dõi', en: 'Watch' }), <Workflow key="w" />], ['setup', say({ vi: 'Thiết lập', en: 'Set up' }), <SlidersHorizontal key="s" />]]} />;
 }
 const Title = () => {
    const say = useSay();
@@ -96,6 +96,8 @@ function Board({ places, place, onPlace, visible, views }: { places: string[]; p
    const [saving, setSaving] = useState(false);
    const [, late] = useState(0);
    useEffect(() => void (visible && place && load(project, place).catch(showProblem)), [visible, project, place]);
+   const lang = useApp((state) => state.lang);
+   useEffect(() => speak(project, lang), [project, lang, setup?.rev]);
    const fresh = !!setup?.savedAt && Date.now() - setup.savedAt < 3500;
    useEffect(() => {
       if (!fresh) return;

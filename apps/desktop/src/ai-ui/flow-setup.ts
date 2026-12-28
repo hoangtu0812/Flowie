@@ -6,7 +6,7 @@
 // VI: chỉ giữ trong bộ nhớ, nên thoát app là mất phần chưa lưu; ghi ra đĩa nếu có người bị mất việc.
 import { create } from 'zustand';
 import type { Tier } from '../ai/accounts';
-import type { Flow, Words } from '../ai/flow';
+import { inLang, type Flow, type Words } from '../ai/flow';
 import { allow, onBoard, tick, tryOut, type Board, type Trial } from '../ai/flow-edit';
 import type { Builder, Proposal } from '../ai/flow-propose';
 import type { AgentId, ChatModel } from '../ai/types';
@@ -71,6 +71,20 @@ export async function load(project: string, place: string, again = false) {
          side: 'set', hide: false, talk: [], words: '', ...(before && { side: before.side, hide: before.hide, talk: before.talk, words: before.words, agent: before.agent, building: before.building }),
          ...EMPTY, place, rev, note, flows: boards, saved: JSON.stringify(boards), at: Math.min(before?.at ?? Math.max(0, boards.findIndex(({ main }) => main)), boards.length - 1), past: [], redo: [], last: '', fit: (before?.fit ?? 0) + 1,
       },
+   });
+}
+// The app's language changed: Flowie's own words on the board change with it, which is no change of the person's.
+// VI: App đổi ngôn ngữ: chữ của chính Flowie trên bảng đổi theo, và đó không phải thay đổi của người dùng.
+export function speak(project: string, lang: keyof Words) {
+   change(project, (now) => {
+      const all = (flows: Board[]) => flows.map((one) => inLang(one, lang));
+      const older = (step: string) => {
+         const [flows, at] = JSON.parse(step) as [Board[], number];
+         return JSON.stringify([all(flows), at]);
+      };
+      const flows = all(now.flows);
+      if (JSON.stringify(flows) === JSON.stringify(now.flows)) return {};
+      return { flows, saved: JSON.stringify(all(JSON.parse(now.saved) as Board[])), past: now.past.map(older), redo: now.redo.map(older), ...(now.offer && { offer: { ...now.offer, flow: inLang(now.offer.flow, lang) } }) };
    });
 }
 export async function save(project: string) {

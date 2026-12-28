@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, openMenu, until } from './wait.mjs';
+import { callDaemon, openMenu, tabRows, until } from './wait.mjs';
 
 let work, bin, answer, place;
 const tile = () => work.pane.locator('[data-flow]:visible');
@@ -82,6 +82,16 @@ test('a step is dragged onto a line, moved, joined and taken back', async () => 
    assert.equal(await tile().locator('[data-flow-tab][aria-pressed=true]').innerText(), 'Full');
    assert.deepEqual(await steps(), ['in', 'ba', 'g1', 'c1', 'c2', 'rc', 'rs', 'g2', 'dep']);
    assert.equal(await button('Save').isDisabled(), true);
+   // In Vietnamese the tile, the list at the left and the flows that come with the app all are. VI: Ở tiếng Việt thì ô, danh sách bên trái và các quy trình có sẵn đều là tiếng Việt.
+   await work.theme('light', 'vi');
+   await tile().locator('[data-flow-tab]').getByText('Đầy đủ', { exact: true }).waitFor();
+   assert.equal(await tile().locator('[data-flow-tab]').nth(1).innerText(), 'Đường ngắn');
+   assert.equal(await step('g1').getAttribute('title'), 'Duyệt yêu cầu');
+   assert.equal(await button('Lưu').isDisabled(), true, 'a change of language is no change to save');
+   assert.deepEqual([await tabRows(pane).filter({ hasText: 'Quy trình' }).count(), await tabRows(pane).filter({ hasText: 'Flow' }).count()], [1, 0]);
+   assert.equal(await tile().getByRole('button', { name: 'Thiết lập' }).locator('svg').isVisible(), true);
+   await work.theme('light');
+   await tile().locator('[data-flow-tab]').getByText('Full', { exact: true }).waitFor();
    await shots('board');
 
    // Dropped on the plus of the line from c1 to rc. VI: Thả lên dấu cộng của dây từ c1 tới rc.
