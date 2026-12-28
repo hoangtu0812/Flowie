@@ -220,7 +220,8 @@ export class Ptys {
          return {
             id: known.id,
             replay: withoutLineMarks(textOf(known)),
-            ...((known.wasLent || (process.platform === 'win32' && known.replay.some(({ cols, rows }) => cols !== options.cols || rows !== options.rows))) && { parts: partsOf(known), lent: this.lentTo(known) }),
+            ...((known.wasLent || (process.platform === 'win32' && known.replay.some(({ cols, rows }) => cols !== options.cols || rows !== options.rows))) && { parts: partsOf(known) }),
+            ...(known.wasLent && { lent: this.lentTo(known) }),
             sent: known.sent,
             reattached: true,
          };
