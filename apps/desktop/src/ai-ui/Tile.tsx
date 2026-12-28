@@ -23,8 +23,9 @@ export function TabIcon({ tab, className = 'size-[15px]' }: { tab: Tab; classNam
 
 // What a tab is called: as the person named it, else by its program. VI: Tên của tab: theo người dùng đặt, không thì theo chương trình trong đó.
 export const tabTitle = (tab: Tab, status = useApp.getState().agentStatus[`${tab.id}:main`], named = agentsOf(useApp.getState().settings).nameTabs) =>
-   tab.customLabel || (named && status && cleanTitle(status.title)) || tab.label;
+   tab.customLabel || (named && status && cleanTitle(status.title)) || (tab.contentType === 'flow' ? { vi: 'Quy trình', en: 'Flow' }[useApp.getState().lang] : tab.label);
 export function useTabTitle(tab: Tab) {
+   useApp((state) => state.lang);
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
    const named = useApp((state) => agentsOf(state.settings).nameTabs);
    return tabTitle(tab, status, named);
@@ -243,7 +244,8 @@ export function PaneBar({ children, className, named = true }: { children?: Reac
 // words of some languages leave the other buttons no room.
 // VI: Hai hay nhiều cách xem của một ô; dấu nền ở cách đang chọn trượt theo. Cách xem có icon thì ở ô hẹp chỉ còn icon, vì chữ của
 // VI: vài ngôn ngữ không chừa chỗ cho các nút khác.
-export function Views<T extends string>({ value, options, onChange }: { value: T; options: readonly (readonly [T, string, ReactNode?])[]; onChange: (value: T) => void }) {
+// `icons` shows them beside the words too, not only in a narrow tile. VI: `icons` cho hiện biểu tượng cạnh chữ, không chỉ khi ô hẹp.
+export function Views<T extends string>({ value, options, onChange, icons }: { value: T; icons?: boolean; options: readonly (readonly [T, string, ReactNode?])[]; onChange: (value: T) => void }) {
    const box = useRef<HTMLSpanElement>(null);
    const places = useRef(new Map<string, { x: number; y: number }>());
    useLayoutEffect(() => {
@@ -252,12 +254,12 @@ export function Views<T extends string>({ value, options, onChange }: { value: T
    return (
       <span ref={box} className="relative inline-flex shrink-0 rounded-lg border border-border p-0.5 text-[13px]">
          {options.map(([one, label, icon]) => (
-            <button key={one} type="button" title={icon ? label : undefined} aria-pressed={one === value} onClick={() => onChange(one)} className={cn('relative isolate h-[23px] rounded-md px-2.5 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-ring', icon && '@max-[520px]/tile:px-1.5', one === value ? 'text-foreground' : 'hover:text-foreground')}>
+            <button key={one} type="button" title={icon ? label : undefined} aria-pressed={one === value} onClick={() => onChange(one)} className={cn('relative isolate h-[23px] rounded-md px-2.5 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-ring', icons && 'inline-flex items-center gap-1.5', icon && '@max-[520px]/tile:px-1.5', one === value ? 'text-foreground' : 'hover:text-foreground')}>
                {one === value && <span aria-hidden data-flip="view" className="pointer-events-none absolute inset-0 -z-10 rounded-md bg-foreground/11" />}
                {icon ? (
                   <>
                      <span className="@max-[520px]/tile:sr-only">{label}</span>
-                     <span aria-hidden className="hidden @max-[520px]/tile:block [&_svg]:size-[15px]">{icon}</span>
+                     <span aria-hidden className={cn('@max-[520px]/tile:block [&_svg]:size-[15px]', icons ? '-order-1' : 'hidden')}>{icon}</span>
                   </>
                ) : label}
             </button>

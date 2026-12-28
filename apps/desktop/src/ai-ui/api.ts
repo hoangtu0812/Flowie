@@ -75,8 +75,11 @@ import type { TaskFacts } from '../ai/task-brief';
 import type { HistoryEntry } from '../ai/old-bots';
 import type { Mark, PickedPage } from '../ai/page-notes';
 import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
+import type { Tier } from '../ai/accounts';
 import type { Flow } from '../ai/flow';
+import type { Proposal } from '../ai/flow-propose';
 import type { RunView } from '../ai/flow-runs';
+import type { SavedFlows } from '../ai/flow-saved';
 import type { Shown } from '../ai/orchestration';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
 import type { ChatFile } from '../ai/chat-links';
@@ -180,12 +183,16 @@ export const api = {
    // The names of the chats of versions before 0.42.0 (old-bots.ts). VI: Tên các chat của những bản trước 0.42.0 (old-bots.ts).
    oldChats: () => call<{ chatId: string; name: string }[]>('old-chats'),
    // The models each agent offers. VI: Các model mỗi agent có.
-   models: (agent?: AgentId) => call<{ agent: AgentId; models: ChatModel[]; effort: string }[]>('daemon:call', 'agents.models', agent),
+   models: (agent?: AgentId) => call<{ agent: AgentId; models: ChatModel[]; effort: string; tiers?: Partial<Record<Tier, string>> }[]>('daemon:call', 'agents.models', agent),
    workers: () => call<Shown[]>('daemon:call', 'orch.workers'),
    onWorkers: (listen: () => void) => ipcRenderer.on('ai:workers:changed', () => listen()),
    // Tasks run through a flow (DTD-2281). VI: Task chạy theo quy trình (DTD-2281).
    flows: {
-      list: (lang: 'vi' | 'en') => call<Flow[]>('daemon:call', 'flow.list', lang),
+      list: (lang: 'vi' | 'en', place?: string) => call<Flow[]>('daemon:call', 'flow.list', lang, place),
+      saved: (place: string, lang: 'vi' | 'en') => call<SavedFlows>('daemon:call', 'flow.saved', place, lang),
+      save: (place: string, flows: Flow[], rev: number) => call<SavedFlows>('daemon:call', 'flow.save', place, flows, rev),
+      build: (id: string, place: string, given: { agent: AgentId; words: string; guides: boolean; flow?: Flow; draft?: Flow; talk: string[]; lang: 'vi' | 'en' }) => call<Proposal>('daemon:call', 'flow.build', id, place, given),
+      stopBuild: (id: string) => call<void>('daemon:call', 'flow.stopBuild', id),
       runs: () => call<RunView[]>('daemon:call', 'flow.runs'),
       start: (given: Record<string, unknown>) => call<RunView>('daemon:call', 'flow.start', given),
       answer: (runId: string, askId: string, option: string, commit?: string) => call<RunView>('daemon:call', 'flow.answer', runId, askId, option, commit),
