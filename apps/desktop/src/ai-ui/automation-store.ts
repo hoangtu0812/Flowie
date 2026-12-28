@@ -8,8 +8,8 @@ import { api } from './api';
 import { useInbox } from './inbox';
 import { countUnread, listed } from './run-tabs';
 import { takeRuns } from './runs';
-import { activateTab, openActivity, selectWorktree, useApp } from './store';
-import { useWorkers } from './workers';
+import { openActivity, selectWorktree, useApp } from './store';
+import { showTab, useWorkers } from './workers';
 
 // `damaged` are files of automations that could not be read (automations.ts); `oldNames` are the chats of
 // versions before 0.42.0 (old-bots.ts), read once, for a worker that still reports to one. VI: `damaged` là các file automation không
@@ -73,6 +73,6 @@ export function openPlace(place: unknown) {
    if (activity) return openActivity();
    const tab = allTabs().find((one) => (tabId ? one.id === tabId : !!chatId && one.chatId === chatId));
    if (!tab && !worktreeId) return;
-   selectWorktree(tab?.worktreeId ?? worktreeId!);
-   if (tab) activateTab(tab.worktreeId, tab.id);
+   if (tab) showTab(tab);
+   else selectWorktree(worktreeId!);
 }

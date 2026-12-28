@@ -3,7 +3,9 @@ import { Shelf } from './Desks';
 import { Panes } from './Panes';
 import { TileBoard } from './TileBoard';
 
-export function Workbench({ worktreeId, visible }: { worktreeId: string; visible: boolean }) {
+// `desk` is the desk in sight, if any. VI: `desk` là bàn đang thấy, nếu có.
+export function Workbench({ worktreeId, desk }: { worktreeId: string; desk?: string }) {
+   const visible = desk === worktreeId;
    return (
       <>
          <div className="absolute inset-0 flex flex-col" style={{ visibility: visible ? 'visible' : 'hidden' }}>
@@ -13,7 +15,7 @@ export function Workbench({ worktreeId, visible }: { worktreeId: string; visible
             <Shelf worktreeId={worktreeId} />
          </div>
          {/* After the tiles, so each pane finds its place on the first draw. VI: Đặt sau các ô, để mỗi pane có chỗ ngay từ lần vẽ đầu. */}
-         <Panes worktreeId={worktreeId} visible={visible} />
+         <Panes worktreeId={worktreeId} desk={desk} />
       </>
    );
 }

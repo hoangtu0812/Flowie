@@ -19,8 +19,30 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- Flowie Desktop: opening a worker shows it beside the chat or terminal that gave it work, on the same desk, instead of taking you to the desk of its
+  worktree. Its tile says which worktree and branch it works on, and "Open its own desk" on the tile or in the command palette gives it a desk of its own.
+  On a full desk another worker gives its tile up, never the chat. Needs a new build of Flowie Desktop, and ships together with the right column that
+  follows the tile you are in. (DTD-2195) (#680)
+  VI: Flowie Desktop: mở một worker thì nó hiện cạnh chat hoặc terminal đã giao việc, trên cùng bàn, thay vì đưa bạn sang bàn của worktree nó. Ô của
+  worker ghi rõ nó làm việc trên worktree và nhánh nào, và "Mở bàn riêng" trên ô hoặc trong bảng lệnh cho nó một bàn riêng. Khi bàn đã đầy, một worker
+  khác nhường ô, không bao giờ là chat. Cần bản build mới của Flowie Desktop, và ra cùng bản với cột phải đi theo ô bạn đang đứng.
+- Flowie Desktop: with a worker of another worktree in front, the right column, the search in files, the switch of branch and the keys for Git, a change
+  and a terminal are about the worker's worktree, and the column says which one it shows. What you type of a commit message is kept for each worktree.
+  Undoing, discarding, merging, opening a pull request, switching the branch and deleting a worktree name the worktree and branch they are about, and
+  stay with it when another tile comes to the front. Needs a new build of Flowie Desktop. (DTD-2195) (#682)
+  VI: Flowie Desktop: khi ô đang ở trước là worker của worktree khác, cột phải, việc tìm trong file, chuyển nhánh và các phím mở Git, thay đổi, terminal
+  đều theo worktree của worker, và cột ghi rõ đang xem worktree nào. Nội dung commit đang gõ dở được giữ riêng cho từng worktree. Hoàn tác, huỷ thay đổi,
+  merge, mở pull request, chuyển nhánh và xoá worktree đều ghi tên worktree và nhánh, và không đổi theo khi ô khác lên trước. Cần bản build mới của
+  Flowie Desktop.
+
 ### Fixed
 
+- Flowie Desktop: the light round what waits for your approval, and round a task or a job being worked on, no longer keeps a computer without a graphics card busy; two chats waiting side by side took about a whole processor core and could make a click take seconds. It looks as before; without a graphics card the light goes on in ten small steps a second. Needs a new build of Flowie Desktop. (DTD-2195) (#682)
+  VI: Flowie Desktop: ánh sáng quanh thứ đang chờ bạn duyệt, và quanh task hay job đang chạy, không còn làm máy không có card đồ hoạ bận liên tục; trước đây hai chat cùng chờ cạnh nhau tốn khoảng trọn một nhân và có thể khiến một cú bấm mất vài giây. Hình thức vẫn như cũ; máy không có card đồ hoạ thì ánh sáng tiến mười bước nhỏ mỗi giây. Cần bản build mới của Flowie Desktop.
+- Desktop tests: a press that has taken its tile away counts as done although its answer came late, and the corner card is measured once it has stopped gliding, and the test of the guessed next message waits until the chat is at rest, so a slow computer no longer fails them. (DTD-2195) (#682)
+  VI: Test của Desktop: cú bấm đã làm ô biến mất được tính là xong dù câu trả lời tới muộn, và thẻ ở góc được đo khi đã trượt xong, và bài về gợi ý câu kế tiếp chờ tới khi chat rảnh, nên máy chậm không còn làm các bài này trượt.
 - Flowie Desktop on Windows: deleting the themes folder, or the app's data folder, while Flowie runs no longer keeps most of a processor core busy until Flowie's background process ends. When the themes folder is deleted, AI Workspace goes back to Flowie's light or dark look; themes put back are found the next time they are read. (DTD-2216) (#684)
   VI: Flowie Desktop trên Windows: xoá thư mục theme, hoặc thư mục dữ liệu của app, khi Flowie đang chạy không còn làm bận gần trọn một nhân CPU tới khi tiến trình nền của Flowie dừng. Khi thư mục theme bị xoá, AI Workspace quay về kiểu sáng hoặc tối của Flowie; theme được đặt lại sẽ được nhận ở lần đọc kế tiếp.
 - Desktop tests: a test file ends its app before its session daemon, so the app cannot start another one, and fails when a daemon of its own is still running. (DTD-2216) (#684)

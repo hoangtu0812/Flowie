@@ -78,6 +78,18 @@ export function nestedTabs(tabs: Tab[], workers: Worker[], ptys: Record<string, 
    return { under, nested: new Set([...under.values()].flat().map(({ tab }) => tab.id)) };
 }
 
+// The open tab at the top of those that gave a chat its work, whether the worker still runs or not.
+// VI: Tab còn mở ở trên cùng trong những nơi đã giao việc cho một chat, dù worker còn chạy hay không.
+export function leadOf(chatId: string, tabs: Tab[], workers: Worker[], ptys: Record<string, string | undefined>): Tab | undefined {
+   let lead: Tab | undefined;
+   for (let worker = workers.find((one) => one.chatId === chatId); worker; ) {
+      const { coordinator } = worker;
+      lead = tabs.find((tab) => coordinatorOf(tab, ptys) === coordinator) ?? lead;
+      worker = workers.find((one) => coordinator === `chat:${one.chatId}`);
+   }
+   return lead;
+}
+
 // Whether a worker under this tab, however deep, waits for the person: where its own row is out of sight, the tab stands for it.
 // VI: Có worker nào nằm dưới tab này, dù sâu bao nhiêu, đang chờ người dùng không: ở nơi không thấy dòng của nó thì tab này đại diện.
 export const waitsUnder = (id: string, under: ReturnType<typeof nestedTabs>['under'], stateOf: (tab: Tab) => string | undefined): boolean =>

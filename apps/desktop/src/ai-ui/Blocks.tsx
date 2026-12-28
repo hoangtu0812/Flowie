@@ -9,7 +9,7 @@ import { DESK, type AgentId, type Worktree } from '../ai/types';
 import { api } from './api';
 import { focusTile, layEmpty, layOut, openIntoTile } from './tile-actions';
 import { MAC } from './keys';
-import { addRepo, AGENT_NAMES, agentWord, allWorktrees, isGit, isOff, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, say, selectWorktree, showFailure, showProblem, useApp, useSay, worktreeById } from './store';
+import { addRepo, AGENT_NAMES, agentWord, allWorktrees, isGit, isOff, newTab, openAgent, openContentTab, opensIn, preferredAgent, say, selectWorktree, showFailure, showProblem, useApp, useSay, workOf, worktreeById } from './store';
 import { AgentLogo } from './ui';
 import { openWorkers, startWorkerHere } from './workers';
 
@@ -185,7 +185,7 @@ export function useBlocks(place: string | null): Block[] {
 
 // A block's own key opens it from any desk. VI: Phím riêng của một khối mở nó từ bất kỳ bàn nào.
 export function openByKey(code: string) {
-   const place = placeOf(useApp.getState());
+   const place = workOf(useApp.getState());
    const block = useApp.getState().view === 'workspace' && place && blocksOf(place).find(({ letter }) => letter && code === `Key${letter}`);
    if (block) block.run();
    return !!block;

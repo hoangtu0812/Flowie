@@ -14,10 +14,10 @@ import { took } from './chat/activity';
 import { modelName, modelWords, useOffered } from './chat/ChatPane';
 import { effortLabel } from './chat/Composer';
 import { PaneBar, tabTitle } from './Tile';
-import { agentWord, detailIn, showProblem, showWorkerChat, useApp, useChats, useSay, worktreeById } from './store';
+import { agentWord, detailIn, showProblem, useApp, useChats, useSay, worktreeById } from './store';
 import { AgentLogo, Button, cn, IconButton, StatusGlyph, useTicking } from './ui';
 import { coordinatorOf, ownWords, ranFor, stuckOn, treeOf, waitsFor, workerState, type Under } from './worker-tree';
-import { refreshWorkers, startWorker, useWorkers } from './workers';
+import { refreshWorkers, showWorkerChat, startWorker, useWorkers } from './workers';
 
 const DAY = 24 * 60 * 60_000;
 type Approval = Extract<ChatRecord, { kind: 'approval' }>;

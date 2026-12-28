@@ -10,7 +10,7 @@ import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
 import type { ChatAnswer, ChatRecord } from '../../ai/types';
 import { showProblem, useSay } from '../store';
 import { api } from '../api';
-import { Button, cn } from '../ui';
+import { Button, cn, Light } from '../ui';
 import { Markdown } from './Markdown';
 import { describeTool, ToolDetail } from './tools';
 
@@ -78,6 +78,7 @@ export function ApprovalCard({
    if (toolName === 'ExitPlanMode') {
       return (
          <div className={frame} data-approval={approval.id} data-ask={!floating || undefined}>
+            {!floating && <Light />}
             <div className="flex items-center gap-2 font-semibold">
                <ListChecks className="size-4 text-agent-question" />
                {say(askWords(approval))}
@@ -128,6 +129,7 @@ export function ApprovalCard({
          });
       return (
          <div className={frame} data-approval={approval.id} data-ask={!floating || undefined}>
+            {!floating && <Light />}
             {questions.map((one) => {
                const { question, header, multiSelect, options = [], secret } = one;
                const choose = (label: string) =>
@@ -255,6 +257,7 @@ export function ApprovalCard({
       ];
       return (
          <div className={frame} data-approval={approval.id} data-ask={!floating || undefined}>
+            {!floating && <Light />}
             <div className="flex items-center gap-2 font-semibold">
                <Globe className="size-4 shrink-0 text-agent-question" />
                <span className="min-w-0 truncate">
@@ -291,6 +294,7 @@ export function ApprovalCard({
           : approval.title || say({ vi: `Dùng ${toolName}?`, en: `Use ${toolName}?` });
    return (
       <div className={frame} data-approval={approval.id} data-ask={!floating || undefined}>
+         {!floating && <Light />}
          <div className="flex items-center gap-2 font-semibold">
             {floating && <ShieldQuestion className="size-4 text-agent-question" />}
             <span className="min-w-0 truncate">{title}</span>

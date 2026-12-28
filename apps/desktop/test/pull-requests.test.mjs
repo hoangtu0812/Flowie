@@ -254,7 +254,8 @@ test('a workflow run is drawn as a graph: what runs moves, what waits stands sti
    assert.match(await graph.locator('[data-job="test"]').innerText(), /test\s+1\/2/);
    assert.deepEqual(await graph.locator('[data-edge]').evaluateAll((all) => all.map((one) => one.dataset.edge)), ['checked test', 'checked installer', 'test publish', 'installer publish']);
    const moves = (selector) => graph.locator(selector).first().evaluate((one) => getComputedStyle(one).animationName);
-   assert.deepEqual([await moves('[data-job="test"]'), await moves('[data-job="installer"]'), await moves('[data-edge="checked test"]'), await moves('[data-edge="test publish"]')], ['orbit', 'none', 'graph-flow', 'none']);
+   assert.match(await moves('[data-job="test"] .light > i'), /^(spin|orbit)$/);
+   assert.deepEqual([await graph.locator('[data-job="installer"] .light').count(), await moves('[data-edge="checked test"]'), await moves('[data-edge="test publish"]')], [0, 'graph-flow', 'none']);
    assert.match(await checks.locator('[data-step-id="33"]').innerText(), /1m \d+s/);
    if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'actions-graph.png') });
    await graph.locator('[data-job="checked"]').click();

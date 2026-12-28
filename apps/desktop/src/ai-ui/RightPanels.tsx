@@ -30,7 +30,7 @@ import {
    Wrench,
    X,
 } from 'lucide-react';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Change, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable } from '../ai/types';
 import { api } from './api';
 import { reasonOf } from './CodeView';
@@ -41,8 +41,8 @@ import { MAC } from './keys';
 import { isViewed, useReview } from './review';
 import { took } from './chat/activity';
 import { checkWords, commentWords } from './pr-words';
-import { loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, useApp, useSay } from './store';
-import { InTile, PaneBar } from './Tile';
+import { confirmIn, loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, useApp, useSay } from './store';
+import { InTile, PaneBar, Where } from './Tile';
 import { Button, cn, Dialog, IconButton, Popover } from './ui';
 
 const STATUS_COLOUR: Record<string, string> = {
@@ -54,10 +54,22 @@ const STATUS_COLOUR: Record<string, string> = {
    'U': 'text-destructive',
 };
 
+// Tells the right column that a question of its is open (App.tsx); in a tile nothing listens. VI: Báo cho cột phải biết một câu hỏi của nó đang mở (App.tsx); trong ô thì không ai nghe.
+export const HoldColumn = createContext<(more: number) => void>(() => {});
+function useHold(open: boolean) {
+   const hold = useContext(HoldColumn);
+   useEffect(() => {
+      if (!open) return;
+      hold(1);
+      return () => hold(-1);
+   }, [open, hold]);
+}
+
 export function SourceControl({ worktreeId }: { worktreeId: string }) {
    const say = useSay();
    const [status, setStatus] = useState<SourceStatus>();
-   const [message, setMessage] = useState('');
+   const message = useApp((state) => state.commitDrafts[worktreeId] ?? '');
+   const setMessage = (text: string) => useApp.setState(({ commitDrafts }) => ({ commitDrafts: { ...commitDrafts, [worktreeId]: text } }));
    const [busy, setBusy] = useState(false);
    const load = () => void readGit(worktreeId).then(setStatus, showProblem);
    const pull = useApp((state) => state.pullRequests[worktreeId]);
@@ -114,7 +126,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                <span className="text-removed">−{status.branchRemoved}</span>
                <span className="truncate text-muted-foreground">→ {status.base}</span>
                <span className="ml-auto" />
-               {status.undo && <UndoButton undo={status.undo} disabled={busy} onUndo={() => void act(() => api.git.undo(worktreeId, status.undo!))} />}
+               {status.undo && <UndoButton worktreeId={worktreeId} undo={status.undo} disabled={busy} onUndo={() => void act(() => api.git.undo(worktreeId, status.undo!))} />}
                <IconButton label={say({ vi: 'Mở tab Git', en: 'Open the Git tab' })} onClick={() => openContentTab(worktreeId, { contentType: 'git' })} className="size-6">
                   <GitGraph />
                </IconButton>
@@ -223,7 +235,8 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                      label={say({ vi: 'Huỷ mọi thay đổi', en: 'Discard all' })}
                      className="size-6"
                      onClick={() =>
-                        confirm(
+                        confirmIn(
+                           worktreeId,
                            say({
                               vi: 'Huỷ mọi thay đổi chưa stage?',
                               en: 'Discard all unstaged changes?',
@@ -261,7 +274,8 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                      label={say({ vi: 'Huỷ thay đổi', en: 'Discard' })}
                      className="size-5"
                      onClick={() =>
-                        confirm(
+                        confirmIn(
+                           worktreeId,
                            say({
                               vi: `Huỷ thay đổi của ${change.path}?`,
                               en: `Discard changes to ${change.path}?`,
@@ -327,9 +341,10 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
 
 // Undoing asks first: which operation, and where the changes are afterwards. Ctrl Z (⌘ Z) in the pane it is in asks too, but not in a box, where it undoes typing.
 // VI: Hoàn tác thì hỏi trước: thao tác nào, và sau đó các thay đổi nằm ở đâu. Ctrl Z (⌘ Z) trong pane chứa nó cũng hỏi, trừ khi đang ở ô nhập, nơi phím đó hoàn tác chữ đang gõ.
-export function UndoButton({ undo, disabled, onUndo, className = 'size-6' }: { undo: Undoable; disabled: boolean; onUndo: () => void; className?: string }) {
+export function UndoButton({ worktreeId, undo, disabled, onUndo, className = 'size-6' }: { worktreeId: string; undo: Undoable; disabled: boolean; onUndo: () => void; className?: string }) {
    const say = useSay();
    const [asking, setAsking] = useState(false);
+   useHold(asking);
    const box = useRef<HTMLSpanElement>(null);
    const close = useCallback(() => setAsking(false), []);
    useEffect(close, [undo.kind, undo.what]);
@@ -368,6 +383,7 @@ export function UndoButton({ undo, disabled, onUndo, className = 'size-6' }: { u
          <Popover open={asking} onClose={close} anchor={box} className="top-full right-0 mt-1 w-76 p-3 text-[13px] whitespace-normal text-foreground">
             <div role="alertdialog" aria-label={say({ vi: 'Hoàn tác', en: 'Undo' })} data-undo className="flex flex-col gap-2">
                <b className="font-medium [overflow-wrap:anywhere]">{say({ vi: `Hoàn tác ${what.vi}?`, en: `Undo ${what.en}?` })}</b>
+               <Where worktreeId={worktreeId} />
                <span className="text-muted-foreground">{say(after)}</span>
                <div className="mt-1 flex justify-end gap-2">
                   <Button className="h-7" onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
@@ -695,6 +711,7 @@ function CreatePullRequest({
    const [title, setTitle] = useState(first);
    const [body, setBody] = useState(status.commits.map(({ subject }) => `- ${subject}`).reverse().join('\n'));
    const [draft, setDraft] = useState(false);
+   useHold(true);
    const [busy, setBusy] = useState(false);
    const create = () => {
       setBusy(true);
@@ -709,6 +726,7 @@ function CreatePullRequest({
    return (
       <Dialog open onClose={onClose}>
          <h2 className="m-0 text-lg font-semibold">Push & Create PR</h2>
+         <Where worktreeId={worktreeId} />
          <p className="m-0 text-[13px] text-muted-foreground">
             {status.branch} → {status.base.replace(/^origin\//, '')}
          </p>
@@ -756,6 +774,7 @@ function PullRequestActions({ worktreeId, view, inTile, more }: { worktreeId: st
    const [way, setWay] = useState<keyof typeof MERGE_WAYS>('merge');
    // The pull request as it was when asked about. VI: Pull request đúng như lúc hỏi.
    const [asking, setAsking] = useState<typeof pr>();
+   useHold(!!asking);
    const [busy, setBusy] = useState(false);
    const [problem, setProblem] = useState('');
    if (pr.state !== 'open') return inTile && more ? <div className={FOOTER}>{more}</div> : null;
@@ -803,6 +822,7 @@ function PullRequestActions({ worktreeId, view, inTile, more }: { worktreeId: st
          {asking && (
             <Dialog open onClose={() => !busy && setAsking(undefined)}>
                <h2 className="m-0 text-lg font-semibold">{say({ vi: `Merge #${asking.number}?`, en: `Merge #${asking.number}?` })}</h2>
+               <Where worktreeId={worktreeId} />
                <p className="m-0 text-[13px]">
                   {asking.title}
                   <br />

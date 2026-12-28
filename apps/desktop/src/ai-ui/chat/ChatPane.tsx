@@ -50,7 +50,6 @@ import {
    setChatView,
    showFailure,
    showProblem,
-   showWorkerChat,
    useApp,
    useChats,
    detailIn,
@@ -62,7 +61,7 @@ import {
 import { pickTask, usePicked } from '../task-hands';
 import { move, still } from '../motion';
 import { stuckOn, waitsFor, workerState } from '../worker-tree';
-import { openWorkers, startWorker, useWorkers } from '../workers';
+import { openWorkers, showWorkerChat, startWorker, useWorkers } from '../workers';
 import { reasonOf } from '../CodeView';
 import { PaneBar, TileName } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, Leave, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
