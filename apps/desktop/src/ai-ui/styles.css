@@ -752,6 +752,16 @@
 .composer-folded [data-composer-tools] > :not(:last-child) {
    display: none;
 }
+@property --orbit {
+   syntax: '<angle>';
+   inherits: false;
+   initial-value: 0deg;
+}
+@keyframes orbit {
+   to {
+      --orbit: 360deg;
+   }
+}
 /* Light that goes round an edge (Light in ui.tsx). A square as wide as the box's diagonal turns behind a mask that shows only the edge: it is
    painted once and then only turned. A gradient whose angle moves is painted anew for every frame, over the whole tile, and that kept a
    computer without a graphics card so busy that a click took seconds.
@@ -782,6 +792,17 @@
 }
 :is([data-ask], .task-working) > .light {
    display: block;
+}
+/* Drawn by the processor it goes on ten times a second. As an angle and not as `spin` with steps: the compositor puts the whole tile together
+   again for every frame of a turning layer, even while it stands still between two steps.
+   VI: Khi bộ xử lý vẽ thì mỗi giây nó tiến mười bước. Dùng góc chứ không dùng `spin` có bước: với một lớp đang quay, compositor ghép lại cả ô ở
+   VI: mỗi khung hình, kể cả lúc nó đứng yên giữa hai bước. */
+@media (prefers-reduced-motion: no-preference) {
+   [data-software-drawn] .light > i {
+      transform: rotate(var(--orbit));
+      animation-name: orbit;
+      animation-timing-function: steps(26);
+   }
 }
 /* What waits for the person's answer. VI: Thứ đang chờ người dùng trả lời. */
 [data-ask] {

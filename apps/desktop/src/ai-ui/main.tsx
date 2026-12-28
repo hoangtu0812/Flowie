@@ -39,6 +39,8 @@ api.app.on('app:theme', (theme) => {
    useApp.setState({ lang });
    setPageDark(theme?.scheme === 'dark');
 });
+// styles.css then moves less. VI: Khi đó styles.css cho chuyển động thưa hơn.
+api.app.on('app:software-drawn', (yes) => document.documentElement.toggleAttribute('data-software-drawn', !!yes));
 addEventListener('error', ({ error }) => error && api.app.crash(error));
 addEventListener('unhandledrejection', ({ reason }) => api.app.crash(reason));
 listenToTheme();

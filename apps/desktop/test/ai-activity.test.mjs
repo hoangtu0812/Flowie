@@ -198,7 +198,13 @@ test('an agent out of sight is answered from the corner card, which waits while 
    assert.equal(await tile.getAttribute('data-ask'), null);
    await pane.getByRole('button', { name: 'Split right' }).click();
    await pane.locator('[data-tile][data-tab-kind="agent-session"][data-ask]:visible').waitFor();
-   assert.deepEqual(await tile.locator(':scope > .light > i').evaluate((one) => [one.checkVisibility(), getComputedStyle(one).animationName]), [true, 'spin'], 'its light is seen');
+   // A computer without a graphics card gets few steps a second, any other a light that turns without a stop.
+   // VI: Máy không có card đồ hoạ thì mỗi giây chỉ có vài bước, máy khác thì ánh sáng quay liên tục.
+   const light = () => tile.locator(':scope > .light > i').evaluate((one) => (({ animationName, animationTimingFunction }) => [one.checkVisibility(), animationName, animationTimingFunction])(getComputedStyle(one)));
+   for (const [drawn, moves] of [[true, ['orbit', 'steps(26)']], [false, ['spin', 'linear']]]) {
+      await app.evaluate(({ webContents }, drawn) => webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).send('app:software-drawn', drawn), drawn);
+      await until('the light', async () => JSON.stringify(await light()) === JSON.stringify([true, ...moves]));
+   }
    await tile.locator('[data-tile-bar]').click({ position: { x: 60, y: 10 } });
    await pane.locator('[data-tile][data-tab-kind="agent-session"]:not([data-ask]):visible').waitFor();
    await chat().getByRole('button', { name: 'Skip' }).click();

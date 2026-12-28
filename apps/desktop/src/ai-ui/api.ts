@@ -382,6 +382,7 @@ export const api = {
       on: (
          channel:
             | 'app:theme'
+            | 'app:software-drawn'
             | 'app:update'
             | 'app:update-notice'
             | 'app:keychain'

@@ -313,14 +313,15 @@ test('a plain terminal is never typed into: what its worker says is for the pers
    await shots('terminal-question');
    // With the pointer on it the list stays as it is. VI: Khi con trỏ ở trên thì danh sách đứng yên.
    await line(name).hover();
-   await line(name).getByLabel(`Message ${name}`).fill('8080');
+   // Slowly: news that comes while the line is still open counts as seen. VI: Trả lời chậm: tin tới khi dòng còn mở thì coi như đã xem.
+   await line(name).getByLabel(`Message ${name}`).fill('8080, slowly');
    await pane.keyboard.press('Enter');
    await line(name).locator('[data-worker-head]').click();
    // Its turn ends without a report: that is said by itself, with nothing else happening. VI: Lượt của nó kết thúc mà không báo gì: điều đó tự hiện ra, không cần gì khác xảy ra.
    await needs(name).getByText('has news').waitFor();
    await needs(name).click();
    await line(name).getByText('Its last words', { exact: true }).waitFor();
-   await line(name).getByText(/8080/).first().waitFor();
+   await line(name).getByText(/word59/).first().waitFor();
    // The list on the left holds still under the pointer. VI: Danh sách bên trái đứng yên khi con trỏ ở trên.
    await line(name).hover();
    await needs(name).waitFor({ state: 'detached' });
