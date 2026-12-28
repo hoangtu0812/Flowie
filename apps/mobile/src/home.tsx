@@ -14,6 +14,7 @@ import { HostsSheet, statusColor, statusLine, UpdateCard } from './hosts';
 import { AwayNeeds, NeedList } from './needs';
 import { Pressable } from './press';
 import { PULL_STATES } from './pulls';
+import { moveCaret, settled } from './keyboard';
 import { commandsFor, filePlace, groupOf, matches, placeName, projectsOf, projectWords, rowsOf, runningOf, spotOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
 import { type OverviewWorktree, type PhoneSession } from './protocol';
 import { call, drop, found as endFinding, getState, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, setDrag, show, touch, useNeeds, useSide, useStore, useTablet } from './store';
@@ -271,7 +272,10 @@ export function Home({ hostId, live }: { hostId: string; live: boolean }) {
    const box = useRef<ComponentRef<typeof PlainInput>>(null);
    useEffect(() => {
       if (!finding) return;
+      // What is typed right after the shortcut is searched for. VI: Chữ gõ ngay sau phím tắt là chữ để tìm.
+      moveCaret(box.current?.isFocused() ? 'stays' : 'searching', box.current);
       box.current?.focus();
+      settled();
       endFinding();
    }, [finding]);
    // What Enter in the search opens: the first thing found. VI: Thứ được mở khi nhấn Enter ở ô tìm: kết quả đầu tiên.

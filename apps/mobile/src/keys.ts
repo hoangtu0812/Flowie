@@ -48,6 +48,17 @@ export function follow(was: string, step: Step, app = false): { was: string; sen
    return { was, send: send() };
 }
 
+// What a shortcut does to the caret as it is pressed: `stays` in the box it is in, `left` for a tile or the search, whose box then asks for it,
+// `covered` by a sheet, `own` back to the box of the tile that is chosen already. A tile that is not there changes nothing.
+// VI: Phím tắt làm gì với con trỏ ngay khi được bấm: `stays` là ở yên trong ô đang gõ, `left` là rời đi để sang ô khác hoặc ô tìm, rồi ô nhập ở đó sẽ xin
+// VI: con trỏ, `covered` là bị một bảng che, `own` là về lại ô nhập của ô đang được chọn. Ô không tồn tại thì không có gì thay đổi.
+export function caretAfter(shortcut: string, at: number, tiles: number) {
+   if (shortcut === 'needs' || shortcut === 'keys') return 'covered';
+   if (shortcut === 'find') return 'left';
+   const to = Number(shortcut) - 1;
+   return to === at ? 'own' : to >= 0 && to < tiles ? 'left' : 'stays';
+}
+
 // The one character just typed into a box, if the change is only that. VI: Ký tự vừa gõ thêm vào ô, nếu thay đổi chỉ có vậy.
 export function typedChar(before: string, after: string) {
    if (after.length !== before.length + 1) return undefined;

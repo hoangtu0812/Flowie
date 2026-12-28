@@ -52,6 +52,14 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie AI 0.21.0: with a real keyboard, what is typed for one tile of a tablet never lands in another. Typed for a terminal whose computer was offline, a
+  line could go into the message box of the chat; typed right after touching another tile, or just as the connection came back, it could go into the tile
+  that was left. Letters typed for a tile that takes none now are dropped; its notice says that the computer is offline. Touching or scrolling a chat no longer
+  takes the caret out of its message box. Needs a new build of the phone app. (DTD-2144)
+  VI: Flowie AI 0.21.0: khi dùng bàn phím rời, chữ gõ cho một ô trên máy tính bảng không bao giờ rơi vào ô khác. Trước đó, dòng gõ cho terminal của máy
+  đang ngoại tuyến có thể vào ô soạn tin của chat; chữ gõ ngay sau khi chạm sang ô khác, hoặc đúng lúc vừa có kết nối lại, có thể vào ô vừa rời. Chữ gõ
+  cho ô lúc đó không nhận chữ thì bị bỏ; thông báo trong ô cho biết máy tính đang ngoại tuyến. Chạm hoặc vuốt trong chat không còn làm mất con trỏ của ô soạn
+  tin. Cần bản app điện thoại mới.
 - Desktop CI: the real pointer of the machine waits at the edge of the screen, off the app, so the window of one test no longer tells the
   app of another that its pointer left. Tests run on a person's own computer leave the pointer alone. Nothing to deploy. (DTD-2265) (#692)
   VI: CI của Desktop: con trỏ thật của máy đứng chờ ở mép màn hình, ngoài app, nên cửa sổ của test này không còn làm app của test khác tưởng

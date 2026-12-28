@@ -19,7 +19,7 @@ import { canRunAgain, forAgent, type Ran } from './commands';
 import { LostAnswer } from './link';
 import { follow, press, retyped, typedChar, type Held } from './keys';
 import { openLink } from './links';
-import { hardKey, useCaret, useFront, useKeysOf, type HardKey } from './keyboard';
+import { giveCaret, hardKey, useCaret, useFront, useKeysOf, type HardKey } from './keyboard';
 import { Covered, mayMove, OPEN_MS } from './motion';
 import { chooseWords } from './overlay';
 import { isLocalAddress, TERM_LINK, underRoot } from './places';
@@ -436,7 +436,8 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                      if (message.type === 'link') setLink(message.data);
                      if (message.type === 'command') setRan(message.command);
                      if (message.type === 'commands') setMarked(!!message.on);
-                     if (message.type === 'tap') box.current?.focus();
+                     // The page tells of a tap late, when another tile may have been touched since. VI: Trang báo cú chạm muộn, lúc đó có thể ô khác đã được chạm.
+                     if (message.type === 'tap' && active) giveCaret(box.current);
                      if (message.type === 'found') setFound({ at: message.at!, total: message.total! });
                      if (message.type === 'size') resize(message.by!);
                      if (message.type === 'echoed') void rememberCommand(hostId, message.data!);

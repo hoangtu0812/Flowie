@@ -9,8 +9,11 @@ import android.os.Looper
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.Menu
+import android.view.MotionEvent
 import android.view.KeyboardShortcutGroup
+import android.view.ViewTreeObserver
 import android.view.Window
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactContext
@@ -24,7 +27,40 @@ import expo.modules.kotlin.views.ExpoView
 // Around the whole app, for the keys of its boxes come by here before the input method hears of them. VI: Bao quanh cả app, vì phím của các ô nhập đi qua đây trước khi bộ gõ nghe thấy.
 class KeysView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private val keys = appContext.registry.getModule<FlowieKeysModule>()
+
+  // With a keyboard in use Android hands the caret a box lost to the first box of the window, so a line for one tile would land in another. It hands it
+  // to this view instead, which has no use for letters; screen readers pass it by. Without a keyboard nothing changes.
+  // VI: Khi đang dùng bàn phím rời, Android trao con trỏ mà một ô vừa mất cho ô nhập đầu tiên của cửa sổ, nên một dòng gõ cho ô này sẽ rơi vào ô khác.
+  // VI: Nay nó trao cho view này, nơi không dùng tới chữ; trình đọc màn hình bỏ qua view này. Không có bàn phím thì mọi thứ như cũ.
+  init {
+    descendantFocusability = FOCUS_BEFORE_DESCENDANTS
+    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) defaultFocusHighlightEnabled = false
+  }
+
+  // After a touch Android leaves the caret with nobody. A key then goes to the input method alone, past this view, and into the box that was left.
+  // VI: Sau một cú chạm, Android để con trỏ không ở đâu cả. Khi đó phím chỉ tới bộ gõ, không qua view này, rồi vào ô nhập vừa rời.
+  private val lost = ViewTreeObserver.OnGlobalFocusChangeListener { _, now -> if (now == null && isFocusable) requestFocus() }
+  internal fun catches(isOn: Boolean) {
+    isFocusable = isOn
+    isFocusableInTouchMode = isOn
+  }
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    keys?.root = this
+    viewTreeObserver.addOnGlobalFocusChangeListener(lost)
+    catches(keys?.hasKeyboard() == true)
+  }
+  override fun onDetachedFromWindow() {
+    viewTreeObserver.removeOnGlobalFocusChangeListener(lost)
+    super.onDetachedFromWindow()
+    if (keys?.root === this) keys.root = null
+  }
   override fun dispatchKeyEventPreIme(event: KeyEvent) = keys?.early(event) == true || super.dispatchKeyEventPreIme(event)
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    if (event.actionMasked == MotionEvent.ACTION_DOWN) keys?.touched(event)
+    return super.dispatchTouchEvent(event)
+  }
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (!hasFocus) keys?.left()
@@ -46,6 +82,7 @@ class KeysView(context: Context, appContext: AppContext) : ExpoView(context, app
 class FlowieKeysModule : Module() {
   @Volatile private var mode = ""
   @Volatile private var shortcuts = false
+  internal var root: KeysView? = null
   private var wrapped: Window? = null
   private var onward: Window.Callback? = null
   private val taken = mutableSetOf<Int>()
@@ -71,9 +108,10 @@ class FlowieKeysModule : Module() {
     View(KeysView::class) {}
 
     Function("keyboard") {
-      (appContext.currentActivity ?: appContext.reactContext)?.resources?.configuration?.let(::keyboardOf) ?: ""
+      keyboardNow()
     }
-    Function("settled") { withCaret: Boolean -> main.post { settled(withCaret) } }
+    Function("leave") { main.post { root?.requestFocus() } }
+    Function("settled") { caret: String, tag: Int, of: Double -> main.post { settled(caret, tag, of) } }
     Function("listen") { nextMode: String, withShortcuts: Boolean ->
       mode = nextMode
       shortcuts = withShortcuts
@@ -92,7 +130,13 @@ class FlowieKeysModule : Module() {
     return if (isApart) "apart" else "own"
   }
 
-  private fun tell(now: Configuration) = sendEvent("onKeyboard", mapOf("kind" to keyboardOf(now)))
+  private fun keyboardNow() = (appContext.currentActivity ?: appContext.reactContext)?.resources?.configuration?.let(::keyboardOf) ?: ""
+  internal fun hasKeyboard() = keyboardNow() != ""
+
+  private fun tell(now: Configuration) {
+    root?.catches(keyboardOf(now) != "")
+    sendEvent("onKeyboard", mapOf("kind" to keyboardOf(now)))
+  }
 
   private fun wrap() {
     val window = appContext.currentActivity?.window ?: return
@@ -126,9 +170,14 @@ class FlowieKeysModule : Module() {
   private var moving = false
   private val returned = mutableListOf<KeyEvent>()
   private val held = ArrayDeque<KeyEvent>()
+  private var isShortcut = false
+  private var turn = 0.0
+  private var isBound = false
+  // The caret is not where it goes in time, or the app has not said where that is: letters are dropped rather than let into a box they are not meant for.
+  // VI: Con trỏ không kịp tới nơi, hoặc app chưa cho biết là nơi nào: chữ bị bỏ thay vì thả vào một ô không phải của chúng.
   private val moved = Runnable {
-    moving = false
-    release()
+    if (isShortcut) leave()
+    goOn()
   }
   private val kept = Runnable {
     awaited = 0
@@ -141,6 +190,18 @@ class FlowieKeysModule : Module() {
     if (moving || awaited != 0 || returned.isNotEmpty()) return held.add(KeyEvent(event))
     if (isOurs(event) && !isPlainErase(event)) awaited = event.keyCode
     return false
+  }
+
+  // A touch may choose another tile, as a shortcut does, and what is typed next waits for the caret all the same. Unlike a shortcut it cannot wait its turn,
+  // so what still waits for a caret on its way elsewhere is dropped. React Native tells the app of the touch, with the same time on it.
+  // VI: Một cú chạm có thể chọn ô khác, như phím tắt, và chữ gõ sau đó cũng chờ con trỏ như vậy. Khác với phím tắt, cú chạm không thể chờ tới lượt, nên
+  // VI: những gì còn chờ một con trỏ đang trên đường tới nơi khác thì bị bỏ. React Native báo cú chạm cho app, kèm cùng thời điểm đó.
+  internal fun touched(event: MotionEvent) {
+    if (!shortcuts || !hasKeyboard()) return
+    if (moving) held.clear()
+    isShortcut = true
+    turn = event.eventTime.toDouble()
+    move()
   }
 
   // A window that is left, as for a dialog, may never see the key again, which must not hold the others for good.
@@ -220,28 +281,62 @@ class FlowieKeysModule : Module() {
     val shortcut = shortcutOf(event)
     if (event.repeatCount > 0 && (shortcut != null || mode == "message")) return
     if (shortcut != null) {
+      isShortcut = true
+      turn = event.eventTime.toDouble()
       move()
-      return sendEvent("onKey", mapOf("shortcut" to shortcut))
+      return sendEvent("onKey", mapOf("shortcut" to shortcut, "turn" to turn))
     }
     val box = focused() ?: return
     val context = box.context as? ReactContext ?: return
     UIManagerHelper.getEventDispatcher(context)?.dispatchEvent(Pressed(UIManagerHelper.getSurfaceId(box), box.id, nameOf(event) ?: "", event))
-    if (mode == "message") move()
+    if (mode == "message") {
+      isShortcut = false
+      move()
+    }
   }
 
-  // The app asked for the caret, which is not there at once on a busy device; a letter let go before that would be lost.
-  // VI: App đã xin con trỏ, mà trên máy đang bận nó không tới ngay; chữ thả ra trước lúc đó sẽ bị mất.
-  private fun settled(withCaret: Boolean) {
-    if (!moving) return
-    if (withCaret && focused() == null) return Unit.also { main.postDelayed({ settled(true) }, 16) }
+  // Where the caret is after what the app did, see `Caret` in keyboard.ts. `placed` and `searching`: in the box `tag`, and in no other are the letters let go;
+  // on a busy device it takes a while to get there, and for the keys of a tile's box to be listened to again. `left`: in none, for the tile chosen now
+  // takes no letters, and what was typed for it is dropped. `covered`: a sheet is coming, and `left()` ends the wait. `of` is the time of the shortcut or touch meant: an answer
+  // that comes too late is not taken for the next one's. Nor does a `stays`, as of a chat's box now empty, end the wait for a box that was named.
+  // VI: Con trỏ ở đâu sau việc app vừa làm, xem `Caret` trong keyboard.ts. `placed` và `searching`: ở ô `tag`, và chữ chỉ được thả vào đúng ô đó; máy đang
+  // VI: bận thì phải chờ con trỏ tới nơi, và chờ phím của ô nhập trong ô làm việc được nghe lại. `left`: không ở đâu, vì ô vừa chọn không nhận chữ, và chữ
+  // VI: gõ cho nó bị bỏ. `covered`: một bảng sắp che lên, và `left()` kết thúc việc chờ. `of` là thời điểm của phím tắt hoặc cú chạm được nói tới: câu trả lời tới quá muộn không bị
+  // VI: hiểu là của phím tắt kế tiếp. Một `stays`, như của ô chat vừa trống, cũng không kết thúc việc chờ một ô đã được nêu tên.
+  private fun settled(caret: String, tag: Int, of: Double) {
+    if (!moving || (isShortcut && of != turn) || caret == "covered") return
+    if (caret == "stays" && isBound) return
+    isBound = caret != "stays"
+    if ((caret == "placed" || caret == "searching") && (focused()?.id != tag || (caret == "placed" && mode == ""))) {
+      return Unit.also { main.postDelayed({ settled(caret, tag, of) }, 16) }
+    }
+    if (caret == "left") leave()
+    goOn()
+  }
+
+  private fun goOn() {
     main.removeCallbacks(moved)
-    moved.run()
+    moving = false
+    release()
+  }
+
+  // The keyboard on the screen, shown beside a real one if the person has set it so, goes too. VI: Bàn phím ảo, hiện cùng bàn phím thật nếu người dùng đặt vậy, cũng ẩn đi.
+  private fun leave() {
+    root?.requestFocus()
+    (root?.context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(root?.windowToken, 0)
+    dropLetters()
+  }
+
+  // A shortcut pressed meanwhile still counts, and what follows it is meant for where it leads. VI: Phím tắt bấm trong lúc đó vẫn có hiệu lực, và chữ sau nó dành cho nơi nó dẫn tới.
+  private fun dropLetters() {
+    while (held.isNotEmpty() && shortcutOf(held.first()) == null) held.removeFirst()
   }
 
   private fun move() {
     moving = true
+    isBound = false
     main.removeCallbacks(moved)
-    main.postDelayed(moved, KEPT_MS)
+    main.postDelayed(moved, MOVE_MS)
   }
 
   private fun focused() = appContext.currentActivity?.currentFocus as? EditText
@@ -286,6 +381,9 @@ class FlowieKeysModule : Module() {
     // As long as Android itself waits for an input method. VI: Bằng thời gian chính Android chờ một bộ gõ.
     const val KEPT_MS = 2500L
     const val TURNS = 3
+    // Going to another tile takes more than KEPT_MS on a very busy device, and past the time what was typed is lost, so this waits longer.
+    // VI: Trên máy rất bận, sang ô khác mất hơn KEPT_MS, mà quá hạn thì chữ đã gõ bị mất, nên chờ lâu hơn.
+    const val MOVE_MS = 5000L
     // As keys.ts calls them. VI: Theo cách gọi của keys.ts.
     val NAMES = mapOf(
       KeyEvent.KEYCODE_DPAD_UP to "Up",
