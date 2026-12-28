@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: a terminal you had open on the phone shows its prompt again when you bring it back after reopening the app; it could stay at its first lines until you typed. (DTD-2188)
+- Flowie Desktop: a terminal you had open on the phone shows its prompt again when you bring it back after reopening the app; it could stay at its first lines until you typed. (DTD-2188) (#677)
   VI: Flowie Desktop: terminal bạn từng mở trên điện thoại lại hiện dấu nhắc khi bạn đưa nó ra xem sau lúc mở lại app; trước đây nó có thể đứng ở những dòng đầu cho tới khi bạn gõ.
 
 ## [0.35.0] — 2026-12-28 07:59 +07
