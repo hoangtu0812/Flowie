@@ -192,7 +192,9 @@ test('the list, the columns and the top bar', async (t) => {
          const chat = pane().locator('[data-tile][data-tab-kind="agent-session"]:visible');
          const [tile, composer] = [await boxOf(chat), await boxOf(chat.locator('.composer'))];
          assert.ok(composer.y + composer.height <= tile.y + tile.height, 'the request and the message box fit the tile');
-         await chat.hover({ position: { x: 60, y: 20 } });
+         // Its buttons come out once the app has heard of the pointer. VI: Các nút chỉ hiện ra khi app đã nhận được con trỏ.
+         await until('the tile pointed at', async () => (await chat.hover({ position: { x: 60, y: 20 } }), (await chat.getAttribute('data-pointed')) !== null));
+         await settled();
          const close = await boxOf(chat.getByRole('button', { name: 'Close tile' }));
          assert.ok(close.x + close.width <= tile.x + tile.width, 'its buttons too');
          assert.match(await list().innerText(), /^Needs you\s+Monthly report\s+to approve/, 'before everything else, under its own name');
