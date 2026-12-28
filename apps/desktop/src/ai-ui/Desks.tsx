@@ -10,12 +10,13 @@ import { room } from './tile-actions';
 import { needsYou, useInbox, type InboxResult } from './inbox';
 import { glide } from './motion';
 import { pictureOf } from './Panes';
-import { activateTab, closeTab, placeOf, selectWorktree, useApp, useSay } from './store';
+import { tabsByDesk } from './desk-of';
+import { closeTab, placeOf, selectWorktree, useApp, useSay } from './store';
 import { TabIcon, useTabName } from './Tile';
 import { beside, isEmpty, leaves, placed, type Rect } from './tiles';
 import { cn, Leave, StatusGlyph } from './ui';
 import { waitsUnder, workerState } from './worker-tree';
-import { useNest, useWorkers } from './workers';
+import { showTab, useNest, useWorkers } from './workers';
 
 type State = 'waiting' | 'failed' | 'done' | 'working';
 const LOUDEST: (State | undefined)[] = ['waiting', 'failed', 'done', 'working'];
@@ -53,7 +54,7 @@ export const useStates = () => {
 // The one thing to know about each desk, for its tab; a worker under the tab that gave it work shows there. VI: Điều cần biết nhất về mỗi bàn, cho tab của nó; worker nằm dưới tab đã giao việc cho nó thì hiện ở đó.
 export function useDeskStates() {
    const ofAgent = useAgentStates();
-   const open = useApp((state) => state.tabsByWorktree);
+   const open = useApp(tabsByDesk);
    const { nested, under } = useNest();
    return (place: string) =>
       (open[place] ?? NO_TABS)
@@ -68,7 +69,7 @@ export function useDeskStates() {
 // VI: Worktree chỉ chứa chat của worker thì vào từ các dòng dưới chat đã giao việc.
 export function useDeskOpen() {
    const here = useApp(placeOf);
-   const open = useApp((state) => state.tabsByWorktree);
+   const open = useApp(tabsByDesk);
    const tiles = useApp((state) => state.tiles);
    const { nested } = useNest();
    return (id: string) => id === here || !!open[id]?.some((tab) => tiles[id] || !nested.has(tab.id));
@@ -78,7 +79,7 @@ const TabName = ({ tab }: { tab: Tab }) => <>{useTabName(tab)}</>;
 
 // The tabs of a desk that no tile shows; files and diffs, which pile up, come last. VI: Các tab của bàn mà không ô nào hiện; file và diff hay dồn lại nên đứng cuối.
 export function useShelved(place: string) {
-   const tabs = useApp((state) => state.tabsByWorktree[place]) ?? NO_TABS;
+   const tabs = useApp((state) => tabsByDesk(state)[place]) ?? NO_TABS;
    const tiles = useApp((state) => state.tiles[place]);
    const stateOf = useStates();
    const inTiles = new Set(tiles && leaves(tiles.root));
@@ -113,7 +114,7 @@ export function Shelf({ worktreeId }: { worktreeId: string }) {
          {more('left')}
          {shelved.map(({ tab, state }) => (
             <span key={tab.id} data-flip={tab.id} data-shelved={tab.id} data-state={state} className={cn('group/chip flex h-[30px] max-w-[260px] shrink-0 items-center rounded-[9px] border bg-background text-[13px]', state === 'waiting' ? 'border-agent-question/60' : 'border-border')}>
-               <button type="button" onClick={() => activateTab(worktreeId, tab.id)} title={say({ vi: 'Đưa lại vào ô', en: 'Bring back into a tile' })} className="flex h-full min-w-0 items-center gap-2 rounded-[9px] pr-1 pl-2.5 text-muted-foreground hover:text-foreground">
+               <button type="button" onClick={() => showTab(tab)} title={say({ vi: 'Đưa lại vào ô', en: 'Bring back into a tile' })} className="flex h-full min-w-0 items-center gap-2 rounded-[9px] pr-1 pl-2.5 text-muted-foreground hover:text-foreground">
                   <TabIcon tab={tab} />
                   <span className="min-w-0 truncate"><TabName tab={tab} /></span>
                   {state && <StatusGlyph state={state} />}
@@ -140,8 +141,8 @@ export function Overview() {
 const close = () => useApp.setState({ overview: false });
 // To a desk, and to one of its tabs. VI: Tới một bàn, và tới một tab của bàn đó.
 export function goTo(place: string, tab?: Tab) {
-   selectWorktree(place);
-   if (tab) activateTab(place, tab.id);
+   if (tab) showTab(tab);
+   else selectWorktree(place);
 }
 function Opened() {
    const say = useSay();
@@ -185,7 +186,7 @@ function Opened() {
 
 function Desk({ id, name, about, here, index }: { id: string; name: string; about: string; here: boolean; index: number }) {
    const say = useSay();
-   const tabs = useApp((state) => state.tabsByWorktree[id]) ?? NO_TABS;
+   const tabs = useApp((state) => tabsByDesk(state)[id]) ?? NO_TABS;
    const tiles = useApp((state) => state.tiles[id]);
    const state = useDeskStates()(id);
    const shelved = useShelved(id);

@@ -15,6 +15,7 @@ import { addNote, forgetPage, goLive, goTo, held, NO_PAGE, pickOn, setPage, slot
 import { focusTile } from './tile-actions';
 import { Guest } from './Guest';
 import { move } from './motion';
+import { deskOf } from './desk-of';
 import { activateTab, AGENT_NAMES, chatFor, quoteInChat, showFailure, showProblem, useApp, useChats, useSay } from './store';
 import { PaneBar } from './Tile';
 import { leaves } from './tiles';
@@ -63,7 +64,7 @@ export function BrowserView({ tab, visible }: { tab: Tab; visible: boolean }) {
    };
    const chat = useApp(() => chatFor(tab.worktreeId));
    const notes = useNotes(chat?.chatId).length;
-   const chatSeen = useApp((state) => !!state.tiles[tab.worktreeId] && leaves(state.tiles[tab.worktreeId].root).includes(chat?.id ?? ''));
+   const chatSeen = useApp((state) => leaves(state.tiles[deskOf(state, tab)]?.root ?? { type: 'leaf', id: '' }).includes(chat?.id ?? '-'));
    const pills = {
       outside: { look: 'bg-foreground/8 text-muted-foreground', icon: <Ban />, text: say({ vi: 'Agent không xem được', en: 'Agents cannot see it' }) },
       asks: { look: 'bg-foreground/8 text-muted-foreground', icon: <Lock />, text: say({ vi: 'Agent phải hỏi trước', en: 'Agents ask first' }) },
@@ -223,7 +224,7 @@ function Host({ tab, pressed }: { tab: Tab; pressed: boolean }) {
    const busy = useChats((chats) => !!step && ['working', 'waiting'].includes(chats[step.chatId]?.state?.status ?? ''));
    const using = !!step && mine && busy && may === 'allowed';
    const name = step ? AGENT_NAMES[step.agent as keyof typeof AGENT_NAMES] : '';
-   const front = useApp((state) => state.tiles[tab.worktreeId]?.active === tab.id);
+   const front = useApp((state) => state.tiles[deskOf(state, tab)]?.active === tab.id);
    const phone = useRef(page.phone);
    phone.current = page.phone;
 
@@ -267,7 +268,7 @@ function Host({ tab, pressed }: { tab: Tab; pressed: boolean }) {
    }, [step?.at]);
 
    const made = (key: string, guest: HTMLElement) => {
-      guest.addEventListener('focus', () => focusTile(tab.worktreeId, tab.id));
+      guest.addEventListener('focus', () => focusTile(deskOf(useApp.getState(), tab), tab.id));
       const wanted = useApp.getState().tabsByWorktree[tab.worktreeId]?.find(({ id }) => id === tab.id)?.path;
       void api.browser.keep(tab.worktreeId, key).then(() => {
          held.add(tab.id);

@@ -115,13 +115,14 @@ test('an agent in the corner is answered there, and no second card asks the same
    await corner().getByText('Done writing.').waitFor();
 });
 
+const settled = () => pane.evaluate(() => Promise.all(document.getAnimations().filter((one) => one.effect.getTiming().iterations === 1).map((one) => one.finished.catch(() => {}))).then(() => {}));
 test('it goes to any corner, stays over Settings and after a restart, and leaves when asked or closed', async () => {
    assert.equal(await at(), 'bottom-right');
    const seen = [];
    for (let step = 0; step < 4; step++) {
       await corner().getByRole('button', { name: 'Move to the next corner' }).click();
       seen.push(await at());
-      await pane.waitForTimeout(500);
+      await settled();
       const [box, room] = [await corner().boundingBox(), await pane.locator('main').boundingBox()];
       assert.equal(box.x + box.width / 2 < room.x + room.width / 2, seen.at(-1).endsWith('left'));
    }

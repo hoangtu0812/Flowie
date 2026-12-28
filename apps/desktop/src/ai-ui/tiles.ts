@@ -166,13 +166,38 @@ export function show(tiles: Tiles, id: string, { into, isDocument, box }: { into
    const area = (one: string) => rects.get(one)!.width * rects.get(one)!.height;
    // The front tile, unless another is clearly larger. VI: Ô ở trước, trừ khi có ô khác lớn hơn hẳn.
    const largest = ids.reduce((best, one) => (area(one) > area(best) * 1.1 ? one : best), at);
-   const { width, height } = rects.get(largest)!;
-   if (width < height) return { root: splitLeaf(tiles.root, largest, 'vertical', id), active: id };
+   return { root: cut(tiles.root, largest, id, box) ?? replaceLeaf(tiles.root, at, leaf(id)), active: id };
+}
+
+// A tile cut in two along its longer side; nothing when the halves would be too low. VI: Cắt đôi một ô theo cạnh dài; không trả gì khi hai nửa sẽ quá thấp.
+function cut(root: LayoutNode, target: string, id: string, box: Rect): LayoutNode | undefined {
+   const { width, height } = placed(root, box).tiles.get(target)!;
+   if (width < height) return splitLeaf(root, target, 'vertical', id);
    // Never more abreast than fit: tiles that need more room than there is would close the pinned list by themselves.
    // VI: Không bao giờ nhiều ô nằm ngang hơn chỗ cho phép: các ô cần nhiều chỗ hơn hiện có sẽ tự làm danh sách đang ghim đóng lại.
-   const beside = splitLeaf(tiles.root, largest, 'horizontal', id);
-   if (across(beside) <= Math.max(across(tiles.root), 2, Math.floor(box.width / TILE))) return { root: beside, active: id };
-   return { root: height < LOW ? replaceLeaf(tiles.root, at, leaf(id)) : splitLeaf(tiles.root, largest, 'vertical', id), active: id };
+   const beside = splitLeaf(root, target, 'horizontal', id);
+   if (across(beside) <= Math.max(across(root), 2, Math.floor(box.width / TILE))) return beside;
+   return height < LOW ? undefined : splitLeaf(root, target, 'vertical', id);
+}
+
+// Shows what a worker does next to `lead`, the tab that gave it work. `guests`: the tabs here that work in other worktrees, the one
+// that came last at the end. The room comes from `lead` or from a guest, whichever is larger. With no room left a guest gives its tile
+// up, the one in front or else the last to come, and otherwise any tile but that of `lead`.
+// VI: Hiện một worker cạnh `lead`, tab đã giao việc cho nó. `guests`: các tab ở đây làm việc trên worktree khác, tab tới sau cùng đứng cuối. Chỗ
+// VI: được lấy từ `lead` hoặc từ một guest, tuỳ ô nào lớn hơn. Hết chỗ thì một guest nhường ô, là ô đang ở trước hoặc ô tới sau cùng, không có
+// VI: guest thì ô nào cũng được trừ ô của `lead`.
+export function showNear(tiles: Tiles, id: string, lead: string, guests: string[], box: Rect): Tiles {
+   const ids = leaves(tiles.root);
+   if (ids.includes(id) || isEmpty(tiles.active)) return show(tiles, id, { isDocument: () => false, box });
+   const here = guests.filter((one) => ids.includes(one) && one !== lead);
+   const rects = placed(tiles.root, box).tiles;
+   const area = (one: string) => rects.get(one)!.width * rects.get(one)!.height;
+   const larger = [...here.toReversed(), ...(ids.includes(lead) ? [lead] : [])].reduce<string | undefined>((best, one) => (best && area(one) <= area(best) * 1.1 ? best : one), undefined) ?? tiles.active;
+   const root = ids.length < MOST_TILES ? cut(tiles.root, larger, id, box) : undefined;
+   if (root) return { root, active: id };
+   const others = ids.filter((one) => one !== lead);
+   const gives = [here, others].map((some) => (some.includes(tiles.active) ? tiles.active : some.at(-1))).find(Boolean);
+   return { root: gives ? replaceLeaf(tiles.root, gives, leaf(id)) : splitLeaf(tiles.root, lead, 'vertical', id), active: id };
 }
 
 // The tile next to `from` on one side, for the arrow keys. VI: Ô kế bên `from` ở một phía, cho các phím mũi tên.

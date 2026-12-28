@@ -25,6 +25,7 @@ import type { Repo, Tab, Worktree } from '../ai/types';
 import { api } from './api';
 import { usePrompts, useShells } from './commands';
 import { settleEdits } from './edits';
+import { tabsByDesk } from './desk-of';
 import { addRepo, allWorktrees, closeTab, linkOf, refresh, selectWorktree, setListing, showProblem, toggleFolded, useApp, useSay } from './store';
 import { CheckGlyph, checksSummary } from './RightPanels';
 import {
@@ -249,7 +250,7 @@ export const running = (tabs: Tab[]) => {
 // VI: Những việc làm được với một bàn: với worktree của nó, khi có, và với các tab đang mở.
 export function DeskMenu({ id, name, worktree }: { id: string; name: string; worktree?: Worktree }) {
    const say = useSay();
-   const tabs = useApp((state) => state.tabsByWorktree[id]);
+   const tabs = useApp((state) => tabsByDesk(state)[id]);
    const [menu, setMenu] = useState(false);
    const [choosing, setChoosing] = useState(false);
    const [closing, setClosing] = useState<{ tabs: Tab[]; running: number }>();

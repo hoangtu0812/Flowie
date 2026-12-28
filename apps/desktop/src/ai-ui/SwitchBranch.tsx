@@ -13,6 +13,7 @@ import { goTo } from './Desks';
 import { editsIn, settleEdits } from './edits';
 import { running } from './Sidebar';
 import { refresh, useApp, useSay } from './store';
+import { Where } from './Tile';
 import { cn, Dialog } from './ui';
 
 export function SwitchBranch() {
@@ -72,6 +73,7 @@ function Chooser({ worktreeId }: { worktreeId: string }) {
    return (
       <Dialog open onClose={close} width="w-[480px]">
          <h2 className="m-0 text-lg font-semibold">{say({ vi: 'Chuyển nhánh', en: 'Switch branch' })}</h2>
+         <Where worktreeId={worktreeId} />
          {!!atWork && (
             <p data-at-work={atWork} className="m-0 text-agent-question">
                {say({

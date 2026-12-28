@@ -8,6 +8,7 @@ import { openChange } from './Blocks';
 import { useShells } from './commands';
 import { useStates } from './Desks';
 import { useHead, worktreeOf } from './git-status';
+import { deskOf, landing } from './desk-of';
 import { openContentTab, placeOf, selectWorktree, showProblem, useApp, useSay } from './store';
 import { PaneBar, TabIcon, TileName, TypedMark, useTabName } from './Tile';
 import { cn, StatusGlyph } from './ui';
@@ -18,7 +19,7 @@ export function TerminalHead({ tab, visible, folder, screen }: { tab: Tab; visib
    const state = useStates()(tab);
    const shell = useShells((shells) => shells[tab.id]);
    const turn = useApp((state) => state.agentStatus[`${tab.id}:main`]?.stateStartedAt);
-   const together = useApp((state) => state.together?.place === tab.worktreeId);
+   const together = useApp((state) => state.together?.place === deskOf(state, tab));
    const listings = useApp((state) => state.listings);
    // Where the shell stands; its desk's own folder until the shell has said it. VI: Nơi shell đang đứng; trước khi shell báo thì là thư mục của bàn.
    const worktree = folder ? worktreeOf(folder, listings) : listings.flatMap(({ worktrees }) => worktrees).find(({ id }) => id === tab.worktreeId);
@@ -37,7 +38,8 @@ export function TerminalHead({ tab, visible, folder, screen }: { tab: Tab; visib
    }, [screen]);
    // On the desk of the worktree it is about, which a `cd` can make another than this one. VI: Mở ở bàn của worktree mà nó nói tới; sau khi `cd` đó có thể là bàn khác.
    const there = (open: (id: string) => void) => () => {
-      if (worktree!.id !== placeOf(useApp.getState())) selectWorktree(worktree!.id);
+      const desk = landing(useApp.getState(), worktree!.id);
+      if (desk !== placeOf(useApp.getState())) selectWorktree(desk);
       open(worktree!.id);
    };
    const count = 'shrink-0 font-mono text-xs @max-[545px]/tile:hidden';

@@ -6,6 +6,7 @@
 import { create } from 'zustand';
 import { api } from './api';
 import type { Tab } from '../ai/types';
+import { deskOf } from './desk-of';
 import { activateTab, selectWorktree, showProblem, useApp, useSay } from './store';
 import { Button, Dialog } from './ui';
 
@@ -62,7 +63,7 @@ export async function settleEdits(tabIds: string[]) {
          useQuestion.setState({ edit: undefined, answer: undefined });
          if (answer === 'stay') return false;
          if (answer === 'save' && !(await saveEdit(id).catch((cause) => (showProblem(cause), false)))) {
-            selectWorktree(edit.tab.worktreeId);
+            selectWorktree(deskOf(useApp.getState(), edit.tab));
             activateTab(edit.tab.worktreeId, id);
             return false;
          }

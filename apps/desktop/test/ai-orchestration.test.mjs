@@ -237,8 +237,10 @@ test('a worker chat shows its task from the coordinator, and settled workers clo
    );
    await until(
       'worker tabs closed',
-      async () => (await pane.locator('[data-chat]:visible').count()) === 0
+      async () => (await tabRows(pane, 'agent-session', /api-part|sql-part/).count()) === 0
    );
+   // The chat that gave the work stayed beside it, on the desk in sight (DTD-2195). VI: Chat đã giao việc vẫn ở cạnh nó, trên bàn đang xem (DTD-2195).
+   assert.equal(await pane.locator('[data-chat]:visible').count(), 1);
    await goToDesk(pane, 'Lead');
 });
 

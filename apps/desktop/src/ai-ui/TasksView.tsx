@@ -18,7 +18,7 @@ import { startTaskDrag, TaskDrag } from './TaskDrag';
 import { byStatus, choicesOf, dayNumber, isoOf, rangeOf, shownTasks, spanOf, statusColor, ticksOf, todayIso, type TaskPrefs, type TaskZoom } from './task-view';
 import { chooseProject, prefsOf, readTasks, setPrefs, useTasks } from './tasks';
 import { PaneBar, TabIcon, useTabTitle, Views } from './Tile';
-import { AgentLogo, Button, cn, Dialog, IconButton, StatusGlyph, useTicking } from './ui';
+import { AgentLogo, Button, cn, Dialog, IconButton, Light, StatusGlyph, useTicking } from './ui';
 
 type Link = NonNullable<Repo['flowie']>;
 type Say = ReturnType<typeof useSay>;
@@ -275,6 +275,7 @@ const Card = memo(function Card({ task, person, today, holder, onOpen }: Row) {
    const say = useSay();
    return (
       <button type="button" data-task={task.identifier} onPointerDown={(event) => startTaskDrag(event, task)} onClick={() => onOpen(task)} className={cn('relative block w-full shrink-0 rounded-[10px] border border-border bg-card px-2.5 py-2 text-left text-[13px] [contain-intrinsic-size:auto_84px] [content-visibility:auto] focus-visible:outline-2 focus-visible:outline-ring', holder?.task.state === 'working' ? 'task-working' : holder?.task.state === 'asks' ? 'border-agent-question' : 'hover:border-muted-foreground')}>
+         {holder?.task.state === 'working' && <Light />}
          <span className="text-xs text-muted-foreground">{task.identifier}</span>
          <span className="mt-0.5 mb-1.5 line-clamp-3 [overflow-wrap:anywhere]">{task.title}</span>
          <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
@@ -390,6 +391,7 @@ function Gantt({ tasks, zoom, people, today, holders, onOpen }: Shared & { tasks
                               className={cn('absolute top-1 z-[1] flex h-7 min-w-3 items-center gap-2 overflow-hidden rounded-[7px] border border-border bg-muted px-2 text-left text-xs focus-visible:outline-2 focus-visible:outline-ring', state === 'working' ? 'task-working task-streak' : state === 'asks' ? 'border-agent-question' : 'hover:border-muted-foreground', task.dueDate && task.dueDate < today && task.category !== 'COMPLETED' && task.category !== 'CANCELED' && 'text-destructive')}
                               style={{ left: left(Math.max(from, range.from)), width: left(Math.min(to, range.to) + 1) - left(Math.max(from, range.from)) }}
                            >
+                              {state === 'working' && <Light />}
                               <span className="shrink-0">{task.identifier}</span>
                               {holder && <Mark holder={holder} />}
                            </button>
