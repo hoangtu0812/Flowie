@@ -13,7 +13,7 @@ import { Commit, Diff, Git } from './changes';
 import { useDesks, useSpot } from './desks';
 import { FilesScreen } from './files';
 import { Home } from './home';
-import { KeysView, useShortcuts } from './keyboard';
+import { KeysView, settled, touched, useShortcuts } from './keyboard';
 import { drawnAnew, LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
 import { nameActions, startNotifications } from './notify';
@@ -422,7 +422,7 @@ export function App() {
       <SafeAreaProvider>
          <Bar dark={dark} />
          {loaded ? (
-            <KeysView style={{ flex: 1, backgroundColor: colors.bg }}>
+            <KeysView onTouchStart={touched} onBlur={settled} style={{ flex: 1, backgroundColor: colors.bg }}>
                {locked ? (
                   <LockScreen />
                ) : (

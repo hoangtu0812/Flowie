@@ -4,19 +4,26 @@
 // VI: `flowie-keys`, chỉ có trên Android; không có module thì coi như không có bàn phím như vậy.
 import { requireNativeView, requireOptionalNativeModule } from 'expo';
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type RefObject } from 'react';
-import { AppState, useWindowDimensions, View, type ViewProps } from 'react-native';
+import { AppState, findNodeHandle, Keyboard as OnScreen, TextInput, useWindowDimensions, View, type GestureResponderEvent, type ViewProps } from 'react-native';
 import { isTablet } from './board';
+import type { caretAfter } from './keys';
 
 export type HardKey = { key: string; ctrl: boolean; alt: boolean; shift: boolean };
 // The key press of a box, when it is one the module took. VI: Phím nhấn của một ô nhập, khi đó là phím module đã lấy.
 export const hardKey = (pressed: object) => ('ctrl' in pressed ? (pressed as HardKey) : undefined);
+type Box = { focus: () => void; isFocused: () => boolean };
 type Mode = '' | 'terminal' | 'message';
 type Keyboard = '' | 'own' | 'apart';
+// What a shortcut did to the caret: nothing, put it in another tile's box or in the search, took it away, or covered it with a sheet. The keys typed
+// meanwhile go where it is, and never into the box that was left. VI: Phím tắt đã làm gì với con trỏ: không gì cả, đưa vào ô nhập của ô khác hoặc ô tìm, lấy
+// VI: đi, hay che bằng một bảng. Các phím gõ trong lúc đó tới nơi có con trỏ, và không bao giờ vào ô vừa rời.
+type Caret = Exclude<ReturnType<typeof caretAfter>, 'own'> | 'placed' | 'searching';
 type Native = {
    keyboard: () => Keyboard;
    listen: (mode: Mode, shortcuts: boolean) => void;
-   settled: (withCaret: boolean) => void;
-   addListener: ((name: 'onKey', heard: (key: { shortcut: string }) => void) => { remove: () => void }) & ((name: 'onKeyboard', heard: (now: { kind: Keyboard }) => void) => { remove: () => void });
+   settled: (caret: Caret, tag: number, turn: number) => void;
+   leave: () => void;
+   addListener: ((name: 'onKey', heard: (key: { shortcut: string; turn: number }) => void) => { remove: () => void }) & ((name: 'onKeyboard', heard: (now: { kind: Keyboard }) => void) => { remove: () => void });
 };
 const native = requireOptionalNativeModule<Native>('FlowieKeys');
 
@@ -79,22 +86,56 @@ export function useKeysOf(kind: Exclude<Mode, ''>, on: boolean) {
 // After a shortcut or a sent message the module keeps the next keys until the caret is where it goes and the box is empty; this tells it so.
 // VI: Sau một phím tắt hoặc một tin vừa gửi, module giữ các phím kế tiếp tới khi con trỏ đã tới nơi và ô đã trống; hàm này báo cho nó biết.
 let carets = 0;
-let isPlaced = false;
+let caret: Caret = 'stays';
+let tag = 0;
+let turn = 0;
+// Takes the caret out of a box, in one step: with none in between, a key would go to the input method alone and be lost.
+// VI: Lấy con trỏ ra khỏi ô nhập trong một bước: nếu có lúc không nơi nào giữ nó, phím sẽ chỉ tới bộ gõ và bị mất.
+export const leaveBox = () => (native ? native.leave() : OnScreen.dismiss());
+const tagOf = (box?: Box | null) => (box && findNodeHandle(box as never)) || 0;
+export function moveCaret(to: Caret, box?: Box | null) {
+   caret = to;
+   tag = tagOf(box);
+}
+// Whether the box `target` has the caret because it was given it here, asked once for each time. Android tells of it late, when another tile may be the
+// chosen one. A box that has the caret already is not told of again, so it is not waited for.
+// VI: Ô nhập `target` có con trỏ vì được trao ở đây hay không, mỗi lần chỉ hỏi một lần. Android báo việc này muộn, lúc ô được chọn có thể đã là ô khác.
+// VI: Ô đang có sẵn con trỏ thì không được báo lại, nên không chờ nó.
+const given = new Set<number>();
+export const wasGiven = (target: number) => given.delete(target);
+export function giveCaret(box: Box | null) {
+   if (box && !box.isFocused()) given.add(tagOf(box));
+   box?.focus();
+}
+// The chosen tile's box takes the caret back, as from the search; a tile with no box leaves it where it is.
+// VI: Ô nhập của ô đang chọn lấy lại con trỏ, như từ ô tìm; ô không có ô nhập thì để con trỏ ở nguyên chỗ cũ.
+let own: (() => void) | undefined;
+export const ownCaret = () => (own ? own() : moveCaret('stays'));
 let timer: ReturnType<typeof setTimeout> | undefined;
 export const settled = () => {
    clearTimeout(timer);
    timer = setTimeout(() => {
       if (carets) return;
-      native?.settled(isPlaced);
-      isPlaced = false;
+      // A touch or a scroll beside the chosen tile's box took the caret out of it. VI: Một cú chạm hoặc vuốt cạnh ô nhập của ô đang chọn đã lấy con trỏ ra khỏi đó.
+      if (caret === 'stays' && !TextInput.State.currentlyFocusedInput()) own?.();
+      native?.settled(caret, tag, turn);
+      caret = 'stays';
    }, 100);
 };
+
+// Any touch of the app, once what it does is done; the module keeps the keys that follow it as it does after a shortcut.
+// VI: Mọi cú chạm vào app, khi việc của nó đã xong; module giữ các phím theo sau như sau một phím tắt.
+export function touched({ nativeEvent }: GestureResponderEvent) {
+   if (nativeEvent.touches.length !== 1) return;
+   turn = nativeEvent.timestamp;
+   settled();
+}
 
 // Puts the caret in a box while `on`, for a real keyboard. A moment late on purpose: React Native carries out a focus before the changes drawn with
 // it, so a box that was only just made ready would refuse the caret, be taken for focused all the same, and never be asked again.
 // VI: Đưa con trỏ vào một ô nhập khi `on`, cho bàn phím thật. Cố ý chậm một chút: React Native thực hiện lệnh này trước các thay đổi vẽ cùng lúc, nên ô
 // VI: vừa mới sẵn sàng sẽ từ chối con trỏ, mà vẫn bị coi là đã nhận, và không bao giờ được hỏi lại.
-export function useCaret(box: RefObject<{ focus: () => void } | null>, on: boolean) {
+export function useCaret(box: RefObject<Box | null>, on: boolean) {
    const front = useFront();
    useEffect(() => {
       if (!on || !front) return;
@@ -106,12 +147,17 @@ export function useCaret(box: RefObject<{ focus: () => void } | null>, on: boole
          carets--;
          settled();
       };
+      const place = () => {
+         giveCaret(box.current);
+         moveCaret('placed', box.current);
+      };
       const timer = setTimeout(() => {
-         box.current?.focus();
-         isPlaced = true;
+         own = place;
+         place();
          end();
       }, 100);
       return () => {
+         if (own === place) own = undefined;
          clearTimeout(timer);
          end();
       };
@@ -124,7 +170,8 @@ export function useShortcuts(on: boolean, heard: (shortcut: string) => void) {
       if (!on) return;
       shortcuts = true;
       tell();
-      const ear = native?.addListener('onKey', ({ shortcut }) => {
+      const ear = native?.addListener('onKey', ({ shortcut, turn: next }) => {
+         turn = next;
          now.current(shortcut);
          settled();
       });
