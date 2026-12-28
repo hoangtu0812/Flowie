@@ -10,11 +10,12 @@ import { changedPlaces, fileRows, movedBy, tickAt } from '../ai/file-rows';
 import { diffLines, type CodeLine } from '../ai/quote';
 import type { OpenedFile, Tab } from '../ai/types';
 import { api } from './api';
-import { FileFolder, InPage, Markdown, OpenFile, type FilePage } from './chat/Markdown';
+import { drawnHeadings, FileFolder, headingsOf, InPage, Markdown, OpenFile, type FilePage, type Heading } from './chat/Markdown';
 import { CodeRows, QuoteButton, reasonOf } from './CodeView';
 import { changeEdit, dropEdit, isDirty, saveEdit, setEdit, useEdits } from './edits';
 import { useChanged } from './git-status';
-import { FileBox, FileRows, offsetOf, placeAt, Position, Ruler, START, topOf, type Caret } from './FileCode';
+import { caretAt, FileBox, FileRows, offsetOf, placeAt, Position, Ruler, START, TOP, topOf, type Caret } from './FileCode';
+import { FileOutline } from './FileOutline';
 import { Guest } from './Guest';
 import { TURN_KEYS, turnOf } from './keys';
 import { move } from './motion';
@@ -31,6 +32,12 @@ const TOP_LEFT: Caret = { line: 1, column: 1 };
 // Git answers in a tenth of a second; a slow one must not keep the file from being read. VI: Git trả lời trong một phần mười giây; git chậm không được làm file chậm hiện.
 const MOST_WAIT = 500;
 const MOST_LIT = 500;
+const LIT = [{ backgroundColor: 'color-mix(in srgb, var(--hot) 45%, transparent)' }, {}];
+// Above a heading of a page that was gone to. VI: Khoảng trống phía trên một đề mục của trang vừa nhảy tới.
+const ABOVE = 12;
+// A heading this near the top of a page is the one being read: the page itself starts 26 px down.
+// VI: Đề mục cách mép trên của trang chừng này là đề mục đang đọc: chính trang bắt đầu ở 26 px.
+const NEAR = 40;
 
 const barButton = 'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border px-2 font-medium text-foreground hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50';
 
@@ -50,6 +57,8 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const [compared, setCompared] = useState<CodeLine[]>();
    const [busy, setBusy] = useState(false);
    const [asked, setAsked] = useState<Caret>(TOP_LEFT);
+   // The headings, with the text they are of. VI: Các đề mục, kèm chữ mà chúng thuộc về.
+   const [outline, setOutline] = useState<{ text?: string; headings: Heading[] }>({ headings: [] });
    // Another file in the same tile starts afresh, or as it was left when it is come back to.
    // VI: File khác trong cùng ô thì bắt đầu lại từ đầu, hoặc đúng như lúc rời đi khi quay lại nó.
    const [at, setAt] = useState(path);
@@ -63,6 +72,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       setNatural('');
       setCompared(undefined);
       setAsked(here?.caret ?? TOP_LEFT);
+      setOutline({ headings: [] });
    }
    const trail = useVisits((all) => all[tab.id]);
    const edit = useEdits((edits) => edits[tab.id]);
@@ -191,7 +201,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       let left = MOST_LIT;
       rows!.forEach(({ now }, index) => {
          if (!now || !fresh.has(now) || left-- <= 0) return;
-         move(body.current?.children[index], [{ backgroundColor: 'color-mix(in srgb, var(--hot) 45%, transparent)' }, {}], 900, { easing: 'ease-out' });
+         move(body.current?.children[index], LIT, 900, { easing: 'ease-out' });
       });
    }, [rows, !edit, code, preview, path]);
    useLayoutEffect(() => {
@@ -202,6 +212,43 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       if (reveal.current === 'center' || top < view.top || bottom > view.bottom) mark.scrollIntoView({ block: 'center', inline: 'nearest' });
       reveal.current = undefined;
    }, [caret, rows, visible, code]);
+   // Read from the page when it is drawn; from the text only when no page of it was, and after the rows are seen.
+   // VI: Đọc từ trang khi trang đã vẽ; chỉ đọc từ chữ khi chưa có trang nào của nó, và sau khi các dòng đã hiện.
+   useLayoutEffect(() => {
+      if (!markdown || text === undefined || outline.text === text) return;
+      if (preview) return setOutline({ text, headings: drawnHeadings(scroller.current!) });
+      const later = setTimeout(() => setOutline({ text, headings: headingsOf(text) }), 50);
+      return () => clearTimeout(later);
+   }, [markdown, text, preview, outline]);
+   // The heading just gone to is the one read until the view moves: near the end it cannot reach the top.
+   // VI: Đề mục vừa nhảy tới là đề mục đang đọc cho tới khi vùng nhìn dời đi: ở gần cuối file nó không lên tới đầu được.
+   const went = useRef<{ at: number; top: number }>(undefined);
+   const headingHere = () => {
+      const view = scroller.current!;
+      if (went.current?.top === view.scrollTop) return went.current.at;
+      const edge = view.getBoundingClientRect().top + NEAR;
+      const end = preview ? 0 : offsetOf(text!, { line: placeAt(view.scrollTop + TOP, rows).line, column: Infinity });
+      const passed = preview
+         ? [...view.querySelectorAll('[data-heading]')].filter((one) => one.getBoundingClientRect().top <= edge).length
+         : outline.headings.filter(({ at }) => at <= end).length;
+      return outline.headings[passed - 1]?.at;
+   };
+   const goToHeading = ({ at }: Heading) => {
+      const view = scroller.current!;
+      const line = caretAt(text!, at).line;
+      const one = view.querySelector<HTMLElement>(preview ? `[data-heading="${at}"]` : `[data-line="${line}"]`);
+      if (!one) return;
+      if (preview) {
+         view.scrollTop += one.getBoundingClientRect().top - view.getBoundingClientRect().top - ABOVE;
+         one.tabIndex = -1;
+      } else {
+         view.scrollTop = topOf({ line, past: -TOP }, rows);
+         setAsked({ line, column: 1 });
+      }
+      went.current = { at, top: view.scrollTop };
+      (preview ? one : body.current)?.focus({ preventScroll: true });
+      move(one, LIT, 900, { easing: 'ease-out' });
+   };
    const scrolled = () => {
       const { scrollTop } = scroller.current!;
       if (code) place.current = placeAt(scrollTop, edit ? undefined : rows);
@@ -378,7 +425,8 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                         <QuoteButton body={body} tab={tab} lines={rows} visible={visible} onQuote={onQuote} onProblem={setProblem} />
                      )}
                   </span>
-                  {file?.kind === 'text' && <IconButton label={say({ vi: 'Tìm trong file này', en: 'Find in this file' })} className={cn(icon, '@max-[330px]/tile:hidden')} onClick={findInTab}><Search /></IconButton>}
+                  {file?.kind === 'text' && outline.headings.length > 0 && <FileOutline headings={outline.headings} view={scroller} here={headingHere} onPick={goToHeading} className={icon} />}
+                  {file?.kind === 'text' && <IconButton label={say({ vi: 'Tìm trong file này', en: 'Find in this file' })} className={cn(icon, outline.headings.length ? '@max-[400px]/tile:hidden' : '@max-[330px]/tile:hidden')} onClick={findInTab}><Search /></IconButton>}
                   {editable && <IconButton label={say({ vi: 'Sửa', en: 'Edit' })} className={icon} onClick={beginHere}><Pencil /></IconButton>}
                </>
             )}
