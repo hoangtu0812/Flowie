@@ -24,7 +24,7 @@ pull request and commit references, which are for us.
 - In Flowie Desktop's Tasks tile you can now change a task's status, by dragging its card to another column or from its card, read and write its comments, and
   create a task. When Flowie cannot take a change the card goes back and says why, and what you typed is kept. A task that somebody else changed first is read
   again, never written over. Each status change also leaves a short comment on the task. This needs a connection token that can edit tasks, change their status
-  and write comments; with a read-only one the tile says what is missing. Dragging a card to a chat still gives the task to it. Needs a new build of Flowie Desktop; the server does not change. (DTD-2273) (#PR)
+  and write comments; with a read-only one the tile says what is missing. Dragging a card to a chat still gives the task to it. Needs a new build of Flowie Desktop; the server does not change. (DTD-2273) (#703)
   VI: Trong ô Tasks của Flowie Desktop, giờ bạn đổi được trạng thái task (kéo thẻ sang cột khác hoặc đổi trong thẻ), đọc và viết bình luận, và tạo task mới. Khi
   Flowie không nhận thay đổi thì thẻ về chỗ cũ kèm lý do, còn chữ đã gõ được giữ nguyên. Task đã được người khác sửa trước thì được đọc lại, không bị ghi đè. Mỗi
   lần đổi trạng thái cũng để lại một bình luận ngắn trong task. Cần token có quyền sửa task, đổi trạng thái và viết bình luận; token chỉ đọc thì ô nói rõ còn thiếu
