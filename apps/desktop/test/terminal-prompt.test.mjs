@@ -122,6 +122,22 @@ test('what is typed after the size changed and came back stands beside the sign'
    await settled('it ran', (seen) => waits(seen) && seen.text.includes('beside-it'));
 });
 
+// Only Windows gets a key of Flowie's before the person's own, and one that a search does not know would end it.
+// VI: Chỉ Windows nhận một phím của Flowie trước phím của người dùng, và phím mà chế độ tìm không biết sẽ kết thúc việc tìm.
+test('a search through the history goes on after the size changed and came back', { skip: process.platform !== 'win32' }, async () => {
+   const searched = (words) => until(`the search for ${words}`, async () => (await look()).text.some((line) => line.startsWith(`bck-i-search: ${words}_`))).catch(async () => assert.fail(`${words}\n${(await look()).text.join('\n')}`));
+   await pane.keyboard.press('Control+r');
+   await pane.keyboard.type('lines');
+   await searched('lines');
+   await width(330);
+   await width(0);
+   await pane.keyboard.type('.mjs');
+   await searched('lines.mjs');
+   await pane.keyboard.press('Escape');
+   await pane.keyboard.press('Control+c');
+   await settled('a prompt again', (seen) => waits(seen) && seen.text.findLast(Boolean) === '❯');
+});
+
 test('it goes with the text as that scrolls', async () => {
    await tile().locator('.xterm-screen').hover();
    for (let turn = 0; turn < 14; turn++) {

@@ -1245,6 +1245,7 @@ export function Chat({
                                     about={t('Sends the same message as a new turn')}
                                     onPress={() => {
                                        openMenu(undefined);
+                                       buzz();
                                        follow.current = true;
                                        const { text: words, attachments } = message.asked!;
                                        void sendMessage(hostId, chatId, asked?.id, { text: words, images: keptImages(hostId, chatId, attachments) }, 'chat.message', chatId, words, attachments?.map(({ ref }) => ref) ?? []);

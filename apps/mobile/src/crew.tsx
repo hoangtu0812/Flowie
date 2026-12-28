@@ -6,6 +6,7 @@
 // VI: đó làm, nên giới hạn về quyền và số tầng vẫn giữ.
 import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
+import { buzz } from './haptics';
 import { DESK, groupOf, onePerProject, problemText, sayOf, type Row } from './places';
 import { Pressable } from './press';
 import { Rows } from './rows';
@@ -136,7 +137,17 @@ function WorkerSheet({ hostId, lead, worker, open, close }: { hostId: string; le
             {!!about && <Text numberOfLines={4} style={{ fontSize: 14, lineHeight: 20, color: colors.muted }}>{about}</Text>}
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
                <Words label={t('Write to this worker')} text={words.text} write={words.write} />
-               <IconButton name="ArrowUp" label={t('Send')} primary round disabled={words.busy || !words.text.trim()} onPress={() => void words.run('mobile.tellWorker', lead.chatId, worker.chatId, words.text.trim())} />
+               <IconButton
+                  name="ArrowUp"
+                  label={t('Send')}
+                  primary
+                  round
+                  disabled={words.busy || !words.text.trim()}
+                  onPress={() => {
+                     buzz();
+                     void words.run('mobile.tellWorker', lead.chatId, worker.chatId, words.text.trim());
+                  }}
+               />
             </View>
             <Problem text={words.problem || stop.problem} />
          </View>
@@ -183,7 +194,10 @@ export function AddWorker({ hostId, chatId, title, worktreeId, open, close }: { 
                      label={t('Start the worker')}
                      busy={words.busy}
                      disabled={!words.text.trim() || (worktreeId === DESK && !project)}
-                     onPress={() => void words.run('mobile.startWorker', chatId, words.text.trim(), ...(project ? [project.id] : []))}
+                     onPress={() => {
+                        buzz();
+                        void words.run('mobile.startWorker', chatId, words.text.trim(), ...(project ? [project.id] : []));
+                     }}
                   />
                </View>
             )

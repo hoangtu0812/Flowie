@@ -301,6 +301,8 @@ test('Continue in terminal forks the Codex thread in a terminal tab', async () =
    const log = await readFile(join(home, 'codex.log'), 'utf8');
    const threadId = /"method":"thread\/start".*?\n.*?"threadId":"([0-9a-f-]{36})"/s.exec(log)?.[1];
    assert.ok(threadId);
+   // The button comes out only when the tile is pointed at. VI: Nút chỉ hiện ra khi trỏ vào ô.
+   await pane.locator('[data-tile][data-front]:visible [data-tile-bar]').hover();
    await pane.getByRole('button', { name: 'Continue in terminal' }).click();
    // On a miss the error carries what the terminal shows and whether the command ran, which tells a command that
    // never ran from one that is late. VI: Khi hụt, lỗi kèm nội dung terminal và việc lệnh đã chạy chưa, để phân biệt

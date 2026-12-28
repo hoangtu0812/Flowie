@@ -51,6 +51,18 @@ let onTheWay = 0;
 let reads = false;
 let sized = false;
 const FIND_ROW = '\x1b[23;8~';
+// While the person looks through the history (Ctrl+R, Ctrl+S) or a list of completions (Ctrl+Space), a key that these do not know ends them and
+// what is typed next lands in the command. So it waits for a key that closes them. A report of the focus is no key.
+// VI: Khi người dùng đang tìm trong lịch sử (Ctrl+R, Ctrl+S) hoặc trong danh sách gợi ý (Ctrl+Space), một phím lạ sẽ kết thúc việc đó và chữ gõ
+// VI: tiếp rơi vào dòng lệnh. Vì vậy nó chờ tới phím đóng việc đó lại. Báo cáo focus không phải là phím.
+let searches = false;
+const type = (keys: string) => {
+   if (/^\x1b\[[IO]$/.test(keys)) return terminal.write(keys);
+   const lost = sized && reads && !searches;
+   if (lost) sized = false;
+   searches = /[\0\x12\x13]/.test(keys) || (searches && !/[\r\x1b\x03\x07]/.test(keys));
+   terminal.write(lost ? FIND_ROW + keys : keys);
+};
 
 const show = (text: string) => {
    const [starts, runs] = ['\x1b]133;B;flowie', '\x1b]133;C'].map((mark) => text.lastIndexOf(mark));
@@ -68,10 +80,7 @@ process.parentPort.on('message', ({ data }) => {
    // The shell itself is in front, so whoever asked for these reports has gone. Windows' own console keeps them from the shell.
    // VI: Chính shell đang ở phía trước, nên chương trình đã xin các báo cáo này không còn nữa. Trên Windows, console đã chặn chúng khỏi shell.
    if (typeof data === 'string' && !windows && isMouseReport(data) && basename(terminal.process).replace(/^-/, '') === basename(shell)) show(MOUSE_OFF);
-   else if (typeof data === 'string') {
-      terminal.write(sized && reads ? FIND_ROW + data : data);
-      if (reads) sized = false;
-   }
+   else if (typeof data === 'string') type(data);
    else if (data && typeof data === 'object' && data.end === true) terminal.kill();
    else if (typeof data === 'number') {
       onTheWay -= data;
