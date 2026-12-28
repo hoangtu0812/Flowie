@@ -1,7 +1,7 @@
-// The Mobile page, after Orca's: what the phone side looks like from here, with the phones paired to
+// The Mobile page: what the phone side looks like from here, with the phones paired to
 // this computer (each can be removed) and a way to pair another, which opens the QR code
 // (MobileDialog). Beside it, a phone shows this computer's own worktrees as the app lists them.
-// VI: Trang Mobile, theo Orca: phía điện thoại trông thế nào từ đây, với các điện thoại đã ghép đôi với máy này (mỗi cái
+// VI: Trang Mobile: phía điện thoại trông thế nào từ đây, với các điện thoại đã ghép đôi với máy này (mỗi cái
 // VI: xoá được) và cách ghép thêm, mở ra mã QR (MobileDialog). Bên cạnh, một chiếc điện thoại hiện các worktree của chính máy
 // VI: này như app liệt kê.
 import { ChevronRight, Plus, Smartphone, Trash2 } from 'lucide-react';

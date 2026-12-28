@@ -99,8 +99,8 @@ Flowie also writes for a worker that goes quiet, so you never wait on one that s
   answer. Allowing for the whole session and approving a plan always take the user.
 - \`[approval_cancelled]\`: that request ended without an answer; the mail says why.
 - \`[failed]\`: its agent failed (the process died, a usage limit). Send it a message to retry, or stop it.
-- \`[blocked]\`: it waits (\`--after\`) for a worker that ended without saying it was done. Start it with a
-  message, or stop it.
+- \`[blocked]\`: it waits (\`--after\`) for a worker that ended without saying it was done, or its worktree
+  could not be prepared (the mail says why). Start it with a message, or stop it.
 - \`[stalled]\`: its turn has shown nothing new for a long time. It may be running a long command; stop
   it only if it is clearly stuck.
 
@@ -119,6 +119,10 @@ background (tests, builds) is waited for: when it ends, Flowie wakes you to carr
     flowie worktree show <id>
     flowie worktree rm <id>
     flowie worktree prune --merged [--dry-run]
+
+A project may have a setup for new worktrees, which the person gives in Flowie Desktop: \`"setup": "running"\` in the
+answer means it is still at work, and \`worktree show\` says when it is \`done\` or \`failed\`. A worker starts by
+itself once its worktree is ready; do not install or copy the same things meanwhile.
 
 \`worktree rm\` refuses a worktree holding a worker, chat or terminal that is not yours. \`worktree prune --merged\`
 removes worktrees Flowie made whose HEAD and branch are already in origin/<default branch> (freshly fetched),

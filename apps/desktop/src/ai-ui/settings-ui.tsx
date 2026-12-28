@@ -1,6 +1,6 @@
 // What every Settings page is drawn with: a rounded card of divided rows, each row a title, a grey description and
-// its control, and Orca's switch. VI: Những khối mọi trang Settings dùng: thẻ bo góc gồm các dòng có vạch ngăn, mỗi dòng
-// VI: có tiêu đề, mô tả xám và điều khiển của nó, cùng công tắc kiểu Orca.
+// its control, and the on/off switch. VI: Những khối mọi trang Settings dùng: thẻ bo góc gồm các dòng có vạch ngăn, mỗi dòng
+// VI: có tiêu đề, mô tả xám và điều khiển của nó, cùng công tắc bật tắt.
 import type { ReactNode } from 'react';
 import { cn } from './ui';
 

@@ -259,4 +259,5 @@ License 1.1):
 > FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 > OTHER DEALINGS IN THE FONT SOFTWARE.
 
-The colours, type sizes, radii and motion follow Tern's Geist theme (https://github.com/stencil-hq/tern, MIT).
+The colours, type sizes, radii and motion follow Tern's Geist theme (https://github.com/stencil-hq/tern),
+Copyright (c) 2026 Stencil Labs, Inc., under the MIT License, whose terms are printed in full at the top of this file.

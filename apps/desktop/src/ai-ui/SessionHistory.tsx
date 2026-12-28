@@ -1,9 +1,9 @@
-// The right sidebar's Agents panel, after Orca's Agent Session History (AiVaultPanel): every Claude Code
+// The right sidebar's Agents panel: every Claude Code
 // and Codex session on this computer (session-history.ts), for this worktree, this project or all, with
 // a search. A session opens to Resume in New Chat, Resume in Worktree, Hand off to agent and View Log,
 // its first prompt and its latest turns. Resuming needs the session's own folder for Claude Code, which
 // keeps sessions per folder, so a Claude session outside Flowie's worktrees can only be handed off.
-// VI: Panel Agents của cột phải, theo Agent Session History (AiVaultPanel) của Orca: mọi phiên Claude Code và Codex trên
+// VI: Panel Agents của cột phải: mọi phiên Claude Code và Codex trên
 // VI: máy (session-history.ts), cho worktree này, project này hoặc tất cả, kèm ô tìm. Mở một phiên ra có Resume in New Chat,
 // VI: Resume in Worktree, Hand off to agent và View Log, prompt đầu và các lượt gần nhất. Claude Code giữ phiên theo thư
 // VI: mục nên cần đúng thư mục để resume; phiên Claude ngoài các worktree của Flowie chỉ hand off được.

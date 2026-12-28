@@ -94,6 +94,11 @@ test('a worker started with --after waits for those that have not said done, by 
    assert.deepEqual(tree.waitsFor(next, [build, { ...schema, again: true }, next]), ['build', 'schema']);
    assert.deepEqual(tree.waitsFor({ ...next, status: 'ended' }, [build, schema]), []);
    assert.deepEqual(tree.waitsFor(build, [build, schema]), []);
+   // Its worktree counts too, and one that could not be prepared leaves it stuck. VI: Worktree của nó cũng tính, và worktree chuẩn bị lỗi thì nó kẹt lại.
+   assert.deepEqual(tree.waitsFor({ ...next, setup: 'running' }, [build, schema]), ['build', 'worktree setup']);
+   assert.deepEqual(tree.stuckOn({ ...build, setup: 'running' }, [build]), []);
+   assert.deepEqual(tree.stuckOn({ ...build, setup: 'failed' }, [build]), ['worktree setup']);
+   assert.equal(tree.workerState({ ...build, setup: 'running' }, 'idle', []), 'inactive');
 });
 
 // In the list a worker stands under the tab that gave it work, a worker's worker too; with that tab closed it stays in its own place.

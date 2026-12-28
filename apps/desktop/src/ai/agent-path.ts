@@ -1,6 +1,6 @@
-// Where the person's own Claude Code and Codex are. The app never runs a copy of its own: Orca also passes the
-// installed CLI to the Agent SDK, whose fallback is a bundled binary the app does not ship.
-// VI: Claude Code và Codex của người dùng nằm ở đâu. App không chạy bản riêng: Orca cũng đưa CLI đã cài cho Agent
+// Where the person's own Claude Code and Codex are. The app never runs a copy of its own: the installed
+// CLI is passed to the Agent SDK, whose fallback is a bundled binary the app does not ship.
+// VI: Claude Code và Codex của người dùng nằm ở đâu. App không chạy bản riêng: CLI đã cài được đưa cho Agent
 // VI: SDK, vì nếu không SDK dùng bản đi kèm mà app không đóng gói.
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
