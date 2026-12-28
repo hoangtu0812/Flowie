@@ -19,6 +19,20 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Flowie Desktop 0.48.0 and Flowie AI 0.20.0: rename a session where you see it. In Flowie Desktop a pencil stands in the bar of a chat or terminal tile and beside its name in the list, and "Rename this session" is in the command palette; double-click and F2 still work. On the phone, hold a tab or open its menu and choose Rename; the name changes on the computer too. An empty name brings the automatic one back, and a chat you named now shows that name in its bar. Session history still lists sessions by the agent's own title. Needs a new build of Flowie Desktop and of the phone app; with an older Desktop the phone does not offer it. (DTD-2193) (#675)
+  VI: Flowie Desktop 0.48.0 và Flowie AI 0.20.0: đổi tên phiên ngay chỗ bạn thấy nó. Trên Flowie Desktop có nút bút chì ở thanh của ô chat, ô terminal và cạnh tên trong danh sách, và lệnh "Đổi tên phiên này" trong bảng lệnh; bấm đúp và F2 vẫn dùng được. Trên điện thoại, giữ một tab hoặc mở menu của nó rồi chọn Đổi tên; tên trên máy tính cũng đổi theo. Để trống thì trở lại tên tự động, và chat đã đặt tên nay hiện tên đó ở thanh của ô. Lịch sử phiên vẫn liệt kê theo tiêu đề của agent. Cần bản build mới của Flowie Desktop và của app điện thoại; với Desktop cũ hơn thì điện thoại không hiện mục này.
+
+### Fixed
+
+- Flowie Desktop 0.48.0 on Windows: after a terminal changes its size and goes back to what it was, what you type stands beside `❯` again; it could land some rows below it. (DTD-2186) (#674)
+  VI: Flowie Desktop 0.48.0 trên Windows: sau khi terminal đổi cỡ rồi trở về như cũ, chữ bạn gõ lại nằm ngay cạnh `❯`; trước đây nó có thể rơi xuống vài hàng phía dưới.
+- Desktop tests: the test of the bash and zsh prompts waits until its shells have left before it removes their folder, so it no longer fails on macOS now and then. (DTD-2186) (#674)
+  VI: Test của Desktop: test dấu nhắc bash và zsh chờ shell thoát hẳn rồi mới xoá thư mục của chúng, nên không còn lúc trượt lúc đạt trên macOS.
+- Flowie Desktop 0.48.0: a terminal you had open on the phone shows its prompt again when you bring it back after reopening the app; it could stay at its first lines until you typed. (DTD-2188) (#677)
+  VI: Flowie Desktop 0.48.0: terminal bạn từng mở trên điện thoại lại hiện dấu nhắc khi bạn đưa nó ra xem sau lúc mở lại app; trước đây nó có thể đứng ở những dòng đầu cho tới khi bạn gõ.
+
 ## [0.35.0] — 2026-12-28 07:59 +07
 
 ### Added

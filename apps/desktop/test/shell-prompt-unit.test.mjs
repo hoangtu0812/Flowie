@@ -35,7 +35,10 @@ function open(shell, name, rc, style = '') {
    const heard = () => [...said.matchAll(/\x1b\]133;([^\x07]*)\x07/g)].map(([, one]) => one).filter((one, index, all) => one !== all[index - 1]);
    const prompts = () => heard().filter((one) => one.startsWith('A')).length;
    return {
-      home, heard, choose: (one) => writeFileSync(join(marks, 'style'), one), end: () => terminal.kill(), write: (text) => terminal.write(text),
+      home, heard, choose: (one) => writeFileSync(join(marks, 'style'), one), write: (text) => terminal.write(text),
+      // Waits for the shell to be gone: zsh writes its history as it leaves, into the folder that is removed next.
+      // VI: Chờ shell thoát hẳn: zsh ghi lịch sử lúc thoát, vào đúng thư mục sắp bị xoá.
+      end: () => new Promise((done) => (terminal.onExit(done), terminal.kill())),
       since: () => { const from = said.length; return () => said.slice(from); },
       ready: () => until(`the prompt of ${shell}: ${JSON.stringify(said)}`, () => prompts() > 0),
       async run(line) {
@@ -68,7 +71,7 @@ for (const shell of Object.keys(SHELLS)) {
       assert.equal((await one.run(`mkdir '${name}' && cd *long*`)).at(-1).split(';cwd=')[1], join(one.home, name));
       await until('its short name', () => printed().includes(`${name.slice(0, 19)}…`));
       assert.ok(!readdirSync(one.home).includes('ran') && !readdirSync(join(one.home, name)).includes('ran'), 'the name was run');
-      one.end();
+      await one.end();
    });
    test(`${shell}: a prompt of one's own stays until another is chosen, and comes back`, { skip }, async () => {
       const one = open(shell, 'own', OWN[shell]);
@@ -86,7 +89,7 @@ for (const shell of Object.keys(SHELLS)) {
          one.write('\x1b[24;8~');
          await until('it changes where it stands', () => /mine> .*half/.test(from()));
       } else assert.equal((await one.run('')).at(-1), 'A;flowie=mine');
-      one.end();
+      await one.end();
    });
 }
 

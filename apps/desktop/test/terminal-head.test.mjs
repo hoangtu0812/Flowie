@@ -134,7 +134,7 @@ test('the icon says that a command runs, that it failed, or neither', async () =
    await shot(pane, 'failed');
    await type('tab-0', 'echo fine');
    await until('all is well', async () => (await icon.getAttribute('data-head-state')) === 'ready');
-   assert.equal(await row.locator('svg').count(), 2, 'its icon and the one of its close button');
+   assert.equal(await row.locator('svg').count(), 3, 'its icon and those of its two buttons');
 });
 
 test('the name, the folder, the branch and the numbers look as approved, and follow what happens', async () => {

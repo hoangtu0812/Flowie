@@ -7,7 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { pressTile, until } from './wait.mjs';
+import { P, phone } from './phone.mjs';
+import { callDaemon, pressTile, until } from './wait.mjs';
 import { openWorkspaceApp } from './workspace-app.mjs';
 
 const WINDOWS = process.platform === 'win32';
@@ -54,6 +55,7 @@ before(async () => {
    pane.setDefaultTimeout(15_000);
    await writeFile(join(work.folder, 'fails.mjs'), "console.log('one line that is quite long, '.repeat(9) + 'the end');\nconsole.log('xin chào');\nprocess.exit(3);\n");
    await writeFile(join(work.folder, 'counts.mjs'), "let count = 0;\nsetInterval(() => console.log('count ' + ++count), 5);\n");
+   await writeFile(join(work.folder, 'many.mjs'), "for (let row = 1; row <= 300; row++) console.log('row ' + row);\nconsole.log('all rows');\n");
    await writeFile(join(work.folder, 'state.mjs'), "process.stdout.write('\\x1b]7501;state=' + process.argv[2] + '\\x07');\nsetInterval(() => {}, 1000);\n");
    const second = join(work.folder, 'second');
    await mkdir(second);
@@ -143,6 +145,48 @@ test('the last tile can go too, and what is on the shelf stays there after a res
    await shelf().filter({ hasText: 'Processes' }).getByRole('button').first().click();
    await shelf().getByRole('button').first().click();
    await until('all three', async () => (await kinds()) === 'git,processes,terminal');
+});
+
+// What a phone's size was printed for is read again at that size, while the tile is not in sight yet: xterm took the lower screen for the
+// person having scrolled up, and stayed at the top (DTD-2188).
+// VI: Phần in cho cỡ của điện thoại được đọc lại ở cỡ đó, khi ô còn chưa hiện: xterm tưởng màn hình thấp hơn là do người dùng cuộn lên, và
+// VI: đứng lại ở đầu (DTD-2188).
+test('a terminal that a phone had is at its end after a restart, and one scrolled up stays there', async () => {
+   const offer = P.decodeOffer((await callDaemon(work.profile, work.app, 'mobile.offer')).url);
+   const mine = await phone(new URL(offer.endpoints[0]).port, offer);
+   const { ptyId } = (await mine.call('mobile.overview')).flatMap(({ tabs }) => tabs).find(({ kind }) => kind === 'terminal');
+   assert.equal(await mine.call('mobile.fitTerminal', ptyId, 44, 21), true);
+   await tile('terminal').locator('[data-on-phone]').waitFor();
+   await mine.call('pty.write', ptyId, `${script('many.mjs')}\r`);
+   await until('every row', async () => (await mine.call('pty.history', ptyId)).replay.includes('\nall rows'));
+   await mine.call('mobile.fitTerminal', ptyId);
+   await tile('terminal').locator('[data-on-phone]').waitFor({ state: 'detached' });
+   mine.socket.close();
+   await pressTile(tile('terminal'), /Put on the shelf/);
+   await until('the terminal on the shelf', async () => (await shelf().count()) === 1);
+   await work.reopen();
+   pane = work.pane;
+   const out = async () => {
+      await until('the shelf', async () => (await shelf().count()) === 1);
+      await shelf().getByRole('button').first().click();
+      await tile('terminal').waitFor();
+   };
+   // Long enough for what it printed to be read before it is seen. VI: Đủ lâu để phần đã in được đọc xong trước khi ô hiện ra.
+   await pane.waitForTimeout(3000);
+   await out();
+   // xterm draws the cursor only where its row is in view, and that is the row of the prompt. VI: xterm chỉ vẽ con trỏ khi hàng của nó nằm trong tầm nhìn, và đó là hàng của dấu nhắc.
+   const cursor = () => tile('terminal').locator('.xterm-rows .xterm-cursor').count();
+   await until('its prompt', async () => (await cursor()) === 1, 10_000).catch(async () => assert.fail(await screen()));
+   await tile('terminal').locator('.xterm-screen').hover();
+   await until('further up', async () => (await pane.mouse.wheel(0, -999), (await cursor()) === 0));
+   await pane.waitForTimeout(300);
+   const there = await screen();
+   await pressTile(tile('terminal'), /Put on the shelf/);
+   await out();
+   await pane.waitForTimeout(700);
+   assert.equal(await screen(), there, 'it is where the person left it');
+   await tile('terminal').locator('.xterm-screen').click();
+   await pane.keyboard.press('Enter');
 });
 
 test('a desk’s tab says what its agent does, and the overview leads to any tile of any desk', async () => {

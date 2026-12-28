@@ -318,6 +318,9 @@ export type HomeView = {
    // and `mobile.startWorker(chat, task, project's worktree?)`. VI: Máy tính trả lời `mobile.tellWorker(chat, chat của worker, lời)`,
    // VI: `mobile.stopWorker(chat, chat của worker, cả các worker bên dưới)` và `mobile.startWorker(chat, việc, worktree của dự án?)`.
    crew?: boolean;
+   // The computer answers `mobile.renameTab(worktree, tab, name)` for a chat or a terminal; an empty name gives the automatic one back.
+   // VI: Máy tính trả lời `mobile.renameTab(worktree, tab, tên)` cho chat hoặc terminal; tên trống thì trả lại tên tự động.
+   renames?: boolean;
    host: string;
    worktrees: OverviewWorktree[];
    needs: NeedItem[];
