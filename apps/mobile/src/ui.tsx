@@ -38,7 +38,7 @@ import { STATE, useColors } from './theme';
 import { sizeTile } from './tiles-view';
 import { t, w } from './words';
 
-const icons = {
+export const icons = {
    ArrowLeftRight: require('./art/ArrowLeftRight.png'),
    Activity: require('./art/Activity.png'),
    ArrowUp: require('./art/ArrowUp.png'),
@@ -99,6 +99,28 @@ const icons = {
    Keyboard: require('./art/Keyboard.png'),
    Maximize2: require('./art/Maximize2.png'),
    Minimize2: require('./art/Minimize2.png'),
+   Workflow: require('./art/Workflow.png'),
+   Crown: require('./art/Crown.png'),
+   UserRoundSearch: require('./art/UserRoundSearch.png'),
+   UserRound: require('./art/UserRound.png'),
+   CodeXml: require('./art/CodeXml.png'),
+   ScanEye: require('./art/ScanEye.png'),
+   FlaskConical: require('./art/FlaskConical.png'),
+   UserCheck: require('./art/UserCheck.png'),
+   Rocket: require('./art/Rocket.png'),
+   Puzzle: require('./art/Puzzle.png'),
+   Database: require('./art/Database.png'),
+   Languages: require('./art/Languages.png'),
+   Paintbrush: require('./art/Paintbrush.png'),
+   Bug: require('./art/Bug.png'),
+   Wrench: require('./art/Wrench.png'),
+   Send: require('./art/Send.png'),
+   BookText: require('./art/BookText.png'),
+   Smartphone: require('./art/Smartphone.png'),
+   Tag: require('./art/Tag.png'),
+   Brain: require('./art/Brain.png'),
+   CircleMinus: require('./art/CircleMinus.png'),
+   Timer: require('./art/Timer.png'),
    FileDiff: require('./art/FileDiff.png'),
    antigravity: require('./art/antigravity.png'),
    claude: require('./art/claude.png'),
@@ -822,6 +844,7 @@ export function Button({
    label,
    accessibilityLabel,
    onPress,
+   icon,
    variant = 'outline',
    small,
    wide,
@@ -834,6 +857,7 @@ export function Button({
    label: string;
    accessibilityLabel?: string;
    onPress?: () => void;
+   icon?: IconName;
    variant?: Variant;
    small?: boolean;
    // As tall and wide as a sheet's answers. VI: Cao và rộng như các câu trả lời trong bảng.
@@ -875,7 +899,7 @@ export function Button({
             style,
          ]}
       >
-         {busy ? <ActivityIndicator color={ink} size="small" /> : null}
+         {busy ? <ActivityIndicator color={ink} size="small" /> : icon ? <Icon name={icon} size={18} color={ink} /> : null}
          <Text style={[styles.buttonText, small && styles.buttonTextSmall, wide && styles.buttonTextWide, { color: ink }]}>{label}</Text>
       </Pressable>
    );

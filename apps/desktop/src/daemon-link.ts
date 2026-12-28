@@ -666,6 +666,10 @@ const PANE_METHODS = new Set([
    'orch.person',
    // Runs of flows (DTD-2281). VI: Các lần chạy quy trình (DTD-2281).
    'flow.list',
+   'flow.saved',
+   'flow.save',
+   'flow.build',
+   'flow.stopBuild',
    'flow.runs',
    'flow.start',
    'flow.answer',

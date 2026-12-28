@@ -8,11 +8,11 @@ import { askTitle, canAnswerInList, desksOf, groupOf, isCut, isWhole, needLine, 
 import { Pressable } from './press';
 import { CLOSED, needKey, type NeedItem } from './protocol';
 import { Rows, useHold } from './rows';
-import { ask, call, endAsking, hostName, hostOf, openPlace, refresh, show, stopAsking, toast, useAway, useNeeds, useStore } from './store';
+import { ask, call, endAsking, hostName, hostOf, navigate, openPlace, refresh, show, stopAsking, toast, useAway, useNeeds, useStore } from './store';
 import { ListRow, TabRow } from './tab-row';
 import { Text } from './text';
 import { MONO, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, ago, Button, Heading, IconButton, Sheet, useCalm } from './ui';
+import { AGENT_NAMES, AgentIcon, ago, Button, Heading, Icon, IconButton, Sheet, useCalm } from './ui';
 import { t } from './words';
 
 // A plan and an agent's questions are read and answered in the chat. VI: Kế hoạch và câu hỏi của agent được đọc và trả lời trong chat.
@@ -24,13 +24,17 @@ export function NeedRow({ hostId, need, place }: { hostId: string; need: NeedIte
    const { title, text } = needLine(need, view);
    const { colors } = useColors();
    const open = () => {
+      if (need.kind === 'flow') {
+         endAsking();
+         return navigate({ name: 'flow', hostId, worktreeId: need.worktreeId, runId: need.runId });
+      }
       if (need.kind !== 'approval' || !isInChat(need.tool)) return ask(hostId, need);
       endAsking();
       openPlace(hostId, need.worktreeId, need.chatId);
    };
    return (
       <ListRow
-         icon={<AgentIcon agent={need.agent} size={22} />}
+         icon={need.kind === 'flow' ? <Icon name="Workflow" size={22} color={colors.attention} /> : <AgentIcon agent={need.agent} size={22} />}
          title={title}
          about={place ? `${place} · ${text}` : text}
          right={<Text style={{ fontSize: 13, color: colors.muted }}>{ago(need.at)}</Text>}
@@ -183,7 +187,8 @@ export function NeedSheet() {
    const asking = useStore((state) => state.asking);
    const view = useStore((state) => state.homes[asking?.hostId ?? '']);
    const host = useStore((state) => state.hosts.find(({ id }) => id === asking?.hostId));
-   const need = asking && view?.needs.find((one) => needKey(one) === asking.key);
+   // A flow is decided on its own page. VI: Quy trình được quyết định ở trang riêng của nó.
+   const need = asking && view?.needs.filter((one) => one.kind !== 'flow').find((one) => needKey(one) === asking.key);
    useEffect(() => {
       if (asking?.key && !need) stopAsking();
    }, [asking, need]);
@@ -245,7 +250,7 @@ function Everything() {
    );
 }
 
-function Answer({ hostId, computer, need }: { hostId: string; computer: string; need: NeedItem }) {
+function Answer({ hostId, computer, need }: { hostId: string; computer: string; need: Exclude<NeedItem, { kind: 'flow' }> }) {
    const { colors } = useColors();
    const calm = useCalm();
    const { busy, problem, send } = useSend(hostId, stopAsking);

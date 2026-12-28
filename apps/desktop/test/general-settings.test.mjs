@@ -1,8 +1,8 @@
-// Settings › General, after Orca's: the update behaviour and delay, the workspace folder, a folder per project, the
+// Settings › General: the update behaviour and delay, the workspace folder, a folder per project, the
 // branch prefix and worktrees from other tools kept hidden. Each change is saved to ai-workspace.json only after main's
 // checks, a refused one says why and changes nothing, and the next worktree is made with what was saved. Run as on a CI
 // machine: no agent CLI (an empty home and bare PATH on Windows), and a 944×648 then a 760×600 window.
-// VI: Settings › General, theo Orca: cách cập nhật và độ trễ, thư mục workspace, thư mục theo dự án, tiền tố nhánh và
+// VI: Settings › General: cách cập nhật và độ trễ, thư mục workspace, thư mục theo dự án, tiền tố nhánh và
 // VI: worktree từ công cụ khác đang ẩn. Mỗi thay đổi chỉ được lưu vào ai-workspace.json sau bước kiểm tra của main, thay đổi
 // VI: bị từ chối nêu lý do và không đổi gì, và worktree kế tiếp được tạo theo đúng cài đặt đã lưu. Chạy như máy CI: không có
 // VI: agent CLI (home trống và PATH tối giản trên Windows), cửa sổ 944×648 rồi 760×600.

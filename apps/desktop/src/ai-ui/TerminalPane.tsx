@@ -1,9 +1,9 @@
 // One terminal tab: xterm bound to a pty in the session daemon. It stays mounted, hidden, while other
-// tabs show, as Orca's retained panes do. The agent's state is worked out in the daemon from its hooks
+// tabs show, so its screen and scroll place are kept. The agent's state is worked out in the daemon from its hooks
 // and its screen (terminal-agents.ts); with a known Claude Code or Codex session the pane offers
 // "Continue in chat".
 // VI: Một tab terminal: xterm nối với một pty trong daemon phiên. Nó vẫn được gắn, ở trạng thái ẩn, khi tab khác
-// VI: đang hiện, như các khung giữ lại của Orca. Trạng thái agent được daemon tính từ hook và màn hình
+// VI: đang hiện, nên màn hình và chỗ đang cuộn được giữ nguyên. Trạng thái agent được daemon tính từ hook và màn hình
 // VI: (terminal-agents.ts); khi biết phiên Claude Code hay Codex, pane có nút "Continue in chat".
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';

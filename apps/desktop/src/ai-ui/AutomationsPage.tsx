@@ -1,6 +1,6 @@
-// Automations, after Orca's automations page: all scheduled work in one list with its schedule, next run
+// The Automations page: all scheduled work in one list with its schedule, next run
 // and last runs, turned on or off, run now, edited or removed, and a dialog to make one.
-// VI: Automations, theo trang automation của Orca: mọi việc theo lịch trong một danh sách kèm lịch, lần chạy
+// VI: Trang Automations: mọi việc theo lịch trong một danh sách kèm lịch, lần chạy
 // VI: tới và các lần chạy gần đây, bật hay tắt, chạy ngay, sửa hay xoá, và hộp thoại để tạo mới.
 import { CalendarClock, Play, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';

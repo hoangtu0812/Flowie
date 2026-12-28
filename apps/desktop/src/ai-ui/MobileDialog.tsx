@@ -1,7 +1,7 @@
-// "Flowie AI on your phone", after prototype v3 and Orca's pairing screen: step 1 installs the app,
+// "Flowie AI on your phone": step 1 installs the app,
 // step 2 shows a one-time QR code for the same network or Tailscale, and the paired phones are listed
 // with Revoke. Turning mobile off closes the port on this computer.
-// VI: "Flowie AI trên điện thoại", theo prototype v3 và màn ghép đôi của Orca: bước 1 cài app, bước 2 hiện mã
+// VI: "Flowie AI trên điện thoại": bước 1 cài app, bước 2 hiện mã
 // VI: QR dùng một lần cho cùng mạng hoặc Tailscale, và liệt kê điện thoại đã ghép đôi kèm Thu hồi. Tắt mobile
 // VI: thì đóng cổng trên máy này.
 import { Smartphone, Wifi, X } from 'lucide-react';

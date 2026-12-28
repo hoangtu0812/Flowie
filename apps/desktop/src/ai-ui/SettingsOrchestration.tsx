@@ -1,7 +1,7 @@
-// Settings › Orchestration, after Orca's page (DTD-1798): whether the orchestration guide reaches the agents, which
+// Settings › Orchestration (DTD-1798): whether the orchestration guide reaches the agents, which
 // agents can run it, the worker settings, and five cards that open a chat with a sample request to edit and send.
 // The guide ships with Flowie, so there is nothing to install: Check again runs the very command an agent runs.
-// VI: Settings › Điều phối, theo trang của Orca (DTD-1798): hướng dẫn điều phối có tới được agent không, agent nào chạy
+// VI: Settings › Điều phối (DTD-1798): hướng dẫn điều phối có tới được agent không, agent nào chạy
 // VI: được, các cài đặt worker, và năm thẻ mở chat với yêu cầu mẫu để sửa rồi gửi. Hướng dẫn đi kèm Flowie nên không có gì
 // VI: phải cài: Kiểm tra lại chạy đúng lệnh mà agent chạy.
 import { ArrowLeftRight, GitBranch, GitPullRequest, ListChecks, RefreshCw, Workflow, type LucideIcon } from 'lucide-react';

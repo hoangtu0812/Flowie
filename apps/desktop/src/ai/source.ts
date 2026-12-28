@@ -1,7 +1,7 @@
-// Source control and files of one worktree, as Orca's right sidebar uses them: changes split into
+// Source control and files of one worktree: changes split into
 // staged and not staged, their diffs, staging, discarding, committing, pushing, the commits on the
 // branch, and the worktree's files.
-// VI: Quản lý mã nguồn và file của một worktree, như cột phải của Orca dùng: thay đổi chia thành đã stage
+// VI: Quản lý mã nguồn và file của một worktree: thay đổi chia thành đã stage
 // VI: và chưa, diff của chúng, stage, huỷ thay đổi, commit, push, các commit trên nhánh, và file của
 // VI: worktree.
 import { readdir, readFile, rm, stat } from 'node:fs/promises';

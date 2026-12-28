@@ -10,12 +10,13 @@ import * as Notifications from 'expo-notifications';
 import { AppState } from 'react-native';
 import { buzz } from './haptics';
 import { askTitle, canAnswerFromNotification, hasOwnTitle, isCommand, toTell } from './places';
+import { say } from './flows';
 import { CLOSED, needKey } from './protocol';
-import { call, getState, openPlace, refresh, show as showTab, toast, watchNews } from './store';
+import { call, getState, navigate, openPlace, refresh, show as showTab, toast, watchNews } from './store';
 import { AGENT_NAMES } from './ui';
 import { t, w } from './words';
 
-type Place = { hostId: string; worktreeId?: string; chatId?: string; ptyId?: string; title?: string; approvalId?: string };
+type Place = { hostId: string; worktreeId?: string; chatId?: string; ptyId?: string; title?: string; approvalId?: string; runId?: string };
 
 async function show(title: string, body: string, data: Place) {
    if (AppState.currentState === 'active') return;
@@ -37,6 +38,7 @@ export const nameActions = () =>
 const open = (data: Place) => {
    // A terminal agent's request opens its terminal. VI: Yêu cầu của agent trong terminal mở đúng terminal đó.
    if (data.ptyId) showTab({ name: 'terminal', hostId: data.hostId, ptyId: data.ptyId, title: data.title ?? '' });
+   else if (data.worktreeId && data.runId) navigate({ name: 'flow', hostId: data.hostId, worktreeId: data.worktreeId, runId: data.runId });
    else if (data.worktreeId) openPlace(data.hostId, data.worktreeId, data.chatId);
 };
 
@@ -112,7 +114,9 @@ export async function startNotifications() {
          const now = toTell(before.needs, after.needs, held.get(hostId) ?? new Set<string>(), quiet && !!after.inUse, needKey);
          held.set(hostId, now.held);
          for (const need of now.tell) {
-            if (need.kind === 'approval') {
+            if (need.kind === 'flow') {
+               void show(t('A flow needs you · {0}', need.task), say(need.detail), { hostId, worktreeId: need.worktreeId, runId: need.runId });
+            } else if (need.kind === 'approval') {
                void show(t('{0} needs you · {1}', AGENT_NAMES[need.agent] ?? need.agent, need.worktree), need.detail && (isCommand(need.tool) || !hasOwnTitle(need.tool)) ? need.detail : askTitle(need.tool, need.detail), {
                   hostId,
                   worktreeId: need.worktreeId,

@@ -6,10 +6,11 @@
 // VI: người dùng phải đồng ý. Trưởng nhóm (một chat) viết đề bài và mở worker bằng lệnh `flowie`; mọi quy tắc giữ ở đây, không nằm
 // VI: trong lời dặn trưởng nhóm. Lần duyệt chỉ đi qua `answer`, thứ daemon đưa cho app và điện thoại đã ghép, không bao giờ cho lệnh
 // VI: `flowie` (daemon.ts).
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { after, before, changes, checkFlow, checks, find, from, gatesFor, into, KINDS, nameOf, onCommit, type Flow, type FlowStep, type StepAccess, type StepKind, type Words } from './flow';
 import { Problem } from './git';
+import { sealHolds, sealOf } from './sealed';
 import type { AgentId, ChatPermissionMode } from './types';
 import { writeWhole } from './whole-file';
 
@@ -22,6 +23,8 @@ export type Ask = {
    // VI: Chốt của quy trình; bước cần được đồng ý riêng; hết số vòng; agent hết hạn mức.
    why: 'gate' | 'start' | 'rounds' | 'limit';
    commit?: string;
+   // A yes lets a deploy go. VI: Đồng ý là cho deploy đi.
+   deploy?: boolean;
    title: Words;
    text: Words;
    // What Flowie checked itself, apart from `said`, the words of agents. VI: Điều Flowie tự kiểm, tách khỏi `said` là lời của agent.
@@ -152,8 +155,7 @@ export class FlowRuns {
             this.key = known;
             this.proven = true;
             if (saved.runs === undefined) return;
-            const [given, wanted] = [Buffer.from(String(saved.seal)), Buffer.from(this.seal(String(saved.runs)))];
-            if (given.length === wanted.length && timingSafeEqual(given, wanted)) return;
+            if (sealHolds(saved.seal, known, 'flow-runs', String(saved.runs))) return;
             this.runs = [];
             console.error('[daemon] flow runs: the file was changed outside Flowie, so its runs are left out.');
          },
@@ -165,8 +167,6 @@ export class FlowRuns {
       this.ready.catch(() => {});
    }
 
-   private seal = (runs: string) => createHmac('sha256', this.key).update('flow-runs\n').update(runs).digest('hex');
-
    private save(run?: Run) {
       if (!this.proven) return void this.ready.then(() => this.save(run), () => {});
       if (run) run.rev += 1;
@@ -174,7 +174,7 @@ export class FlowRuns {
       const old = new Set(ended.slice(0, Math.max(0, ended.length - MOST_ENDED)));
       this.runs = this.runs.filter((one) => !old.has(one));
       const runs = JSON.stringify(this.runs);
-      writeWhole(this.file, JSON.stringify({ runs, seal: this.seal(runs) }));
+      writeWhole(this.file, JSON.stringify({ runs, seal: sealOf(this.key, 'flow-runs', runs) }));
       this.host.changed();
    }
 
@@ -343,6 +343,7 @@ export class FlowRuns {
             step: step.id,
             why,
             commit,
+            ...(deploys && { deploy: true }),
             title: deploys ? { vi: `Cho deploy ${what}?`, en: `Deploy ${what}?` }
                : analyst ? { vi: 'Yêu cầu này đúng ý bạn chưa?', en: 'Is this request what you mean?' }
                : why === 'start' ? { vi: `Cho chạy ${name.vi}?`, en: `Start ${name.en}?` } : { vi: `${name.vi}: bạn đồng ý không?`, en: `${name.en}: do you agree?` },
@@ -777,11 +778,16 @@ export class FlowRuns {
          const step = find(run.flow, ask.step)!;
          if (ask.commit) {
             const head = await this.head(run);
-            const moved = commit !== ask.commit || head !== ask.commit || (onCommit(run.flow, step) && !!(await this.unready(run, step)));
-            if (moved) {
-               if (ask.why === 'start') this.clear(run, step.id);
-               await this.advance(run);
-               this.save(run);
+            const moved = head !== ask.commit || (onCommit(run.flow, step) && !!(await this.unready(run, step)));
+            if (moved || commit !== ask.commit) {
+               // With the code as it was asked about, only the answer was for another commit: the question stands.
+               // VI: Code vẫn như lúc hỏi thì chỉ có câu trả lời là cho commit khác: câu hỏi còn nguyên.
+               if (moved) {
+                  await this.advance(run);
+                  if (ask.why === 'start') await this.askAnew(run, step, ask, head);
+                  this.tellTaken(run, [ask]);
+                  this.save(run);
+               }
                throw new Problem('Code đã đổi sau khi câu hỏi này được đưa ra, nên câu trả lời không được tính. Hãy xem lại.', 'The code changed after this was asked, so the answer does not count. Look at it again.');
             }
          }
@@ -792,6 +798,23 @@ export class FlowRuns {
          this.host.tellLead(run.lead, said, this.told(run));
          return this.view(run);
       });
+   }
+
+   // The question before a step again, for the code as it is now; `advance` does so for a gate. When the step has to wait, there is none.
+   // VI: Hỏi lại câu hỏi trước một bước, cho code hiện giờ; với chốt thì `advance` làm việc đó. Khi bước đó phải chờ thì không còn câu hỏi.
+   private async askAnew(run: Run, step: FlowStep, ask: Ask, head: string) {
+      if (run.asks.includes(ask)) this.clear(run, step.id);
+      if (this.waitsFor(run, step).some((id) => find(run.flow, id)!.kind !== 'in' || run.steps[id]!.state !== 'run')) return;
+      const problem = onCommit(run.flow, step) ? await this.unready(run, step) : undefined;
+      if (problem) run.steps[step.id]!.note = problem;
+      else await this.askFor(run, step, 'start', head);
+   }
+
+   // The lead ended its turn to wait for the answer, so it hears of a question that is gone without one. VI: Trưởng nhóm đã kết thúc lượt để chờ câu
+   // VI: trả lời, nên được báo khi câu hỏi mất đi mà không có câu trả lời.
+   private tellTaken(run: Run, before: Ask[]) {
+      const gone = before.filter(({ step }) => !this.asked(run, step)).map(({ step }) => `"${nameOf(find(run.flow, step)!).en}"`);
+      if (gone.length && !run.endedAt) this.host.tellLead(run.lead, `The code changed, so the person's question about ${gone.join(' and ')} was taken back.`, this.told(run));
    }
 
    private take(run: Run, step: FlowStep, ask: Ask, option: string, by: string) {
@@ -890,8 +913,12 @@ export class FlowRuns {
                this.host.tellWorker(at.workerId, 'Your usage is available again. Carry on with your task from where you stopped.');
                this.save(run);
             }
-            const was = JSON.stringify([run.asks.map(({ id }) => id), run.steps]);
-            if (run.asks.some(({ why }) => why === 'gate')) await this.advance(run);
+            const asks = run.asks;
+            const was = JSON.stringify([asks.map(({ id }) => id), run.steps]);
+            if (asks.some(({ why }) => why === 'gate')) {
+               await this.advance(run);
+               this.tellTaken(run, asks);
+            }
             if (was !== JSON.stringify([run.asks.map(({ id }) => id), run.steps])) this.save(run);
          }).catch((cause: unknown) => console.error('[daemon] flow run:', cause));
       }

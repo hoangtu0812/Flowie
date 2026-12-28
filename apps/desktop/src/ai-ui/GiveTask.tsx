@@ -1,13 +1,13 @@
 // "Give a task to a flow" (DTD-2281): which task, through which flow, and where. From a chat, that chat becomes the lead.
 // VI: "Giao task cho quy trình" (DTD-2281): task nào, theo quy trình nào, và làm ở đâu. Mở từ một chat thì chat đó làm trưởng nhóm.
-import { X } from 'lucide-react';
+import { SlidersHorizontal, Star, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { nameOf, type Flow } from '../ai/flow';
 import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type ChatPermissionMode } from '../ai/types';
 import { api, RequestFailed } from './api';
 import { modesOf } from './chat/Composer';
-import { startRun, useFlows, type Giving } from './flows';
+import { setUpFlows, startRun, useFlows, type Giving } from './flows';
 import { agentSettings, AGENT_NAMES, allWorktrees, isGit, preferredAgent, useApp, useChats, useSay, useUsableAgents, worktreeById } from './store';
 import { useTabTitle } from './Tile';
 import { AgentLogo, Button, cn, Dialog, IconButton } from './ui';
@@ -63,11 +63,17 @@ function Form({ giving }: { giving: Giving }) {
       const { vi, en, detail } = cause instanceof RequestFailed ? cause.failure : ({ detail: String(cause) } as RequestFailed['failure']);
       setProblem((vi && say({ vi, en: en ?? vi })) || detail || '');
    };
+   // The flows of the project the task goes to. VI: Các quy trình của dự án mà task sẽ vào.
+   const place = leads ? giving.from!.worktreeId : where.replace(/^(new|in):/, '');
    useEffect(() => {
       let over = false;
-      void api.flows.list(lang).then((found) => over || setFlows(found), (cause) => over || fail(cause));
+      void api.flows.list(lang, place || undefined).then((found) => {
+         if (over) return;
+         setFlows(found);
+         setWay(Math.max(0, found.findIndex(({ main }) => main)));
+      }, (cause) => over || fail(cause));
       return () => void (over = true);
-   }, [lang]);
+   }, [lang, place]);
    const submit = async () => {
       const typed = task.current!.value.trim();
       if (busy || !flows) return;
@@ -129,7 +135,7 @@ function Form({ giving }: { giving: Giving }) {
          >
             {flows?.map((flow, index) => (
                <button
-                  key={flow.name}
+                  key={index}
                   type="button"
                   role="radio"
                   aria-checked={index === way}
@@ -137,11 +143,16 @@ function Form({ giving }: { giving: Giving }) {
                   onClick={() => setWay(index)}
                   className={cn('block w-full rounded-[9px] px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', index === way ? 'shadow-[0_0_0_2px_var(--hot)]' : 'shadow-[0_0_0_1px_var(--border)] hover:bg-foreground/4')}
                >
-                  <b className="block font-medium">{flow.name}</b>
+                  <b className="flex items-center gap-1.5 font-medium">{flow.name}{flow.main && <Star aria-label={say({ vi: 'mặc định', en: 'default' })} className="size-3.5 text-muted-foreground" />}</b>
                   <span className="text-muted-foreground">{flow.use}</span>
                </button>
             ))}
          </div>
+         {!!place && (
+            <button type="button" className="-mt-1 inline-flex items-center gap-1.5 self-start text-[13px] text-muted-foreground hover:text-foreground" onClick={() => (close(), setUpFlows(place))}>
+               <SlidersHorizontal className="size-3.5" />{say({ vi: 'Sửa quy trình của dự án', en: 'Edit the flows of this project' })}
+            </button>
+         )}
          {leads ? <Lead giving={giving} /> : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                <label className="flex min-w-0 flex-col gap-1.5">

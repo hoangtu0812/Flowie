@@ -132,7 +132,10 @@ export type NeedItem =
         agent: string;
         detail: string;
         at: number;
-     };
+     }
+   // A flow that waits for a decision. A phone makes these itself out of `HomeView.flows`; no computer sends them.
+   // VI: Một quy trình đang chờ quyết định. Điện thoại tự dựng chúng từ `HomeView.flows`; không máy tính nào gửi.
+   | { kind: 'flow'; runId: string; askId: string; worktreeId: string; worktree: string; task: string; detail: Both; at: number };
 // A turn that ended, for Activity's Earlier. VI: Lượt đã kết thúc, cho mục Earlier của Activity.
 export type ResultItem = {
    chatId: string;
@@ -283,7 +286,42 @@ export type PhoneTask = { id: string; title: string; priority: 'NONE' | 'LOW' | 
 export type PhoneTaskSession = { chatId?: string; ptyId?: string; state: 'queued' | 'working' | 'asks' | 'done' | 'failed' | 'stopped' };
 export type PhoneTaskPage = { id: string; title: string; status?: string; parent?: string; text?: string; comments: { author: string; at: string; text: string }[]; documents: string[]; link: string; session?: PhoneTaskSession };
 
+// A run of a flow (DTD-2281) as the computer shows it, with the questions only the person answers. `mobile.answerFlow(run, ask, option, commit)`
+// answers one, for the commit it was asked about; `deploy` on a question says that a yes lets a deploy go. `mobile.flows(worktreeId, language)`
+// returns the flows saved for a project, `mobile.startFlow(worktreeId, { flow, rev, task, fresh })` gives a task to one of them by its place in
+// that list.
+// VI: Một lần chạy của quy trình (DTD-2281) như máy tính hiện nó, kèm những câu hỏi chỉ người dùng trả lời. `mobile.answerFlow(run, ask, option,
+// VI: commit)` trả lời một câu, cho đúng commit mà nó hỏi; `deploy` trên câu hỏi cho biết đồng ý là cho deploy đi. `mobile.flows(worktreeId,
+// VI: language)` trả các quy trình đã lưu của một dự án, `mobile.startFlow(worktreeId, { flow, rev, task, fresh })` giao một task cho một quy trình
+// VI: theo vị trí của nó trong danh sách đó.
+type Both = { vi: string; en: string };
+export type PhoneFlowState = 'idle' | 'run' | 'ask' | 'done' | 'fail' | 'skip' | 'limit';
+export type PhoneFlowStep = { id: string; kind: string; name: Both; icon: string; agent?: string; model?: string; access: string; what: string; state: PhoneFlowState; note?: Both; startedAt?: number; endedAt?: number; chatId?: string; worktreeId?: string; optional?: boolean };
+export type PhoneFlowLink = { id: string; a: string; b: string; kind: 'ok' | 'fail' | 'if'; rounds?: number; round?: number; text?: string; active?: boolean; to?: string };
+export type PhoneFlowAsk = { id: string; at: number; step: string; why: string; commit?: string; deploy?: boolean; title: Both; text: Both; facts: { ok: boolean; words: Both }[]; said?: string; options: { id: string; label: Both; main?: boolean }[] };
+export type PhoneFlowRun = {
+   id: string;
+   flow: { name: string };
+   task: { identifier?: string; title: string };
+   worktreeId: string;
+   branch?: string;
+   // The chat that leads it. VI: Chat dẫn dắt nó.
+   lead: string;
+   state: 'run' | 'ask' | 'done' | 'stopped';
+   round: number;
+   commit?: string;
+   startedAt: number;
+   endedAt?: number;
+   note?: Both;
+   steps: PhoneFlowStep[];
+   links: PhoneFlowLink[];
+   asks: PhoneFlowAsk[];
+};
+
 export type HomeView = {
+   // For a phone that asked with `{ flows: true }`: the runs that go on and the newest of those that ended. A computer without flows sends none.
+   // VI: Dành cho điện thoại đã hỏi kèm `{ flows: true }`: các lần chạy còn đang đi và những lần kết thúc gần nhất. Máy tính chưa có quy trình thì không gửi.
+   flows?: { runs: PhoneFlowRun[] };
    // For a phone that asked with `{ desks: true }`: the desk on the computer's screen, while its window is open; the computer also answers
    // the calls about sessions, `mobile.front` and `mobile.watch({ tails })`.
    // VI: Cho điện thoại đã hỏi kèm `{ desks: true }`: bàn đang hiện trên màn hình máy tính, khi cửa sổ của nó đang mở; máy tính cũng trả lời
@@ -338,7 +376,7 @@ export type HomeView = {
 
 // One key per request, so a request is told only once; a terminal agent that asks again is a new one.
 // VI: Mỗi yêu cầu một khoá, để mỗi yêu cầu chỉ báo một lần; agent trong terminal hỏi lại là yêu cầu mới.
-export const needKey = (need: NeedItem) => (need.kind === 'approval' ? need.approvalId : `${need.ptyId}@${need.at}`);
+export const needKey = (need: NeedItem) => (need.kind === 'approval' ? need.approvalId : need.kind === 'flow' ? need.askId : `${need.ptyId}@${need.at}`);
 
 // The computer's answer to `chat.answer` for a request already answered elsewhere or ended (apps/desktop/src/ai/chat*.ts).
 // VI: Câu trả lời của máy tính cho `chat.answer` khi yêu cầu đã được trả lời nơi khác hoặc đã kết thúc (apps/desktop/src/ai/chat*.ts).

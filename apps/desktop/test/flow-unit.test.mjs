@@ -156,6 +156,60 @@ test('the full flow: request approved, a fault sent back, both reviews at one co
    await refused(it.command('run.show', {}, 'lead'), /leads no flow run/);
 });
 
+// A question taken back is asked again or told to the lead, who has ended its turn to wait: a run never stands still in silence.
+// VI: Câu hỏi bị rút lại thì được hỏi lại hoặc báo cho trưởng nhóm, vốn đã kết thúc lượt để chờ: lần chạy không bao giờ lặng lẽ đứng yên.
+test('code that moves under a question brings a new one, or the lead hears what is to be done', async () => {
+   const given = { name: 'x', use: '', steps: [flow.step('in', 'in', 'en'), flow.step('own', 'a', 'en', { access: 'edit' }), flow.step('dep', 'dep', 'en')], links: [flow.line('in', 'a'), flow.line('a', 'dep')] };
+   const { go, done, say, commit, state, ask, told, root } = await begin(given);
+   await done((await go('a')).id);
+   const first = commit('src/a.ts');
+   await refused(go('dep'), /just asked/);
+   assert.equal(ask('dep').commit, first);
+   // No check has to be done again: the same question, for the code as it is now. VI: Không có bước kiểm nào phải làm lại: hỏi lại đúng câu đó, cho code hiện giờ.
+   const [old, heard] = [ask('dep').id, told.length];
+   const next = commit('src/b.ts');
+   await refused(say('dep', 'yes'), /code changed/);
+   assert.deepEqual([state('dep'), ask('dep').commit, ask('dep').id === old, told.length], ['ask', next, false, heard]);
+   // Work that is not committed cannot be asked about: the lead hears of it. VI: Việc chưa commit thì không hỏi được: trưởng nhóm được báo.
+   writeFileSync(join(root, 'src/c.ts'), 'x');
+   await refused(say('dep', 'yes'), /code changed/);
+   assert.deepEqual([state('dep'), ask('dep'), told.length], ['idle', undefined, heard + 1]);
+   assert.match(told.at(-1), /question about "Deploy" was taken back[^]*not committed/);
+   git(root, 'clean', '-fdq');
+   await refused(go('dep'), /just asked/);
+   await say('dep', 'yes');
+   await go('dep');
+});
+
+test('a review that must be done again is told to the lead, for a question before a step and at a gate, pressed or not', async () => {
+   const short = await begin(samples()[1]);
+   await short.done((await short.go('c1')).id);
+   short.commit('src/a.ts');
+   await short.done((await short.go('rc')).id, 'fine', 'pass');
+   await refused(short.go('dep'), /just asked/);
+   short.commit('src/b.ts');
+   const heard = short.told.length;
+   await refused(short.say('dep', 'yes'), /code changed/);
+   assert.deepEqual([short.state('rc'), short.state('dep'), short.told.length], ['idle', 'idle', heard + 1]);
+   assert.match(short.told.at(-1), /was taken back[^]*Can start now: `flowie worker start --step rc/);
+
+   for (const pressed of [true, false]) {
+      const steps = [flow.step('in', 'in', 'en'), flow.step('code', 'c', 'en'), flow.step('rc', 'rc', 'en'), flow.step('gate', 'g', 'en'), flow.step('dep', 'dep', 'en')];
+      const all = await begin({ name: 'x', use: '', steps, links: [flow.line('in', 'c'), flow.line('c', 'rc'), flow.line('rc', 'g'), flow.line('g', 'dep')] });
+      await all.done((await all.go('c')).id);
+      all.commit('src/a.ts');
+      await all.done((await all.go('rc')).id, 'fine', 'pass');
+      assert.equal(all.state('g'), 'ask');
+      all.commit('src/b.ts');
+      const before = all.told.length;
+      if (pressed) await refused(all.say('g', 'yes'), /code changed/);
+      else await all.it.tick();
+      assert.deepEqual([all.state('rc'), all.state('g'), all.view().asks.length, all.told.length], ['idle', 'idle', 0, before + 1], pressed ? 'pressed' : 'by itself');
+      await all.it.tick();
+      assert.equal(all.told.length, before + 1, 'told once');
+   }
+});
+
 // What an agent, or a late press, may try at the gate of a deploy. VI: Những gì một agent, hoặc một cú bấm trễ, có thể thử ở chốt deploy.
 test('a deploy that nobody approved stops and asks, and an answer counts once, for the commit it was asked about', async () => {
    const { go, done, say, commit, state, ask, lead, it, id, root } = await begin(samples()[1]);
@@ -173,9 +227,8 @@ test('a deploy that nobody approved stops and asks, and an answer counts once, f
    const first = ask('dep');
    assert.ok(first.facts.some(({ ok, words }) => !ok && /no security review/.test(words.en)));
    await refused(say('dep', 'yes', 'f'.repeat(40)), /code changed/);
-   assert.equal(state('dep'), 'idle');
-   await refused(it.answer(id, first.id, 'yes', first.commit), /answered already/);
-   await refused(go('dep'), /just asked/);
+   // The code is as it was asked about, so the question stands. VI: Code vẫn như lúc hỏi, nên câu hỏi còn nguyên.
+   assert.deepEqual([state('dep'), ask('dep')], ['ask', first]);
    await refused(say('dep', 'please'), /no such answer/);
    // The branch moves while the question is open. VI: Nhánh đổi trong lúc câu hỏi còn mở.
    commit('src/b.ts');

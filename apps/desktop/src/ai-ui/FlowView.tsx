@@ -2,18 +2,22 @@
 // person has to decide. A press on a step opens its session beside this tile.
 // VI: Ô Quy trình (DTD-2281): các lần chạy của dự án này, các bước của lần đang chọn dưới dạng sơ đồ chuyển động theo việc, và điều người
 // VI: dùng phải quyết định. Bấm một bước thì phiên của nó mở cạnh ô này.
-import { Check, CircleCheck, CircleDashed, CircleMinus, CircleX, CodeXml, Crown, FileText, FlaskConical, Minus, Plus, Puzzle, Rocket, ScanEye, ShieldCheck, ShieldQuestion, Square, SquareTerminal, Timer, TriangleAlert, UserCheck, UserRoundSearch, Workflow, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { Check, Crosshair, Minus, Plus, ShieldQuestion, SlidersHorizontal, Square, TriangleAlert, UserCheck, Workflow, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { KINDS } from '../ai/flow';
-import type { RunView, StepState } from '../ai/flow-runs';
-import type { Tab } from '../ai/types';
+import type { RunView } from '../ai/flow-runs';
+import { DESK, type Tab } from '../ai/types';
 import { api } from './api';
 import { took } from './chat/activity';
 import { layOut } from './flow-layout';
-import { act, giveTask, runsAt, showStep, useFlows } from './flows';
-import { showProblem, useApp, useSay } from './store';
+import { Chip, Glyph, STATES } from './flow-parts';
+import { change, isDirty, load, save, speak, useSetups } from './flow-setup';
+import { FlowSetup, TryOut } from './FlowSetup';
+import { act, giveTask, runsAt, showStep, toggleFollow, useFlows, useFollowing } from './flows';
+import { allWorktrees, isGit, showProblem, useApp, useSay, worktreeById } from './store';
+import { isZoomed, zoomOn } from './tile-actions';
 import { deskOf } from './desk-of';
-import { PaneBar } from './Tile';
+import { PaneBar, Views } from './Tile';
 import { isEmpty, leaves } from './tiles';
 import { AgentLogo, Button, cn, Dialog, IconButton, Light, useTicking } from './ui';
 
@@ -21,21 +25,8 @@ type Step = RunView['steps'][number];
 type Ask = RunView['asks'][number];
 type Say = ReturnType<typeof useSay>;
 
-const ICONS: Record<string, LucideIcon> = { crown: Crown, 'user-round-search': UserRoundSearch, 'code-xml': CodeXml, 'scan-eye': ScanEye, 'shield-check': ShieldCheck, 'flask-conical': FlaskConical, 'file-text': FileText, 'square-terminal': SquareTerminal, 'user-check': UserCheck, rocket: Rocket, puzzle: Puzzle };
-const STATES: Record<StepState, { vi: string; en: string }> = {
-   idle: { vi: 'chưa tới lượt', en: 'not its turn yet' }, run: { vi: 'đang làm', en: 'working' }, ask: { vi: 'cần bạn', en: 'needs you' }, done: { vi: 'xong', en: 'done' },
-   fail: { vi: 'chưa đạt', en: 'not good enough' }, skip: { vi: 'bỏ qua', en: 'passed over' }, limit: { vi: 'hết hạn mức', en: 'out of usage' },
-};
-const GLYPHS: Record<Exclude<StepState, 'run'>, [LucideIcon, string]> = {
-   idle: [CircleDashed, ''], ask: [ShieldQuestion, 'text-agent-question'], done: [CircleCheck, 'text-agent-done'], fail: [CircleX, 'text-destructive'], skip: [CircleMinus, ''], limit: [Timer, 'text-agent-question'],
-};
 const WAY: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
-function Glyph({ state, className = 'size-[15px]' }: { state: StepState; className?: string }) {
-   if (state === 'run') return <span className={cn(className, 'block shrink-0 rounded-full border-2 border-agent-working border-r-transparent motion-safe:animate-[spin_1s_linear_infinite]')} />;
-   const [Icon, tone] = GLYPHS[state];
-   return <Icon className={cn(className, 'shrink-0', tone)} strokeWidth={2.1} />;
-}
 const lasted = ({ startedAt, endedAt }: Step) => (startedAt ? took((endedAt ?? Date.now()) - startedAt) : '');
 // The step a run is about now: one that needs the person, one at work, or the last that ended. VI: Bước mà lần chạy đang ở: bước cần người dùng, bước đang làm, hoặc bước kết thúc sau cùng.
 const busyOf = ({ steps, asks }: RunView) => steps.find(({ id }) => id === asks[0]?.step) ?? steps.find(({ state }) => state === 'ask') ?? steps.findLast(({ state }) => state === 'run') ?? steps.toSorted((one, other) => (other.endedAt ?? 0) - (one.endedAt ?? 0))[0]!;
@@ -50,6 +41,109 @@ function nowOf(run: RunView, say: Say) {
 
 export function FlowView({ tab, visible }: { tab: Tab; visible: boolean }) {
    const say = useSay();
+   const [mode, setMode] = useState<'watch' | 'setup'>('watch');
+   // The project whose flows are set up: this tile's, or on the shared desk the one chosen. VI: Dự án đang thiết lập quy trình: của ô này, hoặc ở Bàn chung thì dự án được chọn.
+   const mains = useApp(() => (tab.worktreeId === DESK ? allWorktrees().filter(({ id, isMainWorktree }) => isMainWorktree && isGit(id)).map(({ id }) => id).join('\n') : tab.worktreeId)).split('\n').filter(Boolean);
+   const [chosen, setChosen] = useState('');
+   const place = mains.includes(chosen) ? chosen : (mains[0] ?? '');
+   const asked = useFlows((state) => state.setUp);
+   // The board takes the whole desk, and gives it back if it was not so before. VI: Bảng vẽ chiếm cả bàn, và trả lại nếu trước đó không phải vậy.
+   const grew = useRef(false);
+   const go = (next: 'watch' | 'setup') => {
+      if (next === mode) return;
+      if (next === 'setup') {
+         grew.current = !isZoomed(tab);
+         zoomOn(tab, true);
+      } else if (grew.current) zoomOn(tab, false);
+      setMode(next);
+   };
+   useEffect(() => {
+      if (!visible || !asked) return;
+      const project = asked.split('::')[0];
+      const own = mains.find((id) => id.split('::')[0] === project);
+      if (!own) return;
+      if (tab.worktreeId === DESK) setChosen(own);
+      go('setup');
+      useFlows.setState({ setUp: undefined });
+   });
+   return (
+      <div data-pane={tab.id} data-flow={mode} data-still={!visible || undefined} className="flow absolute inset-0 flex flex-col bg-background text-[13px]" style={{ visibility: visible ? 'visible' : 'hidden' }}>
+         {mode === 'watch' ? <Watch tab={tab} visible={visible} views={<Modes mode={mode} onGo={go} />} onSetup={() => go('setup')} /> : <Board places={mains} place={place} onPlace={setChosen} visible={visible} views={<Modes mode={mode} onGo={go} />} />}
+      </div>
+   );
+}
+
+function Modes({ mode, onGo }: { mode: 'watch' | 'setup'; onGo: (mode: 'watch' | 'setup') => void }) {
+   const say = useSay();
+   return <Views icons value={mode} onChange={onGo} options={[['watch', say({ vi: 'Theo dõi', en: 'Watch' }), <Workflow key="w" />], ['setup', say({ vi: 'Thiết lập', en: 'Set up' }), <SlidersHorizontal key="s" />]]} />;
+}
+const Title = () => {
+   const say = useSay();
+   return (
+      <>
+         <Workflow className="size-[17px] shrink-0 text-hot @max-[220px]/tile:hidden" />
+         <strong className="shrink-0 text-sm font-medium text-foreground @max-[620px]/tile:hidden">{say({ vi: 'Quy trình', en: 'Flow' })}</strong>
+      </>
+   );
+};
+
+function Board({ places, place, onPlace, visible, views }: { places: string[]; place: string; onPlace: (place: string) => void; visible: boolean; views: ReactNode }) {
+   const say = useSay();
+   const project = place.split('::')[0]!;
+   const setup = useSetups((all) => all[project]);
+   const names = useApp((state) => state.listings);
+   const nameOf = (id: string) => names.find(({ repo }) => repo.id === id.split('::')[0])?.repo.displayName ?? worktreeById(id)?.displayName ?? '';
+   const [saving, setSaving] = useState(false);
+   const [, late] = useState(0);
+   useEffect(() => void (visible && place && load(project, place).catch(showProblem)), [visible, project, place]);
+   const lang = useApp((state) => state.lang);
+   useEffect(() => speak(project, lang), [project, lang, setup?.rev]);
+   const fresh = !!setup?.savedAt && Date.now() - setup.savedAt < 3500;
+   useEffect(() => {
+      if (!fresh) return;
+      const timer = setTimeout(() => late((count) => count + 1), 3600);
+      return () => clearTimeout(timer);
+   }, [setup?.savedAt, fresh]);
+   const dirty = !!setup && isDirty(setup);
+   const keep = () => {
+      setSaving(true);
+      void save(project, place).finally(() => setSaving(false));
+   };
+   return (
+      <>
+         <PaneBar named={false}>
+            <Title />
+            {views}
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate">
+               {places.length > 1 ? (
+                  <select aria-label={say({ vi: 'Dự án', en: 'Project' })} value={place} onChange={(event) => onPlace(event.target.value)} className="h-7 min-w-0 rounded-md border border-border bg-background px-1.5">
+                     {places.map((id) => <option key={id} value={id}>{nameOf(id)}</option>)}
+                  </select>
+               ) : <span className="truncate @max-[620px]/tile:hidden">{say({ vi: `của dự án ${nameOf(place)}`, en: `of ${nameOf(place)}` })}</span>}
+            </span>
+            {setup && (
+               <>
+                  <TryOut project={project} setup={setup} />
+                  <Button className="h-7 shrink-0" disabled={!dirty && !setup.problem} onClick={() => void load(project, place, true).catch(showProblem)}>{say({ vi: 'Bỏ thay đổi', en: 'Discard' })}</Button>
+                  <Button primary className="h-7 shrink-0" disabled={!dirty || saving || !!setup.offer} onClick={keep}>{say({ vi: 'Lưu', en: 'Save' })}</Button>
+               </>
+            )}
+         </PaneBar>
+         {setup?.problem && (
+            <p role="alert" className="m-0 flex shrink-0 items-center gap-2 border-b border-border bg-destructive/8 px-3.5 py-2 text-destructive">
+               <TriangleAlert className="size-4 shrink-0" /><span className="flex-1">{say(setup.problem)}</span>
+               <IconButton label={say({ vi: 'Đóng', en: 'Close' })} className="size-6" onClick={() => change(project, { problem: undefined })}><X /></IconButton>
+            </p>
+         )}
+         {setup?.note && <p role="status" className="m-0 shrink-0 border-b border-border bg-agent-question/8 px-3.5 py-2">{say(setup.note)}</p>}
+         {setup ? <FlowSetup key={project} project={project} place={place} setup={setup} visible={visible} /> : !place && <p className="m-0 px-4 pt-4 text-muted-foreground">{say({ vi: 'Quy trình thuộc về một dự án Git. Thêm dự án ở danh sách bên trái trước.', en: 'A flow belongs to a Git project. Add one in the list on the left first.' })}</p>}
+         {fresh && <p role="status" data-flow-saved className="glass absolute bottom-[18px] left-1/2 z-20 m-0 flex w-max max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-[11px] px-[15px] py-[9px]"><Check className="size-4 text-agent-done" />{say({ vi: 'Đã lưu. Áp dụng từ task kế tiếp.', en: 'Saved. It is used from the next task on.' })}</p>}
+      </>
+   );
+}
+
+function Watch({ tab, visible, views, onSetup }: { tab: Tab; visible: boolean; views: ReactNode; onSetup: () => void }) {
+   const say = useSay();
    const all = useFlows((state) => state.runs);
    const show = useFlows((state) => state.show);
    const listings = useApp((state) => state.listings);
@@ -63,13 +157,15 @@ export function FlowView({ tab, visible }: { tab: Tab; visible: boolean }) {
       useFlows.setState({ show: undefined });
    }, [visible, show, runs, listings]);
    useTicking(visible && runs.some(({ endedAt }) => !endedAt));
+   const following = useFollowing(tab, run, visible, (step) => say(step.name));
    const waits = runs.filter(({ state }) => state === 'ask').length;
    const give = () => giveTask({ place: tab.worktreeId });
+   const followWords = say({ vi: 'Theo bước đang chạy', en: 'Follow the step at work' });
    return (
-      <div data-pane={tab.id} data-flow data-still={!visible || undefined} className="flow absolute inset-0 flex flex-col bg-background text-[13px]" style={{ visibility: visible ? 'visible' : 'hidden' }}>
+      <>
          <PaneBar named={false}>
-            <Workflow className="size-[17px] shrink-0 text-hot @max-[220px]/tile:hidden" />
-            <strong className="shrink-0 text-sm font-medium text-foreground">{say({ vi: 'Quy trình', en: 'Flow' })}</strong>
+            <Title />
+            {views}
             <span className="min-w-0 flex-1 truncate">{run?.flow.name}</span>
             {!!waits && (
                <span data-flow-waits className="inline-flex shrink-0 items-center gap-1 text-xs text-agent-question">
@@ -77,8 +173,17 @@ export function FlowView({ tab, visible }: { tab: Tab; visible: boolean }) {
                   {say({ vi: `${waits} cần bạn`, en: `${waits} need${waits === 1 ? 's' : ''} you` })}
                </span>
             )}
-            <Button className="h-7 shrink-0 @max-[420px]/tile:hidden" onClick={give}><Plus className="size-4" />{say({ vi: 'Giao task', en: 'Give a task' })}</Button>
-            <span className="hidden @max-[420px]/tile:block"><IconButton label={say({ vi: 'Giao task', en: 'Give a task' })} className="size-7" onClick={give}><Plus /></IconButton></span>
+            {run && !run.endedAt && (
+               <button
+                  type="button" data-follow aria-pressed={following} aria-label={followWords} onClick={() => toggleFollow(tab)}
+                  title={following ? say({ vi: 'Phiên bên cạnh đang đổi theo bước đang chạy. Bấm để dừng', en: 'The session beside changes with the step at work. Press to stop' }) : say({ vi: 'Phiên bên cạnh đổi theo bước đang chạy', en: 'The session beside changes with the step at work' })}
+                  className={cn('flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] px-[9px] focus-visible:outline-2 focus-visible:outline-ring', following ? 'bg-hot/11 text-hot' : 'hover:bg-foreground/7 hover:text-foreground')}
+               >
+                  <Crosshair className="size-3.5" /><span className="@max-[760px]/tile:hidden">{followWords}</span>
+               </button>
+            )}
+            <Button className="h-7 shrink-0 @max-[520px]/tile:hidden" onClick={give}><Plus className="size-4" />{say({ vi: 'Giao task', en: 'Give a task' })}</Button>
+            <span className="hidden @max-[520px]/tile:block"><IconButton label={say({ vi: 'Giao task', en: 'Give a task' })} className="size-7" onClick={give}><Plus /></IconButton></span>
          </PaneBar>
          {run ? (
             <>
@@ -92,7 +197,10 @@ export function FlowView({ tab, visible }: { tab: Tab; visible: boolean }) {
          ) : (
             <div className="flex flex-col items-start gap-3 px-4 pt-4 text-muted-foreground">
                <p className="m-0 max-w-[62ch]">{say({ vi: 'Chưa có task nào chạy theo quy trình. Giao một task: trưởng nhóm viết đề bài, các agent code và review, và bạn duyệt trước khi deploy.', en: 'No task runs through a flow yet. Give one: a lead writes the briefs, agents write and review the code, and you approve before anything is deployed.' })}</p>
-               <Button onClick={give}><Plus className="size-4" />{say({ vi: 'Giao task', en: 'Give a task' })}</Button>
+               <div className="flex flex-wrap gap-2">
+                  <Button onClick={give}><Plus className="size-4" />{say({ vi: 'Giao task', en: 'Give a task' })}</Button>
+                  <Button onClick={onSetup}><SlidersHorizontal className="size-4" />{say({ vi: 'Xem và sửa quy trình', en: 'See and change the flows' })}</Button>
+               </div>
             </div>
          )}
          <Dialog open={!!stopping} onClose={() => setStopping(undefined)} role="alertdialog" width="w-[440px]">
@@ -103,7 +211,7 @@ export function FlowView({ tab, visible }: { tab: Tab; visible: boolean }) {
                <Button primary onClick={() => (void act(api.flows.stop(stopping!.id)), setStopping(undefined))}>{say({ vi: 'Dừng quy trình', en: 'Stop the flow' })}</Button>
             </div>
          </Dialog>
-      </div>
+      </>
    );
 }
 
@@ -220,14 +328,12 @@ function Node({ step, box, flat, pressed, moving, onPress }: { step: Step; box: 
          </button>
       );
    }
-   const { icon, tone } = KINDS[kind];
-   const Icon = ICONS[step.icon] ?? ICONS[icon]!;
    const narrow = box.w < 150;
    return (
       <button {...shared} aria-label={`${name}, ${say(STATES[state])}${step.note ? `: ${say(step.note)}` : ''}`} className="flow-step">
          {asks && moving && <Light />}
          <span className="flex min-w-0 items-center gap-[7px]">
-            {!narrow && <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-md" style={{ color: tone, background: `color-mix(in srgb, ${tone} 16%, transparent)` }}><Icon className="size-[13px]" strokeWidth={2} /></span>}
+            {!narrow && <Chip step={step} className="size-5 rounded-md [&_svg]:size-[13px]" />}
             <b className="min-w-0 flex-1 truncate text-[13.5px] font-medium">{name}</b>
             <Glyph state={state} />
          </span>
