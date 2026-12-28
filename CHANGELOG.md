@@ -31,7 +31,7 @@ pull request and commit references, which are for us.
 - Flowie Desktop: with a worker of another worktree in front, the right column, the search in files, the switch of branch and the keys for Git, a change
   and a terminal are about the worker's worktree, and the column says which one it shows. What you type of a commit message is kept for each worktree.
   Undoing, discarding, merging, opening a pull request, switching the branch and deleting a worktree name the worktree and branch they are about, and
-  stay with it when another tile comes to the front. Needs a new build of Flowie Desktop. (DTD-2195)
+  stay with it when another tile comes to the front. Needs a new build of Flowie Desktop. (DTD-2195) (#682)
   VI: Flowie Desktop: khi ô đang ở trước là worker của worktree khác, cột phải, việc tìm trong file, chuyển nhánh và các phím mở Git, thay đổi, terminal
   đều theo worktree của worker, và cột ghi rõ đang xem worktree nào. Nội dung commit đang gõ dở được giữ riêng cho từng worktree. Hoàn tác, huỷ thay đổi,
   merge, mở pull request, chuyển nhánh và xoá worktree đều ghi tên worktree và nhánh, và không đổi theo khi ô khác lên trước. Cần bản build mới của
