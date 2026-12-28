@@ -40,7 +40,7 @@ pull request and commit references, which are for us.
 ### Fixed
 
 - Flowie Desktop: a worker pressed the moment its line appears comes beside the chat that gave it work, as one pressed later does; before, it took you to
-  the desk of its worktree. Needs a new build of Flowie Desktop. (DTD-2261)
+  the desk of its worktree. Needs a new build of Flowie Desktop. (DTD-2261) (#689)
   VI: Flowie Desktop: bấm vào worker ngay lúc dòng của nó vừa hiện thì nó mở cạnh chat đã giao việc, như khi bấm muộn hơn; trước đây app đưa bạn sang
   bàn của worktree nó. Cần bản build mới của Flowie Desktop.
 - Desktop tests: files, Git, a terminal, a desk of its own and a restart are checked for a worker in all three layouts, and the phone test of the next
