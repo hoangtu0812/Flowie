@@ -115,7 +115,7 @@ function Line({ run, current, onChoose, onStop }: { run: RunView; current: boole
       <div data-run={run.id} data-state={run.state} className={cn('flex items-center border-border pr-2 not-first:border-t', current ? 'bg-foreground/6' : 'hover:bg-foreground/4')}>
          <button type="button" aria-current={current} onClick={onChoose} className="flex h-[42px] min-w-0 flex-1 items-center gap-3 pr-2 pl-3.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
             {run.task.identifier && <code className="min-w-[52px] shrink-0 font-mono text-[12.5px] text-muted-foreground">{run.task.identifier}</code>}
-            <b className="min-w-0 shrink truncate font-medium">{run.task.title}</b>
+            <b className="max-w-[60%] min-w-0 shrink truncate font-medium">{run.task.title}</b>
             <span className={cn('min-w-0 flex-1 truncate', run.asks.length ? 'text-agent-question' : 'text-muted-foreground')}>{nowOf(run, say)}</span>
             <span aria-hidden className="flex shrink-0 items-center gap-[3px] @max-[680px]/tile:hidden">
                {shown.map((step, index) => (
