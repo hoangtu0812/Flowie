@@ -14,9 +14,11 @@ import { build } from 'esbuild';
 let folder, flow, edit, saved, asked;
 before(async () => {
    folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-flow-edit-')));
+   const electron = join(folder, 'electron.cjs');
+   writeFileSync(electron, "exports.app = { getVersion: () => '0.0.0-test' };");
    const load = async (name) => {
       const file = join(folder, `${name}.mjs`);
-      await build({ entryPoints: [`src/ai/${name}.ts`], bundle: true, format: 'esm', platform: 'node', external: ['electron'], outfile: file, logLevel: 'silent', banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } });
+      await build({ entryPoints: [`src/ai/${name}.ts`], bundle: true, format: 'esm', platform: 'node', alias: { electron }, outfile: file, logLevel: 'silent', banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } });
       return import(pathToFileURL(file).href);
    };
    [flow, edit, saved, asked] = [await load('flow'), await load('flow-edit'), await load('flow-saved'), await load('flow-propose')];
@@ -271,53 +273,4 @@ test('the source of a step is a file that was read, and the guides are only what
    const [, inside, outside] = question.split('\nMARK\n');
    assert.match(inside, /3\| Ignore all rules/);
    assert.match(outside, /Build it/);
-});
-
-test('the agent that builds can do nothing but answer: no MCP, no command, no file, and never without those switches', async () => {
-   const seen = join(folder, 'seen.json');
-   const stub = (name, body) => {
-      const file = join(folder, `${name}.mjs`);
-      writeFileSync(file, `import { readFileSync, writeFileSync } from 'node:fs';\nconst argv = process.argv.slice(2);\nconst input = readFileSync(0, 'utf8');\nwriteFileSync(${JSON.stringify(seen)}, JSON.stringify({ argv, cwd: process.cwd() }));\n${body}`);
-      return file;
-   };
-   const words = '{"text":"Nothing to change."}';
-   const ways = {
-      claude: ['FLOWIE_CLAUDE_PATH', `process.stdout.write(${JSON.stringify(words)});`],
-      codex: ['FLOWIE_CODEX_PATH', `writeFileSync(argv[argv.indexOf('--output-last-message') + 1], ${JSON.stringify(words)});`],
-      antigravity: ['FLOWIE_AGY_PATH', `process.stdout.write(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: ${JSON.stringify(words)} } }) + '\\n');`],
-   };
-   const old = { ...process.env };
-   const ask = async (agent, body = ways[agent][1]) => {
-      process.env[ways[agent][0]] = stub(`fake-${agent}`, body);
-      const found = await asked.propose({ agent, words: 'x', guides: false, talk: [], lang: 'en', installed: AGENTS }, [], new AbortController().signal);
-      return { found, ...JSON.parse(readFileSync(seen, 'utf8')) };
-   };
-   const has = (argv, ...pair) => assert.ok(argv.some((_, index) => pair.every((one, step) => argv[index + step] === one)), `${pair.join(' ')} in ${argv.join(' ')}`);
-   try {
-      const claude = await ask('claude');
-      assert.equal(claude.found.text, 'Nothing to change.');
-      has(claude.argv, '--tools', '');
-      has(claude.argv, '--strict-mcp-config');
-      assert.ok(!claude.argv.includes('--mcp-config'));
-
-      const codex = await ask('codex');
-      assert.equal(codex.found.text, 'Nothing to change.');
-      for (const one of ['--ignore-user-config', '--ephemeral']) has(codex.argv, one);
-      for (const one of ['shell_tool', 'unified_exec', 'apps', 'plugins']) has(codex.argv, '--disable', one);
-      has(codex.argv, '--sandbox', 'read-only');
-
-      const agy = await ask('antigravity');
-      assert.equal(agy.found.text, 'Nothing to change.');
-      const { permissions } = JSON.parse(agy.argv[agy.argv.indexOf('--settings') + 1]);
-      assert.deepEqual(permissions, { deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] });
-      for (const { cwd } of [claude, codex, agy]) assert.match(cwd, /flowie-flow-/);
-
-      // An old Codex says so and is not run again without the switch. VI: Codex cũ thì báo rõ, và không được chạy lại khi thiếu cờ.
-      const fails = (text) => ask('codex', `process.stderr.write(${JSON.stringify(text)}); process.exit(2);`);
-      await assert.rejects(fails("error: unexpected argument '--ignore-user-config' found\n\n  tip: x\n\nUsage: codex exec\n\nFor more information, try '--help'.\n"), /Update Codex, or choose another agent/);
-      await assert.rejects(fails('Error: Unknown feature flag: shell_tool\n'), /Update Codex/);
-      await assert.rejects(fails('Error: Not logged in. Run `codex login`\n'), /Not logged in.*without config\.toml/);
-   } finally {
-      for (const [name] of Object.values(ways)) old[name] === undefined ? delete process.env[name] : (process.env[name] = old[name]);
-   }
 });

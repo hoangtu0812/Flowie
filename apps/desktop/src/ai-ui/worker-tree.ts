@@ -1,18 +1,24 @@
 // Which workers stand under which chat or terminal, and what their records say about them.
 // VI: Worker nào nằm dưới chat hay terminal nào, và bản ghi của chúng cho biết gì.
 import type { Shown, Worker } from '../ai/orchestration';
-import type { AgentState, Tab } from '../ai/types';
+import { SETUP, type AgentState, type Tab } from '../ai/types';
 
-// The names of the workers this one still waits for (--after): it has not started, so it is neither at work nor idle.
-// VI: Tên các worker mà worker này còn chờ (--after): nó chưa bắt đầu, nên không phải đang làm cũng không phải rảnh.
-export const waitsFor = ({ after, status }: Worker, workers: Worker[]) =>
-   status === 'running' && after
-      ? workers.filter(({ id, summary, again }) => after.includes(id) && (summary === undefined || again)).map(({ name }) => name)
+// The names of what this one still waits for: other workers (--after), and its worktree while that is prepared (`SETUP`). It has not started, so it is neither at work nor idle.
+// VI: Tên những gì worker này còn chờ: các worker khác (--after), và worktree của nó khi đang được chuẩn bị (`SETUP`). Nó chưa bắt đầu, nên không phải đang làm cũng không phải rảnh.
+export const waitsFor = ({ after, status, setup }: Worker, workers: Worker[]) =>
+   status === 'running'
+      ? [
+           ...workers.filter(({ id, summary, again }) => after?.includes(id) && (summary === undefined || again)).map(({ name }) => name),
+           ...(setup && setup !== 'done' ? [SETUP] : []),
+        ]
       : [];
 
-// Of those, the ones that ended unfinished: they will never say they are done, so this one does not start by itself.
-// VI: Trong số đó, những worker đã kết thúc khi chưa xong: chúng sẽ không bao giờ báo xong, nên worker này không tự bắt đầu.
-export const stuckOn = (worker: Worker, workers: Worker[]) => waitsFor(worker, workers.filter(({ status }) => status === 'ended' || status === 'destroyed'));
+export const SETUP_WORDS = { vi: 'chuẩn bị worktree', en: SETUP };
+
+// Of those, the ones that ended unfinished, a preparation that failed among them: they will never say they are done, so this one does not start by itself.
+// VI: Trong số đó, những thứ đã kết thúc khi chưa xong, kể cả việc chuẩn bị bị lỗi: chúng sẽ không bao giờ báo xong, nên worker này không tự bắt đầu.
+export const stuckOn = (worker: Worker, workers: Worker[]) =>
+   waitsFor({ ...worker, setup: worker.setup === 'failed' ? 'failed' : undefined }, workers.filter(({ status }) => status === 'ended' || status === 'destroyed'));
 
 // The one state of a worker, wherever it shows. What it does now goes before what it said earlier: a worker that is done may have
 // been given more. Done means it said so; a turn that only ended is a rest.

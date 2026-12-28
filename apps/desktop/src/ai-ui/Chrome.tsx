@@ -20,18 +20,18 @@ export function FlowieMark() {
    );
 }
 
-// The count Orca puts on Activity: what waits on you plus results not yet seen.
-// VI: Số Orca đặt trên Activity: việc đang chờ bạn cộng kết quả chưa xem.
+// The count on Activity: what waits on you plus results not yet seen.
+// VI: Số trên Activity: việc đang chờ bạn cộng kết quả chưa xem.
 export function useNeeds() {
    const statuses = useApp((state) => state.agentStatus);
    const unread = useUnread();
    return Object.values(statuses).filter(needsYou).length + unread + useReports().length + useFlowAsks().length;
 }
 
-// Orca's gear menu, at the foot of the list, kept to what Flowie has: the Flowie account and Settings; the
+// The gear menu, at the foot of the list: the Flowie account and Settings; the
 // keyboard shortcuts, feedback, the feature guide, what's new and GitHub; the version, Check for Updates and
 // Restart Flowie. Pages open in the system browser through api.app.openPage.
-// VI: Menu bánh răng của Orca, ở chân danh sách, chỉ giữ những gì Flowie có: tài khoản Flowie và Settings; phím tắt,
+// VI: Menu bánh răng, ở chân danh sách: tài khoản Flowie và Settings; phím tắt,
 // VI: góp ý, hướng dẫn chức năng, có gì mới và GitHub; phiên bản, Check for Updates và Restart Flowie. Các trang mở
 // VI: trong trình duyệt hệ thống qua api.app.openPage.
 export function GearMenu() {

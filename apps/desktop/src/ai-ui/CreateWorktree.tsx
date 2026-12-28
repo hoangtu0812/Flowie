@@ -86,8 +86,9 @@ export function CreateWorktree() {
          });
          await refresh();
          selectWorktree(worktree.id);
-         if (agent) await openAgent(worktree.id, { agent, prompt: sentence || undefined });
-         else await newTab(worktree.id, { prompt: sentence || undefined });
+         // One whose project has a command to run first opens when that is done (Prepare.tsx). VI: Dự án có lệnh phải chạy trước thì agent mở khi lệnh xong (Prepare.tsx).
+         if (!agent) await newTab(worktree.id, { prompt: sentence || undefined });
+         else if (!worktree.prepared?.then) await openAgent(worktree.id, { agent, prompt: sentence || undefined });
          if (more) {
             setText('');
             if (box.current) box.current.value = '';

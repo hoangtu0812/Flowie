@@ -1,10 +1,10 @@
-// Agent session history, after Orca's Agent Session History (AiVaultPanel): the Claude Code and Codex
+// Agent session history: the Claude Code and Codex
 // sessions this computer keeps, read from their own files (~/.claude/projects/*/<id>.jsonl and
 // ~/.codex/sessions/**/rollout-*.jsonl) and never written. Session files only grow, so each one is read
 // from where the last reading stopped; a session of thousands of messages is read once. Only the lines
 // that carry what the panel shows (the person's prompts, the agent's text, the model, the folder and
 // branch, a title) are parsed. Antigravity keeps its conversations in SQLite and is not read yet.
-// VI: Lịch sử phiên agent, theo Agent Session History (AiVaultPanel) của Orca: các phiên Claude Code và Codex máy này
+// VI: Lịch sử phiên agent: các phiên Claude Code và Codex máy này
 // VI: giữ, đọc từ chính file của chúng (~/.claude/projects/*/<id>.jsonl và ~/.codex/sessions/**/rollout-*.jsonl), không bao
 // VI: giờ ghi. File phiên chỉ dài thêm, nên mỗi file được đọc tiếp từ chỗ lần trước dừng; phiên hàng nghìn tin nhắn chỉ
 // VI: đọc một lần. Chỉ parse các dòng chứa thứ panel hiện (prompt của người dùng, chữ của agent, model, thư mục và nhánh,

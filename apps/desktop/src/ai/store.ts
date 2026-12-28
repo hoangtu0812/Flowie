@@ -1,9 +1,9 @@
 // What AI Workspace keeps on disk: one JSON file in userData, written whole (to a temporary file, then
-// renamed) so a crash never leaves half of it. Orca keeps the same top-level parts in SQLite; one file
-// is enough here.
+// renamed) so a crash never leaves half of it. One file is enough here, so there is no
+// database.
 // VI: Những gì AI Workspace lưu trên đĩa: một file JSON trong userData, ghi nguyên khối (ghi file tạm rồi
-// VI: đổi tên) để có sập cũng không để lại nửa file. Orca giữ cùng các phần đó trong SQLite; ở đây một file
-// VI: là đủ.
+// VI: đổi tên) để có sập cũng không để lại nửa file. Ở đây một file là đủ, nên không cần
+// VI: cơ sở dữ liệu.
 import { writeWhole } from './whole-file';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';

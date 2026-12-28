@@ -50,6 +50,7 @@ import type { Sessions } from './ai/processes';
 import { claudeTranscript } from './ai/adopt';
 import { claudeIn } from './ai/claude-running';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
+import type { Setup } from './ai/prepare';
 import { DESK, inWorktree, type AgentId, type ChatState, type Settings, type WorkspaceSession } from './ai/types';
 import type {
    HomeView,
@@ -164,22 +165,30 @@ function notStarted(cause: unknown) {
    app.exit(1);
 }
 
+// The system has not answered about the key below yet. VI: Hệ thống chưa trả lời về khoá bên dưới.
+let askingFlowKey = false;
+
 // The key that seals the runs of flows. The app's own key is a new one at every start of the daemon, and a run outlives that, so
 // this one is kept, sealed by the system. Refused only while the system does not open it; one that is damaged is replaced.
 // VI: Khoá niêm các lần chạy quy trình. Khoá của app đổi mỗi lần daemon mở, mà lần chạy thì sống lâu hơn, nên khoá này được giữ lại, do
 // VI: hệ thống niêm. Chỉ bị từ chối khi hệ thống chưa chịu mở nó; khoá đã hỏng thì được thay.
 async function flowKey(file: string) {
    await app.whenReady();
-   if (existsSync(file)) {
-      try {
-         return (await safeStorage.decryptStringAsync(readFileSync(file))).result;
-      } catch (cause) {
-         if (!/^Error while decrypting/.test((cause as Error).message)) throw cause;
+   askingFlowKey = true;
+   try {
+      if (existsSync(file)) {
+         try {
+            return (await safeStorage.decryptStringAsync(readFileSync(file))).result;
+         } catch (cause) {
+            if (!/^Error while decrypting/.test((cause as Error).message)) throw cause;
+         }
       }
+      const key = randomBytes(32).toString('hex');
+      writeWhole(file, await safeStorage.encryptStringAsync(key));
+      return key;
+   } finally {
+      askingFlowKey = false;
    }
-   const key = randomBytes(32).toString('hex');
-   writeWhole(file, await safeStorage.encryptStringAsync(key));
-   return key;
 }
 
 function serve(home: string, appKey: string, pipe: string) {
@@ -968,6 +977,7 @@ function serve(home: string, appKey: string, pipe: string) {
       'flow.stop': (runId) => flows.stop(String(runId)),
       'flow.forget': (runId) => flows.forget(String(runId)),
       'orch.workers': () => orchestration.shown(),
+      'orch.prepared': (worktreeId, setup) => orchestration.prepared(String(worktreeId), setup as Setup),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),
       'worktree.busy': (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && busyIn(id)) : []),
       state,
@@ -1283,7 +1293,7 @@ function serve(home: string, appKey: string, pipe: string) {
          workers: Object.fromEntries(
             orchestration.workers().filter(({ chatId }, at, { length }) => at >= length - 20 || chats.stateOf(chatId)).map((worker) => {
                const { chatId, coordinator, coordinatorName } = worker;
-               const waits = orchestration.leftOf(worker).map(({ name }) => name);
+               const waits = orchestration.waitsOf(worker);
                const from = coordinator.startsWith('chat:') ? chats.stateOf(coordinator.slice(5)) : undefined;
                return [
                   chatId,
@@ -1531,7 +1541,7 @@ function serve(home: string, appKey: string, pipe: string) {
          } finally {
             // Electron ends only after the Keychain call does, and nobody may be there to answer it. All is written by now.
             // VI: Electron chỉ kết thúc sau khi lời gọi Keychain xong, mà có thể không ai trả lời. Tới đây mọi thứ đã được ghi.
-            if (mobile?.asking) process.kill(process.pid, 'SIGKILL');
+            if (mobile?.asking || askingFlowKey) process.kill(process.pid, 'SIGKILL');
             letGoOfPrograms();
             app.exit(0);
          }

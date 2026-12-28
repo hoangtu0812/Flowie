@@ -173,7 +173,7 @@ test('Generate writes the commit message from the diff, and the commit lands', a
    await pane.getByText('promo.ts', { exact: true }).first().waitFor();
    await scm().getByRole('button', { name: /^Generate/ }).click();
    await until('the message', async () => /Apply VAT before EU promo discounts/.test(await commitBox().inputValue()));
-   assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /oneshot \["-p".*"--tools",""\] diff \d+ true/);
+   assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /oneshot \["-p".*"--tools","","--strict-mcp-config".*\] diff \d+ true/);
    await pane.getByRole('button', { name: /^Commit/ }).first().click();
    await pane.getByText('Apply VAT before EU promo discounts', { exact: true }).first().waitFor();
 });

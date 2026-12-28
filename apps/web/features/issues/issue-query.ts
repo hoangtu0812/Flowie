@@ -1,9 +1,13 @@
 import type { ColumnSort } from './column-sorting';
+import type { GroupKey, GroupTotal } from './status-groups';
 export type IssueQuery = {
    sort?: ColumnSort[];
    ordering?: 'manual';
    /** Completed and canceled issues: after every open one, or left out. VI: Issue đã xong/huỷ: xếp sau mọi issue chưa xong, hoặc bỏ ra. */
    finished?: 'last' | 'hide';
+   /** How the list is split, so the server counts each group. VI: Cách chia nhóm của danh sách, để server đếm từng nhóm. */
+   group?: GroupKey;
+   subGroup?: GroupKey;
    noTeam?: boolean;
    noProject?: boolean;
    issueType?: 'TASK' | 'BUG' | 'EPIC';
@@ -21,8 +25,8 @@ export type PageMetadata = {
    total: number;
    limit: number;
    nextCursor: string | null;
-   /** Every matching issue by status id; sent when the query has `finished`. */
-   statusTotals?: Record<string, number>;
+   /** Every matching issue by group, and by sub-group inside it; sent when the query has `group`. VI: Mọi issue khớp theo nhóm, và theo sub-group trong nhóm; có khi truy vấn gửi `group`. */
+   groupTotals?: GroupTotal[];
 };
 export function issueQueryParams(input: IssueQuery): URLSearchParams {
    const params = new URLSearchParams();

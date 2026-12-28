@@ -19,6 +19,7 @@ import { useDisplaySettingsStore } from '@/store/display-settings-store';
 import { useFilterStore } from '@/store/filter-store';
 import { useMessages } from '@/features/shared/use-messages';
 import { messages } from './messages.vi';
+import { LIST_SCROLL, ListEnd } from './list-end';
 import { startsOpen } from './status-groups';
 
 /**
@@ -39,7 +40,7 @@ interface GroupIssuesProps {
    /** Issues of the group, already sorted upstream. */
    issues: Issue[];
    /** Second-level groups shown under small headers in the List view; no reordering then. */
-   subGroups?: { group: IssueGroupDescriptor; issues: Issue[] }[];
+   subGroups?: { group: IssueGroupDescriptor; issues: Issue[]; count: number }[];
    /** Loaded issues of the group; those still on the server are added here. */
    count: number;
 }
@@ -53,9 +54,11 @@ export function GroupIssues({ group, issues, subGroups, count: loadedCount }: Gr
    );
    const [orderedIssues, setOrderedIssues] = useState(issues);
    useEffect(() => setOrderedIssues(issues), [issues]);
-   const { workspaceId, retryIssues, loadStatus } = useIssuesStore();
+   const { workspaceId, retryIssues, loadStatus, loadMore, loadingMore, pageError } =
+      useIssuesStore();
    const statusId = group.status?.id;
-   const unloaded = useIssuesStore((state) => (statusId && state.unloaded[statusId]) || 0);
+   const unloaded = useIssuesStore((state) => state.unloaded[group.id] ?? 0);
+   const loadingStatus = useIssuesStore((state) => state.loadingStatuses.includes(group.id));
    const count = loadedCount + unloaded;
    const { filters } = useFilterStore();
    const { viewType } = useViewStore();
@@ -80,6 +83,16 @@ export function GroupIssues({ group, issues, subGroups, count: loadedCount }: Gr
    useEffect(() => {
       if (needsFirstPage && statusId) void loadStatus(statusId);
    }, [needsFirstPage, statusId, loadStatus]);
+   // A group nothing was loaded of waits to be opened, or for its button on the Board. A Board column
+   // of another grouping has no page of its own, so it asks for the next one of the whole list.
+   // VI: Nhóm chưa tải issue nào thì chờ được mở, hoặc chờ nút của nó ở Board. Cột Board của cách
+   // VI: chia nhóm khác không có trang riêng nên gọi trang tiếp theo của cả danh sách.
+   const end = unloaded > 0 && loadedCount > 0 && (statusId || isViewTypeGrid) && (
+      <ListEnd
+         paused={Boolean(pageError) || (statusId ? loadingStatus : loadingMore)}
+         load={() => (statusId ? loadStatus(statusId) : loadMore())}
+      />
+   );
    const toggleSub = (id: string) =>
       setToggledSubs((current) => {
          const next = new Set(current);
@@ -167,7 +180,7 @@ export function GroupIssues({ group, issues, subGroups, count: loadedCount }: Gr
                         <button
                            type="button"
                            aria-expanded={isSubOpen(sub.group)}
-                           aria-label={`${sub.group.name}, ${sub.issues.length} ${sub.issues.length === 1 ? 'issue' : 'issues'}`}
+                           aria-label={`${sub.group.name}, ${sub.count} ${sub.count === 1 ? 'issue' : 'issues'}`}
                            onClick={() => toggleSub(sub.group.id)}
                            className="flex w-full items-center gap-2 pl-6 pr-6 h-8 bg-muted/30 text-xs text-left hover:bg-muted/50"
                         >
@@ -179,7 +192,7 @@ export function GroupIssues({ group, issues, subGroups, count: loadedCount }: Gr
                            />
                            {sub.group.icon}
                            <span className="font-medium">{sub.group.name}</span>
-                           <span className="text-muted-foreground">{sub.issues.length}</span>
+                           <span className="text-muted-foreground">{sub.count}</span>
                         </button>
                         {isSubOpen(sub.group) &&
                            sub.issues.map((issue) => (
@@ -226,8 +239,9 @@ export function GroupIssues({ group, issues, subGroups, count: loadedCount }: Gr
                )
             )
          ) : (
-            <IssueGridList issues={issues} status={group.status} />
+            <IssueGridList issues={issues} status={group.status} end={end} />
          )}
+         {!isViewTypeGrid && !collapsed && end}
          {statusId && unloaded > 0 && (isViewTypeGrid || !collapsed) && (
             <LoadRest statusId={statusId} name={group.name} count={unloaded} />
          )}
@@ -256,7 +270,11 @@ function LoadRest({ statusId, name, count }: { statusId: string; name: string; c
    );
 }
 
-const IssueGridList: FC<{ issues: Issue[]; status?: Status }> = ({ issues, status }) => {
+const IssueGridList: FC<{ issues: Issue[]; status?: Status; end: ReactNode }> = ({
+   issues,
+   status,
+   end,
+}) => {
    const ref = useRef<HTMLDivElement>(null);
    const { updateIssueStatus } = useIssuesStore();
 
@@ -278,6 +296,7 @@ const IssueGridList: FC<{ issues: Issue[]; status?: Status }> = ({ issues, statu
    return (
       <div
          ref={ref}
+         {...LIST_SCROLL}
          className="flex-1 h-full overflow-y-auto p-2 space-y-2 bg-zinc-50/50 dark:bg-zinc-900/50 relative"
       >
          <AnimatePresence>
@@ -303,6 +322,7 @@ const IssueGridList: FC<{ issues: Issue[]; status?: Status }> = ({ issues, statu
          {issues.map((issue) => (
             <IssueGrid key={issue.id} issue={issue} />
          ))}
+         {end}
       </div>
    );
 };

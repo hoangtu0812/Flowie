@@ -1,8 +1,7 @@
-// The coding agents this computer may run, as one table after Orca's catalog
-// (src/shared/agent-launch/catalog/tui-agent-config.ts): how to find and start each one, how its chat
-// runs, how to ask it whether it is signed in and has Flowie's MCP server, and how to install it.
+// The coding agents this computer may run, as one table: how to find and
+// start each one, how its chat runs, how to ask it whether it is signed in and has Flowie's MCP server, and how to install it.
 // The interface reads this table, so adding an agent needs no interface code.
-// VI: Các coding agent máy này có thể chạy, gom thành một bảng theo danh mục của Orca: cách tìm và mở từng
+// VI: Các coding agent máy này có thể chạy, gom thành một bảng: cách tìm và mở từng
 // VI: agent, chat của nó chạy ra sao, cách hỏi nó đã đăng nhập và có MCP server của Flowie chưa, và cách cài.
 // VI: Giao diện đọc từ bảng này, nên thêm agent không cần sửa code giao diện.
 import { execFile } from 'node:child_process';

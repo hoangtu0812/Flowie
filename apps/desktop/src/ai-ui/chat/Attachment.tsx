@@ -1,6 +1,6 @@
-// A file attached to a chat message, after Orca's attachment chips: an image as a small thumbnail read
+// A file attached to a chat message: an image as a small thumbnail read
 // back from the copy Flowie keeps, any other file as a chip with its name and size.
-// VI: File đính kèm tin nhắn chat, theo chip đính kèm của Orca: ảnh hiện ảnh thu nhỏ đọc lại từ bản Flowie giữ,
+// VI: File đính kèm tin nhắn chat: ảnh hiện ảnh thu nhỏ đọc lại từ bản Flowie giữ,
 // VI: file khác hiện chip có tên và kích thước.
 import { FileText, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';

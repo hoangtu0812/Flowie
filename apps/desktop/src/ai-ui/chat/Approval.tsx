@@ -1,7 +1,7 @@
-// Orca's permission card, shown in place of the message box while the agent waits: what it wants to
+// The permission card, shown in place of the message box while the agent waits: what it wants to
 // do, then Allow, Allow for this session or Deny, or words telling it what to do instead. A plan gets
 // Approve plan / Keep planning; a question from the agent gets its options.
-// VI: Thẻ xin quyền của Orca, hiện thay ô nhập khi agent đang chờ: agent muốn làm gì, rồi Allow, Allow for
+// VI: Thẻ xin quyền, hiện thay ô nhập khi agent đang chờ: agent muốn làm gì, rồi Allow, Allow for
 // VI: this session hoặc Deny, hoặc lời bảo agent làm khác đi. Kế hoạch có Approve plan / Keep planning;
 // VI: câu hỏi từ agent có các lựa chọn của nó.
 import { Camera, Globe, ListChecks, Lock, MessageCircleQuestion, MousePointer2, ShieldQuestion } from 'lucide-react';

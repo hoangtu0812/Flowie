@@ -1,6 +1,7 @@
 'use client';
 
 import { Issue } from '@/types/issues';
+import { useIssuesStore } from '@/store/issues-store';
 import { useIssueColumns } from './issue-columns';
 import { CalendarClock } from 'lucide-react';
 import { useDayFormatter, useDueToday } from '@/features/shared/account-time';
@@ -110,6 +111,7 @@ export function IssueGrid({ issue }: IssueGridProps) {
    const { orgId } = useParams<{ orgId: string }>();
    const pathname = usePathname();
    const { visible: displayProperties } = useIssueColumns();
+   const issueMutationEpoch = useIssuesStore((state) => state.issueMutationEpoch);
 
    // Set up drag functionality.
    const [{ isDragging }, drag, preview] = useDrag(() => ({
@@ -140,6 +142,7 @@ export function IssueGrid({ issue }: IssueGridProps) {
                ref={ref}
                className="w-full p-3 bg-background rounded-md shadow-xs border border-border/50 cursor-default"
                layoutId={`issue-grid-${issue.identifier}`}
+               layoutDependency={issueMutationEpoch}
                style={{
                   opacity: isDragging ? 0.5 : 1,
                   cursor: isDragging ? 'grabbing' : 'default',

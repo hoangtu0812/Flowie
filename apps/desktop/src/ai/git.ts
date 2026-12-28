@@ -363,7 +363,8 @@ async function nestedRepositories(worktree: string) {
 // VI: (`nestedRepositories`); mục index được đánh dấu assume-unchanged hoặc skip-worktree, thứ mà status không hiện thay
 // VI: đổi; và submodule đã khởi tạo. `--ignored=matching` liệt kê thư mục bị ignore một lần mà không đọc bên trong. Lỗi thì
 // VI: ném ra.
-export async function keptContent(path: string) {
+// Ignored files in `spare` are not counted: the caller knows they are copies. VI: File bị ignore nằm trong `spare` không được tính: nơi gọi biết đó là bản sao.
+export async function keptContent(path: string, spare = new Set<string>()) {
    const status = await strictGit(
       path,
       'status',
@@ -376,6 +377,7 @@ export async function keptContent(path: string) {
    const kept: string[] = [];
    for (const entry of status.split('\u0000').filter(Boolean)) {
       const file = entry.slice(3);
+      if (entry.startsWith('!! ') && spare.has(file)) continue;
       const folder = file.endsWith('/') ? (file.slice(0, -1).split('/').pop() ?? '') : '';
       if (!entry.startsWith('!! ') || !DISPOSABLE.has(folder)) kept.push(file || entry);
    }
