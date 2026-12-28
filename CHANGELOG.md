@@ -52,6 +52,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop CI: the real pointer of the machine waits at the edge of the screen, off the app, so the window of one test no longer tells the
+  app of another that its pointer left. Tests run on a person's own computer leave the pointer alone. Nothing to deploy. (DTD-2265) (#692)
+  VI: CI của Desktop: con trỏ thật của máy đứng chờ ở mép màn hình, ngoài app, nên cửa sổ của test này không còn làm app của test khác tưởng
+  con trỏ đã rời đi. Chạy test trên máy của mỗi người thì con trỏ không bị động tới. Không cần triển khai gì.
 - Desktop tests: the test that the list on the left keeps still under the pointer no longer hears the real pointer of the computer, which could tell the
   app that the pointer had left when another window came over it. The app is unchanged. Nothing to deploy. (DTD-2258) (#691)
   VI: Test của Desktop: bài kiểm danh sách bên trái đứng yên dưới con trỏ không còn nghe con trỏ thật của máy, thứ có thể báo cho app rằng con trỏ đã
