@@ -114,6 +114,13 @@ test('Azure DevOps: the failed task’s errors and log, and the active threads',
    assert.deepEqual(await reviewNotes(home, 'fix'), [{ id: '1', who: 'Lan', text: 'Rename this', path: 'src/A.cs', line: 9 }]);
 });
 
+test('an answer that is no JSON is told in the person’s words, not the parser’s', async () => {
+   process.env.FLOWIE_GIT_HOSTING = 'github';
+   await writeFile(process.env.FAKE_GH_STATE, JSON.stringify({ created: [{ number: 7, head: 'fix', base: 'main', title: 'Fix', draft: false }] }));
+   // With no threads made up, the stand-in answers `undefined`. VI: Không có dữ liệu nhận xét thì bản giả trả lời `undefined`.
+   await assert.rejects(reviewNotes(home, 'fix'), ({ vi, en }) => /không đọc được/.test(vi) && /cannot read/.test(en) && !/token|JSON/.test(vi + en));
+});
+
 test('what happened on the open pull requests, for an automation that waits for it (DTD-2044)', async () => {
    process.env.FLOWIE_GIT_HOSTING = 'github';
    const open = { title: 'Fix', url: 'https://github.com/acme/web/pull/7', author: { login: 'lan' }, headRefName: 'fix', headRefOid: 'abc' };
