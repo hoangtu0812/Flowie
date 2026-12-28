@@ -23,8 +23,24 @@ type Buffer = {
 };
 type Service = { buffers: { normal: Buffer; active: Buffer }; isUserScrolling: boolean; _onScroll: { fire(row: number): void } };
 
+const serviceOf = (screen: Terminal) => (screen as unknown as { _core: { _bufferService: Service } })._core._bufferService;
+
+// Shows the last rows of a screen that xterm takes for scrolled up by the person. Its own `scrollToBottom` reckons with heights that may be of an
+// older size, and stops short of them.
+// VI: Hiện các hàng cuối của màn hình mà xterm tưởng người dùng đã cuộn lên. `scrollToBottom` của nó tính bằng các chiều cao có thể còn của cỡ
+// VI: cũ, nên dừng trước khi tới cuối.
+export function showEnd(screen: Terminal) {
+   const service = serviceOf(screen);
+   if (!service.isUserScrolling) return;
+   const { active } = service.buffers;
+   service.isUserScrolling = false;
+   active.ydisp = active.ybase;
+   service._onScroll.fire(active.ydisp);
+   screen.refresh(0, screen.rows - 1);
+}
+
 export function foldRows(screen: Terminal) {
-   const service = (screen as unknown as { _core: { _bufferService: Service } })._core._bufferService;
+   const service = serviceOf(screen);
    // Made before the screen is put on the page. VI: Hàm này chạy trước khi màn hình được đặt vào trang.
    const area = () => screen.element?.querySelector<HTMLElement>('.xterm-screen');
    let lead = 0;

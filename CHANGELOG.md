@@ -30,6 +30,8 @@ pull request and commit references, which are for us.
   VI: Flowie Desktop 0.48.0 trên Windows: sau khi terminal đổi cỡ rồi trở về như cũ, chữ bạn gõ lại nằm ngay cạnh `❯`; trước đây nó có thể rơi xuống vài hàng phía dưới.
 - Desktop tests: the test of the bash and zsh prompts waits until its shells have left before it removes their folder, so it no longer fails on macOS now and then. (DTD-2186) (#674)
   VI: Test của Desktop: test dấu nhắc bash và zsh chờ shell thoát hẳn rồi mới xoá thư mục của chúng, nên không còn lúc trượt lúc đạt trên macOS.
+- Flowie Desktop 0.48.0: a terminal you had open on the phone shows its prompt again when you bring it back after reopening the app; it could stay at its first lines until you typed. (DTD-2188) (#677)
+  VI: Flowie Desktop 0.48.0: terminal bạn từng mở trên điện thoại lại hiện dấu nhắc khi bạn đưa nó ra xem sau lúc mở lại app; trước đây nó có thể đứng ở những dòng đầu cho tới khi bạn gõ.
 
 ## [0.35.0] — 2026-12-28 07:59 +07
 
