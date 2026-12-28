@@ -24,7 +24,7 @@ pull request and commit references, which are for us.
 - Send images from the phone into a terminal, for Claude Code or another agent that runs there. The image button on the terminal's key row takes them from the
   library or the camera; Flowie Desktop keeps each one until the terminal closes and puts its path where you type, in the order you picked them, without
   pressing Enter. Images on their way show above the keys, and one that failed can be sent again. The phone never gets a path of the computer. This needs both
-  a new Flowie Desktop and a new phone app; with an older Desktop the button says to update it. (DTD-2272)
+  a new Flowie Desktop and a new phone app; with an older Desktop the button says to update it. (DTD-2272) (#715)
   VI: Gửi ảnh từ điện thoại vào terminal, cho Claude Code hoặc agent khác đang chạy ở đó. Nút ảnh trên hàng phím của terminal lấy ảnh từ thư viện hoặc camera;
   Flowie Desktop giữ từng ảnh tới khi terminal đóng và đặt đường dẫn vào chỗ bạn đang gõ, đúng thứ tự đã chọn, không nhấn Enter. Ảnh đang gửi hiện phía trên
   hàng phím, ảnh lỗi thì gửi lại được. Điện thoại không bao giờ nhận đường dẫn của máy tính. Cần cả bản Flowie Desktop mới và app điện thoại mới; với Desktop
