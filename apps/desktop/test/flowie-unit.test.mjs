@@ -194,3 +194,12 @@ test('a phone gets the linked project’s tasks as the Tasks tile shows them, an
    await assert.rejects(one.phoneTask('r1', 'OTH-9'), /not in the project App/);
    store.flush();
 });
+
+test('a change goes with its key, and why it was refused is told apart from a read that was', async () => {
+   const asked = [];
+   const answers = [said({ data: { id: 'x' }, correlationId: 'c' }), failed(403, 'This connection does not have the required scope.'), failed(403, 'Your role in this workspace is read-only.'), failed(409, 'The record changed.')];
+   const server = new FlowieServer(async (_url, { body }) => (asked.push(JSON.parse(body).params), answers.shift()), 'https://server.example', 'secret');
+   assert.deepEqual(await server.write('add_comment', 'key-12345', { issueId: 'i1' }), { id: 'x' });
+   assert.deepEqual(asked[0], { name: 'add_comment', arguments: { issueId: 'i1', idempotencyKey: 'key-12345' } });
+   for (const kind of ['write', 'role', 'changed']) await assert.rejects(server.write('add_comment', 'key-12345', {}), { kind });
+});

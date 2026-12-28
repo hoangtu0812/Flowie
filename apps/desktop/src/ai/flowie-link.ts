@@ -14,7 +14,7 @@ import { FlowieProblem, FlowieServer, flowieAddress, repositoryKey } from './flo
 import { git, Problem } from './git';
 import type { Store } from './store';
 import type { TaskFacts } from './task-brief';
-import type { FlowieCategory, FlowieConnection, FlowieProject, FlowieRepository, FlowieTask, FlowieTeam, Named } from './types';
+import type { FlowieCategory, FlowieComment, FlowieConnection, FlowieProject, FlowieRepository, FlowieRights, FlowieTask, FlowieTeam, Named, NewFlowieTask } from './types';
 import { writeWhole } from './whole-file';
 
 const NEEDED = ['context:read', 'projects:read', 'issues:read'];
@@ -28,6 +28,8 @@ const DONE: FlowieCategory[] = ['COMPLETED', 'CANCELED'];
 // How far back finished tasks go when they are shown. VI: Task đã xong được lấy lùi về bao xa khi cần hiện.
 const DONE_DAYS = 30;
 const MOST_COMMENTS = 3;
+// How many comments a card reads at a time. VI: Mỗi lần thẻ đọc bao nhiêu bình luận.
+const COMMENTS = 20;
 const day = (value: unknown) => (typeof value === 'string' ? value.slice(0, 10) : value === null ? null : undefined);
 
 type Sealer = { seal: (text: string) => Promise<Buffer>; open: (sealed: Buffer) => Promise<string> };
@@ -105,6 +107,7 @@ export class FlowieLink {
       this.secret = Promise.resolve({ address, token });
       this.repositories.clear();
       this.people.clear();
+      this.allowed = undefined;
       this.store.update(({ settings }) => void (settings.flowie = connection));
       this.store.flush();
       return { connection, sealed };
@@ -160,8 +163,8 @@ export class FlowieLink {
       const since = new Date(Date.now() - DONE_DAYS * 86_400_000).toISOString();
       const asked = want.after ? [{ updatedAfter: want.after }] : want.done ? DONE.map((category) => ({ category, updatedAfter: since })) : OPEN.map((category) => ({ category }));
       const lists = await Promise.all(asked.map((filter) => server.all<FlowieTask & { subProjectLabels?: Named[] }>('search_issues', { projectId, ...filter })));
-      return lists.flat().map(({ id, identifier, title, priority, projectId, teamId, assigneeId, statusName, category, startDate, targetDate, dueDate, updatedAt, subProjectLabels, labels }) => ({
-         id, identifier, title, priority, projectId, teamId, assigneeId, statusName, category, updatedAt, labels, subProjects: subProjectLabels,
+      return lists.flat().map(({ id, identifier, title, priority, projectId, teamId, assigneeId, statusName, category, startDate, targetDate, dueDate, updatedAt, version, subProjectLabels, labels }) => ({
+         id, identifier, title, priority, projectId, teamId, assigneeId, statusName, category, updatedAt, version, labels, subProjects: subProjectLabels,
          startDate: day(startDate), targetDate: day(targetDate), dueDate: day(dueDate) ?? null,
       }));
    }
@@ -169,7 +172,57 @@ export class FlowieLink {
    async team(teamId: string): Promise<FlowieTeam> {
       const { statuses, members } = await (await this.connected()).call<FlowieTeam>('list_issue_options', { teamId });
       for (const { id, name } of members) this.people.set(id, name);
-      return { statuses: statuses.map(({ name, category }) => ({ name, category })), members: members.map(({ id, name }) => ({ id, name })) };
+      return { statuses: statuses.map(({ name, category }) => ({ name, category, teamId })), members: members.map(({ id, name }) => ({ id, name })) };
+   }
+
+   // What the token may change. Asked again until it may do everything: a right given on the web is then seen without a restart.
+   // VI: Token được thay đổi những gì. Hỏi lại cho tới khi đủ mọi quyền: quyền vừa cấp trên web được thấy mà không cần mở lại app.
+   private allowed: FlowieRights | undefined;
+   async rights(): Promise<FlowieRights> {
+      if (this.allowed) return this.allowed;
+      const { scopes, writesEnabled } = await (await this.connected()).call<{ scopes: string[]; writesEnabled?: boolean }>('get_my_access');
+      const may = (...wanted: string[]) => writesEnabled !== false && wanted.every((scope) => scopes.includes(scope));
+      const rights = { move: may('issues:transition', 'comments:write'), comment: may('comments:read', 'comments:write'), create: may('issues:write') };
+      if (rights.move && rights.comment && rights.create) this.allowed = rights;
+      return rights;
+   }
+
+   // The teams a task of a project open to every team can be made in. VI: Các team có thể tạo task, với dự án mở cho mọi team.
+   async teams(): Promise<Named[]> {
+      return (await (await this.connected()).all<Named>('list_teams')).map(({ id, name }) => ({ id, name }));
+   }
+
+   // The newest comments first, a page at a time. The server's times are UTC and do not always say so.
+   // VI: Bình luận mới nhất trước, từng trang. Giờ của server là UTC nhưng không phải lúc nào cũng ghi rõ.
+   async comments(issueId: string, cursor?: string): Promise<{ items: FlowieComment[]; older?: string }> {
+      type Page = { items: { id: string; authorId?: string; createdAt: string; content: string; parentCommentId?: string | null }[]; nextCursor?: string | null };
+      const { items, nextCursor } = await (await this.connected()).call<Page>('list_comments', { issueId, limit: COMMENTS, ...(cursor && { cursor }) });
+      return { items: items.map(({ id, authorId, createdAt, content, parentCommentId }) => ({ id, author: this.people.get(authorId ?? ''), at: Date.parse(/(Z|[+-]\d\d:\d\d)$/.test(createdAt) ? createdAt : `${createdAt}Z`), text: content, reply: !!parentCommentId })), older: nextCursor ?? undefined };
+   }
+
+   private async change<T>(tool: string, key: string, args: Record<string, unknown>) {
+      try {
+         return await (await this.connected()).write<T>(tool, key, args);
+      } catch (cause) {
+         // A right taken back since. VI: Quyền đã bị thu lại từ lúc đó.
+         if (cause instanceof FlowieProblem && cause.kind === 'write') this.allowed = undefined;
+         throw cause;
+      }
+   }
+
+   async comment(issueId: string, content: string, key: string) {
+      await this.change('add_comment', key, { issueId, content });
+   }
+
+   // `version` is the one the person saw: a task changed since is left alone. The server asks for a reason and keeps it as a comment.
+   // VI: `version` là bản người dùng đã thấy: task đã đổi từ lúc đó thì để nguyên. Server đòi lý do và lưu nó thành bình luận.
+   async move({ id, version, status, reason }: { id: string; version: number; status: string; reason: string }, key: string): Promise<Pick<FlowieTask, 'statusName' | 'category' | 'version'>> {
+      const done = await this.change<{ version: number; status: { name: string; category: FlowieCategory } }>('transition_issue', key, { issueId: id, expectedVersion: version, status, reason });
+      return { version: done.version, statusName: done.status.name, category: done.status.category };
+   }
+
+   async create({ description, ...task }: NewFlowieTask, key: string): Promise<string> {
+      return (await this.change<{ id: string }>('create_issue', key, { ...task, description: description || null })).id;
    }
 
    // One task in full, for its card and for the brief an agent gets. VI: Một task đầy đủ, cho thẻ của nó và cho bản tóm tắt gửi agent.
