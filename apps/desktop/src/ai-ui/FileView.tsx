@@ -425,8 +425,8 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                         <QuoteButton body={body} tab={tab} lines={rows} visible={visible} onQuote={onQuote} onProblem={setProblem} />
                      )}
                   </span>
-                  {file?.kind === 'text' && outline.headings.length > 0 && <FileOutline headings={outline.headings} view={scroller} here={headingHere} onPick={goToHeading} className={icon} />}
-                  {file?.kind === 'text' && <IconButton label={say({ vi: 'Tìm trong file này', en: 'Find in this file' })} className={cn(icon, outline.headings.length ? '@max-[400px]/tile:hidden' : '@max-[330px]/tile:hidden')} onClick={findInTab}><Search /></IconButton>}
+                  {file?.kind === 'text' && outline.headings.length > 0 && <FileOutline headings={outline.headings} view={scroller} here={headingHere} onPick={goToHeading} className={cn(icon, '@max-[240px]/tile:hidden')} />}
+                  {file?.kind === 'text' && <IconButton label={say({ vi: 'Tìm trong file này', en: 'Find in this file' })} className={cn(icon, !outline.headings.length ? '@max-[330px]/tile:hidden' : preview ? '@max-[400px]/tile:hidden' : '@max-[560px]/tile:hidden')} onClick={findInTab}><Search /></IconButton>}
                   {editable && <IconButton label={say({ vi: 'Sửa', en: 'Edit' })} className={icon} onClick={beginHere}><Pencil /></IconButton>}
                </>
             )}
