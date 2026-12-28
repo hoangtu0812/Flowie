@@ -19,6 +19,7 @@ import { Landscape } from './chat/Opening';
 import { codeWords, commandForAgent, stopped } from './command-words';
 import { followCommands, leftOut, showRaw, terminalCommands, useFolders, useLines, useRaw, type Command, type Commands } from './commands';
 import { terminalSearch } from './Find';
+import { sizeWithConsole } from './console-size';
 import { showEnd } from './folds';
 import { Results, useReadable } from './Results';
 import { MAC } from './keys';
@@ -35,6 +36,7 @@ import { followCursor } from './trail';
 // Every screen, by pty, to route output. VI: Mọi màn hình, theo pty, để chuyển output tới đúng chỗ.
 const screens = new Map<string, Terminal>();
 const ended = new Set<string>();
+const runs = (ptyId?: string): ptyId is string => !!ptyId && !ended.has(ptyId);
 // Types words into a running terminal as a paste, without Enter; false while its screen is not here. VI: Gõ chữ vào một terminal đang chạy như khi dán, không có Enter; false khi màn hình của nó chưa có.
 export function pasteInto(ptyId: string | undefined, text: string) {
    const screen = ptyId && !ended.has(ptyId) ? screens.get(ptyId) : undefined;
@@ -150,6 +152,7 @@ function looks(screen: Terminal, holder: HTMLElement) {
    screen.options.fontFamily = style.getPropertyValue('--mono-font').trim() || MONO;
    screen.options.fontSize = Number(style.getPropertyValue('--terminal-size')) || 12.5;
 }
+const WINDOWS = navigator.userAgent.includes('Windows');
 const MONO = "'Ioskeley Mono Term', 'Geist Mono', 'Cascadia Mono', Consolas, monospace";
 
 // `front` is the pane that takes the keys, when several are in view. VI: `front` là pane nhận phím, khi nhiều pane cùng hiện.
@@ -186,8 +189,10 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          // fill them from what was scrolled away, and that would be written over.
          // VI: Khi đổi cỡ, Windows in lại màn hình của nó từ hàng đầu, nên các hàng có thêm khi ô cao lên phải để trống: xterm vốn lấy phần đã
          // VI: cuộn đi lấp vào, và phần đó sẽ bị ghi đè.
-         ...(navigator.userAgent.includes('Windows') && { windowsPty: { backend: 'conpty' as const } }),
+         ...(WINDOWS && { windowsPty: { backend: 'conpty' as const } }),
       });
+      // Before the commands below, which take their tables off the screen ahead of a new size. VI: Đặt trước phần lệnh ở dưới, vốn gỡ các bảng khỏi màn hình trước khi đổi cỡ.
+      const byConsole = WINDOWS ? sizeWithConsole(screen, ({ cols, rows }) => api.pty.resize(ptyId!, cols, rows)) : undefined;
       const fitting = new FitAddon();
       screen.loadAddon(fitting);
       screen.loadAddon(new WebLinksAddon((_event, url) => api.app.openLink(url)));
@@ -248,7 +253,11 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       let phone: Lent | undefined;
       const size = () => {
          if (!inSight || !holder.current?.offsetParent) return;
-         if (!phone) return fitting.fit();
+         if (!phone) {
+            // A shell that is there prints its screen again for each size; one that ended does not. VI: Shell đang chạy thì in lại màn hình cho mỗi cỡ; shell đã kết thúc thì không.
+            const next = byConsole && runs(ptyId) ? fitting.proposeDimensions() : undefined;
+            return next?.cols && next.rows ? byConsole!.want(next) : fitting.fit();
+         }
          // The phone's screen drawn small enough to be seen whole here, and the size this tile gets back later kept up to date.
          // VI: Màn hình của điện thoại được thu nhỏ vừa đủ để thấy trọn ở đây, và cỡ mà ô này nhận lại sau đó vẫn được cập nhật.
          const own = fitting.proposeDimensions();
@@ -258,14 +267,23 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          if (ptyId) api.pty.resize(ptyId, own.cols, own.rows);
       };
       // In line with the output, which was made for one size before this and for another after it. VI: Đúng thứ tự với output, vì phần trước và phần sau được in cho hai cỡ khác nhau.
-      const lend = (to: Size, now?: Lent) => screen.write('', () => {
-         if (!now && !phone) return;
-         phone = now;
-         setLent(now);
-         screen.element!.style.transform = '';
-         screen.resize(to.cols, to.rows);
-         size();
-      });
+      let away = false;
+      const lend = (to: Size, now?: Lent) => {
+         const taken = () => {
+            if (!now && !phone) return;
+            phone = now;
+            setLent(now);
+            screen.element!.style.transform = '';
+            screen.resize(to.cols, to.rows);
+            size();
+         };
+         if (!byConsole) screen.write('', taken);
+         // This window's own size is told here too. VI: Cỡ của chính cửa sổ này cũng được báo ở đây.
+         else if (now || away) {
+            away = !!now;
+            byConsole.got(to, taken);
+         }
+      };
       const paneKey = `${tab.id}:main`;
       let ptyId: string | undefined;
       // Out of sight xterm goes on reckoning with its old height. Where a phone has it lower, that is too high to reach the last row, which
@@ -306,7 +324,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          if (over) useLines.setState({ [tab.id]: undefined });
       });
       let drawing = false;
-      screen.onResize(({ cols, rows }) => ptyId && !phone && !drawing && api.pty.resize(ptyId, cols, rows));
+      screen.onResize(({ cols, rows }) => ptyId && !phone && !drawing && !byConsole && api.pty.resize(ptyId, cols, rows));
       screen.textarea?.addEventListener('focus', () => api.app.terminalHasKeys(true));
       screen.textarea?.addEventListener('blur', () => api.app.terminalHasKeys(false));
 
@@ -346,12 +364,13 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             if (parts) {
                // Printed for a phone's size and for this one: each piece is read at its own. VI: In cho cỡ của điện thoại và cho cỡ này: mỗi đoạn được đọc ở đúng cỡ của nó.
                drawing = true;
-               for (const part of parts) {
+               if (byConsole) byConsole.replay(parts);
+               else for (const part of parts) {
                   screen.write('', () => screen.resize(part.cols, part.rows));
                   screen.write(part.text);
                }
                screen.write('', () => {
-                  if (!held) screen.resize(own.cols, own.rows);
+                  if (!held && !byConsole) screen.resize(own.cols, own.rows);
                   drawing = false;
                   commands.goLive();
                   // The tile may have got another size meanwhile. VI: Trong lúc đó ô có thể đã đổi cỡ.
@@ -361,7 +380,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             } else screen.write(replay ?? '', commands.goLive);
             giveEarly(screen, id, reattached, sent);
             setPtyId(tab.id, id);
-            api.pty.resize(id, own.cols, own.rows);
+            if (byConsole && parts && !held) byConsole.want(own);
+            else api.pty.resize(id, own.cols, own.rows);
             if (typed) screen.input(typed, false);
          }, showProblem)
          .finally(answered);
@@ -371,6 +391,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       return () => {
          observer.disconnect();
          sight.disconnect();
+         byConsole?.stop();
          cancelAnimationFrame(back);
          stopTrail();
          commands.stop();

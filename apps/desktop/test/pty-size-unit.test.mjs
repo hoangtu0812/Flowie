@@ -97,6 +97,17 @@ test('each piece of output keeps its size, for the phone and for a window that o
    assert.deepEqual([opened.parts, opened.lent.name, opened.replay], [parts, 'Pixel', 'wide still widenarrow']);
 });
 
+test('on Windows a window opened at another size than the output was made for gets the size of each piece, elsewhere the text alone', async () => {
+   const { ptys, id, made, again } = await terminal();
+   made.emit('message', 'wide');
+   assert.equal((await again()).parts, undefined, 'one size, the window’s own');
+   ptys.resize(id, 90, 40);
+   made.emit('message', 'narrow');
+   const { parts, replay } = await again();
+   assert.equal(replay, 'widenarrow');
+   assert.deepEqual(parts, process.platform === 'win32' ? [{ text: 'wide', cols: 160, rows: 40 }, { text: 'narrow', cols: 90, rows: 40 }] : undefined);
+});
+
 test('the `%` zsh prints and takes back before a prompt is left out for a window that opens again; any other stays', async () => {
    const { made, again } = await terminal();
    const mark = `\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m${' '.repeat(159)}\r \r`;
