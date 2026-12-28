@@ -52,9 +52,10 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie AI: long lines in the terminal of a Windows computer are read once and none is missing after the phone turns or its text size changes.
-  Needs a new build of the phone app; Flowie Desktop is unchanged. (DTD-2189) (#694)
-  VI: Flowie AI: dòng dài trong terminal của máy tính Windows chỉ hiện một lần và không bị thiếu sau khi xoay điện thoại hoặc đổi cỡ chữ. Cần bản
+- Flowie AI: long lines in the terminal of a Windows computer are read once and none is missing after the phone turns or its text size changes,
+  also when a full-screen program was open then. Needs a new build of the phone app; Flowie Desktop is unchanged. (DTD-2189) (#694)
+  VI: Flowie AI: dòng dài trong terminal của máy tính Windows chỉ hiện một lần và không bị thiếu sau khi xoay điện thoại hoặc đổi cỡ chữ,
+  kể cả khi lúc đó đang mở một chương trình toàn màn hình. Cần bản
   build mới của app điện thoại; Flowie Desktop không đổi.
 - Desktop CI: the real pointer of the machine waits at the edge of the screen, off the app, so the window of one test no longer tells the
   app of another that its pointer left. Tests run on a person's own computer leave the pointer alone. Nothing to deploy. (DTD-2265) (#692)
