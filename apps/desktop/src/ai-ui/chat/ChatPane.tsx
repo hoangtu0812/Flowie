@@ -56,6 +56,7 @@ import {
    detailIn,
    useSay,
    worktreeById,
+   cornered,
    isOff,
 } from '../store';
 import { pickTask, usePicked } from '../task-hands';
@@ -63,7 +64,7 @@ import { move, still } from '../motion';
 import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, startWorker, useWorkers } from '../workers';
 import { reasonOf } from '../CodeView';
-import { PaneBar } from '../Tile';
+import { PaneBar, TileName } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, Leave, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
 import { create } from 'zustand';
 import { shallow } from 'zustand/shallow';
@@ -424,6 +425,8 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
       return () => removeEventListener('keydown', escape);
    }, [stoppable, chatId, tab.id]);
 
+   // The card in the corner says the name itself. VI: Thẻ ở góc màn hình đã tự ghi tên.
+   const named = useApp((state) => cornered(state)?.id !== tab.id && tab.customLabel);
    return (
       <div
          // `isolate` keeps the effects canvas above this background and below the chat. VI: `isolate` giữ canvas hiệu ứng trên nền này và dưới chat.
@@ -447,7 +450,9 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
          {effects.seasonal && <SeasonalDecorations seasonal={effects.seasonal} active={visible && shown} />}
          <PaneBar named={false}>
             <AgentLogo agent={agent} className="size-[17px]" />
-            <strong className="shrink-0 text-sm font-medium text-foreground" title={tab.customLabel ?? tab.label}>{agentWord(agent)}</strong>
+            <TileName tab={tab}>
+               <strong className={cn('text-sm font-medium text-foreground', named ? 'min-w-10 truncate' : 'shrink-0')} title={tab.customLabel ?? tab.label}>{named || agentWord(agent)}</strong>
+            </TileName>
             <span className="min-w-0 flex-1 truncate">{state && modelWords(state)}</span>
             <StatusChip state={status?.state ?? 'idle'} cut={wasCut(chat?.records)} />
             {chat && state && <ChatToolbar chatId={chatId} state={state} tab={tab} />}

@@ -1,7 +1,7 @@
 // The command palette (DTD-2013), Ctrl/⌘ K: one box to go to a worktree, a tab or a file, or to run
 // a command.
 // VI: Bảng lệnh (DTD-2013), Ctrl/⌘ K: một ô để tới worktree, tab hay file, hoặc chạy một lệnh.
-import { ArrowRight, CalendarClock, Columns2, Copy, FileCode2, FileSearch, FileText, FolderGit2, GitBranch, History, Keyboard, Layers, MessageSquareText, Minus, Palette as PaletteIcon, PanelLeft, PictureInPicture2, Plus, Rows2, Search, Settings, Smartphone, Undo2 } from 'lucide-react';
+import { ArrowRight, CalendarClock, Columns2, Copy, FileCode2, FileSearch, FileText, FolderGit2, GitBranch, History, Keyboard, Layers, MessageSquareText, Minus, Palette as PaletteIcon, PanelLeft, Pencil, PictureInPicture2, Plus, Rows2, Search, Settings, Smartphone, Undo2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TabContent } from '../ai/types';
 import { openNextWaiting } from './Activity';
@@ -15,7 +15,7 @@ import { matching } from './palette-match';
 import { activateTab, allWorktrees, chooseLayout, frontTab, isGit, openContentTab, openHistory, openSettings, placeOf, receiver, reopenTab, searchInFiles, selectWorktree, showProblem, toggleSidebar, useApp, useSay } from './store';
 import { showRaw, terminalCommands, useRaw } from './commands';
 import { sendCommand } from './TerminalPane';
-import { CORNER, CORNER_KEYS, SHELVE_KEYS, TabIcon, TOGETHER } from './Tile';
+import { CORNER, CORNER_KEYS, renameInTile, SHELVE_KEYS, TabIcon, tabTitle, TOGETHER } from './Tile';
 import { cn, Dialog } from './ui';
 
 type Entry = { id: string; name: string; more?: string; word?: string; hint?: string; icon: ReactNode; run: () => void };
@@ -257,6 +257,7 @@ function Opened() {
                  ...(list && state.settings?.readable?.[list.read.kind] !== false ? [{ id: 'raw-output', name: useRaw.getState()[last.at.id] ? say({ vi: 'Xem lệnh vừa chạy dạng dễ đọc', en: 'Show the last command as a list' }) : say({ vi: 'Xem chữ gốc của lệnh vừa chạy', en: 'Show the last command’s raw text' }), hint: last.text.slice(0, 40), icon: <FileText />, run: () => showRaw(last, !useRaw.getState()[last.at.id]) }] : []),
               ]
             : []),
+         ...(front && canCorner(front) ? [{ id: 'rename', name: say({ vi: 'Đổi tên phiên này', en: 'Rename this session' }), more: 'rename session tab đổi tên phiên', hint: tabTitle(front), icon: <Pencil />, run: () => renameInTile(front.id) }] : []),
          ...(front ? [{ id: 'shelve', name: say({ vi: 'Cất ô vào khay', en: 'Put the tile on the shelf' }), hint: SHELVE_KEYS, icon: <Minus />, run: shelveFront }] : []),
          ...(state.corner || canCorner(front) ? [{ id: 'corner', name: say(state.corner ? CORNER.leave : CORNER.keep), hint: CORNER_KEYS, icon: <PictureInPicture2 />, run: cornerFront }] : []),
          ...(desk && canTogether(state) ? [{ id: 'together', name: say(state.together ? TOGETHER.stop : TOGETHER.start), icon: <Keyboard />, run: toggleTogether }] : []),
