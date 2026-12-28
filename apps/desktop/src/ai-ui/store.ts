@@ -96,6 +96,8 @@ type State = WorkspaceSession & {
    together?: { place: string; ids: string[] };
    // The tab whose find box is open; `asked` grows each time the shortcut is pressed. VI: Tab đang mở ô tìm; `asked` tăng mỗi lần bấm phím tắt.
    finding?: { tabId: string; asked: number };
+   // The tab whose name is being changed in the bar of its tile (Tile.tsx). VI: Tab đang được đổi tên ngay trên thanh của ô (Tile.tsx).
+   naming?: string;
    rightPanel: 'files' | 'search' | 'scm' | 'checks' | 'agents';
    fileSearch: { query: string; asked: number };
    sidebarOpen: boolean;

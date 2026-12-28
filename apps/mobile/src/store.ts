@@ -129,6 +129,8 @@ type State = {
    // `tree` goes straight to "New worktree". VI: `tree` đi thẳng tới "Worktree mới".
    opening?: { place?: string; tree?: boolean; task?: { id: string; title: string } };
    closing?: Closing;
+   // The tab whose sheet is open, `naming` straight at its name. VI: Tab đang mở bảng của nó, `naming` là vào thẳng ô đổi tên.
+   held?: Closing & { naming?: boolean };
    // The bell's sheet: the request it shows, by its key, or all of them; `all` returns to the list after an answer.
    // The short message at the top. VI: Bảng của chuông: yêu cầu đang hiện, theo khoá, hoặc tất cả; `all` quay về danh sách
    // VI: sau khi trả lời. Dòng thông báo ngắn ở trên cùng.
@@ -634,6 +636,13 @@ export async function endTab({ hostId, tree, tab }: Closing) {
    if (at > 0) set((now) => ({ stack: now.stack.slice(0, at), turn: undefined }));
    refresh(hostId, 0);
 }
+// What holding a tab offers; on a computer that cannot rename, that is only closing it. VI: Những gì có khi giữ một tab; máy tính không đổi tên được thì chỉ có đóng.
+export const holdTab = (tab: Closing) => (state.homes[tab.hostId]?.renames ? set({ held: tab }) : askClose(tab));
+export const askName = (tab: Closing) => set({ held: { ...tab, naming: true } });
+export const letTabGo = () => set({ held: undefined });
+// The computer says so itself once the name has changed. VI: Khi tên đã đổi, chính máy tính sẽ báo.
+export const renameTab = ({ hostId, tree, tab }: Closing, name: string) =>
+   call(hostId, 'mobile.renameTab', tree, tab.id, name).catch((cause: Error) => toast(t('Could not rename: {0}', cause.message)));
 
 // Whether the computer skipped part of a stream while the phone was behind. VI: Máy tính có bỏ qua một phần luồng khi điện thoại tụt lại không.
 export const resynced = (channel: string, values: unknown[], key: string) =>

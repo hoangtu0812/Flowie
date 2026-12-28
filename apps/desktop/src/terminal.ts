@@ -46,7 +46,27 @@ const MOST = 200_000;
 const ENOUGH = 50_000;
 let onTheWay = 0;
 
+// PowerShell reads a line, and the size changed since the last key: that key is told first to look for its row (ai/shell-marks.ts).
+// VI: PowerShell đang đọc một dòng lệnh, và cỡ đã đổi từ phím trước: trước phím đó phải bảo nó tìm lại hàng (ai/shell-marks.ts).
+let reads = false;
+let sized = false;
+const FIND_ROW = '\x1b[23;8~';
+// While the person looks through the history (Ctrl+R, Ctrl+S) or a list of completions (Ctrl+Space), a key that these do not know ends them and
+// what is typed next lands in the command. So it waits for a key that closes them. A report of the focus is no key.
+// VI: Khi người dùng đang tìm trong lịch sử (Ctrl+R, Ctrl+S) hoặc trong danh sách gợi ý (Ctrl+Space), một phím lạ sẽ kết thúc việc đó và chữ gõ
+// VI: tiếp rơi vào dòng lệnh. Vì vậy nó chờ tới phím đóng việc đó lại. Báo cáo focus không phải là phím.
+let searches = false;
+const type = (keys: string) => {
+   if (/^\x1b\[[IO]$/.test(keys)) return terminal.write(keys);
+   const lost = sized && reads && !searches;
+   if (lost) sized = false;
+   searches = /[\0\x12\x13]/.test(keys) || (searches && !/[\r\x1b\x03\x07]/.test(keys));
+   terminal.write(lost ? FIND_ROW + keys : keys);
+};
+
 const show = (text: string) => {
+   const [starts, runs] = ['\x1b]133;B;flowie', '\x1b]133;C'].map((mark) => text.lastIndexOf(mark));
+   if (starts !== runs) reads = starts > runs;
    process.parentPort.postMessage(text);
    onTheWay += text.length;
    if (onTheWay > MOST) terminal.pause();
@@ -60,12 +80,13 @@ process.parentPort.on('message', ({ data }) => {
    // The shell itself is in front, so whoever asked for these reports has gone. Windows' own console keeps them from the shell.
    // VI: Chính shell đang ở phía trước, nên chương trình đã xin các báo cáo này không còn nữa. Trên Windows, console đã chặn chúng khỏi shell.
    if (typeof data === 'string' && !windows && isMouseReport(data) && basename(terminal.process).replace(/^-/, '') === basename(shell)) show(MOUSE_OFF);
-   else if (typeof data === 'string') terminal.write(data);
+   else if (typeof data === 'string') type(data);
    else if (data && typeof data === 'object' && data.end === true) terminal.kill();
    else if (typeof data === 'number') {
       onTheWay -= data;
       if (onTheWay < ENOUGH) terminal.resume();
    } else {
+      sized ||= data.cols !== terminal.cols || data.rows !== terminal.rows;
       terminal.resize(data.cols, data.rows);
       // Said back in line with the output, so each piece of it is known to be made for one size. VI: Báo lại theo đúng thứ tự với output, để biết mỗi đoạn được in cho cỡ nào.
       // Only to a daemon that asks: one of 0.46.1 or before, still at work after an update, takes every message for text and would then wait for ever.

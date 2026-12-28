@@ -1,6 +1,6 @@
 // What a tab looks like as a tile (DTD-2021): its icon and title, and the bar at its top.
 // VI: Một tab trông thế nào khi là ô (DTD-2021): icon và tiêu đề, và thanh trên cùng.
-import { Activity, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Keyboard, ListChecks, Maximize2, Minimize2, Minus, Network, PictureInPicture2, SquareKanban, SquareTerminal, X } from 'lucide-react';
+import { Activity, FileCode2, FileDiff, GitBranch, Globe, GripVertical, Keyboard, ListChecks, Maximize2, Minimize2, Minus, Network, Pencil, PictureInPicture2, SquareKanban, SquareTerminal, X } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
 import { cleanTitle, type Tab, type TabContent } from '../ai/types';
@@ -56,8 +56,11 @@ export function RenameBox({ tab, onDone, className }: { tab: Tab; onDone: () => 
             onDone();
          }}
          onKeyDown={(event) => {
-            if (event.key === 'Escape') dropped.current = true;
-            if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur();
+            if (event.key !== 'Enter' && event.key !== 'Escape') return;
+            dropped.current = event.key === 'Escape';
+            // Used up here: in a chat's tile Escape also stops its turn. VI: Phím dùng xong ở đây: trong ô chat, Escape còn dừng lượt của nó.
+            event.preventDefault();
+            event.currentTarget.blur();
          }}
          className={cn('min-w-0 flex-1 rounded border border-border bg-background px-1 text-[13px] text-foreground outline-none', className)}
       />
@@ -66,6 +69,25 @@ export function RenameBox({ tab, onDone, className }: { tab: Tab; onDone: () => 
 
 // The tab whose tile a pane is drawn in; none for a panel in the right column. VI: Tab có ô mà pane đang được vẽ trong đó; bảng ở cột phải thì không có.
 export const InTile = createContext<Tab | undefined>(undefined);
+
+export const RENAME = { vi: 'Đổi tên', en: 'Rename' };
+export const renameInTile = (id: string) => useApp.setState({ naming: id });
+// A session's name in the bar of its tile, or the box to change it in. VI: Tên của phiên trên thanh của ô, hoặc ô nhập để đổi tên.
+export function TileName({ tab, children }: { tab: Tab; children: ReactNode }) {
+   const naming = useApp((state) => state.naming === tab.id);
+   if (!naming) return children;
+   return (
+      <RenameBox
+         tab={tab}
+         className="h-6 min-w-24"
+         onDone={() => {
+            useApp.setState({ naming: undefined });
+            // Back to the message box or the terminal, unless another place was pressed. VI: Trả bàn phím về ô nhập tin hoặc terminal, trừ khi vừa bấm vào chỗ khác.
+            requestAnimationFrame(() => document.activeElement === document.body && document.querySelector<HTMLElement>(`[data-tile="${tab.id}"] textarea`)?.focus({ preventScroll: true }));
+         }}
+      />
+   );
+}
 
 export const SHELVE_KEYS = MAC ? '⌥⌘S' : 'Ctrl Alt S';
 export const CORNER_KEYS = MAC ? '⌥⌘P' : 'Ctrl Alt P';
@@ -135,6 +157,9 @@ export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: 
          {/* A narrow tile has the key and the palette for it. VI: Ô hẹp thì dùng phím tắt và bảng lệnh. */}
          {runs && (
             <span className="contents @max-[260px]/tile:hidden">
+               <IconButton label={say(RENAME)} className="size-6" onClick={() => renameInTile(id)}>
+                  <Pencil />
+               </IconButton>
                <IconButton label={`${say(CORNER.keep)} (${CORNER_KEYS})`} className="size-6" onClick={() => cornerTab(id)}>
                   <PictureInPicture2 />
                </IconButton>
@@ -156,12 +181,13 @@ export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: 
 // `named` is false for a pane whose own bar already names it. VI: `named` là false cho pane mà thanh của nó đã có tên.
 export function PaneBar({ children, className, named = true }: { children?: ReactNode; className?: string; named?: boolean }) {
    const tab = useContext(InTile);
+   const naming = useApp((state) => !!tab && state.naming === tab.id);
    return tab ? (
       <div data-tile-bar className="@container flex h-[46px] shrink-0 items-center gap-2 border-b border-border pr-2 pl-3.5 text-xs text-muted-foreground">
          {named && <TileTitle tab={tab} />}
          {/* The tile's buttons are at its right edge, also with nothing before them. VI: Các nút của ô nằm ở mép phải, kể cả khi trước chúng không có gì. */}
          {children ?? <span className="flex-1" />}
-         <TileButtons worktreeId={tab.worktreeId} id={tab.id} />
+         {!naming && <TileButtons worktreeId={tab.worktreeId} id={tab.id} />}
       </div>
    ) : (
       <div className={cn('flex min-h-8 shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-0.5 text-xs text-muted-foreground', className)}>{children}</div>

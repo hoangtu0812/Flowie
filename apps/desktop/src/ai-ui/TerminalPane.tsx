@@ -19,6 +19,7 @@ import { Landscape } from './chat/Opening';
 import { codeWords, commandForAgent, stopped } from './command-words';
 import { followCommands, leftOut, showRaw, terminalCommands, useFolders, useLines, useRaw, type Command, type Commands } from './commands';
 import { terminalSearch } from './Find';
+import { showEnd } from './folds';
 import { Results, useReadable } from './Results';
 import { MAC } from './keys';
 import { worktreeOf } from './git-status';
@@ -267,8 +268,20 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       });
       const paneKey = `${tab.id}:main`;
       let ptyId: string | undefined;
+      // Out of sight xterm goes on reckoning with its old height. Where a phone has it lower, that is too high to reach the last row, which
+      // xterm takes for the person having scrolled up, and it follows the output no more. Nobody scrolls what they do not see, so a screen that
+      // was at its end is put there again, a frame later, when xterm has its new height too.
+      // VI: Khi bị khuất, xterm vẫn tính theo chiều cao cũ. Nếu điện thoại đang để nó thấp hơn thì chiều cao đó quá lớn để tới được hàng cuối;
+      // VI: xterm tưởng người dùng đã cuộn lên và thôi đi theo output. Không ai cuộn thứ mình không thấy, nên màn hình vốn đang ở cuối được đưa
+      // VI: về cuối, trễ một khung hình, khi xterm cũng đã có chiều cao mới.
+      let atEnd = true;
+      let back = 0;
       const sight = new IntersectionObserver((seen) => {
-         inSight = seen.at(-1)!.isIntersecting;
+         const now = seen.at(-1)!.isIntersecting;
+         const { viewportY, baseY } = screen.buffer.active;
+         if (inSight && !now) atEnd = viewportY === baseY;
+         if (!inSight && now && atEnd) back = requestAnimationFrame(() => showEnd(screen));
+         inSight = now;
          size();
       });
       sight.observe(area);
@@ -358,6 +371,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       return () => {
          observer.disconnect();
          sight.disconnect();
+         cancelAnimationFrame(back);
          stopTrail();
          commands.stop();
          setShell(undefined);

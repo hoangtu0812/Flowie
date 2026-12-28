@@ -6,7 +6,7 @@
 // VI: và từng worktree với các tab đang mở, rồi các dự án với những worktree chưa mở gì. Được ghim thì đứng cạnh các ô, không thì là
 // VI: ngăn kéo nổi trên các ô. Thứ tự là do người dùng chọn và không chạy theo việc của agent, còn việc cần người dùng có chỗ riêng
 // VI: ở phía trên, nên không gì tự dời dưới con trỏ.
-import { Bell, CalendarClock, ChevronRight, FolderGit2, FolderPlus, GitFork, LayoutGrid, Pin, Plus, Smartphone, X } from 'lucide-react';
+import { Bell, CalendarClock, ChevronRight, FolderGit2, FolderPlus, GitFork, LayoutGrid, Pencil, Pin, Plus, Smartphone, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CUT } from '../ai/turn';
 import { cleanTitle, DESK, type RepoListing, type Tab, type Worktree } from '../ai/types';
@@ -19,7 +19,7 @@ import { isDirty, useEdits } from './edits';
 import { glide, move } from './motion';
 import { addProject, DeskMenu, Fold, Found, inOrder, ListingOptions, MergedMark, ProjectHead, PullBadge } from './Sidebar';
 import { AGENT_NAMES, closeDrawer, closeTab, keepDrawer, openActivity, placeOf, selectWorktree, SLIM, toggleFolded, togglePin, useApp, useSay } from './store';
-import { RenameBox, TabIcon, useTabName } from './Tile';
+import { RENAME, RenameBox, TabIcon, useTabName } from './Tile';
 import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from './ui';
 import { UsageBar } from './UsageBar';
 import { stuckOn, waitsFor, waitsUnder, type nestedTabs } from './worker-tree';
@@ -29,6 +29,7 @@ const NO_TABS: Tab[] = [];
 // The tabs of workers, under the tab that gave them work. VI: Tab của các worker, nằm dưới tab đã giao việc cho chúng.
 const Nest = createContext<ReturnType<typeof nestedTabs>>({ under: new Map(), nested: new Set() });
 const ROW = 'relative flex h-[30px] w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px]';
+const ROW_BUTTON = 'absolute z-10 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3.5';
 
 export function PinButton({ side, pinned, floating }: { side: 'left' | 'right'; pinned: boolean; floating: boolean }) {
    const say = useSay();
@@ -328,7 +329,7 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
                }}
                onDoubleClick={rename}
                onKeyDown={(event) => event.key === 'F2' && rename()}
-               className={cn('flex h-full min-w-0 flex-1 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring', side ? 'flex-col justify-center' : 'items-center gap-2')}
+               className={cn('flex h-full min-w-0 flex-1 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring', !kids && 'group-hover/row:pr-11 group-has-[[data-row-tool]:focus-visible]/row:pr-11', side ? 'flex-col justify-center' : 'items-center gap-2')}
             >
                <span className={cn('max-w-full shrink-0 truncate', side && 'font-medium')}>{name}</span>
                {side && <span data-doing className="max-w-full truncate text-xs text-muted-foreground">{waiting || <Doing tab={tab} />}</span>}
@@ -347,14 +348,21 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
          {/* Beside a fold button this keeps its room: that button would otherwise move as the pointer comes, and leave Close under it.
              VI: Bên cạnh nút thu gọn thì phần này giữ nguyên chỗ: nếu không, nút đó sẽ dời đi khi con trỏ tới, để lại nút Đóng ngay dưới con trỏ. */}
          {(!!kids || !!time || !!state) && (
-            <span className={cn('flex shrink-0 items-center gap-2', kids ? 'min-w-5 justify-end group-hover/row:invisible' : 'group-hover/row:hidden')}>
+            <span className={cn('flex shrink-0 items-center gap-2', kids ? 'min-w-11 justify-end group-hover/row:invisible group-has-[[data-row-tool]:focus-visible]/row:invisible' : 'group-hover/row:hidden group-has-[[data-row-tool]:focus-visible]/row:hidden')}>
                {time && <span className={cn('text-2xs tabular-nums', working ? 'text-agent-working' : 'text-muted-foreground')}>{time}</span>}
                {state && <StatusGlyph state={state} />}
             </span>
          )}
-         <button type="button" aria-label={say({ vi: `Đóng ${name}`, en: `Close ${name}` })} onClick={() => closeTab(tab)} className="absolute right-1 z-10 inline-flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 [&_svg]:size-3.5">
-            <X />
-         </button>
+         {!naming && (
+            <>
+               <button type="button" data-row-tool aria-label={`${say(RENAME)} ${name}`} title={`${say(RENAME)} (F2)`} onClick={rename} className={cn(ROW_BUTTON, 'right-7')}>
+                  <Pencil />
+               </button>
+               <button type="button" aria-label={say({ vi: `Đóng ${name}`, en: `Close ${name}` })} onClick={() => closeTab(tab)} className={cn(ROW_BUTTON, 'right-1')}>
+                  <X />
+               </button>
+            </>
+         )}
       </div>
       {!folded && kids?.map(({ tab: one }) => <TabRow key={one.id} tab={one} depth={depth + 1} />)}
       </>

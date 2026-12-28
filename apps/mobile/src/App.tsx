@@ -23,7 +23,7 @@ import { Read, Sessions } from './sessions';
 import { pairingFrom } from './link';
 import { ShareSheet } from './share';
 import { back, checkUpdate, load, pairWith, share, turnTo, useSide, useStore, useWide, type Route } from './store';
-import { CloseSheet } from './tab-row';
+import { CloseSheet, TabSheet } from './tab-row';
 import { LookScreen } from './look';
 import { Tasks, TaskPage } from './tasks';
 import { useColors } from './theme';
@@ -372,6 +372,7 @@ export function App() {
                      <Shell key={language} />
                      <NeedSheet />
                      <OpenSheet />
+                     <TabSheet />
                      <CloseSheet />
                      <ShareSheet />
                   </>
