@@ -20,7 +20,7 @@ import { Arrive, Rows } from './rows';
 import { CLOSED, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
 import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
-import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useSide, useStore, watch } from './store';
+import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useSide, useTablet, useStore, watch } from './store';
 import { Text, TextInput, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, moodColor, moodWord, stateColor, useCalm } from './ui';
@@ -935,8 +935,9 @@ export function Chat({
    // Nothing can be answered while the computer cannot be reached. VI: Không tới được máy tính thì không trả lời được gì.
    const off = busy || !online;
    const side = useSide();
-   // Lines of about 68 letters, in the middle of a wide tile. VI: Dòng dài khoảng 68 chữ, nằm giữa ô rộng.
-   const column = { alignSelf: 'center', width: '100%', maxWidth: useReading()(16) * 34 + 32 } as const;
+   // On a tablet, lines of about 68 letters in the middle of a wide tile. VI: Trên máy tính bảng, dòng dài khoảng 68 chữ, nằm giữa ô rộng.
+   const read = useReading();
+   const column = useTablet() ? ({ alignSelf: 'center', width: '100%', maxWidth: read(16) * 34 + 32 } as const) : undefined;
    const configure = (change: ChatChange) => run('chat.configure', change);
    return (
       <ImagePlace.Provider value={imagePlace}>

@@ -24,11 +24,11 @@ pull request and commit references, which are for us.
 - Flowie AI on an Android tablet shows a desk as up to four tiles, chats and terminals side by side, with the list beside them or in a drawer when the
   tablet stands upright. Drag a tile's name to swap two tiles, the bar between them to resize, or hold a row of the list to put it in a tile. A desk opened
   for the first time gets a different page in each tile, then keeps its layout on the device; the computer's own layout does not change. A real keyboard types straight into a terminal and has shortcuts; Ctrl + /
-  lists them. Needs a new build of the phone app; Flowie Desktop does not change. (DTD-2144) (#671)
+  lists them. A phone looks and works as before. Needs a new build of the phone app; Flowie Desktop does not change. (DTD-2144) (#671)
   VI: Flowie AI trên máy tính bảng Android hiện một bàn thành tối đa bốn ô, chat và terminal cạnh nhau, còn danh sách nằm bên cạnh hoặc trong ngăn
   kéo khi dựng máy dọc. Kéo tên ô để đổi chỗ hai ô, kéo vạch giữa để đổi cỡ, hoặc giữ một dòng trong danh sách để đưa vào ô. Bàn mở lần đầu
   có mỗi ô một trang khác nhau, rồi nhớ bố cục riêng trên thiết bị; bố cục trên máy tính không đổi. Bàn phím rời gõ thẳng vào terminal và có phím tắt; bấm Ctrl + / để xem.
-  Cần bản app điện thoại mới; Flowie Desktop không đổi.
+  Trên điện thoại, app giữ nguyên như trước. Cần bản app điện thoại mới; Flowie Desktop không đổi.
 - Flowie Desktop 0.48.0 and Flowie AI 0.20.0: rename a session where you see it. In Flowie Desktop a pencil stands in the bar of a chat or terminal tile and beside its name in the list, and "Rename this session" is in the command palette; double-click and F2 still work. On the phone, hold a tab or open its menu and choose Rename; the name changes on the computer too. An empty name brings the automatic one back, and a chat you named now shows that name in its bar. Session history still lists sessions by the agent's own title. Needs a new build of Flowie Desktop and of the phone app; with an older Desktop the phone does not offer it. (DTD-2193) (#675)
   VI: Flowie Desktop 0.48.0 và Flowie AI 0.20.0: đổi tên phiên ngay chỗ bạn thấy nó. Trên Flowie Desktop có nút bút chì ở thanh của ô chat, ô terminal và cạnh tên trong danh sách, và lệnh "Đổi tên phiên này" trong bảng lệnh; bấm đúp và F2 vẫn dùng được. Trên điện thoại, giữ một tab hoặc mở menu của nó rồi chọn Đổi tên; tên trên máy tính cũng đổi theo. Để trống thì trở lại tên tự động, và chat đã đặt tên nay hiện tên đó ở thanh của ô. Lịch sử phiên vẫn liệt kê theo tiêu đề của agent. Cần bản build mới của Flowie Desktop và của app điện thoại; với Desktop cũ hơn thì điện thoại không hiện mục này.
 

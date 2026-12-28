@@ -4,6 +4,8 @@
 // VI: `flowie-keys`, chỉ có trên Android; không có module thì coi như không có bàn phím như vậy.
 import { requireOptionalNativeModule } from 'expo';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useWindowDimensions } from 'react-native';
+import { isTablet } from './board';
 
 export type HardKey = { shortcut?: string | null; key?: string | null; ctrl: boolean; alt: boolean; shift: boolean };
 type Mode = '' | 'terminal' | 'message';
@@ -21,14 +23,19 @@ native?.addListener('onKeyboard', ({ on }) => {
    there = on;
    told.forEach((one) => one());
 });
-export const useHardKeyboard = () =>
-   useSyncExternalStore(
+// Only at the size of a tablet: a phone keeps its rows of keys, also when it reports a keyboard that nobody can type on.
+// VI: Chỉ ở cỡ máy tính bảng: điện thoại giữ các hàng phím, kể cả khi nó khai có một bàn phím mà không ai gõ được.
+export function useHardKeyboard() {
+   const tablet = isTablet(useWindowDimensions());
+   const on = useSyncExternalStore(
       (one) => {
          told.add(one);
          return () => void told.delete(one);
       },
       () => there
    );
+   return on && tablet;
+}
 
 let mode: Mode = '';
 let owner: object | undefined;
