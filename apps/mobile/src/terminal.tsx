@@ -13,13 +13,13 @@
 // VI: Ô bên dưới là chỗ gõ duy nhất: chữ được gửi khi Enter, hoặc từng chữ ngay khi bật Trực tiếp (DTD-2140).
 import * as Clipboard from 'expo-clipboard';
 import { useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Alert, AppState, PanResponder, PixelRatio, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
+import { Alert, PanResponder, PixelRatio, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { canRunAgain, forAgent, type Ran } from './commands';
 import { LostAnswer } from './link';
-import { press, retyped, typedChar, type Held } from './keys';
+import { follow, press, retyped, typedChar, type Held } from './keys';
 import { openLink } from './links';
-import { useKeysOf } from './keyboard';
+import { hardKey, useCaret, useFront, useKeysOf, type HardKey } from './keyboard';
 import { Covered, mayMove, OPEN_MS } from './motion';
 import { chooseWords } from './overlay';
 import { isLocalAddress, TERM_LINK, underRoot } from './places';
@@ -239,7 +239,8 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    const [text, setText] = useState('');
    const [more, setMore] = useState(false);
    const box = useRef<ComponentRef<typeof PlainInput>>(null);
-   const live = useStore((state) => state.settings.terminalLive) || bare;
+   const atOnce = useStore((state) => state.settings.terminalLive);
+   const live = atOnce || bare;
    // What the box last held, which two quick changes may both need before the next drawing. VI: Nội dung gần nhất của ô; hai thay đổi nhanh liền nhau có thể cùng cần nó trước lần vẽ sau.
    const was = useRef('');
    const fill = (words: string) => setText((was.current = words));
@@ -251,11 +252,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
    // VI: Cỡ mà điện thoại này chứa được, xin máy tính khi terminal đang là thứ người dùng nhìn.
    const [room, setRoom] = useState<{ cols: number; rows: number }>();
    const [sized, setSized] = useState(false);
-   const [front, setFront] = useState(AppState.currentState !== 'background');
-   useEffect(() => {
-      const change = AppState.addEventListener('change', (now) => setFront(now !== 'background'));
-      return () => change.remove();
-   }, []);
+   const front = useFront();
    const isTop = useTop();
    const isCovered = useContext(Covered);
    const top = isTop && !isCovered;
@@ -354,7 +351,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       fill(words);
       if (news) typed(news);
    };
-   const add = (words: string) => change(was.current + words);
+   const add = (words: string) => (bare ? typed(words) : change(was.current + words));
    const switchLive = () => {
       // What waits in the box stays there to be sent, or goes along now. VI: Chữ đang chờ trong ô được gửi theo ngay khi bật.
       if (!live && was.current) typed(was.current);
@@ -370,6 +367,7 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       if (words && words.length <= LONGEST_COMMAND) setTimeout(() => run(`window.echoed(${JSON.stringify(words)})`), 1500);
    };
    const submit = () => {
+      if (bare) return typed('\r');
       if (live) typed('\r');
       else send(was.current);
       fill('');
@@ -390,27 +388,26 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       ]);
    };
    const active = useContext(InTile)?.active ?? true;
+   const open = alive && online;
    const [focused, setFocused] = useState(false);
-   useEffect(() => {
-      if (bare && active && top && !finding) box.current?.focus();
-   }, [bare, active, top, finding]);
+   useCaret(box, bare && open && active && top && !finding);
    // The keys the box has no use for. Letters come through the box, where the person's input method has put them together.
    // VI: Các phím mà ô nhập không dùng tới. Chữ cái đi qua ô nhập, nơi bộ gõ của người dùng đã ghép chúng lại.
-   useKeysOf('terminal', bare && focused, ({ key, ctrl, alt, shift }) => {
-      if (!key || !open) return;
-      if (ctrl && shift && /^[cv]$/i.test(key)) return key.toLowerCase() === 'c' ? run('window.copySelection()') : void paste();
-      if (key === 'Enter' && !ctrl && !alt) return shift ? typed('\n') : submit();
-      if (key !== 'Backspace') {
-         typed(press(key, { ctrl, alt, shift: shift && key.length > 1 }, app));
-         return fill('');
-      }
-      if (ctrl || alt) typed(alt ? '\x1b\x7f' : '\x17');
-      else if (!was.current) typed('\x7f');
-      if (ctrl || alt) fill('');
-   });
+   useKeysOf('terminal', bare && focused);
+   // Nothing here writes into the box meanwhile: written late, it would bring back letters or lose them. VI: Trong lúc đó không gì ở đây ghi vào ô: ghi muộn thì chữ cũ hiện lại hoặc chữ mới mất.
+   const hear = (step: { text: string } | HardKey) => {
+      if ('key' in step && step.ctrl && step.shift && /^[cv]$/i.test(step.key)) return step.key.toLowerCase() === 'c' ? run('window.copySelection()') : void paste();
+      const next = follow(was.current, step, app);
+      was.current = next.was;
+      if (next.send && open) typed(next.send);
+   };
+   // What waits in the box as a keyboard is connected goes along, as with Live. VI: Chữ đang chờ trong ô lúc bàn phím được nối thì gửi theo, như khi bật Trực tiếp.
+   useEffect(() => {
+      if (bare && !atOnce && was.current) typed(was.current);
+      fill('');
+   }, [bare]);
    const resize = (by: number) => void (whole ? setBigger(Math.min(MOST_BIGGER, Math.max(-MOST_SMALLER, bigger + by))) : setSettings({ terminalSize: Math.min(SIZES[1], Math.max(SIZES[0], size + by)) }));
 
-   const open = alive && online;
    const keyOf = ([label, key, name, more, up]: (typeof KEYS)[number]) => (
       <Key key={label} label={label} name={name} disabled={!open} slide={up && { ...up, send: () => tap(up.key) }} onPress={() => tap(key, more)} onLongPress={key === 'Up' ? () => setHistory(true) : undefined} />
    );
@@ -538,15 +535,20 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                   <Text maxFontSizeMultiplier={1.2} style={{ fontSize: 14, fontWeight: '500', color: live ? colors.onPrimary : colors.text }}>{t('Live')}</Text>
                </Pressable>
                <TextInput
+                  key={bare ? 'bare' : 'box'}
                   ref={box}
                   onFocus={() => setFocused(true)}
                   onBlur={() => setFocused(false)}
                   showSoftInputOnFocus={!bare}
                   accessibilityLabel={t('Command')}
                   // The deletes of an empty box are for the terminal's own line. VI: Phím xoá ở ô trống là dành cho dòng lệnh của chính terminal.
-                  onKeyPress={({ nativeEvent }) => live && nativeEvent.key === 'Backspace' && !bare && !was.current && typed('\x7f')}
-                  value={text}
-                  onChangeText={change}
+                  onKeyPress={({ nativeEvent }) => {
+                     const key = hardKey(nativeEvent);
+                     if (key) hear(key);
+                     else if (live && !bare && nativeEvent.key === 'Backspace' && !was.current) typed('\x7f');
+                  }}
+                  value={bare ? undefined : text}
+                  onChangeText={bare ? (words) => hear({ text: words }) : change}
                   editable={open}
                   autoCapitalize="none"
                   autoCorrect={false}

@@ -20,7 +20,7 @@ import { Arrive, Rows } from './rows';
 import { CLOSED, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
 import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
-import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useSide, useTablet, useStore, watch } from './store';
+import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useSide, useTablet, useStore, watch, type Draft } from './store';
 import { Text, TextInput, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
 import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, moodColor, moodWord, stateColor, useCalm } from './ui';
@@ -800,11 +800,15 @@ export function Chat({
             ))}
          </ScrollView>
       ) : undefined;
+   const canSend = ({ text, images }: Draft) => (!!text.trim() || !!images.length) && images.length <= MOST_IMAGES && images.every(({ state }) => state === 'ready');
    const send = () => {
+      // The draft as it is now: Enter may come before the last letters are drawn. VI: Bản nháp đúng lúc này: Enter có thể tới trước khi các chữ cuối được vẽ.
+      const draft = getState().drafts[`${hostId}:${chatId}`] ?? EMPTY_DRAFT;
+      if (!canSend(draft)) return;
+      const { text, images } = draft;
       toEnd();
       const message = text.trim();
       const refs = images.flatMap(({ ref }) => (ref ? [ref] : []));
-      if (!message && !refs.length) return;
       buzz();
       const task = taskIn(message);
       void sendDraft(hostId, chatId, asked?.id, 'chat.message', chatId, message, ...(refs.length || task ? [refs, ...(task ? [task] : [])] : []));
@@ -1195,11 +1199,7 @@ export function Chat({
                   send={send}
                   attach={() => setChoosing(true)}
                   images={!!images.length && <DraftImages hostId={hostId} chatId={chatId} images={images} />}
-                  ready={
-                     (!!text.trim() || !!images.length) &&
-                     images.length <= MOST_IMAGES &&
-                     images.every(({ state }) => state === 'ready')
-                  }
+                  ready={canSend({ text, images })}
                   stop={working ? () => run('chat.stop') : undefined}
                   suggestion={working ? undefined : state?.suggestion}
                   placeholder={working ? t('Queue a follow-up…') : t('Message, @file or /command')}

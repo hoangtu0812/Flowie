@@ -25,7 +25,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { carry } from './carry';
 import { useSpot } from './desks';
 import { Falling, Gifts, Ledge } from './effects';
-import { useHardKeyboard, useKeysOf } from './keyboard';
+import { hardKey, settled, useCaret, useHardKeyboard, useKeysOf } from './keyboard';
 import { Covered, useBeat } from './motion';
 import { Overlay, uncoveredSince } from './overlay';
 import { veil } from './palette';
@@ -240,20 +240,19 @@ export function Composer({
    const { colors, frost, seasonal } = useColors();
    const box = useRef<ComponentRef<typeof NativeInput>>(null);
    const [focused, setFocused] = useState(false);
-   // A keyboard put away with nothing written folds the box. VI: Cất bàn phím khi chưa viết gì thì ô gọn lại.
-   useEffect(() => {
-      const hidden = Keyboard.addListener('keyboardDidHide', () => box.current?.blur());
-      return () => hidden.remove();
-   }, []);
    // With a real keyboard the chosen tile is typed in at once: Enter sends, and with Shift begins a line.
    // VI: Có bàn phím thật thì gõ được ngay vào ô đang chọn: Enter gửi, kèm Shift thì xuống dòng.
    const hard = useHardKeyboard();
+   // A keyboard put away with nothing written folds the box. Beside a real one it comes and goes by itself. VI: Cất bàn phím khi chưa viết gì thì ô gọn lại. Khi có bàn phím thật, nó tự hiện tự ẩn.
+   useEffect(() => {
+      if (hard) return;
+      const hidden = Keyboard.addListener('keyboardDidHide', () => box.current?.blur());
+      return () => hidden.remove();
+   }, [hard]);
    const active = useContext(InTile)?.active;
    const top = useTop();
-   useEffect(() => {
-      if (hard && active && top) box.current?.focus();
-   }, [hard, active, top]);
-   useKeysOf('message', hard && focused, () => ready && send());
+   useCaret(box, hard && !!active && top);
+   useKeysOf('message', hard && focused);
    // On its side everything is on one row: the words beside the buttons, as wide as those are.
    // VI: Khi nằm ngang mọi thứ trên một hàng: chữ nằm cạnh các nút, chừa đúng bề rộng của chúng.
    const isRow = useSide();
@@ -285,6 +284,11 @@ export function Composer({
                multiline
                value={value}
                onChangeText={onChange}
+               onKeyPress={({ nativeEvent }) => {
+                  if (!hardKey(nativeEvent)) return;
+                  send();
+                  settled();
+               }}
                onFocus={() => setFocused(true)}
                onBlur={() => setFocused(false)}
                onSelectionChange={caret && ((event) => caret(event.nativeEvent.selection.end))}

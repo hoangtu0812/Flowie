@@ -2,39 +2,56 @@
 // the module `flowie-keys`, which is on Android only; without it there is simply no such keyboard.
 // VI: Bàn phím thật đi kèm thiết bị (DTD-2144): có hay không, các phím tắt của nó, và những phím mà ô nhập không cho biết. Phím đến từ module
 // VI: `flowie-keys`, chỉ có trên Android; không có module thì coi như không có bàn phím như vậy.
-import { requireOptionalNativeModule } from 'expo';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { useWindowDimensions } from 'react-native';
+import { requireNativeView, requireOptionalNativeModule } from 'expo';
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type RefObject } from 'react';
+import { AppState, useWindowDimensions, View, type ViewProps } from 'react-native';
 import { isTablet } from './board';
 
-export type HardKey = { shortcut?: string | null; key?: string | null; ctrl: boolean; alt: boolean; shift: boolean };
+export type HardKey = { key: string; ctrl: boolean; alt: boolean; shift: boolean };
+// The key press of a box, when it is one the module took. VI: Phím nhấn của một ô nhập, khi đó là phím module đã lấy.
+export const hardKey = (pressed: object) => ('ctrl' in pressed ? (pressed as HardKey) : undefined);
 type Mode = '' | 'terminal' | 'message';
+type Keyboard = '' | 'own' | 'apart';
 type Native = {
-   hasKeyboard: () => boolean;
+   keyboard: () => Keyboard;
    listen: (mode: Mode, shortcuts: boolean) => void;
-   addListener: ((name: 'onKey', heard: (key: HardKey) => void) => { remove: () => void }) & ((name: 'onKeyboard', heard: (now: { on: boolean }) => void) => { remove: () => void });
+   settled: (withCaret: boolean) => void;
+   addListener: ((name: 'onKey', heard: (key: { shortcut: string }) => void) => { remove: () => void }) & ((name: 'onKeyboard', heard: (now: { kind: Keyboard }) => void) => { remove: () => void });
 };
 const native = requireOptionalNativeModule<Native>('FlowieKeys');
 
-let there = native?.hasKeyboard() ?? false;
+// Goes around the whole app: the module meets the keys there before the input method does. VI: Bao quanh cả app: ở đó module gặp các phím trước bộ gõ.
+export const KeysView: ComponentType<ViewProps> = native ? requireNativeView<ViewProps>('FlowieKeys') : View;
+
+let there = native?.keyboard() ?? '';
 const told = new Set<() => void>();
-native?.addListener('onKeyboard', ({ on }) => {
-   if (on === there) return;
-   there = on;
+native?.addListener('onKeyboard', ({ kind }) => {
+   if (kind === there) return;
+   there = kind;
    told.forEach((one) => one());
 });
-// Only at the size of a tablet: a phone keeps its rows of keys, also when it reports a keyboard that nobody can type on.
-// VI: Chỉ ở cỡ máy tính bảng: điện thoại giữ các hàng phím, kể cả khi nó khai có một bàn phím mà không ai gõ được.
+// On a phone only a keyboard joined to it counts: some report one of their own that nobody can type on, and those keep their rows of keys.
+// VI: Trên điện thoại chỉ tính bàn phím được nối vào: vài máy khai có sẵn một bàn phím mà không ai gõ được, và những máy đó giữ các hàng phím.
 export function useHardKeyboard() {
    const tablet = isTablet(useWindowDimensions());
-   const on = useSyncExternalStore(
+   const kind = useSyncExternalStore(
       (one) => {
          told.add(one);
          return () => void told.delete(one);
       },
       () => there
    );
-   return on && tablet;
+   return kind === 'apart' || (!!kind && tablet);
+}
+
+// Whether the app is in front. Android takes the caret away as it is left. VI: App có đang ở trước không. Android lấy con trỏ đi khi app bị rời.
+export function useFront() {
+   const [front, setFront] = useState(AppState.currentState !== 'background');
+   useEffect(() => {
+      const change = AppState.addEventListener('change', (now) => setFront(now !== 'background'));
+      return () => change.remove();
+   }, []);
+   return front;
 }
 
 let mode: Mode = '';
@@ -42,25 +59,63 @@ let owner: object | undefined;
 let shortcuts = false;
 const tell = () => native?.listen(mode, shortcuts);
 
-// Takes the keys of a box while it is typed in. VI: Nhận phím của một ô nhập trong lúc nó đang được gõ.
-export function useKeysOf(kind: Exclude<Mode, ''>, on: boolean, heard: (key: HardKey) => void) {
-   const now = useRef(heard);
-   now.current = heard;
+// Takes the keys of a box while it is typed in; they come to its `onKeyPress`, see `hardKey`.
+// VI: Nhận phím của một ô nhập trong lúc nó đang được gõ; phím tới `onKeyPress` của ô, xem `hardKey`.
+export function useKeysOf(kind: Exclude<Mode, ''>, on: boolean) {
    useEffect(() => {
       if (!on) return;
       const me = {};
       owner = me;
       mode = kind;
       tell();
-      const ear = native?.addListener('onKey', (key) => key.shortcut || now.current(key));
       return () => {
-         ear?.remove();
          // The next box may have begun already. VI: Ô kế tiếp có thể đã bắt đầu rồi.
          if (owner !== me) return;
          mode = '';
          tell();
       };
    }, [on, kind]);
+}
+// After a shortcut or a sent message the module keeps the next keys until the caret is where it goes and the box is empty; this tells it so.
+// VI: Sau một phím tắt hoặc một tin vừa gửi, module giữ các phím kế tiếp tới khi con trỏ đã tới nơi và ô đã trống; hàm này báo cho nó biết.
+let carets = 0;
+let isPlaced = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+export const settled = () => {
+   clearTimeout(timer);
+   timer = setTimeout(() => {
+      if (carets) return;
+      native?.settled(isPlaced);
+      isPlaced = false;
+   }, 100);
+};
+
+// Puts the caret in a box while `on`, for a real keyboard. A moment late on purpose: React Native carries out a focus before the changes drawn with
+// it, so a box that was only just made ready would refuse the caret, be taken for focused all the same, and never be asked again.
+// VI: Đưa con trỏ vào một ô nhập khi `on`, cho bàn phím thật. Cố ý chậm một chút: React Native thực hiện lệnh này trước các thay đổi vẽ cùng lúc, nên ô
+// VI: vừa mới sẵn sàng sẽ từ chối con trỏ, mà vẫn bị coi là đã nhận, và không bao giờ được hỏi lại.
+export function useCaret(box: RefObject<{ focus: () => void } | null>, on: boolean) {
+   const front = useFront();
+   useEffect(() => {
+      if (!on || !front) return;
+      carets++;
+      let isDue = true;
+      const end = () => {
+         if (!isDue) return;
+         isDue = false;
+         carets--;
+         settled();
+      };
+      const timer = setTimeout(() => {
+         box.current?.focus();
+         isPlaced = true;
+         end();
+      }, 100);
+      return () => {
+         clearTimeout(timer);
+         end();
+      };
+   }, [on, front]);
 }
 export function useShortcuts(on: boolean, heard: (shortcut: string) => void) {
    const now = useRef(heard);
@@ -69,7 +124,10 @@ export function useShortcuts(on: boolean, heard: (shortcut: string) => void) {
       if (!on) return;
       shortcuts = true;
       tell();
-      const ear = native?.addListener('onKey', (key) => void (key.shortcut && now.current(key.shortcut)));
+      const ear = native?.addListener('onKey', ({ shortcut }) => {
+         now.current(shortcut);
+         settled();
+      });
       return () => {
          ear?.remove();
          shortcuts = false;
