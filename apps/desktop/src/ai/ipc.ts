@@ -572,6 +572,14 @@ export function answerPane(
    handle('flowie:team', (teamId) => flowie.team(text(teamId)));
    handle('flowie:reaches', async (agent, worktreeId) => flowie.reaches(text(agent, 64), worktreeId === DESK ? undefined : (await worktreeOf(worktreeId)).worktree.path));
    handle('flowie:task', (identifier) => flowie.task(text(identifier)));
+   handle('flowie:rights', () => flowie.rights());
+   handle('flowie:teams', () => flowie.teams());
+   handle('flowie:comments', (id, cursor) => flowie.comments(text(id), text(cursor, 2000) || undefined));
+   handle('flowie:comment', (id, words, key) => flowie.comment(text(id), text(words, 20_000), text(key, 128)));
+   handle('flowie:move', (id, version, status, reason, key) => flowie.move({ id: text(id), version: Number(version), status: text(status), reason: text(reason) }, text(key, 128)));
+   handle('flowie:create', (task, key) =>
+      flowie.create({ projectId: text(task?.projectId), teamId: text(task?.teamId), title: text(task?.title, 500), description: text(task?.description, 10_000), priority: task?.priority, assigneeId: text(task?.assigneeId) || null, dueDate: text(task?.dueDate) || null }, text(key, 128))
+   );
    // Where a token is made: the MCP page of the connected workspace, else the server's first page, which signs in first.
    // VI: Nơi tạo token: trang MCP của workspace đang kết nối, không thì trang đầu của server, nơi đăng nhập trước.
    handle('flowie:token-page', (typed) => {

@@ -6,7 +6,7 @@
 import { DESK, type Tab } from '../ai/types';
 import { api } from './api';
 import { deskOf, shownAt, tabsByDesk } from './desk-of';
-import { closeTab, cornered, frontTab, inSight, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, TWO, useApp } from './store';
+import { closeTab, cornered, frontTab, inSight, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, twoIn, useApp } from './store';
 import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, show, showNear, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
 
 type State = ReturnType<typeof useApp.getState>;
@@ -184,7 +184,7 @@ export const shelveFront = () => {
 // The terminals a person sees on the desk in front: only those can be typed into together. VI: Các terminal đang thấy trên bàn ở trước: chỉ những terminal đó mới gõ chung được.
 const seenShells = (state: State) => {
    const place = placeOf(state);
-   return room.box.width < TWO ? [] : (tabsByDesk(state)[place] ?? []).filter((tab) => tab.contentType === 'terminal' && inSight(state, tab.id));
+   return room.box.width < twoIn(state) ? [] : (tabsByDesk(state)[place] ?? []).filter((tab) => tab.contentType === 'terminal' && inSight(state, tab.id));
 };
 export const canTogether = (state: State) => seenShells(state).length > 1;
 // An agent does not get it unless its mark is pressed: what is meant for a shell would be a message to it.

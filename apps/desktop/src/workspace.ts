@@ -47,7 +47,7 @@ export function lockPane(contents: WebContents) {
 let openLink: (url: string, language: 'en' | 'vi') => void = () => {};
 let openPage: (page: unknown) => void = () => {};
 let showWindow: () => void = () => {};
-let paintCaption: (colour: unknown) => void = () => {};
+let paintCaption: (colour: unknown, docked?: unknown) => void = () => {};
 let pendingPlace: unknown;
 
 export function attachWorkspace(
@@ -56,7 +56,7 @@ export function attachWorkspace(
       openLink: (url: string, language: 'en' | 'vi') => void;
       openPage: (page: unknown) => void;
       show: () => void;
-      paintCaption: (colour: unknown) => void;
+      paintCaption: (colour: unknown, docked?: unknown) => void;
    }
 ) {
    ({ openLink, openPage, show: showWindow, paintCaption } = actions);
@@ -510,7 +510,7 @@ function createPane() {
    contents.ipc.on('app:open-link', (_event, url: unknown) => {
       if (typeof url === 'string') openLink(url, locale);
    });
-   contents.ipc.on('app:caption', (_event, colour: unknown) => paintCaption(colour));
+   contents.ipc.on('app:caption', (_event, colour: unknown, docked: unknown) => paintCaption(colour, docked));
    contents.ipc.handle('app:diagram', (_event, code: unknown, look: unknown) => drawDiagram(code, look));
    contents.on('before-input-event', (_event, { control }) =>
       contents.setIgnoreMenuShortcuts(

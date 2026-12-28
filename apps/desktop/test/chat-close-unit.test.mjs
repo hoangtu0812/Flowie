@@ -102,6 +102,30 @@ for (const agent of ['claude', 'codex']) {
    });
 }
 
+// `lower` takes a chat down and never up, open or closed, to the nearest mode its agent has. VI: `lower` chỉ hạ chứ không nâng chat, dù đang mở hay đã đóng, tới chế độ gần nhất agent của nó có.
+test('a chat is taken down to a mode, open or closed, and is never raised', async () => {
+   const { chats: open, sent } = held();
+   for (const closed of [false, true]) {
+      const [claude, codex] = [crypto.randomUUID(), crypto.randomUUID()];
+      const now = async (chatId, agent, mode) => {
+         if (closed) open.close(chatId);
+         await open.lower(chatId, mode);
+         open.open(chatId, 'wt', agent);
+         return open.stateOf(chatId).permissionMode;
+      };
+      for (const [chatId, agent] of [[claude, 'claude'], [codex, 'codex']]) {
+         open.open(chatId, 'wt', agent);
+         await open.configure(chatId, { permissionMode: 'bypassPermissions' });
+      }
+      assert.equal(await now(claude, 'claude', 'auto'), 'auto');
+      assert.equal(await now(claude, 'claude', 'default'), 'default');
+      assert.equal(await now(claude, 'claude', 'bypassPermissions'), 'default');
+      assert.equal(await now(codex, 'codex', 'auto'), 'default');
+      if (!closed) assert.ok(sent.some(([channel, id, state]) => channel === 'ai:chat:state' && id === claude && state.permissionMode === 'default'));
+      for (const chatId of [claude, codex]) open.close(chatId);
+   }
+});
+
 // What was said is never written over because it could not be read: a journal that cannot be understood is kept under another name, and
 // the chat says where; one that cannot be read now does not open. VI: Những gì đã nói không bao giờ bị ghi đè chỉ vì không đọc được: journal
 // VI: không hiểu được thì được giữ dưới tên khác, và chat cho biết ở đâu; journal lúc này chưa đọc được thì chat không mở.

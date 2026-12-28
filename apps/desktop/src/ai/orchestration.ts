@@ -15,6 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { nearestEffort, tierOf, tiersOf } from './accounts';
+import { MODES, wider } from './agent-settings';
 import { settleBotMail, type OldAsked } from './old-bots';
 import { Problem } from './git';
 import { BROWSER_TOOL } from './local-page';
@@ -31,8 +32,6 @@ const NAMES: Record<AgentId, string> = {
    antigravity: 'Antigravity',
    opencode: 'OpenCode',
 };
-// Permission modes from the narrowest to the widest. VI: Các chế độ quyền từ hẹp nhất tới rộng nhất.
-export const MODES: ChatPermissionMode[] = ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions'];
 // How long `flowie check --wait` waits for mail. VI: `flowie check --wait` chờ thư bao lâu.
 const WAIT = 10 * 60_000;
 // How much mail is kept, in pieces and in characters: the whole mailbox is written on every change.
@@ -188,6 +187,8 @@ export interface OrchestrationHost {
    tiers?(): unknown;
    // The permission mode a chat runs with now. VI: Chế độ quyền chat đang chạy.
    chatPermission?(chatId: string): ChatPermissionMode | undefined;
+   // Takes a chat that runs with more than this mode down to it, open or not. VI: Hạ chat đang có quyền rộng hơn chế độ này xuống mức đó, dù đang mở hay không.
+   lower?(chatId: string, mode: ChatPermissionMode): void;
    // Whether an agent in a terminal would hear what is typed there now (terminal-agents.ts). VI: Agent trong terminal có nhận được chữ gõ vào đó lúc này không (terminal-agents.ts).
    hears?(ptyId: string): Hears;
    // The records changed: a worker, or mail about one, which no chat's state tells. VI: Bản ghi đã đổi: một worker, hoặc thư về nó, điều mà trạng thái chat không báo.
@@ -645,7 +646,7 @@ export class Orchestration {
       ])) as Place;
       if (agent) {
          const chatId = randomUUID();
-         this.host.openChat(chatId, place.id, agent, place.path, { permissionMode });
+         this.host.openChat(chatId, place.id, agent, place.path, { permissionMode: this.stillWithin(permissionMode!, caller) });
          this.host.emit('ai:orch:open', { worktreeId: place.id, chatId, agent });
          await this.host.message(chatId, prompt);
       }
@@ -722,7 +723,7 @@ export class Orchestration {
       this.saved.workers.push(worker);
       this.save();
       const waitsFor = this.leftOf(worker).map(({ name }) => name);
-      this.host.openChat(chatId, place.id, agent, place.path, { permissionMode, ...picked });
+      this.host.openChat(chatId, place.id, agent, place.path, { permissionMode: this.stillWithin(permissionMode, caller), ...picked });
       // What was left to the defaults is now known from its chat. VI: Phần để mặc định nay đã biết từ chat của nó.
       const opened = this.host.chatRuns?.(chatId);
       worker.model ??= opened?.model;
@@ -977,7 +978,7 @@ export class Orchestration {
             `Unknown permission ${given}: use default, acceptEdits, auto, bypassPermissions or plan.`
          );
       }
-      if (MODES.indexOf(given as ChatPermissionMode) > MODES.indexOf(ceiling)) {
+      if (wider(given as ChatPermissionMode, ceiling)) {
          throw new Problem(
             `Worker không được có quyền cao hơn coordinator (${ceiling}).`,
             `A worker cannot have more access than its coordinator (${ceiling}).`
@@ -985,6 +986,27 @@ export class Orchestration {
       }
       return given as ChatPermissionMode;
    }
+
+   // The mode worked out when a command came, or the narrower one its chat was taken to while the worktree was made.
+   // VI: Chế độ đã tính khi lệnh tới, hoặc chế độ hẹp hơn mà chat của lệnh vừa bị hạ xuống trong lúc tạo worktree.
+   private stillWithin(mode: ChatPermissionMode, { chatId }: Caller) {
+      const now = chatId ? this.host.chatPermission?.(chatId) : undefined;
+      return now && wider(mode, now) ? now : mode;
+   }
+
+   // The person changed the mode of a chat that had `before`. A narrower one goes for every worker under it that has more, also one set
+   // by hand; a wider one is never passed on. Only the change counts, so a worker raised by hand afterwards stays as it is.
+   // VI: Người dùng đổi chế độ của một chat vốn có `before`. Chế độ hẹp hơn áp dụng cho mọi worker bên dưới đang có quyền rộng hơn, kể cả
+   // VI: worker đã chỉnh tay; chế độ rộng hơn thì không bao giờ truyền xuống. Chỉ tính lúc đổi, nên worker được nâng tay sau đó thì giữ nguyên.
+   modeChanged(chatId: string, before?: ChatPermissionMode) {
+      const mode = this.host.chatPermission?.(chatId);
+      if (!before || !mode || !wider(before, mode)) return;
+      for (const worker of this.under(chatId)) if (worker.status !== 'destroyed') this.host.lower?.(worker.chatId, mode);
+   }
+
+   // The workers a chat started, and those they did. VI: Các worker mà một chat đã mở, và worker do chính chúng mở.
+   private under = (chatId: string): Worker[] =>
+      this.saved.workers.filter(({ coordinator }) => coordinator === `chat:${chatId}`).flatMap((worker) => [worker, ...this.under(worker.chatId)]);
 
    private closeWorker(worker: Worker) {
       this.timers.delete(worker.id);
@@ -1054,8 +1076,7 @@ export class Orchestration {
    // VI: `all` thì các worker bên dưới còn đang làm cũng kết thúc; worker cha đi trước, để không worker con nào mở lại nó.
    async stopForPerson(worker: Worker, all: boolean) {
       if (worker.status !== 'running') throw new Problem(`${worker.name} không còn đang làm.`, `${worker.name} is no longer at work.`);
-      const under = (one: Worker): Worker[] => this.saved.workers.filter(({ coordinator }) => coordinator === `chat:${one.chatId}`).flatMap((child) => [child, ...under(child)]);
-      const ending = [worker, ...(all ? under(worker).filter(({ status }) => status === 'running') : [])];
+      const ending = [worker, ...(all ? this.under(worker.chatId).filter(({ status }) => status === 'running') : [])];
       for (const one of ending) this.end(one);
       await this.report(
          worker,

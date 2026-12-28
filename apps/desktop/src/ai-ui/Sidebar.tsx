@@ -249,11 +249,8 @@ export const running = (tabs: Tab[]) => {
 // What can be done with a desk: with its worktree, when it has one, and with its open tabs.
 // VI: Những việc làm được với một bàn: với worktree của nó, khi có, và với các tab đang mở.
 export function DeskMenu({ id, name, worktree }: { id: string; name: string; worktree?: Worktree }) {
-   const say = useSay();
-   const tabs = useApp((state) => tabsByDesk(state)[id]);
    const [menu, setMenu] = useState(false);
-   const [choosing, setChoosing] = useState(false);
-   const [closing, setClosing] = useState<{ tabs: Tab[]; running: number }>();
+   const [ask, setAsk] = useState<DeskAsk>();
    return (
       <>
          <IconButton
@@ -268,26 +265,49 @@ export function DeskMenu({ id, name, worktree }: { id: string; name: string; wor
             onClose={() => setMenu(false)}
             className="top-6 right-0 w-56"
          >
-            {!!tabs?.length && (
-               <MenuItem
-                  hint={tabs.length}
-                  onClick={() => {
-                     setMenu(false);
-                     const stops = running(tabs).length;
-                     if (stops) setClosing({ tabs, running: stops });
-                     else void closeAll(tabs);
-                  }}
-               >
-                  <X />
-                  {say({ vi: 'Đóng mọi tab của bàn này', en: 'Close all tabs of this desk' })}
-               </MenuItem>
-            )}
-            {worktree && <WorktreeItems worktree={worktree} onPick={() => setMenu(false)} onChoose={() => setChoosing(true)} />}
+            <DeskItems id={id} worktree={worktree} onPick={() => setMenu(false)} onAsk={setAsk} />
          </Popover>
+         <DeskQuestion name={name} worktree={worktree} ask={ask} onClose={() => setAsk(undefined)} />
+      </>
+   );
+}
+
+// What a desk's menu asks before it acts; asked outside the menu, which is closed by then.
+// VI: Điều menu của bàn hỏi trước khi làm; hỏi bên ngoài menu, vì lúc đó menu đã đóng.
+export type DeskAsk = 'parent' | { tabs: Tab[]; running: number };
+export function DeskItems({ id, worktree, onPick, onAsk }: { id: string; worktree?: Worktree; onPick: () => void; onAsk: (ask: DeskAsk) => void }) {
+   const say = useSay();
+   const tabs = useApp((state) => tabsByDesk(state)[id]);
+   return (
+      <>
+         {!!tabs?.length && (
+            <MenuItem
+               hint={tabs.length}
+               onClick={() => {
+                  onPick();
+                  const stops = running(tabs).length;
+                  if (stops) onAsk({ tabs, running: stops });
+                  else void closeAll(tabs);
+               }}
+            >
+               <X />
+               {say({ vi: 'Đóng mọi tab của bàn này', en: 'Close all tabs of this desk' })}
+            </MenuItem>
+         )}
+         {worktree && <WorktreeItems worktree={worktree} onPick={onPick} onChoose={() => onAsk('parent')} />}
+      </>
+   );
+}
+
+export function DeskQuestion({ name, worktree, ask, onClose }: { name: string; worktree?: Worktree; ask?: DeskAsk; onClose: () => void }) {
+   const say = useSay();
+   const closing = ask === 'parent' ? undefined : ask;
+   return (
+      <>
          {/* On the page itself: the row that holds this menu fades out when the pointer leaves it. VI: Đặt ngay trên trang: dòng chứa menu này mờ đi khi con trỏ rời khỏi nó. */}
-         {worktree && choosing && createPortal(<ChooseParent worktree={worktree} onClose={() => setChoosing(false)} />, document.body)}
+         {worktree && ask === 'parent' && createPortal(<ChooseParent worktree={worktree} onClose={onClose} />, document.body)}
          {closing && createPortal(
-            <Dialog open onClose={() => setClosing(undefined)} width="w-[420px]">
+            <Dialog open onClose={onClose} width="w-[420px]">
                <h2 className="m-0 text-lg font-semibold">{say({ vi: `Đóng ${closing.tabs.length} tab của ${name}?`, en: `Close ${closing.tabs.length} tab${closing.tabs.length === 1 ? '' : 's'} of ${name}?` })}</h2>
                <p className="m-0 text-muted-foreground">
                   {say({
@@ -296,11 +316,11 @@ export function DeskMenu({ id, name, worktree }: { id: string; name: string; wor
                   })}
                </p>
                <div className="flex justify-end gap-2">
-                  <Button onClick={() => setClosing(undefined)}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
+                  <Button onClick={onClose}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
                   <Button
                      primary
                      onClick={() => {
-                        setClosing(undefined);
+                        onClose();
                         void closeAll(closing.tabs);
                      }}
                      className="bg-destructive! text-background hover:bg-destructive/90!"
