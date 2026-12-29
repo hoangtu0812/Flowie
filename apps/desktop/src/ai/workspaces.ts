@@ -114,7 +114,9 @@ export class Workspaces {
       return common && basename(basename(common) === '.git' ? dirname(common) : await repoRoot(folder).catch(() => folder));
    }
 
-   async addRepo(folder: string): Promise<Repo> {
+   // `forFlow`: only a Git project with a commit is taken, as a flow makes worktrees and reviews by commit; anything else is refused and not added.
+   // VI: `forFlow`: chỉ nhận dự án Git đã có commit, vì quy trình tách worktree và review theo commit; thứ khác bị từ chối và không được thêm.
+   async addRepo(folder: string, forFlow = false): Promise<Repo> {
       let path = folder;
       let kind: Repo['kind'] = 'folder';
       try {
@@ -128,7 +130,13 @@ export class Workspaces {
          // Not git: a plain folder may be a project too. VI: Không phải git: thư mục
          // VI: thường cũng làm dự án được.
       }
+      if (forFlow && kind !== 'git')
+         throw new Problem(`${basename(path)} không phải dự án Git. Quy trình cần Git để tách worktree và review theo commit.`, `${basename(path)} is not a Git project. A flow needs Git for its worktree and to review by commit.`);
+      if (forFlow && !(await git(path, 'rev-parse', '--verify', '-q', 'HEAD').catch(() => '')))
+         throw new Problem(`${basename(path)} chưa có commit nào. Tạo commit đầu tiên rồi chọn lại.`, `${basename(path)} has no commit yet. Make the first commit, then pick it again.`);
       const known = this.repos().find((repo) => samePath(repo.path, path));
+      // Added as a plain folder, and made a repository since. VI: Từng được thêm như thư mục thường, về sau mới thành repository.
+      if (known?.kind === 'folder' && kind === 'git') this.store.update(() => void (known.kind = 'git'));
       if (known) return known;
       const repo: Repo = {
          id: randomUUID(),

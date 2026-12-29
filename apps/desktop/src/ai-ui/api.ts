@@ -106,7 +106,8 @@ async function call<T>(channel: string, ...values: unknown[]): Promise<T> {
 export const api = {
    repos: {
       list: () => call<RepoListing[]>('repos:list'),
-      pick: () => call<Repo | undefined>('repos:pick'),
+      // `forFlow` refuses a folder no flow can run in, before it becomes a project. VI: `forFlow` từ chối thư mục mà quy trình không chạy được, trước khi nó thành dự án.
+      pick: (forFlow?: boolean) => call<Repo | undefined>('repos:pick', forFlow),
       gitName: (folder: string) => call<string | undefined>('repos:git-name', folder),
       add: (folder: string) => call<Repo>('repos:add', folder),
       remove: (repoId: string) => call<void>('repos:remove', repoId),

@@ -149,11 +149,11 @@ export function answerPane(
       });
 
    handle('repos:list', () => workspaces.list());
-   handle('repos:pick', async () => {
+   handle('repos:pick', async (forFlow) => {
       const { filePaths } = await dialog.showOpenDialog(window(), {
          properties: ['openDirectory'],
       });
-      return filePaths[0] ? workspaces.addRepo(filePaths[0]) : undefined;
+      return filePaths[0] ? workspaces.addRepo(filePaths[0], forFlow === true) : undefined;
    });
    // The folder a terminal is in. What a terminal prints can name any folder, so only one on a drive of this computer is
    // looked at: asking for a network path would send the person's sign-in there.
