@@ -772,12 +772,12 @@ function Said({ user }: { user: NonNullable<Turn['user']> }) {
 }
 
 // How the cards of a turn are shown; see ToolCard. VI: Thẻ của một lượt hiện thế nào; xem ToolCard.
-type Shown = { root?: string; live?: boolean; fresh?: boolean; denied?: Set<string> };
+type Shown = { root?: string; fresh?: boolean; denied?: Set<string> };
 
 // While a turn runs each step is a card of its own; a finished one folds its runs of steps.
 // VI: Khi lượt đang chạy, mỗi bước là một thẻ riêng; lượt đã xong thì gấp các chuỗi bước.
-export function Work({ records, ...shown }: { records: ChatRecord[] } & Shown) {
-   const items = groupWork(records).flatMap((item): WorkItem[] => (shown.live && item.kind === 'steps' ? item.records.map((record) => ({ kind: 'one', record })) : [item]));
+export function Work({ records, live, ...shown }: { records: ChatRecord[]; live?: boolean } & Shown) {
+   const items = groupWork(records).flatMap((item): WorkItem[] => (live && item.kind === 'steps' ? item.records.map((record) => ({ kind: 'one', record })) : [item]));
    return (
       <>
          {items.map((item) => (
@@ -901,7 +901,7 @@ function TurnActions({ turn, chatId }: { turn: Turn; chatId: string }) {
 const Nested = ({ nested, children }: { nested: boolean; children: ReactNode }) =>
    nested ? <div className="border-l border-border pl-3">{children}</div> : <>{children}</>;
 
-function Item({ record, root, live, fresh, denied }: { record: ChatRecord } & Shown) {
+function Item({ record, root, fresh, denied }: { record: ChatRecord } & Shown) {
    const [open, setOpen] = useState(false);
    switch (record.kind) {
       case 'user':
@@ -928,7 +928,7 @@ function Item({ record, root, live, fresh, denied }: { record: ChatRecord } & Sh
             </div>
          ) : null;
       case 'tool':
-         return <ToolCard tool={record} root={root} live={live} fresh={fresh} denied={denied?.has(record.id)} />;
+         return <ToolCard tool={record} root={root} fresh={fresh} denied={denied?.has(record.id)} />;
       case 'approval': {
          const allowed = record.state === 'allowed';
          // Needs no yes of its own, and its step is the row. VI: Không cần cho phép riêng, và bước của nó đã là một dòng.

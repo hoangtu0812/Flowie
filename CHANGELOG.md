@@ -23,6 +23,10 @@ pull request and commit references, which are for us.
 
 - Groundwork for Flowie AI on iPhone and iPad: a workflow started by hand builds the app for iOS, and can sign it and send it to TestFlight once the Apple keys are in place. Nothing can be installed yet. The trial app is separate from the final one: "Flowie AI Beta", `app.flowie.mobile.beta`. Android does not change. (DTD-2309) (#733)
   VI: Chuẩn bị cho Flowie AI trên iPhone và iPad: một workflow chạy bằng tay dựng app cho iOS, và ký rồi đưa lên TestFlight được khi đã có khoá của Apple. Hiện chưa cài được gì. Bản thử tách khỏi bản chính: "Flowie AI Beta", `app.flowie.mobile.beta`. Android không đổi.
+### Changed
+
+- Flowie Desktop: in a chat, each thing the agent does stays one line, also while it works. Press the line to see the command's result or the edited lines; it stays open while the agent goes on. (DTD-2295) (#729)
+  VI: Flowie Desktop: trong chat, mỗi việc agent làm chỉ hiện một dòng, kể cả khi agent đang làm. Bấm vào dòng để xem kết quả lệnh hoặc các dòng đã sửa; nó vẫn mở khi agent làm tiếp.
 
 ### Fixed
 
