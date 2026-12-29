@@ -879,6 +879,7 @@ export const VI: Record<string, string> = {
    'What the agent wrote': 'Lời của agent',
    'Before the deploy': 'Trước khi deploy',
    'Only you can press this': 'Chỉ bạn bấm được',
+   'Approve this deploy on the computer. It does not let phones approve one.': 'Hãy duyệt deploy này trên máy tính. Máy tính không cho điện thoại duyệt.',
    'Its part: {0}': 'Vai này: {0}',
    'Write to {0}': 'Nhắn {0}',
    'Give it': 'Giao',

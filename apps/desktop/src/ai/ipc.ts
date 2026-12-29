@@ -758,6 +758,7 @@ export function answerPane(
    handle('mobile:offer', (tailscale) => mobile.offer(tailscale === true ? true : tailscale === false ? false : undefined));
    handle('mobile:revoke', (deviceId) => mobile.revoke(text(deviceId, 64)));
    handle('mobile:allow-push', (on) => mobile.allowPush(on === true));
+   handle('mobile:allow-deploy', (on) => mobile.allowDeploy(on === true));
    // Plan usage starts being read when the pane first asks for it. VI: Usage bắt đầu được đọc khi pane hỏi lần đầu.
    let usageStarted = false;
    handle('usage:get', () => {

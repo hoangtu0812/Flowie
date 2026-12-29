@@ -31,14 +31,14 @@ after(() => rm(folder, { recursive: true, force: true, maxRetries: 5 }));
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8' }).trim();
 const keys = { seal: async (text) => text, open: async (text) => text };
 
-// A run that waits at the gate before its deploy, and a phone paired with the computer that keeps it.
-// VI: Một lần chạy đang chờ ở chốt trước deploy, và một điện thoại đã ghép với máy tính giữ nó.
-async function begin() {
+// A run that waits at the gate before its deploy, or without a gate at the deploy itself, and a phone paired with the computer that keeps it.
+// VI: Một lần chạy đang chờ ở chốt trước deploy, hoặc ở chính bước deploy khi không có chốt, và một điện thoại đã ghép với máy tính giữ nó.
+async function begin(gate = true) {
    const root = await mkdtemp(join(folder, 'project-'));
    git(root, 'init', '-q', '-b', 'main');
    const commit = (name) => (writeFileSync(join(root, name), `${Math.random()}`), git(root, 'add', '-A'), git(root, 'commit', '-q', '-m', name), git(root, 'rev-parse', 'HEAD'));
    commit('a.txt');
-   const given = { name: 'Small', use: '', steps: [flow.step('in', 'in', 'vi'), flow.step('gate', 'g', 'vi'), flow.step('dep', 'dep', 'vi')], links: [flow.line('in', 'g'), flow.line('g', 'dep')] };
+   const given = { name: 'Small', use: '', steps: [flow.step('in', 'in', 'vi'), ...(gate ? [flow.step('gate', 'g', 'vi')] : []), flow.step('dep', 'dep', 'vi')], links: gate ? [flow.line('in', 'g'), flow.line('g', 'dep')] : [flow.line('in', 'dep')] };
    const file = `${root}.json`;
    const it = new runs.FlowRuns(file, Promise.resolve('k'.repeat(40)), {
       git: async (at, ...args) => git(at, ...args), folderOf: () => root, worker: () => undefined, stop: () => {}, interrupt: () => {}, tellLead: () => {}, tellWorker: () => {}, changed: () => {},
@@ -102,6 +102,45 @@ test('an answer still in line when its phone is taken off the list does not coun
    // The computer still answers it. VI: Máy tính vẫn trả lời được.
    await it.answer(id, ask.id, 'yes', ask.commit);
    assert.deepEqual((await saved()).grants.map(({ by, device }) => [by, device]), [['desktop', undefined]]);
+});
+
+test('while the computer lets no phone approve a deploy, that yes is refused however it is sent, and nothing else is', async () => {
+   for (const gate of [true, false]) {
+      const { it, id, server, send, view, saved, log } = await begin(gate);
+      if (!gate) await assert.rejects(it.prepare({ step: 'dep' }, 'lead'));
+      const [ask] = view().asks;
+      assert.deepEqual([ask.deploy, ask.why], [true, gate ? 'gate' : 'start']);
+      const yes = [id, ask.id, 'yes', ask.commit];
+      // Turned off while the answer is in line behind other work of the run. VI: Bị tắt khi câu trả lời đang xếp hàng sau việc khác của lần chạy.
+      let go;
+      const busy = it.alone(it.runOf(id), () => new Promise((done) => (go = done)));
+      const sent = send(yes, 'press');
+      await new Promise((done) => setTimeout(done, 50));
+      server.allowDeploy(false);
+      go();
+      await busy;
+      const refused = /does not let phones approve a deploy/;
+      assert.match(await sent, refused);
+      // The same press again, and one without an id. VI: Đúng lần bấm đó gửi lại, và một lần không có mã.
+      for (const once of ['press', undefined]) assert.match(await send(yes, once), refused);
+      assert.deepEqual([view().asks[0].id, (await saved()).grants], [ask.id, []], 'the question stays and nothing is approved');
+      assert.match((await log()).at(-1).failed, refused);
+      if (gate) {
+         // On again, without pairing again, that press counts. VI: Bật lại thì lần bấm đó được tính, không phải ghép lại.
+         server.allowDeploy(true);
+         assert.equal(await send(yes, 'press'), 'ok');
+      } else assert.equal(await send([id, ask.id, 'pr', ask.commit]), 'ok');
+      await it.ready;
+      assert.deepEqual((await saved()).grants.map(({ option, device }) => [option, device]), [[gate ? 'yes' : 'pr', 'a']]);
+   }
+   // The computer itself is not asked, and a phone still stops a run. VI: Chính máy tính thì không bị chặn, và điện thoại vẫn dừng được lần chạy.
+   const [own, other] = [await begin(), await begin()];
+   for (const { server } of [own, other]) server.allowDeploy(false);
+   const [asked] = own.view().asks;
+   await own.it.answer(own.id, asked.id, 'yes', asked.commit);
+   assert.deepEqual((await own.saved()).grants.map(({ by }) => by), ['desktop']);
+   assert.equal(await other.send([other.id, other.view().asks[0].id, 'stop', undefined]), 'ok');
+   assert.equal(other.view().state, 'stopped');
 });
 
 test("a phone's call leaves no typed word of a flow in the log, keeps no long text, and is answered however deep it is", async () => {

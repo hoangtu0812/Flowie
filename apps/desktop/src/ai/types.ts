@@ -706,6 +706,8 @@ export type MobileStatus = {
    port: number;
    // Whether phones may push and merge; a daemon from before leaves it out. VI: Điện thoại có được push và merge không; daemon bản trước không gửi.
    push?: boolean;
+   // Whether a phone may approve a deploy of a flow; left out likewise. VI: Điện thoại có được duyệt deploy của quy trình không; cũng có thể không có.
+   deploy?: boolean;
    endpoints: { url: string; tailscale: boolean }[];
    devices: { id: string; name: string; pairedAt: number; lastSeen?: number; online: boolean }[];
 };

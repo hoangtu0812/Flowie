@@ -10,7 +10,7 @@ import { Problem, useWords, Words } from './crew';
 import type { Flow } from './flow.generated';
 import { FlowChart, StepChip, StepGlyph, useStepInk } from './flow-chart';
 import { FlowSetup } from './flow-setup';
-import { asksAgain, busyOf, doing, nowOf, runsAt, say, STEP_STATES, taskFrom, taskName } from './flows';
+import { asksAgain, barred, busyOf, doing, nowOf, runsAt, say, STEP_STATES, taskFrom, taskName } from './flows';
 import { buzz } from './haptics';
 import { LostAnswer } from './link';
 import { Markdown } from './markdown';
@@ -158,6 +158,7 @@ function RunRow({ run, here, press }: { run: PhoneFlowRun; here: boolean; press:
 function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; run: PhoneFlowRun; ask: PhoneFlowAsk; problem: string; setProblem: (problem: string) => void }) {
    const { colors } = useColors();
    const online = useStore((state) => state.status[hostId] === 'online');
+   const deploy = useStore((state) => state.homes[hostId]?.flows?.deploy);
    const calm = useCalm(ask.id);
    const bottom = useBottom();
    const { height } = useWindowDimensions();
@@ -197,6 +198,7 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
    // A little lighter than the question's own ground. VI: Sáng hơn nền của câu hỏi một chút.
    const plain = { flexGrow: 1, flexBasis: side ? '45%' : 'auto' } as const;
    const quiet = mix(colors.text, mix(colors.attention, colors.card, 0.11), 0.08);
+   const notHere = barred(ask, 'yes', deploy) && <Text prose accessibilityLiveRegion="polite" style={{ width: '100%', fontSize: 13, lineHeight: 18, color: colors.text }}>{t('Approve this deploy on the computer. It does not let phones approve one.')}</Text>;
    const tell = !!problem && <Text accessibilityLiveRegion="polite" style={{ fontSize: 13, lineHeight: 18, color: colors.error }}>{problem}</Text>;
    return (
       // At the lower edge over its whole width, and never taller than leaves some of the chart in view: its words scroll, its answers stay. On a
@@ -218,8 +220,9 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
          {/* Very large letters make even the answers scroll before they leave the screen. VI: Chữ rất to thì chính các câu trả lời cũng cuộn được, thay vì ra khỏi màn hình. */}
          <ScrollView style={{ flexGrow: side ? 1 : 0, flexShrink: side ? 1 : 0, flexBasis: side ? 0 : 'auto', maxHeight: side ? undefined : height * 0.42 }} contentContainerStyle={{ flexDirection: side ? 'row' : 'column', flexWrap: side ? 'wrap' : 'nowrap', gap: 8 }}>
             {!reading && tell}
+            {notHere}
             {ask.options.map(({ id, label, main }) => (
-               <Button key={id} wide variant={main ? 'primary' : 'outline'} style={[plain, !main && { backgroundColor: quiet, borderColor: quiet }]} label={say(label)} disabled={off} busy={busy === id && !reading} onPress={() => press(id)} />
+               <Button key={id} wide variant={main ? 'primary' : 'outline'} style={[plain, !main && { backgroundColor: quiet, borderColor: quiet }]} label={say(label)} disabled={off || barred(ask, id, deploy)} busy={busy === id && !reading} onPress={() => press(id)} />
             ))}
          </ScrollView>
          <Sheet
@@ -230,7 +233,8 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
                sure && (
                   <View style={{ gap: 8, padding: 16, paddingBottom: 4 }}>
                      {tell}
-                     <Button wide variant="primary" icon="Rocket" label={say(ask.options.find(({ id }) => id === sure)!.label)} disabled={off} busy={!!busy} onPress={() => void answer(sure)} />
+                     {barred(ask, sure, deploy) && notHere}
+                     <Button wide variant="primary" icon="Rocket" label={say(ask.options.find(({ id }) => id === sure)!.label)} disabled={off || barred(ask, sure, deploy)} busy={!!busy} onPress={() => void answer(sure)} />
                      <Text prose style={{ textAlign: 'center', fontSize: 13, lineHeight: 18, color: colors.muted }}>{t('This approval is written down: who, when, from which device and for which commit.')}</Text>
                   </View>
                )
