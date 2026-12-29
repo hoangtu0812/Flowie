@@ -11,12 +11,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 
-process.env.FLOWIE_PREPARE_MS = '4000';
 const require = createRequire(import.meta.url);
 const { Store } = require('../dist/ai/store.js');
 const { Workspaces } = require('../dist/ai/workspaces.js');
 const { checkedPrepare, copyFiles, stepsOf } = require('../dist/ai/prepare.js');
 const WINDOWS = process.platform === 'win32';
+// The same class with a limit of one second, for the one test of the limit: a command of the others may be slow on a busy computer.
+// VI: Cùng lớp đó với giới hạn một giây, chỉ cho test về giới hạn: lệnh của các test khác có thể chậm trên máy đang bận.
+const hurried = () => {
+   const paths = ['prepare', 'workspaces'].map((name) => require.resolve(`../dist/ai/${name}.js`));
+   const kept = paths.map((path) => require.cache[path]);
+   for (const path of paths) delete require.cache[path];
+   process.env.FLOWIE_PREPARE_MS = '1000';
+   try {
+      return require(paths[1]).Workspaces;
+   } finally {
+      delete process.env.FLOWIE_PREPARE_MS;
+      paths.forEach((path, index) => (require.cache[path] = kept[index]));
+   }
+};
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
 let home;
 let made = 0;
@@ -161,7 +174,7 @@ test('a long command can be stopped, ends at the limit, and does not outlive its
    for (; !workspaces.preparing.output(one.id).includes('waiting'); ) await new Promise((resolve) => setTimeout(resolve, 50));
    await workspaces.preparing.stop(one.id);
    assert.equal(prepared(one.id).state, 'stopped');
-   await workspaces.prepareAgain(one.id);
+   await new (hurried())(store).prepareAgain(one.id);
    assert.equal((await over(one.id)).state, 'late');
    await workspaces.prepareAgain(one.id);
    await workspaces.remove(one.id, false);
