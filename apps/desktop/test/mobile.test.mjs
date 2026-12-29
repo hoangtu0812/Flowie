@@ -583,8 +583,13 @@ test('the phone sees what a terminal runs without its command line, and stops it
    assert.equal(await allow.getAttribute('aria-checked'), 'false');
    await allow.click();
    await until('the phone to hear that it may', async () => (await programs()).mayStop);
-   const daemon = all.rows.find(({ name }) => name === 'flowie-daemon');
-   await assert.rejects(paired.call('mobile.stopProcess', daemon.pid, daemon.startedAt, true), /part of Flowie/);
+   // The window and the daemon, whichever way it is asked. VI: Cửa sổ và daemon, dù được yêu cầu theo cách nào.
+   const own = all.rows.filter((row) => row.own);
+   assert.equal(own.length, 2);
+   for (const { name, pid, startedAt } of own) {
+      for (const force of [false, true]) await assert.rejects(paired.call('mobile.stopProcess', pid, startedAt, force), name === 'Flowie' ? /no longer running/ : /part of Flowie/, name);
+   }
+   assert.deepEqual((await programs()).rows.filter((row) => row.own).map(({ pid }) => pid), own.map(({ pid }) => pid));
    await assert.rejects(paired.call('mobile.stopProcess', mine.pid, 'another time', true), /no longer running/);
    assert.ok(await work());
    await paired.call('mobile.stopProcess', mine.pid, mine.startedAt, true);
