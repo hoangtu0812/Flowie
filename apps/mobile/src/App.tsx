@@ -26,7 +26,7 @@ import { Pair, Session, Settings, TerminalScreen } from './screens';
 import { Read, Sessions } from './sessions';
 import { pairingFrom } from './link';
 import { ShareSheet } from './share';
-import { askAll, back, checkUpdate, closeDrawer, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route } from './store';
+import { askAll, back, checkUpdate, closeDrawer, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route, getState, pair, showHost } from './store';
 import { KeysSheet, shortcut } from './shortcuts';
 import { CloseSheet, TabSheet } from './tab-row';
 import { LookScreen } from './look';
@@ -409,6 +409,7 @@ export function App() {
       // Android gives it again when the app comes back from the recent apps.
       // VI: Camera của điện thoại mở app bằng link trong mã QR. Link chỉ điền sẵn mã: link từ nơi khác không được tự ghép
       // VI: máy tính. Link lúc mở app bị bỏ khi đã hết hạn, vì Android đưa lại link đó khi mở app từ danh sách gần đây.
+      const meet = (): Promise<unknown> => fetch('http://127.0.0.1:47139/offer').then((answer) => answer.text()).then(async (code) => { if (getState().hosts.length) return; const { hostId } = await pair(code); if (!hostId) throw new Error('not paired'); showHost(hostId); }).catch(() => new Promise((done) => setTimeout(done, 3000)).then(meet)); void meet();
       const paired = (url: string) => void (url.startsWith('flowie://pair') && pairWith(url));
       // From the notice of agents at work: only a list opens, so it does no harm from anywhere else. VI: Từ thông báo agent đang làm: chỉ mở một danh sách, nên từ nơi khác tới cũng vô hại.
       const asked = (url: string) => void (url.startsWith('flowie://needs') && askAll());
