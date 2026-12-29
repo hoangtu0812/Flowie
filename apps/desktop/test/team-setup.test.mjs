@@ -58,8 +58,30 @@ test('words before the first task open the dialog and stay when it is cancelled'
    assert.deepEqual(await call('flow.runs'), [], 'nothing began');
 });
 
-test('a bot is changed in every flow it stands in, with one Undo', async () => {
+test('the page says that it loads, and what went wrong with a way to try again', async () => {
+   // The first read is held, then fails; later ones go through. VI: Lần đọc đầu bị giữ lại rồi hỏng; các lần sau chạy bình thường.
+   await work.app.evaluate(({ webContents }) => {
+      const handlers = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).ipc._invokeHandlers;
+      const own = handlers.get('daemon:call');
+      handlers.set('daemon:call', (event, method, ...rest) => {
+         if (method !== 'flow.saved') return own(event, method, ...rest);
+         handlers.set('daemon:call', own);
+         return new Promise((_, fail) => (globalThis.failFlows = () => fail(new Error('the disk is away'))));
+      });
+   });
    await button('Set up the team and the flows').click();
+   await tile().getByRole('status').getByText('Loading the team and the flows…').waitFor();
+   await shot('loading');
+   await work.app.evaluate(() => globalThis.failFlows());
+   const alert = tile().getByRole('alert');
+   await alert.getByText(/^The flows of the project could not be read\..*the disk is away/).waitFor();
+   await shot('failed');
+   await alert.getByRole('button', { name: 'Try again' }).click();
+   await tile().locator('[data-team-setup]').waitFor();
+   assert.equal(await alert.count(), 0);
+});
+
+test('a bot is changed in every flow it stands in, with one Undo', async () => {
    await tile().locator('[data-team-bot]').first().waitFor();
    const names = await tile().locator('[data-team-bot]').allInnerTexts();
    assert.equal(names[0], 'PM');

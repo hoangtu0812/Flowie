@@ -64,7 +64,7 @@ export function usualPm(): Pm {
    const mode = each[agent]?.permission ?? permission;
    return { agent, permission: mode === 'plan' || (mode === 'auto' && agent !== 'claude') ? 'default' : mode };
 }
-const wordsOf = (cause: unknown): Words => {
+export const wordsOf = (cause: unknown): Words => {
    const { vi, en, detail = String(cause) } = cause instanceof RequestFailed ? cause.failure : ({ detail: String((cause as Error)?.message ?? cause) } as RequestFailed['failure']);
    return { vi: vi ?? detail, en: en ?? vi ?? detail };
 };

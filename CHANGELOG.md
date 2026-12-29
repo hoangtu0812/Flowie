@@ -41,6 +41,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- The set-up page of the Team tile in Flowie Desktop says that it is loading, and when the flows cannot be read it says why and lets you try again; it was an empty page. The room no longer says “0 bots” for that moment. (DTD-2329) (#754)
+  VI: Trang thiết lập của ô Đội trong Flowie Desktop ghi rõ là đang tải, và khi không đọc được quy trình thì nói lý do cùng nút thử lại; trước đây trang để trống. Phòng chat không còn ghi “0 bot” trong lúc đó.
 - In a narrow chat of Flowie Desktop, the name of a task or a worker on its card and the words of a message that waits can be read: they have a line of their own, where the time and the buttons left them no room. A wide chat does not change. (DTD-2329) (#751)
   VI: Trong chat hẹp của Flowie Desktop, tên task hay worker trên thẻ và lời của tin đang chờ gửi đã đọc được: chúng có dòng riêng, trước đây giờ và các nút chiếm hết chỗ. Chat rộng không đổi.
 - Tests of Flowie Desktop only: the one about reading a long answer quickly compares a long answer with a short one instead of the clock, so a busy computer no longer fails it. The app does not change. (DTD-2329) (#751)

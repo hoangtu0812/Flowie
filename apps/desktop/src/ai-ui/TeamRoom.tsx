@@ -335,7 +335,8 @@ function Gist({ run, steps }: { run?: RunView; steps: Member[] }) {
       : busy.length > 1 && !asked && !run.broken ? say({ vi: `${namesOf(busy).vi} đang làm`, en: `${namesOf(busy).en} at work` })
       : `${say(teamName(holds!))} ${say({ vi: now.words.vi.replace(/^chờ/, 'đang chờ'), en: /ing\b/.test(now.words.en.split(' ')[0]!) ? `is ${now.words.en}` : now.words.en })}`;
    const most = run ? roundsOf(run) : 0;
-   const line = `${bots} · ${words}${most ? say({ vi: `, vòng ${run!.round}/${most}`, en: `, round ${run!.round}/${most}` }) : ''}`;
+   // A team always has its PM, so none means that the flows are still being read: then there is no number to give. VI: Đội luôn có PM, nên không có ai nghĩa là quy trình còn đang đọc: lúc đó chưa có con số để nói.
+   const line = `${many ? `${bots} · ` : ''}${words}${most ? say({ vi: `, vòng ${run!.round}/${most}`, en: `, round ${run!.round}/${most}` }) : ''}`;
    const hot = !!run && (!!asked || run.broken);
    return <p role="status" title={line} className={cn('m-0 truncate text-xs leading-[1.35]', hot ? 'font-medium text-agent-question' : 'text-muted-foreground')}>{line}</p>;
 }
@@ -814,9 +815,9 @@ function Details({ desk, run, at, several, steps, visible, wide, onBack, onBot, 
       <aside aria-label={say({ vi: 'Chi tiết', en: 'Details' })} data-room-side className={cn('team-side flex shrink-0 flex-col', wide ? 'w-full' : 'w-[304px] border-l border-border')}>
          {wide && <Head label={say({ vi: 'Về phòng chat', en: 'Back to the room' })} onBack={onBack}><h2 className="m-0 text-sm font-semibold">{say({ vi: 'Chi tiết', en: 'Details' })}</h2></Head>}
          <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
-         <Section title={`${say({ vi: 'Thành viên', en: 'Members' })}${several && at?.task.identifier ? ` · ${at.task.identifier}` : ''}`} count={team.length}>
+         {!!team.length && <Section title={`${say({ vi: 'Thành viên', en: 'Members' })}${several && at?.task.identifier ? ` · ${at.task.identifier}` : ''}`} count={team.length}>
             {team.map((step) => <MemberRow key={step.id} run={at} steps={steps} step={step} onBot={onBot} />)}
-         </Section>
+         </Section>}
          {!!queue.length && <Section title={say({ vi: 'Hàng chờ', en: 'Queue' })} count={queue.length}><QueueList desk={desk} /><Held desk={desk} className="mt-1.5" /></Section>}
          {run && !!files.length && (
             <Section title={say({ vi: 'File đã đổi', en: 'Changed files' })} count={files.length + more}>

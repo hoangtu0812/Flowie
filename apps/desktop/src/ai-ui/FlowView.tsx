@@ -1,9 +1,10 @@
 // The Team tile (DTD-2281, DTD-2329): the room of the desk's team (TeamRoom.tsx), and the board where the flows of its project are set up.
 // VI: Ô Đội (DTD-2281, DTD-2329): phòng của đội ở bàn này (TeamRoom.tsx), và bảng thiết lập các quy trình của dự án.
-import { Check, ChevronLeft, TriangleAlert, Workflow, X } from 'lucide-react';
+import { Check, ChevronLeft, LoaderCircle, TriangleAlert, Workflow, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Words } from '../ai/flow';
 import { DESK, type Tab } from '../ai/types';
-import { change, isDirty, load, save, speak, useSetups } from './flow-setup';
+import { change, isDirty, load, save, speak, useSetups, wordsOf } from './flow-setup';
 import { FlowSetup, TryOut } from './FlowSetup';
 import { roomOf, useFlows } from './flows';
 import { allWorktrees, isGit, showProblem, useApp, useSay, worktreeById } from './store';
@@ -77,7 +78,13 @@ function Board({ desk, team, onTeam, places, place, onPlace, visible, views }: {
    const [saving, setSaving] = useState(false);
    const [, late] = useState(0);
    const elsewhere = useFlows(({ saved }) => saved);
-   useEffect(() => void (visible && place && load(project, place).catch(showProblem)), [visible, project, place, elsewhere]);
+   // Reading them takes a moment the first time, as the agents on this computer are looked for. VI: Lần đầu đọc mất một lúc, vì phải tìm các agent có trên máy này.
+   const [failed, setFailed] = useState<{ project: string; why: Words }>();
+   const read = () => {
+      setFailed(undefined);
+      load(project, place).catch((cause) => (useSetups.getState()[project] ? showProblem(cause) : setFailed({ project, why: wordsOf(cause) })));
+   };
+   useEffect(() => void (visible && place && read()), [visible, project, place, elsewhere]);
    const lang = useApp((state) => state.lang);
    useEffect(() => speak(project, lang), [project, lang, setup?.rev]);
    const fresh = !!setup?.savedAt && Date.now() - setup.savedAt < 3500;
@@ -118,7 +125,12 @@ function Board({ desk, team, onTeam, places, place, onPlace, visible, views }: {
             </p>
          )}
          {setup?.note && <p role="status" className="m-0 shrink-0 border-b border-border bg-agent-question/8 px-3.5 py-2">{say(setup.note)}</p>}
-         {setup ? <FlowSetup key={project} project={project} place={place} desk={desk} setup={setup} visible={visible} team={team} onTeam={onTeam} /> : !place && <p className="m-0 px-4 pt-4 text-muted-foreground">{say({ vi: 'Quy trình thuộc về một dự án Git. Thêm dự án ở danh sách bên trái trước.', en: 'A flow belongs to a Git project. Add one in the list on the left first.' })}</p>}
+         {setup ? <FlowSetup key={project} project={project} place={place} desk={desk} setup={setup} visible={visible} team={team} onTeam={onTeam} /> : place ? (failed?.project === project ? (
+            <div role="alert" className="grid justify-items-start gap-2.5 px-4 pt-4">
+               <p className="m-0 text-destructive">{say({ vi: 'Chưa đọc được quy trình của dự án.', en: 'The flows of the project could not be read.' })} {say(failed.why)}</p>
+               <Button onClick={read}>{say({ vi: 'Thử lại', en: 'Try again' })}</Button>
+            </div>
+         ) : <p role="status" className="m-0 flex items-center gap-2 px-4 pt-4 text-muted-foreground"><LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />{say({ vi: 'Đang tải đội và quy trình…', en: 'Loading the team and the flows…' })}</p>) : <p className="m-0 px-4 pt-4 text-muted-foreground">{say({ vi: 'Quy trình thuộc về một dự án Git. Thêm dự án ở danh sách bên trái trước.', en: 'A flow belongs to a Git project. Add one in the list on the left first.' })}</p>}
          {fresh && <p role="status" data-flow-saved className="glass absolute bottom-[18px] left-1/2 z-20 m-0 flex w-max max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-[11px] px-[15px] py-[9px]"><Check className="size-4 text-agent-done" />{say({ vi: 'Đã lưu. Áp dụng từ task kế tiếp.', en: 'Saved. It is used from the next task on.' })}</p>}
       </>
    );
