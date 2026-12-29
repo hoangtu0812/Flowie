@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Groundwork for Flowie AI on iPhone and iPad: a workflow started by hand builds the app for iOS, and can sign it and send it to TestFlight once the Apple keys are in place. Nothing can be installed yet. The trial app is separate from the final one: "Flowie AI Beta", `app.flowie.mobile.beta`. Android does not change. (DTD-2309)
+  VI: Chuẩn bị cho Flowie AI trên iPhone và iPad: một workflow chạy bằng tay dựng app cho iOS, và ký rồi đưa lên TestFlight được khi đã có khoá của Apple. Hiện chưa cài được gì. Bản thử tách khỏi bản chính: "Flowie AI Beta", `app.flowie.mobile.beta`. Android không đổi.
+
 ## [0.39.0] — 2026-12-29 10:15 +07
 
 ### Added

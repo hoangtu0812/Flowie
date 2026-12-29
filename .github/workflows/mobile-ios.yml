@@ -1,0 +1,164 @@
+name: mobile-ios
+
+# Run by hand. Builds the phone app for iPhone and iPad on a clean Mac: for the iOS simulator, which needs no key and shows
+# whether the code builds; or, with `upload` on main, signed and sent to TestFlight.
+# The repository is public and so are these logs. The keys live in the environment `testflight`, which only main may use, and
+# each reaches only the step that needs it. The name in the certificate and the team are masked, and the installer is never
+# kept as an artifact. The machine is thrown away after the run, with everything on it.
+# VI: Chạy bằng tay. Dựng app điện thoại cho iPhone và iPad trên máy Mac sạch: cho máy ảo iOS, không cần khoá và cho biết mã có
+# VI: dựng được không; hoặc, khi chọn `upload` trên main, ký rồi đưa lên TestFlight.
+# VI: Kho mã công khai nên log này cũng công khai. Khoá nằm trong environment `testflight`, chỉ main dùng được, và mỗi khoá chỉ
+# VI: tới bước cần nó. Tên trong chứng chỉ và mã team được che, và file cài không bao giờ được giữ làm artifact. Máy bị xoá sau
+# VI: lượt chạy cùng mọi thứ trên đó.
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Sign it and send it to TestFlight (main only) / Ký và đưa lên TestFlight (chỉ trên main)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: apps/mobile
+
+jobs:
+  simulator:
+    if: ${{ !inputs.upload }}
+    # Expo 58 asks for Xcode 26.4 or later; macos-15 stops at 26.3. VI: Expo 58 cần Xcode 26.4 trở lên; macos-15 chỉ tới 26.3.
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '9.15.9'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec expo prebuild --platform ios --no-install
+      - run: pod install
+        working-directory: apps/mobile/ios
+      - run: |
+          xcodebuild -version
+          xcodebuild build -quiet -workspace ios/FlowieAI.xcworkspace -scheme FlowieAI -configuration Release \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/built"
+      # Apple refuses an app that does not say why it uses certain functions; React Native collects this from the packages.
+      # VI: Apple từ chối app không nói vì sao dùng một số hàm; React Native gom phần này từ các gói.
+      - run: plutil -p "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator/FlowieAI.app/PrivacyInfo.xcprivacy"
+
+  testflight:
+    if: inputs.upload && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 60
+    environment: testflight
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Before anything slow, and before other people's code runs. VI: Trước mọi bước chậm, và trước khi mã của người khác chạy.
+      - name: Check the keys and the profile
+        env:
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_APP_ID: ${{ secrets.ASC_APP_ID }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          for name in IOS_CERTIFICATE IOS_CERTIFICATE_PASSWORD IOS_PROFILE ASC_KEY ASC_KEY_ID ASC_ISSUER_ID ASC_APP_ID; do
+            [ -n "${!name}" ] || stop "The secret $name is missing in the environment testflight"
+          done
+          umask 077
+          cd "$RUNNER_TEMP"
+          base64 --decode <<< "$IOS_CERTIFICATE" > ios.p12
+          base64 --decode <<< "$IOS_PROFILE" > ios.mobileprovision
+
+          keychain="$PWD/ios.keychain-db"
+          password=$(openssl rand -hex 24)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import ios.p12 -P "$IOS_CERTIFICATE_PASSWORD" -f pkcs12 -k "$keychain" -T /usr/bin/codesign > /dev/null
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain"
+          rm ios.p12
+
+          # "Apple Distribution: Name (TEAM)". VI: "Apple Distribution: Tên (TEAM)".
+          identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Apple Distribution: .*\)".*/\1/p' | head -n 1)
+          [ -n "$identity" ] || stop "IOS_CERTIFICATE holds no valid Apple Distribution certificate with its private key"
+          echo "::add-mask::$identity"
+          person=${identity#*: }
+          echo "::add-mask::${person% (*}"
+
+          security cms -D -i ios.mobileprovision > profile.plist
+          value() { /usr/libexec/PlistBuddy -c "Print :$1" profile.plist 2> /dev/null; }
+          team=$(value TeamIdentifier:0)
+          echo "::add-mask::$team"
+          bundle=$(jq -r .expo.ios.bundleIdentifier "$GITHUB_WORKSPACE/apps/mobile/app.json")
+          [ "$(value Entitlements:application-identifier)" = "$team.$bundle" ] || stop "IOS_PROFILE is not for $bundle"
+          value Entitlements:aps-environment > /dev/null || stop "IOS_PROFILE has no Push Notifications: turn it on for the App ID, then make the profile again"
+
+          # Xcode 16 moved the folder. VI: Xcode 16 đã dời thư mục này.
+          for folder in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$folder"
+            cp ios.mobileprovision "$folder/$(value UUID).mobileprovision"
+          done
+          { echo "BUNDLE=$bundle"; echo "TEAM=$team"; echo "PROFILE=$(value Name)"; } >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '9.15.9'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pnpm install --frozen-lockfile
+      # TestFlight takes a build number once. A run that is started again keeps its number and gets the next attempt.
+      # VI: TestFlight chỉ nhận mỗi số build một lần. Lượt được chạy lại giữ nguyên số và có số lần thử kế tiếp.
+      - run: |
+          build="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          jq --arg build "$build" '.expo.ios.buildNumber = $build' app.json > "$RUNNER_TEMP/app.json"
+          mv "$RUNNER_TEMP/app.json" app.json
+          { echo "BUILD=$build"; echo "VERSION=$(jq -r .expo.version app.json)"; } >> "$GITHUB_ENV"
+      - run: pnpm exec expo prebuild --platform ios --no-install
+      # Only the app is signed with the profile: given to xcodebuild, these settings would reach the packages too, which refuse them.
+      # VI: Chỉ app được ký bằng hồ sơ: nếu đưa qua xcodebuild, các thiết lập này tới cả các gói, và chúng từ chối.
+      - run: |
+          node -e "
+            require('expo/config-plugins').IOSConfig.ProvisioningProfile.setProvisioningProfileForPbxproj('.', {
+              profileName: process.env.PROFILE, appleTeamId: process.env.TEAM, codeSignIdentity: 'Apple Distribution',
+            });"
+      - run: pod install
+        working-directory: apps/mobile/ios
+      - name: Build and sign
+        run: |
+          xcodebuild -version
+          xcodebuild archive -quiet -workspace ios/FlowieAI.xcworkspace -scheme FlowieAI -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/flowie.xcarchive"
+          jq -n '{ method: "app-store-connect", destination: "export", signingStyle: "manual", signingCertificate: "Apple Distribution",
+            teamID: env.TEAM, provisioningProfiles: { (env.BUNDLE): env.PROFILE } }' > "$RUNNER_TEMP/export.json"
+          plutil -convert xml1 "$RUNNER_TEMP/export.json" -o "$RUNNER_TEMP/export.plist"
+          xcodebuild -exportArchive -quiet -archivePath "$RUNNER_TEMP/flowie.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/out"
+      - name: Send it to TestFlight
+        env:
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_APP_ID: ${{ secrets.ASC_APP_ID }}
+        run: |
+          umask 077
+          export API_PRIVATE_KEYS_DIR="$RUNNER_TEMP/keys"
+          mkdir "$API_PRIVATE_KEYS_DIR"
+          printf '%s\n' "$ASC_KEY" > "$API_PRIVATE_KEYS_DIR/AuthKey_$ASC_KEY_ID.p8"
+          xcrun altool --upload-package "$RUNNER_TEMP"/out/*.ipa --platform ios --apple-id "$ASC_APP_ID" --bundle-id "$BUNDLE" \
+            --bundle-version "$BUILD" --bundle-short-version-string "$VERSION" --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID"
+          echo "Flowie AI $VERSION ($BUILD) is on its way: App Store Connect shows it once Apple has processed it." >> "$GITHUB_STEP_SUMMARY"
