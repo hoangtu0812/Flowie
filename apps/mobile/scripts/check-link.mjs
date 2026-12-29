@@ -15,7 +15,7 @@ registerHooks({
          ? { format: 'module', shortCircuit: true, source: ts.transpileModule(readFileSync(new URL(url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } }).outputText }
          : next(url, context),
 });
-const { LostAnswer, Link } = await import('../src/link.ts');
+const { addressesFrom, LostAnswer, Link } = await import('../src/link.ts');
 const { Channel, deriveKeys, fromBase64, newKeyPair, randomBytes, toBase64 } = await import('../src/protocol.ts');
 
 mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
@@ -30,14 +30,16 @@ const pass = async (seconds) => {
 const desk = newKeyPair();
 let net, sockets;
 // The computer's side. `net.reach`: new connections open. `net.greets`: it answers the hello. `net.answers(method)`: seconds until
-// the answer is here, which holds back all after it; undefined is never. A dead network closes nothing.
+// the answer is here, which holds back all after it; undefined is never. `net.gone`: addresses nobody is at. `net.strangers`: those where another
+// computer refuses this phone. `net.now`: the addresses it says it has. `net.removed`: it took this phone off the list. A dead network closes nothing.
 // VI: Phía máy tính. `net.reach`: mở được kết nối mới. `net.greets`: có trả lời lời chào. `net.answers(method)`: số giây tới khi câu trả
-// VI: lời về đủ, và mọi thứ sau nó phải chờ; undefined là không bao giờ. Mạng đã chết thì không đóng gì.
+// VI: lời về đủ, và mọi thứ sau nó phải chờ; undefined là không bao giờ. `net.gone`: địa chỉ không có ai. `net.strangers`: nơi một máy tính khác
+// VI: từ chối điện thoại này. `net.now`: các địa chỉ nó nói là đang có. `net.removed`: nó đã gỡ điện thoại này. Mạng đã chết thì không đóng gì.
 globalThis.WebSocket = class {
    constructor(url) {
       Object.assign(this, { url, dead: false, free: 0 });
       sockets.push(this);
-      if (net.reach) setTimeout(() => this.closed || this.onopen?.(), 50);
+      if (net.reach && !net.gone.includes(url)) setTimeout(() => this.closed || this.onopen?.(), 50);
    }
    say(frame, after = 0.05) {
       this.free = Math.max(this.free, Date.now()) + after * 1000;
@@ -46,6 +48,7 @@ globalThis.WebSocket = class {
    send(text) {
       assert.ok(!this.closed);
       if (!net.greets) return;
+      if (net.strangers.includes(this.url)) return void setTimeout(() => this.onclose?.({ code: 4000 }), 50);
       if (!this.channel) {
          const hello = JSON.parse(text);
          const [ephemeral, nonce] = [newKeyPair(), randomBytes(16)];
@@ -63,7 +66,14 @@ globalThis.WebSocket = class {
          return this.say(() => JSON.stringify({ t: 'challenge', eph: toBase64(ephemeral.public), nonce: toBase64(nonce) }));
       }
       const { t, id, method } = this.channel.open(text);
-      if (t === 'auth') return this.say(() => this.channel.seal({ t: 'welcome' }));
+      if (t === 'auth' && net.removed) {
+         // Sealed with this connection's keys, or with those of an earlier one. VI: Niêm bằng khoá của kết nối này, hoặc của một kết nối trước.
+         const frame = net.replayed ?? this.channel.seal({ t: 'refused' });
+         net.seen = frame;
+         this.say(() => frame);
+         return void setTimeout(() => this.closed || this.onclose?.({ code: 4000 }), 200);
+      }
+      if (t === 'auth') return this.say(() => this.channel.seal({ t: 'welcome', endpoints: net.now }));
       const time = method === 'ping' ? 0.05 : net.answers(method);
       if (time !== undefined) this.say(() => this.channel.seal({ type: 'result', id, value: method }), time);
    }
@@ -72,15 +82,16 @@ globalThis.WebSocket = class {
       if (!this.dead && net.reach) setTimeout(() => this.onclose?.({ code: 1000 }), 50);
    }
 };
-const start = async (given = {}) => {
+const start = async (given = {}, endpoints = ['ws://desk'], ticket) => {
    sockets = [];
-   net = { reach: true, greets: true, answers: () => 0.05, ...given };
+   net = { reach: true, greets: true, answers: () => 0.05, gone: [], strangers: [], ...given };
    const keys = newKeyPair();
    const seen = [];
-   const link = new Link({ endpoints: ['ws://desk'], desktopKey: toBase64(desk.public), secret: toBase64(keys.secret), public: toBase64(keys.public) }, () => {}, (status) => seen.push(status));
-   const first = link.connect();
+   const kept = {};
+   const link = new Link({ endpoints, desktopKey: toBase64(desk.public), secret: toBase64(keys.secret), public: toBase64(keys.public) }, () => {}, (status) => seen.push(status), (list) => (kept.list = list));
+   const first = link.connect(ticket);
    await pass(1);
-   return { link, seen, first };
+   return { link, seen, first, kept };
 };
 const outcome = (call) => {
    const result = {};
@@ -149,6 +160,90 @@ const outcome = (call) => {
    Object.assign(net, { reach: true, greets: true });
    await pass(12);
    assert.equal(seen.at(-1), 'online');
+   link.close();
+}
+
+// The addresses to try next time (DTD-2289). VI: Các địa chỉ để thử lần sau (DTD-2289).
+const [WIFI, OFFICE, TAIL, OTHER_TAIL] = ['ws://192.168.1.5:6780', 'ws://10.1.2.3:6780', 'ws://100.101.102.103:6780', 'ws://100.64.0.9:6780'];
+{
+   // A phone paired with one kind learns the other. VI: Điện thoại ghép bằng một loại thì biết thêm loại kia.
+   assert.deepEqual(addressesFrom([TAIL, WIFI], WIFI, [WIFI]), [WIFI, TAIL]);
+   // Tailscale is off there now: its address is kept, and gives way to a new one. VI: Tailscale ở đó đang tắt: vẫn nhớ địa chỉ, và nhường cho địa chỉ mới.
+   assert.deepEqual(addressesFrom([WIFI], WIFI, [WIFI, TAIL]), [WIFI, TAIL]);
+   assert.deepEqual(addressesFrom([OTHER_TAIL, WIFI], WIFI, [WIFI, TAIL]), [WIFI, OTHER_TAIL]);
+   // 100.x outside Tailscale's range is not kept. VI: 100.x ngoài dải của Tailscale thì không được giữ.
+   assert.deepEqual(addressesFrom([WIFI], WIFI, ['ws://100.128.0.1:6780', 'ws://100.63.0.1:6780']), [WIFI]);
+   // Another Wi-Fi each time does not make the list grow. VI: Mỗi lần một Wi-Fi khác thì danh sách không dài ra.
+   let known = [TAIL];
+   for (let at = 1; at < 50; at++) known = addressesFrom([TAIL, `ws://192.168.${at}.5:6780`], TAIL, known);
+   assert.deepEqual(known, [TAIL, 'ws://192.168.49.5:6780']);
+   assert.equal(addressesFrom(Array.from({ length: 500 }, (_, at) => `ws://10.0.${at % 250}.1:${at + 1}`), WIFI, []).length, 9);
+   // An older computer sends none, and nonsense counts for nothing. VI: Máy tính cũ không gửi gì, và thứ sai dạng thì không được tính.
+   for (const given of [undefined, null, 'x', {}, [], [1, null, '', 'http://10.0.0.1:1', 'ws://10.0.0.1', 'ws://10.0.0.1:0', 'ws://10.0.0.1:65536', 'ws://10.0.0.1:1/x', 'ws://a b:1', 'ws://999.1.1.1:1', 'ws://1.2.3.256:1', 'ws://1.2.3:1', 'ws://1.2.3.4.5:1', `${WIFI}\n`]])
+      assert.deepEqual(addressesFrom(given, WIFI, [TAIL, WIFI]), [WIFI, TAIL]);
+   assert.deepEqual(addressesFrom([OFFICE, 'nonsense'], WIFI, []), [WIFI, OFFICE]);
+}
+
+// Paired on the same Wi-Fi, then away: it comes back through Tailscale, which it tries first from then on; and the other way round.
+// VI: Ghép ở cùng Wi-Fi rồi đi xa: tự nối lại qua Tailscale, và từ đó thử nó trước; chiều ngược lại cũng vậy.
+for (const [here, there] of [[WIFI, TAIL], [TAIL, WIFI]]) {
+   const { link, seen, kept } = await start({ now: [TAIL, WIFI], gone: [there] }, [here]);
+   assert.deepEqual([seen.at(-1), kept.list], ['online', [here, there]]);
+   net.gone = [here];
+   for (const one of sockets) one.dead = true;
+   const lost = outcome(link.call('any'));
+   await pass(18);
+   assert.ok(lost.error instanceof LostAnswer);
+   assert.deepEqual([seen.at(-1), kept.list], ['online', [there, here]]);
+   link.close();
+}
+
+// Someone else's Flowie Desktop at the old address refuses this phone, which goes on to the next address. With none left to
+// answer it is offline and tries again; only while pairing does that mean the code is spent. VI: Flowie Desktop của người khác ở địa chỉ cũ từ chối điện thoại, và nó thử tiếp địa chỉ sau. Không còn địa chỉ
+// VI: nào trả lời thì là mất kết nối và sẽ thử lại; chỉ khi đang ghép đôi thì đó mới là mã đã dùng.
+{
+   const { link, seen, first } = await start({ now: [TAIL], strangers: [WIFI] }, [WIFI, TAIL]);
+   assert.equal(await first, 'welcome');
+   link.close();
+   const away = await start({ now: [TAIL], strangers: [WIFI], gone: [TAIL] }, [WIFI, TAIL]);
+   await pass(6);
+   assert.deepEqual([await away.first, away.seen], ['unreachable', ['connecting', 'offline']]);
+   net.gone = [];
+   await pass(6);
+   assert.deepEqual(away.seen, ['connecting', 'offline', 'connecting', 'online']);
+   away.link.close();
+   const pairing = await start({ strangers: [WIFI], gone: [TAIL] }, [WIFI, TAIL], 'spent');
+   await pass(6);
+   assert.equal(await pairing.first, 'refused');
+   pairing.link.close();
+   assert.deepEqual(seen, ['connecting', 'online']);
+}
+
+// The computer says itself that this phone is off its list: it stops at once, though another address cannot be reached (DTD-2289). The same
+// frame from an earlier connection does not open on this one, so it stops nothing.
+// VI: Chính máy tính nói điện thoại này không còn trong danh sách: dừng ngay, dù còn một địa chỉ không tới được (DTD-2289). Cùng khung đó lấy từ
+// VI: một kết nối trước thì không mở được ở kết nối này, nên không làm dừng gì.
+{
+   const { link, seen, first } = await start({ removed: true, gone: [TAIL] }, [WIFI, TAIL]);
+   assert.equal(await first, 'refused');
+   await pass(120);
+   assert.deepEqual([seen, sockets.length], [['connecting', 'refused'], 1]);
+   link.close();
+   const again = await start({ removed: true, replayed: net.seen, gone: [TAIL] }, [WIFI, TAIL]);
+   await pass(6);
+   assert.deepEqual([await again.first, again.seen], ['unreachable', ['connecting', 'offline']]);
+   Object.assign(net, { removed: false, gone: [] });
+   await pass(8);
+   assert.equal(again.seen.at(-1), 'online');
+   again.link.close();
+}
+
+// Refused everywhere, it was taken off the list: it does not ask again. VI: Nơi nào cũng từ chối, tức là đã bị gỡ khỏi danh sách: không hỏi lại nữa.
+{
+   const { link, seen, first } = await start({ strangers: [WIFI, TAIL] }, [WIFI, TAIL]);
+   assert.equal(await first, 'refused');
+   await pass(120);
+   assert.deepEqual([seen, sockets.length], [['connecting', 'refused'], 2]);
    link.close();
 }
 console.log('ok: link');

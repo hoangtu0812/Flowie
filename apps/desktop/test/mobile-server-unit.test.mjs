@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { homedir, tmpdir } from 'node:os';
+import os, { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { freePort } from './free-port.mjs';
@@ -17,6 +17,7 @@ process.env.FLOWIE_MOBILE_PORT = String(await freePort());
 process.env.FLOWIE_MOBILE_PING_MS = '150';
 const require = createRequire(import.meta.url);
 const { MobileServer, unplaced } = require('../dist/mobile/server.js');
+const { phone } = await import('./phone.mjs');
 const P = require('../dist/mobile/protocol.js');
 let home;
 
@@ -81,6 +82,56 @@ test('the keychain is not asked while phones are off, and a key lost for good is
    assert.deepEqual(saved.devices, []);
    assert.match(saved.sealed, /^sealed:/);
    assert.notEqual(saved.public, 'p');
+});
+
+// DTD-2289: paired with "Same network", a phone knew nothing else and was lost on any other network.
+// VI: DTD-2289: ghép bằng "Cùng mạng" thì điện thoại không biết gì khác và mất kết nối ở mọi mạng khác.
+test('a pairing code and the greeting carry every address, the chosen kind first', async (t) => {
+   const card = (address, mac = '30:e3:a4:00:00:01', more) => [{ address, mac, family: 'IPv4', internal: false, ...more }];
+   const [WIFI, TAIL, HYPER_V] = ['192.168.1.5', '100.101.102.103', '172.18.144.1'].map((one) => `ws://${one}:${process.env.FLOWIE_MOBILE_PORT}`);
+   let cards = {
+      'vEthernet (Default Switch)': card('172.18.144.1', '00:15:5d:01:02:03'),
+      Unplugged: card('169.254.10.20'),
+      'Wi-Fi': [...card('fe80::1', undefined, { family: 'IPv6' }), ...card('192.168.1.5')],
+      Loopback: card('127.0.0.1', '00:00:00:00:00:00', { internal: true }),
+      Tailscale: card('100.101.102.103', '00:00:00:00:00:00'),
+   };
+   t.mock.method(os, 'networkInterfaces', () => cards);
+   const server = new MobileServer(await mkdtemp(join(tmpdir(), 'flowie-addresses-')), { call: async () => null }, keys);
+   t.after(() => server.enable(false));
+   const offered = async (tailscale) => P.decodeOffer((await server.offer(tailscale)).url);
+   assert.deepEqual((await offered(false)).endpoints, [WIFI, TAIL, HYPER_V]);
+   assert.deepEqual((await offered(true)).endpoints, [TAIL, WIFI, HYPER_V]);
+   const offer = await offered();
+   assert.deepEqual(offer.endpoints, [TAIL, WIFI, HYPER_V]);
+   const first = await phone(process.env.FLOWIE_MOBILE_PORT, offer);
+   assert.deepEqual(first.welcome.endpoints, [TAIL, WIFI, HYPER_V]);
+   first.socket.close();
+   // Many networks: the code stays small enough to scan, with the chosen kind in it. VI: Nhiều mạng: mã vẫn đủ nhỏ để quét, và có loại đã chọn.
+   const usual = cards;
+   cards = { ...Object.fromEntries(Array.from({ length: 30 }, (_, at) => [`VPN ${at}`, card(`10.0.${at}.1`)])), ...usual };
+   const many = [(await offered(true)).endpoints, (await offered(false)).endpoints];
+   assert.deepEqual(many.map((list) => [list.length, list[0]]), [[8, TAIL], [8, WIFI.replace('192.168.1.5', '10.0.0.1')]]);
+   // Another Wi-Fi and Tailscale off: the next greeting says so. VI: Wi-Fi khác và Tailscale tắt: lời chào sau nói đúng như vậy.
+   cards = { 'Wi-Fi': card('10.1.2.3') };
+   const again = await phone(process.env.FLOWIE_MOBILE_PORT, offer, first.keys);
+   assert.deepEqual(again.welcome.endpoints, [`ws://10.1.2.3:${process.env.FLOWIE_MOBILE_PORT}`]);
+   again.socket.close();
+});
+
+test('a phone that keeps calling after it was taken off the list is written down once an hour', async (t) => {
+   const at = await mkdtemp(join(tmpdir(), 'flowie-refusals-'));
+   const server = new MobileServer(at, { call: async () => null }, keys);
+   t.after(() => server.enable(false));
+   const offer = P.decodeOffer((await server.offer()).url);
+   const refused = async () => (await readFile(join(at, 'mobile-audit.log'), 'utf8')).split('\n').filter((line) => /"event":"refused"/.test(line)).length;
+   const stranger = P.newKeyPair();
+   for (let time = 0; time < 5; time++) assert.equal((await phone(process.env.FLOWIE_MOBILE_PORT, offer, stranger, { ticket: '' })).refused, 4000);
+   assert.equal(await refused(), 1);
+   const now = Date.now();
+   t.mock.method(Date, 'now', () => now + 3_700_000);
+   await phone(process.env.FLOWIE_MOBILE_PORT, offer, stranger, { ticket: '' });
+   assert.equal(await refused(), 2);
 });
 
 test('a slow phone skips streams, gets small events, and is told to read again once caught up', () => {
@@ -190,14 +241,15 @@ test('only the newest code pairs a phone, none does once phones are off, and the
    try {
       const ticketOf = async () => P.decodeOffer((await server.offer()).url).ticket;
       const [first, second] = [await ticketOf(), await ticketOf()];
-      assert.equal(introduce(server, P.randomBytes(32), first), 'bad ticket');
+      // Sealed, so the phone knows who says it; for any other reason it hears nothing of the kind. VI: Đã niêm nên điện thoại biết ai nói; vì lý do khác thì nó không nghe câu này.
+      assert.deepEqual(introduce(server, P.randomBytes(32), first), { t: 'refused' });
       assert.equal(introduce(server, P.randomBytes(32), second), 'in');
       assert.deepEqual(paired, ['My phone']);
       const third = await ticketOf();
       await server.enable(false);
       assert.equal(introduce(server, P.randomBytes(32), third), 'no auth');
       await server.enable(true);
-      assert.equal(introduce(server, P.randomBytes(32), third), 'bad ticket');
+      assert.deepEqual(introduce(server, P.randomBytes(32), third), { t: 'refused' });
    } finally {
       server.close();
    }

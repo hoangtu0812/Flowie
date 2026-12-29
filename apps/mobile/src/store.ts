@@ -586,7 +586,9 @@ function connect(pairing: Pairing, ticket?: string): Promise<Outcome> {
             sendWatch(pairing.id);
             seen([pairing.id]);
          }
-      }
+      },
+      // Saved by `seen`, as the computer comes online right after. VI: Được `seen` lưu, vì ngay sau đó máy tính thành online.
+      (endpoints) => set((now) => ({ hosts: now.hosts.map((one) => (one.id === pairing.id ? { ...one, endpoints } : one)) }))
    );
    links.set(pairing.id, link);
    return link.connect(ticket);

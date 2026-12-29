@@ -22,6 +22,8 @@ import {
    deriveKeys,
    encodeOffer,
    fromBase64,
+   isTailscale,
+   MOST_ADDRESSES,
    MOST_FRAME,
    newKeyPair,
    PAIRING_LIFETIME,
@@ -220,20 +222,22 @@ export type MobileHost = {
    fit?(ptyId: string, by: { id: string; name: string }, size?: { cols: unknown; rows: unknown }): boolean;
 };
 
-// The addresses a phone can reach: Tailscale (100.64.0.0/10) first, then the local network.
-// VI: Các địa chỉ điện thoại tới được: Tailscale (100.64.0.0/10) trước, rồi mạng nội bộ.
+// The addresses a phone can reach: Tailscale first, then the local network, and last a network inside this computer (Hyper-V, WSL), known by
+// the hardware addresses only Hyper-V gives out. That one is not left out: in a virtual machine it is the only one there is. 169.254.x is what a
+// card gives itself without a network. VI: Các địa chỉ điện thoại tới được: Tailscale trước, rồi mạng nội bộ, cuối cùng là mạng nằm trong máy này
+// VI: (Hyper-V, WSL), nhận ra nhờ dải địa chỉ phần cứng chỉ Hyper-V cấp. Không bỏ hẳn loại đó: trong máy ảo, đó là địa chỉ duy nhất. 169.254.x là địa
+// VI: chỉ card tự đặt khi không có mạng.
 export function endpoints(port = MOBILE_PORT) {
-   const found: { address: string; tailscale: boolean }[] = [];
+   const found: { address: string; tailscale: boolean; virtual: boolean }[] = [];
    for (const list of Object.values(networkInterfaces())) {
       for (const one of list ?? []) {
-         if (one.family !== 'IPv4' || one.internal) continue;
-         const [a, b] = one.address.split('.').map(Number);
-         found.push({ address: one.address, tailscale: a === 100 && b >= 64 && b < 128 });
+         if (one.family !== 'IPv4' || one.internal || one.address.startsWith('169.254.')) continue;
+         found.push({ address: one.address, tailscale: isTailscale(one.address), virtual: one.mac.toLowerCase().startsWith('00:15:5d') });
       }
    }
    return found
-      .sort((x, y) => Number(y.tailscale) - Number(x.tailscale))
-      .map(({ address, tailscale }) => ({ url: `ws://${address}:${port}`, tailscale }));
+      .sort((x, y) => Number(x.virtual) - Number(y.virtual) || Number(y.tailscale) - Number(x.tailscale))
+      .map(({ address, ...kind }) => ({ url: `ws://${address}:${port}`, ...kind }));
 }
 
 export class MobileServer {
@@ -244,6 +248,7 @@ export class MobileServer {
    private readonly sessions = new Set<Session>();
    private readonly tickets = new Map<string, number>();
    private readonly tries = new Map<string, number[]>();
+   private readonly refusals = new Map<string, number>();
    private unfinished = 0;
    private secret = '';
    private unlocking?: Promise<void>;
@@ -399,12 +404,13 @@ export class MobileServer {
       // Only the newest code counts. VI: Chỉ mã mới nhất có hiệu lực.
       this.tickets.clear();
       this.tickets.set(ticket, expires);
-      const all = endpoints();
-      const chosen = tailscale === undefined ? all : all.filter((one) => one.tailscale === tailscale);
+      // Every address goes in, the chosen kind first: a phone that got only one kind is lost once it leaves that network.
+      // VI: Mọi địa chỉ đều có trong mã, loại được chọn đứng trước: điện thoại chỉ có một loại thì mất kết nối khi rời mạng đó.
+      const chosen = (one: { tailscale: boolean; virtual: boolean }) => Number(one.tailscale === tailscale && !one.virtual);
       const url = encodeOffer({
          v: PROTOCOL_VERSION,
          name: hostname(),
-         endpoints: (chosen.length ? chosen : all).map(({ url: address }) => address),
+         endpoints: endpoints().sort((x, y) => chosen(y) - chosen(x)).slice(0, MOST_ADDRESSES).map(({ url: address }) => address),
          key: this.saved.public,
          ticket,
          expires,
@@ -560,8 +566,16 @@ export class MobileServer {
          if (!finished) this.unfinished -= 1;
          finished = true;
       };
+      // A phone taken off the list may go on calling every few seconds, so before it is known a refusal for the same reason is written down once
+      // an hour for each address. VI: Điện thoại đã bị gỡ có thể vẫn gọi vài giây một lần, nên khi chưa biết đó là ai, một lần từ chối vì cùng lý do
+      // VI: chỉ được ghi mỗi giờ một lần cho mỗi địa chỉ.
       const fail = (why: string) => {
-         this.audit(session?.device, 'refused', { address, why });
+         const same = `${address} ${why}`;
+         if (session || Date.now() - (this.refusals.get(same) ?? 0) > 3_600_000) {
+            this.audit(session?.device, 'refused', { address, why });
+            this.refusals.set(same, Date.now());
+            if (this.refusals.size > 1000) this.refusals.delete(this.refusals.keys().next().value!);
+         }
          socket.close(4000, 'refused');
       };
       const timer = setTimeout(() => !session && fail('handshake timed out'), HANDSHAKE_TIME);
@@ -636,7 +650,11 @@ export class MobileServer {
          const ticket = String(message.ticket ?? '');
          const expires = this.tickets.get(ticket);
          this.tickets.delete(ticket);
-         if (!expires || expires < Date.now()) return fail('bad ticket');
+         if (!expires || expires < Date.now()) {
+            // Said for this reason only, as it makes the phone stop calling; the others may pass. VI: Chỉ nói câu này vì đúng lý do này, vì nó làm điện thoại thôi gọi; các lý do khác có thể chỉ là tạm thời.
+            socket.send(channel.seal({ t: 'refused' }));
+            return fail('bad ticket');
+         }
          device = {
             id: toBase64(randomBytes(9)).replace(/[+/=]/g, 'x'),
             // Without line breaks or marks that turn text around. VI: Bỏ xuống dòng và các dấu đảo chiều chữ.
@@ -655,7 +673,7 @@ export class MobileServer {
       this.sessions.add(session);
       done(session);
       this.audit(device, 'connected', { address });
-      socket.send(channel.seal({ t: 'welcome', device: device.id, desktop: hostname() }));
+      socket.send(channel.seal({ t: 'welcome', device: device.id, desktop: hostname(), endpoints: endpoints().slice(0, MOST_ADDRESSES).map(({ url }) => url) }));
    }
 
    // A phone whose connection died before the answer came sends the same message again with the same id, and gets the answer of
