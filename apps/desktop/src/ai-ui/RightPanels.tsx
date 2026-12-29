@@ -72,14 +72,14 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
    const message = useApp((state) => state.commitDrafts[worktreeId] ?? '');
    const setMessage = (text: string) => useApp.setState(({ commitDrafts }) => ({ commitDrafts: { ...commitDrafts, [worktreeId]: text } }));
    const [busy, setBusy] = useState(false);
-   const load = () => void readGit(worktreeId).then(setStatus, showProblem);
+   const load = (fresh = false) => void readGit(worktreeId, fresh).then(setStatus, showProblem);
    const pull = useApp((state) => state.pullRequests[worktreeId]);
    const [creating, setCreating] = useState(false);
    const [writing, setWriting] = useState(false);
    useEffect(() => {
       load();
       void loadPullRequest(worktreeId).catch(() => {});
-      const timer = setInterval(load, 5000);
+      const timer = setInterval(() => load(), 5000);
       const slow = setInterval(() => void loadPullRequest(worktreeId).catch(() => {}), 30_000);
       return () => {
          clearInterval(timer);
@@ -102,10 +102,10 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
          showProblem(cause);
       } finally {
          setBusy(false);
-         load();
+         load(true);
       }
    };
-   if (!status) return <p className="m-0 p-3.5 text-muted-foreground">…</p>;
+   if (!status) return <p className="m-0 p-3.5 text-muted-foreground">{say({ vi: 'Đang đọc thay đổi…', en: 'Reading changes…' })}</p>;
    // Files in conflict have their own list. VI: File xung đột có danh sách riêng.
    const { merge } = status;
    const [staged, unstaged] = [status.staged, status.unstaged].map((list) => list.filter(({ path }) => !merge?.files.some((file) => file.path === path)));
@@ -136,7 +136,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                </IconButton>
                <IconButton
                   label={say({ vi: 'Tải lại', en: 'Refresh' })}
-                  onClick={load}
+                  onClick={() => load(true)}
                   className="size-6"
                >
                   <RefreshCw />

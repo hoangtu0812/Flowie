@@ -98,6 +98,7 @@ export type RepoListing = {
    // VI: Ảnh GitHub của ai được sidebar hiện, khi origin nằm trên GitHub.
    githubOwner?: string;
    error?: string;
+   errorVi?: string;
 };
 
 export type BuiltInAgent = 'claude' | 'codex' | 'antigravity' | 'opencode';

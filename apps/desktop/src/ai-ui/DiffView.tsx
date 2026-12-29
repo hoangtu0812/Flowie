@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { diffLines, type CodeLine } from '../ai/quote';
 import type { FileDiff, LinesAction, Tab } from '../ai/types';
 import { api } from './api';
+import { once } from './once';
 import { CodeRows, QuoteButton, reasonOf } from './CodeView';
 import { dropNotes, isAt, isViewed, notesText, rowOf, saveNote, setViewed, useReview, type Note } from './review';
 import { chatFor, confirmIn, quoteInChat, receiver, showFailure, useApp, useSay } from './store';
@@ -37,9 +38,9 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const notes = useMemo(() => allNotes.filter((note) => isAt(note, place)), [allNotes, tab.id]);
    const viewed = useReview((review) => isViewed(review, place, diff?.mark ?? ''));
 
-   const load = useCallback(() => {
-      const read = commit ? api.git.commitDiff(worktreeId, commit, path, tab.from).then((text) => ({ text })) : api.git.diff(worktreeId, path, staged);
-      return read.then(
+   const load = useCallback((fresh = false) => {
+      const read = (): Promise<FileDiff | { text: string }> => (commit ? api.git.commitDiff(worktreeId, commit, path, tab.from).then((text) => ({ text })) : api.git.diff(worktreeId, path, staged));
+      return once(`diff:${tab.id}`, fresh, read).then(
          (next) => {
             setProblem('');
             setDiff((before) => (before?.text === next.text && before.mark === (next as FileDiff).mark && before.undo?.kind === (next as FileDiff).undo?.kind && before.undo?.what === (next as FileDiff).undo?.what ? before : next));
@@ -61,9 +62,9 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       try {
          await work();
          getSelection()?.removeAllRanges();
-         await load();
+         await load(true);
       } catch (cause) {
-         await load();
+         await load(true);
          setProblem(reasonOf(cause));
       } finally {
          setBusy(false);
@@ -158,7 +159,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       </label>
    );
    const reload = (
-      <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={() => void load()} className="size-6">
+      <IconButton label={say({ vi: 'Tải lại', en: 'Reload' })} onClick={() => void load(true)} className="size-6">
          <RefreshCw />
       </IconButton>
    );
