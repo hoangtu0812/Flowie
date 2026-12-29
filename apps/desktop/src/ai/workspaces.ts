@@ -21,6 +21,7 @@ import {
    mergedHead,
    NotOwned,
    Problem,
+   refuseInWsl,
    reflogInside,
    removeWorktree,
    repoRoot,
@@ -330,6 +331,7 @@ export class Workspaces {
    // VI: `<workspaceDir>/<repo>/<tên>`, `git worktree add`, rồi meta đánh dấu do app này tạo.
    async create(request: CreateWorktreeRequest): Promise<Worktree> {
       const repo = this.repo(request.repoId);
+      refuseInWsl(repo.path);
       if (repo.kind !== 'git') {
          throw new Problem(
             'Thư mục không phải git thì không tạo được worktree.',

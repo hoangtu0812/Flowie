@@ -6,7 +6,7 @@
 // VI: worktree.
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { asLinux, git, gitDiffWithText, isWslLink, looking, Problem, refuseWslLinks } from './git';
+import { asLinux, git, gitDiffWithText, isWslLink, looking, Problem, refuseInWsl, refuseWslLinks } from './git';
 import type { Change, GitHead, SourceStatus } from './types';
 import { linuxOf } from './wsl';
 
@@ -212,6 +212,7 @@ export const unstage = (root: string, files: string[]) =>
 // Tracked files go back to their last commit; new files are deleted.
 // VI: File đã theo dõi trở về commit gần nhất; file mới thì bị xoá.
 export async function discard(root: string, files: string[]) {
+   refuseInWsl(root);
    for (const file of names(root, files)) {
       const tracked = await git(root, '--literal-pathspecs', 'ls-files', '--error-unmatch', '--', file).then(
          () => true,

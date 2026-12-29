@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { asLinux, git, gitBytes, looking, Problem, refuseWslLinks } from './git';
+import { asLinux, git, gitBytes, looking, Problem, refuseInWsl, refuseWslLinks } from './git';
 import { fileMark, inside, markOf, MOST_BYTES, workMark } from './source';
 import type { FileDiff, FileLook, LinesAction } from './types';
 
@@ -55,6 +55,7 @@ export async function lookAt(root: string, file: string, known?: string): Promis
 }
 
 export async function applyRows(root: string, file: string, action: LinesAction, version: string, rows: number[]) {
+   if (action === 'discard') refuseInWsl(root);
    if (action === 'stage') await refuseWslLinks(root, [file]);
    let bytes = await rawDiff(root, file, action === 'unstage');
    if (versionOf(bytes) !== version) {

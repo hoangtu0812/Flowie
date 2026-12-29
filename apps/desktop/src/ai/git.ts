@@ -81,6 +81,19 @@ export const looking = (folder: string) => [
 // VI: ở đó file chỉ đổi quyền vẫn tính là việc chưa lưu.
 // A repository's .gitattributes still decides; a core.autocrlf of its own does not. VI: .gitattributes của repository vẫn quyết định; core.autocrlf nó tự đặt thì không.
 export const asLinux = (folder: string) => (linuxOf(folder) ? ['-c', 'core.fileMode=false', '-c', 'core.autocrlf=false'] : []);
+// Called first by whatever has git write files or make a worktree: Windows' git writes them without the run permission and with its own
+// line endings, and git in Linux takes a worktree made here for a broken one. To go once git runs inside WSL (DTD-2301).
+// VI: Được gọi trước tiên bởi mọi thao tác khiến git ghi file hoặc tạo worktree: git của Windows ghi file mất quyền chạy và theo kiểu xuống
+// VI: dòng của nó, còn git trong Linux coi worktree tạo ở đây là hỏng. Sẽ bỏ khi git chạy được trong WSL (DTD-2301).
+export function refuseInWsl(folder: string) {
+   const distro = linuxOf(folder);
+   if (!distro) return;
+   throw new Problem(
+      `Dự án này nằm trong WSL. Làm việc này từ Flowie có thể khiến script mất quyền chạy, đổi kiểu xuống dòng hoặc hỏng worktree, nên Flowie chưa làm gì. Hãy làm trong terminal ${distro}.`,
+      `This project is inside WSL. Doing this from Flowie can take the run permission off scripts, change line endings or break the worktree, so nothing was done. Do it in the ${distro} terminal.`
+   );
+}
+
 // Windows cannot read a symbolic link inside WSL: git lists each one as changed, and nothing here can tell whether it is.
 // VI: Windows không đọc được symlink nằm trong WSL: git liệt kê cái nào cũng là đã đổi, và ở đây không có cách nào biết nó có đổi thật không.
 export const isWslLink = async (root: string, file: string) =>
