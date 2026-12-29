@@ -19,6 +19,10 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- Flowie Desktop: "Give a task to a flow" now lets you choose a Git project of this computer, or add one, right there when the desk has none. What you typed and chose stays, also when you cancel the choice. A folder without Git, or without a commit, is refused with the reason and is not added. Escape in the question which Flowie project a new folder belongs to no longer closes the task as well, and a folder added before `git init` is now recognised once you add it again. (#758)
+  VI: Flowie Desktop: hộp "Giao task cho quy trình" nay cho chọn ngay một dự án Git trên máy, hoặc thêm dự án, khi bàn chưa có dự án nào. Những gì bạn đã gõ và đã chọn vẫn còn, kể cả khi bạn huỷ việc chọn thư mục. Thư mục không có Git, hoặc chưa có commit, bị từ chối kèm lý do và không được thêm. Phím Escape ở câu hỏi thư mục mới thuộc dự án Flowie nào không còn đóng luôn hộp giao task, và thư mục đã thêm trước khi `git init` nay được nhận ra khi bạn thêm lại.
 
 ### Fixed
 
