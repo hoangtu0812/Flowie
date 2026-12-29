@@ -333,7 +333,8 @@ export type PhoneFlowRun = {
 export type HomeView = {
    // For a phone that asked with `{ flows: true }`: the runs that go on and the newest of those that ended. A computer without flows sends none.
    // VI: Dành cho điện thoại đã hỏi kèm `{ flows: true }`: các lần chạy còn đang đi và những lần kết thúc gần nhất. Máy tính chưa có quy trình thì không gửi.
-   flows?: { runs: PhoneFlowRun[] };
+   // `deploy` is false while the person at the computer lets no phone approve a deploy. VI: `deploy` là false khi người ở máy tính không cho điện thoại duyệt deploy.
+   flows?: { runs: PhoneFlowRun[]; deploy?: boolean };
    // For a phone that asked with `{ desks: true }`: the desk on the computer's screen, while its window is open; the computer also answers
    // the calls about sessions, `mobile.front` and `mobile.watch({ tails })`.
    // VI: Cho điện thoại đã hỏi kèm `{ desks: true }`: bàn đang hiện trên màn hình máy tính, khi cửa sổ của nó đang mở; máy tính cũng trả lời
