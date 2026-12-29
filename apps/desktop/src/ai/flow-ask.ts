@@ -148,7 +148,7 @@ export class FlowAsk {
       if (run) return `The flow "${flow.name}" runs for ${name}, and this chat leads it. End your turn now: Flowie's next message tells you how to lead. The user can stop it in Flowie.`;
       const { queue = [], most = 1, held } = this.host.room(desk) ?? {};
       return [
-         `${name} waits in the queue of this desk, with ${Math.max(0, queue.length - 1)} before it: ${held ? 'an earlier task stopped or failed, so the queue goes on once the user presses "Run the next task" in Flowie' : `this desk works on ${most} at a time, and it begins by itself when its turn comes`}.`,
+         `${name} waits in the queue of this desk, with ${Math.max(0, queue.length - 1)} before it: ${held ? 'an earlier task stopped or failed, so the queue goes on once the user presses "Run the next one" in Flowie' : `this desk works on ${most} at a time, and it begins by itself when its turn comes`}.`,
          'You do not lead it yet. Tell the user this and end your turn; do not start it again and do not do the task yourself.',
       ].join(' ');
    }
