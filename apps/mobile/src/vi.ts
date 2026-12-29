@@ -117,6 +117,8 @@ export const VI: Record<string, string> = {
    'Code already used or expired. Generate a new code on your computer and scan it.': 'Mã đã được dùng hoặc hết hạn. Tạo mã mới trên máy tính rồi quét lại.',
    'Cannot reach {0} (tried {1}). Check Wi-Fi or Tailscale and allow Flowie through the firewall.':
       'Không tới được {0} (đã thử {1}). Kiểm tra Wi-Fi hoặc Tailscale và cho Flowie qua tường lửa.',
+   'Also check that Flowie AI is on in Settings → Privacy & Security → Local Network.': 'Kiểm tra thêm Flowie AI đang bật trong Cài đặt → Quyền riêng tư & Bảo mật → Mạng cục bộ.',
+   'New versions come through TestFlight.': 'Bản mới được cập nhật qua TestFlight.',
    'This computer revoked access. Pair it again.': 'Máy này đã thu hồi quyền. Hãy ghép đôi lại.',
    'Computer offline. Reconnecting automatically. Tap to retry now.': 'Máy tính mất kết nối. App đang tự kết nối lại. Chạm để thử ngay.',
    '{0} is offline.': '{0} đang mất kết nối.',
