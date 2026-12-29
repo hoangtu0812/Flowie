@@ -3,7 +3,7 @@
 import { SantaHat } from '@flowie/themes/seasonal';
 import clsx from 'clsx';
 import { CircleCheck, CircleHelp, CircleX } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { AgentId, AgentState } from '../ai/types';
 import { AGENT_MARKS } from './agent-marks';
 import { onBeat } from './beat';
@@ -440,6 +440,23 @@ export function shortTimeAgo(at?: number, now = Date.now()) {
    const hours = Math.floor(minutes / 60);
    if (hours < 24) return `${hours}h`;
    return `${Math.floor(hours / 24)}d`;
+}
+
+// State for a value that is read again and again and is mostly the same. React is told only when it changed: a `setState` that changes nothing
+// draws nothing, but React keeps that call, and the value in it, until the component is drawn for some other reason. A diff of 1 MB read
+// every five seconds took 12 MB a minute that way (DTD-2358). `same` is taken from the first draw.
+// VI: State cho giá trị được đọc đi đọc lại mà đa số lần vẫn như cũ. Chỉ báo React khi nó đổi: `setState` không đổi gì thì không vẽ gì, nhưng
+// VI: React giữ lần gọi đó, cùng giá trị trong nó, tới khi component được vẽ vì lý do khác. Diff 1 MB đọc lại mỗi năm giây đã tốn 12 MB mỗi
+// VI: phút theo cách này (DTD-2358). `same` lấy từ lần vẽ đầu.
+export function useSteady<T>(first: T, same: (one: T, other: T) => boolean = Object.is): [T, (next: T) => void] {
+   const [value, setValue] = useState(first);
+   const kept = useRef({ value: first, same });
+   const set = useCallback((next: T) => {
+      if (kept.current.same(kept.current.value, next)) return;
+      kept.current.value = next;
+      setValue(() => next);
+   }, []);
+   return [value, set];
 }
 
 // Redraws every second while asked to, for times that count up. VI: Vẽ lại mỗi giây khi được yêu cầu, cho thời gian đếm lên.

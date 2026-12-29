@@ -14,7 +14,7 @@ import { took } from './chat/activity';
 import { useShells, type Commands, type Prompt } from './commands';
 import { useHead, worktreeOf } from './git-status';
 import { useApp, useSay } from './store';
-import { cn } from './ui';
+import { cn, useSteady } from './ui';
 
 const HEIGHTS = { flowie: 24, plain: 20 };
 // The colour that ai/shell-marks.ts gives the folder: 0x2090a0 and, in its low bits, the number. VI: Màu mà ai/shell-marks.ts đặt cho thư mục: 0x2090a0 cùng số thứ tự ở các bit thấp.
@@ -26,11 +26,12 @@ function numberIn(line?: IBufferLine) {
 }
 
 type Seen = { cell: number; rows: { id: number; y: number }[] };
+const same = (one: Seen, other: Seen) => JSON.stringify(one) === JSON.stringify(other);
 export function Prompts({ tab, screen, commands }: { tab: Tab; screen: Terminal; commands: Commands }) {
    const shell = useShells((shells) => shells[tab.id]);
    // A shell that draws its own prompt has no rows of these. VI: Shell tự vẽ dấu nhắc của nó thì không có hàng nào như thế này.
    const style = useApp((state) => state.settings?.prompt) ?? 'flowie';
-   const [seen, setSeen] = useState<Seen>({ cell: 0, rows: [] });
+   const [seen, setSeen] = useSteady<Seen>({ cell: 0, rows: [] }, same);
    // Inside xterm's own screen, where a turn of the wheel still scrolls it. VI: Nằm trong chính màn hình của xterm, nơi lăn chuột vẫn cuộn được nó.
    const host = useMemo(() => Object.assign(document.createElement('div'), { className: 'pointer-events-none absolute inset-0 z-[7] overflow-hidden' }), []);
    useEffect(() => {
@@ -49,7 +50,7 @@ export function Prompts({ tab, screen, commands }: { tab: Tab; screen: Terminal;
             if (mine && !line!.isWrapped) rows.push({ id, y });
          }
          const next = { cell: area.clientHeight / screen.rows, rows };
-         setSeen((before) => (JSON.stringify(before) === JSON.stringify(next) ? before : next));
+         setSeen(next);
       };
       const drawn = screen.onRender(look);
       look();
