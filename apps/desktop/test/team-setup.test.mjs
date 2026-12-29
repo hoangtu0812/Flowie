@@ -90,7 +90,7 @@ test('what differs between two flows is shown, and one is chosen for both', asyn
    await button('Set up the team and the flows').click();
    await tile().locator('[data-team-bot="c1"]').click();
    const differs = tile().locator('[data-differs]');
-   await differs.getByText('Instructions differs between the flows. Choose one for all 2.').waitFor();
+   await differs.getByText('Instructions: not the same in every flow. Choose one for all 2.').waitFor();
    await shot('differs');
    assert.equal(await tile().getByLabel('Instructions').count(), 0, 'no box that would write over the other');
    await differs.getByRole('button', { name: /Only wording/ }).click();
@@ -104,7 +104,7 @@ test('what differs between two flows is shown, and one is chosen for both', asyn
    await call('flow.save', work.worktreeId, mixed.flows, mixed.rev);
    await button('Set up the team and the flows').click();
    await tile().locator('[data-team-bot="c1"]').click();
-   await differs.getByText('Agent differs between the flows. Choose one for all 2.').waitFor();
+   await differs.getByText('Agent: not the same in every flow. Choose one for all 2.').waitFor();
    await choose('Access', /^Automatic/);
    await button('Save').click();
    await until('each has what its agent can do', async () => of(await saved(), 'c1').map(({ agent, access }) => `${agent} ${access}`).join() === 'claude auto,codex edit');

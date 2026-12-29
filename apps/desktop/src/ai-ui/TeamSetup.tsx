@@ -123,7 +123,7 @@ function Form({ project, setup, members, at, stand, pm }: { project: string; set
       if (values.size < 2) return control;
       return (
          <div data-differs className="grid min-w-0 content-start gap-1.5 @min-[621px]/tile:col-span-2">
-            <span className="flex items-center gap-1.5 text-xs text-agent-question"><TriangleAlert className="size-3.5 shrink-0" />{say({ vi: `${label} khác nhau giữa các quy trình. Chọn một để dùng cho cả ${count}.`, en: `${label} differs between the flows. Choose one for all ${count}.` })}</span>
+            <span className="flex items-center gap-1.5 text-xs text-agent-question"><TriangleAlert className="size-3.5 shrink-0" />{say({ vi: `${label} khác nhau giữa các quy trình. Chọn một để dùng cho cả ${count}.`, en: `${label}: not the same in every flow. Choose one for all ${count}.` })}</span>
             <span className="flex flex-wrap gap-1.5">
                {[...values].map(([value, { flows, step }]) => <Button key={value} className="h-auto max-w-full py-1.5" onClick={() => set(more(step))}><span className="min-w-0 text-left"><b className="font-medium">{flows.join(', ')}:</b> <span className="[overflow-wrap:anywhere]">{value.length > 160 ? `${value.slice(0, 160)}…` : value}</span></span></Button>)}
             </span>

@@ -25,6 +25,7 @@ import { PaneSlot } from './Panes';
 import { isGit, loadPullRequest, showProblem, useApp, useChats, useSay, worktreeById } from './store';
 import { statusColor } from './task-view';
 import { Bot, Dots } from './TeamBot';
+import { usualPm } from './flow-setup';
 import { FirstWords, TeamComposer } from './TeamComposer';
 import { Held, QueueList } from './TeamQueue';
 import { ASLEEP, busyIn, filesOf, membersIn, namesOf, ledRun, nowOf, pullLink, roundsOf, shortOf, standing, talksOf, teamName, teamOf, type Member, type Now, type Step, type Talk, type Tone, withLead } from './team-room';
@@ -244,7 +245,7 @@ function useTeam(desk: string, run: RunView | undefined, visible: boolean): Memb
    useEffect(() => {
       if (!wanted) return;
       let over = false;
-      void (desk === DESK ? api.flows.list(lang).then((flows) => ({ flows, pm: undefined })) : api.flows.saved(desk, lang)).then(({ flows, pm }) => over || setUsual(withLead((flows.find(({ main }) => main) ?? flows[0])?.steps.map((step) => ({ id: step.id, kind: step.kind, name: nameOf(step), agent: step.agent })) ?? [], pm?.agent)), () => {});
+      void (desk === DESK ? api.flows.list(lang).then((flows) => ({ flows, pm: undefined })) : api.flows.saved(desk, lang)).then(({ flows, pm }) => over || setUsual(withLead((flows.find(({ main }) => main) ?? flows[0])?.steps.map((step) => ({ id: step.id, kind: step.kind, name: nameOf(step), agent: step.agent })) ?? [], (pm ?? usualPm()).agent)), () => {});
       return () => void (over = true);
    }, [wanted, desk, lang, saved]);
    return run?.steps ?? usual;
