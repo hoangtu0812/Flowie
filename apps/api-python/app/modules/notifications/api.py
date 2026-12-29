@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, Query, WebSocket
 from pydantic import BaseModel
@@ -28,6 +28,7 @@ from .queries import (
     NOTIFICATION_PREFERENCES_SELECT_NOTIFICATION_PREFERENCES,
     list_notifications_select_notifications_sql,
     notification_exists_select_notifications_sql,
+    unread_count_select_notifications_sql,
 )
 
 router = APIRouter(prefix='/api/v1/notifications', tags=['notifications'])
@@ -55,20 +56,37 @@ async def list_notifications(
     includeSnoozed: bool = False,
     user: Any = Depends(current_user),
     db: AsyncSession = Depends(get_session),
-) -> dict[str, list[dict[str, Any]]]:
+    limit: Annotated[int | None, Query(ge=1)] = None,
+    order: Literal['newest', 'oldest'] = 'newest',
+    unreadFirst: bool = False,
+    unreadOnly: bool = False,
+    entityType: str | None = None,
+) -> dict[str, Any]:
+    """With `limit`, `meta` also tells the unread total of the whole inbox and whether more follow."""
+
     await _access(db, workspaceId, user['id'])
+    scope = {'workspace_id': workspaceId, 'user_id': user['id'], 'include_snoozed': includeSnoozed, 'now': utcnow()}
     result = await db.execute(
-        list_notifications_select_notifications_sql(notification_scope),
-        {'workspace_id': workspaceId, 'user_id': user['id'], 'include_snoozed':includeSnoozed, 'now':utcnow()},
+        list_notifications_select_notifications_sql(
+            notification_scope, oldest=order == 'oldest', unread_first=unreadFirst
+        ),
+        # One row past the page shows that another page exists.
+        # VI: Lấy dư một dòng để biết còn trang tiếp theo.
+        scope | {'unread_only': unreadOnly, 'entity_type': entityType, 'limit': limit + 1 if limit else None},
     )
-    return {'data': [
+    rows = result.mappings().all()
+    data = [
         {
             'id': row['id'], 'workspaceId': row['workspace_id'], 'userId': row['user_id'],
             'type': row['type'], 'entityType': row['entity_type'], 'entityId': row['entity_id'],
             'data': row['data'] or {}, 'readAt': row['read_at'], 'createdAt': row['created_at'], 'snoozedUntil':row['snoozed_until'],
         }
-        for row in result.mappings().all()
-    ]}
+        for row in rows[:limit]
+    ]
+    if limit is None:
+        return {'data': data}
+    unread = await db.scalar(unread_count_select_notifications_sql(notification_scope), scope)
+    return {'data': data, 'meta': {'unread': unread, 'hasMore': len(rows) > limit}}
 
 
 @router.get('/preferences')
