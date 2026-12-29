@@ -13,13 +13,14 @@ import { placeName, type AutomationView } from '../ai/schedule';
 import { branchesOf, commitDetails, commitDiff, history, pull } from '../ai/history';
 import { inThread } from '../ai/colours';
 import { commitMessage } from '../ai/commit-message';
-import { hostingOf, mergePullRequest, pullRequestOf, rerunFailed } from '../ai/hosting';
+import { hostingOf, mergePullRequest, pipelineLog, pipelinesOf, pipelineSteps, pullRequestOf, rerunFailed } from '../ai/hosting';
 import { openDiff } from '../ai/patch';
 import { searchFiles } from '../ai/search';
 import { graphOf } from '../ai-ui/graph';
 import { commit, push, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
-import type { ChatTask } from '../ai/types';
-import type { AutomationSummary, PhoneAutomation, OverviewTab, OverviewWorktree, PhoneBranches, PhoneChanges, PhoneCode, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneFoundLines, PhoneNewWorktree, PhoneOpenOptions, PhonePull, PhoneTaskSession } from './protocol';
+import { unplaced } from './server';
+import type { ChatTask, ProcessList, ProcessRow, Repo } from '../ai/types';
+import type { AutomationSummary, PhoneAutomation, OverviewTab, OverviewWorktree, PhoneBranches, PhoneChanges, PhoneCode, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneFoundLines, PhoneNewWorktree, PhoneOpenOptions, PhonePull, PhoneTaskSession, PhoneProcesses, PhoneRunLog, PhoneRuns, PhoneRunStep } from './protocol';
 
 // Without accents or case, so "soat" finds "Soát". VI: Bỏ dấu và hoa thường, để "soat" tìm ra "Soát".
 export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
@@ -362,6 +363,88 @@ export async function phoneMerge(root: string, branch: unknown, head: unknown, h
       if (!now || now !== branch) throw new Problem('Nhánh vừa thay đổi. Hãy xem lại rồi làm tiếp.', 'The branch just changed. Look at it again, then go on.');
       return mergePullRequest(root, now, String(head ?? ''), how, true);
    });
+}
+
+// The repositories whose runs a worktree's Checks page shows: its own, then those linked to the same Flowie project (DTD-2306).
+// VI: Các repository mà trang Checks của một worktree hiện lượt chạy: của chính nó, rồi những repo liên kết với cùng dự án Flowie (DTD-2306).
+export function reposBeside<One extends Pick<Repo, 'id'> & { kind?: string; flowie?: Pick<NonNullable<Repo['flowie']>, 'address' | 'projectId'> }>(repos: One[], own: string): One[] {
+   const mine = repos.find(({ id }) => id === own);
+   const { address, projectId } = mine?.flowie ?? {};
+   return [...(mine ? [mine] : []), ...repos.filter(({ id, kind, flowie }) => id !== own && kind === 'git' && !!projectId && flowie?.projectId === projectId && flowie.address === address)];
+}
+
+const MOST_RUNS = 200;
+export async function phoneRuns(root: string, most: unknown): Promise<Omit<PhoneRuns, 'repos'>> {
+   const [branch, hosting] = await Promise.all([git(root, 'branch', '--show-current').catch(() => ''), hostingOf(root)]);
+   const top = Math.min(MOST_RUNS, Math.max(1, Math.floor(Number(most)) || 25));
+   const { runs, more, problem } = await pipelinesOf(root, top).then(
+      (found) => ({ ...found, problem: undefined }),
+      (cause: Error & { vi?: string; en?: string }) => ({ runs: [], more: false, problem: { vi: unplaced(cause.vi ?? cause.message), en: unplaced(cause.en ?? cause.message) } })
+   );
+   return { branch, hosting, runs, more: more && top < MOST_RUNS, problem };
+}
+
+export const phoneRunSteps = async (root: string, project: unknown, run: unknown): Promise<PhoneRunStep[]> =>
+   (await pipelineSteps(root, String(project ?? ''), Number(run))).map(({ ref: _ref, ...step }) => step);
+
+// A phone gets the end of a long log, and of a long line its start. VI: Điện thoại nhận phần cuối của log dài, và phần đầu của dòng dài.
+const MOST_LOG_LINES = 2000;
+const LONGEST_LINE = 1000;
+export async function phoneRunLog(root: string, project: unknown, run: unknown, log: unknown, step: unknown): Promise<PhoneRunLog> {
+   const { lines, cut } = await pipelineLog(root, String(project ?? ''), Number(run), Number(log), String(step ?? '').slice(0, 300));
+   return { lines: lines.slice(-MOST_LOG_LINES).map((line) => (line.length > LONGEST_LINE ? `${line.slice(0, LONGEST_LINE)}…` : line)), cut: cut || lines.length > MOST_LOG_LINES };
+}
+
+// The name of the script a program such as Node.js runs, and nothing else of its command line, which may hold a key. It is the first word
+// after the program; once an option came before it, or it is a path, only a word that ends like a script counts, as it may be the option's
+// value or a piece of a folder with a space in its name.
+// VI: Tên file mà một chương trình như Node.js đang chạy, và không gì khác của dòng lệnh, vì dòng lệnh có thể chứa khoá. Đó là chữ đầu tiên sau tên
+// VI: chương trình; khi trước nó đã có một tuỳ chọn, hoặc nó là đường dẫn, thì chỉ tính chữ kết thúc như một file mã, vì nó có thể là giá trị của
+// VI: tuỳ chọn hoặc một mẩu của thư mục có dấu cách trong tên.
+const RUNS_SCRIPTS = /^(node|electron|bun|deno|python[\d.]*w?|py|ruby|perl|php)$/i;
+const SCRIPT = /\.([cm]?[jt]sx?|py|rb|pl|php)$/i;
+export function scriptOf(name: string, detail: string): string | undefined {
+   if (!RUNS_SCRIPTS.test(name)) return undefined;
+   const words = (detail.match(/"[^"]*"|\S+/g) ?? []).map((word) => word.replace(/^"|"$/g, ''));
+   let unsure = false;
+   for (const [at, word] of words.entries()) {
+      if (word === '-m' && /^py/i.test(name)) return /^[\w.]{1,60}$/.exec(words[at + 1] ?? '')?.[0];
+      if (word.startsWith('-')) {
+         unsure ||= !word.includes('=');
+         continue;
+      }
+      const file = word.split(/[\\/]/).at(-1)!;
+      if ((SCRIPT.test(file) || (!unsure && file === word)) && /^[\w@.+-]{1,60}$/.test(file)) return file.replace(SCRIPT, '');
+      unsure = true;
+   }
+   return undefined;
+}
+
+// When a program started, in the words of its system: Windows counts tenths of a microsecond from 1601, `ps` writes the date in UTC.
+// VI: Lúc chương trình bắt đầu, theo cách ghi của hệ thống: Windows đếm phần mười micro giây từ năm 1601, `ps` ghi ngày giờ UTC.
+const begunAt = (startedAt: string) => (/^\d+$/.test(startedAt) ? Number(startedAt) / 10_000 - 11_644_473_600_000 : Date.parse(`${startedAt} UTC`));
+
+export function phoneProcesses({ rows, totalMemory }: ProcessList, mayStop: boolean, now = Date.now()): PhoneProcesses {
+   const programs = new Set(rows.filter(({ own }) => !own).map(({ pid }) => pid));
+   // The first program of a chat is its agent, that of a terminal its shell; an agent typed into a terminal goes by its name.
+   // VI: Chương trình đầu tiên của chat là agent, của terminal là shell; agent được gõ trong terminal thì nhận theo tên.
+   const what = ({ ppid, ptyId, chatId, agent, name }: ProcessRow) =>
+      agent && name.toLowerCase() === agent ? 'agent' : programs.has(ppid) ? undefined : chatId ? 'agent' : ptyId ? 'shell' : undefined;
+   return {
+      totalMemory,
+      mayStop,
+      rows: rows.map((row) => ({
+         pid: row.pid,
+         startedAt: row.startedAt,
+         name: row.name,
+         cpu: Math.round(row.cpu * 10) / 10,
+         memory: row.memory,
+         forMs: Math.max(0, now - begunAt(row.startedAt)) || 0,
+         ...(row.own
+            ? { own: true }
+            : { file: scriptOf(row.name, row.detail), in: programs.has(row.ppid) ? row.ppid : undefined, what: what(row), worktreeId: row.worktreeId, chatId: row.chatId, ptyId: row.ptyId, agent: row.agent }),
+      })),
+   };
 }
 
 // The commits of the branch the worktree is on, newest first (DTD-2057). VI: Các commit của nhánh worktree đang mở, mới nhất trước (DTD-2057).
