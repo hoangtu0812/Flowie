@@ -32,14 +32,17 @@ globalThis.standIn = {
       return null;
    },
    picked: [],
+   leaving: Promise.resolve(),
+   opened: 0,
    // An image is its letter, many times: two parts. VI: Ảnh là chữ cái của nó, lặp nhiều lần: hai phần.
    manipulate: (uri) => ({ renderAsync: async () => ({ saveAsync: async () => ({ base64: uri === 'bad' ? '' : uri.repeat(100_000) }), release() {} }), release() {} }),
 };
 const STAND_INS = {
    './store': 'export const { getState, changeDraft, toast, call, callOnce } = globalThis.standIn;',
+   './overlay': 'export const panelsGone = () => globalThis.standIn.leaving;',
    './words': 'export const t = (words) => words;',
    'expo-image-manipulator': "export const ImageManipulator = globalThis.standIn; export const SaveFormat = { JPEG: 'jpeg' };",
-   'expo-image-picker': 'export const launchImageLibraryAsync = async () => ({ assets: globalThis.standIn.picked.map((uri) => ({ uri })) });',
+   'expo-image-picker': 'export const launchImageLibraryAsync = async () => (globalThis.standIn.opened++, { assets: globalThis.standIn.picked.map((uri) => ({ uri })) });',
    'react-native': 'export const Alert = {}; export const Linking = {};',
 };
 registerHooks({
@@ -98,4 +101,16 @@ again();
 computer.fails = (image) => void (image === 'a' && standIn.changeDraft('pc', 'pty', (now) => ({ images: now.images.filter(({ uri }) => uri !== 'a') })));
 await pick('a', 'bad', 'c');
 assert.deepEqual([computer.inTerminal.join(''), images().map(({ uri, unreadable }) => [uri, unreadable])], ['c', [['bad', true]]]);
+
+// The library opens once the panel it was chosen in is gone; opened over it, iOS takes both away and the app hangs (DTD-2331).
+// VI: Thư viện chỉ mở khi bảng đã chọn nó đi hẳn; mở đè lên bảng thì iOS đóng cả hai và app bị đơ (DTD-2331).
+again();
+let left;
+Object.assign(standIn, { leaving: new Promise((done) => (left = done)), opened: 0 });
+const picking = pick('a');
+await settled();
+assert.equal(standIn.opened, 0);
+left();
+await picking;
+assert.deepEqual([standIn.opened, computer.inTerminal.join('')], [1, 'a']);
 console.log('ok check-terminal-images');
