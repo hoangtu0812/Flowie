@@ -107,6 +107,15 @@ test('what is out of sight stands still, and a part of the page can ask for fewe
    assert.deepEqual([every(), third(), still(), hidden()], [12, 4, 0, 0]);
 });
 
+test('fewer steps are no longer ones, so a dashed line is not seen to run backwards', () => {
+   const line = new CSSAnimation(Infinity, { beat: '3' });
+   begin(line);
+   beats(3);
+   const was = line.currentTime;
+   beats(3);
+   assert.equal(line.currentTime - was, 125);
+});
+
 test('the beat rests when nothing moves and while the window is put away, and goes on after that', () => {
    assert.equal(looks(), 0, 'nothing on the page');
    begin(new CSSAnimation(1));

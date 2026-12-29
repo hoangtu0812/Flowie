@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
-import { callDaemon, openMenu, tabRows, until } from './wait.mjs';
+import { callDaemon, goToDesk, openMenu, tabRows, until } from './wait.mjs';
 
 let work, bin, answer, place;
 const tile = () => work.pane.locator('[data-flow]:visible');
@@ -64,13 +64,13 @@ before(async () => {
          git('commit', '-q', '-m', 'first');
          git('worktree', 'add', '-q', '-b', 'fix/stock', join(repository, '..', 'stock'));
       },
-      // A Flow tile in a second worktree of the project. VI: Một ô Quy trình ở worktree thứ hai của dự án.
+      // A Team tile in a second worktree of the project. VI: Một ô Đội ở worktree thứ hai của dự án.
       seed: async (profile, worktreeId) => {
          const file = join(profile, 'ai-workspace.json');
          const saved = JSON.parse(await readFile(file, 'utf8'));
          const other = worktreeId.replace(/checkout$/, 'stock');
          saved.worktreeMeta = { [other]: { flowieCreatedAt: 1 } };
-         saved.session.tabsByWorktree[other] = [{ id: 'other-0', worktreeId: other, customLabel: null, createdAt: 1, label: 'Flow', contentType: 'flow' }];
+         saved.session.tabsByWorktree[other] = [{ id: 'other-0', worktreeId: other, customLabel: null, createdAt: 1, label: 'Team', contentType: 'flow' }];
          saved.session.activeTabByWorktree[other] = 'other-0';
          await writeFile(file, JSON.stringify(saved));
       },
@@ -85,9 +85,9 @@ after(async () => {
 
 test('a step is dragged onto a line, moved, joined and taken back', async () => {
    const { pane } = work;
-   await openMenu(pane, 'Flow');
-   await pane.locator('[data-launcher]').getByText('Flow', { exact: true }).first().click();
-   await button('See and change the flows').click();
+   await openMenu(pane, 'Team');
+   await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   await button('Set up the team and the flows').click();
    await step('dep').waitFor();
    place = work.worktreeId;
    assert.equal(await tile().locator('[data-flow-tab][aria-pressed=true]').innerText(), 'Full');
@@ -99,8 +99,9 @@ test('a step is dragged onto a line, moved, joined and taken back', async () => 
    assert.equal(await tile().locator('[data-flow-tab]').nth(1).innerText(), 'Đường ngắn');
    assert.equal(await step('g1').getAttribute('title'), 'Duyệt yêu cầu');
    assert.equal(await button('Lưu').isDisabled(), true, 'a change of language is no change to save');
-   assert.deepEqual([await tabRows(pane).filter({ hasText: 'Quy trình' }).count(), await tabRows(pane).filter({ hasText: 'Flow' }).count()], [1, 0]);
-   assert.equal(await tile().getByRole('button', { name: 'Thiết lập' }).locator('svg').isVisible(), true);
+   await tabRows(pane).filter({ hasText: 'Đội' }).first().waitFor();
+   assert.equal(await tabRows(pane).filter({ hasText: 'Team' }).count(), 0);
+   assert.equal(await tile().getByRole('button', { name: 'Về phòng chat' }).locator('svg').isVisible(), true);
    await work.theme('light');
    await tile().locator('[data-flow-tab]').getByText('Full', { exact: true }).waitFor();
    await shots('board');
@@ -288,7 +289,7 @@ test('an agent only proposes: the person sees what differs, applies it, and save
 
 test('the next task uses what was saved, and less motion stops the lines', async () => {
    const { pane } = work;
-   const flows = tile().getByRole('button', { name: 'Watch' });
+   const flows = tile().getByRole('button', { name: 'Back to the room' });
    await flows.click();
    await tile().getByRole('button', { name: 'Give a task' }).first().click();
    const dialog = pane.locator('[data-give-task]');
@@ -310,7 +311,7 @@ test('what was drawn in a worktree that is gone is saved from another tile of th
    const { pane } = work;
    const desk = (name) => pane.locator('[data-worktree-tab]', { hasText: name });
    await desk('stock').click();
-   await button('Set up').click();
+   await button('Set up the team and the flows').click();
    await tile().locator('[data-flow-tab]', { hasText: 'Short' }).click();
    await tile().getByRole('button', { name: 'Details' }).click();
    // Loaded again from here, so this worktree is the one the board was last read for. VI: Nạp lại từ đây, nên worktree này là nơi bảng vẽ được đọc lần cuối.
@@ -320,10 +321,8 @@ test('what was drawn in a worktree that is gone is saved from another tile of th
    await tile().getByLabel('Name of the flow').fill('Drawn in stock');
    const { rev } = await stored();
    work.git('worktree', 'remove', '--force', join(work.repository, '..', 'stock'));
-   await pane.locator(`[data-worktree-row="${work.worktreeId}"]`).click();
-   await openMenu(pane, 'Flow');
-   await pane.locator('[data-launcher]').getByText('Flow', { exact: true }).first().click();
-   await button('Set up').click();
+   // Its board was left open there. VI: Bảng vẽ ở đó vẫn đang mở.
+   await goToDesk(pane, 'main');
    await tile().locator('[data-flow-tab]', { hasText: 'Drawn in stock' }).waitFor();
    await button('Save').click();
    await until('it is saved', async () => (await stored()).rev === rev + 1);

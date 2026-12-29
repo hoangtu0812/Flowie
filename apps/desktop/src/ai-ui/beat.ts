@@ -23,7 +23,7 @@ function beat() {
    const endless = document.getAnimations().filter((one) => one instanceof CSSAnimation && one.effect?.getTiming().iterations === Infinity);
    // All are looked at before any is moved: a look after a move makes the page work out its styles once more for each of them.
    // VI: Xem hết rồi mới cho tiến: xem sau khi đã có thứ tiến thì trang phải tính lại kiểu dáng thêm một lần cho từng thứ.
-   const due: Animation[] = [];
+   const due: [Animation, number][] = [];
    const fresh: Animation[] = [];
    for (const one of endless) {
       const on = (one.effect as KeyframeEffect).target;
@@ -33,10 +33,10 @@ function beat() {
          fresh.push(one);
       }
       const every = Number(on.closest<HTMLElement>('[data-beat]')?.dataset.beat ?? 1);
-      if (seen && beats % every === 0 && !on.closest('[data-still]') && on.checkVisibility({ visibilityProperty: true })) due.push(one);
+      if (seen && beats % every === 0 && !on.closest('[data-still]') && on.checkVisibility({ visibilityProperty: true })) due.push([one, every === 1 ? now - (begun.get(one) ?? 0) : Number(one.currentTime ?? 0) + BEAT]);
    }
    for (const one of fresh) one.pause();
-   for (const one of due) one.currentTime = now - (begun.get(one) ?? 0);
+   for (const [one, time] of due) one.currentTime = time;
    if (seen) for (const [step, every] of steps) if (beats % every === 0) step();
    if (seen && (endless.length || steps.size)) return;
    clearInterval(timer);
@@ -44,8 +44,10 @@ function beat() {
 }
 const start = () => void (timer ??= setInterval(beat, BEAT));
 
-// Whatever begins to move starts the beat, and so does a window that is seen again. What lies in `data-beat="3"` moves on every third beat only.
-// VI: Thứ gì bắt đầu chuyển động thì nhịp chạy, và cửa sổ được thấy lại cũng vậy. Thứ nằm trong `data-beat="3"` chỉ tiến ở mỗi ba nhịp.
+// Whatever begins to move starts the beat, and so does a window that is seen again. What lies in `data-beat="3"` takes
+// a step on every third beat only, no longer than the others': a longer one would make a dashed line seem to run backwards.
+// VI: Thứ gì bắt đầu chuyển động thì nhịp chạy, và cửa sổ được thấy lại cũng vậy. Thứ nằm trong `data-beat="3"` chỉ
+// VI: đi một nấc ở mỗi ba nhịp, và nấc đó không dài hơn nấc của thứ khác: dài hơn thì nét đứt nhìn như chạy ngược.
 export function listenToMovement() {
    addEventListener('animationstart', start);
    useApp.subscribe(({ shown }, was) => shown !== was.shown && start());
