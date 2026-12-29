@@ -16,7 +16,7 @@ import { Pressable } from './press';
 import { PULL_STATES } from './pulls';
 import { moveCaret, settled } from './keyboard';
 import { commandsFor, filePlace, groupOf, matches, placeName, projectsOf, projectWords, rowsOf, runningOf, spotOf, unasked, worksOf, AGENT_NAMES, type Desk, type Row } from './places';
-import { runsByDesk } from './flows';
+import { isBroken, runsByDesk } from './flows';
 import { type OverviewWorktree, type PhoneFlowRun, type PhoneSession } from './protocol';
 import { call, drop, found as endFinding, getState, hostName, isOld, loadActivity, loadSessions, loadUsage, navigate, openNew, refresh, reload, setDrag, show, touch, useNeeds, useSide, useStore, useTablet } from './store';
 import { Rows } from './rows';
@@ -88,7 +88,7 @@ function DeskPart({ hostId, desk, runs = [], live, here, working: only }: { host
          />
          {rows.length || runs.length ? (
             <List key="tiles">
-               {!!runs.length && (!only || runs.some(({ state }) => state === 'run')) && <FlowRow key="flow" hostId={hostId} runs={runs} />}
+               {!!runs.length && (!only || runs.some((run) => run.state === 'run' && !isBroken(run))) && <FlowRow key="flow" hostId={hostId} runs={runs} />}
                {rows.map((row) => (
                   <DeskRow key={row.key} hostId={hostId} row={row} live={live} front={desk.shown && desk.front === row.tab?.id} here={here} working={only} />
                ))}

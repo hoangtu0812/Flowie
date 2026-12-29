@@ -636,6 +636,8 @@ export function noteWords(text: string) {
    if (text.startsWith('Resumed from the session history')) return t('Resumed from the session history.');
    if (text.startsWith('Continued from the terminal')) return t('Continued from the terminal.');
    if (text.startsWith('A copy of the session')) return t('A copy of the session. The session itself stays as it is.');
+   const unread = /^Flowie could not read (.+), so its brief was not added\.$/.exec(text);
+   if (unread) return t('Flowie could not read {0}, so its brief was not added.', unread[1]);
    if (!from) return text;
    if (text.startsWith('A new chat')) return t('A new chat with what was said in {0}.', from[1]);
    if (text.startsWith('Handed off')) return t('Handed off from {0}.', from[1]);
