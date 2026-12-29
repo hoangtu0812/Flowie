@@ -19,10 +19,9 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
-
 ### Fixed
 
-- Flowie AI with a separate keyboard: on the card where an agent asks, Enter now sends your answer or what to do instead, and Shift+Enter begins a line, as in the message box. Before, one box sent on Shift+Enter too and the other only began a line. On Android, Enter pressed while a Vietnamese word is still underlined now sends the message with that word, where it used to begin a line. The keyboard on the screen works as before. Needs a new build of the phone app. (DTD-2330)
+- Flowie AI with a separate keyboard: on the card where an agent asks, Enter now sends your answer or what to do instead, and Shift+Enter begins a line, as in the message box. Before, one box sent on Shift+Enter too and the other only began a line. On Android, Enter pressed while a Vietnamese word is still underlined now sends the message with that word, where it used to begin a line. The keyboard on the screen works as before. Needs a new build of the phone app. (DTD-2330, #765)
   VI: Flowie AI khi dùng bàn phím rời: ở thẻ agent hỏi, Enter nay gửi câu trả lời hoặc lời bảo làm khác, Shift+Enter xuống dòng, như trong ô chat. Trước đây một ô gửi cả khi bấm Shift+Enter, ô kia thì chỉ xuống dòng. Trên Android, bấm Enter khi từ tiếng Việt còn gạch chân nay gửi tin có đủ từ đó, thay vì xuống dòng. Bàn phím ảo vẫn như trước. Cần bản mới của app điện thoại.
 
 ## [0.45.0] — 2026-12-30 04:08 +07
