@@ -178,8 +178,29 @@ test('Source Control lists a change, commits it and shows the commit on the bran
    await pane.getByText('Cache checkout steps').waitFor();
 });
 
+// The next read of the Git column waits here; `globalThis.held` fails it. VI: Lần đọc kế tiếp của cột Git dừng ở đây; `globalThis.held` làm nó hỏng.
+const holdRead = () =>
+   app.evaluate(({ webContents }) => {
+      const handlers = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).ipc._invokeHandlers;
+      const own = handlers.get('git:status');
+      globalThis.held = undefined;
+      handlers.set('git:status', () => {
+         handlers.set('git:status', own);
+         return new Promise((_, fail) => (globalThis.held = () => fail(new Error('the folder cannot be read'))));
+      });
+   });
+const readHeld = () => until('a read of the Git column', () => app.evaluate(() => !!globalThis.held));
+
 test('deleting a worktree says what would be lost, and the main worktree cannot go', async () => {
    const folder = join(home, 'workspaces', 'acme-web', 'Speed-up-checkout-CI');
+   // A worktree that is there and cannot be read is said. VI: Worktree còn đó mà không đọc được thì có báo.
+   const unread = pane.locator('[data-problem]', { hasText: 'the folder cannot be read' });
+   await holdRead();
+   await readHeld();
+   await app.evaluate(() => globalThis.held());
+   await unread.getByRole('button', { name: 'Close' }).click();
+   await holdRead();
+   await readHeld();
    await writeFile(join(folder, 'notes.txt'), 'x');
    const card = deskLine(pane, /Speed.up.checkout.CI/);
    await card.hover();
@@ -195,7 +216,14 @@ test('deleting a worktree says what would be lost, and the main worktree cannot 
    assert.equal(await pane.getByText('is in use').count(), 0);
    // The branch holds a commit that is nowhere else, so it is kept and said so.
    // VI: Nhánh có commit chưa nằm ở đâu khác nên được giữ lại và có báo.
-   await pane.getByText('is not merged, so it was kept').waitFor();
+   const kept = pane.locator('[data-problem]', { hasText: 'is not merged, so it was kept' });
+   // Pointed at, it does not go by itself. A read that began before the deletion and fails after it says nothing over it.
+   // VI: Đang được trỏ vào thì nó không tự mất. Lần đọc bắt đầu trước khi xoá và hỏng sau đó không được báo gì đè lên nó.
+   await kept.hover();
+   await app.evaluate(() => globalThis.held());
+   await pane.waitForTimeout(1000);
+   assert.equal(await unread.count(), 0);
+   assert.equal(await kept.count(), 1);
    assert.match(git(repository, 'branch', '--list'), /Speed-up-checkout-CI/);
 
    const main = deskLine(pane, 'main');

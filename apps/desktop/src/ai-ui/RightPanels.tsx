@@ -72,16 +72,27 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
    const message = useApp((state) => state.commitDrafts[worktreeId] ?? '');
    const setMessage = (text: string) => useApp.setState(({ commitDrafts }) => ({ commitDrafts: { ...commitDrafts, [worktreeId]: text } }));
    const [busy, setBusy] = useState(false);
-   const load = (fresh = false) => void readGit(worktreeId, fresh).then(setStatus, showProblem);
+   // A read can outlast its worktree: it fails once the folder goes, and that must not take the place of the notice that the branch was kept.
+   // Nothing is said while a dialog that deletes is open, nor once this column is closed or shows another worktree.
+   // VI: Một lần đọc có thể còn chạy khi worktree đã mất: thư mục mất thì nó hỏng, và lỗi đó không được chiếm chỗ của thông báo nhánh được giữ
+   // VI: lại. Không báo gì khi hộp thoại xoá đang mở, và khi cột này đã đóng hay đã sang worktree khác.
+   const open = useRef(true);
+   const failed = (cause: unknown) => {
+      const { removing, cleaning } = useApp.getState();
+      if (open.current && !removing && !cleaning) showProblem(cause);
+   };
+   const load = (fresh = false) => void readGit(worktreeId, fresh).then(setStatus, failed);
    const pull = useApp((state) => state.pullRequests[worktreeId]);
    const [creating, setCreating] = useState(false);
    const [writing, setWriting] = useState(false);
    useEffect(() => {
+      open.current = true;
       load();
       void loadPullRequest(worktreeId).catch(() => {});
       const timer = setInterval(() => unseen(worktreeId) || load(), 5000);
       const slow = setInterval(() => unseen(worktreeId) || void loadPullRequest(worktreeId).catch(() => {}), 30_000);
       return () => {
+         open.current = false;
          clearInterval(timer);
          clearInterval(slow);
       };
