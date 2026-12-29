@@ -21,7 +21,8 @@ curl -s http://127.0.0.1:47139/audit | tail -n 3
 call "[\"pty.write\",\"$term\",\"node $PWD/apps/mobile/raw.mjs\\r\"]"; sleep 4
 # From the chat to the terminal and back: the letters typed at once go along. Ctrl, since the Simulator keeps the Command keys for itself.
 keys 'keystroke "2" using control down
-keystroke "echo"' 3; raw "ctrl+2 then echo at once"; shot 02-terminal
+keystroke "echo"' 3; shot 02-terminal; [ -s /tmp/raw.log ] || { echo "::error::no key reached the terminal"; exit 1; }
+raw "ctrl+2 then echo at once"
 keys 'keystroke "git log --oneline \"x\" it'"'"'s"
 key code 36' 3; raw 'git log --oneline "x" it'"'"'s, Enter'
 keys 'key code 126

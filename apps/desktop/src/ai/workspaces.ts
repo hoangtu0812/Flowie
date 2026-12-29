@@ -19,7 +19,9 @@ import {
    keptContent,
    listWorktrees,
    mergedHead,
+   NotOwned,
    Problem,
+   refuseInWsl,
    reflogInside,
    removeWorktree,
    repoRoot,
@@ -115,7 +117,10 @@ export class Workspaces {
          const common = await commonDir(folder);
          path = basename(common) === '.git' ? dirname(common) : await repoRoot(folder);
          kind = 'git';
-      } catch {
+      } catch (cause) {
+         // A repository git will not open yet: as a plain folder it would silently have no git at all.
+         // VI: Một repository mà git chưa chịu mở: thêm như thư mục thường thì nó lặng lẽ mất hết phần git.
+         if (cause instanceof NotOwned) throw cause;
          // Not git: a plain folder may be a project too. VI: Không phải git: thư mục
          // VI: thường cũng làm dự án được.
       }
@@ -211,7 +216,7 @@ export class Workspaces {
                   githubOwner: githubOwner(origin),
                };
             } catch (error) {
-               return { repo, worktrees: [], error: (error as Error).message };
+               return { repo, worktrees: [], error: (error as Error).message, errorVi: (error as Problem).vi };
             }
          })
       );
@@ -326,6 +331,7 @@ export class Workspaces {
    // VI: `<workspaceDir>/<repo>/<tên>`, `git worktree add`, rồi meta đánh dấu do app này tạo.
    async create(request: CreateWorktreeRequest): Promise<Worktree> {
       const repo = this.repo(request.repoId);
+      refuseInWsl(repo.path);
       if (repo.kind !== 'git') {
          throw new Problem(
             'Thư mục không phải git thì không tạo được worktree.',
@@ -557,7 +563,18 @@ export class Workspaces {
    // VI: quét, rồi git chạy ngay. Giữa lần kiểm tra cuối và git vẫn có thể lọt một thay đổi; khoảng ngắn đó được chấp nhận
    // VI: (TDS). Nếu git vẫn lỗi, lỗi nói file nào còn lại và git còn liệt kê worktree không; không đăng ký lại gì. Nhánh
    // VI: chưa merge được giữ lại và báo ra.
-   async remove(id: string, force: boolean, { merged = false, beforeGit }: { merged?: boolean; beforeGit?: () => void } = {}) {
+   // `goOn` throws once the cleanup is stopped, which `stopped` tells: what only reads is then not waited for.
+   // VI: `goOn` ném lỗi khi việc dọn đã bị dừng, điều mà `stopped` báo: khi đó việc chỉ đọc không được chờ nữa.
+   async remove(
+      id: string,
+      force: boolean,
+      { merged = false, stopped = new Promise<void>(() => {}), goOn }: { merged?: boolean; stopped?: Promise<void>; goOn?: () => void } = {}
+   ) {
+      const read = async <T>(work: Promise<T>) => {
+         const found = await Promise.race([work, stopped]);
+         goOn?.();
+         return found as T;
+      };
       const { repo, path, found } = await this.find(id);
       if (found?.isMainWorktree) {
          throw new Problem(
@@ -570,7 +587,7 @@ export class Workspaces {
             'Worktree này không còn đã merge và sạch; không xoá.',
             'This worktree is no longer merged and clean; it was not deleted.'
          );
-      if (merged && !(await this.isMerged(id, true))) throw notMerged();
+      if (merged && !(await read(this.isMerged(id, true)))) throw notMerged();
       await this.preparing.stop(id);
       if (found) {
          // A terminal stopped just before may take a moment to let go of the folder, so a busy answer is asked
@@ -586,10 +603,10 @@ export class Workspaces {
                     );
                  })
                : Promise.resolve({ programs: [] as string[], busy: [] as string[], holders: [] as string[] });
-         let held = await check();
+         let held = await read(check());
          for (let retry = 0; retry < HOLDER_RETRIES && held.programs.length + held.busy.length > 0; retry += 1) {
-            await new Promise((resolve) => setTimeout(resolve, HOLDER_RETRY_MS));
-            held = await check();
+            await read(new Promise((resolve) => setTimeout(resolve, HOLDER_RETRY_MS)));
+            held = await read(check());
          }
          const users = [...held.programs, ...held.holders];
          if (users.length || held.busy.length) {
@@ -599,9 +616,9 @@ export class Workspaces {
                `Did not delete ${path}: ${what} is in use. Close the program using it and delete again; the worktree is intact.`
             );
          }
-         if (merged && !(await this.isMerged(id, false))) throw notMerged();
+         if (merged && !(await read(this.isMerged(id, false)))) throw notMerged();
          // The last point a cleanup can still be stopped at: it throws. VI: Điểm cuối còn dừng được việc dọn: nó ném lỗi.
-         beforeGit?.();
+         goOn?.();
          try {
             await removeWorktree(repo.path, path, force && !merged);
          } catch (error) {

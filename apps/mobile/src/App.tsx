@@ -13,6 +13,7 @@ import { Commit, Diff, Git } from './changes';
 import { useDesks, useSpot } from './desks';
 import { FilesScreen } from './files';
 import { Home } from './home';
+import { startLive } from './live-watch';
 import { KeysView, settled, touched, useShortcuts } from './keyboard';
 import { drawnAnew, LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
@@ -25,7 +26,7 @@ import { Pair, Session, Settings, TerminalScreen } from './screens';
 import { Read, Sessions } from './sessions';
 import { pairingFrom } from './link';
 import { ShareSheet } from './share';
-import { back, getState, pair, checkUpdate, closeDrawer, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route } from './store';
+import { askAll, back, checkUpdate, closeDrawer, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route, getState, pair, showHost } from './store';
 import { KeysSheet, shortcut } from './shortcuts';
 import { CloseSheet, TabSheet } from './tab-row';
 import { LookScreen } from './look';
@@ -387,7 +388,7 @@ export function App() {
       if (!begun) {
          begun = true;
          void load();
-         void startNotifications();
+         void startNotifications().then(startLive);
       }
       // A function of its own: React Native keeps one entry for the same function, and the screens Android replaces would take
       // the new ones' away. VI: Một hàm riêng: React Native chỉ giữ một mục cho cùng một hàm, và các màn bị Android thay sẽ gỡ mất
@@ -403,16 +404,20 @@ export function App() {
       // Android gives it again when the app comes back from the recent apps.
       // VI: Camera của điện thoại mở app bằng link trong mã QR. Link chỉ điền sẵn mã: link từ nơi khác không được tự ghép
       // VI: máy tính. Link lúc mở app bị bỏ khi đã hết hạn, vì Android đưa lại link đó khi mở app từ danh sách gần đây.
-      void fetch('http://127.0.0.1:47139/offer').then((answer) => answer.text()).then((code) => (getState().hosts.length ? undefined : pair(code)), (cause) => console.log('TMP', String(cause)));
+      void fetch('http://127.0.0.1:47139/offer').then((answer) => answer.text()).then(async (code) => { if (!getState().hosts.length) { const { hostId } = await pair(code); if (hostId) showHost(hostId); } }).catch((cause) => console.log('TMP', String(cause)));
       const paired = (url: string) => void (url.startsWith('flowie://pair') && pairWith(url));
+      // From the notice of agents at work: only a list opens, so it does no harm from anywhere else. VI: Từ thông báo agent đang làm: chỉ mở một danh sách, nên từ nơi khác tới cũng vô hại.
+      const asked = (url: string) => void (url.startsWith('flowie://needs') && askAll());
       const linked = Linking.addEventListener('url', ({ url }) => {
          share(url);
          paired(url);
+         asked(url);
       });
       void Linking.getInitialURL().then((url) => {
          if (url === startedWith) return;
          startedWith = url;
          if (url) share(url);
+         if (url) asked(url);
          try {
             if (url && pairingFrom(url)) paired(url);
          } catch {
