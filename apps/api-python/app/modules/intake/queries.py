@@ -30,7 +30,7 @@ JOIN_SELECT_INTAKE_PORTALS = text(
 # A portal without its description, which may be as long as a book and is read on one page only.
 # VI: Một cổng không kèm mô tả, vì mô tả có thể dài như một cuốn sách và chỉ một trang đọc tới.
 _HAS_INTRO = """(p.intro IS NOT NULL OR EXISTS(SELECT 1 FROM attachments a WHERE a.entity_type = 'intake-portal' AND a.entity_id = p.id)) AS has_intro"""
-_PORTAL = f"p.id, p.workspace_id, p.team_id, p.name, p.status, p.share_token, p.archived_at, p.created_at, {_HAS_INTRO}"
+_PORTAL = f"p.id, p.workspace_id, p.team_id, p.name, p.default_department, p.status, p.share_token, p.archived_at, p.created_at, {_HAS_INTRO}"
 
 
 OPEN_PORTAL_SELECT_INTAKE_PORTALS = text(f"SELECT {_PORTAL} FROM intake_portals p WHERE p.id = :portal_id AND {_OPEN_TO_USER}")

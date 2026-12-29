@@ -70,7 +70,10 @@ export const messages = {
    'The text may be at most 20,000 characters.': 'Nội dung tối đa 20.000 ký tự.',
    'The text may be at most 300,000 characters.': 'Nội dung tối đa 300.000 ký tự.',
    'Write something or add a file.': 'Hãy viết nội dung hoặc thêm tệp.',
-   'Enter your department, at most 120 characters.': 'Hãy nhập phòng ban, tối đa 120 ký tự.',
+   'The department may be at most 120 characters.': 'Phòng ban tối đa 120 ký tự.',
+   'Default department': 'Phòng ban mặc định',
+   'Filled in on the request form. People can change or clear it.':
+      'Điền sẵn trong form gửi. Người gửi sửa hoặc xoá được.',
    'A picture in the text has no file with it. Paste it again or attach it.':
       'Có ảnh trong bài chưa kèm tệp. Hãy dán lại hoặc đính kèm ảnh đó.',
    'This portal is not taking new requests.': 'Cổng đang ngừng nhận bài mới.',

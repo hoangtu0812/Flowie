@@ -302,7 +302,9 @@ export function PortalPage() {
                      <ListItem
                         key={row.number}
                         label={code(row.number)}
-                        description={`${row.department} · ${formatDate(row.createdAt)}`}
+                        description={[row.department, formatDate(row.createdAt)]
+                           .filter(Boolean)
+                           .join(' · ')}
                         href={
                            row.mine
                               ? withBasePath(`/intake/${portalId}/mine/${row.number}`)
@@ -674,7 +676,7 @@ export function MyRequestPage({ justSent }: { justSent: boolean }) {
             <Heading level={1}>{code(data.number)}</Heading>
             <StatusToken status={data.status} />
             <Text type="supporting" className="flex-1">
-               {data.department} · {formatDate(data.createdAt)}
+               {[data.department, formatDate(data.createdAt)].filter(Boolean).join(' · ')}
             </Text>
             {data.canWithdraw && (
                <Button

@@ -9,10 +9,10 @@ VI: workspace trên query: lớp chặn chỉ đọc toàn app cần nó, và c�
 from __future__ import annotations
 
 from secrets import token_urlsafe
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...core.clock import utcnow
@@ -66,14 +66,23 @@ PAGE = 50
 WorkspaceId = Query(min_length=1)
 
 
+def _one_line(value: str | None) -> str | None:
+    return " ".join((value or "").split()) or None
+
+
+Department = Annotated[str | None, Field(max_length=120), AfterValidator(_one_line)]
+
+
 class PortalInput(BaseModel):
     teamId: str = Field(min_length=1)
     name: str = Field(min_length=2, max_length=120)
+    defaultDepartment: Department = None
     projectIds: list[str] = Field(min_length=1, max_length=50)
 
 
 class PortalChange(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
+    defaultDepartment: Department = None
     projectIds: list[str] | None = Field(default=None, min_length=1, max_length=50)
     status: Literal["open", "paused", "closed"] | None = None
     archived: Literal[True] | None = None
@@ -89,7 +98,7 @@ async def _portals(db: AsyncSession, workspace_id: str, user_id: str) -> list[di
     for item in (await db.execute(PORTAL_PROJECTS_SELECT_INTAKE_PORTAL_PROJECTS, {"portal_ids": list(projects)})).mappings():
         projects[item["portal_id"]].append({"id": item["id"], "name": item["name"]})
     return [
-        {"id": row["id"], "name": row["name"], "status": row["status"], "sharePath": f"/intake/join/{row['share_token']}",
+        {"id": row["id"], "name": row["name"], "defaultDepartment": row["default_department"], "status": row["status"], "sharePath": f"/intake/join/{row['share_token']}",
          "team": {"id": row["team_id"], "name": row["team_name"]}, "projects": projects[row["id"]], "submissions": row["submissions"], "waiting": row["waiting"],
          "participants": row["participants"], "canManage": may_manage(row), "createdAt": row["created_at"]}
         for row in rows
@@ -139,7 +148,7 @@ async def create_portal(payload: PortalInput, request: Request, workspaceId: str
     portal_id = cuid()
     await db.execute(
         CREATE_PORTAL_INSERT_INTAKE_PORTALS,
-        {"id": portal_id, "workspace_id": workspaceId, "team_id": payload.teamId, "name": payload.name.strip(), "share_token": token_urlsafe(32), "user_id": user["id"], "now": utcnow()},
+        {"id": portal_id, "workspace_id": workspaceId, "team_id": payload.teamId, "name": payload.name.strip(), "default_department": payload.defaultDepartment, "share_token": token_urlsafe(32), "user_id": user["id"], "now": utcnow()},
     )
     await _set_projects(db, workspaceId, payload.teamId, portal_id, payload.projectIds)
     await record_change(db, workspaceId, user["id"], "intake_portal.created", "intake_portal", portal_id)
@@ -148,7 +157,7 @@ async def create_portal(payload: PortalInput, request: Request, workspaceId: str
 
 
 async def _save(db: AsyncSession, portal: Any, user_id: str, fields: tuple[str, ...], **changes: Any) -> None:
-    kept = {key: portal[key] for key in ("id", "name", "status", "share_token", "archived_at")}
+    kept = {key: portal[key] for key in ("id", "name", "default_department", "status", "share_token", "archived_at")}
     await db.execute(UPDATE_PORTAL_UPDATE_INTAKE_PORTALS, {**kept, **changes, "now": utcnow()})
     await record_change(db, portal["workspace_id"], user_id, "intake_portal.updated", "intake_portal", portal["id"], fields=fields)
 
@@ -159,6 +168,8 @@ async def update_portal(portal_id: str, payload: PortalChange, workspaceId: str 
     changes: dict[str, Any] = {}
     if payload.name is not None:
         changes["name"] = payload.name.strip()
+    if "defaultDepartment" in payload.model_fields_set:
+        changes["default_department"] = payload.defaultDepartment
     if payload.status:
         changes["status"] = payload.status
     if payload.archived:

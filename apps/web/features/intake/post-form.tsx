@@ -117,7 +117,7 @@ export function PostForm({
    useEffect(() => {
       const saved = draftKey ? readDraft(draftKey) : {};
       if (saved.content) setContent(restoredText(saved.content));
-      if (saved.department) setDepartment(saved.department);
+      if (saved.department !== undefined) setDepartment(saved.department);
       const staged = pictures;
       // Pictures of `stored` belong to whoever loaded them and may be opened by a second form.
       // VI: Ảnh của `stored` thuộc về nơi đã tải chúng và có thể được một form khác mở lại.
@@ -199,8 +199,6 @@ export function PostForm({
                'Take a screenshot and paste it in place of the red frame, or attach the original file. Delete the frame to send without the picture.'
             ),
          });
-      if (asksDepartment && !department.trim())
-         return setProblem({ title: tx('Enter your department, at most 120 characters.') });
       if (!mayBeEmpty && !draft.text && !draft.files.length && !draft.kept.length)
          return setProblem({ title: tx('Write something or add a file.') });
       if (draft.text.length > maxText) return setProblem({ title: tx(TOO_LONG[maxText]) });
@@ -259,7 +257,7 @@ export function PostForm({
                label={tx('Department')}
                value={department}
                onChange={(value) => write({ department: value.slice(0, 120) })}
-               isRequired
+               isOptional
                isDisabled={sending}
             />
          )}

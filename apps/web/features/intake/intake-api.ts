@@ -45,7 +45,7 @@ export type Portal = PortalSummary & {
 export type Intro = { content: string; format: 'text' | 'markdown'; files: IntakeFile[] };
 export type PendingRow = {
    number: number;
-   department: string;
+   department: string | null;
    status: RequestStatus;
    createdAt: string;
    mine: boolean;
@@ -82,7 +82,7 @@ export type MineRow = {
 };
 export type MineDetail = {
    number: number;
-   department: string;
+   department: string | null;
    content: string;
    status: RequestStatus;
    createdAt: string;
@@ -136,6 +136,7 @@ export const withdrawMine = (id: string, number: string) =>
 type Named = { id: string; name: string };
 export type PortalState = 'open' | 'paused' | 'closed';
 export type ManagedPortal = Named & {
+   defaultDepartment: string | null;
    status: PortalState;
    sharePath: string;
    team: Named;
@@ -157,7 +158,7 @@ export type SubmissionRow = {
    id: string;
    number: number;
    portal: Named;
-   department: string;
+   department: string | null;
    status: RequestStatus;
    waitingSince: string | null;
    submitter: Named & { email: string };
@@ -217,6 +218,7 @@ export type TeamItemDetail = TeamItem & {
 };
 export type PortalFields = {
    name: string;
+   defaultDepartment: string;
    projectIds: string[];
    status?: PortalState;
 };

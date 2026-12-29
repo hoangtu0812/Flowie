@@ -150,7 +150,7 @@ def _origin(submission: Any) -> str:
     VI: Ghi tên yêu cầu trên issue. Tên và phòng ban là chữ do người khác nhập, nên Markdown trong đó
     VI: vẫn chỉ là chữ.
     """
-    plain = " · ".join(re.sub(r"([\\`*_\[\]<>!#|~])", r"\\\1", " ".join(str(value).split())) for value in (submission["submitter_name"], submission["department"]))
+    plain = " · ".join(re.sub(r"([\\`*_\[\]<>!#|~])", r"\\\1", " ".join(str(value).split())) for value in (submission["submitter_name"], submission["department"]) if value)
     return f"YC-{submission['number']} · {plain}"
 
 

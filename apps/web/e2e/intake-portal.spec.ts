@@ -251,7 +251,8 @@ test('a picture the browser was not given stops the send until its frame is deal
 }) => {
    const page = await join(browser, fixture.intakeSenderEmail);
    await openForm(page);
-   await page.getByLabel(/Phòng ban/).fill('Kế toán');
+   // The department may be left empty. VI: Phòng ban để trống được.
+   await page.getByLabel(/Phòng ban/).fill('');
    await paste(editor(page), {
       html: '<p>Từ Word</p><p><img src="file:///C:/temp/msohtmlclip1/01/clip_image002.png" width="300"></p><p>Sau ảnh</p>',
       text: 'Từ Word Sau ảnh',

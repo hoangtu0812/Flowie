@@ -113,7 +113,9 @@ export function RequestDetail({
                   data.submitter.email,
                   data.department,
                   formatDate(data.createdAt),
-               ].join(' · ')}
+               ]
+                  .filter(Boolean)
+                  .join(' · ')}
             </Text>
          </VStack>
          {data.canTriage && (

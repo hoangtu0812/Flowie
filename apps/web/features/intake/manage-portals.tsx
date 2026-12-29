@@ -202,6 +202,7 @@ export function PortalDialog({
    const [teamId, setTeamId] = useState(portal?.team.id ?? teams[0]?.id ?? '');
    const [projectIds, setProjectIds] = useState(portal?.projects.map((item) => item.id) ?? []);
    const [status, setStatus] = useState<PortalState>(portal?.status ?? 'open');
+   const [department, setDepartment] = useState(portal?.defaultDepartment ?? '');
    const [asking, setAsking] = useState(false);
    const isEdited = useRef(false);
    const isIntroEdited = useRef(false);
@@ -239,7 +240,7 @@ export function PortalDialog({
       ].map((item) => [item.id, item])
    );
    const save = async (form: FormData) => {
-      const fields = { name: name.trim(), projectIds };
+      const fields = { name: name.trim(), defaultDepartment: department.trim(), projectIds };
       let id = portalId ?? createdId.current;
       if (id) await api.update(id, portal ? { ...fields, status } : fields);
       else id = createdId.current = (await api.create(teamId, fields)).id;
@@ -258,6 +259,13 @@ export function PortalDialog({
                value={name}
                onChange={edit((value: string) => setName(value.slice(0, 120)))}
                isRequired
+            />
+            <TextInput
+               label={tx('Default department')}
+               description={tx('Filled in on the request form. People can change or clear it.')}
+               value={department}
+               onChange={edit((value: string) => setDepartment(value.slice(0, 120)))}
+               isOptional
             />
             {!portal && (
                <Selector

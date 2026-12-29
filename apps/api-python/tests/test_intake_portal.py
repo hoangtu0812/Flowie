@@ -385,7 +385,7 @@ def test_a_post_is_stored_once_or_not_at_all(monkeypatch):
             "empty": post("  "),
             "too long": post("a" * 20_001),
             "too many": post(files=[(f"k{index}", "a.png", PNG) for index in range(21)]),
-            "no department": post(department=" "),
+            "a department too long": post(department="x" * 121),
             "bad key": post(key="không"),
             "one key for two": post(files=[("k", "a.png", PNG), ("k", "b.png", PNG)]),
         }
@@ -492,6 +492,36 @@ def test_only_leads_and_administrators_run_a_portal(monkeypatch):
         assert (changed.json()["data"]["name"], changed.json()["data"]["sharePath"]) == ("Tên mới", portal["sharePath"])
         world.app.state.settings = world.plain
         assert (await world.owner.post(world.manage("/portals"), json=body)).status_code == 409
+
+    run(monkeypatch, scenario)
+
+
+@needs_database
+def test_the_department_is_optional_and_a_portal_may_fill_it_in(monkeypatch):
+    async def scenario(world):
+        portal = await world.portal()
+        base, manage = f"/api/v1/intake/portals/{portal['id']}", world.manage(f"/portals/{portal['id']}")
+        await join(world.ann, portal)
+
+        async def filled():
+            return (await world.ann.get(base)).json()["data"]["department"]
+
+        async def change(value):
+            return (await world.lead.patch(manage, json={"defaultDepartment": value})).json()["data"]["defaultDepartment"]
+
+        assert await filled() is None
+        await world.ann.post(f"{base}/submissions", **post(department="Nhân sự"))
+        assert await filled() == "Nhân sự"
+        assert await change("  KTTB ") == "KTTB" and await filled() == "KTTB"
+        # Another change leaves it alone. VI: Thay đổi khác không đụng tới nó.
+        assert (await world.lead.patch(manage, json={"name": "Tên mới"})).json()["data"]["defaultDepartment"] == "KTTB"
+        cleared = await world.ann.post(f"{base}/submissions", **post(department=" "))
+        assert cleared.status_code == 201, cleared.text
+        assert await change("") is None and await filled() is None
+        mine = (await world.ann.get(f"{base}/mine")).json()["data"]
+        details = [(await world.ann.get(f"{base}/mine/{row['number']}")).json()["data"]["department"] for row in mine]
+        assert len(details) == 2 and set(details) == {None, "Nhân sự"}
+        assert (await world.lead.patch(manage, json={"defaultDepartment": "x" * 121})).status_code == 400
 
     run(monkeypatch, scenario)
 

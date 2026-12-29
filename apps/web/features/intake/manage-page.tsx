@@ -344,7 +344,9 @@ function Requests({
                            row.department,
                            row.portal.name,
                            formatDate(row.createdAt),
-                        ].join(' · ')}
+                        ]
+                           .filter(Boolean)
+                           .join(' · ')}
                      </Text>
                   }
                   endContent={

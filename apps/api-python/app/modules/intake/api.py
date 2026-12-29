@@ -121,7 +121,7 @@ async def list_portals(user: Any = Depends(current_user), db: AsyncSession = Dep
 @router.get("/portals/{portal_id}")
 async def get_portal(portal_id: str, request: Request, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     portal = await open_portal(db, portal_id, user["id"])
-    department = (await db.execute(LAST_DEPARTMENT_SELECT_INTAKE_SUBMISSIONS, {"user_id": user["id"]})).scalar_one_or_none()
+    department = portal["default_department"] or (await db.execute(LAST_DEPARTMENT_SELECT_INTAKE_SUBMISSIONS, {"user_id": user["id"]})).scalar_one_or_none()
     return {
         "data": {"id": portal["id"], "name": portal["name"], "hasIntro": portal["has_intro"], "accepting": portal["status"] == "open",
                  "sharePath": f"/intake/join/{portal['share_token']}", "department": department,
@@ -226,8 +226,8 @@ async def submit(portal_id: str, request: Request, user: Any = Depends(current_u
     await db.rollback()
     draft = await read_draft(request, portal["workspace_id"], user["id"])
     department = " ".join(draft.text.get("department", "").split())
-    if not 1 <= len(department) <= 120:
-        raise ApiError(400, "Enter your department, at most 120 characters.", "Bad Request")
+    if len(department) > 120:
+        raise ApiError(400, "The department may be at most 120 characters.", "Bad Request")
     client_key = draft.text.get("clientKey", "")
     if not UPLOAD_KEY.fullmatch(client_key):
         raise ApiError(400, "This post has no valid key. Reload the page and send it again.", "Bad Request")
@@ -250,7 +250,7 @@ async def submit(portal_id: str, request: Request, user: Any = Depends(current_u
             submission_id, now = cuid(), utcnow()
             await db.execute(
                 SUBMIT_INSERT_INTAKE_SUBMISSIONS,
-                {"id": submission_id, "portal_id": portal_id, "number": number, "user_id": user["id"], "department": department,
+                {"id": submission_id, "portal_id": portal_id, "number": number, "user_id": user["id"], "department": department or None,
                  "content": draft.text["content"], "client_key": client_key, "now": now},
             )
             await record_files(db, portal["workspace_id"], user["id"], submission_id, draft.uploads, now)

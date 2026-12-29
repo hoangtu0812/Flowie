@@ -1982,6 +1982,9 @@ model IntakePortal {
   /// text (written before the editor existed, shown as typed) or markdown.
   /// VI: text (viết trước khi có trình soạn, hiện đúng như đã gõ) hoặc markdown.
   introFormat   String    @default("text") @map("intro_format")
+  /// Filled in on the form of a new request; the sender may change or clear it.
+  /// VI: Điền sẵn trên form gửi yêu cầu; người gửi sửa hoặc xoá được.
+  defaultDepartment String? @map("default_department")
   /// Secret part of the share link; replacing it ends the old link without removing anyone.
   /// VI: Phần bí mật của link chia sẻ; thay nó thì link cũ hết hiệu lực mà không gỡ ai.
   shareToken    String    @unique @map("share_token")
@@ -2050,7 +2053,7 @@ model IntakeSubmission {
   portalId       String    @map("portal_id")
   number         Int
   submitterId    String    @map("submitter_id")
-  department     String
+  department     String?
   content        String
   /// new, reviewing, waiting, resolved or withdrawn; the status people see is worked out from it.
   /// VI: new, reviewing, waiting, resolved hoặc withdrawn; trạng thái người dùng thấy được tính từ đây.

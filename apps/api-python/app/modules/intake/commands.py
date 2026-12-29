@@ -32,11 +32,11 @@ SET_STATE_UPDATE_INTAKE_SUBMISSIONS = text("""UPDATE intake_submissions SET stat
     reopened_at = COALESCE(CAST(:reopened_at AS timestamp), reopened_at), version = version + 1, updated_at = :now WHERE id = :id""")
 
 
-CREATE_PORTAL_INSERT_INTAKE_PORTALS = text("""INSERT INTO intake_portals(id, workspace_id, team_id, name, share_token, created_by, created_at, updated_at)
-    VALUES (:id, :workspace_id, :team_id, :name, :share_token, :user_id, :now, :now)""")
+CREATE_PORTAL_INSERT_INTAKE_PORTALS = text("""INSERT INTO intake_portals(id, workspace_id, team_id, name, default_department, share_token, created_by, created_at, updated_at)
+    VALUES (:id, :workspace_id, :team_id, :name, :default_department, :share_token, :user_id, :now, :now)""")
 
 
-UPDATE_PORTAL_UPDATE_INTAKE_PORTALS = text("""UPDATE intake_portals SET name = :name, status = :status, share_token = :share_token,
+UPDATE_PORTAL_UPDATE_INTAKE_PORTALS = text("""UPDATE intake_portals SET name = :name, default_department = :default_department, status = :status, share_token = :share_token,
     archived_at = :archived_at, updated_at = :now WHERE id = :id""")
 
 
