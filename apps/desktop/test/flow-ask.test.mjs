@@ -16,6 +16,8 @@ const [first, second] = [randomUUID(), randomUUID()];
 const chat = (id) => work.pane.locator(`[data-chat="${id}"]`);
 const runs = () => callDaemon(work.profile, work.app, 'flow.runs');
 const ran = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter((line) => line.startsWith('ran ')).map((line) => JSON.parse(line.slice(4)));
+// The room of the desk's team. VI: Phòng của đội ở bàn này.
+const room = () => work.pane.locator('[data-flow]:visible');
 let done = 0;
 // The person writes `words`, and the agent then runs `command`, whatever they said. VI: Người dùng viết `words`, rồi agent chạy `command`, bất kể họ nói gì.
 const write = async (id, words, command) => {
@@ -84,6 +86,10 @@ test('written plainly, the run begins at once and this chat leads it', async () 
    await until('the lead starts its first step', async () => (await runs())[0].steps.some(({ kind, state }) => kind !== 'in' && state === 'run'), 60_000);
    // Flowie's own words to the agent are not shown. VI: Lời Flowie dặn agent không hiện ra.
    assert.equal(await chat(first).getByText('From Flowie:').count(), 0);
+   // The room of the desk opens by itself, on this task and with its Stop. VI: Phòng của bàn tự mở, đúng task này và có nút Dừng.
+   await room().locator('[data-task]').getByText('sửa lỗi làm tròn thuế').first().waitFor();
+   await room().getByRole('button', { name: 'Stop sửa lỗi làm tròn thuế' }).waitFor();
+   await shots('room');
 });
 
 test('a second task waits in the queue of the desk, and the agent is told so', async () => {
@@ -93,6 +99,15 @@ test('a second task waits in the queue of the desk, and the agent is told so', a
    assert.equal((await runs()).length, 1);
    const [{ queue }] = await callDaemon(work.profile, work.app, 'flow.rooms');
    assert.deepEqual(queue.map(({ task }) => task.title), ['sắp xếp đơn hàng']);
-   const [{ id }] = await runs();
-   await callDaemon(work.profile, work.app, 'flow.stop', id);
+   // Beside two chats the room is narrow, and its queue stands with the details. VI: Cạnh hai chat thì phòng hẹp, và hàng chờ nằm trong phần chi tiết.
+   await room().getByRole('button', { name: 'Members and details', exact: true }).click();
+   await room().locator('[data-queued]').getByText('sắp xếp đơn hàng').waitFor();
+   await shots('queue');
+   await room().getByRole('button', { name: 'Back to the room', exact: true }).click();
+   // A stop in the room holds the queue, and only the person lets it go on. VI: Dừng trong phòng thì hàng chờ bị giữ, và chỉ người dùng cho nó đi tiếp.
+   await room().getByRole('button', { name: 'Stop sửa lỗi làm tròn thuế' }).click();
+   await work.pane.getByRole('alertdialog').getByRole('button', { name: 'Stop the task' }).click();
+   await room().locator('[data-queue-held="stopped"]').first().getByRole('button', { name: 'Run the next one' }).click();
+   await until('the second chat leads its own', async () => (await runs()).some(({ lead, endedAt }) => lead === second && !endedAt), 60_000);
+   await callDaemon(work.profile, work.app, 'flow.stop', (await runs()).find(({ lead }) => lead === second).id);
 });
