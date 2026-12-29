@@ -250,7 +250,10 @@ function AppUpdate() {
    const checking = useStore((state) => state.checking);
    const fetching = useStore((state) => state.fetching);
    const [notes, setNotes] = useState(false);
-   const state = checking
+   const isAndroid = Platform.OS === 'android';
+   const state = !isAndroid
+      ? t('New versions come through TestFlight.')
+      : checking
       ? t('Checking…')
       : found
         ? t('Version {0} is available', found.version)
@@ -276,7 +279,7 @@ function AppUpdate() {
                   <LinkRow label={t('Download in the browser')} onPress={() => downloadInBrowser(found.url)} />
                </>
             )}
-            <LinkRow label={t('Check for updates')} disabled={checking} onPress={() => void checkUpdate(true)} />
+            {isAndroid && <LinkRow label={t('Check for updates')} disabled={checking} onPress={() => void checkUpdate(true)} />}
          </Group>
          <Sheet title={`Flowie AI ${found?.version ?? ''}`} open={notes && !!found} close={() => setNotes(false)}>
             <View style={{ paddingHorizontal: 16 }}>{found && <Markdown text={(language() === 'vi' && found.vi) || found.notes} />}</View>

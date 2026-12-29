@@ -10,6 +10,7 @@
       "newArchEnabled": true,
       "ios": {
          "bundleIdentifier": "app.flowie.mobile.beta",
+         "supportsTablet": true,
          "infoPlist": {
             "CFBundleDisplayName": "Flowie AI Beta",
             "NSCameraUsageDescription": "Flowie scans the pairing code shown on your computer and takes photos for your chats.",
