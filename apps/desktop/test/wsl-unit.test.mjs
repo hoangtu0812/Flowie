@@ -22,7 +22,7 @@ const { pullEvents, pullNumberOf } = load('../dist/ai/hosting.js');
 const { applyRows, openDiff } = load('../dist/ai/patch.js');
 const { openFile, saveFile } = load('../dist/ai/file-edit.js');
 const { conflictOf } = load('../dist/ai/merge.js');
-const { commit, discard, push, stage, unstage } = load('../dist/ai/source.js');
+const { commit, discard, push, readWorktreeFile, stage, unstage } = load('../dist/ai/source.js');
 const { undoable, undoOf } = load('../dist/ai/undo.js');
 const { linuxPath, windowsPath } = load('../dist/ai/wsl.js');
 const { isRunning } = load('../dist/ai/wsl-program.js');
@@ -181,7 +181,7 @@ test('a name with a backslash is one file in Linux: it is refused, and the file 
    const at = { kind: 'discard', what: 'x' };
    // The good name comes first: nothing is done by halves. VI: Tên hợp lệ đứng trước: không làm nửa chừng.
    for (const act of [discard, stage, unstage]) await assert.rejects(async () => act(ROOT, ['one.txt', 'a\\b']), refused);
-   for (const act of [() => openDiff(ROOT, 'a\\b', false), () => applyRows(ROOT, 'a\\b', 'discard', '', [0]), () => conflictOf(ROOT, 'a\\b'), () => openFile(ROOT, 'a\\b'), () => saveFile(ROOT, 'a\\b', 'x', '')]) await assert.rejects(async () => act(), refused);
+   for (const act of [() => openDiff(ROOT, 'a\\b', false), () => applyRows(ROOT, 'a\\b', 'discard', '', [0]), () => conflictOf(ROOT, 'a\\b'), () => openFile(ROOT, 'a\\b'), () => readWorktreeFile(ROOT, 'a\\b'), () => saveFile(ROOT, 'a\\b', 'x', '')]) await assert.rejects(async () => act(), refused);
    assert.deepEqual(calls(), [], 'refused before Linux is asked for anything');
    await assert.rejects(undoable(ROOT, at, ['a\\b'], () => discard(ROOT, ['a\\b'])), refused);
    assert.equal(inside('status', '--porcelain'), before);
