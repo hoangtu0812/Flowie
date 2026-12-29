@@ -86,10 +86,13 @@ type Run = {
    back?: { links: string[]; to: string[]; others: string[] };
    asks: Ask[];
    grants: Grant[];
+   // Words of the person for bots that have not begun, till the brief takes them along. VI: Lời người dùng gửi các bot chưa bắt đầu, giữ tới khi đề bài mang theo.
+   told?: Told[];
    startedAt: number;
    endedAt?: number;
    stopped?: Words;
 };
+export type Told = { id: string; step: string; text: string };
 // What the window and the phone show of a run. VI: Những gì cửa sổ và điện thoại hiện về một lần chạy.
 export type RunView = {
    id: string;
@@ -113,6 +116,7 @@ export type RunView = {
    // `active`: work it sent back is being put right, by `to` when that is not the step it leads to. VI: `active`: phần việc nó trả lại đang được sửa, bởi `to` khi đó không phải bước nó chỉ tới.
    links: { id: string; a: string; b: string; kind: 'ok' | 'fail' | 'if'; rounds?: number; round?: number; text?: string; active?: boolean; to?: string }[];
    asks: Ask[];
+   told?: Told[];
 };
 type FlowWorker = { id: string; chatId: string; worktreeId: string; agent: AgentId; model?: string; status: string };
 export interface FlowHost {
@@ -131,7 +135,7 @@ export interface FlowHost {
    // What just happened in a run, for its log. VI: Điều vừa xảy ra trong một lần chạy, cho nhật ký của nó.
    log?(runId: string, entries: NewEntry[]): void;
 }
-export type Prepared = { runId: string; step: FlowStep; options: Record<string, unknown>; words: string; place: string; again?: string; commit: string };
+export type Prepared = { runId: string; step: FlowStep; options: Record<string, unknown>; words: string; place: string; again?: string; commit: string; told: string[] };
 
 const MOST_ENDED = 30;
 const MODE: Record<StepAccess, ChatPermissionMode> = { read: 'default', ask: 'default', edit: 'acceptEdits', auto: 'auto', full: 'bypassPermissions' };
@@ -143,6 +147,7 @@ const DOCUMENT = /\.(mdx?|txt|rst|adoc)$/i;
 const DATABASE = /(^|\/)migrations?\/|\.sql$|schema\.prisma$/i;
 const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' };
 const MOST_FILES = 40;
+const MOST_TOLD = 20;
 const same = (text: string): Words => ({ vi: text, en: text });
 const text = (value: unknown, most = 8000) => (typeof value === 'string' ? value.trim().slice(0, most) : '');
 const short = (commit?: string) => (commit ?? '').slice(0, 7);
@@ -243,6 +248,7 @@ export class FlowRuns {
       if (back.length) entries.push({ kind: 'back', from: back.map((id) => run.flow.links.find((link) => link.id === id)?.a ?? id.replace(/^back-/, '')), to: run.back!.to, round: this.round(run) });
       for (const ask of run.asks) if (!was?.asks.includes(ask.id)) entries.push({ kind: 'ask', ask });
       if (!run.endedAt) for (const ask of was?.asks ?? []) if (!run.asks.some(({ id }) => id === ask) && !run.grants.some((one) => one.ask === ask)) entries.push({ kind: 'gone', ask });
+      if (run.endedAt && !was?.endedAt) for (const { step, text } of run.told ?? []) entries.push({ kind: 'unsent', step, text });
       if (run.endedAt && !was?.endedAt) entries.push({ kind: 'end', how: run.stopped ? 'stopped' : 'done' });
       this.host.log?.(run.id, entries);
    }
@@ -725,6 +731,7 @@ export class FlowRuns {
             runId: run.id,
             step,
             commit: head,
+            told: (run.told ?? []).filter((one) => one.step === step.id).map(({ id }) => id),
             words: this.briefOf(run, step, head, option),
             place: run.task.identifier ?? run.task.title.slice(0, 40),
             ...(known && known.status !== 'destroyed' && known.agent === agent && { again: known.id }),
@@ -741,7 +748,7 @@ export class FlowRuns {
    }
 
    // Said right before the worker gets its task: the commit must still be the one looked at. VI: Gọi ngay trước khi worker nhận việc: commit vẫn phải là commit đã xem.
-   async began({ runId, step, commit }: Prepared, workerId: string, brief?: unknown) {
+   async began({ runId, step, commit, told }: Prepared, workerId: string, brief?: unknown) {
       const run = this.runOf(runId);
       return this.alone(run, async () => {
          const head = await this.head(run);
@@ -763,6 +770,37 @@ export class FlowRuns {
          // One yes is for one deploy, and one given for an earlier commit lets nothing go any more. VI: Một lần đồng ý chỉ cho một lần deploy, và lần đồng ý cho commit cũ không còn cho gì đi nữa.
          if (step.kind === 'dep') run.grants = run.grants.map((one) => ({ ...one, deploy: undefined, ...(one.commit === head && { option: `${one.option}, used` }) }));
          run.back = undefined;
+         // Only what the brief has: words written since then wait for the next one. VI: Chỉ phần đề bài đã có: lời viết sau đó thì chờ lần giao kế.
+         this.host.log?.(run.id, (run.told ?? []).filter(({ id }) => told.includes(id)).map((one) => ({ kind: 'say' as const, step: step.id, text: one.text })));
+         run.told = run.told?.filter(({ id }) => !told.includes(id));
+         this.save(run);
+      });
+   }
+
+   // The person writes to a bot that has no chat yet: kept, and put in its brief when the lead gives it work. It answers no question of a gate.
+   // VI: Người dùng nhắn bot chưa có chat: tin được giữ, rồi ghép vào đề bài khi trưởng nhóm giao việc. Nó không trả lời câu hỏi nào của chốt.
+   async tell(runId: string, stepId: string, given: unknown) {
+      await this.ready;
+      const run = this.runOf(runId);
+      return this.alone(run, async () => {
+         const step = find(run.flow, stepId);
+         const words = typeof given === 'string' ? given.trim() : '';
+         if (!step || step.kind === 'gate' || step.kind === 'in' || !words) throw new Problem('Không gửi được tin này.', 'This message cannot be sent.');
+         if (run.endedAt) throw new Problem('Task đã kết thúc nên bot không nhận thêm tin.', 'The task has ended, so its bots take no more messages.');
+         const { workerId } = run.steps[stepId]!;
+         if (workerId && this.host.worker(workerId)?.chatId) throw new Problem('Bot vừa bắt đầu. Hãy gửi lại để tin tới thẳng nó.', 'The bot has just begun. Send it again and it goes straight there.');
+         if (words.length > 8000) throw new Problem('Tin dài quá 8.000 ký tự.', 'The message is longer than 8,000 characters.');
+         if ((run.told ?? []).length >= MOST_TOLD) throw new Problem(`Đã có ${MOST_TOLD} tin đang chờ.`, `${MOST_TOLD} messages wait already.`);
+         run.told = [...(run.told ?? []), { id: randomUUID(), step: stepId, text: words }];
+         this.save(run);
+      });
+   }
+   async untell(runId: string, id: string) {
+      await this.ready;
+      const run = this.runOf(runId);
+      return this.alone(run, async () => {
+         if (run.endedAt || !run.told?.some((one) => one.id === id)) throw new Problem('Tin này vừa được gửi đi.', 'This message was just sent.');
+         run.told = run.told.filter((one) => one.id !== id);
          this.save(run);
       });
    }
@@ -770,6 +808,7 @@ export class FlowRuns {
    private briefOf(run: Run, step: FlowStep, head: string, option: string) {
       const judged = checks(run.flow, step);
       const what = `${run.task.identifier ? `${run.task.identifier}: ` : ''}${run.task.title}`;
+      const told = (run.told ?? []).filter((one) => one.step === step.id);
       return [
          `You do the step "${nameOf(step).en}" of the flow "${run.flow.name}" for the task ${what}.`,
          ...(step.what ? [`Your role: ${step.what}`] : []),
@@ -777,6 +816,7 @@ export class FlowRuns {
          ...(onCommit(run.flow, step) ? [`The change is commit ${head} (\`git diff ${short(run.base)} ${short(head)}\`). Work on exactly that commit.`] : []),
          ...(step.kind === 'code' || step.kind === 'doc' ? ['Commit your work on this branch before you say you are done: what is not committed is not reviewed.'] : []),
          ...(step.kind === 'dep' ? [option === 'pr' ? `The person allowed only a pull request for commit ${head}: open it and stop there. Do not deploy or merge.` : `The person approved the deploy of commit ${head} and of nothing else. Stop and ask if the commit is another one.`] : []),
+         ...(told.length ? [`The person wrote this to you before you began. Take it into account; it approves nothing:\n${told.map(({ text }) => text).join('\n\n')}`] : []),
          ...(judged ? ['Say whether it is good enough: `flowie worker done --verdict pass|fail --summary "<findings, each with its file and line>"`. A wrong, risky or untested change is `fail`.'] : []),
       ].join('\n');
    }
@@ -1217,6 +1257,7 @@ export class FlowRuns {
             ...(link.kind === 'fail' && run.steps[link.a]!.state === 'idle' && (run.returns[link.id] ?? 0) > 0 && this.returning(run, link.a) && { active: true, to: this.returnTo(run, link.a, link.b)?.id }),
          })),
          asks: run.asks,
+         ...(!run.endedAt && run.told?.length && { told: run.told }),
       };
    }
    // Whether the work a check sent back is still being put right. VI: Phần việc bị bước kiểm trả lại có còn đang được sửa không.

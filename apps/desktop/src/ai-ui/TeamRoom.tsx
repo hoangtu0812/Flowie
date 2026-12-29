@@ -608,10 +608,11 @@ const Message = memo(function Message({ talk, steps, live, fresh, worktreeId, on
                   {talk.phone && <span className="truncate">{say({ vi: `từ điện thoại ${talk.phone}`, en: `from the phone ${talk.phone}` })}</span>}
                   {time}
                </div>
-               <div className={cn(BUBBLE, MINE)}>
+               <div className={cn(BUBBLE, MINE, talk.unsent && 'opacity-70')}>
                   {talk.quote && <span className="mb-1.5 block border-l-[3px] border-primary-foreground/45 px-2 py-px text-xs opacity-85"><b className="block font-semibold">{nameOf(talk.quote.from)}</b>{say(talk.quote.words)}</span>}
                   {text}
                </div>
+               {talk.unsent && <p data-unsent className="m-0 text-right text-xs text-agent-question">{say({ vi: `Tin này chưa tới ${nameOf(talk.to!)}: task kết thúc trước khi bot bắt đầu.`, en: `${nameOf(talk.to!)} never got this: the task ended before the bot began.` })}</p>}
             </div>
          </article>
       );
@@ -655,20 +656,26 @@ const Message = memo(function Message({ talk, steps, live, fresh, worktreeId, on
    );
 });
 
-// Words the person wrote while a bot was in the middle of its turn: they go to it when the turn is over.
-// VI: Lời người dùng viết khi bot còn đang giữa lượt: chúng tới bot khi lượt đó xong.
+// Words the person wrote that are still to go: to a bot in the middle of its turn when that is over, to one that has not begun with its brief.
+// VI: Lời người dùng viết mà chưa tới nơi: tới bot đang giữa lượt khi lượt đó xong, tới bot chưa bắt đầu cùng đề bài của nó.
 function Coming({ run }: { run: RunView }) {
    const say = useSay();
    const chats = useChats();
    const waits = run.steps.flatMap((step) => {
       const queued = chats[(step.kind === 'in' ? run.lead : step.chatId) ?? '']?.state.queued ?? [];
-      return queued.filter(({ quiet }) => !quiet).map(({ id, text }) => ({ id, text, name: say(teamName(step)) }));
+      return queued.filter(({ quiet }) => !quiet).map(({ id, text }) => ({ id, text, when: say({ vi: `gửi khi ${say(teamName(step))} xong lượt này`, en: `goes when ${say(teamName(step))} ends this turn` }), back: undefined as (() => void) | undefined }));
    });
-   return waits.map(({ id, text, name }) => (
+   for (const { id, step: at, text } of run.told ?? []) {
+      const step = run.steps.find((one) => one.id === at)!;
+      const name = say(teamName(step));
+      const when = step.state === 'skip' ? say({ vi: `${name} không cần cho task này nên chưa nhận tin`, en: `${name} is not needed here, so it has not got this` }) : say({ vi: `chờ PM giao việc cho ${name}`, en: `waits till the PM gives ${name} work` });
+      waits.push({ id, text, when, back: () => void act(api.flows.untell(run.id, id)) });
+   }
+   return waits.map(({ id, text, when, back }) => (
       <article key={id} data-talk="waiting" className="flex flex-row-reverse items-start gap-3">
          <You />
          <div className="flex min-w-0 flex-1 flex-col items-end gap-1">
-            <div className="flex max-w-full items-center gap-1.5 text-xs leading-[18px] whitespace-nowrap text-muted-foreground"><Clock aria-hidden className="size-3" />{say({ vi: `gửi khi ${name} xong lượt này`, en: `goes when ${name} ends this turn` })}</div>
+            <div className="flex max-w-full items-center gap-1.5 text-xs leading-[18px] whitespace-nowrap text-muted-foreground"><Clock aria-hidden className="size-3" />{when}{back && <IconButton label={say({ vi: 'Bỏ tin này', en: 'Remove this message' })} className="size-5" onClick={back}><X /></IconButton>}</div>
             <div className={cn(BUBBLE, MINE, 'opacity-70')}>{text}</div>
          </div>
       </article>

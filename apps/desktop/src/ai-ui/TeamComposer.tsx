@@ -9,7 +9,7 @@ import { KINDS } from '../ai/flow';
 import { api } from './api';
 import { AttachmentChip, useAttached } from './chat/Attachment';
 import { plain } from './palette-match';
-import { showProblem, useSay } from './store';
+import { showFailure, showProblem, useSay } from './store';
 import { Bot } from './TeamBot';
 import { addressed, teamName, teamOf } from './team-room';
 import { cn } from './ui';
@@ -30,10 +30,11 @@ export function TeamComposer({ run, hidden, narrow }: { run: RunView; hidden: bo
    const picker = useRef<HTMLInputElement>(null);
    const list = useId();
    useEffect(() => void (text ? unsent.set(run.id, text) : unsent.delete(run.id)), [text, run.id]);
-   // Only a bot with a session can be written to. VI: Chỉ nhắn được bot đã có phiên.
+   // A bot that has not begun has no chat yet: its words wait for its brief, so there is none to write to once the task has ended.
+   // VI: Bot chưa bắt đầu thì chưa có chat: lời nhắn chờ đề bài của nó, nên khi task đã kết thúc thì không nhắn được nữa.
    const bots = teamOf(run.steps).flatMap((step) => {
       const chatId = step.kind === 'in' ? run.lead : step.chatId;
-      return chatId ? [{ id: step.id, step, chatId, name: say(teamName(step)) }] : [];
+      return chatId || !run.endedAt ? [{ id: step.id, step, chatId, name: say(teamName(step)) }] : [];
    });
    const lead = bots.find(({ step }) => step.kind === 'in')!;
    const { id, text: words } = addressed(text, bots);
@@ -68,9 +69,10 @@ export function TeamComposer({ run, hidden, narrow }: { run: RunView; hidden: bo
    };
    const send = async () => {
       if (busy || (!words && !attached.length)) return;
+      if (!to.chatId && attached.length) return showFailure({ vi: `${to.name} chưa bắt đầu nên chưa nhận được file. Bỏ file ra rồi gửi, hoặc gửi file cho PM.`, en: `${to.name} has not begun, so it cannot take a file yet. Send the words without it, or send the file to the PM.` });
       setBusy(true);
       try {
-         await api.chat.send(to.chatId, words, attached.map(({ file }) => file));
+         await (to.chatId ? api.chat.send(to.chatId, words, attached.map(({ file }) => file)) : api.flows.tell(run.id, to.id, words));
          // What was typed meanwhile stays. VI: Chữ gõ thêm trong lúc đó vẫn còn.
          setText((now) => (now === text ? '' : now));
          setAttached([]);
@@ -88,7 +90,7 @@ export function TeamComposer({ run, hidden, narrow }: { run: RunView; hidden: bo
                   <button key={one.id} id={`${list}-${one.id}`} type="button" role="option" tabIndex={-1} aria-selected={index === at} onMouseDown={(event) => (event.preventDefault(), choose(one.name))} className={cn('flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left', index === at ? 'bg-hot/14' : 'hover:bg-foreground/6')}>
                      <Bot steps={run.steps} id={one.id} className="size-[27px]" />
                      <span className="min-w-0 flex-1 truncate">{one.name}</span>
-                     <small className="shrink-0 text-muted-foreground">{say(KINDS[one.step.kind].name)}</small>
+                     <small className="shrink-0 text-muted-foreground">{one.chatId ? say(KINDS[one.step.kind].name) : say({ vi: 'chưa bắt đầu', en: 'not begun' })}</small>
                   </button>
                ))}
             </div>

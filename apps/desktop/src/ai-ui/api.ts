@@ -199,12 +199,16 @@ export const api = {
       start: (given: Record<string, unknown>) => call<RunView>('daemon:call', 'flow.start', given),
       answer: (runId: string, askId: string, option: string, commit?: string) => call<RunView>('daemon:call', 'flow.answer', runId, askId, option, commit),
       stop: (runId: string) => call<RunView>('daemon:call', 'flow.stop', runId),
+      // Words for a bot that has not begun; its brief takes them along. VI: Lời gửi một bot chưa bắt đầu; đề bài của nó mang theo.
+      tell: (runId: string, step: string, text: string) => call<void>('daemon:call', 'flow.tell', runId, step, text),
+      untell: (runId: string, id: string) => call<void>('daemon:call', 'flow.untell', runId, id),
       forget: (runId: string) => call<void>('daemon:call', 'flow.forget', runId),
       // The room of each desk: its queue, its past tasks and what was said (DTD-2329). VI: Phòng của từng bàn: hàng chờ, các task đã qua và những gì đã nói (DTD-2329).
       rooms: () => call<RoomView[]>('daemon:call', 'flow.rooms'),
       log: (runId: string, after: number) => call<FlowEntry[]>('daemon:call', 'flow.log', runId, after),
       give: (desk: string, given: Record<string, unknown>) => call<{ run?: RunView; waiting?: string }>('daemon:call', 'flow.give', desk, given),
       next: (desk: string) => call<void>('daemon:call', 'flow.next', desk),
+      most: (desk: string, count: number) => call<void>('daemon:call', 'flow.most', desk, count),
       unqueue: (desk: string, id: string) => call<void>('daemon:call', 'flow.unqueue', desk, id),
       onChange: (listen: () => void) => ipcRenderer.on('flow:changed', () => listen()),
       // A phone saved the flows of a project. VI: Một điện thoại vừa lưu các quy trình của một dự án.

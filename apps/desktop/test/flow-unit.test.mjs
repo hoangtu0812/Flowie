@@ -653,6 +653,43 @@ test('everything that happens in a run is in its log once and in its order, with
    assert.deepEqual(log.map(({ kind, step, text }) => [kind, step, text]), [['say', undefined, 'Hurry up'], ['said', undefined, 'I will.'], ['say', 'c1', 'why so?'], ['said', 'c1', 'Because.']]);
 });
 
+// Words for a bot that has not begun (DTD-2329): they open nothing, go once, with the brief, and are not lost without a word.
+// VI: Lời gửi một bot chưa bắt đầu (DTD-2329): không mở được gì, chỉ đi một lần, cùng đề bài, và không mất đi mà không nói gì.
+test('words for a bot that has not begun go into its brief once, and are said to be unsent when the task ends first', async () => {
+   const { go, done, say, commit, log, it, id, view, open, state, lead } = await begin(samples()[0]);
+   const ba = await go('ba');
+   await refused(it.tell(id, 'ba', 'hello'), /has just begun/);
+   for (const step of ['g1', 'in', 'nobody']) await refused(it.tell(id, step, 'yes'), /cannot be sent/);
+   await refused(it.tell(id, 'c1', '  '), /cannot be sent/);
+   await refused(it.tell(id, 'c1', 'x'.repeat(8001)), /longer than/);
+   await it.tell(id, 'c1', 'Mind the packed orders');
+   await it.tell(id, 'dep', 'Yes, deploy it');
+   await it.tell(id, 'rs', 'Look at the admin');
+   await it.tell(id, 'c1', 'A mistake');
+   await it.untell(id, view().told.at(-1).id);
+   await done(ba.id);
+   assert.equal(state('g1'), 'ask', 'the words opened no gate');
+   await say('g1', 'yes');
+   // Kept through a restart. VI: Vẫn còn sau khi mở lại Flowie.
+   const later = open();
+   await later.ready;
+   assert.deepEqual(later.views()[0].told.map(({ step, text }) => [step, text]), [['c1', 'Mind the packed orders'], ['dep', 'Yes, deploy it'], ['rs', 'Look at the admin']]);
+   log.splice(0);
+   const c1 = await go('c1');
+   assert.match(c1.words, /The person wrote this to you before you began.*approves nothing:\nMind the packed orders/);
+   assert.ok(!/admin|deploy it|mistake/.test(c1.words), 'only its own');
+   assert.deepEqual(log.map(({ kind, step, text }) => [kind, step, text]), [['say', 'c1', 'Mind the packed orders'], ['brief', 'c1', 'do c1']]);
+   await refused(it.untell(id, 'gone'), /just sent/);
+   commit('src/a.ts');
+   await done(c1.id);
+   await lead('run.skip', 'c2', { why: 'one part only' });
+   assert.ok(!/packed/.test((await go('rc')).words));
+   await it.stop(id);
+   assert.deepEqual(log.slice(-3).map(({ kind, step }) => [kind, step]), [['unsent', 'dep'], ['unsent', 'rs'], ['end', undefined]]);
+   assert.equal(view().told, undefined);
+   await refused(it.tell(id, 'c1', 'more'), /has ended/);
+});
+
 test('of two tasks in one project only one is asked about a deploy or deploys, and the other is asked when that is over (DTD-2329)', async () => {
    const dep = { name: 'x', use: '', steps: [flow.step('dep', 'dep', 'en')], links: [] };
    const gated = { name: 'y', use: '', steps: [flow.step('gate', 'g', 'en'), flow.step('dep', 'dep', 'en')], links: [flow.line('g', 'dep')] };

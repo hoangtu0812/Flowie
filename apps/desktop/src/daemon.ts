@@ -1010,6 +1010,8 @@ function serve(home: string, appKey: string, pipe: string) {
       'flow.start': (given) => startFlow((given ?? {}) as Record<string, unknown>),
       'flow.answer': (runId, askId, option, commit) => flows.answer(String(runId), String(askId), String(option), typeof commit === 'string' ? commit : undefined),
       'flow.stop': (runId) => flows.stop(String(runId)),
+      'flow.tell': (runId, step, text) => flows.tell(String(runId), String(step), text),
+      'flow.untell': (runId, id) => flows.untell(String(runId), String(id)),
       'flow.forget': async (runId) => {
          await flows.ready;
          // The room keeps a task for longer than its run is kept. VI: Phòng giữ task lâu hơn lần chạy của nó.
