@@ -88,7 +88,8 @@ jobs:
           security create-keychain -p "$password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
-          security import ios.p12 -P "$IOS_CERTIFICATE_PASSWORD" -f pkcs12 -k "$keychain" -T /usr/bin/codesign > /dev/null
+          # $(...) drops the line end that comes along when the password is pasted from its file. VI: $(...) bỏ dấu xuống dòng đi kèm khi dán mật khẩu từ file.
+          security import ios.p12 -P "$(printf %s "$IOS_CERTIFICATE_PASSWORD")" -f pkcs12 -k "$keychain" -T /usr/bin/codesign > /dev/null
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain"
           rm ios.p12
