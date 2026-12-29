@@ -18,6 +18,22 @@ const home = () => phone.call('mobile.home', undefined, { desks: true, flows: tr
 const asked = (why) => until(why, async () => (await home()).flows.runs[0]?.asks[0], 90_000);
 const daemon = (method, ...args) => callDaemon(work.profile, work.app, method, ...args);
 
+// Holds what the window saves of its tabs, as on a slow computer, and lets the last of it through again.
+// VI: Giữ lại phần tab mà cửa sổ lưu, như trên máy chậm, rồi cho lần lưu cuối đi tiếp.
+const holdSaves = (on) => work.app.evaluate(({ webContents }, on) => {
+   const { ipc } = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+   if (on) {
+      globalThis.saves = { own: ipc.listeners('session:set') };
+      ipc.removeAllListeners('session:set');
+      ipc.on('session:set', (...given) => (globalThis.saves.last = given));
+      return;
+   }
+   const { own, last } = globalThis.saves;
+   ipc.removeAllListeners('session:set');
+   for (const one of own) ipc.on('session:set', one);
+   if (last) for (const one of own) one(...last);
+}, on);
+
 before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-phone-flows-'));
    const port = await freePort();
@@ -137,11 +153,22 @@ test('a task a phone gives waits in the queue of its desk, says why, and goes on
    const saved = await phone.call('mobile.flows', main.id, 'en');
    const give = (title, from = main.id) => phone.call('mobile.startFlow', from, { flow: 0, rev: saved.rev, task: { title }, fresh: true, lang: 'en' });
    const waits = async () => (await home()).flows.runs.filter(({ waiting }) => waiting).map(({ id, task, steps }) => [id, task.title, steps[0].note.en]);
+   await holdSaves(true);
    const first = await give('Round the tax');
    assert.equal(first.waiting, undefined);
+   const seen = await home();
+   assert.deepEqual([seen.worktrees.some(({ id }) => id === first.worktreeId), seen.flows.runs.some(({ worktreeId }) => worktreeId === first.worktreeId)], [false, true], 'the phone has the run before the window saved the tab of its worktree');
+   assert.equal((await phone.call('mobile.flows', first.worktreeId, 'en')).rev, saved.rev);
+   // Any other place is refused, also a folder that is there. VI: Mọi nơi khác đều bị từ chối, kể cả thư mục có thật.
+   for (const place of [`${main.id.split('::')[0]}::${bin}`, `${first.worktreeId}x`, `none::${first.worktreeId.split('::')[1]}`, 'desk', '']) {
+      for (const [method, ...args] of [['mobile.flows', place, 'en'], ['mobile.startFlow', place, { flow: 0, rev: saved.rev, task: { title: 'No' } }], ['mobile.saveFlows', place, saved.flows, saved.rev], ['mobile.buildFlow', 'b1', place, { agent: 'claude', words: 'x' }]]) {
+         await assert.rejects(phone.call(method, ...args), /no such worktree/, `${method} ${place}`);
+      }
+   }
    // The third is given from the page of the first, which works in a worktree of its own. VI: Task thứ ba được giao từ trang của task đầu, vốn làm ở worktree riêng.
    const [second, third] = [await give('Sort the orders'), await give('Print the bill', first.worktreeId)];
    assert.deepEqual([second.waiting, second.worktreeId, third.waiting, third.worktreeId], [true, main.id, true, first.worktreeId]);
+   await holdSaves(false);
    assert.deepEqual(await waits(), [[second.runId, 'Sort the orders', 'Number 1. This desk works on 1 at a time.'], [third.runId, 'Print the bill', 'Number 2. This desk works on 1 at a time.']]);
    // On the computer all three stand in the room of that desk, the first with its Stop. VI: Trên máy tính cả ba nằm trong phòng của bàn đó, task đầu có nút Dừng.
    const { pane } = work;
