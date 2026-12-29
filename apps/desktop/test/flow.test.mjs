@@ -246,7 +246,7 @@ test('from a chat the chat leads; a run is stopped and taken off the list; arrow
    await shots('narrow');
    // With less motion nothing turns or runs, and what each step does can still be told by its mark and its words.
    // VI: Khi giảm chuyển động thì không gì quay hay chạy, và vẫn biết mỗi bước đang ra sao nhờ dấu và chữ.
-   const moving = () => tile().evaluate((node) => node.getAnimations({ subtree: true }).filter((one) => one.playState === 'running' && one.effect.getTiming().iterations === Infinity).length);
+   const moving = () => tile().evaluate((node) => node.getAnimations({ subtree: true }).filter((one) => one.effect.getTiming().iterations === Infinity).length);
    assert.ok((await moving()) > 0);
    await pane.emulateMedia({ reducedMotion: 'reduce' });
    await until('nothing moves', async () => (await moving()) === 0);

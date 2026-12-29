@@ -37,6 +37,7 @@ import { isCustom } from '../../ai/custom-agent';
 import { CUT } from '../../ai/turn';
 import { DESK, type AgentId, type AgentState, type ChatModel, type ChatRecord, type ChatState, type Tab } from '../../ai/types';
 import { api } from '../api';
+import { onBeat } from '../beat';
 import {
    addToBox,
    AGENT_NAMES,
@@ -260,8 +261,8 @@ export function doing(records: ChatRecord[]) {
    return last?.kind === 'text' && !last.done ? { vi: 'Đang viết', en: 'Writing' } : { vi: 'Đang nghĩ', en: 'Thinking' };
 }
 
-// The line right over the message box while a turn runs (DTD-2155). Its clock writes itself, so the chat is not drawn ten times a second.
-// VI: Dòng ngay trên ô nhập khi lượt đang chạy (DTD-2155). Đồng hồ tự ghi số của nó, nên chat không phải vẽ lại mười lần mỗi giây.
+// The line right over the message box while a turn runs (DTD-2155). Its clock writes itself, so the chat is not drawn on every beat.
+// VI: Dòng ngay trên ô nhập khi lượt đang chạy (DTD-2155). Đồng hồ tự ghi số của nó, nên chat không phải vẽ lại ở mỗi nhịp.
 function WorkingLine({ records, since, visible }: { records: ChatRecord[]; since?: number; visible: boolean }) {
    const say = useSay();
    const clock = useRef<HTMLSpanElement>(null);
@@ -273,8 +274,7 @@ function WorkingLine({ records, since, visible }: { records: ChatRecord[]; since
       };
       write();
       if (!visible) return;
-      const timer = setInterval(write, 100);
-      return () => clearInterval(timer);
+      return onBeat(write);
    }, [since, visible]);
    return (
       <div data-working-for className="mx-auto flex h-7 w-[calc(100%-20px)] max-w-[var(--chat-width)] shrink-0 items-center gap-[9px] px-1.5 text-[13px] whitespace-nowrap">
@@ -404,14 +404,9 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
    }, [visible]);
 
    // "Working for" counts up each second. VI: "Working for" đếm lên mỗi giây.
-   const [, tick] = useState(0);
    const working =
       state?.status === 'working' || state?.status === 'starting' || state?.status === 'waiting';
-   useEffect(() => {
-      if (!working || !visible) return;
-      const timer = setInterval(() => tick((count) => count + 1), 1000);
-      return () => clearInterval(timer);
-   }, [working, visible]);
+   useTicking(working && visible);
 
    // Escape stops the turn of the chat in front. Menus, dialogs and the find box hear it first and keep it to themselves.
    // VI: Escape dừng lượt của chat ở phía trước. Menu, hộp thoại và ô tìm nghe trước và giữ phím đó cho mình.
