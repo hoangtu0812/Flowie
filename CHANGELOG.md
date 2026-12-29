@@ -24,6 +24,8 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop on macOS: a terminal keeps every printed line when its tile gets narrower and then wider on a busy computer. With a prompt longer than the narrow tile, the shell could clear the last lines above it. Update Flowie Desktop; a terminal that still runs from before the update behaves as before until it is closed. (#757)
   VI: Flowie Desktop trên macOS: terminal giữ đủ mọi dòng đã in khi ô hẹp lại rồi rộng ra lúc máy bận. Trước đây, nếu dấu nhắc dài hơn bề rộng của ô lúc hẹp thì shell có thể xóa mất vài dòng cuối ở trên nó. Cần cập nhật Flowie Desktop; terminal còn chạy từ trước khi cập nhật vẫn như cũ cho tới khi đóng.
+- In Flowie AI, the log of a failed step opens at its error every time; now and then it stopped some lines above and the arrows had to be pressed. A run whose step broke says so, with its reason and without a turning ring, also with a computer that is not updated. Two notes in a chat that were left in English are in Vietnamese. (DTD-2355, #760)
+  VI: Trong Flowie AI, log của một bước lỗi luôn mở đúng dòng lỗi; trước đây thỉnh thoảng nó dừng ở phía trên và phải bấm mũi tên. Lần chạy có bước bị hỏng thì hiện là lỗi kèm lý do và không còn quay vòng, kể cả khi máy tính chưa cập nhật. Hai dòng trong chat còn sót tiếng Anh đã có tiếng Việt.
 
 ## [0.42.0] — 2026-12-29 20:36 +07
 

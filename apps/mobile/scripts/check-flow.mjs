@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { layOut } from '../src/flow-layout.generated.ts';
 import { sampleFlows } from '../src/flow.generated.ts';
-import { asksAgain, barred, busyOf, flowNeeds, nowOf, piecesOf, pointsOf, runsAt, runsByDesk, taskFrom } from '../src/flows.ts';
+import { asksAgain, barred, busyOf, flowNeeds, isBroken, nowOf, piecesOf, pointsOf, runsAt, runsByDesk, taskFrom } from '../src/flows.ts';
 import { commandsFor, needLine } from '../src/places.ts';
 import { setLanguage } from '../src/words.ts';
 
@@ -25,6 +25,13 @@ assert.equal(busyOf(run('x')).id, 'code');
 assert.equal(busyOf(run('x', { steps: [step('a', 'done', { endedAt: 1 }), step('b', 'done', { endedAt: 2 })] })).id, 'b');
 assert.equal(nowOf(waits), 'Approve?');
 assert.equal(nowOf(run('x')), 'code: Working');
+// A step that broke leaves the run standing still, though the computer calls it running; not while another step or the person is at it.
+// VI: Bước bị hỏng làm lần chạy đứng yên dù máy tính gọi là đang chạy; nhưng không phải khi còn bước khác đang làm hoặc đang chờ người dùng.
+const lead = step('in', 'run', { kind: 'in' });
+const fell = step('code', 'fail', { note: both('Session stopped') });
+const broke = run('x', { steps: [lead, fell, step('rc', 'idle')] });
+assert.deepEqual([nowOf(broke), isBroken(broke), isBroken(run('x'))], ['code: Session stopped', true, false]);
+for (const more of [{ steps: [lead, fell, step('rc', 'run')] }, { steps: [lead, fell, step('rc', 'limit')] }, { steps: [fell], state: 'ask', asks: [ask] }, { steps: [fell], state: 'stopped', endedAt: 9 }]) assert.equal(isBroken(run('x', more)), false);
 setLanguage('vi');
 assert.equal(nowOf(run('x', { steps: [step('code', 'run', { note: { vi: 'đang sửa', en: 'at it' } })] })), 'code: đang sửa');
 setLanguage('en');

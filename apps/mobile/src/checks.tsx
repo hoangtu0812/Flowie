@@ -4,8 +4,8 @@
 // VI: một lượt kèm job và bước, và log của một bước. Lượt lỗi đưa được vào ô nhập của agent; ở đây không chạy hay đổi gì.
 import * as Clipboard from 'expo-clipboard';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, FlatList, ScrollView, useWindowDimensions, View } from 'react-native';
-import { errorsOf, excerptOf, foldsOf, lasted, latest, logLines, openAtFirst, runForAgent, tally, worst, type LogLine, type RunState } from './ci';
+import { Animated, FlatList, ScrollView, useWindowDimensions, View, type FlatListProps } from 'react-native';
+import { errorsOf, excerptOf, foldsOf, lasted, latest, logLines, openAtFirst, runForAgent, seeker, tally, worst, type LogLine, type RunState } from './ci';
 import { Ring } from './effects';
 import { openLink } from './links';
 import { Covered, useBeat, useFront } from './motion';
@@ -478,17 +478,16 @@ export function LogPage(at: LogAt) {
    const chosen = now < 0 ? errors.length - 1 : now;
    const [giving, setGiving] = useState<string>();
    const list = useRef<FlatList<LogLine>>(null);
-   const tries = useRef({ drawn: 0, left: 0 });
+   const [seek] = useState(() => seeker((index) => list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: false }), (offset) => list.current?.scrollToOffset({ offset, animated: false })));
+   // The list takes one handler for its whole life. VI: Danh sách chỉ nhận một hàm xử lý trong suốt vòng đời.
+   const onSeen = useRef<NonNullable<FlatListProps<LogLine>['onViewableItemsChanged']>>(({ viewableItems: seen }) => seek.seen(seen[0]?.index ?? 0, seen.at(-1)?.index ?? -1)).current;
+   useEffect(() => seek.stop, [seek]);
    useEffect(() => {
       if (value) setLines(logLines(value.lines));
    }, [value]);
-   // Lines wrap, so the list cannot know how far a line it has not drawn is: it goes near, draws there and goes on from what it learnt.
-   // VI: Dòng dài tự xuống hàng nên danh sách không biết dòng chưa vẽ ở xa bao nhiêu: nó tới gần, vẽ ở đó rồi đi tiếp theo những gì vừa biết.
-   const goTo = (index: number) => list.current?.scrollToIndex({ index, viewPosition: 0.3, animated: false });
    const show = (one: number) => {
       setNow(one);
-      tries.current = { drawn: 0, left: 20 };
-      goTo(errors[one]);
+      seek.to(errors[one]);
    };
    const isDrawn = useRef(false);
    const marks = new Set(errors);
@@ -531,18 +530,12 @@ export function LogPage(at: LogAt) {
                onContentSizeChange={() => {
                   if (isDrawn.current || !errors.length) return;
                   isDrawn.current = true;
-                  tries.current = { drawn: 0, left: 20 };
-                  goTo(errors[chosen]);
+                  seek.to(errors[chosen]);
                }}
                maxToRenderPerBatch={100}
-               onScrollBeginDrag={() => void (tries.current = { drawn: Infinity, left: 0 })}
-               onScrollToIndexFailed={({ index, averageItemLength, highestMeasuredFrameIndex: drawn }) => {
-                  // Gives up only when nothing more gets drawn: a long log takes many steps. VI: Chỉ bỏ cuộc khi không vẽ thêm được gì: log dài cần nhiều bước.
-                  tries.current = drawn > tries.current.drawn ? { drawn, left: 20 } : { ...tries.current, left: tries.current.left - 1 };
-                  if (tries.current.left <= 0) return;
-                  list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
-                  setTimeout(() => goTo(index), 60);
-               }}
+               onViewableItemsChanged={onSeen}
+               onScrollBeginDrag={seek.stop}
+               onScrollToIndexFailed={({ averageItemLength, highestMeasuredFrameIndex }) => seek.missed(highestMeasuredFrameIndex, averageItemLength)}
                renderItem={({ item, index }) => (
                   <View style={{ flexDirection: 'row', paddingRight: 12, backgroundColor: item.mark === 'error' ? veil(colors.error, 0.09) : undefined }}>
                      {marks.has(index) && errors[chosen] === index && <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 3, backgroundColor: colors.error }} />}

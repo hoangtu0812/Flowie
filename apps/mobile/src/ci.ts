@@ -62,6 +62,47 @@ export function excerptOf(lines: LogLine[], most = 4) {
 }
 
 const MOST_LETTERS = 12_000;
+// Brings a line into view in a list that draws as it goes. Lines wrap, so how far one is that was never drawn is unknown: `near` goes about
+// there, more gets drawn (`missed`), and it goes on from what it learnt. Android also scrolls before it shows the lines just drawn, and then
+// stops at the old end of the list, so having gone there is not enough: it goes again until the list says that the line is in view (`seen`).
+// It gives up when nothing more gets drawn, and at once (`stop`) when the person scrolls.
+// VI: Đưa một dòng vào tầm nhìn trong danh sách vừa cuộn vừa vẽ. Dòng dài tự xuống hàng nên không biết dòng chưa từng vẽ ở xa bao nhiêu: `near` tới
+// VI: gần đó, danh sách vẽ thêm (`missed`), rồi đi tiếp theo những gì vừa biết. Android còn cuộn trước khi hiện các dòng vừa vẽ, nên dừng ở đáy cũ
+// VI: của danh sách; vì vậy đã cuộn thì chưa đủ: nó cuộn lại tới khi danh sách báo dòng đó đang hiện (`seen`). Nó bỏ cuộc khi không vẽ thêm được
+// VI: gì, và ngừng ngay (`stop`) khi người dùng tự cuộn.
+const TRIES = 20;
+const AGAIN = 60;
+export function seeker(go: (index: number) => void, near: (offset: number) => void) {
+   let aim = -1;
+   let left = 0;
+   let drawn = 0;
+   let first = 0;
+   let last = -1;
+   let timer: ReturnType<typeof setTimeout> | undefined;
+   const step = () => {
+      if (aim < 0 || left-- <= 0) return;
+      go(aim);
+      timer = setTimeout(() => (aim < first || aim > last) && step(), AGAIN);
+   };
+   const stop = () => {
+      clearTimeout(timer);
+      aim = -1;
+   };
+   return {
+      to(index: number) {
+         stop();
+         [aim, left, drawn] = [index, TRIES, 0];
+         step();
+      },
+      missed(highest: number, average: number) {
+         if (highest > drawn) [drawn, left] = [highest, TRIES];
+         near(average * aim);
+      },
+      seen: (from: number, to: number) => void ([first, last] = [from, to]),
+      stop,
+   };
+}
+
 // The failed step as a message for an agent, up to the last error of its log. CI wrote the log, so it is fenced and named as data.
 // VI: Bước lỗi viết thành tin nhắn cho agent, tới lỗi cuối cùng trong log. Log do CI viết, nên được rào lại và nói rõ là dữ liệu.
 export function runForAgent({ name, number, branch }: Pick<PhoneRun, 'name' | 'number' | 'branch'>, where: string, step?: string, lines: LogLine[] = []) {

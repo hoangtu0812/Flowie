@@ -10,7 +10,7 @@ import { Problem, useWords, Words } from './crew';
 import type { Flow } from './flow.generated';
 import { FlowChart, StepChip, StepGlyph, useStepInk } from './flow-chart';
 import { FlowSetup } from './flow-setup';
-import { asksAgain, barred, busyOf, doing, nowOf, runsAt, say, STEP_STATES, taskFrom, taskName } from './flows';
+import { asksAgain, barred, busyOf, doing, isBroken, nowOf, runsAt, say, STEP_STATES, taskFrom, taskName } from './flows';
 import { buzz } from './haptics';
 import { LostAnswer } from './link';
 import { Markdown } from './markdown';
@@ -142,7 +142,7 @@ function RunRow({ run, here, press }: { run: PhoneFlowRun; here: boolean; press:
    return (
       <ListRow
          here={here}
-         icon={<View style={{ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle }}><StepGlyph state={run.waiting ? 'idle' : run.state === 'ask' ? 'ask' : run.state === 'stopped' ? 'skip' : run.state} size={16} /></View>}
+         icon={<View style={{ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle }}><StepGlyph state={run.waiting ? 'idle' : isBroken(run) ? 'fail' : run.state === 'ask' ? 'ask' : run.state === 'stopped' ? 'skip' : run.state} size={16} /></View>}
          title={taskName(run)}
          about={nowOf(run)}
          attention={!!run.asks.length}
