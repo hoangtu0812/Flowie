@@ -57,3 +57,10 @@ export const putNote = (notes: Note[], note: Note) => {
 // As the draft keeps them. VI: Như bản nháp lưu lại.
 export const notesFrom = (text?: string) => parsed<Note[]>(text, true) ?? [];
 export const notesText = (notes: Note[]) => notes.map(({ path, del, at, line, text }) => noteText(path, { kind: del ? 'del' : 'same', at, text: line }, text)).join('\n\n');
+
+// Where a lane of the commit graph stands, in dp from the first one. `widest` is the most lanes of any row of the list, the same for all of them,
+// so a line goes straight on from row to row. Lanes stand closer when there are many, and those with no room left share the last place, so the text never moves.
+// VI: Vị trí một làn của sơ đồ commit, tính bằng dp từ làn đầu. `widest` là số làn nhiều nhất trong các hàng của danh sách, dùng chung cho mọi hàng, nên
+// VI: một đường đi thẳng từ hàng này sang hàng khác. Nhiều làn thì đứng sát hơn, và làn hết chỗ thì dồn vào vị trí cuối, nên chữ không bị xô.
+export const LANES = 34;
+export const laneAt = (lane: number, widest: number) => Math.min(LANES, lane * Math.max(5, Math.min(12, LANES / widest)));

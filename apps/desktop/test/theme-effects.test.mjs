@@ -21,7 +21,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { _electron } from '@playwright/test';
 import { endApp } from './stop-daemon.mjs';
-import { newWorktree, readJson, until } from './wait.mjs';
+import { contentSize, newWorktree, readJson, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const FAKE = join(APP, 'test', 'fixtures', 'fake-claude.mjs');
@@ -150,7 +150,7 @@ async function launch() {
    await pane.waitForURL('**/ai.html');
    await pane.waitForLoadState('domcontentloaded');
    pane.on('pageerror', (error) => console.log('[pane error]', error.message));
-   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().forEach((window) => window.setContentSize(944, 648)));
+   await contentSize(app, pane, 944, 648);
    await english();
 }
 
@@ -203,7 +203,7 @@ test('Winter draws snow behind the chat and frosts the composer without taking a
    assert.equal(await snow().getAttribute('data-effects'), 'snow');
    await frost().waitFor();
    assert.equal(await snow().evaluate((canvas) => getComputedStyle(canvas).pointerEvents), 'none');
-   await until('the small window', async () => (await pane.evaluate(() => `${innerWidth} ${innerHeight}`)) === '944 648');
+   assert.equal(await pane.evaluate(() => `${innerWidth} ${innerHeight}`), '944 648');
    await waitForSnowPixels();
    for (const edge of ['top', 'bottom']) await frost().locator(`[data-frost-ledge="${edge}"]`).waitFor();
    const crystals = frost().locator('[data-frost-crystals]');

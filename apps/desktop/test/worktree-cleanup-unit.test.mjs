@@ -167,6 +167,25 @@ test('only a worktree merged into origin/main with nothing to lose is offered, a
    assert.match(listed(), /[\\/]dirty\s/);
 });
 
+test('a cleanup stopped at any step before git leaves the worktree whole (DTD-2319)', async () => {
+   const { workspaces, worktree } = await project();
+   const one = await worktree('stopped');
+   let steps = 0;
+   for (let at = 1; ; at += 1) {
+      steps = 0;
+      const goOn = () => {
+         steps += 1;
+         if (steps === at) throw new Error('stopped');
+      };
+      const removed = await workspaces.remove(one.id, false, { merged: true, goOn }).then(() => true, (error) => assert.equal(error.message, 'stopped'));
+      if (removed) break;
+      assert.ok(existsSync(join(one.path, 'stopped.txt')), `whole after step ${at}`);
+   }
+   // Each check and the one right before git. VI: Từng lần kiểm tra và lần ngay trước git.
+   assert.ok(steps >= 4, `${steps} steps`);
+   assert.equal(existsSync(one.path), false);
+});
+
 test('review 1: a malformed or unknown prune option never removes anything', async () => {
    assert.deepEqual(commandOf(...Object.values(parse(['worktree', 'prune', '--merged', '--dry-run=true']))), {
       command: 'worktree.prune',
