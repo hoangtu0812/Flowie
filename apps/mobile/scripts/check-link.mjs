@@ -99,6 +99,23 @@ const outcome = (call) => {
    return result;
 };
 
+// Asked from outside while the app is away: a computer that answers is kept, one that no longer does is given up the time after.
+// VI: Được hỏi từ bên ngoài khi app ở nền: máy tính còn trả lời thì giữ, máy không còn trả lời thì lần sau bị bỏ.
+{
+   const { link, seen } = await start();
+   for (let time = 0; time < 3; time++) {
+      await pass(30);
+      assert.equal(link.pulse(), true);
+   }
+   await pass(30);
+   sockets[0].dead = true;
+   assert.equal(link.pulse(), true);
+   await pass(30);
+   assert.equal(link.pulse(), false);
+   assert.deepEqual(seen, ['connecting', 'online']);
+   link.close();
+}
+
 // A long answer on a slow network arrives, on the connection it was asked on. VI: Câu trả lời dài trên mạng chậm vẫn về, trên đúng kết nối đã hỏi.
 {
    const { link, seen } = await start({ answers: (method) => (method === 'long' ? 45 : 0.05) });

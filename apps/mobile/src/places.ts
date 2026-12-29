@@ -201,7 +201,7 @@ export function stepsLabel(tools: { name: string; input: { [key: string]: unknow
    return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
-const isEdit = (tool: string) => ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Patch'].includes(tool);
+export const isEdit = (tool: string) => ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Patch'].includes(tool);
 // Tools whose question is written here; any other may bring its own title. VI: Các tool có câu hỏi viết sẵn ở đây; tool khác có thể mang tiêu đề riêng.
 export const hasOwnTitle = (tool: string) => isCommand(tool) || tool === 'ExitPlanMode' || isEdit(tool);
 // The question a permission asks, on its card and its sheet. VI: Câu hỏi của một yêu cầu cấp quyền, trên thẻ và trên bảng.
