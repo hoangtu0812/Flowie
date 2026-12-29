@@ -29,8 +29,20 @@ final class Touch: XCTestCase {
 
   func start() -> Bool {
     app.launch()
-    let isThere = one(plus).waitForExistence(timeout: 120)
-    sleep(6)
+    let online = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Online'")).firstMatch
+    for _ in 1...6 {
+      if online.waitForExistence(timeout: 20) { break }
+      say("  not online yet")
+      let again = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Tap to retry'")).firstMatch
+      if again.exists { again.tap() }
+    }
+    if !one(plus).waitForExistence(timeout: 15) {
+      let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Claude Code'")).firstMatch
+      if row.exists { row.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap() }
+    }
+    let isThere = one(plus).waitForExistence(timeout: 30)
+    sleep(4)
+    if !isThere { shot("no-chat"); tree("no-chat") }
     return isThere
   }
   func openLibrary() { tap(plus); sleep(1); tap("Photo library") }
