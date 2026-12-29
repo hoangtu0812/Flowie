@@ -31,7 +31,6 @@ let workspaces: Workspaces | undefined;
 let daemon: Daemon | undefined;
 let usage: Usage | undefined;
 let terminalHasKeys = false;
-let covered = false;
 
 // The pane keeps its data apart from Flowie's: it has no sign-in, and Flowie cannot read what it saves.
 // VI: Dữ liệu của pane tách khỏi Flowie: pane không có phiên đăng nhập, Flowie không đọc được thứ pane lưu.
@@ -86,32 +85,10 @@ export function attachWorkspace(
    });
 }
 
-// The pane stops what moves when the window is hidden, minimized or covered. VI: Pane dừng mọi thứ chuyển động khi cửa sổ bị ẩn, thu nhỏ hoặc bị che kín.
+// The pane pauses theme effects when the window is hidden or minimized.
+// VI: Pane tạm dừng hiệu ứng chủ đề khi cửa sổ bị ẩn hoặc thu nhỏ.
 function tellShown() {
-   liveContents(pane)?.send('app:shown', window.isVisible() && !window.isMinimized() && !covered);
-}
-
-// Electron has no event for a window that others cover, but tells it to a page that may be slowed down, which the pane may not. So an
-// empty page says it in its title: one clear pixel over the pane, for under it the page would count as covered already. The switch, set by
-// tests, means that no page is told.
-// VI: Electron không có sự kiện cho cửa sổ bị cửa sổ khác che, nhưng có báo cho trang được phép giảm tốc, mà pane thì không được. Vì vậy một
-// VI: trang trống báo lại bằng tiêu đề của nó: một pixel trong suốt nằm trên pane, vì nằm dưới thì trang đã bị coi là bị che. Có switch này, do
-// VI: test đặt, thì không trang nào được báo.
-function watchCover() {
-   if (app.commandLine.hasSwitch('disable-backgrounding-occluded-windows') || window.isDestroyed()) return;
-   const eye = new WebContentsView({ webPreferences: { session: session.fromPartition('cover') } });
-   const tell = (now: boolean) => {
-      covered = now;
-      if (!window.isDestroyed()) tellShown();
-   };
-   eye.webContents.on('page-title-updated', (_event, title) => tell(title === 'hidden'));
-   eye.webContents.on('render-process-gone', () => tell(false));
-   eye.setBackgroundColor('#00000000');
-   eye.setBounds({ x: 0, y: 0, width: 1, height: 1 });
-   window.contentView.addChildView(eye);
-   window.once('closed', () => liveContents(eye)?.close());
-   const page = "<script>(document.onvisibilitychange = () => (document.title = document.visibilityState))()</script>";
-   eye.webContents.loadURL(`data:text/html,${encodeURIComponent(page)}`).catch(() => {});
+   liveContents(pane)?.send('app:shown', window.isVisible() && !window.isMinimized());
 }
 
 // A hidden window or a pane still loading leaves update notices to the system dialog.
@@ -594,7 +571,6 @@ function createPane() {
       // A reloaded pane, also after a renderer crash, starts as hidden until told. VI: Pane vừa tải lại, kể cả sau khi renderer sập, coi như ẩn cho tới khi được báo.
       tellShown();
    });
-   contents.once('did-finish-load', watchCover);
    contents.on('render-process-gone', (_event, { reason }) => {
       unsaved = false;
       paintCaption(undefined);
