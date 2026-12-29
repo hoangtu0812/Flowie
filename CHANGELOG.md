@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- The browser check of the task list's filters no longer fails now and then on Firefox: it now picks only from the open Filter menu, never from one that is closing. A test change only; nothing to deploy. (DTD-534)
+- The browser check of the task list's filters no longer fails now and then on Firefox: it now picks only from the open Filter menu, never from one that is closing. A test change only; nothing to deploy. (DTD-534, #743)
   VI: Bài kiểm trình duyệt cho bộ lọc danh sách task không còn thỉnh thoảng hỏng trên Firefox: giờ chỉ chọn trong menu Filter đang mở, không chọn nhầm trong menu đang đóng. Chỉ sửa test; không có gì để triển khai.
 
 ## [0.40.0] — 2026-12-29 12:52 +07
