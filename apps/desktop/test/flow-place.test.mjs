@@ -103,8 +103,8 @@ test('the card asks for the project, refuses a plain folder, and the one added t
    assert.ok(run.worktreeId.startsWith(`${added.id}::`) && run.worktreeId !== `${added.id}::${added.path}`, `in a worktree of its own: ${run.worktreeId}`);
    assert.ok(run.desk.startsWith('notes::'), run.desk);
    // The new chat may do what this one may, and no more. VI: Chat mới được làm đúng những gì chat này được làm, không hơn.
-   const saved = JSON.parse(await readFile(join(work.profile, 'ai-chats', `${run.lead}.json`), 'utf8'));
-   assert.equal(saved.permissionMode, 'acceptEdits');
+   const mode = await until('the new chat is saved', () => readFile(join(work.profile, 'ai-chats', `${run.lead}.json`), 'utf8').then((text) => JSON.parse(text).permissionMode, () => undefined));
+   assert.equal(mode, 'acceptEdits');
    const room = work.pane.locator('[data-flow]:visible');
    await room.getByRole('button', { name: 'Stop sửa lỗi làm tròn thuế' }).waitFor();
    await shots('room');
