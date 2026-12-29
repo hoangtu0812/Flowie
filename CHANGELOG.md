@@ -32,6 +32,10 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop no longer keeps a processor core busy while agents answer in long chats. A rule of the list on the left had the whole window worked out again at every change, down to each tick of a chat's clock. With two chats of 1,500 records, the window now takes about a third of the processor time while an answer comes in, and a fifth while the agent only works. (DTD-2303) (#732)
   VI: Flowie Desktop không còn chiếm trọn một nhân CPU khi agent trả lời trong các chat dài. Một quy tắc của danh sách bên trái khiến cả cửa sổ bị tính lại ở mỗi thay đổi, kể cả mỗi nhịp đồng hồ của chat. Với hai chat 1.500 bản ghi, cửa sổ nay chỉ tốn khoảng một phần ba thời gian CPU khi câu trả lời đang về, và một phần năm khi agent chỉ đang làm.
+### Fixed
+
+- In the phone app, Git › History draws each branch as one line from top to bottom. The lines used to jump sideways where the number of branches changed, with thin gaps at the commits and between rows. Needs a new build of the phone app only. (DTD-2305) (#734)
+  VI: Trong app điện thoại, Git › Lịch sử vẽ mỗi nhánh thành một đường liền từ trên xuống. Trước đây đường bị nhảy ngang ở chỗ số nhánh thay đổi và hở khe nhỏ ở các commit và giữa các hàng. Chỉ cần bản dựng mới của app điện thoại.
 
 ## [0.39.0] — 2026-12-29 10:15 +07
 
