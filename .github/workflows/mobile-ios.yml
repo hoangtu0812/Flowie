@@ -11,10 +11,6 @@ name: mobile-ios
 # VI: tới bước cần nó. Tên trong chứng chỉ và mã team được che, và file cài không bao giờ được giữ làm artifact. Máy bị xoá sau
 # VI: lượt chạy cùng mọi thứ trên đó.
 on:
-  # shortcut: GitHub starts a workflow by hand only once it is on main, take this out before merging.
-  # VI: shortcut: GitHub chỉ cho chạy tay khi workflow đã có trên main, bỏ phần này trước khi gộp.
-  push:
-    branches: [claude/dtd-2310-ios]
   workflow_dispatch:
     inputs:
       upload:
@@ -61,8 +57,6 @@ jobs:
         run: |
           bundle=$(jq -r .expo.ios.bundleIdentifier app.json)
           mkdir "$RUNNER_TEMP/shots"
-          # The keyboard on the glass, not the Mac's. VI: Bàn phím trên màn hình, không phải của máy Mac.
-          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           menu() { osascript -e "tell application \"System Events\" to tell process \"Simulator\" to click menu item \"$1\" of menu \"Device\" of menu bar 1"; }
           for kind in iPhone iPad; do
             # The newest iOS there is, and the first device of the kind. VI: iOS mới nhất đang có, và thiết bị đầu tiên thuộc loại đó.
@@ -83,28 +77,9 @@ jobs:
             xcrun simctl ui "$id" content_size extra-extra-extra-large
             shot -large
             xcrun simctl ui "$id" content_size large
-            # Needs the Mac's window of the device; without it these pictures are missing and the rest still counts.
-            # VI: Cần cửa sổ của thiết bị trên máy Mac; không có thì thiếu các hình này, phần còn lại vẫn tính.
-            open -a Simulator && sleep 15
-            if [ "$kind" = iPad ]; then menu 'Rotate Left' && shot -landscape && menu 'Rotate Right' && sleep 4 || echo "::warning::Could not turn $name"; fi
-            osascript - <<'SCRIPT' && shot -keyboard || echo "::warning::Could not open the keyboard on $name"
-          tell application "System Events" to tell process "Simulator"
-            set frontmost to true
-            set seen to ""
-            repeat with one in (entire contents of window 1)
-              try
-                set seen to seen & (role of one) & " " & (description of one) & "; "
-                if description of one is "Pairing code" then
-                  set {x, y} to position of one
-                  set {w, h} to size of one
-                  click at {x + w div 2, y + h div 2}
-                  return "clicked"
-                end if
-              end try
-            end repeat
-            error "no box for the code among: " & seen
-          end tell
-          SCRIPT
+            # Turning it needs the Mac's window of the device; without it this picture is missing and the rest still counts.
+            # VI: Xoay cần cửa sổ của thiết bị trên máy Mac; không có thì thiếu hình này, phần còn lại vẫn tính.
+            if [ "$kind" = iPad ]; then open -a Simulator && sleep 15 && menu 'Rotate Left' && shot -landscape || echo "::warning::Could not turn $name"; fi
             xcrun simctl spawn "$id" launchctl list | grep "$bundle" ||
               { echo "::error::The app closed by itself on $name"; cat ~/Library/Logs/DiagnosticReports/FlowieAI* | head -n 150; exit 1; }
             xcrun simctl shutdown "$id"

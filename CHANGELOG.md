@@ -21,10 +21,10 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- Groundwork for Flowie AI on iPhone and iPad: a workflow started by hand builds the app for iOS, and can sign it and send it to TestFlight once the Apple keys are in place. Nothing can be installed yet. The trial app is separate from the final one: "Flowie AI Beta", `app.flowie.mobile.beta`. Android does not change. (DTD-2309) (#733)
-  VI: Chuẩn bị cho Flowie AI trên iPhone và iPad: một workflow chạy bằng tay dựng app cho iOS, và ký rồi đưa lên TestFlight được khi đã có khoá của Apple. Hiện chưa cài được gì. Bản thử tách khỏi bản chính: "Flowie AI Beta", `app.flowie.mobile.beta`. Android không đổi.
-- On an iPhone and an iPad (trial version): the box stays above the keyboard, an iPad shows a desk as tiles like an Android tablet, new versions come through TestFlight only, and an app that cannot reach the computer also says where to allow the local network. iOS asks about notifications once a computer is paired, not at the first opening. Android does not change. (DTD-2310) (#735)
-  VI: Trên iPhone và iPad (bản thử): ô nhập luôn nằm trên bàn phím, iPad hiện bàn làm việc thành nhiều ô như máy tính bảng Android, bản mới chỉ đến qua TestFlight, và khi không tới được máy tính, app chỉ thêm chỗ bật quyền mạng nội bộ. iOS hỏi quyền thông báo khi đã ghép máy, không phải lúc mở app lần đầu. Android không đổi.
+- Groundwork for Flowie AI on iPhone and iPad: a workflow started by hand builds the app for iOS, and can sign it and send it to TestFlight with the Apple keys kept in GitHub. Only invited testers can install it. The trial app is separate from the final one: "Flowie AI Beta", `app.flowie.mobile.beta`. Android does not change. (DTD-2309) (#733)
+  VI: Chuẩn bị cho Flowie AI trên iPhone và iPad: một workflow chạy bằng tay dựng app cho iOS, và ký rồi đưa lên TestFlight bằng khoá Apple cất ở GitHub. Chỉ người được mời thử mới cài được. Bản thử tách khỏi bản chính: "Flowie AI Beta", `app.flowie.mobile.beta`. Android không đổi.
+- On an iPhone and an iPad (trial version): pages make room for the keyboard, an iPad shows a desk as tiles like an Android tablet, new versions come through TestFlight only, and an app that cannot reach the computer also says where to allow the local network. iOS asks about notifications once a computer is paired, not at the first opening. Android does not change. (DTD-2310) (#735)
+  VI: Trên iPhone và iPad (bản thử): các màn chừa chỗ cho bàn phím, iPad hiện bàn làm việc thành nhiều ô như máy tính bảng Android, bản mới chỉ đến qua TestFlight, và khi không tới được máy tính, app chỉ thêm chỗ bật quyền mạng nội bộ. iOS hỏi quyền thông báo khi đã ghép máy, không phải lúc mở app lần đầu. Android không đổi.
 
 ### Fixed
 
