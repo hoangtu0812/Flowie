@@ -12,9 +12,9 @@ const wsl = (args: string[]): [string, string[]] =>
       ? ['node', [process.env.FLOWIE_WSL_PATH, ...args]]
       : [join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'wsl.exe'), args];
 
-// `--exec` hands every argument over as it is; `--cd /` because the folder of the app may not exist in there.
-// VI: `--exec` đưa từng tham số vào nguyên vẹn; `--cd /` vì thư mục của app có thể không có ở trong đó.
-export const inLinux = (distro: string, program: string, args: string[]) => wsl(['-d', distro, '--cd', '/', '--exec', program, ...args]);
+// `--exec` hands every argument over as it is; it starts in `/` because the folder of the app may not exist in there.
+// VI: `--exec` đưa từng tham số vào nguyên vẹn; bắt đầu ở `/` vì thư mục của app có thể không có ở trong đó.
+export const inLinux = (distro: string, program: string, args: string[], at = '/') => wsl(['-d', distro, '--cd', at, '--exec', program, ...args]);
 
 // Only what is named here reaches Linux, beside what the person passes on already. WSL_UTF8 is for the words of wsl.exe itself.
 // VI: Chỉ những biến nêu ở đây tới được Linux, bên cạnh những gì người dùng đã cho qua. WSL_UTF8 là cho lời của chính wsl.exe.

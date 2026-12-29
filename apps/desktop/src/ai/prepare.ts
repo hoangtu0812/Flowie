@@ -10,11 +10,14 @@ import { copyFile, lstat, mkdir, readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { pathOfPerson } from './agents';
+import { copyInLinux } from './disk';
 import { Problem } from './git';
 import { ownEnv } from './node-path';
 import { stopTree } from './process-tree';
 import type { Store } from './store';
 import type { Prepared, Repo } from './types';
+import { linuxOf, linuxPath } from './wsl';
+import { inLinux, linuxEnv } from './wsl-program';
 
 const WINDOWS = process.platform === 'win32';
 const LIMIT_MS = Number(process.env.FLOWIE_PREPARE_MS) || 30 * 60_000;
@@ -88,7 +91,9 @@ export async function copyFiles(from: string, to: string, files: string[]): Prom
          if (there && !there.isDirectory()) return NO_FOLDER;
          if (!there) await mkdir(folder);
       }
-      await copyFile(source.path, join(folder, steps.at(-1)!), constants.COPYFILE_EXCL).catch((error: NodeJS.ErrnoException) => {
+      const target = join(folder, steps.at(-1)!);
+      if (linuxOf(to)) return void ((await look(target)) || (await copyInLinux(source.path, target)));
+      await copyFile(source.path, target, constants.COPYFILE_EXCL).catch((error: NodeJS.ErrnoException) => {
          if (error.code !== 'EEXIST') throw error;
       });
    };
@@ -167,7 +172,13 @@ export class Preparations {
    private async exitOf(id: string, run: Run, command: string, cwd: string) {
       const PATH = await pathOfPerson();
       if (run.end) return undefined;
-      const child = spawn(command, { cwd, shell: true, windowsHide: true, detached: !WINDOWS, env: { ...ownEnv(), PATH }, stdio: ['ignore', 'pipe', 'pipe'] });
+      const distro = linuxOf(cwd);
+      // cmd.exe cannot start in a folder of WSL and would run the command in the folder of Windows itself. The shell there reads what
+      // a terminal of the person reads, or tools such as nvm would be missing.
+      // VI: cmd.exe không bắt đầu được ở thư mục trong WSL và sẽ chạy lệnh ngay trong thư mục của Windows. Shell ở đó đọc những gì
+      // VI: terminal của người dùng đọc, nếu không sẽ thiếu các công cụ như nvm.
+      const [program, args] = distro ? inLinux(distro, 'bash', ['-lc', 'exec bash -ic "$1"', 'bash', command], linuxPath(cwd)) : [command, []];
+      const child = spawn(program, args, { cwd: distro ? undefined : cwd, shell: !distro, windowsHide: true, detached: !WINDOWS, env: distro ? linuxEnv(ownEnv(), {}) : { ...ownEnv(), PATH }, stdio: ['ignore', 'pipe', 'pipe'] });
       run.child = child;
       const add = (text: string) => this.printed.set(id, `${this.printed.get(id) ?? ''}${text}`.slice(-KEPT));
       for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', add);

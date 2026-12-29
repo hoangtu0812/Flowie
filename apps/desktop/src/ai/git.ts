@@ -294,8 +294,8 @@ export async function addWorktree(
    branch: string,
    { existing, base }: { existing: boolean; base: string }
 ) {
-   if (existing) return git(repoPath, 'worktree', 'add', path, branch);
-   return git(repoPath, 'worktree', 'add', '--no-track', '-b', branch, path, base);
+   if (existing) return git(repoPath, 'worktree', 'add', '--', linuxPath(path), branch);
+   return git(repoPath, 'worktree', 'add', '--no-track', '-b', branch, '--', linuxPath(path), base);
 }
 
 // What removing would lose. VI: Những gì sẽ mất nếu xoá.

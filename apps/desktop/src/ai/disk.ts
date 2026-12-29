@@ -43,6 +43,7 @@ export async function modesOf(root: string, files: string[]) {
    return modes;
 }
 export const isFile = (mode: number) => (mode & 0o170000) === 0o100000;
+export const isFolder = (mode: number) => (mode & 0o170000) === 0o040000;
 
 export const setMode = async (root: string, file: string, mode: number) =>
    linuxOf(root) ? void (await linux(root, 'chmod', [(mode & 0o7777).toString(8), '--', linuxPath(join(root, file))])) : chmod(join(root, file), mode);
@@ -58,6 +59,13 @@ export async function programsIn(folder: string) {
    const names = await linux(folder, 'grep', ['-H', '', '--', ...found.slice(0, AT_ONCE).map((one) => `${one}/comm`)], [0, 1, 2]);
    return [...names.matchAll(/^\/proc\/(\d+)\/comm:(.*)$/gm)].map(([, pid, name]) => `${name} (${pid})`);
 }
+
+// Three things done in Linux alone, for folders inside WSL. A folder goes only when nothing is in it; whether it went is the answer.
+// VI: Ba việc chỉ làm trong Linux, cho thư mục trong WSL. Thư mục chỉ bị xoá khi không còn gì bên trong; kết quả cho biết nó có bị xoá không.
+export const makeFolder = (folder: string) => linux(folder, 'mkdir', ['--', linuxPath(folder)]);
+export const removeEmpty = (folder: string) => linux(folder, 'rmdir', ['--', linuxPath(folder)]).then(() => true, () => false);
+// With its permission: a copy made from Windows can be read by everyone. VI: Kèm quyền của file: bản chép từ Windows thì ai cũng đọc được.
+export const copyInLinux = (from: string, to: string) => linux(to, 'cp', ['-p', '--', linuxPath(from), linuxPath(to)]);
 
 // A link goes, not what it points to. VI: Symlink bị xoá, không phải thứ nó trỏ tới.
 export const remove = async (root: string, file: string) =>

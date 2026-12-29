@@ -29,12 +29,13 @@ import {
    unsavedWork,
    userName,
 } from './git';
+import { modesOf, removeEmpty } from './disk';
 import { whoHolds } from './holders';
 import { branchFor, sanitizeBranchName, sanitizeWorktreeName, suggestName } from './naming';
 import { defaultSettings, type Store } from './store';
 import { checkedPrepare, Preparations, unchangedCopies } from './prepare';
-import { isTaken, worktreeParent } from './settings-check';
-import { linuxOf } from './wsl';
+import { isTaken, worktreeParent, worktreesBeside } from './settings-check';
+import { linuxOf, linuxPath } from './wsl';
 import { isAsleep, isRunning } from './wsl-program';
 import type {
    CreateWorktreeRequest,
@@ -56,8 +57,9 @@ const HOLDER_RETRY_MS = Number(process.env.FLOWIE_HOLDER_RETRY_MS) || 1000;
 const BADGES = ['#3b82f6', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#06b6d4', '#ef4444'];
 
 export const worktreeId = (repoId: string, path: string) => `${repoId}::${path}`;
-const samePath = (one: string, other: string) =>
-   resolve(one).toLowerCase() === resolve(other).toLowerCase();
+// Letter case tells two folders in Linux apart. VI: Trong Linux, chữ hoa chữ thường phân biệt hai thư mục.
+const pathKey = (path: string) => (linuxOf(path) ? `${linuxOf(path)!.toLowerCase()}:${linuxPath(path).replace(/(?!^)\/+$/, '')}` : resolve(path).toLowerCase());
+const samePath = (one: string, other: string) => pathKey(one) === pathKey(other);
 
 // Flags every worktree that is neither the main checkout nor made by this app as discovered, and drops
 // the ones the person chose to keep hidden. Paths once imported by the old "Show" button are ignored, so
@@ -346,19 +348,13 @@ export class Workspaces {
    }
 
    // Makes a worktree: a safe name, a branch `<prefix>/<name>` (or one that exists), a folder
-   // `<workspaceDir>/<repo>/<name>`, `git worktree add`, then the meta that marks it as made here.
+   // `<workspaceDir>/<repo>/<name>` (inside WSL `<project>-worktrees/<name>` beside the project), `git worktree add`, then the
+   // meta that marks it as made here.
    // VI: Tạo một worktree: tên an toàn, nhánh `<tiền tố>/<tên>` (hoặc nhánh có sẵn), thư mục
-   // VI: `<workspaceDir>/<repo>/<tên>`, `git worktree add`, rồi meta đánh dấu do app này tạo.
+   // VI: `<workspaceDir>/<repo>/<tên>` (trong WSL là `<dự án>-worktrees/<tên>` cạnh dự án), `git worktree add`, rồi meta đánh
+   // VI: dấu do app này tạo.
    async create(request: CreateWorktreeRequest): Promise<Worktree> {
       const repo = this.repo(request.repoId);
-      // Its folder would be on a Windows drive, where git in Linux takes it for gone. VI: Thư mục của nó sẽ nằm trên ổ của Windows, nơi git trong Linux coi nó là đã mất.
-      const distro = linuxOf(repo.path);
-      if (distro) {
-         throw new Problem(
-            `Dự án này nằm trong WSL. Flowie chưa tạo được worktree ở đó, nên chưa làm gì. Hãy tạo bằng \`git worktree add\` trong terminal ${distro}.`,
-            `This project is inside WSL. Flowie cannot make a worktree there yet, so nothing was done. Make it with \`git worktree add\` in the ${distro} terminal.`
-         );
-      }
       if (repo.kind !== 'git') {
          throw new Problem(
             'Thư mục không phải git thì không tạo được worktree.',
@@ -366,6 +362,9 @@ export class Workspaces {
          );
       }
       const { settings } = this.store.get();
+      // Asked first: a Linux that cannot be used is said here, before a check that would call the branch name wrong.
+      // VI: Hỏi trước tiên: bản Linux không dùng được thì báo ngay ở đây, trước phép kiểm sẽ nói nhầm là tên nhánh sai.
+      const taken = (await listWorktrees(repo.path)).map(({ path }) => path);
       const name = sanitizeWorktreeName(request.name ?? '') || (await this.suggestName(repo.id));
       const existing = request.branchMode === 'existing';
       let branch = request.branch ? sanitizeBranchName(request.branch) : '';
@@ -378,7 +377,7 @@ export class Workspaces {
                  : await userName(repo.path);
          branch = branchFor(name, prefix);
       }
-      if (!(await isValidBranchName(branch))) {
+      if (!(await isValidBranchName(branch, repo.path))) {
          throw new Problem(
             `Tên nhánh không hợp lệ: ${branch}`,
             `Not a valid branch name: ${branch}`
@@ -397,31 +396,38 @@ export class Workspaces {
       // VI: Kiểm tra trước khi git chạy: link, thư mục đã mất sau khi được chọn, hay chỗ nằm trong một checkout bất kỳ đều
       // VI: không tạo ra gì ở đâu cả. Mọi worktree git liệt kê cho repo đều tính, kể cả worktree bị khoá hay chờ dọn, và
       // VI: checkout chính.
-      const taken = (await listWorktrees(repo.path)).map(({ path }) => path);
-      const root = await worktreeParent({
-         root: settings.workspaceDir,
-         project: settings.nestWorkspaces ? sanitizeWorktreeName(repo.displayName) || 'repo' : undefined,
-         defaultRoot: defaultSettings().workspaceDir,
-         remembered: settings.projectFolders?.[repo.id],
-         taken,
-      });
+      const remembered = settings.projectFolders?.[repo.id];
+      const inWsl = !!linuxOf(repo.path);
+      const root = inWsl
+         ? await worktreesBeside(repo.path, remembered)
+         : await worktreeParent({
+              root: settings.workspaceDir,
+              project: settings.nestWorkspaces ? sanitizeWorktreeName(repo.displayName) || 'repo' : undefined,
+              defaultRoot: defaultSettings().workspaceDir,
+              remembered,
+              taken,
+           });
       // The project's folder is remembered once chosen, so later worktrees go in the same one.
       // VI: Thư mục của dự án được ghi nhớ khi đã chọn, để các worktree sau vào cùng thư mục đó.
-      if (settings.nestWorkspaces && settings.projectFolders?.[repo.id] !== root) {
+      if ((inWsl || settings.nestWorkspaces) && remembered !== root) {
          this.store.update((state) => {
             state.settings.projectFolders = { ...state.settings.projectFolders, [repo.id]: root };
          });
       }
-      let path = join(root, name);
-      for (let tier = 2; existsSync(path); tier += 1) path = join(root, `${name}-${tier}`);
-      if (isTaken(path, taken)) {
+      let folder = name;
+      for (let tier = 2; (await modesOf(root, [folder])).size; tier += 1) folder = `${name}-${tier}`;
+      const path = inWsl ? `${root}/${folder}` : join(root, folder);
+      if (!inWsl && isTaken(path, taken)) {
          throw new Problem(
             'Worktree mới sẽ nằm trong một checkout có sẵn; Flowie không tạo nó ở đó.',
             'The new worktree would be inside an existing checkout; Flowie does not make it there.'
          );
       }
       const base = request.baseRef?.trim() || (await this.baseRefs(repo.id)).default;
-      await addWorktree(repo.path, path, branch, { existing, base: request.start ?? base });
+      await addWorktree(repo.path, path, branch, { existing, base: request.start ?? base }).catch(async (cause) => {
+         await this.tidy(repo);
+         throw cause;
+      });
 
       const created = (await listWorktrees(repo.path)).find((one) => samePath(one.path, path));
       if (!created) throw new Error(`git did not list ${path}`);
@@ -455,6 +461,14 @@ export class Workspaces {
          repoId: repo.id,
          name: basename(created.path),
       };
+   }
+
+   // The folder Flowie made beside a project inside WSL goes with the last thing in it, and is then no longer remembered as Flowie's.
+   // VI: Thư mục Flowie tạo cạnh dự án trong WSL được xoá khi không còn gì bên trong, và từ đó không còn được nhớ là của Flowie.
+   private async tidy(repo: Repo) {
+      const folder = this.store.get().settings.projectFolders?.[repo.id];
+      if (!folder || !linuxOf(folder) || !(await removeEmpty(folder))) return;
+      this.store.update(({ settings }) => void delete settings.projectFolders![repo.id]);
    }
 
    // The worktree git registered at exactly the id's path. VI: Worktree git đăng ký tại đúng đường dẫn của id.
@@ -524,7 +538,7 @@ export class Workspaces {
       if (!worktree.flowieCreatedAt || !worktree.flowieMark || worktree.prepared?.state === 'running') return false;
       try {
          const listed = (await listWorktrees(repo.path)).some((one) => one.path === worktree.path);
-         if (!listed || !(await this.realDirectoryUnderRoot(worktree.path))) return false;
+         if (!listed || !(await this.realDirectoryUnderRoot(repo, worktree.path))) return false;
          const admin = await recordOf(worktree.path);
          if ((await readFile(join(admin, 'flowie-mark'), 'utf8').catch(() => '')) !== worktree.flowieMark) return false;
          const base = await this.originDefault(repo, fresh);
@@ -540,8 +554,13 @@ export class Workspaces {
    // link or junction) and its canonical path is the same path under the canonical workspaces folder.
    // VI: `path` và mọi thư mục từ thư mục workspaces xuống tới nó có phải thư mục thật không (lstat: không phải liên kết hay
    // VI: junction), và đường dẫn chuẩn của nó có đúng là đường dẫn đó dưới thư mục workspaces chuẩn không.
-   private async realDirectoryUnderRoot(path: string) {
-      const root = resolve(this.store.get().settings.workspaceDir);
+   // For a project inside WSL that folder is the one beside it, which holds the folder Flowie made.
+   // VI: Với dự án trong WSL thì đó là thư mục cạnh dự án, nơi chứa thư mục Flowie đã tạo.
+   private async realDirectoryUnderRoot(repo: Repo, path: string) {
+      const { workspaceDir, projectFolders } = this.store.get().settings;
+      const own = linuxOf(path) && projectFolders?.[repo.id];
+      if (own && !path.startsWith(`${own}/`)) return false;
+      const root = resolve(own ? dirname(own) : workspaceDir);
       const steps = relative(root, resolve(path)).split(/[\\/]/).filter(Boolean);
       if (!steps.length || steps[0] === '..' || isAbsolute(steps.join(sep))) return false;
       for (let at = 1; at <= steps.length; at += 1) {
@@ -660,6 +679,7 @@ export class Workspaces {
             );
          }
       }
+      await this.tidy(repo);
       const branchKept = found?.branch
          ? !(await deleteBranchIfMerged(repo.path, found.branch))
          : false;
