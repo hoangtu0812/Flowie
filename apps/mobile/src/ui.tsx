@@ -21,6 +21,7 @@ import {
    type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { COLUMN, isColumn } from './board';
 import { carry } from './carry';
 import { useSpot } from './desks';
 import { Falling, Gifts, Ledge } from './effects';
@@ -30,7 +31,7 @@ import { Overlay, uncoveredSince } from './overlay';
 import { veil } from './palette';
 import { DESK, groupOf, ranFor, routeName, type Mood, type Row } from './places';
 import { Pressable } from './press';
-import { askAll, askName, back, call, closeTab, hostName, localNetworkHint, navigate, openNew, reconnect, setDrag, drop, swapTiles, toast, turnTo, useNeeds, useSide, useStore, zoomTile, type Closing, type Route } from './store';
+import { askAll, askName, back, call, closeTab, hostName, localNetworkHint, navigate, openNew, reconnect, setDrag, drop, swapTiles, toast, turnTo, useNeeds, useSide, useStore, useTablet, zoomTile, type Closing, type Route } from './store';
 import { TextInput, Text } from './text';
 import { standing } from './tab-row';
 import { STATE, useColors } from './theme';
@@ -617,6 +618,7 @@ export function Screen({
    const about = subtitle ?? (worksFor ? t('Worker of {0}', worksFor) : place);
    const state = spot && groupOf(spot.row.state);
    const isTab = !!spot || route.name === 'session' || route.name === 'terminal';
+   const tablet = useTablet();
    const toDesk = below?.name === 'home';
    const inTile = !!tile && !tile.page;
    const moves = inTile && tile.count > 1 && !tile.zoomed;
@@ -654,37 +656,39 @@ export function Screen({
          ]}
       >
          {fall && front && !tile && <Falling fall={fall} />}
-         <View style={[styles.header, side && styles.headerSide, inTile && styles.headerTile, isFolded && styles.folded]} importantForAccessibility={isFolded ? 'no-hide-descendants' : 'auto'}>
-            {below && !beside && !(inTile && toDesk) && (
-               <IconButton
-                  name={toDesk && isTab ? 'LayoutPanelLeft' : 'ChevronLeft'}
-                  size={toDesk && isTab ? 22 : 24}
-                  label={toDesk ? t('Back to the desk') : t('Back to {0}', routeName(below, under).title)}
-                  onPress={back}
-               />
-            )}
-            {below && isTab && !tile ? (
-               <Pressable accessibilityRole="button" accessibilityLabel={typeof about === 'string' ? `${title}, ${about}` : title} accessibilityHint={t('Goes back')} onPress={back} style={({ pressed }) => [nameStyle, pressed && { backgroundColor: colors.subtle }]}>
-                  {name}
-               </Pressable>
-            ) : (
-               <View {...(moves ? grip : undefined)} accessibilityRole="header" accessible style={nameStyle}>
-                  {name}
-               </View>
-            )}
-            {side && strip}
-            {right}
-            {isTab && (
-               <>
-                  {!tile && <NeedsButton />}
-                  <TabMenu route={route} title={title} menu={menu} />
-               </>
-            )}
-            {inTile && tile.count > 1 && <IconButton name={tile.zoomed ? 'Minimize2' : 'Maximize2'} size={16} label={tile.zoomed ? t('Show all tiles') : t('Enlarge this tile')} onPress={() => zoomTile()} />}
+         <View style={[styles.fill, tablet && isColumn(route) && { width: '100%', maxWidth: COLUMN, alignSelf: 'center' }]}>
+            <View style={[styles.header, side && styles.headerSide, inTile && styles.headerTile, isFolded && styles.folded]} importantForAccessibility={isFolded ? 'no-hide-descendants' : 'auto'}>
+               {below && !beside && !(inTile && toDesk) && (
+                  <IconButton
+                     name={toDesk && isTab ? 'LayoutPanelLeft' : 'ChevronLeft'}
+                     size={toDesk && isTab ? 22 : 24}
+                     label={toDesk ? t('Back to the desk') : t('Back to {0}', routeName(below, under).title)}
+                     onPress={back}
+                  />
+               )}
+               {below && isTab && !tile ? (
+                  <Pressable accessibilityRole="button" accessibilityLabel={typeof about === 'string' ? `${title}, ${about}` : title} accessibilityHint={t('Goes back')} onPress={back} style={({ pressed }) => [nameStyle, pressed && { backgroundColor: colors.subtle }]}>
+                     {name}
+                  </Pressable>
+               ) : (
+                  <View {...(moves ? grip : undefined)} accessibilityRole="header" accessible style={nameStyle}>
+                     {name}
+                  </View>
+               )}
+               {side && strip}
+               {right}
+               {isTab && (
+                  <>
+                     {!tile && <NeedsButton />}
+                     <TabMenu route={route} title={title} menu={menu} />
+                  </>
+               )}
+               {inTile && tile.count > 1 && <IconButton name={tile.zoomed ? 'Minimize2' : 'Maximize2'} size={16} label={tile.zoomed ? t('Show all tiles') : t('Enlarge this tile')} onPress={() => zoomTile()} />}
+            </View>
+            {!side && strip}
+            <View style={[styles.fill, !footer && { paddingBottom: bottom }]}>{children}</View>
+            {footer && <View style={{ paddingBottom: bottom, backgroundColor: page ? (fall ? undefined : colors.page) : colors.card }}>{footer}</View>}
          </View>
-         {!side && strip}
-         <View style={[styles.fill, !footer && { paddingBottom: bottom }]}>{children}</View>
-         {footer && <View style={{ paddingBottom: bottom, backgroundColor: page ? (fall ? undefined : colors.page) : colors.card }}>{footer}</View>}
       </KeyboardAvoidingView>
    );
 }
