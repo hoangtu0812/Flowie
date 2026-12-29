@@ -6,7 +6,7 @@ LIST_SELECT_DEVELOPER_MACHINES = text("""SELECT * FROM developer_machines
         WHERE user_id=:user AND revoked_at IS NULL ORDER BY created_at""")
 
 
-LOOKUP_SELECT_DEVELOPER_MACHINE_PAIRINGS = text("""SELECT machine_name,os,expires_at,created_at
+LOOKUP_SELECT_DEVELOPER_MACHINE_PAIRINGS = text("""SELECT machine_name,kind,os,expires_at,created_at
         FROM developer_machine_pairings
         WHERE user_code=:code AND approved_at IS NULL AND expires_at>:now""")
 

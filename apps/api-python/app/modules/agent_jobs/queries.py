@@ -9,7 +9,15 @@ PROJECT_REPOSITORIES_SELECT_PROJECT_REPOSITORIES = text("""SELECT id,name,reposi
 # Every machine of the user that is not revoked; the active one, if any, comes first.
 # VI: Mọi máy chưa thu hồi của user; máy active (nếu có) đứng đầu.
 USER_MACHINES_SELECT_DEVELOPER_MACHINES = text("""SELECT * FROM developer_machines
-        WHERE user_id=:user AND revoked_at IS NULL ORDER BY active_slot NULLS LAST, created_at""")
+        WHERE user_id=:user AND kind='AGENT' AND revoked_at IS NULL ORDER BY active_slot NULLS LAST, created_at""")
+
+
+# The same row lock as `flow_teams` takes, so a task cannot go to a flow and to `flowie-agent` at once.
+# VI: Cùng khoá dòng với `flow_teams`, nên một task không thể vừa giao cho quy trình vừa giao cho `flowie-agent`.
+ISSUE_LOCK_SELECT_ISSUES = text("SELECT id FROM issues WHERE id=:issue FOR UPDATE")
+
+
+FLOW_RUN_SELECT_FLOW_TEAM_RUNS = text("SELECT 1 FROM flow_team_runs WHERE issue_id=:issue AND open_slot IS NOT NULL")
 
 
 JOBS_SELECT_AGENT_JOBS = text("""SELECT j.*,r.name AS repository_name,m.name AS machine_name

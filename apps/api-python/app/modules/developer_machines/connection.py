@@ -91,7 +91,11 @@ async def serve_machine(socket, *, idle_timeout: float = 120) -> None:
         if not token:
             raise ApiError(401, "A machine token is required.", "Unauthorized")
         async with factory() as db:
-            await service.authenticate(db, token)
+            machine = await service.authenticate(db, token)
+        # Flowie Desktop asks over HTTP (`flow_teams`) and is never handed a job here.
+        # VI: Flowie Desktop hỏi qua HTTP (`flow_teams`) và không bao giờ được giao job ở đây.
+        if machine["kind"] != "AGENT":
+            raise ApiError(403, "This machine runs flows, not agent jobs.", "Forbidden")
     except ApiError:
         await socket.close(code=4401)
         return

@@ -19,6 +19,7 @@ import json
 import re
 from datetime import timedelta
 from secrets import choice, token_urlsafe
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
@@ -62,6 +63,7 @@ class PairingStart(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=80)
     os: str | None = Field(default=None, max_length=40)
+    kind: Literal["AGENT", "DESKTOP"] = "AGENT"
 
 
 class PairingCode(BaseModel):
@@ -136,6 +138,7 @@ def present(row, now=None) -> dict:
     return {
         "id": row["id"],
         "name": row["name"],
+        "kind": row["kind"],
         "os": row["os"],
         "agentVersion": row["agent_version"],
         "claudeVersion": row["claude_version"],
@@ -206,6 +209,10 @@ async def revoke(db: AsyncSession, user: dict, machine_id: str) -> None:
     ).first()
     if not row:
         raise ApiError(404, "Machine not found.", "Not Found")
+    # Imported here: flow_teams itself builds on this module. VI: Import tại đây: chính flow_teams dựa trên module này.
+    from ..flow_teams.service import revoked
+
+    await revoked(db, machine_id)
     await _audit(db, user["id"], "developer_machine.revoked", machine_id, row[0])
     await db.commit()
 
@@ -227,7 +234,7 @@ async def start_pairing(
                 await db.execute(
                     START_INSERT_DEVELOPER_MACHINE_PAIRINGS,
                     {
-                        "id": cuid(), "hash": hash_token(device_code), "code": code, "name": name,
+                        "id": cuid(), "hash": hash_token(device_code), "code": code, "name": name, "kind": payload.kind,
                         "os": payload.os, "expires": now + PAIRING_TTL, "now": now,
                     },
                 )
@@ -255,7 +262,7 @@ async def lookup_pairing(db: AsyncSession, secret: str, user: dict, user_code: s
     ).mappings().first()
     if not row:
         raise ApiError(404, "This code is unknown, already used or expired.", "Not Found")
-    return {"machineName": row["machine_name"], "os": row["os"], "expiresAt": row["expires_at"], "createdAt": row["created_at"]}
+    return {"machineName": row["machine_name"], "kind": row["kind"], "os": row["os"], "expiresAt": row["expires_at"], "createdAt": row["created_at"]}
 
 
 async def approve_pairing(db: AsyncSession, secret: str, user: dict, user_code: str) -> None:
@@ -290,6 +297,7 @@ async def exchange_pairing(db: AsyncSession, device_code: str) -> dict:
             EXCHANGE_INSERT_DEVELOPER_MACHINES,
             {
                 "id": cuid(), "user": pairing["user_id"], "name": pairing["machine_name"], "os": pairing["os"],
+                "kind": pairing["kind"], "desktop": pairing["kind"] == "DESKTOP",
                 "prefix": token[:22], "hash": hash_token(token), "now": now,
             },
         )

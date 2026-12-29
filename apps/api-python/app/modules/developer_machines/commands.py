@@ -3,8 +3,8 @@ from __future__ import annotations
 from sqlalchemy import text
 
 START_INSERT_DEVELOPER_MACHINE_PAIRINGS = text("""INSERT INTO developer_machine_pairings
-        (id,device_code_hash,user_code,machine_name,os,expires_at,created_at)
-        VALUES (:id,:hash,:code,:name,:os,:expires,:now)""")
+        (id,device_code_hash,user_code,machine_name,kind,os,expires_at,created_at)
+        VALUES (:id,:hash,:code,:name,:kind,:os,:expires,:now)""")
 
 
 # Pairings a day past their expiry are dropped whenever a new one starts.
@@ -26,10 +26,12 @@ EXCHANGE_UPDATE_DEVELOPER_MACHINE_PAIRINGS = text(
 )
 
 
+# Flowie Desktop is never the active machine: it runs flows, not `flowie-agent` jobs.
+# VI: Flowie Desktop không bao giờ là máy active: nó chạy quy trình, không chạy job của `flowie-agent`.
 EXCHANGE_INSERT_DEVELOPER_MACHINES = text("""INSERT INTO developer_machines
-        (id,user_id,name,os,prefix,token_hash,active_slot,created_at)
-        VALUES (:id,:user,:name,:os,:prefix,:hash,
-        CASE WHEN EXISTS (SELECT 1 FROM developer_machines
+        (id,user_id,name,kind,os,prefix,token_hash,active_slot,created_at)
+        VALUES (:id,:user,:name,:kind,:os,:prefix,:hash,
+        CASE WHEN :desktop OR EXISTS (SELECT 1 FROM developer_machines
             WHERE user_id=:user AND active_slot IS NOT NULL) THEN NULL ELSE 1 END,:now)
         RETURNING *""")
 
@@ -45,7 +47,7 @@ ACTIVATE_CLEAR_DEVELOPER_MACHINES = text("""UPDATE developer_machines SET active
 
 
 ACTIVATE_UPDATE_DEVELOPER_MACHINES = text("""UPDATE developer_machines SET active_slot=1
-        WHERE id=:id AND user_id=:user AND revoked_at IS NULL RETURNING *""")
+        WHERE id=:id AND user_id=:user AND kind='AGENT' AND revoked_at IS NULL RETURNING *""")
 
 
 REVOKE_UPDATE_DEVELOPER_MACHINES = text("""UPDATE developer_machines SET revoked_at=:now,active_slot=NULL

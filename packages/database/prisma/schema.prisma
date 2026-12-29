@@ -235,6 +235,10 @@ model User {
   developerMachines        DeveloperMachine[]
   developerMachinePairings DeveloperMachinePairing[]
   agentJobs                AgentJob[]                @relation("AgentJobOwner")
+  flowTeamMemberships      FlowTeamMember[]          @relation("FlowTeamMember")
+  addedFlowTeamMembers     FlowTeamMember[]          @relation("FlowTeamMemberAdder")
+  givenFlowTeamRuns        FlowTeamRun[]
+  flowTeamAnswers          FlowTeamAnswer[]
   requestedAgentJobs       AgentJob[]                @relation("AgentJobRequester")
   passwordResetTokens      PasswordResetToken[]
   emailVerificationTokens  EmailVerificationToken[]
@@ -651,6 +655,8 @@ model Organization {
 
 model Workspace {
   agentJobs              AgentJob[]
+  flowTeams              FlowTeam[]
+  flowTeamRuns           FlowTeamRun[]
   bulkOperations         BulkOperation[]
   projectSlugs           ProjectSlug[]
   slugs                  WorkspaceSlug[]
@@ -1419,6 +1425,8 @@ model TeamDispatcherSettings {
 }
 
 model Project {
+  flowTeam            FlowTeam?
+  flowTeamRuns        FlowTeamRun[]
   repositories        ProjectRepository[]
   documentFolders     DocumentFolder[]
   documentLinks       DocumentLink[]
@@ -2239,6 +2247,7 @@ model IssueTemplate {
 
 model Issue {
   agentJobs         AgentJob[]
+  flowTeamRuns      FlowTeamRun[]
   slaJob            IssueSlaJob?
   documentLinks     DocumentLink[]
   uiScreenRevisions UiScreenRevision[]
@@ -3448,6 +3457,11 @@ model DeveloperMachine {
   createdAt      DateTime  @default(now()) @map("created_at")
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   agentJobs      AgentJob[]
+  flowTeams      FlowTeam[]
+  flowTeamRuns   FlowTeamRun[]
+  /// AGENT runs `flowie-agent` jobs; DESKTOP is Flowie Desktop, which runs flows and is never the active machine (DTD-2327).
+  /// VI: AGENT chạy job của `flowie-agent`; DESKTOP là Flowie Desktop, chạy quy trình và không bao giờ là máy active (DTD-2327).
+  kind           String    @default("AGENT")
 
   @@unique([userId, activeSlot])
   @@index([userId])
@@ -3463,6 +3477,8 @@ model DeveloperMachinePairing {
   deviceCodeHash String    @unique @map("device_code_hash")
   userCode       String    @unique @map("user_code")
   machineName    String    @map("machine_name")
+  /// The kind of machine that asks to be paired. VI: Loại máy đang xin ghép.
+  kind           String    @default("AGENT")
   os             String?
   userId         String?   @map("user_id")
   approvedAt     DateTime? @map("approved_at")
@@ -3629,4 +3645,104 @@ model ChatMessageIssue {
   @@id([messageId, issueId])
   @@index([issueId])
   @@map("chat_message_issues")
+}
+
+/// The flows a project may use from the web and the one computer that runs them (DTD-2327). `flows` holds names, step kinds and a hash
+/// of each flow, never its instructions: those stay on the computer. `machineId` is NULL once the owner took the flows back.
+/// VI: Các quy trình dự án dùng được trên web và máy tính duy nhất chạy chúng (DTD-2327). `flows` chỉ giữ tên, loại bước và mã băm của
+/// VI: từng quy trình, không có lời dặn: phần đó ở lại máy tính. `machineId` là NULL khi chủ máy đã rút lại.
+model FlowTeam {
+  projectId   String            @id @map("project_id")
+  workspaceId String            @map("workspace_id")
+  machineId   String?           @map("machine_id")
+  flows       Json              @default("[]")
+  enabled     Boolean           @default(false)
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @default(now()) @map("updated_at")
+  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  machine     DeveloperMachine? @relation(fields: [machineId], references: [id], onDelete: SetNull)
+  members     FlowTeamMember[]
+
+  @@index([machineId])
+  @@index([workspaceId])
+  @@map("flow_teams")
+}
+
+/// Who may give tasks to a project's flows. The project lead adds a person, and only `agreedAt`, set from the computer itself, lets
+/// their tasks start there. VI: Ai được giao task cho quy trình của dự án. Trưởng dự án thêm người, và chỉ `agreedAt`, do chính máy
+/// VI: tính đặt, mới cho task của họ chạy trên đó.
+model FlowTeamMember {
+  projectId String    @map("project_id")
+  userId    String    @map("user_id")
+  addedById String?   @map("added_by_id")
+  agreedAt  DateTime? @map("agreed_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  flowTeam  FlowTeam  @relation(fields: [projectId], references: [projectId], onDelete: Cascade)
+  user      User      @relation("FlowTeamMember", fields: [userId], references: [id], onDelete: Cascade)
+  addedBy   User?     @relation("FlowTeamMemberAdder", fields: [addedById], references: [id], onDelete: SetNull)
+
+  @@id([projectId, userId])
+  @@index([userId])
+  @@map("flow_team_members")
+}
+
+/// One task given to a project's flow from the web (DTD-2327). `openSlot` is 1 until the run ended, so the unique index allows one open
+/// run per task. `taskHash` is of the title and description as they were given: the run does not start once they changed. `rev` is the
+/// computer's own count of its reports, so an old one sent again changes nothing. `state` holds codes and times, never words of agents.
+/// VI: Một task được giao cho quy trình của dự án từ web (DTD-2327). `openSlot` = 1 tới khi lần chạy kết thúc, nên index unique cho mỗi
+/// VI: task một lần chạy đang mở. `taskHash` là của tiêu đề và mô tả lúc giao: chúng đổi thì lần chạy không bắt đầu. `rev` là số đếm báo
+/// VI: cáo của chính máy tính, nên báo cáo cũ gửi lại không đổi gì. `state` chỉ giữ mã và giờ, không bao giờ có lời của agent.
+model FlowTeamRun {
+  id              String            @id @default(cuid())
+  workspaceId     String            @map("workspace_id")
+  projectId       String            @map("project_id")
+  issueId         String            @map("issue_id")
+  givenById       String            @map("given_by_id")
+  machineId       String?           @map("machine_id")
+  flowName        String            @map("flow_name")
+  flowHash        String            @map("flow_hash")
+  steps           Json
+  taskHash        String            @map("task_hash")
+  status          String            @default("QUEUED")
+  rev             Int               @default(0)
+  state           Json              @default("{}")
+  prUrl           String?           @map("pr_url")
+  code            String?
+  openSlot        Int?              @default(1) @map("open_slot")
+  stopRequestedAt DateTime?         @map("stop_requested_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @default(now()) @map("updated_at")
+  finishedAt      DateTime?         @map("finished_at")
+  workspace       Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project         Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issue           Issue             @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  givenBy         User              @relation(fields: [givenById], references: [id], onDelete: Cascade)
+  machine         DeveloperMachine? @relation(fields: [machineId], references: [id], onDelete: SetNull)
+  answers         FlowTeamAnswer[]
+
+  @@unique([issueId, openSlot])
+  @@index([projectId, createdAt])
+  @@index([machineId, openSlot])
+  @@map("flow_team_runs")
+}
+
+/// What a person answered on the web to a question of a run, and whether the computer took it. `openSlot` is 1 while it waits or was
+/// taken, so a question has one answer that counts. VI: Người dùng đã trả lời gì trên web cho câu hỏi của một lần chạy, và máy tính có
+/// VI: nhận không. `openSlot` = 1 khi câu trả lời đang chờ hoặc đã được nhận, nên mỗi câu hỏi chỉ có một câu trả lời có hiệu lực.
+model FlowTeamAnswer {
+  id           String      @id @default(cuid())
+  runId        String      @map("run_id")
+  askId        String      @map("ask_id")
+  option       String
+  commit       String?
+  answeredById String      @map("answered_by_id")
+  status       String      @default("WAITING")
+  openSlot     Int?        @default(1) @map("open_slot")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  run          FlowTeamRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  answeredBy   User        @relation(fields: [answeredById], references: [id], onDelete: Cascade)
+
+  @@unique([runId, askId, openSlot])
+  @@map("flow_team_answers")
 }

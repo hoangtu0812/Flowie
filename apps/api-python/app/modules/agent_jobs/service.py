@@ -56,7 +56,9 @@ from .queries import (
     CONTEXT_SELECT_COMMENTS,
     CONTEXT_SELECT_ISSUES,
     EXPIRED_SELECT_AGENT_JOBS,
+    FLOW_RUN_SELECT_FLOW_TEAM_RUNS,
     HELD_SELECT_AGENT_JOBS,
+    ISSUE_LOCK_SELECT_ISSUES,
     JOB_SELECT_AGENT_JOBS,
     JOBS_SELECT_AGENT_JOBS,
     LATEST_SELECT_AGENT_JOBS,
@@ -296,6 +298,9 @@ async def _queue(
         raise ApiError(400, "Choose which repository the AI should work in.", "Bad Request")
     if not usable:
         raise ApiError(400, "The assignee's active machine has not mapped this repository.", "Bad Request")
+    await db.execute(ISSUE_LOCK_SELECT_ISSUES, {"issue": issue_id})
+    if (await db.execute(FLOW_RUN_SELECT_FLOW_TEAM_RUNS, {"issue": issue_id})).first():
+        raise ApiError(409, "The project's team is already working on this task.", "Conflict")
     now = utcnow()
     try:
         async with db.begin_nested():
