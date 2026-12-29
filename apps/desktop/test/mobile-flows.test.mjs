@@ -142,6 +142,15 @@ test('a task a phone gives waits in the queue of its desk, says why, and goes on
    const [second, third] = [await give('Sort the orders'), await give('Print the bill', first.worktreeId)];
    assert.deepEqual([second.waiting, second.worktreeId, third.waiting, third.worktreeId], [true, main.id, true, first.worktreeId]);
    assert.deepEqual(await waits(), [[second.runId, 'Sort the orders', 'Number 1. This desk works on 1 at a time.'], [third.runId, 'Print the bill', 'Number 2. This desk works on 1 at a time.']]);
+   // On the computer all three stand in the room of that desk, the first with its Stop. VI: Trên máy tính cả ba nằm trong phòng của bàn đó, task đầu có nút Dừng.
+   const { pane } = work;
+   const room = pane.locator('[data-flow]:visible');
+   await goToDesk(pane, 'Checkout');
+   // The tile stands where the test before left it, at the drawing board. VI: Ô đang ở bảng vẽ, nơi test trước để lại.
+   await room.getByRole('button', { name: 'Back to the room', exact: true }).click();
+   await room.getByRole('button', { name: 'Stop Round the tax' }).waitFor();
+   if (!(await room.locator('[data-room-side]').count())) await room.getByRole('button', { name: 'Members and details', exact: true }).click();
+   for (const title of ['Sort the orders', 'Print the bill']) await room.locator('[data-queued]').getByText(title).waitFor();
    for (const method of ['flow.next', 'flow.unqueue', 'flow.most', 'flow.give', 'flow.stop']) await assert.rejects(phone.call(method, main.id, 3), /Not allowed/);
    await daemon('flow.stop', first.runId);
    await until('the phone hears why the queue is held', async () => /Number 1\. The queue is held, as the task before was stopped/.test((await waits())[0][2]));
