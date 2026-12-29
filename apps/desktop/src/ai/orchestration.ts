@@ -774,7 +774,7 @@ export class Orchestration {
       this.save();
       if (plan) {
          try {
-            await this.flows!.began(plan, id);
+            await this.flows!.began(plan, id, given.task);
          } catch (error) {
             this.end(worker);
             throw error;
@@ -832,7 +832,7 @@ export class Orchestration {
    // A step done once before goes back to its worker, which still holds what it read. VI: Bước từng làm thì quay lại đúng worker của nó, vì nó vẫn giữ những gì đã đọc.
    private async stepAgain(plan: Prepared, options: Record<string, unknown>, caller: Caller) {
       const worker = this.pick(plan.again!, caller);
-      await this.flows!.began(plan, worker.id);
+      await this.flows!.began(plan, worker.id, options.task);
       if (finished(worker)) worker.again = true;
       worker.brief = plan.words;
       try {
