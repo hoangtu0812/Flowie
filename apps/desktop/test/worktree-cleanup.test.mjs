@@ -129,8 +129,7 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
    await pane.locator('[data-clean-step]').getByText('Checking 1/2…').waitFor();
    if (shots) await pane.screenshot({ path: join(shots, 'dtd-1801-progress.png') });
    await pane.getByRole('button', { name: 'Cancel', exact: true }).click();
-   await pane.getByText('Stopping…').waitFor();
-   await pane.getByRole('dialog').waitFor({ state: 'detached', timeout: 60_000 });
+   await pane.getByRole('dialog').waitFor({ state: 'detached', timeout: 10_000 });
    git(repository, 'config', '--unset', 'remote.origin.uploadpack');
    assert.ok(existsSync(join(workspaces, 'dtd-1790-done')) && existsSync(join(workspaces, 'dtd-1791-done')));
    assert.equal(await card('-done').count(), 2);

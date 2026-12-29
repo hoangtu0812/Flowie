@@ -37,6 +37,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Cancel in "Clean up merged worktrees" stops at once, also while git is waiting for a slow network; the dialog used to stay at "Stopping…" for up to minutes. Cancelled while it is still checking, it no longer closes idle chats in the worktree, and cancelled while an unsaved file is being saved, it saves that file and deletes nothing. (DTD-2319) (#737)
+  VI: Nút Huỷ trong "Dọn các worktree đã merge" dừng ngay, kể cả khi git đang chờ mạng chậm; trước đây hộp thoại đứng ở "Đang dừng…" có khi tới nhiều phút. Huỷ lúc còn đang kiểm tra thì chat đang rảnh trong worktree không bị đóng nữa, và huỷ lúc đang lưu một file chưa lưu thì file đó vẫn được lưu và không gì bị xoá.
 - Flowie Desktop no longer keeps a processor core busy while agents answer in long chats. A rule of the list on the left had the whole window worked out again at every change, down to each tick of a chat's clock. With two chats of 1,500 records, the window now takes about a third of the processor time while an answer comes in, and a fifth while the agent only works. (DTD-2303) (#732)
   VI: Flowie Desktop không còn chiếm trọn một nhân CPU khi agent trả lời trong các chat dài. Một quy tắc của danh sách bên trái khiến cả cửa sổ bị tính lại ở mỗi thay đổi, kể cả mỗi nhịp đồng hồ của chat. Với hai chat 1.500 bản ghi, cửa sổ nay chỉ tốn khoảng một phần ba thời gian CPU khi câu trả lời đang về, và một phần năm khi agent chỉ đang làm.
 - In the phone app, Git › History draws each branch as one line from top to bottom. The lines used to jump sideways where the number of branches changed, with thin gaps at the commits and between rows. Needs a new build of the phone app only. (DTD-2305) (#734)
