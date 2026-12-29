@@ -11,6 +11,10 @@ name: mobile-ios
 # VI: tới bước cần nó. Tên trong chứng chỉ và mã team được che, và file cài không bao giờ được giữ làm artifact. Máy bị xoá sau
 # VI: lượt chạy cùng mọi thứ trên đó.
 on:
+  # shortcut: GitHub starts a workflow by hand only once it is on main, take this out before merging.
+  # VI: shortcut: GitHub chỉ cho chạy tay khi workflow đã có trên main, bỏ phần này trước khi gộp.
+  push:
+    branches: [claude/dtd-2309-testflight]
   workflow_dispatch:
     inputs:
       upload:
@@ -49,10 +53,37 @@ jobs:
       - run: |
           xcodebuild -version
           xcodebuild build -quiet -workspace ios/FlowieAI.xcworkspace -scheme FlowieAI -configuration Release \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/built"
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/built" ARCHS=arm64
       # Apple refuses an app that does not say why it uses certain functions; React Native collects this from the packages.
       # VI: Apple từ chối app không nói vì sao dùng một số hàm; React Native gom phần này từ các gói.
       - run: plutil -p "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator/FlowieAI.app/PrivacyInfo.xcprivacy"
+      - name: Open it on an iPhone and an iPad
+        run: |
+          bundle=$(jq -r .expo.ios.bundleIdentifier app.json)
+          mkdir "$RUNNER_TEMP/shots"
+          for kind in iPhone iPad; do
+            # The newest iOS there is, and the first device of the kind. VI: iOS mới nhất đang có, và thiết bị đầu tiên thuộc loại đó.
+            read -r id name < <(xcrun simctl list devices available -j | jq -r --arg kind "$kind" '
+              [.devices | to_entries[] | select(.key | contains(".iOS-")) | . as $os | .value[] | select(.name | startswith($kind))
+                | { id: .udid, name, os: ($os.key | split("iOS-")[1] | split("-") | map(tonumber)) }]
+              | sort_by(.os) | (last.os) as $new | map(select(.os == $new))[0] | "\(.id) \(.name)"')
+            echo "$name"
+            xcrun simctl bootstatus "$id" -b > /dev/null
+            xcrun simctl install "$id" "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator/FlowieAI.app"
+            xcrun simctl launch "$id" "$bundle"
+            sleep 20
+            xcrun simctl io "$id" screenshot "$RUNNER_TEMP/shots/$kind.png"
+            xcrun simctl spawn "$id" launchctl list | grep "$bundle" ||
+              { echo "::error::The app closed by itself on $name"; cat ~/Library/Logs/DiagnosticReports/FlowieAI* | head -n 150; exit 1; }
+            xcrun simctl shutdown "$id"
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: mobile-ios-shots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 14
 
   testflight:
     if: inputs.upload && github.ref == 'refs/heads/main'
