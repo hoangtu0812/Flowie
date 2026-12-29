@@ -121,7 +121,12 @@ class FlowieLiveModule : Module() {
       LiveService.words = now
       LiveService.heardAt = SystemClock.uptimeMillis()
       val manager = context.getSystemService(NotificationManager::class.java)
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) manager.createNotificationChannel(NotificationChannel(LiveService.CHANNEL, channel, NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+      // Not IMPORTANCE_LOW: Android 15 keeps those off the lock screen. This one makes no sound by itself. VI: Không dùng IMPORTANCE_LOW: Android 15 không cho loại đó lên màn khoá. Kênh này tự nó không kêu.
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) manager.createNotificationChannel(NotificationChannel(LiveService.CHANNEL, channel, NotificationManager.IMPORTANCE_DEFAULT).apply {
+        setShowBadge(false)
+        setSound(null, null)
+        enableVibration(false)
+      })
       val blocked = !manager.areNotificationsEnabled() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(LiveService.CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE)
       when {
         blocked -> hide()

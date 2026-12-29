@@ -66,6 +66,7 @@ assert.equal(look(pc(home(['done']))).open, 'No agent at work');
 now += 1;
 assert.equal(look(pc(home(['done']))), undefined);
 assert.equal(look(pc(home(['waiting'], { needs: 1 }))).open, '1 needs you');
+assert.equal(look(pc(home(['waiting'], { needs: 2 }))).open, '2 need you');
 now += WAIT_MS - IDLE_MS;
 assert.equal(look(pc(home(['waiting'], { needs: 1 }))), undefined);
 assert.equal(look(pc(home(['working']))).open, '1 agent at work');

@@ -6,7 +6,7 @@
 // VI: live-watch.ts làm điều được quyết định ở đây.
 import { AGENT_NAMES, desksOf, groupOf, isCommand, isEdit, rowsOf, runningOf } from './places.ts';
 import type { HomeView } from './protocol.ts';
-import { many, t } from './words.ts';
+import { many, t, w } from './words.ts';
 
 const MINUTE = 60_000;
 // After the last agent stopped; while only the person is waited for; and for a computer that does not answer.
@@ -58,7 +58,7 @@ export function noticeOf(computers: Computer[], past: Past, now: number): { past
    if (work.length) workAt = now;
    const quiet = workAt === undefined ? Infinity : now - workAt;
    const next = { workAt, lostAt };
-   const asks = needs ? t('{0} needs you', needs) : '';
+   const asks = needs ? t(needs === 1 ? w('{0} needs you') : w('{0} need you'), needs) : '';
    if (work.length) return { past: next, notice: { asks: !!needs, open: [t('{0} at work', many(work.length, 'agent')), asks].filter(Boolean).join(', '), text: work.reduce((newest, one) => (one.at > newest.at ? one : newest)).text } };
    if (lost) return { past: next, notice: { asks: !!needs, open: t('Computer not reached'), text: t('Trying {0} again', lost) } };
    if (needs && quiet < WAIT_MS) return { past: next, notice: { asks: !!needs, open: asks, text: t('Open the app to answer') } };
