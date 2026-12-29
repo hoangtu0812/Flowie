@@ -96,6 +96,25 @@ async def verify_access():
                 == 1
             )
             assert await readable_records(db, authorized.records) == authorized.records
+            await batch()
+            await batch()
+
+            async def page(**options):
+                return await list_notifications(workspace, False, reader, db, **options)
+
+            ids = [row["id"] for row in (await page())["data"]]
+            await db.execute(
+                text("UPDATE notifications SET read_at=:now WHERE id=:id"),
+                {"now": now, "id": ids[0]},
+            )
+            first = await page(limit=2)
+            assert [row["id"] for row in first["data"]] == ids[:2]
+            assert first["meta"] == {"unread": 2, "hasMore": True}
+            assert (await page(limit=3))["meta"] == {"unread": 2, "hasMore": False}
+            assert [row["id"] for row in (await page(order="oldest"))["data"]] == ids[::-1]
+            assert [row["id"] for row in (await page(unreadFirst=True))["data"]] == ids[1:] + ids[:1]
+            assert [row["id"] for row in (await page(unreadOnly=True))["data"]] == ids[1:]
+            assert (await page(entityType="ticket"))["data"] == []
             await stage_notifications(db, authorized, workspace_id=workspace)
             outbox = (
                 await db.execute(
