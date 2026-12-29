@@ -25,6 +25,21 @@ const open = async () => {
 // What the system's own folder window answers next; undefined is Cancel. VI: Cửa sổ chọn thư mục của hệ thống sẽ trả lời gì; undefined là bấm Huỷ.
 const folderWindow = (path) => work.app.evaluate(({ dialog }, path) => void (dialog.showOpenDialog = async () => ({ canceled: !path, filePaths: path ? [path] : [] })), path);
 const git = (folder, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=t@example.com', '-C', folder, ...args], { stdio: 'ignore' });
+// The question which Flowie project the folder is, over the dialog. VI: Câu hỏi thư mục là dự án Flowie nào, nằm trên hộp thoại.
+const skipLink = async (folder) => {
+   const link = work.pane.getByRole('dialog').filter({ hasText: 'Link to a Flowie project' });
+   await link.getByText(`The folder ${folder} was just added.`).waitFor();
+   await work.pane.keyboard.press('Escape');
+   await link.waitFor({ state: 'detached' });
+};
+// Colours and dialogs glide; the picture is taken once they rest. VI: Màu và hộp thoại chuyển dần; chụp khi chúng đã đứng yên.
+const shot = async (name, scheme = 'light') => {
+   if (!process.env.FLOWIE_SHOTS) return;
+   await work.theme(scheme);
+   await work.pane.waitForTimeout(600);
+   await work.shot(`give-place-${name}-${scheme}`);
+   await work.theme('light');
+};
 const kept = async () => {
    assert.equal(await dialog().getByLabel('Task').inputValue(), 'Cancel an order');
    assert.equal(await dialog().getByRole('radio', { name: /^Short/ }).getAttribute('aria-checked'), 'true');
@@ -72,7 +87,8 @@ test('with no Git project the dialog asks for one; a cancelled choice and a fold
    await dialog().getByLabel('Task').fill('Cancel an order');
    await dialog().getByRole('radio', { name: /^Short/ }).click();
    await dialog().getByLabel('Access').selectOption('acceptEdits');
-   await work.shot('give-place-none-light');
+   await shot('none');
+   await shot('none', 'dark');
    await folderWindow();
    await add().click();
    await until('the choice over', () => add().isEnabled());
@@ -90,24 +106,24 @@ test('with no Git project the dialog asks for one; a cancelled choice and a fold
    assert.equal(await give().isDisabled(), true);
    await kept();
    assert.deepEqual((await repos()).map(({ id }) => id), ['notes'], 'what was refused did not become a project');
-   await work.theme('dark');
-   await work.shot('give-place-refused-dark');
-   await work.theme('light');
+   await shot('refused');
+   await shot('refused', 'dark');
 });
 
 test('a project added there is chosen, Escape in the question about its Flowie project keeps the task, and Enter gives it', async () => {
    const { pane } = work;
    await folderWindow(work.repository);
    await add().click();
-   const link = pane.getByRole('dialog').filter({ hasText: 'Link to a Flowie project' });
-   await link.getByText('The folder checkout was just added.').waitFor();
-   await pane.keyboard.press('Escape');
-   await link.waitFor({ state: 'detached' });
+   await skipLink('checkout');
    await where().waitFor({ state: 'detached' });
    assert.equal(await dialog().getByLabel('Where').evaluate((select) => select.selectedOptions[0].text), 'A new worktree of checkout');
    await kept();
    await until('the task has the keys', () => dialog().getByLabel('Task').evaluate((input) => input === document.activeElement));
-   await work.shot('give-place-chosen-light');
+   // Its own flows are asked for at once, from a daemon that must know the project already. VI: Quy trình của dự án được hỏi ngay, từ một daemon phải biết dự án rồi.
+   await pane.waitForTimeout(500);
+   assert.deepEqual(await dialog().getByRole('alert').allInnerTexts(), []);
+   await shot('chosen');
+   await shot('chosen', 'dark');
    await pane.keyboard.press('Enter');
    await dialog().waitFor({ state: 'detached' });
    const run = await until('the run', async () => (await callDaemon(work.profile, work.app, 'flow.runs')).find(({ task }) => task.title === 'Cancel an order'), 60_000);
@@ -124,9 +140,9 @@ test('a desk of a plain folder offers the projects there are and takes none by i
    // The task before is still at work at this desk, so the next one waits in line. VI: Task trước vẫn đang làm ở bàn này, nên task kế phải xếp hàng.
    const queue = dialog().getByRole('button', { name: 'Queue', exact: true });
    assert.equal(await queue.isDisabled(), true);
-   await work.theme('dark');
-   await work.shot('give-place-choose-dark');
-   await work.theme('light');
+   await dialog().getByRole('radio').first().waitFor();
+   await shot('choose');
+   await shot('choose', 'dark');
    await where().getByRole('button', { name: 'checkout' }).click();
    await until('it can be given', () => queue.isEnabled());
    assert.equal(await dialog().getByLabel('Where').evaluate((select) => select.selectedOptions[0].text), 'A new worktree of checkout');
@@ -136,6 +152,7 @@ test('a desk of a plain folder offers the projects there are and takes none by i
    git(notes, 'commit', '-qm', 'first');
    await folderWindow(notes);
    await dialog().getByLabel('Where').selectOption({ label: 'Add another project…' });
+   await skipLink('notes');
    await until('the folder as a project with Git', async () => (await repos()).find(({ id }) => id === 'notes').kind === 'git');
    await until('it is chosen', async () => (await dialog().getByLabel('Where').evaluate((select) => select.selectedOptions[0].text)) === 'A new worktree of notes');
    assert.equal((await repos()).length, 2, 'no project was added twice');

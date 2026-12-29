@@ -149,11 +149,18 @@ export function answerPane(
       });
 
    handle('repos:list', () => workspaces.list());
+   // Written at once: the daemon reads the projects from the disk, and what follows, such as the flows of the new one, asks it straight away.
+   // VI: Ghi ngay: daemon đọc danh sách dự án từ đĩa, và việc kế tiếp, như nạp quy trình của dự án mới, hỏi nó liền sau đó.
+   const addRepo = async (folder: string, forFlow?: boolean) => {
+      const repo = await workspaces.addRepo(folder, forFlow);
+      store.flush();
+      return repo;
+   };
    handle('repos:pick', async (forFlow) => {
       const { filePaths } = await dialog.showOpenDialog(window(), {
          properties: ['openDirectory'],
       });
-      return filePaths[0] ? workspaces.addRepo(filePaths[0], forFlow === true) : undefined;
+      return filePaths[0] ? addRepo(filePaths[0], forFlow === true) : undefined;
    });
    // The folder a terminal is in. What a terminal prints can name any folder, so only one on a drive of this computer is
    // looked at: asking for a network path would send the person's sign-in there.
@@ -165,7 +172,7 @@ export function answerPane(
       return path;
    };
    handle('repos:git-name', (folder) => workspaces.gitName(onThisComputer(folder)));
-   handle('repos:add', (folder) => workspaces.addRepo(onThisComputer(folder)));
+   handle('repos:add', (folder) => addRepo(onThisComputer(folder)));
    handle('repos:remove', (repoId) => workspaces.removeRepo(text(repoId)));
    // Only the window sets this: the daemon, and so `flowie` and the phone, has no call for it. VI: Chỉ cửa sổ đặt được điều này: daemon, và do đó `flowie` cùng điện thoại, không có lệnh nào cho nó.
    handle('repos:prepare', (repoId, files, command) =>
