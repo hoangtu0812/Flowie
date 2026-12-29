@@ -3,11 +3,13 @@
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useMemo, useState } from 'react';
 import { FlatList, ScrollView, View } from 'react-native';
+import { Checks } from './checks';
 import { codeOf, Inked } from './code';
 import { diffLines } from './diff';
 import { openLink } from './links';
 import { Markdown } from './markdown';
 import { isLocalAddress, problemText, tabOf } from './places';
+import { Processes } from './processes';
 import type { PhoneCode } from './protocol';
 import { call, isOld, toast, useStore } from './store';
 import { Text } from './text';
@@ -91,6 +93,8 @@ export function FilePage({ hostId, worktreeId, path, line }: { hostId: string; w
 export function TilePage({ hostId, worktreeId, tabId }: { hostId: string; worktreeId: string; tabId: string }) {
    const { colors } = useColors();
    const tab = useStore((state) => tabOf({ name: 'tile', hostId, worktreeId, tabId }, state.homes[hostId])?.tab);
+   if (tab?.kind === 'checks') return <Checks hostId={hostId} worktreeId={worktreeId} />;
+   if (tab?.kind === 'processes') return <Processes hostId={hostId} worktreeId={worktreeId} />;
    const link = tab?.kind === 'browser' ? tab.path : undefined;
    const isLocal = !!link && isLocalAddress(link);
    return (
