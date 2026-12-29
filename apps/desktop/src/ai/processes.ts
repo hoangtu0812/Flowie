@@ -134,9 +134,10 @@ const unread = (vi: string, en: string) => (cause: unknown): never => {
    throw new Problem(`Chưa đọc được danh sách tiến trình, có thể vì máy đang bận. ${vi}`, `The list of processes could not be read; the computer may be busy. ${en}`);
 };
 
-export async function listProcesses(sessions: Sessions): Promise<ProcessList> {
+// `app` is the window's process: the daemon asks too, and there it is another one. VI: `app` là tiến trình của cửa sổ: daemon cũng gọi hàm này, và ở đó nó là tiến trình khác.
+export async function listProcesses(sessions: Sessions, app = process.pid): Promise<ProcessList> {
    const all = await everything().catch(unread('Flowie đang thử lại.', 'Flowie is trying again.'));
-   return { rows: rowsOf(all, process.pid, sessions), totalMemory: totalmem() };
+   return { rows: rowsOf(all, app, sessions), totalMemory: totalmem() };
 }
 
 // Stop asks as Ctrl+C does, Quit asks to end, Force Quit ends it and everything it started.
