@@ -23,6 +23,10 @@ pull request and commit references, which are for us.
 
 - The phone app has a page of credits and licences, the last row of Settings: the designs it follows (Orca and Tern), its letters, icons and logos, and every library inside it, each with its full licence, or a button to it where Google keeps the terms on the web only. It is read without a network and before any computer is paired. The licences stay in English. (DTD-2288) (#726)
   VI: App điện thoại có trang ghi công và giấy phép, ở dòng cuối của Cài đặt: các thiết kế app làm theo (Orca và Tern), phông chữ, icon và logo, và mọi thư viện nằm trong app, mỗi thứ kèm toàn văn giấy phép, hoặc nút mở điều khoản khi Google chỉ để trên web. Đọc được khi không có mạng và khi chưa ghép máy tính nào. Văn bản giấy phép giữ nguyên tiếng Anh.
+### Changed
+
+- Flowie Desktop: in a chat, each thing the agent does stays one line, also while it works. Press the line to see the command's result or the edited lines; it stays open while the agent goes on. (DTD-2295) (#729)
+  VI: Flowie Desktop: trong chat, mỗi việc agent làm chỉ hiện một dòng, kể cả khi agent đang làm. Bấm vào dòng để xem kết quả lệnh hoặc các dòng đã sửa; nó vẫn mở khi agent làm tiếp.
 
 ### Fixed
 
