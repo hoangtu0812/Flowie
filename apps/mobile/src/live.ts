@@ -49,7 +49,9 @@ export function noticeOf(computers: Computer[], past: Past, now: number): { past
       if (!home) continue;
       const rows = [...rowsOf(desksOf(id, home)), ...runningOf(id, home)].filter(({ state }) => groupOf(state) === 'working');
       if (status !== 'online') {
-         if (rows.length && now - lostAt[id] < LOST_MS) lost ||= name;
+         // A request still waits there after a short drop, as long as it would have with the connection. VI: Sau khi rớt mạng thoáng qua, yêu cầu ở đó vẫn đang chờ, trong đúng khoảng thời gian như khi còn kết nối.
+         const waits = home.needs.length > 0 && now - (past.workAt ?? -Infinity) < WAIT_MS;
+         if ((rows.length || waits) && now - lostAt[id] < LOST_MS) lost ||= name;
          continue;
       }
       needs += home.needs.length;

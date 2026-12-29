@@ -67,6 +67,15 @@ now += 1;
 assert.equal(look(pc(home(['done']))), undefined);
 assert.equal(look(pc(home(['waiting'], { needs: 1 }))).open, '1 needs you');
 assert.equal(look(pc(home(['waiting'], { needs: 2 }))).open, '2 need you');
+// A short drop does not end the notice while only a request waits. VI: Rớt mạng thoáng qua không làm mất thông báo khi chỉ còn một yêu cầu đang chờ.
+{
+   const asked = home(['waiting'], { needs: 1 });
+   const first = noticeOf([pc(home(['working']))], { lostAt: {} }, 0).past;
+   const drop = noticeOf([{ ...pc(asked), status: 'offline' }], first, 10 * 60_000);
+   assert.equal(drop.notice?.open, 'Computer not reached');
+   assert.equal(noticeOf([pc(asked)], drop.past, 11 * 60_000).notice?.open, '1 needs you');
+   assert.equal(noticeOf([{ ...pc(asked), status: 'offline' }], drop.past, 10 * 60_000 + LOST_MS).notice, undefined);
+}
 now += WAIT_MS - IDLE_MS;
 assert.equal(look(pc(home(['waiting'], { needs: 1 }))), undefined);
 assert.equal(look(pc(home(['working']))).open, '1 agent at work');
