@@ -11,8 +11,10 @@ import { realpathSync } from 'node:fs';
 import { readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve, sep, toNamespacedPath } from 'node:path';
 import { tmpdir } from 'node:os';
+import { programsIn } from './disk';
 import { silent } from './git';
 import { withoutModulePath } from './process-tree';
+import { linuxOf } from './wsl';
 
 const WINDOWS = process.platform === 'win32';
 
@@ -184,6 +186,8 @@ async function everythingUnder(folder: string) {
 export async function whoHolds(folder: string) {
    if (!WINDOWS) return { programs: [] as string[], busy: [] as string[], holders: [] as string[] };
    const root = resolve(folder);
+   // Inside WSL a file in use can be deleted, so only the programs count, those of Linux too. VI: Trong WSL vẫn xoá được file đang dùng, nên chỉ tính chương trình, kể cả chương trình của Linux.
+   if (linuxOf(root)) return { programs: (await Promise.all([programsUsing(root), programsIn(root)])).flat(), busy: [], holders: [] };
    const [programs, { busy, holders }] = await Promise.all([programsUsing(root), everythingUnder(root).then(busyIn)]);
    return { programs, busy, holders };
 }

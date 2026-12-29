@@ -131,7 +131,7 @@ function Target({ task, over: { tab, box } }: { task: HandedTask; over: Extract<
       <>
          <div data-task-target={tab.id} className="absolute rounded-[12px] outline-2 -outline-offset-2 outline-hot" style={box} />
          <div role="status" className="absolute max-w-[340px] rounded-[10px] bg-hot px-3 py-2 font-medium text-white shadow-floating" style={tall ? { left: box.left + 12, bottom: innerHeight - box.top - box.height + 86 } : { left: box.left + box.width + 8, top: box.top }}>
-            {tab.contentType === 'flow' ? say({ vi: `Giao ${task.identifier} cho quy trình…`, en: `Give ${task.identifier} to a flow…` }) : say({ vi: `Giao ${task.identifier} cho phiên ${title}`, en: `Give ${task.identifier} to ${title}` })}
+            {tab.contentType === 'flow' ? say({ vi: `Giao ${task.identifier} cho đội…`, en: `Give ${task.identifier} to the team…` }) : say({ vi: `Giao ${task.identifier} cho phiên ${title}`, en: `Give ${task.identifier} to ${title}` })}
             {known.current.words.map((one) => <span key={one.en} className="block text-xs font-normal">{say(one)}</span>)}
          </div>
       </>

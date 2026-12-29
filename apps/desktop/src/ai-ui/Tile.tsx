@@ -1,6 +1,6 @@
 // What a tab looks like as a tile (DTD-2021): its icon and title, and the bar at its top.
 // VI: Một tab trông thế nào khi là ô (DTD-2021): icon và tiêu đề, và thanh trên cùng.
-import { Activity, FileCode2, FileDiff, FolderGit2, GitBranch, Globe, GripVertical, Keyboard, ListChecks, Maximize2, Minimize2, Minus, Network, PanelsTopLeft, Pencil, PictureInPicture2, SquareKanban, SquareTerminal, Workflow, X } from 'lucide-react';
+import { Activity, FileCode2, FileDiff, FolderGit2, GitBranch, Globe, GripVertical, Keyboard, ListChecks, Maximize2, Minimize2, Minus, Network, PanelsTopLeft, Pencil, PictureInPicture2, SquareKanban, SquareTerminal, Users, X } from 'lucide-react';
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { agentsOf } from '../ai/agent-settings';
 import { cleanTitle, type Tab, type TabContent } from '../ai/types';
@@ -14,7 +14,7 @@ import { isEmpty } from './tiles';
 import { AgentLogo, cn, IconButton } from './ui';
 
 const ICONS: Record<Exclude<TabContent, 'agent-session'>, typeof X> = {
-   terminal: SquareTerminal, diff: FileDiff, file: FileCode2, git: GitBranch, checks: ListChecks, processes: Activity, workers: Network, flow: Workflow, tasks: SquareKanban, browser: Globe,
+   terminal: SquareTerminal, diff: FileDiff, file: FileCode2, git: GitBranch, checks: ListChecks, processes: Activity, workers: Network, flow: Users, tasks: SquareKanban, browser: Globe,
 };
 export function TabIcon({ tab, className = 'size-[15px]' }: { tab: Tab; className?: string }) {
    const Icon = tab.contentType === 'agent-session' ? undefined : ICONS[tab.contentType];
@@ -23,7 +23,7 @@ export function TabIcon({ tab, className = 'size-[15px]' }: { tab: Tab; classNam
 
 // What a tab is called: as the person named it, else by its program. VI: Tên của tab: theo người dùng đặt, không thì theo chương trình trong đó.
 export const tabTitle = (tab: Tab, status = useApp.getState().agentStatus[`${tab.id}:main`], named = agentsOf(useApp.getState().settings).nameTabs) =>
-   tab.customLabel || (named && status && cleanTitle(status.title)) || (tab.contentType === 'flow' ? { vi: 'Quy trình', en: 'Flow' }[useApp.getState().lang] : tab.label);
+   tab.customLabel || (named && status && cleanTitle(status.title)) || (tab.contentType === 'flow' ? { vi: 'Đội', en: 'Team' }[useApp.getState().lang] : tab.label);
 export function useTabTitle(tab: Tab) {
    useApp((state) => state.lang);
    const status = useApp((state) => state.agentStatus[`${tab.id}:main`]);
@@ -184,7 +184,7 @@ export function TileButtons({ worktreeId, id, grip }: { worktreeId: string; id: 
 // Whose files a tile shown at another desk works on, and the way to a desk of its own (DTD-2195). A very narrow tile keeps the mark,
 // which says the rest when pointed at. VI: Ô đang hiện ở bàn khác làm việc trên file của ai, và lối về bàn riêng của nó (DTD-2195). Ô rất hẹp
 // VI: chỉ giữ biểu tượng, trỏ vào thì thấy đủ.
-function WorksIn({ tab }: { tab: Tab }) {
+export function WorksIn({ tab }: { tab: Tab }) {
    const say = useSay();
    useApp((state) => state.listings);
    const where = whereOf(tab.worktreeId);

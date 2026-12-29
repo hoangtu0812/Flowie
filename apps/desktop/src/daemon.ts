@@ -730,7 +730,7 @@ function serve(home: string, appKey: string, pipe: string) {
       const chatId = known ? String(given.chatId) : randomUUID();
       const agent = known?.agent ?? ((typeof given.agent === 'string' && isChatAgent(given.agent as AgentId) ? given.agent : 'claude') as AgentId);
       folders.set(place.id, place.path);
-      const run = await flows.start({ flow: given.flow, task, worktreeId: place.id, lead: chatId, desk: typeof given.desk === 'string' ? given.desk : from, queued: room ? String(given.queued) : undefined });
+      const run = await flows.start({ flow: given.flow, task, worktreeId: place.id, lead: chatId, agent, desk: typeof given.desk === 'string' ? given.desk : from, queued: room ? String(given.queued) : undefined });
       if (!known) {
          const { model, effort, permissionMode } = given as ChatChange;
          openChat(chatId, place.id, agent, place.path, { ...(model && { model }), ...(effort && { effort }), ...(permissionMode && { permissionMode }) });
@@ -1058,7 +1058,7 @@ function serve(home: string, appKey: string, pipe: string) {
       'flow.give': (desk, given) => giveTask(String(desk), (given ?? {}) as Record<string, unknown>),
       'flow.next': (desk) => rooms.next(String(desk)),
       'flow.unqueue': (desk, id) => rooms.remove(String(desk), String(id)),
-      'flow.most': (desk, most) => (worktreePath(String(desk)), rooms.setMost(String(desk), Number(most))),
+      'flow.most': (desk, most) => (desk === DESK || worktreePath(String(desk)), rooms.setMost(String(desk), Number(most))),
       'orch.workers': () => orchestration.shown(),
       'orch.prepared': (worktreeId, setup) => orchestration.prepared(String(worktreeId), setup as Setup),
       'orch.forgetWorktree': (worktreeId) => orchestration.forgetWorktree(worktreeId),

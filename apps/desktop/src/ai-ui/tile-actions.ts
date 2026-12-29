@@ -293,6 +293,8 @@ export function showInPlaceOf(tab: Tab, old: string, lead: Tab) {
       return { shownOn: moved.shownOn, ...put(moved, desk, { ...now, root: replaceLeaf(now.root, old, { type: 'leaf', id: tab.id }), active: now.active === old ? tab.id : now.active }) };
    });
 }
+// Whether a tile of a desk shows a tab. VI: Có ô nào của một bàn đang hiện một tab không.
+export const inTiles = (desk: string, id: string, { tiles } = useApp.getState()) => !!tiles[desk] && leaves(tiles[desk].root).includes(id);
 // The whole desk for one tile, or back. VI: Cả bàn cho một ô, hoặc trở lại.
 export const zoomOn = (tab: Tab, on: boolean) => setTiles(deskOf(useApp.getState(), tab), ({ zoom: _, ...tiles }) => (on && leaves(tiles.root).includes(tab.id) ? { ...tiles, active: tab.id, zoom: true } : tiles));
 export const isZoomed = (tab: Tab) => !!useApp.getState().tiles[deskOf(useApp.getState(), tab)]?.zoom;

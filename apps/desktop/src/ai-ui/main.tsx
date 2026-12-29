@@ -3,6 +3,7 @@
 // VI: Preload của pane: vẽ AI Workspace vào ai.html, nơi CSP không cho nạp hay chạy gì. Style được build
 // VI: sẵn và nhúng vào (scripts/build-ui.mjs).
 import css from 'ai-ui.css';
+import bots from './bots.svg';
 import { listenToAutomations, openPlace, refreshAutomations } from './automation-store';
 import { createRoot } from 'react-dom/client';
 import { api } from './api';
@@ -111,6 +112,8 @@ addEventListener('DOMContentLoaded', () => {
    document.head.append(style);
    document.documentElement.classList.toggle('dark', useApp.getState().dark);
    document.documentElement.style.setProperty('--spring', SPRING);
+   // The one sheet of the team's bots (TeamBot.tsx). VI: Tờ hình duy nhất của các bot trong đội (TeamBot.tsx).
+   document.documentElement.style.setProperty('--team-bots', `url(${JSON.stringify(bots)})`);
    createRoot(document.getElementById('root')!, { onCaughtError: api.app.crash, onUncaughtError: api.app.crash }).render(
       <KeepRest whole>
          <App />

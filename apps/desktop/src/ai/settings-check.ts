@@ -10,12 +10,14 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { isCustom, isCustomAgent, MOST_CUSTOM, type CustomAgent } from './custom-agent';
 import { AGENTS_DEFAULTS, AWAKE, CLI_UPDATES, OPENS, START_PERMISSIONS } from './agent-settings';
-import { Problem } from './git';
+import { isFolder, makeFolder, modesOf } from './disk';
+import { git, Problem } from './git';
 import { KINDS } from './readable';
 import type { Settings } from './types';
+import { linuxPath, windowsPath } from './wsl';
 import { UPDATE_BEHAVIORS, UPDATE_DELAYS } from '../update-policy';
 
 const KNOWN = new Set<string>([
@@ -315,6 +317,46 @@ export async function worktreeParent(place: {
       `Không còn tên trống cho thư mục dự án ${project} trong thư mục workspace.`,
       `No free name is left for the project folder ${project} in the workspace folder.`
    );
+}
+
+// Where the next worktree of a project inside WSL goes: `<project>-worktrees` beside the project, in its Linux, since git there takes
+// a worktree on a Windows drive for gone. Everything is looked at and made in Linux, where letter case counts and links are seen.
+// - `remembered` is the folder Flowie made for this project before. It is used again, or made again when it is gone.
+// - Whatever else has the name (a folder, a file, a link) is not Flowie's and is left alone: the next is `-worktrees-2`, `-3`…
+// - A place inside another repository is refused before anything is made, as its git would list the worktrees as new files.
+// VI: Worktree kế tiếp của dự án trong WSL đặt ở đâu: `<dự án>-worktrees` cạnh dự án, trong bản Linux của nó, vì git ở đó coi worktree trên ổ
+// VI: của Windows là đã mất. Mọi thứ được xem và tạo trong Linux, nơi phân biệt chữ hoa chữ thường và thấy được symlink.
+// VI: - `remembered` là thư mục Flowie đã tạo cho dự án này. Nó được dùng lại, hoặc tạo lại khi đã mất.
+// VI: - Thứ khác mang tên đó (thư mục, file, symlink) không phải của Flowie và được để yên: tên kế tiếp là `-worktrees-2`, `-3`…
+// VI: - Chỗ nằm trong một repository khác bị từ chối trước khi tạo gì, vì git của nó sẽ liệt kê các worktree như file mới.
+export async function worktreesBeside(project: string, remembered = '') {
+   const own = linuxPath(project);
+   const beside = windowsPath(project, posix.dirname(own));
+   const at = (name: string) => windowsPath(project, posix.join(posix.dirname(own), name));
+   const names = Array.from({ length: 99 }, (_, count) => `${posix.basename(own)}-worktrees${count ? `-${count + 1}` : ''}`);
+   const kept = names.find((name) => at(name) === remembered);
+   for (const name of kept ? [kept, ...names] : names) {
+      const parent = at(name);
+      const mode = (await modesOf(beside, [name])).get(name);
+      if (mode !== undefined && !(name === kept && isFolder(mode))) continue;
+      const other = await git(mode === undefined ? beside : parent, 'rev-parse', '--show-toplevel').catch(() => '');
+      if (other) {
+         refuse(
+            `Worktree của dự án trong WSL nằm cạnh dự án, nhưng chỗ đó thuộc một repository khác (${other}). Flowie chưa tạo gì.`,
+            `Worktrees of a project inside WSL go beside it, but that place belongs to another repository (${other}). Nothing was made.`
+         );
+      }
+      if (mode === undefined) {
+         await makeFolder(parent).catch((cause: Problem) =>
+            refuse(
+               `Worktree của dự án trong WSL nằm trong ${linuxPath(parent)}, nhưng chưa tạo được thư mục đó. ${cause.vi}`,
+               `Worktrees of a project inside WSL go in ${linuxPath(parent)}, but that folder could not be made. ${cause.en}`
+            )
+         );
+      }
+      return parent;
+   }
+   return refuse(`Không còn tên trống cho thư mục worktree cạnh ${own}.`, `No free name is left for a folder of worktrees beside ${own}.`);
 }
 
 // Whether a folder is, or is inside, a checkout: a path in `taken` (git's worktrees and the main checkout), or a

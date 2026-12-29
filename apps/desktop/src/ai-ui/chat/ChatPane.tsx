@@ -507,16 +507,18 @@ export function ChatPane({ tab, visible, front = true }: { tab: Tab; visible: bo
          </div>
          {state && state.queued.some(({ quiet }) => !quiet) && (
             <div className="flex flex-col gap-1.5 pb-1.5">
+               {/* In a narrow chat the words have the first line and the buttons the next. VI: Trong chat hẹp, lời nhắn nằm dòng đầu, các nút nằm dòng sau. */}
                {state.queued
                   .filter(({ quiet }) => !quiet)
                   .map(({ id, text, attachments, task }) => (
                      <div
                         key={id}
-                        className="mx-auto flex w-[calc(100%-44px)] max-w-[var(--chat-width)] items-center gap-2 rounded-lg border border-dashed border-border px-2.5 py-1.5 text-[13px]"
+                        data-waiting-message
+                        className="mx-auto flex w-[calc(100%-44px)] max-w-[var(--chat-width)] items-center gap-2 @max-[440px]/tile:flex-wrap @max-[440px]/tile:gap-y-1 rounded-lg border border-dashed border-border px-2.5 py-1.5 text-[13px]"
                      >
                         <Clock className="size-[14px] shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 flex-1 truncate">{text}</span>
-                        <span className="rounded-full bg-foreground/8 px-2 text-2xs text-muted-foreground">
+                        <span className="min-w-0 flex-1 truncate @max-[440px]/tile:basis-[calc(100%-22px)]">{text}</span>
+                        <span className="@max-[440px]/tile:mr-auto rounded-full bg-foreground/8 px-2 text-2xs text-muted-foreground">
                            Queued
                         </span>
                         {(!working || (JOINS.has(state.agent) && !state.switchTo)) && (
@@ -1047,17 +1049,19 @@ function OrchestrationCard({ record }: { record: Extract<ChatRecord, { kind: 'or
          data-orchestration={record.event}
          className="flex flex-col gap-1.5 rounded-[10px] border border-border px-3.5 py-2"
       >
-         <div className="flex items-center gap-2 text-[13px]">
+         {/* In a narrow chat the title and the model have a line each: beside the label and a 12-hour time nothing is left for them.
+             VI: Trong chat hẹp, tên và model mỗi thứ một dòng: cạnh nhãn và giờ kiểu 12 tiếng thì không còn chỗ cho chúng. */}
+         <div className="flex items-center gap-2 text-[13px] @max-[440px]/tile:flex-wrap @max-[440px]/tile:gap-y-0.5">
             <AgentLogo agent={record.agent} />
-            <span className="shrink-0 text-muted-foreground">{label}</span>
-            <b className="min-w-0 truncate font-semibold">{title}</b>
+            <span className="shrink-0 text-muted-foreground @max-[440px]/tile:flex-1 @max-[440px]/tile:truncate">{label}</span>
+            <b className="min-w-0 truncate font-semibold @max-[440px]/tile:order-last @max-[440px]/tile:basis-full">{title}</b>
             {record.chatId && (
                <IconButton label={`Open ${record.worker}`} className="size-5" onClick={go}>
                   <ArrowUpRight />
                </IconButton>
             )}
             {(record.model || record.effort) && (
-               <span className="min-w-0 truncate text-xs text-muted-foreground" data-worker-model>
+               <span className="min-w-0 truncate text-xs text-muted-foreground @max-[440px]/tile:order-last @max-[440px]/tile:basis-full" data-worker-model>
                   {startedWith(record, say, chat?.models ?? offered, chat?.runs)}
                </span>
             )}
