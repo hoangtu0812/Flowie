@@ -1,6 +1,6 @@
-// Git, through the git program, as Orca does (src/main/git): worktree listing, adding, removing and
+// Git, through the git program: worktree listing, adding, removing and
 // the checks before a removal.
-// VI: Git, qua chương trình git, như Orca làm (src/main/git): liệt kê, thêm, xoá worktree và các bước
+// VI: Git, qua chương trình git: liệt kê, thêm, xoá worktree và các bước
 // VI: kiểm tra trước khi xoá.
 import { execFile } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
@@ -190,8 +190,8 @@ const exists = (folder: string, ref: string) =>
       () => false
    );
 
-// The base a new worktree starts from when none is chosen, in Orca's order.
-// VI: Nhánh gốc mặc định cho worktree mới khi không chọn, theo thứ tự của Orca.
+// The base a new worktree starts from when none is chosen: the first of these that exists.
+// VI: Nhánh gốc mặc định cho worktree mới khi không chọn: cái đầu tiên có thật trong các lựa chọn sau.
 export async function defaultBaseRef(repoPath: string) {
    const head = await git(
       repoPath,

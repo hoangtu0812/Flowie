@@ -1,10 +1,10 @@
-// Orchestration in the session daemon, after Orca's (src/main/runtime/orchestration/*): an agent
+// Orchestration in the session daemon: an agent
 // starts workers — each a chat of the agent it names, usually in a child worktree — and they talk by
 // mail. A worker's mail wakes its coordinator: a chat gets it whole as its next message, an agent at
 // rest in a terminal is told to run `flowie check`. Agents never poll. A worker ends three ways: settled (it said done),
 // ended (its chat closed; mail opens it again) or destroyed (its worktree is gone). Everything is kept
 // in orchestration.json, written whole, so a restarted daemon knows its workers.
-// VI: Điều phối trong daemon phiên, theo Orca: một agent mở worker — mỗi worker là một chat của agent được
+// VI: Điều phối trong daemon phiên: một agent mở worker — mỗi worker là một chat của agent được
 // VI: chỉ định, thường ở worktree con — và chúng trao đổi bằng thư. Thư của worker đánh thức agent điều phối:
 // VI: chat nhận nguyên thư làm tin nhắn kế tiếp, agent đang nghỉ trong terminal được bảo chạy `flowie check`. Agent không bao giờ hỏi
 // VI: vòng. Worker kết thúc theo ba cách: settled (đã báo xong), ended (chat đã đóng; thư sẽ mở lại) hoặc
@@ -130,11 +130,11 @@ export type Mail = {
 type First = { chatId: string; worktreeId: string; prompt: string; by?: string; ready?: boolean };
 type Saved = { workers: Worker[]; mail: Mail[]; requests: Record<string, unknown>; first?: First[] };
 
-// How a running worker's chat is followed, after Orca's turn stops (runtime/orchestration/workers/turn-stops):
+// How a running worker's chat is followed:
 // `quiet` is how long a turn must stay ended before it counts (a queued message may start the next one at once),
 // `wake` how long an agent gets to go on by itself after its background work ends before Flowie wakes it, and
 // `stall` how long a busy worker may go without a new record before its coordinator hears.
-// VI: Cách theo dõi chat của worker đang chạy, theo turn stops của Orca: `quiet` là lượt phải dừng bao lâu mới tính
+// VI: Cách theo dõi chat của worker đang chạy: `quiet` là lượt phải dừng bao lâu mới tính
 // VI: (tin trong hàng đợi có thể mở lượt kế ngay), `wake` là agent được bao lâu để tự làm tiếp sau khi việc nền xong
 // VI: trước khi Flowie đánh thức nó, và `stall` là worker đang bận được im bao lâu trước khi coordinator được báo.
 // `ack` is how long `flowie check` has to say it printed the mail it was given.
@@ -1100,8 +1100,8 @@ export class Orchestration {
       } catch {
          // The coordinator's chat is closed: the report is kept, unread, for when it opens again. VI: Chat của coordinator đang đóng: báo cáo được giữ, chưa đọc, tới khi chat mở lại.
       }
-      // A settled worker closes after a while unless asked to stay open, as in Orca.
-      // VI: Worker đã xong tự đóng sau một lúc trừ khi được giữ mở, như Orca.
+      // A settled worker closes after a while unless asked to stay open.
+      // VI: Worker đã xong tự đóng sau một lúc trừ khi được giữ mở.
       if (this.host.settings().autoClose && !worker.keepOpen) {
          clearTimeout(this.timers.get(worker.id));
          this.timers.set(
@@ -1879,9 +1879,9 @@ export class Orchestration {
       if (waiting) this.host.changed?.();
    }
 
-   // Watches a busy worker for silence, after Orca's model wait report: a worker with no new record for `stall`
+   // Watches a busy worker for silence: a worker with no new record for `stall`
    // is reported once per silence. A long command that prints nothing looks the same, so the mail says so.
-   // VI: Theo dõi worker đang bận có im lặng không, theo báo cáo chờ model của Orca: worker không có bản ghi mới trong
+   // VI: Theo dõi worker đang bận có im lặng không: worker không có bản ghi mới trong
    // VI: `stall` được báo một lần cho mỗi lần im lặng. Lệnh chạy lâu không in gì trông giống hệt, nên thư nói rõ.
    private armStall(worker: Worker, watch: Watch) {
       clearTimeout(watch.stall);

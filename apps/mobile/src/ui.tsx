@@ -237,10 +237,10 @@ export function Badge({ count }: { count: number }) {
    );
 }
 
-// Orca's message box: one line at rest, and once touched the text above its row of buttons with the model and the
+// The message box: one line at rest, and once touched the text above its row of buttons with the model and the
 // permission mode (`tools`). `hold` keeps it unfolded while one of their sheets is open. The text box never moves in
 // the tree, so unfolding keeps its focus.
-// VI: Ô nhập của Orca: một hàng khi nghỉ, khi chạm vào thì chữ nằm trên hàng nút cùng model và chế độ quyền (`tools`).
+// VI: Ô nhập: một hàng khi nghỉ, khi chạm vào thì chữ nằm trên hàng nút cùng model và chế độ quyền (`tools`).
 // VI: `hold` giữ ô đang mở khi một bảng của chúng mở. Ô chữ không đổi chỗ trong cây nên khi bung vẫn giữ focus.
 export function Composer({
    value,
@@ -266,8 +266,8 @@ export function Composer({
    images?: ReactNode;
    ready?: boolean;
    placeholder: string;
-   // Shown in place of the placeholder in an empty box, with Orca's » to write it there and edit it.
-   // VI: Hiện thay placeholder khi ô trống, kèm nút » như Orca để đưa nó vào ô và sửa.
+   // Shown in place of the placeholder in an empty box, with a » to write it there and edit it.
+   // VI: Hiện thay placeholder khi ô trống, kèm nút » để đưa nó vào ô và sửa.
    suggestion?: string;
    // Where the caret is, for @ and / suggestions, and where to put it after one is picked; `above` holds them.
    // VI: Vị trí con trỏ, cho gợi ý @ và /, và nơi đặt con trỏ sau khi chọn một gợi ý; `above` chứa các gợi ý.
@@ -377,8 +377,8 @@ export function Disclosure({ label, children }: { label: string; children: React
    );
 }
 
-// A section title with its count beside it in a lighter tone, as Orca's; `right` holds its buttons.
-// VI: Tiêu đề mục kèm số đếm màu nhạt hơn bên cạnh, như của Orca; `right` chứa các nút của nó.
+// A section title with its count beside it in a lighter tone; `right` holds its buttons.
+// VI: Tiêu đề mục kèm số đếm màu nhạt hơn bên cạnh; `right` chứa các nút của nó.
 // In a list of rows it lines up with them (`list`), and `toggle` folds what is under it.
 // VI: Trong danh sách các dòng thì nó thẳng hàng với chúng (`list`), và `toggle` gập phần bên dưới.
 export function Heading({
@@ -1049,8 +1049,8 @@ export function Sheet({
    );
 }
 
-// A line of a list as Orca's: who on the first line, what it asks or last said on the second, and how long ago.
-// VI: Một dòng của danh sách như Orca: dòng đầu là ai, dòng sau là đang hỏi gì hoặc vừa nói gì, và cách đây bao lâu.
+// A line of a list: who on the first line, what it asks or last said on the second, and how long ago.
+// VI: Một dòng của danh sách: dòng đầu là ai, dòng sau là đang hỏi gì hoặc vừa nói gì, và cách đây bao lâu.
 export function LineRow({
    lead,
    title,
@@ -1190,7 +1190,7 @@ export function SheetRow({
    );
 }
 
-// Orca's segmented tabs: a white track with the chosen one on grey. VI: Tab phân đoạn của Orca: rãnh trắng, tab đang chọn nền xám.
+// Segmented tabs: a white track with the chosen one on grey. VI: Tab phân đoạn: rãnh trắng, tab đang chọn nền xám.
 export function Tabs<T extends string>({ tabs, chosen, choose }: { tabs: [T, string, number][]; chosen: T; choose: (tab: T) => void }) {
    const { colors } = useColors();
    return (

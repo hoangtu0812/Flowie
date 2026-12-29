@@ -326,8 +326,8 @@ function Request({ tool, input, description }: { tool: string; input: Record2; d
 type Turn = Extract<Record, { kind: 'turn' }>;
 type Row = Exclude<Record, Turn> | { kind: 'end'; id: string; turn: Turn; text: string; asked?: Asked } | { kind: 'tools'; id: string; items: Tool[] } | { kind: 'changes'; id: string; files: FileChange[] };
 
-// Orca's line under a turn that edited files: "Changed N files +x −y", opening to each file's counts.
-// VI: Dòng của Orca dưới một lượt có sửa file: "Changed N files +x −y", mở ra số dòng của từng file.
+// The line under a turn that edited files: "Changed N files +x −y", opening to each file's counts.
+// VI: Dòng dưới một lượt có sửa file: "Changed N files +x −y", mở ra số dòng của từng file.
 function Changes({ files }: { files: FileChange[] }) {
    const { colors } = useColors();
    const [open, setOpen] = useState(false);

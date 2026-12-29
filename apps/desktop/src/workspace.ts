@@ -346,12 +346,12 @@ function sendPresentation() {
 }
 
 // Terminals and chats live in the session daemon, so quitting the app can leave them running: the
-// person chooses, as in Orca. An update must stop them, since the installer replaces the program the
+// person chooses. An update must stop them, since the installer replaces the program the
 // daemon runs, so it asks before it does. Nothing is done to the daemon here, because a page with unsaved
 // changes can still choose Stay: "keep" is noted and `leaveDaemon` lets go once the quit goes through, and
 // The main process stops the daemon after the user chooses to stop the running sessions.
-// VI: Terminal và chat sống trong daemon phiên, nên thoát app có thể để chúng chạy tiếp: người dùng chọn, như
-// VI: Orca. Khi cập nhật thì phải dừng, vì bộ cài thay chương trình mà daemon đang chạy, nên hỏi trước khi dừng.
+// VI: Terminal và chat sống trong daemon phiên, nên thoát app có thể để chúng chạy tiếp: người dùng
+// VI: chọn. Khi cập nhật thì phải dừng, vì bộ cài thay chương trình mà daemon đang chạy, nên hỏi trước khi dừng.
 // VI: Main process dừng daemon sau khi người dùng chọn dừng các phiên.
 let keeping = false;
 

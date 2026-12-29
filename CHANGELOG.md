@@ -129,8 +129,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- Comments and test names in the code say what the code does, no longer that it is like another app; nothing in the apps changes. The notices of Flowie Desktop now carry Tern's copyright line. (DTD-2164) (#716)
-  VI: Ghi chú và tên bài test trong mã nói code làm gì, không còn nói giống một app khác; các app không đổi gì. Phần ghi công của Flowie Desktop nay có dòng bản quyền của Tern.
+- Every comment and test name in the code of Flowie Desktop and the phone app says what the code does, no longer that it is like another app; nothing in the apps changes. The notices of Flowie Desktop now carry Tern's copyright line and list everything that follows Orca. (DTD-2164) (#716, #722)
+  VI: Mọi ghi chú và tên bài test trong mã của Flowie Desktop và app điện thoại nói code làm gì, không còn nói giống một app khác; các app không đổi gì. Phần ghi công của Flowie Desktop nay có dòng bản quyền của Tern và kể đủ những phần theo Orca.
 - Issue lists load the next 100 issues by themselves as you scroll near the end, and an open status group or Board column loads its own rest. A bar under every list always says how many issues are loaded, shows a failed load and keeps a button for it, and the row you are reading stays in place, in Safari too; a group you open yourself still opens in sight. The total at the top of issue pages and saved views is gone, as the bar has it. Every group and sub-group (assignee, priority, project, sub project, milestone, status) shows its real total from the first page. Rebuild `api` and `web` together; there is no migration. (DTD-2194) (#704)
   VI: Danh sách issue tự tải 100 issue tiếp theo khi cuộn gần cuối; nhóm status đang mở hoặc cột Board tự tải phần còn lại của nó. Thanh dưới mỗi danh sách luôn cho biết đã tải bao nhiêu issue, hiện lỗi tải và giữ nút để tải lại, và dòng đang đọc đứng yên tại chỗ, kể cả trên Safari; nhóm bạn tự mở vẫn mở ra ngay trong tầm nhìn. Số tổng ở đầu trang issue và đầu view đã lưu được bỏ vì thanh này đã có. Mọi nhóm và sub-group (assignee, priority, project, sub project, milestone, status) hiện tổng thật ngay từ trang đầu. Rebuild `api` và `web` cùng nhau; không có migration.
 - Flowie Desktop 0.49.0: opening a worker shows it beside the chat or terminal that gave it work, on the same desk, instead of taking you to the desk of its
@@ -155,6 +155,8 @@ pull request and commit references, which are for us.
   Needs a new build of the phone app. (DTD-2284) (#720)
   VI: Khi chữ hệ thống rất to, các nhãn nhỏ trên phím terminal và trong sơ đồ quy trình của điện thoại giữ dòng sát nhau, không còn giãn ra và che thứ bên cạnh.
   Cần bản mới của app điện thoại. (DTD-2284) (#720)
+- Desktop tests: the test that deletes the worktree of a worker waits up to a minute for it, as Windows is slow to see which programs hold a folder on a busy machine. (DTD-2164) (#722)
+  VI: Test của Desktop: bài test xoá worktree của worker chờ tối đa một phút, vì trên máy đang bận Windows xem chương trình nào giữ thư mục rất chậm.
 - In Flowie Desktop a flow no longer stands still after the code changed while it waited for your answer: it asks again for the new commit, or the lead is told which check to do once more.
   Until now the answer was refused as it should be, but the question went away and nobody was told. An answer that carries another commit than the one asked about is still refused, and the question stays. Flowie Desktop needs a new build. (DTD-2284) (#720)
   VI: Trong Flowie Desktop, quy trình không còn đứng yên khi code đổi lúc đang chờ bạn trả lời: nó hỏi lại cho commit mới, hoặc báo trưởng nhóm biết cần kiểm lại bước nào.

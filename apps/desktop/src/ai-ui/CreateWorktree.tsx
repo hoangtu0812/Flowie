@@ -1,7 +1,7 @@
-// Orca's "Create worktree" dialog: Project and Run on, Create From (Smart, Branch, Name), an optional
+// The "Create worktree" dialog: Project and Run on, Create From (Smart, Branch, Name), an optional
 // agent, Advanced (base, branch, parent), Create more, and Ctrl+Enter. Smart takes a sentence: it names
 // the worktree and becomes the agent's first request.
-// VI: Hộp thoại "Create worktree" của Orca: Project và Run on, Create From (Smart, Branch, Name), agent không
+// VI: Hộp thoại "Create worktree": Project và Run on, Create From (Smart, Branch, Name), agent không
 // VI: bắt buộc, Advanced (nhánh gốc, nhánh, worktree cha), Create more, và Ctrl+Enter. Smart nhận một câu:
 // VI: câu đó đặt tên worktree và thành yêu cầu đầu tiên của agent.
 import { ChevronDown, GitBranch, Monitor, Search, Sparkles, Type, X } from 'lucide-react';

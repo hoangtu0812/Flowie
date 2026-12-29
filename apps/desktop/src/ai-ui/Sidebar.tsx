@@ -54,9 +54,9 @@ export const addProject = (from = here()) => addRepo().then((repo) => {
    if (main && from && from === here()) selectWorktree(main.id);
 }).catch(showProblem);
 
-// A section or project title that folds what is under it, as Orca's "Projects >": the
+// A section or project title that folds what is under it: the
 // chevron points right while folded and down while open, and the choice is kept with the listing.
-// VI: Tiêu đề nhóm hoặc dự án thu gọn phần bên dưới, như "Projects >" của Orca: mũi tên chỉ
+// VI: Tiêu đề nhóm hoặc dự án thu gọn phần bên dưới: mũi tên chỉ
 // VI: sang phải khi thu gọn, xuống khi mở, và lựa chọn được lưu cùng listing.
 export function Fold({ id, folded, children }: { id: string; folded: boolean; children: React.ReactNode }) {
    return (
@@ -130,8 +130,8 @@ export function ProjectHead({ repo, worktrees, githubOwner, folded }: { repo: Re
    return (
       <div className="group/project flex h-[30px] items-center gap-2 px-2.5 text-[13px] font-semibold">
          {githubOwner && !avatarFailed ? (
-            // The owner's GitHub picture, as Orca shows it; the globe again when offline.
-            // VI: Ảnh GitHub của owner, như Orca hiện; quay lại quả địa cầu khi offline.
+            // The owner's GitHub picture; the globe again when offline.
+            // VI: Ảnh GitHub của owner; quay lại quả địa cầu khi offline.
             <img
                src={`https://avatars.githubusercontent.com/${githubOwner}?s=64`}
                alt=""
@@ -423,11 +423,11 @@ function WorktreeItems({ worktree, onPick, onChoose }: { worktree: Worktree; onP
    );
 }
 
-// Orca's merged mark: a purple merge icon when the worktree's pull request is merged
+// The merged mark: a purple merge icon when the worktree's pull request is merged
 // or its branch is in the default branch with nothing to lose (`safe`, which "Clean up merged worktrees"
 // offers). It opens "Reviews": the pull request's title, linking to it, and "PR #n · owner/repo"; a merged
 // branch without a pull request says so instead.
-// VI: Dấu đã merge của Orca: icon merge màu tím khi pull request của worktree đã merge hoặc nhánh
+// VI: Dấu đã merge: icon merge màu tím khi pull request của worktree đã merge hoặc nhánh
 // VI: đã nằm trong nhánh mặc định mà không có gì để mất (`safe`, thứ "Dọn các worktree đã merge" đề xuất). Bấm mở "Reviews":
 // VI: tiêu đề pull request, dẫn tới nó, và "PR #n · owner/repo"; nhánh đã merge mà không có pull request thì nói vậy.
 export function MergedMark({ worktreeId, safe }: { worktreeId: string; safe: boolean }) {
@@ -438,8 +438,8 @@ export function MergedMark({ worktreeId, safe }: { worktreeId: string; safe: boo
    const pr = view?.pr?.state === 'merged' ? view.pr : undefined;
    const repo = pr && /github\.com\/([^/]+\/[^/]+)\/pull\//i.exec(pr.url)?.[1];
    const label = say({ vi: 'Đã merge', en: 'Merged' });
-   // Hovering opens it as Orca does; leaving the icon and its popover closes it unless its menu is open.
-   // VI: Rê chuột vào thì mở như Orca; rời icon và popover thì đóng, trừ khi menu của nó đang mở.
+   // Hovering opens it; leaving the icon and its popover closes it unless its menu is open.
+   // VI: Rê chuột vào thì mở; rời icon và popover thì đóng, trừ khi menu của nó đang mở.
    return (
       <span
          className="relative shrink-0"

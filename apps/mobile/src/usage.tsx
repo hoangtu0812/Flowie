@@ -17,8 +17,8 @@ const PROBLEMS: Record<string, string> = {
    'rate-limited': w('Checked too often, trying later'),
    unavailable: w('Usage unavailable'),
 };
-// Desktop's window names as Orca's short ones: "5 hours" is 5h, "Weekly" 7d, a model's week its model.
-// VI: Tên cửa sổ của Desktop thành tên ngắn như Orca: "5 hours" là 5h, "Weekly" là 7d, tuần của model là tên model.
+// Desktop's window names, shortened: "5 hours" is 5h, "Weekly" 7d, a model's week its model.
+// VI: Tên cửa sổ của Desktop thành tên ngắn: "5 hours" là 5h, "Weekly" là 7d, tuần của model là tên model.
 const shortWindow = (label: string) => label.replace(/^5 hours?$/i, '5h').replace(/^Weekly$/i, '7d').replace(/^Weekly · /i, '');
 
 // The fullest window of all, the one that stops work first: "Claude 5h: 42%".
