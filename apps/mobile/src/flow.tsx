@@ -210,6 +210,8 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
             <View accessible accessibilityLiveRegion="polite">
                <Text style={{ fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text }}>{say(ask.title)}</Text>
             </View>
+            {/* With the words and not with the answers, which must all stay in view with very large letters too. VI: Nằm cùng phần chữ chứ không cùng các câu trả lời, vì các câu trả lời phải luôn thấy đủ, kể cả với chữ rất to. */}
+            {notHere}
             {/* What was not good enough comes before the words, so it is seen without a scroll. VI: Điều chưa đạt đứng trước lời dẫn, để thấy được mà không phải cuộn. */}
             {warnings.map(({ words }) => <Fact key={words.en} ok={false} text={say(words)} />)}
             <Text prose style={{ fontSize: 14, lineHeight: 20, color: colors.muted }}>{say(ask.text)}</Text>
@@ -220,7 +222,6 @@ function Question({ hostId, run, ask, problem, setProblem }: { hostId: string; r
          {/* Very large letters make even the answers scroll before they leave the screen. VI: Chữ rất to thì chính các câu trả lời cũng cuộn được, thay vì ra khỏi màn hình. */}
          <ScrollView style={{ flexGrow: side ? 1 : 0, flexShrink: side ? 1 : 0, flexBasis: side ? 0 : 'auto', maxHeight: side ? undefined : height * 0.42 }} contentContainerStyle={{ flexDirection: side ? 'row' : 'column', flexWrap: side ? 'wrap' : 'nowrap', gap: 8 }}>
             {!reading && tell}
-            {notHere}
             {ask.options.map(({ id, label, main }) => (
                <Button key={id} wide variant={main ? 'primary' : 'outline'} style={[plain, !main && { backgroundColor: quiet, borderColor: quiet }]} label={say(label)} disabled={off || barred(ask, id, deploy)} busy={busy === id && !reading} onPress={() => press(id)} />
             ))}
