@@ -56,7 +56,7 @@ export type Device = { id: string; name: string; key: string; pairedAt: number; 
 // `sealed` is the desktop's private key sealed with safeStorage; `secret` is the plain key an older version
 // wrote. VI: `sealed` là khoá riêng của desktop đã niêm bằng safeStorage; `secret` là khoá dạng rõ do bản cũ ghi.
 // `noPush`: phones may not push or merge. VI: `noPush`: điện thoại không được push hay merge.
-type Saved = { enabled: boolean; noPush?: boolean; secret?: string; sealed?: string; public: string; devices: Device[] };
+type Saved = { enabled: boolean; noPush?: boolean; mayStop?: boolean; secret?: string; sealed?: string; public: string; devices: Device[] };
 // What a phone looks at: only those terminals and chats send it their stream. A phone that never said
 // (an older app) gets everything, as before. VI: Điện thoại đang xem gì: chỉ các terminal và chat đó gửi luồng dữ liệu
 // VI: cho nó. Điện thoại chưa từng báo (app cũ) nhận tất cả, như trước.
@@ -123,6 +123,11 @@ const ALLOWED = new Set([
    'mobile.rerunChecks',
    'mobile.mergeWays',
    'mobile.mergePr',
+   'mobile.runs',
+   'mobile.runSteps',
+   'mobile.runLog',
+   'mobile.processes',
+   'mobile.stopProcess',
    'mobile.openOptions',
    'mobile.openTab',
    'mobile.closeTab',
@@ -161,7 +166,7 @@ const PUSHING = new Set(['mobile.push', 'mobile.mergePr']);
 // VI: gửi lại thì có thể mang id ảnh mới.
 const BOUND = new Set(['mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow']);
 // How these ended is written down too. VI: Kết quả của những lời gọi này cũng được ghi lại.
-const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr', 'mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow']);
+const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr', 'mobile.stopProcess', 'mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow']);
 
 // Why these were refused may name a step or a flow in the person's own words, so the log says only that they were. VI: Lý do từ chối các lời gọi này có thể nêu tên bước
 // VI: hay quy trình do người dùng gõ, nên nhật ký chỉ ghi là không thành công.
@@ -343,6 +348,7 @@ export class MobileServer {
          paused: this.saved.enabled && this.paused ? { vi: this.paused.vi, en: this.paused.en } : undefined,
          port: MOBILE_PORT,
          push: this.mayPush,
+         stop: this.mayStop,
          endpoints: endpoints(),
          devices: this.saved.devices.map(({ key: _key, ...device }) => ({
             ...device,
@@ -359,6 +365,19 @@ export class MobileServer {
       this.saved.noPush = on ? undefined : true;
       this.save();
       this.audit(undefined, 'push', { allowed: on });
+      return this.status();
+   }
+
+   // Off until the person allows it: stopping a program from afar is a right phones did not have (DTD-2306).
+   // VI: Tắt cho tới khi người dùng cho phép: dừng chương trình từ xa là quyền mà điện thoại trước đây không có (DTD-2306).
+   get mayStop() {
+      return this.saved.mayStop === true;
+   }
+
+   allowStop(on: boolean) {
+      this.saved.mayStop = on || undefined;
+      this.save();
+      this.audit(undefined, 'stop', { allowed: on });
       return this.status();
    }
 
@@ -735,6 +754,12 @@ export class MobileServer {
          this.audit(device, 'refused', { method, why: 'phones may not push' });
          const vi = 'Máy tính này không cho điện thoại push và merge. Bật lại ở trang Mobile của Flowie Desktop.';
          const en = 'This computer does not let phones push or merge. Turn it on in the Mobile page of Flowie Desktop.';
+         return reply({ type: 'error', error: { vi, en, message: en } });
+      }
+      if (method === 'mobile.stopProcess' && !this.mayStop) {
+         this.audit(device, 'refused', { method, why: 'phones may not stop programs' });
+         const vi = 'Máy tính này không cho điện thoại dừng chương trình. Bật ở trang Mobile của Flowie Desktop.';
+         const en = 'This computer does not let phones stop programs. Turn it on in the Mobile page of Flowie Desktop.';
          return reply({ type: 'error', error: { vi, en, message: en } });
       }
       const settled = (failed?: string) => SETTLED.has(method) && this.audit(device, 'result', { method, args: logged(method, args), ...(failed ? { failed: UNSAID.has(method) ? 'not done' : failed.slice(0, 500) } : { done: true }) });

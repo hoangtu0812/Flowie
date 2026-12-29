@@ -81,6 +81,21 @@ export function MobilePage() {
                   />
                </div>
             )}
+            {!!devices.length && status?.stop !== undefined && (
+               <div className="flex items-center gap-3 rounded-xl border border-border bg-background px-3.5 py-3">
+                  <span className="flex min-w-0 flex-1 flex-col">
+                     <b>{say({ vi: 'Cho điện thoại dừng chương trình', en: 'Let phones stop programs' })}</b>
+                     <span className="text-xs text-muted-foreground">
+                        {say({ vi: 'Bật thì trang Processes trên điện thoại dừng được chương trình mà agent và terminal đã mở, sau khi hỏi lại. Các phần của Flowie không bao giờ dừng được từ đó.', en: 'On, the Processes page of a phone can stop what agents and terminals have started, after asking. The parts of Flowie can never be stopped from there.' })}
+                     </span>
+                  </span>
+                  <Switch
+                     on={status.stop}
+                     label={say({ vi: 'Cho điện thoại dừng chương trình', en: 'Let phones stop programs' })}
+                     onChange={(on) => void api.mobile.allowStop(on).then(setStatus, showProblem)}
+                  />
+               </div>
+            )}
             <div className="flex items-center gap-2">
                <button
                   type="button"

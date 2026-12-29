@@ -639,6 +639,7 @@ export function mobileOf(daemon: Daemon) {
          daemon.call<{ url: string; qr: string; expires: number }>('mobile.offer', tailscale ?? null),
       revoke: (deviceId: string) => daemon.call<MobileStatus>('mobile.revoke', deviceId),
       allowPush: (on: boolean) => daemon.call<MobileStatus>('mobile.allowPush', on),
+      allowStop: (on: boolean) => daemon.call<MobileStatus>('mobile.allowStop', on),
    };
 }
 

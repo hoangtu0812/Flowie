@@ -232,6 +232,7 @@ export const api = {
          call<{ url: string; qr: string; expires: number }>('mobile:offer', tailscale),
       revoke: (deviceId: string) => call<MobileStatus>('mobile:revoke', deviceId),
       allowPush: (on: boolean) => call<MobileStatus>('mobile:allow-push', on),
+      allowStop: (on: boolean) => call<MobileStatus>('mobile:allow-stop', on),
    },
    usage: {
       get: () => call<ProviderUsage[]>('usage:get'),

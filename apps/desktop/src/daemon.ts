@@ -46,12 +46,12 @@ import { FlowShelf } from './ai/flow-saved';
 import { Orchestration, type Caller } from './ai/orchestration';
 import { endTreesNow, journalChildren, letGoOfPrograms } from './ai/process-tree';
 import { Ptys } from './ai/pty';
-import type { Sessions } from './ai/processes';
+import { endProcess, listProcesses, type Sessions } from './ai/processes';
 import { claudeTranscript } from './ai/adopt';
 import { claudeIn } from './ai/claude-running';
 import { resumeCommand, TerminalAgents, withHooks, writeHookFiles } from './ai/terminal-agents';
 import type { Setup } from './ai/prepare';
-import { DESK, inWorktree, type AgentId, type ChatState, type Settings, type WorkspaceSession } from './ai/types';
+import { DESK, inWorktree, type AgentId, type ChatState, type ProcessList, type Settings, type WorkspaceSession } from './ai/types';
 import type {
    HomeView,
    NeedItem,
@@ -71,7 +71,7 @@ import { phoneFlows, phoneStart, sized } from './mobile/flows';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers, tiersOf } from './ai/accounts';
-import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phonePull, phoneRenameTab, phoneRerun, phoneRead, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, type TabHost, taskSessions } from './mobile/phone';
+import { needApp, phoneAutomation, phoneAutomations, phoneBranches, phoneChangeAutomation, phoneChanges, phoneCommit, phoneCommitDetails, phoneCommitDiff, phoneCommits, phoneCreateAutomation, phoneDiff, phoneFiles, phoneFolder, phoneFront, phoneCloseTab, phoneCode, phoneMerge, phoneNewWorktree, phoneOpenTab, phoneProcesses, phonePull, phoneRenameTab, phoneRerun, phoneRead, phoneRunLog, phoneRuns, phoneRunSteps, phoneSearch, phoneSetAutomation, phoneStage, phoneSync, phoneWriteCommit, reposBeside, type TabHost, taskSessions } from './mobile/phone';
 import { readsGuide, runsFlow, unwrapped } from './ai/flowie-command';
 import { isChatAgent, isCustom } from './ai/custom-agent';
 import { automationsOfBots, botsRoot, botsWereOff, currentPlace, forOldPhones, oldTalk, withoutBots } from './ai/old-bots';
@@ -790,7 +790,7 @@ function serve(home: string, appKey: string, pipe: string) {
       'pty.agents': () => agents.list(),
       'pty.dropTask': (id) => agents.dropTask(String(id)),
       // Which process belongs to which terminal or chat (processes.ts). VI: Tiến trình nào thuộc terminal hay chat nào (processes.ts).
-      'sessions.processes': (): Sessions => ({ daemon: process.pid, roots: [...ptys.roots(), ...chats.roots()] }),
+      'sessions.processes': () => sessionRoots(),
       // "Continue in chat": the terminal's agent stops and a native chat resumes its session.
       // VI: "Continue in chat": agent trong terminal dừng và một chat native resume phiên của nó.
       'pty.adopt': async (ptyId, chatId) => {
@@ -962,6 +962,7 @@ function serve(home: string, appKey: string, pipe: string) {
          mobile!.event('mobile:changed', []);
          return status;
       },
+      'mobile.allowStop': (on) => mobile!.allowStop(on === true),
       // The person in the app acts for a chat or terminal: the same commands its agent would run with `flowie`, so the limits on
       // depth and access hold. Only the app can call this; an agent proves who it is (`verified`).
       // VI: Người dùng trong app làm thay một chat hay terminal: đúng các lệnh mà agent của nó chạy bằng `flowie`, nên giới hạn độ
@@ -1004,7 +1005,7 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: Điều điện thoại thấy đầu tiên: mỗi worktree có tab đang mở, các chat và terminal cùng trạng thái, đọc
    // VI: từ những gì app đã lưu, nên vẫn chạy khi app đóng.
    type Saved = {
-      repos?: { id: string; displayName: string; path: string; kind?: string; worktreeBaseRef?: string }[];
+      repos?: { id: string; displayName: string; path: string; kind?: string; flowie?: { address: string; projectId: string }; worktreeBaseRef?: string }[];
       session?: Partial<WorkspaceSession>;
       worktreeMeta?: Record<string, { lastActivityAt?: number }>;
       settings?: { usage?: Partial<Record<string, boolean>>; defaultAgent?: string | null };
@@ -1017,6 +1018,11 @@ function serve(home: string, appKey: string, pipe: string) {
          return {};
       }
    };
+   // One reading serves every phone that asks meanwhile, as it takes Windows a second or two. Without a window there is no row for the app.
+   // VI: Một lần đọc phục vụ mọi điện thoại hỏi trong lúc đó, vì Windows mất một hai giây. Không có cửa sổ thì không có dòng của app.
+   let reading: Promise<ProcessList> | undefined;
+   const sessionRoots = (): Sessions => ({ daemon: process.pid, roots: [...ptys.roots(), ...chats.roots()] });
+   const programs = () => (reading ??= ask('app.pid', []).then(Number, () => -1).then((app) => listProcesses(sessionRoots(), app)).finally(() => (reading = undefined)));
    const worktreePath = (worktreeId: string) => {
       const repoId = worktreeId.split('::')[0];
       const known = (savedWorkspace().repos ?? []).some(({ id }) => id === repoId);
@@ -1750,6 +1756,21 @@ function serve(home: string, appKey: string, pipe: string) {
             if (method === 'mobile.stage') return phoneStage(root, args[1], args[2] === true);
             return phoneCommit(root, String(args[1] ?? '').slice(0, 20_000), args[2]);
          }
+         // What a phone reads of the runs of a repository, by the worktree it stands beside (DTD-2306). VI: Những gì điện thoại đọc về lượt chạy của một repository, theo worktree mà nó đứng cạnh (DTD-2306).
+         if (method === 'mobile.runs' || method === 'mobile.runSteps' || method === 'mobile.runLog') {
+            const worktreeId = String(args[0] ?? '');
+            notRemoving(worktreeId);
+            if (worktreeId === DESK || !overview().some(({ id }) => id === worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+            const own = worktreeId.split('::')[0]!;
+            const repos = reposBeside(savedWorkspace().repos ?? [], own);
+            const repo = repos.find(({ id }) => id === (args[1] ?? own));
+            if (!repo) throw new Problem('Repository này không còn trong dự án.', 'This repository is no longer in the project.');
+            const root = repo.id === own ? worktreePath(worktreeId) : repo.path;
+            if (method === 'mobile.runs') return { ...(await phoneRuns(root, args[2])), repos: repos.map(({ id, displayName }) => ({ id, name: displayName })) };
+            return method === 'mobile.runSteps' ? phoneRunSteps(root, args[2], args[3]) : phoneRunLog(root, args[2], args[3], args[4], args[5]);
+         }
+         if (method === 'mobile.processes') return phoneProcesses(await programs(), mobile!.mayStop);
+         if (method === 'mobile.stopProcess') return endProcess(sessionRoots(), Number(args[0]), String(args[1] ?? ''), args[2] === true ? 'force' : 'quit');
          if (method === 'mobile.openOptions') return { agents: await phoneAgents() };
          if (method === 'mobile.openTab') return phoneOpenTab(tabHost, args[0], args[1]);
          if (method === 'mobile.closeTab' || method === 'mobile.renameTab') {
