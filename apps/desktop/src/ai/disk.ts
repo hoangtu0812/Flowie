@@ -1,0 +1,52 @@
+// What git does not do itself to the files of a worktree: seeing their kind and permission, putting a permission back, removing one. A
+// folder inside WSL has this done in its Linux: from Windows a link cannot be read or removed there, and no permission is seen or kept.
+// VI: Những gì git không tự làm với file của worktree: xem loại và quyền của file, trả lại quyền, xoá file. Thư mục trong WSL thì làm việc
+// VI: này trong bản Linux của nó: từ Windows không đọc hay xoá được symlink ở đó, và không thấy hay giữ được quyền nào.
+import { execFile } from 'node:child_process';
+import { chmod, lstat, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Problem } from './git';
+import { linuxOf, linuxPath } from './wsl';
+import { inLinux, linuxEnv, wordsOf, wslFailed } from './wsl-program';
+
+// Fewer names than a command line of Windows holds. VI: Ít tên hơn mức một dòng lệnh của Windows chứa được.
+const AT_ONCE = 100;
+
+function linux(folder: string, name: string, args: string[], fine = [0]) {
+   const distro = linuxOf(folder)!;
+   const [program, all] = inLinux(distro, name, args);
+   return new Promise<string>((done, fail) =>
+      execFile(program, all, { encoding: 'buffer', windowsHide: true, timeout: 60_000, maxBuffer: 2 ** 26, env: linuxEnv(process.env, {}) }, (error, out, err) => {
+         const said = wordsOf(err) || (error && wordsOf(out)) || '';
+         // 1 is also what wsl.exe ends with when the program is not there. VI: 1 cũng là mã thoát của wsl.exe khi không có chương trình đó.
+         if (!error || (fine.includes(error.code as number) && !wslFailed(error.code) && !said.includes('execvpe('))) return done(out.toString('utf8'));
+         fail(new Problem(`${distro} không làm được \`${name}\`: ${said || error.message}`, `${distro} could not do \`${name}\`: ${said || error.message}`));
+      })
+   );
+}
+
+// Kind and permission of each file that is there, as `lstat` gives them. VI: Loại và quyền của từng file đang có, như `lstat` trả về.
+export async function modesOf(root: string, files: string[]) {
+   const modes = new Map<string, number>();
+   if (!linuxOf(root)) {
+      for (const file of files) await lstat(join(root, file)).then(({ mode }) => modes.set(file, mode), () => {});
+      return modes;
+   }
+   const base = linuxPath(root).replace(/\/+$/, '');
+   for (let at = 0; at < files.length; at += AT_ONCE) {
+      const names = new Map(files.slice(at, at + AT_ONCE).map((file) => [`${base}/${file.replaceAll('\\', '/')}`, file]));
+      for (const line of (await linux(root, 'stat', ['-c', '%f %n', '--', ...names.keys()], [0, 1])).split('\n')) {
+         const file = names.get(line.slice(line.indexOf(' ') + 1));
+         if (file !== undefined) modes.set(file, parseInt(line, 16));
+      }
+   }
+   return modes;
+}
+export const isFile = (mode: number) => (mode & 0o170000) === 0o100000;
+
+export const setMode = async (root: string, file: string, mode: number) =>
+   linuxOf(root) ? void (await linux(root, 'chmod', [(mode & 0o7777).toString(8), '--', linuxPath(join(root, file))])) : chmod(join(root, file), mode);
+
+// A link goes, not what it points to. VI: Symlink bị xoá, không phải thứ nó trỏ tới.
+export const remove = async (root: string, file: string) =>
+   linuxOf(root) ? void (await linux(root, 'rm', ['-rf', '--', linuxPath(join(root, file))])) : rm(join(root, file), { force: true, recursive: true });

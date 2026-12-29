@@ -3,8 +3,9 @@
 // VI: Hoàn tác thao tác git gần nhất làm từ app trong một worktree (DTD-2012): trạng thái git và file trước đó được giữ, và chỉ
 // VI: trả lại khi chúng vẫn đúng như thao tác để lại, nên không bao giờ mất việc làm sau đó.
 import { existsSync } from 'node:fs';
-import { chmod, lstat, mkdir, rm } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { isFile, modesOf, remove, setMode } from './disk';
 import { git, gitBytes, gitPaths, Problem } from './git';
 import { writeWhole } from './whole-file';
 import type { Undoable } from './types';
@@ -20,13 +21,9 @@ async function shotOf(root: string, files: string[]): Promise<Shot | undefined> 
    try {
       const [head, index] = await Promise.all([git(root, 'rev-parse', '--verify', '-q', 'HEAD').catch(() => ''), git(root, 'write-tree')]);
       const kept: Shot['files'] = new Map();
-      const there: [string, number][] = [];
-      for (const file of files) {
-         const about = await lstat(join(root, file)).catch(() => undefined);
-         if (about && !about.isFile()) return undefined;
-         kept.set(file, undefined);
-         if (about) there.push([file, about.mode]);
-      }
+      const there = [...(await modesOf(root, files))];
+      if (!there.every(([, mode]) => isFile(mode))) return undefined;
+      for (const file of files) kept.set(file, undefined);
       if (there.length) {
          const blobs = (await gitBytes(root, ['hash-object', '-w', '--no-filters', '--stdin-paths'], Buffer.from(there.map(([file]) => `${file}\n`).join('')))).toString().split('\n');
          there.forEach(([file, mode], index) => kept.set(file, { blob: blobs[index], mode }));
@@ -94,11 +91,11 @@ export async function undoLast(root: string, said: { kind: unknown; what: unknow
    for (const [file, was] of before.files) {
       const full = join(root, file);
       if (was?.blob === after.files.get(file)?.blob) continue;
-      if (!was) await rm(full, { force: true });
+      if (!was) await remove(root, file);
       else {
          await mkdir(dirname(full), { recursive: true });
          writeWhole(full, await gitBytes(root, ['cat-file', 'blob', was.blob]));
-         await chmod(full, was.mode);
+         await setMode(root, file, was.mode);
       }
    }
    last.delete(root);

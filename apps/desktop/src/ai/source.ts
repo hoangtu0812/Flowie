@@ -4,9 +4,10 @@
 // VI: Quản lý mã nguồn và file của một worktree: thay đổi chia thành đã stage
 // VI: và chưa, diff của chúng, stage, huỷ thay đổi, commit, push, các commit trên nhánh, và file của
 // VI: worktree.
-import { readdir, readFile, rm, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { git, gitDiffWithText, LOOKING, Problem, refuseInWsl } from './git';
+import { remove } from './disk';
+import { git, gitDiffWithText, LOOKING, Problem } from './git';
 import type { Change, GitHead, SourceStatus } from './types';
 
 const MOST_FILES = 2000;
@@ -202,14 +203,13 @@ export const unstage = (root: string, files: string[]) =>
 // Tracked files go back to their last commit; new files are deleted.
 // VI: File đã theo dõi trở về commit gần nhất; file mới thì bị xoá.
 export async function discard(root: string, files: string[]) {
-   refuseInWsl(root);
    for (const file of names(root, files)) {
       const tracked = await git(root, '--literal-pathspecs', 'ls-files', '--error-unmatch', '--', file).then(
          () => true,
          () => false
       );
       if (tracked) await git(root, '--literal-pathspecs', 'restore', '--worktree', '--', file);
-      else await rm(join(root, file), { force: true, recursive: true });
+      else await remove(root, file);
    }
 }
 

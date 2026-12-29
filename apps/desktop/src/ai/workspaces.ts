@@ -22,7 +22,6 @@ import {
    NoLinux,
    NotOwned,
    Problem,
-   refuseInWsl,
    reflogInside,
    removeWorktree,
    recordOf,
@@ -352,7 +351,14 @@ export class Workspaces {
    // VI: `<workspaceDir>/<repo>/<tên>`, `git worktree add`, rồi meta đánh dấu do app này tạo.
    async create(request: CreateWorktreeRequest): Promise<Worktree> {
       const repo = this.repo(request.repoId);
-      refuseInWsl(repo.path);
+      // Its folder would be on a Windows drive, where git in Linux takes it for gone. VI: Thư mục của nó sẽ nằm trên ổ của Windows, nơi git trong Linux coi nó là đã mất.
+      const distro = linuxOf(repo.path);
+      if (distro) {
+         throw new Problem(
+            `Dự án này nằm trong WSL. Flowie chưa tạo được worktree ở đó, nên chưa làm gì. Hãy tạo bằng \`git worktree add\` trong terminal ${distro}.`,
+            `This project is inside WSL. Flowie cannot make a worktree there yet, so nothing was done. Make it with \`git worktree add\` in the ${distro} terminal.`
+         );
+      }
       if (repo.kind !== 'git') {
          throw new Problem(
             'Thư mục không phải git thì không tạo được worktree.',

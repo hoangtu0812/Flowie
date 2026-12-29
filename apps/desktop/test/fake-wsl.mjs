@@ -3,7 +3,7 @@
 // VI: Đóng vai wsl.exe (FLOWIE_WSL_PATH): bản Linux "Test" là thư mục FAKE_LINUX, có git là git của máy này. `state.json` trong đó nói nó
 // VI: hỏng kiểu nào, và file `on` là nó đang chạy; mọi lời gọi được ghi vào `calls.jsonl`, và chạy bất cứ gì trong đó cũng bật nó lên.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = process.env.FAKE_LINUX;
@@ -21,10 +21,19 @@ else if (args[1] !== 'Test') own('Không có bản phân phối nào với tên 
 else {
    writeFileSync(onFile, '');
    const [program, ...rest] = args.slice(args.indexOf('--exec') + 1);
+   const files = rest.slice(rest.indexOf('--') + 1);
    if (state.noGit) {
       process.stderr.write('<3>WSL (452 - Relay) ERROR: CreateProcessCommon:818: execvpe(git) failed: No such file or directory\n');
       process.exitCode = 1;
-   } else {
+   } else if (program === 'stat') {
+      for (const file of files) {
+         const about = lstatSync(join(root, file), { throwIfNoEntry: false });
+         if (about) process.stdout.write(`${about.mode.toString(16)} ${file}\n`);
+         else process.exitCode = 1;
+      }
+   } else if (program === 'chmod') for (const file of files) chmodSync(join(root, file), parseInt(rest[0], 8));
+   else if (program === 'rm') for (const file of files) rmSync(join(root, file), { recursive: true, force: true });
+   else {
       const here = root.replaceAll('\\', '/');
       const at = rest.indexOf('-C') + 1;
       rest[at] = here + rest[at];

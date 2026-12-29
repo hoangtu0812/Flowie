@@ -6,7 +6,7 @@
 // VI: Byte đi qua dạng latin1, mỗi byte một ký tự, nên file ở bảng mã nào cũng giữ nguyên.
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { git, gitBytes, gitPaths, LOOKING, Problem, refuseInWsl } from './git';
+import { git, gitBytes, gitPaths, LOOKING, Problem } from './git';
 import { fileMark, inside, markOf, MOST_BYTES, workMark } from './source';
 import type { FileDiff, FileLook, LinesAction } from './types';
 
@@ -53,7 +53,6 @@ export async function lookAt(root: string, file: string, known?: string): Promis
 }
 
 export async function applyRows(root: string, file: string, action: LinesAction, version: string, rows: number[]) {
-   if (action === 'discard') refuseInWsl(root);
    let bytes = await rawDiff(root, file, action === 'unstage');
    if (versionOf(bytes) !== version) {
       throw new Problem('File đã đổi trong lúc bạn xem. Chưa làm gì; hãy chọn lại.', 'The file changed while you were looking. Nothing was done; pick the lines again.');
