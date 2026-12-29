@@ -76,7 +76,9 @@ test('bytes, staging in folders, commits and searching go through the same git',
 test('a Linux that is gone, has no git, or cannot sign in is told in the words of the person', async () => {
    for (const utf16 of [false, true]) {
       state({ utf16 });
-      await assert.rejects(git('//wsl.localhost/Mất/home', 'status'), (cause) => cause instanceof NoLinux && cause.vi === 'WSL không mở được Mất: Không có bản phân phối nào với tên đã cho.');
+      // Only on Windows can a program end with the code wsl.exe has for its own failures; elsewhere 255 is left of it, which ssh uses too.
+      // VI: Chỉ trên Windows chương trình mới thoát được bằng mã mà wsl.exe dùng cho lỗi của chính nó; nơi khác chỉ còn 255, mã mà ssh cũng dùng.
+      if (process.platform === 'win32') await assert.rejects(git('//wsl.localhost/Mất/home', 'status'), (cause) => cause instanceof NoLinux && cause.vi === 'WSL không mở được Mất: Không có bản phân phối nào với tên đã cho.');
       assert.equal(await isRunning('test'), true);
    }
    state({ noGit: true });
