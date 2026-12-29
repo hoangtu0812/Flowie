@@ -76,17 +76,17 @@ export function ApprovalCard({
       }
    };
    const [adding, setAdding] = useState(false);
-   const [problem, setProblem] = useState('');
+   const [problem, setProblem] = useState<unknown>();
    // To choose the project is to say yes: the run begins there at once. VI: Chọn dự án là đồng ý: lần chạy bắt đầu ngay ở đó.
    const add = async () => {
       if (adding) return;
       setAdding(true);
-      setProblem('');
+      setProblem(undefined);
       try {
          const place = await addGitProject();
          if (place) await answer('allow', { place });
       } catch (cause) {
-         setProblem(reasonOf(cause));
+         setProblem(cause);
       } finally {
          setAdding(false);
       }
@@ -339,7 +339,7 @@ export function ApprovalCard({
                   : say({ vi: `${agentName} sẽ dẫn lần chạy trong chat này, với quyền của chat.`, en: `${agentName} will lead the run in this chat, with the access of the chat.` })}
             </div>
             {picks && <PickProject projects={projects} adding={adding} disabled={busy} onPick={(place) => void answer('allow', { place })} onAdd={() => void add()} />}
-            {problem && <p role="alert" className="m-0 text-[13px] text-destructive">{problem}</p>}
+            {!!problem && <p role="alert" className="m-0 text-[13px] text-destructive">{reasonOf(problem)}</p>}
             <div className="flex flex-wrap gap-2">
                {!picks && (
                   <Button primary disabled={busy} onClick={() => void answer('allow')}>

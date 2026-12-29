@@ -12,7 +12,7 @@ const ROW = 'flex h-8 shrink-0 items-center gap-2 rounded-md px-1.5 text-left te
 export function PickProject({ projects, adding, disabled, onPick, onAdd }: { projects: Worktree[]; adding: boolean; disabled?: boolean; onPick: (id: string) => void; onAdd: () => void }) {
    const say = useSay();
    return (
-      <>
+      <div className="flex flex-col">
          {!!projects.length && (
             <div className="-mx-1.5 flex max-h-40 flex-col overflow-y-auto [scrollbar-width:thin]">
                {projects.map(({ id, displayName, name, path }) => (
@@ -27,6 +27,6 @@ export function PickProject({ projects, adding, disabled, onPick, onAdd }: { pro
             <FolderPlus className="size-4 shrink-0 text-muted-foreground" />
             {adding ? say({ vi: 'Đang thêm…', en: 'Adding…' }) : say({ vi: 'Thêm dự án trên máy…', en: 'Add a project from this computer…' })}
          </button>
-      </>
+      </div>
    );
 }
