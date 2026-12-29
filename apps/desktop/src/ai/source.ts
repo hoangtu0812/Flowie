@@ -5,10 +5,9 @@
 // VI: và chưa, diff của chúng, stage, huỷ thay đổi, commit, push, các commit trên nhánh, và file của
 // VI: worktree.
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve } from 'node:path';
-import { asLinux, git, gitDiffWithText, isWslLink, looking, Problem, refuseInWsl, refuseWslLinks } from './git';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { git, gitDiffWithText, LOOKING, Problem, refuseInWsl } from './git';
 import type { Change, GitHead, SourceStatus } from './types';
-import { linuxOf } from './wsl';
 
 const MOST_FILES = 2000;
 export const MOST_BYTES = 1_000_000;
@@ -61,24 +60,17 @@ function numstat(text: string) {
 // VI: Chỉ nhánh và các con số, trong một lần chạy git, cho thứ luôn hiện trên màn hình; đọc cả trạng thái phải chạy hơn mười lần.
 export async function headOf(root: string): Promise<GitHead> {
    const head: GitHead = { branch: '', ahead: 0, behind: 0, changed: 0 };
-   const linux = linuxOf(root);
-   const maybe: string[] = [];
-   const entries = (await git(root, ...looking(root), 'status', '--porcelain=v2', '--branch', '--untracked-files=all', '-z')).split('\0');
+   const entries = (await git(root, ...LOOKING, 'status', '--porcelain=v2', '--branch', '--untracked-files=all', '-z')).split('\0');
    for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
       const [, branch] = /^# branch\.head (.*)$/.exec(entry) ?? [];
       const [, ahead, behind] = /^# branch\.ab \+(\d+) -(\d+)$/.exec(entry) ?? [];
       if (branch) head.branch = branch === '(detached)' ? '' : branch;
       else if (ahead) [head.ahead, head.behind] = [Number(ahead), Number(behind)];
-      else if (/^[12u?] /.test(entry)) {
-         head.changed++;
-         // Changed only in the folder, or new: the path is what stands after "? " or after eight words. VI: Chỉ đổi trong thư mục, hoặc mới: đường dẫn đứng sau "? " hoặc sau tám từ.
-         if (linux && /^(\? |1 \.)/.test(entry)) maybe.push(entry[0] === '?' ? entry.slice(2) : entry.split(' ').slice(8).join(' '));
-      }
+      else if (/^[12u?] /.test(entry)) head.changed++;
       // A rename carries its old name as the next entry. VI: Đổi tên mang tên cũ ở mục kế tiếp.
       if (entry.startsWith('2 ')) index++;
    }
-   head.changed -= (await Promise.all(maybe.map((path) => isWslLink(root, path)))).filter(Boolean).length;
    return head;
 }
 
@@ -90,9 +82,9 @@ export async function changesOf(root: string, counted = false): Promise<Pick<Sou
    const staged: Change[] = [];
    const unstaged: Change[] = [];
    const [porcelain, cachedStat, workStat, marks] = await Promise.all([
-      git(root, ...looking(root), 'status', '--porcelain=v1', '-z', '--untracked-files=all'),
+      git(root, ...LOOKING, 'status', '--porcelain=v1', '-z', '--untracked-files=all'),
       git(root, 'diff', '--cached', '--numstat').catch(() => ''),
-      git(root, ...looking(root), 'diff', '--numstat').catch(() => ''),
+      git(root, ...LOOKING, 'diff', '--numstat').catch(() => ''),
       stagedMarks(root),
    ]);
    const entries = porcelain.split('\0').filter(Boolean);
@@ -128,8 +120,7 @@ export async function changesOf(root: string, counted = false): Promise<Pick<Sou
          if (counted && change.status === '?') change.lines = await linesOf(join(root, change.path));
       })
    );
-   const links = await Promise.all(unstaged.map(({ path }) => isWslLink(root, path)));
-   return { staged, unstaged: unstaged.filter((_one, index) => !links[index]) };
+   return { staged, unstaged };
 }
 
 export async function sourceStatus(root: string, base: string): Promise<SourceStatus> {
@@ -148,8 +139,7 @@ export async function sourceStatus(root: string, base: string): Promise<SourceSt
    let branchRemoved = 0;
    let commits: SourceStatus['commits'] = [];
    if (mergeBase) {
-      for (const [path, [added, removed]] of numstat(await git(root, ...looking(root), 'diff', '--numstat', mergeBase))) {
-         if (await isWslLink(root, path)) continue;
+      for (const [added, removed] of numstat(await git(root, ...LOOKING, 'diff', '--numstat', mergeBase)).values()) {
          branchAdded += added;
          branchRemoved += removed;
       }
@@ -196,14 +186,14 @@ async function readText(full: string) {
 
 export const readWorktreeFile = (root: string, file: string) => readText(inside(root, file));
 
+// With `/`, which git in Linux needs and git on Windows takes too. VI: Dùng `/`, thứ git trong Linux cần và git trên Windows cũng nhận.
 const names = (root: string, files: string[]) =>
-   files.map((file) => relative(root, inside(root, file)));
+   files.map((file) => relative(root, inside(root, file)).replaceAll(sep, '/'));
 
 // Names are taken letter by letter: `[id].tsx` is one file, not a pattern that also matches `i.tsx`.
 // VI: Tên được hiểu đúng từng chữ: `[id].tsx` là một file, không phải mẫu khớp cả `i.tsx`.
 export async function stage(root: string, files: string[]) {
-   await refuseWslLinks(root, names(root, files));
-   await git(root, ...asLinux(root), '--literal-pathspecs', 'add', '--', ...names(root, files));
+   await git(root, '--literal-pathspecs', 'add', '--', ...names(root, files));
 }
 
 export const unstage = (root: string, files: string[]) =>

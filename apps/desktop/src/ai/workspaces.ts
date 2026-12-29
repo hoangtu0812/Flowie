@@ -19,13 +19,14 @@ import {
    keptContent,
    listWorktrees,
    mergedHead,
+   NoLinux,
    NotOwned,
    Problem,
    refuseInWsl,
    reflogInside,
    removeWorktree,
+   recordOf,
    repoRoot,
-   strictGit,
    unsavedWork,
    userName,
 } from './git';
@@ -34,6 +35,8 @@ import { branchFor, sanitizeBranchName, sanitizeWorktreeName, suggestName } from
 import { defaultSettings, type Store } from './store';
 import { checkedPrepare, Preparations, unchangedCopies } from './prepare';
 import { isTaken, worktreeParent } from './settings-check';
+import { linuxOf } from './wsl';
+import { isAsleep, isRunning } from './wsl-program';
 import type {
    CreateWorktreeRequest,
    RemoveCheck,
@@ -120,7 +123,7 @@ export class Workspaces {
       } catch (cause) {
          // A repository git will not open yet: as a plain folder it would silently have no git at all.
          // VI: Một repository mà git chưa chịu mở: thêm như thư mục thường thì nó lặng lẽ mất hết phần git.
-         if (cause instanceof NotOwned) throw cause;
+         if (cause instanceof NotOwned || cause instanceof NoLinux) throw cause;
          // Not git: a plain folder may be a project too. VI: Không phải git: thư mục
          // VI: thường cũng làm dự án được.
       }
@@ -170,11 +173,30 @@ export class Workspaces {
       });
    }
 
+   // What was last read of each project inside WSL. Reading one starts its Linux when that is off and keeps it from going off, so it is
+   // read again only for work on that very project (`wanted`, the id of one of its worktrees), or, for a look at all of them, while the
+   // Linux runs anyway. The first read of this run of the app is always made. One that failed is kept too: whatever is
+   // wrong is put right inside that Linux, which then runs.
+   // VI: Kết quả đọc gần nhất của từng dự án trong WSL. Đọc một dự án sẽ bật bản Linux của nó khi đang tắt và khiến nó không tắt được, nên chỉ
+   // VI: đọc lại cho việc trên chính dự án đó (`wanted`, id một worktree của nó), hoặc, khi xem tất cả, lúc bản Linux đang chạy sẵn. Lần đọc
+   // VI: đầu tiên của lần chạy app này thì luôn đọc. Lần đọc hỏng cũng được giữ: có gì sai thì người dùng sửa trong
+   // VI: chính bản Linux đó, và khi ấy nó đang chạy.
+   private readonly lastRead = new Map<string, Promise<unknown>>();
+   private async sparing<T>(repo: Repo, wanted: string, read: () => Promise<T>): Promise<T> {
+      const distro = linuxOf(repo.path);
+      if (!distro) return read();
+      const last = this.lastRead.get(repo.id);
+      if (last && !wanted.startsWith(worktreeId(repo.id, '')) && (wanted || !(await isRunning(distro)))) return last as Promise<T>;
+      const now = read();
+      this.lastRead.set(repo.id, now);
+      return now;
+   }
+
    // The worktrees git lists. The main checkout and the ones this app made are shown;
    // the others are flagged discovered, and the ones the person chose to keep hidden are left out.
    // VI: Các worktree git liệt kê. Bản checkout chính và worktree app này tạo được
    // VI: hiện; các worktree khác được đánh dấu là tìm thấy, còn worktree người dùng chọn giữ ẩn thì bỏ ra.
-   async list(): Promise<RepoListing[]> {
+   async list(wanted = ''): Promise<RepoListing[]> {
       return Promise.all(
          this.repos().map(async (repo) => {
             if (repo.kind === 'folder') {
@@ -189,13 +211,12 @@ export class Workspaces {
                   isMainWorktree: true,
                   name: repo.displayName,
                };
-               return { repo, worktrees: existsSync(repo.path) ? [main] : [] };
+               return { repo, worktrees: (await this.sparing(repo, wanted, async () => existsSync(repo.path))) ? [main] : [] };
             }
             try {
-               const [listed, origin] = await Promise.all([
-                  listWorktrees(repo.path),
-                  git(repo.path, 'remote', 'get-url', 'origin').catch(() => ''),
-               ]);
+               const [listed, origin] = await this.sparing(repo, wanted, () =>
+                  Promise.all([listWorktrees(repo.path), git(repo.path, 'remote', 'get-url', 'origin').catch(() => '')])
+               );
                const found = listed.filter(({ isBare }) => !isBare);
                const all = found.map((git): Worktree => {
                   const id = worktreeId(repo.id, git.path);
@@ -401,7 +422,7 @@ export class Workspaces {
       const id = worktreeId(repo.id, created.path);
       const now = Date.now();
       const flowieMark = randomUUID();
-      await writeFile(join(await strictGit(created.path, 'rev-parse', '--absolute-git-dir'), 'flowie-mark'), flowieMark);
+      await writeFile(join(await recordOf(created.path), 'flowie-mark'), flowieMark);
       this.store.update((state) => {
          state.worktreeMeta[id] = {
             flowieMark,
@@ -498,7 +519,7 @@ export class Workspaces {
       try {
          const listed = (await listWorktrees(repo.path)).some((one) => one.path === worktree.path);
          if (!listed || !(await this.realDirectoryUnderRoot(worktree.path))) return false;
-         const admin = await strictGit(worktree.path, 'rev-parse', '--absolute-git-dir');
+         const admin = await recordOf(worktree.path);
          if ((await readFile(join(admin, 'flowie-mark'), 'utf8').catch(() => '')) !== worktree.flowieMark) return false;
          const base = await this.originDefault(repo, fresh);
          if (!base || !(await mergedHead(worktree.path, base.commit, worktree.branch))) return false;
@@ -526,9 +547,12 @@ export class Workspaces {
    }
 
    async merged(): Promise<Worktree[]> {
-      const listings = await this.list();
+      // Work on no project in particular, so none is read for it. VI: Không phải việc của dự án nào, nên không đọc lại dự án nào vì nó.
+      const listings = await this.list('merged');
       const found = await Promise.all(
          listings.map(async ({ repo, worktrees }) => {
+            // Asked every few minutes: with its Linux off, nothing counts as merged. VI: Được hỏi vài phút một lần: bản Linux đang tắt thì không gì tính là đã merge.
+            if (await isAsleep(repo.path)) return [];
             const merged = await Promise.all(worktrees.map((one) => this.isMergedWorktree(repo, one, false)));
             return worktrees.filter((_, at) => merged[at]);
          })
@@ -539,7 +563,7 @@ export class Workspaces {
    // Checked with a fresh fetch, before a cleanup stops anything and again right before git removes it.
    // VI: Kiểm tra với lần fetch mới, trước khi dọn dừng bất cứ gì và lại ngay trước khi git xoá.
    async isMerged(id: string, fresh = true) {
-      const listing = (await this.list()).find(({ worktrees }) => worktrees.some((one) => one.id === id));
+      const listing = (await this.list(id)).find(({ worktrees }) => worktrees.some((one) => one.id === id));
       const worktree = listing?.worktrees.find((one) => one.id === id);
       return !!listing && !!worktree && this.isMergedWorktree(listing.repo, worktree, fresh);
    }

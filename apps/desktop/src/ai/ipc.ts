@@ -275,7 +275,7 @@ export function answerPane(
    });
    // Only a worktree the app lists is opened, by its id. VI: Chỉ mở worktree app đang liệt kê, theo id.
    handle('worktrees:open-folder', async (id) => {
-      const listed = (await workspaces.list()).flatMap(({ worktrees }) => worktrees);
+      const listed = (await workspaces.list(text(id))).flatMap(({ worktrees }) => worktrees);
       const worktree = listed.find((one) => one.id === text(id));
       if (!worktree) throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');
       const failure = await shell.openPath(worktree.path);
@@ -285,7 +285,7 @@ export function answerPane(
    // Source control and files of a worktree, named by its id; the folder comes from the list.
    // VI: Quản lý mã nguồn và file của một worktree, gọi theo id; thư mục lấy từ danh sách.
    const worktreeOf = async (id: unknown) => {
-      const listings = await workspaces.list();
+      const listings = await workspaces.list(text(id));
       const listing = listings.find(({ worktrees }) => worktrees.some((one) => one.id === text(id)));
       // A project git could not list has no worktrees here, though they are still there. VI: Dự án mà git không liệt kê được thì ở đây không có worktree nào, dù chúng vẫn còn.
       const failed = listings.find(({ repo, error }) => error && text(id).startsWith(worktreeId(repo.id, '')));
@@ -613,7 +613,7 @@ export function answerPane(
    // One on the shared desk starts in the home folder. VI: Terminal ở Bàn chung mở tại thư mục nhà.
    handle('pty:spawn', async (options) => {
       const desk = options?.worktreeId === DESK;
-      const listed = desk ? [] : (await workspaces.list()).flatMap(({ worktrees }) => worktrees);
+      const listed = desk ? [] : (await workspaces.list(text(options?.worktreeId))).flatMap(({ worktrees }) => worktrees);
       const worktree = desk
          ? { id: DESK, path: homedir() }
          : listed.find((one) => one.id === text(options?.worktreeId));
@@ -651,7 +651,7 @@ export function answerPane(
    });
    handle('pty:move', async (id, worktreeId) => {
       const place = text(worktreeId);
-      if (place !== DESK && !(await workspaces.list()).some(({ worktrees }) => worktrees.some((one) => one.id === place))) {
+      if (place !== DESK && !(await workspaces.list(place)).some(({ worktrees }) => worktrees.some((one) => one.id === place))) {
          throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');
       }
       await orOlder(ptys.move(text(id, 64), place), 'chuyển terminal', 'move a terminal');
@@ -742,7 +742,7 @@ export function answerPane(
    // VI: Resume in New Chat, hoặc Hand off to agent: một chat trong worktree, mang theo những gì đã nói.
    handle('history:adopt', async (key, chatId, worktreeId, agent) => {
       const session = history.find(text(key, 200));
-      const listed = (await workspaces.list()).flatMap(({ worktrees }) => worktrees);
+      const listed = (await workspaces.list(text(worktreeId))).flatMap(({ worktrees }) => worktrees);
       const worktree = listed.find((one) => one.id === text(worktreeId));
       if (!worktree) throw new Problem('Hãy mở một worktree trước.', 'Open a worktree first.');
       if (!/^[0-9a-f-]{36}$/i.test(text(chatId, 64))) throw new Problem('Mã chat không hợp lệ.', 'This chat id is not valid.');

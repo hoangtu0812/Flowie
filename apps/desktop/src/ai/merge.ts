@@ -7,8 +7,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { chmod, lstat, readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { git, isValidBranchName, Problem, refuseInWsl } from './git';
+import { git, gitPaths, isValidBranchName, Problem, refuseInWsl } from './git';
 import { inside, MOST_BYTES, workMark } from './source';
 import type { ConflictSide, ConflictView, MergeState } from './types';
 import { writeWhole } from './whole-file';
@@ -21,10 +20,8 @@ const SIGNS: [string, MergeState['kind']][] = [
    ['CHERRY_PICK_HEAD', 'cherry-pick'],
    ['REVERT_HEAD', 'revert'],
 ];
-const pathsOf = async (root: string, ...names: string[]) =>
-   (await git(root, 'rev-parse', ...names.flatMap((name) => ['--git-path', name]))).split('\n').map((path) => resolve(root, path.trim()));
 async function kindOf(root: string) {
-   const paths = await pathsOf(root, ...SIGNS.map(([name]) => name));
+   const paths = await gitPaths(root, ...SIGNS.map(([name]) => name));
    return SIGNS.find((_, index) => existsSync(paths[index]))?.[1];
 }
 
@@ -48,7 +45,7 @@ const short = (root: string, ref: string) => git(root, 'rev-parse', '--short', '
 export async function mergeOf(root: string): Promise<MergeState | undefined> {
    const [kind, entries] = await Promise.all([kindOf(root), unmerged(root)]);
    if (!kind && !entries.length) return undefined;
-   const said = kind === 'merge' ? await readFile((await pathsOf(root, 'MERGE_MSG'))[0], 'utf8').catch(() => '') : '';
+   const said = kind === 'merge' ? await readFile((await gitPaths(root, 'MERGE_MSG'))[0], 'utf8').catch(() => '') : '';
    return {
       kind: kind ?? 'other',
       ours: (await git(root, 'branch', '--show-current').catch(() => '')) || (await short(root, 'HEAD')),

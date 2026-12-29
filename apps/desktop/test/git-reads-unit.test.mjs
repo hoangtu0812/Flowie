@@ -14,7 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
 const load = createRequire(import.meta.url);
-const { asLinux, looking, NotOwned } = load('../dist/ai/git.js');
+const { NotOwned } = load('../dist/ai/git.js');
 const { pull, switchBranch } = load('../dist/ai/history.js');
 const { abortMerge, bringIn, resolveConflict } = load('../dist/ai/merge.js');
 const { applyRows, openDiff } = load('../dist/ai/patch.js');
@@ -85,20 +85,11 @@ test('files with only a new time are not listed as changed', async () => {
    assert.equal((await openDiff(root, 'a.txt', false)).text.trim(), '');
 });
 
-test('only a folder inside WSL is compared by size and whole seconds, and keeps run permissions and line endings', () => {
-   const linux = ['core.fileMode=false', 'core.autocrlf=false'];
-   const short = (path) => {
-      const is = asLinux(path).length > 0;
-      for (const one of linux) assert.equal(asLinux(path).includes(one), is);
-      for (const one of ['core.checkStat=minimal', 'core.trustctime=false', ...linux]) assert.equal(looking(path).includes(one), is);
-      return is;
-   };
-   for (const path of ['\\\\wsl.localhost\\Ubuntu\\home\\me\\app', '//wsl.localhost/Ubuntu-24.04/home/me/app', '\\\\wsl$\\Debian\\srv', '//WSL.LOCALHOST/Ubuntu/x']) assert.equal(short(path), true, path);
-   assert.equal(linuxOf('\\\\wsl.localhost\\Ubuntu-24.04\\home\\me'), 'Ubuntu-24.04');
-   for (const path of ['C:/work/app', '\\\\server\\wsl$\\app', '//wsl.localhost.example.com/share/app', '/home/me/wsl.localhost/app']) assert.equal(short(path), false, path);
+test('a folder inside WSL is known by its path alone, and nothing else is taken for one', () => {
+   for (const [path, distro] of [['\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\app', 'Ubuntu-24.04'], ['//wsl.localhost/Ubuntu/home/me/app', 'Ubuntu'], ['\\\\wsl$\\Debian\\srv', 'Debian'], ['//WSL.LOCALHOST/Ubuntu', 'Ubuntu']]) assert.equal(linuxOf(path), distro, path);
+   for (const path of ['C:/work/app', '\\\\server\\wsl$\\app', '//wsl.localhost.example.com/share/app', '/home/me/wsl.localhost/app']) assert.equal(linuxOf(path), undefined, path);
 });
-
-test('inside WSL nothing that writes files or makes a worktree runs, and it says where to do it', async () => {
+test('inside WSL what is not done there yet is refused, and it says where to do it', async () => {
    const inside = '//wsl.localhost/Ubuntu-26.04/home/me/app';
    const state = { repos: [{ id: 'w', path: inside, kind: 'git', displayName: 'app' }], settings: {} };
    const refused = (cause) => [cause.vi, cause.en].every((said) => /WSL.*Ubuntu-26\.04/.test(said ?? ''));

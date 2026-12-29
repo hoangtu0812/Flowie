@@ -6,8 +6,7 @@
 // VI: Byte đi qua dạng latin1, mỗi byte một ký tự, nên file ở bảng mã nào cũng giữ nguyên.
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { asLinux, git, gitBytes, looking, Problem, refuseInWsl, refuseWslLinks } from './git';
+import { git, gitBytes, gitPaths, LOOKING, Problem, refuseInWsl } from './git';
 import { fileMark, inside, markOf, MOST_BYTES, workMark } from './source';
 import type { FileDiff, FileLook, LinesAction } from './types';
 
@@ -22,7 +21,7 @@ async function rawDiff(root: string, file: string, staged: boolean) {
          return gitBytes(root, ['diff', '--no-index', ...PLAIN, '--', '/dev/null', file], undefined, [0, 1]);
       }
    }
-   return gitBytes(root, [...looking(root), '--literal-pathspecs', 'diff', ...(staged ? ['--cached'] : []), ...PLAIN, '--', file]);
+   return gitBytes(root, [...LOOKING, '--literal-pathspecs', 'diff', ...(staged ? ['--cached'] : []), ...PLAIN, '--', file]);
 }
 
 const versionOf = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -44,19 +43,17 @@ const indexes = new Map<string, string>();
 export async function lookAt(root: string, file: string, known?: string): Promise<FileLook | undefined> {
    inside(root, file);
    if (!indexes.has(root)) {
-      const index = await git(root, 'rev-parse', '--git-path', 'index').catch(() => '');
-      indexes.set(root, index && resolve(root, index));
+      indexes.set(root, await gitPaths(root, 'index').then(([index]) => index, () => ''));
    }
    const index = indexes.get(root)!;
    const mark = [await workMark(root, file), index && (await fileMark(index))].join('|');
    if (mark === known) return undefined;
-   const bytes = index ? await gitBytes(root, [...looking(root), '--literal-pathspecs', 'diff', ...PLAIN, '-U0', '--ignore-cr-at-eol', '--', file]).catch(() => undefined) : undefined;
+   const bytes = index ? await gitBytes(root, [...LOOKING, '--literal-pathspecs', 'diff', ...PLAIN, '-U0', '--ignore-cr-at-eol', '--', file]).catch(() => undefined) : undefined;
    return { mark, diff: bytes && bytes.length <= MOST_BYTES * 2 ? bytes.toString('utf8') : '' };
 }
 
 export async function applyRows(root: string, file: string, action: LinesAction, version: string, rows: number[]) {
    if (action === 'discard') refuseInWsl(root);
-   if (action === 'stage') await refuseWslLinks(root, [file]);
    let bytes = await rawDiff(root, file, action === 'unstage');
    if (versionOf(bytes) !== version) {
       throw new Problem('File đã đổi trong lúc bạn xem. Chưa làm gì; hãy chọn lại.', 'The file changed while you were looking. Nothing was done; pick the lines again.');
@@ -64,7 +61,7 @@ export async function applyRows(root: string, file: string, action: LinesAction,
    const fresh = action === 'stage' && bytes.includes('\n--- /dev/null\n');
    if (fresh) {
       // Known to git first, a new file gets the line endings git would store for it. VI: Cho git biết file mới trước, thì nó có kiểu xuống dòng mà git sẽ lưu.
-      await git(root, ...asLinux(root), '--literal-pathspecs', 'add', '-N', '--', file);
+      await git(root, '--literal-pathspecs', 'add', '-N', '--', file);
       bytes = await rawDiff(root, file, false);
    }
    const patch = patchOf(bytes.toString('latin1'), new Set(rows), action !== 'stage');

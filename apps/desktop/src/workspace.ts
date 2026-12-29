@@ -223,7 +223,7 @@ async function answerDaemon(method: string, args: unknown[]) {
       return answerBrowser(contents, method, args);
    }
    const listed = workspaces!;
-   const all = async () => (await listed.list()).flatMap(({ worktrees }) => worktrees);
+   const all = async (wanted?: string) => (await listed.list(wanted)).flatMap(({ worktrees }) => worktrees);
    const place = (worktree: Awaited<ReturnType<typeof all>>[number]) => ({
       id: worktree.id,
       name: worktree.displayName || worktree.name,
@@ -250,7 +250,7 @@ async function answerDaemon(method: string, args: unknown[]) {
    if (method === 'worktree.list') return (await all()).map(place);
    if (method === 'worktree.merged') return (await listed.merged()).map(place);
    if (method === 'worktree.show') {
-      const found = (await all()).find(({ id }) => id === args[0]);
+      const found = (await all(String(args[0]))).find(({ id }) => id === args[0]);
       if (!found) throw new Problem('Không có worktree này.', 'There is no such worktree.');
       return place(found);
    }
