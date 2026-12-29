@@ -1,7 +1,7 @@
 // A real keyboard beside the device (DTD-2144): whether there is one, its shortcuts, and the keys a box cannot tell about. The keys come from
-// the module `flowie-keys`, which is on Android only; without it there is simply no such keyboard.
+// the module `flowie-keys`; without it there is simply no such keyboard.
 // VI: Bàn phím thật đi kèm thiết bị (DTD-2144): có hay không, các phím tắt của nó, và những phím mà ô nhập không cho biết. Phím đến từ module
-// VI: `flowie-keys`, chỉ có trên Android; không có module thì coi như không có bàn phím như vậy.
+// VI: `flowie-keys`; không có module thì coi như không có bàn phím như vậy.
 import { requireNativeView, requireOptionalNativeModule } from 'expo';
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type RefObject } from 'react';
 import { AppState, findNodeHandle, Keyboard as OnScreen, TextInput, useWindowDimensions, View, type GestureResponderEvent, type ViewProps } from 'react-native';

@@ -760,6 +760,7 @@ export const VI: Record<string, string> = {
    'This list': 'Bảng này',
    'Keyboard shortcuts': 'Phím tắt',
    'While you type in a terminal, hold Shift too: there Ctrl K and the like belong to the shell. Ctrl Shift C and V copy and paste.': 'Khi đang gõ trong terminal, giữ thêm Shift: ở đó Ctrl K và các phím tương tự là của shell. Ctrl Shift C và V để chép và dán.',
+   'In a terminal, Ctrl K and the like belong to the shell. ⌘ C and V copy and paste, and the right Option key types signs.': 'Trong terminal, Ctrl K và các phím tương tự là của shell. ⌘ C và V để chép và dán, còn phím Option bên phải để gõ ký hiệu.',
    'Width of the tiles': 'Bề rộng các ô',
    'Height of the tiles': 'Chiều cao các ô',
    '1 tile': '1 ô',
