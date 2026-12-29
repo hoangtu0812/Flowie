@@ -697,6 +697,8 @@ export type ChatAnswer = {
    decision: 'allow' | 'allow-session' | 'deny';
    message?: string;
    answers?: Record<string, string>;
+   // The project chosen on the card of a chat that is in none (flow-ask.ts). VI: Dự án được chọn trên thẻ của một chat không nằm trong dự án nào (flow-ask.ts).
+   place?: string;
 };
 
 // Phones paired with this computer, as the pane shows them. VI: Điện thoại đã ghép đôi với máy này, như pane hiện.

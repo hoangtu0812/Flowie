@@ -710,6 +710,7 @@ export function answerPane(
             ? answer.decision
             : 'deny',
          message: text(answer?.message, 4000) || undefined,
+         place: text(answer?.place, 4096) || undefined,
          answers:
             answer?.answers && typeof answer.answers === 'object'
                ? Object.fromEntries(

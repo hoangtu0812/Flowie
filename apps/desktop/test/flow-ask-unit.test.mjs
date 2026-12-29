@@ -16,11 +16,12 @@ function begin({ patience, title = 'Fix the login', worktreeId = DESK, worker = 
       {
          chat: (id) => (id === 'chat' ? { worktreeId, worker } : undefined),
          leads: () => all.leads,
+         hasGit: (place) => /^(repo|other)::/.test(place),
          flows: async () => FLOWS,
          title: async () => all.title,
          ask: async (_chat, card) => (all.cards.push(card), all.answer),
          give: async (desk, given) => {
-            all.given.push({ desk, flow: given.flow.name, task: given.task });
+            all.given.push({ desk, flow: given.flow.name, task: given.task, ...(given.place && { place: given.place }) });
             if (all.fails) throw new Error('the branch is there already');
             return all.room ? { waiting: 'w' } : { run: { id: 'r' } };
          },
@@ -190,14 +191,38 @@ test('a card nobody answers ends the command, and a later yes still begins the r
    assert.equal(all.given.length, 1);
 });
 
-test('a terminal, a worker, a lead and a chat outside a project cannot start one, whatever was written', async () => {
+test('a chat in no Git project always asks, and the run begins in the project the person chose', async () => {
+   for (const worktreeId of ['desk', 'notes::C:/papers']) {
+      const all = begin({ worktreeId });
+      // Plain words are not enough: they name no project. VI: Lời rõ ràng cũng chưa đủ: nó không nêu dự án nào.
+      all.writes('chạy quy trình cho DTD-1');
+      await refused(all.start('DTD-1'), /no project was chosen/);
+      all.answer = { decision: 'allow', place: 'gone::C:/x' };
+      await refused(all.start('DTD-1'), /no project was chosen/);
+      assert.deepEqual([all.cards.at(-1), all.given], [{ task: 'DTD-1', title: 'Fix the login', flow: undefined }, []]);
+      all.answer = { decision: 'allow', place: 'other::C:/work/portal' };
+      assert.match(await all.start('DTD-1'), /runs for DTD-1 in the project the user chose. A new chat there leads it, not this one/);
+      assert.deepEqual(all.given, [{ desk: worktreeId, flow: 'Đường ngắn', task: { identifier: 'DTD-1', title: 'Fix the login' }, place: 'other::C:/work/portal' }]);
+      // One named is looked for in that project, and a queue is told of as one that another chat will lead.
+      // VI: Quy trình được nêu tên thì tìm trong dự án đó, và khi phải chờ thì nói rõ là chat khác sẽ dẫn.
+      all.writes('chạy quy trình cho DTD-2');
+      await refused(all.start('DTD-2', 'Nhanh'), /has no flow "Nhanh"/);
+      all.room = { most: 1, queue: [{}] };
+      assert.match(await all.start('DTD-2', 'day du'), /waits in the queue of this desk.*A new chat in the project the user chose will lead it/);
+      assert.deepEqual([all.cards.at(-1).flow, all.given.at(-1).flow], ['day du', 'Đầy đủ']);
+      all.answer = { decision: 'deny' };
+      all.writes('chạy quy trình cho DTD-3');
+      await refused(all.start('DTD-3'), /does not want this run/);
+      assert.equal(all.given.length, 2);
+   }
+});
+
+test('a terminal, a worker and a lead cannot start one, whatever was written', async () => {
    const words = 'chạy quy trình cho DTD-1';
    await refused(begin().ask.start({ task: 'DTD-1' }), /Only a Flowie chat/);
-   for (const [given, why] of [[{ worker: true }, /worker cannot/], [{ worktreeId: 'desk' }, /belongs to none/]]) {
-      const all = begin(given);
-      all.writes(words);
-      await refused(all.start('DTD-1'), why);
-   }
+   const worker = begin({ worker: true });
+   worker.writes(words);
+   await refused(worker.start('DTD-1'), /worker cannot/);
    const all = begin();
    all.leads = true;
    all.writes(words);
