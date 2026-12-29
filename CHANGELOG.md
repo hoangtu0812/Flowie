@@ -28,6 +28,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- On a tablet and an iPad, pages of one column no longer stretch over the whole screen: pairing a computer, Settings, Appearance, credits, Usage, Automations, a task, an old session and the flow stand in the middle, 700 wide at most. A phone keeps its width. (DTD-2310) (#738)
+  VI: Trên máy tính bảng và iPad, các trang một cột không còn kéo hết chiều ngang: ghép máy, Cài đặt, Giao diện, ghi công, Usage, Lịch tự động, một task, một phiên cũ và quy trình nằm giữa màn hình, rộng nhất 700. Điện thoại giữ bề ngang như cũ.
 - Flowie Desktop no longer keeps a processor core busy while agents answer in long chats. A rule of the list on the left had the whole window worked out again at every change, down to each tick of a chat's clock. With two chats of 1,500 records, the window now takes about a third of the processor time while an answer comes in, and a fifth while the agent only works. (DTD-2303) (#732)
   VI: Flowie Desktop không còn chiếm trọn một nhân CPU khi agent trả lời trong các chat dài. Một quy tắc của danh sách bên trái khiến cả cửa sổ bị tính lại ở mỗi thay đổi, kể cả mỗi nhịp đồng hồ của chat. Với hai chat 1.500 bản ghi, cửa sổ nay chỉ tốn khoảng một phần ba thời gian CPU khi câu trả lời đang về, và một phần năm khi agent chỉ đang làm.
 
