@@ -98,9 +98,11 @@ function Form({ project, setup, members, at, stand, pm }: { project: string; set
    const set = (more: Partial<FlowStep>, same = '') => edit(project, (_, flows) => {
       for (const flow of flows) for (const step of flow.steps) {
          if (!stand || !isOf(stand)(step)) continue;
-         // What another agent cannot do is taken from each step, not from the first. VI: Quyền mà agent mới không có thì bỏ ở từng bước, không lấy theo bước đầu.
-         const { access, ...rest } = more;
-         Object.assign(step, rest, more.agent ? step.access === 'auto' && more.agent !== 'claude' && { access: 'edit' } : access && { access });
+         // Each step keeps to what its own agent can do: the flows may give one bot different agents, and only Claude has "auto".
+         // VI: Mỗi bước theo đúng khả năng của agent của nó: các quy trình có thể cho một bot agent khác nhau, và chỉ Claude có mức "auto".
+         const { access = step.access, ...rest } = more;
+         Object.assign(step, rest);
+         step.access = access === 'auto' && step.agent !== 'claude' ? 'edit' : access;
          for (const key of Object.keys(more) as (keyof FlowStep)[]) if (step[key] === undefined) delete step[key];
       }
    }, same);

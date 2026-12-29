@@ -97,6 +97,21 @@ test('what differs between two flows is shown, and one is chosen for both', asyn
    assert.equal(await tile().getByLabel('Instructions').inputValue(), 'Only wording.');
    await button('Save').click();
    await until('both have it', async () => of(await saved(), 'c1').every((step) => step.what === 'Only wording.'));
+   // On another agent in one flow, "Automatic" becomes what that agent can do, and Save is not refused. VI: Ở một quy trình bot chạy agent khác thì "Tự động" thành mức agent đó làm được, và Lưu không bị từ chối.
+   const mixed = await saved();
+   mixed.flows[1].steps.find(({ id }) => id === 'c1').agent = 'codex';
+   await button('Back to the room').click();
+   await call('flow.save', work.worktreeId, mixed.flows, mixed.rev);
+   await button('Set up the team and the flows').click();
+   await tile().locator('[data-team-bot="c1"]').click();
+   await differs.getByText('Agent differs between the flows. Choose one for all 2.').waitFor();
+   await choose('Access', /^Automatic/);
+   await button('Save').click();
+   await until('each has what its agent can do', async () => of(await saved(), 'c1').map(({ agent, access }) => `${agent} ${access}`).join() === 'claude auto,codex edit');
+   await shot('agents-differ');
+   await differs.getByRole('button', { name: /Claude Code/ }).click();
+   await button('Save').click();
+   await until('one agent again', async () => of(await saved(), 'c1').every(({ agent }) => agent === 'claude'));
 });
 
 test('a bot is taken out of every flow only after a yes, and Add a bot opens the board', async () => {
