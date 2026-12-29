@@ -31,6 +31,8 @@ for (const name of readdirSync(folder).filter((one) => /\.tsx?$/.test(one) && !o
 if (process.argv.includes('--list')) console.log(JSON.stringify([...keys].filter((key) => !(key in VI)), null, 1));
 assert.deepEqual(bare, [], 'Words shown without t()');
 assert.deepEqual([...keys].filter((key) => !(key in VI)), [], 'Words with no Vietnamese');
+// The state of a chat comes from the computer (`ChatStatus`), so no screen spells it out. VI: Trạng thái của chat do máy tính gửi (`ChatStatus`), nên không màn hình nào viết sẵn chữ đó.
+assert.deepEqual(['Idle', 'Starting', 'Working', 'Failed'].filter((key) => !(key in VI)), [], 'States of a chat with no Vietnamese');
 const places = (text) => (text.match(/\{\d\}/g) ?? []).sort().join();
 for (const [english, vietnamese] of Object.entries(VI)) assert.equal(places(vietnamese), places(english), english);
 
