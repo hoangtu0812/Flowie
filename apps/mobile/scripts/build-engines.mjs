@@ -2,7 +2,7 @@
 // script, as strings, so their webviews work without the internet.
 // VI: Ghi src/terminal-engine.generated.ts và src/diagram-engine.generated.ts: script, style và font của xterm cùng script của
 // VI: Mermaid dưới dạng chuỗi, để webview của chúng chạy không cần Internet.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 
@@ -67,3 +67,64 @@ copied('ai-ui/flow-setup.ts', 'flow-setup.generated.ts', [
    ["import { api, RequestFailed } from './api';\n", ''],
    ["import { useApp } from './store';", "import { api, create, crypto, RequestFailed, useApp, type AgentId, type Builder, type ChatModel, type Proposal } from './flow-calls';"],
 ]);
+
+// Credits and licences (DTD-2288). notices.json says what is in the app; the texts come from node_modules, so they are those of the
+// versions installed, and what the app shares with Desktop comes from Desktop's own file. Entries with the same text become one. A package
+// that is no longer there is left out here, so that installing goes on, and fails check-notices.mjs.
+// VI: Ghi công và giấy phép (DTD-2288). notices.json cho biết app có những gì; văn bản lấy từ node_modules nên đúng với phiên bản đang
+// VI: cài, còn phần chung với Desktop lấy từ chính file của Desktop. Các mục cùng văn bản gộp làm một. Gói nào không còn thì bỏ qua ở đây
+// VI: để việc cài đặt vẫn chạy, và làm check-notices.mjs báo hỏng.
+const here = (path) => new URL(`../${path}`, import.meta.url);
+const tidy = (text) => text.replaceAll('\r\n', '\n').replace(/[ \t\f]+$/gm, '').replace(/^\n+|\n+$/g, '');
+const { npm, icons, android, google, texts } = JSON.parse(readFileSync(here('notices.json'), 'utf8'));
+const desktop = readFileSync(new URL('../../desktop/THIRD_PARTY_NOTICES.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+const mit = tidy((/(?:^>.*\n)+/m.exec(desktop)?.[0] ?? '').replace(/^> ?/gm, ''));
+const tern = /Tern's[^]*?(Copyright \(c\) [^,]+, Inc\.), under the MIT License/.exec(desktop)?.[1];
+if (!/^MIT License\n\nCopyright .*Lovecast/.test(mit) || !tern) throw new Error('THIRD_PARTY_NOTICES.md of Desktop no longer gives the licences of Orca and Tern as this reads them');
+const licenceOf = (path) => {
+   const folder = new URL(`${path}/`, here('node_modules/'));
+   const file = (kind) => readdirSync(folder).filter((name) => new RegExp(`^${kind}(\\.(md|txt))?$`, 'i').test(name)).map((name) => tidy(readFileSync(new URL(name, folder), 'utf8')))[0];
+   const about = file('readme') ?? '';
+   // React Native's own packages leave the licence to the main one; others write it in their README. VI: Các gói của React Native để giấy phép ở gói chính; vài gói khác ghi trong README.
+   const text = file('licen[sc]e') ?? (path.startsWith('@react-native/') ? licenceOf('react-native') : tidy(/^#+ *licen[sc]e.*\n([^]*?)(?=^#|(?![^]))/im.exec(about)?.[1] ?? ''));
+   return [text, file('notice')].filter(Boolean).join('\n\n');
+};
+const KINDS = [
+   [/Apache License,?\s+Version 2\.0/i, 'Apache-2.0'],
+   [/SIL OPEN FONT LICENSE/i, 'OFL-1.1'],
+   [/CC0 1\.0/, 'CC0-1.0'],
+   [/Boost Software License/, 'BSL-1.0'],
+   [/UNICODE LICENSE V3/, 'Unicode-3.0'],
+   [/in the public domain/i, 'Public domain'],
+   [/PNG Reference Library License version 2/, 'libpng-2.0'],
+   [/Permission is hereby granted, free of charge/i, 'MIT'],
+   [/Permission to use, copy, modify, and\/or distribute/i, 'ISC'],
+   [/Redistribution and use in source and binary forms/i, 'BSD'],
+];
+// The licence a text opens with; one named further down is that of a part. VI: Giấy phép mà văn bản mở đầu; cái nêu ở phía dưới là của một phần.
+const kindOf = (text) => KINDS.map(([words, name]) => [text.slice(0, 600).search(words), name]).filter(([at]) => at >= 0).sort(([one], [other]) => one - other)[0]?.[1] ?? '';
+const notices = new Map();
+const note = (part, name, version, text, licence, link) => {
+   const key = part + text.replace(/\s+/g, ' ') + (link ?? '');
+   if (!notices.has(key)) notices.set(key, { part, names: new Map(), licence: licence || kindOf(text), text, ...(link && { link }) });
+   const { names } = notices.get(key);
+   names.set(name, new Set([...(names.get(name) ?? []), ...(version ? [version] : [])]));
+};
+note('design', 'Orca', '', mit);
+note('design', 'Tern', '', mit.replace(/^Copyright .*$/m, tern));
+for (const [name, file] of [['Geist', 'Geist-OFL.txt'], ['Ioskeley Mono Term', 'IoskeleyMono-OFL.txt']]) note('letters', name, '', tidy(readFileSync(here(`assets/fonts/${file}`), 'utf8')));
+for (const { name, text } of icons) note('icons', name, '', texts[text]);
+for (const path of npm.filter((one) => existsSync(here(`node_modules/${one}/package.json`)))) {
+   const { name, version, license } = JSON.parse(readFileSync(here(`node_modules/${path}/package.json`), 'utf8'));
+   note('app', name, version, licenceOf(path), license);
+}
+for (const { name, version, text, licence, link } of android) note('android', name, version, texts[text] ?? '', licence, link);
+for (const { name, text } of google) note('google', name, '', texts[text]);
+writeFileSync(
+   new URL('../src/notices.generated.ts', import.meta.url),
+   `// Generated by scripts/build-engines.mjs; do not edit.
+// \`names\` are what a text is for, each with its versions. VI: \`names\` là những thứ dùng văn bản đó, kèm phiên bản.
+export type Notice = { part: 'design' | 'letters' | 'icons' | 'app' | 'android' | 'google'; names: [string, string][]; licence: string; text: string; link?: string };
+export const NOTICES: Notice[] = ${JSON.stringify([...notices.values()].map((one) => ({ ...one, names: [...one.names].map(([name, versions]) => [name, [...versions].join(', ')]) })))};
+`
+);

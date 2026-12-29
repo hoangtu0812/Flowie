@@ -737,6 +737,8 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
          return { title: t('Settings'), place: '' };
       case 'look':
          return { title: t('Appearance'), place: '' };
+      case 'notices':
+         return { title: route.title ?? t('Credits and licences'), place: '' };
       case 'pair':
          return { title: t('Pair a computer'), place: '' };
    }
@@ -789,6 +791,7 @@ export function commandsFor(query: string, hostId: string, view?: HomeView): Com
       { key: 'usage', label: t('Usage'), words: 'usage limit mức dùng hạn mức', go: { name: 'usage', hostId } },
       { key: 'look', label: t('Appearance'), words: 'theme appearance font giao diện chữ hiệu ứng', go: { name: 'look' } },
       { key: 'settings', label: t('Settings'), words: 'settings notifications cài đặt thông báo khoá', go: { name: 'settings' } },
+      { key: 'notices', label: t('Credits and licences'), words: 'credits licences licenses open source notices ghi công giấy phép thư viện', go: { name: 'notices' } },
       { key: 'pair', label: t('Pair another computer'), words: 'pair computer ghép đôi máy tính', go: { name: 'pair' } },
       ...(view?.changes
          ? places.map((tree): Command => ({ key: 'git:' + tree.id, label: view.git ? t('Commit, push, pull request') : t('Git'), about: placeName(tree), words: `git commit push pull stage diff ${view.git ? 'pr pull request merge check' : ''}`, go: { name: 'changes', hostId, worktreeId: tree.id } }))

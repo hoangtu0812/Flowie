@@ -30,6 +30,7 @@ import { askAll, back, checkUpdate, closeDrawer, load, pairWith, share, startDes
 import { KeysSheet, shortcut } from './shortcuts';
 import { CloseSheet, TabSheet } from './tab-row';
 import { LookScreen } from './look';
+import { Notices } from './notices';
 import { Tasks, TaskPage } from './tasks';
 import { useColors } from './theme';
 import { FilePage, TilePage } from './tiles';
@@ -80,6 +81,8 @@ function pageOf(route: Route) {
          return <Settings />;
       case 'look':
          return <LookScreen />;
+      case 'notices':
+         return <Notices at={route.at} />;
    }
 }
 // On a tablet the first screen stands beside the tiles, and a tile with nothing in it has a word on what to do.

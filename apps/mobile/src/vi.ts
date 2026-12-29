@@ -1043,4 +1043,13 @@ export const VI: Record<string, string> = {
    'Duplicate the step': 'Nhân đôi bước',
    'The agent that builds: {0}': 'Agent dựng quy trình: {0}',
    'The agent that builds': 'Agent dựng quy trình',
+   'Credits and licences': 'Ghi công và giấy phép',
+   'Design the app follows': 'Thiết kế app làm theo',
+   'Icons and logos': 'Icon và logo',
+   Libraries: 'Thư viện',
+   'Android libraries': 'Thư viện Android',
+   'Inside Google’s libraries': 'Nằm trong thư viện của Google',
+   '{0} in all': 'tổng cộng {0}',
+   '{0}. Its maker keeps the terms on the web.': '{0}. Nhà phát hành để điều khoản trên web.',
+   'Read the terms': 'Đọc điều khoản',
 };

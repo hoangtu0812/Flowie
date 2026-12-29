@@ -52,7 +52,9 @@ export type Route =
    | { name: 'pair'; code?: string }
    | { name: 'commit'; hostId: string; worktreeId: string; hash: string }
    | { name: 'settings' }
-   | { name: 'look' };
+   | { name: 'look' }
+   // The list of credits, or the licence at `at` of it, which `title` names. VI: Danh sách ghi công, hoặc giấy phép thứ `at` trong đó, có tên là `title`.
+   | { name: 'notices'; at?: number; title?: string };
 
 export type Settings = {
    // 'desk' for the computer's theme, 'phone' for the phone's light or dark, or the id of one theme. VI: 'desk' là theme của máy tính, 'phone' là sáng hay tối của điện thoại, hoặc id của một theme.
