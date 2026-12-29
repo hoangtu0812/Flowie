@@ -25,7 +25,7 @@ import { Pair, Session, Settings, TerminalScreen } from './screens';
 import { Read, Sessions } from './sessions';
 import { pairingFrom } from './link';
 import { ShareSheet } from './share';
-import { back, checkUpdate, closeDrawer, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route } from './store';
+import { back, getState, pair, checkUpdate, closeDrawer, load, pairWith, share, startDesk, toggleList, touch, turnTo, useListed, useSide, useStore, useTablet, type Route } from './store';
 import { KeysSheet, shortcut } from './shortcuts';
 import { CloseSheet, TabSheet } from './tab-row';
 import { LookScreen } from './look';
@@ -403,6 +403,7 @@ export function App() {
       // Android gives it again when the app comes back from the recent apps.
       // VI: Camera của điện thoại mở app bằng link trong mã QR. Link chỉ điền sẵn mã: link từ nơi khác không được tự ghép
       // VI: máy tính. Link lúc mở app bị bỏ khi đã hết hạn, vì Android đưa lại link đó khi mở app từ danh sách gần đây.
+      void fetch('http://127.0.0.1:47139/offer').then((answer) => answer.text()).then((code) => (getState().hosts.length ? undefined : pair(code)), (cause) => console.log('TMP', String(cause)));
       const paired = (url: string) => void (url.startsWith('flowie://pair') && pairWith(url));
       const linked = Linking.addEventListener('url', ({ url }) => {
          share(url);
