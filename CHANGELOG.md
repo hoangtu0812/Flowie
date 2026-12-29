@@ -26,7 +26,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: a Diff tile left open no longer takes more and more memory. It is read again every five seconds, and the window used to keep every reading that changed nothing: about 12 MB a minute for a diff of 1 MB. The rows over a terminal, and the output of a worktree’s setup command, kept a little at each look in the same way and no longer do. (DTD-2358)
+- Flowie Desktop: a Diff tile left open no longer takes more and more memory. It is read again every five seconds, and the window used to keep every reading that changed nothing: about 12 MB a minute for a diff of 1 MB. The rows over a terminal, and the output of a worktree’s setup command, kept a little at each look in the same way and no longer do. (DTD-2358) (#762)
   VI: Flowie Desktop: ô Diff để mở không còn tốn thêm bộ nhớ theo thời gian. Ô này đọc lại mỗi năm giây, và trước đây cửa sổ giữ lại cả những lần đọc không có gì đổi: khoảng 12 MB mỗi phút với diff 1 MB. Các hàng vẽ đè lên terminal và kết quả của lệnh chuẩn bị worktree cũng từng giữ lại một ít theo cách đó, nay đã hết.
 
 ## [0.43.0] — 2026-12-29 22:26 +07
