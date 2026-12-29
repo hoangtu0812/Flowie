@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { after, before, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
@@ -126,7 +126,10 @@ test('a phone gets the runs without the folders of the computer, and only the ne
    run.asks[0].said = `See ${root}\\a.txt, ${root.replaceAll('\\', '/')}/a.txt, ${root}er and ${join(homedir(), 'notes.md')}; GET /api/v1/orders stays.`;
    const [sent] = phone.phoneFlows([run]);
    const name = root.split(/[\\/]/).at(-1);
-   assert.equal(sent.asks[0].said, `See ${name}\\a.txt, ${name}/a.txt, ${root.replace(homedir(), '~')}er and ${join('~', 'notes.md')}; GET /api/v1/orders stays.`);
+   // The temporary folder is in the home folder on Windows and outside it on macOS, where only the last name of another path stays.
+   // VI: Thư mục tạm nằm trong thư mục nhà trên Windows và nằm ngoài trên macOS, nơi một đường dẫn khác chỉ còn tên cuối.
+   const beside = root.startsWith(homedir() + sep) ? root.replace(homedir(), '~') : name;
+   assert.equal(sent.asks[0].said, `See ${name}\\a.txt, ${name}/a.txt, ${beside}er and ${join('~', 'notes.md')}; GET /api/v1/orders stays.`);
    for (const [said, told] of [
       ['See D:\\work\\secret\\.env and src/a.ts', 'See .env and src/a.ts'],
       ['Read `D:\\My work\\a b\\.env`, "/srv/my app/x.ts" and it is fine', 'Read `.env`, "x.ts" and it is fine'],
