@@ -484,9 +484,9 @@ export async function pipelinesOf(root: string, top: number, pipeline?: number):
 async function workflowsOf(root: string, top: number, workflow?: number): Promise<Pipelines> {
    const [all, runs] = await Promise.all([
       call('gh', root, ['workflow', 'list', '--limit', '200', '--json', 'id,name']).then((text) => answerOf(text) as { id: number; name: string }[]),
-      call('gh', root, ['run', 'list', '--limit', String(top), ...(workflow ? ['--workflow', String(workflow)] : []), '--json', 'databaseId,number,workflowName,headBranch,status,conclusion,createdAt,url']).then(
+      call('gh', root, ['run', 'list', '--limit', String(top), ...(workflow ? ['--workflow', String(workflow)] : []), '--json', 'databaseId,number,workflowName,headBranch,status,conclusion,createdAt,startedAt,updatedAt,url']).then(
          (text) =>
-            answerOf(text) as { databaseId: number; number: number; workflowName: string; headBranch: string; status: string; conclusion?: string; createdAt: string; url: string }[]
+            answerOf(text) as { databaseId: number; number: number; workflowName: string; headBranch: string; status: string; conclusion?: string; createdAt: string; startedAt?: string; updatedAt?: string; url: string }[]
       ),
    ]);
    return {
@@ -500,11 +500,13 @@ async function workflowsOf(root: string, top: number, workflow?: number): Promis
          branch: run.headBranch,
          state: workflowState(run.status, run.conclusion),
          at: Date.parse(run.createdAt),
+         tookMs: run.status === 'completed' ? lasted(run.startedAt, run.updatedAt) : undefined,
          url: run.url,
       })),
    };
 }
 
+const lasted = (from?: string | null, to?: string | null) => Math.max(0, Date.parse(to ?? '') - Date.parse(from ?? '')) || undefined;
 const workflowState = (status: string, conclusion?: string) =>
    status !== 'completed' ? 'pending' : conclusion === 'cancelled' ? 'skipped' : gitHubState(conclusion ?? '');
 
@@ -556,6 +558,8 @@ async function azurePipelinesOf(root: string, top: number, pipeline?: number): P
                status: string;
                result?: string | null;
                queueTime: string;
+               startTime?: string | null;
+               finishTime?: string | null;
                url: string;
             }[]
       ),
@@ -572,6 +576,7 @@ async function azurePipelinesOf(root: string, top: number, pipeline?: number): P
          pr: /^refs\/pull\/(\d+)\//.exec(run.sourceBranch)?.[1],
          state: runState(run.status, run.result),
          at: Date.parse(run.queueTime),
+         tookMs: lasted(run.startTime, run.finishTime),
          url: run.url.replace(/\/_apis\/build\/Builds\//i, '/_build/results?buildId='),
       })),
    };

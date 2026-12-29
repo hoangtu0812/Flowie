@@ -101,6 +101,18 @@ test('Azure Pipelines: a run’s steps in order, without what has no name of its
    ]);
    assert.deepEqual(await pipelineLog(work, PROJECT, 3, 5, 'Kiểm thử'), { lines: ['đỏ', '##[error]hỏng'], cut: false });
    await assert.rejects(pipelineSteps(work, 'x --output y', 3), /Not a pipeline run/);
+
+   // The same for a phone (DTD-2306), which gets only the end of a long log. VI: Tương tự cho điện thoại (DTD-2306), nơi chỉ nhận phần cuối của log dài.
+   const { phoneRunLog, phoneRuns, phoneRunSteps } = require('../dist/mobile/phone.js');
+   assert.deepEqual((await phoneRunSteps(work, PROJECT, '3')).map(({ name }) => name), ['Build', 'Checkout', 'Kiểm thử', 'Deploy', 'Deploy DEV']);
+   await writeFile(process.env.FAKE_AZ_STATE, JSON.stringify({ created: [], rest: { [`logs ${at} logId=5`]: { value: ['first', ...Array.from({ length: 2000 }, () => 'x'.repeat(3000))] } } }));
+   const { lines, cut } = await phoneRunLog(work, PROJECT, 3, 5, 'Kiểm thử');
+   assert.deepEqual([lines.length, lines[0].length, cut], [2000, 1001, true]);
+   const without = process.env.FLOWIE_AZ_PATH;
+   process.env.FLOWIE_AZ_PATH = join(home, 'no-such-az');
+   const asked = await phoneRuns(work);
+   process.env.FLOWIE_AZ_PATH = without;
+   assert.deepEqual([asked.hosting, asked.runs, asked.more, typeof asked.problem.vi, typeof asked.problem.en], ['azure', [], false, 'string', 'string']);
 });
 
 test('GitHub Actions: what runs now comes first, a job holds its steps, and a step has its part of the job’s log', async () => {
@@ -108,7 +120,7 @@ test('GitHub Actions: what runs now comes first, a job holds its steps, and a st
    process.env.FLOWIE_GH_PATH = join(APP, 'test', 'fixtures', 'fake-gh.mjs');
    process.env.FAKE_GH_STATE = join(home, 'gh.json');
    const work = join(home, 'work');
-   const run = (databaseId, workflowName, status, conclusion) => ({ databaseId, number: databaseId + 100, workflowName, headBranch: 'main', status, conclusion, createdAt: '2026-12-25T01:00:00Z', url: `https://github.com/acme/web/actions/runs/${databaseId}` });
+   const run = (databaseId, workflowName, status, conclusion) => ({ databaseId, number: databaseId + 100, workflowName, headBranch: 'main', status, conclusion, createdAt: '2026-12-25T01:00:00Z', startedAt: '2026-12-25T01:00:10Z', updatedAt: '2026-12-25T01:01:10Z', url: `https://github.com/acme/web/actions/runs/${databaseId}` });
    const times = { startedAt: '2026-12-25T01:00:00Z', completedAt: '2026-12-25T01:00:42Z' };
    await writeFile(process.env.FAKE_GH_STATE, JSON.stringify({
       created: [],
@@ -127,6 +139,7 @@ test('GitHub Actions: what runs now comes first, a job holds its steps, and a st
    const found = await pipelinesOf(work, 25);
    assert.deepEqual(found.all.map(({ name }) => name), ['ci', 'release']);
    assert.deepEqual(found.runs.map(({ id, state, number }) => [id, state, number]), [[3, 'pending', '#103'], [1, 'success', '#101'], [2, 'skipped', '#102'], [4, 'failure', '#104']]);
+   assert.deepEqual(found.runs.map(({ tookMs }) => tookMs), [undefined, 60_000, 60_000, 60_000]);
    assert.deepEqual((await pipelinesOf(work, 25, 6)).runs.map(({ id }) => id), [3]);
    assert.deepEqual((await pipelineSteps(work, '', 4)).map(({ name, kind, state, tookMs, log }) => [name, kind, state, tookMs, log]), [
       ['test', 'job', 'failure', 42_000, undefined],

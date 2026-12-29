@@ -243,6 +243,7 @@ async function answerDaemon(method: string, args: unknown[]) {
       const linked = settingsStore().get().repos.some((repo) => repo.id === String(worktreeId).split('::')[0] && repo.flowie?.address === address);
       return address && (given || linked) ? flowie!.task(String(id)) : undefined;
    }
+   if (method === 'app.pid') return process.pid;
    // For a phone (DTD-2170), checked by the daemon. VI: Cho điện thoại (DTD-2170), daemon đã kiểm tra.
    if (method === 'task.list') return flowie!.phoneTasks(String(args[0]), args[1] === true);
    if (method === 'task.page') return flowie!.phoneTask(String(args[0]), String(args[1]));
