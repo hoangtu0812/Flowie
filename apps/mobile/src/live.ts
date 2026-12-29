@@ -41,8 +41,8 @@ export function noticeOf(computers: Computer[], past: Past, now: number): { past
    let needs = 0;
    let lost = '';
    const work: { at: number; text: string }[] = [];
-   // A computer that took this phone off its list, or was forgotten here, leaves nothing to wait for. VI: Máy tính đã gỡ điện thoại này, hoặc đã bị quên ở đây, thì không còn gì để chờ.
    for (const { id, status } of computers) if (status !== 'online') lostAt[id] = past.lostAt[id] ?? now;
+   // A computer that took this phone off its list, or was forgotten here, leaves nothing to wait for. VI: Máy tính đã gỡ điện thoại này, hoặc đã bị quên ở đây, thì không còn gì để chờ.
    const known = computers.filter(({ home, status }) => home && status !== 'refused');
    if (!known.length) return { past: { lostAt } };
    for (const { id, name, status, home, started } of known) {

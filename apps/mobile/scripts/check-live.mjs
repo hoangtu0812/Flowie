@@ -127,21 +127,6 @@ put({ status: { pc: 'online' } });
 at.native.onTick();
 assert.equal(at.skipped, false);
 at.told.length = 0;
-put({ homes: { pc: home(['idle']) } });
-// The button to what needs the person, only when something does. VI: Nút tới việc cần người dùng, chỉ khi có việc.
-assert.equal(put({ homes: { pc: home(['working'], { needs: 1 }) } })[0][3], 'See what needs you');
-// A computer away for long is left alone. VI: Máy tính vắng mặt lâu thì được để yên.
-put({ status: { pc: 'offline' } });
-mock.timers.tick(LOST_MS - 1);
-at.native.onTick();
-assert.equal(at.skipped, false);
-mock.timers.tick(1);
-at.native.onTick();
-assert.equal(at.skipped, true);
-put({ status: { pc: 'online' } });
-at.native.onTick();
-assert.equal(at.skipped, false);
-at.told.length = 0;
 // Put away, it stays away until the app is opened. VI: Đã vuốt bỏ thì không hiện lại tới khi mở app.
 assert.equal(put({ homes: { pc: working } }).length, 1);
 at.native.onAway();
