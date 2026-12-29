@@ -14,7 +14,7 @@ on:
   # shortcut: GitHub starts a workflow by hand only once it is on main, take this out before merging.
   # VI: shortcut: GitHub chỉ cho chạy tay khi workflow đã có trên main, bỏ phần này trước khi gộp.
   push:
-    branches: [claude/dtd-2309-testflight]
+    branches: [claude/dtd-2310-ios]
   workflow_dispatch:
     inputs:
       upload:
@@ -61,6 +61,9 @@ jobs:
         run: |
           bundle=$(jq -r .expo.ios.bundleIdentifier app.json)
           mkdir "$RUNNER_TEMP/shots"
+          # The keyboard on the glass, not the Mac's. VI: Bàn phím trên màn hình, không phải của máy Mac.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          menu() { osascript -e "tell application \"System Events\" to tell process \"Simulator\" to click menu item \"$1\" of menu \"Device\" of menu bar 1"; }
           for kind in iPhone iPad; do
             # The newest iOS there is, and the first device of the kind. VI: iOS mới nhất đang có, và thiết bị đầu tiên thuộc loại đó.
             read -r id name < <(xcrun simctl list devices available -j | jq -r --arg kind "$kind" '
@@ -72,7 +75,32 @@ jobs:
             xcrun simctl install "$id" "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator/FlowieAI.app"
             xcrun simctl launch "$id" "$bundle"
             sleep 20
-            xcrun simctl io "$id" screenshot "$RUNNER_TEMP/shots/$kind.png"
+            shot() { sleep 4; xcrun simctl io "$id" screenshot "$RUNNER_TEMP/shots/$kind$1.png"; }
+            shot
+            xcrun simctl ui "$id" appearance dark
+            shot -dark
+            xcrun simctl ui "$id" appearance light
+            xcrun simctl ui "$id" content_size extra-extra-extra-large
+            shot -large
+            xcrun simctl ui "$id" content_size large
+            # Needs the Mac's window of the device; without it these pictures are missing and the rest still counts.
+            # VI: Cần cửa sổ của thiết bị trên máy Mac; không có thì thiếu các hình này, phần còn lại vẫn tính.
+            open -a Simulator && sleep 15
+            if [ "$kind" = iPad ]; then menu 'Rotate Left' && shot -landscape && menu 'Rotate Right' && sleep 4 || echo "::warning::Could not turn $name"; fi
+            osascript - <<'SCRIPT' && shot -keyboard || echo "::warning::Could not open the keyboard on $name"
+          tell application "System Events" to tell process "Simulator"
+            set frontmost to true
+            repeat with one in (entire contents of window 1)
+              try
+                if description of one is "Pairing code" or title of one is "Pairing code" then
+                  click one
+                  return "clicked"
+                end if
+              end try
+            end repeat
+            error "no box for the code"
+          end tell
+          SCRIPT
             xcrun simctl spawn "$id" launchctl list | grep "$bundle" ||
               { echo "::error::The app closed by itself on $name"; cat ~/Library/Logs/DiagnosticReports/FlowieAI* | head -n 150; exit 1; }
             xcrun simctl shutdown "$id"
