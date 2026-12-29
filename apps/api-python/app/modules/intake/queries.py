@@ -88,8 +88,39 @@ MESSAGES_SELECT_INTAKE_MESSAGES = text("""SELECT m.id, m.kind, m.content, m.data
     FROM intake_messages m LEFT JOIN users u ON u.id = m.author_id WHERE m.submission_id = :submission_id ORDER BY m.created_at, m.kind = 'event', m.id""")
 
 
-FILES_SELECT_ATTACHMENTS = text("""SELECT id, filename, mime_type, size FROM attachments
-    WHERE entity_type = 'intake-submission' AND entity_id = :submission_id ORDER BY created_at, id""")
+# A file a later version of the request left out opens from its history only.
+# VI: Tệp mà bản sau của yêu cầu đã bỏ ra thì chỉ mở được từ lịch sử.
+_CURRENT = """COALESCE((SELECT max(v.number) FILTER (WHERE a.id = ANY(v.file_ids)) = max(v.number)
+    FROM intake_revisions v WHERE v.submission_id = a.entity_id), TRUE)"""
+
+
+FILES_SELECT_ATTACHMENTS = text(f"""SELECT a.id, a.filename, a.mime_type, a.size FROM attachments a
+    WHERE a.entity_type = 'intake-submission' AND a.entity_id = :submission_id AND {_CURRENT} ORDER BY a.created_at, a.id""")
+
+
+ALL_FILES_SELECT_ATTACHMENTS = text("""SELECT id, filename, mime_type, size FROM attachments
+    WHERE entity_type = 'intake-submission' AND entity_id = :submission_id""")
+
+
+# Files of the request itself, without those sent with a message.
+# VI: Tệp của chính yêu cầu, không gồm tệp gửi kèm tin nhắn.
+OWN_FILES_SELECT_ATTACHMENTS = text(f"""SELECT a.id FROM attachments a WHERE a.entity_type = 'intake-submission' AND a.entity_id = :submission_id AND {_CURRENT}
+    AND NOT EXISTS (SELECT 1 FROM intake_messages m WHERE m.submission_id = a.entity_id AND jsonb_exists(m.data->'files', a.id)) ORDER BY a.created_at, a.id""")
+
+
+REVISION_NUMBER_SELECT_INTAKE_REVISIONS = text("SELECT COALESCE(max(number), 1) FROM intake_revisions WHERE submission_id = :submission_id")
+
+
+REVISIONS_SELECT_INTAKE_REVISIONS = text("""SELECT v.number, v.author_id, u.name AS author_name, v.by_team, v.department, v.content, v.file_ids, v.created_at
+    FROM intake_revisions v JOIN users u ON u.id = v.author_id WHERE v.submission_id = :submission_id ORDER BY v.number DESC""")
+
+
+RECENT_EDIT_SELECT_INTAKE_REVISIONS = text("""SELECT 1 FROM intake_revisions
+    WHERE submission_id = :submission_id AND number > 1 AND NOT by_team AND created_at > :since LIMIT 1""")
+
+
+_EDITS = """(SELECT COALESCE(max(v.number), 1) FROM intake_revisions v WHERE v.submission_id = s.id) AS revision,
+    (SELECT max(v.created_at) FROM intake_revisions v WHERE v.submission_id = s.id) AS edited_at"""
 
 
 _TEAM_READS = """p.archived_at IS NULL AND EXISTS(SELECT 1 FROM workspace_members wm LEFT JOIN team_members tm ON tm.user_id = wm.user_id AND tm.team_id = p.team_id
@@ -158,7 +189,7 @@ PARTICIPANTS_SELECT_INTAKE_PARTICIPANTS = text("""SELECT u.id, u.name, u.email, 
     FROM intake_participants ip JOIN users u ON u.id = ip.user_id WHERE ip.portal_id = :portal_id ORDER BY u.name, u.id""")
 
 
-LIST_SUBMISSIONS_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT s.id, s.number, s.department, s.state, s.waiting_since, s.created_at, s.updated_at, left(s.content, 2000) AS content,
+LIST_SUBMISSIONS_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT s.id, s.number, s.department, s.state, s.waiting_since, s.created_at, s.updated_at, left(s.content, 2000) AS content, {_EDITS},
     p.id AS portal_id, p.name AS portal_name, u.id AS submitter_id, u.name AS submitter_name, u.email AS submitter_email, count(*) OVER() AS total
     FROM intake_submissions s JOIN users u ON u.id = s.submitter_id
     JOIN (SELECT p.id, p.name {_MANAGED_PORTAL}) p ON p.id = s.portal_id
@@ -166,7 +197,7 @@ LIST_SUBMISSIONS_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT s.id, s.number, s.d
     ORDER BY s.created_at DESC, s.id LIMIT :limit OFFSET :offset""")
 
 
-SUBMISSION_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT s.*, p.name AS portal_name, p.workspace_id, p.team_id, p.workspace_role, p.team_role,
+SUBMISSION_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT s.*, {_EDITS}, p.name AS portal_name, p.workspace_id, p.team_id, p.workspace_role, p.team_role,
     u.name AS submitter_name, u.email AS submitter_email
     FROM intake_submissions s JOIN users u ON u.id = s.submitter_id
     JOIN (SELECT p.id, p.name, p.workspace_id, p.team_id, wm.role AS workspace_role, tm.role AS team_role {_MANAGED_PORTAL}) p ON p.id = s.portal_id
@@ -180,7 +211,7 @@ SUBMISSION_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT s.*, p.name AS portal_nam
 LOCK_PORTAL_SELECT_INTAKE_PORTALS = text("SELECT id FROM intake_portals WHERE id = :portal_id FOR UPDATE")
 
 
-LOCK_SUBMISSION_SELECT_INTAKE_SUBMISSIONS = text("SELECT state, version FROM intake_submissions WHERE id = :submission_id FOR UPDATE")
+LOCK_SUBMISSION_SELECT_INTAKE_SUBMISSIONS = text("SELECT state, version, submitter_id, department, content, created_at FROM intake_submissions WHERE id = :submission_id FOR UPDATE")
 
 
 # An item with its issue's progress. When the issue is a duplicate of one that is public on the same
@@ -198,7 +229,7 @@ _ITEMS = """SELECT it.id, it.portal_id, it.number, it.title, it.body, it.visibil
     LEFT JOIN intake_items dup ON dup.issue_id = di.id AND dup.portal_id = it.portal_id AND dup.visibility = 'published'"""
 
 
-RESULTS_SELECT_INTAKE_RESULTS = text(f"""SELECT r.submission_id, r.position, r.part, r.outcome, r.explanation, r.proposed, it.id AS item_id, it.number AS item_number,
+RESULTS_SELECT_INTAKE_RESULTS = text(f"""SELECT r.submission_id, r.position, r.part, r.outcome, r.explanation, r.proposed, r.decided_at, it.id AS item_id, it.number AS item_number,
     it.title AS item_title, it.visibility, it.issue_id, it.issue_identifier, it.issue_title, it.issue_archived_at, it.category, it.close_note, it.own_note, it.duplicate_of
     FROM intake_results r LEFT JOIN ({_ITEMS}) it ON it.id = r.item_id
     WHERE r.submission_id = ANY(CAST(:submission_ids AS text[])) ORDER BY r.submission_id, r.position""")
@@ -224,10 +255,13 @@ ITEM_FILES_SELECT_INTAKE_ITEM_FILES = text("""SELECT f.item_id, a.id, a.filename
     JOIN attachments a ON a.id = f.attachment_id WHERE f.item_id = ANY(CAST(:item_ids AS text[])) ORDER BY f.item_id, f.position""")
 
 
-# Pictures the team may show on an item: those of the requests behind it.
-# VI: Các ảnh team được phép đưa lên một việc: ảnh của những yêu cầu đứng sau việc đó.
-ITEM_PICTURES_SELECT_ATTACHMENTS = text("""SELECT a.id, a.filename, a.mime_type, a.size FROM attachments a WHERE a.entity_type = 'intake-submission'
-    AND a.mime_type LIKE 'image/%' AND a.entity_id IN (SELECT r.submission_id FROM intake_results r WHERE r.item_id = :item_id) ORDER BY a.created_at, a.id""")
+# Pictures the team may show on an item: those of the requests behind it, and those it shows already
+# even when an edit took them out of the request.
+# VI: Các ảnh team được phép đưa lên một việc: ảnh của những yêu cầu đứng sau việc đó, và ảnh việc đang
+# VI: hiện dù lần sửa sau đã bỏ ảnh đó khỏi yêu cầu.
+ITEM_PICTURES_SELECT_ATTACHMENTS = text(f"""SELECT a.id, a.filename, a.mime_type, a.size FROM attachments a WHERE a.entity_type = 'intake-submission'
+    AND a.mime_type LIKE 'image/%' AND a.entity_id IN (SELECT r.submission_id FROM intake_results r WHERE r.item_id = :item_id)
+    AND ({_CURRENT} OR a.id IN (SELECT f.attachment_id FROM intake_item_files f WHERE f.item_id = :item_id)) ORDER BY a.created_at, a.id""")
 
 
 LIST_MANAGED_ITEMS_SELECT_INTAKE_ITEMS = text(f"""SELECT it.*, p.name AS portal_name, p.workspace_role, p.team_role, count(*) OVER() AS total
@@ -247,8 +281,8 @@ LOCK_ITEM_SELECT_INTAKE_ITEMS = text("SELECT version FROM intake_items WHERE id 
 ITEM_OF_ISSUE_SELECT_INTAKE_ITEMS = text("SELECT id, portal_id, number FROM intake_items WHERE issue_id = :issue_id")
 
 
-STORED_FILES_SELECT_ATTACHMENTS = text("""SELECT id, filename, mime_type, size, object_key FROM attachments
-    WHERE entity_type = 'intake-submission' AND entity_id = :submission_id ORDER BY created_at, id""")
+STORED_FILES_SELECT_ATTACHMENTS = text(f"""SELECT a.id, a.filename, a.mime_type, a.size, a.object_key FROM attachments a
+    WHERE a.entity_type = 'intake-submission' AND a.entity_id = :submission_id AND {_CURRENT} ORDER BY a.created_at, a.id""")
 
 
 IS_MEMBER_SELECT_WORKSPACE_MEMBERS = text("SELECT 1 FROM workspace_members WHERE workspace_id = :workspace_id AND user_id = :user_id AND status = 'ACTIVE'")
@@ -328,7 +362,7 @@ def find_submission_sql(policy: AccessPolicy) -> TextClause:
 def queue_sql(policy: AccessPolicy) -> TextClause:
     return text(f"""SELECT s.id, s.number, s.department, left(s.content, 2000) AS content, s.created_at, s.waiting_since, s.reopened_at,
         p.id AS portal_id, p.name AS portal_name, count(*) OVER() AS total,
-        (SELECT count(*) FROM attachments a WHERE a.entity_type = 'intake-submission' AND a.entity_id = s.id AND a.mime_type LIKE 'image/%') AS images
+        (SELECT count(*) FROM attachments a WHERE a.entity_type = 'intake-submission' AND a.entity_id = s.id AND a.mime_type LIKE 'image/%' AND {_CURRENT}) AS images
         FROM intake_submissions s JOIN intake_portals p ON p.id = s.portal_id
         WHERE {_portals(policy)} AND (CAST(:portal_id AS text) IS NULL OR p.id = :portal_id)
         AND CASE :needs WHEN 'overdue_reply' THEN s.state = 'waiting' AND s.waiting_since < CAST(:overdue AS timestamp)

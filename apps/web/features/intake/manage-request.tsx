@@ -29,6 +29,7 @@ import {
    VisibilityToken,
 } from './parts';
 import { PostForm } from './post-form';
+import { EditedButton, EditRequest } from './revisions';
 import { toDecision, type PartDraft } from './triage-draft';
 import { newDraft, TriageForm } from './triage-form';
 
@@ -68,6 +69,7 @@ export function RequestDetail({
       }, [api, id, version])
    );
    const [busy, setBusy] = useState(false);
+   const [editing, setEditing] = useState(false);
    const changed = (next: Submission) => {
       setData(next);
       onChanged();
@@ -105,7 +107,11 @@ export function RequestDetail({
                {isOverdue(data.waitingSince) && (
                   <Token size="sm" color="red" label={tx('No answer for over 7 days')} />
                )}
+               {data.editedAfterTriage && (
+                  <Token size="sm" color="orange" label={tx('Edited after it was decided')} />
+               )}
                <Text type="supporting">{data.portal.name}</Text>
+               {data.revision > 1 && <EditedButton load={() => api.revisions(id)} />}
             </HStack>
             <Text type="supporting" className="break-words">
                {[
@@ -136,6 +142,15 @@ export function RequestDetail({
                      label={tx(data.parts.length ? 'Add a part' : 'Decide this request')}
                      icon={<Scale />}
                      onClick={() => onDrafts([newDraft(data)])}
+                  />
+               )}
+               {data.canEdit && !editing && (
+                  <Button
+                     size="sm"
+                     variant="ghost"
+                     label={tx('Edit')}
+                     icon={<Pencil />}
+                     onClick={() => setEditing(true)}
                   />
                )}
                {isDecided && (
@@ -176,6 +191,15 @@ export function RequestDetail({
             files={data.files}
             thread={data.messages}
             submitter={data.submitter.name}
+            editor={
+               editing && (
+                  <EditRequest
+                     request={data}
+                     onSave={async (form) => changed(await api.editSubmission(id, form))}
+                     onClose={() => setEditing(false)}
+                  />
+               )
+            }
          />
          {data.canTriage && drafts.length > 0 && (
             <TriageForm

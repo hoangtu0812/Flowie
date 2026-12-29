@@ -1,7 +1,7 @@
 'use client';
 
 import { Paperclip } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Link } from '@astryxdesign/core/Link';
@@ -77,6 +77,7 @@ const EVENTS = {
    proposed: 'suggested closing this request',
    withdrawn: 'withdrew this request',
    reopened: 'reopened this request',
+   edited: 'edited this request',
    taken: 'started to look at this request',
    triaged: 'decided what happens with this request',
    closed: 'closed this request',
@@ -152,7 +153,10 @@ export function Conversation({
    files,
    thread,
    submitter,
+   editor,
 }: {
+   /** Takes the place of the text while it is being changed. VI: Thay chỗ phần chữ trong lúc đang sửa. */
+   editor?: ReactNode;
    content: string;
    files: IntakeFile[];
    thread: IntakeMessage[];
@@ -167,9 +171,11 @@ export function Conversation({
          : tx(message.mine ? 'You' : 'The team');
    return (
       <VStack gap={4} data-image-gallery className="min-w-0">
-         <Card>
-            <Post content={content} files={files} />
-         </Card>
+         {editor || (
+            <Card>
+               <Post content={content} files={files} />
+            </Card>
+         )}
          {thread.length > 0 && <Heading level={3}>{tx('Conversation')}</Heading>}
          {thread.map((message) =>
             message.kind === 'event' ? (

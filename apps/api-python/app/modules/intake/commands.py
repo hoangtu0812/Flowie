@@ -32,6 +32,16 @@ SET_STATE_UPDATE_INTAKE_SUBMISSIONS = text("""UPDATE intake_submissions SET stat
     reopened_at = COALESCE(CAST(:reopened_at AS timestamp), reopened_at), version = version + 1, updated_at = :now WHERE id = :id""")
 
 
+ADD_REVISION_INSERT_INTAKE_REVISIONS = text("""INSERT INTO intake_revisions(id, submission_id, number, author_id, by_team, department, content, file_ids, created_at)
+    VALUES (:id, :submission_id, :number, :author_id, :by_team, :department, :content, CAST(:file_ids AS text[]), :now)""")
+
+
+# A new version number makes everyone who read the old text, an agent too, read it again.
+# VI: Tăng version để ai đã đọc bản cũ, kể cả agent, phải đọc lại.
+EDIT_UPDATE_INTAKE_SUBMISSIONS = text("""UPDATE intake_submissions SET department = :department, content = :content, version = version + 1, updated_at = :now
+    WHERE id = :id""")
+
+
 CREATE_PORTAL_INSERT_INTAKE_PORTALS = text("""INSERT INTO intake_portals(id, workspace_id, team_id, name, default_department, share_token, created_by, created_at, updated_at)
     VALUES (:id, :workspace_id, :team_id, :name, :default_department, :share_token, :user_id, :now, :now)""")
 

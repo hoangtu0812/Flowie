@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeft, Inbox, Link2, Plus } from 'lucide-react';
+import { ArrowLeft, Inbox, Link2, Pencil, Plus } from 'lucide-react';
 import NextLink from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -35,7 +35,9 @@ import {
    itemFileUrl,
    joinPortal,
    listItems,
+   editMine,
    listMine,
+   listMyRevisions,
    listMyPortals,
    loadIntro,
    loadItem,
@@ -54,6 +56,7 @@ import { messages } from './messages.vi';
 import { code, Conversation, Files, itemCode, Post, STATUS, StatusToken, useRemote } from './parts';
 import { usePerson } from './portal-shell';
 import { PostForm } from './post-form';
+import { EditedButton, EditRequest } from './revisions';
 
 /** What a page shows while it has no data; a portal one may not open never says it exists. VI: Trang hiện gì khi chưa có dữ liệu; cổng không được mở thì không bao giờ lộ là có tồn tại. */
 function Waiting({ error, onRetry }: { error?: Error; onRetry?: () => void }) {
@@ -655,6 +658,7 @@ export function MyRequestPage({ justSent }: { justSent: boolean }) {
    const { data, error, reload, setData } = useRemote(
       useCallback(() => loadMine(portalId, number), [portalId, number])
    );
+   const [editing, setEditing] = useState(false);
    const [asking, setAsking] = useState(false);
    const [withdrawing, setWithdrawing] = useState(false);
    usePageEntity(data && code(data.number));
@@ -678,6 +682,16 @@ export function MyRequestPage({ justSent }: { justSent: boolean }) {
             <Text type="supporting" className="flex-1">
                {[data.department, formatDate(data.createdAt)].filter(Boolean).join(' · ')}
             </Text>
+            {data.revision > 1 && <EditedButton load={() => listMyRevisions(portalId, number)} />}
+            {data.canEdit && !editing && (
+               <Button
+                  size="sm"
+                  variant="ghost"
+                  label={tx('Edit')}
+                  icon={<Pencil />}
+                  onClick={() => setEditing(true)}
+               />
+            )}
             {data.canWithdraw && (
                <Button
                   size="sm"
@@ -688,7 +702,20 @@ export function MyRequestPage({ justSent }: { justSent: boolean }) {
             )}
          </HStack>
          {data.parts.length > 0 && <OwnParts portalId={portalId} parts={data.parts} />}
-         <Conversation content={data.content} files={data.files} thread={data.messages} />
+         <Conversation
+            content={data.content}
+            files={data.files}
+            thread={data.messages}
+            editor={
+               editing && (
+                  <EditRequest
+                     request={data}
+                     onSave={async (form) => setData(await editMine(portalId, number, form))}
+                     onClose={() => setEditing(false)}
+                  />
+               )
+            }
+         />
          {!OPEN.has(data.status) && (
             <Text type="supporting">{tx('Write on this request again to reopen it.')}</Text>
          )}

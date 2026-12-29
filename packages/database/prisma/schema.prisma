@@ -293,6 +293,7 @@ model User {
   removedIntakeParticipants IntakeParticipant[]     @relation("IntakeParticipantRemover")
   intakeSubmissions        IntakeSubmission[]
   intakeMessages           IntakeMessage[]
+  intakeRevisions IntakeRevision[]
   publishedIntakeItems     IntakeItem[]
   decidedIntakeResults     IntakeResult[]
 
@@ -2046,8 +2047,8 @@ model IntakeParticipant {
   @@map("intake_participants")
 }
 
-/// What one person sent, unchanged. Shown as YC-{number}; its files are attachments of type intake-submission.
-/// VI: Nội dung một người gửi, giữ nguyên. Hiển thị dạng YC-{number}; tệp là attachment loại intake-submission.
+/// What one person sent, in its latest version; earlier ones are in IntakeRevision. Shown as YC-{number}; its files are attachments of type intake-submission.
+/// VI: Nội dung một người gửi, ở bản mới nhất; các bản trước nằm trong IntakeRevision. Hiển thị dạng YC-{number}; tệp là attachment loại intake-submission.
 model IntakeSubmission {
   id             String    @id @default(cuid())
   portalId       String    @map("portal_id")
@@ -2072,10 +2073,31 @@ model IntakeSubmission {
   submitter User            @relation(fields: [submitterId], references: [id], onDelete: Restrict)
   messages  IntakeMessage[]
   results   IntakeResult[]
+  revisions IntakeRevision[]
 
   @@unique([portalId, number])
   @@unique([submitterId, clientKey])
   @@map("intake_submissions")
+}
+
+/// One version of a submission, append-only. Written from the first edit on; number 1 is the original.
+/// VI: Một bản của bài gửi, chỉ thêm. Bắt đầu ghi từ lần sửa đầu tiên; số 1 là bản gốc.
+model IntakeRevision {
+  id           String   @id @default(cuid())
+  submissionId String   @map("submission_id")
+  number       Int
+  authorId     String   @map("author_id")
+  byTeam       Boolean  @map("by_team")
+  department   String?
+  content      String
+  fileIds      String[] @map("file_ids")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  submission IntakeSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  author     User             @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@unique([submissionId, number])
+  @@map("intake_revisions")
 }
 
 /// Conversation of a submission, append-only. A null author is the system.

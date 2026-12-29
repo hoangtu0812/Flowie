@@ -18,16 +18,11 @@ from ...core.errors import ApiError
 from ...core.identifiers import cuid
 from ...core.utc_responses import UtcAPIRouter as APIRouter
 from ...db.session import get_session
-from ...services.notification_events import (
-    create_notification_batch,
-    team_recipient_ids,
-)
 from ..attachments.api import INLINE_IMAGE_MIME_TYPES
 from ..audit.write import record_change
 from ..identity.auth import current_user
 from ..identity.password_reset import limit_request
 from ..identity.reset_delivery import delivery_enabled
-from ..notifications.outbox import stage_notifications
 from .access import not_found, open_portal, same_origin
 from .commands import (
     JOIN_INSERT_INTAKE_PARTICIPANTS,
@@ -37,6 +32,7 @@ from .commands import (
 )
 from .files import (
     UPLOAD_KEY,
+    department_of,
     excerpt,
     load_file,
     read_draft,
@@ -69,9 +65,11 @@ from .queries import (
     PARTICIPANT_SELECT_INTAKE_PARTICIPANTS,
     PUBLISHED_ITEM_SELECT_INTAKE_ITEMS,
     RECENT_NOTICE_SELECT_NOTIFICATIONS,
+    REVISION_NUMBER_SELECT_INTAKE_REVISIONS,
 )
+from .revisions import edit, history
 from .status import CLOSED, STATUS, request_status
-from .thread import add_event, add_message, set_state
+from .thread import add_event, add_message, notify_team, set_state
 
 router = APIRouter(prefix="/api/v1/intake", tags=["intake"], dependencies=[Depends(same_origin)])
 PAGE = 50
@@ -82,17 +80,6 @@ REPLIES_PER_HOUR = 60
 
 class JoinInput(BaseModel):
     token: str = Field(min_length=1, max_length=200)
-
-
-async def _notify_team(db: AsyncSession, portal: Any, user: Any, event_type: str, message: str, path: str) -> None:
-    """Tells the receiving team in the Inbox only: the text of a post never goes to a shared channel.
-    VI: Chỉ báo team tiếp nhận trong Inbox: nội dung bài không bao giờ lên kênh chung.
-    """
-    batch = await create_notification_batch(
-        db, workspace_id=portal["workspace_id"], recipient_ids=await team_recipient_ids(db, portal["team_id"]), actor=user, event_type=event_type,
-        entity_type="intake", entity_id=portal["id"], title=portal["name"], message=message, entity_path=path, discord=False,
-    )
-    await stage_notifications(db, batch, workspace_id=portal["workspace_id"])
 
 
 @router.post("/join")
@@ -225,9 +212,7 @@ async def submit(portal_id: str, request: Request, user: Any = Depends(current_u
     # VI: Trả kết nối về pool trong lúc tệp của người gửi đang tới.
     await db.rollback()
     draft = await read_draft(request, portal["workspace_id"], user["id"])
-    department = " ".join(draft.text.get("department", "").split())
-    if len(department) > 120:
-        raise ApiError(400, "The department may be at most 120 characters.", "Bad Request")
+    department = department_of(draft)
     client_key = draft.text.get("clientKey", "")
     if not UPLOAD_KEY.fullmatch(client_key):
         raise ApiError(400, "This post has no valid key. Reload the page and send it again.", "Bad Request")
@@ -250,14 +235,14 @@ async def submit(portal_id: str, request: Request, user: Any = Depends(current_u
             submission_id, now = cuid(), utcnow()
             await db.execute(
                 SUBMIT_INSERT_INTAKE_SUBMISSIONS,
-                {"id": submission_id, "portal_id": portal_id, "number": number, "user_id": user["id"], "department": department or None,
+                {"id": submission_id, "portal_id": portal_id, "number": number, "user_id": user["id"], "department": department,
                  "content": draft.text["content"], "client_key": client_key, "now": now},
             )
             await record_files(db, portal["workspace_id"], user["id"], submission_id, draft.uploads, now)
             await record_change(db, portal["workspace_id"], user["id"], "intake_submission.created", "intake_submission", submission_id)
             notice = {"workspace_id": portal["workspace_id"], "portal_id": portal_id, "since": now - NOTICE_GAP}
             if (await db.execute(RECENT_NOTICE_SELECT_NOTIFICATIONS, notice)).first() is None:
-                await _notify_team(db, portal, user, "intake.submitted", "sent a request", f"/intake?portal={portal_id}")
+                await notify_team(db, portal, user, "intake.submitted", "sent a request", f"/intake?portal={portal_id}")
             await db.commit()
     except IntegrityError:
         # Two requests with one key at the same moment: the first one won.
@@ -294,11 +279,33 @@ async def get_mine(portal_id: str, number: int, user: Any = Depends(current_user
     await open_portal(db, portal_id, user["id"])
     row = await _mine(db, portal_id, number, user["id"])
     results = (await results_of(db, [row["id"]]))[row["id"]]
+    status = request_status(row["state"], results)
     return {
-        "data": {"number": row["number"], "department": row["department"], "content": row["content"], "status": request_status(row["state"], results), "createdAt": row["created_at"],
+        "data": {"number": row["number"], "department": row["department"], "content": row["content"], "status": status, "canEdit": status not in CLOSED,
+                 "revision": (await db.execute(REVISION_NUMBER_SELECT_INTAKE_REVISIONS, {"submission_id": row["id"]})).scalar_one(), "createdAt": row["created_at"],
                  "parts": [own_part(item) for item in results],
                  "canWithdraw": row["state"] not in ("resolved", "withdrawn") and not await _has_work(db, row["id"]), **await conversation(db, row["id"], user["id"])}
     }
+
+
+@router.put("/portals/{portal_id}/mine/{number}")
+async def edit_mine(portal_id: str, number: int, request: Request, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    portal = dict(await open_portal(db, portal_id, user["id"]))
+    submission_id = (await _mine(db, portal_id, number, user["id"]))["id"]
+
+    async def check() -> None:
+        await limit_request(db, request.app.state.settings.auth_jwt_secret, "intake-reply", user["id"], REPLIES_PER_HOUR)
+        await open_portal(db, portal_id, user["id"])
+        await _mine(db, portal_id, number, user["id"])
+
+    await edit(db, request, portal, submission_id, user, check, by_team=False)
+    return await get_mine(portal_id, number, user, db)
+
+
+@router.get("/portals/{portal_id}/mine/{number}/revisions")
+async def list_my_revisions(portal_id: str, number: int, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    await open_portal(db, portal_id, user["id"])
+    return {"data": await history(db, (await _mine(db, portal_id, number, user["id"]))["id"], user["id"])}
 
 
 @router.post("/portals/{portal_id}/mine/{number}/messages", status_code=201)
@@ -325,7 +332,7 @@ async def reply(portal_id: str, number: int, request: Request, user: Any = Depen
             await add_event(db, submission_id, user["id"], "reopened", now)
             await record_change(db, portal["workspace_id"], user["id"], "intake_submission.reopened", "intake_submission", submission_id)
         await set_state(db, submission_id, "new" if reopened or state == "waiting" else state, now, reopened=reopened)
-        await _notify_team(db, portal, user, "intake.replied", "reopened a request" if reopened else "replied on a request", f"/intake?submission={submission_id}")
+        await notify_team(db, portal, user, "intake.replied", "reopened a request" if reopened else "replied on a request", f"/intake?submission={submission_id}")
         await db.commit()
     return await get_mine(portal_id, number, user, db)
 

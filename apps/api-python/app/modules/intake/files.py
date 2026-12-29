@@ -36,6 +36,7 @@ from ..identity.users_api import _avatar_content_type
 
 MAX_CONTENT = 20_000
 MAX_INTRO = 300_000
+CHANGED = "Someone else changed this. Copy your text, reload the page and try again."
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_FILES = 20
 MAX_REQUEST_BYTES = 45 * 1024 * 1024
@@ -119,10 +120,12 @@ async def read_draft(request: Request, workspace_id: str, user_id: str, *, max_c
     if length.isdigit() and int(length) > MAX_REQUEST_BYTES + 1024 * 1024:
         raise ApiError(413, "A post may hold at most 45 MB of files.", "Payload Too Large")
     async with request.form(max_files=MAX_FILES + 1, max_fields=MAX_FILES + len(stored) + 10) as form:
-        text = {name: value for name in ("department", "content", "clientKey", "kind") if isinstance(value := form.get(name), str)}
+        text = {name: value for name in ("department", "content", "clientKey", "kind", "revision") if isinstance(value := form.get(name), str)}
         files = [item for item in form.getlist("files") if isinstance(item, UploadFile)]
         keys = form.getlist("fileKeys")
-        kept = {str(item) for item in form.getlist("keepFiles")} & set(stored)
+        kept = {str(item) for item in form.getlist("keepFiles")}
+        if not kept <= set(stored):
+            raise ApiError(409, CHANGED, "Conflict")
         if len(files) > MAX_FILES:
             raise _bad("A post may hold at most 20 files.")
         if len(keys) != len(files) or len({str(key) for key in keys}) != len(files):
@@ -157,6 +160,13 @@ async def read_draft(request: Request, workspace_id: str, user_id: str, *, max_c
         raise _bad(f"The text may be at most {max_content:,} characters.")
     text["content"] = content
     return Draft(text, uploads, kept | (set(STORED_IMAGE.findall(content)) & set(stored)))
+
+
+def department_of(draft: Draft) -> str | None:
+    department = " ".join(draft.text.get("department", "").split())
+    if len(department) > 120:
+        raise _bad("The department may be at most 120 characters.")
+    return department or None
 
 
 def place_images(content: str, uploads: list[Upload], stored: Collection[str] = ()) -> str:

@@ -25,7 +25,7 @@ from .commands import (
     SET_VISIBILITY_UPDATE_INTAKE_ITEMS,
 )
 from .files import read_draft, record_files, stored_files
-from .manage_api import PAGE, WorkspaceId, get_submission
+from .manage_api import PAGE, WorkspaceId, get_submission, triaged_submission
 from .present import item_fields, item_files, needs_note
 from .queries import (
     ISSUE_OF_ITEM_SELECT_ISSUES,
@@ -36,7 +36,6 @@ from .queries import (
     LOCK_SUBMISSION_SELECT_INTAKE_SUBMISSIONS,
     MANAGED_ITEMS_SELECT_INTAKE_ITEMS,
     RESULTS_SELECT_INTAKE_RESULTS,
-    SUBMISSION_SELECT_INTAKE_SUBMISSIONS,
 )
 from .thread import add_event, add_message, set_state
 from .triage import ItemChange, TriageInput, copies, prepare, record, save_item
@@ -47,18 +46,6 @@ CLOSED_STATES = ("resolved", "withdrawn")
 
 def _changed() -> ApiError:
     return ApiError(409, "Someone changed this request. Reload and try again.", "Conflict")
-
-
-async def triaged_submission(db: AsyncSession, workspace_id: str, submission_id: str, user_id: str) -> Any:
-    """A request the caller may act on: a member of the receiving team with a writing role.
-    VI: Yêu cầu mà người gọi được xử lý: thành viên team tiếp nhận có vai trò được ghi.
-    """
-    row = (await db.execute(SUBMISSION_SELECT_INTAKE_SUBMISSIONS, {"workspace_id": workspace_id, "user_id": user_id, "submission_id": submission_id})).mappings().first()
-    if not row:
-        raise not_found()
-    if not may_triage(row):
-        raise ApiError(403, "Only members of the receiving team can work on this request.", "Forbidden")
-    return row
 
 
 async def _locked_state(db: AsyncSession, submission_id: str) -> str:

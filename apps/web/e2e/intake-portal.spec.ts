@@ -246,6 +246,63 @@ test('a colleague outside the workspace sends text with pictures, and only the t
    await expect(colleague.getByText(`YC-${number}`, { exact: true })).toHaveCount(0);
 });
 
+test('a sent request is changed by both sides, and every version stays readable', async ({
+   browser,
+}) => {
+   test.slow();
+   const sender = await join(browser, fixture.intakeSenderEmail);
+   const stamp = `Bản đầu ${Date.now()}`;
+   await openForm(sender);
+   await sender.getByLabel(/Phòng ban/).fill('Kế toán');
+   await editor(sender).fill(`${stamp} nút ẩn`);
+   await paste(editor(sender), { files: [{ name: 'image.png', type: 'image/png' }] });
+   await sendButton(sender).click();
+   const number = await sentNumber(sender);
+   const team = await openTeam(browser);
+   await team.goto(`/${fixture.slug}/intake`);
+   await team.getByRole('button', { name: new RegExp(stamp) }).click();
+
+   // Both open the same version. VI: Cả hai cùng mở một bản.
+   await sender.getByRole('button', { name: 'Sửa', exact: true }).click();
+   await team.getByRole('button', { name: 'Edit', exact: true }).click();
+   const senderText = sender.getByRole('textbox', { name: 'Nội dung yêu cầu' });
+   await expect(senderText.locator('img[src^="blob:"]')).toHaveCount(1);
+   await senderText.fill(`${stamp} nút mờ`);
+   await sender.getByRole('button', { name: 'Lưu', exact: true }).click();
+   await expect(sender.getByRole('button', { name: 'Đã chỉnh sửa' })).toBeVisible();
+   await expect(sender.locator('img[data-gallery-src^="blob:"]')).toHaveCount(0);
+
+   const teamText = team.getByRole('textbox', { name: 'Your request' });
+   await teamText.fill('Chữ của team');
+   await team.getByRole('button', { name: 'Save', exact: true }).click();
+   await expect(team.getByText(/Someone else changed this/)).toBeVisible();
+   await expect(teamText).toHaveText('Chữ của team');
+   await team.reload();
+   await team.getByRole('button', { name: new RegExp(stamp) }).click();
+   await team.getByRole('button', { name: 'Edit', exact: true }).click();
+   await teamText.fill(`${stamp} nút mờ trên Edge`);
+   await team.getByRole('button', { name: 'Save', exact: true }).click();
+   await team.getByRole('button', { name: 'Edited' }).click();
+   const versions = team.getByRole('dialog');
+   await expect(versions.getByText('Version 3')).toBeVisible();
+   await expect(versions.locator('ins').first()).toHaveText(/^\s*trên Edge$/);
+
+   await sender.reload();
+   await expect(sender.getByText(/Team tiếp nhận đã sửa yêu cầu này/)).toBeVisible();
+   await sender.getByRole('button', { name: 'Đã chỉnh sửa' }).click();
+   const history = sender.getByRole('dialog');
+   await expect(history.getByText('Bản gốc')).toBeVisible();
+   await expect(history.getByText(/^Team tiếp nhận ·/)).toBeVisible();
+   await expect(history.locator('del', { hasText: 'ẩn' })).toBeVisible();
+   // The picture that was taken out still opens from the original. VI: Ảnh đã bỏ vẫn mở được từ bản gốc.
+   await expect(history.locator('img[data-gallery-src^="blob:"]')).toHaveCount(1);
+   await sender.setViewportSize({ width: 360, height: 740 });
+   expect(
+      await history.evaluate((node) => node.scrollWidth - node.clientWidth)
+   ).toBeLessThanOrEqual(0);
+   expect(number).toBeTruthy();
+});
+
 test('a picture the browser was not given stops the send until its frame is dealt with', async ({
    browser,
 }) => {

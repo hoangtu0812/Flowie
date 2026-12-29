@@ -41,6 +41,7 @@ from .commands import (
     UPDATE_PORTAL_UPDATE_INTAKE_PORTALS,
 )
 from .files import (
+    CHANGED,
     MAX_INTRO,
     excerpt,
     read_draft,
@@ -59,7 +60,8 @@ from .queries import (
     SUBMISSION_SELECT_INTAKE_SUBMISSIONS,
     TEAM_PROJECTS_SELECT_PROJECTS,
 )
-from .status import request_status
+from .revisions import edit, history
+from .status import CLOSED, request_status
 
 router = APIRouter(prefix="/api/v1/intake/manage", tags=["intake"], dependencies=[Depends(same_origin)])
 PAGE = 50
@@ -205,7 +207,7 @@ async def save_intro(portal_id: str, request: Request, workspaceId: str = Worksp
         # VI: Quyền và tệp có thể đã đổi trong lúc nhận body.
         await managed_portal(db, workspaceId, portal_id, user["id"])
         if not draft.kept <= {item["id"] for item in (await portal_intro(db, portal_id))["files"]}:
-            raise ApiError(409, "Someone changed this portal. Copy your text, reload and try again.", "Conflict")
+            raise ApiError(409, CHANGED, "Conflict")
         now = utcnow()
         dropped = (await db.execute(DROP_FILES_DELETE_ATTACHMENTS, {"portal_id": portal_id, "kept": list(draft.kept)})).scalars().all()
         await record_files(db, workspaceId, user["id"], portal_id, draft.uploads, now, entity_type="intake-portal")
@@ -251,9 +253,23 @@ async def change_participant(portal_id: str, user_id: str, payload: ParticipantC
     return {"data": {"id": user_id, "removed": payload.removed}}
 
 
+async def triaged_submission(db: AsyncSession, workspace_id: str, submission_id: str, user_id: str) -> Any:
+    """A request the caller may act on: a member of the receiving team with a writing role.
+    VI: Yêu cầu mà người gọi được xử lý: thành viên team tiếp nhận có vai trò được ghi.
+    """
+    row = (await db.execute(SUBMISSION_SELECT_INTAKE_SUBMISSIONS, {"workspace_id": workspace_id, "user_id": user_id, "submission_id": submission_id})).mappings().first()
+    if not row:
+        raise not_found()
+    if not may_triage(row):
+        raise ApiError(403, "Only members of the receiving team can work on this request.", "Forbidden")
+    return row
+
+
 def _submission(row: Any, results: list[Any]) -> dict[str, Any]:
     return {
         "id": row["id"], "number": row["number"], "portal": {"id": row["portal_id"], "name": row["portal_name"]}, "department": row["department"],
+        "revision": row["revision"], "editedAt": row["edited_at"],
+        "editedAfterTriage": bool(row["edited_at"] and results and row["edited_at"] > max(item["decided_at"] for item in results)),
         "status": request_status(row["state"], results), "waitingSince": row["waiting_since"], "submitter": {"id": row["submitter_id"], "name": row["submitter_name"], "email": row["submitter_email"]},
         "createdAt": row["created_at"], "updatedAt": row["updated_at"],
     }
@@ -282,6 +298,20 @@ async def get_submission(submission_id: str, workspaceId: str = WorkspaceId, use
     projects = (await db.execute(PORTAL_PROJECTS_SELECT_INTAKE_PORTAL_PROJECTS, {"portal_ids": [row["portal_id"]]})).mappings().all()
     return {
         "data": {**_submission(row, results), "content": row["content"], "state": row["state"], "version": row["version"], "reopenedAt": row["reopened_at"], "teamId": row["team_id"],
-                 "canTriage": may_triage(row), "canPublish": may_publish(row), "projects": [{"id": item["id"], "name": item["name"]} for item in projects],
+                 "canTriage": may_triage(row), "canEdit": may_triage(row) and request_status(row["state"], results) not in CLOSED, "canPublish": may_publish(row), "projects": [{"id": item["id"], "name": item["name"]} for item in projects],
                  "parts": [team_part(item) for item in results], **await conversation(db, submission_id, user["id"], team=True)}
     }
+
+
+@router.put("/submissions/{submission_id}")
+async def edit_submission(submission_id: str, request: Request, workspaceId: str = WorkspaceId, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    row = dict(await triaged_submission(db, workspaceId, submission_id, user["id"]))
+    portal = {"id": row["portal_id"], "name": row["portal_name"], "workspace_id": workspaceId, "team_id": row["team_id"]}
+    await edit(db, request, portal, submission_id, user, lambda: triaged_submission(db, workspaceId, submission_id, user["id"]), by_team=True)
+    return await get_submission(submission_id, workspaceId, user, db)
+
+
+@router.get("/submissions/{submission_id}/revisions")
+async def list_revisions(submission_id: str, workspaceId: str = WorkspaceId, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    await get_submission(submission_id, workspaceId, user, db)
+    return {"data": await history(db, submission_id, user["id"], team=True)}

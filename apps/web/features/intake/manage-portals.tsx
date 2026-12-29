@@ -1,7 +1,7 @@
 'use client';
 
 import { Archive, Link2, RefreshCw, Settings, Users } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
 import { Button } from '@astryxdesign/core/Button';
@@ -24,6 +24,7 @@ import { messages } from './messages.vi';
 import { useRemote } from './parts';
 import { copyShareLink } from './portal-pages';
 import { PostForm } from './post-form';
+import { useLeaveWarning } from './revisions';
 
 const STATES = {
    open: 'Open to everyone with the link',
@@ -204,7 +205,7 @@ export function PortalDialog({
    const [status, setStatus] = useState<PortalState>(portal?.status ?? 'open');
    const [department, setDepartment] = useState(portal?.defaultDepartment ?? '');
    const [asking, setAsking] = useState(false);
-   const isEdited = useRef(false);
+   const isEdited = useLeaveWarning();
    const isIntroEdited = useRef(false);
    // A new portal whose description could not be saved: the next try changes it instead of opening another.
    // VI: Cổng mới tạo nhưng chưa lưu được mô tả: lần thử sau sửa chính cổng đó thay vì tạo thêm cổng.
@@ -226,11 +227,6 @@ export function PortalDialog({
       };
    const close = createdId.current ? onSaved : onClose;
    const requestClose = () => (isEdited.current ? setAsking(true) : onClose());
-   useEffect(() => {
-      const warn = (event: BeforeUnloadEvent) => isEdited.current && event.preventDefault();
-      window.addEventListener('beforeunload', warn);
-      return () => window.removeEventListener('beforeunload', warn);
-   }, []);
    // A project linked before may no longer be offered; it stays until it is taken out by hand.
    // VI: Dự án đã gắn từ trước có thể không còn trong danh sách; nó ở lại tới khi được bỏ ra bằng tay.
    const projects = new Map(

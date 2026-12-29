@@ -354,6 +354,9 @@ function Requests({
                         {isOverdue(row.waitingSince) && (
                            <Token size="sm" color="red" label={tx('Over 7 days')} />
                         )}
+                        {row.editedAfterTriage && (
+                           <Token size="sm" color="orange" label={tx('Edited')} />
+                        )}
                         <StatusToken status={row.status} />
                      </HStack>
                   }

@@ -86,10 +86,25 @@ export type MineDetail = {
    content: string;
    status: RequestStatus;
    createdAt: string;
+   /** Latest version of the text; 1 until somebody edits it. VI: Bản mới nhất của bài; là 1 khi chưa ai sửa. */
+   revision: number;
+   canEdit: boolean;
    canWithdraw: boolean;
    parts: OwnPart[];
    files: IntakeFile[];
    messages: IntakeMessage[];
+};
+
+/** One version of a request. Only the team gets the author's name. VI: Một bản của yêu cầu. Chỉ team nhận được tên người sửa. */
+export type Revision = {
+   number: number;
+   author: string | null;
+   byTeam: boolean;
+   mine: boolean;
+   createdAt: string;
+   department: string | null;
+   content: string;
+   files: IntakeFile[];
 };
 
 const send = <T>(path: string, method: string, body?: unknown) =>
@@ -128,6 +143,10 @@ export const sendRequest = (id: string, form: FormData) =>
 export const listMine = (id: string) => read<MineRow[]>(`/portals/${id}/mine`);
 export const loadMine = (id: string, number: string) =>
    read<MineDetail>(`/portals/${id}/mine/${number}`);
+export const editMine = (id: string, number: string, form: FormData) =>
+   post<MineDetail>(`/portals/${id}/mine/${number}`, form, 'PUT');
+export const listMyRevisions = (id: string, number: string) =>
+   read<Revision[]>(`/portals/${id}/mine/${number}/revisions`);
 export const replyMine = (id: string, number: string, form: FormData) =>
    post<MineDetail>(`/portals/${id}/mine/${number}/messages`, form);
 export const withdrawMine = (id: string, number: string) =>
@@ -164,6 +183,8 @@ export type SubmissionRow = {
    submitter: Named & { email: string };
    createdAt: string;
    updatedAt: string;
+   revision: number;
+   editedAfterTriage: boolean;
    excerpt: string;
 };
 export type Submission = Omit<SubmissionRow, 'excerpt'> & {
@@ -172,6 +193,7 @@ export type Submission = Omit<SubmissionRow, 'excerpt'> & {
    version: number;
    teamId: string;
    canTriage: boolean;
+   canEdit: boolean;
    canPublish: boolean;
    projects: Named[];
    parts: TeamPart[];
@@ -247,6 +269,9 @@ export const manageApi = (workspaceId: string) => {
          responseEnvelope<SubmissionRow[], { total: number }>(
             await authenticatedFetch(`${root}${at('/submissions', filter)}`)
          ),
+      editSubmission: (id: string, form: FormData) =>
+         post<Submission>(at(`/submissions/${id}`), form, 'PUT'),
+      revisions: (id: string) => read<Revision[]>(at(`/submissions/${id}/revisions`)),
       submission: (id: string) => read<Submission>(at(`/submissions/${id}`)),
       take: (id: string) => send<Submission>(at(`/submissions/${id}/take`), 'POST'),
       reopen: (id: string) => send<Submission>(at(`/submissions/${id}/reopen`), 'POST'),
