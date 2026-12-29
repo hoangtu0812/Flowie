@@ -26,8 +26,13 @@ pull request and commit references, which are for us.
 - On an iPhone and an iPad (trial version): pages make room for the keyboard, an iPad shows a desk as tiles like an Android tablet, new versions come through TestFlight only, and an app that cannot reach the computer also says where to allow the local network. iOS asks about notifications once a computer is paired, not at the first opening. Android does not change. (DTD-2310) (#735)
   VI: Trên iPhone và iPad (bản thử): các màn chừa chỗ cho bàn phím, iPad hiện bàn làm việc thành nhiều ô như máy tính bảng Android, bản mới chỉ đến qua TestFlight, và khi không tới được máy tính, app chỉ thêm chỗ bật quyền mạng nội bộ. iOS hỏi quyền thông báo khi đã ghép máy, không phải lúc mở app lần đầu. Android không đổi.
 
+- On an iPad with a keyboard joined to it (trial version), a terminal takes Ctrl, the left Option key as Alt, Esc, Tab, the arrows and the other keys, repeats a key that is held down, and copies and pastes with ⌘C and ⌘V. Enter sends a chat message and Shift Enter starts a new line. The tablet shortcuts work with ⌘: B, K, J, 1 to 4, Enter and /. Android does not change. (DTD-2313)
+  VI: Trên iPad có nối bàn phím rời (bản thử), terminal nhận Ctrl, phím Option trái làm Alt, Esc, Tab, mũi tên và các phím khác, lặp phím khi giữ, và chép, dán bằng ⌘C, ⌘V. Enter gửi tin nhắn chat, Shift Enter xuống dòng. Phím tắt máy tính bảng dùng ⌘: B, K, J, 1 đến 4, Enter và /. Android không đổi.
+
 ### Fixed
 
+- On an iPhone and an iPad (trial version), a command keeps what was typed: `--` no longer turns into a long dash, nor straight quotes into curly ones. (DTD-2313)
+  VI: Trên iPhone và iPad (bản thử), câu lệnh giữ đúng những gì đã gõ: `--` không còn bị đổi thành gạch dài, dấu nháy thẳng không còn thành nháy cong.
 - Flowie Desktop no longer keeps a processor core busy while agents answer in long chats. A rule of the list on the left had the whole window worked out again at every change, down to each tick of a chat's clock. With two chats of 1,500 records, the window now takes about a third of the processor time while an answer comes in, and a fifth while the agent only works. (DTD-2303) (#732)
   VI: Flowie Desktop không còn chiếm trọn một nhân CPU khi agent trả lời trong các chat dài. Một quy tắc của danh sách bên trái khiến cả cửa sổ bị tính lại ở mỗi thay đổi, kể cả mỗi nhịp đồng hồ của chat. Với hai chat 1.500 bản ghi, cửa sổ nay chỉ tốn khoảng một phần ba thời gian CPU khi câu trả lời đang về, và một phần năm khi agent chỉ đang làm.
 

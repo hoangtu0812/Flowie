@@ -13,7 +13,7 @@
 // VI: Ô bên dưới là chỗ gõ duy nhất: chữ được gửi khi Enter, hoặc từng chữ ngay khi bật Trực tiếp (DTD-2140).
 import * as Clipboard from 'expo-clipboard';
 import { useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Alert, PanResponder, PixelRatio, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
+import { Alert, PanResponder, PixelRatio, Platform, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { canRunAgain, forAgent, type Ran } from './commands';
 import { LostAnswer } from './link';
@@ -550,7 +550,8 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
                   ref={box}
                   onFocus={() => setFocused(true)}
                   onBlur={() => setFocused(false)}
-                  showSoftInputOnFocus={!bare}
+                  // iOS keeps its own keyboard away by itself beside a real one, and shows it again when that one goes. VI: iOS tự cất bàn phím ảo khi có bàn phím thật, và hiện lại khi bàn phím thật rời đi.
+                  showSoftInputOnFocus={!bare || Platform.OS === 'ios'}
                   accessibilityLabel={t('Command')}
                   // The deletes of an empty box are for the terminal's own line. VI: Phím xoá ở ô trống là dành cho dòng lệnh của chính terminal.
                   onKeyPress={({ nativeEvent }) => {
