@@ -19,14 +19,16 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+## [0.44.0] — 2026-12-30 01:23 +07
+
 ### Changed
 
-- Flowie Desktop: ask for a flow in a chat that is in no Git project, such as one on the shared desk, and a card in the chat now asks which project to run it in. Press one, or add a folder of this computer, and the run begins there at once. A new chat in that project leads it, with the agent and the access of the chat you wrote in. A folder without Git, or without a commit, is refused with the reason. On a phone the project cannot be chosen yet: "Allow" there starts nothing. Update Flowie Desktop. (DTD-2357) (#761)
+- Flowie Desktop: ask for a flow in a chat that is in no Git project, such as one on the shared desk, and a card in the chat now asks which project to run it in. Press one, or add a folder of this computer, and the run begins there at once. A new chat in that project leads it, with the agent and the access of the chat you wrote in. A folder without Git, or without a commit, is refused with the reason. On a phone the project cannot be chosen yet: "Allow" there starts nothing. Update Flowie Desktop. (DTD-2357) (#761, d8180d45)
   VI: Flowie Desktop: nhờ chạy quy trình trong một chat không thuộc dự án Git nào, ví dụ ở bàn chung, thì nay một thẻ trong chat hỏi chạy ở dự án nào. Bấm một dự án, hoặc thêm một thư mục trên máy, là chạy ngay ở đó. Một chat mới trong dự án đó dẫn lần chạy, với agent và quyền của chat bạn đang gõ. Thư mục không có Git, hoặc chưa có commit, bị từ chối kèm lý do. Trên điện thoại chưa chọn được dự án: bấm "Cho phép" ở đó thì chưa chạy gì. Cần cập nhật Flowie Desktop.
 
 ### Fixed
 
-- Flowie Desktop: a Diff tile left open no longer takes more and more memory. It is read again every five seconds, and the window used to keep every reading that changed nothing: about 12 MB a minute for a diff of 1 MB. The rows over a terminal, and the output of a worktree’s setup command, kept a little at each look in the same way and no longer do. (DTD-2358) (#762)
+- Flowie Desktop: a Diff tile left open no longer takes more and more memory. It is read again every five seconds, and the window used to keep every reading that changed nothing: about 12 MB a minute for a diff of 1 MB. The rows over a terminal, and the output of a worktree’s setup command, kept a little at each look in the same way and no longer do. (DTD-2358) (#762, 367c9764)
   VI: Flowie Desktop: ô Diff để mở không còn tốn thêm bộ nhớ theo thời gian. Ô này đọc lại mỗi năm giây, và trước đây cửa sổ giữ lại cả những lần đọc không có gì đổi: khoảng 12 MB mỗi phút với diff 1 MB. Các hàng vẽ đè lên terminal và kết quả của lệnh chuẩn bị worktree cũng từng giữ lại một ít theo cách đó, nay đã hết.
 
 ## [0.43.0] — 2026-12-29 22:26 +07
