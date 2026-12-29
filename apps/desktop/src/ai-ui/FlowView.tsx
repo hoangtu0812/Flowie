@@ -341,7 +341,7 @@ function Node({ step, box, flat, pressed, moving, onPress }: { step: Step; box: 
          <span className="flex min-w-0 items-center gap-[7px] text-xs text-muted-foreground">
             {step.agent && !narrow && <AgentLogo agent={step.agent} className={cn('size-3', state === 'skip' && 'opacity-45')} />}
             <span className="min-w-0 flex-1 truncate">{step.note ? say(step.note) : state === 'idle' ? say({ vi: 'Chưa tới lượt', en: 'Not its turn yet' }) : say(STATES[state])}</span>
-            {(state === 'run' || step.endedAt) && state !== 'skip' && <span className="shrink-0 tabular-nums">{lasted(step)}</span>}
+            {(state === 'run' || step.endedAt) && state !== 'skip' && state !== 'idle' && <span className="shrink-0 tabular-nums">{lasted(step)}</span>}
          </span>
       </button>
    );
