@@ -39,11 +39,6 @@ const SIDE = 304;
 // How many earlier tasks are over the one at work, and how many more a press brings. VI: Bao nhiêu task cũ nằm trên task đang làm, và mỗi lần bấm thêm bao nhiêu.
 const EARLIER = 3;
 const MORE = 10;
-// How often an effect that goes on for ever takes a step, and how far along it that step goes: a third of the dots' turn, a quarter of the
-// live line's, so it is still seen which way the line runs.
-// VI: Bao lâu thì một hiệu ứng lặp mãi đi một nấc, và nấc đó tiến bao xa: một phần ba vòng của ba chấm, một phần tư vòng của dây đang chạy, để
-// VI: vẫn thấy dây chạy về phía nào.
-const BEAT: Record<'chat' | 'chart', { every: number; by: number }> = { chat: { every: 500, by: 500 }, chart: { every: 400, by: 175 } };
 type Say = ReturnType<typeof useSay>;
 type Mode = 'chat' | 'chart';
 const TONES: Record<Tone, string> = { '': 'text-muted-foreground', run: 'text-agent-working', ask: 'text-agent-question', ok: 'text-agent-done', bad: 'text-destructive' };
@@ -135,23 +130,7 @@ export function TeamRoom({ tab, visible, onSetup }: { tab: Tab; visible: boolean
    // Each width has its own usual place for the details. VI: Mỗi bề rộng có chỗ quen thuộc riêng cho phần chi tiết.
    useEffect(() => setOpen(undefined), [one]);
 
-   // The effects that go on for ever (the dots, the live line and the ring of the chart) take one step each beat instead of 60 frames a
-   // second, which cost a third of a core; out of sight they take none.
-   // VI: Các hiệu ứng lặp mãi (ba chấm, dây đang chạy và vòng xoay của sơ đồ) đi một nấc mỗi nhịp thay vì 60 khung hình một giây, vốn tốn một
-   // VI: phần ba nhân CPU; khi không được thấy thì chúng đứng yên.
    const shown = useApp((state) => state.shown !== false);
-   useEffect(() => {
-      if (!visible || !shown) return;
-      const step = () => {
-         for (const loop of root.current!.getAnimations({ subtree: true })) {
-            if (loop.effect?.getTiming().iterations !== Infinity) continue;
-            if (loop.playState !== 'paused') loop.pause();
-            loop.currentTime = Number(loop.currentTime ?? 0) + BEAT[mode].by;
-         }
-      };
-      const timer = setInterval(step, BEAT[mode].every);
-      return () => clearInterval(timer);
-   }, [visible, shown, mode]);
 
    const [stopping, setStopping] = useState<RunView>();
    const [find, setFind] = useState<string>();
@@ -170,8 +149,10 @@ export function TeamRoom({ tab, visible, onSetup }: { tab: Tab; visible: boolean
    const seek = mode === 'chat'
       ? <IconButton label={say({ vi: 'Tìm trong phòng', en: 'Search this room' })} active={find !== undefined} className={BAR_BUTTON} onClick={() => setFind(find === undefined ? '' : undefined)}><Search /></IconButton>
       : at && <FollowButton tab={tab} />;
+   // It moves less often than the rest (beat.ts): each step costs, and a room is open for hours. The dots change twice a second.
+   // VI: Phòng chuyển động thưa hơn phần còn lại (beat.ts): mỗi nấc đều tốn, mà phòng thì mở hàng giờ. Ba chấm đổi hai lần một giây.
    return (
-      <div ref={root} data-room={desk} data-run={run?.id} data-state={run?.state} className="flex min-h-0 flex-1 flex-col leading-normal">
+      <div ref={root} data-beat={mode === 'chat' ? 4 : 3} data-room={desk} data-run={run?.id} data-state={run?.state} className="flex min-h-0 flex-1 flex-col leading-normal">
          {live.length > 1 && !(one && side) && <Tabs live={live} at={at!} onChoose={setChosen} />}
          <div className="flex min-h-0 flex-1">
             {main && (

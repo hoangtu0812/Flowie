@@ -69,7 +69,7 @@ test('the team rests till a task is given, and then its talk is in the room', as
    const lit = () => tile().locator('.team-dots i').evaluateAll((all) => all.findIndex((one) => getComputedStyle(one).opacity === '1'));
    const first = await lit();
    await until('the dots step', async () => (await lit()) !== first);
-   // They are timed by the room: one that runs by itself is drawn 60 times a second. VI: Phòng tự hẹn giờ cho chúng: cái nào tự chạy thì bị vẽ 60 lần một giây.
+   // They go with the shared beat: one that runs by itself is drawn 60 times a second. VI: Chúng đi theo nhịp chung: cái nào tự chạy thì bị vẽ 60 lần một giây.
    await until('nothing runs by itself', () => tile().evaluate((node) => node.getAnimations({ subtree: true }).every((one) => one.playState !== 'running' || one.effect.getTiming().iterations !== Infinity)));
    await pane.emulateMedia({ reducedMotion: 'reduce' });
    const rest = await lit();

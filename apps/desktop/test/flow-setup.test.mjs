@@ -302,7 +302,7 @@ test('the next task uses what was saved, and less motion stops the lines', async
    await tile().locator('[data-flow-tab]', { hasText: 'Full' }).click();
    await button('Try it out').click();
    await pane.emulateMedia({ reducedMotion: 'reduce' });
-   await until('nothing moves', () => tile().evaluate((node) => node.getAnimations({ subtree: true }).every((one) => one.playState !== 'running' || one.effect.getTiming().iterations !== Infinity)));
+   await until('nothing moves', () => tile().evaluate((node) => node.getAnimations({ subtree: true }).every((one) => one.effect.getTiming().iterations !== Infinity)));
    await tile().locator('[data-flow-trial="ask"]').waitFor();
    await pane.emulateMedia({ reducedMotion: null });
    await button('Stop').click();

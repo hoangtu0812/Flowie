@@ -6,6 +6,7 @@ import { CircleCheck, CircleHelp, CircleX } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { AgentId, AgentState } from '../ai/types';
 import { AGENT_MARKS } from './agent-marks';
+import { onBeat } from './beat';
 import { leave } from './motion';
 import { createPortal } from 'react-dom';
 import { say, useApp } from './store';
@@ -446,7 +447,6 @@ export function useTicking(on: boolean) {
    const [, tick] = useState(0);
    useEffect(() => {
       if (!on) return;
-      const timer = setInterval(() => tick((count) => count + 1), 1000);
-      return () => clearInterval(timer);
+      return onBeat(() => tick((count) => count + 1), 8);
    }, [on]);
 }
