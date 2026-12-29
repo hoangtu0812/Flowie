@@ -71,7 +71,7 @@ class Root: UIViewController, UITextFieldDelegate, UITextViewDelegate {
     field.borderStyle = .roundedRect
     field.autocorrectionType = .no
     field.autocapitalizationType = .none
-    if mode == "smart" { field.smartDashesType = .no; field.smartQuotesType = .no }
+    if mode == "take" { field.smartDashesType = .no; field.smartQuotesType = .no }
     if mode == "noinput" { field.inputView = UIView() }
     text.backgroundColor = .lightGray
     field.delegate = self
@@ -91,7 +91,7 @@ class Root: UIViewController, UITextFieldDelegate, UITextViewDelegate {
   override func viewDidAppear(_ animated: Bool) {
     say("mode=\(mode) keyboard=\(GCKeyboard.coalesced != nil) inputs=\(UITextInputMode.activeInputModes.map { $0.primaryLanguage ?? "?" })")
     if mode == "self" { selfTest() }
-    if mode.hasPrefix("type") { field.becomeFirstResponder() }
+    if mode != "self" { let to = ProcessInfo.processInfo.arguments; if to.contains("box=text") { text.becomeFirstResponder() } else if to.contains("box=none") { nobody() } else { field.becomeFirstResponder() } }
   }
   @objc func nobody() { view.becomeFirstResponder(); say("nobody, keys first=\(view.isFirstResponder)") }
   @objc func changed() {
