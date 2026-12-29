@@ -142,6 +142,8 @@ test('a step is dragged onto a line, moved, joined and taken back', async () => 
    await pane.keyboard.press('Escape');
    await pane.mouse.up();
    assert.deepEqual(await lines(), known);
+   // A drag that ends leaves presses unheard until its timer has run; this one runs after it. VI: Kéo vừa dứt thì cú bấm chưa được nhận cho tới khi bộ hẹn giờ của nó chạy; bộ hẹn giờ này chạy sau nó.
+   await pane.evaluate(() => new Promise((done) => setTimeout(done)));
 
    // By keyboard: chosen, moved, removed, and all of it undone. VI: Bằng bàn phím: chọn, dời, xoá, rồi hoàn tác hết.
    await step('test1').focus();
