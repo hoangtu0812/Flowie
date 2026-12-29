@@ -276,9 +276,9 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
 }
 
 // The lines beside a commit, cut into an upper and a lower half that meet the rows around it. A branch goes over to another lane at the
-// height of the commit. The upper half reaches over the lower one, or a row of an odd height would show a gap between them.
-// VI: Các đường cạnh một commit, chia nửa trên và nửa dưới để nối với hàng trước và sau. Nhánh rẽ sang làn khác ở ngang tầm commit. Nửa
-// VI: trên phủ lên nửa dưới, vì hàng có chiều cao lẻ sẽ hở một khe giữa hai nửa.
+// height of the commit. Each half reaches a little over what is below it, as a height that is no whole number of pixels leaves a gap.
+// VI: Các đường cạnh một commit, chia nửa trên và nửa dưới để nối với hàng trước và sau. Nhánh rẽ sang làn khác ở ngang tầm commit. Mỗi
+// VI: nửa phủ xuống phần bên dưới một chút, vì chiều cao không tròn điểm ảnh sẽ để hở một khe.
 function Lanes({ row: { lane, up, down }, widest, named }: { row: NonNullable<PhoneCommit['row']>; widest: number; named: boolean }) {
    const { colors } = useColors();
    const inks = [colors.link, colors.added, colors.attention, colors.removed];
@@ -289,7 +289,7 @@ function Lanes({ row: { lane, up, down }, widest, named }: { row: NonNullable<Ph
          const [side, ink] = top ? [from, inks[from % 4]] : [to, inks[to % 4]];
          return (
             <View key={`${top}${index}`} style={{ position: 'absolute', top: top ? 0 : '50%', bottom: top ? '50%' : 0, left: 0, right: 0 }}>
-               <View style={{ position: 'absolute', top: 0, bottom: top ? -1 : 0, left: x(side) - 1, width: 2, backgroundColor: ink }} />
+               <View style={{ position: 'absolute', top: 0, bottom: -1, left: x(side) - 1, width: 2, backgroundColor: ink }} />
                {from !== to && <View style={{ position: 'absolute', [top ? 'bottom' : 'top']: -1, height: 2, left: Math.min(x(from), x(to)) - 1, width: Math.abs(x(from) - x(to)) + 2, backgroundColor: ink }} />}
             </View>
          );

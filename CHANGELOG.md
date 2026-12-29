@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- In the phone app, Git › History draws each branch as one line from top to bottom. The lines used to jump sideways where the number of branches changed, with a thin gap at each commit. Needs a new build of the phone app only. (DTD-2305) (#734)
-  VI: Trong app điện thoại, Git › Lịch sử vẽ mỗi nhánh thành một đường liền từ trên xuống. Trước đây đường bị nhảy ngang ở chỗ số nhánh thay đổi và hở một khe nhỏ ở mỗi commit. Chỉ cần bản dựng mới của app điện thoại.
+- In the phone app, Git › History draws each branch as one line from top to bottom. The lines used to jump sideways where the number of branches changed, with thin gaps at the commits and between rows. Needs a new build of the phone app only. (DTD-2305) (#734)
+  VI: Trong app điện thoại, Git › Lịch sử vẽ mỗi nhánh thành một đường liền từ trên xuống. Trước đây đường bị nhảy ngang ở chỗ số nhánh thay đổi và hở khe nhỏ ở các commit và giữa các hàng. Chỉ cần bản dựng mới của app điện thoại.
 
 ## [0.39.0] — 2026-12-29 10:15 +07
 
