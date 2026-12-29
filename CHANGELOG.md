@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop: a chat whose agent works for hours in one turn no longer takes more and more memory and processor time. Steps far from what is in view leave the page and are back before you scroll to them. Find, copying and the steps you opened work as before, and with a screen reader every step stays on the page. (DTD-2361)
+- Flowie Desktop: a chat whose agent works for hours in one turn no longer takes more and more memory and processor time. Steps far from what is in view leave the page and are back before you scroll to them. Find, copying and the steps you opened work as before, and with a screen reader every step stays on the page. (DTD-2361) (#763)
   VI: Flowie Desktop: chat có agent làm hàng giờ trong một lượt không còn tốn thêm bộ nhớ và CPU theo thời gian. Các bước ở xa phần đang xem rời khỏi trang và có lại trước khi bạn cuộn tới. Tìm, sao chép và các bước bạn đã mở vẫn như trước, và khi dùng trình đọc màn hình thì mọi bước đều ở lại trang.
 
 ## [0.44.0] — 2026-12-30 01:23 +07
