@@ -1039,13 +1039,15 @@ function serve(home: string, appKey: string, pipe: string) {
          return place ? (await shelf.of(projectOf(place), language, installed)).flows : sampleFlows(language, installed);
       },
       'flow.saved': async (place, lang) => shelf.of(projectOf(place), lang === 'en' ? 'en' : 'vi', await flowAgents()),
-      'flow.save': (place, given, rev) => shelf.save(projectOf(place), given, rev),
+      'flow.save': (place, given, rev, pm) => shelf.save(projectOf(place), given, rev, pm),
       'flow.build': (id, place, given) => buildFlow(String(id), place, (given ?? {}) as Record<string, unknown>),
       'flow.stopBuild': (id) => builders.get(String(id))?.abort(),
       'flow.runs': () => flows.views(),
       'flow.start': (given) => startFlow((given ?? {}) as Record<string, unknown>),
       'flow.answer': (runId, askId, option, commit) => flows.answer(String(runId), String(askId), String(option), typeof commit === 'string' ? commit : undefined),
       'flow.stop': (runId) => flows.stop(String(runId)),
+      'flow.tell': (runId, step, text) => flows.tell(String(runId), String(step), text),
+      'flow.untell': (runId, id) => flows.untell(String(runId), String(id)),
       'flow.forget': async (runId) => {
          await flows.ready;
          // The room keeps a task for longer than its run is kept. VI: Phòng giữ task lâu hơn lần chạy của nó.

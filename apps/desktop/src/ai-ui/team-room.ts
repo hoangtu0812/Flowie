@@ -97,7 +97,7 @@ export function standing(run: Pick<RunView, 'state'> & Partial<Pick<RunView, 'br
 export type Talk = { key: string; n: number; at: number } & (
    | { kind: 'line'; icon: 'give' | 'skip' | 'again' | 'back' | 'gone' | 'done' | 'stopped'; words: Words; tone?: 'ok' }
    | { kind: 'bot'; from: string; to: string[]; text: string | Words; tag?: Words; took?: true; commit?: string; changed?: Changed; link?: string }
-   | { kind: 'me'; to?: string; text: string | Words; quote?: { from: string; words: Words }; phone?: string }
+   | { kind: 'me'; to?: string; text: string | Words; quote?: { from: string; words: Words }; phone?: string; unsent?: true }
 );
 export function membersIn(log: FlowEntry[]): Member[] {
    const start = log.find((one) => one.kind === 'start');
@@ -188,6 +188,9 @@ export function talksOf(log: FlowEntry[]): Talk[] {
          case 'say':
             if (!one.step) gave = false;
             talks.push({ ...base, kind: 'me', to: one.step ?? lead, text: one.text });
+            break;
+         case 'unsent':
+            talks.push({ ...base, kind: 'me', to: one.step, text: one.text, unsent: true });
             break;
          case 'said':
             if (one.step || !gave) talks.push({ ...base, kind: 'bot', from: one.step ?? lead, to: [], text: one.text, link: linkOf(one.text) });

@@ -93,6 +93,7 @@ test('a phone saves the flows of a project and has one proposed, by the same rul
    await openMenu(pane, 'Team');
    await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
    await pane.getByRole('button', { name: 'Set up the team and the flows', exact: true }).click();
+   await pane.locator('[data-flow-tab]').first().click();
    await pane.locator('[data-flow-tab]').getByText('Short', { exact: true }).waitFor();
    const flows = structuredClone(now.flows);
    Object.assign(flows[1], { name: 'My way', use: 'PRIVATE' });
