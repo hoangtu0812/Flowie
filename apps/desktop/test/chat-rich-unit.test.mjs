@@ -41,13 +41,19 @@ test('a long answer is read quickly, also when nothing in it closes', () => {
    for (const piece of ['\\( a ', '$$ a ', '\\[ a\n', '`` a ', '$a ', 'word `code` $5 \\(x\\) ']) {
       // Four times the words may take four times as long, not sixteen. The best of a few turns, as other work on the machine only makes one slower.
       // VI: Chữ dài gấp bốn thì được lâu gấp bốn, không phải mười sáu. Lấy lượt nhanh nhất, vì việc khác trên máy chỉ làm một lượt chậm đi.
+      // Up to ten rounds, and one good one is enough: a busy machine has a quiet moment, code that takes sixteen times as long has none.
+      // VI: Tối đa mười vòng, một vòng tốt là đủ: máy bận vẫn có lúc rảnh, còn mã lâu gấp mười sáu thì không vòng nào đạt.
       const best = (count) => Math.min(...Array.from({ length: 5 }, () => {
          const text = piece.repeat(count);
          const start = performance.now();
          mathOf(text);
          return performance.now() - start;
       }));
-      const [one, four] = [best(5_000), best(20_000)];
+      let one, four;
+      for (let round = 1; round <= 10 && !(four < one * 9 + 5); round++) {
+         [one, four] = [best(5_000), best(20_000)];
+         console.log(`# ${JSON.stringify(piece)} round ${round}: ${one.toFixed(1)} ms, and ${four.toFixed(1)} ms for four times as much`);
+      }
       assert.ok(four < one * 9 + 5, `${JSON.stringify(piece)} took ${one.toFixed(1)} ms, and ${four.toFixed(1)} ms for four times as much`);
    }
 });

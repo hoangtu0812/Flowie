@@ -93,7 +93,7 @@ test('the window says by itself that the sessions stopped, and nothing cut off r
       notice().waitFor({ timeout: 30_000 }),
    ]);
    const told = Date.now();
-   console.log(`# told after ${told - at} ms, a new daemon answered after ${up - at} ms`);
+   console.log(`# ${told - at > 10_000 ? 'WARNING, over the 10 s of the FDS: ' : ''}told after ${told - at} ms, a new daemon answered after ${up - at} ms`);
    assert.ok(told - at < 30_000, `told after ${told - at} ms`);
    assert.ok(told - up < 3000, `told ${told - up} ms after the new daemon answered`);
    await tile(1).getByText('Interrupted', { exact: true }).waitFor();

@@ -22,12 +22,17 @@ const type = async (line) => {
 };
 // Types a command and waits for the prompt after it. How long the command takes is up to the computer; its table is then waited for as usual.
 // VI: Gõ một lệnh rồi chờ dấu nhắc sau nó. Lệnh chạy bao lâu là do máy; sau đó mới chờ bảng của nó như thường.
+// A long wait is said even when it ends well: why `ls` once stood still for over 10 s is not known.
+// VI: Chờ lâu thì báo ra kể cả khi cuối cùng vẫn đạt: chưa rõ vì sao có lần `ls` đứng yên hơn 10 giây.
 const run = async (line) => {
    await type(line);
+   const at = Date.now();
    await until(`the end of ${line}`, async () => {
       const [ran, next] = (await screen()).split('❯').slice(-2).map((words) => words.trim());
       return ran.startsWith(line) && next === '';
    }, 60_000);
+   const took = Date.now() - at;
+   console.log(`# ${took > 10_000 ? 'WARNING: ' : ''}${line} ended after ${took} ms`);
 };
 const size = (width, height) => work.app.evaluate(({ BaseWindow }, [width, height]) => BaseWindow.getAllWindows().forEach((window) => window.setContentSize(width, height)), [width, height]);
 const clipboard = () => work.app.evaluate(({ clipboard }) => clipboard.readText());
