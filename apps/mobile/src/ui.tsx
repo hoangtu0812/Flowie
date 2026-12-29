@@ -10,7 +10,6 @@ import {
    Keyboard,
    KeyboardAvoidingView,
    PanResponder,
-   Platform,
    RefreshControl,
    ScrollView,
    StyleSheet,
@@ -31,7 +30,7 @@ import { Overlay, uncoveredSince } from './overlay';
 import { veil } from './palette';
 import { DESK, groupOf, ranFor, routeName, type Mood, type Row } from './places';
 import { Pressable } from './press';
-import { askAll, askName, back, call, closeTab, hostName, navigate, openNew, reconnect, setDrag, drop, swapTiles, toast, turnTo, useNeeds, useSide, useStore, zoomTile, type Closing, type Route } from './store';
+import { askAll, askName, back, call, closeTab, hostName, localNetworkHint, navigate, openNew, reconnect, setDrag, drop, swapTiles, toast, turnTo, useNeeds, useSide, useStore, zoomTile, type Closing, type Route } from './store';
 import { TextInput, Text } from './text';
 import { standing } from './tab-row';
 import { STATE, useColors } from './theme';
@@ -647,7 +646,7 @@ export function Screen({
    return (
       <KeyboardAvoidingView
          // The tile itself makes room for the keyboard. VI: Chính ô đó nhường chỗ cho bàn phím.
-         enabled={Platform.OS === 'android' && !tile}
+         enabled={!tile}
          behavior="padding"
          style={[
             styles.fill,
@@ -852,7 +851,7 @@ export function Connection({ hostId }: { hostId: string }) {
                    ? t('{0} is offline.', hostName(host)) + (host?.lastSeen ? ' ' + lastSeen(host.lastSeen) + '.' : '')
                    : t('Computer offline. Reconnecting automatically. Tap to retry now.')}
          </Text>
-         {isLost && <Text style={{ marginTop: 6, color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('Check that it is awake, and that this phone is on the same network or both are on Tailscale. It connects again by itself. Tap to retry now.')}</Text>}
+         {isLost && <Text style={{ marginTop: 6, color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('Check that it is awake, and that this phone is on the same network or both are on Tailscale. It connects again by itself. Tap to retry now.')}{localNetworkHint()}</Text>}
       </Pressable>
    );
 }

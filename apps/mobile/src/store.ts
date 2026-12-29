@@ -640,6 +640,11 @@ export async function load() {
    void checkUpdate();
 }
 
+// iOS asks once whether the app may reach the local network, and after a "no" it only fails like a computer that is off.
+// VI: iOS chỉ hỏi một lần app có được vào mạng nội bộ không; nếu từ chối thì lỗi trông giống hệt máy tính đang tắt.
+export const localNetworkHint = () =>
+   Platform.OS === 'ios' ? ' ' + t('Also check that Flowie AI is on in Settings → Privacy & Security → Local Network.') : '';
+
 // Pairs with a new computer; it is kept only when the computer welcomes this phone.
 // VI: Ghép đôi với máy mới; chỉ giữ lại khi máy tính chào điện thoại này.
 export async function pair(code: string): Promise<{ hostId?: string; problem?: string }> {
@@ -672,7 +677,7 @@ export async function pair(code: string): Promise<{ hostId?: string; problem?: s
       problem:
          outcome === 'refused'
             ? t('Code already used or expired. Generate a new code on your computer and scan it.')
-            : t('Cannot reach {0} (tried {1}). Check Wi-Fi or Tailscale and allow Flowie through the firewall.', made.pairing.name, made.pairing.endpoints.map((one) => one.replace(/^wss?:\/\//, '')).join(', ')),
+            : t('Cannot reach {0} (tried {1}). Check Wi-Fi or Tailscale and allow Flowie through the firewall.', made.pairing.name, made.pairing.endpoints.map((one) => one.replace(/^wss?:\/\//, '')).join(', ')) + localNetworkHint(),
    };
 }
 
@@ -955,7 +960,8 @@ export const clearCommands = (hostId: string) => setSettings({ commands: state.s
 // Looks for a newer app: when it is time, or now when the person asks. A failed look keeps what was found before.
 // VI: Tìm bản app mới hơn: khi đến lúc, hoặc ngay khi người dùng yêu cầu. Lần tìm bị lỗi giữ kết quả đã có trước đó.
 export async function checkUpdate(asked = false) {
-   if (state.checking || (!asked && !isDue(state.update))) return;
+   // On iOS TestFlight brings new versions. VI: Trên iOS, TestFlight lo việc cập nhật.
+   if (Platform.OS !== 'android' || state.checking || (!asked && !isDue(state.update))) return;
    set({ checking: true });
    const looked: Partial<UpdateCheck> = await findUpdate(expo.version, github).then(
       (found) => ({ found, failed: false }),

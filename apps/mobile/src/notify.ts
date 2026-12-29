@@ -7,7 +7,7 @@
 // VI: đó. Chúng đến từ kết nối trực tiếp, nên đến khi hệ điều hành còn giữ app chạy; không có dịch vụ push nào giữa
 // VI: máy tính và điện thoại.
 import * as Notifications from 'expo-notifications';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { buzz } from './haptics';
 import { askTitle, canAnswerFromNotification, hasOwnTitle, isCommand, toTell } from './places';
 import { say } from './flows';
@@ -104,9 +104,14 @@ export async function startNotifications() {
    const started = Notifications.getLastNotificationResponse();
    if (started) follow(started);
    Notifications.clearLastNotificationResponse();
-   await Notifications.requestPermissionsAsync().catch(() => undefined);
+   // iOS asks only once, so it asks when the first news of a paired computer is here and the person knows what the app is for.
+   // VI: iOS chỉ hỏi một lần, nên hỏi khi đã có tin đầu tiên từ một máy đã ghép, lúc người dùng biết app dùng để làm gì.
+   const ask = () => Notifications.requestPermissionsAsync().catch(() => undefined);
+   const later = Platform.OS === 'ios';
+   if (!later) await ask();
    watchNews(
       (hostId, before, after) => {
+         if (later && !before) void ask();
          // While the app is open the phone says it with a tap of its motor. VI: Khi app đang mở, điện thoại báo bằng một cú rung nhẹ.
          if (before && after.needs.some((need) => !before.needs.some((one) => needKey(one) === needKey(need)))) buzz();
          const { needs, quiet } = getState().settings.notify;
