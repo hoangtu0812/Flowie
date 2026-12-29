@@ -333,6 +333,7 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
          ) : (
             <button
                type="button"
+               data-row-open={!kids || undefined}
                aria-current={on || undefined}
                title={say({ vi: `${name}\nBấm đúp hoặc F2 để đổi tên`, en: `${name}\nDouble-click or F2 to rename` })}
                onClick={(event) => {
@@ -342,7 +343,7 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
                }}
                onDoubleClick={rename}
                onKeyDown={(event) => event.key === 'F2' && rename()}
-               className={cn('flex h-full min-w-0 flex-1 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring', !kids && 'group-hover/row:pr-11 group-has-[[data-row-tool]:focus-visible]/row:pr-11', side ? 'flex-col justify-center' : 'items-center gap-2')}
+               className={cn('flex h-full min-w-0 flex-1 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring', !kids && 'group-hover/row:pr-11', side ? 'flex-col justify-center' : 'items-center gap-2')}
             >
                <span className={cn('max-w-full shrink-0 truncate', side && 'font-medium')}>{name}</span>
                {side && <span data-doing className="max-w-full truncate text-xs text-muted-foreground">{whose && `${whose} · `}{waiting || <Doing tab={tab} />}</span>}
@@ -362,7 +363,7 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
          {/* Beside a fold button this keeps its room: that button would otherwise move as the pointer comes, and leave Close under it.
              VI: Bên cạnh nút thu gọn thì phần này giữ nguyên chỗ: nếu không, nút đó sẽ dời đi khi con trỏ tới, để lại nút Đóng ngay dưới con trỏ. */}
          {(!!kids || !!time || !!state) && (
-            <span className={cn('flex shrink-0 items-center gap-2', kids ? 'min-w-11 justify-end group-hover/row:invisible group-has-[[data-row-tool]:focus-visible]/row:invisible' : 'group-hover/row:hidden group-has-[[data-row-tool]:focus-visible]/row:hidden')}>
+            <span data-row-end={kids ? 'keeps' : 'goes'} className={cn('flex shrink-0 items-center gap-2', kids ? 'min-w-11 justify-end group-hover/row:invisible' : 'group-hover/row:hidden')}>
                {time && <span className={cn('text-2xs tabular-nums', working ? 'text-agent-working' : 'text-muted-foreground')}>{time}</span>}
                {state && <StatusGlyph state={state} />}
             </span>

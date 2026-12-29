@@ -19,8 +19,15 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Groundwork for Flowie AI on iPhone and iPad: a workflow started by hand builds the app for iOS, and can sign it and send it to TestFlight once the Apple keys are in place. Nothing can be installed yet. The trial app is separate from the final one: "Flowie AI Beta", `app.flowie.mobile.beta`. Android does not change. (DTD-2309) (#733)
+  VI: Chuẩn bị cho Flowie AI trên iPhone và iPad: một workflow chạy bằng tay dựng app cho iOS, và ký rồi đưa lên TestFlight được khi đã có khoá của Apple. Hiện chưa cài được gì. Bản thử tách khỏi bản chính: "Flowie AI Beta", `app.flowie.mobile.beta`. Android không đổi.
+
 ### Fixed
 
+- Flowie Desktop no longer keeps a processor core busy while agents answer in long chats. A rule of the list on the left had the whole window worked out again at every change, down to each tick of a chat's clock. With two chats of 1,500 records, the window now takes about a third of the processor time while an answer comes in, and a fifth while the agent only works. (DTD-2303) (#732)
+  VI: Flowie Desktop không còn chiếm trọn một nhân CPU khi agent trả lời trong các chat dài. Một quy tắc của danh sách bên trái khiến cả cửa sổ bị tính lại ở mỗi thay đổi, kể cả mỗi nhịp đồng hồ của chat. Với hai chat 1.500 bản ghi, cửa sổ nay chỉ tốn khoảng một phần ba thời gian CPU khi câu trả lời đang về, và một phần năm khi agent chỉ đang làm.
 - Flowie Desktop: the Git tab of a project git reads slowly, as one inside WSL, no longer stays empty for up to a minute. The commits show at once while the tab says it still reads the changes, and only one such read runs at a time. A project opened through `\\wsl.localhost\` or `\\wsl$\` is read faster, by comparing the size of each file and its time in whole seconds. Reading no longer holds `.git/index.lock`, so a commit in a terminal is not refused because the app reads. When git refuses a folder that belongs to another account, the app says so and shows the `safe.directory` command for that folder, where it said the worktree was gone or added the project without git. Needs a new Flowie Desktop; the servers do not change. (DTD-2301) (#736)
   VI: Flowie Desktop: tab Git của dự án mà git đọc chậm, như dự án nằm trong WSL, không còn trống tới cả phút. Commit hiện ngay trong khi tab báo vẫn đang đọc thay đổi, và mỗi lúc chỉ có một lần đọc như vậy. Dự án mở qua `\\wsl.localhost\` hoặc `\\wsl$\` được đọc nhanh hơn, bằng cách so cỡ file và giờ sửa tính theo giây. Việc đọc không còn giữ `.git/index.lock`, nên commit trong terminal không bị từ chối vì app đang đọc. Khi git từ chối một thư mục thuộc tài khoản khác, app nói rõ và hiện lệnh `safe.directory` cho đúng thư mục đó, thay vì báo worktree không còn hoặc thêm dự án mà không có git. Cần bản Flowie Desktop mới; máy chủ không đổi.
 

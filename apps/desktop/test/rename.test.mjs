@@ -87,6 +87,9 @@ test('the palette and the button in the list rename too, by the keyboard alone',
    await pane().keyboard.press('Tab');
    assert.ok(await button.evaluate((one) => one === document.activeElement), 'Tab goes from the name to its button');
    await until('the button in sight', async () => (await button.evaluate((one) => getComputedStyle(one).opacity)) === '1');
+   const end = row(CHAT).locator('[data-row-end]');
+   assert.ok(!(await end.count()) || !(await end.isVisible()), 'the state makes room for the button');
+   assert.equal(await row(CHAT).locator('[data-row-open]').evaluate((one) => getComputedStyle(one).paddingRight), '44px');
    await work.shot('rename-list-button');
    await pane().keyboard.press('Enter');
    await box(row(CHAT)).fill(`  ${'x'.repeat(100)}  `);

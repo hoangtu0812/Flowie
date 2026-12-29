@@ -9,8 +9,9 @@
       "userInterfaceStyle": "automatic",
       "newArchEnabled": true,
       "ios": {
-         "bundleIdentifier": "vn.com.bsr.flowie.mobile",
+         "bundleIdentifier": "app.flowie.mobile.beta",
          "infoPlist": {
+            "CFBundleDisplayName": "Flowie AI Beta",
             "NSCameraUsageDescription": "Flowie scans the pairing code shown on your computer and takes photos for your chats.",
             "NSLocalNetworkUsageDescription": "Flowie connects to Flowie on your computer over your network.",
             "NSAppTransportSecurity": {

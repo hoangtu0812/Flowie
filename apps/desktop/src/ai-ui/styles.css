@@ -1000,6 +1000,19 @@ body:has(> [data-dim]) [data-dock-neck] {
       opacity: 0;
    }
 }
+/* Room for the button of a row reached with the keys. Each rule ends in a named part: Tailwind's `group-has-*` ends in `*`, which had the
+   browser match every element of the window again at each change, such as each second a chat counts (DTD-2303).
+   VI: Chừa chỗ cho nút của dòng khi tới bằng bàn phím. Mỗi quy tắc kết thúc ở một phần có tên: `group-has-*` của Tailwind kết thúc bằng
+   VI: `*`, khiến trình duyệt xét lại mọi phần tử của cửa sổ ở mỗi thay đổi, như mỗi giây một chat đếm (DTD-2303). */
+[data-tab-row]:has([data-row-tool]:focus-visible) [data-row-open] {
+   padding-right: 44px;
+}
+[data-tab-row]:has([data-row-tool]:focus-visible) [data-row-end='keeps'] {
+   visibility: hidden;
+}
+[data-tab-row]:has([data-row-tool]:focus-visible) [data-row-end='goes'] {
+   display: none;
+}
 /* Over every desk, which stays where it is behind. VI: Phủ lên mọi bàn, còn các bàn vẫn ở nguyên phía sau. */
 .overview {
    background: color-mix(in srgb, var(--shell-frame) 88%, transparent);
