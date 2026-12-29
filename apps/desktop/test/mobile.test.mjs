@@ -283,7 +283,8 @@ test('images sent to a terminal are there for the command being typed, in order,
    await paired.call('pty.write', ptyId, '\r');
    await until('the sizes', async () => (await history()).includes(`sizes=${icon.length},${larger.length}`));
    assert.doesNotMatch(await readFile(join(profile, 'mobile-audit.log'), 'utf8'), /terminal-images/);
-   const tab = (await paired.call('mobile.overview')).find(({ id }) => id === 'desk').tabs.find((one) => one.ptyId === ptyId);
+   // The window writes its tabs a moment after it opens one. VI: Cửa sổ ghi các tab của nó sau khi mở tab một chút.
+   const tab = await until('its tab in the window', async () => (await paired.call('mobile.overview')).find(({ id }) => id === 'desk')?.tabs.find((one) => one.ptyId === ptyId));
    await paired.call('mobile.closeTab', 'desk', tab.id);
    await until('its images gone', async () => !(await readdir(kept)).length);
    await assert.rejects(paired.call('pty.attach', ptyId, 'three', icon.toString('base64'), true), (cause) => /closed/.test(cause.message) && !cause.message.includes('profile'));
@@ -655,7 +656,8 @@ test('the phone sees the tasks of the project its repository is linked to, and g
       const session = async () => (await paired.call('mobile.tasks', paired.worktree)).columns[0].tasks[0].session;
       await until('the task to have its session', async () => (await session())?.chatId === chatId);
       await until('the brief to be read', async () => flowie.state.asked.filter(({ tool, args }) => tool === 'get_issue_context' && args.issueId === 'SH-1').length === 2);
-      await paired.call('mobile.closeTab', paired.worktree, (await paired.call('mobile.overview')).flatMap(({ tabs }) => tabs).find((tab) => tab.chatId === chatId).id);
+      const tab = await until('its tab in the window', async () => (await paired.call('mobile.overview')).flatMap(({ tabs }) => tabs).find((one) => one.chatId === chatId));
+      await paired.call('mobile.closeTab', paired.worktree, tab.id);
       assert.equal(await session(), undefined);
       await settings.getByRole('button', { name: 'Disconnect' }).click();
       await settings.getByRole('button', { name: 'Close' }).click();
