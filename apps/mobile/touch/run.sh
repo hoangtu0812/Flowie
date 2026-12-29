@@ -24,7 +24,7 @@ for code in before after; do
   xcrun simctl io "$id" recordVideo --codec=h264 --force /tmp/shots/video.mp4 > /dev/null 2>&1 & film=$!
   timeout=1500; xcodebuild test -project apps/mobile/touch/Touch.xcodeproj -scheme Touch -destination "id=$id" -derivedDataPath /tmp/touch > /tmp/test.log 2>&1 & test=$!
   for i in $(seq $timeout); do kill -0 $test 2>/dev/null || break; sleep 1; done; kill $test 2>/dev/null
-  kill -INT $film; wait $film 2>/dev/null
+  kill -INT $film; for i in $(seq 10); do kill -0 $film 2>/dev/null || break; sleep 1; done; kill $film 2>/dev/null
   grep -E "TOUCH|error:|Test Case|Unable|not received" /tmp/test.log | cut -c1-300 | tail -n 120
   xcrun simctl spawn "$id" log show --last 25m --predicate 'process == "FlowieAI" AND (eventMessage CONTAINS "Attempt to present" OR eventMessage CONTAINS "Picking operation")' --style compact 2>/dev/null | cut -c1-400 | tail -n 20
   xcrun simctl spawn "$id" launchctl list | grep "$bundle" || head -n 60 ~/Library/Logs/DiagnosticReports/FlowieAI* 2>/dev/null
