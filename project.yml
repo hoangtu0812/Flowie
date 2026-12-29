@@ -1,0 +1,19 @@
+name: Probe
+options: { bundleIdPrefix: app.flowie.probe, deploymentTarget: { iOS: "16.4" } }
+settings: { base: { SWIFT_VERSION: "5.9", CODE_SIGNING_ALLOWED: "NO" } }
+targets:
+  Probe:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings: { base: { TARGETED_DEVICE_FAMILY: "1,2", GENERATE_INFOPLIST_FILE: YES, INFOPLIST_KEY_UILaunchScreen_Generation: YES, PRODUCT_BUNDLE_IDENTIFIER: app.flowie.probe } }
+  ProbeUI:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UI]
+    dependencies: [{ target: Probe }]
+    settings: { base: { TARGETED_DEVICE_FAMILY: "1,2", GENERATE_INFOPLIST_FILE: YES } }
+schemes:
+  Probe:
+    build: { targets: { Probe: all, ProbeUI: [test] } }
+    test: { targets: [ProbeUI] }
