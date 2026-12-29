@@ -12,9 +12,11 @@ id=$(xcrun simctl list devices available -j | jq -r --arg kind "$1" '[.devices |
 xcrun simctl list devices | grep "$id"
 xcrun simctl bootstatus "$id" -b > /dev/null
 bundle=$(jq -r .expo.ios.bundleIdentifier apps/mobile/app.json)
-(while sleep 1; do [ -f /tmp/shots/ask-now ] && { rm /tmp/shots/ask-now; xcrun simctl openurl "$id" flowie://needs; }; done) &
+(while sleep 1; do [ -f /tmp/shots/ask-now ] && { rm /tmp/shots/ask-now; xcrun simctl openurl "$id" flowie://needs; }
+  [ -f /tmp/shots/match-now ] && { rm /tmp/shots/match-now; for kind in pearl fingerTouch; do xcrun simctl spawn "$id" notifyutil -p com.apple.BiometricKit_Sim.$kind.match; done; }; done) &
 watch=$!
-for code in before after; do
+xcrun simctl spawn "$id" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1; xcrun simctl spawn "$id" notifyutil -p com.apple.BiometricKit.enrollmentChanged
+for code in $(ls apps/mobile/touch | grep -E "^(before|after)$" | sort -r); do
   echo "::group::build $code"
   cp apps/mobile/touch/$code/* apps/mobile/src/
   (cd apps/mobile && xcodebuild build -quiet -workspace ios/FlowieAI.xcworkspace -scheme FlowieAI -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/built" ARCHS=arm64 2>&1 | grep -E "error|FAILED" | head -n 20)

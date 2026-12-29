@@ -594,7 +594,7 @@ async function turn(prompt) {
       );
    } else {
       await say(
-         `Echo: ${prompt} | model ${model} | mode ${mode} | effort ${effort} | ${resumed ? 'resumed' : 'new'} ${session}`
+         `Echo: ${prompt} | model ${model} | mode ${mode} | effort ${effort} | ${resumed ? 'resumed' : 'new'} ${session}\n\n\`\`\`mermaid\ngraph LR\n  Secret-->Plan\n  Plan-->Price\n\`\`\`\n`
       );
    }
    const failedWith = broken; broken = undefined;

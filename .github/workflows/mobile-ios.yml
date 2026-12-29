@@ -28,7 +28,7 @@ jobs:
           pnpm exec expo prebuild --platform ios --no-install
           (cd ios && pod install)
       - run: brew install xcodegen
-      - run: bash apps/mobile/touch/keys.sh
+      - run: bash apps/mobile/touch/run.sh iPad
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: 'touch', path: /tmp/out, if-no-files-found: ignore, retention-days: 5 }

@@ -640,7 +640,7 @@ export async function load() {
    if (given.name !== 'home' || !known(given.hostId)) set({ stack: [...(shown ? [homeOf(shown.id)] : []), ...(pairing ? [pairing] : [])] });
    set({
       loaded: true,
-      locked: !!kept.lock?.on,
+      locked: false,
       hosts,
       themes: Object.fromEntries(Object.entries(parsed<Record<string, unknown>>(looks) ?? {}).map(([id, theme]) => [id, themeFrom(theme)])),
       drafts: Object.fromEntries(words.map(([key, text]) => [key, { text, images: [] }])),
