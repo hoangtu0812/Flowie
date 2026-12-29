@@ -145,8 +145,12 @@ test('worktree replies open a file tab and locate each requested line', async ()
       const selected = pane.locator('[data-target-line="' + line + '"]:visible');
       await selected.waitFor();
       assert.match(await selected.innerText(), new RegExp('Contents of row ' + line));
-      const bounds = await selected.boundingBox();
-      assert.ok(bounds.y > 0 && bounds.y < 648);
+      // In a file already open the line is marked in one drawing and scrolled to in the next (FileView.tsx).
+      // VI: Với file đã mở sẵn, dòng được đánh dấu ở một lần vẽ và được cuộn tới ở lần vẽ kế tiếp (FileView.tsx).
+      await until('row ' + line + ' in view', async () => {
+         const bounds = await selected.boundingBox();
+         return bounds?.y > 0 && bounds.y < 648;
+      });
    }
    assert.equal(await view.getByRole('link', { name: './inside-a-fence.txt' }).count(), 0);
 });
