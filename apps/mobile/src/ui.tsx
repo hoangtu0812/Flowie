@@ -25,7 +25,7 @@ import { COLUMN, isColumn } from './board';
 import { carry } from './carry';
 import { useSpot } from './desks';
 import { Falling, Gifts, Ledge } from './effects';
-import { hardKey, settled, useCaret, useEmptied, useHardKeyboard, useKeysOf } from './keyboard';
+import { useCaret, useEmptied, useEnter } from './keyboard';
 import { Covered, useBeat } from './motion';
 import { Overlay, uncoveredSince } from './overlay';
 import { veil } from './palette';
@@ -279,10 +279,7 @@ export function Composer({
 }) {
    const { colors, frost, seasonal } = useColors();
    const box = useRef<ComponentRef<typeof NativeInput>>(null);
-   const [focused, setFocused] = useState(false);
-   // With a real keyboard the chosen tile is typed in at once: Enter sends, and with Shift begins a line.
-   // VI: Có bàn phím thật thì gõ được ngay vào ô đang chọn: Enter gửi, kèm Shift thì xuống dòng.
-   const hard = useHardKeyboard();
+   const { hard, focused, box: keys } = useEnter(send);
    // A keyboard put away with nothing written folds the box. Beside a real one it comes and goes by itself. VI: Cất bàn phím khi chưa viết gì thì ô gọn lại. Khi có bàn phím thật, nó tự hiện tự ẩn.
    useEffect(() => {
       if (hard) return;
@@ -291,8 +288,8 @@ export function Composer({
    }, [hard]);
    const active = useContext(InTile)?.active;
    const top = useTop();
+   // With a real keyboard the chosen tile is typed in at once. VI: Có bàn phím thật thì gõ được ngay vào ô đang chọn.
    useCaret(box, hard && !!active && top);
-   useKeysOf('message', hard && focused);
    const { emptied, heard } = useEmptied();
    // On its side everything is on one row: the words beside the buttons, as wide as those are.
    // VI: Khi nằm ngang mọi thứ trên một hàng: chữ nằm cạnh các nút, chừa đúng bề rộng của chúng.
@@ -325,13 +322,7 @@ export function Composer({
                multiline
                value={value}
                onChangeText={(words) => heard(words) || onChange(words)}
-               onKeyPress={({ nativeEvent }) => {
-                  if (!hardKey(nativeEvent)) return;
-                  send();
-                  settled();
-               }}
-               onFocus={() => setFocused(true)}
-               onBlur={() => setFocused(false)}
+               {...keys}
                onSelectionChange={caret && ((event) => caret(event.nativeEvent.selection.end))}
                selection={moveCaret === undefined ? undefined : { start: moveCaret, end: moveCaret }}
                style={{ minHeight: 44, maxHeight: isRow ? 88 : 140, paddingVertical: 10, paddingHorizontal: 4, fontSize: 16, lineHeight: 22, color: colors.text }}
@@ -355,6 +346,28 @@ export function Composer({
             )}
          </View>
       </View>
+   );
+}
+
+// A box of a card that asks. With a real keyboard Enter answers with the words in it, `send`, and Shift+Enter begins a line; with the one on the
+// screen it does what its `submitBehavior` says. The words are kept here as well: Enter may come before the last letters are drawn.
+// VI: Ô nhập trên thẻ hỏi. Có bàn phím thật thì Enter trả lời bằng chữ trong ô, `send`, còn Shift+Enter xuống dòng; với bàn phím ảo thì theo
+// VI: `submitBehavior`. Chữ cũng được giữ ở đây: Enter có thể tới trước khi các chữ cuối được vẽ.
+export function AnswerInput({ send, value = '', onChangeText, submitBehavior, ...box }: ComponentProps<typeof TextInput> & { send: (words: string) => void }) {
+   const words = useRef(value);
+   useEffect(() => void (words.current = value), [value]);
+   const { hard, box: keys } = useEnter(() => send(words.current));
+   return (
+      <TextInput
+         {...box}
+         {...keys}
+         value={value}
+         submitBehavior={hard && box.multiline ? 'newline' : submitBehavior}
+         onChangeText={(now) => {
+            words.current = now;
+            onChangeText?.(now);
+         }}
+      />
    );
 }
 

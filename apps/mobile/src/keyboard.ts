@@ -4,7 +4,7 @@
 // VI: `flowie-keys`; không có module thì coi như không có bàn phím như vậy.
 import { requireNativeView, requireOptionalNativeModule } from 'expo';
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type RefObject } from 'react';
-import { AppState, findNodeHandle, Keyboard as OnScreen, TextInput, useWindowDimensions, View, type GestureResponderEvent, type ViewProps } from 'react-native';
+import { AppState, findNodeHandle, Keyboard as OnScreen, TextInput, useWindowDimensions, View, type GestureResponderEvent, type TextInputKeyPressEvent, type ViewProps } from 'react-native';
 import { isTablet } from './board';
 import type { caretAfter } from './keys';
 import { toast } from './store';
@@ -110,6 +110,21 @@ export function useKeysOf(kind: Exclude<Mode, ''>, on: boolean) {
          tell();
       };
    }, [on, kind]);
+}
+// For a box whose words are sent: with a real keyboard Enter sends, and with Shift it begins a line. An Enter the input method
+// keeps for itself, as to choose a word, is not told of here. The keyboard on the screen is left as it is. These go on the box.
+// VI: Cho ô mà chữ trong đó được gửi đi: có bàn phím thật thì Enter gửi, kèm Shift thì xuống dòng. Phím Enter mà bộ gõ giữ lại cho nó, như
+// VI: để chọn từ, không được báo tới đây. Bàn phím ảo giữ nguyên như cũ. Các thuộc tính này đặt lên ô nhập.
+export function useEnter(send: () => void) {
+   const hard = useHardKeyboard();
+   const [focused, setFocused] = useState(false);
+   useKeysOf('message', hard && focused);
+   const onKeyPress = ({ nativeEvent }: TextInputKeyPressEvent) => {
+      if (!hardKey(nativeEvent)) return;
+      send();
+      settled();
+   };
+   return { hard, focused, box: { onKeyPress, onFocus: () => setFocused(true), onBlur: () => setFocused(false) } };
 }
 // After a shortcut or a sent message the module keeps the next keys until the caret is where it goes and the box is empty; this tells it so.
 // VI: Sau một phím tắt hoặc một tin vừa gửi, module giữ các phím kế tiếp tới khi con trỏ đã tới nơi và ô đã trống; hàm này báo cho nó biết.
