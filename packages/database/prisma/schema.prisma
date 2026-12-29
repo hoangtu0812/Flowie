@@ -295,6 +295,10 @@ model User {
   intakeMessages           IntakeMessage[]
   publishedIntakeItems     IntakeItem[]
   decidedIntakeResults     IntakeResult[]
+  createdChatConversations ChatConversation[]
+  chatMemberships          ChatMember[]
+  chatMessages             ChatMessage[]
+  chatReactions            ChatReaction[]
 
   @@index([lastSeenAt])
   @@map("users")
@@ -741,6 +745,7 @@ model Workspace {
   projectRepositories     ProjectRepository[]
   notificationOutbox      NotificationOutbox[]
   intakePortals          IntakePortal[]
+  chatConversations       ChatConversation[]
 
   @@index([organizationId])
   @@map("workspaces")
@@ -2324,6 +2329,7 @@ model Issue {
   automationEvents  AutomationEvent[]
   automationRuns    AutomationRuleRun[]
   intakeItem        IntakeItem?
+  chatMessageLinks  ChatMessageIssue[]
 
   @@unique([workspaceId, identifier])
   @@unique([teamId, number])
@@ -3517,4 +3523,110 @@ model AgentJob {
   @@index([status, leaseExpiresAt])
   @@index([userId, status])
   @@map("agent_jobs")
+}
+
+/// A chat between people: one-to-one or a group. Only its members read it, administrators included.
+/// The owner of a group is not stored: it is the active member who joined first.
+/// VI: Cuộc trò chuyện giữa người với người: riêng hoặc nhóm. Chỉ người tham gia đọc được, admin cũng
+/// VI: không. Chủ nhóm không được lưu: đó là thành viên đang hoạt động vào nhóm sớm nhất.
+model ChatConversation {
+  id            String   @id @default(cuid())
+  workspaceId   String   @map("workspace_id")
+  /// direct or group. VI: direct (riêng) hoặc group (nhóm).
+  kind          String
+  name          String?
+  /// Both user ids in order, on a direct chat only, so two people share a single chat.
+  /// VI: Hai user id theo thứ tự, chỉ có ở chat riêng, để hai người chỉ có một cuộc chat.
+  directKey     String?  @map("direct_key")
+  /// Number of the newest message; numbers order messages and count unread ones.
+  /// VI: Số của tin mới nhất; số dùng để xếp thứ tự tin và đếm tin chưa đọc.
+  lastSeq       Int      @default(0) @map("last_seq")
+  lastMessageAt DateTime @default(now()) @map("last_message_at")
+  createdById   String   @map("created_by")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User          @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  members   ChatMember[]
+  messages  ChatMessage[]
+
+  @@unique([workspaceId, directKey])
+  @@map("chat_conversations")
+}
+
+model ChatMember {
+  conversationId String    @map("conversation_id")
+  userId         String    @map("user_id")
+  joinedAt       DateTime  @default(now()) @map("joined_at")
+  muted          Boolean   @default(false)
+  /// Newest message this person has seen. VI: Tin mới nhất người này đã xem.
+  lastReadSeq    Int       @default(0) @map("last_read_seq")
+  lastReadAt     DateTime? @map("last_read_at")
+
+  conversation ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+  @@map("chat_members")
+}
+
+model ChatMessage {
+  id             String    @id @default(cuid())
+  conversationId String    @map("conversation_id")
+  seq            Int
+  authorId       String    @map("author_id")
+  /// Emptied when the author deletes the message. VI: Bị xoá trắng khi người gửi xoá tin.
+  content        String
+  replyToId      String?   @map("reply_to_id")
+  mentionIds     Json      @default("[]") @map("mention_ids")
+  /// Set by the sender's app so a retried send does not post twice.
+  /// VI: Do app người gửi đặt để lần gửi lại không tạo hai tin.
+  clientKey      String?   @map("client_key")
+  editedAt       DateTime? @map("edited_at")
+  deletedAt      DateTime? @map("deleted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  conversation ChatConversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  author       User               @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  replyTo      ChatMessage?       @relation("ChatMessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      ChatMessage[]      @relation("ChatMessageReplies")
+  reactions    ChatReaction[]
+  issues       ChatMessageIssue[]
+
+  @@unique([conversationId, seq])
+  @@unique([conversationId, authorId, clientKey])
+  @@index([replyToId])
+  @@map("chat_messages")
+}
+
+model ChatReaction {
+  messageId String   @map("message_id")
+  userId    String   @map("user_id")
+  emoji     String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId, emoji])
+  @@index([userId])
+  @@map("chat_reactions")
+}
+
+/// A task shown as a card under a message. VI: Task hiện thành thẻ dưới một tin nhắn.
+model ChatMessageIssue {
+  messageId String   @map("message_id")
+  issueId   String   @map("issue_id")
+  /// True when the code was found in the text, so an edit may drop it; false when a person linked it.
+  /// VI: True khi mã nằm trong nội dung tin nên sửa tin có thể bỏ; false khi có người gắn vào.
+  fromText  Boolean  @map("from_text")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  issue   Issue       @relation(fields: [issueId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, issueId])
+  @@index([issueId])
+  @@map("chat_message_issues")
 }

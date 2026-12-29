@@ -27,15 +27,22 @@ FROM workspace_members wm JOIN users u ON u.id=wm.user_id WHERE wm.workspace_id=
 """
 
 
+def normalized_text(value: str) -> str:
+    """Lower case without Vietnamese marks, to match text folded with VIETNAMESE and NORMALIZED.
+    VI: Chữ thường không dấu, để khớp với nội dung đã bỏ dấu bằng VIETNAMESE và NORMALIZED.
+    """
+    return "".join(
+        "d" if char == "đ" else char
+        for char in unicodedata.normalize("NFD", value.lower())
+        if not unicodedata.combining(char)
+    ).strip()
+
+
 async def search(
     db, workspace, user, secret, query, *, kind=None, limit=25, cursor=None
 ):
     await workspace_role(db, workspace, user)
-    normalized = "".join(
-        "d" if char == "đ" else char
-        for char in unicodedata.normalize("NFD", query.lower())
-        if not unicodedata.combining(char)
-    ).strip()
+    normalized = normalized_text(query)
     if not normalized:
         return {"data": [], "meta": {"limit": limit, "nextCursor": None}}
     codec = CursorCodec(

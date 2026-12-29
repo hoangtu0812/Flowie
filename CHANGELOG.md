@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- The server side of Chat between people in a workspace: one-to-one chats and groups, with replies, mentions, files, reactions, search, unread counts, "seen" and "is typing". Nothing shows in the app yet; the web, Desktop and phone screens come next. Only the people in a chat can read or find its messages and files, workspace administrators included. A task shows its title only to those who may open it, others see its code. Being mentioned adds a line to the Inbox without the text of the message. Deleting a message removes its text and files for good. Rebuild `migrate`, `api` and `web`, and run `migrate` before `api`: it adds five new tables and changes none. (DTD-2333)
+  VI: Phần máy chủ của Chat giữa người với người trong workspace: chat riêng và nhóm, có trả lời, nhắc tên, tệp, cảm xúc, tìm kiếm, số chưa đọc, "đã xem" và "đang gõ". App chưa hiện gì; màn hình web, Desktop và điện thoại làm tiếp theo. Chỉ người trong cuộc trò chuyện đọc hoặc tìm được tin và tệp, admin của workspace cũng không. Task chỉ hiện tiêu đề với người được mở task, người khác chỉ thấy mã. Được nhắc tên thì Inbox có thêm một dòng, không kèm nội dung tin. Xóa tin là xóa hẳn nội dung và tệp của tin. Cần dựng lại `migrate`, `api` và `web`, chạy `migrate` trước `api`: thêm năm bảng mới, không đổi bảng cũ.
+
 ## [0.40.0] — 2026-12-29 12:52 +07
 
 ### Added

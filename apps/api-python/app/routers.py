@@ -27,6 +27,7 @@ from .modules.attachments.api import public_router as attachments_router
 from .modules.attachments.api import router as native_attachments_router
 from .modules.audit.api import router as audit_router
 from .modules.automation.api import router as automation_rules_router
+from .modules.chat.api import router as chat_router
 from .modules.cycles.api import public_router as cycles_router
 from .modules.cycles.api import router as native_cycles_router
 from .modules.data_exchange.api import router as data_exchange_router
@@ -119,6 +120,7 @@ ROUTERS: list[APIRouter] = [
     attachments_router,
     native_comments_router,
     comments_router,
+    chat_router,
     native_cycles_router,
     cycles_router,
     native_issues_router,
