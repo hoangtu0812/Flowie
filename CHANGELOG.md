@@ -19,17 +19,19 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+## [0.39.0] — 2026-12-29 10:15 +07
+
 ### Added
 
-- The phone app has a page of credits and licences, the last row of Settings: the designs it follows (Orca and Tern), its letters, icons and logos, and every library inside it, each with its full licence, or a button to it where Google keeps the terms on the web only. It is read without a network and before any computer is paired. The licences stay in English. (DTD-2288) (#726)
+- The phone app has a page of credits and licences, the last row of Settings: the designs it follows (Orca and Tern), its letters, icons and logos, and every library inside it, each with its full licence, or a button to it where Google keeps the terms on the web only. It is read without a network and before any computer is paired. The licences stay in English. (DTD-2288) (#726, d693e74f)
   VI: App điện thoại có trang ghi công và giấy phép, ở dòng cuối của Cài đặt: các thiết kế app làm theo (Orca và Tern), phông chữ, icon và logo, và mọi thư viện nằm trong app, mỗi thứ kèm toàn văn giấy phép, hoặc nút mở điều khoản khi Google chỉ để trên web. Đọc được khi không có mạng và khi chưa ghép máy tính nào. Văn bản giấy phép giữ nguyên tiếng Anh.
 
 ### Fixed
 
-- The web Inbox opens fast. It loads 100 notifications and the next ones as you scroll, where it used to load the whole inbox each time and after every new notification; the unread number still counts them all. The API no longer lets the database spend seconds compiling a list query before running it. (DTD-2300) (#730)
+- The web Inbox opens fast. It loads 100 notifications and the next ones as you scroll, where it used to load the whole inbox each time and after every new notification; the unread number still counts them all. The API no longer lets the database spend seconds compiling a list query before running it. (DTD-2300) (#730, f5a9fdad)
   VI: Inbox trên web mở nhanh: tải 100 thông báo, cuộn tới đâu tải tiếp tới đó, thay vì tải cả hộp thư mỗi lần mở và sau mỗi thông báo mới; số chưa đọc vẫn đếm đủ. API không còn để database tốn vài giây biên dịch câu truy vấn danh sách trước khi chạy. (DTD-2300)
 
-- Tests of Flowie Desktop only: those of the phone's terminal images, of a task given from the phone and of drawing a flow no longer fail when the computer is quick. The app does not change. (DTD-2272, DTD-2282) (#724)
+- Tests of Flowie Desktop only: those of the phone's terminal images, of a task given from the phone and of drawing a flow no longer fail when the computer is quick. The app does not change. (DTD-2272, DTD-2282) (#724, 72d29082)
   VI: Chỉ test của Flowie Desktop: test gửi ảnh vào terminal từ điện thoại, giao công việc từ điện thoại và vẽ quy trình không còn trượt khi máy chạy nhanh. App không đổi.
 
 ## [0.38.0] — 2026-12-29 07:06 +07
