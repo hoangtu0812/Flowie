@@ -92,8 +92,11 @@ test('a folder of another account says which command opens it, and is not added 
    const state = { repos: [], settings: {} };
    const workspaces = new Workspaces({ get: () => state, update: (change) => change(state) });
    const { id } = await workspaces.addRepo(root);
-   // Git's own switch for its tests. VI: Công tắc của chính git dành cho test của nó.
-   process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1';
+   // Git's own switch for its tests, and settings of its own: a build machine may trust every folder (`safe.directory = *`).
+   // VI: Công tắc của chính git dành cho test của nó, và thiết lập riêng: máy build có thể tin mọi thư mục (`safe.directory = *`).
+   const before = { ...process.env };
+   writeFileSync(join(folder, 'no.gitconfig'), '');
+   Object.assign(process.env, { GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_GLOBAL: join(folder, 'no.gitconfig'), GIT_CONFIG_SYSTEM: join(folder, 'no.gitconfig') });
    try {
       const refused = (cause) => cause instanceof NotOwned && [cause.vi, cause.en].every((said) => /git config --global --add safe\.directory .*repo/.test(said));
       await assert.rejects(headOf(root), refused);
@@ -105,7 +108,10 @@ test('a folder of another account says which command opens it, and is not added 
       assert.match(listed.error, /belongs to another account.*safe\.directory/);
       assert.match(listed.errorVi, /thuộc về một tài khoản khác.*safe\.directory/);
    } finally {
-      delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+      for (const name of ['GIT_TEST_ASSUME_DIFFERENT_OWNER', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM']) {
+         if (before[name] === undefined) delete process.env[name];
+         else process.env[name] = before[name];
+      }
    }
 });
 
