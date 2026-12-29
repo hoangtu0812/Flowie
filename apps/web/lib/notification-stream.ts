@@ -1,3 +1,5 @@
+import { authenticatedFetch } from './workspaces';
+
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
 export type StreamNotification = {
@@ -6,6 +8,21 @@ export type StreamNotification = {
    readAt?: string | null;
    entityType?: string;
    entityId?: string;
+};
+
+/**
+ * Something changed in a chat; it names what changed and the app reads it through the API.
+ * VI: Có thay đổi trong chat; sự kiện chỉ nêu cái gì đổi, app đọc nội dung qua API.
+ */
+export type ChatEvent = {
+   type: string;
+   conversationId: string;
+   messageId?: string;
+   seq?: number;
+   authorId?: string;
+   userId?: string;
+   muted?: boolean;
+   mentioned?: boolean;
 };
 
 /**
@@ -23,6 +40,9 @@ export function openNotificationStream(
       onReconnect: () => void;
       /** A document's comments changed (DTD-1070). VI: Comment của một tài liệu đã thay đổi. */
       onDocumentComments?: (documentId: string) => void;
+      onChat?: (event: ChatEvent) => void;
+      /** The socket opened or closed. VI: Socket vừa mở hoặc vừa đóng. */
+      onConnection?: (open: boolean) => void;
    }
 ) {
    let closed = false;
@@ -39,6 +59,7 @@ export function openNotificationStream(
       socket = new WebSocket(stream);
       socket.onopen = () => {
          attempt = 0;
+         handlers.onConnection?.(true);
          if (connected) handlers.onReconnect();
          connected = true;
          heartbeatTimer = window.setInterval(() => {
@@ -57,6 +78,7 @@ export function openNotificationStream(
                handlers.onNotification(payload.notification);
             else if (payload.type === 'document.comment.changed' && payload.documentId)
                handlers.onDocumentComments?.(payload.documentId);
+            else if (payload.type?.startsWith('chat.')) handlers.onChat?.(payload as ChatEvent);
          } catch {
             // Ignore malformed data; the durable REST list remains the source of truth.
             // VI: Bỏ qua dữ liệu lỗi; danh sách REST vẫn là nguồn dữ liệu chính.
@@ -65,8 +87,19 @@ export function openNotificationStream(
       socket.onclose = () => {
          if (heartbeatTimer) window.clearInterval(heartbeatTimer);
          if (!closed) {
+            handlers.onConnection?.(false);
             const delay = Math.min(30_000, 1_000 * 2 ** attempt++);
-            reconnectTimer = window.setTimeout(connect, delay);
+            // The server closes the socket when the access cookie ends, about every 15 minutes, and
+            // refuses a new one until an API call has renewed the cookie.
+            // VI: Máy chủ đóng socket khi cookie truy cập hết hạn, khoảng 15 phút một lần, và từ chối
+            // VI: socket mới cho tới khi một lời gọi API đã làm mới cookie.
+            reconnectTimer = window.setTimeout(() => {
+               void authenticatedFetch(`${api}/users/me`)
+                  .catch(() => undefined)
+                  .then(() => {
+                     if (!closed) connect();
+                  });
+            }, delay);
          }
       };
    };

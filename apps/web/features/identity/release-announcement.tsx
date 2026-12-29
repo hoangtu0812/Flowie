@@ -14,6 +14,7 @@ import { useUiPreferencesStore } from '@/store/ui-preferences-store';
 import { APP_VERSION, releaseAnnouncement } from '@/lib/release';
 import { ReleaseNotes } from './release-notes';
 import { recordSeenRelease } from './account-preferences';
+import { isEmbedded } from '@/lib/embed';
 
 /**
  * Tells the account, once, that Flowie reached a new release.
@@ -85,7 +86,8 @@ export function ReleaseAnnouncement() {
    }, [accountId]);
 
    useEffect(() => {
-      if (settled.current) return;
+      // Inside another app the news waits for the web. VI: Nằm trong app khác thì tin này chờ tới khi mở web.
+      if (settled.current || isEmbedded()) return;
       const decision = releaseAnnouncement(APP_VERSION, lastSeen, syncStatus);
       if (decision === 'idle' || decision === 'wait') return;
       settled.current = true;

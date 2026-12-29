@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { ApiRequestError, responseData } from '@/lib/http';
 import { showDesktopNotification } from '@/features/notifications/desktop';
 import { openNotificationStream } from '@/lib/notification-stream';
+import { useChatStore } from '@/features/chat/chat-store';
 import { loadCurrentUser } from '@/features/identity/current-user';
 import {
    notificationType,
@@ -247,15 +248,28 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => {
       },
       connectRealtime: (workspaceId) => {
          if (typeof window === 'undefined') return () => undefined;
+         const chat = useChatStore.getState();
+         void chat.connect(workspaceId).catch(() => undefined);
          return openNotificationStream(workspaceId, {
+            onChat: chat.onEvent,
+            onConnection: (open) => {
+               chat.setOnline(open);
+               // The first read may have failed while the server was away. VI: Lần đọc đầu có thể đã lỗi khi máy chủ chưa sẵn sàng.
+               if (open && useChatStore.getState().workspaceId !== workspaceId)
+                  void chat.connect(workspaceId).catch(() => undefined);
+            },
             onReconnect: () => {
+               chat.reconnected();
                set({ documentEvent: `reconnect-${Date.now()}` });
                void get().loadNotifications();
             },
             onNotification: (notification) => {
                if (notification?.entityType === 'document') set({ documentEvent: notification.id });
                void get().loadNotifications();
-               if (notification) void showDesktopNotification(workspaceId, notification);
+               // Chat tells about a mention itself, a few seconds earlier and with a link to it.
+               // VI: Chat tự báo khi được nhắc, sớm hơn vài giây và có link tới tin.
+               if (notification && notification.entityType !== 'chat')
+                  void showDesktopNotification(workspaceId, notification);
             },
          });
       },

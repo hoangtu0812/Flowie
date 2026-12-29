@@ -6,6 +6,7 @@ export type SidebarBadgeStyle = 'count' | 'dot';
 
 export type SidebarItemKey =
    | 'inbox'
+   | 'chat'
    | 'reviews'
    | 'approvals'
    | 'service-desk'
@@ -37,6 +38,7 @@ interface SidebarPrefsState {
 
 const DEFAULT_VISIBILITY: Record<SidebarItemKey, SidebarVisibility> = {
    'inbox': 'always',
+   'chat': 'always',
    'reviews': 'always',
    'approvals': 'always',
    'service-desk': 'always',
@@ -61,7 +63,16 @@ const DEFAULT_VISIBILITY: Record<SidebarItemKey, SidebarVisibility> = {
  * sidebar keeps its shape across sessions.
  */
 const DEFAULT_ORDER: Record<SidebarSection, SidebarItemKey[]> = {
-   personal: ['inbox', 'reviews', 'approvals', 'service-desk', 'intake', 'my-issues', 'agent'],
+   personal: [
+      'inbox',
+      'chat',
+      'reviews',
+      'approvals',
+      'service-desk',
+      'intake',
+      'my-issues',
+      'agent',
+   ],
    workspace: [
       'dashboard',
       'issues',
