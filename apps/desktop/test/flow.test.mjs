@@ -165,6 +165,10 @@ test('no agent gets past the gate of the deploy, and it still waits after the ap
       assert.equal(answer.error?.message, 'Unknown method.');
    }
 
+   // On Windows what `safeStorage` seals with is in a file Chromium writes some ten seconds after the first start; a daemon ended by force
+   // before that cannot open its key again. VI: Trên Windows, thứ `safeStorage` dùng để niêm nằm trong file mà Chromium ghi khoảng mười giây sau lần
+   // VI: mở đầu tiên; daemon bị tắt cưỡng bức trước lúc đó thì không mở lại được khoá của nó.
+   if (process.platform === 'win32') await until('the system key is on the disk', async () => /os_crypt/.test(await readFile(join(work.profile, 'daemon', 'Local State'), 'utf8').catch(() => '')), 60_000);
    // The daemon goes too, so the next one reads the run from its file. VI: Daemon cũng tắt, nên daemon sau đọc lần chạy từ file.
    await work.reopen(async () => {
       const { pid } = await daemonInfo(work.profile);
@@ -256,4 +260,38 @@ test('from a chat the chat leads; a run is stopped and taken off the list; arrow
    await tile().getByRole('button', { name: 'Take Tidy the read me off the list' }).click();
    await until('one run left', async () => (await tile().locator('[data-run]').count()) === 1);
    assert.equal(await tabRows(pane, 'flow').count(), 1);
+});
+
+test('a desk keeps what was said in its tasks, and a second task waits until the person lets it go on (DTD-2329)', async () => {
+   const room = async () => (await callDaemon(work.profile, work.app, 'flow.rooms')).find(({ desk }) => desk === place);
+   const logOf = (id) => callDaemon(work.profile, work.app, 'flow.log', id);
+   // It works in a worktree of its own, and shows at the desk it was given at. VI: Nó làm ở worktree riêng, và hiện ở bàn đã giao nó.
+   const [{ id: first, desk: place, worktreeId: own }] = await runs();
+   assert.notEqual(own, place);
+   assert.deepEqual((await room()).done.map(({ id, state, task }) => [id, state, task.identifier]), [[first, 'done', 'KV-131']]);
+   const told = await logOf(first);
+   // Across the restart above too, each thing once and in its order. VI: Kể cả qua lần mở lại ở trên, mỗi điều một lần và đúng thứ tự.
+   assert.deepEqual(told.map(({ n }) => n), told.map((_, index) => index + 1));
+   const has = (kind, step) => told.filter((one) => one.kind === kind && (one.step ?? one.ask?.step) === step).length;
+   assert.deepEqual([told[0].kind, told.at(-1).kind === 'end' || told.at(-1).kind === 'said', has('brief', 'c1'), has('report', 'c1'), has('answer', 'g2'), has('ask', 'g2')], ['start', true, 2, 2, 1, 1]);
+   assert.equal(told.find(({ kind, step }) => kind === 'brief' && step === 'c1').text.includes('Do the part c1'), true);
+   assert.equal(told.some(({ kind, step }) => kind === 'said' && !step), true, 'what the lead said is there');
+
+   await writeFile(hold, '');
+   const [, short] = await callDaemon(work.profile, work.app, 'flow.list', 'en', place);
+   const give = (title) => callDaemon(work.profile, work.app, 'flow.give', place, { flow: short, task: { title }, agent: 'claude', permissionMode: 'acceptEdits' });
+   const { run } = await give('Round the tax');
+   assert.deepEqual([run.desk, run.worktreeId, run.state], [place, place, 'run']);
+   assert.ok((await give('Sort the orders')).waiting);
+   assert.deepEqual((await room()).queue.map(({ task }) => task.title), ['Sort the orders']);
+   await callDaemon(work.profile, work.app, 'flow.stop', run.id);
+   await until('the queue is held', async () => (await room()).held === 'stopped');
+   assert.equal((await runs()).length, 2);
+   await callDaemon(work.profile, work.app, 'flow.next', place);
+   await until('the next task runs', async () => (await runs()).some(({ task, state }) => task.title === 'Sort the orders' && state === 'run'), 60_000);
+   assert.deepEqual((await room()).queue, []);
+   await callDaemon(work.profile, work.app, 'flow.forget', first);
+   assert.deepEqual([(await logOf(first)).length, (await room()).done.length], [0, 1]);
+   await callDaemon(work.profile, work.app, 'flow.stop', (await runs()).at(-1).id);
+   await rm(hold);
 });

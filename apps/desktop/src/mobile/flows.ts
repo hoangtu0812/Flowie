@@ -39,7 +39,7 @@ function unplaced<T>(value: T, folders: string[]): T {
    return plain(value) as T;
 }
 
-const phoneRun = ({ rev: _rev, steps, ...run }: RunView): PhoneFlowRun =>
+const phoneRun = ({ rev: _rev, desk: _desk, broken: _broken, steps, ...run }: RunView): PhoneFlowRun =>
    unplaced({ ...run, steps: steps.map(({ workerId: _worker, ...step }) => step) }, [run.worktreeId, ...steps.map(({ worktreeId }) => worktreeId)].map(folderOf));
 
 // Every run that goes on, and the newest of those that ended. VI: Mọi lần chạy còn đang đi, và những lần kết thúc gần nhất.
