@@ -485,7 +485,6 @@ export const back = () => {
 // A pairing link fills the code in, on the pairing screen if it is there already. VI: Link ghép đôi điền sẵn mã, ngay trên màn ghép đôi nếu đang ở đó.
 export const pairWith = (code: string) => (touch(), state.stack.at(-1)?.name === 'pair' ? set((now) => ({ stack: [...now.stack.slice(0, -1), { name: 'pair', code }], turn: undefined })) : navigate({ name: 'pair', code }));
 
-// Shows a chat, or the first one of its place when none is named. VI: Hiện một chat, hoặc chat đầu tiên ở nơi đó khi không nêu chat nào.
 // Opens a chat with `kind` as its agent, or a terminal, on a desk of the computer and shows it. The computer lists the tab once its window has
 // saved it. VI: Mở một chat với agent `kind`, hoặc một terminal, trên một bàn của máy tính rồi hiện nó. Máy tính liệt kê tab sau khi cửa sổ đã lưu nó.
 export async function openTab(hostId: string, place: string, kind: string, title: string) {
@@ -495,6 +494,8 @@ export async function openTab(hostId: string, place: string, kind: string, title
    else openPlace(hostId, place, made.chatId);
    return made;
 }
+
+// Shows a chat, or the first one of its place when none is named. VI: Hiện một chat, hoặc chat đầu tiên ở nơi đó khi không nêu chat nào.
 export const openPlace = (hostId: string, worktreeId: string, chatId?: string) => show({ name: 'session', hostId, worktreeId, tabId: chatId });
 
 export const ask = (hostId: string, need: NeedItem) => set(({ asking }) => ({ asking: { hostId, key: needKey(need), all: asking?.all } }));
