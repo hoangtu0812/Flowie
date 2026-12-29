@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { git, gitBytes, looking, Problem } from './git';
+import { asLinux, git, gitBytes, looking, Problem, refuseInWsl, refuseWslLinks } from './git';
 import { fileMark, inside, markOf, MOST_BYTES, workMark } from './source';
 import type { FileDiff, FileLook, LinesAction } from './types';
 
@@ -55,6 +55,8 @@ export async function lookAt(root: string, file: string, known?: string): Promis
 }
 
 export async function applyRows(root: string, file: string, action: LinesAction, version: string, rows: number[]) {
+   if (action === 'discard') refuseInWsl(root);
+   if (action === 'stage') await refuseWslLinks(root, [file]);
    let bytes = await rawDiff(root, file, action === 'unstage');
    if (versionOf(bytes) !== version) {
       throw new Problem('File đã đổi trong lúc bạn xem. Chưa làm gì; hãy chọn lại.', 'The file changed while you were looking. Nothing was done; pick the lines again.');
@@ -62,7 +64,7 @@ export async function applyRows(root: string, file: string, action: LinesAction,
    const fresh = action === 'stage' && bytes.includes('\n--- /dev/null\n');
    if (fresh) {
       // Known to git first, a new file gets the line endings git would store for it. VI: Cho git biết file mới trước, thì nó có kiểu xuống dòng mà git sẽ lưu.
-      await git(root, '--literal-pathspecs', 'add', '-N', '--', file);
+      await git(root, ...asLinux(root), '--literal-pathspecs', 'add', '-N', '--', file);
       bytes = await rawDiff(root, file, false);
    }
    const patch = patchOf(bytes.toString('latin1'), new Set(rows), action !== 'stage');

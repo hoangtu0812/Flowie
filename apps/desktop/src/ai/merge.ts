@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { chmod, lstat, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { git, isValidBranchName, Problem } from './git';
+import { git, isValidBranchName, Problem, refuseInWsl } from './git';
 import { inside, MOST_BYTES, workMark } from './source';
 import type { ConflictSide, ConflictView, MergeState } from './types';
 import { writeWhole } from './whole-file';
@@ -127,6 +127,7 @@ export async function conflictOf(root: string, file: string): Promise<ConflictVi
 // VI: Chọn bên: cho một chỗ (`part`), hoặc cho cả file. `version` là bản file người dùng đang xem; bản khác thì để nguyên. `done` nghĩa
 // VI: là người dùng đã tự sửa xong. File được stage khi không còn chỗ xung đột nào.
 export async function resolveConflict(root: string, file: string, side: ConflictSide, version: string, part?: number) {
+   refuseInWsl(root);
    if ((await kindOf(root)) !== 'merge') throw new Problem('Ở đây chỉ chọn bên được khi đang merge.', 'A side can be chosen here only during a merge.');
    const now = await readConflict(root, file);
    if (now.version !== version) throw new Problem('File đã đổi từ lúc hiện ra. Chưa ghi gì: xem lại rồi chọn.', 'The file has changed since it was shown. Nothing was written: look again, then choose.');
@@ -157,6 +158,7 @@ export async function resolveConflict(root: string, file: string, side: Conflict
 // Merges the newest `branch` of origin into the branch open here. Conflicts are no failure: they are what `mergeOf` then tells.
 // VI: Merge bản mới nhất của `branch` trên origin vào nhánh đang mở. Xung đột không phải là lỗi: `mergeOf` sẽ cho biết chúng.
 export async function bringIn(root: string, branch: string) {
+   refuseInWsl(root);
    if (!(await isValidBranchName(branch))) throw new Problem(`Tên nhánh không hợp lệ: ${branch}`, `Not a valid branch name: ${branch}`);
    const state = await mergeOf(root);
    if (state) {
@@ -208,6 +210,7 @@ export async function finishMerge(root: string) {
 // as the person was told. VI: Trở về trước khi merge. Git từ chối khi file đã stage còn thay đổi mới hơn trong thư mục, nên chúng được
 // VI: stage trước: chúng cũng mất, đúng như đã báo người dùng.
 export async function abortMerge(root: string) {
+   refuseInWsl(root);
    await merging(root);
    const listed = async (...more: string[]) => (await git(root, 'diff', '--name-only', '--no-renames', '--diff-filter=u', '-z', ...more)).split('\0').filter(Boolean);
    const [work, staged] = await Promise.all([listed(), listed('--cached', 'HEAD')]);

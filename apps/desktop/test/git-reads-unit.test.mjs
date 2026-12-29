@@ -14,11 +14,14 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
 const load = createRequire(import.meta.url);
-const { looking, NotOwned } = load('../dist/ai/git.js');
-const { openDiff } = load('../dist/ai/patch.js');
+const { asLinux, looking, NotOwned } = load('../dist/ai/git.js');
+const { pull, switchBranch } = load('../dist/ai/history.js');
+const { abortMerge, bringIn, resolveConflict } = load('../dist/ai/merge.js');
+const { applyRows, openDiff } = load('../dist/ai/patch.js');
 const { diffToCommit } = load('../dist/ai/commit-message.js');
-const { headOf, sourceStatus } = load('../dist/ai/source.js');
+const { discard, headOf, sourceStatus } = load('../dist/ai/source.js');
 const { Workspaces } = load('../dist/ai/workspaces.js');
+const { linuxOf } = load('../dist/ai/wsl.js');
 const folder = mkdtempSync(join(tmpdir(), 'flowie-git-reads-'));
 after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -82,10 +85,34 @@ test('files with only a new time are not listed as changed', async () => {
    assert.equal((await openDiff(root, 'a.txt', false)).text.trim(), '');
 });
 
-test('only a folder inside WSL is compared by size and whole seconds', () => {
-   const short = (path) => looking(path).includes('core.checkStat=minimal') && looking(path).includes('core.trustctime=false');
+test('only a folder inside WSL is compared by size and whole seconds, and keeps run permissions and line endings', () => {
+   const linux = ['core.fileMode=false', 'core.autocrlf=false'];
+   const short = (path) => {
+      const is = asLinux(path).length > 0;
+      for (const one of linux) assert.equal(asLinux(path).includes(one), is);
+      for (const one of ['core.checkStat=minimal', 'core.trustctime=false', ...linux]) assert.equal(looking(path).includes(one), is);
+      return is;
+   };
    for (const path of ['\\\\wsl.localhost\\Ubuntu\\home\\me\\app', '//wsl.localhost/Ubuntu-24.04/home/me/app', '\\\\wsl$\\Debian\\srv', '//WSL.LOCALHOST/Ubuntu/x']) assert.equal(short(path), true, path);
+   assert.equal(linuxOf('\\\\wsl.localhost\\Ubuntu-24.04\\home\\me'), 'Ubuntu-24.04');
    for (const path of ['C:/work/app', '\\\\server\\wsl$\\app', '//wsl.localhost.example.com/share/app', '/home/me/wsl.localhost/app']) assert.equal(short(path), false, path);
+});
+
+test('inside WSL nothing that writes files or makes a worktree runs, and it says where to do it', async () => {
+   const inside = '//wsl.localhost/Ubuntu-26.04/home/me/app';
+   const state = { repos: [{ id: 'w', path: inside, kind: 'git', displayName: 'app' }], settings: {} };
+   const refused = (cause) => [cause.vi, cause.en].every((said) => /WSL.*Ubuntu-26\.04/.test(said ?? ''));
+   for (const [what, act] of Object.entries({
+      'discard': () => discard(inside, ['a.txt']),
+      'discard of lines': () => applyRows(inside, 'a.txt', 'discard', '', [1]),
+      'switch': () => switchBranch(inside, 'main', 'origin/main', false),
+      'pull': () => pull(inside),
+      'merge': () => bringIn(inside, 'main'),
+      'a side of a conflict': () => resolveConflict(inside, 'a.txt', 'ours', ''),
+      'giving up a merge': () => abortMerge(inside),
+      'a new worktree': () => new Workspaces({ get: () => state, update: (change) => change(state) }).create({ repoId: 'w', name: 'x' }),
+   }))
+      await assert.rejects(act, refused, what);
 });
 
 test('a folder of another account says which command opens it, and is not added as one without git', async () => {

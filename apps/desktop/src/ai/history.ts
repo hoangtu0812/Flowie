@@ -1,7 +1,7 @@
 // The commits of a repository and what one of them changed (DTD-2012), and fetching and pulling.
 // VI: Các commit của một repository và nội dung một commit thay đổi (DTD-2012), cùng fetch và pull.
 import { createHash } from 'node:crypto';
-import { git, gitBytes, isValidBranchName, Problem } from './git';
+import { git, gitBytes, isValidBranchName, Problem, refuseInWsl } from './git';
 import type { Branches, Commit, CommitDetails, CommitRef, History } from './types';
 
 // The person's own branches first. VI: Nhánh của người dùng đứng trước.
@@ -102,6 +102,7 @@ export async function branchesOf(root: string, base: string): Promise<Branches> 
 // VI: Đưa nhánh khác vào thư mục này: nhánh chính ở bản mới nhất, nhánh khác giữ nguyên như đang có, hoặc nhánh mới từ `base` mới
 // VI: nhất. Còn thay đổi chưa commit thì không làm gì, để không thay đổi nào rơi vào nhánh không phải của nó.
 export async function switchBranch(root: string, name: string, base: string, create: boolean) {
+   refuseInWsl(root);
    if (!(await isValidBranchName(name))) throw new Problem(`Tên nhánh không hợp lệ: ${name}`, `Not a valid branch name: ${name}`);
    const changed = (await git(root, 'status', '--porcelain', '--untracked-files=no')).split('\n').filter(Boolean).length;
    if (changed) {
@@ -123,6 +124,7 @@ export async function switchBranch(root: string, name: string, base: string, cre
 // Only forward: a branch that moved on both sides is left for the person or an agent to merge.
 // VI: Chỉ tiến tới: nhánh đã đổi ở cả hai phía thì để người dùng hoặc agent tự merge.
 export async function pull(root: string) {
+   refuseInWsl(root);
    await git(root, 'rev-parse', '--abbrev-ref', '@{upstream}').catch(() => {
       throw new Problem('Nhánh này chưa có nhánh trên remote để pull.', 'This branch has no remote branch to pull from.');
    });
