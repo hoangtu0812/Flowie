@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, test } from 'node:test';
+import { after, afterEach, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const program = require('node:child_process');
@@ -18,8 +18,8 @@ const { whoHolds } = require('../dist/ai/holders.js');
 
 const real = program.execFile;
 const home = mkdtempSync(join(tmpdir(), 'flowie-words-'));
+afterEach(() => void (program.execFile = real));
 after(() => {
-   program.execFile = real;
    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
 });
 // The real failure of a program stopped by its time limit. VI: Lỗi thật của chương trình bị dừng vì hết giờ.
