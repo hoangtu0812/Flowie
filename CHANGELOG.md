@@ -26,6 +26,11 @@ pull request and commit references, which are for us.
 - On an iPhone and an iPad (trial version): the box stays above the keyboard, an iPad shows a desk as tiles like an Android tablet, new versions come through TestFlight only, and an app that cannot reach the computer also says where to allow the local network. iOS asks about notifications once a computer is paired, not at the first opening. Android does not change. (DTD-2310) (#735)
   VI: Trên iPhone và iPad (bản thử): ô nhập luôn nằm trên bàn phím, iPad hiện bàn làm việc thành nhiều ô như máy tính bảng Android, bản mới chỉ đến qua TestFlight, và khi không tới được máy tính, app chỉ thêm chỗ bật quyền mạng nội bộ. iOS hỏi quyền thông báo khi đã ghép máy, không phải lúc mở app lần đầu. Android không đổi.
 
+### Fixed
+
+- Flowie Desktop no longer keeps a processor core busy while agents answer in long chats. A rule of the list on the left had the whole window worked out again at every change, down to each tick of a chat's clock. With two chats of 1,500 records, the window now takes about a third of the processor time while an answer comes in, and a fifth while the agent only works. (DTD-2303) (#732)
+  VI: Flowie Desktop không còn chiếm trọn một nhân CPU khi agent trả lời trong các chat dài. Một quy tắc của danh sách bên trái khiến cả cửa sổ bị tính lại ở mỗi thay đổi, kể cả mỗi nhịp đồng hồ của chat. Với hai chat 1.500 bản ghi, cửa sổ nay chỉ tốn khoảng một phần ba thời gian CPU khi câu trả lời đang về, và một phần năm khi agent chỉ đang làm.
+
 ## [0.39.0] — 2026-12-29 10:15 +07
 
 ### Added
