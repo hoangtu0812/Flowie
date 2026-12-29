@@ -78,6 +78,8 @@ import type { BrowserAccess, BrowserPage, BrowserStep } from '../ai/local-page';
 import type { Tier } from '../ai/accounts';
 import type { Flow } from '../ai/flow';
 import type { Proposal } from '../ai/flow-propose';
+import type { FlowEntry } from '../ai/flow-log';
+import type { RoomView } from '../ai/flow-rooms';
 import type { RunView } from '../ai/flow-runs';
 import type { SavedFlows } from '../ai/flow-saved';
 import type { Shown } from '../ai/orchestration';
@@ -198,6 +200,12 @@ export const api = {
       answer: (runId: string, askId: string, option: string, commit?: string) => call<RunView>('daemon:call', 'flow.answer', runId, askId, option, commit),
       stop: (runId: string) => call<RunView>('daemon:call', 'flow.stop', runId),
       forget: (runId: string) => call<void>('daemon:call', 'flow.forget', runId),
+      // The room of each desk: its queue, its past tasks and what was said (DTD-2329). VI: Phòng của từng bàn: hàng chờ, các task đã qua và những gì đã nói (DTD-2329).
+      rooms: () => call<RoomView[]>('daemon:call', 'flow.rooms'),
+      log: (runId: string, after: number) => call<FlowEntry[]>('daemon:call', 'flow.log', runId, after),
+      give: (desk: string, given: Record<string, unknown>) => call<{ run?: RunView; waiting?: string }>('daemon:call', 'flow.give', desk, given),
+      next: (desk: string) => call<void>('daemon:call', 'flow.next', desk),
+      unqueue: (desk: string, id: string) => call<void>('daemon:call', 'flow.unqueue', desk, id),
       onChange: (listen: () => void) => ipcRenderer.on('flow:changed', () => listen()),
       // A phone saved the flows of a project. VI: Một điện thoại vừa lưu các quy trình của một dự án.
       onSaved: (listen: () => void) => ipcRenderer.on('flow:saved', () => listen()),
@@ -445,6 +453,7 @@ export const api = {
             | 'ai:resync'
             | 'ai:sessions-gone'
             | 'ai:orch:open'
+            | 'ai:flow:given'
             | 'ai:orch:close'
             | 'ai:tab:rename',
          listen: (value: any) => void

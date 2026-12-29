@@ -65,13 +65,14 @@ test('the session beside goes with the step at work, in the tile the flow opened
    await pane.locator('[data-launcher]').getByRole('option', { name: /^New Claude.* agent$/ }).click();
    await input().waitFor();
    const [mine] = await tiles();
-   await openMenu(pane, 'Flow');
-   await pane.locator('[data-launcher]').getByText('Flow', { exact: true }).first().click();
+   await openMenu(pane, 'Team');
+   await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
    await flow().getByRole('button', { name: 'Give a task' }).last().click();
    const dialog = pane.locator('[data-give-task]');
    await dialog.getByRole('radio', { name: /^Row/ }).waitFor();
    await dialog.getByLabel('Task').fill('Walk the row');
    await dialog.getByRole('button', { name: 'Give', exact: true }).click();
+   await flow().getByRole('button', { name: 'Chart', exact: true }).click();
    await until('s1 works', async () => (await step(1).getAttribute('data-state')) === 'run', 60_000);
    assert.equal(await pressed(), false, 'nobody asked for it yet');
    assert.deepEqual(await parts(), []);

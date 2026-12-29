@@ -36,7 +36,7 @@ export function heard(kind: Heard, place: Place) {
    if (!(kind === 'needs' ? settings.soundNeeds : settings.soundDone)) return;
    const front = frontTab();
    if (front && (place.tabId ? front.id === place.tabId : !!place.chatId && front.chatId === place.chatId)) return;
-   // The Flow tile in front shows the question itself. VI: Ô Quy trình ở trước mặt đã hiện chính câu hỏi đó.
+   // The Team tile in front shows the question itself. VI: Ô Đội ở trước mặt đã hiện chính câu hỏi đó.
    if (place.flow && front?.contentType === 'flow' && runsAt(useFlows.getState().runs, front.worktreeId).some(({ id }) => id === place.flow)) return;
    const now = Date.now();
    if (last && now - last.at < TOGETHER && (kind === 'done' || last.kind === 'needs')) return;

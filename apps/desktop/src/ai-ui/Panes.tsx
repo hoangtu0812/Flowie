@@ -15,12 +15,13 @@ import { FileView } from './FileView';
 import { GitView } from './GitView';
 import { KeepRest } from './KeepRest';
 import { ProcessesView } from './ProcessesView';
+import { useFlows } from './flows';
 import { FlowView } from './FlowView';
 import { WorkersView } from './WorkersView';
 import { TasksView } from './TasksView';
 import { ChecksView } from './RightPanels';
 import { deskOf } from './desk-of';
-import { cornered, quoteInChat, useApp } from './store';
+import { cornered, inSight, quoteInChat, useApp } from './store';
 import { TerminalPane } from './TerminalPane';
 import { InTile } from './Tile';
 import { leaves } from './tiles';
@@ -103,7 +104,12 @@ const Pane = memo(function Pane({ tab, visible, front }: { tab: Tab; visible: bo
    const onQuote = (quote: string) => quoteInChat(tab.worktreeId, quote);
    return createPortal(
       // A press in a pane brings its tile to the front. VI: Bấm trong pane thì ô của nó lên phía trước.
-      <div className="contents" onPointerDownCapture={() => cornered(useApp.getState())?.id !== tab.id && focusTile(deskOf(useApp.getState(), tab), tab.id)}>
+      <div className="contents" onPointerDownCapture={() => {
+         const state = useApp.getState();
+         // In the column of a Team tile it is that tile that comes to the front. VI: Nằm trong cột của ô Đội thì chính ô đó lên phía trước.
+         const host = Object.values(state.tabsByWorktree).flat().find(({ id }) => useFlows.getState().guests[id] === tab.id) ?? tab;
+         if (cornered(state)?.id !== tab.id) focusTile(deskOf(state, host), host.id);
+      }}>
          <InTile.Provider value={tab}>
             <KeepRest>
                {tab.contentType === 'terminal' ? (
@@ -145,5 +151,9 @@ export function Panes({ worktreeId, desk }: { worktreeId: string; desk?: string 
    const shown = new Set(!tiles ? [] : tiles.zoom ? [tiles.active] : leaves(tiles.root));
    const corner = useApp((state) => cornered(state)?.id);
    const cornerFront = useApp((state) => !!state.corner?.front);
-   return tabs.map((tab) => <Pane key={tab.id} tab={tab} visible={shown.has(tab.id) || tab.id === corner} front={tab.id === corner ? cornerFront : shown.has(tab.id) && tiles?.active === tab.id} />);
+   // The chat or terminal of a bot, in the column of a Team tile in sight on any desk. VI: Chat hay terminal của một bot, trong cột của một ô Đội đang thấy ở bàn bất kỳ.
+   const guests = useFlows((state) => state.guests);
+   const hosts = useApp((state) => (state.view === 'workspace' && desk ? Object.keys(guests).filter((id) => inSight(state, id)).join('\n') : '')).split('\n');
+   const guest = (id: string) => hosts.some((host) => host && guests[host] === id);
+   return tabs.map((tab) => <Pane key={tab.id} tab={tab} visible={shown.has(tab.id) || tab.id === corner || guest(tab.id)} front={tab.id === corner ? cornerFront : shown.has(tab.id) && tiles?.active === tab.id} />);
 }
