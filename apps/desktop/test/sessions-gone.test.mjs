@@ -83,15 +83,18 @@ test('the window says by itself that the sessions stopped, and nothing cut off r
    const at = Date.now();
    process.kill(pid, 'SIGKILL');
    // Nothing is pressed from here on. VI: Từ đây không bấm gì.
-   // How long a new daemon takes to start is up to the computer. The window says it as soon as that one answers.
-   // VI: Daemon mới khởi động lâu hay mau là do máy. Cửa sổ báo ngay khi daemon đó trả lời.
+   // The person is to be told within 10 s (FDS Developer mode). Most of that is the start of a new daemon, which took a busy machine of GitHub
+   // over 10 s, so the whole gets 30 s here. The window's own part is measured by itself: it says it as soon as that daemon answers.
+   // VI: Người dùng phải được báo trong 10 giây (FDS Developer mode). Phần lớn là lúc daemon mới khởi động, có lần mất hơn 10 giây trên máy GitHub
+   // VI: đang bận, nên ở đây cả quãng được 30 giây. Phần của riêng cửa sổ được đo riêng: nó báo ngay khi daemon đó trả lời.
    let up;
    await Promise.all([
-      until('a new daemon that answers', async () => (await daemonInfo(work.profile)).pid !== pid && callDaemon(work.profile, work.app, 'flow.rooms').then(() => (up = Date.now()), () => false), 60_000),
-      notice().waitFor({ timeout: 60_000 }),
+      until('a new daemon that answers', async () => (await daemonInfo(work.profile)).pid !== pid && callDaemon(work.profile, work.app, 'flow.rooms').then(() => (up = Date.now()), () => false), 30_000),
+      notice().waitFor({ timeout: 30_000 }),
    ]);
    const told = Date.now();
    console.log(`# told after ${told - at} ms, a new daemon answered after ${up - at} ms`);
+   assert.ok(told - at < 30_000, `told after ${told - at} ms`);
    assert.ok(told - up < 3000, `told ${told - up} ms after the new daemon answered`);
    await tile(1).getByText('Interrupted', { exact: true }).waitFor();
    await tile(1).getByText(CUT).waitFor();
