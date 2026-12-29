@@ -33,6 +33,25 @@ const still = async () => {
       return Date.now() - since > 600;
    }, 15_000);
 };
+// Every line of these numbers is there once. VI: Mỗi dòng trong các số này có đúng một lần.
+const whole = async (from, to) => {
+   // Read page by page from the top: on each page the numbers follow one another, so a line lost or there twice shows.
+   // VI: Đọc từng trang từ đầu: trên mỗi trang các số nối tiếp nhau, nên dòng bị mất hoặc hiện hai lần sẽ lộ ra.
+   await tile().locator('.xterm-screen').click();
+   const turn = async (key, times) => {
+      for (let time = 0; time < times; time++) await pane.keyboard.press(key);
+      await still();
+   };
+   await turn('Shift+PageUp', 9);
+   const seen = new Set();
+   for (let page = 0; page < 9 && !seen.has(to); page++) {
+      const here = (await rows()).flatMap((row) => (/^L\d{4}x/.test(row) ? [Number(row.slice(1, 5))].filter((line) => line >= from) : []));
+      assert.deepEqual(here, here.map((_line, index) => here[0] + index), `page ${page + 1}`);
+      for (const line of here) seen.add(line);
+      await turn('Shift+PageDown', 1);
+   }
+   assert.deepEqual([...seen], Array.from({ length: to - from + 1 }, (_one, index) => from + index));
+};
 
 before(async () => {
    work = await openWorkspaceApp({
@@ -60,20 +79,27 @@ test('every line is there once after the tile was dragged narrower and wider, a 
       await drag(420, width, steps);
       await still();
    }
-   // Read page by page from the top: on each page the numbers follow one another, so a line lost or there twice shows.
-   // VI: Đọc từng trang từ đầu: trên mỗi trang các số nối tiếp nhau, nên dòng bị mất hoặc hiện hai lần sẽ lộ ra.
-   await tile().locator('.xterm-screen').click();
-   const turn = async (key, times) => {
-      for (let time = 0; time < times; time++) await pane.keyboard.press(key);
-      await still();
-   };
-   await turn('Shift+PageUp', 9);
-   const seen = new Set();
-   for (let page = 0; page < 9 && !seen.has(45); page++) {
-      const here = (await rows()).flatMap((row) => (/^L\d{4}x/.test(row) ? [Number(row.slice(1, 5))] : []));
-      assert.deepEqual(here, here.map((_line, index) => here[0] + index), `page ${page + 1}`);
-      for (const line of here) seen.add(line);
-      await turn('Shift+PageDown', 1);
-   }
-   assert.deepEqual([...seen], Array.from({ length: 45 }, (_one, index) => index + 1));
+   await whole(1, 45);
+});
+
+// A busy computer: what the shell prints reaches the window late, while the tile gets wider. The prompt is longer than the narrow tile (DTD-2354).
+// VI: Máy đang bận: những gì shell in tới cửa sổ trễ, trong lúc ô rộng ra. Dấu nhắc dài hơn bề rộng của ô lúc hẹp (DTD-2354).
+test('every line is there once when the shell hears late that the tile got wider', async () => {
+   if (process.platform !== 'win32') await type(`PS1='${'p'.repeat(78)}% '`);
+   const late = (ms) => work.app.evaluate(({ webContents }, ms) => {
+      const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+      const send = (globalThis.sendOwn ??= view.send.bind(view));
+      view.send = (channel, ...values) => (ms && /^ai:pty:(data|size)$/.test(channel) ? void setTimeout(() => send(channel, ...values), ms) : send(channel, ...values));
+   }, ms);
+   const { width } = await tile().boundingBox();
+   await type('node lines.mjs 101 115');
+   await until('the lines', async () => (await rows()).some((row) => row.startsWith('L0115')));
+   await still();
+   await drag(width, 420, 12);
+   await still();
+   await late(60);
+   await drag(420, width, 12);
+   await still();
+   await late(0);
+   await whole(101, 115);
 });

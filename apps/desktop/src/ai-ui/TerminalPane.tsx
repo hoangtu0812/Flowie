@@ -19,7 +19,7 @@ import { Landscape } from './chat/Opening';
 import { codeWords, commandForAgent, stopped } from './command-words';
 import { followCommands, leftOut, showRaw, terminalCommands, useFolders, useLines, useRaw, type Command, type Commands } from './commands';
 import { terminalSearch } from './Find';
-import { sizeWithConsole } from './console-size';
+import { sizeWithConsole, sizeWithOutput } from './console-size';
 import { showEnd } from './folds';
 import { Results, useReadable } from './Results';
 import { MAC } from './keys';
@@ -193,6 +193,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       });
       // Before the commands below, which take their tables off the screen ahead of a new size. VI: Đặt trước phần lệnh ở dưới, vốn gỡ các bảng khỏi màn hình trước khi đổi cỡ.
       const byConsole = WINDOWS ? sizeWithConsole(screen, ({ cols, rows }) => api.pty.resize(ptyId!, cols, rows)) : undefined;
+      const inLine = sizeWithOutput(screen, ({ cols, rows }) => api.pty.resize(ptyId!, cols, rows));
       const fitting = new FitAddon();
       screen.loadAddon(fitting);
       screen.loadAddon(new WebLinksAddon((_event, url) => api.app.openLink(url)));
@@ -255,8 +256,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          if (!inSight || !holder.current?.offsetParent) return;
          if (!phone) {
             // A shell that is there prints its screen again for each size; one that ended does not. VI: Shell đang chạy thì in lại màn hình cho mỗi cỡ; shell đã kết thúc thì không.
-            const next = byConsole && runs(ptyId) ? fitting.proposeDimensions() : undefined;
-            return next?.cols && next.rows ? byConsole!.want(next) : fitting.fit();
+            const next = runs(ptyId) ? fitting.proposeDimensions() : undefined;
+            return next?.cols && next.rows ? (byConsole ?? inLine).want({ cols: next.cols, rows: next.rows }) : fitting.fit();
          }
          // The phone's screen drawn small enough to be seen whole here, and the size this tile gets back later kept up to date.
          // VI: Màn hình của điện thoại được thu nhỏ vừa đủ để thấy trọn ở đây, và cỡ mà ô này nhận lại sau đó vẫn được cập nhật.
@@ -270,7 +271,8 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       let away = false;
       const lend = (to: Size, now?: Lent) => {
          const taken = () => {
-            if (!now && !phone) return;
+            if (!now && !phone) return byConsole ? undefined : inLine.told(to);
+            inLine.stop();
             phone = now;
             setLent(now);
             screen.element!.style.transform = '';
@@ -323,8 +325,6 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          else if (over && shared.has(tab.id)) shared.set(tab.id, false);
          if (over) useLines.setState({ [tab.id]: undefined });
       });
-      let drawing = false;
-      screen.onResize(({ cols, rows }) => ptyId && !phone && !drawing && !byConsole && api.pty.resize(ptyId, cols, rows));
       screen.textarea?.addEventListener('focus', () => api.app.terminalHasKeys(true));
       screen.textarea?.addEventListener('blur', () => api.app.terminalHasKeys(false));
 
@@ -363,7 +363,6 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
             const own = { cols: screen.cols, rows: screen.rows };
             if (parts) {
                // Printed for a phone's size and for this one: each piece is read at its own. VI: In cho cỡ của điện thoại và cho cỡ này: mỗi đoạn được đọc ở đúng cỡ của nó.
-               drawing = true;
                if (byConsole) byConsole.replay(parts);
                else for (const part of parts) {
                   screen.write('', () => screen.resize(part.cols, part.rows));
@@ -371,7 +370,6 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
                }
                screen.write('', () => {
                   if (!held && !byConsole) screen.resize(own.cols, own.rows);
-                  drawing = false;
                   commands.goLive();
                   // The tile may have got another size meanwhile. VI: Trong lúc đó ô có thể đã đổi cỡ.
                   size();
@@ -392,6 +390,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
          observer.disconnect();
          sight.disconnect();
          byConsole?.stop();
+         inLine.stop();
          cancelAnimationFrame(back);
          stopTrail();
          commands.stop();

@@ -19,11 +19,12 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
-
 ### Fixed
 
 - Tests of Flowie Desktop only: five of them failed now and then on a busy computer. The setup of a new worktree has the short time limit only in the test about that limit; a file written anew is timed against a shorter one, not the clock, and that and the reading of a long answer may try up to ten times; a command's table is waited for once the command has ended; and the notice that the sessions stopped is timed from the moment the new session daemon answers, and the whole wait, with the start of that one, may take 30 seconds there. The app is still to say it within 10. The app does not change. (#756)
   VI: Chỉ sửa test của Flowie Desktop: năm test thỉnh thoảng hỏng khi máy bận. Giới hạn thời gian ngắn khi chuẩn bị worktree mới chỉ còn trong test về giới hạn đó; file viết lại toàn bộ được đo so với file ngắn hơn, không so với đồng hồ, và phép đo này cùng phép đo đọc câu trả lời dài được thử tối đa mười lần; bảng của một lệnh chỉ được chờ khi lệnh đã xong; và thông báo phiên bị dừng được đo từ lúc daemon phiên mới trả lời, và cả quãng chờ, tính cả lúc daemon đó khởi động, được tới 30 giây trong test. Yêu cầu với app vẫn là 10 giây. App không đổi.
+- Flowie Desktop on macOS: a terminal keeps every printed line when its tile gets narrower and then wider on a busy computer. With a prompt longer than the narrow tile, the shell could clear the last lines above it. Update Flowie Desktop; a terminal that still runs from before the update behaves as before until it is closed. (#757)
+  VI: Flowie Desktop trên macOS: terminal giữ đủ mọi dòng đã in khi ô hẹp lại rồi rộng ra lúc máy bận. Trước đây, nếu dấu nhắc dài hơn bề rộng của ô lúc hẹp thì shell có thể xóa mất vài dòng cuối ở trên nó. Cần cập nhật Flowie Desktop; terminal còn chạy từ trước khi cập nhật vẫn như cũ cho tới khi đóng.
 
 ## [0.42.0] — 2026-12-29 20:36 +07
 
