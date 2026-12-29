@@ -58,7 +58,7 @@ function FileRow({ file, onPress }: { file: PhoneChange; onPress: () => void }) 
    );
 }
 
-export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId: string; chatId?: string }) {
+export function Git({ hostId, worktreeId, chatId, first }: { hostId: string; worktreeId: string; chatId?: string; first?: 'pr' }) {
    const side = useSide();
    const { colors } = useColors();
    const tree = useTree(hostId, worktreeId);
@@ -67,7 +67,7 @@ export function Git({ hostId, worktreeId, chatId }: { hostId: string; worktreeId
    const covered = useContext(Covered);
    const opened = useOpened();
    const shown = opened[opened.length - 1];
-   const [tab, setTab] = useState<'changes' | 'history' | 'pr'>('changes');
+   const [tab, setTab] = useState<'changes' | 'history' | 'pr'>(first ?? 'changes');
    const [view, setView] = useState<PhoneChanges>();
    const [problem, setProblem] = useState('');
    const [busy, setBusy] = useState(false);

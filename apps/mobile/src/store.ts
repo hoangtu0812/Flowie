@@ -12,7 +12,7 @@ import { AppState, Dimensions, Linking, Platform, useWindowDimensions } from 're
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
 import { DESK, desksOf, draftsToKeep, isTooOld, leadOf, parsed, rowsOf, sharedImages, spotOf, tabOf } from './places';
 import { flowNeeds } from './flows';
-import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type OverviewTab, type PhoneSession, type PhoneTask, type PhoneTaskColumn, type PhoneUsage, type ResultItem } from './protocol';
+import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type PhoneRun, type OverviewTab, type PhoneSession, type PhoneTask, type PhoneTaskColumn, type PhoneUsage, type ResultItem } from './protocol';
 import { checkTheme, type Theme } from './theme-format.generated';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
@@ -27,7 +27,8 @@ import { setLanguage, t, type Language } from './words';
 export type Tab =
    | { name: 'session'; hostId: string; worktreeId: string; tabId?: string }
    | { name: 'terminal'; hostId: string; ptyId: string; title: string }
-   | { name: 'changes'; hostId: string; worktreeId: string; chatId?: string }
+   // `tab` is the part of Git to show first. VI: `tab` là phần của Git hiện trước.
+   | { name: 'changes'; hostId: string; worktreeId: string; chatId?: string; tab?: 'pr' }
    | { name: 'files'; hostId: string; worktreeId: string }
    // A file open as a tile, by its path in the worktree; `line` is one to show at once; `tile` is one the phone only names, such as a web page.
    // VI: File đang mở thành ô, theo đường dẫn trong worktree; `line` là dòng cần hiện ngay; `tile` là ô mà điện thoại chỉ gọi tên được, như một trang web.
@@ -37,6 +38,7 @@ export type Tab =
    // `files` is the list it was opened from, to go through one after another.
    // VI: `commit` là commit chứa file đang xem, không có thì là thay đổi của chính worktree. `files` là danh sách đã mở nó, để xem lần lượt.
    | { name: 'diff'; hostId: string; worktreeId: string; chatId?: string; file: PhoneChange; staged: boolean; commit?: string; files?: PhoneChange[] };
+export type RunAt = { hostId: string; worktreeId: string; repo: { id: string; name: string }; hosting: 'github' | 'azure'; run: PhoneRun };
 export type Route =
    | Tab
    | { name: 'home'; hostId: string }
@@ -51,6 +53,10 @@ export type Route =
    | { name: 'task'; hostId: string; worktreeId: string; task: PhoneTask; status: Pick<PhoneTaskColumn, 'name' | 'category' | 'color'> }
    | { name: 'pair'; code?: string }
    | { name: 'commit'; hostId: string; worktreeId: string; hash: string }
+   // A run of CI as the list had it, and the log of one of its steps (checks.tsx); `repo` is the repository it is of.
+   // VI: Một lượt chạy CI đúng như danh sách đang có, và log của một bước trong đó (checks.tsx); `repo` là repository của lượt ấy.
+   | ({ name: 'run' } & RunAt)
+   | ({ name: 'log'; step: { name: string; log: number; job?: string } } & RunAt)
    | { name: 'settings' }
    | { name: 'look' }
    // The list of credits, or the licence at `at` of it, which `title` names. VI: Danh sách ghi công, hoặc giấy phép thứ `at` trong đó, có tên là `title`.
@@ -478,6 +484,16 @@ export const back = () => {
 
 // A pairing link fills the code in, on the pairing screen if it is there already. VI: Link ghép đôi điền sẵn mã, ngay trên màn ghép đôi nếu đang ở đó.
 export const pairWith = (code: string) => (touch(), state.stack.at(-1)?.name === 'pair' ? set((now) => ({ stack: [...now.stack.slice(0, -1), { name: 'pair', code }], turn: undefined })) : navigate({ name: 'pair', code }));
+
+// Opens a chat with `kind` as its agent, or a terminal, on a desk of the computer and shows it. The computer lists the tab once its window has
+// saved it. VI: Mở một chat với agent `kind`, hoặc một terminal, trên một bàn của máy tính rồi hiện nó. Máy tính liệt kê tab sau khi cửa sổ đã lưu nó.
+export async function openTab(hostId: string, place: string, kind: string, title: string) {
+   const made = await call<{ chatId?: string; ptyId?: string }>(hostId, 'mobile.openTab', place, kind);
+   setTimeout(() => refresh(hostId, 0), 1000);
+   if (made.ptyId) show({ name: 'terminal', hostId, ptyId: made.ptyId, title });
+   else openPlace(hostId, place, made.chatId);
+   return made;
+}
 
 // Shows a chat, or the first one of its place when none is named. VI: Hiện một chat, hoặc chat đầu tiên ở nơi đó khi không nêu chat nào.
 export const openPlace = (hostId: string, worktreeId: string, chatId?: string) => show({ name: 'session', hostId, worktreeId, tabId: chatId });

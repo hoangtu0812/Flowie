@@ -5,9 +5,11 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { View } from 'react-native';
+import { useChecksLine } from './checks';
 import { Ring } from './effects';
 import { nowOf } from './flows';
 import { groupOf, problemText, type Row } from './places';
+import { useProcessesLine } from './processes';
 import type { PhoneChanges, PhoneFlowRun } from './protocol';
 import { Rows } from './rows';
 import { call, listen, navigate, show, useStore, watch } from './store';
@@ -106,6 +108,8 @@ export function FlowRow({ hostId, runs }: { hostId: string; runs: PhoneFlowRun[]
 export function DeskRow({ hostId, row, live, front, here, working }: Shown) {
    const git = useGit(hostId, row.kind === 'git' ? row.tree : undefined, live);
    const tail = useTail(hostId, row.kind === 'terminal' ? row.tab?.ptyId : undefined, live);
+   const checks = useChecksLine(hostId, row.tree, live && row.kind === 'checks');
+   const processes = useProcessesLine(hostId, row.tree, live && row.kind === 'processes');
    const path = row.tab?.path ?? '';
    const say =
       row.kind === 'git' ? git
@@ -114,6 +118,8 @@ export function DeskRow({ hostId, row, live, front, here, working }: Shown) {
       : row.kind === 'browser' ? path.replace(/^https?:\/\//, '').replace(/\/$/, '')
       : row.kind === 'diff' ? path
       : row.kind === 'chat' ? undefined
+      : row.kind === 'checks' ? checks
+      : row.kind === 'processes' ? processes
       : t('Shown on the computer only');
    return (
       <Rows>
