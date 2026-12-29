@@ -258,16 +258,13 @@ export function identities(pids: number[]): Promise<Map<number, Identity>> {
    });
 }
 
-// Reads again a little later when `wanted` is missing: on a busy computer PowerShell can run out of time, and what is not read
-// then would never be in the journal. VI: Đọc lại sau một lúc khi thiếu `wanted`: trên máy đang bận, PowerShell có thể hết giờ, và
-// VI: thứ không đọc được lúc đó sẽ không bao giờ có trong journal.
-async function identitiesWith(wanted: number, pids: number[], read = identities) {
-   for (let left = 2; ; left--) {
-      const found = await read(pids);
-      if (found.has(wanted) || !left || !exists(wanted)) return found;
-      await delay(2_000);
-   }
-}
+// The system gave no answer: on a busy computer PowerShell can run out of time. Asked again later, unlike an answer that refuses.
+// VI: Hệ thống không trả lời: trên máy đang bận PowerShell có thể hết giờ. Sẽ hỏi lại sau, khác với một câu trả lời từ chối.
+class NoAnswer extends Error {}
+
+// Before asking again: 1 s, then twice as long each time, up to 5 minutes. The wait never keeps the daemon from ending.
+// VI: Trước khi hỏi lại: 1 giây, rồi mỗi lần gấp đôi, tối đa 5 phút. Lần chờ này không bao giờ giữ daemon lại khi thoát.
+const pause = (turn: number) => delay(Math.min(1_000 * 2 ** turn, 300_000), undefined, { ref: false });
 
 const same = (a: Identity, b: Identity | undefined) =>
    !!b && a.pid === b.pid && a.startedAt === b.startedAt && a.name === b.name && a.pgid === b.pgid &&
@@ -352,9 +349,10 @@ function windowsPrivatePaths(paths: string[], createFolder = false): Promise<Set
       'if (-not $unsafe) { $i }',
       '} catch {} }',
    ].join('\n');
-   return new Promise((done) => {
+   return new Promise((done, fail) => {
       execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], shellOptions, (error, stdout) => {
-         done(error ? new Set() : new Set(stdout.trim().split(/\r?\n/).filter((line) => /^\d+$/.test(line)).map(Number)));
+         if (error) fail(new NoAnswer(error.killed ? 'PowerShell ran out of time.' : `PowerShell failed (${error.code}).`));
+         else done(new Set(stdout.trim().split(/\r?\n/).filter((line) => /^\d+$/.test(line)).map(Number)));
       });
    });
 }
@@ -406,6 +404,7 @@ function readJournal(file: string, name: string): Journal | undefined {
 type Sweep = {
    home: string;
    read?: typeof identities;
+   privatePaths?: typeof windowsPrivatePaths;
    running?: (pid: number) => boolean;
    report?: (orphans: Identity[]) => void;
 };
@@ -434,6 +433,7 @@ export async function sweepOrphans(folder: string, options: Sweep) {
    const home = realpathSync(options.home);
    const {
       read = identities,
+      privatePaths = windowsPrivatePaths,
       running = exists,
       report = (orphans) => console.warn(`Agent processes left by an earlier session daemon still run: ${orphans.map(({ pid, name }) => `${name} (${pid})`).join(', ')}`),
    } = options;
@@ -447,7 +447,7 @@ export async function sweepOrphans(folder: string, options: Sweep) {
    }
    folder = join(home, 'children');
    if (WINDOWS) {
-      const trusted = await windowsPrivatePaths([home, folder], true);
+      const trusted = await privatePaths([home, folder], true);
       if (!trusted.has(0) || !trusted.has(1)) throw new Error('The journal profile is not private.');
    }
    privateFolder(folder);
@@ -456,7 +456,7 @@ export async function sweepOrphans(folder: string, options: Sweep) {
       .filter((entry) => entry.isFile() && /^\d+-[0-9a-f]+\.json$/.test(entry.name))
       .map((entry) => entry.name);
    if (WINDOWS && names.length) {
-      const trusted = await windowsPrivatePaths([home, folder, ...names.map((name) => join(folder, name))]);
+      const trusted = await privatePaths([home, folder, ...names.map((name) => join(folder, name))]);
       if (!trusted.has(0) || !trusted.has(1)) throw new Error('The journal profile is not private.');
       names = names.filter((_, index) => trusted.has(index + 2));
    }
@@ -465,10 +465,10 @@ export async function sweepOrphans(folder: string, options: Sweep) {
       .filter((one): one is { file: string; journal: Journal } => !!one.journal && sameHome(one.journal.home, home));
    const pids = [self];
    for (const { journal } of journals) pids.push(journal.owner.pid, ...journal.children.map(({ pid }) => pid));
-   const now = await identitiesWith(self, pids, read);
+   const now = await read(pids);
    // This process unreadable means nothing else can be proven either. VI: Không đọc được chính mình thì cũng không chứng minh được gì khác.
    const me = now.get(self);
-   if (!me || !fine(me, false) || me.pid !== self) throw new Error('Process identities cannot be read.');
+   if (!me || !fine(me, false) || me.pid !== self) throw new NoAnswer('Process identities cannot be read.');
    const orphans: Identity[] = [];
    for (const { file, journal } of journals) {
       if (typeof boot === 'string') {
@@ -500,27 +500,40 @@ export async function sweepOrphans(folder: string, options: Sweep) {
 let ready: Promise<{ file: string; journal: Journal } | undefined> = Promise.resolve(undefined);
 
 // Called once when the daemon starts: sweeps what earlier daemons of this profile left in <home>/children and starts
-// this one's journal. Without it (the app, a test), owning a child records nothing. A failure leaves this daemon
-// unjournaled rather than stopping it from starting.
+// this one's journal. Without it (the app, a test), owning a child records nothing. No answer from the system is asked
+// for again, about ten minutes in all; a refusal, such as a folder others can write, is final. Either way the log says
+// that this daemon runs unjournaled, and it starts all the same. An agent opened meanwhile is recorded once this is done.
 // VI: Gọi một lần khi daemon khởi động: dọn những gì daemon trước của profile này để lại trong <home>/children và bắt
-// VI: đầu journal của daemon này. Không gọi (app, test) thì việc sở hữu tiến trình con không ghi gì. Lỗi thì daemon
-// VI: này chạy không có journal thay vì không khởi động được.
-export function journalChildren(home: string) {
-   ready = Promise.resolve().then(() => {
-      mkdirSync(home, { recursive: true, mode: 0o700 });
-      return sweepOrphans(join(home, 'children'), { home });
-   })
-      .then((journal) => {
-         const file = join(journal.home, 'children', `${process.pid}-${randomBytes(8).toString('hex')}.json`);
-         writeJournal(file, journal);
-         return { file, journal };
-      })
-      .catch(() => undefined);
+// VI: đầu journal của daemon này. Không gọi (app, test) thì việc sở hữu tiến trình con không ghi gì. Hệ thống không trả
+// VI: lời thì hỏi lại, tổng cộng khoảng mười phút; bị từ chối, như thư mục mà người khác ghi được, thì dứt khoát thôi. Cả
+// VI: hai trường hợp log đều nói daemon này chạy không có journal, và nó vẫn khởi động. Agent mở trong lúc đó được ghi khi
+// VI: việc này xong.
+export function journalChildren(home: string, options: Omit<Sweep, 'home'> = {}) {
+   const start = async () => {
+      for (let turn = 0; ; turn++) {
+         try {
+            mkdirSync(home, { recursive: true, mode: 0o700 });
+            const journal = await sweepOrphans(join(home, 'children'), { ...options, home });
+            const file = join(journal.home, 'children', `${process.pid}-${randomBytes(8).toString('hex')}.json`);
+            writeJournal(file, journal);
+            return { file, journal };
+         } catch (cause) {
+            if (!(cause instanceof NoAnswer) || turn === 9) {
+               console.warn('[daemon] the agents it runs are not written down:', (cause as Error).message);
+               return undefined;
+            }
+            await pause(turn);
+         }
+      }
+   };
+   ready = Promise.resolve().then(start);
    return ready;
 }
 
-// Record only a verified direct child. Keep the record if tree shutdown failed or the group outlived its leader.
-// VI: Chỉ ghi tiến trình con trực tiếp đã xác minh. Giữ bản ghi nếu dừng cây thất bại hoặc nhóm còn sống sau trưởng nhóm.
+// Record only a verified direct child, reading it for as long as it runs until the system answers. Keep the record if
+// tree shutdown failed or the group outlived its leader.
+// VI: Chỉ ghi tiến trình con trực tiếp đã xác minh, đọc nó chừng nào nó còn chạy cho tới khi hệ thống trả lời. Giữ bản ghi
+// VI: nếu dừng cây thất bại hoặc nhóm còn sống sau trưởng nhóm.
 export function ownChild(child: ChildProcess, read = identities) {
    const pid = child.pid;
    if (!safePid(pid)) return;
@@ -536,8 +549,13 @@ export function ownChild(child: ChildProcess, read = identities) {
       // macOS ps reports whole seconds. Record a still-owned child after its start second has passed.
       // VI: ps trên macOS báo theo giây. Ghi tiến trình con vẫn còn thuộc daemon sau khi giây khởi động đã qua.
       if (process.platform === 'darwin') await delay(1_100);
-      if (ended()) return;
-      const found = (await identitiesWith(pid, [pid], read)).get(pid);
+      let found: Identity | undefined;
+      for (let turn = 0; !ended(); turn++) {
+         found = (await read([pid])).get(pid);
+         if (found) break;
+         if (turn === 2) console.warn(`[daemon] agent ${pid} is not written down yet: it cannot be read. Trying again while it runs.`);
+         await pause(turn);
+      }
       if (!found || ended() || !fine(found) || found.ppid !== own.journal.owner.pid) return;
       const save = () => {
          try {

@@ -463,13 +463,51 @@ test('the journal names an agent while it runs and forgets it when it exits', as
    const read = () => JSON.parse(readFileSync(journal.file, 'utf8'));
    assert.deepEqual(read().children, []);
    const agent = sleeper();
-   // A busy computer gives no answer the first time. VI: Máy đang bận thì lần đầu không có câu trả lời.
+   // A busy computer gives no answer three times in a row. VI: Máy đang bận thì ba lần liền không có câu trả lời.
    let asked = 0;
-   ownChild(agent, (pids) => (asked++ ? identities(pids) : Promise.resolve(new Map())));
-   await until('agent in the journal', () => read().children.some(({ pid }) => pid === agent.pid), 15_000);
+   ownChild(agent, (pids) => (asked++ < 3 ? Promise.resolve(new Map()) : identities(pids)));
+   await until('agent in the journal', () => read().children.some(({ pid }) => pid === agent.pid), 60_000);
    agent.kill('SIGKILL');
    await until('agent out of the journal', () => read().children.length === 0, 15_000);
    assert.deepEqual(readdirSync(join(home, 'children')), [journal.file.split(/[\\/]/).pop()]);
+});
+
+test('an agent that ends before it could be read is not asked about again', async () => {
+   await journalChildren(join(root, 'journal-ended'));
+   const agent = sleeper();
+   let asked = 0;
+   ownChild(agent, () => ((asked += 1), Promise.resolve(new Map())));
+   await until('the first read', () => asked === 1);
+   agent.kill('SIGKILL');
+   await until('the agent gone', () => agent.exitCode !== null || agent.signalCode !== null);
+   await new Promise((done) => setTimeout(done, 1_500));
+   assert.equal(asked, 1);
+});
+
+test('a daemon that gets no answer while starting asks again, and then has its journal', async () => {
+   let asked = 0;
+   const journal = await journalChildren(join(root, 'journal-busy'), {
+      read: (pids) => (asked++ ? identities(pids) : Promise.resolve(new Map())),
+   });
+   assert.ok(journal && existsSync(journal.file));
+   assert.equal(asked, 2);
+});
+
+test('PowerShell that fails is asked again; a folder that is not private is refused at once', { skip: !WINDOWS }, async () => {
+   const home = join(root, 'journal-refused');
+   // The environment PowerShell is started with: without a path it is not found, as good as one that fails.
+   // VI: Môi trường dùng để mở PowerShell: thiếu đường dẫn thì không tìm thấy nó, cũng như khi nó lỗi.
+   const env = require('../dist/ai/process-tree.js').withoutModulePath;
+   const key = Object.keys(env).find((one) => /^path$/i.test(one));
+   const path = env[key];
+   env[key] = '';
+   const busy = journalChildren(home);
+   await new Promise((done) => setTimeout(done, 500));
+   env[key] = path;
+   assert.ok(await busy, 'the journal started once PowerShell answered');
+   let asked = 0;
+   assert.equal(await journalChildren(home, { privatePaths: async () => ((asked += 1), new Set([0])) }), undefined);
+   assert.equal(asked, 1);
 });
 
 test('the test cleanup finds every descendant, not only children', () => {
