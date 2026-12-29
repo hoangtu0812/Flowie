@@ -170,6 +170,8 @@ public class FlowieKeysModule: Module {
     for name in [UITextField.textDidChangeNotification, UITextView.textDidChangeNotification] {
       on(name) { [weak self] _ in self?.wrote() }
     }
+    // One joined or taken away while the app was in the back may have gone untold. VI: Bàn phím nối vào hoặc rút ra lúc app ở nền có thể đã không được báo.
+    on(UIApplication.didBecomeActiveNotification) { [weak self] _ in self?.tell() }
     on(UIApplication.willResignActiveNotification) { [weak self] _ in
       self?.taken = []
       self?.isRightAlt = false
@@ -178,6 +180,7 @@ public class FlowieKeysModule: Module {
   }
 
   private func tell() {
+    NSLog("TMPKEY keyboard %d", Self.hasKeyboard ? 1 : 0)
     if !Self.hasKeyboard { root?.resignFirstResponder() }
     catchKeys()
     sendEvent("onKeyboard", ["kind": Self.hasKeyboard ? "apart" : ""])
@@ -230,6 +233,7 @@ public class FlowieKeysModule: Module {
     guard let pressed = press.key else { return false }
     if pressed.keyCode == .keyboardRightAlt { isRightAlt = true }
     let key = Key(pressed, isRightAlt: isRightAlt, at: press.timestamp * 1000)
+    NSLog("TMPKEY %ld name=%@ flags=%lx mode=%@ shortcuts=%d box=%d behind=%d moving=%d covered=%d ours=%d", pressed.keyCode.rawValue, key.name, pressed.modifierFlags.rawValue, mode, shortcuts ? 1 : 0, box == nil ? 0 : 1, behind, moving ? 1 : 0, isCovered ? 1 : 0, isOurs(key) ? 1 : 0)
     // Ctrl, Shift, the globe and the like by themselves. VI: Riêng phím Ctrl, Shift, quả địa cầu và tương tự.
     if key.name.isEmpty { return false }
     // A box under a sheet still has the caret, and is not what is typed in. VI: Ô nhập dưới một bảng vẫn giữ con trỏ, nhưng không phải nơi đang gõ.

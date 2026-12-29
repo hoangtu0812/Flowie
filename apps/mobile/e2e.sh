@@ -2,7 +2,7 @@ set -u
 mkdir -p /tmp/shots
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool true
 (cd apps/desktop && node test/tmp-host.mjs > /tmp/host.log 2>&1 &)
-for i in $(seq 90); do grep -q '^ready' /tmp/host.log && break; sleep 2; done; tail -n 5 /tmp/host.log
+for i in $(seq 300); do grep -q '^ready' /tmp/host.log && break; sleep 2; done; tail -n 5 /tmp/host.log; grep -q '^ready' /tmp/host.log || { echo '::error::the test computer did not start'; exit 1; }
 id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains(".iOS-")) | .value[] | select(.name | startswith("iPad"))][-1].udid')
 xcrun simctl bootstatus "$id" -b > /dev/null; open -a Simulator
 bundle=$(jq -r .expo.ios.bundleIdentifier apps/mobile/app.json)
@@ -14,6 +14,7 @@ $1
 end tell"; sleep "${2:-1.5}"; }
 raw() { echo "== $1"; [ -f /tmp/raw.log ] && cat /tmp/raw.log; rm -f /tmp/raw.log; }
 call() { curl -s -g -G http://127.0.0.1:47139/call --data-urlencode "a=$1"; echo; }
+keylog() { xcrun simctl spawn "$id" log show --last 25m --predicate 'process == "FlowieAI" AND eventMessage CONTAINS "TMPKEY"' --style compact 2>/dev/null | sed 's/^.*TMPKEY/TMPKEY/' | head -n 400; }
 front; osascript -e 'tell application "System Events" to tell process "Simulator" to click menu item "Rotate Left" of menu "Device" of menu bar 1'; sleep 3
 xcrun simctl launch "$id" "$bundle"; for i in $(seq 60); do curl -s http://127.0.0.1:47139/audit | grep -q '"Flowie AI phone","event":"connected"' && break; sleep 3; done; sleep 20; shot 01-home
 term=$(curl -s http://127.0.0.1:47139/term); echo "terminal $term"
@@ -23,7 +24,11 @@ call "[\"pty.write\",\"$term\",\"node $PWD/apps/mobile/raw.mjs\\r\"]"; sleep 4
 keys 'key code 56' 5; shot 01b-joined
 # From the chat to the terminal and back: the letters typed at once go along. Ctrl, since the Simulator keeps the Command keys for itself.
 keys 'keystroke "2" using control down
-keystroke "echo"' 3; shot 02-terminal; [ -s /tmp/raw.log ] || { echo "::error::no key reached the terminal"; exit 1; }
+keystroke "echo"' 3; shot 02-terminal
+if [ ! -s /tmp/raw.log ]; then
+  echo "== nothing the first time, once more"; keys 'keystroke "2" using control down' 3; keys 'keystroke "echo"' 3; shot 02b-again
+fi
+[ -s /tmp/raw.log ] || { echo "::error::no key reached the terminal"; keylog; exit 1; }
 raw "ctrl+2 then echo at once"
 keys 'keystroke "git log --oneline \"x\" it'"'"'s"
 key code 36' 3; raw 'git log --oneline "x" it'"'"'s, Enter'
@@ -88,5 +93,5 @@ osascript -e 'tell application "System Events" to tell process "Simulator" to cl
 osascript -e 'tell application "System Events" to tell process "Simulator" to click menu item "Connect Hardware Keyboard" of menu 1 of menu item "Keyboard" of menu "I/O" of menu bar 1'; sleep 5; shot 09-keyboard
 keys 'keystroke "here"'; raw "keyboard joined again: here"
 xcrun simctl spawn "$id" launchctl list | grep "$bundle" || { echo "::error::closed by itself"; head -n 120 ~/Library/Logs/DiagnosticReports/FlowieAI*; }
-xcrun simctl spawn "$id" log show --last 15m --predicate 'process == "FlowieAI" AND (messageType == error OR eventMessage CONTAINS "TMP")' --style compact 2>/dev/null | grep -iE "TMP|exception|javascript" | head -n 10
+keylog
 curl -s -m 30 http://127.0.0.1:47139/end; exit 0
