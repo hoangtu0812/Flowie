@@ -29,6 +29,7 @@ import { KINDS } from '../ai/readable';
 import { PromptLine } from './Prompts';
 import { paneVars, type ThemeEffects, type ThemeEntry } from '../ai/theme-format';
 import type { AgentAccount, AgentId, Settings, UsageAgent } from '../ai/types';
+import { linuxOf } from '../ai/wsl';
 import { api, RequestFailed } from './api';
 import {
    AGENT_NAMES,
@@ -80,6 +81,7 @@ const TEXT = {
       noDelay: { vi: 'Không chờ', en: 'No delay' },
       workspaces: { vi: 'Workspace', en: 'Workspaces' },
       workspaceFolder: { vi: 'Thư mục workspace', en: 'Workspace folder' },
+      workspaceInWsl: { vi: 'Riêng dự án trong WSL: worktree nằm trong thư mục <tên dự án>-worktrees, cạnh dự án.', en: 'For projects inside WSL, worktrees go in a <project>-worktrees folder beside the project.' },
       change: { vi: 'Đổi…', en: 'Change…' },
       folderPerProject: { vi: 'Thư mục theo dự án', en: 'Folder per project' },
       folderPerProjectAbout: { vi: 'Mỗi dự án một thư mục con cho các worktree của nó.', en: 'Each project gets a subfolder for its worktrees.' },
@@ -372,6 +374,7 @@ function GeneralSettings() {
    const say = useSay();
    const update = useApp((state) => state.update);
    const settings = useApp((state) => state.settings);
+   const inWsl = useApp((state) => state.listings.some(({ repo }) => linuxOf(repo.path)));
    const [about, setAbout] = useState<{ version: string; packaged: boolean }>();
    const [problem, setProblem] = useState<Words>();
    const [hidden, setHidden] = useState(0);
@@ -509,6 +512,7 @@ function GeneralSettings() {
                   <div className="font-mono text-[12px] break-all text-muted-foreground" data-workspace-dir>
                      {settings?.workspaceDir}
                   </div>
+                  {inWsl && <div className="text-xs text-muted-foreground">{say(TEXT.general.workspaceInWsl)}</div>}
                </div>
                <Button className="h-7" onClick={() => save(api.settings.pickWorkspaceDir().then((next) => useApp.setState({ settings: next })))}>
                   {say(TEXT.general.change)}
