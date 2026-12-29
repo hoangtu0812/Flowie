@@ -32,6 +32,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
+- A task given to a flow from a phone now goes through the room of its desk, like one given on the computer: when the desk already works on as many tasks as you allow, it waits, and the phone shows its place in the queue and why the queue is held. Phone apps up to 0.23.0 show this too, once Flowie Desktop is updated. A phone cannot change the queue. (DTD-2329)
+  VI: Task giao cho quy trình từ điện thoại nay đi qua phòng của bàn, như khi giao trên máy tính: khi bàn đã đủ số task bạn cho phép thì task phải chờ, và điện thoại hiện nó đứng thứ mấy cùng lý do hàng chờ dừng. App điện thoại tới bản 0.23.0 cũng hiện được, khi Flowie Desktop đã cập nhật. Điện thoại không đổi được hàng chờ.
 - In Flowie Desktop, tasks of one project that run through a flow deploy one after another: only one of them is asked for your approval or deploys at a time, and the next says which task it waits for and asks you when that deploy is over or that task was stopped, also when you had to approve it again for newer code. The computer now also keeps what happened in each run and a queue of tasks for each desk, for the Team tile that comes next. (#747)
   VI: Trong Flowie Desktop, các task của cùng một dự án chạy theo quy trình sẽ deploy lần lượt: mỗi lúc chỉ một task được hỏi duyệt hoặc đang deploy, task sau ghi rõ nó chờ task nào và hỏi bạn khi lần deploy đó xong hoặc task đó bị dừng, kể cả khi bạn phải duyệt lại cho code mới hơn. Máy tính cũng bắt đầu giữ lại những gì đã xảy ra trong mỗi lần chạy và hàng chờ task của từng bàn, cho ô Đội sẽ có ở bản sau.
 

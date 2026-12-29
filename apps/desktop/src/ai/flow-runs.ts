@@ -942,7 +942,8 @@ export class FlowRuns {
       const branch = (await this.host.git(folder, 'rev-parse', '--abbrev-ref', 'HEAD')).trim();
       const identifier = text(given.task?.identifier, 40);
       const run: Run = {
-         id: randomUUID(), rev: 0, flow, task: { ...(identifier && { identifier }), title }, lead: given.lead, worktreeId: given.worktreeId, desk: given.desk, queued: given.queued, base, branch,
+         // One that waited keeps its id, so a phone that shows it goes on with the same task. VI: Task đã chờ giữ mã của nó, để điện thoại đang hiện nó đi tiếp với đúng task đó.
+         id: given.queued ?? randomUUID(), rev: 0, flow, task: { ...(identifier && { identifier }), title }, lead: given.lead, worktreeId: given.worktreeId, desk: given.desk, queued: given.queued, base, branch,
          steps: Object.fromEntries(flow.steps.map(({ id }) => [id, { state: 'idle' }])),
          returns: {}, extra: {}, asks: [], grants: [], startedAt: Date.now(),
       };

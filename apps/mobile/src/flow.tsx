@@ -66,7 +66,7 @@ export function FlowPage({ hostId, worktreeId, runId }: { hostId: string; worktr
    const pills = run && now && (
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 12, paddingBottom: 10 }}>
          <Pill here icon={<Icon name="Workflow" size={16} color={colors.text} />} label={t('Flow')} />
-         <Pill icon={leader ? <AgentIcon agent={leader} size={16} /> : <Icon name="MessageSquare" size={16} color={colors.muted} />} label={t('Lead')} press={() => openChat(hostId, run.worktreeId, run.lead)} />
+         {!run.waiting && <Pill icon={leader ? <AgentIcon agent={leader} size={16} /> : <Icon name="MessageSquare" size={16} color={colors.muted} />} label={t('Lead')} press={() => openChat(hostId, run.worktreeId, run.lead)} />}
          {now.kind !== 'in' && <Pill icon={now.agent ? <AgentIcon agent={now.agent} size={16} /> : <StepChip step={now} size={16} />} label={say(now.name)} press={() => (setSetsUp(false), setPicked(now.id))} />}
       </ScrollView>
    );
@@ -103,7 +103,7 @@ export function FlowPage({ hostId, worktreeId, runId }: { hostId: string; worktr
                   <>
                      {/* It keeps its own margins. VI: Nó tự chừa lề của mình. */}
                      <View style={{ marginHorizontal: -12 }}><FlowChart key={run.id} run={drawn!} press={({ id }) => setPicked(id)} /></View>
-                     {!!run.endedAt && <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', fontSize: 14, lineHeight: 20, color: run.state === 'done' ? colors.added : colors.muted }}>{nowOf(run)}</Text>}
+                     {(!!run.endedAt || run.waiting) && <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', fontSize: 14, lineHeight: 20, color: run.state === 'done' ? colors.added : colors.muted }}>{nowOf(run)}</Text>}
                   </>
                ) : !view ? (
                   <Skeleton rows={4} />
@@ -142,7 +142,7 @@ function RunRow({ run, here, press }: { run: PhoneFlowRun; here: boolean; press:
    return (
       <ListRow
          here={here}
-         icon={<View style={{ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle }}><StepGlyph state={run.state === 'ask' ? 'ask' : run.state === 'stopped' ? 'skip' : run.state} size={16} /></View>}
+         icon={<View style={{ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle }}><StepGlyph state={run.waiting ? 'idle' : run.state === 'ask' ? 'ask' : run.state === 'stopped' ? 'skip' : run.state} size={16} /></View>}
          title={taskName(run)}
          about={nowOf(run)}
          attention={!!run.asks.length}
@@ -384,10 +384,11 @@ function GiveSheet({ hostId, worktreeId, open, close, given }: { hostId: string;
       setBusy(true);
       setProblem('');
       try {
-         const run = await callOnce<{ runId: string }>(hostId, (once.current ||= newOnce()), 'mobile.startFlow', place, { flow: at, rev: saved!.rev, task, fresh, lang: language() });
+         const run = await callOnce<{ runId: string; waiting?: true }>(hostId, (once.current ||= newOnce()), 'mobile.startFlow', place, { flow: at, rev: saved!.rev, task, fresh, lang: language() });
          once.current = '';
          setText('');
          given(run.runId);
+         if (run.waiting) toast(t('It waits in the queue of this desk.'));
          refresh(hostId, 0);
          close();
       } catch (cause) {

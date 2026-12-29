@@ -1365,7 +1365,7 @@ function serve(home: string, appKey: string, pipe: string) {
       pulls.update(folders);
       return {
          ...(desks && { desks: { shown: watchers().length ? (savedWorkspace().session?.activeWorktreeId ?? DESK) : undefined }, running: running(worktrees) }),
-         ...(withFlows && { flows: { runs: phoneFlows(flows.views()), deploy: mobile?.mayDeploy === true } }),
+         ...(withFlows && { flows: { runs: phoneFlows(flows.views(), rooms.views(), watchers().length > 0), deploy: mobile?.mayDeploy === true } }),
          images: true,
          terminalImages: true,
          changes: true,
@@ -1776,8 +1776,13 @@ function serve(home: string, appKey: string, pipe: string) {
             const saved = await shelf.of(projectOf(worktreeId), lang === 'en' ? 'en' : 'vi', await flowAgents());
             if (method === 'mobile.flows') return saved;
             needApp(tabHost);
-            const run = await startFlow({ ...phoneStart(worktreeId, args[1], saved), agent: savedWorkspace().settings?.defaultAgent });
-            return { runId: run.id, worktreeId: run.worktreeId };
+            // One that waits is among the runs the phone gets, by this same id. VI: Task phải chờ nằm trong các lần chạy điện thoại nhận, với đúng mã này.
+            // From the page of a run it names the worktree that run works in, and the task belongs to the desk the run was given to, whose limit holds.
+            // VI: Giao từ trang của một lần chạy thì điện thoại nêu worktree mà lần chạy đó đang làm, còn task thuộc về bàn đã giao lần chạy đó, với giới hạn của bàn ấy.
+            const from = flows.views().findLast((one) => one.worktreeId === worktreeId)?.desk;
+            const desk = from === DESK || overview().some(({ id }) => id === from) ? from! : worktreeId;
+            const { run, waiting } = await giveTask(desk, { ...phoneStart(worktreeId, args[1], saved), agent: savedWorkspace().settings?.defaultAgent });
+            return { runId: run?.id ?? waiting, worktreeId: run?.worktreeId ?? worktreeId, ...(waiting && { waiting: true }) };
          }
          if (method === 'mobile.tasks' || method === 'mobile.task') {
             needApp(tabHost);

@@ -131,3 +131,24 @@ test('a phone saves the flows of a project and has one proposed, by the same rul
    await stopped;
    assert.ok(!(await readFile(join(work.profile, 'mobile-audit.log'), 'utf8')).includes('PRIVATE'), 'the words of a flow stay out of the log');
 });
+
+test('a task a phone gives waits in the queue of its desk, says why, and goes on as the same one (DTD-2329)', async () => {
+   const saved = await phone.call('mobile.flows', main.id, 'en');
+   const give = (title, from = main.id) => phone.call('mobile.startFlow', from, { flow: 0, rev: saved.rev, task: { title }, fresh: true, lang: 'en' });
+   const waits = async () => (await home()).flows.runs.filter(({ waiting }) => waiting).map(({ id, task, steps }) => [id, task.title, steps[0].note.en]);
+   const first = await give('Round the tax');
+   assert.equal(first.waiting, undefined);
+   // The third is given from the page of the first, which works in a worktree of its own. VI: Task thứ ba được giao từ trang của task đầu, vốn làm ở worktree riêng.
+   const [second, third] = [await give('Sort the orders'), await give('Print the bill', first.worktreeId)];
+   assert.deepEqual([second.waiting, second.worktreeId, third.waiting, third.worktreeId], [true, main.id, true, first.worktreeId]);
+   assert.deepEqual(await waits(), [[second.runId, 'Sort the orders', 'Number 1. This desk works on 1 at a time.'], [third.runId, 'Print the bill', 'Number 2. This desk works on 1 at a time.']]);
+   for (const method of ['flow.next', 'flow.unqueue', 'flow.most', 'flow.give', 'flow.stop']) await assert.rejects(phone.call(method, main.id, 3), /Not allowed/);
+   await daemon('flow.stop', first.runId);
+   await until('the phone hears why the queue is held', async () => /Number 1\. The queue is held, as the task before was stopped/.test((await waits())[0][2]));
+   await daemon('flow.next', main.id);
+   const run = await until('the next task runs', async () => (await home()).flows.runs.find(({ id, waiting }) => id === second.runId && !waiting), 90_000);
+   assert.deepEqual([run.task.title, !!run.lead, run.worktreeId === main.id], ['Sort the orders', true, false]);
+   assert.deepEqual((await waits()).map(([id, , note]) => [id, note]), [[third.runId, 'Number 1. This desk works on 1 at a time.']]);
+   await daemon('flow.unqueue', main.id, third.runId);
+   await daemon('flow.stop', second.runId);
+});
