@@ -617,6 +617,7 @@ export const VI: Record<string, string> = {
    'Progress on the lock screen': 'Tiến độ trên màn khoá',
    'One notice that updates itself and keeps the connection while agents work': 'Một thông báo tự cập nhật và giữ kết nối trong lúc còn agent đang làm',
    'Turn off': 'Tắt',
+   'See what needs you': 'Xem việc cần bạn',
    agent: 'agent',
    'Progress while agents work': 'Tiến độ khi agent đang làm',
    '{0} at work': '{0} đang làm',

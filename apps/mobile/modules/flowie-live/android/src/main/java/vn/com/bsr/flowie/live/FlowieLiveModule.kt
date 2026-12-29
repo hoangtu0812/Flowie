@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -16,9 +17,11 @@ import android.os.SystemClock
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
-// What the notice says, in the app's language. `open` is all a locked screen that hides private words shows; `text` stands under it otherwise.
-// VI: Thông báo nói gì, theo ngôn ngữ của app. `open` là tất cả những gì màn khoá hiện khi nó ẩn chữ riêng tư; còn lại thì `text` nằm bên dưới.
-data class Words(val open: String, val text: String, val off: String, val channel: String)
+// What the notice says, in the app's language. `open` is all a locked screen that hides private words shows; `text` stands under it otherwise. `see` is the
+// button to the list of what needs the person, and empty when nothing does.
+// VI: Thông báo nói gì, theo ngôn ngữ của app. `open` là tất cả những gì màn khoá hiện khi nó ẩn chữ riêng tư; còn lại thì `text` nằm bên dưới. `see`
+// VI: là nút tới danh sách việc cần người dùng, và trống khi không có việc nào.
+data class Words(val open: String, val text: String, val see: String, val off: String, val channel: String)
 
 // Keeps the app and its connection up while an agent works, for which Android asks for a notice that stays. It holds no connection itself and
 // decides nothing: src/live.ts does, and is asked again every TICK_MS, as timers of React Native stand still while the app is away. If the app's
@@ -84,10 +87,15 @@ class LiveService : Service() {
         (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(context, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(context).setPriority(Notification.PRIORITY_LOW))
           .setSmallIcon(icon).setContentTitle(words.open).setShowWhen(false)
       }
+      // The app opens its list for this link (App.tsx); `at` tells it from the one before. VI: App mở danh sách khi nhận link này (App.tsx); `at` phân biệt nó với link trước.
+      val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+        if (words.see.isEmpty()) it else Intent(Intent.ACTION_VIEW, Uri.parse("flowie://needs?at=${System.nanoTime()}")).setComponent(it.component)
+      }?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE) }
       return plain().setContentText(words.text).setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_PROGRESS)
         .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(plain().build())
-        .setContentIntent(context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE) })
-        .setDeleteIntent(act(AWAY)).addAction(Notification.Action.Builder(null, words.off, act(OFF)).build()).build()
+        .setContentIntent(open).setDeleteIntent(act(AWAY))
+        .apply { if (words.see.isNotEmpty()) addAction(Notification.Action.Builder(null, words.see, open).build()) }
+        .addAction(Notification.Action.Builder(null, words.off, act(OFF)).build()).build()
     }
   }
 }
@@ -106,9 +114,9 @@ class FlowieLiveModule : Module() {
     // runs stops, for a person who turned these notices off in Android's own settings.
     // VI: Hiện những chữ này, và bắt đầu dịch vụ cho chúng khi `start` cho phép, điều chỉ app đang trên màn hình mới được làm. Người đã tắt loại thông
     // VI: báo này trong cài đặt của Android thì không có gì bắt đầu, và thứ đang chạy thì dừng.
-    Function("show") { open: String, text: String, off: String, channel: String, start: Boolean ->
+    Function("show") { open: String, text: String, see: String, off: String, channel: String, start: Boolean ->
       val context = appContext.reactContext ?: return@Function
-      val now = Words(open, text, off, channel)
+      val now = Words(open, text, see, off, channel)
       val same = LiveService.words == now
       LiveService.words = now
       LiveService.heardAt = SystemClock.uptimeMillis()

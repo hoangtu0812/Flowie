@@ -18,7 +18,8 @@ export const LOST_MS = 10 * MINUTE;
 export type Computer = { id: string; name: string; status?: string; home?: HomeView; started?: { [chatId: string]: number | undefined } };
 // When an agent was last at work, and since when each computer is out of reach. VI: Lần cuối có agent làm việc, và từng máy tính mất liên lạc từ lúc nào.
 export type Past = { workAt?: number; lostAt: { [id: string]: number } };
-export type Notice = { open: string; text: string };
+// `asks`: something waits for the person. VI: `asks`: có việc đang chờ người dùng.
+export type Notice = { open: string; text: string; asks: boolean };
 
 // The kind of step only: a command, a path or a search would be read by whoever looks at the locked phone.
 // VI: Chỉ nói loại việc: lệnh, đường dẫn hay từ tìm kiếm sẽ bị người nhìn vào điện thoại đang khoá đọc được.
@@ -30,6 +31,9 @@ function stepOf(tool = '') {
    return t('Working');
 }
 
+// The project alone: a branch or a worktree's folder is often named after the task. VI: Chỉ tên dự án: nhánh hay thư mục worktree thường mang tên của việc.
+const projectOf = ({ worktrees }: HomeView, id = '') => (worktrees.find((tree) => tree.id === id) ?? worktrees.find((tree) => tree.id.split('::')[0] === id.split('::')[0]))?.repo;
+
 // No name of a chat goes in, as it is what the person wrote first. VI: Không đưa tên chat vào, vì đó là câu đầu tiên người dùng đã viết.
 export function noticeOf(computers: Computer[], past: Past, now: number): { past: Past; notice?: Notice } {
    const lostAt: Past['lostAt'] = {};
@@ -38,26 +42,26 @@ export function noticeOf(computers: Computer[], past: Past, now: number): { past
    let lost = '';
    const work: { at: number; text: string }[] = [];
    // A computer that took this phone off its list, or was forgotten here, leaves nothing to wait for. VI: Máy tính đã gỡ điện thoại này, hoặc đã bị quên ở đây, thì không còn gì để chờ.
+   for (const { id, status } of computers) if (status !== 'online') lostAt[id] = past.lostAt[id] ?? now;
    const known = computers.filter(({ home, status }) => home && status !== 'refused');
    if (!known.length) return { past: { lostAt } };
    for (const { id, name, status, home, started } of known) {
       if (!home) continue;
       const rows = [...rowsOf(desksOf(id, home)), ...runningOf(id, home)].filter(({ state }) => groupOf(state) === 'working');
       if (status !== 'online') {
-         lostAt[id] = past.lostAt[id] ?? now;
          if (rows.length && now - lostAt[id] < LOST_MS) lost ||= name;
          continue;
       }
       needs += home.needs.length;
-      for (const { chatId = '', agent = '', place } of rows) work.push({ at: started?.[chatId] ?? 0, text: [AGENT_NAMES[agent] ?? t('Agent'), place, stepOf(home.doing?.[chatId]?.tool)].filter(Boolean).join(' · ') });
+      for (const { chatId = '', agent = '', tree, route } of rows) work.push({ at: started?.[chatId] ?? 0, text: [AGENT_NAMES[agent] ?? t('Agent'), projectOf(home, tree ?? ('worktreeId' in route ? route.worktreeId : undefined)), stepOf(home.doing?.[chatId]?.tool)].filter(Boolean).join(' · ') });
    }
    if (work.length) workAt = now;
    const quiet = workAt === undefined ? Infinity : now - workAt;
    const next = { workAt, lostAt };
    const asks = needs ? t('{0} needs you', needs) : '';
-   if (work.length) return { past: next, notice: { open: [t('{0} at work', many(work.length, 'agent')), asks].filter(Boolean).join(', '), text: work.reduce((newest, one) => (one.at > newest.at ? one : newest)).text } };
-   if (lost) return { past: next, notice: { open: t('Computer not reached'), text: t('Trying {0} again', lost) } };
-   if (needs && quiet < WAIT_MS) return { past: next, notice: { open: asks, text: t('Open the app to answer') } };
-   if (quiet < IDLE_MS) return { past: next, notice: { open: t('No agent at work'), text: t('This notice goes away in a few minutes') } };
+   if (work.length) return { past: next, notice: { asks: !!needs, open: [t('{0} at work', many(work.length, 'agent')), asks].filter(Boolean).join(', '), text: work.reduce((newest, one) => (one.at > newest.at ? one : newest)).text } };
+   if (lost) return { past: next, notice: { asks: !!needs, open: t('Computer not reached'), text: t('Trying {0} again', lost) } };
+   if (needs && quiet < WAIT_MS) return { past: next, notice: { asks: !!needs, open: asks, text: t('Open the app to answer') } };
+   if (quiet < IDLE_MS) return { past: next, notice: { asks: !!needs, open: t('No agent at work'), text: t('This notice goes away in a few minutes') } };
    return { past: next };
 }

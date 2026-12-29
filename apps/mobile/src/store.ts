@@ -704,7 +704,7 @@ export const reconnect = (hostId: string) => {
 };
 
 // The connections of an app that is away, looked after from outside (live-watch.ts). VI: Các kết nối của app đang ở nền, được trông từ bên ngoài (live-watch.ts).
-export const pulse = () => [...links].forEach(([hostId, link]) => link.pulse() || reconnect(hostId));
+export const pulse = (skip: (hostId: string) => boolean) => [...links].forEach(([hostId, link]) => skip(hostId) || link.pulse() || reconnect(hostId));
 
 // Why a message is back in the box. VI: Vì sao tin nhắn trở lại ô nhập.
 export const notSent = (cause: Error) =>
