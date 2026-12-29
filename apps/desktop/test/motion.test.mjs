@@ -271,7 +271,9 @@ test('rings turn on one beat, and stand still when nobody can see them', async (
    await until('they turn again', async () => (await turns()).ring > 2);
    await pane.emulateMedia({ reducedMotion: 'reduce' });
    assert.equal(await pane.evaluate(() => document.querySelector('#rings').getAnimations({ subtree: true }).length), 0);
-   await pane.emulateMedia({ reducedMotion: null });
+   // Said outright: `null` gives back the computer's own setting, and a Windows Server has movement off.
+   // VI: Nói rõ ra: `null` là trả về thiết lập của chính máy, mà Windows Server thì tắt chuyển động.
+   await pane.emulateMedia({ reducedMotion: 'no-preference' });
    // Those that begin anew are taken up again. VI: Vòng bắt đầu lại cũng được đưa vào nhịp chung.
    await until('they turn once more', async () => (({ ring }) => ring > 2 && ring <= 14)(await turns()));
    await pane.evaluate(() => document.querySelector('#rings').remove());
