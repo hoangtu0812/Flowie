@@ -90,15 +90,19 @@ jobs:
             osascript - <<'SCRIPT' && shot -keyboard || echo "::warning::Could not open the keyboard on $name"
           tell application "System Events" to tell process "Simulator"
             set frontmost to true
+            set seen to ""
             repeat with one in (entire contents of window 1)
               try
-                if description of one is "Pairing code" or title of one is "Pairing code" then
-                  click one
+                set seen to seen & (role of one) & " " & (description of one) & "; "
+                if description of one is "Pairing code" then
+                  set {x, y} to position of one
+                  set {w, h} to size of one
+                  click at {x + w div 2, y + h div 2}
                   return "clicked"
                 end if
               end try
             end repeat
-            error "no box for the code"
+            error "no box for the code among: " & seen
           end tell
           SCRIPT
             xcrun simctl spawn "$id" launchctl list | grep "$bundle" ||
