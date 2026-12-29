@@ -701,3 +701,22 @@ test('of two tasks in one project only one is asked about a deploy or deploys, a
    await later.ready;
    assert.deepEqual([at(four, 'g', later).state, later.views().find((one) => one.id === id).state], ['ask', 'done']);
 });
+
+test('a deploy that is over gives the turn on, also when its gate was approved for an earlier commit (DTD-2329)', async () => {
+   const longer = { name: 'x', use: '', steps: [flow.step('gate', 'g', 'en'), flow.step('dep', 'dep', 'en'), flow.step('own', 'after', 'en')], links: [flow.line('g', 'dep'), flow.line('dep', 'after')] };
+   const { root, host, it, go, say, state, done, commit } = await begin(longer);
+   host.folderOf = (place) => place.split('::')[1] ?? place;
+   await it.tick();
+   await say('g', 'yes');
+   commit('later.md');
+   await refused(go('dep'), /just asked/);
+   await say('dep', 'yes');
+   git(root, 'worktree', 'add', '-q', '-b', 'second', `${root}-second`);
+   const { id: two } = await it.start({ flow: { name: 'y', use: '', steps: [flow.step('dep', 'dep', 'en')], links: [] }, task: { title: 'second' }, worktreeId: `${root}::${root}-second`, lead: 'second' });
+   const other = () => it.views().find(({ id }) => id === two).steps[0].state;
+   await refused(it.prepare({ step: 'dep' }, 'second'), /another task of this project/);
+   await done((await go('dep')).id);
+   assert.deepEqual([state('dep'), state('after')], ['done', 'idle']);
+   for (const end = Date.now() + 5000; other() !== 'ask' && Date.now() < end; ) await new Promise((next) => setTimeout(next, 25));
+   assert.equal(other(), 'ask');
+});

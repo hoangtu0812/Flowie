@@ -28,8 +28,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- In Flowie Desktop, tasks of one project that run through a flow deploy one after another: only one of them is asked for your approval or deploys at a time, and the next says which task it waits for and asks you when that one is over or was stopped. The computer now also keeps what happened in each run and a queue of tasks for each desk, for the Team tile that comes next. (#747)
-  VI: Trong Flowie Desktop, các task của cùng một dự án chạy theo quy trình sẽ deploy lần lượt: mỗi lúc chỉ một task được hỏi duyệt hoặc đang deploy, task sau ghi rõ nó chờ task nào và hỏi bạn khi task đó xong hoặc bị dừng. Máy tính cũng bắt đầu giữ lại những gì đã xảy ra trong mỗi lần chạy và hàng chờ task của từng bàn, cho ô Đội sẽ có ở bản sau.
+- In Flowie Desktop, tasks of one project that run through a flow deploy one after another: only one of them is asked for your approval or deploys at a time, and the next says which task it waits for and asks you when that deploy is over or that task was stopped, also when you had to approve it again for newer code. The computer now also keeps what happened in each run and a queue of tasks for each desk, for the Team tile that comes next. (#747)
+  VI: Trong Flowie Desktop, các task của cùng một dự án chạy theo quy trình sẽ deploy lần lượt: mỗi lúc chỉ một task được hỏi duyệt hoặc đang deploy, task sau ghi rõ nó chờ task nào và hỏi bạn khi lần deploy đó xong hoặc task đó bị dừng, kể cả khi bạn phải duyệt lại cho code mới hơn. Máy tính cũng bắt đầu giữ lại những gì đã xảy ra trong mỗi lần chạy và hàng chờ task của từng bàn, cho ô Đội sẽ có ở bản sau.
 
 ### Fixed
 

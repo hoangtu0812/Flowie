@@ -757,8 +757,8 @@ export class FlowRuns {
             ...(step.access === 'read' && { mark: await this.dirty(this.host.folderOf(run.worktreeId)) }),
             startedAt: Date.now() - (startedAt && endedAt ? endedAt - startedAt : 0),
          };
-         // One yes is for one deploy. VI: Một lần đồng ý chỉ cho một lần deploy.
-         if (step.kind === 'dep') run.grants = run.grants.map((one) => (one.commit === head ? { ...one, option: `${one.option}, used`, deploy: undefined } : one));
+         // One yes is for one deploy, and one given for an earlier commit lets nothing go any more. VI: Một lần đồng ý chỉ cho một lần deploy, và lần đồng ý cho commit cũ không còn cho gì đi nữa.
+         if (step.kind === 'dep') run.grants = run.grants.map((one) => ({ ...one, deploy: undefined, ...(one.commit === head && { option: `${one.option}, used` }) }));
          run.back = undefined;
          this.save(run);
       });
