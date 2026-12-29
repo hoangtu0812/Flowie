@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- Flowie Desktop: in a chat, each thing the agent does stays one line, also while it works. Press the line to see the command's result or the edited lines; it stays open until you press it again. (DTD-2295)
+  VI: Flowie Desktop: trong chat, mỗi việc agent làm chỉ hiện một dòng, kể cả khi agent đang làm. Bấm vào dòng để xem kết quả lệnh hoặc các dòng đã sửa; nó mở cho tới khi bạn bấm lại.
+
 ### Fixed
 
 - Tests of Flowie Desktop only: those of the Winter theme, of links in replies, of an answered request, of a stopped turn and of workers that close by themselves no longer fail now and then on a busy Mac. The app does not change. (DTD-1795, DTD-1809, DTD-2155, DTD-2195) (#727)

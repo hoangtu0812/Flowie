@@ -182,8 +182,19 @@ test('a step runs in a 35 px card, slides in, and the line over the box says wha
    await hold('Bash');
 });
 
-test('an edit shows its lines with their numbers, colours, edge and changed words', async () => {
+test('an edit stays one line until it is pressed, then shows its lines with their numbers, colours, edge and changed words', async () => {
    const edit = card('Sửa');
+   const head = edit.locator('button').first();
+   await edit.getByText('Xong').waitFor();
+   assert.equal(await head.getAttribute('aria-expanded'), 'false');
+   assert.equal(await edit.evaluate((one) => one.offsetHeight), 37);
+   await shot('closed');
+   await head.click();
+   await edit.locator('[data-chat-diff]').waitFor();
+   // By key too: closed, then open again. VI: Bằng phím cũng được: đóng, rồi mở lại.
+   await head.press('Enter');
+   await edit.locator('[data-chat-diff]').waitFor({ state: 'detached' });
+   await head.press('Enter');
    await edit.locator('[data-chat-diff]').waitFor();
    assert.match(await edit.locator('button').first().innerText(), /phi-van-chuyen\.ts\s*\+3 −2\s*\d+,\d s\s*Xong/);
    const rows = await edit.locator('.chat-code [data-kind]').evaluateAll((all) => all.map((row) => [row.dataset.kind, row.querySelector('u').textContent, row.querySelector('s').textContent, [...row.querySelectorAll('mark')].map((one) => one.textContent)]));
@@ -199,9 +210,14 @@ test('an edit shows its lines with their numbers, colours, edge and changed word
    await hold('');
 });
 
-test('a test run shows coloured ticks and faint times', async () => {
+test('a test run stays one line too, and shows coloured ticks and faint times once pressed', async () => {
    const run = card('pnpm test');
    const output = run.locator('[data-output]');
+   await run.getByText('Xong').waitFor();
+   assert.equal(await output.count(), 0);
+   // The card the person opened stays open while the turn goes on. VI: Thẻ người dùng đã mở vẫn mở khi lượt chạy tiếp.
+   assert.equal(await card('Sửa').locator('[data-chat-diff]').count(), 1);
+   await run.locator('button').first().click();
    await output.waitFor();
    assert.doesNotMatch(await output.innerText(), /\[3/);
    assert.deepEqual(await output.locator('.text-added').allInnerTexts(), [' ✓', ' ✓', '7 passed']);
