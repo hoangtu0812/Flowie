@@ -20,7 +20,7 @@ import { Guest } from './Guest';
 import { TURN_KEYS, turnOf } from './keys';
 import { move } from './motion';
 import { Explorer } from './RightPanels';
-import { findInTab, frontTab, showProblem, useSay } from './store';
+import { findInTab, frontTab, showProblem, unseen, useSay } from './store';
 import { PaneBar, Views } from './Tile';
 import { cn, IconButton } from './ui';
 import { goBack, goTo, trailOf, useVisits, type Stop } from './visits';
@@ -179,7 +179,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const still = file?.kind === 'pdf' || file?.kind === 'large';
    useEffect(() => {
       if (!visible || !!edit || still) return;
-      const timer = setInterval(() => !waiting.current && !document.hidden && read({ again: true }), 1000);
+      const timer = setInterval(() => !waiting.current && !unseen(tab.worktreeId) && read({ again: true }), 1000);
       return () => clearInterval(timer);
    }, [visible, path, asText, !!edit, still]);
    useEffect(() => {

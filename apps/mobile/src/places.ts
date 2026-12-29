@@ -723,6 +723,10 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
          return { title: route.task.id, place: view?.worktrees.find(({ id }) => id === route.worktreeId)?.repo ?? '' };
       case 'files':
          return { title: t('Files'), place: placeOf(route.worktreeId) };
+      case 'run':
+         return { title: `${route.run.name} ${route.run.number}`, place: placeOf(route.worktreeId) };
+      case 'log':
+         return { title: route.step.name, place: placeOf(route.worktreeId) };
       case 'commit':
          return { title: t('Commit'), place: route.hash.slice(0, 9) };
       case 'diff':

@@ -107,16 +107,18 @@ class NotificationHub:
             self._connections.pop(key, None)
 
     async def publish(self, record: dict[str, Any]) -> None:
-        key = (record['workspaceId'], record['userId'])
-        payload = {'type': 'notification.created', 'notification': record}
-        stale: list[WebSocket] = []
-        for socket in tuple(self._connections.get(key, ())):
-            try:
-                await socket.send_json(payload)
-            except Exception:  # pragma: no cover - depends on a disconnected peer
-                stale.append(socket)
-        for socket in stale:
-            self.disconnect(key[0], key[1], socket)
+        await self.send(record['workspaceId'], [record['userId']], {'type': 'notification.created', 'notification': record})
+
+    async def send(self, workspace_id: str, user_ids: Iterable[str], payload: dict[str, Any]) -> None:
+        """Sends `payload` to every open socket of these people in the workspace.
+        VI: Gửi `payload` tới mọi socket đang mở của những người này trong workspace.
+        """
+        for user_id in user_ids:
+            for socket in tuple(self._connections.get((workspace_id, user_id), ())):
+                try:
+                    await socket.send_json(payload)
+                except Exception:  # pragma: no cover - depends on a disconnected peer
+                    self.disconnect(workspace_id, user_id, socket)
 
     async def broadcast(self, workspace_id: str, payload: dict[str, Any]) -> None:
         """Sends `payload` to every open socket of the workspace; carries ids only, never content.

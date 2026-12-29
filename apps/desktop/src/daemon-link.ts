@@ -640,6 +640,7 @@ export function mobileOf(daemon: Daemon) {
       revoke: (deviceId: string) => daemon.call<MobileStatus>('mobile.revoke', deviceId),
       allowPush: (on: boolean) => daemon.call<MobileStatus>('mobile.allowPush', on),
       allowDeploy: (on: boolean) => daemon.call<MobileStatus>('mobile.allowDeploy', on),
+      allowStop: (on: boolean) => daemon.call<MobileStatus>('mobile.allowStop', on),
    };
 }
 

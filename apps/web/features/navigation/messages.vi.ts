@@ -51,6 +51,7 @@ export const messages: Readonly<Record<string, string>> = {
    'Emojis': 'Biểu tượng cảm xúc',
    'Integrations': 'Tích hợp',
    'Inbox': 'Hộp thư',
+   'Chat': 'Chat',
    'Reviews': 'Review',
    'Approvals': 'Phê duyệt',
    'Service Desk': 'Service Desk',

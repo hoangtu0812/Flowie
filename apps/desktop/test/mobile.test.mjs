@@ -559,6 +559,52 @@ test('a terminal has the size of the phone that shows it, says so on the compute
 
 // The phone reads the theme in use here and hears when it changes; it cannot change it, and the picture and fonts stay here (DTD-2166).
 // VI: Điện thoại đọc theme mà máy này đang dùng và nghe khi theme đổi; nó không đổi được theme, và ảnh nền cùng font ở lại đây (DTD-2166).
+// Checks and Processes (DTD-2306), through the real app with a real program. VI: Checks và Processes (DTD-2306), qua app thật với một chương trình thật.
+test('the phone sees what a terminal runs without its command line, and stops it only once the computer lets it', async () => {
+   const { ptyId } = paired.shell;
+   const file = join(home, 'phone-work.mjs');
+   await writeFile(file, 'setInterval(() => {}, 1000)');
+   await paired.call('pty.write', ptyId, `node "${file}" --key sk-secret\r`);
+   const programs = () => paired.call('mobile.processes');
+   const work = async () => (await programs()).rows.find((row) => row.file === 'phone-work');
+   await until('the program in the list', work);
+   const all = await programs();
+   const mine = all.rows.find((row) => row.file === 'phone-work');
+   assert.doesNotMatch(JSON.stringify(all), /sk-secret|phone-work\.mjs/);
+   assert.equal(mine.ptyId, ptyId);
+   assert.ok(mine.forMs < 120_000 && mine.memory > 0 && all.totalMemory > mine.memory);
+   assert.equal(all.rows.find(({ pid }) => pid === mine.in)?.what, 'shell');
+   assert.ok(['Flowie', 'flowie-daemon'].every((name) => all.rows.some((row) => row.own && row.name === name)));
+
+   assert.equal(all.mayStop, false);
+   await assert.rejects(paired.call('mobile.stopProcess', mine.pid, mine.startedAt, true), /does not let phones stop programs/);
+   await pane.getByRole('button', { name: 'Mobile', exact: true }).click();
+   const allow = pane.locator('[data-mobile-page]').getByRole('switch', { name: 'Let phones stop programs' });
+   assert.equal(await allow.getAttribute('aria-checked'), 'false');
+   await allow.click();
+   await until('the phone to hear that it may', async () => (await programs()).mayStop);
+   // The window and the daemon, whichever way it is asked. VI: Cửa sổ và daemon, dù được yêu cầu theo cách nào.
+   const own = all.rows.filter((row) => row.own);
+   assert.equal(own.length, 2);
+   for (const { name, pid, startedAt } of own) {
+      for (const force of [false, true]) await assert.rejects(paired.call('mobile.stopProcess', pid, startedAt, force), name === 'Flowie' ? /no longer running/ : /part of Flowie/, name);
+   }
+   assert.deepEqual((await programs()).rows.filter((row) => row.own).map(({ pid }) => pid), own.map(({ pid }) => pid));
+   await assert.rejects(paired.call('mobile.stopProcess', mine.pid, 'another time', true), /no longer running/);
+   assert.ok(await work());
+   await paired.call('mobile.stopProcess', mine.pid, mine.startedAt, true);
+   await until('the program to be gone', async () => !(await work()));
+   assert.equal((await paired.call('pty.history', ptyId)).alive, true);
+   await allow.click();
+
+   // Its remote is a folder, so there is nothing to ask. VI: Remote của nó là một thư mục, nên không có gì để hỏi.
+   const { repos, ...runs } = await paired.call('mobile.runs', paired.worktree);
+   assert.deepEqual(runs, { branch: (await paired.call('mobile.changes', paired.worktree)).branch, hosting: 'none', runs: [], more: false });
+   assert.deepEqual(repos.map(({ id }) => id), [paired.worktree.split('::')[0]]);
+   await assert.rejects(paired.call('mobile.runs', paired.worktree, 'elsewhere'), /no longer in the project/);
+   for (const method of ['mobile.runs', 'mobile.runSteps', 'mobile.runLog']) await assert.rejects(paired.call(method, 'desk'), /no such worktree/, method);
+});
+
 test('the phone reads the theme in use and hears of a change, and cannot set one', async () => {
    assert.equal(await paired.call('mobile.theme'), null);
    const heard = () => paired.events.filter(({ channel }) => channel === 'ai:theme:changed').length;

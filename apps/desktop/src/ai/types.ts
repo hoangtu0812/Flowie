@@ -466,7 +466,7 @@ export type Pipelines = { all: { id: number; name: string }[]; runs: PipelineRun
 type RunState = 'success' | 'failure' | 'pending' | 'skipped';
 // One run; `pr` when a pull request started it, `project` is what its steps are asked with on Azure DevOps.
 // VI: Một lượt chạy; có `pr` khi do pull request khởi chạy, `project` dùng để hỏi các bước của nó trên Azure DevOps.
-export type PipelineRun = { id: number; project: string; name: string; number: string; branch: string; pr?: string; state: RunState; at: number; url: string };
+export type PipelineRun = { id: number; project: string; name: string; number: string; branch: string; pr?: string; state: RunState; at: number; tookMs?: number; url: string };
 // A stage, job or step of a run, in the order they run; `since` while it runs, `log` once there is one to read, `ref` what
 // its file calls it (Azure DevOps).
 // VI: Một stage, job hoặc bước của lượt chạy, theo thứ tự chạy; có `since` trong lúc đang chạy, có `log` khi đã có log để đọc,
@@ -709,6 +709,8 @@ export type MobileStatus = {
    push?: boolean;
    // Whether a phone may approve a deploy of a flow; left out likewise. VI: Điện thoại có được duyệt deploy của quy trình không; cũng có thể không có.
    deploy?: boolean;
+   // Whether phones may stop a program, off until the person allows it. VI: Điện thoại có được dừng chương trình không, tắt cho tới khi người dùng cho phép.
+   stop?: boolean;
    endpoints: { url: string; tailscale: boolean }[];
    devices: { id: string; name: string; pairedAt: number; lastSeen?: number; online: boolean }[];
 };

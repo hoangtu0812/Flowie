@@ -32,6 +32,7 @@ export function CommentMentions({
    onChange,
    draft,
    onDraftChange,
+   above = false,
    children,
 }: {
    workspaceId: string;
@@ -43,6 +44,8 @@ export function CommentMentions({
    onChange: (ids: string[]) => void;
    draft: string;
    onDraftChange: (value: string) => void;
+   /** Opens the list over the field, for one at the bottom of the page. VI: Mở danh sách phía trên ô nhập, cho ô nằm ở đáy trang. */
+   above?: boolean;
    children: ReactNode;
 }) {
    const [members, setMembers] = useState<Member[]>([]);
@@ -123,7 +126,10 @@ export function CommentMentions({
                <div
                   role="listbox"
                   aria-label="Members to mention"
-                  className="absolute left-0 z-20 mt-1 w-64 overflow-hidden rounded-lg border border-border bg-popover p-1 shadow-md"
+                  className={cn(
+                     'absolute left-0 z-20 w-64 overflow-hidden rounded-lg border border-border bg-popover p-1 shadow-md',
+                     above ? 'bottom-full mb-2' : 'mt-1'
+                  )}
                >
                   {suggestions.map((member, index) => (
                      <button

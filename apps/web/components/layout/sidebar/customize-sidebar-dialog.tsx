@@ -40,6 +40,7 @@ import {
    UserRound,
    LifeBuoy,
    Mailbox,
+   MessagesSquare,
 } from 'lucide-react';
 
 interface ItemConfig {
@@ -52,6 +53,7 @@ interface ItemConfig {
 
 export const PERSONAL_ITEMS: ItemConfig[] = [
    { key: 'inbox', label: 'Inbox', icon: Inbox, badged: true },
+   { key: 'chat', label: 'Chat', icon: MessagesSquare, badged: true },
    { key: 'reviews', label: 'Reviews', icon: GitPullRequestArrow, badged: true },
    { key: 'approvals', label: 'Approvals', icon: ClipboardCheck, badged: true },
    { key: 'service-desk', label: 'Service Desk', icon: LifeBuoy },
