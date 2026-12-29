@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Groundwork for Flowie AI on iPhone and iPad: a workflow started by hand builds the app for iOS, and can sign it and send it to TestFlight once the Apple keys are in place. Nothing can be installed yet. The trial app is separate from the final one: "Flowie AI Beta", `app.flowie.mobile.beta`. Android does not change. (DTD-2309) (#733)
+  VI: Chuẩn bị cho Flowie AI trên iPhone và iPad: một workflow chạy bằng tay dựng app cho iOS, và ký rồi đưa lên TestFlight được khi đã có khoá của Apple. Hiện chưa cài được gì. Bản thử tách khỏi bản chính: "Flowie AI Beta", `app.flowie.mobile.beta`. Android không đổi.
+
 ### Fixed
 
 - Flowie Desktop no longer keeps a processor core busy while agents answer in long chats. A rule of the list on the left had the whole window worked out again at every change, down to each tick of a chat's clock. With two chats of 1,500 records, the window now takes about a third of the processor time while an answer comes in, and a fifth while the agent only works. (DTD-2303) (#732)
