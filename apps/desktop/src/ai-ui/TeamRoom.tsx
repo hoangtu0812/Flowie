@@ -22,10 +22,9 @@ import { act, giveTask, readLog, runsAt, sessionTab, setGuest, shellTab, tabOf, 
 import { still } from './motion';
 import { plain } from './palette-match';
 import { PaneSlot } from './Panes';
-import { isGit, loadPullRequest, showProblem, useApp, useChats, useSay, worktreeById } from './store';
+import { isGit, loadPullRequest, showProblem, useApp, useChats, useSay, usualPm, worktreeById } from './store';
 import { statusColor } from './task-view';
 import { Bot, Dots } from './TeamBot';
-import { usualPm } from './flow-setup';
 import { FirstWords, TeamComposer } from './TeamComposer';
 import { Held, QueueList } from './TeamQueue';
 import { ASLEEP, busyIn, filesOf, membersIn, namesOf, ledRun, nowOf, pullLink, roundsOf, shortOf, standing, talksOf, teamName, teamOf, type Member, type Now, type Step, type Talk, type Tone, withLead } from './team-room';

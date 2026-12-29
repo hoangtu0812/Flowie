@@ -12,8 +12,7 @@ import type { Builder, Proposal } from '../ai/flow-propose';
 import type { Pm } from '../ai/flow-saved';
 import type { AgentId, ChatModel } from '../ai/types';
 import { api, RequestFailed } from './api';
-import { isCustom } from '../ai/custom-agent';
-import { agentSettings, preferredAgent, useApp } from './store';
+import { useApp } from './store';
 
 export type Said = { me?: string; by?: AgentId; text?: string; list?: string[]; ask?: string; reads?: string[]; notes?: Words[]; problem?: Words };
 export type Offer = Proposal & { flow: Board };
@@ -56,14 +55,6 @@ export const change = (project: string, more: Partial<Setup> | ((now: Setup) => 
 export const shown = (setup: Setup): Board => setup.offer?.flow ?? setup.flows[setup.at]!;
 const textOf = ({ flows, pm }: Pick<Setup, 'flows' | 'pm'>) => JSON.stringify([flows, pm]);
 export const isDirty = (setup: Setup) => textOf(setup) !== setup.saved;
-// The PM of a project that chose none: the person's usual agent, with the access set for it. VI: PM của dự án chưa chọn: agent quen dùng của người dùng, với quyền đã đặt cho nó.
-export function usualPm(): Pm {
-   const own = preferredAgent();
-   const agent = own && !isCustom(own) ? own : 'claude';
-   const { permission, each } = agentSettings();
-   const mode = each[agent]?.permission ?? permission;
-   return { agent, permission: mode === 'plan' || (mode === 'auto' && agent !== 'claude') ? 'default' : mode };
-}
 export const wordsOf = (cause: unknown): Words => {
    const { vi, en, detail = String(cause) } = cause instanceof RequestFailed ? cause.failure : ({ detail: String((cause as Error)?.message ?? cause) } as RequestFailed['failure']);
    return { vi: vi ?? detail, en: en ?? vi ?? detail };
