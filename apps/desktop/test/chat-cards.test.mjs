@@ -219,6 +219,8 @@ test('an answered request stays 420 ms with its answer, leaves in 150 ms, then t
       // With the time of the frame before: what is first seen in one frame came at some moment after the one before it, and frames are far
       // apart on a loaded machine. VI: Kèm giờ của khung hình trước đó: thứ thấy lần đầu ở một khung hình đã xuất hiện vào lúc nào đó sau khung
       // VI: hình trước, mà máy đang tải thì các khung hình cách nhau xa.
+      // Every change of the page is looked at too: what stays 150 ms can come and go between two frames.
+      // VI: Mỗi thay đổi của trang cũng được xem: thứ chỉ ở lại 150 ms có thể đến rồi đi giữa hai khung hình.
       const seen = (globalThis.seen = []);
       let last = performance.now();
       const note = (name) => seen.some(([one]) => one === name) || seen.push([name, performance.now(), last]);
@@ -227,9 +229,15 @@ test('an answered request stays 420 ms with its answer, leaves in 150 ms, then t
          if (answered) note(answered.dataset.leaving ? 'leaving' : answered.innerText.trim());
          if ([...document.querySelectorAll('[data-tool-card]')].some((one) => one.textContent.includes('git push'))) note('card');
          last = performance.now();
-         if (!seen.some(([one]) => one === 'card')) requestAnimationFrame(look);
       };
-      look();
+      const changes = new MutationObserver(look);
+      changes.observe(document.body, { subtree: true, childList: true, attributeFilter: ['data-leaving'] });
+      const frame = () => {
+         look();
+         if (seen.some(([one]) => one === 'card')) changes.disconnect();
+         else requestAnimationFrame(frame);
+      };
+      frame();
    });
    await request.getByRole('button', { name: /^Cho phép/ }).first().click();
    await card('git push').waitFor();

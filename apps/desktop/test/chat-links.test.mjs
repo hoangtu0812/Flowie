@@ -10,7 +10,7 @@ import { _electron } from '@playwright/test';
 import { flowieServer } from './flowie-server.mjs';
 import { freePort } from './free-port.mjs';
 import { endApp } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { contentSize, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const windows = process.platform === 'win32';
@@ -92,10 +92,7 @@ before(async () => {
    });
    await until('workspace opens', () => app.windows().some((window) => window.url().endsWith('ai.html')));
    pane = app.windows().find((window) => window.url().endsWith('ai.html'));
-   await app.evaluate(({ BaseWindow }) => {
-      BaseWindow.getAllWindows().forEach((window) => window.setContentSize(944, 648));
-   });
-   await until('the 944x648 pane', () => pane.evaluate(() => innerWidth === 944 && innerHeight === 648));
+   await contentSize(app, pane, 944, 648);
    await chat(pane, worktreeChat).waitFor();
    await app.evaluate(({ webContents, Menu, shell, dialog, clipboard }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
