@@ -388,7 +388,7 @@ function TabRow({ tab, depth = 0 }: { tab: Tab; depth?: number }) {
 // mostly by agents that are done, fold into one line.
 // VI: Một dự án và các worktree chưa mở gì; worktree đang mở có chỗ ở trên. Từ hai worktree tạo từ worktree khác trở lên, phần lớn do
 // VI: các agent đã xong việc, thì gộp thành một dòng.
-function Rest({ repo, worktrees, error, githubOwner, isOpen }: RepoListing & { isOpen: (one: Worktree) => boolean }) {
+function Rest({ repo, worktrees, error, errorVi, githubOwner, isOpen }: RepoListing & { isOpen: (one: Worktree) => boolean }) {
    const say = useSay();
    const listing = useApp((state) => state.listing);
    const [unfolded, setUnfolded] = useState(false);
@@ -421,7 +421,7 @@ function Rest({ repo, worktrees, error, githubOwner, isOpen }: RepoListing & { i
    return (
       <div>
          <ProjectHead repo={repo} worktrees={worktrees} githubOwner={githubOwner} folded={folded} />
-         {error && <p className="px-2.5 text-xs text-destructive">{error}</p>}
+         {error && <p className="px-2.5 text-xs [overflow-wrap:anywhere] text-destructive select-text">{say({ vi: errorVi ?? error, en: error })}</p>}
          {!folded && rest.filter((one) => !folds || !idle.includes(one)).map(row)}
          {!folded && folds && (
             <button type="button" data-idle={idle.length} aria-expanded={showIdle} onClick={() => setShowIdle(!showIdle)} className={cn(ROW, 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground')}>
