@@ -2,8 +2,8 @@
 // screen and is dragged away, and the short message at the top.
 // VI: Những gì trượt trong app: một kiểu chuyển động cho màn hình và bảng, bảng trượt từ dưới lên nền tối và kéo đi được,
 // VI: và dòng thông báo ngắn ở trên cùng.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Pressable, StyleSheet, useWindowDimensions, type GestureResponderHandlers } from 'react-native';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, StyleSheet, useWindowDimensions, type GestureResponderHandlers } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mayMove, run } from './motion';
 import { settle } from './places';
@@ -48,6 +48,38 @@ export function usePanel(open: boolean) {
    }, [open]);
 }
 
+// iOS stands one thing at a time over the app. What is asked for while a panel is still leaving is lost: a second panel never shows, and a
+// screen of the system, such as the photo library, goes away with the panel, which then stays on: clear, over everything, taking every
+// touch. So the next one waits until iOS says the last is gone. Android opens each in a window of its own and waits for nothing.
+// `up` holds the panels that are there or leaving; a panel inside another one (`Inside`) does not wait for that.
+// VI: iOS chỉ để một thứ đứng trên app mỗi lúc. Thứ được gọi khi một bảng còn đang rời đi sẽ mất: bảng thứ hai không bao giờ hiện, còn màn
+// VI: hình của hệ thống, như thư viện ảnh, đóng theo bảng, và bảng đó ở lại: trong suốt, phủ lên tất cả, nhận hết cú chạm. Vì vậy thứ kế tiếp
+// VI: chờ tới khi iOS báo thứ trước đã đi hẳn. Android mở mỗi thứ trong cửa sổ riêng nên không chờ gì.
+// VI: `up` giữ các bảng đang có mặt hoặc đang rời đi; bảng nằm trong bảng khác (`Inside`) thì không chờ bảng chứa nó.
+const ONE_AT_A_TIME = Platform.OS === 'ios';
+// iOS says in a moment that a panel is there or gone. When it does not, nothing waits longer than this: a panel counts as gone, and one that
+// could not come, since a screen of the system is over the app, tries again.
+// VI: iOS báo gần như ngay khi một bảng đã hiện hoặc đã đi. Nếu không báo thì không gì phải chờ lâu hơn mức này: bảng được coi là đã đi, còn
+// VI: bảng không hiện được, vì màn hình của hệ thống đang che app, thì thử lại.
+const ANSWER_MS = 1000;
+const up = new Set<object>();
+const waiting = new Set<() => void>();
+const Inside = createContext<object[]>([]);
+function gone(panel: object) {
+   if (up.delete(panel)) for (const look of [...waiting]) look();
+}
+// Before a screen of the system is opened from a panel that was just told to close. VI: Trước khi mở màn hình của hệ thống từ một bảng vừa được bảo đóng.
+export const panelsGone = () =>
+   new Promise<void>((done) => {
+      const look = () => {
+         if (up.size) return;
+         waiting.delete(look);
+         done();
+      };
+      waiting.add(look);
+      look();
+   });
+
 // A panel that is `long` fills TALL of the screen and opens lowered, with LOW of the screen in view; the finger, or `turn`,
 // takes it from one stop to the other. Only its place moves, never its size, so it follows the finger smoothly; `hidden` is
 // how much of it is under the screen's edge, which its list makes up for at the end. The keyboard needs all the room, so it
@@ -75,8 +107,31 @@ export function Overlay({
    const { height: size } = useWindowDimensions();
    // 0 is in place, 1 is off the screen. VI: 0 là đúng chỗ, 1 là ngoài màn hình.
    const [at] = useState(() => new Animated.Value(1));
-   const [shown, setShown] = useState(open);
-   if (open && !shown) setShown(true);
+   const inside = useContext(Inside);
+   const [me] = useState(() => ({}));
+   const [shown, setShown] = useState(open && !ONE_AT_A_TIME);
+   if (open && !shown && !ONE_AT_A_TIME) setShown(true);
+   useEffect(() => {
+      if (!ONE_AT_A_TIME || !open || shown) return;
+      const look = () => {
+         if ([...up].some((one) => !inside.includes(one))) return;
+         up.add(me);
+         setShown(true);
+      };
+      waiting.add(look);
+      look();
+      return () => void waiting.delete(look);
+   }, [open, shown]);
+   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+   useEffect(() => {
+      if (!ONE_AT_A_TIME || !shown) return;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setShown(false), ANSWER_MS);
+      return () => {
+         clearTimeout(timer.current);
+         timer.current = setTimeout(() => gone(me), ANSWER_MS);
+      };
+   }, [shown]);
    usePanel(shown);
    const kept = useRef(children);
    if (open) kept.current = children;
@@ -124,16 +179,17 @@ export function Overlay({
          onPanResponderTerminate: () => glide(at, now.current.place),
       })
    );
-   if (!shown) return null;
+   // On iOS it stays to hear that it is gone. VI: Trên iOS nó ở lại để nghe báo là đã đi hẳn.
+   if (!shown && !ONE_AT_A_TIME) return null;
    return (
-      <Modal transparent visible animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
+      <Modal transparent visible={shown} onShow={() => clearTimeout(timer.current)} onDismiss={() => gone(me)} animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={close}>
          <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#0008', opacity: at.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}>
             <Pressable accessibilityRole="button" accessibilityLabel={t('Close')} onPress={close} style={{ flex: 1 }} />
          </Animated.View>
          <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
             {/* A second tap while the panel leaves reaches nothing on it. VI: Chạm lần nữa khi bảng đang rời đi thì không trúng gì trên bảng. */}
             <Animated.View onStartShouldSetResponderCapture={() => !now.current.open} onLayout={({ nativeEvent }) => void (height.current = nativeEvent.layout.height)} style={{ alignSelf: 'center', width: '100%', maxWidth: WIDEST, [long ? 'height' : 'maxHeight']: `${TALL * 100}%`, transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [0, size] }) }] }}>
-               {kept.current({ grip: pan.panHandlers, hidden: Math.round(place * size), turn: stops ? () => setTall(!tall) : undefined, tall })}
+               <Inside.Provider value={[...inside, me]}>{kept.current({ grip: pan.panHandlers, hidden: Math.round(place * size), turn: stops ? () => setTall(!tall) : undefined, tall })}</Inside.Provider>
             </Animated.View>
          </KeyboardAvoidingView>
          <Toast />

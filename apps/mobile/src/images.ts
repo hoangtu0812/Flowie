@@ -7,6 +7,7 @@
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { Alert, Linking } from 'react-native';
+import { panelsGone } from './overlay';
 import type { Row } from './places';
 import type { PhoneAttachment } from './protocol';
 import { call, callOnce, changeDraft, getState, type DraftImage, toast } from './store';
@@ -98,6 +99,7 @@ export async function addImages(hostId: string, chatId: string, from: 'library' 
    const held = getState().drafts[`${hostId}:${chatId}`]?.images.length ?? 0;
    const room = MOST_IMAGES - held;
    let result: ImagePicker.ImagePickerResult;
+   await panelsGone();
    try {
       if (from === 'camera') {
          if (!(await ImagePicker.requestCameraPermissionsAsync()).granted) {
