@@ -1,5 +1,5 @@
 // The shortcuts of a real keyboard on a tablet, and the sheet that lists them. VI: Phím tắt của bàn phím thật trên máy tính bảng, và bảng liệt kê chúng.
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { leaveBox, moveCaret, ownCaret } from './keyboard';
 import { caretAfter } from './keys';
 import { askAll, chooseTile, find, getState, showKeys, toggleList, useStore, zoomTile } from './store';
@@ -8,6 +8,7 @@ import { MONO, useColors } from './theme';
 import { Sheet } from './ui';
 import { t, w } from './words';
 
+const isApple = Platform.OS === 'ios';
 const KEYS = [
    ['B', w('Hide or show the list')],
    ['K', w('Search tabs, sessions and files')],
@@ -42,12 +43,12 @@ export function KeysSheet() {
             {KEYS.map(([key, name]) => (
                <View key={key} accessible style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 40 }}>
                   <View style={{ minWidth: 104, alignItems: 'center', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, backgroundColor: colors.subtle }}>
-                     <Text style={{ fontFamily: MONO, fontSize: 14, lineHeight: 20, color: colors.text }}>{`Ctrl ${key}`}</Text>
+                     <Text style={{ fontFamily: MONO, fontSize: 14, lineHeight: 20, color: colors.text }}>{`${isApple ? '⌘' : 'Ctrl'} ${key}`}</Text>
                   </View>
                   <Text style={{ flex: 1, fontSize: 14, lineHeight: 20, color: colors.text }}>{t(name)}</Text>
                </View>
             ))}
-            <Text style={{ paddingTop: 8, fontSize: 14, lineHeight: 20, color: colors.muted }}>{t('While you type in a terminal, hold Shift too: there Ctrl K and the like belong to the shell. Ctrl Shift C and V copy and paste.')}</Text>
+            <Text style={{ paddingTop: 8, fontSize: 14, lineHeight: 20, color: colors.muted }}>{isApple ? t('In a terminal, Ctrl K and the like belong to the shell. ⌘ C and V copy and paste, and the right Option key types signs.') : t('While you type in a terminal, hold Shift too: there Ctrl K and the like belong to the shell. Ctrl Shift C and V copy and paste.')}</Text>
          </View>
       </Sheet>
    );
