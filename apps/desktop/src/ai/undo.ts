@@ -4,8 +4,8 @@
 // VI: trả lại khi chúng vẫn đúng như thao tác để lại, nên không bao giờ mất việc làm sau đó.
 import { existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, rm } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
-import { git, gitBytes, Problem } from './git';
+import { dirname, join } from 'node:path';
+import { git, gitBytes, gitPaths, Problem } from './git';
 import { writeWhole } from './whole-file';
 import type { Undoable } from './types';
 
@@ -43,7 +43,7 @@ const same = (one: Shot, other: Shot) =>
 // A commit that ends a merge, a cherry-pick, a revert or a step of a rebase: git forgets what it was in the middle of, and that cannot be put back.
 // VI: Commit kết thúc một lần merge, cherry-pick, revert hay một bước rebase: git quên việc đang làm dở, và không trả lại được điều đó.
 const endsMore = async (root: string) =>
-   (await git(root, 'rev-parse', ...['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer'].flatMap((name) => ['--git-path', name]))).split('\n').some((path) => existsSync(resolve(root, path.trim())));
+   (await gitPaths(root, 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer')).some((path) => existsSync(path));
 
 export async function undoable<Result>(root: string, about: Undoable, files: string[], work: () => Promise<Result>) {
    const before = about.kind === 'commit' && (await endsMore(root)) ? undefined : await shotOf(root, files);

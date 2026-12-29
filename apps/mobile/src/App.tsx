@@ -34,6 +34,7 @@ import { Notices } from './notices';
 import { Tasks, TaskPage } from './tasks';
 import { useColors } from './theme';
 import { FilePage, TilePage } from './tiles';
+import { LogPage, RunPage } from './checks';
 import { Carried, DeskBar, Tiles } from './tiles-view';
 import { Button, Empty, Here, Screen, TooOld, useTyping } from './ui';
 import { Usage } from './usage';
@@ -72,7 +73,11 @@ function pageOf(route: Route) {
       case 'tile':
          return <TilePage hostId={route.hostId} worktreeId={route.worktreeId} tabId={route.tabId} />;
       case 'changes':
-         return <Git hostId={route.hostId} worktreeId={route.worktreeId} chatId={route.chatId} />;
+         return <Git hostId={route.hostId} worktreeId={route.worktreeId} chatId={route.chatId} first={route.tab} />;
+      case 'run':
+         return <RunPage {...route} />;
+      case 'log':
+         return <LogPage {...route} />;
       case 'commit':
          return <Commit hostId={route.hostId} worktreeId={route.worktreeId} hash={route.hash} />;
       case 'diff':

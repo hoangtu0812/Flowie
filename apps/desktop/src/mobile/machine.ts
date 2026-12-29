@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { git } from '../ai/git';
 import { pullNumberOf } from '../ai/hosting';
+import { isAsleep } from '../ai/wsl-program';
 import type { OverviewWorktree } from './protocol';
 
 const run = promisify(execFile);
@@ -86,8 +87,15 @@ export class WorktreePulls {
          const due = this.wanted.filter(({ id }) => now - (this.known.get(id)?.at ?? 0) > FRESH);
          if (!due.length) return;
          let learned = false;
+         // One inside WSL is left as it was while its Linux is off. VI: Worktree trong WSL thì giữ như cũ khi bản Linux của nó đang tắt.
+         const off = new Set<string>();
          for (const { id, path } of due) {
             const before = this.known.get(id);
+            if (await isAsleep(path)) {
+               off.add(id);
+               this.known.set(id, { branch: '', ...before, at: Date.now() });
+               continue;
+            }
             const branch = await this.readBranch(path).catch(() => before?.branch ?? '');
             this.known.set(id, { branch, pr: branch === before?.branch ? before?.pr : undefined, at: Date.now() });
             learned ||= branch !== before?.branch;
@@ -95,7 +103,7 @@ export class WorktreePulls {
          if (learned) this.changed();
          for (const { id, path } of due) {
             const known = this.known.get(id)!;
-            if (!known.branch) continue;
+            if (!known.branch || off.has(id)) continue;
             const pr = await this.readPull(path, known.branch).catch(() => known.pr);
             if (pr?.number === known.pr?.number && pr?.state === known.pr?.state) continue;
             this.known.set(id, { ...known, pr });

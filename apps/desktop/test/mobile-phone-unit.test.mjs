@@ -513,3 +513,55 @@ test('a task goes with the session at work on it, else with the one that had it 
    ]);
    assert.deepEqual([...found].map(([id, { chatId, ptyId, state }]) => [id, chatId ?? ptyId, state]), [['A-1', 'shell', 'working'], ['A-2', 'new', 'failed']]);
 });
+
+// Nothing of a command line but the name of a script reaches a phone (DTD-2306). VI: Từ dòng lệnh, chỉ tên file mã tới được điện thoại (DTD-2306).
+test('a program is told by its script, and never by another word of its command line', () => {
+   const { scriptOf } = require('../dist/mobile/phone.js');
+   const script = (name, detail) => scriptOf(name, detail);
+   assert.equal(script('node', 'node_modules/vite/bin/vite.js --port 5173'), 'vite');
+   assert.equal(script('node', '"C:\\Users\\Hoang Tu\\app\\server.mjs" --token sk-123'), 'server');
+   assert.equal(script('node', '--inspect --title x dist/main.js'), 'main');
+   assert.equal(script('node', 'server'), 'server');
+   assert.equal(script('bun', 'run dev'), 'run');
+   assert.equal(script('python3.12', '-m uvicorn app:api --reload'), 'uvicorn');
+   assert.equal(script('python', 'manage.py runserver'), 'manage');
+   for (const [name, detail] of [
+      ['node', '-e "fetch(1, sk-123)" sk-123'],
+      ['node', '--eval sk-123'],
+      ['python', '-c print(1) sk-123'],
+      ['node', 'C:\\Users\\Hoang Tu\\app'],
+      ['node', '/Users/me/My Things/tool'],
+      ['pwsh', '-Command deploy.ps1 sk-123'],
+      ['curl', '-H token:sk-123 https://example.com/a.js'],
+      ['node', ''],
+   ]) assert.equal(script(name, detail), undefined, `${name} ${detail}`);
+});
+
+test('a phone gets each program with its session, how long it has run, and no command line', () => {
+   const { phoneProcesses } = require('../dist/mobile/phone.js');
+   const now = Date.parse('2026-12-24T10:15:04Z');
+   const row = (pid, ppid, name, more) => ({ pid, ppid, name, detail: '', command: `C:\\secret\\${name} --key sk-123`, startedAt: 'Thu Dec 24 09:15:04 2026', cpu: 1.26, memory: 100, own: false, ...more });
+   const pty = { ptyId: 'p', worktreeId: 'w', agent: undefined };
+   const chat = { chatId: 'c', worktreeId: 'w', agent: 'claude' };
+   const sent = phoneProcesses({ totalMemory: 9, rows: [
+      row(1, 0, 'flowie-daemon', { own: true }),
+      row(2, 1, 'pwsh', pty), row(3, 2, 'node', { ...pty, detail: 'vite.js --key sk-123' }),
+      row(4, 1, 'node', chat), row(5, 4, 'claude', chat), row(6, 5, 'esbuild', chat),
+      row(7, 1, 'zsh', { ...pty, agent: 'codex' }), row(8, 7, 'codex', { ...pty, agent: 'codex', startedAt: '134112633040000000' }),
+   ] }, false, now);
+   assert.doesNotMatch(JSON.stringify(sent), /sk-123|secret/);
+   assert.deepEqual([sent.mayStop, sent.totalMemory, sent.rows[0]], [false, 9, { pid: 1, startedAt: 'Thu Dec 24 09:15:04 2026', name: 'flowie-daemon', cpu: 1.3, memory: 100, forMs: 3_600_000, own: true }]);
+   assert.deepEqual(sent.rows.slice(1).map(({ pid, in: parent, what, file }) => [pid, parent, what, file]), [
+      [2, undefined, 'shell', undefined], [3, 2, undefined, 'vite'], [4, undefined, 'agent', undefined], [5, 4, 'agent', undefined], [6, 5, undefined, undefined], [7, undefined, 'shell', undefined], [8, 7, 'agent', undefined],
+   ]);
+   // Windows counts from 1601. VI: Windows đếm từ năm 1601.
+   assert.equal(now - sent.rows[7].forMs, 134112633040000000 / 10_000 - 11_644_473_600_000);
+});
+
+test('the runs of a worktree stand beside those of the repositories in the same Flowie project only', () => {
+   const { reposBeside } = require('../dist/mobile/phone.js');
+   const repo = (id, projectId, more) => ({ id, kind: 'git', ...(projectId && { flowie: { address: 'https://flowie.example', projectId } }), ...more });
+   const repos = [repo('api', 'shop'), repo('web', 'shop'), repo('docs'), repo('other', 'bank'), repo('notes', 'shop', { kind: 'folder' }), repo('far', 'shop', { flowie: { address: 'https://else.example', projectId: 'shop' } }), repo('loose')];
+   const beside = (id) => reposBeside(repos, id).map((one) => one.id);
+   assert.deepEqual([beside('web'), beside('docs'), beside('gone')], [['web', 'api'], ['docs'], []]);
+});
