@@ -25,6 +25,12 @@ function linux(folder: string, name: string, args: string[], fine = [0]) {
    );
 }
 
+// A file of a folder inside WSL as Linux names it. Not through `join`, which changes the `//` of such a folder outside Windows and may
+// change the name itself.
+// VI: File của một thư mục trong WSL theo cách Linux gọi. Không dùng `join`, vì ngoài Windows nó đổi `//` của thư mục kiểu này và có thể
+// VI: đổi cả tên file.
+const inside = (root: string, file: string) => `${linuxPath(root).replace(/\/+$/, '')}/${file}`;
+
 // Kind and permission of each file that is there, as `lstat` gives them. VI: Loại và quyền của từng file đang có, như `lstat` trả về.
 export async function modesOf(root: string, files: string[]) {
    const modes = new Map<string, number>();
@@ -32,9 +38,8 @@ export async function modesOf(root: string, files: string[]) {
       for (const file of files) await lstat(join(root, file)).then(({ mode }) => modes.set(file, mode), () => {});
       return modes;
    }
-   const base = linuxPath(root).replace(/\/+$/, '');
    for (let at = 0; at < files.length; at += AT_ONCE) {
-      const names = new Map(files.slice(at, at + AT_ONCE).map((file) => [`${base}/${file}`, file]));
+      const names = new Map(files.slice(at, at + AT_ONCE).map((file) => [inside(root, file), file]));
       for (const line of (await linux(root, 'stat', ['-c', '%f %n', '--', ...names.keys()], [0, 1])).split('\n')) {
          const file = names.get(line.slice(line.indexOf(' ') + 1));
          if (file !== undefined) modes.set(file, parseInt(line, 16));
@@ -45,8 +50,8 @@ export async function modesOf(root: string, files: string[]) {
 export const isFile = (mode: number) => (mode & 0o170000) === 0o100000;
 
 export const setMode = async (root: string, file: string, mode: number) =>
-   linuxOf(root) ? void (await linux(root, 'chmod', [(mode & 0o7777).toString(8), '--', linuxPath(join(root, file))])) : chmod(join(root, file), mode);
+   linuxOf(root) ? void (await linux(root, 'chmod', [(mode & 0o7777).toString(8), '--', inside(root, file)])) : chmod(join(root, file), mode);
 
 // A link goes, not what it points to. VI: Symlink bị xoá, không phải thứ nó trỏ tới.
 export const remove = async (root: string, file: string) =>
-   linuxOf(root) ? void (await linux(root, 'rm', ['-rf', '--', linuxPath(join(root, file))])) : rm(join(root, file), { force: true, recursive: true });
+   linuxOf(root) ? void (await linux(root, 'rm', ['-rf', '--', inside(root, file)])) : rm(join(root, file), { force: true, recursive: true });
