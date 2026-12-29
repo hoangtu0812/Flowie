@@ -16,7 +16,7 @@ import type { AgentId } from './types';
 // The files a step changed; `more` counts those left out of a long list. VI: Các file một bước đã đổi; `more` đếm số file bị bỏ bớt khi danh sách dài.
 export type Changed = { files: { path: string; plus: number; minus: number }[]; more?: number };
 export type FlowEntry = { n: number; at: number } & (
-   | { kind: 'start'; flow: string; task: { identifier?: string; title: string }; steps: { id: string; kind: StepKind; name: Words; icon: string; agent?: AgentId }[] }
+   | { kind: 'start'; flow: string; task: { identifier?: string; title: string }; steps: { id: string; kind: StepKind; name: Words; icon: string; agent?: AgentId }[]; agent?: AgentId }
    | { kind: 'brief'; step: string; text: string; round: number; agent?: AgentId }
    | { kind: 'report'; step: string; text?: string; verdict?: 'pass' | 'fail'; commit?: string; changed?: Changed }
    // The agent failed, ran out of usage, was passed over, has to do it again, or is back at work. VI: Agent bị lỗi, hết hạn mức, được bỏ qua, phải làm lại, hoặc đã làm việc trở lại.

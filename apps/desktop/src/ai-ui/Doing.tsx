@@ -12,7 +12,7 @@ import { runningStep } from './chat/activity';
 import { describeTool } from './chat/tools';
 import { useFolders, useShells } from './commands';
 import { STALE, useHead, worktreeOf } from './git-status';
-import { runsAt, useFlows } from './flows';
+import { runsAt, useFlows, useRoom } from './flows';
 import { needsYou } from './inbox';
 import { plain } from './palette-match';
 import { checksSummary } from './RightPanels';
@@ -139,6 +139,8 @@ function Flow({ tab }: { tab: Tab }) {
    const say = useSay();
    const runs = runsAt(useFlows((state) => state.runs), tab.worktreeId).filter(({ endedAt }) => !endedAt);
    const waits = runs.filter(({ state }) => state === 'ask').length;
+   const { queue, held } = useRoom(tab.worktreeId);
+   if (!waits && held) return say({ vi: `Hàng chờ đợi bạn: ${queue.length} task`, en: `The queue waits for you: ${queue.length} ${queue.length === 1 ? 'task' : 'tasks'}` });
    return waits ? say({ vi: `${waits} cần bạn`, en: `${waits} need${waits === 1 ? 's' : ''} you` }) : say({ vi: `${runs.length} task đang chạy`, en: `${runs.length} ${runs.length === 1 ? 'task' : 'tasks'} running` });
 }
 

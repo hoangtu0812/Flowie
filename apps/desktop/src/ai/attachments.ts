@@ -7,7 +7,7 @@
 // VI: agent dưới dạng ảnh, file khác gửi bằng đường dẫn. Chỉ file trong thư mục đó mới được đọc lại, và kích thước
 // VI: bị giới hạn (ảnh phải vừa giới hạn 5 MB của model).
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
 import type { ChatAttachment } from './types';
 
@@ -52,15 +52,24 @@ export class Attachments {
       return { name: label, mime: mime.slice(0, 100) || 'application/octet-stream', path, size: bytes.length };
    }
 
-   // Only attachments Flowie kept, each still on disk. VI: Chỉ những đính kèm Flowie đã giữ, và file vẫn còn trên đĩa.
-   check(list: unknown): ChatAttachment[] {
+   // Only attachments Flowie kept, each still on disk, and in the folder of the chat they go to: one picked before the person chose
+   // another bot (DTD-2329) is copied there, so it lives as long as that chat and a phone finds it.
+   // VI: Chỉ những đính kèm Flowie đã giữ, file vẫn còn trên đĩa, và nằm trong thư mục của chat nhận: file được chọn trước khi người dùng
+   // VI: đổi sang bot khác (DTD-2329) thì được chép sang đó, để nó còn lâu bằng chat ấy và điện thoại tìm thấy nó.
+   check(list: unknown, chatId: string): ChatAttachment[] {
+      const folder = join(this.root, chatId.replace(/[^\w-]/g, ''));
       if (!Array.isArray(list)) return [];
       return list.slice(0, MOST_ATTACHMENTS).flatMap((item) => {
          const one = item as Partial<ChatAttachment>;
          if (typeof one?.path !== 'string' || !this.inside(one.path)) return [];
          try {
             const size = statSync(one.path).size;
-            return [{ name: String(one.name ?? basename(one.path)).slice(0, 120), mime: String(one.mime ?? ''), path: one.path, size }];
+            const path = join(folder, basename(one.path));
+            if (resolve(path) !== resolve(one.path)) {
+               mkdirSync(folder, { recursive: true });
+               copyFileSync(one.path, path);
+            }
+            return [{ name: String(one.name ?? basename(one.path)).slice(0, 120), mime: String(one.mime ?? ''), path, size }];
          } catch {
             return [];
          }

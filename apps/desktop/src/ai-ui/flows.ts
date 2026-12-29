@@ -2,12 +2,14 @@
 // VI: Các lần chạy quy trình (DTD-2281) theo lời daemon, và các lối tới ô Quy trình và tới phiên của một bước.
 import { useEffect } from 'react';
 import { create } from 'zustand';
+import type { FlowEntry } from '../ai/flow-log';
+import type { RoomView } from '../ai/flow-rooms';
 import type { RunView } from '../ai/flow-runs';
 import { DESK, type AgentId, type Tab } from '../ai/types';
 import { api } from './api';
 import { deskOf } from './desk-of';
 
-import { draftFiles, drafts, frontTab, newChatTab, openContentTab, refresh, showFailure, showProblem, useApp, useChats, withFiles, workOf, worktreeById } from './store';
+import { draftFiles, drafts, frontTab, allWorktrees, newChatTab, newTab, openContentTab, refresh, selectWorktree, showFailure, showProblem, useApp, useChats, withFiles, workOf, worktreeById } from './store';
 import type { HandedTask } from './task-hands';
 import { showBeside, showInPlaceOf } from './tile-actions';
 import { leaves, MOST_TILES } from './tiles';
@@ -21,29 +23,56 @@ export type Giving = { place: string; task?: Pick<HandedTask, 'identifier' | 'ti
 // VI: `setUp` là nơi mà ô Quy trình được yêu cầu hiện bảng vẽ. `follow`, theo từng ô Quy trình: phiên bên cạnh có đi theo bước đang chạy
 // VI: không, và tab của đúng một ô mà nó đã mở cho việc đó.
 // `saved` goes up when a phone saves flows, so an open board reads them again. VI: `saved` tăng khi điện thoại lưu quy trình, để bảng vẽ đang mở đọc lại.
+// `rooms`: the queue and the past tasks of each desk (DTD-2329). `news` goes up when anything in a run or a room changed. `guests`, by Team
+// tile: the tab of the bot whose own chat or terminal is shown in the column of that tile (Panes.tsx).
+// VI: `rooms`: hàng chờ và các task đã qua của từng bàn (DTD-2329). `news` tăng khi có gì đó trong lần chạy hay phòng vừa đổi. `guests`, theo từng ô
+// VI: Đội: tab của bot đang có chat riêng hay terminal hiện trong cột của ô đó (Panes.tsx).
 type Follow = { on: boolean; opened?: string };
-export const useFlows = create<{ runs: RunView[]; giving?: Giving; show?: string; setUp?: string; follow: Record<string, Follow | undefined>; saved: number }>(() => ({ runs: [], follow: {}, saved: 0 }));
+type Flows = { runs: RunView[]; rooms: RoomView[]; news: number; giving?: Giving; show?: string; setUp?: string; follow: Record<string, Follow | undefined>; guests: Record<string, string | undefined>; saved: number };
+export const useFlows = create<Flows>(() => ({ runs: [], rooms: [], news: 0, follow: {}, guests: {}, saved: 0 }));
+export const setGuest = (tile: string, tab?: string) => useFlows.setState(({ guests }) => (guests[tile] === tab ? {} : { guests: { ...guests, [tile]: tab } }));
+const NO_ROOM = { most: 1, queue: [], done: [] };
+export const useRoom = (desk: string): Omit<RoomView, 'desk'> => useFlows(({ rooms }) => rooms.find((one) => one.desk === desk)) ?? NO_ROOM;
+
+// What was said in each run, read on from the last entry known. VI: Những gì đã nói trong từng lần chạy, đọc tiếp từ mục cuối đã biết.
+export const useLogs = create<Record<string, FlowEntry[] | undefined>>(() => ({}));
+const reading = new Map<string, Promise<void>>();
+export function readLog(runId: string): Promise<void> {
+   // One at a time, so no entry is read twice; what came meanwhile is read by the next. VI: Mỗi lúc một lần đọc, để không mục nào bị đọc hai lần; mục tới trong lúc đó do lần sau đọc.
+   const next = (reading.get(runId) ?? Promise.resolve()).then(async () => {
+      const had = useLogs.getState()[runId];
+      const more = await api.flows.log(runId, had?.at(-1)?.n ?? 0);
+      if (more.length || !had) useLogs.setState({ [runId]: [...(had ?? []), ...more] });
+   }).catch(() => {});
+   reading.set(runId, next);
+   return next;
+}
+
 const setFollow = (id: string, more: Partial<Follow>) => useFlows.setState(({ follow }) => ({ follow: { ...follow, [id]: { on: false, ...follow[id], ...more } } }));
 
 export const refreshFlows = () =>
-   api.flows.runs().then(
+   Promise.all([api.flows.runs(), api.flows.rooms()]).then(
       // An answer that comes late is not put over a newer one. VI: Câu trả lời tới trễ không đè lên câu mới hơn.
-      (runs) => useFlows.setState((state) => ({ runs: runs.map((run) => state.runs.find(({ id, rev }) => id === run.id && rev > run.rev) ?? run) })),
+      ([runs, rooms]) => useFlows.setState((state) => ({ rooms, news: state.news + 1, runs: runs.map((run) => state.runs.find(({ id, rev }) => id === run.id && rev > run.rev) ?? run) })),
       // An older daemon still at work has none. VI: Daemon cũ còn đang chạy thì không có.
       () => {}
    );
 export function listenToFlows() {
    api.flows.onChange(() => void refreshFlows());
+   // A task given by words in a chat opens the room too; without a run it waits there. VI: Task giao bằng lời trong chat cũng mở phòng; không có lần chạy thì nó đang chờ ở đó.
+   api.app.on('ai:flow:given', ({ desk, runId }) => void refreshFlows().then(() => openFlow(String(desk), runId ? String(runId) : undefined)));
    api.flows.onSaved(() => useFlows.setState(({ saved }) => ({ saved: saved + 1 })));
    void refreshFlows();
 }
 
-const projectOf = (place: string) => worktreeById(place)?.repoId ?? place.split('::')[0];
-// The runs a place shows: those of its project, or all on the shared desk; those that need the person first, those that ended last.
-// VI: Các lần chạy một nơi hiện: của dự án nơi đó, hoặc tất cả ở Bàn chung; lần cần người dùng đứng đầu, lần đã xong đứng cuối.
+// The desk whose room shows a run: the one it was given at. When that desk is no longer listed, the project's own, so a run at work can
+// always be reached and stopped. VI: Bàn có phòng hiện lần chạy: bàn đã giao nó. Khi bàn đó không còn trong danh sách thì là bàn chính của dự
+// VI: án, để lần chạy đang làm luôn tới được và dừng được.
+export const roomOf = ({ desk }: Pick<RunView, 'desk'>) => (desk === DESK || worktreeById(desk) ? desk : (allWorktrees().find(({ id, isMainWorktree }) => isMainWorktree && id.split('::')[0] === desk.split('::')[0])?.id ?? DESK));
+// The runs of a desk's room: those that need the person first, those that ended last. VI: Các lần chạy của phòng một bàn: lần cần người dùng đứng đầu, lần đã xong đứng cuối.
 export const runsAt = (runs: RunView[], place: string) =>
    runs
-      .filter(({ worktreeId }) => place === DESK || projectOf(worktreeId) === projectOf(place))
+      .filter((run) => roomOf(run) === place)
       .toSorted((one, other) => Number(!!one.endedAt) - Number(!!other.endedAt) || Number(!!other.asks.length) - Number(!!one.asks.length) || other.startedAt - one.startedAt);
 
 const flowTabs = () => Object.values(useApp.getState().tabsByWorktree).flat().filter(({ contentType }) => contentType === 'flow');
@@ -51,11 +80,16 @@ export function setUpFlows(place: string) {
    openFlow(place);
    useFlows.setState({ setUp: place });
 }
-// Goes to a run: in the Flow tile that already shows its project, or in a new one. VI: Tới một lần chạy: trong ô Quy trình đang hiện dự án của nó, hoặc trong ô mới.
+// Opens the room of a desk, or that of a run: each desk has one. VI: Mở phòng của một bàn, hoặc phòng của một lần chạy: mỗi bàn có một phòng.
 export function openFlow(place: string, show?: string) {
-   const tab = flowTabs().find(({ worktreeId }) => projectOf(worktreeId) === projectOf(place)) ?? (show ? flowTabs().find(({ worktreeId }) => worktreeId === DESK) : undefined);
+   const run = useFlows.getState().runs.find(({ id }) => id === show);
+   const desk = run ? roomOf(run) : place;
+   const tab = flowTabs().find(({ worktreeId }) => worktreeId === desk);
    if (tab) showTab(tab);
-   else openContentTab(place, { contentType: 'flow' });
+   else {
+      selectWorktree(desk);
+      openContentTab(desk, { contentType: 'flow' });
+   }
    useFlows.setState({ show });
 }
 
@@ -68,9 +102,9 @@ export function giveTaskHere() {
 }
 
 // A step's session, beside the Flow tile it was pressed in. VI: Phiên của một bước, cạnh ô Quy trình vừa được bấm.
-type Session = { chatId: string; worktreeId: string; agent?: AgentId };
-const tabOf = (chatId?: string) => Object.values(useApp.getState().tabsByWorktree).flat().find((tab) => tab.chatId === chatId);
-async function sessionTab({ chatId, worktreeId, agent }: Session, name: string) {
+export type Session = { chatId: string; worktreeId: string; agent?: AgentId };
+export const tabOf = (chatId?: string) => Object.values(useApp.getState().tabsByWorktree).flat().find((tab) => tab.chatId === chatId);
+export async function sessionTab({ chatId, worktreeId, agent }: Session, name: string) {
    const find = () => tabOf(chatId);
    if (!find() && !worktreeById(worktreeId)) {
       await api.repos.reveal(worktreeId).catch(() => {});
@@ -79,6 +113,17 @@ async function sessionTab({ chatId, worktreeId, agent }: Session, name: string) 
    if (!worktreeById(worktreeId)) return void showFailure({ vi: 'Worktree của bước này không còn nữa.', en: 'The worktree of this step is gone.' });
    if (!find()) newChatTab(worktreeId, { agent, chatId, label: name, behind: true });
    return find();
+}
+// A terminal where a bot works, one for each bot, for the column of the Team tile. VI: Terminal ở nơi một bot làm việc, mỗi bot một cái, cho cột của ô Đội.
+export async function shellTab({ chatId, worktreeId }: Session) {
+   const id = `team:${chatId}`;
+   const find = () => Object.values(useApp.getState().tabsByWorktree).flat().find((tab) => tab.id === id);
+   if (!worktreeById(worktreeId)) {
+      await api.repos.reveal(worktreeId).catch(() => {});
+      await refresh();
+   }
+   if (!worktreeById(worktreeId)) return void showFailure({ vi: 'Worktree của bước này không còn nữa.', en: 'The worktree of this step is gone.' });
+   return find() ?? newTab(worktreeId, { id, behind: true });
 }
 const leavesBy = (tile: Tab) => {
    const state = useApp.getState();
@@ -149,13 +194,13 @@ export const toggleFollow = (tile: Tab) => {
 export type Waiting = { run: RunView; ask: RunView['asks'][number]; open: () => void };
 export function useFlowAsks(): Waiting[] {
    const runs = useFlows((state) => state.runs);
-   return runs.flatMap((run) => run.asks.map((ask) => ({ run, ask, open: () => openFlow(run.worktreeId, run.id) })));
+   return runs.flatMap((run) => run.asks.map((ask) => ({ run, ask, open: () => openFlow(run.desk, run.id) })));
 }
 
-// Starts the run and shows it where it was asked for. VI: Bắt đầu lần chạy và hiện nó ở nơi vừa yêu cầu.
+// Gives the task to the desk's room and opens it, also when the task waits there for its turn. VI: Giao task cho phòng của bàn rồi mở phòng, kể cả khi task phải chờ tới lượt ở đó.
 export async function startRun(given: Record<string, unknown>, place: string) {
-   const run = await api.flows.start(given);
+   const { run } = await api.flows.give(place, given);
    await refreshFlows();
-   openFlow(place, run.id);
+   openFlow(place, run?.id);
 }
 export const act = (what: Promise<unknown>) => what.then(refreshFlows, (cause) => (showProblem(cause), refreshFlows()));

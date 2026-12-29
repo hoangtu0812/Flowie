@@ -7,9 +7,10 @@ import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type ChatPermissionMode } from '../ai/types';
 import { api, RequestFailed } from './api';
 import { modesOf } from './chat/Composer';
-import { setUpFlows, startRun, useFlows, type Giving } from './flows';
+import { setUpFlows, startRun, useFlows, useRoom, type Giving } from './flows';
 import { agentSettings, AGENT_NAMES, allWorktrees, isGit, preferredAgent, useApp, useChats, useSay, useUsableAgents, worktreeById } from './store';
 import { useTabTitle } from './Tile';
+import { Held, QueueList, useTurn } from './TeamQueue';
 import { AgentLogo, Button, cn, Dialog, IconButton } from './ui';
 
 // What each mode lets an agent do, from the narrowest on, as a step's access. VI: Mỗi chế độ cho agent làm tới đâu, từ hẹp nhất, theo mức quyền của bước.
@@ -58,6 +59,8 @@ function Form({ giving }: { giving: Giving }) {
    const [busy, setBusy] = useState(false);
    const [problem, setProblem] = useState('');
    const task = useRef<HTMLInputElement>(null);
+   const turn = useTurn(giving.place);
+   const waits = useRoom(giving.place).queue.length;
    const ways = useRef<HTMLDivElement>(null);
    const fail = (cause: unknown) => {
       const { vi, en, detail } = cause instanceof RequestFailed ? cause.failure : ({ detail: String(cause) } as RequestFailed['failure']);
@@ -119,7 +122,7 @@ function Form({ giving }: { giving: Giving }) {
          <label className="flex flex-col gap-1.5">
             Task
             <input ref={task} autoFocus={!giving.task} defaultValue={giving.task && `${giving.task.identifier}: ${giving.task.title}`} placeholder={say({ vi: 'Mã task Flowie, hoặc việc cần làm', en: 'A Flowie task number, or what to do' })} className={FIELD} />
-            <span className="text-xs text-muted-foreground">{say({ vi: 'Bạn cũng kéo được task từ ô Tasks vào ô Quy trình.', en: 'You can also drag a task from the Tasks tile onto the Flow tile.' })}</span>
+            <span className="text-xs text-muted-foreground">{say({ vi: 'Bạn cũng kéo được task từ ô Tasks vào ô Đội.', en: 'You can also drag a task from the Tasks tile onto the Team tile.' })}</span>
          </label>
          <div
             ref={ways}
@@ -162,7 +165,7 @@ function Form({ giving }: { giving: Giving }) {
                   </select>
                </label>
                <label className="flex min-w-0 flex-col gap-1.5">
-                  {say({ vi: 'Trưởng nhóm', en: 'Lead' })}
+                  {'PM'}
                   <span className="relative">
                      <AgentLogo agent={agent} className="pointer-events-none absolute top-[11px] left-2.5 size-3.5" />
                      <select value={agent} onChange={(event) => setAgent(event.target.value as AgentId)} className={`${FIELD} pl-8`}>
@@ -178,12 +181,19 @@ function Form({ giving }: { giving: Giving }) {
                </label>
             </div>
          )}
-         <p className="m-0 text-xs text-muted-foreground">{say({ vi: 'Không bước nào có nhiều quyền hơn trưởng nhóm. Bước deploy luôn chờ bạn bấm mới bắt đầu.', en: 'No step has more access than the lead. The deploy step never starts before you press.' })}{unasked && ` ${say({ vi: 'Nhưng với quyền này, agent vẫn có thể tự gõ lệnh deploy trong shell mà không hỏi bạn.', en: 'With this access, though, an agent could still type a deploy command in its shell without asking you.' })}`}{!!held.length && ` ${say({ vi: `Với quyền này, ${held.join(', ')} sẽ hỏi bạn nhiều hơn quy trình định.`, en: `With this access, ${held.join(', ')} will ask you more than the flow means them to.` })}`}</p>
+         <p className="m-0 text-xs text-muted-foreground">{turn.now ? say({ vi: 'Bấm Giao thì đội bắt đầu trong phòng của bàn này.', en: 'Press Give and the team starts in the room of this desk.' }) : turn.room ? say({ vi: 'Bàn này có task đang chờ, nên task xếp vào cuối hàng chờ.', en: 'This desk has tasks waiting, so the task goes to the end of the queue.' }) : say({ vi: 'Phòng của bàn này đang đủ việc, nên task xếp vào hàng chờ.', en: 'The room of this desk is busy, so the task waits in its queue.' })}{' '}{say({ vi: 'Không bot nào có nhiều quyền hơn PM. Deploy luôn chờ bạn bấm mới bắt đầu.', en: 'No bot has more access than the PM. A deploy never starts before you press.' })}{unasked && ` ${say({ vi: 'Nhưng với quyền này, agent vẫn có thể tự gõ lệnh deploy trong shell mà không hỏi bạn.', en: 'With this access, though, an agent could still type a deploy command in its shell without asking you.' })}`}{!!held.length && ` ${say({ vi: `Với quyền này, ${held.join(', ')} sẽ hỏi bạn nhiều hơn quy trình định.`, en: `With this access, ${held.join(', ')} will ask you more than the flow means them to.` })}`}</p>
          {!leads && !places.length && <p className="m-0 text-[13px] text-muted-foreground">{say({ vi: 'Quy trình chạy trong một dự án Git. Thêm dự án ở danh sách bên trái trước.', en: 'A flow runs in a Git project. Add one in the list on the left first.' })}</p>}
+         {!!waits && (
+            <section data-give-queue aria-label={say({ vi: 'Hàng chờ', en: 'Queue' })} className="-mx-2 flex max-h-44 flex-col overflow-y-auto border-t border-border px-2 pt-2.5 text-[13px] [scrollbar-width:thin]">
+               <h3 className="m-0 mb-1 flex text-xs font-semibold text-muted-foreground">{say({ vi: 'Hàng chờ', en: 'Queue' })}<span className="ml-auto">{waits}</span></h3>
+               <Held desk={giving.place} className="mb-1" />
+               <QueueList desk={giving.place} />
+            </section>
+         )}
          {problem && <p role="alert" className="m-0 text-[13px] text-destructive">{problem}</p>}
          <div className="flex items-center justify-end gap-2">
             <Button onClick={close}>{say({ vi: 'Huỷ', en: 'Cancel' })}</Button>
-            <Button primary type="submit" disabled={busy || !ready}>{busy ? say({ vi: 'Đang giao…', en: 'Giving…' }) : say({ vi: 'Giao', en: 'Give' })}</Button>
+            <Button primary type="submit" disabled={busy || !ready}>{busy ? say({ vi: 'Đang giao…', en: 'Giving…' }) : turn.now ? say({ vi: 'Giao', en: 'Give' }) : say({ vi: 'Xếp hàng', en: 'Queue' })}</Button>
          </div>
       </form>
    );

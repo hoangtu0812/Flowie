@@ -70,6 +70,8 @@ type Run = {
    flow: Flow;
    task: { identifier?: string; title: string };
    lead: string;
+   // The agent of the lead's chat. VI: Agent của chat trưởng nhóm.
+   agent?: AgentId;
    worktreeId: string;
    // The desk whose room shows it, when that is not its own worktree, and the entry of that room's queue it came from (flow-rooms.ts).
    // VI: Bàn có phòng hiện nó, khi đó không phải worktree của chính nó, và mục trong hàng chờ của phòng mà nó được mở từ đó (flow-rooms.ts).
@@ -100,6 +102,7 @@ export type RunView = {
    broken?: true;
    branch?: string;
    lead: string;
+   agent?: AgentId;
    state: 'run' | 'ask' | 'done' | 'stopped';
    round: number;
    commit?: string;
@@ -223,7 +226,7 @@ export class FlowRuns {
    private record(run: Run) {
       const was = this.noted.get(run.id);
       this.noted.set(run.id, this.markOf(run));
-      const entries: NewEntry[] = was ? [] : [{ kind: 'start', flow: run.flow.name, task: run.task, steps: run.flow.steps.map((step) => ({ id: step.id, kind: step.kind, name: nameOf(step), icon: step.icon ?? KINDS[step.kind].icon, agent: step.agent })) }];
+      const entries: NewEntry[] = was ? [] : [{ kind: 'start', flow: run.flow.name, task: run.task, steps: run.flow.steps.map((step) => ({ id: step.id, kind: step.kind, name: nameOf(step), icon: step.icon ?? KINDS[step.kind].icon, agent: step.agent })), agent: run.agent }];
       for (const { ask, step, option, label, commit, by } of run.grants.slice(was?.grants ?? 0)) entries.push({ kind: 'answer', ask, step, option, label, commit, by });
       for (const { id: step, kind } of run.flow.steps) {
          const [at, old] = [run.steps[step]!, was?.steps[step] ?? { state: 'idle' as const, startedAt: undefined, verdict: undefined }];
@@ -927,7 +930,7 @@ export class FlowRuns {
 
    /* ---- the person ---- */
    // Starts a run in a worktree, led by a chat. VI: Bắt đầu một lần chạy trong một worktree, do một chat dẫn.
-   async start(given: { flow?: unknown; task?: { identifier?: unknown; title?: unknown }; worktreeId: string; lead: string; desk?: string; queued?: string }) {
+   async start(given: { flow?: unknown; task?: { identifier?: unknown; title?: unknown }; worktreeId: string; lead: string; agent?: AgentId; desk?: string; queued?: string }) {
       await this.ready;
       const checked = checkFlow(given.flow);
       if ('problem' in checked) throw new Problem(checked.problem.vi, checked.problem.en);
@@ -942,7 +945,7 @@ export class FlowRuns {
       const branch = (await this.host.git(folder, 'rev-parse', '--abbrev-ref', 'HEAD')).trim();
       const identifier = text(given.task?.identifier, 40);
       const run: Run = {
-         id: randomUUID(), rev: 0, flow, task: { ...(identifier && { identifier }), title }, lead: given.lead, worktreeId: given.worktreeId, desk: given.desk, queued: given.queued, base, branch,
+         id: randomUUID(), rev: 0, flow, task: { ...(identifier && { identifier }), title }, lead: given.lead, agent: given.agent, worktreeId: given.worktreeId, desk: given.desk, queued: given.queued, base, branch,
          steps: Object.fromEntries(flow.steps.map(({ id }) => [id, { state: 'idle' }])),
          returns: {}, extra: {}, asks: [], grants: [], startedAt: Date.now(),
       };
@@ -1189,7 +1192,7 @@ export class FlowRuns {
    private view(run: Run): RunView {
       const commit = [...run.flow.steps].map(({ id }) => run.steps[id]!).filter((at) => at.commit && at.state !== 'idle').sort((one, other) => (one.endedAt ?? 0) - (other.endedAt ?? 0)).at(-1)?.commit;
       return {
-         id: run.id, rev: run.rev, flow: { name: run.flow.name }, task: run.task, worktreeId: run.worktreeId, desk: run.desk ?? run.worktreeId, ...(this.broken(run) && { broken: true }), branch: run.branch, lead: run.lead,
+         id: run.id, rev: run.rev, flow: { name: run.flow.name }, task: run.task, worktreeId: run.worktreeId, desk: run.desk ?? run.worktreeId, ...(this.broken(run) && { broken: true }), branch: run.branch, lead: run.lead, agent: run.agent,
          state: run.stopped ? 'stopped' : run.endedAt ? 'done' : run.asks.length ? 'ask' : 'run',
          round: this.round(run),
          ...(commit !== run.base && { commit }),
