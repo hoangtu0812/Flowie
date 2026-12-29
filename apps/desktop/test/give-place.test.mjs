@@ -121,11 +121,14 @@ test('a project added there is chosen, Escape in the question about its Flowie p
 test('a desk of a plain folder offers the projects there are and takes none by itself; one made a repository since is taken', async () => {
    await open();
    await where().getByText('this desk has none').waitFor();
-   assert.equal(await give().isDisabled(), true);
+   // The task before is still at work at this desk, so the next one waits in line. VI: Task trước vẫn đang làm ở bàn này, nên task kế phải xếp hàng.
+   const queue = dialog().getByRole('button', { name: 'Queue', exact: true });
+   assert.equal(await queue.isDisabled(), true);
    await work.theme('dark');
    await work.shot('give-place-choose-dark');
    await work.theme('light');
    await where().getByRole('button', { name: 'checkout' }).click();
+   await until('it can be given', () => queue.isEnabled());
    assert.equal(await dialog().getByLabel('Where').evaluate((select) => select.selectedOptions[0].text), 'A new worktree of checkout');
    await writeFile(join(notes, 'a.txt'), 'a\n');
    git(notes, 'init', '-q');
