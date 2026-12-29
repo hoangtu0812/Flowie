@@ -2,7 +2,7 @@
    "expo": {
       "name": "Flowie AI",
       "slug": "flowie-mobile",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "icon": "./assets/icon.png",
       "scheme": "flowie",
       "orientation": "default",
@@ -21,7 +21,7 @@
          }
       },
       "android": {
-         "versionCode": 27,
+         "versionCode": 28,
          "package": "vn.com.bsr.flowie.mobile",
          "adaptiveIcon": {
             "foregroundImage": "./assets/adaptive-icon.png",
