@@ -14,11 +14,12 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
 const load = createRequire(import.meta.url);
-const { looking, NotOwned } = load('../dist/ai/git.js');
+const { asLinux, looking, NotOwned } = load('../dist/ai/git.js');
 const { openDiff } = load('../dist/ai/patch.js');
 const { diffToCommit } = load('../dist/ai/commit-message.js');
 const { headOf, sourceStatus } = load('../dist/ai/source.js');
 const { Workspaces } = load('../dist/ai/workspaces.js');
+const { linuxOf } = load('../dist/ai/wsl.js');
 const folder = mkdtempSync(join(tmpdir(), 'flowie-git-reads-'));
 after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -82,9 +83,16 @@ test('files with only a new time are not listed as changed', async () => {
    assert.equal((await openDiff(root, 'a.txt', false)).text.trim(), '');
 });
 
-test('only a folder inside WSL is compared by size and whole seconds', () => {
-   const short = (path) => looking(path).includes('core.checkStat=minimal') && looking(path).includes('core.trustctime=false');
+test('only a folder inside WSL is compared by size and whole seconds, and keeps run permissions and line endings', () => {
+   const linux = ['core.fileMode=false', 'core.autocrlf=false'];
+   const short = (path) => {
+      const is = asLinux(path).length > 0;
+      for (const one of linux) assert.equal(asLinux(path).includes(one), is);
+      for (const one of ['core.checkStat=minimal', 'core.trustctime=false', ...linux]) assert.equal(looking(path).includes(one), is);
+      return is;
+   };
    for (const path of ['\\\\wsl.localhost\\Ubuntu\\home\\me\\app', '//wsl.localhost/Ubuntu-24.04/home/me/app', '\\\\wsl$\\Debian\\srv', '//WSL.LOCALHOST/Ubuntu/x']) assert.equal(short(path), true, path);
+   assert.equal(linuxOf('\\\\wsl.localhost\\Ubuntu-24.04\\home\\me'), 'Ubuntu-24.04');
    for (const path of ['C:/work/app', '\\\\server\\wsl$\\app', '//wsl.localhost.example.com/share/app', '/home/me/wsl.localhost/app']) assert.equal(short(path), false, path);
 });
 
