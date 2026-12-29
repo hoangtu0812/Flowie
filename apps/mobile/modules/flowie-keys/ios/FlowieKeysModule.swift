@@ -170,6 +170,8 @@ public class FlowieKeysModule: Module {
     for name in [UITextField.textDidChangeNotification, UITextView.textDidChangeNotification] {
       on(name) { [weak self] _ in self?.wrote() }
     }
+    // One joined or taken away while the app was in the back may have gone untold. VI: Bàn phím nối vào hoặc rút ra lúc app ở nền có thể đã không được báo.
+    on(UIApplication.didBecomeActiveNotification) { [weak self] _ in self?.tell() }
     on(UIApplication.willResignActiveNotification) { [weak self] _ in
       self?.taken = []
       self?.isRightAlt = false
