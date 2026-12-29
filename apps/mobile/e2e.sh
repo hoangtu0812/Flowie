@@ -15,7 +15,7 @@ end tell"; sleep "${2:-1.5}"; }
 raw() { echo "== $1"; [ -f /tmp/raw.log ] && cat /tmp/raw.log; rm -f /tmp/raw.log; }
 call() { curl -s -g -G http://127.0.0.1:47139/call --data-urlencode "a=$1"; echo; }
 front; osascript -e 'tell application "System Events" to tell process "Simulator" to click menu item "Rotate Left" of menu "Device" of menu bar 1'; sleep 3
-xcrun simctl launch "$id" "$bundle"; sleep 25; shot 01-home
+xcrun simctl launch "$id" "$bundle"; for i in $(seq 60); do curl -s http://127.0.0.1:47139/audit | grep -q '"Flowie AI phone","event":"connected"' && break; sleep 3; done; sleep 20; shot 01-home
 term=$(curl -s http://127.0.0.1:47139/term); echo "terminal $term"
 curl -s http://127.0.0.1:47139/audit | tail -n 3
 call "[\"pty.write\",\"$term\",\"node $PWD/apps/mobile/raw.mjs\\r\"]"; sleep 4

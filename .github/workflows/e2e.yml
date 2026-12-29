@@ -3,8 +3,8 @@ on: { push: { branches: [claude/dtd-2313-e2e] } }
 permissions: { contents: read }
 jobs:
   keys:
-    runs-on: macos-26
-    timeout-minutes: 60
+    runs-on: macos-26-intel
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -23,7 +23,7 @@ jobs:
           pnpm exec expo prebuild --platform ios --no-install
           (cd ios && pod install)
           xcodebuild build -quiet -workspace ios/FlowieAI.xcworkspace -scheme FlowieAI -configuration Release \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/built" ARCHS=arm64
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/built" ARCHS=x86_64
       - run: brew install cliclick
       - run: bash apps/mobile/e2e.sh
       - if: always()
