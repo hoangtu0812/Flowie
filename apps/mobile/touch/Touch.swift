@@ -119,4 +119,18 @@ final class Touch: XCTestCase {
     }
     say("done")
   }
+
+  // DTD-2330: Enter and Shift+Enter of a real keyboard in the message box.
+  func test2() {
+    continueAfterFailure = true
+    if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
+    guard start() else { say("keys: no chat"); return }
+    let box = app.textViews.firstMatch
+    guard box.waitForExistence(timeout: 10) else { tree("no-box"); say("keys: no box"); return }
+    box.tap(); sleep(2)
+    box.typeText("first"); box.typeKey(XCUIKeyboardKey.return, modifierFlags: .shift); sleep(1); box.typeText("second"); sleep(1)
+    shot("keys-shift-enter"); say("keys: after Shift+Enter the box has \(String(describing: box.value))")
+    box.typeKey(XCUIKeyboardKey.return, modifierFlags: []); sleep(4)
+    shot("keys-enter"); say("keys: after Enter the box has \(String(describing: app.textViews.firstMatch.value))")
+  }
 }
