@@ -1,0 +1,145 @@
+// `flowie run start` (DTD-2326): the person writes "run the flow for DTD-123" in a chat, and its agent begins the run. What an agent
+// says proves nothing, since a task or a web page it read may have told it to, so Flowie looks at the words the person sent themselves,
+// for as long as the turn they opened goes on. When those do not plainly ask for this very task, a card in the chat asks, which only
+// the person can answer. The run then goes through the room of the desk as any other (flow-rooms.ts), with the access of the chat.
+// VI: `flowie run start` (DTD-2326): người dùng viết "chạy quy trình cho DTD-123" trong chat, và agent của chat bắt đầu lần chạy. Lời của agent
+// VI: không chứng minh được gì, vì một task hay trang web nó đọc có thể đã xúi nó, nên Flowie xem chính những chữ người dùng đã gửi, trong lúc
+// VI: lượt mà chúng mở ra còn chạy. Khi chúng không yêu cầu rõ đúng task này thì một thẻ trong chat hỏi, chỉ người dùng trả lời được. Sau đó
+// VI: lần chạy đi qua phòng của bàn như mọi lần khác (flow-rooms.ts), với quyền của chat.
+import type { Flow } from './flow';
+import type { RoomView } from './flow-rooms';
+import { Problem } from './git';
+import { inWorktree, type ChatAnswer } from './types';
+
+// Shorter than the time agents give a command, as in browser-access.ts. VI: Ngắn hơn thời gian agent dành cho một lệnh, như ở browser-access.ts.
+const PATIENCE = 100_000;
+const LONGEST = 400;
+const ID = /^[a-z][a-z0-9]{1,9}-\d{1,6}$/i;
+const IDS = /(?<![\p{L}\p{N}-])[a-z][a-z0-9]{1,9}-\d{1,6}(?![\p{L}\p{N}-])/giu;
+
+const plain = (text: string) => text.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+// Many write Vietnamese without its marks. VI: Nhiều người gõ tiếng Việt không dấu.
+const bare = (text: string) => plain(text).normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+const word = (words: string) => new RegExp(`(?<![\\p{L}\\p{N}-])(?:${words})(?![\\p{L}\\p{N}-])`, 'u');
+const FLOW = word('quy trinh|flows?|workflows?');
+const RUN = new RegExp(`${word('chay|khoi chay|bat dau|giao|run|start|launch').source}[^.!;:]*${FLOW.source}`, 'u');
+// The last row is what the first looks like without marks. VI: Hàng cuối là dạng không dấu của hàng đầu.
+const HOLD = word('đừng|không|chưa|khoan|thôi|hủy|huỷ|dừng|ngừng|nếu|khi|sau|mai|not|never|no|stop|cancel|if|when|after|later|don[\'’]?t|doesn[\'’]?t|how|what|why|which|should|can|could|dung|khong|chua|thoi|huy|ngung|neu');
+// What is pasted or quoted may be the words of somebody else. VI: Phần dán vào hoặc trích dẫn có thể là lời của người khác.
+const QUOTED = /[\r\n`"“”„‘«»>?]|:\/\/|'[^']+'/;
+
+const holds = (words: string, part: string) => word(bare(part).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(bare(words));
+export const speaksOfFlow = (words: string) => FLOW.test(bare(words));
+
+// Whether these words of the person ask, beyond doubt, to run a flow for `task`; `flow` is the name of one that is not the project's
+// main one. Any doubt means the card, so a rule here may be too strict but not too loose.
+// VI: Những chữ này của người dùng có yêu cầu, không còn nghi ngờ, chạy quy trình cho `task` không; `flow` là tên quy trình không phải mặc
+// VI: định của dự án. Còn nghi ngờ thì hiện thẻ, nên luật ở đây thà chặt quá chứ không được lỏng quá.
+export function asksFor(words: string, task: string, flow?: string) {
+   const said = words.trim();
+   if (said.length > LONGEST || QUOTED.test(said) || !RUN.test(bare(said))) return false;
+   if (HOLD.test(plain(said))) return false;
+   const named = new Set(said.toLowerCase().match(IDS));
+   if (named.size > 1 || (named.size && !ID.test(task.trim()))) return false;
+   return task.trim().length >= 3 && holds(said, task) && (!flow || holds(said, flow));
+}
+
+export type AskHost = {
+   chat(chatId: string): { worktreeId: string; worker: boolean } | undefined;
+   leads(chatId: string): boolean;
+   flows(desk: string, lang: 'vi' | 'en'): Promise<Flow[]>;
+   // The task's title in Flowie, or undefined when it cannot be read. VI: Tên task trong Flowie, hoặc undefined khi không đọc được.
+   title(desk: string, identifier: string): Promise<string | undefined>;
+   // The person's answer to the card, or undefined when it ended without one. VI: Câu trả lời của người dùng cho thẻ, hoặc undefined khi thẻ kết thúc mà không có.
+   ask(chatId: string, card: { task: string; title?: string; flow: string; desk: string }): Promise<ChatAnswer | undefined>;
+   give(desk: string, given: { chatId: string; flow: Flow; task: { identifier?: string; title: string } }): Promise<{ run?: { id: string }; waiting?: string }>;
+   room(desk: string): RoomView | undefined;
+};
+type Turn = { id: string; words: string; tasks: Map<string, Promise<string>> };
+
+export class FlowAsk {
+   // Sent by the person and not yet shown in the chat, as one that waits in its queue. VI: Người dùng đã gửi mà chưa hiện trong chat, như tin còn trong hàng đợi.
+   private readonly waiting = new Map<string, { text: string; words: string }[]>();
+   private readonly turns = new Map<string, Turn>();
+
+   constructor(
+      private readonly host: AskHost,
+      private readonly patience = PATIENCE
+   ) {}
+
+   // The person sent this, in the app or from a paired phone; with files the words alone may not be all they said.
+   // VI: Người dùng gửi tin này, trong app hoặc từ điện thoại đã ghép; có file kèm thì riêng chữ có thể chưa phải tất cả điều họ nói.
+   sent(chatId: string, text: string, files: boolean, task = '') {
+      this.waiting.set(chatId, [...(this.waiting.get(chatId) ?? []), { text, words: files ? '' : `${text.trim()} ${task}`.trim() }].slice(-50));
+   }
+   // A message stands in the chat now, whoever wrote it: only one the person sent has words that count. VI: Một tin vừa hiện trong chat, dù ai viết: chỉ tin người dùng gửi mới có chữ được tính.
+   shown(chatId: string, { id, text }: { id: string; text: string }) {
+      if (this.turns.get(chatId)?.id === id) return;
+      const list = this.waiting.get(chatId) ?? [];
+      const at = list.findIndex((one) => one.text === text);
+      this.turns.set(chatId, { id, words: at < 0 ? '' : list.splice(at, 1)[0]!.words, tasks: new Map() });
+   }
+   ended(chatId: string) {
+      this.turns.delete(chatId);
+   }
+   closed(chatId: string) {
+      this.turns.delete(chatId);
+      this.waiting.delete(chatId);
+   }
+
+   async start(options: Record<string, unknown>, chatId?: string) {
+      const chat = chatId ? this.host.chat(chatId) : undefined;
+      if (!chatId || !chat) throw new Problem('Chỉ chat của Flowie mới dẫn được một quy trình.', 'Only a Flowie chat can lead a flow, not a terminal. Tell the user to press "Give a task" in the Flow tile.');
+      const task = String(options.task ?? options.id ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+      if (!task) throw new Problem('Chưa nói task cần làm.', 'Say which task: flowie run start --task <DTD-123 or what is to be done>.');
+      const turn = this.turns.get(chatId) ?? { id: '', words: '', tasks: new Map<string, Promise<string>>() };
+      this.turns.set(chatId, turn);
+      // The same task once more in this turn is a retry: it gets what the first one got. VI: Gọi lại cùng task trong lượt này là thử lại: nhận đúng kết quả của lần đầu.
+      let going = turn.tasks.get(bare(task));
+      if (!going) {
+         if (chat.worker) throw new Problem('Worker không bắt đầu được quy trình.', 'A worker cannot start a flow. Report this to your coordinator if the work needs one.');
+         if (this.host.leads(chatId)) throw new Problem('Chat này đang dẫn một lần chạy khác.', 'This chat already leads a run, and a chat leads one at a time. Tell the user to press "Give a task" in the Flow tile for the next one.');
+         if (!inWorktree(chat.worktreeId)) throw new Problem('Quy trình chạy trong một dự án, mà chat này không thuộc dự án nào.', 'A flow runs in a project, and this chat belongs to none. Tell the user to open a chat in the project.');
+         going = this.begin(chatId, chat.worktreeId, turn.words, task, String(options.flow ?? '').trim());
+         turn.tasks.set(bare(task), going);
+         // A refusal of the person holds for the turn; anything else may be tried again. VI: Lời từ chối của người dùng có hiệu lực hết lượt; lỗi khác thì được thử lại.
+         going.catch((cause: unknown) => !(cause instanceof Refused) && turn.tasks.delete(bare(task)));
+      }
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<never>((_, reject) => {
+         timer = setTimeout(() => reject(new Problem('Người dùng chưa trả lời.', 'The user has not answered yet; the card is still open in the chat, and the run begins by itself once they say yes. End your turn.')), this.patience);
+      });
+      return Promise.race([going, late]).finally(() => clearTimeout(timer));
+   }
+
+   private async begin(chatId: string, desk: string, words: string, task: string, wanted: string) {
+      const lang = /quy trinh/.test(bare(words)) ? 'vi' : 'en';
+      const flows = await this.host.flows(desk, lang);
+      const main = flows.find((one) => one.main) ?? flows[0]!;
+      const flow = wanted ? flows.find(({ name }) => bare(name) === bare(wanted)) : main;
+      if (!flow) throw new Problem(`Dự án không có quy trình “${wanted}”.`, `This project has no flow "${wanted}". It has: ${flows.map(({ name }) => name).join(', ')}.`);
+      const identifier = ID.test(task) ? task.toUpperCase() : undefined;
+      const title = identifier && (await this.host.title(desk, identifier).catch(() => undefined));
+      if ((identifier && !title) || !asksFor(words, task, flow === main ? undefined : flow.name)) {
+         const answer = await this.host.ask(chatId, { task: identifier ?? task, title, flow: flow.name, desk });
+         if (!answer) throw new Problem('Yêu cầu này đã kết thúc mà không có câu trả lời.', 'The card ended without an answer, so no run was started.');
+         if (answer.decision === 'deny') throw new Refused(answer.message?.trim());
+         // It may have become one while the card was open. VI: Có thể nó đã thành trưởng nhóm trong lúc thẻ còn mở.
+         if (this.host.leads(chatId)) throw new Problem('Chat này đang dẫn một lần chạy khác.', 'This chat already leads a run, and a chat leads one at a time.');
+      }
+      const name = identifier ?? task;
+      const { run } = await this.host.give(desk, { chatId, flow, task: { ...(identifier && { identifier }), title: title || task } });
+      if (run) return `The flow "${flow.name}" runs for ${name}, and this chat leads it. End your turn now: Flowie's next message tells you how to lead. The user can stop it in Flowie.`;
+      const { queue = [], most = 1, held } = this.host.room(desk) ?? {};
+      return [
+         `${name} waits in the queue of this desk, with ${Math.max(0, queue.length - 1)} before it: ${held ? 'an earlier task stopped or failed, so the queue goes on once the user presses "Run the next task" in Flowie' : `this desk works on ${most} at a time, and it begins by itself when its turn comes`}.`,
+         'You do not lead it yet. Tell the user this and end your turn; do not start it again and do not do the task yourself.',
+      ].join(' ');
+   }
+}
+
+class Refused extends Problem {
+   constructor(why?: string) {
+      super('Người dùng không cho chạy quy trình này.', `The user does not want this run${why ? `: ${why}` : '.'} Do not ask again until they write to you.`);
+   }
+}

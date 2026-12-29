@@ -19,6 +19,7 @@ import { MODES, wider } from './agent-settings';
 import type { FlowRuns, Prepared } from './flow-runs';
 import { settleBotMail, type OldAsked } from './old-bots';
 import { Problem } from './git';
+import { FLOW_TOOL } from './flow';
 import { BROWSER_TOOL } from './local-page';
 import { nameOfTask, sanitizeWorktreeName } from './naming';
 import { GUIDES, workerPreamble } from './orchestration-guide';
@@ -1280,7 +1281,7 @@ export class Orchestration {
 
    private mayApprove(worker: Worker, asked: Approval) {
       const own = worker.coordinator.startsWith('chat:') ? this.host.chatPermission?.(worker.coordinator.slice(5)) : undefined;
-      return this.host.settings().coordinatorApproves && asked.toolName !== 'ExitPlanMode' && asked.toolName !== BROWSER_TOOL && own !== 'plan';
+      return this.host.settings().coordinatorApproves && asked.toolName !== 'ExitPlanMode' && asked.toolName !== BROWSER_TOOL && asked.toolName !== FLOW_TOOL && own !== 'plan';
    }
 
    // A question takes one `--answer` for each thing it asks, in order. VI: Câu hỏi cần một `--answer` cho mỗi điều nó hỏi, theo thứ tự.
