@@ -85,9 +85,9 @@ assert.deepEqual([inList('Bash', 'pnpm test'), inList('PowerShell', 'a\nb\nc'), 
 // The project a flow runs in is chosen on its card, never by a plain yes; a computer that sends no list keeps its yes.
 // VI: Dự án để chạy quy trình được chọn trên thẻ của nó, không bao giờ bằng lời đồng ý suông; máy tính không gửi danh sách thì giữ nút đồng ý.
 const projects = [{ id: 'r::C:/shop', name: 'shop' }];
-assert.deepEqual(flowChoice('FlowieRun', { task: 'DTD-1', projects }), { task: 'DTD-1', title: '', flow: '', projects, unread: true });
-assert.equal(flowChoice('FlowieRun', { task: 'fix the total', flow: 'Short', projects: [] }).unread, false);
-assert.deepEqual([flowChoice('FlowieRun', { task: 'DTD-1' }), flowChoice('Bash', { projects })], [undefined, undefined]);
+assert.deepEqual(flowChoice({ task: 'DTD-1', projects }), { task: 'DTD-1', title: '', flow: '', projects, unread: true });
+assert.equal(flowChoice({ task: 'fix the total', flow: 'Short', projects: [] }).unread, false);
+assert.equal(flowChoice({ task: 'DTD-1' }), undefined);
 assert.equal(needLine({ kind: 'approval', tool: 'FlowieRun', chatId: 'c', worktree: 'Desk', detail: 'Run a flow?', choose: true }).text, 'Choose a project for the flow');
 
 // Where a screen stands and what is beside it. VI: Một màn đứng ở đâu và bên cạnh có gì.

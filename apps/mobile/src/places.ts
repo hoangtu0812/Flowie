@@ -4,7 +4,6 @@
 // VI: Các quy tắc điện thoại dùng để đọc trang chính của máy, không phụ thuộc React Native để scripts/check-places.mjs kiểm thử
 // VI: được bằng Node: màn đầu tiên hiện những bàn nào với những ô nào, ai làm việc cho ai, một màn tên gì và cạnh nó là gì, và
 // VI: một máy có quá cũ không.
-import { FLOW_TOOL } from './flow.generated.ts';
 import { say } from './flows.ts';
 import type { HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneSession, PhoneTaskColumn, ResultItem } from './protocol';
 import type { Route, Tab } from './store';
@@ -213,11 +212,11 @@ export function askTitle(tool: string, target: string) {
    return t('Use {0}?', tool);
 }
 
-// The card that asks in which project of the computer a flow runs (DTD-2359); nothing for any other request, and for a computer that sends no
-// list (0.54.0 and older). VI: Thẻ hỏi quy trình chạy trong dự án nào của máy tính (DTD-2359); không có gì với yêu cầu khác, và với máy tính không gửi danh
-// VI: sách (từ 0.54.0 về trước).
-export function flowChoice(tool: string, input: { [key: string]: unknown }) {
-   if (tool !== FLOW_TOOL || !Array.isArray(input.projects)) return undefined;
+// The card that asks in which project of the computer a flow runs (DTD-2359); nothing for a computer that sends no list
+// (0.54.0 and older). VI: Thẻ hỏi quy trình chạy trong dự án nào của máy tính (DTD-2359); không có gì với máy tính không gửi danh sách
+// VI: (từ 0.54.0 về trước).
+export function flowChoice(input: { [key: string]: unknown }) {
+   if (!Array.isArray(input.projects)) return undefined;
    const [task, title] = [str(input.task), str(input.title)];
    return { task, title, flow: str(input.flow), projects: input.projects as { id: string; name: string }[], unread: !title && /^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(task) };
 }

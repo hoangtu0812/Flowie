@@ -15,6 +15,7 @@ import { LostAnswer } from './link';
 import { Pressable } from './press';
 import { buzz } from './haptics';
 import { useBeat } from './motion';
+import { FLOW_TOOL } from './flow.generated';
 import { AskCard, VERDICT_MS, type Verdict } from './needs';
 import { Arrive, Rows } from './rows';
 import { CLOSED, type PhoneAttachment } from './protocol';
@@ -962,7 +963,7 @@ export function Chat({
       return secret && words.trim() ? words : words.trim();
    };
    const plan = asks?.toolName === 'ExitPlanMode';
-   const choice = asks && flowChoice(asks.toolName, asks.input);
+   const choice = asks?.toolName === FLOW_TOOL ? flowChoice(asks.input) : undefined;
    const calm = useCalm(`${asks?.id} ${covers}`);
    // Nothing can be answered while the computer cannot be reached. VI: Không tới được máy tính thì không trả lời được gì.
    const off = busy || !online;
