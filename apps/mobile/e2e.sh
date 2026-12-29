@@ -19,6 +19,8 @@ xcrun simctl launch "$id" "$bundle"; for i in $(seq 60); do curl -s http://127.0
 term=$(curl -s http://127.0.0.1:47139/term); echo "terminal $term"
 curl -s http://127.0.0.1:47139/audit | tail -n 3
 call "[\"pty.write\",\"$term\",\"node $PWD/apps/mobile/raw.mjs\\r\"]"; sleep 4
+# The Simulator joins its keyboard at the first key, and the app is told a moment later, so that key is one that writes nothing.
+keys 'key code 56' 5; shot 01b-joined
 # From the chat to the terminal and back: the letters typed at once go along. Ctrl, since the Simulator keeps the Command keys for itself.
 keys 'keystroke "2" using control down
 keystroke "echo"' 3; shot 02-terminal; [ -s /tmp/raw.log ] || { echo "::error::no key reached the terminal"; exit 1; }
