@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie Desktop on a busy Windows computer no longer leaves an agent out of the list it keeps of the agents it runs, which it uses after a crash to note in its log those still running. It keeps asking Windows until it has an answer, and its log says when it could not. (DTD-2302) (#731)
-  VI: Flowie Desktop trên máy Windows đang bận không còn bỏ sót agent trong danh sách các agent nó đang chạy, danh sách dùng để ghi vào log những agent còn sót lại sau một lần sập. Nó hỏi Windows cho tới khi có câu trả lời, và log nói rõ khi không ghi được.
+- Flowie Desktop on a busy Windows computer no longer leaves an agent out of the list it keeps of the agents it runs, which it uses after a crash to note in its log those still running. It writes the list also while another program, such as a virus scanner, has it open, keeps asking Windows until it has an answer, and its log says when it could not. (DTD-2302) (#731)
+  VI: Flowie Desktop trên máy Windows đang bận không còn bỏ sót agent trong danh sách các agent nó đang chạy, danh sách dùng để ghi vào log những agent còn sót lại sau một lần sập. Nó ghi được danh sách cả khi chương trình khác, như phần mềm diệt virus, đang mở file, hỏi Windows cho tới khi có câu trả lời, và log nói rõ khi không ghi được.
 
 ## [0.39.0] — 2026-12-29 09:36 +07
 

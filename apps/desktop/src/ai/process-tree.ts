@@ -17,10 +17,11 @@
 // VI: mã native và không nằm ở đây.
 import { ChildProcess, execFile, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import { uptime } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { writeWhole } from './whole-file';
 
 const WINDOWS = process.platform === 'win32';
 const LINUX = process.platform === 'linux';
@@ -357,17 +358,7 @@ function windowsPrivatePaths(paths: string[], createFolder = false): Promise<Set
    });
 }
 
-// Each write uses a new private file and renames it over the journal. If rename fails the previous record survives.
-// VI: Mỗi lần ghi dùng file riêng mới rồi đổi tên đè lên journal. Nếu đổi tên lỗi, bản ghi trước được giữ lại.
-function writeJournal(file: string, journal: Journal) {
-   const temp = `${file}-${randomBytes(8).toString('hex')}.tmp`;
-   writeFileSync(temp, JSON.stringify(journal), { flag: 'wx', mode: 0o600 });
-   try {
-      renameSync(temp, file);
-   } finally {
-      rmSync(temp, { force: true });
-   }
-}
+const writeJournal = (file: string, journal: Journal) => writeWhole(file, JSON.stringify(journal), { mode: 0o600 });
 
 // A journal file as written, or undefined when it is not a plain file of ours, cannot be read now, or is not a
 // journal. Nothing here deletes it: what cannot be proven is left for a later try.
@@ -560,8 +551,9 @@ export function ownChild(child: ChildProcess, read = identities) {
       const save = () => {
          try {
             writeJournal(own.file, own.journal);
-         } catch {
+         } catch (cause) {
             // The next daemon sweeps by what was written last. VI: Daemon kế tiếp dọn theo lần ghi cuối.
+            console.warn('[daemon] the list of agents it runs could not be written:', (cause as Error).message);
          }
       };
       own.journal.children.push(found);

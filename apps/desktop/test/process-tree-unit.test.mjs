@@ -11,7 +11,7 @@
 // VI: gửi tín hiệu thật.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir, uptime } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -470,6 +470,20 @@ test('the journal names an agent while it runs and forgets it when it exits', as
    agent.kill('SIGKILL');
    await until('agent out of the journal', () => read().children.length === 0, 15_000);
    assert.deepEqual(readdirSync(join(home, 'children')), [journal.file.split(/[\\/]/).pop()]);
+});
+
+test('an agent is written down while another program has the journal open', async () => {
+   const { file } = await journalChildren(join(root, 'journal-open'));
+   // On Windows a file that is open cannot be replaced. VI: Trên Windows, file đang mở thì không thay được.
+   const held = openSync(file, 'r');
+   const agent = sleeper();
+   try {
+      ownChild(agent);
+      await until('agent in the journal', () => JSON.parse(readFileSync(file, 'utf8')).children.some(({ pid }) => pid === agent.pid), 60_000);
+   } finally {
+      closeSync(held);
+      agent.kill('SIGKILL');
+   }
 });
 
 test('an agent that ends before it could be read is not asked about again', async () => {
