@@ -35,6 +35,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- In Flowie Desktop the turning rings, clocks, seasonal effects and the repeated reading of the Processes and Tasks tiles also rest while another window covers Flowie completely, and go on when it can be seen again. (DTD-2353)
+  VI: Trong Flowie Desktop, vòng xoay, đồng hồ, hiệu ứng theo mùa và việc đọc lại định kỳ của ô Processes và Tasks cũng nghỉ khi cửa sổ khác che kín Flowie, và chạy tiếp khi thấy lại app.
 - Flowie Desktop uses much less of the processor while agents work: the turning rings, the dots and the clock of a turn and the landscape behind a chat now move together, eight times a second, instead of each on every frame of the screen. With one agent at work the whole app went from about 23% to 7% of one core with its chat in sight, and from 15% to 4% with the chat on the shelf. Nothing moves any more while the window is minimised. The rings now go on in small steps; the light round what waits for your answer still moves smoothly. (DTD-2353) (#752)
   VI: Flowie Desktop tốn ít CPU hơn hẳn khi agent đang làm: vòng xoay, chấm và đồng hồ của lượt, phong cảnh sau chat nay cùng tiến một nhịp, tám lần mỗi giây, thay vì mỗi thứ chạy theo từng khung hình của màn hình. Khi một agent đang làm, cả app giảm từ khoảng 23% xuống 7% một lõi nếu đang mở chat đó, và từ 15% xuống 4% nếu chat đã cất vào khay. Không còn gì chuyển động khi cửa sổ thu nhỏ. Vòng xoay nay tiến từng nấc nhỏ; ánh sáng quanh thứ đang chờ bạn trả lời vẫn chạy mượt.
 - On an iPhone and an iPad (trial version), a command keeps what was typed: `--` no longer turns into a long dash, nor straight quotes into curly ones. (DTD-2313, #748)
