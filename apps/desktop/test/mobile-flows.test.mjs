@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { freePort } from './free-port.mjs';
 import { P, phone as pair } from './phone.mjs';
-import { callDaemon, openMenu, until } from './wait.mjs';
+import { callDaemon, goToDesk, openMenu, until } from './wait.mjs';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 
 let work, bin, phone, main;
@@ -42,7 +42,7 @@ after(async () => {
 
 test('a phone gives a task to a saved flow, and approves its deploy at the commit it was shown', async () => {
    assert.equal((await phone.call('mobile.home', undefined, { desks: true })).flows, undefined, 'only a phone that asks gets the flows');
-   assert.deepEqual((await home()).flows, { runs: [] });
+   assert.deepEqual((await home()).flows, { runs: [], deploy: true });
    const saved = await phone.call('mobile.flows', main.id, 'en');
    const short = saved.flows.findIndex(({ name }) => /^Short/.test(name));
    await assert.rejects(phone.call('mobile.flows', 'x::C:/elsewhere', 'en'), /no such worktree/);
@@ -64,12 +64,25 @@ test('a phone gives a task to a saved flow, and approves its deploy at the commi
    assert.deepEqual([ask.deploy, /^[0-9a-f]{40}$/.test(ask.commit)], [true, true]);
    await assert.rejects(phone.call('mobile.answerFlow', run.id, ask.id, 'yes', '0'.repeat(40)), /The code changed/);
    assert.equal((await home()).flows.runs[0].asks[0].id, ask.id, 'the question stays');
+   // The switch of the Mobile page: the phone hears of it at once and its yes is refused until it is on again.
+   // VI: Công tắc ở trang Mobile: điện thoại biết ngay, và lời đồng ý của nó bị từ chối cho tới khi bật lại.
+   await work.pane.getByRole('button', { name: 'Mobile', exact: true }).click();
+   const allow = work.pane.locator('[data-mobile-page]').getByRole('switch', { name: 'Let phones approve a deploy' });
+   phone.events.length = 0;
+   await allow.click();
+   await until('the phone to hear that it may not', async () => (await home()).flows.deploy === false && phone.events.some(({ channel }) => channel === 'mobile:changed'));
+   await assert.rejects(phone.call('mobile.answerFlow', run.id, ask.id, 'yes', ask.commit), /does not let phones approve a deploy/);
+   await assert.rejects(phone.call('mobile.allowDeploy', true), /Not allowed/);
+   await allow.click();
+   await until('the phone to hear that it may', async () => (await home()).flows.deploy);
+   await goToDesk(work.pane, 'Checkout');
+   await work.pane.locator('[data-mobile-page]').waitFor({ state: 'detached' });
    await phone.call('mobile.answerFlow', run.id, ask.id, 'yes', ask.commit);
    await assert.rejects(phone.call('mobile.answerFlow', run.id, ask.id, 'yes', ask.commit), /answered already/);
    await until('the run ended', async () => (await home()).flows.runs[0].state === 'done', 90_000);
    const log = (await readFile(join(work.profile, 'mobile-audit.log'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
    const answers = log.filter(({ event, method }) => event === 'result' && method === 'mobile.answerFlow');
-   assert.deepEqual(answers.map(({ name, args, done }) => [name, args[2], !!done]), [['Test phone', 'yes', false], ['Test phone', 'yes', true], ['Test phone', 'yes', false]]);
+   assert.deepEqual(answers.map(({ name, args, done }) => [name, args[2], !!done]), [['Test phone', 'yes', false], ['Test phone', 'yes', false], ['Test phone', 'yes', true], ['Test phone', 'yes', false]]);
    assert.ok(!JSON.stringify(log).includes('Fix the total'), 'the words of a task stay out of the log');
 });
 

@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import type { GitHead, SourceStatus } from '../ai/types';
 import { api } from './api';
+import { isReading, once } from './once';
 import { isGit, refresh, useApp, worktreeById } from './store';
 
 const plain = (path: string) => `${path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()}/`;
@@ -42,7 +43,10 @@ async function follow<T>(worktreeId: string, reading: Promise<T>, headOf: (read:
 // VI: Lần đọc đầy đủ chạy git khoảng mười bốn lần. Lần gần nhất bắt đầu khi nào, còn đang chạy không, và các file đã đổi mà nó thấy.
 const full = new Map<string, { at: number; turn: number; done?: boolean }>();
 const useChanges = create<Record<string, { turn: number; paths: Set<string> }>>(() => ({}));
-export async function readGit(worktreeId: string) {
+// One such read at a time for each worktree, whichever tile asks; `fresh` after an action, which a read already running may have missed.
+// VI: Mỗi worktree chỉ một lần đọc như vậy cùng lúc, dù ô nào hỏi; `fresh` sau một thao tác, vì lần đang đọc có thể chưa thấy nó.
+export const readGit = (worktreeId: string, fresh = false) => once(`full:${worktreeId}`, fresh, () => readFull(worktreeId));
+async function readFull(worktreeId: string) {
    const mine: { at: number; turn: number; done?: boolean } = { at: Date.now(), turn: (full.get(worktreeId)?.turn ?? 0) + 1 };
    full.set(worktreeId, mine);
    try {
@@ -53,7 +57,7 @@ export async function readGit(worktreeId: string) {
       mine.done = true;
    }
 }
-const readHead = (worktreeId: string) => follow(worktreeId, api.git.head(worktreeId), (read) => read);
+const readHead = (worktreeId: string, fresh: boolean) => once(`head:${worktreeId}`, fresh, () => follow(worktreeId, api.git.head(worktreeId), (read) => read));
 
 // Kept up to date while `on`: at once when `news` changes, as when a command ended, else when nobody has read it for some five seconds. So
 // four terminals of one worktree beside its Git tab ask no more often than one of them alone.
@@ -65,9 +69,9 @@ export function useHead(worktreeId: string | undefined, on: boolean, news: unkno
    const git = !!worktreeId && isGit(worktreeId);
    useEffect(() => {
       if (!git || !on) return;
-      const read = () => void (document.hidden || readHead(worktreeId).catch(() => {}));
-      const stale = () => Date.now() - (asked.get(worktreeId) ?? 0) >= every && read();
-      if (news && news !== told.current) read();
+      const read = (fresh = false) => void (document.hidden || readHead(worktreeId, fresh).catch(() => {}));
+      const stale = () => Date.now() - (asked.get(worktreeId) ?? 0) >= every && !isReading(`full:${worktreeId}`) && read();
+      if (news && news !== told.current) read(true);
       else stale();
       told.current = news;
       const timer = setInterval(stale, 1000);

@@ -107,6 +107,16 @@ export const painted = (pane) =>
       setTimeout(done, 500);
    }));
 
+// Gives the window of an app that just opened its size. It waits for the window to be shown first: macOS gives a window its earlier size
+// back when it is shown just after the call, and it then keeps that size.
+// VI: Đặt cỡ cửa sổ cho app vừa mở. Chờ cửa sổ hiện ra trước: macOS trả cửa sổ về cỡ cũ nếu cửa sổ hiện ra ngay sau lời gọi, và từ đó
+// VI: nó giữ cỡ cũ.
+export async function contentSize(app, pane, width, height) {
+   await until('the window shown', () => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows()[0]?.isVisible()));
+   await app.evaluate(({ BaseWindow }, size) => BaseWindow.getAllWindows()[0].setContentSize(...size), [width, height]);
+   await until(`a page of ${width}x${height}`, () => pane.evaluate(([width, height]) => innerWidth === width && innerHeight === height, [width, height]));
+}
+
 // Opens "Create worktree" with its key. A terminal in front keeps Ctrl N for the shell (DTD-2013) and takes the focus when it
 // starts, so the focus leaves it first, and the key is pressed again until the dialog is there.
 // VI: Mở "Tạo worktree" bằng phím của nó. Terminal ở trước giữ Ctrl N cho shell (DTD-2013) và nhận focus khi vừa mở, nên phải

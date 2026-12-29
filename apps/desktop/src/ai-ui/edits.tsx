@@ -50,12 +50,13 @@ export async function saveEdit(tabId: string, over = false) {
 export const editsIn = (worktreeIds: string[]) =>
    Object.values(useEdits.getState()).filter(({ tab }) => worktreeIds.includes(tab.worktreeId)).map(({ tab }) => tab.id);
 
-// Asks about each unsaved file in turn; false when the person stays or a save did not work.
-// VI: Hỏi lần lượt từng file chưa lưu; false khi người dùng ở lại hoặc không lưu được.
-export async function settleEdits(tabIds: string[]) {
+// Asks about each unsaved file in turn; false when the person stays, a save did not work or `stopped` says to ask no more.
+// VI: Hỏi lần lượt từng file chưa lưu; false khi người dùng ở lại, không lưu được hoặc `stopped` báo đừng hỏi nữa.
+export async function settleEdits(tabIds: string[], stopped = () => false) {
    // One question at a time. VI: Mỗi lúc một câu hỏi.
    if (useQuestion.getState().edit) return false;
    for (const id of tabIds) {
+      if (stopped()) return false;
       const edit = useEdits.getState()[id];
       if (!edit) continue;
       if (isDirty(edit)) {

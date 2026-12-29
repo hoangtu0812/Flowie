@@ -98,6 +98,7 @@ export type RepoListing = {
    // VI: Ảnh GitHub của ai được sidebar hiện, khi origin nằm trên GitHub.
    githubOwner?: string;
    error?: string;
+   errorVi?: string;
 };
 
 export type BuiltInAgent = 'claude' | 'codex' | 'antigravity' | 'opencode';
@@ -706,6 +707,8 @@ export type MobileStatus = {
    port: number;
    // Whether phones may push and merge; a daemon from before leaves it out. VI: Điện thoại có được push và merge không; daemon bản trước không gửi.
    push?: boolean;
+   // Whether a phone may approve a deploy of a flow; left out likewise. VI: Điện thoại có được duyệt deploy của quy trình không; cũng có thể không có.
+   deploy?: boolean;
    // Whether phones may stop a program, off until the person allows it. VI: Điện thoại có được dừng chương trình không, tắt cho tới khi người dùng cho phép.
    stop?: boolean;
    endpoints: { url: string; tailscale: boolean }[];

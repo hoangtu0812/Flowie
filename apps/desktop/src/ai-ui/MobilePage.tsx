@@ -24,6 +24,26 @@ export function MobilePage() {
       return () => clearInterval(timer);
    }, [pairing]);
    const devices = status?.devices ?? [];
+   const allowances = [
+      {
+         on: status?.push,
+         name: say({ vi: 'Cho điện thoại push và merge', en: 'Let phones push and merge' }),
+         about: say({ vi: 'Tắt thì máy này từ chối nút Push và Merge của điện thoại. Lệnh gõ trong terminal và việc nhờ agent không bị chặn.', en: 'Off, this computer refuses the phone’s Push and Merge buttons. Commands typed in a terminal and work given to an agent are not blocked.' }),
+         change: api.mobile.allowPush,
+      },
+      {
+         on: status?.deploy,
+         name: say({ vi: 'Cho điện thoại duyệt deploy', en: 'Let phones approve a deploy' }),
+         about: say({ vi: 'Tắt thì chỉ duyệt deploy của quy trình được trên máy này. Điện thoại vẫn trả lại, dừng hoặc chỉ mở pull request được. Lệnh gõ trong terminal và việc nhờ agent không bị chặn.', en: 'Off, a flow’s deploy is approved only on this computer. A phone can still send the work back, stop it or only open the pull request. Commands typed in a terminal and work given to an agent are not blocked.' }),
+         change: api.mobile.allowDeploy,
+      },
+      {
+         on: status?.stop,
+         name: say({ vi: 'Cho điện thoại dừng chương trình', en: 'Let phones stop programs' }),
+         about: say({ vi: 'Bật thì trang Processes trên điện thoại dừng được chương trình mà agent và terminal đã mở, sau khi hỏi lại. Các phần của Flowie không bao giờ dừng được từ đó.', en: 'On, the Processes page of a phone can stop what agents and terminals have started, after asking. The parts of Flowie can never be stopped from there.' }),
+         change: api.mobile.allowStop,
+      },
+   ];
    return (
       <div
          data-mobile-page
@@ -66,36 +86,19 @@ export function MobilePage() {
                   </IconButton>
                </div>
             ))}
-            {!!devices.length && status?.push !== undefined && (
-               <div className="flex items-center gap-3 rounded-xl border border-border bg-background px-3.5 py-3">
+            {!!devices.length && allowances.map(({ on, name, about, change }) => on !== undefined && (
+               <div key={name} className="flex items-center gap-3 rounded-xl border border-border bg-background px-3.5 py-3">
                   <span className="flex min-w-0 flex-1 flex-col">
-                     <b>{say({ vi: 'Cho điện thoại push và merge', en: 'Let phones push and merge' })}</b>
-                     <span className="text-xs text-muted-foreground">
-                        {say({ vi: 'Tắt thì máy này từ chối nút Push và Merge của điện thoại. Lệnh gõ trong terminal và việc nhờ agent không bị chặn.', en: 'Off, this computer refuses the phone’s Push and Merge buttons. Commands typed in a terminal and work given to an agent are not blocked.' })}
-                     </span>
+                     <b>{name}</b>
+                     <span className="text-xs text-muted-foreground">{about}</span>
                   </span>
                   <Switch
-                     on={status.push}
-                     label={say({ vi: 'Cho điện thoại push và merge', en: 'Let phones push and merge' })}
-                     onChange={(on) => void api.mobile.allowPush(on).then(setStatus, showProblem)}
+                     on={on}
+                     label={name}
+                     onChange={(next) => void change(next).then(setStatus, showProblem)}
                   />
                </div>
-            )}
-            {!!devices.length && status?.stop !== undefined && (
-               <div className="flex items-center gap-3 rounded-xl border border-border bg-background px-3.5 py-3">
-                  <span className="flex min-w-0 flex-1 flex-col">
-                     <b>{say({ vi: 'Cho điện thoại dừng chương trình', en: 'Let phones stop programs' })}</b>
-                     <span className="text-xs text-muted-foreground">
-                        {say({ vi: 'Bật thì trang Processes trên điện thoại dừng được chương trình mà agent và terminal đã mở, sau khi hỏi lại. Các phần của Flowie không bao giờ dừng được từ đó.', en: 'On, the Processes page of a phone can stop what agents and terminals have started, after asking. The parts of Flowie can never be stopped from there.' })}
-                     </span>
-                  </span>
-                  <Switch
-                     on={status.stop}
-                     label={say({ vi: 'Cho điện thoại dừng chương trình', en: 'Let phones stop programs' })}
-                     onChange={(on) => void api.mobile.allowStop(on).then(setStatus, showProblem)}
-                  />
-               </div>
-            )}
+            ))}
             <div className="flex items-center gap-2">
                <button
                   type="button"

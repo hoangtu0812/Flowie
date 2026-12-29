@@ -374,23 +374,17 @@ const Tag = ({ look, icon: Icon, children }: { look?: string; icon?: LucideIcon;
 );
 
 const EDITS = new Set(['Edit', 'MultiEdit', 'Write', 'Patch']);
-// An edit longer than this waits for a press: drawing thousands of lines unasked holds the window.
-// VI: Lần sửa dài hơn mức này chờ được bấm: tự vẽ hàng nghìn dòng sẽ làm đứng cửa sổ.
-const MOST_LINES = 400;
-
-// `live`: in the turn that runs now, where edits and commands show what they did without a press. `fresh`: it has just come, and
-// slides in. `denied`: the person said no to it.
-// VI: `live`: nằm trong lượt đang chạy, ở đó thẻ sửa và chạy lệnh hiện luôn kết quả không cần bấm. `fresh`: vừa mới có, và trượt vào.
-// VI: `denied`: người dùng đã từ chối nó.
-export const ToolCard = memo(function ToolCard({ tool, root, live, fresh, denied }: { tool: Tool; root?: string; live?: boolean; fresh?: boolean; denied?: boolean }) {
+// One line until the person opens it, also while the turn runs: a long result would push what the agent says out of sight.
+// `fresh`: it has just come, and slides in. `denied`: the person said no to it.
+// VI: Chỉ một dòng cho tới khi người dùng mở, kể cả khi lượt đang chạy: kết quả dài sẽ đẩy lời agent ra khỏi khung nhìn.
+// VI: `fresh`: vừa mới có, và trượt vào. `denied`: người dùng đã từ chối nó.
+export const ToolCard = memo(function ToolCard({ tool, root, fresh, denied }: { tool: Tool; root?: string; fresh?: boolean; denied?: boolean }) {
    const say = useSay();
    const lang = useApp((state) => state.lang);
-   const [chosen, setOpen] = useState<boolean>();
+   const [open, setOpen] = useState(false);
    const [entered] = useState(fresh);
    const { name, input, result, patch, done, isError } = tool;
    const { icon: Icon, verb, target, added, removed } = describeTool(name, input, root, result, patch);
-   const shows = !!done && !isError && (EDITS.has(name) || (isCommand(name) && !!result?.trim() && !pageStep(tool)));
-   const open = chosen ?? (!!live && shows && (added ?? 0) + (removed ?? 0) <= MOST_LINES);
    const shot = done && !isError && pageStep(tool) === 'shot' ? result?.trim().split('\n').at(-1) : undefined;
    // An edit that went well says so with its lines; the agent's own confirmation adds nothing.
    // VI: Lần sửa thành công đã nói bằng các dòng của nó; lời xác nhận của agent không thêm gì.
@@ -426,7 +420,7 @@ export const ToolCard = memo(function ToolCard({ tool, root, live, fresh, denied
             </span>
          )}
          {open && (
-            <div className={cn(chosen && 'chat-card-open')}>
+            <div className="chat-card-open">
                <ToolDetail name={name} input={input} root={root} patch={patch} bare />
                {answer && <Output text={answer} bad={isError && !denied} />}
             </div>

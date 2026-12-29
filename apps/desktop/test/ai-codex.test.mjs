@@ -156,17 +156,20 @@ test('Create worktree with Codex opens a chat that streams the answer from a new
    assert.match(log, /"clientInfo":\{"name":"flowie_desktop"/);
    assert.match(log, /"experimentalApi":true/);
    assert.match(log, /"method":"thread\/start".*"sandbox":"read-only"/);
-   // The daemon's journal names the running app-server, so a daemon after a crash can stop it.
-   // VI: Journal của daemon ghi app-server đang chạy, để daemon sau một lần sập dừng được nó.
+   // The daemon's journal names the running app-server, so a daemon after a crash can report it. On a busy computer each
+   // may come late: it is asked for again until the system answers (process-tree.ts).
+   // VI: Journal của daemon ghi app-server đang chạy, để daemon sau một lần sập báo được nó. Trên máy đang bận, cả hai có thể
+   // VI: tới muộn: chúng được hỏi lại cho tới khi hệ thống trả lời (process-tree.ts).
    const { pid: daemon } = JSON.parse(await readFile(join(profile, 'daemon.json'), 'utf8'));
+   const children = join(profile, 'children');
+   const name = await until('the journal of the daemon', async () => {
+      const names = await readdir(children).catch(() => []);
+      return names.find((entry) => entry.startsWith(`${daemon}-`) && entry.endsWith('.json'));
+   }, 60_000);
    await until('the app-server in the journal', async () => {
-      const folder = join(profile, 'children');
-      const names = await readdir(folder).catch(() => []);
-      const name = names.find((entry) => entry.startsWith(`${daemon}-`) && entry.endsWith('.json'));
-      if (!name) return false;
-      const journal = JSON.parse(await readFile(join(folder, name), 'utf8').catch(() => '{}'));
+      const journal = JSON.parse(await readFile(join(children, name), 'utf8').catch(() => '{}'));
       return journal.owner?.pid === daemon && journal.children?.length > 0;
-   });
+   }, 60_000);
    // The model menu lists what Codex reported. VI: Menu model liệt kê những gì Codex báo.
    await pane
       .getByRole('button', { name: /Default/ })

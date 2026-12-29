@@ -3,10 +3,11 @@
 // VI: Git, qua chương trình git: liệt kê, thêm, xoá worktree và các bước
 // VI: kiểm tra trước khi xoá.
 import { execFile } from 'node:child_process';
-import { readdir } from 'node:fs/promises';
+import { lstat, readdir } from 'node:fs/promises';
 import { dirname, join, toNamespacedPath } from 'node:path';
 import { promisify } from 'node:util';
 import { ownEnv } from './node-path';
+import { linuxOf } from './wsl';
 
 const run = promisify(execFile);
 const mac = process.platform === 'darwin';
@@ -38,6 +39,81 @@ export function silent(name: string, cause: unknown) {
         )
       : new Problem(`${name} gặp lỗi mà không cho biết lý do${why}.`, `${name} failed without saying why${why}.`);
    return Object.assign(problem, { cause });
+}
+
+// Git refuses a folder that belongs to another account, as one inside WSL does, until the person says it may be opened. Git's own
+// words end with the command for exactly this folder; it is shown and never run here, since it takes a protection away.
+// VI: Git từ chối thư mục thuộc tài khoản khác, như thư mục trong WSL, cho tới khi người dùng cho phép mở. Lời của git kết thúc bằng lệnh
+// VI: cho đúng thư mục này; lệnh chỉ được hiện ra chứ không bao giờ chạy ở đây, vì nó gỡ bỏ một lớp bảo vệ.
+export class NotOwned extends Problem {
+   constructor(command: string) {
+      super(
+         `Git không mở thư mục này vì nó thuộc về một tài khoản khác. Nếu bạn tin thư mục này, hãy chạy lệnh sau trong terminal rồi thử lại: ${command}`,
+         `Git does not open this folder because it belongs to another account. If you trust it, run this in a terminal and try again: ${command}`
+      );
+   }
+}
+// `safe.directory` is the setting's name, so it is there in every language git speaks. VI: `safe.directory` là tên thiết lập, nên git nói tiếng nào cũng có.
+const failure = (said: string, cause: unknown) => {
+   const command = /^\s*(git config --global --add safe\.directory .+?)\s*$/m.exec(said)?.[1];
+   return Object.assign(command ? new NotOwned(command) : new Error(said), { cause });
+};
+
+// Options for a command that only looks. `git diff` writes the index again where files only have a new time, and holds index.lock
+// meanwhile, so a commit made at that moment is refused; GIT_OPTIONAL_LOCKS stops this for `git status` alone.
+// Inside WSL the index was written by git in Linux, whose inode, owner and ctime never match what Windows sees, and git then reads
+// every file again: only the size and the time in whole seconds are compared there. That can miss an edit which keeps both, so
+// nothing that writes, or that decides whether a worktree may go, uses this.
+// VI: Tuỳ chọn cho lệnh chỉ xem. `git diff` ghi lại index khi có file chỉ đổi giờ sửa, và giữ index.lock trong lúc đó, nên commit đúng lúc
+// VI: ấy bị từ chối; GIT_OPTIONAL_LOCKS chỉ ngăn được việc này với `git status`.
+// VI: Trong WSL, index do git ở Linux ghi, có inode, chủ file và ctime không bao giờ khớp với những gì Windows thấy, nên git đọc lại mọi
+// VI: file: ở đó chỉ so cỡ và giờ sửa tính theo giây. Cách so này có thể bỏ sót một lần sửa giữ nguyên cả hai, nên lệnh ghi hay bước quyết
+// VI: định một worktree có được xoá không thì không dùng.
+export const looking = (folder: string) => [
+   '-c', 'diff.autoRefreshIndex=false',
+   ...(linuxOf(folder) ? ['-c', 'core.checkStat=minimal', '-c', 'core.trustctime=false', ...asLinux(folder)] : []),
+];
+// Windows does not see the run permission of a file inside WSL: without this, git takes every script for changed and stages it as one
+// that cannot run. Line endings stay as they are, as git in Linux leaves them. The checks before a worktree is removed do without it:
+// there a file that only changed its permission still counts as work.
+// VI: Windows không thấy quyền chạy của file nằm trong WSL: thiếu tuỳ chọn này, git coi mọi script là đã đổi và stage nó thành file không
+// VI: chạy được. Kiểu xuống dòng giữ nguyên, như git trong Linux vẫn làm. Các bước kiểm tra trước khi xoá worktree không dùng tuỳ chọn này:
+// VI: ở đó file chỉ đổi quyền vẫn tính là việc chưa lưu.
+// A repository's .gitattributes still decides; a core.autocrlf of its own does not. VI: .gitattributes của repository vẫn quyết định; core.autocrlf nó tự đặt thì không.
+export const asLinux = (folder: string) => (linuxOf(folder) ? ['-c', 'core.fileMode=false', '-c', 'core.autocrlf=false'] : []);
+// Called first by whatever has git write files or make a worktree: Windows' git writes them without the run permission and with its own
+// line endings, and git in Linux takes a worktree made here for a broken one. To go once git runs inside WSL (DTD-2301).
+// VI: Được gọi trước tiên bởi mọi thao tác khiến git ghi file hoặc tạo worktree: git của Windows ghi file mất quyền chạy và theo kiểu xuống
+// VI: dòng của nó, còn git trong Linux coi worktree tạo ở đây là hỏng. Sẽ bỏ khi git chạy được trong WSL (DTD-2301).
+export function refuseInWsl(folder: string) {
+   const distro = linuxOf(folder);
+   if (!distro) return;
+   throw new Problem(
+      `Dự án này nằm trong WSL. Làm việc này từ Flowie có thể khiến script mất quyền chạy, đổi kiểu xuống dòng hoặc hỏng worktree, nên Flowie chưa làm gì. Hãy làm trong terminal ${distro}.`,
+      `This project is inside WSL. Doing this from Flowie can take the run permission off scripts, change line endings or break the worktree, so nothing was done. Do it in the ${distro} terminal.`
+   );
+}
+
+// Windows cannot read a symbolic link inside WSL: git lists each one as changed, and nothing here can tell whether it is.
+// VI: Windows không đọc được symlink nằm trong WSL: git liệt kê cái nào cũng là đã đổi, và ở đây không có cách nào biết nó có đổi thật không.
+export const isWslLink = async (root: string, file: string) =>
+   !!linuxOf(root) && lstat(join(root, file)).then(() => false, ({ code }) => code !== 'ENOENT' && code !== 'ENOTDIR');
+// Before files are staged. A link cannot be read, and an ordinary file in the place of one would be stored as a link that points to
+// whatever the file says. VI: Gọi trước khi stage file. Symlink thì không đọc được, còn file thường nằm ở chỗ của một symlink sẽ bị lưu
+// VI: thành symlink trỏ tới đúng những gì file đó ghi.
+export async function refuseWslLinks(root: string, files: string[]) {
+   const distro = linuxOf(root);
+   if (!distro || !files.length) return;
+   const were = (await git(root, '--literal-pathspecs', 'ls-files', '-s', '-z', '--', ...files)).split('\0').filter((one) => one.startsWith('120000 ')).map((one) => one.slice(one.indexOf('\t') + 1));
+   for (const file of files) {
+      const there = await lstat(join(root, file)).then(() => true, () => false);
+      if ((await isWslLink(root, file)) || (there && were.includes(file.replaceAll('\\', '/')))) {
+         throw new Problem(
+            `${file} là symlink trong WSL, hoặc vừa thay cho một symlink. Flowie không stage đúng được nó nên chưa stage gì. Hãy stage file này trong terminal ${distro}.`,
+            `${file} is a symbolic link inside WSL, or took the place of one. Flowie cannot stage it rightly, so nothing was staged. Stage it in the ${distro} terminal.`
+         );
+      }
+   }
 }
 
 // The GitHub login owning a remote address, over https or ssh; undefined anywhere else.
@@ -102,7 +178,7 @@ export async function gitBytes(folder: string, args: string[], input?: Buffer, f
             if (!error || fine.includes(error.code as number)) return done(stdout);
             if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fail(new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.'));
             const said = stderr.toString('utf8').trim();
-            fail(said ? new Error(said, { cause: error }) : silent('Git', error));
+            fail(said ? failure(said, error) : silent('Git', error));
          }
       );
       child.stdin?.on('error', () => {});
@@ -129,7 +205,7 @@ async function runGit(folder: string, args: string[], ignoreInput?: string, extr
       }
       // "nothing to commit" and a merge's conflicts come as ordinary output. VI: "nothing to commit" và xung đột khi merge được in như output thường.
       const said = stderr?.trim() || (typeof code === 'number' && stdout?.trim().split('\n').slice(-3).join('\n'));
-      throw said ? new Error(said, { cause: error }) : silent('Git', error);
+      throw said ? failure(said, error) : silent('Git', error);
    }
 }
 

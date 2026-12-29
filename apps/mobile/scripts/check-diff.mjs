@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { diffLines, findNote, noteOn, notesFrom, notesText, noteText, putNote } from '../src/diff.ts';
+import { diffLines, findNote, laneAt, LANES, noteOn, notesFrom, notesText, noteText, putNote } from '../src/diff.ts';
 
 const lines = diffLines(
    ['diff --git a/q.sql b/q.sql', '--- a/q.sql', '+++ b/q.sql', '@@ -3,3 +3,3 @@ x', ' select 1', '--- old note', '+-- new note', ' ;', '\\ No newline at end of file', ''].join('\n')
@@ -26,3 +26,9 @@ assert.equal(notesText(notes), '`q.sql:4` (the removed line)\n```\n-- old note\n
 assert.deepEqual(putNote(notes, noteOn('q.sql', gone)).map(({ text }) => text), ['better']);
 assert.deepEqual(putNote([], noteOn('q.sql', gone, ' ')), []);
 assert.deepEqual([notesFrom(JSON.stringify(notes)), notesFrom(undefined), notesFrom('{')], [notes, [], []]);
+// Lanes keep their order and stay in their strip, and the commonest graphs have a place for each. VI: Các làn giữ thứ tự và không ra khỏi dải của chúng; sơ đồ thường gặp có đủ chỗ cho từng làn.
+for (const widest of [1, 3, 6, 14, 40]) {
+   const places = Array.from({ length: widest }, (_, lane) => laneAt(lane, widest));
+   assert.ok(places[0] === 0 && places.every((at, lane) => at <= LANES && (!lane || at >= places[lane - 1])), `${widest} lanes: ${places}`);
+   assert.equal(new Set(places).size, Math.min(widest, 8));
+}

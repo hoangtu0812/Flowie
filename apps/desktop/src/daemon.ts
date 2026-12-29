@@ -962,6 +962,11 @@ function serve(home: string, appKey: string, pipe: string) {
          mobile!.event('mobile:changed', []);
          return status;
       },
+      'mobile.allowDeploy': (on) => {
+         const status = mobile!.allowDeploy(on === true);
+         mobile!.event('mobile:changed', []);
+         return status;
+      },
       'mobile.allowStop': (on) => mobile!.allowStop(on === true),
       // The person in the app acts for a chat or terminal: the same commands its agent would run with `flowie`, so the limits on
       // depth and access hold. Only the app can call this; an agent proves who it is (`verified`).
@@ -1289,7 +1294,7 @@ function serve(home: string, appKey: string, pipe: string) {
       pulls.update(folders);
       return {
          ...(desks && { desks: { shown: watchers().length ? (savedWorkspace().session?.activeWorktreeId ?? DESK) : undefined }, running: running(worktrees) }),
-         ...(withFlows && { flows: { runs: phoneFlows(flows.views()) } }),
+         ...(withFlows && { flows: { runs: phoneFlows(flows.views()), deploy: mobile?.mayDeploy === true } }),
          images: true,
          terminalImages: true,
          changes: true,

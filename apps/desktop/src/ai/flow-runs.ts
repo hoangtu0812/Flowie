@@ -56,7 +56,7 @@ type StepRun = {
 // `by` is for a person to read; two phones may have the same name, so `device` says which one. VI: `by` để người đọc; hai điện thoại có thể trùng tên, nên `device` cho biết đúng máy nào.
 type Grant = { step: string; ask: string; commit?: string; option: string; by: string; device?: string; at: number };
 // A phone that answers, and whether it is still one the person has paired. VI: Điện thoại đang trả lời, và nó còn nằm trong số máy người dùng đã ghép không.
-export type Answering = { id: string; name: string; paired(): boolean };
+export type Answering = { id: string; name: string; paired(): boolean; mayDeploy(): boolean };
 type Run = {
    id: string;
    rev: number;
@@ -853,6 +853,9 @@ export class FlowRuns {
             }
          }
          allowed();
+         // A yes that lets a deploy go counts from a phone only while the person at the computer lets it. Looked at last, so turning it off stops an answer still in line.
+         // VI: Lời đồng ý cho deploy đi chỉ được tính từ điện thoại khi người ở máy tính cho phép. Được xem sau cùng, nên tắt đi là chặn được câu trả lời còn đang chờ.
+         if (phone && ask.deploy && option === 'yes' && !phone.mayDeploy()) throw new Problem('Máy tính này không cho điện thoại duyệt deploy. Hãy duyệt trên máy tính, hoặc bật lại ở trang Mobile của Flowie Desktop.', 'This computer does not let phones approve a deploy. Approve it on the computer, or turn this on in the Mobile page of Flowie Desktop.');
          run.asks = run.asks.filter((one) => one !== ask);
          const said = this.take(run, step, ask, option, phone);
          await this.advance(run);

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { layOut } from '../src/flow-layout.generated.ts';
 import { sampleFlows } from '../src/flow.generated.ts';
-import { asksAgain, busyOf, flowNeeds, nowOf, piecesOf, pointsOf, runsAt, runsByDesk, taskFrom } from '../src/flows.ts';
+import { asksAgain, barred, busyOf, flowNeeds, nowOf, piecesOf, pointsOf, runsAt, runsByDesk, taskFrom } from '../src/flows.ts';
 import { commandsFor, needLine } from '../src/places.ts';
 import { setLanguage } from '../src/words.ts';
 
@@ -50,6 +50,9 @@ assert.equal(commandsFor('quy trinh', 'h', { ...view, flows: undefined }).filter
 // An answer that lets a deploy go takes two presses. VI: Câu trả lời cho deploy đi thì phải bấm hai lần.
 assert.deepEqual(ask.options.filter(({ id }) => asksAgain(ask, id)).map(({ id }) => id), ['yes', 'pr']);
 assert.equal(asksAgain({ ...ask, deploy: undefined }, 'yes'), false);
+// Turned off on the computer, only that yes cannot be pressed; an older computer says nothing. VI: Tắt ở máy tính thì chỉ lời đồng ý đó không bấm được; máy tính bản cũ không nói gì.
+const shut = (asked, deploy) => asked.options.filter(({ id }) => barred(asked, id, deploy)).map(({ id }) => id);
+assert.deepEqual([shut(ask, false), shut(ask, true), shut(ask), shut({ ...ask, deploy: undefined }, false)], [['yes'], [], [], []]);
 
 assert.deepEqual(taskFrom(' kv-12: cancel an order '), { identifier: 'KV-12', title: 'cancel an order' });
 assert.deepEqual(taskFrom('BSR-MEETING-7'), { identifier: 'BSR-MEETING-7', title: '' });

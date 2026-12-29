@@ -55,8 +55,8 @@ const PING_MS = Number(process.env.FLOWIE_MOBILE_PING_MS) || 10_000;
 export type Device = { id: string; name: string; key: string; pairedAt: number; lastSeen?: number };
 // `sealed` is the desktop's private key sealed with safeStorage; `secret` is the plain key an older version
 // wrote. VI: `sealed` là khoá riêng của desktop đã niêm bằng safeStorage; `secret` là khoá dạng rõ do bản cũ ghi.
-// `noPush`: phones may not push or merge. VI: `noPush`: điện thoại không được push hay merge.
-type Saved = { enabled: boolean; noPush?: boolean; mayStop?: boolean; secret?: string; sealed?: string; public: string; devices: Device[] };
+// `noPush`: phones may not push or merge; `noDeploy`: nor approve a deploy. VI: `noPush`: điện thoại không được push hay merge; `noDeploy`: không được duyệt deploy.
+type Saved = { enabled: boolean; noPush?: boolean; noDeploy?: boolean; mayStop?: boolean; secret?: string; sealed?: string; public: string; devices: Device[] };
 // What a phone looks at: only those terminals and chats send it their stream. A phone that never said
 // (an older app) gets everything, as before. VI: Điện thoại đang xem gì: chỉ các terminal và chat đó gửi luồng dữ liệu
 // VI: cho nó. Điện thoại chưa từng báo (app cũ) nhận tất cả, như trước.
@@ -317,7 +317,7 @@ export class MobileServer {
       }
       const pair = newKeyPair();
       const made = toBase64(pair.secret);
-      this.saved = { enabled: false, noPush: this.saved.noPush, sealed: await this.keys.seal(made), public: toBase64(pair.public), devices: [] };
+      this.saved = { enabled: false, noPush: this.saved.noPush, noDeploy: this.saved.noDeploy, sealed: await this.keys.seal(made), public: toBase64(pair.public), devices: [] };
       this.secret = made;
       this.save();
    }
@@ -348,6 +348,7 @@ export class MobileServer {
          paused: this.saved.enabled && this.paused ? { vi: this.paused.vi, en: this.paused.en } : undefined,
          port: MOBILE_PORT,
          push: this.mayPush,
+         deploy: this.mayDeploy,
          stop: this.mayStop,
          endpoints: endpoints(),
          devices: this.saved.devices.map(({ key: _key, ...device }) => ({
@@ -365,6 +366,17 @@ export class MobileServer {
       this.saved.noPush = on ? undefined : true;
       this.save();
       this.audit(undefined, 'push', { allowed: on });
+      return this.status();
+   }
+
+   get mayDeploy() {
+      return !this.saved.noDeploy;
+   }
+
+   allowDeploy(on: boolean) {
+      this.saved.noDeploy = on ? undefined : true;
+      this.save();
+      this.audit(undefined, 'deploy', { allowed: on });
       return this.status();
    }
 
@@ -764,7 +776,7 @@ export class MobileServer {
       }
       const settled = (failed?: string) => SETTLED.has(method) && this.audit(device, 'result', { method, args: logged(method, args), ...(failed ? { failed: UNSAID.has(method) ? 'not done' : failed.slice(0, 500) } : { done: true }) });
       try {
-         const run = () => this.host.call(method, args, { id: device.id, name: device.name, paired: () => this.saved.devices.some((one) => one.id === device.id) });
+         const run = () => this.host.call(method, args, { id: device.id, name: device.name, paired: () => this.saved.devices.some((one) => one.id === device.id), mayDeploy: () => this.mayDeploy });
          const value = await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, BOUND.has(method) ? createHash('sha256').update(JSON.stringify([method, args])).digest('base64') : undefined, run) : run());
          settled();
          reply({ type: 'result', value: value ?? null });
