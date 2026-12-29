@@ -19,6 +19,8 @@ const tile = () => work.pane.locator('[data-flow]:visible');
 const step = (id) => tile().locator(`[data-step="${id}"]`);
 const at = async (id) => step(id).getAttribute('data-state');
 const ask = () => tile().locator('[data-flow-ask]');
+// The room is what opens; the chart of the same task is one press away (DTD-2329). VI: Phòng là thứ mở ra; sơ đồ của cùng task cách một lần bấm (DTD-2329).
+const chart = () => tile().getByRole('button', { name: 'Chart', exact: true }).click();
 const dialog = () => work.pane.locator('[data-give-task]');
 const runs = () => callDaemon(work.profile, work.app, 'flow.runs');
 // Counts the sounds and keeps them silent. The pane draws from its preload's own world. VI: Đếm âm báo mà không phát ra tiếng. Pane vẽ từ thế giới riêng của preload.
@@ -66,10 +68,10 @@ after(async () => {
    await rm(bin, { recursive: true, force: true });
 });
 
-test('a task is given from an empty Flow tile, and the person approves the request before any code', async () => {
+test('a task is given from an empty Team tile, and the person approves the request before any code', async () => {
    const { pane } = work;
-   await openMenu(pane, 'Flow');
-   await pane.locator('[data-launcher]').getByText('Flow', { exact: true }).first().click();
+   await openMenu(pane, 'Team');
+   await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
    await tile().getByRole('button', { name: 'Give a task' }).last().click();
    await dialog().getByRole('button', { name: 'Give', exact: true }).click();
    assert.equal(await dialog().count(), 1, 'a flow needs something to do');
@@ -85,6 +87,11 @@ test('a task is given from an empty Flow tile, and the person approves the reque
    await writeFile(hold, '');
    await dialog().getByRole('button', { name: 'Give', exact: true }).click();
    await dialog().waitFor({ state: 'detached' });
+   await tile().locator('[data-working="ba"]').waitFor();
+   await tile().locator('[data-task]').getByText('Let customers cancel an order').waitFor();
+   await tile().locator('[data-talk="bot"][data-from="in"]').getByText('Do the part ba').waitFor();
+   await shots('room');
+   await chart();
    await reached('ba', 'run');
    assert.equal(await at('in'), 'done');
    await shots('analyst');
@@ -183,6 +190,7 @@ test('no agent gets past the gate of the deploy, and it still waits after the ap
    });
    work.pane.setDefaultTimeout(20_000);
    await ask().getByText('Deploy KV-131?').waitFor();
+   await shots('room-deploy');
    const [now] = await runs();
    assert.deepEqual([now.asks, now.steps.map(({ state }) => state)], [before.asks, before.steps.map(({ state }) => state)]);
 
@@ -212,6 +220,7 @@ test('no agent gets past the gate of the deploy, and it still waits after the ap
 
    await ask().getByRole('button', { name: 'Deploy', exact: true }).click();
    await until('the run ended', async () => (await tile().locator('[data-run]').getAttribute('data-state')) === 'done', 60_000);
+   await chart();
    assert.equal(await at('dep'), 'done');
    assert.equal(await ask().count(), 0);
    await shots('done');
@@ -237,8 +246,12 @@ test('from a chat the chat leads; a run is stopped and taken off the list; arrow
    await dialog().getByRole('radio', { name: /^Short/ }).click();
    await dialog().getByRole('button', { name: 'Give', exact: true }).click();
    await dialog().waitFor({ state: 'detached' });
+   await chart();
    await reached('c1', 'run');
-   assert.equal(await tile().locator('[data-run]').count(), 2);
+   const tasks = () => tile().locator('[data-team-tasks]').click();
+   await tasks();
+   await tile().getByRole('menuitem', { name: /KV-131.*deployed/ }).waitFor();
+   await pane.keyboard.press('Escape');
    await step('c1').focus();
    await pane.keyboard.press('ArrowRight');
    assert.equal(await step('rc').evaluate((node) => node === document.activeElement), true);
@@ -246,19 +259,20 @@ test('from a chat the chat leads; a run is stopped and taken off the list; arrow
    await shots('narrow');
    // With less motion nothing turns or runs, and what each step does can still be told by its mark and its words.
    // VI: Khi giảm chuyển động thì không gì quay hay chạy, và vẫn biết mỗi bước đang ra sao nhờ dấu và chữ.
-   const moving = () => tile().evaluate((node) => node.getAnimations({ subtree: true }).filter((one) => one.playState === 'running' && one.effect.getTiming().iterations === Infinity).length);
+   const moving = () => tile().evaluate((node) => node.getAnimations({ subtree: true }).filter((one) => one.effect.getTiming().iterations === Infinity).length);
    assert.ok((await moving()) > 0);
    await pane.emulateMedia({ reducedMotion: 'reduce' });
    await until('nothing moves', async () => (await moving()) === 0);
    assert.equal(await at('c1'), 'run');
    await shots('still');
    await pane.emulateMedia({ reducedMotion: null });
-   await tile().getByRole('button', { name: 'Stop the flow Tidy the read me' }).click();
-   await pane.getByRole('alertdialog').getByRole('button', { name: 'Stop the flow' }).click();
+   await tile().getByRole('button', { name: 'Stop Tidy the read me' }).click();
+   await pane.getByRole('alertdialog').getByRole('button', { name: 'Stop the task' }).click();
    await tile().locator('[data-run][data-state="stopped"]').waitFor();
    await rm(hold);
-   await tile().getByRole('button', { name: 'Take Tidy the read me off the list' }).click();
-   await until('one run left', async () => (await tile().locator('[data-run]').count()) === 1);
+   await tasks();
+   await tile().getByRole('button', { name: /^Take Tidy the read me off the list/ }).click();
+   await until('one run left', async () => (await runs()).length === 1);
    assert.equal(await tabRows(pane, 'flow').count(), 1);
 });
 

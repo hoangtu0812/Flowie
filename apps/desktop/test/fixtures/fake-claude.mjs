@@ -533,7 +533,9 @@ async function turn(prompt) {
          }
          if (process.env.FAKE_FLOW_LOG) appendFileSync(process.env.FAKE_FLOW_LOG, `${JSON.stringify({ args, out: out.trim() })}\n`);
       };
-      for (const [, step] of prompt.matchAll(/Can start now: `flowie worker start --step (\S+)/g)) {
+      // With this line in the test's file it starts nothing, as a lead that waits for the person. VI: Có dòng này trong file của test thì nó không mở bước nào, như trưởng nhóm đang đợi người dùng.
+      const rests = process.env.FAKE_FLOW_HOLD && existsSync(process.env.FAKE_FLOW_HOLD) && readFileSync(process.env.FAKE_FLOW_HOLD, 'utf8').includes('the lead rests');
+      for (const [, step] of rests ? [] : prompt.matchAll(/Can start now: `flowie worker start --step (\S+)/g)) {
          if (step === 'c2') tell('run', 'skip', step, '--why', 'One part is enough');
          else tell('worker', 'start', '--step', step, '--task', `Do the part ${step}`);
       }

@@ -16,13 +16,13 @@ process.env.FAKE_LINUX = linux;
 const { commonDir, git, gitBytes, gitPaths, listWorktrees, mergedHead, NoLinux, removeWorktree, unsavedWork } = load('../dist/ai/git.js');
 const { searchFiles } = load('../dist/ai/search.js');
 const { fileInChatRoot } = load('../dist/ai/chat-file.js');
-const { isFile, modesOf, setMode } = load('../dist/ai/disk.js');
+const { isFile, modesOf, programsIn, setMode } = load('../dist/ai/disk.js');
 const { switchBranch } = load('../dist/ai/history.js');
 const { pullEvents, pullNumberOf } = load('../dist/ai/hosting.js');
 const { applyRows, openDiff } = load('../dist/ai/patch.js');
 const { openFile, saveFile } = load('../dist/ai/file-edit.js');
 const { conflictOf } = load('../dist/ai/merge.js');
-const { commit, discard, push, stage, unstage } = load('../dist/ai/source.js');
+const { commit, discard, push, readWorktreeFile, stage, unstage } = load('../dist/ai/source.js');
 const { undoable, undoOf } = load('../dist/ai/undo.js');
 const { linuxPath, windowsPath } = load('../dist/ai/wsl.js');
 const { isRunning } = load('../dist/ai/wsl-program.js');
@@ -181,7 +181,7 @@ test('a name with a backslash is one file in Linux: it is refused, and the file 
    const at = { kind: 'discard', what: 'x' };
    // The good name comes first: nothing is done by halves. VI: Tên hợp lệ đứng trước: không làm nửa chừng.
    for (const act of [discard, stage, unstage]) await assert.rejects(async () => act(ROOT, ['one.txt', 'a\\b']), refused);
-   for (const act of [() => openDiff(ROOT, 'a\\b', false), () => applyRows(ROOT, 'a\\b', 'discard', '', [0]), () => conflictOf(ROOT, 'a\\b'), () => openFile(ROOT, 'a\\b'), () => saveFile(ROOT, 'a\\b', 'x', '')]) await assert.rejects(async () => act(), refused);
+   for (const act of [() => openDiff(ROOT, 'a\\b', false), () => applyRows(ROOT, 'a\\b', 'discard', '', [0]), () => conflictOf(ROOT, 'a\\b'), () => openFile(ROOT, 'a\\b'), () => readWorktreeFile(ROOT, 'a\\b'), () => saveFile(ROOT, 'a\\b', 'x', '')]) await assert.rejects(async () => act(), refused);
    assert.deepEqual(calls(), [], 'refused before Linux is asked for anything');
    await assert.rejects(undoable(ROOT, at, ['a\\b'], () => discard(ROOT, ['a\\b'])), refused);
    assert.equal(inside('status', '--porcelain'), before);
@@ -200,6 +200,31 @@ test('a file of a project inside WSL is inside it, by the letters Linux goes by'
    const root = '\\\\wsl.localhost\\Test\\home\\app';
    assert.equal(fileInChatRoot(root, `${root}\\src\\Một.ts`), 'src/Một.ts');
    for (const file of [root, `${root}-other\\x`, root.replace('app', 'APP') + '\\x']) assert.equal(fileInChatRoot(root, file), undefined);
+});
+
+test('programs in Linux that use a folder are named before it is removed', async () => {
+   state({ find: '/proc/12\n/proc/12\n/proc/7\n', grep: '/proc/12/comm:node\n/proc/7/comm:my: app\n' });
+   assert.deepEqual(await programsIn(`${HOST}/a [b]*/c`), ['node (12)', 'my: app (7)']);
+   const [{ args }] = calls();
+   assert.deepEqual(args.filter((_, index) => args[index - 1] === '-lname'), ['/a \\[b\\]\\*/c', '/a \\[b\\]\\*/c/*']);
+   state();
+   assert.deepEqual(await programsIn(ROOT), []);
+});
+
+test('a worktree that the git of Windows made inside WSL is told how to be put right, and nothing is written', async () => {
+   state({ says: `fatal: not a git repository: ${ROOT}/.git/worktrees/one\n` });
+   await assert.rejects(git(`${HOST}/it's`, 'status'), (cause) => cause.en.endsWith("git -C '/a b/-dự án' worktree repair '/it'\\''s'"));
+   assert.equal(calls().length, 1);
+});
+
+test('a script of a repository made in Linux keeps its run permission in a commit made on Windows', { skip: process.platform !== 'win32' && 'permissions are seen here' }, async () => {
+   const folder = join(linux, 'drive');
+   execFileSync('git', ['clone', '-q', real, folder]);
+   for (const line of [['config', 'core.fileMode', 'true'], ['config', 'user.name', 'M'], ['config', 'user.email', 'm@example.com'], ['update-index', '--chmod=+x', 'run.sh'], ['commit', '-qm', 'run']]) execFileSync('git', ['-C', folder, ...line]);
+   writeFileSync(join(folder, 'run.sh'), '#!/bin/sh\necho\n');
+   await stage(folder, ['run.sh']);
+   await commit(folder, 'changed');
+   assert.match(await git(folder, 'ls-tree', 'HEAD', 'run.sh'), /^100755 /);
 });
 
 test('gh is asked from a folder that holds the remotes alone, without the sign-in in an address', async () => {
