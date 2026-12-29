@@ -446,6 +446,7 @@ export const api = {
          channel:
             | 'app:theme'
             | 'app:software-drawn'
+            | 'app:reader'
             | 'app:update'
             | 'app:update-notice'
             | 'app:keychain'
