@@ -24,6 +24,11 @@ pull request and commit references, which are for us.
 - Flowie Desktop can show a phone the runs of GitHub Actions and Azure Pipelines with their steps and logs, also those of the other repositories in the same Flowie project, and the programs that agents and terminals are running. A command line never leaves the computer, only the name of the program and of the script it runs. A new switch on the Mobile page lets phones stop such a program; it is off until you turn it on, and a part of Flowie can never be stopped. The pages themselves come with the next phone app. Desktop only: rebuild nothing on the server. (DTD-2306, #742)
   VI: Flowie Desktop gửi được cho điện thoại các lượt chạy của GitHub Actions và Azure Pipelines kèm bước và log, kể cả của các repo khác trong cùng dự án Flowie, và những chương trình mà agent và terminal đang chạy. Dòng lệnh không bao giờ rời máy tính, chỉ có tên chương trình và tên file mã nó chạy. Công tắc mới ở trang Mobile cho điện thoại dừng chương trình như vậy; công tắc tắt cho tới khi bạn bật, và không bao giờ dừng được các phần của Flowie. Các trang này có trên điện thoại từ bản app tiếp theo. Chỉ liên quan Desktop: máy chủ không cần dựng lại gì.
 
+### Fixed
+
+- The browser check of the task list's filters no longer fails now and then on Firefox: it now picks only from the open Filter menu, never from one that is closing. A test change only; nothing to deploy. (DTD-534, #743)
+  VI: Bài kiểm trình duyệt cho bộ lọc danh sách task không còn thỉnh thoảng hỏng trên Firefox: giờ chỉ chọn trong menu Filter đang mở, không chọn nhầm trong menu đang đóng. Chỉ sửa test; không có gì để triển khai.
+
 ## [0.40.0] — 2026-12-29 12:52 +07
 
 ### Added
