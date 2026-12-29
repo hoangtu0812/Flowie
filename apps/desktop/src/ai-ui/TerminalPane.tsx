@@ -26,7 +26,7 @@ import { MAC } from './keys';
 import { worktreeOf } from './git-status';
 import { Prompts } from './Prompts';
 import { TerminalHead } from './TerminalHead';
-import { Button, cn, Dialog, IconButton } from './ui';
+import { Button, cn, Dialog, IconButton, useSteady } from './ui';
 import { moveTerminal } from './tile-actions';
 import { addRepo, continueInChat, quoteInChat, receiver, setPtyId, showProblem, useApp, useSay } from './store';
 import { kebab, TERMINAL_TOKENS } from '../ai/theme-format';
@@ -171,7 +171,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
    useEffect(() => void (folder && useFolders.setState({ [tab.id]: folder })), [tab.id, folder]);
    const [ended, setEnded] = useState(false);
    const [lent, setLent] = useState<Lent>();
-   const [pointed, setPointed] = useState<Pointed>();
+   const [pointed, setPointed] = useSteady<Pointed | undefined>(undefined, (one, other) => one?.command === other?.command);
    const [shell, setShell] = useState<{ screen: Terminal; commands: Commands }>();
    // Another link to the daemon starts the screen again from what the terminal has. VI: Kết nối lại với daemon thì mở lại màn hình từ những gì terminal đang có.
    const link = useApp((state) => state.link);
@@ -210,7 +210,7 @@ export function TerminalPane({ tab, visible, front = visible }: { tab: Tab; visi
       const commands = followCommands(screen, tab.id, (id) => shared.has(id) || useApp.getState().together?.ids.includes(id));
       terminalCommands.set(tab.id, commands);
       setShell({ screen, commands });
-      const point = (command?: Command) => setPointed((before) => (before?.command === command ? before : command && { command, top: topOf(screen, command) }));
+      const point = (command?: Command) => setPointed(command && { command, top: topOf(screen, command) });
       screen.onScroll(() => point());
       screen.onResize(() => point());
       // Ctrl Shift (⌘ Shift) with an arrow goes from command to command, as Windows Terminal scrolls. VI: Ctrl Shift (⌘ Shift) cùng mũi tên đi từ lệnh này sang lệnh khác.

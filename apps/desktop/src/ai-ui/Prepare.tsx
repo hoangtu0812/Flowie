@@ -8,7 +8,7 @@ import { api } from './api';
 import { reasonOf } from './CodeView';
 import { agentWord, allWorktrees, openAgent, refresh, showProblem, useApp, useSay, worktreeById } from './store';
 import { took } from './chat/activity';
-import { Button, Dialog, StatusGlyph, useTicking } from './ui';
+import { Button, Dialog, StatusGlyph, useSteady, useTicking } from './ui';
 
 export function PrepareProject() {
    const id = useApp((state) => state.preparing);
@@ -135,7 +135,7 @@ function Bar({ worktreeId, prepared }: { worktreeId: string; prepared: Prepared 
 // VI: Những gì lệnh in gần nhất; đọc lại mỗi giây khi nó đang chạy, và giữ ở cuối trừ khi người dùng đã cuộn lên.
 function Output({ worktreeId, running }: { worktreeId: string; running: boolean }) {
    const say = useSay();
-   const [text, setText] = useState<string>();
+   const [text, setText] = useSteady<string | undefined>(undefined);
    const box = useRef<HTMLPreElement>(null);
    const atEnd = useRef(true);
    useEffect(() => {
