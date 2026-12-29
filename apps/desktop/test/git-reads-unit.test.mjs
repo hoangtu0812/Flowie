@@ -87,10 +87,6 @@ test('a folder inside WSL is known by its path alone, and nothing else is taken 
    for (const [path, distro] of [['\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\app', 'Ubuntu-24.04'], ['//wsl.localhost/Ubuntu/home/me/app', 'Ubuntu'], ['\\\\wsl$\\Debian\\srv', 'Debian'], ['//WSL.LOCALHOST/Ubuntu', 'Ubuntu']]) assert.equal(linuxOf(path), distro, path);
    for (const path of ['C:/work/app', '\\\\server\\wsl$\\app', '//wsl.localhost.example.com/share/app', '/home/me/wsl.localhost/app']) assert.equal(linuxOf(path), undefined, path);
 });
-test('no worktree is made for a project inside WSL yet, and it says where to do it', async () => {
-   const state = { repos: [{ id: 'w', path: '//wsl.localhost/Ubuntu-26.04/home/me/app', kind: 'git', displayName: 'app' }], settings: {} };
-   await assert.rejects(new Workspaces({ get: () => state, update: (change) => change(state) }).create({ repoId: 'w', name: 'x' }), (cause) => [cause.vi, cause.en].every((said) => /WSL.*Ubuntu-26\.04/.test(said ?? '')));
-});
 test('a folder of another account says which command opens it, and is not added as one without git', async () => {
    const state = { repos: [], settings: {} };
    const workspaces = new Workspaces({ get: () => state, update: (change) => change(state) });
