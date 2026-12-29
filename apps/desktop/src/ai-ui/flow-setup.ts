@@ -9,9 +9,11 @@ import type { Tier } from '../ai/accounts';
 import { inLang, type Flow, type Words } from '../ai/flow';
 import { allow, onBoard, tick, tryOut, type Board, type Trial } from '../ai/flow-edit';
 import type { Builder, Proposal } from '../ai/flow-propose';
+import type { Pm } from '../ai/flow-saved';
 import type { AgentId, ChatModel } from '../ai/types';
 import { api, RequestFailed } from './api';
-import { useApp } from './store';
+import { isCustom } from '../ai/custom-agent';
+import { agentSettings, preferredAgent, useApp } from './store';
 
 export type Said = { me?: string; by?: AgentId; text?: string; list?: string[]; ask?: string; reads?: string[]; notes?: Words[]; problem?: Words };
 export type Offer = Proposal & { flow: Board };
@@ -20,6 +22,8 @@ export type Setup = {
    saved: string;
    note?: Words;
    flows: Board[];
+   // The PM of the next tasks, once the person chose one. VI: PM của các task sau, khi người dùng đã chọn.
+   pm?: Pm;
    at: number;
    past: string[];
    redo: string[];
@@ -50,7 +54,16 @@ export const change = (project: string, more: Partial<Setup> | ((now: Setup) => 
       return now ? { [project]: { ...now, ...(typeof more === 'function' ? more(now) : more) } } : all;
    });
 export const shown = (setup: Setup): Board => setup.offer?.flow ?? setup.flows[setup.at]!;
-export const isDirty = ({ flows, saved }: Setup) => JSON.stringify(flows) !== saved;
+const textOf = ({ flows, pm }: Pick<Setup, 'flows' | 'pm'>) => JSON.stringify([flows, pm]);
+export const isDirty = (setup: Setup) => textOf(setup) !== setup.saved;
+// The PM of a project that chose none: the person's usual agent, with the access set for it. VI: PM của dự án chưa chọn: agent quen dùng của người dùng, với quyền đã đặt cho nó.
+export function usualPm(): Pm {
+   const own = preferredAgent();
+   const agent = own && !isCustom(own) ? own : 'claude';
+   const { permission, each } = agentSettings();
+   const mode = each[agent]?.permission ?? permission;
+   return { agent, permission: mode === 'plan' || (mode === 'auto' && agent !== 'claude') ? 'default' : mode };
+}
 const wordsOf = (cause: unknown): Words => {
    const { vi, en, detail = String(cause) } = cause instanceof RequestFailed ? cause.failure : ({ detail: String((cause as Error)?.message ?? cause) } as RequestFailed['failure']);
    return { vi: vi ?? detail, en: en ?? vi ?? detail };
@@ -63,14 +76,14 @@ const EMPTY = { pick: '', wire: '', offer: undefined, trial: undefined, problem:
 const inUse = (setup?: Setup) => !!setup && (isDirty(setup) || !!setup.offer || !!setup.trial || !!setup.building);
 export async function load(project: string, place: string, again = false) {
    if (inUse(get(project)) && !again) return;
-   const { flows, rev, note } = await api.flows.saved(place, useApp.getState().lang);
+   const { flows, rev, note, pm } = await api.flows.saved(place, useApp.getState().lang);
    const boards = flows.map(onBoard);
    const before = get(project);
    if (before && !again && (inUse(before) || before.rev === rev)) return;
    useSetups.setState({
       [project]: {
          side: 'set', hide: false, talk: [], words: '', ...(before && { side: before.side, hide: before.hide, talk: before.talk, words: before.words, agent: before.agent, building: before.building }),
-         ...EMPTY, rev, note, flows: boards, saved: JSON.stringify(boards), at: Math.min(before?.at ?? Math.max(0, boards.findIndex(({ main }) => main)), boards.length - 1), past: [], redo: [], last: '', fit: (before?.fit ?? 0) + 1,
+         ...EMPTY, rev, note, pm, flows: boards, saved: textOf({ flows: boards, pm }), at: Math.min(before?.at ?? Math.max(0, boards.findIndex(({ main }) => main)), boards.length - 1), past: [], redo: [], last: '', fit: (before?.fit ?? 0) + 1,
       },
    });
 }
@@ -80,20 +93,20 @@ export function speak(project: string, lang: keyof Words) {
    change(project, (now) => {
       const all = (flows: Board[]) => flows.map((one) => inLang(one, lang));
       const older = (step: string) => {
-         const [flows, at] = JSON.parse(step) as [Board[], number];
-         return JSON.stringify([all(flows), at]);
+         const [flows, ...rest] = JSON.parse(step) as [Board[], ...unknown[]];
+         return JSON.stringify([all(flows), ...rest]);
       };
       const flows = all(now.flows);
       if (JSON.stringify(flows) === JSON.stringify(now.flows)) return {};
-      return { flows, saved: JSON.stringify(all(JSON.parse(now.saved) as Board[])), past: now.past.map(older), redo: now.redo.map(older), ...(now.offer && { offer: { ...now.offer, flow: inLang(now.offer.flow, lang) } }) };
+      return { flows, saved: older(now.saved), past: now.past.map(older), redo: now.redo.map(older), ...(now.offer && { offer: { ...now.offer, flow: inLang(now.offer.flow, lang) } }) };
    });
 }
 // `place` is the worktree of the tile that asks: another tile of the project may stand in one that is gone. VI: `place` là worktree của ô đang gọi: ô khác cùng dự án có thể nằm ở một worktree đã mất.
 export async function save(project: string, place: string) {
    const now = get(project)!;
-   const sent = JSON.stringify(now.flows);
+   const sent = textOf(now);
    try {
-      const { rev } = await api.flows.save(place, now.flows, now.rev);
+      const { rev } = await api.flows.save(place, now.flows, now.rev, now.pm);
       // What was changed while it was saved is still to be saved. VI: Phần đổi trong lúc đang lưu thì vẫn chưa lưu.
       change(project, { rev, saved: sent, savedAt: Date.now(), problem: undefined, note: undefined });
    } catch (cause) {
@@ -108,8 +121,8 @@ export function edit(project: string, work: (board: Board, flows: Board[]) => Pa
       if (now.offer || now.trial) return {};
       const flows = structuredClone(now.flows);
       const more = work(flows[now.at]!, flows) ?? {};
-      if (JSON.stringify(flows) === JSON.stringify(now.flows)) return more;
-      const past = same && same === now.last ? now.past : [...now.past, JSON.stringify([now.flows, now.at])].slice(-MOST_UNDO);
+      if (textOf({ flows, pm: more.pm ?? now.pm }) === textOf(now)) return more;
+      const past = same && same === now.last ? now.past : [...now.past, JSON.stringify([now.flows, now.at, now.pm])].slice(-MOST_UNDO);
       return { flows, past, redo: [], last: same, problem: undefined, ...more };
    });
 }
@@ -118,8 +131,8 @@ export const undo = (project: string, way: 'past' | 'redo' = 'past') =>
       const other = way === 'past' ? 'redo' : 'past';
       const last = now[way].at(-1);
       if (!last || now.offer || now.trial) return {};
-      const [flows, at] = JSON.parse(last) as [Board[], number];
-      return { ...EMPTY, flows, at, last: '', [way]: now[way].slice(0, -1), [other]: [...now[other], JSON.stringify([now.flows, now.at])] };
+      const [flows, at, pm] = JSON.parse(last) as [Board[], number, Pm | null];
+      return { ...EMPTY, flows, at, pm: pm ?? undefined, last: '', [way]: now[way].slice(0, -1), [other]: [...now[other], JSON.stringify([now.flows, now.at, now.pm])] };
    });
 export function unused(name: string, flows: Flow[]) {
    const names = new Set(flows.map((one) => one.name));

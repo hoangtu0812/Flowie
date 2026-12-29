@@ -15,6 +15,8 @@ import { Button, IconButton } from './ui';
 export function FlowView({ tab, visible }: { tab: Tab; visible: boolean }) {
    const say = useSay();
    const [mode, setMode] = useState<'room' | 'setup'>('room');
+   // In the set-up: the team, or the board of one flow. VI: Trong phần thiết lập: đội, hoặc bảng vẽ của một quy trình.
+   const [team, setTeam] = useState(false);
    // The project whose flows are set up: this tile's, or on the shared desk the one chosen. VI: Dự án đang thiết lập quy trình: của ô này, hoặc ở Bàn chung thì dự án được chọn.
    const mains = useApp(() => (tab.worktreeId === DESK ? allWorktrees().filter(({ id, isMainWorktree }) => isMainWorktree && isGit(id)).map(({ id }) => id).join('\n') : tab.worktreeId)).split('\n').filter(Boolean);
    const [chosen, setChosen] = useState('');
@@ -36,6 +38,7 @@ export function FlowView({ tab, visible }: { tab: Tab; visible: boolean }) {
       const own = mains.find((id) => id.split('::')[0] === project);
       if (!own) return;
       if (tab.worktreeId === DESK) setChosen(own);
+      setTeam(false);
       go('setup');
       useFlows.setState({ setUp: undefined });
    });
@@ -46,7 +49,7 @@ export function FlowView({ tab, visible }: { tab: Tab; visible: boolean }) {
    });
    return (
       <div data-pane={tab.id} data-flow={mode} data-still={!visible || undefined} className="flow absolute inset-0 flex flex-col bg-background text-[13px]" style={{ visibility: visible ? 'visible' : 'hidden' }}>
-         {mode === 'room' ? <TeamRoom tab={tab} visible={visible} onSetup={() => go('setup')} /> : <Board places={mains} place={place} onPlace={setChosen} visible={visible} views={<Back onBack={() => go('room')} />} />}
+         {mode === 'room' ? <TeamRoom tab={tab} visible={visible} onSetup={(who) => (setTeam(who === 'team'), go('setup'))} /> : <Board desk={tab.worktreeId} team={team} onTeam={setTeam} places={mains} place={place} onPlace={setChosen} visible={visible} views={<Back onBack={() => go('room')} />} />}
       </div>
    );
 }
@@ -60,12 +63,12 @@ const Title = () => {
    return (
       <>
          <Workflow className="size-[17px] shrink-0 text-hot @max-[220px]/tile:hidden" />
-         <strong className="shrink-0 text-sm font-medium text-foreground @max-[620px]/tile:hidden">{say({ vi: 'Quy trình', en: 'Flow' })}</strong>
+         <strong className="shrink-0 text-sm font-medium text-foreground @max-[620px]/tile:hidden">{say({ vi: 'Thiết lập', en: 'Set-up' })}</strong>
       </>
    );
 };
 
-function Board({ places, place, onPlace, visible, views }: { places: string[]; place: string; onPlace: (place: string) => void; visible: boolean; views: ReactNode }) {
+function Board({ desk, team, onTeam, places, place, onPlace, visible, views }: { desk: string; team: boolean; onTeam: (on: boolean) => void; places: string[]; place: string; onPlace: (place: string) => void; visible: boolean; views: ReactNode }) {
    const say = useSay();
    const project = place.split('::')[0]!;
    const setup = useSetups((all) => all[project]);
@@ -102,7 +105,7 @@ function Board({ places, place, onPlace, visible, views }: { places: string[]; p
             </span>
             {setup && (
                <>
-                  <TryOut project={project} setup={setup} />
+                  {!team && <TryOut project={project} setup={setup} />}
                   <Button className="h-7 shrink-0" disabled={!dirty && !setup.problem} onClick={() => void load(project, place, true).catch(showProblem)}>{say({ vi: 'Bỏ thay đổi', en: 'Discard' })}</Button>
                   <Button primary className="h-7 shrink-0" disabled={!dirty || saving || !!setup.offer} onClick={keep}>{say({ vi: 'Lưu', en: 'Save' })}</Button>
                </>
@@ -115,7 +118,7 @@ function Board({ places, place, onPlace, visible, views }: { places: string[]; p
             </p>
          )}
          {setup?.note && <p role="status" className="m-0 shrink-0 border-b border-border bg-agent-question/8 px-3.5 py-2">{say(setup.note)}</p>}
-         {setup ? <FlowSetup key={project} project={project} place={place} setup={setup} visible={visible} /> : !place && <p className="m-0 px-4 pt-4 text-muted-foreground">{say({ vi: 'Quy trình thuộc về một dự án Git. Thêm dự án ở danh sách bên trái trước.', en: 'A flow belongs to a Git project. Add one in the list on the left first.' })}</p>}
+         {setup ? <FlowSetup key={project} project={project} place={place} desk={desk} setup={setup} visible={visible} team={team} onTeam={onTeam} /> : !place && <p className="m-0 px-4 pt-4 text-muted-foreground">{say({ vi: 'Quy trình thuộc về một dự án Git. Thêm dự án ở danh sách bên trái trước.', en: 'A flow belongs to a Git project. Add one in the list on the left first.' })}</p>}
          {fresh && <p role="status" data-flow-saved className="glass absolute bottom-[18px] left-1/2 z-20 m-0 flex w-max max-w-[90%] -translate-x-1/2 items-center gap-2 rounded-[11px] px-[15px] py-[9px]"><Check className="size-4 text-agent-done" />{say({ vi: 'Đã lưu. Áp dụng từ task kế tiếp.', en: 'Saved. It is used from the next task on.' })}</p>}
       </>
    );

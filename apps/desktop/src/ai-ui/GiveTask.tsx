@@ -6,9 +6,11 @@ import { nameOf, type Flow } from '../ai/flow';
 import { isCustom } from '../ai/custom-agent';
 import { DESK, type AgentId, type ChatPermissionMode } from '../ai/types';
 import { api, RequestFailed } from './api';
+import type { Pm } from '../ai/flow-saved';
 import { modesOf } from './chat/Composer';
+import { usualPm } from './flow-setup';
 import { setUpFlows, startRun, useFlows, useRoom, type Giving } from './flows';
-import { agentSettings, AGENT_NAMES, allWorktrees, isGit, preferredAgent, useApp, useChats, useSay, useUsableAgents, worktreeById } from './store';
+import { AGENT_NAMES, allWorktrees, isGit, useApp, useChats, useSay, useUsableAgents, worktreeById } from './store';
 import { useTabTitle } from './Tile';
 import { Held, QueueList, useTurn } from './TeamQueue';
 import { AgentLogo, Button, cn, Dialog, IconButton } from './ui';
@@ -44,12 +46,14 @@ function Form({ giving }: { giving: Giving }) {
    const agents = useUsableAgents().filter(({ id, installed }) => installed && !isCustom(id));
    const [flows, setFlows] = useState<Flow[]>();
    const [way, setWay] = useState(0);
-   const own = preferredAgent();
-   const [agent, setAgent] = useState<AgentId>(own && !isCustom(own) ? own : 'claude');
-   const [mode, setMode] = useState<ChatPermissionMode>(() => {
-      const { permission, each } = agentSettings();
-      return each[agent]?.permission ?? permission;
-   });
+   // Filled in with the PM the project has, till another is chosen for this task. VI: Điền sẵn PM của dự án, cho tới khi chọn PM khác cho task này.
+   const [saved, setSaved] = useState<Pm>();
+   const [chosen, setChosen] = useState<Partial<Pm>>({});
+   const pm = saved && agents.some(({ id }) => id === saved.agent) ? saved : usualPm();
+   const agent = chosen.agent ?? pm.agent;
+   const wanted = chosen.permission ?? pm.permission;
+   const mode = wanted === 'auto' && agent !== 'claude' ? 'default' : wanted;
+   const model = agent === pm.agent ? pm.model : undefined;
    const here = worktreeById(giving.place);
    const places = (here ? [here] : allWorktrees().filter(({ isMainWorktree }) => isMainWorktree)).filter(({ id }) => isGit(id)).flatMap(({ id, displayName, name }) => [
       { value: `new:${id}`, label: say({ vi: `Worktree mới, tách từ ${displayName || name}`, en: `A new worktree of ${displayName || name}` }) },
@@ -70,9 +74,10 @@ function Form({ giving }: { giving: Giving }) {
    const place = leads ? giving.from!.worktreeId : where.replace(/^(new|in):/, '');
    useEffect(() => {
       let over = false;
-      void api.flows.list(lang, place || undefined).then((found) => {
+      void (place ? api.flows.saved(place, lang) : api.flows.list(lang).then((flows) => ({ flows, pm: undefined }))).then(({ flows: found, pm }) => {
          if (over) return;
          setFlows(found);
+         setSaved(pm);
          setWay(Math.max(0, found.findIndex(({ main }) => main)));
       }, (cause) => over || fail(cause));
       return () => void (over = true);
@@ -88,7 +93,8 @@ function Form({ giving }: { giving: Giving }) {
          // Only its number was typed: its title is read from Flowie, or the number stands for it. VI: Chỉ gõ mã task: tên được đọc từ Flowie, không đọc được thì dùng chính mã đó.
          const title = typed.replace(TASK, '') || (await api.flowie.task(identifier!).then((facts) => facts.title, () => '')) || identifier!;
          const [, kind, place] = /^(new|in):(.+)$/.exec(where) ?? [];
-         await startRun({ flow: flows[way], task: { identifier, title }, ...(leads ? { chatId: giving.from!.chatId } : { worktreeId: place, fresh: kind === 'new', agent, permissionMode: mode }) }, giving.place);
+         await startRun({ flow: flows[way], task: { identifier, title }, ...(leads ? { chatId: giving.from!.chatId } : { worktreeId: place, fresh: kind === 'new', agent, permissionMode: mode, ...(model && { model }) }) }, giving.place);
+         giving.given?.();
          close();
       } catch (cause) {
          fail(cause);
@@ -121,7 +127,7 @@ function Form({ giving }: { giving: Giving }) {
          </div>
          <label className="flex flex-col gap-1.5">
             Task
-            <input ref={task} autoFocus={!giving.task} defaultValue={giving.task && `${giving.task.identifier}: ${giving.task.title}`} placeholder={say({ vi: 'Mã task Flowie, hoặc việc cần làm', en: 'A Flowie task number, or what to do' })} className={FIELD} />
+            <input ref={task} autoFocus={!giving.task} defaultValue={giving.words ?? (giving.task && `${giving.task.identifier}: ${giving.task.title}`)} placeholder={say({ vi: 'Mã task Flowie, hoặc việc cần làm', en: 'A Flowie task number, or what to do' })} className={FIELD} />
             <span className="text-xs text-muted-foreground">{say({ vi: 'Bạn cũng kéo được task từ ô Tasks vào ô Đội.', en: 'You can also drag a task from the Tasks tile onto the Team tile.' })}</span>
          </label>
          <div
@@ -168,14 +174,14 @@ function Form({ giving }: { giving: Giving }) {
                   {'PM'}
                   <span className="relative">
                      <AgentLogo agent={agent} className="pointer-events-none absolute top-[11px] left-2.5 size-3.5" />
-                     <select value={agent} onChange={(event) => setAgent(event.target.value as AgentId)} className={`${FIELD} pl-8`}>
-                        {agents.map(({ id }) => <option key={id} value={id}>{AGENT_NAMES[id]}</option>)}
+                     <select value={agent} onChange={(event) => setChosen({ ...chosen, agent: event.target.value as AgentId })} className={`${FIELD} pl-8`}>
+                        {agents.map(({ id }) => <option key={id} value={id}>{[AGENT_NAMES[id], id === pm.agent && pm.model].filter(Boolean).join(' · ')}</option>)}
                      </select>
                   </span>
                </label>
                <label className="flex min-w-0 flex-col gap-1.5">
                   {say({ vi: 'Quyền', en: 'Access' })}
-                  <select value={mode} onChange={(event) => setMode(event.target.value as ChatPermissionMode)} className={FIELD}>
+                  <select value={mode} onChange={(event) => setChosen({ ...chosen, permission: event.target.value as ChatPermissionMode })} className={FIELD}>
                      {(Object.keys(modesOf(agent)) as ChatPermissionMode[]).filter((one) => one !== 'plan' && (one !== 'auto' || agent === 'claude')).map((one) => <option key={one} value={one}>{modesOf(agent)[one].label}</option>)}
                   </select>
                </label>

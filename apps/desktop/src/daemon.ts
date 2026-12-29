@@ -1003,7 +1003,7 @@ function serve(home: string, appKey: string, pipe: string) {
          return place ? (await shelf.of(projectOf(place), language, installed)).flows : sampleFlows(language, installed);
       },
       'flow.saved': async (place, lang) => shelf.of(projectOf(place), lang === 'en' ? 'en' : 'vi', await flowAgents()),
-      'flow.save': (place, given, rev) => shelf.save(projectOf(place), given, rev),
+      'flow.save': (place, given, rev, pm) => shelf.save(projectOf(place), given, rev, pm),
       'flow.build': (id, place, given) => buildFlow(String(id), place, (given ?? {}) as Record<string, unknown>),
       'flow.stopBuild': (id) => builders.get(String(id))?.abort(),
       'flow.runs': () => flows.views(),

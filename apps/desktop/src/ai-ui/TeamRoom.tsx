@@ -25,7 +25,7 @@ import { PaneSlot } from './Panes';
 import { isGit, loadPullRequest, showProblem, useApp, useChats, useSay, worktreeById } from './store';
 import { statusColor } from './task-view';
 import { Bot, Dots } from './TeamBot';
-import { TeamComposer } from './TeamComposer';
+import { FirstWords, TeamComposer } from './TeamComposer';
 import { Held, QueueList } from './TeamQueue';
 import { ASLEEP, busyIn, filesOf, membersIn, namesOf, ledRun, nowOf, pullLink, roundsOf, shortOf, standing, talksOf, teamName, teamOf, type Member, type Now, type Step, type Talk, type Tone, withLead } from './team-room';
 import { Views, WorksIn, TileButtons } from './Tile';
@@ -93,7 +93,7 @@ function useNow(run: RunView | undefined, step: Step | undefined): Now {
    return { words: { vi: text, en: text }, tone: ask ? 'ask' : 'run', pose: ask ? 'ask' : 'work' };
 }
 
-export function TeamRoom({ tab, visible, onSetup }: { tab: Tab; visible: boolean; onSetup: () => void }) {
+export function TeamRoom({ tab, visible, onSetup }: { tab: Tab; visible: boolean; onSetup: (what: 'team' | 'flows') => void }) {
    const say = useSay();
    const desk = tab.worktreeId;
    const all = useFlows((state) => state.runs);
@@ -208,17 +208,18 @@ export function TeamRoom({ tab, visible, onSetup }: { tab: Tab; visible: boolean
                         <p className="m-0 max-w-[62ch]">{say({ vi: 'Chưa có task nào chạy theo quy trình ở bàn này.', en: 'No task has run through a flow at this desk yet.' })}</p>
                         <div className="flex flex-wrap gap-2">
                            <Button onClick={give}><Plus className="size-4" />{say({ vi: 'Giao task', en: 'Give a task' })}</Button>
-                           <Button onClick={onSetup}><Workflow className="size-4" />{say({ vi: 'Xem và sửa quy trình', en: 'See and change the flows' })}</Button>
+                           <Button onClick={() => onSetup('flows')}><Workflow className="size-4" />{say({ vi: 'Xem và sửa quy trình', en: 'See and change the flows' })}</Button>
                         </div>
                      </div>
                   )}
                   {/* One for each task at work, all kept, so words half typed stay with their task. VI: Mỗi task đang làm một ô nhập, giữ cả lại, để chữ gõ dở ở nguyên với task của nó. */}
                   {(live.length ? live : run ? [run] : []).map((one) => <TeamComposer key={one.id} run={one} hidden={one !== run || mode !== 'chat'} narrow={width < NARROW} />)}
+                  {!run && mode === 'chat' && <FirstWords key={`first ${desk}`} desk={desk} narrow={width < NARROW} />}
                </section>
             )}
             {side && (bot
                ? <BotSide key={bot.id} tab={tab} run={run} steps={steps} done={done} at={bot} visible={visible} wide={one} onView={(view) => setBot({ ...bot, view })} onBack={() => setBot(undefined)} />
-               : <Details desk={desk} run={run} at={at} several={live.length > 1} steps={steps} visible={visible} wide={one} onBack={() => setOpen(false)} onBot={pressBot} onSetup={onSetup} />)}
+               : <Details desk={desk} run={run} at={at} several={live.length > 1} steps={steps} visible={visible} wide={one} onBack={() => setOpen(false)} onBot={pressBot} onSetup={() => onSetup('team')} />)}
          </div>
          <Following tab={tab} run={at && drawn} visible={visible} />
          <Dialog open={!!stopping} onClose={() => setStopping(undefined)} role="alertdialog" width="w-[440px]">
@@ -243,7 +244,7 @@ function useTeam(desk: string, run: RunView | undefined, visible: boolean): Memb
    useEffect(() => {
       if (!wanted) return;
       let over = false;
-      void api.flows.list(lang, desk === DESK ? undefined : desk).then((flows) => over || setUsual(withLead((flows.find(({ main }) => main) ?? flows[0])?.steps.map((step) => ({ id: step.id, kind: step.kind, name: nameOf(step), agent: step.agent })) ?? [])), () => {});
+      void (desk === DESK ? api.flows.list(lang).then((flows) => ({ flows, pm: undefined })) : api.flows.saved(desk, lang)).then(({ flows, pm }) => over || setUsual(withLead((flows.find(({ main }) => main) ?? flows[0])?.steps.map((step) => ({ id: step.id, kind: step.kind, name: nameOf(step), agent: step.agent })) ?? [], pm?.agent)), () => {});
       return () => void (over = true);
    }, [wanted, desk, lang, saved]);
    return run?.steps ?? usual;

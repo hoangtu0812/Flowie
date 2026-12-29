@@ -8,6 +8,7 @@ import type { RunView } from '../ai/flow-runs';
 import { KINDS } from '../ai/flow';
 import { api } from './api';
 import { AttachmentChip, useAttached } from './chat/Attachment';
+import { giveTask } from './flows';
 import { plain } from './palette-match';
 import { showFailure, showProblem, useSay } from './store';
 import { Bot } from './TeamBot';
@@ -17,6 +18,9 @@ import { cn } from './ui';
 // Words not sent, by task, kept while the room is closed. VI: Chữ chưa gửi, theo task, được giữ khi phòng đang đóng.
 const unsent = new Map<string, string>();
 const TOOL = 'grid size-8 shrink-0 place-items-center rounded-[10px] text-muted-foreground hover:bg-foreground/7 hover:text-foreground [&_svg]:size-4';
+const CARD = 'rounded-[18px] border border-border bg-card px-2.5 pt-2 pb-1.5 shadow-[0_1px_3px_rgb(0_0_0/0.06)] focus-within:border-ring/60 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--ring)_12%,transparent)]';
+const WORDS = 'block max-h-40 min-h-[38px] w-full resize-none border-0 bg-transparent px-1.5 py-1 text-[13px] leading-normal [field-sizing:content] outline-none placeholder:text-muted-foreground';
+const SEND = 'ml-2.5 grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-45';
 
 export function TeamComposer({ run, hidden, narrow }: { run: RunView; hidden: boolean; narrow: boolean }) {
    const say = useSay();
@@ -97,7 +101,7 @@ export function TeamComposer({ run, hidden, narrow }: { run: RunView; hidden: bo
          )}
          <form
             onSubmit={(event) => (event.preventDefault(), void send())}
-            className="rounded-[18px] border border-border bg-card px-2.5 pt-2 pb-1.5 shadow-[0_1px_3px_rgb(0_0_0/0.06)] focus-within:border-ring/60 focus-within:shadow-[0_0_0_3px_color-mix(in_srgb,var(--ring)_12%,transparent)]"
+            className={CARD}
          >
             {!!attached.length && <div className="flex flex-wrap gap-1.5 pb-1">{attached.map(({ file, preview }) => <AttachmentChip key={file.path} file={file} preview={preview} onRemove={() => setAttached((before) => before.filter((one) => one.file !== file))} />)}</div>}
             <textarea
@@ -144,16 +148,44 @@ export function TeamComposer({ run, hidden, narrow }: { run: RunView; hidden: bo
                      void send();
                   }
                }}
-               className="block max-h-40 min-h-[38px] w-full resize-none border-0 bg-transparent px-1.5 py-1 text-[13px] leading-normal [field-sizing:content] outline-none placeholder:text-muted-foreground"
+               className={WORDS}
             />
             <div className="mt-1 flex items-center gap-0.5">
                <input ref={picker} type="file" multiple hidden onChange={({ target }) => (void attach([...(target.files ?? [])]), (target.value = ''))} />
                <button type="button" className={TOOL} aria-label={say({ vi: 'Đính kèm file hoặc ảnh', en: 'Attach files or pictures' })} title={say({ vi: 'Đính kèm file hoặc ảnh', en: 'Attach files or pictures' })} onClick={() => picker.current?.click()}><Paperclip /></button>
                <button type="button" className={TOOL} aria-label={say({ vi: 'Nhắn bot khác', en: 'Message another bot' })} title={say({ vi: 'Nhắn bot khác', en: 'Message another bot' })} onClick={mention}><AtSign /></button>
                <span data-to={to.id} className="ml-auto min-w-0 truncate text-xs text-muted-foreground">{say({ vi: 'Tới', en: 'To' })} <b className="font-medium text-foreground">{[to.name, of].filter(Boolean).join(' · ')}</b></span>
-               <button type="submit" disabled={busy || (!words && !attached.length)} aria-label={say({ vi: 'Gửi', en: 'Send' })} className="ml-2.5 grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-45"><ArrowUp className="size-4" /></button>
+               <button type="submit" disabled={busy || (!words && !attached.length)} aria-label={say({ vi: 'Gửi', en: 'Send' })} className={SEND}><ArrowUp className="size-4" /></button>
             </div>
          </form>
       </div>
+   );
+}
+
+// The box before the first task of a desk: there is no PM to write to yet, so the words go to "Give a task", where the person chooses the way,
+// the place and the access. They stay here till a task was given with them.
+// VI: Ô nhập trước task đầu tiên của một bàn: chưa có PM để nhắn, nên lời viết sang hộp Giao task, nơi người dùng chọn đường đi, chỗ làm và
+// VI: quyền. Chúng ở lại đây cho tới khi đã giao được task.
+export function FirstWords({ desk, narrow }: { desk: string; narrow: boolean }) {
+   const say = useSay();
+   const [text, setText] = useState(unsent.get(desk) ?? '');
+   useEffect(() => void (text ? unsent.set(desk, text) : unsent.delete(desk)), [text, desk]);
+   const words = text.replace(/\s+/g, ' ').trim();
+   const send = () => words && giveTask({ place: desk, words, given: () => (unsent.delete(desk), setText('')) });
+   return (
+      <form data-first-words onSubmit={(event) => (event.preventDefault(), send())} className={cn('mx-auto w-full max-w-[896px] shrink-0', narrow ? 'px-2.5 pt-2 pb-2.5' : 'px-6 pb-3')}>
+         <div className={CARD}>
+            <textarea
+               rows={1} maxLength={300} value={text} aria-label={say({ vi: 'Việc giao cho đội', en: 'What the team is to do' })} placeholder={say({ vi: 'Việc cần làm, hoặc mã task Flowie', en: 'What to do, or a Flowie task number' })}
+               onChange={({ target }) => setText(target.value)}
+               onKeyDown={(event) => event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && (event.preventDefault(), send())}
+               className={WORDS}
+            />
+            <div className="mt-1 flex items-center">
+               <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">{say({ vi: 'Mở hộp Giao task, chưa chạy gì', en: 'Opens “Give a task”; nothing starts yet' })}</span>
+               <button type="submit" disabled={!words} aria-label={say({ vi: 'Giao việc này', en: 'Give this task' })} className={SEND}><ArrowUp className="size-4" /></button>
+            </div>
+         </div>
+      </form>
    );
 }

@@ -158,6 +158,13 @@ test('each project saves its flows apart; what cannot run, comes late or was wri
    assert.deepEqual([kept.rev, kept.flows.map(({ main }) => !!main)], [1, [true, false]], 'one default');
    assert.deepEqual((await shelf.of('one', 'en', AGENTS)).flows, kept.flows);
    assert.equal((await shelf.of('two', 'vi', AGENTS)).flows[0].name, 'Đầy đủ');
+   // The PM a task starts with is kept with the flows; a phone sends none and changes none, and one that cannot be is refused.
+   // VI: PM mặc định của task được giữ cùng quy trình; điện thoại không gửi thì không đổi, và PM không thể có thì bị từ chối.
+   const pm = { agent: 'claude', permission: 'auto', model: 'opus' };
+   assert.deepEqual((await shelf.save('pm', mine, 0, pm)).pm, pm);
+   await shelf.save('pm', mine, 1);
+   assert.deepEqual((await shelf.of('pm', 'en', AGENTS)).pm, pm);
+   for (const bad of [{ agent: 'codex', permission: 'auto' }, { agent: 'claude', permission: 'plan' }, { agent: 'toString', permission: 'default' }, null]) await assert.rejects(shelf.save('pm', mine, 2, bad), /cannot be used/);
    await assert.rejects(shelf.save('one', mine, 0), /saved elsewhere/);
    await assert.rejects(shelf.save('one', [...mine, { name: 'New', use: '', steps: [], links: [] }], 1), /“New” was not saved: The flow has no step/);
    const ring = short();

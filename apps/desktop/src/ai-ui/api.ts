@@ -81,7 +81,7 @@ import type { Proposal } from '../ai/flow-propose';
 import type { FlowEntry } from '../ai/flow-log';
 import type { RoomView } from '../ai/flow-rooms';
 import type { RunView } from '../ai/flow-runs';
-import type { SavedFlows } from '../ai/flow-saved';
+import type { Pm, SavedFlows } from '../ai/flow-saved';
 import type { Shown } from '../ai/orchestration';
 import type { ActiveTheme, Theme, ThemeEntry } from '../ai/theme-format';
 import type { ChatFile } from '../ai/chat-links';
@@ -192,7 +192,7 @@ export const api = {
    flows: {
       list: (lang: 'vi' | 'en', place?: string) => call<Flow[]>('daemon:call', 'flow.list', lang, place),
       saved: (place: string, lang: 'vi' | 'en') => call<SavedFlows>('daemon:call', 'flow.saved', place, lang),
-      save: (place: string, flows: Flow[], rev: number) => call<SavedFlows>('daemon:call', 'flow.save', place, flows, rev),
+      save: (place: string, flows: Flow[], rev: number, pm?: Pm) => call<SavedFlows>('daemon:call', 'flow.save', place, flows, rev, ...(pm ? [pm] : [])),
       build: (id: string, place: string, given: { agent: AgentId; words: string; guides: boolean; flow?: Flow; draft?: Flow; talk: string[]; lang: 'vi' | 'en' }) => call<Proposal>('daemon:call', 'flow.build', id, place, given),
       stopBuild: (id: string) => call<void>('daemon:call', 'flow.stopBuild', id),
       runs: () => call<RunView[]>('daemon:call', 'flow.runs'),
