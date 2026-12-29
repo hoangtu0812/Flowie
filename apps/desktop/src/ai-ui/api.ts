@@ -199,6 +199,8 @@ export const api = {
       stop: (runId: string) => call<RunView>('daemon:call', 'flow.stop', runId),
       forget: (runId: string) => call<void>('daemon:call', 'flow.forget', runId),
       onChange: (listen: () => void) => ipcRenderer.on('flow:changed', () => listen()),
+      // A phone saved the flows of a project. VI: Một điện thoại vừa lưu các quy trình của một dự án.
+      onSaved: (listen: () => void) => ipcRenderer.on('flow:saved', () => listen()),
    },
    // Runs a `flowie` command as the chat or terminal it names would (daemon.ts `orch.person`). VI: Chạy một lệnh `flowie` như chính chat hay terminal được nêu chạy (`orch.person` trong daemon.ts).
    asCoordinator: <T>(command: 'worker.start' | 'worker.stop' | 'worker.seen' | 'send', options: Record<string, unknown>, coordinator: string) => call<T>('daemon:call', 'orch.person', command, options, coordinator),

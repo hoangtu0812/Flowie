@@ -7,7 +7,7 @@
 // VI: default props để đặt font một lần. Text nằm trong Text khác giữ font của Text ngoài, để một từ trong dòng mã vẫn theo font
 // VI: của dòng mã.
 import { createContext, useContext, type ComponentProps } from 'react';
-import { StyleSheet, Text as PlainText, TextInput as PlainInput, type StyleProp, type TextStyle } from 'react-native';
+import { PixelRatio, Platform, StyleSheet, Text as PlainText, TextInput as PlainInput, type StyleProp, type TextStyle } from 'react-native';
 import { useStore } from './store';
 import { MONO } from './theme';
 
@@ -29,7 +29,15 @@ const mono = (style: StyleProp<TextStyle>, nested = false): StyleProp<TextStyle>
 };
 const useMono = (prose?: boolean) => useStore((state) => state.settings.face === 'mono') && !prose;
 
-export function Text({ style, prose, ...props }: ComponentProps<typeof PlainText> & { prose?: boolean }) {
+// Letters with a largest size stop growing there, but on Android their lines go on: the lines are held to the same size.
+// VI: Chữ có cỡ tối đa thì ngừng to ở mức đó, nhưng trên Android dòng của nó vẫn cao thêm: giữ dòng ở cùng mức ấy.
+const held = (style: StyleProp<TextStyle>, most?: number | null): StyleProp<TextStyle> => {
+   const [scale, { lineHeight }] = [PixelRatio.getFontScale(), StyleSheet.flatten(style) ?? {}];
+   return most && most < scale && lineHeight && Platform.OS === 'android' ? [style, { lineHeight: (lineHeight * most) / scale }] : style;
+};
+
+export function Text({ style: given, prose, ...props }: ComponentProps<typeof PlainText> & { prose?: boolean }) {
+   const style = held(given, props.maxFontSizeMultiplier);
    const inside = useContext(Inside);
    const isMono = useMono(prose);
    if (inside) return <PlainText {...props} style={inside === 'mono' ? mono(style, true) : style} />;

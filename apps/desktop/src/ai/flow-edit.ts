@@ -2,7 +2,7 @@
 // and a trial along the lines. Plain data in and out, so the board stays thin and these rules are tested without a window.
 // VI: Những gì bảng vẽ làm với một quy trình (DTD-2282): vị trí, bước và dây mới, điều nên xem lại, hai quy trình khác nhau ở đâu, và
 // VI: chạy thử theo dây. Chỉ nhận và trả dữ liệu thuần, nên bảng vẽ gọn và các quy tắc này được test không cần cửa sổ.
-import { after, checkFlow, columns, find, from, holds, into, KINDS, line, nameOf, step, type Flow, type FlowLink, type FlowStep, type StepKind, type Words } from './flow';
+import { after, before, checkFlow, columns, find, from, holds, into, KINDS, line, nameOf, step, type Flow, type FlowLink, type FlowStep, type StepKind, type Words } from './flow';
 
 export const [WIDE, HIGH, GATE, GAP] = [168, 60, 100, 44];
 export type Placed = FlowStep & { x: number; y: number };
@@ -51,6 +51,16 @@ const freePlace = (board: Board, x: number, y: number) => {
    while (board.steps.some((one) => Math.abs(one.x - x) < WIDE + 6 && Math.abs(one.y - y) < HIGH + 10)) y += HIGH + 24;
    return { x, y };
 };
+// Puts a step in the middle of a line; what comes after moves on when there is no room. VI: Đặt một bước vào giữa một dây; phần phía sau lùi ra khi không đủ chỗ.
+function between(board: Board, one: Placed, link: FlowLink) {
+   const [a, b] = [at(board, link.a), at(board, link.b)];
+   const short = a.x + wideOf(a) + GAP * 2 + wideOf(one) - b.x;
+   if (short > 0) for (const id of [b.id, ...after(board, b.id)]) at(board, id).x += short;
+   Object.assign(one, { x: a.x + wideOf(a) + GAP, y: Math.round((a.y + b.y) / 2) });
+   board.steps.push(one);
+   board.links = board.links.filter((other) => other !== link);
+   board.links.push({ ...line(a.id, one.id, link.kind), ...(link.text && { text: link.text }) }, line(one.id, b.id));
+}
 export const grid = (value: number) => Math.round(value / 10) * 10;
 
 // Joins two steps. A line that would close a ring becomes "not good enough, go back", which always has a limit of rounds. A step
@@ -93,25 +103,49 @@ export function add(board: Board, kind: StepKind, lang: keyof Words, where: Wher
    const usual = KINDS[kind].name[lang];
    const one = { ...step(kind, freshId(board, kind), lang, { name: freeName(board, usual, usual, lang) }), x: 0, y: 0 } as Placed;
    const link = where.on ? board.links.find(({ id }) => id === where.on) : undefined;
-   if (link) {
-      const [a, b] = [at(board, link.a), at(board, link.b)];
-      const short = a.x + wideOf(a) + GAP * 2 + wideOf(one) - b.x;
-      if (short > 0) for (const id of [b.id, ...after(board, b.id)]) at(board, id).x += short;
-      Object.assign(one, { x: a.x + wideOf(a) + GAP, y: Math.round((a.y + b.y) / 2) });
-      board.steps.push(one);
-      board.links = board.links.filter((other) => other !== link);
-      board.links.push({ ...line(a.id, one.id, link.kind), ...(link.text && { text: link.text }) }, line(one.id, b.id));
-   } else {
+   if (link) between(board, one, link);
+   else {
       const early = where.after ? at(board, where.after) : undefined;
       const last = early ?? board.steps.reduce<Placed | undefined>((most, other) => (!most || other.x > most.x ? other : most), undefined);
       Object.assign(one, freePlace(board, grid(where.x ?? (last ? last.x + wideOf(last) + GAP : -WIDE / 2)), grid(where.y ?? last?.y ?? -HIGH / 2)));
       board.steps.push(one);
       if (early) join(board, early.id, one.id);
    }
-   // A new check sends work back to the code before it. VI: Bước kiểm tra mới trả việc về bước code nằm trước.
-   const back = ['rc', 'rs', 'test'].includes(kind) && coder(board, one.id);
-   if (back) join(board, one.id, back);
+   returns(board, one);
    return one;
+}
+// A check sends work back to the code before it. VI: Bước kiểm tra trả việc về bước code nằm trước.
+function returns(board: Board, { id, kind }: FlowStep) {
+   const back = ['rc', 'rs', 'test'].includes(kind) && !board.links.some((link) => link.kind === 'fail' && link.a === id) && coder(board, id);
+   if (back) join(board, id, back);
+}
+// Takes a step out and puts it elsewhere. The lines that send work back stay as long as they still lead back.
+// VI: Lấy một bước ra và đặt vào chỗ khác. Các dây trả việc được giữ chừng nào chúng vẫn dẫn về phía trước.
+function rehome(board: Board, id: string, put: (one: Placed) => void) {
+   const one = at(board, id);
+   const backs = board.links.filter((link) => link.kind === 'fail' && (link.a === id || link.b === id));
+   drop(board, id);
+   put(one);
+   board.links.push(...backs);
+   board.links = board.links.filter(({ a, b, kind }) => kind !== 'fail' || before(board, a).has(b));
+   returns(board, one);
+}
+export function moveInto(board: Board, id: string, wire: string) {
+   const link = board.links.find((one) => one.id === wire);
+   if (link && link.kind !== 'fail' && link.a !== id && link.b !== id) rehome(board, id, (one) => between(board, one, link));
+}
+// Side by side with another step: after the same steps, and before the same. VI: Song song với một bước khác: sau cùng các bước trước, và trước cùng các bước sau.
+export function beside(board: Board, id: string, other: string) {
+   if (id === other || !find(board, other)) return;
+   rehome(board, id, (one) => {
+      const by = at(board, other);
+      Object.assign(one, freePlace(board, by.x, by.y + HIGH + 24));
+      board.steps.push(one);
+      for (const link of [...into(board, other), ...from(board, other)]) {
+         const [a, b] = link.b === other ? [link.a, id] : [id, link.b];
+         board.links.push({ ...line(a, b, link.kind), ...(link.text && { text: link.text }) });
+      }
+   });
 }
 export function twin(board: Board, id: string, lang: keyof Words): Placed {
    const own = at(board, id);

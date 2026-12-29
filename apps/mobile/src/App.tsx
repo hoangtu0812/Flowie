@@ -36,6 +36,7 @@ import { Carried, DeskBar, Tiles } from './tiles-view';
 import { Button, Empty, Here, Screen, TooOld, useTyping } from './ui';
 import { Usage } from './usage';
 import { Automations } from './automations';
+import { FlowPage } from './flow';
 import { t } from './words';
 
 function pageOf(route: Route) {
@@ -56,6 +57,8 @@ function pageOf(route: Route) {
          return <Tasks hostId={route.hostId} worktreeId={route.worktreeId} />;
       case 'task':
          return <TaskPage {...route} />;
+      case 'flow':
+         return <FlowPage hostId={route.hostId} worktreeId={route.worktreeId} runId={route.runId} />;
       case 'files':
          return <FilesScreen hostId={route.hostId} worktreeId={route.worktreeId} />;
       case 'session':

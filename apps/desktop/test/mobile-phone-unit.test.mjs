@@ -340,10 +340,13 @@ test('automations from the phone keep their prompt on the computer and change on
       ['mobile.sessions', 'TYPED'],
       ['mobile.files', 'id', 'TYPED'],
       ['mobile.commit', 'id', 'TYPED', 'tree'],
+      ['mobile.buildFlow', 'id', 'place', { agent: 'claude', words: 'TYPED', talk: ['TYPED'], flow: { name: 'TYPED', steps: [{ what: 'TYPED' }] } }],
    ]) {
       const line = JSON.stringify(logged(method, args));
       assert.ok(!line.includes('TYPED') && line.includes('5 chars') && (method === 'mobile.sessions' || line.includes('"id"')), line);
    }
+   // Of the flows a phone saves, only how many. VI: Quy trình điện thoại lưu thì chỉ ghi số lượng.
+   assert.deepEqual(logged('mobile.saveFlows', ['r::a', [{ name: 'TYPED', use: 'TYPED', steps: [{ what: 'TYPED' }] }, {}], 3]), ['r::a', '2 flows', 3]);
 });
 
 test('a phone stages and commits only what it was shown', async () => {

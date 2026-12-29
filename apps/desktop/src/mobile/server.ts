@@ -8,11 +8,13 @@
 // VI: được mã hoá đầu cuối (protocol.ts). Điện thoại đã ghép đôi làm được những gì app làm với chat và terminal,
 // VI: kể cả gõ vào terminal, theo lựa chọn của người dùng; mọi lời gọi được ghi vào mobile-audit.log, và thiết bị
 // VI: có thể bị thu hồi ngay.
+import { createHash } from 'node:crypto';
 import { appendFileSync, chmodSync, readFileSync } from 'node:fs';
 import { homedir, hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import QRCode from 'qrcode';
 import { WebSocketServer, type WebSocket } from 'ws';
+import type { Answering } from '../ai/flow-runs';
 import { Problem } from '../ai/git';
 import { writeWhole } from '../ai/whole-file';
 import {
@@ -141,12 +143,27 @@ const ALLOWED = new Set([
    'pty.history',
    'pty.write',
    'mobile.fitTerminal',
+   'mobile.answerFlow',
+   'mobile.flows',
+   'mobile.startFlow',
+   'mobile.flowModels',
+   'mobile.saveFlows',
+   'mobile.buildFlow',
+   'mobile.stopFlowBuild',
 ]);
 
 // Refused here, before anything else hears of them, while phones may not push. VI: Bị từ chối ngay ở đây, trước khi phần nào khác nghe thấy, khi điện thoại không được push.
 const PUSHING = new Set(['mobile.push', 'mobile.mergePr']);
+// Calls whose id stands for exactly this answer or task: with other words it is refused, not taken for the first. A message sent again may
+// name its images anew. VI: Các lệnh mà id chỉ ứng với đúng câu trả lời hay task đó: nội dung khác thì bị từ chối, không bị coi là lệnh đầu. Tin nhắn
+// VI: gửi lại thì có thể mang id ảnh mới.
+const BOUND = new Set(['mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow']);
 // How these ended is written down too. VI: Kết quả của những lời gọi này cũng được ghi lại.
-const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr']);
+const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mobile.stopWorker', 'mobile.startWorker', 'mobile.rerunChecks', 'mobile.mergePr', 'mobile.answerFlow', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow']);
+
+// Why these were refused may name a step or a flow in the person's own words, so the log says only that they were. VI: Lý do từ chối các lời gọi này có thể nêu tên bước
+// VI: hay quy trình do người dùng gõ, nên nhật ký chỉ ghi là không thành công.
+const UNSAID = new Set(['mobile.saveFlows', 'mobile.buildFlow']);
 
 // How a call is written to the audit log: what a person typed, and an image's data, only by its length, and the answers to an
 // agent's questions only by their number, so the log never holds private words or a secret an agent asked for. TYPED says which
@@ -157,8 +174,8 @@ const SETTLED = new Set(['mobile.push', 'mobile.pull', 'mobile.newWorktree', 'mo
 // VI: đối số nào, WORDS là những trường nào của object; chữ khác, như id hay đường dẫn, cắt còn 200 ký tự. Method nhận chữ người dùng
 // VI: gõ thì phải thêm vào đây.
 const TYPED: Record<string, number> = { 'pty.write': 1, 'chat.message': 1, 'mobile.sessions': 0, 'mobile.files': 1, 'mobile.search': 1, 'mobile.commit': 1, 'mobile.tellWorker': 2, 'mobile.startWorker': 1, 'mobile.renameTab': 2 };
-const WORDS = new Set(['prompt', 'name', 'message', 'answer']);
-const lengthOf = (value: unknown) => `${String(value ?? '').length} chars`;
+const WORDS = new Set(['prompt', 'name', 'message', 'answer', 'title']);
+const lengthOf = (value: unknown) => (value == null || typeof value === 'string' ? `${value?.length ?? 0} chars` : 'not text');
 // What went wrong, in words that may leave this computer: of each full path only its last name stays, and the home folder, whose name is
 // the person's, is `~`. Addresses and paths inside a project stay as they are.
 // VI: Lỗi bằng những lời được phép rời máy này: mỗi đường dẫn đầy đủ chỉ còn tên cuối cùng, và thư mục nhà, vốn mang tên người dùng, thành
@@ -166,22 +183,36 @@ const lengthOf = (value: unknown) => `${String(value ?? '').length} chars`;
 const HOME = new RegExp(`${homedir().split(/[\\/]+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]+')}(?![\\p{L}\\p{N}_-])`, 'giu');
 const FOLDERS = /(?:(?<![A-Za-z\d])[A-Za-z]:[\\/]+|(?<![\w\\.])\\\\(?=\w)|~[\\/]+|(?<![\w/.~\\-])\/(?=[^\\/\s:'"`]+\/))(?:[^\\/\n:'"`]+[\\/]+)*/g;
 export const unplaced = (text: string) => text.replace(HOME, '~').replace(FOLDERS, '');
-export function audited(arg: unknown): unknown {
+// A call nested deeper than any real one is cut there, so writing it down never fails. VI: Lời gọi lồng sâu hơn mọi lời gọi thật thì bị cắt ở đó, để việc ghi lại không bao giờ hỏng.
+const DEEPEST = 8;
+export function audited(arg: unknown, depth = 0): unknown {
+   if (depth > DEEPEST) return '…';
    if (typeof arg === 'string') return arg.slice(0, 200);
-   if (Array.isArray(arg)) return arg.map(audited);
+   if (Array.isArray(arg)) return arg.map((one) => audited(one, depth + 1));
    if (!arg || typeof arg !== 'object') return arg;
    return Object.fromEntries(
       Object.entries(arg).map(([key, value]) => [
          key,
-         WORDS.has(key) ? lengthOf(value) : key === 'answers' ? `${Object.keys(value ?? {}).length} answers` : audited(value),
+         WORDS.has(key) ? lengthOf(value) : key === 'answers' ? `${Object.keys(value ?? {}).length} answers` : audited(value, depth + 1),
       ])
    );
 }
-export const logged = (method: string, args: unknown[]) =>
-   method === 'chat.attach' ? [args[0], lengthOf(args[3])] : method === 'pty.attach' ? [args[0], lengthOf(args[2])] : args.map((arg, at) => (at === TYPED[method] ? lengthOf(arg) : audited(arg)));
+export const logged = (method: string, args: unknown[]) => {
+   if (method === 'chat.attach') return [args[0], lengthOf(args[3])];
+   if (method === 'pty.attach') return [args[0], lengthOf(args[2])];
+   // The steps of a flow hold the person's words all through: how many flows, and which agent is asked, is what the log says.
+   // VI: Các bước của một quy trình chỗ nào cũng có chữ của người dùng: nhật ký chỉ ghi bao nhiêu quy trình, và nhờ agent nào.
+   if (method === 'mobile.saveFlows') return [audited(args[0]), `${Array.isArray(args[1]) ? args[1].length : 0} flows`, audited(args[2])];
+   if (method === 'mobile.buildFlow') {
+      const { agent, guides, words } = (args[2] ?? {}) as { agent?: unknown; guides?: unknown; words?: unknown };
+      return [audited(args[0]), audited(args[1]), { agent: audited(agent), guides: guides === true, words: lengthOf(words) }];
+   }
+   return args.map((arg, at) => (at === TYPED[method] ? lengthOf(arg) : audited(arg)));
+};
 
 export type MobileHost = {
-   call(method: string, args: unknown[]): Promise<unknown>;
+   // `by` is the phone that calls. VI: `by` là điện thoại đang gọi.
+   call(method: string, args: unknown[], by: Answering): Promise<unknown>;
    // A phone not known before was paired. VI: Một điện thoại chưa từng biết vừa được ghép.
    paired?(name: string): void;
    tail?(ptyId: string): string[];
@@ -220,7 +251,7 @@ export class MobileServer {
    // The keychain has not answered yet. VI: Kho khoá chưa trả lời.
    asking = false;
    // The newest calls that must not be done twice, by phone and id (`doOnce`). VI: Các lệnh gần nhất không được làm hai lần, theo điện thoại và id (`doOnce`).
-   private readonly done = new Map<string, Promise<unknown>>();
+   private readonly done = new Map<string, { said?: string; work: Promise<unknown> }>();
 
    constructor(
       private readonly home: string,
@@ -631,14 +662,17 @@ export class MobileServer {
    // the first time. One that failed was not done, so it runs again.
    // VI: Điện thoại bị rớt mạng trước khi nhận câu trả lời sẽ gửi lại đúng tin đó với cùng id, và nhận câu trả lời của lần đầu.
    // VI: Lần bị lỗi thì chưa làm gì, nên được chạy lại.
-   private doOnce(key: string, run: () => Promise<unknown>) {
-      let work = this.done.get(key);
-      if (!work) {
-         work = run();
-         this.done.set(key, work);
-         work.catch(() => this.done.delete(key));
-         if (this.done.size > 200) this.done.delete(this.done.keys().next().value!);
+   // `said` is the hash of what the call asks for, where one id may stand for one thing only (`BOUND`). VI: `said` là mã băm nội dung của lệnh, với các lệnh mà một id chỉ được ứng với một việc (`BOUND`).
+   private async doOnce(key: string, said: string | undefined, run: () => Promise<unknown>) {
+      const known = this.done.get(key);
+      if (known) {
+         if (known.said !== said) throw new Problem('Lệnh này đã dùng mã của một lệnh khác. Hãy thử lại.', 'This call carries the id of another one. Try again.');
+         return known.work;
       }
+      const work = run();
+      this.done.set(key, { said, work });
+      work.catch(() => this.done.delete(key));
+      if (this.done.size > 200) this.done.delete(this.done.keys().next().value!);
       return work;
    }
 
@@ -685,10 +719,10 @@ export class MobileServer {
          const en = 'This computer does not let phones push or merge. Turn it on in the Mobile page of Flowie Desktop.';
          return reply({ type: 'error', error: { vi, en, message: en } });
       }
-      const settled = (failed?: string) => SETTLED.has(method) && this.audit(device, 'result', { method, args: logged(method, args), ...(failed ? { failed: failed.slice(0, 500) } : { done: true }) });
+      const settled = (failed?: string) => SETTLED.has(method) && this.audit(device, 'result', { method, args: logged(method, args), ...(failed ? { failed: UNSAID.has(method) ? 'not done' : failed.slice(0, 500) } : { done: true }) });
       try {
-         const run = () => this.host.call(method, args);
-         const value = await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, run) : run());
+         const run = () => this.host.call(method, args, { id: device.id, name: device.name, paired: () => this.saved.devices.some((one) => one.id === device.id) });
+         const value = await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, BOUND.has(method) ? createHash('sha256').update(JSON.stringify([method, args])).digest('base64') : undefined, run) : run());
          settled();
          reply({ type: 'result', value: value ?? null });
       } catch (cause) {

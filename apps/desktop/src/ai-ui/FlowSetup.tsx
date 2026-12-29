@@ -13,53 +13,22 @@ import type { AgentId } from '../ai/types';
 import { CLAUDE_EFFORTS, effortLabel } from './chat/Composer';
 import { Chip, Glyph, iconOf, ICONS, STATES } from './flow-parts';
 import { allowTrial, askModels, build, change, edit, goTo, refuse, shown, startTrial, stepTrial, stopBuild, take, undo, unused, useOffered, type Offer, type Setup } from './flow-setup';
+import { ACCESS_WORDS, FAIL_WORDS, FIELD_NAMES, HINTS, LINK_WORDS, lineOf, runsOn, TIER_WORDS, valueOf } from './flow-words';
 import { AGENT_NAMES, useApp, useSay, useUsableAgents } from './store';
 import { AgentLogo, Button, cn, IconButton, Popover } from './ui';
 
 type Say = ReturnType<typeof useSay>;
-const HINTS: Record<StepKind, Words> = {
-   in: { vi: 'Đọc task, chia việc, viết đề bài', en: 'Reads the task, shares out the work, writes the briefs' },
-   ba: { vi: 'Làm rõ yêu cầu trước khi code', en: 'Makes the request clear before any code' },
-   code: { vi: 'Viết code và test trong worktree riêng', en: 'Writes code and tests in a worktree of its own' },
-   rc: { vi: 'Đọc thay đổi, trả lại nếu chưa đạt', en: 'Reads the change, sends it back when not good enough' },
-   rs: { vi: 'Phân quyền, lộ dữ liệu, khoá bí mật', en: 'Access checks, exposed data, secrets' },
-   test: { vi: 'Test tự động và thử màn hình', en: 'Automatic tests and a look at the screens' },
-   doc: { vi: 'Tài liệu, ghi chú phát hành', en: 'Documents, release notes' },
-   cmd: { vi: 'Build, chờ CI, script của dự án', en: 'A build, waiting for CI, a script of the project' },
-   gate: { vi: 'Quy trình dừng lại chờ bạn bấm', en: 'The flow stops until you press' },
-   dep: { vi: 'Luôn cần bạn duyệt trước khi chạy', en: 'Always needs your approval before it starts' },
-   own: { vi: 'Bạn đặt tên, chọn icon, viết hướng dẫn', en: 'You name it, choose its icon, write the instructions' },
-};
 const KIND_LIST = Object.keys(KINDS) as StepKind[];
-const LINKS: Record<FlowLink['kind'], [LucideIcon, Words, Words]> = {
-   ok: [CircleCheck, { vi: 'Khi xong', en: 'When done' }, { vi: 'Bước trước xong và đạt thì đi tiếp', en: 'Goes on when the step before is done and good' }],
-   fail: [Undo2, { vi: 'Khi chưa đạt', en: 'When not good enough' }, { vi: 'Trả việc lại để sửa, có giới hạn số vòng', en: 'Sends the work back, a limited number of rounds' }],
-   if: [Split, { vi: 'Theo điều kiện', en: 'On a condition' }, { vi: 'Trưởng nhóm xét điều kiện bạn viết', en: 'The lead judges the condition you write' }],
-};
-const ACCESS: Record<StepAccess, [LucideIcon, Words, Words]> = {
-   read: [Eye, { vi: 'Chỉ đọc', en: 'Read only' }, { vi: 'Đọc mã, không sửa được gì', en: 'Reads the code, changes nothing' }],
-   ask: [ShieldQuestion, { vi: 'Hỏi trước', en: 'Ask first' }, { vi: 'Hỏi trước khi sửa file và chạy lệnh', en: 'Asks before it changes files or runs commands' }],
-   edit: [FilePen, { vi: 'Tự sửa file', en: 'Edit files' }, { vi: 'Tự sửa file trong worktree, lệnh khác vẫn hỏi', en: 'Changes files in the worktree, asks for commands' }],
-   auto: [Sparkles, { vi: 'Tự động', en: 'Automatic' }, { vi: 'Tự duyệt lệnh an toàn, chặn hoặc hỏi lệnh rủi ro', en: 'Allows safe commands, blocks or asks about risky ones' }],
-   full: [Zap, { vi: 'Toàn quyền', en: 'Full access' }, { vi: 'Không bao giờ hỏi. Chỉ dùng với task bạn tin', en: 'Never asks. Only for tasks you trust' }],
-};
-const TIERS: Record<Tier, [LucideIcon, Words]> = {
-   cheap: [SignalLow, { vi: 'Nhanh, rẻ', en: 'Quick, cheap' }], good: [SignalMedium, { vi: 'Việc hằng ngày', en: 'Everyday work' }],
-   strong: [SignalHigh, { vi: 'Việc khó', en: 'Hard work' }], strongest: [Crown, { vi: 'Mạnh nhất, tốn nhất', en: 'Strongest, costs most' }],
-};
-const FIELD_NAMES: Record<Field, Words> = {
-   kind: { vi: 'Loại', en: 'Kind' }, name: { vi: 'Tên', en: 'Name' }, icon: { vi: 'Icon', en: 'Icon' }, agent: { vi: 'Agent', en: 'Agent' }, model: { vi: 'Model', en: 'Model' }, tier: { vi: 'Bậc model', en: 'Model tier' },
-   effort: { vi: 'Mức suy nghĩ', en: 'Thinking' }, access: { vi: 'Quyền', en: 'Access' }, when: { vi: 'Khi nào chạy', en: 'When it runs' }, join: { vi: 'Nhiều nhánh vào', en: 'Several branches in' },
-   hold: { vi: 'Chờ bạn duyệt', en: 'Waits for you' }, what: { vi: 'Hướng dẫn', en: 'Instructions' },
-};
-const FAIL_WORDS = (rounds = 3): Words => ({ vi: `Chưa đạt · tối đa ${rounds} vòng`, en: `Not good enough · ${rounds} rounds at most` });
+const LINKS: Record<FlowLink['kind'], LucideIcon> = { ok: CircleCheck, fail: Undo2, if: Split };
+const ACCESS: Record<StepAccess, LucideIcon> = { read: Eye, ask: ShieldQuestion, edit: FilePen, auto: Sparkles, full: Zap };
+const TIERS: Record<Tier, LucideIcon> = { cheap: SignalLow, good: SignalMedium, strong: SignalHigh, strongest: Crown };
 
 // What a step runs on, by name when the agent's list is known. VI: Bước chạy bằng gì, theo tên khi đã biết danh sách của agent.
 function useModelName(step: FlowStep, say: Say) {
    const offered = useOffered((all) => step.agent && all[step.agent]);
    useEffect(() => step.agent && askModels(step.agent), [step.agent]);
    const id = step.model ?? (step.tier && offered?.tiers?.[step.tier]);
-   return offered?.models.find(({ value }) => value === id)?.label ?? step.model ?? (step.tier ? say(TIERS[step.tier][1]) : '');
+   return offered?.models.find(({ value }) => value === id)?.label ?? step.model ?? (step.tier ? say(TIER_WORDS[step.tier]) : '');
 }
 
 export function FlowSetup({ project, place, setup, visible }: { project: string; place: string; setup: Setup; visible: boolean }) {
@@ -328,7 +297,7 @@ function Canvas({ hands, project, setup, live, onPut, children }: { hands: React
    const lines = flow.links.map((link) => {
       const line = curve(flow, link);
       const selected = live && setup.wire === link.id;
-      const words = link.kind === 'fail' ? say(FAIL_WORDS(link.rounds)) : link.kind === 'if' ? say({ vi: `Nếu ${link.text || '…'}`, en: `If ${link.text || '…'}` }) : selected ? say(LINKS.ok[1]) : '';
+      const words = link.kind === 'fail' ? say(FAIL_WORDS(link.rounds)) : link.kind === 'if' ? say({ vi: `Nếu ${link.text || '…'}`, en: `If ${link.text || '…'}` }) : selected ? say(LINK_WORDS.ok[0]) : '';
       let top = line.y;
       if (words) {
          while (placed.some(([x, y]) => Math.abs(x - line.x) < 160 && Math.abs(y - top) < 23)) top -= 24;
@@ -373,7 +342,7 @@ function Canvas({ hands, project, setup, live, onPut, children }: { hands: React
                   aria-label={say({ vi: `Dây từ ${nameAt(link.a)} tới ${nameAt(link.b)}: ${words}`, en: `The line from ${nameAt(link.a)} to ${nameAt(link.b)}: ${words}` })}
                   className={cn('flow-label', selected && 'picked', link.kind === 'fail' && 'back', back && 'on')} style={{ left: line.x, top }}
                >
-                  {(() => { const Icon = LINKS[link.kind][0]; return <Icon />; })()}{words}
+                  {(() => { const Icon = LINKS[link.kind]; return <Icon />; })()}{words}
                </button>
             ) : live && (
                <button
@@ -618,7 +587,7 @@ function FlowDetails({ project, setup, flow, hints }: { project: string; setup: 
 
 function LinkDetails({ project, flow, link }: { project: string; flow: Board; link: FlowLink }) {
    const say = useSay();
-   const [Icon] = LINKS[link.kind];
+   const Icon = LINKS[link.kind];
    const [a, b] = [find(flow, link.a)!, find(flow, link.b)!];
    const set = (more: Partial<FlowLink>, same = '') => edit(project, (own) => void Object.assign(own.links.find(({ id }) => id === link.id)!, more), same);
    const small = 'size-[22px] rounded-md [&_svg]:size-3.5';
@@ -629,7 +598,7 @@ function LinkDetails({ project, flow, link }: { project: string; flow: Board; li
          </Head>
          <p className="m-0 flex flex-wrap items-center gap-[7px]"><Chip step={a} className={small} />{say(nameOf(a))}<ArrowRight className="size-3.5" /><Chip step={b} className={small} />{say(nameOf(b))}</p>
          <Named label={say({ vi: 'Đi theo dây này', en: 'Follow this line' })}>
-            <Picker label={say({ vi: 'Đi theo dây này', en: 'Follow this line' })} value={link.kind} options={kindsOf(flow, link).map((kind) => { const [One, words, note] = LINKS[kind]; return { value: kind, label: say(words), note: say(note), icon: <One className={kind === 'fail' ? 'text-agent-question' : undefined} /> }; })} onPick={(kind) => set({ kind: kind as FlowLink['kind'] })} />
+            <Picker label={say({ vi: 'Đi theo dây này', en: 'Follow this line' })} value={link.kind} options={kindsOf(flow, link).map((kind) => { const One = LINKS[kind]; const [words, note] = LINK_WORDS[kind]; return { value: kind, label: say(words), note: say(note), icon: <One className={kind === 'fail' ? 'text-agent-question' : undefined} /> }; })} onPick={(kind) => set({ kind: kind as FlowLink['kind'] })} />
          </Named>
          {link.kind === 'fail' && (
             <Named label={say({ vi: 'Tối đa mấy vòng, quá thì hỏi bạn', en: 'How many rounds before you are asked' })}>
@@ -686,14 +655,14 @@ function StepDetails({ project, flow, step }: { project: string; flow: Board; st
                      onPick={(agent) => agent !== step.agent && set({ agent: agent as AgentId, model: undefined, effort: undefined, tier: step.tier ?? KINDS[step.kind].tier ?? 'good', ...(step.access === 'auto' && agent !== 'claude' && { access: 'edit' as const }) })} />
                </Named>
                <Named label="Model">
-                  <Picker label="Model" value={used} shown={model} empty={label('Chưa đọc được danh sách model.', 'The list of models is not known yet.')} options={models.map((one) => { const tier = tierOf(one.value); const Icon = tier && TIERS[tier][0]; return { value: one.value, label: one.label, icon: <AgentLogo agent={step.agent} className="size-4" />, note: tier && say(TIERS[tier][1]), extra: Icon && <Icon className="size-4 shrink-0 text-muted-foreground" /> }; })}
+                  <Picker label="Model" value={used} shown={model} empty={label('Chưa đọc được danh sách model.', 'The list of models is not known yet.')} options={models.map((one) => { const tier = tierOf(one.value); const Icon = tier && TIERS[tier]; return { value: one.value, label: one.label, icon: <AgentLogo agent={step.agent} className="size-4" />, note: tier && say(TIER_WORDS[tier]), extra: Icon && <Icon className="size-4 shrink-0 text-muted-foreground" /> }; })}
                      onPick={(value) => { const tier = tierOf(value); set(tier ? { tier, model: undefined, effort: undefined } : { model: value, tier: undefined, effort: undefined }); }} />
                </Named>
                <Named label={say(FIELD_NAMES.effort)}>
                   <Picker label={say(FIELD_NAMES.effort)} value={step.effort ?? 'auto'} options={[{ value: 'auto', label: label('Theo model', 'As the model has it'), icon: <Gauge /> }, ...efforts.map((value, index) => ({ value, label: effortLabel(value), icon: <Brain />, extra: <Dots count={index + 1} /> }))]} onPick={(effort) => set({ effort: effort === 'auto' ? undefined : effort })} />
                </Named>
                <Named label={say(FIELD_NAMES.access)}>
-                  <Picker label={say(FIELD_NAMES.access)} value={step.access} options={(Object.keys(ACCESS) as StepAccess[]).filter((one) => one !== 'auto' || step.agent === 'claude').map((one) => { const [Icon, words, note] = ACCESS[one]; return { value: one, label: say(words), note: say(note), icon: <Icon className={one === 'full' ? 'text-agent-question' : undefined} /> }; })} onPick={(access) => set({ access: access as StepAccess })} />
+                  <Picker label={say(FIELD_NAMES.access)} value={step.access} options={(Object.keys(ACCESS) as StepAccess[]).filter((one) => one !== 'auto' || step.agent === 'claude').map((one) => { const Icon = ACCESS[one]; const [words, note] = ACCESS_WORDS[one]; return { value: one, label: say(words), note: say(note), icon: <Icon className={one === 'full' ? 'text-agent-question' : undefined} /> }; })} onPick={(access) => set({ access: access as StepAccess })} />
                </Named>
                <Named label={say(FIELD_NAMES.when)}>
                   <Picker label={say(FIELD_NAMES.when)} value={step.when} options={[{ value: 'always', label: label('Luôn chạy', 'Always'), note: label('Task nào cũng qua bước này', 'Every task goes through it'), icon: <Play /> }, { value: 'lead', label: label('Khi cần', 'When needed'), note: label('Trưởng nhóm xét task rồi chạy hoặc bỏ qua', 'The lead looks at the task and runs it or passes it over'), icon: <Split /> }]} onPick={(when) => set({ when: when as FlowStep['when'] })} />
@@ -718,10 +687,10 @@ function StepDetails({ project, flow, step }: { project: string; flow: Board; st
          )}
          <Sub>{label('Đi tiếp tới', 'Goes on to')}</Sub>
          {out.map((one) => {
-            const [Icon, words] = LINKS[one.kind];
+            const Icon = LINKS[one.kind];
             return (
                <button key={one.id} type="button" onClick={() => change(project, { wire: one.id, pick: '' })} className="flex h-[34px] shrink-0 items-center gap-2 rounded-lg border border-border px-[9px] text-left hover:bg-foreground/5 focus-visible:outline-2 focus-visible:outline-ring">
-                  <Icon className={cn('size-[15px] shrink-0', one.kind === 'fail' && 'text-agent-question')} /><span className="min-w-0 flex-1 truncate">{say(nameOf(find(flow, one.b)!))}</span><small className="text-xs text-muted-foreground">{say(words)}</small>
+                  <Icon className={cn('size-[15px] shrink-0', one.kind === 'fail' && 'text-agent-question')} /><span className="min-w-0 flex-1 truncate">{say(nameOf(find(flow, one.b)!))}</span><small className="text-xs text-muted-foreground">{say(LINK_WORDS[one.kind][0])}</small>
                </button>
             );
          })}
@@ -744,21 +713,8 @@ function Differences({ now, offer }: { now: Board; offer: Offer }) {
    const say = useSay();
    const { flow, fresh } = offer;
    const { added, gone, changed, newLinks, goneLinks } = compare(now, flow);
-   const show = (step: FlowStep, field: Field): string => {
-      if (field === 'agent') return step.agent ? AGENT_NAMES[step.agent] : '–';
-      if (field === 'access') return say(ACCESS[step.access][1]);
-      if (field === 'tier') return step.tier ? say(TIERS[step.tier][1]) : '–';
-      if (field === 'kind') return say(KINDS[step.kind].name);
-      if (field === 'when') return step.when === 'lead' ? say({ vi: 'Khi cần', en: 'When needed' }) : say({ vi: 'Luôn chạy', en: 'Always' });
-      if (field === 'join') return step.join === 'any' ? say({ vi: 'Nhánh đầu tiên xong', en: 'The first branch' }) : say({ vi: 'Đợi mọi nhánh', en: 'All branches' });
-      if (field === 'hold') return step.hold ? say({ vi: 'Có', en: 'Yes' }) : say({ vi: 'Không', en: 'No' });
-      return String(step[field] ?? '') || '–';
-   };
-   const line = (of: Flow, id: string) => {
-      const link = of.links.find((one) => one.id === id)!;
-      return `${say(nameOf(find(of, link.a)!))} → ${say(nameOf(find(of, link.b)!))}: ${link.kind === 'fail' ? say(FAIL_WORDS(link.rounds)) : link.kind === 'if' ? say({ vi: `Nếu ${link.text}`, en: `If ${link.text}` }) : say(LINKS.ok[1])}`;
-   };
-   const whole = (step: FlowStep) => [step.agent && AGENT_NAMES[step.agent], step.agent && step.tier && say(TIERS[step.tier][1]), step.agent && say(ACCESS[step.access][1]), step.when === 'lead' && show(step, 'when'), holds(flow, step) && say({ vi: 'chờ bạn duyệt', en: 'waits for you' })].filter(Boolean).join(' · ');
+   const lang = useApp((state) => state.lang);
+   const named = (agent: string) => AGENT_NAMES[agent as AgentId];
    const card = 'grid gap-1.5 rounded-lg border px-2.5 py-2';
    return (
       <div data-differences className="grid gap-2.5">
@@ -767,7 +723,7 @@ function Differences({ now, offer }: { now: Board; offer: Offer }) {
          {flow.steps.filter(({ id }) => fresh || added.includes(id)).map((step) => (
             <section key={step.id} data-difference="new" className={cn(card, 'border-agent-done/60')}>
                <Head icon={<Chip step={step} className="size-6 rounded-[7px] [&_svg]:size-3.5" />} title={say(nameOf(step))}>{!fresh && <small className="text-agent-done">{say({ vi: 'mới', en: 'new' })}</small>}</Head>
-               {whole(step) && <p className="m-0 text-xs text-muted-foreground">{whole(step)}</p>}
+               {!!runsOn(flow, step, lang, named) && <p className="m-0 text-xs text-muted-foreground">{runsOn(flow, step, lang, named)}</p>}
                {step.what && <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{step.what}</p>}
                {step.src && <Source src={step.src} />}
             </section>
@@ -777,7 +733,7 @@ function Differences({ now, offer }: { now: Board; offer: Offer }) {
             return (
                <section key={id} data-difference="changed" className={cn(card, 'border-hot/60')}>
                   <Head icon={<Chip step={next} className="size-6 rounded-[7px] [&_svg]:size-3.5" />} title={say(nameOf(next))}><small className="text-hot">{say({ vi: 'đổi', en: 'changed' })}</small></Head>
-                  {fields.map((field) => <p key={field} className="m-0 [overflow-wrap:anywhere]"><span className="text-muted-foreground">{say(FIELD_NAMES[field])}: </span><del className="text-muted-foreground">{show(old, field)}</del> → {show(next, field)}</p>)}
+                  {fields.map((field) => <p key={field} className="m-0 [overflow-wrap:anywhere]"><span className="text-muted-foreground">{say(FIELD_NAMES[field])}: </span><del className="text-muted-foreground">{valueOf(old, field, lang, named)}</del> → {valueOf(next, field, lang, named)}</p>)}
                </section>
             );
          })}
@@ -786,8 +742,8 @@ function Differences({ now, offer }: { now: Board; offer: Offer }) {
             <>
                <Sub>{say({ vi: 'Dây nối', en: 'Lines' })}</Sub>
                <ul className="m-0 grid list-none gap-1 p-0">
-                  {newLinks.map((id) => <li key={`+${id}`} className="text-agent-done">+ {line(flow, id)}</li>)}
-                  {goneLinks.map((id) => <li key={`-${id}`} className="text-destructive">− {line(now, id)}</li>)}
+                  {newLinks.map((id) => <li key={`+${id}`} className="text-agent-done">+ {lineOf(flow, id, lang)}</li>)}
+                  {goneLinks.map((id) => <li key={`-${id}`} className="text-destructive">− {lineOf(now, id, lang)}</li>)}
                </ul>
             </>
          )}

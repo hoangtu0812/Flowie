@@ -67,6 +67,7 @@ import { PhoneImages, TerminalImages, withoutPaths } from './mobile/images';
 import { machineName, WorktreePulls } from './mobile/machine';
 import { continueOf, GoneFolders, lastLines, phoneSaid, phoneSessions, type Places } from './mobile/desk';
 import { SessionReader } from './ai/session-reader';
+import { phoneFlows, phoneStart, sized } from './mobile/flows';
 import { MobileServer } from './mobile/server';
 import { Usage } from './ai/usage';
 import { accountOf, readTiers, tiersOf } from './ai/accounts';
@@ -1276,12 +1277,13 @@ function serve(home: string, appKey: string, pipe: string) {
          return [{ chatId, worktreeId: state.worktreeId, place: placeOf(state.worktreeId), title, agent: state.agent, status: state.status, last: lastSaid(chatId) }];
       });
    };
-   const homeView = (desks = false): HomeView => {
+   const homeView = (desks = false, withFlows = false): HomeView => {
       const worktrees = overview(desks);
       const folders = worktrees.filter(({ id }) => id !== DESK).map(({ id }) => ({ id, path: pathOf(id) }));
       pulls.update(folders);
       return {
          ...(desks && { desks: { shown: watchers().length ? (savedWorkspace().session?.activeWorktreeId ?? DESK) : undefined }, running: running(worktrees) }),
+         ...(withFlows && { flows: { runs: phoneFlows(flows.views()) } }),
          images: true,
          terminalImages: true,
          changes: true,
@@ -1614,12 +1616,12 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: Điện thoại gọi các method chat và terminal của app, cộng hai method riêng.
    const startMobile = () => new MobileServer(home, {
       paired: (name) => notices.paired(name),
-      call: async (method, args) => {
+      call: async (method, args, by) => {
          if (method === 'mobile.overview') return overview();
          if (method === 'mobile.home') {
-            const desks = (args[1] as { desks?: unknown } | undefined)?.desks === true;
+            const asked = (args[1] ?? {}) as { desks?: unknown; flows?: unknown };
             await gone.look(overview().flatMap(({ id }) => (id === DESK ? [] : [pathOf(id)])));
-            return homeView(desks);
+            return homeView(asked.desks === true, asked.flows === true);
          }
          if (method === 'mobile.sessions') return phoneSessions(await reader.list(), await sessionPlaces(), String(args[0] ?? '').slice(0, 200));
          if (method === 'mobile.session') {
@@ -1666,6 +1668,34 @@ function serve(home: string, appKey: string, pipe: string) {
             if (method === 'mobile.stopWorker') return orchestration.stopForPerson(worker, args[2] === true);
             await asPerson('send', { to: worker.id, type: worker.summary === undefined ? 'status' : 'handoff', text: args[2] }, worker.coordinator);
             return;
+         }
+         if (method === 'mobile.answerFlow') {
+            const [runId, askId, option] = args.slice(0, 3).map(String) as [string, string, string];
+            await flows.answer(runId, askId, option, typeof args[3] === 'string' ? args[3] : undefined, by);
+            return;
+         }
+         if (method === 'mobile.flowModels') {
+            const agent = (await flowAgents()).find((id) => id === args[0]);
+            return agent ? ((await methods['agents.models']!(agent)) as unknown[])[0] : undefined;
+         }
+         // The id goes with the phone's own, so no phone stops what another one or the window asked for. VI: Mã đi kèm id của điện thoại, nên không điện thoại nào
+         // VI: dừng được việc mà điện thoại khác hoặc cửa sổ đã nhờ.
+         if (method === 'mobile.stopFlowBuild') return void builders.get(`${by.id}:${String(args[0])}`)?.abort();
+         if (['mobile.flows', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow'].includes(method)) {
+            const worktreeId = String(args[method === 'mobile.buildFlow' ? 1 : 0] ?? '');
+            if (worktreeId === DESK || !overview().some(({ id }) => id === worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+            if (method === 'mobile.saveFlows') {
+               const { rev } = await shelf.save(projectOf(worktreeId), sized(args[1]), args[2]);
+               event('flow:saved');
+               return { rev };
+            }
+            if (method === 'mobile.buildFlow') return buildFlow(`${by.id}:${String(args[0])}`, worktreeId, sized((args[2] ?? {}) as Record<string, unknown>));
+            const lang = method === 'mobile.startFlow' ? (args[1] as { lang?: unknown } | undefined)?.lang : args[1];
+            const saved = await shelf.of(projectOf(worktreeId), lang === 'en' ? 'en' : 'vi', await flowAgents());
+            if (method === 'mobile.flows') return saved;
+            needApp(tabHost);
+            const run = await startFlow({ ...phoneStart(worktreeId, args[1], saved), agent: savedWorkspace().settings?.defaultAgent });
+            return { runId: run.id, worktreeId: run.worktreeId };
          }
          if (method === 'mobile.tasks' || method === 'mobile.task') {
             needApp(tabHost);

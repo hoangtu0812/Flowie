@@ -57,13 +57,16 @@ const wordsOf = (cause: unknown): Words => {
 };
 const EMPTY = { pick: '', wire: '', offer: undefined, trial: undefined, problem: undefined };
 
-// Reads the project's flows; what is on the board and not saved stays unless `again`. VI: Đọc quy trình của dự án; thứ trên bảng chưa lưu thì giữ, trừ khi `again`.
+// Reads the project's flows; what is on the board and not saved stays unless `again`. A board nobody is at work on takes what the phone or
+// another window saved meanwhile. VI: Đọc quy trình của dự án; thứ trên bảng chưa lưu thì giữ, trừ khi `again`. Bảng không ai đang làm dở thì nhận
+// VI: những gì điện thoại hoặc cửa sổ khác vừa lưu.
+const inUse = (setup?: Setup) => !!setup && (isDirty(setup) || !!setup.offer || !!setup.trial || !!setup.building);
 export async function load(project: string, place: string, again = false) {
-   if (get(project) && !again) return;
+   if (inUse(get(project)) && !again) return;
    const { flows, rev, note } = await api.flows.saved(place, useApp.getState().lang);
    const boards = flows.map(onBoard);
    const before = get(project);
-   if (before && !again) return;
+   if (before && !again && (inUse(before) || before.rev === rev)) return;
    useSetups.setState({
       [project]: {
          side: 'set', hide: false, talk: [], words: '', ...(before && { side: before.side, hide: before.hide, talk: before.talk, words: before.words, agent: before.agent, building: before.building }),

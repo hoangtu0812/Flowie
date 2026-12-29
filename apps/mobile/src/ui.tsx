@@ -38,7 +38,7 @@ import { STATE, useColors } from './theme';
 import { sizeTile } from './tiles-view';
 import { t, w } from './words';
 
-const icons = {
+export const icons = {
    ArrowLeftRight: require('./art/ArrowLeftRight.png'),
    Activity: require('./art/Activity.png'),
    ArrowUp: require('./art/ArrowUp.png'),
@@ -99,6 +99,46 @@ const icons = {
    Keyboard: require('./art/Keyboard.png'),
    Maximize2: require('./art/Maximize2.png'),
    Minimize2: require('./art/Minimize2.png'),
+   Workflow: require('./art/Workflow.png'),
+   Crown: require('./art/Crown.png'),
+   UserRoundSearch: require('./art/UserRoundSearch.png'),
+   UserRound: require('./art/UserRound.png'),
+   CodeXml: require('./art/CodeXml.png'),
+   ScanEye: require('./art/ScanEye.png'),
+   FlaskConical: require('./art/FlaskConical.png'),
+   UserCheck: require('./art/UserCheck.png'),
+   Rocket: require('./art/Rocket.png'),
+   Puzzle: require('./art/Puzzle.png'),
+   Database: require('./art/Database.png'),
+   Languages: require('./art/Languages.png'),
+   Paintbrush: require('./art/Paintbrush.png'),
+   Bug: require('./art/Bug.png'),
+   Wrench: require('./art/Wrench.png'),
+   Send: require('./art/Send.png'),
+   BookText: require('./art/BookText.png'),
+   Smartphone: require('./art/Smartphone.png'),
+   Tag: require('./art/Tag.png'),
+   Brain: require('./art/Brain.png'),
+   CircleMinus: require('./art/CircleMinus.png'),
+   Timer: require('./art/Timer.png'),
+   Star: require('./art/Star.png'),
+   SlidersHorizontal: require('./art/SlidersHorizontal.png'),
+   Undo2: require('./art/Undo2.png'),
+   Redo2: require('./art/Redo2.png'),
+   Play: require('./art/Play.png'),
+   Trash2: require('./art/Trash2.png'),
+   Lock: require('./art/Lock.png'),
+   Split: require('./art/Split.png'),
+   Layers: require('./art/Layers.png'),
+   Eye: require('./art/Eye.png'),
+   FilePen: require('./art/FilePen.png'),
+   FolderSearch: require('./art/FolderSearch.png'),
+   RotateCcw: require('./art/RotateCcw.png'),
+   ArrowRight: require('./art/ArrowRight.png'),
+   SignalLow: require('./art/SignalLow.png'),
+   SignalMedium: require('./art/SignalMedium.png'),
+   SignalHigh: require('./art/SignalHigh.png'),
+   Repeat2: require('./art/Repeat2.png'),
    FileDiff: require('./art/FileDiff.png'),
    antigravity: require('./art/antigravity.png'),
    claude: require('./art/claude.png'),
@@ -822,6 +862,7 @@ export function Button({
    label,
    accessibilityLabel,
    onPress,
+   icon,
    variant = 'outline',
    small,
    wide,
@@ -834,6 +875,7 @@ export function Button({
    label: string;
    accessibilityLabel?: string;
    onPress?: () => void;
+   icon?: IconName;
    variant?: Variant;
    small?: boolean;
    // As tall and wide as a sheet's answers. VI: Cao và rộng như các câu trả lời trong bảng.
@@ -875,7 +917,7 @@ export function Button({
             style,
          ]}
       >
-         {busy ? <ActivityIndicator color={ink} size="small" /> : null}
+         {busy ? <ActivityIndicator color={ink} size="small" /> : icon ? <Icon name={icon} size={18} color={ink} /> : null}
          <Text style={[styles.buttonText, small && styles.buttonTextSmall, wide && styles.buttonTextWide, { color: ink }]}>{label}</Text>
       </Pressable>
    );
@@ -947,6 +989,7 @@ export function Sheet({
    left,
    right,
    whole,
+   stick,
    children,
 }: {
    title: string;
@@ -956,6 +999,8 @@ export function Sheet({
    left?: ReactNode;
    right?: ReactNode;
    whole?: boolean;
+   // Shows the end whenever more is added, as a talk does. VI: Luôn hiện phần cuối khi có thêm nội dung, như một cuộc nói chuyện.
+   stick?: boolean;
    children: ReactNode;
 }) {
    const { colors } = useColors();
@@ -970,6 +1015,8 @@ export function Sheet({
       const inner = list.current?.getInnerViewRef();
       if (inner) NativeInput.State.currentlyFocusedInput()?.measureLayout(inner, (_, y, __, tall) => list.current?.scrollTo({ y: Math.max(0, y + tall + 12 - room) }), () => {});
    };
+   // A frame later: until then the list still has its old sizes. VI: Chậm một khung hình: trước đó danh sách vẫn mang kích thước cũ.
+   const toEnd = () => void requestAnimationFrame(() => list.current?.scrollToEnd({ animated: false }));
    return (
       <Overlay open={open} close={close} long={long}>
          {({ grip, hidden, turn, tall }) => (
@@ -992,7 +1039,7 @@ export function Sheet({
                      <View style={{ minWidth: 8, flexGrow: 1, flexBasis: 0, alignItems: 'flex-end' }}>{right}</View>
                   </View>
                </View>
-               <ScrollView ref={list} onLayout={({ nativeEvent }) => showField(nativeEvent.layout.height)} keyboardShouldPersistTaps="handled" style={{ flexGrow: long ? 1 : 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: hidden }}>
+               <ScrollView ref={list} onContentSizeChange={() => stick && toEnd()} onLayout={({ nativeEvent }) => (stick ? toEnd() : showField(nativeEvent.layout.height))} keyboardShouldPersistTaps="handled" style={{ flexGrow: long ? 1 : 0, flexShrink: 1 }} contentContainerStyle={{ paddingBottom: hidden }}>
                   <View onLayout={({ nativeEvent }) => setContent(nativeEvent.layout.height)}>{children}</View>
                </ScrollView>
                {footer}
@@ -1109,12 +1156,14 @@ export function SheetRow({
    about,
    checked,
    ink,
+   right,
    disabled,
    onPress,
 }: {
    icon: ReactNode;
    label: string;
    about?: string;
+   right?: ReactNode;
    checked?: boolean;
    ink?: string;
    disabled?: boolean;
@@ -1135,6 +1184,7 @@ export function SheetRow({
             <Text style={{ fontSize: 16, lineHeight: 22, color: ink ?? colors.text }}>{label}</Text>
             {!!about && <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{about}</Text>}
          </View>
+         {right}
          {checked && <Icon name="Check" color={colors.text} />}
       </Pressable>
    );
@@ -1224,14 +1274,14 @@ export function ago(at?: number) {
 
 // How long something has run, counting on by itself so the list around it is not drawn every second.
 // VI: Một việc đã chạy bao lâu, tự đếm tiếp để danh sách chứa nó không phải vẽ lại mỗi giây.
-export function Ran({ since }: { since: number }) {
+export function Ran({ since, most }: { since: number; most?: number }) {
    const { colors } = useColors();
    const [, tick] = useState(0);
    useEffect(() => {
       const timer = setInterval(() => tick(Date.now()), 1000);
       return () => clearInterval(timer);
    }, []);
-   return <Text style={{ fontSize: 13, lineHeight: 17, color: colors.muted, fontVariant: ['tabular-nums'] }}>{ranFor(Date.now() - since)}</Text>;
+   return <Text maxFontSizeMultiplier={most} style={{ fontSize: 13, lineHeight: 17, color: colors.muted, fontVariant: ['tabular-nums'] }}>{ranFor(Date.now() - since)}</Text>;
 }
 
 // "3h 22m", "5d 16h" until a time. VI: "3h 22m", "5d 16h" tới một thời điểm.

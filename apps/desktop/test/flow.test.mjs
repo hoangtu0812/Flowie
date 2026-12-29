@@ -112,8 +112,18 @@ test('a review that is not satisfied sends the work back, and a step opens its s
    assert.equal(await step('c1').getAttribute('aria-pressed'), 'true');
    await pane.locator('[data-tile]:visible [data-chat]').getByText('Do the part c1').first().waitFor();
    await shots('code');
+   await writeFile(hold, 'Code 1\nCode review');
+   await reached('rc', 'done');
+   await reached('rs', 'run');
+   const time = (id) => step(id).locator('.tabular-nums');
+   assert.equal(await time('rc').count(), 1);
+   // Round 2 by itself: the security review found a fault, and both read again. Till then the review that was done waits for its turn, without a time.
+   // VI: Tự sang vòng 2: review bảo mật thấy lỗi, và cả hai đọc lại. Tới lúc đó, review đã làm xong lại chờ tới lượt, và không hiện thời gian.
+   await writeFile(hold, 'Security review');
+   await reached('c1', 'run');
+   await reached('rc', 'idle');
+   assert.deepEqual([await time('c1').count(), await time('rc').count()], [1, 0]);
    await rm(hold);
-   // Round 2 by itself: the security review found a fault, and both read again. VI: Tự sang vòng 2: review bảo mật thấy lỗi, và cả hai đọc lại.
    await ask().getByText('Deploy KV-131?').waitFor({ timeout: 90_000 });
    const [run] = await runs();
    assert.equal(run.round, 2);

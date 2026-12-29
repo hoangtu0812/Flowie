@@ -4,6 +4,7 @@
 // VI: Các quy tắc điện thoại dùng để đọc trang chính của máy, không phụ thuộc React Native để scripts/check-places.mjs kiểm thử
 // VI: được bằng Node: màn đầu tiên hiện những bàn nào với những ô nào, ai làm việc cho ai, một màn tên gì và cạnh nó là gì, và
 // VI: một máy có quá cũ không.
+import { say } from './flows.ts';
 import type { HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneSession, PhoneTaskColumn, ResultItem } from './protocol';
 import type { Route, Tab } from './store';
 import { many, t, w } from './words.ts';
@@ -215,6 +216,7 @@ export function askTitle(tool: string, target: string) {
 // VI: Một yêu cầu hỏi gì, trên một dòng của danh sách, và ai hỏi: tên của chat khi máy tính có liệt kê nó.
 export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'running'>): { title: string; text: string } {
    if (need.kind === 'terminal') return { title: need.worktree, text: need.detail ? `Terminal · ${need.detail}` : t('Terminal agent needs approval') };
+   if (need.kind === 'flow') return { title: need.task, text: say(need.detail) };
    const tab = view?.worktrees.flatMap(({ tabs }) => tabs).find(({ chatId }) => chatId === need.chatId);
    const title =
       (tab && tabTitle(tab)) ||
@@ -727,6 +729,8 @@ export function routeName(route: Route, view?: HomeView): { title: string; place
          return { title: base(route.file.path), place: open ? placeName(open.tree) : '' };
       case 'usage':
          return { title: t('Usage'), place: '' };
+      case 'flow':
+         return { title: t('Flow'), place: placeOf(route.worktreeId) };
       case 'automations':
          return { title: t('Automations'), place: '' };
       case 'settings':
@@ -779,6 +783,7 @@ export function commandsFor(query: string, hostId: string, view?: HomeView): Com
       { key: 'new', label: t('Open an agent or a terminal'), words: 'new open agent chat terminal mở mới', go: 'new' },
       ...(view?.git && places.length ? [{ key: 'tree', label: t('New worktree'), words: 'new worktree branch tạo mở nhánh mới', go: 'tree' as const }] : []),
       ...(view?.tasks ? onePerProject(view).map((tree): Command => ({ key: 'tasks:' + tree.id, label: t('Tasks'), about: tree.repo, words: 'tasks board flowie issue công việc', go: { name: 'tasks', hostId, worktreeId: tree.id } })) : []),
+      ...(view?.flows ? onePerProject(view).map((tree): Command => ({ key: 'flow:' + tree.id, label: t('Flow'), about: tree.repo, words: 'flow workflow deploy approve quy trình duyệt giao task', go: { name: 'flow', hostId, worktreeId: tree.id } })) : []),
       { key: 'automations', label: t('Automations'), words: 'automations schedule lịch tự động', go: { name: 'automations', hostId } },
       { key: 'sessions', label: t('All sessions'), words: 'sessions phiên', go: { name: 'sessions', hostId } },
       { key: 'usage', label: t('Usage'), words: 'usage limit mức dùng hạn mức', go: { name: 'usage', hostId } },

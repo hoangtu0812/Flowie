@@ -4,11 +4,17 @@
 // VI: chứa file, địa chỉ của trang web. Chat giao việc cho chat khác thì có chúng ở bên dưới.
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
+import { View } from 'react-native';
+import { Ring } from './effects';
+import { nowOf } from './flows';
 import { groupOf, problemText, type Row } from './places';
-import type { PhoneChanges } from './protocol';
+import type { PhoneChanges, PhoneFlowRun } from './protocol';
 import { Rows } from './rows';
-import { call, listen, show, useStore, watch } from './store';
-import { TabRow } from './tab-row';
+import { call, listen, navigate, show, useStore, watch } from './store';
+import { ListRow, TabRow } from './tab-row';
+import { Text } from './text';
+import { STATE, useColors } from './theme';
+import { Icon } from './ui';
 import { many, t } from './words';
 
 const EVERY = 30_000;
@@ -70,6 +76,31 @@ function useTail(hostId: string, ptyId: string | undefined, live: boolean) {
       };
    }, [asked, hostId, ptyId]);
    return line;
+}
+
+// The flow of a desk with tasks running through it, first of its rows: the step at work, or what it waits for. VI: Quy trình của bàn đang có task
+// VI: chạy qua, đứng đầu các dòng của bàn: bước đang làm, hoặc điều nó đang chờ.
+export function FlowRow({ hostId, runs }: { hostId: string; runs: PhoneFlowRun[] }) {
+   const { colors } = useColors();
+   const [first] = runs;
+   const { state } = first;
+   const waits = state === 'ask';
+   const word = waits ? t('Needs you') : state === 'run' ? t('Working') : state === 'done' ? t('Done') : t('Stopped');
+   return (
+      <ListRow
+         icon={
+            <View style={{ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle, borderWidth: waits ? 1.5 : 0, borderColor: colors.attention }}>
+               {state === 'run' && <Ring kind="work" color={STATE.working} radius={8} fill={colors.subtle} />}
+               <Icon name="Workflow" size={18} color={colors.text} />
+            </View>
+         }
+         title={t('Flow')}
+         about={[runs.length > 1 ? t('{0} tasks', runs.length) : first.task.identifier, nowOf(first)].filter(Boolean).join(' · ')}
+         attention={waits}
+         right={<Text style={{ fontSize: 13, lineHeight: 17, color: waits ? colors.attention : state === 'run' ? colors.caution : state === 'done' ? colors.added : colors.muted }}>{word}</Text>}
+         onPress={() => navigate({ name: 'flow', hostId, worktreeId: first.worktreeId, runId: first.id })}
+      />
+   );
 }
 
 export function DeskRow({ hostId, row, live, front, here, working }: Shown) {

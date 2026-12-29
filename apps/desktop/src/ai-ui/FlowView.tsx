@@ -95,7 +95,8 @@ function Board({ places, place, onPlace, visible, views }: { places: string[]; p
    const nameOf = (id: string) => names.find(({ repo }) => repo.id === id.split('::')[0])?.repo.displayName ?? worktreeById(id)?.displayName ?? '';
    const [saving, setSaving] = useState(false);
    const [, late] = useState(0);
-   useEffect(() => void (visible && place && load(project, place).catch(showProblem)), [visible, project, place]);
+   const elsewhere = useFlows(({ saved }) => saved);
+   useEffect(() => void (visible && place && load(project, place).catch(showProblem)), [visible, project, place, elsewhere]);
    const lang = useApp((state) => state.lang);
    useEffect(() => speak(project, lang), [project, lang, setup?.rev]);
    const fresh = !!setup?.savedAt && Date.now() - setup.savedAt < 3500;
@@ -340,7 +341,7 @@ function Node({ step, box, flat, pressed, moving, onPress }: { step: Step; box: 
          <span className="flex min-w-0 items-center gap-[7px] text-xs text-muted-foreground">
             {step.agent && !narrow && <AgentLogo agent={step.agent} className={cn('size-3', state === 'skip' && 'opacity-45')} />}
             <span className="min-w-0 flex-1 truncate">{step.note ? say(step.note) : state === 'idle' ? say({ vi: 'Chưa tới lượt', en: 'Not its turn yet' }) : say(STATES[state])}</span>
-            {(state === 'run' || step.endedAt) && state !== 'skip' && <span className="shrink-0 tabular-nums">{lasted(step)}</span>}
+            {(state === 'run' || step.endedAt) && state !== 'skip' && state !== 'idle' && <span className="shrink-0 tabular-nums">{lasted(step)}</span>}
          </span>
       </button>
    );

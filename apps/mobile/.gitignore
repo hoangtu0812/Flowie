@@ -7,3 +7,8 @@ dist/
 src/terminal-engine.generated.ts
 src/diagram-engine.generated.ts
 src/theme-format.generated.ts
+src/flow.generated.ts
+src/flow-layout.generated.ts
+src/flow-edit.generated.ts
+src/flow-words.generated.ts
+src/flow-setup.generated.ts
