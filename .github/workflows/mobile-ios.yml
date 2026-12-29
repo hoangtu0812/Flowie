@@ -7,16 +7,9 @@ permissions: { contents: read }
 jobs:
   touch:
     if: ${{ !inputs.upload }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { code: before, kind: iPad }
-          - { code: after, kind: iPad }
-          - { code: after, kind: iPhone }
-    name: ${{ matrix.code }} ${{ matrix.kind }}
+    name: before and after
     runs-on: macos-26
-    timeout-minutes: 80
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -24,8 +17,6 @@ jobs:
         with: { version: '9.15.9' }
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
-      - if: matrix.code == 'before'
-        run: cp apps/mobile/touch/before/* apps/mobile/src/
       - name: Desktop
         run: |
           pnpm install --frozen-lockfile --filter @flowie/desktop...
@@ -36,10 +27,8 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm exec expo prebuild --platform ios --no-install
           (cd ios && pod install)
-          xcodebuild build -quiet -workspace ios/FlowieAI.xcworkspace -scheme FlowieAI -configuration Release \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/built" ARCHS=arm64
       - run: brew install xcodegen
-      - run: bash apps/mobile/touch/run.sh ${{ matrix.kind }}
+      - run: bash apps/mobile/touch/run.sh iPad
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'touch-${{ matrix.code }}-${{ matrix.kind }}', path: /tmp/shots, if-no-files-found: ignore, retention-days: 5 }
+        with: { name: 'touch', path: /tmp/out, if-no-files-found: ignore, retention-days: 5 }

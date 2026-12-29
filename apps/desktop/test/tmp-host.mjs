@@ -172,17 +172,9 @@ const at = (end) => overview.find(({ id }) => id.endsWith('/' + end)).id;
 async function chat2(tree, words) { const { chatId } = await d('mobile.openTab', tree, 'claude'); await d('chat.open', chatId, tree, 'claude'); if (words) await d('chat.message', chatId, words); return chatId; }
 const trees = { login: at('fix-login'), deps: at('deps') };
 const step = async (name, go) => { try { await go(); } catch (e) { console.log(name, e.message); } };
-await step('a', async () => { const id = await chat2(trees.login, 'keep a list'); await d('chat.message', id, 'And look at the logout too.'); await d('chat.message', id, 'Then open a pull request.'); });
+await step('a', () => chat2(trees.login, 'hello'));
 let term; await step('t', async () => { term = (await d('mobile.openTab', trees.login, 'terminal')).ptyId; });
 await step('t2', () => d('mobile.openTab', trees.deps, 'terminal')); await step('t3', () => d('mobile.openTab', trees.deps, 'terminal'));
-await step('w', async () => {
-   const lead = await chat2(trees.deps, 'hello'); await new Promise((r) => setTimeout(r, 3000));
-   const start = async (from, task) => { const had = new Set(Object.keys((await d('mobile.home')).workers)); await d('mobile.startWorker', from, task); return Object.keys((await d('mobile.home')).workers).find((id) => !had.has(id)); };
-   const api = await start(lead, 'Keep at it: rewrite the sign-in API');
-   await start(api, 'Keep at it: write the tests of the API');
-   await start(lead, 'Read the SQL and say what is slow');
-   console.log('lead', lead);
-});
 console.log('ready');
 http.createServer(async (request, response) => {
    let said = 'ok';

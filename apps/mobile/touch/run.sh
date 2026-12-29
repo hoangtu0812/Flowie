@@ -12,12 +12,20 @@ id=$(xcrun simctl list devices available -j | jq -r --arg kind "$1" '[.devices |
 xcrun simctl list devices | grep "$id"
 xcrun simctl bootstatus "$id" -b > /dev/null
 bundle=$(jq -r .expo.ios.bundleIdentifier apps/mobile/app.json)
-xcrun simctl install "$id" "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator/FlowieAI.app"
 (while sleep 1; do [ -f /tmp/shots/ask-now ] && { rm /tmp/shots/ask-now; xcrun simctl openurl "$id" flowie://needs; }; done) &
 watch=$!
-xcodebuild test -project apps/mobile/touch/Touch.xcodeproj -scheme Touch -destination "id=$id" -derivedDataPath /tmp/touch 2>&1 | grep -E "TOUCH|error|Test Case|Unable" | cut -c1-300
-kill $watch
-xcrun simctl spawn "$id" log show --last 20m --predicate 'process == "FlowieAI" AND (eventMessage CONTAINS "Attempt to present" OR eventMessage CONTAINS "Picking operation")' --style compact 2>/dev/null | cut -c1-400 | tail -n 30
-cat /tmp/shots/result.txt
-xcrun simctl spawn "$id" launchctl list | grep "$bundle" || { echo "closed by itself?"; head -n 80 ~/Library/Logs/DiagnosticReports/FlowieAI* 2>/dev/null; }
-curl -s -m 30 http://127.0.0.1:47139/end; exit 0
+for code in before after; do
+  echo "::group::build $code"
+  cp apps/mobile/touch/$code/* apps/mobile/src/
+  (cd apps/mobile && xcodebuild build -quiet -workspace ios/FlowieAI.xcworkspace -scheme FlowieAI -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/built" ARCHS=arm64 2>&1 | grep -E "error|FAILED" | head -n 20)
+  echo "::endgroup::"
+  xcrun simctl install "$id" "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator/FlowieAI.app"
+  echo "== $code $(date +%T)"
+  timeout=1500; xcodebuild test -project apps/mobile/touch/Touch.xcodeproj -scheme Touch -destination "id=$id" -derivedDataPath /tmp/touch > /tmp/test.log 2>&1 & test=$!
+  for i in $(seq $timeout); do kill -0 $test 2>/dev/null || break; sleep 1; done; kill $test 2>/dev/null
+  grep -E "TOUCH|error:|Test Case|Unable|not received" /tmp/test.log | cut -c1-300 | tail -n 120
+  xcrun simctl spawn "$id" log show --last 25m --predicate 'process == "FlowieAI" AND (eventMessage CONTAINS "Attempt to present" OR eventMessage CONTAINS "Picking operation")' --style compact 2>/dev/null | cut -c1-400 | tail -n 20
+  xcrun simctl spawn "$id" launchctl list | grep "$bundle" || head -n 60 ~/Library/Logs/DiagnosticReports/FlowieAI* 2>/dev/null
+  mkdir -p /tmp/out/$code; mv /tmp/shots/* /tmp/out/$code/
+done
+kill $watch; curl -s -m 30 http://127.0.0.1:47139/end; exit 0
