@@ -135,10 +135,11 @@ test('a worktree is removed by the git in Linux, without forcing it', async () =
    assert.ok(!(await listWorktrees(ROOT)).some((one) => one.path === path));
 });
 
-test('discarding, switching branch and pulling go through the git in Linux, and new files are removed there', async () => {
+test('discarding, switching branch and pulling go through the git in Linux, and new files are removed there', async (t) => {
    const upstream = join(linux, 'upstream.git');
    execFileSync('git', ['clone', '-q', '--bare', real, upstream]);
    inside('remote', 'add', 'origin', upstream);
+   t.after(() => inside('remote', 'remove', 'origin'));
    inside('fetch', '-q');
    inside('branch', '-q', '-u', 'origin/main');
    writeFileSync(join(real, 'one.txt'), 'changed\n');
@@ -164,7 +165,6 @@ test('discarding, switching branch and pulling go through the git in Linux, and 
    await switchBranch(ROOT, 'main', 'origin/main', false);
    assert.equal(inside('log', '-1', '--format=%s'), 'from elsewhere', 'the main branch at its newest');
    inside('branch', '-q', '--unset-upstream');
-   inside('remote', 'remove', 'origin');
 });
 
 test('a name with a backslash is one file in Linux: it is refused, and the file Windows would take it for is left alone', async () => {
