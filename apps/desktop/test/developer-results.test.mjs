@@ -20,6 +20,15 @@ const type = async (line) => {
    await pane.keyboard.type(line);
    await pane.keyboard.press('Enter');
 };
+// Types a command and waits for the prompt after it. How long the command takes is up to the computer; its table is then waited for as usual.
+// VI: Gõ một lệnh rồi chờ dấu nhắc sau nó. Lệnh chạy bao lâu là do máy; sau đó mới chờ bảng của nó như thường.
+const run = async (line) => {
+   await type(line);
+   await until(`the end of ${line}`, async () => {
+      const [ran, next] = (await screen()).split('❯').slice(-2).map((words) => words.trim());
+      return ran.startsWith(line) && next === '';
+   }, 60_000);
+};
 const size = (width, height) => work.app.evaluate(({ BaseWindow }, [width, height]) => BaseWindow.getAllWindows().forEach((window) => window.setContentSize(width, height)), [width, height]);
 const clipboard = () => work.app.evaluate(({ clipboard }) => clipboard.readText());
 const shot = async (name) => {
@@ -91,7 +100,7 @@ const watch = () => pane.evaluate(() => {
 
 test('git status is a table in place of its text, as the mockup draws it', async () => {
    await watch();
-   await type('git status');
+   await run('git status');
    await list('status').waitFor();
    await until('the lines of each file', async () => /\+1 −1/.test(await list('status').innerText()));
    const said = await look('status');
@@ -147,7 +156,7 @@ test('the raw text is exactly what git printed, with a way back, and is what is 
 
 test('a test run: the share of what passed, what failed with its values and place first; its words are only words', async () => {
    await pane.evaluate(() => void (window.noted.dots = 0));
-   await type('node --test --test-reporter=spec cart.test.mjs');
+   await run('node --test --test-reporter=spec cart.test.mjs');
    await list('tests').waitFor();
    const said = await list('tests').innerText();
    assert.match(said, /^1 failed, 1 passed/);
@@ -181,7 +190,7 @@ test('a test run: the share of what passed, what failed with its values and plac
 });
 
 test('ls is a grid of columns, with room taken where the text was shorter', async () => {
-   await type('ls');
+   await run('ls');
    await list('files').waitFor();
    await until('its folder', async () => /^1 folder, 4 files/.test(await list('files').innerText()));
    const cells = await list('files').locator('[data-row]').evaluateAll((all) => all.map((one) => ({ top: one.offsetTop, width: one.parentElement.firstElementChild.getBoundingClientRect().width, icon: getComputedStyle(one.querySelector('svg')).color })));
@@ -198,7 +207,7 @@ test('a joined command stays as printed, a cleared screen has no table, and afte
    assert.equal(await list('status').count(), 0);
    await type(process.platform === 'win32' ? 'Clear-Host' : 'clear');
    await until('an empty screen', async () => (await terminal().locator('[data-result]').count()) === 0);
-   await type('git status');
+   await run('git status');
    await list('status').waitFor();
    for (const [width, height] of [[820, 700], [1440, 900]]) {
       await size(width, height);
@@ -245,7 +254,7 @@ test('the app opened again shows its tables again, with the lines of each file',
    await until('an empty screen', async () => (await terminal().locator('[data-result]').count()) === 0);
    await type('git status');
    await until('the lines of each file', async () => /\+1 −1/.test(await list('status').innerText()));
-   await type('ls');
+   await run('ls');
    await list('files').waitFor();
    await work.reopen();
    pane = work.pane;
