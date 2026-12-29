@@ -48,11 +48,11 @@ export const Wire = memo(function Wire({ d, color, thick = 1.6, long, gap = 0, m
    const beat = useBeat(700, moves);
    const every = (long ?? 0) + gap;
    return piecesOf(d).map((piece, index) => (
-      <View key={index} style={{ position: 'absolute', left: piece.x - piece.long / 2 - 0.4, top: piece.y - thick / 2, width: piece.long + 0.8, height: thick, overflow: 'hidden', opacity: faint, backgroundColor: long ? undefined : color, transform: [{ rotate: `${piece.turn}rad` }] }}>
+      <View key={index} style={{ position: 'absolute', left: piece.x - piece.long / 2 - 0.4, top: piece.y - thick / 2, width: piece.long + 0.8, height: thick, overflow: 'hidden', opacity: long ? 1 : faint, backgroundColor: long ? undefined : color, transform: [{ rotate: `${piece.turn}rad` }] }}>
          {!!long && (
             <Animated.View style={{ flexDirection: 'row', width: piece.long + every * 3, marginLeft: -(piece.past % every) - every, transform: [{ translateX: beat.interpolate({ inputRange: [0, 1], outputRange: [0, every] }) }] }}>
                {Array.from({ length: Math.ceil(piece.long / every) + 3 }, (_, at) => (
-                  <View key={at} style={{ flexShrink: 0, width: long, height: thick, marginRight: gap, backgroundColor: color }} />
+                  <View key={at} style={{ flexShrink: 0, width: long, height: thick, marginRight: gap, opacity: faint, backgroundColor: color }} />
                ))}
             </Animated.View>
          )}
@@ -142,7 +142,7 @@ function Node({ step, box, press }: { step: PhoneFlowStep; box: { x: number; y: 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                {!!agent && !narrow && <View style={{ opacity: state === 'skip' ? 0.45 : 1 }}><AgentIcon agent={agent} size={12} /></View>}
                <Text maxFontSizeMultiplier={1.15} numberOfLines={1} style={{ flex: 1, fontSize: 13, lineHeight: 17, color: colors.muted }}>{doing(step)}</Text>
-               {!!step.startedAt && state !== 'skip' && (state === 'run' ? <Ran since={step.startedAt} /> : !!step.endedAt && <Text maxFontSizeMultiplier={1.15} style={{ fontSize: 13, lineHeight: 17, color: colors.muted }}>{ranFor(step.endedAt - step.startedAt)}</Text>)}
+               {!!step.startedAt && state !== 'skip' && state !== 'idle' && (state === 'run' ? <Ran since={step.startedAt} most={1.15} /> : !!step.endedAt && <Text maxFontSizeMultiplier={1.15} style={{ fontSize: 13, lineHeight: 17, color: colors.muted }}>{ranFor(step.endedAt - step.startedAt)}</Text>)}
             </View>
          )}
       </Pressable>

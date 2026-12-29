@@ -14,6 +14,7 @@ import { TIER_WORDS } from './flow-words.generated';
 import { find, holds, KINDS, nameOf, type FlowStep } from './flow.generated';
 import { say, STEP_STATES } from './flows';
 import { buzz } from './haptics';
+import { mayMove } from './motion';
 import { mix } from './palette';
 import { AGENT_NAMES } from './places';
 import { Pressable } from './press';
@@ -105,6 +106,12 @@ export function FlowBoard({ hostId, setup, children, step, wire, plus, drop }: {
       }, 16);
       return () => clearInterval(timer);
    }, [isLifted]);
+   // A trial is followed to the step it stands at. VI: Khi chạy thử, sơ đồ đi theo tới bước đang đứng.
+   const stands = trial && flow.steps.find(({ id }) => ['ask', 'run'].includes(trial.state[id] ?? ''))?.id;
+   const box = stands ? chart?.box[stands] : undefined;
+   useEffect(() => {
+      if (box) list.current?.scrollTo({ y: Math.max(0, box.y - (scroll.current.high - box.h) / 2), animated: mayMove() });
+   }, [stands]);
    const nameAt = (id: string) => say(nameOf(find(flow, id)!));
    const carried = lifted && find(flow, lifted.id);
    const overWire = lifted?.onto && 'on' in lifted.onto ? lifted.onto.on : undefined;
@@ -131,7 +138,7 @@ export function FlowBoard({ hostId, setup, children, step, wire, plus, drop }: {
                            const isNew = marks?.newLinks.includes(id);
                            const color = isNew ? colors.added : kind === 'fail' ? colors.attention : trial?.taken[id] ? (next === 'run' ? colors.caution : colors.added) : kind === 'if' ? colors.link : colors.muted;
                            const moves = goes || (!!trial?.taken[id] && next === 'run');
-                           const dash = moves ? [6, 6] : kind === 'if' ? [7, 4] : [];
+                           const dash = moves ? [6, 6] : kind === 'if' ? [7, 4] : kind === 'fail' ? [2, 5] : [];
                            const faint = goes || isNew || moves ? 1 : kind === 'ok' ? 0.5 : 0.65;
                            return [
                               <Wire key={`${id} ${dash}`} d={d} color={color} thick={goes ? 2 : 1.6} long={dash[0]} gap={dash[1]} moves={moves} faint={faint} />,

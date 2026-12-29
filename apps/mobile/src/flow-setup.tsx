@@ -145,7 +145,7 @@ export function FlowSetup({ hostId, worktreeId, pills, modes }: { hostId: string
          {!side && pills}
          <View style={{ flexDirection: side ? 'row' : 'column' }}>
             {modes}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: side ? 1 : 0, flexShrink: 1 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 12, paddingBottom: 8 }}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: side ? 1 : 0, flexShrink: side ? 1 : 0 }} contentContainerStyle={{ gap: 7, paddingHorizontal: 12, paddingBottom: 8 }}>
                {worktreeId === DESK && <FlowTab icon="Folder" label={tree?.repo ?? ''} press={() => setPanel('project')} />}
                {setup.flows.map((one, index) => <FlowTab key={index} here={index === setup.at} icon={one.main ? 'Star' : undefined} label={one.name} about={one.main ? t('{0}, the default', one.name) : one.name} press={() => goTo(project, index)} />)}
                <FlowTab
@@ -254,7 +254,7 @@ function Pick({ label, icon, value, about, aside, press }: { label?: string; ico
    return (
       <View style={{ gap: 5 }}>
          {!!label && <Label>{label}</Label>}
-         <Pressable accessibilityRole="button" accessibilityLabel={[label, value, about].filter(Boolean).join(', ')} onPress={press} style={[box, { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: TALLEST, paddingHorizontal: 10 }]}>
+         <Pressable accessibilityRole="button" accessibilityLabel={[label, value, about].filter(Boolean).join(', ')} onPress={press} style={[box, { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: TALLEST, paddingHorizontal: 9 }]}>
             {icon}
             <Text numberOfLines={1} style={{ flex: 1, fontSize: 14, lineHeight: 20, color: colors.text }}>{value}</Text>
             {!!about && <Text style={{ fontSize: 13, lineHeight: 18, color: colors.muted }}>{about}</Text>}
@@ -651,7 +651,7 @@ function HelperSheet({ hostId, project, spot, setup, agents, online, open, close
    const side = useSide();
    const { height, fontScale } = useWindowDimensions();
    // Little room is left for the talk then, so what is offered goes on one line that scrolls. VI: Khi đó cuộc nói chuyện còn ít chỗ, nên các gợi ý nằm trên một hàng cuộn ngang.
-   const tight = typing || side || height < 600 || fontScale > 1.3;
+   const tight = typing || side || height < (setup.talk.length ? 700 : 600) || fontScale > 1.3;
    const kept = useRef(text);
    kept.current = text;
    useEffect(() => () => change(project, { words: kept.current }), [project]);
@@ -679,7 +679,7 @@ function HelperSheet({ hostId, project, spot, setup, agents, online, open, close
          title={t('Ask an agent to build it')}
          open={open}
          close={close}
-         stick
+         stick={!!talk.length}
          footer={
             agent && (
                <View style={{ gap: 8, paddingTop: 8, paddingHorizontal: 12 }}>

@@ -865,6 +865,8 @@ export const VI: Record<string, string> = {
    'Back to be put right, round {0} of {1}': 'Trả lại để sửa, vòng {0} trên {1}',
    'Sent back when not good enough, {0} rounds at most': 'Chưa đạt thì trả lại, tối đa {0} vòng',
    'Give a task': 'Giao task',
+   '{0} that ended': '{0} lần đã kết thúc',
+   'Hide those that ended': 'Ẩn các lần đã kết thúc',
    'Lead': 'Trưởng nhóm',
    'No task runs through a flow yet': 'Chưa có task nào chạy theo quy trình',
    'Give one: a lead writes the briefs, agents write and review the code, and you approve before anything is deployed.': 'Giao một task: trưởng nhóm viết đề bài, các agent code và review, và bạn duyệt trước khi deploy.',
