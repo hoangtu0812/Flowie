@@ -75,6 +75,8 @@ type State = WorkspaceSession & {
    closedTabs: (Tab & { desk?: string })[];
    lang: 'vi' | 'en';
    dark: boolean;
+   // A screen reader is in use, which reads past what is in view (workspace.ts). VI: Đang dùng trình đọc màn hình, thứ đọc cả phần ngoài khung nhìn (workspace.ts).
+   reader?: boolean;
    // The custom theme in use (DTD-1783); none means following the Flowie page. VI: Theme tự tạo đang dùng (DTD-1783); không có nghĩa là theo trang Flowie.
    theme?: ActiveTheme;
    // Whether a person can see the pane: false while it is behind the Flowie page or its window is hidden or

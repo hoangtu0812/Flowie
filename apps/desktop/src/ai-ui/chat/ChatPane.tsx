@@ -775,14 +775,92 @@ type Shown = { root?: string; fresh?: boolean; denied?: Set<string> };
 // VI: Khi lượt đang chạy, mỗi bước là một thẻ riêng; lượt đã xong thì gấp các chuỗi bước.
 export function Work({ records, live, ...shown }: { records: ChatRecord[]; live?: boolean } & Shown) {
    const items = groupWork(records).flatMap((item): WorkItem[] => (live && item.kind === 'steps' ? item.records.map((record) => ({ kind: 'one', record })) : [item]));
+   const pieces = (some: WorkItem[], fresh = shown.fresh) =>
+      some.map((item) => <WorkPiece key={item.kind === 'one' ? `${item.record.kind}:${item.record.id}` : `${item.kind}:${item.records[0].id}`} item={item} {...shown} fresh={fresh} />);
+   if (!live) return <>{pieces(items)}</>;
+   const parts = Array.from({ length: Math.ceil(items.length / PART) }, (_none, at) => items.slice(at * PART, (at + 1) * PART));
    return (
       <>
-         {items.map((item) => (
-            <WorkPiece key={item.kind === 'one' ? `${item.record.kind}:${item.record.id}` : `${item.kind}:${item.records[0].id}`} item={item} {...shown} />
+         {parts.map((some, at) => (
+            // The marks beside the scrollbar measure what the person said, so that stays on the page. A request that waits is not in the
+            // turn at all: it stands over the box. VI: Các vạch cạnh thanh cuộn đo lời người dùng nói, nên lời đó ở lại trang. Yêu cầu
+            // VI: đang chờ trả lời thì không nằm trong lượt: nó đứng trên ô nhập.
+            <Part key={at} count={some.length} close={isCard(parts[at - 1]?.at(-1)) && isCard(some[0])} stays={at >= parts.length - 2 || some.some((item) => item.kind === 'one' && item.record.kind === 'user')}>
+               {(back) => pieces(some, shown.fresh && !back)}
+            </Part>
          ))}
       </>
    );
 }
+
+const isCard = (item?: WorkItem) => item?.kind === 'one' && item.record.kind === 'tool' && !item.record.parent;
+// The open turn can run for hours, and thousands of steps on the page took the window's memory and a whole processor core (DTD-2361).
+// So its work is cut in parts, and one far from view leaves an empty space of its own height until it comes near. A part stays when it
+// is one of the last two, which hold more than the tallest tile shows, or while something in it is in use: words picked, the focus,
+// anything the person has pressed. Find needs every word on the page, and so does a screen reader, which reads past what is in view.
+// VI: Lượt đang mở có thể chạy hàng giờ, và hàng nghìn bước trên trang từng chiếm bộ nhớ của cửa sổ cùng trọn một nhân CPU (DTD-2361).
+// VI: Vì vậy phần việc của nó được cắt thành cụm, và cụm ở xa khung nhìn để lại khoảng trống đúng chiều cao cho tới khi lại gần. Cụm được
+// VI: giữ khi là một trong hai cụm cuối, vốn dài hơn phần mà ô cao nhất hiện được, hoặc khi có thứ trong đó đang dùng: chữ đang chọn, focus,
+// VI: bất kỳ gì người dùng đã bấm. Tìm cần mọi chữ có trên trang, và trình đọc màn hình cũng vậy vì nó đọc cả phần ngoài khung nhìn.
+const PART = 40;
+// How far from view a part comes back, in pixels. VI: Cụm hiện lại khi còn cách khung nhìn bao xa, tính bằng pixel.
+const NEAR = 1500;
+// A step's height with the space under it, for a part that came while the chat was out of sight and has no height yet.
+// VI: Chiều cao một bước cùng khoảng trống bên dưới, cho cụm xuất hiện khi chat không hiện và chưa có chiều cao.
+const STEP = 46;
+// `close`: a card follows a card, as `.chat-card + .chat-card` in styles.css has it. VI: `close`: thẻ nối tiếp thẻ, như `.chat-card + .chat-card` trong styles.css.
+function Part({ count, close, stays, children }: { count: number; close: boolean; stays: boolean; children: (back: boolean) => ReactNode }) {
+   const box = useRef<HTMLDivElement>(null);
+   const [away, setAway] = useState<number>();
+   const pressed = useRef(false);
+   const measured = useRef(false);
+   const whole = useApp((state) => !!state.reader || (!!state.finding && box.current?.closest<HTMLElement>('[data-pane]')?.dataset.pane === state.finding.tabId));
+   const gone = away !== undefined && !stays && !whole;
+   // What comes back does not slide in again. VI: Thứ hiện lại thì không trượt vào lần nữa.
+   const back = useRef(false);
+   if (gone) back.current = true;
+   useEffect(() => {
+      if (stays) return;
+      const one = box.current!;
+      const root = one.closest<HTMLElement>('[data-find]')!;
+      const near = new IntersectionObserver((looks) => {
+         // Looks can come together: the last is how it is now. VI: Các lần xét có thể tới cùng lúc: lần cuối là tình trạng hiện giờ.
+         const { isIntersecting, boundingClientRect: { height } } = looks.at(-1)!;
+         measured.current ||= height > 0;
+         if (isIntersecting) return setAway(undefined);
+         if (pressed.current || one.contains(document.activeElement) || picked(one)) return;
+         if (height) setAway(height);
+         else if (!measured.current && !root.clientHeight) setAway(count * STEP);
+      }, { root, rootMargin: `${NEAR}px 0px` });
+      near.observe(one);
+      // Shown again after it was out of sight, it is looked at again. VI: Hiện lại sau khi khuất thì được xét lại.
+      const again = () => (near.unobserve(one), near.observe(one));
+      const shown = new ResizeObserver(again);
+      shown.observe(root);
+      let held = false;
+      const select = () => {
+         const was = held;
+         held = picked(one);
+         if (held) setAway(undefined);
+         else if (was) again();
+      };
+      document.addEventListener('selectionchange', select);
+      return () => {
+         near.disconnect();
+         shown.disconnect();
+         document.removeEventListener('selectionchange', select);
+      };
+   }, [stays]);
+   return (
+      <div ref={box} data-part={gone ? 'away' : 'here'} style={gone ? { height: away } : undefined} className={cn('flex flex-col gap-3.5', close && 'mt-[-5px]')} onClickCapture={() => void (pressed.current = true)}>
+         {!gone && children(back.current)}
+      </div>
+   );
+}
+const picked = (one: Element) => {
+   const now = getSelection();
+   return !!now && !now.isCollapsed && now.containsNode(one, true);
+};
 
 function OneRecord({ record, ...shown }: { record: ChatRecord } & Shown) {
    return (

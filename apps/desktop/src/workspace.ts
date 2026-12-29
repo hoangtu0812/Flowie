@@ -561,10 +561,14 @@ function createPane() {
    // Settings › General and the top bar download a version that Check mode only offered.
    // VI: Settings › General và thanh trên tải bản mà chế độ Check chỉ báo có.
    contents.ipc.on('app:update-download', downloadAvailable);
+   // Chromium turns this on when a screen reader, or anything else that reads the window that way, asks for it (Windows and macOS).
+   // VI: Chromium bật nó khi trình đọc màn hình, hoặc chương trình khác đọc cửa sổ theo cách đó, yêu cầu (Windows và macOS).
+   const tellReader = () => contents.send('app:reader', app.isAccessibilitySupportEnabled());
    contents.on('did-finish-load', () => {
       sendPresentation();
       contents.send('app:update', updateStatus());
       contents.send('app:keychain', keychain);
+      tellReader();
       // Without a graphics card (a virtual machine, Remote Desktop, a driver that is blocked) the processor draws every frame.
       // VI: Không có card đồ hoạ (máy ảo, Remote Desktop, driver bị chặn) thì bộ xử lý phải vẽ mọi khung hình.
       contents.send('app:software-drawn', !app.getGPUFeatureStatus().gpu_compositing?.startsWith('enabled'));
@@ -577,7 +581,11 @@ function createPane() {
       if (reason !== 'clean-exit') contents.reload();
    });
    nativeTheme.on('updated', sendPresentation);
-   contents.once('destroyed', () => nativeTheme.removeListener('updated', sendPresentation));
+   app.on('accessibility-support-changed', tellReader);
+   contents.once('destroyed', () => {
+      nativeTheme.removeListener('updated', sendPresentation);
+      app.off('accessibility-support-changed', tellReader);
+   });
    window.contentView.addChildView(view);
    contents.loadFile(join(__dirname, '../ai.html')).catch((error) => console.error(error));
    return view;
