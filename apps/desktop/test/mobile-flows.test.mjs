@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { freePort } from './free-port.mjs';
 import { P, phone as pair } from './phone.mjs';
-import { callDaemon, openMenu, until } from './wait.mjs';
+import { callDaemon, goToDesk, openMenu, until } from './wait.mjs';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 
 let work, bin, phone, main;
@@ -75,6 +75,8 @@ test('a phone gives a task to a saved flow, and approves its deploy at the commi
    await assert.rejects(phone.call('mobile.allowDeploy', true), /Not allowed/);
    await allow.click();
    await until('the phone to hear that it may', async () => (await home()).flows.deploy);
+   await goToDesk(work.pane, 'Checkout');
+   await work.pane.locator('[data-mobile-page]').waitFor({ state: 'detached' });
    await phone.call('mobile.answerFlow', run.id, ask.id, 'yes', ask.commit);
    await assert.rejects(phone.call('mobile.answerFlow', run.id, ask.id, 'yes', ask.commit), /answered already/);
    await until('the run ended', async () => (await home()).flows.runs[0].state === 'done', 90_000);
