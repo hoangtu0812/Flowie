@@ -99,15 +99,17 @@ async def edit(db: AsyncSession, request: Request, portal: Any, submission_id: s
 
 
 async def history(db: AsyncSession, submission_id: str, reader_id: str, *, team: bool = False) -> list[dict[str, Any]]:
-    """Every version, newest first; empty when nobody changed the request. Only the team is told names.
+    """Every version, newest first; empty when nobody changed the request. Only the team is told its
+    own names; a sender and the person they sent for see each other.
     shortcut: all versions with their whole text; send one at a time if requests get dozens of them.
-    VI: Mọi bản, mới nhất trước; rỗng khi chưa ai sửa. Chỉ team được biết tên.
+    VI: Mọi bản, mới nhất trước; rỗng khi chưa ai sửa. Chỉ team được biết
+    VI: tên người của team; người gửi và người được gửi hộ thấy tên nhau.
     VI: shortcut: trả mọi bản kèm toàn bộ chữ; gửi từng bản khi một yêu cầu có hàng chục bản.
     """
     key = {"submission_id": submission_id}
     files = {row["id"]: file_fields(row) for row in (await db.execute(ALL_FILES_SELECT_ATTACHMENTS, key)).mappings()}
     return [
-        {"number": row["number"], "author": row["author_name"] if team else None, "byTeam": row["by_team"], "mine": row["author_id"] == reader_id, "createdAt": row["created_at"],
+        {"number": row["number"], "author": row["author_name"] if team or not (row["by_team"] or row["author_id"] == reader_id) else None, "byTeam": row["by_team"], "mine": row["author_id"] == reader_id, "createdAt": row["created_at"],
          "department": row["department"], "content": row["content"], "files": [files[item] for item in row["file_ids"] if item in files]}
         for row in (await db.execute(REVISIONS_SELECT_INTAKE_REVISIONS, key)).mappings()
     ]

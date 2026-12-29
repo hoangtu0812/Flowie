@@ -322,4 +322,21 @@ export const messages = {
    'Email me about my requests': 'Gửi email cho tôi về yêu cầu của tôi',
    'the issue was canceled; write the reason for the sender':
       'issue đã bị huỷ; hãy viết lý do cho người gửi',
+   'Send for someone else': 'Gửi hộ người khác',
+   'Who is it for?': 'Gửi hộ ai?',
+   'Name or email, from 2 characters': 'Tên hoặc email, từ 2 ký tự',
+   'They get the emails too, and can read, answer and withdraw this request.':
+      'Người này cũng nhận email, và đọc, trả lời, rút được yêu cầu.',
+   'Nobody found': 'Không tìm thấy ai',
+   '{sender} for {person}': '{sender} gửi hộ {person}',
+   'Flowie cannot search the company directory yet. You can still send a request for yourself.':
+      'Flowie chưa tìm được trong danh bạ công ty. Bạn vẫn gửi được yêu cầu cho chính mình.',
+   'The company directory does not answer right now. You can still send a request for yourself.':
+      'Danh bạ công ty hiện không phản hồi. Bạn vẫn gửi được yêu cầu cho chính mình.',
+   'Choose an active colleague from the list.':
+      'Hãy chọn một đồng nghiệp đang hoạt động trong danh sách.',
+   'The team removed this person from the portal. Choose someone else.':
+      'Team đã gỡ người này khỏi cổng. Hãy chọn người khác.',
+   "This person's email belongs to another Flowie account. Contact your administrator.":
+      'Email của người này thuộc về một tài khoản Flowie khác. Hãy liên hệ quản trị viên.',
 } as const;

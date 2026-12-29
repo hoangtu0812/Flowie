@@ -150,7 +150,8 @@ def _origin(submission: Any) -> str:
     VI: Ghi tên yêu cầu trên issue. Tên và phòng ban là chữ do người khác nhập, nên Markdown trong đó
     VI: vẫn chỉ là chữ.
     """
-    plain = " · ".join(re.sub(r"([\\`*_\[\]<>!#|~])", r"\\\1", " ".join(str(value).split())) for value in (submission["submitter_name"], submission["department"]) if value)
+    sender = f"{submission['submitter_name']} gửi hộ {submission['on_behalf_name']}" if submission["on_behalf_name"] else submission["submitter_name"]
+    plain = " · ".join(re.sub(r"([\\`*_\[\]<>!#|~])", r"\\\1", " ".join(str(value).split())) for value in (sender, submission["department"]) if value)
     return f"YC-{submission['number']} · {plain}"
 
 
@@ -337,9 +338,12 @@ async def record(db: AsyncSession, plan: Plan, user: Any) -> None:
         team = {"workspace_id": submission["workspace_id"], "team_id": submission["team_id"]}
         triage = (await db.execute(VALIDATE_REFERENCES_SELECT_ISSUE_STATUSES_2, {**team, "default_category": "TRIAGE"})).mappings().first()
         status_id = triage["id"] if triage else None
-        member = {"workspace_id": submission["workspace_id"], "user_id": submission["submitter_id"]}
-        if (await db.execute(IS_MEMBER_SELECT_WORKSPACE_MEMBERS, member)).first():
-            reporter_id = submission["submitter_id"]
+        # The person who needs the work comes before the colleague who wrote it down.
+        # VI: Người cần được hỗ trợ đứng trước đồng nghiệp ghi hộ.
+        for person_id in filter(None, (submission["on_behalf_id"], submission["submitter_id"])):
+            if (await db.execute(IS_MEMBER_SELECT_WORKSPACE_MEMBERS, {"workspace_id": submission["workspace_id"], "user_id": person_id})).first():
+                reporter_id = person_id
+                break
     await db.execute(REPLACE_RESULTS_DELETE_INTAKE_RESULTS, {**key, "positions": [step.position for step in plan.steps]})
     for index, step in enumerate(plan.steps):
         part, item_id, number = step.part, None, None

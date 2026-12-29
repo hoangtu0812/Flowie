@@ -132,6 +132,13 @@ export function Files({ files }: { files: IntakeFile[] }) {
    );
 }
 
+/** The sender, or both people when it was sent for somebody. VI: Người gửi, hoặc cả hai khi bài được gửi hộ. */
+export function useSenders() {
+   const tx = useMessages(messages);
+   return (sender: string, onBehalfOf?: string | null) =>
+      onBehalfOf ? tx('{sender} for {person}', { sender, person: onBehalfOf }) : sender;
+}
+
 /** Text of a post with the files its text does not show. VI: Chữ của bài kèm các tệp chưa hiện trong chữ. */
 export function Post({ content, files }: { content: string; files: IntakeFile[] }) {
    return (
@@ -168,7 +175,8 @@ export function Conversation({
       submitter
          ? // A message without an author comes from Flowie itself. VI: Tin không có tác giả là của chính Flowie.
            `${message.author ?? 'Flowie'}${message.viaMcp ? ' (AI)' : ''}`
-         : tx(message.mine ? 'You' : 'The team');
+         : // Only the other person of a request sent for somebody has a name here. VI: Ở đây chỉ người còn lại của bài gửi hộ mới có tên.
+           (message.author ?? tx(message.mine ? 'You' : 'The team'));
    return (
       <VStack gap={4} data-image-gallery className="min-w-0">
          {editor || (

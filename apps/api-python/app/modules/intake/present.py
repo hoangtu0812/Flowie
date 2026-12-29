@@ -7,7 +7,7 @@ VI: nội bộ, issue, project hay tên người khác.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -91,11 +91,11 @@ async def item_files(db: AsyncSession, item_ids: Iterable[str]) -> dict[str, lis
     return found
 
 
-async def conversation(db: AsyncSession, submission_id: str, reader_id: str, *, team: bool = False) -> dict[str, Any]:
+async def conversation(db: AsyncSession, submission_id: str, reader_id: str, *, team: bool = False, senders: Collection[str] = ()) -> dict[str, Any]:
     """Files and messages of a submission; files sent with a message are listed under it. Only the
-    team is told who wrote.
+    team is told who wrote. When a request was sent for somebody, its two `senders` see each other.
     VI: Tệp và tin nhắn của bài gửi; tệp gửi kèm tin nhắn được liệt kê dưới tin đó. Chỉ team được biết
-    VI: ai viết.
+    VI: ai viết. Với bài gửi hộ, hai người trong `senders` thấy tên nhau.
     """
     key = {"submission_id": submission_id}
     files = {
@@ -114,6 +114,6 @@ async def conversation(db: AsyncSession, submission_id: str, reader_id: str, *, 
         messages.append(
             {"id": row["id"], "kind": row["kind"], "content": row["content"], "event": data.get("event"), "files": sent,
              "part": data.get("part"), "outcome": data.get("outcome"), "item": data.get("item"),
-             "author": row["author_name"] if team else None, "viaMcp": row["via_mcp"] if team else False, "mine": row["author_id"] == reader_id, "createdAt": row["created_at"]}
+             "author": row["author_name"] if team or (row["author_id"] in senders and row["author_id"] != reader_id) else None, "viaMcp": row["via_mcp"] if team else False, "mine": row["author_id"] == reader_id, "createdAt": row["created_at"]}
         )
     return {"files": list(files.values()), "messages": messages}

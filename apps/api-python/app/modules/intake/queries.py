@@ -53,7 +53,7 @@ LAST_DEPARTMENT_SELECT_INTAKE_SUBMISSIONS = text(
 )
 
 
-LIST_PENDING_SELECT_INTAKE_SUBMISSIONS = text("""SELECT s.number, s.department, s.state, s.created_at, s.submitter_id = :user_id AS mine
+LIST_PENDING_SELECT_INTAKE_SUBMISSIONS = text("""SELECT s.number, s.department, s.state, s.created_at, (s.submitter_id = :user_id OR s.on_behalf_id = :user_id) IS TRUE AS mine
     FROM intake_submissions s WHERE s.portal_id = :portal_id AND s.state IN ('new','reviewing','waiting')
     AND (CAST(:before AS integer) IS NULL OR s.number < :before) ORDER BY s.number DESC LIMIT :limit""")
 
@@ -64,16 +64,16 @@ BY_CLIENT_KEY_SELECT_INTAKE_SUBMISSIONS = text(
 
 
 LIST_MINE_SELECT_INTAKE_SUBMISSIONS = text("""SELECT s.id, s.number, s.state, s.created_at, s.updated_at, left(s.content, 2000) AS content
-    FROM intake_submissions s WHERE s.portal_id = :portal_id AND s.submitter_id = :user_id ORDER BY s.number DESC""")
+    FROM intake_submissions s WHERE s.portal_id = :portal_id AND (s.submitter_id = :user_id OR s.on_behalf_id = :user_id) ORDER BY s.number DESC""")
 
 
-MINE_SELECT_INTAKE_SUBMISSIONS = text(
-    "SELECT * FROM intake_submissions WHERE portal_id = :portal_id AND number = :number AND submitter_id = :user_id"
-)
+MINE_SELECT_INTAKE_SUBMISSIONS = text("""SELECT s.*, u.name AS submitter_name, b.name AS on_behalf_name FROM intake_submissions s
+    JOIN users u ON u.id = s.submitter_id LEFT JOIN users b ON b.id = s.on_behalf_id
+    WHERE s.portal_id = :portal_id AND s.number = :number AND (s.submitter_id = :user_id OR s.on_behalf_id = :user_id)""")
 
 
 LOCK_MINE_SELECT_INTAKE_SUBMISSIONS = text(
-    "SELECT * FROM intake_submissions WHERE portal_id = :portal_id AND number = :number AND submitter_id = :user_id FOR UPDATE"
+    "SELECT * FROM intake_submissions WHERE portal_id = :portal_id AND number = :number AND (submitter_id = :user_id OR on_behalf_id = :user_id) FOR UPDATE"
 )
 
 
@@ -128,12 +128,12 @@ _TEAM_READS = """p.archived_at IS NULL AND EXISTS(SELECT 1 FROM workspace_member
             AND (tm.user_id IS NOT NULL OR wm.role IN ('OWNER','ADMIN','ADMIN_VIEWER')))"""
 
 
-# A file of a submission opens for its submitter while the portal is open to them, and for the
+# A file of a submission opens for its submitter and the person it was sent for while the portal is open to them, and for the
 # receiving team and workspace administrators whatever the portal's state.
-# VI: Tệp của bài gửi mở được cho người gửi khi cổng còn mở với họ, và cho team tiếp nhận cùng quản
+# VI: Tệp của bài gửi mở được cho người gửi và người được gửi hộ khi cổng còn mở với họ, và cho team tiếp nhận cùng quản
 # VI: trị workspace dù cổng ở trạng thái nào.
 FILE_ACCESS_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT 1 FROM intake_submissions s JOIN intake_portals p ON p.id = s.portal_id
-    WHERE s.id = :submission_id AND ((s.submitter_id = :user_id AND {_OPEN_TO_USER})
+    WHERE s.id = :submission_id AND (((s.submitter_id = :user_id OR s.on_behalf_id = :user_id) AND {_OPEN_TO_USER})
         OR ({_TEAM_READS}))""")
 
 
@@ -185,21 +185,24 @@ TEAM_PROJECTS_SELECT_PROJECTS = text("""SELECT id FROM projects WHERE workspace_
 
 
 PARTICIPANTS_SELECT_INTAKE_PARTICIPANTS = text("""SELECT u.id, u.name, u.email, ip.joined_at, ip.removed_at,
-    (SELECT count(*) FROM intake_submissions s WHERE s.portal_id = ip.portal_id AND s.submitter_id = ip.user_id) AS submissions
+    (SELECT count(*) FROM intake_submissions s WHERE s.portal_id = ip.portal_id AND (s.submitter_id = ip.user_id OR s.on_behalf_id = ip.user_id)) AS submissions
     FROM intake_participants ip JOIN users u ON u.id = ip.user_id WHERE ip.portal_id = :portal_id ORDER BY u.name, u.id""")
 
 
+_ON_BEHALF = "s.on_behalf_id, b.name AS on_behalf_name, b.email AS on_behalf_email"
+
+
 LIST_SUBMISSIONS_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT s.id, s.number, s.department, s.state, s.waiting_since, s.created_at, s.updated_at, left(s.content, 2000) AS content, {_EDITS},
-    p.id AS portal_id, p.name AS portal_name, u.id AS submitter_id, u.name AS submitter_name, u.email AS submitter_email, count(*) OVER() AS total
-    FROM intake_submissions s JOIN users u ON u.id = s.submitter_id
+    p.id AS portal_id, p.name AS portal_name, u.id AS submitter_id, u.name AS submitter_name, u.email AS submitter_email, {_ON_BEHALF}, count(*) OVER() AS total
+    FROM intake_submissions s JOIN users u ON u.id = s.submitter_id LEFT JOIN users b ON b.id = s.on_behalf_id
     JOIN (SELECT p.id, p.name {_MANAGED_PORTAL}) p ON p.id = s.portal_id
     WHERE (CAST(:portal_id AS text) IS NULL OR s.portal_id = :portal_id) AND (CAST(:state AS text) IS NULL OR s.state = :state)
     ORDER BY s.created_at DESC, s.id LIMIT :limit OFFSET :offset""")
 
 
 SUBMISSION_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT s.*, {_EDITS}, p.name AS portal_name, p.workspace_id, p.team_id, p.workspace_role, p.team_role,
-    u.name AS submitter_name, u.email AS submitter_email
-    FROM intake_submissions s JOIN users u ON u.id = s.submitter_id
+    u.name AS submitter_name, u.email AS submitter_email, {_ON_BEHALF}
+    FROM intake_submissions s JOIN users u ON u.id = s.submitter_id LEFT JOIN users b ON b.id = s.on_behalf_id
     JOIN (SELECT p.id, p.name, p.workspace_id, p.team_id, wm.role AS workspace_role, tm.role AS team_role {_MANAGED_PORTAL}) p ON p.id = s.portal_id
     WHERE s.id = :submission_id""")
 
@@ -238,7 +241,7 @@ RESULTS_SELECT_INTAKE_RESULTS = text(f"""SELECT r.submission_id, r.position, r.p
 # shortcut: one page of 500 items, searched in the browser; page on the server when a portal has more.
 # VI: shortcut: một trang 500 việc, tìm ngay trong trình duyệt; phân trang ở server khi cổng có nhiều hơn.
 LIST_PUBLISHED_SELECT_INTAKE_ITEMS = text(f"""SELECT it.*, EXISTS(SELECT 1 FROM intake_results r JOIN intake_submissions s ON s.id = r.submission_id
-        WHERE r.item_id = it.id AND NOT r.proposed AND s.submitter_id = :user_id) AS mine
+        WHERE r.item_id = it.id AND NOT r.proposed AND (s.submitter_id = :user_id OR s.on_behalf_id = :user_id)) AS mine
     FROM ({_ITEMS}) it WHERE it.portal_id = :portal_id AND it.visibility = 'published' AND it.issue_archived_at IS NULL
     ORDER BY it.updated_at DESC, it.number DESC LIMIT 500""")
 
@@ -248,7 +251,7 @@ PUBLISHED_ITEM_SELECT_INTAKE_ITEMS = text(f"""SELECT it.* FROM ({_ITEMS}) it
 
 
 MINE_OF_ITEM_SELECT_INTAKE_SUBMISSIONS = text("""SELECT DISTINCT s.number FROM intake_results r JOIN intake_submissions s ON s.id = r.submission_id
-    WHERE r.item_id = :item_id AND NOT r.proposed AND s.submitter_id = :user_id ORDER BY s.number""")
+    WHERE r.item_id = :item_id AND NOT r.proposed AND (s.submitter_id = :user_id OR s.on_behalf_id = :user_id) ORDER BY s.number""")
 
 
 ITEM_FILES_SELECT_INTAKE_ITEM_FILES = text("""SELECT f.item_id, a.id, a.filename, a.mime_type, a.size, a.object_key FROM intake_item_files f
@@ -309,13 +312,15 @@ ISSUE_OF_ITEM_SELECT_ISSUES = text("""SELECT w.slug, i.identifier FROM intake_it
     WHERE p.id = :portal_id AND it.number = :number""")
 
 
-# Requests the team has answered, of people who joined by link and can still open the portal.
+# Requests the team has answered, of people who joined by link and can still open the portal; one sent
+# for somebody else comes once for each of the two.
 # shortcut: every pass reads all of them; keep a "finished" mark once a workspace has tens of thousands.
-# VI: Các yêu cầu team đã trả lời, của người vào bằng link và còn mở được cổng.
+# VI: Các yêu cầu team đã trả lời, của người vào bằng link và còn mở được cổng; bài gửi hộ xuất hiện
+# VI: một lần cho mỗi người trong hai người.
 # VI: shortcut: mỗi lượt đọc tất cả; thêm dấu "đã kết thúc" khi workspace có hàng chục nghìn yêu cầu.
-ANSWERED_SELECT_INTAKE_SUBMISSIONS = text("""SELECT s.id, s.state, s.waiting_since, s.notified_status, s.updated_at, s.submitter_id, p.workspace_id, ip.email_enabled
+ANSWERED_SELECT_INTAKE_SUBMISSIONS = text("""SELECT s.id, s.state, s.waiting_since, s.notified_status, s.updated_at, ip.user_id, p.workspace_id, ip.email_enabled
     FROM intake_submissions s JOIN intake_portals p ON p.id = s.portal_id AND p.archived_at IS NULL AND p.status <> 'closed'
-    JOIN intake_participants ip ON ip.portal_id = p.id AND ip.user_id = s.submitter_id AND ip.removed_at IS NULL
+    JOIN intake_participants ip ON ip.portal_id = p.id AND ip.user_id IN (s.submitter_id, s.on_behalf_id) AND ip.removed_at IS NULL
     WHERE s.state IN ('waiting', 'resolved')""")
 
 
@@ -401,3 +406,10 @@ def issue_requests_sql(policy: AccessPolicy) -> TextClause:
         FROM intake_items it JOIN intake_portals p ON p.id = it.portal_id
         LEFT JOIN intake_results r ON r.item_id = it.id LEFT JOIN intake_submissions s ON s.id = r.submission_id
         WHERE it.issue_id = :issue AND {_portals(policy)} ORDER BY s.number LIMIT 50""")
+
+
+BY_EMAIL_SELECT_USERS = text("SELECT id, status FROM users WHERE lower(email) = :email ORDER BY id LIMIT 1")
+
+
+REMOVED_ACCOUNTS_SELECT_USER_IDENTITIES = text("""SELECT i.provider_account_id FROM intake_participants ip JOIN user_identities i ON i.user_id = ip.user_id AND i.provider = 'MICROSOFT'
+    WHERE ip.portal_id = :portal_id AND ip.removed_at IS NOT NULL AND i.provider_account_id = ANY(CAST(:accounts AS text[]))""")

@@ -53,7 +53,18 @@ import {
    type PublicItemRow,
 } from './intake-api';
 import { messages } from './messages.vi';
-import { code, Conversation, Files, itemCode, Post, STATUS, StatusToken, useRemote } from './parts';
+import { ColleaguePicker, type ColleagueItem } from './colleague-picker';
+import {
+   code,
+   Conversation,
+   Files,
+   itemCode,
+   Post,
+   STATUS,
+   StatusToken,
+   useRemote,
+   useSenders,
+} from './parts';
 import { usePerson } from './portal-shell';
 import { PostForm } from './post-form';
 import { EditedButton, EditRequest } from './revisions';
@@ -616,6 +627,8 @@ export function NewRequestPage() {
    const router = useRouter();
    const person = usePerson();
    const { portalId, data: portal, error, reload } = usePortal();
+   const [forOther, setForOther] = useState(false);
+   const [colleague, setColleague] = useState<ColleagueItem | null>(null);
    if (!portal) return <Waiting error={error} onRetry={reload} />;
    return (
       <>
@@ -629,7 +642,17 @@ export function NewRequestPage() {
                      email: person.email ?? '',
                   })}
                </Text>
+               <Switch
+                  label={tx('Send for someone else')}
+                  value={forOther}
+                  onChange={setForOther}
+               />
+               {forOther && (
+                  <ColleaguePicker portalId={portalId} value={colleague} onChange={setColleague} />
+               )}
                <PostForm
+                  isDisabled={forOther && !colleague}
+                  fields={forOther && colleague ? { onBehalfOf: colleague.id } : undefined}
                   draftKey={`flowie.intake-draft.${person.id}.${portalId}`}
                   department={portal.department ?? ''}
                   label={tx('Your request')}
@@ -658,6 +681,7 @@ export function MyRequestPage({ justSent }: { justSent: boolean }) {
    const { data, error, reload, setData } = useRemote(
       useCallback(() => loadMine(portalId, number), [portalId, number])
    );
+   const senders = useSenders();
    const [editing, setEditing] = useState(false);
    const [asking, setAsking] = useState(false);
    const [withdrawing, setWithdrawing] = useState(false);
@@ -680,7 +704,13 @@ export function MyRequestPage({ justSent }: { justSent: boolean }) {
             <Heading level={1}>{code(data.number)}</Heading>
             <StatusToken status={data.status} />
             <Text type="supporting" className="flex-1">
-               {[data.department, formatDate(data.createdAt)].filter(Boolean).join(' · ')}
+               {[
+                  data.people && senders(data.people.sender, data.people.onBehalfOf),
+                  data.department,
+                  formatDate(data.createdAt),
+               ]
+                  .filter(Boolean)
+                  .join(' · ')}
             </Text>
             {data.revision > 1 && <EditedButton load={() => listMyRevisions(portalId, number)} />}
             {data.canEdit && !editing && (

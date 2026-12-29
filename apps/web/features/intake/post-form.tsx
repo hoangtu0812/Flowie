@@ -82,6 +82,7 @@ export function PostForm({
    maxText = MAX_TEXT,
    mayBeEmpty = false,
    isDisabled = false,
+   fields,
    editorClassName,
    onEdit,
    onSend,
@@ -96,6 +97,8 @@ export function PostForm({
    maxText?: keyof typeof TOO_LONG;
    mayBeEmpty?: boolean;
    isDisabled?: boolean;
+   /** Sent along with the post; a change makes it another post. VI: Gửi kèm bài; đổi giá trị thì thành bài khác. */
+   fields?: Record<string, string>;
    editorClassName?: string;
    /** Called on every change a person makes. VI: Gọi mỗi khi người dùng thay đổi gì đó. */
    onEdit?: () => void;
@@ -208,13 +211,19 @@ export function PostForm({
          for (const item of draft.files) item.file = await shrinkPicture(item.file);
          const size = sizeProblem(draft.files);
          if (size) return setProblem({ title: tx(size.key, size.values) });
-         const same = JSON.stringify([department, draft.text, draft.files.map((item) => item.key)]);
+         const same = JSON.stringify([
+            department,
+            draft.text,
+            draft.files.map((item) => item.key),
+            fields,
+         ]);
          if (attempt.current.draft !== same)
             attempt.current = { draft: same, key: crypto.randomUUID() };
          const form = new FormData();
          form.append('department', department);
          form.append('content', draft.text);
          form.append('clientKey', attempt.current.key);
+         for (const [name, value] of Object.entries(fields ?? {})) form.append(name, value);
          for (const item of draft.files) {
             form.append('fileKeys', item.key);
             form.append('files', item.file, item.file.name);

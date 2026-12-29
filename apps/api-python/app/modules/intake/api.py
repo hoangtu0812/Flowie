@@ -23,6 +23,7 @@ from ..audit.write import record_change
 from ..identity.auth import current_user
 from ..identity.password_reset import limit_request
 from ..identity.reset_delivery import delivery_enabled
+from . import directory
 from .access import not_found, open_portal, same_origin
 from .commands import (
     JOIN_INSERT_INTAKE_PARTICIPANTS,
@@ -65,6 +66,7 @@ from .queries import (
     PARTICIPANT_SELECT_INTAKE_PARTICIPANTS,
     PUBLISHED_ITEM_SELECT_INTAKE_ITEMS,
     RECENT_NOTICE_SELECT_NOTIFICATIONS,
+    REMOVED_ACCOUNTS_SELECT_USER_IDENTITIES,
     REVISION_NUMBER_SELECT_INTAKE_REVISIONS,
 )
 from .revisions import edit, history
@@ -76,6 +78,7 @@ PAGE = 50
 NOTICE_GAP = timedelta(seconds=60)
 SUBMISSIONS_PER_HOUR = 20
 REPLIES_PER_HOUR = 60
+SEARCHES_PER_HOUR = 300
 
 
 class JoinInput(BaseModel):
@@ -167,6 +170,35 @@ async def list_items(portal_id: str, before: int | None = Query(default=None, ge
     }
 
 
+@router.get("/portals/{portal_id}/people")
+async def find_people(portal_id: str, request: Request, q: str = Query(min_length=2, max_length=100), user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    """Colleagues a request can be sent for, from the company directory; not those the team removed.
+    VI: Đồng nghiệp có thể được gửi hộ, lấy từ danh bạ công ty; trừ người team đã gỡ khỏi cổng.
+    """
+    settings = request.app.state.settings
+    await open_portal(db, portal_id, user["id"])
+    # This commits, so no connection is held while Microsoft answers.
+    # VI: Lệnh này commit, nên không giữ kết nối nào trong lúc chờ Microsoft trả lời.
+    await limit_request(db, settings.auth_jwt_secret, "intake-people", user["id"], SEARCHES_PER_HOUR)
+    accounts = {directory.account_key(settings, person.object_id): person for person in await directory.search(settings, q)}
+    removed = set((await db.execute(REMOVED_ACCOUNTS_SELECT_USER_IDENTITIES, {"portal_id": portal_id, "accounts": list(accounts)})).scalars())
+    return {"data": [{"id": person.object_id, "name": person.name, "email": person.email} for key, person in accounts.items() if key not in removed and person.email != user["email"].lower()]}
+
+
+async def _add_person(db: AsyncSession, settings: Any, portal: Any, person: directory.Person, user: Any) -> str | None:
+    """Lets the person into this portal and returns their account; None when it is the sender.
+    VI: Cho người đó vào cổng này và trả về tài khoản của họ; None khi đó chính là người gửi.
+    """
+    person_id = await directory.account_of(db, settings, person)
+    if person_id == user["id"]:
+        return None
+    if (await db.execute(JOIN_INSERT_INTAKE_PARTICIPANTS, {"portal_id": portal["id"], "user_id": person_id, "now": utcnow()})).first():
+        await record_change(db, portal["workspace_id"], user["id"], "intake_participant.added", "intake_portal", portal["id"], fields=(person_id,))
+    elif (await db.execute(PARTICIPANT_SELECT_INTAKE_PARTICIPANTS, {"portal_id": portal["id"], "user_id": person_id})).first() is None:
+        raise ApiError(409, "The team removed this person from the portal. Choose someone else.", "Conflict")
+    return person_id
+
+
 async def _published(db: AsyncSession, portal_id: str, number: int, user_id: str) -> Any:
     await open_portal(db, portal_id, user_id)
     row = (await db.execute(PUBLISHED_ITEM_SELECT_INTAKE_ITEMS, {"portal_id": portal_id, "number": number})).mappings().first()
@@ -227,15 +259,18 @@ async def submit(portal_id: str, request: Request, user: Any = Depends(current_u
         return existing
     settings = request.app.state.settings
     await limit_request(db, settings.auth_jwt_secret, "intake-submission", user["id"], SUBMISSIONS_PER_HOUR)
+    chosen = draft.text.get("onBehalfOf")
+    person = await directory.member(settings, chosen) if chosen else None
     try:
         async with stored_files(settings, draft.uploads):
             number = (await db.execute(NEXT_NUMBER_UPDATE_INTAKE_PORTALS, {"portal_id": portal_id})).scalar_one_or_none()
             if number is None:
                 raise ApiError(409, "This portal is not taking new requests.", "Conflict")
+            on_behalf_id = await _add_person(db, settings, portal, person, user) if person else None
             submission_id, now = cuid(), utcnow()
             await db.execute(
                 SUBMIT_INSERT_INTAKE_SUBMISSIONS,
-                {"id": submission_id, "portal_id": portal_id, "number": number, "user_id": user["id"], "department": department,
+                {"id": submission_id, "portal_id": portal_id, "number": number, "user_id": user["id"], "on_behalf_id": on_behalf_id, "department": department,
                  "content": draft.text["content"], "client_key": client_key, "now": now},
             )
             await record_files(db, portal["workspace_id"], user["id"], submission_id, draft.uploads, now)
@@ -284,7 +319,9 @@ async def get_mine(portal_id: str, number: int, user: Any = Depends(current_user
         "data": {"number": row["number"], "department": row["department"], "content": row["content"], "status": status, "canEdit": status not in CLOSED,
                  "revision": (await db.execute(REVISION_NUMBER_SELECT_INTAKE_REVISIONS, {"submission_id": row["id"]})).scalar_one(), "createdAt": row["created_at"],
                  "parts": [own_part(item) for item in results],
-                 "canWithdraw": row["state"] not in ("resolved", "withdrawn") and not await _has_work(db, row["id"]), **await conversation(db, row["id"], user["id"])}
+                 "people": {"sender": row["submitter_name"], "onBehalfOf": row["on_behalf_name"]} if row["on_behalf_id"] else None,
+                 "canWithdraw": row["state"] not in ("resolved", "withdrawn") and not await _has_work(db, row["id"]),
+                 **await conversation(db, row["id"], user["id"], senders=(row["submitter_id"], row["on_behalf_id"]))}
     }
 
 

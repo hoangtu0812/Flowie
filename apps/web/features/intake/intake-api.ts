@@ -90,12 +90,14 @@ export type MineDetail = {
    revision: number;
    canEdit: boolean;
    canWithdraw: boolean;
+   /** Both names when one person sent it for another. VI: Tên cả hai khi người này gửi hộ người kia. */
+   people: { sender: string; onBehalfOf: string } | null;
    parts: OwnPart[];
    files: IntakeFile[];
    messages: IntakeMessage[];
 };
 
-/** One version of a request. Only the team gets the author's name. VI: Một bản của yêu cầu. Chỉ team nhận được tên người sửa. */
+/** One version of a request; `author` is null for a sender when it names somebody of the team. VI: Một bản của yêu cầu; `author` là null với người gửi khi đó là người của team. */
 export type Revision = {
    number: number;
    author: string | null;
@@ -140,6 +142,12 @@ export const itemFileUrl = (id: string, number: number, fileId: string) =>
    `${root}/portals/${id}/items/${number}/files/${fileId}`;
 export const sendRequest = (id: string, form: FormData) =>
    post<{ number: number }>(`/portals/${id}/submissions`, form);
+/** `id` is the person's id in the company directory. VI: `id` là mã của người đó trong danh bạ công ty. */
+export type Colleague = { id: string; name: string; email: string };
+export const findPeople = (id: string, words: string, signal: AbortSignal) =>
+   authenticatedFetch(`${root}/portals/${id}/people?${new URLSearchParams({ q: words })}`, {
+      signal,
+   }).then((response) => responseData<Colleague[]>(response));
 export const listMine = (id: string) => read<MineRow[]>(`/portals/${id}/mine`);
 export const loadMine = (id: string, number: string) =>
    read<MineDetail>(`/portals/${id}/mine/${number}`);
@@ -181,6 +189,8 @@ export type SubmissionRow = {
    status: RequestStatus;
    waitingSince: string | null;
    submitter: Named & { email: string };
+   /** Who a colleague sent it for. VI: Người được đồng nghiệp gửi hộ. */
+   onBehalfOf: (Named & { email: string }) | null;
    createdAt: string;
    updatedAt: string;
    revision: number;

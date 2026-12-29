@@ -291,7 +291,8 @@ model User {
   createdIntakePortals     IntakePortal[]           @relation("IntakePortalCreator")
   intakeParticipations     IntakeParticipant[]      @relation("IntakeParticipantUser")
   removedIntakeParticipants IntakeParticipant[]     @relation("IntakeParticipantRemover")
-  intakeSubmissions        IntakeSubmission[]
+  intakeSubmissions        IntakeSubmission[]        @relation("IntakeSubmitter")
+  intakeOnBehalf           IntakeSubmission[]        @relation("IntakeOnBehalf")
   intakeMessages           IntakeMessage[]
   intakeRevisions IntakeRevision[]
   publishedIntakeItems     IntakeItem[]
@@ -2054,6 +2055,9 @@ model IntakeSubmission {
   portalId       String    @map("portal_id")
   number         Int
   submitterId    String    @map("submitter_id")
+  /// Who the request is for, when a colleague sent it; both follow it as their own.
+  /// VI: Người được gửi hộ, khi đồng nghiệp gửi giúp; cả hai cùng theo dõi như bài của mình.
+  onBehalfId     String?   @map("on_behalf_id")
   department     String?
   content        String
   /// new, reviewing, waiting, resolved or withdrawn; the status people see is worked out from it.
@@ -2070,13 +2074,15 @@ model IntakeSubmission {
   updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at")
 
   portal    IntakePortal    @relation(fields: [portalId], references: [id], onDelete: Cascade)
-  submitter User            @relation(fields: [submitterId], references: [id], onDelete: Restrict)
+  submitter User            @relation("IntakeSubmitter", fields: [submitterId], references: [id], onDelete: Restrict)
+  onBehalf  User?           @relation("IntakeOnBehalf", fields: [onBehalfId], references: [id], onDelete: Restrict)
   messages  IntakeMessage[]
   results   IntakeResult[]
   revisions IntakeRevision[]
 
   @@unique([portalId, number])
   @@unique([submitterId, clientKey])
+  @@index([onBehalfId])
   @@map("intake_submissions")
 }
 

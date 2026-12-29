@@ -114,8 +114,10 @@ test('a lead writes the portal description with pictures and people read it on i
       buffer: Buffer.from(PNG, 'base64'),
    });
    await expect(text.locator('img[src^="blob:"]')).toHaveCount(1);
-   await team.keyboard.press('Control+End');
-   await team.keyboard.press('Meta+ArrowDown');
+   // A heading pasted into a line that has text joins that line. VI: Tiêu đề dán vào dòng đang có chữ sẽ nhập vào dòng đó.
+   await text.getByText('Chữ cuối').click();
+   await team.keyboard.press('End');
+   await team.keyboard.press('Enter');
    await paste(text, {
       html: `<h2>Hai</h2><ul><li>mục</li></ul><img src="data:image/png;base64,${PNG}"><h2>Ba</h2><p><a href="https://flowie.test/x">link</a></p>`,
       text: 'Hai Ba',
@@ -697,4 +699,42 @@ test('a sender switches the emails of a portal off and on', async ({ browser }) 
    await expect(control).not.toBeChecked();
    await control.click();
    await expect(control).toBeChecked();
+});
+
+test('a request is sent for a colleague chosen from the directory, never for a typed name', async ({
+   browser,
+}) => {
+   const page = await join(browser, fixture.intakeSenderEmail);
+   await openForm(page);
+   await editor(page).fill('Gửi giúp đồng nghiệp');
+   await page.getByRole('switch', { name: 'Gửi hộ người khác' }).click();
+   await expect(sendButton(page)).toBeDisabled();
+   const picker = page.getByRole('combobox', { name: /Gửi hộ ai/ });
+
+   // This server has no Microsoft directory. VI: Server này không có danh bạ Microsoft.
+   await picker.pressSequentially('bí');
+   await expect(page.getByText('Flowie chưa tìm được trong danh bạ công ty.')).toBeVisible();
+
+   await page.route('**/people?*', (route) =>
+      route.fulfill({
+         json: { data: [{ id: 'object-1', name: 'Bích Trần', email: 'bich@example.test' }] },
+         headers: {
+            'access-control-allow-origin': new URL(page.url()).origin,
+            'access-control-allow-credentials': 'true',
+         },
+      })
+   );
+   await picker.pressSequentially('ch');
+   await expect(sendButton(page)).toBeDisabled();
+   await page.getByRole('option', { name: /Bích Trần/ }).click();
+   await expect(page.getByText('bich@example.test')).toBeVisible();
+   const sent = page.waitForRequest((request) => request.url().endsWith('/submissions'));
+   await sendButton(page).click();
+   expect((await sent).postData()).toContain('object-1');
+   // The text stays when the directory refuses. VI: Chữ còn nguyên khi danh bạ từ chối.
+   await expect(editor(page)).toContainText('Gửi giúp đồng nghiệp');
+
+   await page.getByRole('switch', { name: 'Gửi hộ người khác' }).click();
+   await sendButton(page).click();
+   await sentNumber(page);
 });

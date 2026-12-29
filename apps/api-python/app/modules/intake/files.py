@@ -120,7 +120,7 @@ async def read_draft(request: Request, workspace_id: str, user_id: str, *, max_c
     if length.isdigit() and int(length) > MAX_REQUEST_BYTES + 1024 * 1024:
         raise ApiError(413, "A post may hold at most 45 MB of files.", "Payload Too Large")
     async with request.form(max_files=MAX_FILES + 1, max_fields=MAX_FILES + len(stored) + 10) as form:
-        text = {name: value for name in ("department", "content", "clientKey", "kind", "revision") if isinstance(value := form.get(name), str)}
+        text = {name: value for name in ("department", "content", "clientKey", "kind", "revision", "onBehalfOf") if isinstance(value := form.get(name), str)}
         files = [item for item in form.getlist("files") if isinstance(item, UploadFile)]
         keys = form.getlist("fileKeys")
         kept = {str(item) for item in form.getlist("keepFiles")}

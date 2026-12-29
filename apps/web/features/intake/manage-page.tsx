@@ -24,7 +24,7 @@ import { ItemDetail, ItemList } from './manage-items';
 import { PortalDialog, PortalList } from './manage-portals';
 import { isOverdue, RequestDetail } from './manage-request';
 import { messages } from './messages.vi';
-import { code, StatusToken, usePages, useRemote } from './parts';
+import { code, StatusToken, usePages, useRemote, useSenders } from './parts';
 import type { PartDraft } from './triage-draft';
 
 const ALL = 'all';
@@ -319,6 +319,7 @@ function Requests({
 }) {
    const tx = useMessages(messages);
    const formatDate = useDateFormatter();
+   const senders = useSenders();
    const { rows, total, error, reload, more } = usePages<SubmissionRow>(
       api.submissions,
       filter,
@@ -334,13 +335,13 @@ function Requests({
             {rows.map((row) => (
                <ListItem
                   key={row.id}
-                  label={`${code(row.number)} · ${row.excerpt || row.submitter.name}`}
+                  label={`${code(row.number)} · ${row.excerpt || senders(row.submitter.name, row.onBehalfOf?.name)}`}
                   isSelected={row.id === selected}
                   onClick={() => onSelect(row.id)}
                   description={
                      <Text type="supporting">
                         {[
-                           row.submitter.name,
+                           senders(row.submitter.name, row.onBehalfOf?.name),
                            row.department,
                            row.portal.name,
                            formatDate(row.createdAt),

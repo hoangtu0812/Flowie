@@ -271,6 +271,7 @@ def _submission(row: Any, results: list[Any]) -> dict[str, Any]:
         "revision": row["revision"], "editedAt": row["edited_at"],
         "editedAfterTriage": bool(row["edited_at"] and results and row["edited_at"] > max(item["decided_at"] for item in results)),
         "status": request_status(row["state"], results), "waitingSince": row["waiting_since"], "submitter": {"id": row["submitter_id"], "name": row["submitter_name"], "email": row["submitter_email"]},
+        "onBehalfOf": {"id": row["on_behalf_id"], "name": row["on_behalf_name"], "email": row["on_behalf_email"]} if row["on_behalf_id"] else None,
         "createdAt": row["created_at"], "updatedAt": row["updated_at"],
     }
 

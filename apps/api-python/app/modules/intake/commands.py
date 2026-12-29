@@ -17,8 +17,8 @@ NEXT_NUMBER_UPDATE_INTAKE_PORTALS = text("""UPDATE intake_portals SET submission
     WHERE id = :portal_id AND status = 'open' AND archived_at IS NULL RETURNING submission_seq""")
 
 
-SUBMIT_INSERT_INTAKE_SUBMISSIONS = text("""INSERT INTO intake_submissions(id, portal_id, number, submitter_id, department, content, client_key, created_at, updated_at)
-    VALUES (:id, :portal_id, :number, :user_id, :department, :content, :client_key, :now, :now)""")
+SUBMIT_INSERT_INTAKE_SUBMISSIONS = text("""INSERT INTO intake_submissions(id, portal_id, number, submitter_id, on_behalf_id, department, content, client_key, created_at, updated_at)
+    VALUES (:id, :portal_id, :number, :user_id, :on_behalf_id, :department, :content, :client_key, :now, :now)""")
 
 
 ADD_MESSAGE_INSERT_INTAKE_MESSAGES = text("""INSERT INTO intake_messages(id, submission_id, result_id, author_id, via_mcp, kind, content, data, created_at)
@@ -30,6 +30,14 @@ ADD_MESSAGE_INSERT_INTAKE_MESSAGES = text("""INSERT INTO intake_messages(id, sub
 SET_STATE_UPDATE_INTAKE_SUBMISSIONS = text("""UPDATE intake_submissions SET state = :state, waiting_since = :waiting_since,
     notified_status = CASE WHEN CAST(:reopened_at AS timestamp) IS NULL THEN notified_status END,
     reopened_at = COALESCE(CAST(:reopened_at AS timestamp), reopened_at), version = version + 1, updated_at = :now WHERE id = :id""")
+
+
+# Somebody a colleague sent a request for before they ever signed in. The company directory vouches for
+# the address; the time of the last sign-in stays empty.
+# VI: Người được đồng nghiệp gửi hộ yêu cầu khi chưa từng đăng nhập. Danh bạ công ty xác nhận địa chỉ này;
+# VI: mốc đăng nhập gần nhất để trống.
+NEW_PERSON_INSERT_USERS = text("""INSERT INTO users(id, email, name, timezone, is_platform_admin, email_verified_at, status, created_at, updated_at)
+    VALUES (:id, :email, :name, 'Asia/Ho_Chi_Minh', false, :now, 'ACTIVE', :now, :now)""")
 
 
 ADD_REVISION_INSERT_INTAKE_REVISIONS = text("""INSERT INTO intake_revisions(id, submission_id, number, author_id, by_team, department, content, file_ids, created_at)

@@ -26,6 +26,7 @@ import {
    STATUS,
    StatusToken,
    useRemote,
+   useSenders,
    VisibilityToken,
 } from './parts';
 import { PostForm } from './post-form';
@@ -62,6 +63,7 @@ export function RequestDetail({
 }) {
    const tx = useMessages(messages);
    const formatDate = useDateFormatter();
+   const senders = useSenders();
    const { data, error, reload, setData } = useRemote(
       useCallback(() => {
          void version;
@@ -115,8 +117,9 @@ export function RequestDetail({
             </HStack>
             <Text type="supporting" className="break-words">
                {[
-                  data.submitter.name,
+                  senders(data.submitter.name, data.onBehalfOf?.name),
                   data.submitter.email,
+                  data.onBehalfOf?.email,
                   data.department,
                   formatDate(data.createdAt),
                ]
