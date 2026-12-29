@@ -26,6 +26,7 @@ const subscribe = (one: () => void) => {
 };
 export const mayMove = () => front && !calm;
 export const useMayMove = () => useSyncExternalStore(subscribe, mayMove);
+export const useFront = () => useSyncExternalStore(subscribe, () => front);
 
 // True on a screen that lies under another: what beats there stops where it is, as nobody sees it.
 // VI: Đúng với màn đang nằm dưới màn khác: thứ đang đập nhịp ở đó dừng tại chỗ, vì không ai thấy.

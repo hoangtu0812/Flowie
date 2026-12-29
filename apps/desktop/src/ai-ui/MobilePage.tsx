@@ -37,6 +37,12 @@ export function MobilePage() {
          about: say({ vi: 'Tắt thì chỉ duyệt deploy của quy trình được trên máy này. Điện thoại vẫn trả lại, dừng hoặc chỉ mở pull request được. Lệnh gõ trong terminal và việc nhờ agent không bị chặn.', en: 'Off, a flow’s deploy is approved only on this computer. A phone can still send the work back, stop it or only open the pull request. Commands typed in a terminal and work given to an agent are not blocked.' }),
          change: api.mobile.allowDeploy,
       },
+      {
+         on: status?.stop,
+         name: say({ vi: 'Cho điện thoại dừng chương trình', en: 'Let phones stop programs' }),
+         about: say({ vi: 'Bật thì trang Processes trên điện thoại dừng được chương trình mà agent và terminal đã mở, sau khi hỏi lại. Các phần của Flowie không bao giờ dừng được từ đó.', en: 'On, the Processes page of a phone can stop what agents and terminals have started, after asking. The parts of Flowie can never be stopped from there.' }),
+         change: api.mobile.allowStop,
+      },
    ];
    return (
       <div
