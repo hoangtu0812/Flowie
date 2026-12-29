@@ -18,6 +18,22 @@ const home = () => phone.call('mobile.home', undefined, { desks: true, flows: tr
 const asked = (why) => until(why, async () => (await home()).flows.runs[0]?.asks[0], 90_000);
 const daemon = (method, ...args) => callDaemon(work.profile, work.app, method, ...args);
 
+// Holds what the window saves of its tabs, as on a slow computer, and lets the last of it through again.
+// VI: Giữ lại phần tab mà cửa sổ lưu, như trên máy chậm, rồi cho lần lưu cuối đi tiếp.
+const holdSaves = (on) => work.app.evaluate(({ webContents }, on) => {
+   const { ipc } = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+   if (on) {
+      globalThis.saves = { own: ipc.listeners('session:set') };
+      ipc.removeAllListeners('session:set');
+      ipc.on('session:set', (...given) => (globalThis.saves.last = given));
+      return;
+   }
+   const { own, last } = globalThis.saves;
+   ipc.removeAllListeners('session:set');
+   for (const one of own) ipc.on('session:set', one);
+   if (last) for (const one of own) one(...last);
+}, on);
+
 before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-phone-flows-'));
    const port = await freePort();
@@ -93,6 +109,7 @@ test('a phone saves the flows of a project and has one proposed, by the same rul
    await openMenu(pane, 'Team');
    await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
    await pane.getByRole('button', { name: 'Set up the team and the flows', exact: true }).click();
+   await pane.locator('[data-flow-tab]').first().click();
    await pane.locator('[data-flow-tab]').getByText('Short', { exact: true }).waitFor();
    const flows = structuredClone(now.flows);
    Object.assign(flows[1], { name: 'My way', use: 'PRIVATE' });
@@ -130,4 +147,45 @@ test('a phone saves the flows of a project and has one proposed, by the same rul
    await phone.call('mobile.stopFlowBuild', 'b2');
    await stopped;
    assert.ok(!(await readFile(join(work.profile, 'mobile-audit.log'), 'utf8')).includes('PRIVATE'), 'the words of a flow stay out of the log');
+});
+
+test('a task a phone gives waits in the queue of its desk, says why, and goes on as the same one (DTD-2329)', async () => {
+   const saved = await phone.call('mobile.flows', main.id, 'en');
+   const give = (title, from = main.id) => phone.call('mobile.startFlow', from, { flow: 0, rev: saved.rev, task: { title }, fresh: true, lang: 'en' });
+   const waits = async () => (await home()).flows.runs.filter(({ waiting }) => waiting).map(({ id, task, steps }) => [id, task.title, steps[0].note.en]);
+   await holdSaves(true);
+   const first = await give('Round the tax');
+   assert.equal(first.waiting, undefined);
+   const seen = await home();
+   assert.deepEqual([seen.worktrees.some(({ id }) => id === first.worktreeId), seen.flows.runs.some(({ worktreeId }) => worktreeId === first.worktreeId)], [false, true], 'the phone has the run before the window saved the tab of its worktree');
+   assert.equal((await phone.call('mobile.flows', first.worktreeId, 'en')).rev, saved.rev);
+   // Any other place is refused, also a folder that is there. VI: Mọi nơi khác đều bị từ chối, kể cả thư mục có thật.
+   for (const place of [`${main.id.split('::')[0]}::${bin}`, `${first.worktreeId}x`, `none::${first.worktreeId.split('::')[1]}`, 'desk', '']) {
+      for (const [method, ...args] of [['mobile.flows', place, 'en'], ['mobile.startFlow', place, { flow: 0, rev: saved.rev, task: { title: 'No' } }], ['mobile.saveFlows', place, saved.flows, saved.rev], ['mobile.buildFlow', 'b1', place, { agent: 'claude', words: 'x' }]]) {
+         await assert.rejects(phone.call(method, ...args), /no such worktree/, `${method} ${place}`);
+      }
+   }
+   // The third is given from the page of the first, which works in a worktree of its own. VI: Task thứ ba được giao từ trang của task đầu, vốn làm ở worktree riêng.
+   const [second, third] = [await give('Sort the orders'), await give('Print the bill', first.worktreeId)];
+   assert.deepEqual([second.waiting, second.worktreeId, third.waiting, third.worktreeId], [true, main.id, true, first.worktreeId]);
+   await holdSaves(false);
+   assert.deepEqual(await waits(), [[second.runId, 'Sort the orders', 'Number 1. This desk works on 1 at a time.'], [third.runId, 'Print the bill', 'Number 2. This desk works on 1 at a time.']]);
+   // On the computer all three stand in the room of that desk, the first with its Stop. VI: Trên máy tính cả ba nằm trong phòng của bàn đó, task đầu có nút Dừng.
+   const { pane } = work;
+   const room = pane.locator('[data-flow]:visible');
+   await goToDesk(pane, 'Checkout');
+   // The tile stands where the test before left it, at the drawing board. VI: Ô đang ở bảng vẽ, nơi test trước để lại.
+   await room.getByRole('button', { name: 'Back to the room', exact: true }).click();
+   await room.getByRole('button', { name: 'Stop Round the tax' }).waitFor();
+   if (!(await room.locator('[data-room-side]').count())) await room.getByRole('button', { name: 'Members and details', exact: true }).click();
+   for (const title of ['Sort the orders', 'Print the bill']) await room.locator('[data-queued]').getByText(title).waitFor();
+   for (const method of ['flow.next', 'flow.unqueue', 'flow.most', 'flow.give', 'flow.stop']) await assert.rejects(phone.call(method, main.id, 3), /Not allowed/);
+   await daemon('flow.stop', first.runId);
+   await until('the phone hears why the queue is held', async () => /Number 1\. The queue is held, as the task before was stopped/.test((await waits())[0][2]));
+   await daemon('flow.next', main.id);
+   const run = await until('the next task runs', async () => (await home()).flows.runs.find(({ id, waiting }) => id === second.runId && !waiting), 90_000);
+   assert.deepEqual([run.task.title, !!run.lead, run.worktreeId === main.id], ['Sort the orders', true, false]);
+   assert.deepEqual((await waits()).map(([id, , note]) => [id, note]), [[third.runId, 'Number 1. This desk works on 1 at a time.']]);
+   await daemon('flow.unqueue', main.id, third.runId);
+   await daemon('flow.stop', second.runId);
 });

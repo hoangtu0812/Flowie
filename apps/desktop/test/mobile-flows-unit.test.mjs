@@ -183,6 +183,20 @@ test('a phone gets the runs without the folders of the computer, and only the ne
    assert.equal(sent.worktreeId, run.worktreeId);
    const ended = Array.from({ length: 14 }, (_, at) => ({ ...run, id: `e${at}`, endedAt: at + 1 }));
    assert.deepEqual(phone.phoneFlows([...ended, run]).map(({ id }) => id), [run.id, ...ended.toReversed().slice(0, 10).map(({ id }) => id)]);
+
+   // Those that wait come as runs of one step that says which they are in the queue and why, in words an app from before the rooms shows.
+   // VI: Các task phải chờ tới dưới dạng lần chạy có một bước nói nó đứng thứ mấy và vì sao, bằng chữ mà app bản trước khi có phòng cũng hiện.
+   const queue = ['Opening', 'Second', 'Third'].map((title, at) => ({ id: `w${at}`, at, task: { title }, flow: 'Small', worktreeId: run.worktreeId, ...(!at && { starting: true }) }));
+   const room = { desk: 'desk', most: 1, queue, done: [] };
+   const told = (more, open) => phone.phoneFlows([run], [{ ...room, ...more }], open).slice(1).map(({ steps: [{ note }] }) => note.en);
+   const [, ...waits] = phone.phoneFlows([...ended, run], [room]).slice(0, 4);
+   assert.deepEqual(waits.map(({ id, task, state, waiting, lead, worktreeId, asks }) => [id, task.title, state, waiting, lead, worktreeId, asks.length]), ['Opening', 'Second', 'Third'].map((title, at) => [`w${at}`, title, 'run', true, '', run.worktreeId, 0]));
+   assert.deepEqual(waits.toSorted((one, other) => other.startedAt - one.startedAt), waits, 'the phone, newest first, keeps the order of the queue');
+   assert.ok(waits.every(({ startedAt }) => startedAt < run.startedAt));
+   assert.deepEqual(told(), ['It is being started.', 'Number 1. This desk works on 1 at a time.', 'Number 2. This desk works on 1 at a time.']);
+   assert.match(told({}, false)[1], /^Number 1\. The window of Flowie is closed/);
+   for (const [held, words] of [['stopped', /was stopped/], ['broken', /failed/], ['problem', /could not be started/]]) assert.match(told({ held })[2], words);
+   assert.equal(told({ held: 'problem', queue: [{ ...queue[1], problem: { vi: 'x', en: `No folder ${root}` } }] })[0], `Number 1. It could not be started: No folder ${name}`);
 });
 
 test('a phone starts only a saved flow, from the list it was shown', () => {

@@ -59,13 +59,16 @@ function flowieOnly(toolName: string, input: Record<string, unknown>) {
 // VI: Vài lệnh mà một lần chạy quy trình cần để đi tiếp, người dùng đã cho phép khi bắt đầu nó (DTD-2281): trưởng nhóm mở các bước và
 // VI: xem đang ở đâu, worker của một bước báo cáo. Flowie tự quyết mỗi lệnh được làm gì (flow-runs.ts). File chỉ được lấy trong thư
 // VI: mục agent đang làm, để không thứ gì nó không đọc được lại được chuyển đi.
-export function runsFlow(toolName: string, input: Record<string, unknown>, role: 'lead' | 'worker') {
+// Any other chat may ask to start one, as Flowie then looks at what the person wrote (flow-ask.ts). VI: Chat khác thì được xin bắt đầu, vì khi đó Flowie xem người dùng đã viết gì (flow-ask.ts).
+export function runsFlow(toolName: string, input: Record<string, unknown>, role: 'lead' | 'worker' | 'chat') {
    const { words, options } = flowieOnly(toolName, input) ?? { words: [], options: {} };
    const command = words.slice(0, words[0] === 'send' ? 1 : 2).join(' ');
    const taken: Record<string, string[]> =
       role === 'lead'
          ? { 'run show': [], 'run skip': ['why'], 'run done': ['summary'], 'run open': [], 'worker start': ['step', 'task', 'task-file', 'name', 'worktree', 'request-id'], 'worker list': [], send: ['to', 'type', 'text', 'text-file'], check: [] }
-         : { 'worker done': ['summary', 'summary-file', 'verdict'], send: ['to', 'type', 'text', 'text-file'], check: [] };
+         : role === 'chat'
+           ? { 'run start': ['task', 'flow'] }
+           : { 'worker done': ['summary', 'summary-file', 'verdict'], send: ['to', 'type', 'text', 'text-file'], check: [] };
    if (!Object.hasOwn(taken, command) || (command === 'worker start' && !options.step) || (role === 'worker' && command === 'send' && options.to !== 'coordinator')) return false;
    return Object.entries(options).every(([key, value]) => key === 'json' || (taken[command]!.includes(key) && (!key.endsWith('-file') || (typeof value === 'string' && !/^([\\/~]|[A-Za-z]:)|(^|[\\/])\.\.([\\/]|$)/.test(value)))));
 }

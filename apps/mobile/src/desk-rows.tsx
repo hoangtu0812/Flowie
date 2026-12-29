@@ -87,19 +87,19 @@ export function FlowRow({ hostId, runs }: { hostId: string; runs: PhoneFlowRun[]
    const [first] = runs;
    const { state } = first;
    const waits = state === 'ask';
-   const word = waits ? t('Needs you') : state === 'run' ? t('Working') : state === 'done' ? t('Done') : t('Stopped');
+   const word = waits ? t('Needs you') : first.waiting ? t('Waiting') : state === 'run' ? t('Working') : state === 'done' ? t('Done') : t('Stopped');
    return (
       <ListRow
          icon={
             <View style={{ width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.subtle, borderWidth: waits ? 1.5 : 0, borderColor: colors.attention }}>
-               {state === 'run' && <Ring kind="work" color={STATE.working} radius={8} fill={colors.subtle} />}
+               {state === 'run' && !first.waiting && <Ring kind="work" color={STATE.working} radius={8} fill={colors.subtle} />}
                <Icon name="Workflow" size={18} color={colors.text} />
             </View>
          }
          title={t('Flow')}
          about={[runs.length > 1 ? t('{0} tasks', runs.length) : first.task.identifier, nowOf(first)].filter(Boolean).join(' · ')}
          attention={waits}
-         right={<Text style={{ fontSize: 13, lineHeight: 17, color: waits ? colors.attention : state === 'run' ? colors.caution : state === 'done' ? colors.added : colors.muted }}>{word}</Text>}
+         right={<Text style={{ fontSize: 13, lineHeight: 17, color: waits ? colors.attention : first.waiting ? colors.muted : state === 'run' ? colors.caution : state === 'done' ? colors.added : colors.muted }}>{word}</Text>}
          onPress={() => navigate({ name: 'flow', hostId, worktreeId: first.worktreeId, runId: first.id })}
       />
    );

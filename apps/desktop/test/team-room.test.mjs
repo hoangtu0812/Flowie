@@ -69,7 +69,7 @@ test('the team rests till a task is given, and then its talk is in the room', as
    const lit = () => tile().locator('.team-dots i').evaluateAll((all) => all.findIndex((one) => getComputedStyle(one).opacity === '1'));
    const first = await lit();
    await until('the dots step', async () => (await lit()) !== first);
-   // They are timed by the room: one that runs by itself is drawn 60 times a second. VI: Phòng tự hẹn giờ cho chúng: cái nào tự chạy thì bị vẽ 60 lần một giây.
+   // They go with the shared beat: one that runs by itself is drawn 60 times a second. VI: Chúng đi theo nhịp chung: cái nào tự chạy thì bị vẽ 60 lần một giây.
    await until('nothing runs by itself', () => tile().evaluate((node) => node.getAnimations({ subtree: true }).every((one) => one.playState !== 'running' || one.effect.getTiming().iterations !== Infinity)));
    await pane.emulateMedia({ reducedMotion: 'reduce' });
    const rest = await lit();
@@ -118,7 +118,7 @@ test('a message goes to the PM, and with @ to the bot it names', async () => {
    await input().click();
    await pane.keyboard.type('@co');
    const options = tile().getByRole('option');
-   assert.deepEqual(await options.allInnerTexts().then((all) => all.map((one) => one.split('\n')[0])), ['Coder'], 'only a bot with a session');
+   assert.deepEqual(await options.allInnerTexts().then((all) => all.map((one) => one.split('\n')[0])), ['Coder']);
    await pane.keyboard.press('Enter');
    await pane.keyboard.type('mind the packed orders');
    assert.equal(await to(), 'To Coder · KV-1');
@@ -142,6 +142,21 @@ test('a message goes to the PM, and with @ to the bot it names', async () => {
    await pane.keyboard.press('Enter');
    await feed().locator('[data-talk="me"]').getByText('what is left?').waitFor();
    await feed().locator('[data-talk="bot"][data-from="@lead"]').getByText('what is left?').waitFor();
+   // A bot that has not begun: its words wait for its brief, can be taken back, and take no file. VI: Bot chưa bắt đầu: lời nhắn chờ đề bài của nó, lấy lại được, và không kèm file.
+   const waits = (words) => feed().locator('[data-talk="waiting"]').filter({ hasText: words });
+   for (const words of ['round the tax down', 'look at the logs']) {
+      await pane.keyboard.type('@tes');
+      await tile().getByRole('option', { name: /^Tester.*not begun/s }).waitFor();
+      await pane.keyboard.press('Enter');
+      await pane.keyboard.type(words);
+      assert.equal(await to(), 'To Tester · KV-1');
+      await pane.keyboard.press('Enter');
+      await waits(words).getByText('waits till the PM gives Tester work').waitFor();
+      await until('the box is empty again', async () => (await input().inputValue()) === '');
+   }
+   await waits('look at the logs').getByRole('button', { name: 'Remove this message' }).click();
+   await waits('look at the logs').waitFor({ state: 'detached' });
+   await input().click();
    // It is found again, and nothing else is. VI: Tìm lại được nó, và không lẫn thứ khác.
    await button('Search this room').click();
    await pane.keyboard.type('LEFT');
@@ -195,6 +210,7 @@ test('the next task waits in the queue; a stop holds it, and the dialog says so 
    await pane.getByRole('alertdialog').getByRole('button', { name: 'Stop the task' }).click();
    await feed().locator('[data-queue-held="stopped"]').waitFor();
    await feed().getByText('You stopped this task.').waitFor();
+   await feed().locator('[data-talk="me"]').filter({ hasText: 'round the tax down' }).getByText('Tester never got this: the task ended before the bot began.').waitFor();
    assert.equal(await running('Round the tax'), undefined, 'nothing went on by itself');
    // From the menu, with the tile gone. VI: Từ menu, khi ô đã đóng.
    await tile().getByRole('button', { name: /^Close/ }).last().click();

@@ -329,11 +329,13 @@ export type PhoneTaskPage = { id: string; title: string; status?: string; parent
 // A run of a flow (DTD-2281) as the computer shows it, with the questions only the person answers. `mobile.answerFlow(run, ask, option, commit)`
 // answers one, for the commit it was asked about; `deploy` on a question says that a yes lets a deploy go. `mobile.flows(worktreeId, language)`
 // returns the flows saved for a project, `mobile.startFlow(worktreeId, { flow, rev, task, fresh })` gives a task to one of them by its place in
-// that list.
+// that list. When the desk has its number of tasks at work, the task waits: the answer says `waiting`, and it is among the runs as one with
+// `waiting`, no lead yet, and a step whose note says which it is in the queue and why. A phone cannot change the queue.
 // VI: Một lần chạy của quy trình (DTD-2281) như máy tính hiện nó, kèm những câu hỏi chỉ người dùng trả lời. `mobile.answerFlow(run, ask, option,
 // VI: commit)` trả lời một câu, cho đúng commit mà nó hỏi; `deploy` trên câu hỏi cho biết đồng ý là cho deploy đi. `mobile.flows(worktreeId,
 // VI: language)` trả các quy trình đã lưu của một dự án, `mobile.startFlow(worktreeId, { flow, rev, task, fresh })` giao một task cho một quy trình
-// VI: theo vị trí của nó trong danh sách đó.
+// VI: theo vị trí của nó trong danh sách đó. Khi bàn đã đủ số task đang làm thì task phải chờ: câu trả lời có `waiting`, và nó nằm trong các lần chạy
+// VI: dưới dạng một lần có `waiting`, chưa có trưởng nhóm, và một bước mà ghi chú nói nó đứng thứ mấy và vì sao. Điện thoại không đổi được hàng chờ.
 type Both = { vi: string; en: string };
 export type PhoneFlowState = 'idle' | 'run' | 'ask' | 'done' | 'fail' | 'skip' | 'limit';
 export type PhoneFlowStep = { id: string; kind: string; name: Both; icon: string; agent?: string; model?: string; access: string; what: string; state: PhoneFlowState; note?: Both; startedAt?: number; endedAt?: number; chatId?: string; worktreeId?: string; optional?: boolean };
@@ -348,6 +350,7 @@ export type PhoneFlowRun = {
    // The chat that leads it. VI: Chat dẫn dắt nó.
    lead: string;
    state: 'run' | 'ask' | 'done' | 'stopped';
+   waiting?: true;
    round: number;
    commit?: string;
    startedAt: number;

@@ -6,12 +6,23 @@ import { copyFileSync, readFileSync } from 'node:fs';
 import { checkFlow, inLang, sampleFlows, type Flow, type Words } from './flow';
 import { Problem } from './git';
 import { sealHolds, sealOf } from './sealed';
-import type { AgentId } from './types';
+import type { AgentId, ChatPermissionMode } from './types';
 import { writeWhole } from './whole-file';
 
 const MOST = 30;
+// What the PM of a new task is filled in with where a task is given; the person still sees it there and may change it. It grants nothing itself.
+// VI: PM của một task mới được điền sẵn thế nào ở nơi giao task; người dùng vẫn thấy ở đó và đổi được. Tự nó không cấp quyền gì.
+export type Pm = { agent: AgentId; model?: string; permission: ChatPermissionMode };
+const PM_AGENTS = ['claude', 'codex', 'antigravity', 'opencode'];
+const PM_MODES = ['default', 'acceptEdits', 'bypassPermissions'];
+function checkPm(given: unknown): Pm {
+   const { agent, model, permission } = (given ?? {}) as Record<string, unknown>;
+   const fits = PM_MODES.includes(String(permission)) || (permission === 'auto' && agent === 'claude');
+   if (!PM_AGENTS.includes(String(agent)) || !fits) throw new Problem('Agent hoặc quyền của PM không dùng được.', 'The agent or the access of the PM cannot be used.');
+   return { agent: agent as AgentId, permission: permission as ChatPermissionMode, ...(typeof model === 'string' && model.trim() && { model: model.trim().slice(0, 200) }) };
+}
 // `rev` goes up with each save; 0 is a project that saved none. VI: `rev` tăng sau mỗi lần lưu; 0 là dự án chưa lưu gì.
-export type SavedFlows = { flows: Flow[]; rev: number; note?: Words };
+export type SavedFlows = { flows: Flow[]; rev: number; note?: Words; pm?: Pm };
 const failure = (cause: unknown) => (cause as NodeJS.ErrnoException).code;
 
 export class FlowShelf {
@@ -50,7 +61,8 @@ export class FlowShelf {
    }
 
    // Every flow is checked again here, whoever sends it. VI: Mọi quy trình được kiểm tra lại ở đây, dù ai gửi tới.
-   async save(repoId: string, given: unknown, rev: unknown): Promise<SavedFlows> {
+   // A phone sends no `pm`, and the one that is there stays. VI: Điện thoại không gửi `pm`, và cái đang có được giữ nguyên.
+   async save(repoId: string, given: unknown, rev: unknown, givenPm?: unknown): Promise<SavedFlows> {
       if (!Array.isArray(given) || !given.length) throw new Problem('Dự án cần ít nhất một quy trình.', 'A project needs one flow at least.');
       if (given.length > MOST) throw new Problem(`Mỗi dự án có tối đa ${MOST} quy trình.`, `A project has ${MOST} flows at most.`);
       const flows = given.map((one) => {
@@ -59,13 +71,15 @@ export class FlowShelf {
          const name = String((one as Flow | null)?.name ?? '').slice(0, 60);
          throw new Problem(`Chưa lưu được “${name}”: ${checked.problem.vi}`, `“${name}” was not saved: ${checked.problem.en}`);
       });
+      const chosen = givenPm === undefined ? undefined : checkPm(givenPm);
       const main = Math.max(0, flows.findIndex((one) => one.main));
       const key = await this.unlocked();
       // Nothing waits from here to the write, so of two saves at once the later one sees the earlier. VI: Từ đây tới lúc ghi không chờ gì, nên hai lần lưu cùng lúc thì lần sau thấy được lần trước.
       const { all, broken } = this.read(key);
       const now = Object.hasOwn(all, repoId) ? all[repoId]!.rev : 0;
       if (now !== rev) throw new Problem('Quy trình của dự án này vừa được lưu ở nơi khác. Bấm Bỏ thay đổi để tải bản mới nhất.', 'The flows of this project were just saved elsewhere. Press Discard to load the latest.');
-      const own = { flows: flows.map(({ main: _, ...one }, index) => (index === main ? { ...one, main: true } : one)), rev: now + 1 };
+      const pm = chosen ?? (now ? all[repoId]!.pm : undefined);
+      const own = { flows: flows.map(({ main: _, ...one }, index) => (index === main ? { ...one, main: true } : one)), rev: now + 1, ...(pm && { pm }) };
       // Never written over: the person may still want what it held. VI: Không ghi đè: người dùng có thể vẫn cần những gì nó chứa.
       if (broken) copyFileSync(this.file, `${this.file}.damaged-${Date.now()}`);
       const text = JSON.stringify({ ...all, [repoId]: own });

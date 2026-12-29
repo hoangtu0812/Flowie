@@ -113,6 +113,14 @@ test('a review that is not satisfied sends the work back, and a step opens its s
    await reached('c2', 'skip');
    assert.equal(await tile().locator('[data-line="g1-c1"]').getAttribute('data-look'), 'live');
    assert.equal(await tile().locator('[data-line="g1-c2"]').getAttribute('data-look'), 'off');
+   // The line into the step at work and its ring go on by the short step of the shared beat. VI: Dây dẫn vào bước đang làm và vòng xoay của nó tiến từng nấc ngắn của nhịp chung.
+   const along = () => tile().evaluate((node) => Object.fromEntries(node.getAnimations({ subtree: true }).filter((one) => ['flow-go', 'spin'].includes(one.animationName)).map((one) => [one.animationName, Math.round(one.currentTime)])));
+   const from = await along();
+   assert.deepEqual(Object.keys(from).sort(), ['flow-go', 'spin']);
+   await until('the chart moves', async () => {
+      const to = await along();
+      return Object.keys(from).every((name) => to[name] > from[name] && (to[name] - from[name]) % 125 === 0);
+   });
    await step('c1').click();
    // On the same desk: the tile stays, and the session stands beside it. VI: Trên cùng bàn: ô vẫn còn, và phiên đứng cạnh.
    await until('its session beside the tile', async () => (await pane.locator('[data-tile]:visible [data-chat]').count()) >= 1 && (await tile().count()) === 1);

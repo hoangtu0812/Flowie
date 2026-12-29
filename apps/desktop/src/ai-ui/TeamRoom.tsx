@@ -22,10 +22,10 @@ import { act, giveTask, readLog, runsAt, sessionTab, setGuest, shellTab, tabOf, 
 import { still } from './motion';
 import { plain } from './palette-match';
 import { PaneSlot } from './Panes';
-import { isGit, loadPullRequest, showProblem, useApp, useChats, useSay, worktreeById } from './store';
+import { isGit, loadPullRequest, showProblem, useApp, useChats, useSay, usualPm, worktreeById } from './store';
 import { statusColor } from './task-view';
 import { Bot, Dots } from './TeamBot';
-import { TeamComposer } from './TeamComposer';
+import { FirstWords, TeamComposer } from './TeamComposer';
 import { Held, QueueList } from './TeamQueue';
 import { ASLEEP, busyIn, filesOf, membersIn, namesOf, ledRun, nowOf, pullLink, roundsOf, shortOf, standing, talksOf, teamName, teamOf, type Member, type Now, type Step, type Talk, type Tone, withLead } from './team-room';
 import { Views, WorksIn, TileButtons } from './Tile';
@@ -38,11 +38,6 @@ const SIDE = 304;
 // How many earlier tasks are over the one at work, and how many more a press brings. VI: Bao nhiêu task cũ nằm trên task đang làm, và mỗi lần bấm thêm bao nhiêu.
 const EARLIER = 3;
 const MORE = 10;
-// How often an effect that goes on for ever takes a step, and how far along it that step goes: a third of the dots' turn, a quarter of the
-// live line's, so it is still seen which way the line runs.
-// VI: Bao lâu thì một hiệu ứng lặp mãi đi một nấc, và nấc đó tiến bao xa: một phần ba vòng của ba chấm, một phần tư vòng của dây đang chạy, để
-// VI: vẫn thấy dây chạy về phía nào.
-const BEAT: Record<'chat' | 'chart', { every: number; by: number }> = { chat: { every: 500, by: 500 }, chart: { every: 400, by: 175 } };
 type Say = ReturnType<typeof useSay>;
 type Mode = 'chat' | 'chart';
 const TONES: Record<Tone, string> = { '': 'text-muted-foreground', run: 'text-agent-working', ask: 'text-agent-question', ok: 'text-agent-done', bad: 'text-destructive' };
@@ -93,7 +88,7 @@ function useNow(run: RunView | undefined, step: Step | undefined): Now {
    return { words: { vi: text, en: text }, tone: ask ? 'ask' : 'run', pose: ask ? 'ask' : 'work' };
 }
 
-export function TeamRoom({ tab, visible, onSetup }: { tab: Tab; visible: boolean; onSetup: () => void }) {
+export function TeamRoom({ tab, visible, onSetup }: { tab: Tab; visible: boolean; onSetup: (what: 'team' | 'flows') => void }) {
    const say = useSay();
    const desk = tab.worktreeId;
    const all = useFlows((state) => state.runs);
@@ -134,23 +129,7 @@ export function TeamRoom({ tab, visible, onSetup }: { tab: Tab; visible: boolean
    // Each width has its own usual place for the details. VI: Mỗi bề rộng có chỗ quen thuộc riêng cho phần chi tiết.
    useEffect(() => setOpen(undefined), [one]);
 
-   // The effects that go on for ever (the dots, the live line and the ring of the chart) take one step each beat instead of 60 frames a
-   // second, which cost a third of a core; out of sight they take none.
-   // VI: Các hiệu ứng lặp mãi (ba chấm, dây đang chạy và vòng xoay của sơ đồ) đi một nấc mỗi nhịp thay vì 60 khung hình một giây, vốn tốn một
-   // VI: phần ba nhân CPU; khi không được thấy thì chúng đứng yên.
    const shown = useApp((state) => state.shown !== false);
-   useEffect(() => {
-      if (!visible || !shown) return;
-      const step = () => {
-         for (const loop of root.current!.getAnimations({ subtree: true })) {
-            if (loop.effect?.getTiming().iterations !== Infinity) continue;
-            if (loop.playState !== 'paused') loop.pause();
-            loop.currentTime = Number(loop.currentTime ?? 0) + BEAT[mode].by;
-         }
-      };
-      const timer = setInterval(step, BEAT[mode].every);
-      return () => clearInterval(timer);
-   }, [visible, shown, mode]);
 
    const [stopping, setStopping] = useState<RunView>();
    const [find, setFind] = useState<string>();
@@ -169,8 +148,10 @@ export function TeamRoom({ tab, visible, onSetup }: { tab: Tab; visible: boolean
    const seek = mode === 'chat'
       ? <IconButton label={say({ vi: 'Tìm trong phòng', en: 'Search this room' })} active={find !== undefined} className={BAR_BUTTON} onClick={() => setFind(find === undefined ? '' : undefined)}><Search /></IconButton>
       : at && <FollowButton tab={tab} />;
+   // It moves less often than the rest (beat.ts): each step costs, and a room is open for hours. The dots change twice a second.
+   // VI: Phòng chuyển động thưa hơn phần còn lại (beat.ts): mỗi nấc đều tốn, mà phòng thì mở hàng giờ. Ba chấm đổi hai lần một giây.
    return (
-      <div ref={root} data-room={desk} data-run={run?.id} data-state={run?.state} className="flex min-h-0 flex-1 flex-col leading-normal">
+      <div ref={root} data-beat={mode === 'chat' ? 4 : 3} data-room={desk} data-run={run?.id} data-state={run?.state} className="flex min-h-0 flex-1 flex-col leading-normal">
          {live.length > 1 && !(one && side) && <Tabs live={live} at={at!} onChoose={setChosen} />}
          <div className="flex min-h-0 flex-1">
             {main && (
@@ -208,17 +189,18 @@ export function TeamRoom({ tab, visible, onSetup }: { tab: Tab; visible: boolean
                         <p className="m-0 max-w-[62ch]">{say({ vi: 'Chưa có task nào chạy theo quy trình ở bàn này.', en: 'No task has run through a flow at this desk yet.' })}</p>
                         <div className="flex flex-wrap gap-2">
                            <Button onClick={give}><Plus className="size-4" />{say({ vi: 'Giao task', en: 'Give a task' })}</Button>
-                           <Button onClick={onSetup}><Workflow className="size-4" />{say({ vi: 'Xem và sửa quy trình', en: 'See and change the flows' })}</Button>
+                           <Button onClick={() => onSetup('flows')}><Workflow className="size-4" />{say({ vi: 'Xem và sửa quy trình', en: 'See and change the flows' })}</Button>
                         </div>
                      </div>
                   )}
                   {/* One for each task at work, all kept, so words half typed stay with their task. VI: Mỗi task đang làm một ô nhập, giữ cả lại, để chữ gõ dở ở nguyên với task của nó. */}
                   {(live.length ? live : run ? [run] : []).map((one) => <TeamComposer key={one.id} run={one} hidden={one !== run || mode !== 'chat'} narrow={width < NARROW} />)}
+                  {!run && mode === 'chat' && <FirstWords key={`first ${desk}`} desk={desk} narrow={width < NARROW} />}
                </section>
             )}
             {side && (bot
                ? <BotSide key={bot.id} tab={tab} run={run} steps={steps} done={done} at={bot} visible={visible} wide={one} onView={(view) => setBot({ ...bot, view })} onBack={() => setBot(undefined)} />
-               : <Details desk={desk} run={run} at={at} several={live.length > 1} steps={steps} visible={visible} wide={one} onBack={() => setOpen(false)} onBot={pressBot} onSetup={onSetup} />)}
+               : <Details desk={desk} run={run} at={at} several={live.length > 1} steps={steps} visible={visible} wide={one} onBack={() => setOpen(false)} onBot={pressBot} onSetup={() => onSetup('team')} />)}
          </div>
          <Following tab={tab} run={at && drawn} visible={visible} />
          <Dialog open={!!stopping} onClose={() => setStopping(undefined)} role="alertdialog" width="w-[440px]">
@@ -243,7 +225,7 @@ function useTeam(desk: string, run: RunView | undefined, visible: boolean): Memb
    useEffect(() => {
       if (!wanted) return;
       let over = false;
-      void api.flows.list(lang, desk === DESK ? undefined : desk).then((flows) => over || setUsual(withLead((flows.find(({ main }) => main) ?? flows[0])?.steps.map((step) => ({ id: step.id, kind: step.kind, name: nameOf(step), agent: step.agent })) ?? [])), () => {});
+      void (desk === DESK ? api.flows.list(lang).then((flows) => ({ flows, pm: undefined })) : api.flows.saved(desk, lang)).then(({ flows, pm }) => over || setUsual(withLead((flows.find(({ main }) => main) ?? flows[0])?.steps.map((step) => ({ id: step.id, kind: step.kind, name: nameOf(step), agent: step.agent })) ?? [], (pm ?? usualPm()).agent)), () => {});
       return () => void (over = true);
    }, [wanted, desk, lang, saved]);
    return run?.steps ?? usual;
@@ -333,7 +315,8 @@ function Gist({ run, steps }: { run?: RunView; steps: Member[] }) {
       : busy.length > 1 && !asked && !run.broken ? say({ vi: `${namesOf(busy).vi} đang làm`, en: `${namesOf(busy).en} at work` })
       : `${say(teamName(holds!))} ${say({ vi: now.words.vi.replace(/^chờ/, 'đang chờ'), en: /ing\b/.test(now.words.en.split(' ')[0]!) ? `is ${now.words.en}` : now.words.en })}`;
    const most = run ? roundsOf(run) : 0;
-   const line = `${bots} · ${words}${most ? say({ vi: `, vòng ${run!.round}/${most}`, en: `, round ${run!.round}/${most}` }) : ''}`;
+   // A team always has its PM, so none means that the flows are still being read: then there is no number to give. VI: Đội luôn có PM, nên không có ai nghĩa là quy trình còn đang đọc: lúc đó chưa có con số để nói.
+   const line = `${many ? `${bots} · ` : ''}${words}${most ? say({ vi: `, vòng ${run!.round}/${most}`, en: `, round ${run!.round}/${most}` }) : ''}`;
    const hot = !!run && (!!asked || run.broken);
    return <p role="status" title={line} className={cn('m-0 truncate text-xs leading-[1.35]', hot ? 'font-medium text-agent-question' : 'text-muted-foreground')}>{line}</p>;
 }
@@ -608,10 +591,11 @@ const Message = memo(function Message({ talk, steps, live, fresh, worktreeId, on
                   {talk.phone && <span className="truncate">{say({ vi: `từ điện thoại ${talk.phone}`, en: `from the phone ${talk.phone}` })}</span>}
                   {time}
                </div>
-               <div className={cn(BUBBLE, MINE)}>
+               <div className={cn(BUBBLE, MINE, talk.unsent && 'opacity-70')}>
                   {talk.quote && <span className="mb-1.5 block border-l-[3px] border-primary-foreground/45 px-2 py-px text-xs opacity-85"><b className="block font-semibold">{nameOf(talk.quote.from)}</b>{say(talk.quote.words)}</span>}
                   {text}
                </div>
+               {talk.unsent && <p data-unsent className="m-0 text-right text-xs text-agent-question">{say({ vi: `Tin này chưa tới ${nameOf(talk.to!)}: task kết thúc trước khi bot bắt đầu.`, en: `${nameOf(talk.to!)} never got this: the task ended before the bot began.` })}</p>}
             </div>
          </article>
       );
@@ -655,20 +639,26 @@ const Message = memo(function Message({ talk, steps, live, fresh, worktreeId, on
    );
 });
 
-// Words the person wrote while a bot was in the middle of its turn: they go to it when the turn is over.
-// VI: Lời người dùng viết khi bot còn đang giữa lượt: chúng tới bot khi lượt đó xong.
+// Words the person wrote that are still to go: to a bot in the middle of its turn when that is over, to one that has not begun with its brief.
+// VI: Lời người dùng viết mà chưa tới nơi: tới bot đang giữa lượt khi lượt đó xong, tới bot chưa bắt đầu cùng đề bài của nó.
 function Coming({ run }: { run: RunView }) {
    const say = useSay();
    const chats = useChats();
    const waits = run.steps.flatMap((step) => {
       const queued = chats[(step.kind === 'in' ? run.lead : step.chatId) ?? '']?.state.queued ?? [];
-      return queued.filter(({ quiet }) => !quiet).map(({ id, text }) => ({ id, text, name: say(teamName(step)) }));
+      return queued.filter(({ quiet }) => !quiet).map(({ id, text }) => ({ id, text, when: say({ vi: `gửi khi ${say(teamName(step))} xong lượt này`, en: `goes when ${say(teamName(step))} ends this turn` }), back: undefined as (() => void) | undefined }));
    });
-   return waits.map(({ id, text, name }) => (
+   for (const { id, step: at, text } of run.told ?? []) {
+      const step = run.steps.find((one) => one.id === at)!;
+      const name = say(teamName(step));
+      const when = step.state === 'skip' ? say({ vi: `${name} không cần cho task này nên chưa nhận tin`, en: `${name} is not needed here, so it has not got this` }) : say({ vi: `chờ PM giao việc cho ${name}`, en: `waits till the PM gives ${name} work` });
+      waits.push({ id, text, when, back: () => void act(api.flows.untell(run.id, id)) });
+   }
+   return waits.map(({ id, text, when, back }) => (
       <article key={id} data-talk="waiting" className="flex flex-row-reverse items-start gap-3">
          <You />
          <div className="flex min-w-0 flex-1 flex-col items-end gap-1">
-            <div className="flex max-w-full items-center gap-1.5 text-xs leading-[18px] whitespace-nowrap text-muted-foreground"><Clock aria-hidden className="size-3" />{say({ vi: `gửi khi ${name} xong lượt này`, en: `goes when ${name} ends this turn` })}</div>
+            <div className="flex max-w-full items-center gap-1.5 text-xs leading-[18px] whitespace-nowrap text-muted-foreground"><Clock aria-hidden className="size-3" />{when}{back && <IconButton label={say({ vi: 'Bỏ tin này', en: 'Remove this message' })} className="size-5" onClick={back}><X /></IconButton>}</div>
             <div className={cn(BUBBLE, MINE, 'opacity-70')}>{text}</div>
          </div>
       </article>
@@ -805,9 +795,9 @@ function Details({ desk, run, at, several, steps, visible, wide, onBack, onBot, 
       <aside aria-label={say({ vi: 'Chi tiết', en: 'Details' })} data-room-side className={cn('team-side flex shrink-0 flex-col', wide ? 'w-full' : 'w-[304px] border-l border-border')}>
          {wide && <Head label={say({ vi: 'Về phòng chat', en: 'Back to the room' })} onBack={onBack}><h2 className="m-0 text-sm font-semibold">{say({ vi: 'Chi tiết', en: 'Details' })}</h2></Head>}
          <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
-         <Section title={`${say({ vi: 'Thành viên', en: 'Members' })}${several && at?.task.identifier ? ` · ${at.task.identifier}` : ''}`} count={team.length}>
+         {!!team.length && <Section title={`${say({ vi: 'Thành viên', en: 'Members' })}${several && at?.task.identifier ? ` · ${at.task.identifier}` : ''}`} count={team.length}>
             {team.map((step) => <MemberRow key={step.id} run={at} steps={steps} step={step} onBot={onBot} />)}
-         </Section>
+         </Section>}
          {!!queue.length && <Section title={say({ vi: 'Hàng chờ', en: 'Queue' })} count={queue.length}><QueueList desk={desk} /><Held desk={desk} className="mt-1.5" /></Section>}
          {run && !!files.length && (
             <Section title={say({ vi: 'File đã đổi', en: 'Changed files' })} count={files.length + more}>

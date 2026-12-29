@@ -27,6 +27,8 @@ export type FlowEntry = { n: number; at: number } & (
    | { kind: 'gone'; ask: string }
    // Words of the person, and of a bot; without `step` to or from the lead. VI: Lời của người dùng, và của một bot; không có `step` thì là với trưởng nhóm.
    | { kind: 'say' | 'said'; step?: string; text: string }
+   // Words for a bot that never began, as the task ended first. VI: Lời gửi một bot chưa hề bắt đầu, vì task kết thúc trước.
+   | { kind: 'unsent'; step: string; text: string }
    | { kind: 'end'; how: 'done' | 'stopped' }
 );
 type Bare<T> = T extends unknown ? Omit<T, 'n' | 'at'> : never;

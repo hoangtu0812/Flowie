@@ -2,7 +2,7 @@
 // about its shape is fixed. An agent can propose a flow, which shows on the board with what differs until the person takes it over.
 // VI: Thiết lập các quy trình của một dự án (DTD-2282): một bảng vẽ tự do. Một quy trình là các bước có chỗ đứng và các dây nối; hình dạng
 // VI: không bị cố định. Agent đề xuất được một quy trình, hiện trên bảng kèm phần khác biệt cho tới khi người dùng áp dụng.
-import { ArrowRight, ArrowUp, BookText, Brain, Check, ChevronDown, CircleCheck, Copy, Eye, FilePen, FolderSearch, Gauge, GripVertical, Layers, Lock, Maximize2, Minus, PanelRight, Play, Plus, Redo2, Repeat2, ShieldQuestion, SignalHigh, SignalLow, SignalMedium, SlidersHorizontal, Sparkles, Split, Square, Star, Trash2, TriangleAlert, Undo2, UserCheck, WandSparkles, Workflow, Zap, Crown, type LucideIcon } from 'lucide-react';
+import { ArrowRight, ArrowUp, BookText, Brain, Check, ChevronDown, CircleCheck, Copy, Eye, FilePen, FolderSearch, Gauge, GripVertical, Layers, Lock, Maximize2, Minus, PanelRight, Play, Plus, Redo2, Repeat2, ShieldQuestion, SignalHigh, SignalLow, SignalMedium, SlidersHorizontal, Sparkles, Split, Square, Star, Trash2, TriangleAlert, Undo2, UserCheck, Users, WandSparkles, Workflow, Zap, Crown, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as Pressed, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Tier } from '../ai/accounts';
@@ -15,6 +15,7 @@ import { Chip, Glyph, iconOf, ICONS, STATES } from './flow-parts';
 import { allowTrial, askModels, build, change, edit, goTo, refuse, shown, startTrial, stepTrial, stopBuild, take, undo, unused, useOffered, type Offer, type Setup } from './flow-setup';
 import { ACCESS_WORDS, FAIL_WORDS, FIELD_NAMES, HINTS, LINK_WORDS, lineOf, runsOn, TIER_WORDS, valueOf } from './flow-words';
 import { AGENT_NAMES, useApp, useSay, useUsableAgents } from './store';
+import { TeamSetup } from './TeamSetup';
 import { AgentLogo, Button, cn, IconButton, Popover } from './ui';
 
 type Say = ReturnType<typeof useSay>;
@@ -24,14 +25,14 @@ const ACCESS: Record<StepAccess, LucideIcon> = { read: Eye, ask: ShieldQuestion,
 const TIERS: Record<Tier, LucideIcon> = { cheap: SignalLow, good: SignalMedium, strong: SignalHigh, strongest: Crown };
 
 // What a step runs on, by name when the agent's list is known. VI: Bước chạy bằng gì, theo tên khi đã biết danh sách của agent.
-function useModelName(step: FlowStep, say: Say) {
+function useModelName(step: Pick<FlowStep, 'agent' | 'model' | 'tier'>, say: Say) {
    const offered = useOffered((all) => step.agent && all[step.agent]);
    useEffect(() => step.agent && askModels(step.agent), [step.agent]);
    const id = step.model ?? (step.tier && offered?.tiers?.[step.tier]);
    return offered?.models.find(({ value }) => value === id)?.label ?? step.model ?? (step.tier ? say(TIER_WORDS[step.tier]) : '');
 }
 
-export function FlowSetup({ project, place, setup, visible }: { project: string; place: string; setup: Setup; visible: boolean }) {
+export function FlowSetup({ project, place, desk, setup, visible, team, onTeam }: { project: string; place: string; desk: string; setup: Setup; visible: boolean; team: boolean; onTeam: (on: boolean) => void }) {
    const say = useSay();
    const lang = useApp((state) => state.lang);
    const root = useRef<HTMLDivElement>(null);
@@ -73,14 +74,16 @@ export function FlowSetup({ project, place, setup, visible }: { project: string;
    return (
       <div ref={root} data-flow-setup onKeyDown={keys} className="flex min-h-0 flex-1 flex-col">
          <div role="group" aria-label={say({ vi: 'Các quy trình của dự án', en: 'The flows of this project' })} className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border py-1.5 pr-2.5 pl-3.5 [scrollbar-width:none]">
+            <button type="button" data-team-tab aria-pressed={team} onClick={() => (goTo(project, setup.at), onTeam(true))} className={cn('flow-tab', team && 'bg-foreground/10 text-foreground')}><Users className="size-3.5" />{say({ vi: 'Đội', en: 'Team' })}</button>
             {setup.flows.map((one, index) => (
-               <button key={index} type="button" data-flow-tab={index} aria-pressed={index === setup.at} onClick={() => goTo(project, index)} className={cn('flow-tab', index === setup.at && 'bg-foreground/10 text-foreground')}>
+               <button key={index} type="button" data-flow-tab={index} aria-pressed={!team && index === setup.at} onClick={() => (goTo(project, index), onTeam(false))} className={cn('flow-tab', !team && index === setup.at && 'bg-foreground/10 text-foreground')}>
                   {one.main && <Star aria-label={say({ vi: 'mặc định', en: 'default' })} className="size-3.5" />}
                   {one.name}
                </button>
             ))}
             <button type="button" className="flow-tab" onClick={() => {
                change(project, { offer: undefined, trial: undefined });
+               onTeam(false);
                edit(project, (_, flows) => (flows.push({ name: unused(say({ vi: 'Quy trình mới', en: 'New flow' }), flows), use: '', steps: [], links: [] }), { at: flows.length - 1, pick: '', wire: '', fit: setup.fit + 1 }));
             }}>
                <Plus className="size-3.5" />{say({ vi: 'Quy trình mới', en: 'New flow' })}
@@ -88,8 +91,13 @@ export function FlowSetup({ project, place, setup, visible }: { project: string;
             <span className="flex-1" />
             <IconButton label={say({ vi: 'Hoàn tác (Ctrl+Z)', en: 'Undo (Ctrl+Z)' })} disabled={!live || !setup.past.length} onClick={() => undo(project)}><Undo2 /></IconButton>
             <IconButton label={say({ vi: 'Làm lại (Ctrl+Shift+Z)', en: 'Redo (Ctrl+Shift+Z)' })} disabled={!live || !setup.redo.length} onClick={() => undo(project, 'redo')}><Redo2 /></IconButton>
-            <IconButton label={setup.hide ? say({ vi: 'Hiện khung bên', en: 'Show the side panel' }) : say({ vi: 'Ẩn khung bên để bảng vẽ rộng hơn', en: 'Hide the side panel for a wider board' })} onClick={() => change(project, { hide: !setup.hide, fit: setup.fit + 1 })}><PanelRight /></IconButton>
+            {!team && <IconButton label={setup.hide ? say({ vi: 'Hiện khung bên', en: 'Show the side panel' }) : say({ vi: 'Ẩn khung bên để bảng vẽ rộng hơn', en: 'Hide the side panel for a wider board' })} onClick={() => change(project, { hide: !setup.hide, fit: setup.fit + 1 })}><PanelRight /></IconButton>}
          </div>
+         {team ? <TeamSetup project={project} desk={desk} setup={setup} onAdd={() => {
+            onTeam(false);
+            // The kinds of steps are the row above the board. VI: Các loại bước là hàng nằm trên bảng vẽ.
+            requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-new-step]')?.focus());
+         }} /> : <>
          <div role="group" aria-label={say({ vi: 'Kéo bước xuống bảng vẽ', en: 'Drag a step onto the board' })} className="flex shrink-0 gap-1 overflow-x-auto border-b border-border px-3.5 py-1.5 [scrollbar-width:none]">
             {KIND_LIST.map((kind) => (
                <button
@@ -132,6 +140,7 @@ export function FlowSetup({ project, place, setup, visible }: { project: string;
                </aside>
             )}
          </div>
+         </>}
       </div>
    );
 }
@@ -539,8 +548,8 @@ function Picker({ label, value, options, onPick, shown: face, tight, empty, up, 
       </div>
    );
 }
-const Named = ({ label, children }: { label: string; children: ReactNode }) => <div className="grid min-w-0 gap-[5px]"><span aria-hidden className="text-xs text-muted-foreground">{label}</span>{children}</div>;
-const FIELD = 'w-full min-w-0 rounded-lg border border-border bg-background px-[9px] text-[13.5px] outline-none focus-visible:border-ring';
+export const Named = ({ label, children }: { label: string; children: ReactNode }) => <div className="grid min-w-0 gap-[5px]"><span aria-hidden className="text-xs text-muted-foreground">{label}</span>{children}</div>;
+export const FIELD = 'w-full min-w-0 rounded-lg border border-border bg-background px-[9px] text-[13.5px] outline-none focus-visible:border-ring';
 const Dots = ({ count }: { count: number }) => <span aria-hidden className="inline-flex gap-0.5">{Array.from({ length: count }, (_, index) => <i key={index} className="h-[11px] w-1 rounded-[2px] bg-hot" />)}</span>;
 
 /* ---- the panel beside the board ---- */
@@ -610,12 +619,51 @@ function LinkDetails({ project, flow, link }: { project: string; flow: Board; li
    );
 }
 
-function StepDetails({ project, flow, step }: { project: string; flow: Board; step: Placed }) {
+// What a step runs on, and what it may do. The lead's (`lead`) are only the defaults of the dialog where a task is given, and know no tiers.
+// VI: Một bước chạy bằng gì, và được làm tới đâu. Với trưởng nhóm (`lead`) thì chỉ là giá trị điền sẵn ở hộp Giao task, và không có bậc model.
+export type Chosen = Pick<FlowStep, 'kind' | 'agent' | 'model' | 'tier' | 'effort' | 'access'>;
+type Choose = { step: Chosen; set: (more: Partial<FlowStep>) => void; lead?: boolean };
+export function RunsWith({ step, set, lead, short }: Choose & { short?: boolean }) {
    const say = useSay();
-   const lang = useApp((state) => state.lang);
+   const label = (vi: string, en: string) => say({ vi, en });
    const model = useModelName(step, say);
    const offered = useOffered((all) => step.agent && all[step.agent]);
    const installed = useUsableAgents().filter((one) => one.installed).map(({ id }) => id);
+   const models = (offered?.models ?? []).filter(({ value }) => value !== 'default');
+   const used = step.model ?? (step.tier && offered?.tiers?.[step.tier]);
+   const tierOf = (value: string) => (Object.keys(TIERS) as Tier[]).find((tier) => offered?.tiers?.[tier] === value);
+   const efforts = models.find(({ value }) => value === used)?.efforts ?? models[0]?.efforts ?? (step.agent === 'claude' ? CLAUDE_EFFORTS : []);
+   const agents = (['claude', 'codex', 'antigravity', 'opencode'] as AgentId[]).filter((id) => installed.includes(id) || id === step.agent);
+   return (
+      <>
+         <Named label="Agent">
+            <Picker label="Agent" value={step.agent} options={agents.map((id) => ({ value: id, label: AGENT_NAMES[id], icon: <AgentLogo agent={id} className="size-4" />, note: installed.includes(id) ? undefined : label('Chưa cài trên máy này', 'Not on this computer') }))}
+               onPick={(agent) => agent !== step.agent && set({ agent: agent as AgentId, model: undefined, effort: undefined, ...(!lead && { tier: step.tier ?? KINDS[step.kind].tier ?? 'good' }), ...(step.access === 'auto' && agent !== 'claude' && { access: 'edit' as const }) })} />
+         </Named>
+         <Named label="Model">
+            <Picker label="Model" value={used ?? (lead ? '' : undefined)} shown={model || undefined} empty={label('Chưa đọc được danh sách model.', 'The list of models is not known yet.')} options={[...(lead ? [{ value: '', label: label('Theo cài đặt của agent', 'As the agent is set') }] : []), ...models.map((one) => { const tier = tierOf(one.value); const Icon = tier && TIERS[tier]; return { value: one.value, label: one.label, icon: <AgentLogo agent={step.agent} className="size-4" />, note: tier && say(TIER_WORDS[tier]), extra: Icon && <Icon className="size-4 shrink-0 text-muted-foreground" /> }; })]}
+               onPick={(value) => { const tier = lead ? undefined : tierOf(value); set(tier ? { tier, model: undefined, effort: undefined } : { model: value || undefined, tier: undefined, effort: undefined }); }} />
+         </Named>
+         {!short && (
+            <Named label={say(FIELD_NAMES.effort)}>
+               <Picker label={say(FIELD_NAMES.effort)} value={step.effort ?? 'auto'} options={[{ value: 'auto', label: label('Theo model', 'As the model has it'), icon: <Gauge /> }, ...efforts.map((value, index) => ({ value, label: effortLabel(value), icon: <Brain />, extra: <Dots count={index + 1} /> }))]} onPick={(effort) => set({ effort: effort === 'auto' ? undefined : effort })} />
+            </Named>
+         )}
+      </>
+   );
+}
+export function AccessOf({ step, set, lead }: Choose) {
+   const say = useSay();
+   return (
+      <Named label={say(FIELD_NAMES.access)}>
+         <Picker label={say(FIELD_NAMES.access)} value={step.access} options={(Object.keys(ACCESS) as StepAccess[]).filter((one) => (one !== 'auto' || step.agent === 'claude') && !(lead && one === 'read')).map((one) => { const Icon = ACCESS[one]; const [words, note] = ACCESS_WORDS[one]; return { value: one, label: say(words), note: say(note), icon: <Icon className={one === 'full' ? 'text-agent-question' : undefined} /> }; })} onPick={(access) => set({ access: access as StepAccess })} />
+      </Named>
+   );
+}
+
+function StepDetails({ project, flow, step }: { project: string; flow: Board; step: Placed }) {
+   const say = useSay();
+   const lang = useApp((state) => state.lang);
    const set = (more: Partial<FlowStep>, same = '') => edit(project, (own) => {
       const one = find(own, step.id)!;
       Object.assign(one, more);
@@ -626,11 +674,6 @@ function StepDetails({ project, flow, step }: { project: string; flow: Board; st
    const works = !gate && step.kind !== 'in';
    const waits = holds(flow, step);
    const forced = waits && !step.hold;
-   const models = (offered?.models ?? []).filter(({ value }) => value !== 'default');
-   const used = step.model ?? (step.tier && offered?.tiers?.[step.tier]);
-   const tierOf = (value: string) => (Object.keys(TIERS) as Tier[]).find((tier) => offered?.tiers?.[tier] === value);
-   const efforts = models.find(({ value }) => value === used)?.efforts ?? models[0]?.efforts ?? (step.agent === 'claude' ? CLAUDE_EFFORTS : []);
-   const agents = (['claude', 'codex', 'antigravity', 'opencode'] as AgentId[]).filter((id) => installed.includes(id) || id === step.agent);
    const out = flow.links.filter(({ a }) => a === step.id);
    const joined = new Set(out.map(({ b }) => b));
    const targets = flow.steps.filter(({ id }) => id !== step.id && !joined.has(id));
@@ -650,20 +693,8 @@ function StepDetails({ project, flow, step }: { project: string; flow: Board; st
          {step.kind === 'in' && <p className="m-0 text-muted-foreground">{label('Trưởng nhóm là chat nhận task. Agent và quyền của nó được chọn khi giao task.', 'The lead is the chat given the task. Its agent and access are chosen when the task is given.')}</p>}
          {works && (
             <div className="grid grid-cols-2 gap-2.5">
-               <Named label="Agent">
-                  <Picker label="Agent" value={step.agent} options={agents.map((id) => ({ value: id, label: AGENT_NAMES[id], icon: <AgentLogo agent={id} className="size-4" />, note: installed.includes(id) ? undefined : label('Chưa cài trên máy này', 'Not on this computer') }))}
-                     onPick={(agent) => agent !== step.agent && set({ agent: agent as AgentId, model: undefined, effort: undefined, tier: step.tier ?? KINDS[step.kind].tier ?? 'good', ...(step.access === 'auto' && agent !== 'claude' && { access: 'edit' as const }) })} />
-               </Named>
-               <Named label="Model">
-                  <Picker label="Model" value={used} shown={model} empty={label('Chưa đọc được danh sách model.', 'The list of models is not known yet.')} options={models.map((one) => { const tier = tierOf(one.value); const Icon = tier && TIERS[tier]; return { value: one.value, label: one.label, icon: <AgentLogo agent={step.agent} className="size-4" />, note: tier && say(TIER_WORDS[tier]), extra: Icon && <Icon className="size-4 shrink-0 text-muted-foreground" /> }; })}
-                     onPick={(value) => { const tier = tierOf(value); set(tier ? { tier, model: undefined, effort: undefined } : { model: value, tier: undefined, effort: undefined }); }} />
-               </Named>
-               <Named label={say(FIELD_NAMES.effort)}>
-                  <Picker label={say(FIELD_NAMES.effort)} value={step.effort ?? 'auto'} options={[{ value: 'auto', label: label('Theo model', 'As the model has it'), icon: <Gauge /> }, ...efforts.map((value, index) => ({ value, label: effortLabel(value), icon: <Brain />, extra: <Dots count={index + 1} /> }))]} onPick={(effort) => set({ effort: effort === 'auto' ? undefined : effort })} />
-               </Named>
-               <Named label={say(FIELD_NAMES.access)}>
-                  <Picker label={say(FIELD_NAMES.access)} value={step.access} options={(Object.keys(ACCESS) as StepAccess[]).filter((one) => one !== 'auto' || step.agent === 'claude').map((one) => { const Icon = ACCESS[one]; const [words, note] = ACCESS_WORDS[one]; return { value: one, label: say(words), note: say(note), icon: <Icon className={one === 'full' ? 'text-agent-question' : undefined} /> }; })} onPick={(access) => set({ access: access as StepAccess })} />
-               </Named>
+               <RunsWith step={step} set={set} />
+               <AccessOf step={step} set={set} />
                <Named label={say(FIELD_NAMES.when)}>
                   <Picker label={say(FIELD_NAMES.when)} value={step.when} options={[{ value: 'always', label: label('Luôn chạy', 'Always'), note: label('Task nào cũng qua bước này', 'Every task goes through it'), icon: <Play /> }, { value: 'lead', label: label('Khi cần', 'When needed'), note: label('Trưởng nhóm xét task rồi chạy hoặc bỏ qua', 'The lead looks at the task and runs it or passes it over'), icon: <Split /> }]} onPick={(when) => set({ when: when as FlowStep['when'] })} />
                </Named>

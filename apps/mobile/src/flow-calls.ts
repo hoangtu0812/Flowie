@@ -14,6 +14,9 @@ export type ChatModel = { value: string; label: string; efforts?: string[] };
 // As `Proposal` of Desktop's ai/flow-propose.ts. VI: Giống `Proposal` trong ai/flow-propose.ts của Desktop.
 export type Proposal = { by: AgentId; flow?: Flow; fresh: boolean; text: string; list: string[]; ask?: string; reads: string[]; notes: Words[] };
 
+// As `Pm` of Desktop's ai/flow-saved.ts. VI: Giống `Pm` trong ai/flow-saved.ts của Desktop.
+export type Pm = { agent: AgentId; model?: string; permission: string };
+
 export const placeOn = (hostId: string, of: string) => `${hostId}\n${of}`;
 const split = (place: string) => [place.slice(0, place.indexOf('\n')), place.slice(place.indexOf('\n') + 1)] as const;
 
@@ -66,9 +69,11 @@ export const api = {
    flows: {
       saved: (place: string, lang: keyof Words) => {
          const [hostId, worktreeId] = split(place);
-         return call<{ flows: Flow[]; rev: number; note?: Words }>(hostId, 'mobile.flows', worktreeId, lang);
+         return call<{ flows: Flow[]; rev: number; note?: Words; pm?: Pm }>(hostId, 'mobile.flows', worktreeId, lang);
       },
-      save: (place: string, flows: Flow[], rev: number) => {
+      // The PM is set on the computer only: a phone never sends it, and the computer keeps the one it has. VI: PM chỉ đặt trên máy tính: điện thoại
+      // VI: không bao giờ gửi, và máy tính giữ cái đang có.
+      save: (place: string, flows: Flow[], rev: number, _pm?: Pm) => {
          const [hostId, worktreeId] = split(place);
          return surely<{ rev: number }>(hostId, 'mobile.saveFlows', worktreeId, flows, rev);
       },

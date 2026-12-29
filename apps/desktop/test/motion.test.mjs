@@ -235,6 +235,50 @@ test('a notice rises, stays while it is pointed at, and then goes by itself', as
    await notice.waitFor({ state: 'detached' });
 });
 
+// How often each of three rings, and a light round what waits for the person, came to a new angle in a second and a half.
+// VI: Trong một giây rưỡi, mỗi vòng trong ba vòng xoay, và ánh sáng quanh thứ đang chờ người dùng, sang góc mới bao nhiêu lần.
+const turns = () => pane.evaluate(async () => {
+   const of = { ring: '#ring', other: '#other', hidden: '#hidden', asks: '#asks .light > i' };
+   const angles = Object.fromEntries(Object.keys(of).map((name) => [name, []]));
+   const together = new Set();
+   for (const end = performance.now() + 1500; performance.now() < end; await new Promise(requestAnimationFrame)) {
+      const moved = Object.keys(of).filter((name) => {
+         const [one] = document.querySelector(of[name]).getAnimations();
+         const at = one ? Math.round(one.currentTime) : undefined;
+         return angles[name].at(-1) !== at && angles[name].push(at) > 1;
+      });
+      if (moved.includes('ring') || moved.includes('other')) together.add(moved.filter((name) => name !== 'asks').join());
+   }
+   return { ...Object.fromEntries(Object.entries(angles).map(([name, all]) => [name, all.length - 1])), together: [...together] };
+});
+
+test('rings turn on one beat, and stand still when nobody can see them', async () => {
+   const shown = (visible) => work.app.evaluate(({ BaseWindow }, visible) => BaseWindow.getAllWindows()[0][visible ? 'restore' : 'minimize'](), visible);
+   await pane.evaluate(() => {
+      const ring = (id, more = '') => `<span id="${id}" class="animate-spin" style="position:fixed;top:0;left:0;width:12px;height:12px;${more}"></span>`;
+      document.body.insertAdjacentHTML('beforeend', `<div id="rings">${ring('ring')}${ring('other')}${ring('hidden', 'visibility:hidden')}<div id="asks" data-ask><span class="light"><i></i></span></div></div>`);
+   });
+   await pane.waitForTimeout(400);
+   const seen = await turns();
+   // Eight a second, fewer on a busy machine; every frame would be about ninety. VI: Tám lần mỗi giây, ít hơn khi máy bận; mỗi khung hình thì sẽ khoảng chín mươi.
+   assert.ok(seen.ring >= 2 && seen.ring <= 14, `${seen.ring} steps`);
+   assert.deepEqual(seen.together, ['ring,other'], 'both move in the same frame');
+   assert.equal(seen.hidden, 0, 'one out of sight stands still');
+   assert.ok(seen.asks > seen.ring, 'the light of a question moves on without steps');
+   await shown(false);
+   await until('they stand still', async () => (await turns()).ring === 0);
+   await shown(true);
+   await until('they turn again', async () => (await turns()).ring > 2);
+   await pane.emulateMedia({ reducedMotion: 'reduce' });
+   assert.equal(await pane.evaluate(() => document.querySelector('#rings').getAnimations({ subtree: true }).length), 0);
+   // Said outright: `null` gives back the computer's own setting, and a Windows Server has movement off.
+   // VI: Nói rõ ra: `null` là trả về thiết lập của chính máy, mà Windows Server thì tắt chuyển động.
+   await pane.emulateMedia({ reducedMotion: 'no-preference' });
+   // Those that begin anew are taken up again. VI: Vòng bắt đầu lại cũng được đưa vào nhịp chung.
+   await until('they turn once more', async () => (({ ring }) => ring > 2 && ring <= 14)(await turns()));
+   await pane.evaluate(() => document.querySelector('#rings').remove());
+});
+
 test('with reduced motion nothing moves and nothing stays behind', async () => {
    await gone();
    await pane.emulateMedia({ reducedMotion: 'reduce' });

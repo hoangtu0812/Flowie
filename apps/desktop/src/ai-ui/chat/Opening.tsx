@@ -4,6 +4,7 @@
 // VI: Phong cảnh do Flowie tự vẽ, tạo ngay ở đây từ hai đường núi; không có file ảnh nào.
 import { useEffect, useRef, useState } from 'react';
 import type { AgentId } from '../../ai/types';
+import { onBeat } from '../beat';
 import { still } from '../motion';
 import { AGENT_NAMES, useApp } from '../store';
 import { AgentLogo, cn } from '../ui';
@@ -12,8 +13,6 @@ const CELL = 7;
 const DOT = 1.7;
 const HEIGHT = 266;
 const FADE_MS = 450;
-// Steps, not frames: the lines snap to the dots, so drawing more often would change nothing. VI: Vẽ theo nhịp, không theo khung hình: đường núi bám theo lưới chấm nên vẽ dày hơn cũng không khác gì.
-const STEP_MS = 125;
 
 // How high each line stands at a column, in rows from the top; the first is the one behind. VI: Mỗi đường cao tới đâu ở một cột, tính bằng hàng từ trên xuống; đường đầu nằm phía sau.
 const peak = (at: number) => 1 - Math.abs(Math.sin(at));
@@ -22,20 +21,25 @@ const LINES = [
    (x: number, time: number) => 27 - 10 * peak(x * 0.037 + time * 0.07 + 2.1) - 2 * Math.sin(x * 0.11 + time * 0.07),
 ];
 
-function draw(canvas: HTMLCanvasElement, time: number) {
+// `drawn` is what stands in each column: from one beat to the next only a few change, and only those are drawn again.
+// VI: `drawn` là thứ đang nằm ở mỗi cột: giữa hai nhịp chỉ vài cột đổi, và chỉ các cột đó được vẽ lại.
+function draw(canvas: HTMLCanvasElement, time: number, drawn: string[]) {
    const width = canvas.clientWidth;
    const scale = devicePixelRatio;
    if (canvas.width !== Math.round(width * scale)) {
       canvas.width = Math.round(width * scale);
       canvas.height = Math.round(HEIGHT * scale);
+      drawn.length = 0;
    }
    const ink = canvas.getContext('2d')!;
    ink.setTransform(scale, 0, 0, scale, 0, 0);
-   ink.clearRect(0, 0, width, HEIGHT);
    ink.fillStyle = getComputedStyle(canvas).color;
    const rows = Math.floor(HEIGHT / CELL);
    for (let x = 0; x * CELL < width; x++) {
       const [behind, before] = LINES.map((line) => Math.round(line(x, time)));
+      if (drawn[x] === `${behind} ${before}`) continue;
+      drawn[x] = `${behind} ${before}`;
+      ink.clearRect(x * CELL, 0, CELL, HEIGHT);
       for (let y = 0; y < rows; y++) {
          const front = y >= before!;
          const depth = y - (front ? before! : behind!);
@@ -54,16 +58,19 @@ export function Landscape({ visible, className }: { visible: boolean; className:
    const dark = useApp((state) => state.dark);
    const theme = useApp((state) => state.theme);
    // Drawn only while it is in sight, and one still picture when the system asks for less motion.
+   // Every beat is enough: the lines snap to the dots, so drawing more often would change nothing.
    // VI: Chỉ vẽ khi đang nhìn thấy, và chỉ một hình đứng yên khi hệ thống yêu cầu giảm chuyển động.
+   // VI: Vẽ mỗi nhịp là đủ: đường núi bám theo lưới chấm nên vẽ dày hơn cũng không khác gì.
    useEffect(() => {
       if (!visible) return;
-      const step = () => !document.hidden && canvas.current!.clientWidth && draw(canvas.current!, still() ? 0 : performance.now() / 1000);
+      const drawn: string[] = [];
+      const step = () => canvas.current!.clientWidth && draw(canvas.current!, still() ? 0 : performance.now() / 1000, drawn);
       const observer = new ResizeObserver(step);
       observer.observe(canvas.current!);
-      const timer = still() ? undefined : setInterval(step, STEP_MS);
+      const stop = still() ? undefined : onBeat(step);
       return () => {
          observer.disconnect();
-         clearInterval(timer);
+         stop?.();
       };
    }, [visible, dark, theme]);
    return <canvas ref={canvas} data-landscape className={cn('landscape pointer-events-none absolute inset-x-0 w-full text-muted-foreground', className)} style={{ height: HEIGHT }} />;

@@ -21,12 +21,14 @@ import {
    Search,
    SquareTerminal,
    X,
+   Workflow,
    Wrench,
    type LucideIcon,
 } from 'lucide-react';
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import type { ChatRecord } from '../../ai/types';
 import { diffCounts } from '../../ai/diff';
+import { FLOW_TOOL } from '../../ai/flow';
 import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
 import { diffLines, type CodeLine } from '../../ai/quote';
 import { changedWords } from '../../ai/words';
@@ -152,6 +154,8 @@ function describe(name: string, input: Input, root?: string): ToolSummary {
          return { icon: ListChecks, verb: 'Updated the to-do list', target: '' };
       case BROWSER_TOOL:
          return { icon: Globe, verb: say({ vi: 'dùng trang', en: 'the page' }), target: hostOf(str(input.origin)) };
+      case FLOW_TOOL:
+         return { icon: Workflow, verb: say({ vi: 'chạy quy trình cho', en: 'the flow for' }), target: str(input.task) };
       case 'ExitPlanMode':
          return { icon: ListChecks, verb: 'Proposed a plan', target: '' };
       default:

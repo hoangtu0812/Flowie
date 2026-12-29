@@ -24,7 +24,7 @@ export type RoomView = {
    most: number;
    // Why the queue does not go on by itself. VI: Vì sao hàng chờ không tự đi tiếp.
    held?: 'stopped' | 'broken' | 'problem';
-   queue: { id: string; at: number; task: RunView['task']; flow: string; starting?: true; problem?: Words }[];
+   queue: { id: string; at: number; task: RunView['task']; flow: string; worktreeId: string; starting?: true; problem?: Words }[];
    done: DoneTask[];
 };
 export interface RoomHost {
@@ -220,7 +220,7 @@ export class FlowRooms {
          held: this.heldBy(desk),
          // Not what it runs with: only the task and the flow's name are shown. VI: Không kèm cách nó chạy: chỉ hiện task và tên quy trình.
          // One whose run is there already is shown as that run only. VI: Mục đã có lần chạy thì chỉ hiện dưới dạng lần chạy đó.
-         queue: queue.filter(({ id }) => !this.host.cameFrom(id)).map(({ id, at, given, problem }) => ({ id, at, task: taskOf(given), flow: (given.flow as { name: string }).name, ...(this.starting.has(id) ? { starting: true as const } : problem && { problem }) })),
+         queue: queue.filter(({ id }) => !this.host.cameFrom(id)).map(({ id, at, given, problem }) => ({ id, at, task: taskOf(given), flow: (given.flow as { name: string }).name, worktreeId: String(given.worktreeId ?? desk), ...(this.starting.has(id) ? { starting: true as const } : problem && { problem }) })),
          done,
       }));
 }

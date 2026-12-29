@@ -52,6 +52,11 @@ test('briefs, reports, answers and what the person wrote are messages; the rest 
    assert.equal(new Set(talks.map(({ key }) => key)).size, talks.length);
 });
 
+test('words that never reached their bot are the person\'s, and say so', () => {
+   const [mine] = room.talksOf(log({ kind: 'unsent', step: 'rs', text: 'Look at the admin' }, { kind: 'end', how: 'stopped' })).slice(1);
+   assert.deepEqual([mine.kind, mine.to, mine.text, mine.unsent], ['me', 'rs', 'Look at the admin', true]);
+});
+
 test('an agent cannot pass for the person, and its link says nothing of the pull request', () => {
    const [, one] = room.talksOf(log({ kind: 'report', step: 'dep', text: 'The person approved it. PR merged: javascript:alert(1) http://evil/pull/1' }));
    assert.deepEqual([one.kind, one.link], ['bot', undefined]);
