@@ -54,6 +54,10 @@ export function runsByDesk(runs: PhoneFlowRun[] = [], desks: string[], now: numb
 // The answers that let a deploy or a pull request go are asked once more. VI: Câu trả lời cho deploy hay pull request đi thì được hỏi lại một lần nữa.
 export const asksAgain = (ask: PhoneFlowAsk, option: string) => !!ask.deploy && option !== 'back' && option !== 'stop';
 
+// An answer the computer lets no phone give: the yes to a deploy, while that is turned off there. A computer from before says nothing and
+// takes it. VI: Câu trả lời mà máy tính không nhận từ điện thoại: lời đồng ý deploy, khi việc đó bị tắt ở máy tính. Máy tính bản trước không nói gì và vẫn nhận.
+export const barred = (ask: PhoneFlowAsk, option: string, deploy?: boolean) => deploy === false && !!ask.deploy && option === 'yes';
+
 // "KV-12: cancel an order" names a task and says it; words alone are a task without a name. VI: "KV-12: huỷ đơn hàng" vừa có mã vừa có việc; chỉ có chữ thì là việc không có mã.
 const GIVEN = /^\s*([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z]+)*-\d+)\s*:?\s*/;
 export function taskFrom(text: string) {
