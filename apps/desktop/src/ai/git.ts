@@ -62,7 +62,7 @@ const failure = (said: string, distro?: string) => {
    if (command) return new NotOwned(command, distro);
    // Another git answers there than the one on Windows, with its own sign-in and network. VI: Ở đó là một git khác với git trên Windows, có đăng nhập và mạng riêng.
    if (distro && /could not resolve host/i.test(said)) {
-      return new Problem(`${distro} không tìm được địa chỉ máy chủ, nên git không kết nối được. Hãy kiểm tra mạng và DNS trong WSL. Git báo: ${said}`, `${distro} could not find the server's address, so git did not connect. Check the network and DNS inside WSL. Git said: ${said}`);
+      return new Problem(`Chưa lấy về hay đẩy lên được gì: ${distro} không tìm được địa chỉ của máy chủ. Chỗ cần sửa là mạng hoặc DNS trong ${distro}, không phải Flowie. Git báo: ${said}`, `Nothing was fetched or pushed: ${distro} could not find the server's address. What needs fixing is the network or DNS inside ${distro}, not Flowie. Git said: ${said}`);
    }
    if (distro && /terminal prompts disabled|could not read (Username|Password)|Authentication failed|Permission denied \(|Host key verification failed/i.test(said)) {
       return new Problem(`Git trong ${distro} chưa đăng nhập được vào máy chủ. Hãy chạy \`git fetch\` một lần trong terminal ${distro} để đăng nhập rồi thử lại. Git báo: ${said}`, `Git in ${distro} could not sign in to the server. Run \`git fetch\` once in the ${distro} terminal to sign in, then try again. Git said: ${said}`);

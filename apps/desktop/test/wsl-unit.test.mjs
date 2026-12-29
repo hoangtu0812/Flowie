@@ -86,7 +86,7 @@ test('a Linux that is gone, has no git, or cannot sign in is told in the words o
    await assert.rejects(new Workspaces(store).addRepo(ROOT), NoLinux);
    state();
    inside('remote', 'add', 'origin', 'https://khong-co.invalid/x.git');
-   await assert.rejects(push(ROOT), (cause) => /DNS trong WSL/.test(cause.vi) && /khong-co\.invalid/.test(cause.vi));
+   await assert.rejects(push(ROOT), (cause) => /^Chưa lấy về hay đẩy lên được gì.*DNS trong Test, không phải Flowie/.test(cause.vi) && /khong-co\.invalid/.test(cause.vi));
    inside('remote', 'remove', 'origin');
 });
 
