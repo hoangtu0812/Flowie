@@ -11,10 +11,6 @@ name: mobile-ios
 # VI: tới bước cần nó. Tên trong chứng chỉ và mã team được che, và file cài không bao giờ được giữ làm artifact. Máy bị xoá sau
 # VI: lượt chạy cùng mọi thứ trên đó.
 on:
-  # shortcut: GitHub starts a workflow by hand only once it is on main, take this out before merging.
-  # VI: shortcut: GitHub chỉ cho chạy tay khi workflow đã có trên main, bỏ phần này trước khi gộp.
-  push:
-    branches: [claude/dtd-2309-testflight]
   workflow_dispatch:
     inputs:
       upload:
