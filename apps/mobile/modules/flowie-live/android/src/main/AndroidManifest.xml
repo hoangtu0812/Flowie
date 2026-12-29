@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+   <!-- Android 14 asks a service of this type for one permission of the network beside its own. VI: Android 14 đòi dịch vụ loại này có thêm một quyền về mạng ngoài quyền của chính nó. -->
+   <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+   <application>
+      <service android:name=".LiveService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+   </application>
+</manifest>

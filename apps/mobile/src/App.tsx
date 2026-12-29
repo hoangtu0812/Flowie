@@ -13,6 +13,7 @@ import { Commit, Diff, Git } from './changes';
 import { useDesks, useSpot } from './desks';
 import { FilesScreen } from './files';
 import { Home } from './home';
+import { startLive } from './live-watch';
 import { KeysView, settled, touched, useShortcuts } from './keyboard';
 import { drawnAnew, LockScreen, LockWatch } from './lock';
 import { NeedSheet } from './needs';
@@ -384,7 +385,7 @@ export function App() {
       if (!begun) {
          begun = true;
          void load();
-         void startNotifications();
+         void startNotifications().then(startLive);
       }
       // A function of its own: React Native keeps one entry for the same function, and the screens Android replaces would take
       // the new ones' away. VI: Một hàm riêng: React Native chỉ giữ một mục cho cùng một hàm, và các màn bị Android thay sẽ gỡ mất

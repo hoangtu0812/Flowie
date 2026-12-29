@@ -69,6 +69,8 @@ export function addressesFrom(given: unknown, reached: string, known: string[]) 
 const SILENCE_MS = 5000;
 const LONGEST_MS = 60_000;
 const FORGET_MS = 10 * 60_000;
+// How long `pulse` lets one round over the addresses go on; Android gives up an address after ten seconds by itself. VI: `pulse` để một vòng thử các địa chỉ chạy bao lâu; Android tự bỏ một địa chỉ sau mười giây.
+const TRY_MS = 90_000;
 
 // The connection dropped before a call was answered: the computer may have done it. VI: Kết nối rớt trước khi lệnh có câu trả lời: máy tính có thể đã làm nó.
 export class LostAnswer extends Error {}
@@ -96,6 +98,9 @@ export class Link {
    // How often `check` cut the connection lately, and when it last did. VI: Gần đây `check` đã cắt kết nối mấy lần, và lần cuối là lúc nào.
    private cuts = 0;
    private cutAt = 0;
+   // When `pulse` last asked for a sign of life, and when these addresses began to be tried. VI: Lần cuối `pulse` hỏi xem còn sống không, và lúc bắt đầu thử các địa chỉ này.
+   private askedAt = 0;
+   private triedAt = 0;
    status: LinkStatus = 'offline';
 
    constructor(
@@ -122,6 +127,7 @@ export class Link {
    // VI: máy mình thì chỉ đóng. Vì vậy chỉ coi là bị từ chối khi mọi địa chỉ đều như vậy, hoặc khi đang ghép đôi, lúc mà nó nghĩa là mã đã dùng.
    async connect(ticket?: string): Promise<Outcome> {
       this.stopped = false;
+      this.triedAt = Date.now();
       clearTimeout(this.retry);
       this.set('connecting');
       const tried: Tried[] = [];
@@ -292,6 +298,21 @@ export class Link {
             void this.connect();
          });
       });
+   }
+
+   // For an app that is away, where no timer of this class runs: asked now and then from outside, it says whether to go on with this
+   // connection. A computer that was silent since the last time is asked for any word; one still silent the time after is gone.
+   // VI: Dành cho app đang ở nền, nơi không hẹn giờ nào của lớp này chạy: được hỏi từ ngoài theo từng đợt, nó cho biết có tiếp tục kết nối này
+   // VI: không. Máy tính im lặng từ lần trước thì được hỏi một lời bất kỳ; tới lần sau vẫn im thì coi như đã mất.
+   pulse(): boolean {
+      if (this.status === 'refused') return true;
+      if (this.status === 'connecting') return Date.now() - this.triedAt < TRY_MS;
+      const { socket, channel, askedAt } = this;
+      if (!socket || !channel || (askedAt && this.heard < askedAt)) return false;
+      this.askedAt = Date.now();
+      if (this.askedAt - this.heard > SILENCE_MS) socket.send(channel.seal({ type: 'call', id: this.next++, method: 'ping', args: [] }));
+      else this.askedAt = 0;
+      return true;
    }
 
    close() {

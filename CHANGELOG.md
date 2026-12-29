@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Flowie AI for Android keeps one quiet notice while agents work: how many are at work, how many need you, and what the newest one is doing. It keeps the connection to your computer with the screen off, goes away by itself a few minutes after the last agent stopped, and never shows a chat's name, a command or a path. Turn it off on the notice or in Settings, Notifications. New Android permissions, given at install: foreground service, foreground service for connected devices, and changing the network state. Needs a new build of the phone app only. (DTD-2161) (#PR)
+  VI: Flowie AI trên Android giữ một thông báo im lặng trong lúc agent làm việc: bao nhiêu agent đang làm, bao nhiêu việc cần bạn, và agent mới nhất đang làm gì. Nó giữ kết nối tới máy tính khi tắt màn hình, tự mất vài phút sau khi agent cuối dừng, và không bao giờ hiện tên chat, lệnh hay đường dẫn. Tắt được ngay trên thông báo hoặc trong Cài đặt, mục Thông báo. Quyền Android mới, cấp lúc cài: dịch vụ chạy nền, dịch vụ chạy nền cho thiết bị kết nối, và đổi trạng thái mạng. Chỉ cần bản dựng mới của app điện thoại.
+
 ### Fixed
 
 - Tests of Flowie Desktop only: those of the phone's terminal images, of a task given from the phone and of drawing a flow no longer fail when the computer is quick. The app does not change. (DTD-2272, DTD-2282) (#724)

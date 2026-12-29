@@ -70,8 +70,8 @@ export type Settings = {
    terminalLive: boolean;
    // Messages kept to use again, newest first. VI: Các tin nhắn giữ lại để dùng lại, mới nhất trước.
    saved: string[];
-   // `quiet`: nothing while its computer is in use. VI: `quiet`: không báo gì khi máy tính đó đang được dùng.
-   notify: { needs: boolean; done: boolean; failed: boolean; quiet: boolean };
+   // `live`: the notice that stays while agents work, on Android; `quiet`: nothing while its computer is in use. VI: `live`: thông báo ở lại trong lúc agent làm việc, trên Android; `quiet`: không báo gì khi máy tính đó đang được dùng.
+   notify: { live: boolean; needs: boolean; done: boolean; failed: boolean; quiet: boolean };
    // `after` is in minutes away from the app. VI: `after` là số phút đã rời app.
    lock: { on: boolean; after: number };
    // On a tablet, the list beside the tiles is put away. VI: Trên máy tính bảng, danh sách cạnh các ô đang được cất đi.
@@ -107,7 +107,7 @@ export type Sending = Draft & { id: number; after?: string };
 export type Closing = { hostId: string; tree: string; tab: OverviewTab; title: string; busy: boolean };
 
 export type Drag = { title: string; tile?: number; tab?: Tab; over?: number };
-type State = {
+export type State = {
    drafts: Record<string, Draft | undefined>;
    sending: Record<string, Sending[] | undefined>;
    loaded: boolean;
@@ -186,7 +186,7 @@ let state: State = {
    activity: {},
    usage: {},
    themes: {},
-   settings: { theme: 'desk', effects: true, haptics: true, face: 'mono', chatText: 'medium', language: 'en', terminalSize: 12, terminalLive: false, saved: [], commands: [], notify: { needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
+   settings: { theme: 'desk', effects: true, haptics: true, face: 'mono', chatText: 'medium', language: 'en', terminalSize: 12, terminalLive: false, saved: [], commands: [], notify: { live: true, needs: true, done: true, failed: false, quiet: true }, lock: { on: false, after: 5 } },
    stack: [{ name: 'pair' }],
    board: { panes: [{ id: 0, stack: [{ name: 'pair' }] }], at: 0, split: EVEN, zoom: false },
    sessions: {},
@@ -205,14 +205,12 @@ const set = (change: Partial<State> | ((now: State) => Partial<State>)) => {
    for (const watch of watchers) watch();
 };
 export const getState = () => state;
+export function subscribe(watch: () => void) {
+   watchers.add(watch);
+   return () => void watchers.delete(watch);
+}
 export function useStore<T>(pick: (now: State) => T) {
-   return useSyncExternalStore(
-      (watch) => {
-         watchers.add(watch);
-         return () => void watchers.delete(watch);
-      },
-      () => pick(state)
-   );
+   return useSyncExternalStore(subscribe, () => pick(state));
 }
 
 // The draft of one chat. Its words are also kept on the phone, half a second after the last change and when the app leaves,
@@ -704,6 +702,9 @@ export const reconnect = (hostId: string) => {
    const host = state.hosts.find(({ id }) => id === hostId);
    if (host) void connect(host);
 };
+
+// The connections of an app that is away, looked after from outside (live-watch.ts). VI: Các kết nối của app đang ở nền, được trông từ bên ngoài (live-watch.ts).
+export const pulse = () => [...links].forEach(([hostId, link]) => link.pulse() || reconnect(hostId));
 
 // Why a message is back in the box. VI: Vì sao tin nhắn trở lại ô nhập.
 export const notSent = (cause: Error) =>
