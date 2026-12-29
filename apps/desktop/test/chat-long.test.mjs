@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { until } from './wait.mjs';
+import { pressTile, until } from './wait.mjs';
 import { openWorkspaceApp } from './workspace-app.mjs';
 
 const chatId = '20000000-0000-4000-8000-000000000009';
@@ -20,7 +20,7 @@ before(async () => {
          git('add', '.');
          git('commit', '-qm', 'one');
       },
-      tabs: [{ contentType: 'agent-session', chatId, launchAgent: 'claude', label: 'Chat' }],
+      tabs: [{ contentType: 'agent-session', chatId, launchAgent: 'claude', label: 'Chat' }, { contentType: 'git', label: 'Git' }],
       seed: (profile, worktreeId) => {
          mkdirSync(join(profile, 'ai-chats'), { recursive: true });
          const records = Array.from({ length: TURNS }, (_, n) => [
@@ -47,6 +47,30 @@ test('it opens at its end and follows an answer', async () => {
    for (let step = 1; step <= 20; step += 1) await send('ai:chat:record', chatId, { kind: 'text', id: 'live', text: 'More of the answer.\n\n'.repeat(step), done: false });
    await until('the new words', async () => (await chat.getByText('More of the answer.').count()) === 20);
    await until('still at the end', async () => (await fromEnd()) < 2);
+});
+
+test('a chat out of sight is not laid out, and comes back at its newest words', async () => {
+   const git = work.pane.locator('[data-tile="tab-1"]:visible');
+   await pressTile(git, 'Zoom tile');
+   await until('the chat out of sight', () => box.evaluate((one) => !one.clientWidth));
+   await send('ai:chat:record', chatId, { kind: 'text', id: 'live', text: 'Said out of sight.\n\n'.repeat(30), done: false });
+   await until('the words', async () => (await chat.getByText('Said out of sight.').count()) === 30);
+   assert.equal(await box.evaluate((one) => one.scrollHeight), 0);
+   await pressTile(git, 'Leave zoom');
+   await until('the end', () => box.evaluate((one) => one.clientHeight > 0 && one.scrollHeight - one.scrollTop - one.clientHeight < 2));
+});
+
+// Such a rule has the browser match every element again at each change anywhere: one took a whole core with two long chats open (DTD-2303).
+// VI: Quy tắc như vậy khiến trình duyệt xét lại mọi phần tử ở mỗi thay đổi bất kỳ đâu: một quy tắc từng tốn cả một nhân CPU khi mở hai chat dài (DTD-2303).
+test('no style rule has :has() reach every element under it', async () => {
+   const [seen, wide] = await work.pane.evaluate(() => {
+      const found = [];
+      const walk = ({ cssRules }) => { for (const rule of cssRules) { if (rule.selectorText?.includes(':has(')) found.push(rule.selectorText); if (rule.cssRules?.length) walk(rule); } };
+      for (const sheet of document.styleSheets) walk(sheet);
+      return [found.length, found.filter((one) => /:has\(.*\s\*\)*$/.test(one))];
+   });
+   assert.ok(seen > 5, `only ${seen} rules with :has() were read`);
+   assert.deepEqual(wide, []);
 });
 
 test('scrolling up to the first turn holds the place, and an answer coming in does not move it', async () => {
