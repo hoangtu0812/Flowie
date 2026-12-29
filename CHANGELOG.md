@@ -24,6 +24,8 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop on macOS: a terminal keeps every printed line when its tile gets narrower and then wider on a busy computer. With a prompt longer than the narrow tile, the shell could clear the last lines above it. Update Flowie Desktop; a terminal that still runs from before the update behaves as before until it is closed. (#757)
   VI: Flowie Desktop trên macOS: terminal giữ đủ mọi dòng đã in khi ô hẹp lại rồi rộng ra lúc máy bận. Trước đây, nếu dấu nhắc dài hơn bề rộng của ô lúc hẹp thì shell có thể xóa mất vài dòng cuối ở trên nó. Cần cập nhật Flowie Desktop; terminal còn chạy từ trước khi cập nhật vẫn như cũ cho tới khi đóng.
+- Flowie Desktop: after a worktree is deleted, the notice that its unmerged branch was kept stays readable. A read of the Git column that was still running then failed, and its error took the notice's place, or stood there although the deletion had worked. (DTD-2356)
+  VI: Flowie Desktop: sau khi xoá worktree, thông báo nhánh chưa merge được giữ lại vẫn đọc được. Trước đây, một lần đọc của cột Git còn đang chạy bị hỏng, và lỗi đó chiếm chỗ của thông báo, hoặc hiện ra dù việc xoá đã xong.
 
 ## [0.42.0] — 2026-12-29 20:36 +07
 
