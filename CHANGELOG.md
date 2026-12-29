@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Tests of Flowie Desktop only: those of the phone's terminal images, of a task given from the phone and of drawing a flow no longer fail when the computer is quick. The app does not change. (DTD-2272, DTD-2282) (#724)
+  VI: Chỉ test của Flowie Desktop: test gửi ảnh vào terminal từ điện thoại, giao công việc từ điện thoại và vẽ quy trình không còn trượt khi máy chạy nhanh. App không đổi.
+
 ## [0.38.0] — 2026-12-29 07:06 +07
 
 ### Added
