@@ -68,12 +68,9 @@ export function NavInbox() {
    const tx = useMessages(messages);
    const { orgId } = useParams<{ orgId: string }>();
    const { visibility, badgeStyle, order } = useSidebarPrefsStore();
-   const { notifications, getUnreadCount } = useNotificationsStore();
+   const { getUnreadCount, documentEvent } = useNotificationsStore();
    const loadApprovals = useApprovalsStore((state) => state.load);
    const waiting = useApprovalsStore((state) => state.approvals?.waiting.length ?? 0);
-   // Notifications arrive newest first, so a new document event changes this id.
-   // VI: Thông báo mới nhất đứng đầu, nên có sự kiện tài liệu mới thì id này đổi.
-   const latestDocumentEvent = notifications.find((item) => item.entityType === 'document')?.id;
    const [mounted, setMounted] = useState(false);
    useEffect(() => setMounted(true), []);
    // Flowie Desktop gathers everything about AI in a group of its own; from bridge version 4 the group
@@ -85,7 +82,7 @@ export function NavInbox() {
 
    useEffect(() => {
       void loadApprovals();
-   }, [loadApprovals, orgId, latestDocumentEvent]);
+   }, [loadApprovals, orgId, documentEvent]);
 
    const unread = mounted ? getUnreadCount() : 0;
    const badges: Partial<Record<SidebarItemKey, number>> = {

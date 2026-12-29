@@ -18,15 +18,34 @@ import {
 export type { InboxItem, NotificationType } from '@/features/inbox/notification-data';
 import type { NotificationType } from '@/features/inbox/notification-data';
 let notificationLoadEpoch = 0;
+/** How many notifications the Inbox asks for at a time. VI: Mỗi đợt Inbox xin bao nhiêu thông báo. */
+const PAGE = 100;
 import { create } from 'zustand';
 
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
+
+interface InboxView {
+   showRead: boolean;
+   unreadFirst: boolean;
+   newestFirst: boolean;
+}
 
 interface NotificationsState {
    notifications: InboxItem[];
    selectedNotification: InboxItem | undefined;
    includeSnoozed: boolean;
    setIncludeSnoozed: (enabled: boolean) => void;
+   /** The server filters and orders, because the browser holds one page only. */
+   view: InboxView;
+   setView: (view: Partial<InboxView>) => void;
+   /** How far down the list has been asked for; a reload asks for all of it again. */
+   limit: number;
+   hasMore: boolean;
+   loadMore: () => Promise<void>;
+   /** Unread in the whole inbox, not only in the loaded pages. */
+   unread: number;
+   /** Changes when a document event arrives. VI: Đổi khi có sự kiện tài liệu tới. */
+   documentEvent?: string;
    snooze: (id: string, minutes: number | null) => Promise<void>;
    loading: boolean;
    error?: string;
@@ -83,8 +102,21 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => {
       selectedNotification: undefined,
       includeSnoozed: false,
       setIncludeSnoozed: (includeSnoozed) => {
-         set({ includeSnoozed });
+         set({ includeSnoozed, limit: PAGE });
          void get().loadNotifications();
+      },
+      view: { showRead: true, unreadFirst: false, newestFirst: true },
+      setView: (view) => {
+         set({ view: { ...get().view, ...view }, limit: PAGE });
+         void get().loadNotifications();
+      },
+      limit: PAGE,
+      hasMore: false,
+      unread: 0,
+      loadMore: async () => {
+         if (get().loading || !get().hasMore) return;
+         set({ limit: get().limit + PAGE });
+         await get().loadNotifications();
       },
       snooze: async (id, minutes) => {
          await request(`/${id}/snooze`, {
@@ -107,12 +139,33 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => {
             if (epoch !== notificationLoadEpoch) return;
             const scope = `${profile.id}/${workspace.id}`;
             if (get().scope !== scope)
-               set({ notifications: [], selectedNotification: undefined, scope });
-            const native = await responseData<NativeNotification[]>(
-               await authenticatedFetch(
-                  `${api}/notifications?${new URLSearchParams({ workspaceId: workspace.id, includeSnoozed: String(get().includeSnoozed) })}`
-               )
+               set({
+                  notifications: [],
+                  selectedNotification: undefined,
+                  scope,
+                  limit: PAGE,
+                  hasMore: false,
+                  unread: 0,
+               });
+            const { view, limit, includeSnoozed } = get();
+            const response = await authenticatedFetch(
+               `${api}/notifications?${new URLSearchParams({
+                  workspaceId: workspace.id,
+                  includeSnoozed: String(includeSnoozed),
+                  limit: String(limit),
+                  order: view.newestFirst ? 'newest' : 'oldest',
+                  unreadFirst: String(view.unreadFirst),
+                  unreadOnly: String(!view.showRead),
+               })}`
             );
+            const meta = response.ok
+               ? (
+                    (await response.clone().json()) as {
+                       meta?: { unread: number; hasMore: boolean };
+                    }
+                 ).meta
+               : undefined;
+            const native = await responseData<NativeNotification[]>(response);
             if (epoch !== notificationLoadEpoch || get().scope !== scope) return;
             const issuesById = new Map(
                useIssuesStore.getState().issues.map((issue) => [issue.id, issue])
@@ -161,10 +214,16 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => {
                   read: Boolean(notification.readAt),
                };
             });
-            const selectedId = get().selectedNotification?.id;
+            const selected = get().selectedNotification;
             set({
                notifications,
-               selectedNotification: notifications.find((item) => item.id === selectedId),
+               // The open one can be past the loaded pages; it stays open then.
+               // VI: Mục đang mở có thể nằm ngoài các trang đã tải; khi đó vẫn để mở.
+               selectedNotification:
+                  notifications.find((item) => item.id === selected?.id) ??
+                  (meta?.hasMore ? selected : undefined),
+               hasMore: Boolean(meta?.hasMore),
+               unread: meta?.unread ?? notifications.filter((item) => !item.read).length,
                loading: false,
             });
          } catch (error) {
@@ -173,7 +232,13 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => {
                error instanceof ApiRequestError && [401, 403].includes(error.status);
             set({
                ...(lostAccess
-                  ? { notifications: [], selectedNotification: undefined, scope: undefined }
+                  ? {
+                       notifications: [],
+                       selectedNotification: undefined,
+                       scope: undefined,
+                       hasMore: false,
+                       unread: 0,
+                    }
                   : {}),
                loading: false,
                error: error instanceof Error ? error.message : 'Could not load notifications.',
@@ -183,8 +248,12 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => {
       connectRealtime: (workspaceId) => {
          if (typeof window === 'undefined') return () => undefined;
          return openNotificationStream(workspaceId, {
-            onReconnect: () => void get().loadNotifications(),
+            onReconnect: () => {
+               set({ documentEvent: `reconnect-${Date.now()}` });
+               void get().loadNotifications();
+            },
             onNotification: (notification) => {
+               if (notification?.entityType === 'document') set({ documentEvent: notification.id });
                void get().loadNotifications();
                if (notification) void showDesktopNotification(workspaceId, notification);
             },
@@ -194,6 +263,11 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => {
       markAsRead: async (id) => {
          try {
             await request(`/${id}/read`, { method: 'POST' });
+            const { notifications, selectedNotification } = get();
+            const item =
+               notifications.find((entry) => entry.id === id) ??
+               (selectedNotification?.id === id ? selectedNotification : undefined);
+            if (item && !item.read) set({ unread: Math.max(0, get().unread - 1) });
             updateItems((notification) =>
                notification.id === id ? { ...notification, read: true } : notification
             );
@@ -207,6 +281,7 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => {
          try {
             await request('/read-all', { method: 'POST' });
             updateItems((notification) => ({ ...notification, read: true }));
+            set({ unread: 0 });
          } catch (error) {
             toast.error(
                error instanceof Error ? error.message : 'Could not mark notifications as read.'
@@ -220,7 +295,7 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => {
       deleteAll: async () => {
          try {
             await request('', { method: 'DELETE' });
-            set({ notifications: [], selectedNotification: undefined });
+            set({ notifications: [], selectedNotification: undefined, hasMore: false, unread: 0 });
          } catch (error) {
             toast.error(error instanceof Error ? error.message : 'Could not delete notifications.');
          }
@@ -229,6 +304,7 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => {
          try {
             await request('/read', { method: 'DELETE' });
             updateItems((notification) => (notification.read ? null : notification));
+            await get().loadNotifications();
          } catch (error) {
             toast.error(
                error instanceof Error ? error.message : 'Could not delete read notifications.'
@@ -238,11 +314,10 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => {
       deleteCompletedIssues: async () => {
          try {
             await request('/completed-issues', { method: 'DELETE' });
-            updateItems((notification) =>
-               ['completed', 'canceled'].includes(notification.status.category)
-                  ? null
-                  : notification
-            );
+            // Only the server knows which of the notifications past this page are finished.
+            // VI: Chỉ server biết thông báo nào ngoài trang này đã xong.
+            set({ selectedNotification: undefined });
+            await get().loadNotifications();
          } catch (error) {
             toast.error(
                error instanceof Error ? error.message : 'Could not delete completed notifications.'
@@ -258,6 +333,6 @@ export const useNotificationsStore = create<NotificationsState>((set, get) => {
          get().notifications.filter((notification) => notification.user.id === userId),
       getNotificationById: (id) =>
          get().notifications.find((notification) => notification.id === id),
-      getUnreadCount: () => get().notifications.filter((notification) => !notification.read).length,
+      getUnreadCount: () => get().unread,
    };
 });

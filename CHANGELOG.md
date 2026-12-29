@@ -26,6 +26,9 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- The web Inbox opens fast. It loads 100 notifications and the next ones as you scroll, where it used to load the whole inbox each time and after every new notification; the unread number still counts them all. The API no longer lets the database spend seconds compiling a list query before running it. (DTD-2300) (#730)
+  VI: Inbox trên web mở nhanh: tải 100 thông báo, cuộn tới đâu tải tiếp tới đó, thay vì tải cả hộp thư mỗi lần mở và sau mỗi thông báo mới; số chưa đọc vẫn đếm đủ. API không còn để database tốn vài giây biên dịch câu truy vấn danh sách trước khi chạy. (DTD-2300)
+
 - Tests of Flowie Desktop only: those of the phone's terminal images, of a task given from the phone and of drawing a flow no longer fail when the computer is quick. The app does not change. (DTD-2272, DTD-2282) (#724)
   VI: Chỉ test của Flowie Desktop: test gửi ảnh vào terminal từ điện thoại, giao công việc từ điện thoại và vẽ quy trình không còn trượt khi máy chạy nhanh. App không đổi.
 

@@ -238,7 +238,9 @@ export const listUnreadTicketNotifications = async (workspaceId: string) => {
    const items = await responseData<
       (TicketNotification & { entityType: string; readAt: string | null })[]
    >(
-      await authenticatedFetch(`${api}/notifications?${scoped(workspaceId)}`),
+      await authenticatedFetch(
+         `${api}/notifications?${scoped(workspaceId)}&entityType=ticket&unreadOnly=true`
+      ),
       'Could not load notifications.'
    );
    return items.filter((item) => item.entityType === 'ticket' && !item.readAt);
