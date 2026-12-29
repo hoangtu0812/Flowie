@@ -15,6 +15,7 @@ import { ReleaseAnnouncement } from '@/features/identity/release-announcement';
 import { WorkspaceCanonicalRoute } from '@/components/layout/workspace-canonical-route';
 import { SharedThemeEffects } from '@/components/layout/shared-theme-effects';
 import { DesktopContentBounds } from '@/components/layout/desktop-content-bounds';
+import { EMBED_SCRIPT } from '@/lib/embed';
 
 /**
  * The workspace shell lives in a route layout, not in the page, so moving
@@ -26,6 +27,7 @@ import { DesktopContentBounds } from '@/components/layout/desktop-content-bounds
 export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
    return (
       <SidebarProvider>
+         <script dangerouslySetInnerHTML={{ __html: EMBED_SCRIPT }} />
          <WorkspaceCanonicalRoute />
          <BodyInteractionGuard />
          <PresenceHeartbeat />
@@ -45,7 +47,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
              hai cùng một chỗ giữ cho các control thật của khung app đứng trước. */}
          <HelpCenter />
          <ReleaseAnnouncement />
-         <div className="h-svh overflow-hidden lg:p-2 w-full">
+         <div className="h-svh overflow-hidden lg:p-2 w-full" data-workspace-frame>
             <div className="relative isolate has-[>[data-seasonal-top]]:pt-9 has-[>[data-seasonal-gifts]]:pb-8 lg:border lg:rounded-md overflow-hidden flex flex-col items-center justify-start bg-container h-full w-full">
                <SharedThemeEffects />
                {children}

@@ -41,6 +41,7 @@ from .queries import (
     LISTED,
     MATCHING,
     SEARCH_SELECT_CHAT_MESSAGES,
+    SHARED,
     UNREAD_SELECT_CHAT_MESSAGES,
     page_select_chat_messages_sql,
 )
@@ -114,11 +115,16 @@ def _group(conversation: Any) -> None:
 
 
 @router.get("/conversations")
-async def list_conversations(workspaceId: str = Query(min_length=1), user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def list_conversations(
+    workspaceId: str = Query(min_length=1), withUserId: str | None = None, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    """The caller's conversations; `withUserId` keeps the groups that person is in too.
+    VI: Các cuộc trò chuyện của người gọi; `withUserId` chỉ giữ các nhóm có cả người đó.
+    """
     # shortcut: every conversation in one answer, add pages when people have several hundred.
     # VI: shortcut: trả mọi cuộc trò chuyện một lần, thêm phân trang khi có người có vài trăm cuộc.
     await workspace_access(db, workspaceId, user["id"])
-    return {"data": await conversations(db, workspaceId, user["id"], LISTED)}
+    return {"data": await conversations(db, workspaceId, user["id"], SHARED if withUserId else LISTED, params={"other": withUserId} if withUserId else None)}
 
 
 @router.post("/conversations")

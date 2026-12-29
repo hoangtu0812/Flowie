@@ -108,11 +108,13 @@ export function entityFallback(notification: NativeNotification): Issue {
    return {
       id: notification.entityId,
       identifier:
-         typeof notification.data?.entityPath === 'string'
-            ? (notification.data.entityPath.match(/\/issue\/([^/]+)/)?.[1] ?? 'FLOWIE')
-            : notification.entityType === 'project'
-              ? 'PROJECT'
-              : 'FLOWIE',
+         notification.entityType === 'chat'
+            ? 'CHAT'
+            : typeof notification.data?.entityPath === 'string'
+              ? (notification.data.entityPath.match(/\/issue\/([^/]+)/)?.[1] ?? 'FLOWIE')
+              : notification.entityType === 'project'
+                ? 'PROJECT'
+                : 'FLOWIE',
       title,
       description: '',
       status: {

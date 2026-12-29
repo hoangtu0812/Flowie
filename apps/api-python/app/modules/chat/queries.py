@@ -55,6 +55,7 @@ MEMBERS_SELECT_CHAT_MEMBERS = text("""SELECT m.*, u.name, u.avatar_url, u.last_s
 
 
 LISTED = "AND (c.kind='group' OR c.last_seq>0 OR c.created_by=:user)"
+SHARED = "AND c.kind='group' AND EXISTS(SELECT 1 FROM chat_members other WHERE other.conversation_id=c.id AND other.user_id=:other)"
 ONE = "AND c.id=:id"
 MATCHING = LISTED + """ AND (translate(lower(COALESCE(c.name,'')),:accents,:normalized) ILIKE :pattern ESCAPE '\\'
     OR EXISTS(SELECT 1 FROM chat_members other JOIN users person ON person.id=other.user_id

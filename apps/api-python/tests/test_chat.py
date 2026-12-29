@@ -235,6 +235,10 @@ async def test_group_membership_ownership_and_history(_factory, seed, admin, an,
     data = await group(an, ws, binh, chi)
     room, one = data["id"], f"/conversations/{data['id']}"
     assert data["ownerId"] == an.id and data["memberCount"] == 3
+    # Groups in common with someone: the direct chat and other people's groups stay out.
+    # VI: Nhóm chung với một người: không gồm chat riêng và nhóm không có người đó.
+    shared = [(await an.call("GET", f"/conversations?workspaceId={ws}&withUserId={person.id}"))["data"] for person in (chi, admin)]
+    assert [[item["id"] for item in found] for found in shared] == [[room], []]
     await an.send(room, "Tin cũ")
     assert (await binh.call("PATCH", one, json={"name": "  Tên mới "}))["data"]["name"] == "Tên mới"
     # Anyone adds people; the newcomer reads what came before and has nothing unread.
