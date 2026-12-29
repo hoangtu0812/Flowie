@@ -474,26 +474,33 @@ function CleanUpMerged() {
    const step = useApp((state) => state.cleanStep);
    const [busy, setBusy] = useState(false);
    const [stopping, setStopping] = useState(false);
+   const stopped = useRef(false);
    const chosen = (listing?.worktrees ?? []).filter(({ id }) => merged.includes(id));
    const close = () => useApp.setState({ cleaning: undefined });
    // While it runs, Cancel and Escape stop it; the dialog closes once it has. VI: Khi đang chạy, Huỷ và Escape dừng nó; hộp thoại đóng khi đã dừng.
    const cancel = () => {
       if (!busy) return close();
+      stopped.current = true;
       setStopping(true);
       void api.worktrees.stopPruning().catch(showProblem);
    };
    const clean = async () => {
-      if (!(await settleEdits(editsIn(chosen.map(({ id }) => id))))) return;
+      stopped.current = false;
       setBusy(true);
       setStopping(false);
       useApp.setState({ cleanStep: undefined });
       try {
+         // Cancel while a file is being saved: that file is still saved, no other is asked about, and nothing goes.
+         // VI: Huỷ trong lúc đang lưu file: file đó vẫn được lưu, không hỏi file nào nữa, và không gì bị xoá.
+         const settled = await settleEdits(editsIn(chosen.map(({ id }) => id)), () => stopped.current);
+         if (stopped.current) return close();
+         if (!settled) return;
          const { failed, kept } = await api.worktrees.pruneMerged(chosen.map(({ id }) => id));
          const left = new Set([...kept, ...failed.map(({ id }) => id)]);
          for (const { id } of chosen) if (!left.has(id)) forgetWorktree(id);
-         await refresh();
-         await checkMerged();
+         // Not waited for: reading it all again may fetch too. VI: Không chờ: đọc lại tất cả cũng có thể phải fetch.
          close();
+         void refresh().then(checkMerged).catch(showProblem);
          if (failed.length) {
             const name = (id: string) => worktreeById(id)?.name ?? id;
             useApp.setState({
