@@ -8,6 +8,7 @@ import { create } from 'zustand';
 import { chatFeed, upsert, type ChatView } from './chat-feed';
 import { agentsOf, type AgentsSettings } from '../ai/agent-settings';
 import { isCustom } from '../ai/custom-agent';
+import type { Pm } from '../ai/flow-saved';
 import type { ActiveTheme } from '../ai/theme-format';
 import { DESK } from '../ai/types';
 import type {
@@ -660,6 +661,15 @@ export function preferredAgent(): AgentId | undefined {
    return (
       installed.find(({ id }) => id === settings?.defaultAgent)?.id ?? installed[0]?.id ?? undefined
    );
+}
+
+// The PM of a project that chose none: the person's usual agent, with the access set for it. VI: PM của dự án chưa chọn: agent quen dùng của người dùng, với quyền đã đặt cho nó.
+export function usualPm(): Pm {
+   const own = preferredAgent();
+   const agent = own && !isCustom(own) ? own : 'claude';
+   const { permission, each } = agentSettings();
+   const mode = each[agent]?.permission ?? permission;
+   return { agent, permission: mode === 'plan' || (mode === 'auto' && agent !== 'claude') ? 'default' : mode };
 }
 
 export const selectWorktree = (worktreeId: string | null) => set({ activeWorktreeId: worktreeId === DESK ? null : worktreeId, view: 'workspace' });

@@ -248,7 +248,9 @@ export class Chats {
       // VI: Chat mới bắt đầu với gì (Settings › Agent, DTD-1796); chat đã lưu giữ lựa chọn của nó.
       private readonly startOf: (agent: ChatAgent) => { model?: string; effort?: string; permissionMode?: ChatPermissionMode } = () => ({}),
       // The agents the person added, as they are now. VI: Các agent người dùng tự thêm, như hiện tại.
-      private readonly customs: () => CustomAgent[] = () => []
+      private readonly customs: () => CustomAgent[] = () => [],
+      // What goes to the agent with a message of the person's, and is not shown. VI: Phần gửi cho agent kèm một tin của người dùng, và không hiện ra.
+      private readonly hintOf: (state: ChatState, text: string) => string | undefined = () => undefined
    ) {
       mkdirSync(folder, { recursive: true });
    }
@@ -552,6 +554,11 @@ export class Chats {
       }
    }
 
+   private hinted(chat: Chat, text: string, prompt = text) {
+      const hint = this.hintOf(chat.state, text);
+      return hint ? `${prompt}\n\n${hint}` : prompt;
+   }
+
    // Whether the running turn took the message, which then stands in the chat. Not while the turn is being stopped, nor when
    // another agent takes over with the next message, as that message is for the other one.
    // VI: Lượt đang chạy có nhận tin không; nhận thì tin hiện trong chat. Không áp dụng khi lượt đang bị dừng, hay khi agent khác
@@ -559,7 +566,7 @@ export class Chats {
    private async join(chat: Chat, text: string, attachments: ChatAttachment[] = []) {
       if (resting(chat) || chat.state.switchTo || chat.holdQueue || chat.preparing || !chat.engine?.join) return false;
       const id = randomUUID();
-      const taken = await chat.engine.join(text, id, attachments).catch(() => false);
+      const taken = await chat.engine.join(this.hinted(chat, text), id, attachments).catch(() => false);
       if (taken) this.add(chat, { kind: 'user', id, text, at: Date.now(), joined: true, ...(attachments.length ? { attachments } : {}) });
       return taken;
    }
@@ -782,6 +789,7 @@ export class Chats {
             this.publish(chat);
          }
       }
+      if (!card) prompt = this.hinted(chat, text, prompt);
       try {
          chat.engine ??=
             isCustom(chat.state.agent)

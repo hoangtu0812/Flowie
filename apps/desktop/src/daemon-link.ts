@@ -676,6 +676,9 @@ const PANE_METHODS = new Set([
    'flow.start',
    'flow.answer',
    'flow.stop',
+   // Words for a bot that has not begun. VI: Lời gửi một bot chưa bắt đầu.
+   'flow.tell',
+   'flow.untell',
    'flow.forget',
    // The rooms of desks: the tasks that wait, how many run at once, and what was said (DTD-2329). VI: Phòng của các bàn: task đang chờ, số task chạy cùng lúc, và những gì đã nói (DTD-2329).
    'flow.rooms',

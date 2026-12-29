@@ -20,6 +20,7 @@ export const USAGE = `flowie — Flowie orchestration
   flowie worker stop <worker-id|name>
   flowie worker approve <worker-id|name> <request-id> [--answer "<answer>"...] | deny <worker-id|name> <request-id> [--reason "<why>"]
   flowie worker list [--all]
+  flowie run start --task "<DTD-123 or what is to be done>" [--flow "<name>"]   (when the user asks in this chat to run the project's flow for a task)
   flowie run show | skip <step> --why "<reason>" | done <step> --summary "<what you decided>" | open <gate>   (from a chat that leads a flow; its steps start with: flowie worker start --step <step> --task "<brief>")
   flowie send --to <worker-id|coordinator> [--type question|status|handoff] "<message>"
   flowie check [--wait]

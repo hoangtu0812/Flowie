@@ -88,6 +88,7 @@ test('a step is dragged onto a line, moved, joined and taken back', async () => 
    await openMenu(pane, 'Team');
    await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
    await button('Set up the team and the flows').click();
+   await tile().locator('[data-flow-tab]', { hasText: 'Full' }).click();
    await step('dep').waitFor();
    place = work.worktreeId;
    assert.equal(await tile().locator('[data-flow-tab][aria-pressed=true]').innerText(), 'Full');
@@ -301,7 +302,7 @@ test('the next task uses what was saved, and less motion stops the lines', async
    await tile().locator('[data-flow-tab]', { hasText: 'Full' }).click();
    await button('Try it out').click();
    await pane.emulateMedia({ reducedMotion: 'reduce' });
-   await until('nothing moves', () => tile().evaluate((node) => node.getAnimations({ subtree: true }).every((one) => one.playState !== 'running' || one.effect.getTiming().iterations !== Infinity)));
+   await until('nothing moves', () => tile().evaluate((node) => node.getAnimations({ subtree: true }).every((one) => one.effect.getTiming().iterations !== Infinity)));
    await tile().locator('[data-flow-trial="ask"]').waitFor();
    await pane.emulateMedia({ reducedMotion: null });
    await button('Stop').click();

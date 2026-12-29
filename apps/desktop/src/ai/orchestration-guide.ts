@@ -342,6 +342,8 @@ Work in other agents (read \`flowie skills get orchestration\` first):
 - \`worker start\` gives a task to an agent in its own worktree (a brief with goal, files and what is known); then end your turn, its update wakes you.
 - \`worker stop\` cancels one of yours; \`worker approve\` and \`worker deny\` answer what it waits for;
   \`worker done\` is what a worker itself runs at the end.
+- \`run start\`: begins the project's flow for a task the user asked for in this chat, which then leads it. Flowie checks what the user
+  wrote and asks them when that is not plain; it may wait in the queue of the desk. End your turn after it.
 - \`run show\`, \`run skip\`, \`run done\`, \`run open\`: only for a chat that leads a flow, a task Flowie takes from step to step:
   where it stands, leaving out an optional step, ending your own step, and asking the person at a gate that has a condition.
   Its steps start with \`worker start --step\`. Only the person approves a gate or a deploy, in the app.
@@ -376,6 +378,10 @@ The app itself:
 - Never put a password, token or key in a task or a message.
 - A command that was refused is not tried again another way. Tell the user what stopped you.
 `;
+
+// Goes with a message that speaks of a flow, to any agent (flow-ask.ts). VI: Đi kèm tin có nhắc tới quy trình, với mọi agent (flow-ask.ts).
+export const FLOW_HINT =
+   '(From Flowie: if the user asks here to run the flow of this project ("quy trình") for a task, run `flowie run start --task "<the task id, or the task in their own words>"` alone on one line, with `--flow "<name>"` only if they named one, and then end your turn. Do not begin the task yourself. If they ask for something else, ignore this.)';
 
 // What `flowie skills list` lists and `flowie skills get <name>` prints. VI: Những gì `flowie skills list` liệt kê và `flowie skills get <tên>` in ra.
 export const BROWSER_HINT =

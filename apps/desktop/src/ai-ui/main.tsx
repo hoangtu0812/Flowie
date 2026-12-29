@@ -7,6 +7,7 @@ import bots from './bots.svg';
 import { listenToAutomations, openPlace, refreshAutomations } from './automation-store';
 import { createRoot } from 'react-dom/client';
 import { api } from './api';
+import { listenToMovement } from './beat';
 import { App } from './App';
 import { listenToFlows, refreshFlows } from './flows';
 import { KeepRest } from './KeepRest';
@@ -47,6 +48,7 @@ api.app.on('app:software-drawn', (yes) => document.documentElement.toggleAttribu
 addEventListener('error', ({ error }) => error && api.app.crash(error));
 addEventListener('unhandledrejection', ({ reason }) => api.app.crash(reason));
 listenToTheme();
+listenToMovement();
 api.app.on('app:update', (update) => useApp.setState({ update }));
 api.app.on('app:shown', (shown) => useApp.setState({ shown: shown === true }));
 // Restart or Later is asked in a dialog; any other answer is shown as the pane's notices are.

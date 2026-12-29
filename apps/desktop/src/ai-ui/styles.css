@@ -1685,10 +1685,10 @@ mark {
    }
 }
 
-/* The room of the team (DTD-2329). Its pictures come from one sheet, and only the three dots of who works ever repeat, in steps the
-   room times itself (TeamRoom.tsx).
-   VI: Phòng của đội (DTD-2329). Các hình lấy từ một tờ, và chỉ ba chấm của bot đang làm là lặp lại, theo nhịp do chính
-   VI: phòng hẹn giờ (TeamRoom.tsx). */
+/* The room of the team (DTD-2329). Its pictures come from one sheet, and only the three dots of who works ever repeat: a third
+   of their turn is one step of the shared beat (beat.ts).
+   VI: Phòng của đội (DTD-2329). Các hình lấy từ một tờ, và chỉ ba chấm của bot đang làm là lặp lại: một phần ba
+   VI: vòng của chúng là một nấc của nhịp chung (beat.ts). */
 .team-bot {
    display: block;
    width: 133.34%;
@@ -1716,20 +1716,20 @@ mark {
    0% {
       opacity: 1;
    }
-   33.34%,
+   33.3%,
    100% {
       opacity: 0.3;
    }
 }
 @media (prefers-reduced-motion: no-preference) {
    .team-dots i {
-      animation: team-dot 1.5s step-end infinite;
+      animation: team-dot 0.375s step-end infinite;
    }
    .team-dots i:nth-child(2) {
-      animation-delay: -1s;
+      animation-delay: -0.25s;
    }
    .team-dots i:nth-child(3) {
-      animation-delay: -0.5s;
+      animation-delay: -0.125s;
    }
    .team-new {
       animation: team-new 0.22s ease-out;

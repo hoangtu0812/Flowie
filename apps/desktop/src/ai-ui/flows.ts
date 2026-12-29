@@ -17,7 +17,8 @@ import { showTab } from './workers';
 
 // `giving` is what the dialog was opened with; `show` the run a Flow tile is asked to show.
 // VI: `giving` là những gì hộp thoại được mở cùng; `show` là lần chạy mà ô Quy trình được yêu cầu hiện.
-export type Giving = { place: string; task?: Pick<HandedTask, 'identifier' | 'title'>; from?: Tab };
+// `words` come from the room's box, which is emptied by `given` only once the task was taken. VI: `words` tới từ ô nhập của phòng, ô đó chỉ được `given` xoá khi task đã được nhận.
+export type Giving = { place: string; task?: Pick<HandedTask, 'identifier' | 'title'>; from?: Tab; words?: string; given?: () => void };
 // `setUp` is the place whose Flow tile is asked to show the drawing board. `follow`, by Flow tile: whether the session beside it goes with
 // the step at work, and the tab of the one tile it opened for that.
 // VI: `setUp` là nơi mà ô Quy trình được yêu cầu hiện bảng vẽ. `follow`, theo từng ô Quy trình: phiên bên cạnh có đi theo bước đang chạy
