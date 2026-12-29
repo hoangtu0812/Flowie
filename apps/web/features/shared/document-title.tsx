@@ -6,6 +6,7 @@ import { documentTitle, pageTitle } from '@/lib/page-title';
 import { workspaceKey } from '@/lib/workspace-route';
 import { loadCurrentWorkspace } from '@/lib/workspaces';
 import { useIssuesStore } from '@/store/issues-store';
+import { useChatStore } from '@/features/chat/chat-store';
 import { useMessages } from '@/features/shared/use-messages';
 import { messages } from '@/features/shared/page-titles.vi';
 
@@ -67,6 +68,7 @@ export function DocumentTitle() {
       () => undefined
    );
    const teams = useIssuesStore((state) => state.teams);
+   const unread = useChatStore((state) => state.unread);
    const [workspace, setWorkspace] = useState<{ key: string; name?: string }>();
    const [workspaceVersion, setWorkspaceVersion] = useState(0);
    const key = workspaceKey(pathname);
@@ -123,5 +125,7 @@ export function DocumentTitle() {
       )
    );
 
-   return <title>{title}</title>;
+   // Flowie Desktop and the phone app read the count of an embedded Chat from its title.
+   // VI: Flowie Desktop và app điện thoại đọc số chưa đọc của Chat nhúng từ title này.
+   return <title>{segments[1] === 'chat' && unread ? `(${unread}) ${title}` : title}</title>;
 }

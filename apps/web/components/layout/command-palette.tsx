@@ -29,6 +29,7 @@ import {
    GitBranch,
    Inbox,
    Layers,
+   MessagesSquare,
    Link2,
    PackagePlus,
    SquarePen,
@@ -617,6 +618,9 @@ export function CommandPalette() {
                            <CommandItem onSelect={() => go('/inbox')}>
                               <Inbox className="text-muted-foreground" /> Inbox
                               <Keys keys={['G', 'I']} />
+                           </CommandItem>
+                           <CommandItem onSelect={() => go('/chat')}>
+                              <MessagesSquare className="text-muted-foreground" /> Chat
                            </CommandItem>
                            <CommandItem onSelect={() => go('/my-issues')}>
                               <ClipboardList className="text-muted-foreground" /> My issues

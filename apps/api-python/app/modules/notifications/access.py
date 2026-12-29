@@ -41,6 +41,8 @@ def notification_scope(alias="n", *, actor=None):
                     OR EXISTS(SELECT 1 FROM workspace_members wm WHERE wm.workspace_id={alias}.workspace_id AND wm.user_id={actor} AND wm.status='ACTIVE' AND wm.role IN ('OWNER','ADMIN')))))
             OR ({alias}.entity_type='intake' AND EXISTS(SELECT 1 FROM intake_portals portal WHERE portal.id={alias}.entity_id AND portal.workspace_id={alias}.workspace_id
                 AND portal.archived_at IS NULL AND {team('portal')}))
+            OR ({alias}.entity_type='chat' AND EXISTS(SELECT 1 FROM chat_conversations chat JOIN chat_members chatter ON chatter.conversation_id=chat.id
+                WHERE chat.id={alias}.entity_id AND chat.workspace_id={alias}.workspace_id AND chatter.user_id={actor}))
             OR ({alias}.entity_type='workspace' AND {alias}.entity_id={alias}.workspace_id)
         )"""
 

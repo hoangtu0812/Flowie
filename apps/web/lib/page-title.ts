@@ -10,6 +10,7 @@ export type PageTitleContext = {
 const WORKSPACE_PAGES: Record<string, string> = {
    '': 'Inbox',
    'inbox': 'Inbox',
+   'chat': 'Chat',
    'dashboard': 'Dashboard',
    'my-issues': 'My issues',
    'issues': 'All issues',
@@ -169,6 +170,7 @@ export function pageTitle(
       const tab = TEAM_TABS[rest.join('/')];
       return tab ? join(entity ?? key, translate(tab)) : undefined;
    }
+   if (section === 'chat' && key) return join(entity, translate('Chat'));
    if (section === 'initiative' && key) return join(entity, translate('Initiative'));
    if (section === 'view' && key) return join(entity, translate('View'));
    if (section === 'documents' && key) return join(entity, translate('Document'));

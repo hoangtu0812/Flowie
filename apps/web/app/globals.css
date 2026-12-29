@@ -238,6 +238,24 @@ input[type='search'] {
 }
 
 /* ------------------------------------------------------------------ */
+/* `?embed=1` (lib/embed.ts): Flowie Desktop and the phone app show a page inside their own window,
+ * so the page drops the sidebar and the frame around it.
+ * VI: `?embed=1` (lib/embed.ts): Flowie Desktop và app điện thoại hiển thị trang trong cửa sổ của
+ * VI: chúng, nên trang bỏ thanh bên và khung bao quanh. */
+[data-embed] :is([data-slot='sidebar'], [data-slot='sidebar-trigger']) {
+   display: none;
+}
+
+[data-embed] [data-workspace-frame] {
+   padding: 0;
+
+   > div {
+      border: 0;
+      border-radius: 0;
+   }
+}
+
+/* ------------------------------------------------------------------ */
 /* Theme variants (Preferences → Interface and theme)                  */
 /* Applied via data-app-theme on <html> by components/layout/theme-applier.tsx */
 

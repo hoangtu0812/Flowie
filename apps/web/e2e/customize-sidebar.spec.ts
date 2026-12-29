@@ -92,7 +92,7 @@ test('customize sidebar rows share one height and reorder from the keyboard', as
 
    let dialog = await openCustomize(page);
    const rows = dialog.locator('[data-sidebar-pref-row]');
-   await expect(rows).toHaveCount(17);
+   await expect(rows).toHaveCount(18);
    await expect(
       dialog.getByRole('checkbox', { name: 'Show Inbox only when badged' })
    ).toBeVisible();
@@ -103,10 +103,11 @@ test('customize sidebar rows share one height and reorder from the keyboard', as
 
    const personalKeys = () =>
       rows.evaluateAll((elements) =>
-         elements.map((element) => element.getAttribute('data-sidebar-pref-row')).slice(0, 7)
+         elements.map((element) => element.getAttribute('data-sidebar-pref-row')).slice(0, 8)
       );
    expect(await personalKeys()).toEqual([
       'inbox',
+      'chat',
       'reviews',
       'approvals',
       'service-desk',
@@ -117,11 +118,20 @@ test('customize sidebar rows share one height and reorder from the keyboard', as
 
    await dialog.getByRole('button', { name: 'Reorder My issues' }).focus();
    await page.keyboard.press('Space');
-   for (let step = 0; step < 5; step++) await page.keyboard.press('ArrowUp');
+   for (let step = 0; step < 6; step++) await page.keyboard.press('ArrowUp');
    await page.keyboard.press('Space');
    await expect
       .poll(personalKeys)
-      .toEqual(['my-issues', 'inbox', 'reviews', 'approvals', 'service-desk', 'intake', 'agent']);
+      .toEqual([
+         'my-issues',
+         'inbox',
+         'chat',
+         'reviews',
+         'approvals',
+         'service-desk',
+         'intake',
+         'agent',
+      ]);
    await page.keyboard.press('Escape');
    await expect(dialog).toHaveCount(0);
 
@@ -139,5 +149,14 @@ test('customize sidebar rows share one height and reorder from the keyboard', as
    dialog = await openCustomize(page);
    await expect
       .poll(personalKeys)
-      .toEqual(['my-issues', 'inbox', 'reviews', 'approvals', 'service-desk', 'intake', 'agent']);
+      .toEqual([
+         'my-issues',
+         'inbox',
+         'chat',
+         'reviews',
+         'approvals',
+         'service-desk',
+         'intake',
+         'agent',
+      ]);
 });

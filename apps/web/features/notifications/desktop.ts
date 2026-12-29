@@ -75,6 +75,16 @@ declare global {
    }
 }
 
+/** The account's own switch for browser notifications. VI: Công tắc thông báo trình duyệt của chính tài khoản. */
+export const desktopNotificationsEnabled = async (workspaceId: string) =>
+   (
+      await responseData<{ desktopEnabled: boolean }>(
+         await authenticatedFetch(
+            `${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1'}/notifications/channels?${new URLSearchParams({ workspaceId })}`
+         )
+      )
+   ).desktopEnabled;
+
 export async function showDesktopNotification(
    workspaceId: string,
    record: { id: string; userId: string; readAt?: string | null }
@@ -90,12 +100,8 @@ export async function showDesktopNotification(
    try {
       const user = await loadCurrentUser();
       if (user.id !== record.userId) return;
-      const settings = await responseData<{ desktopEnabled: boolean }>(
-         await authenticatedFetch(
-            `${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1'}/notifications/channels?${new URLSearchParams({ workspaceId })}`
-         )
-      );
-      if (!settings.desktopEnabled || workspaceSlugFromLocation() !== slug) return;
+      if (!(await desktopNotificationsEnabled(workspaceId)) || workspaceSlugFromLocation() !== slug)
+         return;
       const notification = new Notification('Flowie', {
          body: 'You have a new notification.',
          tag: record.id,
