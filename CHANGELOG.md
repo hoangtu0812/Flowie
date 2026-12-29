@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Tests of Flowie Desktop only: those of the Winter theme, of links in replies, of an answered request and of workers that close by themselves no longer fail now and then on a busy Mac. The app does not change. (DTD-1795, DTD-1809, DTD-2155, DTD-2195) (#727)
-  VI: Chỉ test của Flowie Desktop: test của theme Winter, link trong câu trả lời, yêu cầu vừa được trả lời và worker tự đóng không còn thỉnh thoảng trượt trên máy Mac đang bận. App không đổi.
+- Tests of Flowie Desktop only: those of the Winter theme, of links in replies, of an answered request, of a stopped turn and of workers that close by themselves no longer fail now and then on a busy Mac. The app does not change. (DTD-1795, DTD-1809, DTD-2155, DTD-2195) (#727)
+  VI: Chỉ test của Flowie Desktop: test của theme Winter, link trong câu trả lời, yêu cầu vừa được trả lời, lượt bị dừng và worker tự đóng không còn thỉnh thoảng trượt trên máy Mac đang bận. App không đổi.
 - Tests of Flowie Desktop only: those of the phone's terminal images, of a task given from the phone and of drawing a flow no longer fail when the computer is quick. The app does not change. (DTD-2272, DTD-2282) (#724)
   VI: Chỉ test của Flowie Desktop: test gửi ảnh vào terminal từ điện thoại, giao công việc từ điện thoại và vẽ quy trình không còn trượt khi máy chạy nhanh. App không đổi.
 

@@ -307,8 +307,9 @@ test('a refused command says so on its card, and Escape stops a turn', async () 
    await chat().getByText('Tôi chưa đẩy lên').waitFor();
    await chat().locator('[data-working-for]').waitFor({ state: 'detached' });
 
-   // The list floats before the turn begins: the turn works for five seconds only and then asks, which hides its working line.
-   // VI: Danh sách nổi lên trước khi lượt bắt đầu: lượt chỉ làm trong năm giây rồi hỏi quyền, và lúc đó dòng đang làm bị ẩn.
+   // The turn stays at its first step: further on it asks, which hides its working line as if it had stopped, and what is sent then waits.
+   // VI: Lượt dừng ở bước đầu: đi tiếp thì nó hỏi quyền, dòng đang làm bị ẩn như thể lượt đã dừng, và tin gửi lúc đó phải chờ.
+   await hold('Read');
    const floating = pane.locator('[data-desk-list][data-floating]');
    const listKey = `${process.platform === 'darwin' ? 'Meta' : 'Control'}+b`;
    if (!(await pane.locator('[data-desk-list]').count())) await pane.keyboard.press(listKey);
@@ -329,6 +330,7 @@ test('a refused command says so on its card, and Escape stops a turn', async () 
    await input().press('Escape');
    await chat().locator('[data-working-for]').waitFor({ state: 'detached' });
    assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /in control_request interrupt/);
+   await hold('');
 });
 
 test('with reduced motion nothing slides, beats or runs', async () => {
