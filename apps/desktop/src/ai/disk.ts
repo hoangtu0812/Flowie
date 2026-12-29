@@ -48,9 +48,36 @@ export async function modesOf(root: string, files: string[]) {
    return modes;
 }
 export const isFile = (mode: number) => (mode & 0o170000) === 0o100000;
+export const isFolder = (mode: number) => (mode & 0o170000) === 0o040000;
 
 export const setMode = async (root: string, file: string, mode: number) =>
    linuxOf(root) ? void (await linux(root, 'chmod', [(mode & 0o7777).toString(8), '--', inside(root, file)])) : chmod(join(root, file), mode);
+
+// The programs in Linux that run in `folder` or from it, as "<name> (<pid>)". Those of another account are not seen, as in its terminal.
+// VI: Các chương trình trong Linux đang chạy trong `folder` hoặc từ đó, dạng "<tên> (<pid>)". Không thấy chương trình của tài khoản khác, như trong terminal.
+export async function programsIn(folder: string) {
+   const path = linuxPath(folder).replace(/(?!^)\/+$/, '').replace(/[\\*?[\]]/g, '\\$&');
+   const at = (await linux(folder, 'find', ['/proc', '-maxdepth', '2', '(', '-name', 'cwd', '-o', '-name', 'exe', ')', '(', '-lname', path, '-o', '-lname', `${path}/*`, ')', '-printf', '%h\n'], [0, 1])).split('\n');
+   const found = [...new Set(at.filter((line) => /^\/proc\/\d+$/.test(line)))];
+   if (!found.length) return [];
+   // One that ended meanwhile is left out. VI: Chương trình vừa kết thúc thì được bỏ qua.
+   const names = await linux(folder, 'grep', ['-H', '', '--', ...found.slice(0, AT_ONCE).map((one) => `${one}/comm`)], [0, 1, 2]);
+   return [...names.matchAll(/^\/proc\/(\d+)\/comm:(.*)$/gm)].map(([, pid, name]) => `${name} (${pid})`);
+}
+
+// Three things done in Linux alone, for folders inside WSL. A folder goes only when nothing is in it; whether it went is the answer.
+// VI: Ba việc chỉ làm trong Linux, cho thư mục trong WSL. Thư mục chỉ bị xoá khi không còn gì bên trong; kết quả cho biết nó có bị xoá không.
+export const makeFolder = (folder: string) => linux(folder, 'mkdir', ['--', linuxPath(folder)]);
+export const removeEmpty = (folder: string) => linux(folder, 'rmdir', ['--', linuxPath(folder)]).then(() => true, () => false);
+// With its permission: a copy made from Windows can be read by everyone. VI: Kèm quyền của file: bản chép từ Windows thì ai cũng đọc được.
+export const copyInLinux = (from: string, to: string) => linux(to, 'cp', ['-p', '--', linuxPath(from), linuxPath(to)]);
+
+// Ends every program in Linux that was started with `name=value` in its environment, and what it started. Ending wsl.exe only closes
+// their terminal, which `nohup` and the like live through. No other program has that value, unlike a pid that is used again.
+// VI: Dừng mọi chương trình trong Linux được mở với `name=value` trong môi trường, và những gì nó mở. Dừng wsl.exe chỉ đóng terminal của
+// VI: chúng, mà `nohup` và các lệnh tương tự vẫn sống qua được. Không chương trình nào khác có giá trị đó, khác với pid có thể được dùng lại.
+const END = 'for i in {1..20}; do found=$(grep -lzxF -- "$1" /proc/[0-9]*/environ 2>/dev/null); [ "$found" ] || break; kill -9 $(tr -dc "0-9\\n" <<< "$found") 2>/dev/null; sleep 0.05; done';
+export const endMarked = (folder: string, mark: string) => linux(folder, 'bash', ['-c', END, 'bash', mark]);
 
 // A link goes, not what it points to. VI: Symlink bị xoá, không phải thứ nó trỏ tới.
 export const remove = async (root: string, file: string) =>

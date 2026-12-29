@@ -57,9 +57,19 @@ export class NotOwned extends Problem {
 export class NoLinux extends Problem {}
 // Git's own words, or a problem that says more than they do. `safe.directory` is the setting's name, so it is there in every language git speaks.
 // VI: Lời của chính git, hoặc một lỗi nói rõ hơn. `safe.directory` là tên thiết lập, nên git nói tiếng nào cũng có.
-const failure = (said: string, distro?: string) => {
+const failure = (said: string, distro: string | undefined, folder: string) => {
    const command = /^\s*(git config --global --add safe\.directory .+?)\s*$/m.exec(said)?.[1];
    if (command) return new NotOwned(command, distro);
+   // A worktree that Windows' git made inside WSL is written down with an address only Windows knows. Putting that right writes in the
+   // person's `.git` and takes the worktree from Windows' git, so the command is shown and never run here.
+   // VI: Worktree do git của Windows tạo trong WSL được ghi bằng địa chỉ chỉ Windows hiểu. Sửa điều đó là ghi vào `.git` của người dùng và khiến
+   // VI: git của Windows không dùng được worktree nữa, nên lệnh chỉ được hiện ra chứ không bao giờ chạy ở đây.
+   const project = distro && /not a git repository: (\/\/wsl.+?)\/\.git\/worktrees\/[^/]+\s*$/im.exec(said)?.[1];
+   if (project) {
+      const quoted = (path: string) => `'${linuxPath(path).replaceAll("'", "'\\''")}'`;
+      const repair = `git -C ${quoted(project)} worktree repair ${quoted(folder)}`;
+      return new Problem(`Worktree này do git của Windows tạo, nên git trong ${distro} chưa đọc được. Hãy chạy lệnh sau trong terminal ${distro} rồi thử lại; sau đó git của Windows không dùng được worktree này nữa: ${repair}`, `Windows' git made this worktree, so git in ${distro} cannot read it yet. Run this in the ${distro} terminal and try again; Windows' git can no longer use the worktree after that: ${repair}`);
+   }
    // Another git answers there than the one on Windows, with its own sign-in and network. VI: Ở đó là một git khác với git trên Windows, có đăng nhập và mạng riêng.
    if (distro && /could not resolve host/i.test(said)) {
       return new Problem(`Chưa lấy về hay đẩy lên được gì: ${distro} không tìm được địa chỉ của máy chủ. Chỗ cần sửa là mạng hoặc DNS trong ${distro}, không phải Flowie. Git báo: ${said}`, `Nothing was fetched or pushed: ${distro} could not find the server's address. What needs fixing is the network or DNS inside ${distro}, not Flowie. Git said: ${said}`);
@@ -133,7 +143,10 @@ export function gitCommand(folder: string, args: string[], extra: Record<string,
    };
    // Git's own clean-up forgets a worktree whose folder it cannot find for three months, and in Linux it finds none on a Windows drive.
    // VI: Việc tự dọn của git quên worktree nào ba tháng không thấy thư mục, mà ở Linux nó không thấy thư mục nào trên ổ của Windows.
-   const [program, all] = distro ? inLinux(distro, 'git', ['-c', 'gc.worktreePruneExpire=never', '-C', linuxPath(folder), ...args]) : ['git', ['-C', folder, ...args]];
+   // A repository made in Linux says that files have a run permission. Windows sees none, and would commit every script without it.
+   // VI: Repository tạo trong Linux ghi rằng file có quyền chạy. Windows không thấy quyền nào, và sẽ commit mọi script mà không có quyền đó.
+   const unseen = process.platform === 'win32' ? ['-c', 'core.fileMode=false'] : [];
+   const [program, all] = distro ? inLinux(distro, 'git', ['-c', 'gc.worktreePruneExpire=never', '-C', linuxPath(folder), ...args]) : ['git', [...unseen, '-C', folder, ...args]];
    return { program, args: all, options: gitOptions(given, !!distro) };
 }
 
@@ -167,7 +180,7 @@ function problemOf(folder: string, { error, out, err }: Ran, told = '') {
          return new NoLinux(`${distro} chưa có git. Hãy cài git trong terminal ${distro}, ví dụ \`sudo apt install git\`, rồi thử lại.`, `${distro} has no git. Install it in the ${distro} terminal, for example with \`sudo apt install git\`, then try again.`);
       }
       const said = words || told;
-      return said ? failure(said, distro) : silent('Git', error);
+      return said ? failure(said, distro, folder) : silent('Git', error);
    };
    return Object.assign(why(), { cause: error });
 }
@@ -227,8 +240,8 @@ export function parseWorktrees(text: string): GitWorktree[] {
 export const listWorktrees = async (repoPath: string) =>
    parseWorktrees(await git(repoPath, 'worktree', 'list', '--porcelain')).map((one) => {
       const path = windowsPath(repoPath, one.path);
-      // Git in Linux takes every worktree on a Windows drive for gone. VI: Git trong Linux coi mọi worktree trên ổ của Windows là đã mất.
-      return { ...one, path, prunable: one.prunable && !(linuxOf(repoPath) && !linuxOf(path) && existsSync(path)) };
+      // Git in Linux takes every worktree that Windows' git made for gone. VI: Git trong Linux coi mọi worktree do git của Windows tạo là đã mất.
+      return { ...one, path, prunable: one.prunable && !(linuxOf(repoPath) && existsSync(path)) };
    });
 
 // The paths `git rev-parse` answers with, one to a line, as this computer opens them. VI: Các đường dẫn `git rev-parse` trả lời, mỗi dòng một, theo cách máy này mở được.
@@ -281,8 +294,8 @@ export async function addWorktree(
    branch: string,
    { existing, base }: { existing: boolean; base: string }
 ) {
-   if (existing) return git(repoPath, 'worktree', 'add', path, branch);
-   return git(repoPath, 'worktree', 'add', '--no-track', '-b', branch, path, base);
+   if (existing) return git(repoPath, 'worktree', 'add', '--', linuxPath(path), branch);
+   return git(repoPath, 'worktree', 'add', '--no-track', '-b', branch, '--', linuxPath(path), base);
 }
 
 // What removing would lose. VI: Những gì sẽ mất nếu xoá.

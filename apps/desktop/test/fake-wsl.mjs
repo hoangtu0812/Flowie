@@ -3,7 +3,7 @@
 // VI: Đóng vai wsl.exe (FLOWIE_WSL_PATH): bản Linux "Test" là thư mục FAKE_LINUX, có git là git của máy này. `state.json` trong đó nói nó
 // VI: hỏng kiểu nào, và file `on` là nó đang chạy; mọi lời gọi được ghi vào `calls.jsonl`, và chạy bất cứ gì trong đó cũng bật nó lên.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = process.env.FAKE_LINUX;
@@ -25,6 +25,9 @@ else {
    if (state.noGit) {
       process.stderr.write('<3>WSL (452 - Relay) ERROR: CreateProcessCommon:818: execvpe(git) failed: No such file or directory\n');
       process.exitCode = 1;
+   } else if (state.says) {
+      process.stderr.write(state.says);
+      process.exitCode = 128;
    } else if (program === 'stat') {
       for (const file of files) {
          const about = lstatSync(join(root, file), { throwIfNoEntry: false });
@@ -32,13 +35,31 @@ else {
          else process.exitCode = 1;
       }
    } else if (program === 'chmod') for (const file of files) chmodSync(join(root, file), parseInt(rest[0], 8));
+   else if (program === 'mkdir') {
+      if (state.readOnly) {
+         process.stderr.write(`mkdir: cannot create directory '${files[0]}': Permission denied\n`);
+         process.exitCode = 1;
+      } else mkdirSync(join(root, files[0]));
+   } else if (program === 'rmdir') {
+      try {
+         rmdirSync(join(root, files[0]));
+      } catch {
+         process.exitCode = 1;
+      }
+   } else if (program === 'cp') copyFileSync(join(root, files[0]), join(root, files[1]));
+   // The shell of a setup command is only written down, with the folder it starts in. VI: Shell của lệnh chuẩn bị chỉ được ghi lại, cùng thư mục nó bắt đầu.
+   else if (program === 'bash') {
+      process.stdout.write('ran in Linux\n');
+      if (state.stays && rest[0] === '-lc') setInterval(() => {}, 1000);
+   }
+   else if (program === 'find' || program === 'grep') process.stdout.write(state[program] ?? '');
    else if (program === 'rm') for (const file of files) rmSync(join(root, file), { recursive: true, force: true });
    else {
       const here = root.replaceAll('\\', '/');
       const at = rest.indexOf('-C') + 1;
       rest[at] = here + rest[at];
       const target = rest.lastIndexOf('--') + 1;
-      if (rest.includes('remove') && rest[target]?.startsWith('/')) rest[target] = here + rest[target];
+      if ((rest.includes('remove') || rest.includes('add')) && rest[target]?.startsWith('/')) rest[target] = here + rest[target];
       const { stdout, stderr, status } = spawnSync(program, rest, { input: readFileSync(0), maxBuffer: 2 ** 26 });
       // Paths come back as Linux names them. VI: Đường dẫn trả về theo cách Linux gọi.
       const text = stdout.toString('latin1');
