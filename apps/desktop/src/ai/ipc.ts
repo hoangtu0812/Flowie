@@ -216,36 +216,45 @@ export function answerPane(
    // VI: Xoá các worktree đã merge người dùng xác nhận, mỗi cái kiểm tra lại ngay trước khi dừng; cái bị lỗi hoặc
    // VI: không còn đã merge không chặn các cái khác và được trả về kèm lý do.
    // The dialog is told which one it is at, and "Cancel" stops it before git starts on a worktree; `kept` are those
-   // it did not get to. VI: Hộp thoại được báo đang ở cái nào, và "Huỷ" dừng trước khi git bắt đầu với một worktree;
-   // VI: `kept` là những cái chưa làm tới.
-   let stopPruning = false;
-   handle('worktrees:stop-pruning', () => void (stopPruning = true));
+   // it did not get to. What only reads, a fetch above all, is not waited for once "Cancel" is pressed; it ends by itself.
+   // "Deleting" starts with the reservation, which closes the worktree's idle chats: until then nothing was touched.
+   // VI: Hộp thoại được báo đang ở cái nào, và "Huỷ" dừng trước khi git bắt đầu với một worktree; `kept` là những cái chưa
+   // VI: làm tới. Việc chỉ đọc, nhất là fetch, không được chờ nữa khi đã bấm "Huỷ"; nó tự kết thúc. "Đang xoá" bắt đầu từ lúc
+   // VI: giữ chỗ, việc này đóng các chat rảnh của worktree: trước đó chưa đụng tới gì.
+   let pruning = new AbortController();
+   handle('worktrees:stop-pruning', () => pruning.abort());
    handle('worktrees:prune-merged', async (ids) => {
-      stopPruning = false;
+      const { signal } = (pruning = new AbortController());
+      const stopped = new Promise<void>((done) => signal.addEventListener('abort', () => done()));
       const failed: { id: string; error: Failure }[] = [];
       const kept: string[] = [];
       const chosen = Array.isArray(ids) ? ids.map((one) => text(one)) : [];
       for (const [index, id] of chosen.entries()) {
+         const goOn = () => {
+            if (!signal.aborted) return;
+            kept.push(id);
+            throw new Problem('Đã dừng dọn.', 'The clean-up was stopped.');
+         };
          const step = (deleting: boolean) => {
-            if (stopPruning) {
-               kept.push(id);
-               throw new Problem('Đã dừng dọn.', 'The clean-up was stopped.');
-            }
+            goOn();
             if (!contents.isDestroyed()) contents.send('app:worktrees-cleaning', { at: index + 1, of: chosen.length, deleting });
          };
          // Checked before anything stops, then again under the reservation (`remove` with `merged`).
          // VI: Kiểm tra trước khi dừng bất cứ gì, rồi kiểm tra lại khi đã giữ chỗ (`remove` với `merged`).
          const { error } = await attempt(async () => {
             step(false);
-            if (!(await workspaces.isMerged(id))) {
+            const merged = await Promise.race([workspaces.isMerged(id), stopped]);
+            goOn();
+            if (!merged) {
                throw new Problem(
                   'Worktree này không còn đã merge và sạch.',
                   'This worktree is no longer merged and clean.'
                );
             }
+            step(true);
             await ptys.reserve(id, true);
             try {
-               await workspaces.remove(id, false, { merged: true, beforeGit: () => step(true) });
+               await workspaces.remove(id, false, { merged: true, stopped, goOn });
             } finally {
                await ptys.release(id);
             }
