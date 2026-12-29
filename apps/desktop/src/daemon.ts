@@ -1765,7 +1765,10 @@ function serve(home: string, appKey: string, pipe: string) {
          if (method === 'mobile.stopFlowBuild') return void builders.get(`${by.id}:${String(args[0])}`)?.abort();
          if (['mobile.flows', 'mobile.startFlow', 'mobile.saveFlows', 'mobile.buildFlow'].includes(method)) {
             const worktreeId = String(args[method === 'mobile.buildFlow' ? 1 : 0] ?? '');
-            if (worktreeId === DESK || !overview().some(({ id }) => id === worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
+            // A phone hears of a run before the window has saved the tab its worktree gets, so the worktree of a run counts too while its folder is there.
+            // VI: Điện thoại biết một lần chạy trước khi cửa sổ kịp lưu tab của worktree đó, nên worktree của một lần chạy cũng được nhận khi thư mục còn đó.
+            const known = (place?: string) => overview().some(({ id }) => id === place) || flows.views().some((one) => one.worktreeId === place && existsSync(worktreePath(one.worktreeId)));
+            if (worktreeId === DESK || !known(worktreeId)) throw new Problem('Không có worktree này.', 'There is no such worktree.');
             if (method === 'mobile.saveFlows') {
                const { rev } = await shelf.save(projectOf(worktreeId), sized(args[1]), args[2]);
                event('flow:saved');
@@ -1780,7 +1783,7 @@ function serve(home: string, appKey: string, pipe: string) {
             // From the page of a run it names the worktree that run works in, and the task belongs to the desk the run was given to, whose limit holds.
             // VI: Giao từ trang của một lần chạy thì điện thoại nêu worktree mà lần chạy đó đang làm, còn task thuộc về bàn đã giao lần chạy đó, với giới hạn của bàn ấy.
             const from = flows.views().findLast((one) => one.worktreeId === worktreeId)?.desk;
-            const desk = from === DESK || overview().some(({ id }) => id === from) ? from! : worktreeId;
+            const desk = from === DESK || known(from) ? from! : worktreeId;
             const { run, waiting } = await giveTask(desk, { ...phoneStart(worktreeId, args[1], saved), agent: savedWorkspace().settings?.defaultAgent });
             return { runId: run?.id ?? waiting, worktreeId: run?.worktreeId ?? worktreeId, ...(waiting && { waiting: true }) };
          }

@@ -41,6 +41,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- A phone can give a task, and read or change the flows, from the page of a run that has only just begun. Until Flowie Desktop had saved the tab of the run's worktree, it answered "There is no such worktree." Update Flowie Desktop; the phone app needs no update for this. (#750)
+  VI: Từ trang của một lần chạy vừa mới bắt đầu, điện thoại giao được task, đọc và sửa được quy trình. Trước đây, khi Flowie Desktop chưa kịp lưu tab của worktree đó, nó trả lời "There is no such worktree." Cần cập nhật Flowie Desktop; app điện thoại không cần cập nhật cho việc này.
 - In a narrow chat of Flowie Desktop, the name of a task or a worker on its card and the words of a message that waits can be read: they have a line of their own, where the time and the buttons left them no room. A wide chat does not change. (DTD-2329) (#751)
   VI: Trong chat hẹp của Flowie Desktop, tên task hay worker trên thẻ và lời của tin đang chờ gửi đã đọc được: chúng có dòng riêng, trước đây giờ và các nút chiếm hết chỗ. Chat rộng không đổi.
 - Tests of Flowie Desktop only: the one about reading a long answer quickly compares a long answer with a short one instead of the clock, so a busy computer no longer fails it. The app does not change. (DTD-2329) (#751)
