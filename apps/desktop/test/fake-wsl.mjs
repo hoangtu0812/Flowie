@@ -25,6 +25,9 @@ else {
    if (state.noGit) {
       process.stderr.write('<3>WSL (452 - Relay) ERROR: CreateProcessCommon:818: execvpe(git) failed: No such file or directory\n');
       process.exitCode = 1;
+   } else if (state.says) {
+      process.stderr.write(state.says);
+      process.exitCode = 128;
    } else if (program === 'stat') {
       for (const file of files) {
          const about = lstatSync(join(root, file), { throwIfNoEntry: false });
@@ -32,6 +35,7 @@ else {
          else process.exitCode = 1;
       }
    } else if (program === 'chmod') for (const file of files) chmodSync(join(root, file), parseInt(rest[0], 8));
+   else if (program === 'find' || program === 'grep') process.stdout.write(state[program] ?? '');
    else if (program === 'rm') for (const file of files) rmSync(join(root, file), { recursive: true, force: true });
    else {
       const here = root.replaceAll('\\', '/');

@@ -47,6 +47,18 @@ export const isFile = (mode: number) => (mode & 0o170000) === 0o100000;
 export const setMode = async (root: string, file: string, mode: number) =>
    linuxOf(root) ? void (await linux(root, 'chmod', [(mode & 0o7777).toString(8), '--', linuxPath(join(root, file))])) : chmod(join(root, file), mode);
 
+// The programs in Linux that run in `folder` or from it, as "<name> (<pid>)". Those of another account are not seen, as in its terminal.
+// VI: Các chương trình trong Linux đang chạy trong `folder` hoặc từ đó, dạng "<tên> (<pid>)". Không thấy chương trình của tài khoản khác, như trong terminal.
+export async function programsIn(folder: string) {
+   const path = linuxPath(folder).replace(/(?!^)\/+$/, '').replace(/[\\*?[\]]/g, '\\$&');
+   const at = (await linux(folder, 'find', ['/proc', '-maxdepth', '2', '(', '-name', 'cwd', '-o', '-name', 'exe', ')', '(', '-lname', path, '-o', '-lname', `${path}/*`, ')', '-printf', '%h\n'], [0, 1])).split('\n');
+   const found = [...new Set(at.filter((line) => /^\/proc\/\d+$/.test(line)))];
+   if (!found.length) return [];
+   // One that ended meanwhile is left out. VI: Chương trình vừa kết thúc thì được bỏ qua.
+   const names = await linux(folder, 'grep', ['-H', '', '--', ...found.slice(0, AT_ONCE).map((one) => `${one}/comm`)], [0, 1, 2]);
+   return [...names.matchAll(/^\/proc\/(\d+)\/comm:(.*)$/gm)].map(([, pid, name]) => `${name} (${pid})`);
+}
+
 // A link goes, not what it points to. VI: Symlink bị xoá, không phải thứ nó trỏ tới.
 export const remove = async (root: string, file: string) =>
    linuxOf(root) ? void (await linux(root, 'rm', ['-rf', '--', linuxPath(join(root, file))])) : rm(join(root, file), { force: true, recursive: true });
