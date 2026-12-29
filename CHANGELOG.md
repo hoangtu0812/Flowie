@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Added
 
-- The phone app has a page of credits and licences, the last row of Settings: the designs it follows (Orca and Tern), its letters, icons and logos, and every library inside it, each with its full licence. It is read without a network and before any computer is paired. The licences stay in English. (DTD-2288)
-  VI: App điện thoại có trang ghi công và giấy phép, ở dòng cuối của Cài đặt: các thiết kế app làm theo (Orca và Tern), phông chữ, icon và logo, và mọi thư viện nằm trong app, mỗi thứ kèm toàn văn giấy phép. Đọc được khi không có mạng và khi chưa ghép máy tính nào. Văn bản giấy phép giữ nguyên tiếng Anh.
+- The phone app has a page of credits and licences, the last row of Settings: the designs it follows (Orca and Tern), its letters, icons and logos, and every library inside it, each with its full licence, or a button to it where Google keeps the terms on the web only. It is read without a network and before any computer is paired. The licences stay in English. (DTD-2288) (#726)
+  VI: App điện thoại có trang ghi công và giấy phép, ở dòng cuối của Cài đặt: các thiết kế app làm theo (Orca và Tern), phông chữ, icon và logo, và mọi thư viện nằm trong app, mỗi thứ kèm toàn văn giấy phép, hoặc nút mở điều khoản khi Google chỉ để trên web. Đọc được khi không có mạng và khi chưa ghép máy tính nào. Văn bản giấy phép giữ nguyên tiếng Anh.
 
 ### Fixed
 
