@@ -63,9 +63,10 @@ copied('ai-ui/flow-setup.ts', 'flow-setup.generated.ts', [
    EDIT,
    ["import { create } from 'zustand';\n", ''],
    ["import type { Builder, Proposal } from '../ai/flow-propose';\n", ''],
+   ["import type { Pm } from '../ai/flow-saved';\n", ''],
    ["import type { AgentId, ChatModel } from '../ai/types';\n", ''],
    ["import { api, RequestFailed } from './api';\n", ''],
-   ["import { useApp } from './store';", "import { api, create, crypto, RequestFailed, useApp, type AgentId, type Builder, type ChatModel, type Proposal } from './flow-calls';"],
+   ["import { useApp } from './store';", "import { api, create, crypto, RequestFailed, useApp, type AgentId, type Builder, type ChatModel, type Pm, type Proposal } from './flow-calls';"],
 ]);
 
 // Credits and licences (DTD-2288). notices.json says what is in the app; the texts come from node_modules, so they are those of the

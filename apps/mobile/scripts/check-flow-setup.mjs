@@ -65,8 +65,9 @@ const computer = { rev: 4, flows: flows(), calls: [], lose: 0, answer: undefined
 const status = { h: 'online' };
 let onces = 0;
 const answers = {
-   'mobile.flows': () => ({ flows: structuredClone(computer.flows), rev: computer.rev }),
-   'mobile.saveFlows': (_, given, rev) => {
+   'mobile.flows': () => ({ flows: structuredClone(computer.flows), rev: computer.rev, pm: { agent: 'claude', permission: 'auto' } }),
+   'mobile.saveFlows': (_, given, rev, ...more) => {
+      assert.deepEqual(more, [], 'a phone sends no PM: the computer keeps its own');
       if (rev !== computer.rev) throw new Error('These flows were just saved elsewhere.');
       Object.assign(computer, { flows: given, rev: rev + 1 });
       return { rev: computer.rev };
