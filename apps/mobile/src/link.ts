@@ -11,6 +11,7 @@ import {
    deriveKeys,
    fromBase64,
    isTailscale,
+   MOST_ADDRESSES,
    newKeyPair,
    PROTOCOL_VERSION,
    randomBytes,
@@ -54,12 +55,11 @@ export function pairingFrom(code: string) {
 // Tailscale is off there. Anything but `ws://<IPv4>:<port>` is dropped, as some make Android throw; an older Flowie Desktop sends no list.
 // VI: Các địa chỉ để thử lần sau: địa chỉ vừa vào được, rồi các địa chỉ máy tính đang có. Địa chỉ Tailscale vẫn được nhớ khi Tailscale ở đó
 // VI: đang tắt. Bỏ mọi thứ không phải `ws://<IPv4>:<cổng>`, vì có dạng làm Android ném lỗi; Flowie Desktop cũ không gửi danh sách.
-const MOST_ADDRESSES = 8;
 export function addressesFrom(given: unknown, reached: string, known: string[]) {
    const now = (Array.isArray(given) ? given : [])
       .filter((one): one is string => {
-         const port = typeof one === 'string' && /^ws:\/\/(?:\d{1,3}\.){3}\d{1,3}:(\d{1,5})$/.exec(one)?.[1];
-         return !!port && +port > 0 && +port < 65536;
+         const [, port, ...bytes] = (typeof one === 'string' && /^ws:\/\/(?=[\d.]+:(\d{1,5})$)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):/.exec(one)) || [];
+         return +port > 0 && +port < 65536 && bytes.every((byte) => +byte < 256);
       })
       .slice(0, MOST_ADDRESSES);
    const others = !now.length ? known : now.some(isTailscale) ? now : [...now, ...known.filter(isTailscale)];
@@ -79,6 +79,8 @@ const said = ({ vi, message = 'Refused.' }: { vi?: string; message?: string } = 
 
 export type LinkStatus = 'connecting' | 'online' | 'offline' | 'refused';
 export type Outcome = 'welcome' | 'refused' | 'unreachable';
+// 'turned away' is a connection closed as a refusal without the sealed word for it. VI: 'turned away' là kết nối bị đóng như từ chối mà không có lời đã niêm.
+type Tried = Outcome | 'turned away';
 type Waiting = { done: (value: unknown) => void; fail: (error: Error) => void };
 
 export class Link {
@@ -112,23 +114,25 @@ export class Link {
       this.onStatus(status);
    }
 
-   // Tries each address until one welcomes this phone. A refusal proves nothing by itself: on another network the address may be someone else's
-   // Flowie Desktop, which closes in the same way before it is known. So this phone counts as refused only when every address refuses it, or
-   // when it is being paired, where a refusal means the code is spent.
-   // VI: Thử từng địa chỉ tới khi có địa chỉ chào điện thoại này. Riêng một lời từ chối chưa chứng minh gì: ở mạng khác, địa chỉ đó có thể là
-   // VI: Flowie Desktop của người khác, và nó đóng kết nối y hệt khi chưa được xác thực. Vì vậy điện thoại chỉ coi là bị từ chối khi mọi địa chỉ
-   // VI: đều từ chối, hoặc khi đang ghép đôi, lúc mà bị từ chối nghĩa là mã đã dùng.
+   // Tries each address until one welcomes this phone, or the paired computer says, sealed, that it is not on the list. Being turned away without
+   // that word proves nothing: on another network the address may be someone else's Flowie Desktop, and an older one of ours only closes. So it
+   // counts as refused when every address does it, or while pairing, where it means the code is spent.
+   // VI: Thử từng địa chỉ tới khi có địa chỉ chào điện thoại này, hoặc máy tính đã ghép nói, trong khung đã niêm, rằng nó không có trong danh sách.
+   // VI: Bị đóng kết nối mà không có lời đó thì chưa chứng minh gì: ở mạng khác, địa chỉ đó có thể là Flowie Desktop của người khác, còn bản cũ của
+   // VI: máy mình thì chỉ đóng. Vì vậy chỉ coi là bị từ chối khi mọi địa chỉ đều như vậy, hoặc khi đang ghép đôi, lúc mà nó nghĩa là mã đã dùng.
    async connect(ticket?: string): Promise<Outcome> {
       this.stopped = false;
       clearTimeout(this.retry);
       this.set('connecting');
-      const outcomes: Outcome[] = [];
+      const tried: Tried[] = [];
       for (const endpoint of this.pairing.endpoints) {
          const outcome = await this.attempt(endpoint, ticket);
-         if (outcome === 'welcome' || this.stopped) return outcome;
-         outcomes.push(outcome);
+         if (outcome === 'welcome') return outcome;
+         if (this.stopped) return 'unreachable';
+         tried.push(outcome);
+         if (outcome === 'refused') break;
       }
-      if (outcomes.includes('refused') && (ticket || !outcomes.includes('unreachable'))) {
+      if (tried.includes('refused') || (tried.includes('turned away') && (ticket || !tried.includes('unreachable')))) {
          this.set('refused');
          return 'refused';
       }
@@ -143,7 +147,7 @@ export class Link {
    }
 
    private attempt(endpoint: string, ticket?: string) {
-      return new Promise<Outcome>((resolve) => {
+      return new Promise<Tried>((resolve) => {
          const socket = new WebSocket(endpoint);
          const ephemeral = newKeyPair();
          const nonce = randomBytes(16);
@@ -168,7 +172,7 @@ export class Link {
             );
          socket.onclose = (event) => {
             clearTimeout(timer);
-            if (!welcomed) return resolve(event.code === 4000 || event.code === 4001 ? 'refused' : 'unreachable');
+            if (!welcomed) return resolve(event.code === 4000 || event.code === 4001 ? 'turned away' : 'unreachable');
             this.drop(socket, event.code === 4001);
          };
          socket.onmessage = (event) => {
@@ -193,6 +197,11 @@ export class Link {
                   return;
                }
                const message = channel.open(text) as Record<string, unknown>;
+               if (message.t === 'refused' && !welcomed) {
+                  clearTimeout(timer);
+                  socket.close();
+                  return resolve('refused');
+               }
                if (message.t === 'welcome') {
                   if (this.stopped) return socket.close();
                   welcomed = true;

@@ -23,6 +23,7 @@ import {
    encodeOffer,
    fromBase64,
    isTailscale,
+   MOST_ADDRESSES,
    MOST_FRAME,
    newKeyPair,
    PAIRING_LIFETIME,
@@ -409,7 +410,7 @@ export class MobileServer {
       const url = encodeOffer({
          v: PROTOCOL_VERSION,
          name: hostname(),
-         endpoints: endpoints().sort((x, y) => chosen(y) - chosen(x)).map(({ url: address }) => address),
+         endpoints: endpoints().sort((x, y) => chosen(y) - chosen(x)).slice(0, MOST_ADDRESSES).map(({ url: address }) => address),
          key: this.saved.public,
          ticket,
          expires,
@@ -649,7 +650,11 @@ export class MobileServer {
          const ticket = String(message.ticket ?? '');
          const expires = this.tickets.get(ticket);
          this.tickets.delete(ticket);
-         if (!expires || expires < Date.now()) return fail('bad ticket');
+         if (!expires || expires < Date.now()) {
+            // Said for this reason only, as it makes the phone stop calling; the others may pass. VI: Chỉ nói câu này vì đúng lý do này, vì nó làm điện thoại thôi gọi; các lý do khác có thể chỉ là tạm thời.
+            socket.send(channel.seal({ t: 'refused' }));
+            return fail('bad ticket');
+         }
          device = {
             id: toBase64(randomBytes(9)).replace(/[+/=]/g, 'x'),
             // Without line breaks or marks that turn text around. VI: Bỏ xuống dòng và các dấu đảo chiều chữ.
@@ -668,7 +673,7 @@ export class MobileServer {
       this.sessions.add(session);
       done(session);
       this.audit(device, 'connected', { address });
-      socket.send(channel.seal({ t: 'welcome', device: device.id, desktop: hostname(), endpoints: endpoints().map(({ url }) => url) }));
+      socket.send(channel.seal({ t: 'welcome', device: device.id, desktop: hostname(), endpoints: endpoints().slice(0, MOST_ADDRESSES).map(({ url }) => url) }));
    }
 
    // A phone whose connection died before the answer came sends the same message again with the same id, and gets the answer of

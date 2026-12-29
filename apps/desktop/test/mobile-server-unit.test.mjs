@@ -107,6 +107,11 @@ test('a pairing code and the greeting carry every address, the chosen kind first
    const first = await phone(process.env.FLOWIE_MOBILE_PORT, offer);
    assert.deepEqual(first.welcome.endpoints, [TAIL, WIFI, HYPER_V]);
    first.socket.close();
+   // Many networks: the code stays small enough to scan, with the chosen kind in it. VI: Nhiều mạng: mã vẫn đủ nhỏ để quét, và có loại đã chọn.
+   const usual = cards;
+   cards = { ...Object.fromEntries(Array.from({ length: 30 }, (_, at) => [`VPN ${at}`, card(`10.0.${at}.1`)])), ...usual };
+   const many = [(await offered(true)).endpoints, (await offered(false)).endpoints];
+   assert.deepEqual(many.map((list) => [list.length, list[0]]), [[8, TAIL], [8, WIFI.replace('192.168.1.5', '10.0.0.1')]]);
    // Another Wi-Fi and Tailscale off: the next greeting says so. VI: Wi-Fi khác và Tailscale tắt: lời chào sau nói đúng như vậy.
    cards = { 'Wi-Fi': card('10.1.2.3') };
    const again = await phone(process.env.FLOWIE_MOBILE_PORT, offer, first.keys);
@@ -236,14 +241,15 @@ test('only the newest code pairs a phone, none does once phones are off, and the
    try {
       const ticketOf = async () => P.decodeOffer((await server.offer()).url).ticket;
       const [first, second] = [await ticketOf(), await ticketOf()];
-      assert.equal(introduce(server, P.randomBytes(32), first), 'bad ticket');
+      // Sealed, so the phone knows who says it; for any other reason it hears nothing of the kind. VI: Đã niêm nên điện thoại biết ai nói; vì lý do khác thì nó không nghe câu này.
+      assert.deepEqual(introduce(server, P.randomBytes(32), first), { t: 'refused' });
       assert.equal(introduce(server, P.randomBytes(32), second), 'in');
       assert.deepEqual(paired, ['My phone']);
       const third = await ticketOf();
       await server.enable(false);
       assert.equal(introduce(server, P.randomBytes(32), third), 'no auth');
       await server.enable(true);
-      assert.equal(introduce(server, P.randomBytes(32), third), 'bad ticket');
+      assert.deepEqual(introduce(server, P.randomBytes(32), third), { t: 'refused' });
    } finally {
       server.close();
    }

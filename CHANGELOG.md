@@ -153,11 +153,11 @@ pull request and commit references, which are for us.
 
 - A phone paired with "Same network" also reaches its computer from elsewhere through Tailscale, and the other way round, without pairing again. The
   pairing code now holds every address of the computer, the kind you chose first, and each time the phone connects it learns the addresses the computer has
-  now. It tries the one that worked last first. If someone else's Flowie Desktop answers at an old address, the phone goes on to the next one. A phone you paired
+  now. It tries the one that worked last first. If someone else's Flowie Desktop answers at an old address, the phone goes on to the next one; one that was taken off the list stops calling as soon as its computer says so. A phone you paired
   before is put right the first time it connects once both apps are updated. Needs a new build of the phone app and of Flowie Desktop. (DTD-2289) (#723)
   VI: Điện thoại ghép bằng "Cùng mạng" vẫn tới được máy tính từ nơi khác qua Tailscale, và ngược lại, không phải ghép lại. Mã ghép nay chứa mọi địa chỉ của
   máy tính, loại bạn chọn đứng trước, và mỗi lần kết nối, điện thoại biết thêm các địa chỉ máy tính đang có. Địa chỉ vào được lần trước được thử trước. Nếu Flowie
-  Desktop của người khác trả lời ở một địa chỉ cũ, điện thoại thử tiếp địa chỉ sau. Điện thoại đã ghép từ trước được sửa ở lần kết nối đầu tiên sau khi cập nhật cả hai
+  Desktop của người khác trả lời ở một địa chỉ cũ, điện thoại thử tiếp địa chỉ sau; còn điện thoại đã bị gỡ thì thôi gọi ngay khi máy tính của nó nói vậy. Điện thoại đã ghép từ trước được sửa ở lần kết nối đầu tiên sau khi cập nhật cả hai
   app. Cần bản mới của app điện thoại và Flowie Desktop. (DTD-2289)
 - The computer's log of what phones did no longer grows while a phone that was taken off the list keeps calling: the same refusal from the same address is written once an hour. Needs a new build of Flowie Desktop. (DTD-2289) (#723)
   VI: Nhật ký các việc điện thoại đã làm trên máy tính không còn dài ra khi một điện thoại đã bị gỡ cứ gọi lại: cùng một lần từ chối từ cùng địa chỉ chỉ được ghi mỗi giờ một lần. Cần bản Flowie Desktop mới. (DTD-2289)
