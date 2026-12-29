@@ -22,13 +22,22 @@ const plain = (text: string) => text.normalize('NFC').toLowerCase().replace(/\s+
 const bare = (text: string) => plain(text).normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 const word = (words: string) => new RegExp(`(?<![\\p{L}\\p{N}-])(?:${words})(?![\\p{L}\\p{N}-])`, 'u');
 const FLOW = word('quy trinh|flows?|workflows?');
-const RUN = new RegExp(`${word('chay|khoi chay|bat dau|giao|run|start|launch').source}[^.!;:]*${FLOW.source}`, 'u');
-// The last row is what the first looks like without marks. VI: Hàng cuối là dạng không dấu của hàng đầu.
-const HOLD = word('đừng|không|chưa|khoan|thôi|hủy|huỷ|dừng|ngừng|nếu|khi|sau|mai|not|never|no|stop|cancel|if|when|after|later|don[\'’]?t|doesn[\'’]?t|how|what|why|which|should|can|could|dung|khong|chua|thoi|huy|ngung|neu');
+// The request comes first, after a polite opening at most: later in a sentence the same words may tell, explain or plan it.
+// VI: Lời yêu cầu đứng đầu, cùng lắm sau vài chữ mở lời: đứng sau trong câu thì chính những chữ đó có thể là kể lại, giải thích hay dự định.
+const RUN = /^(?:(?:ok|oke|okay|hay|ban|nho ban|nho|giup toi|giup minh|giup|please|pls)[ ,]+)*(?:khoi chay|chay|bat dau|giao|run|start|launch) /;
+// Every other word must be one of these, so nothing it says besides goes unseen. VI: Mọi chữ còn lại phải nằm trong số này, để không điều gì câu đó nói thêm bị bỏ qua.
+const SMALL = new Set('quy trinh flow flows workflow workflows chay cho voi theo viec task nay cua du an mac dinh giup toi minh gium ho nhe nha di ngay luon the for with to this my project default please pls now'.split(' '));
+// A task in the person's own words may hold anything, so these stop there too. The last row is the first without its marks.
+// VI: Task viết bằng lời của người dùng có thể chứa bất cứ gì, nên các từ này cũng chặn ở đó. Hàng cuối là hàng đầu viết không dấu.
+const HOLD = word(
+   'đừng|không|chưa|khoan|thôi|hủy|huỷ|dừng|ngừng|nếu|khi|sau|mai|đợi|chờ|lát|tí|tối|trước|xong|rồi|đã|gì|sao|nào|' +
+      'not|never|no|stop|cancel|if|when|after|later|wait|before|until|till|tonight|tomorrow|once|don[\'’]?t|doesn[\'’]?t|how|what|why|which|should|can|could|' +
+      'dung|khong|chua|thoi|huy|ngung|neu|doi|cho toi khi|lat|toi nay|truoc|roi'
+);
 // What is pasted or quoted may be the words of somebody else. VI: Phần dán vào hoặc trích dẫn có thể là lời của người khác.
 const QUOTED = /[\r\n`"“”„‘«»>?]|:\/\/|'[^']+'/;
 
-const holds = (words: string, part: string) => word(bare(part).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(bare(words));
+const exactly = (part: string) => word(part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 export const speaksOfFlow = (words: string) => FLOW.test(bare(words));
 
 // Whether these words of the person ask, beyond doubt, to run a flow for `task`; `flow` is the name of one that is not the project's
@@ -37,11 +46,18 @@ export const speaksOfFlow = (words: string) => FLOW.test(bare(words));
 // VI: định của dự án. Còn nghi ngờ thì hiện thẻ, nên luật ở đây thà chặt quá chứ không được lỏng quá.
 export function asksFor(words: string, task: string, flow?: string) {
    const said = words.trim();
-   if (said.length > LONGEST || QUOTED.test(said) || !RUN.test(bare(said))) return false;
-   if (HOLD.test(plain(said))) return false;
+   if (said.length > LONGEST || QUOTED.test(said) || HOLD.test(plain(said)) || !RUN.test(bare(said))) return false;
    const named = new Set(said.toLowerCase().match(IDS));
    if (named.size > 1 || (named.size && !ID.test(task.trim()))) return false;
-   return task.trim().length >= 3 && holds(said, task) && (!flow || holds(said, flow));
+   const parts = [task, ...(flow ? [flow] : [])].map(bare);
+   const small = (text: string) => text.split(/[\s,.!]+/).every((one) => !one || SMALL.has(one));
+   let rest = bare(said).replace(RUN, '');
+   for (const part of parts) {
+      // "This task" names none. VI: "Task này" thì không nêu tên task nào.
+      if (part.length < 3 || small(part) || !exactly(part).test(rest)) return false;
+      rest = rest.replace(exactly(part), ' ');
+   }
+   return FLOW.test(rest) && small(rest);
 }
 
 export type AskHost = {
