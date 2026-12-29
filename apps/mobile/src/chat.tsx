@@ -22,9 +22,9 @@ import { CLOSED, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
 import { noteWords, askParts, askTitle, canResend, flowChoice, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useSide, useTablet, useStore, watch, type Draft } from './store';
-import { Text, TextInput, useReading } from './text';
+import { Text, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
-import { AGENT_NAMES, AgentIcon, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, moodColor, moodWord, stateColor, useCalm } from './ui';
+import { AGENT_NAMES, AgentIcon, AnswerInput, Button, Composer, Disclosure, Dot, Empty, Group, Icon, IconButton, Sheet, SheetRow, Skeleton, moodColor, moodWord, stateColor, useCalm } from './ui';
 import { planOf } from './plan';
 import { locale, many, t } from './words';
 
@@ -958,9 +958,12 @@ export function Chat({
    const logs = useStore((state) => !state.homes[hostId]?.folders);
    // A secret goes as it was typed, any other answer without the spaces around it; spaces alone are no answer.
    // VI: Câu trả lời bí mật được gửi đúng như đã gõ, các câu khác thì bỏ khoảng trắng ở hai đầu; chỉ có khoảng trắng thì chưa phải câu trả lời.
-   const given = ({ question, secret }: (typeof questions)[number]) => {
-      const words = (picked[question] ?? []).join(', ');
+   const given = ({ question, secret }: (typeof questions)[number], from = picked) => {
+      const words = (from[question] ?? []).join(', ');
       return secret && words.trim() ? words : words.trim();
+   };
+   const reply = (from = picked) => {
+      if (!off && questions.every((question) => given(question, from))) answer('allow', undefined, Object.fromEntries(questions.map((question) => [question.question, given(question, from)])));
    };
    const plan = asks?.toolName === 'ExitPlanMode';
    const choice = asks?.toolName === FLOW_TOOL ? flowChoice(asks.input) : undefined;
@@ -1119,7 +1122,8 @@ export function Chat({
                               <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>{t('Answer this on the computer, or update Flowie Desktop there first.')}</Text>
                            )}
                            {!question.options?.length && !(question.secret && logs) && (
-                              <TextInput
+                              <AnswerInput
+                                 send={(words) => reply({ ...picked, [question.question]: [words] })}
                                  accessibilityLabel={question.question}
                                  multiline={!question.secret}
                                  secureTextEntry={question.secret}
@@ -1148,10 +1152,8 @@ export function Chat({
                            wide
                            variant="primary"
                            label={t('Answer')}
-                           disabled={off || !questions.every(given)}
-                           onPress={() =>
-                              answer('allow', undefined, Object.fromEntries(questions.map((question) => [question.question, given(question)])))
-                           }
+                           disabled={off || !questions.every((question) => given(question))}
+                           onPress={() => reply()}
                         />
                      )
                   ) : choice ? (
@@ -1170,7 +1172,8 @@ export function Chat({
                   )}
                   {choice ? null : telling ? (
                      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border }}>
-                        <TextInput
+                        <AnswerInput
+                           send={(words) => !off && words.trim() && answer('deny', words.trim())}
                            autoFocus
                            accessibilityLabel={t('Alternative instruction')}
                            multiline

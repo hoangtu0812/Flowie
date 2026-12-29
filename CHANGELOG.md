@@ -19,14 +19,21 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Flowie AI with a separate keyboard: on the card where an agent asks, Enter now sends your answer or what to do instead, and Shift+Enter begins a line, as in the message box. Before, one box sent on Shift+Enter too and the other only began a line. On Android, Enter pressed while a Vietnamese word is still underlined now sends the message with that word, where it used to begin a line. The keyboard on the screen works as before. Needs a new build of the phone app. (DTD-2330, #765)
+  VI: Flowie AI khi dùng bàn phím rời: ở thẻ agent hỏi, Enter nay gửi câu trả lời hoặc lời bảo làm khác, Shift+Enter xuống dòng, như trong ô chat. Trước đây một ô gửi cả khi bấm Shift+Enter, ô kia thì chỉ xuống dòng. Trên Android, bấm Enter khi từ tiếng Việt còn gạch chân nay gửi tin có đủ từ đó, thay vì xuống dòng. Bàn phím ảo vẫn như trước. Cần bản mới của app điện thoại.
+
+## [0.45.0] — 2026-12-30 04:08 +07
+
 ### Added
 
-- Flowie AI (phone and tablet): when you ask in a chat to run a flow and the chat is in no Git project, the card now lists the Git projects of the computer. Tap one and the flow runs there at once, or choose Do not run. Before, you had to go to the computer to choose. Adding a new project is still done on the computer. Needs the next Flowie Desktop as well as the next Flowie AI; with an older one of either, the card stays as it was. (DTD-2359, #764)
+- Flowie AI (phone and tablet): when you ask in a chat to run a flow and the chat is in no Git project, the card now lists the Git projects of the computer. Tap one and the flow runs there at once, or choose Do not run. Before, you had to go to the computer to choose. Adding a new project is still done on the computer. Needs the next Flowie Desktop as well as the next Flowie AI; with an older one of either, the card stays as it was. (DTD-2359, #764, 9436ea06)
   VI: Flowie AI (điện thoại và máy tính bảng): khi bạn nhờ chạy quy trình trong một chat không thuộc dự án Git nào, thẻ hỏi nay liệt kê các dự án Git của máy tính. Chạm vào một dự án là quy trình chạy ngay ở đó, hoặc chọn Không chạy. Trước đây phải ra máy tính để chọn. Thêm dự án mới thì vẫn làm trên máy tính. Cần cả bản Flowie Desktop và bản Flowie AI kế tiếp; một trong hai còn là bản cũ thì thẻ giữ như trước.
 
 ### Fixed
 
-- Flowie Desktop: a chat whose agent works for hours in one turn no longer takes more and more memory and processor time. Steps far from what is in view leave the page and are back before you scroll to them. Find, copying and the steps you opened work as before, and with a screen reader every step stays on the page. (DTD-2361) (#763)
+- Flowie Desktop: a chat whose agent works for hours in one turn no longer takes more and more memory and processor time. Steps far from what is in view leave the page and are back before you scroll to them. Find, copying and the steps you opened work as before, and with a screen reader every step stays on the page. (DTD-2361) (#763, af707b3c)
   VI: Flowie Desktop: chat có agent làm hàng giờ trong một lượt không còn tốn thêm bộ nhớ và CPU theo thời gian. Các bước ở xa phần đang xem rời khỏi trang và có lại trước khi bạn cuộn tới. Tìm, sao chép và các bước bạn đã mở vẫn như trước, và khi dùng trình đọc màn hình thì mọi bước đều ở lại trang.
 
 ## [0.44.0] — 2026-12-30 01:23 +07
