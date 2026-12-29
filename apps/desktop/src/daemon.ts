@@ -748,19 +748,26 @@ function serve(home: string, appKey: string, pipe: string) {
       const chat = typeof wanted.chatId === 'string' ? chats.stateOf(wanted.chatId) : undefined;
       return rooms.give(desk, { worktreeId: desk, ...(chat && { agent: chat.agent, permissionMode: chat.permissionMode, model: chat.model, effort: chat.effort }), ...wanted, desk });
    };
+   const gitRepos = () => (savedWorkspace().repos ?? []).filter(({ kind }) => kind !== 'folder');
    const flowAsk = new FlowAsk({
       chat: (chatId) => {
          const state = chats.stateOf(chatId);
          return state && { worktreeId: state.worktreeId, worker: orchestration.workers().some((worker) => worker.chatId === chatId) };
       },
       leads: (chatId) => !!flows.leadBy(chatId),
-      hasGit: (place) => (savedWorkspace().repos ?? []).some(({ id, kind }) => kind !== 'folder' && place.startsWith(`${id}::`)),
+      hasGit: (place) => gitRepos().some(({ id }) => place.startsWith(`${id}::`)),
       flows: async (desk, lang) => (await shelf.of(projectOf(desk), lang, await flowAgents())).flows,
       title: async (desk, identifier) => ((await ask('task.read', [identifier, desk, true])) as TaskFacts | undefined)?.title,
       ask: async (chatId, { task, title, flow, desk }) => {
          const what = `for ${task}${title ? `: ${title}` : taskIdIn(task) ? ' (Flowie could not read its title)' : ''}`;
-         // The words are all a phone shows, and it cannot choose. VI: Điện thoại chỉ hiện phần chữ này, và không chọn được.
-         if (!desk) return chats.askPerson(chatId, { toolName: FLOW_TOOL, input: { task, title, flow }, title: `Run ${flow ? `the flow “${flow}”` : 'a flow'} ${what}? Choose its project in Flowie on the computer.` });
+         if (!desk) {
+            // For a phone, which is told of the desks in use only: one worktree for each Git project, listed as the window lists them. Without
+            // it, and on an older phone, the words of the title are all it shows. VI: Cho điện thoại, vốn chỉ biết các bàn đang dùng: mỗi dự án Git một
+            // VI: worktree, liệt kê như cửa sổ liệt kê. Thiếu nó, và trên điện thoại cũ, thì chỉ có chữ của tiêu đề được hiện.
+            const trees = (await ask('worktree.list', []).catch(() => undefined)) as { id: string }[] | undefined;
+            const projects = trees && gitRepos().flatMap(({ id, displayName }) => trees.filter((one) => one.id.startsWith(`${id}::`)).slice(0, 1).map((one) => ({ id: one.id, name: displayName })));
+            return chats.askPerson(chatId, { toolName: FLOW_TOOL, input: { task, title, flow, projects }, title: `Run ${flow ? `the flow “${flow}”` : 'a flow'} ${what}? Choose its project in Flowie on the computer.` });
+         }
          const { name } = (await ask('worktree.show', [desk])) as { name: string };
          return chats.askPerson(chatId, { toolName: FLOW_TOOL, input: { task, title, flow, desk: name }, title: `Run the flow “${flow}” in ${name} ${what}?` });
       },
@@ -1237,6 +1244,7 @@ function serve(home: string, appKey: string, pipe: string) {
             approvalId: asking.id,
             tool: asking.toolName,
             detail: String(input.command ?? input.file_path ?? input.plan ?? asking.title ?? '').slice(0, 400),
+            ...(asking.toolName === FLOW_TOOL && input.projects ? { choose: true as const } : {}),
             at: state.turnStartedAt ?? Date.now(),
          });
       }

@@ -212,6 +212,15 @@ export function askTitle(tool: string, target: string) {
    return t('Use {0}?', tool);
 }
 
+// The card that asks in which project of the computer a flow runs (DTD-2359); nothing for a computer that sends no list
+// (0.54.0 and older). VI: Thẻ hỏi quy trình chạy trong dự án nào của máy tính (DTD-2359); không có gì với máy tính không gửi danh sách
+// VI: (từ 0.54.0 về trước).
+export function flowChoice(input: { [key: string]: unknown }) {
+   if (!Array.isArray(input.projects)) return undefined;
+   const [task, title] = [str(input.task), str(input.title)];
+   return { task, title, flow: str(input.flow), projects: input.projects as { id: string; name: string }[], unread: !title && /^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(task) };
+}
+
 // What a request asks, in one line of a list, and who asks: the chat's own name when the computer lists it.
 // VI: Một yêu cầu hỏi gì, trên một dòng của danh sách, và ai hỏi: tên của chat khi máy tính có liệt kê nó.
 export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'running'>): { title: string; text: string } {
@@ -222,6 +231,7 @@ export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'ru
       (tab && tabTitle(tab)) ||
       view?.running?.find(({ chatId }) => chatId === need.chatId)?.title ||
       need.worktree;
+   if (need.choose) return { title, text: t('Choose a project for the flow') };
    if (need.tool === 'AskUserQuestion') return { title, text: t('Has a question') };
    if (need.tool === 'ExitPlanMode') return { title, text: t('Review its plan') };
    if (isCommand(need.tool)) return { title, text: t('Run: {0}', need.detail) };

@@ -197,8 +197,11 @@ test('a chat in no Git project always asks, and the run begins in the project th
       // Plain words are not enough: they name no project. VI: Lời rõ ràng cũng chưa đủ: nó không nêu dự án nào.
       all.writes('chạy quy trình cho DTD-1');
       await refused(all.start('DTD-1'), /no project was chosen/);
-      all.answer = { decision: 'allow', place: 'gone::C:/x' };
-      await refused(all.start('DTD-1'), /no project was chosen/);
+      // From a phone anything can come. VI: Từ điện thoại thì thứ gì cũng có thể tới.
+      for (const place of ['gone::C:/x', { id: 'other::C:/work/portal' }, 7]) {
+         all.answer = { decision: 'allow', place };
+         await refused(all.start('DTD-1'), /no project was chosen/);
+      }
       assert.deepEqual([all.cards.at(-1), all.given], [{ task: 'DTD-1', title: 'Fix the login', flow: undefined }, []]);
       all.answer = { decision: 'allow', place: 'other::C:/work/portal' };
       assert.match(await all.start('DTD-1'), /runs for DTD-1 in the project the user chose. A new chat there leads it, not this one/);

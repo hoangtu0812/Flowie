@@ -9,9 +9,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
+import { freePort } from './free-port.mjs';
+import { P, phone as pair } from './phone.mjs';
 import { callDaemon, tabRows, until } from './wait.mjs';
 
-let work, bin, hold, log, wish;
+let work, bin, hold, log, wish, phone;
 const [inFolder, onDesk] = [randomUUID(), randomUUID()];
 const chat = (id) => work.pane.locator(`[data-chat="${id}"]`);
 const card = (id) => chat(id).locator('[data-approval]');
@@ -43,8 +45,9 @@ before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-flow-place-'));
    [hold, log, wish] = ['hold', 'claude.log', 'wish'].map((name) => join(bin, name));
    await writeFile(hold, '');
+   const port = await freePort();
    work = await openWorkspaceApp({
-      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_HOLD: hold, FAKE_FLOW_LOG: join(bin, 'lead.log'), FAKE_FLOW_ASK: wish, FAKE_CLAUDE_LOG: log, FLOWIE_FLOW_TICK_MS: '1000' },
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_HOLD: hold, FAKE_FLOW_LOG: join(bin, 'lead.log'), FAKE_FLOW_ASK: wish, FAKE_CLAUDE_LOG: log, FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_MOBILE_PORT: String(port) },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
@@ -67,8 +70,11 @@ before(async () => {
       },
    });
    work.pane.setDefaultTimeout(20_000);
+   await call('mobile.enable', true);
+   phone = await pair(port, P.decodeOffer((await call('mobile.offer')).url));
 });
 after(async () => {
+   phone?.socket.close();
    await rm(hold, { force: true }).catch(() => {});
    await work?.end();
    await rm(bin, { recursive: true, force: true });
@@ -125,4 +131,30 @@ test('from the shared desk the projects of the app are offered; no is no, and a 
    assert.ok(!failed && /in the project the user chose/.test(content), content);
    const run = (await runs()).find(({ task }) => task.title === 'sắp xếp đơn hàng');
    assert.deepEqual([run.desk, run.worktreeId.split('::')[0]], ['desk', (await repos()).find(({ displayName }) => displayName === 'checkout').id]);
+});
+
+test('a phone gets the Git projects with the card, and the one it taps is where the run begins', async () => {
+   const ask = async (what) => {
+      await writeFile(wish, `flowie run start --task "${what}"`);
+      await phone.call('chat.message', onDesk, `chạy quy trình cho việc ${what}`);
+      done += 1;
+      return until('the phone is asked', async () => (await phone.call('mobile.home', undefined, { desks: true })).needs.find(({ chatId, tool }) => chatId === onDesk && tool === 'FlowieRun'));
+   };
+   const need = await ask('thêm mã giảm giá');
+   assert.equal(need.choose, true);
+   const { records } = await phone.call('chat.open', onDesk, 'desk', 'claude');
+   const { input } = records.find(({ id }) => id === need.approvalId);
+   const checkout = (await repos()).find(({ displayName }) => displayName === 'checkout');
+   // The plain folder "notes" is no place for a flow. VI: Thư mục thường "notes" không phải chỗ chạy quy trình.
+   assert.deepEqual(input.projects.map(({ id, name }) => [id.split('::')[0], name]), [[checkout.id, 'checkout']]);
+   const before = (await runs()).length;
+   await phone.call('chat.answer', onDesk, need.approvalId, { decision: 'allow', place: `notes::${work.folder}` });
+   assert.match((await answered()).content, /no project was chosen/);
+   assert.equal((await runs()).length, before);
+   const again = await ask('thêm mã giảm giá');
+   await phone.call('chat.answer', onDesk, again.approvalId, { decision: 'allow', place: input.projects[0].id });
+   const { failed, content } = await answered();
+   assert.ok(!failed && /in the project the user chose/.test(content), content);
+   const all = [...(await runs()).map(({ task }) => task.title), ...(await call('flow.rooms')).flatMap(({ queue }) => queue.map(({ task }) => task.title))];
+   assert.ok(all.includes('thêm mã giảm giá'), all.join());
 });

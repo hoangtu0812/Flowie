@@ -131,6 +131,9 @@ export type NeedItem =
         approvalId: string;
         tool: string;
         detail: string;
+        // Its answer is a choice made on the card in the chat (`FLOW_TOOL` with `projects`), so a plain yes is not offered.
+        // VI: Câu trả lời là một lựa chọn trên thẻ trong chat (`FLOW_TOOL` kèm `projects`), nên không mời đồng ý suông.
+        choose?: true;
         at: number;
      }
    // An agent in a terminal that waits for approval; it is answered in the terminal.

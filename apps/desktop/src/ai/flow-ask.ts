@@ -150,8 +150,8 @@ export class FlowAsk {
          if (!answer) throw new Problem('Yêu cầu này đã kết thúc mà không có câu trả lời.', 'The card ended without an answer, so no run was started.');
          if (answer.decision === 'deny') throw new Refused(answer.message?.trim());
          if (!found) {
-            // A phone can only say yes. VI: Điện thoại chỉ trả lời đồng ý được.
-            if (!answer.place || !this.host.hasGit(answer.place)) throw new Problem('Chưa chọn dự án, nên chưa chạy gì. Hãy chọn dự án trên máy tính.', 'The user said yes but no project was chosen, so no run was started. It is chosen in Flowie on the computer: tell the user, and end your turn.');
+            // A phone may say yes without one, and sends what it likes. VI: Điện thoại có thể đồng ý mà không kèm dự án, và gửi gì cũng được.
+            if (typeof answer.place !== 'string' || !this.host.hasGit(answer.place)) throw new Problem('Chưa chọn dự án, nên chưa chạy gì. Hãy chọn dự án trên máy tính.', 'The user said yes but no project was chosen, so no run was started. It is chosen in Flowie on the computer: tell the user, and end your turn.');
             place = answer.place;
             found = await flowIn(place);
          }
