@@ -19,7 +19,7 @@ import { AskCard, VERDICT_MS, type Verdict } from './needs';
 import { Arrive, Rows } from './rows';
 import { CLOSED, type PhoneAttachment } from './protocol';
 import { Markdown } from './markdown';
-import { noteWords, askParts, askTitle, canResend, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
+import { noteWords, askParts, askTitle, canResend, flowChoice, hasOwnTitle, isCommand, mergeChanges, newestOnly, stepsLabel, tokenAt, toolChanges, toolLine, type FileChange, type Mood, spentWords, taskIn, type Spent } from './places';
 import { call, changeDraft, EMPTY_DRAFT, getState, isOld, listen, openPlace, resynced, sendDraft, sendMessage, setSettings, toast, useSide, useTablet, useStore, watch, type Draft } from './store';
 import { Text, TextInput, useReading } from './text';
 import { MONO, STATE, useColors } from './theme';
@@ -321,6 +321,32 @@ function Request({ tool, input, description }: { tool: string; input: Record2; d
          )}
       </View>
    ));
+}
+
+// Asked for a flow in a chat that is in no Git project (DTD-2359): as the card of Desktop (Approval.tsx), a tap on a project is the yes.
+// VI: Nhờ chạy quy trình trong một chat không thuộc dự án Git nào (DTD-2359): như thẻ của Desktop (Approval.tsx), chạm vào một dự án là đồng ý.
+function FlowChoice({ title, flow, projects, unread, agent, disabled, pick }: NonNullable<ReturnType<typeof flowChoice>> & { agent: string; disabled: boolean; pick: (place: string) => void }) {
+   const { colors } = useColors();
+   const quiet = { color: colors.muted, fontSize: 14, lineHeight: 20 } as const;
+   return (
+      <>
+         {!!title && <Text style={{ color: colors.text, fontSize: 16, lineHeight: 24 }}>{title}</Text>}
+         {unread && <Text style={quiet}>{t('Flowie could not read the title of this task. Check its number before you run it.')}</Text>}
+         <Text style={quiet}>{flow ? t('Flow: {0}', flow) : t('Flow: the default of the project')}</Text>
+         <Text style={quiet}>
+            {projects.length
+               ? t('A flow runs in a Git project, and this chat is in none. Choose one and it runs at once: {0} leads it in a new chat there, with the access of this chat.', agent)
+               : t('A flow belongs to a Git project. Add one on the computer first.')}
+         </Text>
+         {!!projects.length && (
+            <View style={{ marginHorizontal: -16 }}>
+               {projects.map(({ id, name }) => (
+                  <SheetRow key={id} icon={<Icon name="FolderGit2" color={colors.muted} />} label={name} disabled={disabled} onPress={() => pick(id)} />
+               ))}
+            </View>
+         )}
+      </>
+   );
 }
 
 type Turn = Extract<Record, { kind: 'turn' }>;
@@ -668,7 +694,7 @@ export function Chat({
       const timer = setTimeout(() => setHeld(undefined), VERDICT_MS);
       return () => clearTimeout(timer);
    }, [held]);
-   const answer = (decision: 'allow' | 'allow-session' | 'deny', words?: string, answers?: { [question: string]: string }) => {
+   const answer = (decision: 'allow' | 'allow-session' | 'deny', words?: string, answers?: { [question: string]: string }, place?: string) => {
       if (!pending || held || answering.current) return;
       answering.current = true;
       buzz();
@@ -678,6 +704,7 @@ export function Chat({
          decision,
          ...(words ? { message: words } : {}),
          ...(answers ? { answers } : {}),
+         ...(place ? { place } : {}),
       })
          .then(
             () => {
@@ -935,6 +962,7 @@ export function Chat({
       return secret && words.trim() ? words : words.trim();
    };
    const plan = asks?.toolName === 'ExitPlanMode';
+   const choice = asks && flowChoice(asks.toolName, asks.input);
    const calm = useCalm(`${asks?.id} ${covers}`);
    // Nothing can be answered while the computer cannot be reached. VI: Không tới được máy tính thì không trả lời được gì.
    const off = busy || !online;
@@ -1050,6 +1078,8 @@ export function Chat({
                <Text style={{ paddingHorizontal: 16, color: colors.text, fontWeight: '600', fontSize: 16, lineHeight: 22 }}>
                   {asks.toolName === 'AskUserQuestion'
                      ? t('{0} has a question', name)
+                     : choice
+                       ? t('Run the flow for {0}?', choice.task)
                      : (!hasOwnTitle(asks.toolName) && asks.title) ||
                        askTitle(asks.toolName, toolLine(asks.toolName, asks.input)[2])}
                </Text>
@@ -1103,6 +1133,8 @@ export function Chat({
                            )}
                         </View>
                      ))
+                  ) : choice ? (
+                     <FlowChoice {...choice} agent={name} disabled={off} pick={(place) => answer('allow', undefined, undefined, place)} />
                   ) : (
                      <Request tool={asks.toolName} input={asks.input} description={asks.description} />
                   )}
@@ -1121,6 +1153,8 @@ export function Chat({
                            }
                         />
                      )
+                  ) : choice ? (
+                     <Button wide variant="secondary" label={t('Do not run')} disabled={off} onPress={() => answer('deny')} />
                   ) : (
                      <>
                         {!side && <Button wide variant="primary" label={plan ? t('Start') : t('Allow')} disabled={off} onPress={() => answer('allow')} />}
@@ -1133,7 +1167,7 @@ export function Chat({
                         </View>
                      </>
                   )}
-                  {telling ? (
+                  {choice ? null : telling ? (
                      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, padding: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.border }}>
                         <TextInput
                            autoFocus

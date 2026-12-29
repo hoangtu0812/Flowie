@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Flowie AI (phone and tablet): when you ask in a chat to run a flow and the chat is in no Git project, the card now lists the Git projects of the computer. Tap one and the flow runs there at once, or choose Do not run. Before, you had to go to the computer to choose. Adding a new project is still done on the computer. Needs the next Flowie Desktop as well as the next Flowie AI; with an older one of either, the card stays as it was. (DTD-2359)
+  VI: Flowie AI (điện thoại và máy tính bảng): khi bạn nhờ chạy quy trình trong một chat không thuộc dự án Git nào, thẻ hỏi nay liệt kê các dự án Git của máy tính. Chạm vào một dự án là quy trình chạy ngay ở đó, hoặc chọn Không chạy. Trước đây phải ra máy tính để chọn. Thêm dự án mới thì vẫn làm trên máy tính. Cần cả bản Flowie Desktop và bản Flowie AI kế tiếp; một trong hai còn là bản cũ thì thẻ giữ như trước.
+
 ### Fixed
 
 - Flowie Desktop: a chat whose agent works for hours in one turn no longer takes more and more memory and processor time. Steps far from what is in view leave the page and are back before you scroll to them. Find, copying and the steps you opened work as before, and with a screen reader every step stays on the page. (DTD-2361) (#763)

@@ -4,6 +4,7 @@
 // VI: Các quy tắc điện thoại dùng để đọc trang chính của máy, không phụ thuộc React Native để scripts/check-places.mjs kiểm thử
 // VI: được bằng Node: màn đầu tiên hiện những bàn nào với những ô nào, ai làm việc cho ai, một màn tên gì và cạnh nó là gì, và
 // VI: một máy có quá cũ không.
+import { FLOW_TOOL } from './flow.generated.ts';
 import { say } from './flows.ts';
 import type { HomeView, NeedItem, OverviewTab, OverviewWorktree, PhoneAttachment, PhoneFolder, PhoneSession, PhoneTaskColumn, ResultItem } from './protocol';
 import type { Route, Tab } from './store';
@@ -212,6 +213,15 @@ export function askTitle(tool: string, target: string) {
    return t('Use {0}?', tool);
 }
 
+// The card that asks in which project of the computer a flow runs (DTD-2359); nothing for any other request, and for a computer that sends no
+// list (0.54.0 and older). VI: Thẻ hỏi quy trình chạy trong dự án nào của máy tính (DTD-2359); không có gì với yêu cầu khác, và với máy tính không gửi danh
+// VI: sách (từ 0.54.0 về trước).
+export function flowChoice(tool: string, input: { [key: string]: unknown }) {
+   if (tool !== FLOW_TOOL || !Array.isArray(input.projects)) return undefined;
+   const [task, title] = [str(input.task), str(input.title)];
+   return { task, title, flow: str(input.flow), projects: input.projects as { id: string; name: string }[], unread: !title && /^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(task) };
+}
+
 // What a request asks, in one line of a list, and who asks: the chat's own name when the computer lists it.
 // VI: Một yêu cầu hỏi gì, trên một dòng của danh sách, và ai hỏi: tên của chat khi máy tính có liệt kê nó.
 export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'running'>): { title: string; text: string } {
@@ -222,6 +232,7 @@ export function needLine(need: NeedItem, view?: Pick<HomeView, 'worktrees' | 'ru
       (tab && tabTitle(tab)) ||
       view?.running?.find(({ chatId }) => chatId === need.chatId)?.title ||
       need.worktree;
+   if (need.choose) return { title, text: t('Choose a project for the flow') };
    if (need.tool === 'AskUserQuestion') return { title, text: t('Has a question') };
    if (need.tool === 'ExitPlanMode') return { title, text: t('Review its plan') };
    if (isCommand(need.tool)) return { title, text: t('Run: {0}', need.detail) };
