@@ -158,17 +158,18 @@ class FlowieKeysModule : Module() {
   // could pass the letters typed before it, and letters typed after it could pass the Enter, whenever the app is busy. From such a key until it is
   // acted on, the keys that follow wait in `held`. By the time it has been through the input method, every letter before it is in the main
   // thread's queue, so acting on it at the end of that queue keeps the order. What waited then goes into the box without the input method.
-  // `awaited` is the key that is with the input method, or 0; `returned` are the keys that are back.
+  // `awaited` is the key that is with the input method, or 0, and `pressed` the last such press; `returned` are the keys that are back.
   // A shortcut may move the caret, and Enter empties the message box, both a moment later: `moving` until the app says that is done, for a letter
   // typed meanwhile would go to the box that is left, or into the message just sent.
   // VI: Bộ gõ nghe một phím trước, và trả lại chữ sau, theo nhịp của nó; phím nó không dùng thì tới ngay. Vì vậy khi app bận, một phím Enter có thể vượt
   // VI: các chữ gõ trước nó, và chữ gõ sau nó có thể vượt Enter. Từ lúc có một phím như vậy tới khi nó được làm theo, các phím kế tiếp chờ trong `held`.
   // VI: Khi phím đã qua bộ gõ, mọi chữ trước nó đều đã nằm trong hàng đợi của luồng chính, nên làm theo nó ở cuối hàng đợi đó là giữ đúng thứ tự.
-  // VI: Những gì đã chờ sau đó vào thẳng ô nhập, không qua bộ gõ. `awaited` là phím đang ở chỗ bộ gõ, hoặc 0; `returned` là
+  // VI: Những gì đã chờ sau đó vào thẳng ô nhập, không qua bộ gõ. `awaited` là phím đang ở chỗ bộ gõ, hoặc 0, `pressed` là cú bấm phím đó; `returned` là
   // VI: các phím đã quay lại.
   // VI: Phím tắt có thể chuyển con trỏ, và Enter làm trống ô tin nhắn, cả hai đều chậm một chút: `moving` tới khi app báo đã xong, vì chữ gõ trong lúc
   // VI: đó sẽ rơi vào ô vừa rời đi, hoặc vào tin vừa gửi.
   private var awaited = 0
+  private var pressed: KeyEvent? = null
   private var moving = false
   private var moves = 0
   private val returned = mutableListOf<KeyEvent>()
@@ -185,7 +186,10 @@ class FlowieKeysModule : Module() {
   internal fun early(event: KeyEvent): Boolean {
     if (event.action != KeyEvent.ACTION_DOWN || (mode == "" && !moving)) return false
     if (moving || awaited != 0 || returned.isNotEmpty()) return held.add(KeyEvent(event))
-    if (isOurs(event) && !isPlainErase(event)) awaited = event.keyCode
+    if (isOurs(event) && !isPlainErase(event)) {
+      awaited = event.keyCode
+      pressed = KeyEvent(event)
+    }
     return false
   }
 
@@ -226,10 +230,14 @@ class FlowieKeysModule : Module() {
   // VI: Sau bộ gõ: phím này có phải của ta không. Phím đã lấy lúc nhấn thì cũng lấy lúc nhả, để không nơi nào làm theo một nửa cú nhấn.
   private fun take(event: KeyEvent): Boolean {
     // An on-screen keyboard sends some of its keys this way too. VI: Bàn phím ảo cũng gửi vài phím theo đường này.
-    // So does an input method that kept a key of the real one; the box answers it, and then what waited goes on. VI: Bộ gõ đã giữ một phím của bàn phím thật cũng
-    // VI: gửi lại như vậy; ô nhập đáp lại phím đó, rồi những gì đang chờ đi tiếp.
+    // So does an input method that kept a key of the real one: the terminal's box answers it, and then what waited goes on. A message box would begin a
+    // line, so there the Enter that was pressed takes its place, with its own time, and sends. One that is not waited for is of the keyboard on the screen, and is left to the box.
+    // VI: Bộ gõ đã giữ một phím của bàn phím thật cũng gửi lại như vậy: ô của terminal đáp lại phím đó, rồi những gì đang chờ đi tiếp. Ô tin nhắn thì sẽ
+    // VI: xuống dòng, nên ở đó chính phím Enter đã bấm, với giờ của nó, thế chỗ và gửi tin. Phím không ai chờ là của bàn phím ảo, và để cho ô nhập.
     if (event.flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0) {
-      if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == awaited) main.post(kept)
+      if (event.action != KeyEvent.ACTION_DOWN || event.keyCode != awaited) return false
+      if (mode == "message") pressed?.let { return take(it) }
+      main.post(kept)
       return false
     }
     if (event.action == KeyEvent.ACTION_UP) {
