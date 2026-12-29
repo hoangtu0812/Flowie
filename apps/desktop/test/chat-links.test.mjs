@@ -10,7 +10,7 @@ import { _electron } from '@playwright/test';
 import { flowieServer } from './flowie-server.mjs';
 import { freePort } from './free-port.mjs';
 import { endApp } from './stop-daemon.mjs';
-import { until } from './wait.mjs';
+import { contentSize, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 const windows = process.platform === 'win32';
@@ -92,10 +92,7 @@ before(async () => {
    });
    await until('workspace opens', () => app.windows().some((window) => window.url().endsWith('ai.html')));
    pane = app.windows().find((window) => window.url().endsWith('ai.html'));
-   await app.evaluate(({ BaseWindow }) => {
-      BaseWindow.getAllWindows().forEach((window) => window.setContentSize(944, 648));
-   });
-   await until('the 944x648 pane', () => pane.evaluate(() => innerWidth === 944 && innerHeight === 648));
+   await contentSize(app, pane, 944, 648);
    await chat(pane, worktreeChat).waitFor();
    await app.evaluate(({ webContents, Menu, shell, dialog, clipboard }) => {
       const view = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
@@ -148,8 +145,12 @@ test('worktree replies open a file tab and locate each requested line', async ()
       const selected = pane.locator('[data-target-line="' + line + '"]:visible');
       await selected.waitFor();
       assert.match(await selected.innerText(), new RegExp('Contents of row ' + line));
-      const bounds = await selected.boundingBox();
-      assert.ok(bounds.y > 0 && bounds.y < 648);
+      // In a file already open the line is marked in one drawing and scrolled to in the next (FileView.tsx).
+      // VI: Với file đã mở sẵn, dòng được đánh dấu ở một lần vẽ và được cuộn tới ở lần vẽ kế tiếp (FileView.tsx).
+      await until('row ' + line + ' in view', async () => {
+         const bounds = await selected.boundingBox();
+         return bounds?.y > 0 && bounds.y < 648;
+      });
    }
    assert.equal(await view.getByRole('link', { name: './inside-a-fence.txt' }).count(), 0);
 });

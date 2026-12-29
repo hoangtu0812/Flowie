@@ -219,6 +219,8 @@ test('an answered request stays 420 ms with its answer, leaves in 150 ms, then t
       // With the time of the frame before: what is first seen in one frame came at some moment after the one before it, and frames are far
       // apart on a loaded machine. VI: Kèm giờ của khung hình trước đó: thứ thấy lần đầu ở một khung hình đã xuất hiện vào lúc nào đó sau khung
       // VI: hình trước, mà máy đang tải thì các khung hình cách nhau xa.
+      // Every change of the page is looked at too: what stays 150 ms can come and go between two frames.
+      // VI: Mỗi thay đổi của trang cũng được xem: thứ chỉ ở lại 150 ms có thể đến rồi đi giữa hai khung hình.
       const seen = (globalThis.seen = []);
       let last = performance.now();
       const note = (name) => seen.some(([one]) => one === name) || seen.push([name, performance.now(), last]);
@@ -227,9 +229,15 @@ test('an answered request stays 420 ms with its answer, leaves in 150 ms, then t
          if (answered) note(answered.dataset.leaving ? 'leaving' : answered.innerText.trim());
          if ([...document.querySelectorAll('[data-tool-card]')].some((one) => one.textContent.includes('git push'))) note('card');
          last = performance.now();
-         if (!seen.some(([one]) => one === 'card')) requestAnimationFrame(look);
       };
-      look();
+      const changes = new MutationObserver(look);
+      changes.observe(document.body, { subtree: true, childList: true, attributeFilter: ['data-leaving'] });
+      const frame = () => {
+         look();
+         if (seen.some(([one]) => one === 'card')) changes.disconnect();
+         else requestAnimationFrame(frame);
+      };
+      frame();
    });
    await request.getByRole('button', { name: /^Cho phép/ }).first().click();
    await card('git push').waitFor();
@@ -299,8 +307,9 @@ test('a refused command says so on its card, and Escape stops a turn', async () 
    await chat().getByText('Tôi chưa đẩy lên').waitFor();
    await chat().locator('[data-working-for]').waitFor({ state: 'detached' });
 
-   // The list floats before the turn begins: the turn works for five seconds only and then asks, which hides its working line.
-   // VI: Danh sách nổi lên trước khi lượt bắt đầu: lượt chỉ làm trong năm giây rồi hỏi quyền, và lúc đó dòng đang làm bị ẩn.
+   // The turn stays at its first step: further on it asks, which hides its working line as if it had stopped, and what is sent then waits.
+   // VI: Lượt dừng ở bước đầu: đi tiếp thì nó hỏi quyền, dòng đang làm bị ẩn như thể lượt đã dừng, và tin gửi lúc đó phải chờ.
+   await hold('Read');
    const floating = pane.locator('[data-desk-list][data-floating]');
    const listKey = `${process.platform === 'darwin' ? 'Meta' : 'Control'}+b`;
    if (!(await pane.locator('[data-desk-list]').count())) await pane.keyboard.press(listKey);
@@ -321,6 +330,7 @@ test('a refused command says so on its card, and Escape stops a turn', async () 
    await input().press('Escape');
    await chat().locator('[data-working-for]').waitFor({ state: 'detached' });
    assert.match(await readFile(join(home, 'fake.log'), 'utf8'), /in control_request interrupt/);
+   await hold('');
 });
 
 test('with reduced motion nothing slides, beats or runs', async () => {
