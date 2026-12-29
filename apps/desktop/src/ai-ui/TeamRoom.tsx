@@ -441,13 +441,16 @@ function Feed({ desk, at, run, done, visible, find, goTo, onBot, onGive }: { des
    const scroller = useRef<HTMLDivElement>(null);
    const inner = useRef<HTMLDivElement>(null);
    const stuck = useRef(true);
-   const last = useRef(0);
+   const last = useRef({ top: 0, height: 0 });
    useEffect(() => {
       stuck.current = !query;
    }, [at?.id, query]);
    useLayoutEffect(() => {
       const box = scroller.current!;
-      const end = () => void (stuck.current && (box.scrollTop = box.scrollHeight));
+      const end = () => {
+         if (stuck.current) box.scrollTop = box.scrollHeight;
+         last.current = { top: box.scrollTop, height: box.scrollHeight };
+      };
       end();
       const observer = new ResizeObserver(end);
       observer.observe(inner.current!);
@@ -520,10 +523,11 @@ function Feed({ desk, at, run, done, visible, find, goTo, onBot, onGive }: { des
          role="log"
          aria-label={say({ vi: 'Phòng chat của đội', en: 'The team’s room' })}
          onScroll={({ currentTarget: box }) => {
-            // Only going up lets go of the end; new words growing under it do not. VI: Chỉ khi cuộn lên mới rời khỏi cuối; tin mới dài thêm bên dưới thì không.
+            // Only the person going up lets go of the end. A question that goes as more is said also moves the talk up, but changes its height.
+            // VI: Chỉ khi người dùng cuộn lên mới rời khỏi cuối. Câu hỏi biến mất đúng lúc có tin mới cũng đẩy dòng chat lên, nhưng khi đó chiều cao đổi.
             if (box.scrollHeight - box.scrollTop - box.clientHeight < 60) stuck.current = true;
-            else if (box.scrollTop < last.current) stuck.current = false;
-            last.current = box.scrollTop;
+            else if (box.scrollTop < last.current.top && box.scrollHeight === last.current.height) stuck.current = false;
+            last.current = { top: box.scrollTop, height: box.scrollHeight };
          }}
          className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-6 pb-3 [overflow-anchor:none] outline-none [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring @max-[767px]/tile:px-3"
       >

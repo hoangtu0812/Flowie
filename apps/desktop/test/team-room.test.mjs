@@ -78,6 +78,33 @@ test('the team rests till a task is given, and then its talk is in the room', as
    await pane.emulateMedia({ reducedMotion: null });
 });
 
+test('the talk stays at its end when a question goes and more is said at once, and lets go when scrolled up', async () => {
+   const { pane } = work;
+   const left = () => feed().evaluate((box) => Math.round(box.scrollHeight - box.scrollTop - box.clientHeight));
+   const frames = () => pane.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 50)))));
+   await feed().evaluate((box) => box.firstElementChild.append(Object.assign(document.createElement('div'), { id: 'fill', style: 'height:1200px;flex:none' })));
+   await frames();
+   assert.equal(await left(), 0);
+   // Shorter, laid out, then longer, all before the next frame. VI: Ngắn đi, dàn lại, rồi dài ra, tất cả trước khung hình kế.
+   await feed().evaluate((box) => {
+      const fill = document.getElementById('fill');
+      fill.style.height = '900px';
+      void box.scrollTop;
+      fill.style.height = '1300px';
+   });
+   await frames();
+   assert.equal(await left(), 0);
+   await feed().hover();
+   await pane.mouse.wheel(0, -400);
+   await until('it lets go', async () => (await left()) > 200);
+   await feed().evaluate(() => (document.getElementById('fill').style.height = '1500px'));
+   await frames();
+   assert.ok((await left()) > 400, 'it stays where the person reads');
+   await feed().evaluate((box) => (document.getElementById('fill').remove(), (box.scrollTop = box.scrollHeight)));
+   await frames();
+   assert.equal(await left(), 0);
+});
+
 test('a message goes to the PM, and with @ to the bot it names', async () => {
    const { pane } = work;
    const to = () => tile().locator('[data-team-composer]:visible [data-to]').innerText();
