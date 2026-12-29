@@ -9,6 +9,7 @@ import { isFile, modesOf, remove, setMode } from './disk';
 import { git, gitBytes, gitPaths, Problem } from './git';
 import { writeWhole } from './whole-file';
 import type { Undoable } from './types';
+import { linuxOf } from './wsl';
 
 type Shot = { head: string; index: string; files: Map<string, { blob: string; mode: number } | undefined> };
 type Kept = Undoable & { before: Shot; after: Shot };
@@ -18,6 +19,8 @@ const last = new Map<string, Kept>();
 // The state, or undefined where it cannot be put back: a merge in progress, or something other than a plain file.
 // VI: Trạng thái, hoặc undefined khi không trả lại được: đang merge dở, hoặc không phải file thường.
 async function shotOf(root: string, files: string[]): Promise<Shot | undefined> {
+   // Names Linux allows and Windows cannot write: such a file could not be put back. VI: Tên mà Linux cho phép nhưng Windows không ghi được: file như vậy không trả lại được.
+   if (linuxOf(root) && files.some((file) => /[\\:*?"<>|\x00-\x1f]/.test(file))) return undefined;
    try {
       const [head, index] = await Promise.all([git(root, 'rev-parse', '--verify', '-q', 'HEAD').catch(() => ''), git(root, 'write-tree')]);
       const kept: Shot['files'] = new Map();

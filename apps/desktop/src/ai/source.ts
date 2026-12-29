@@ -9,12 +9,19 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { remove } from './disk';
 import { git, gitDiffWithText, LOOKING, Problem } from './git';
 import type { Change, GitHead, SourceStatus } from './types';
+import { linuxOf } from './wsl';
 
 const MOST_FILES = 2000;
 export const MOST_BYTES = 1_000_000;
 
 // A file named by the interface must stay inside the worktree. VI: File giao diện nêu phải nằm trong worktree.
 export function inside(root: string, file: string) {
+   // Linux allows `a\b` as the name of one file, and Windows reads it as `b` in the folder `a`: another file would be read, changed or deleted.
+   // VI: Linux cho phép `a\b` là tên của một file, còn Windows đọc nó là `b` trong thư mục `a`: một file khác sẽ bị đọc, sửa hoặc xoá.
+   const distro = file.includes('\\') && linuxOf(root);
+   if (distro) {
+      throw new Problem(`Tên file ${file} có dấu \\, thứ Windows coi là dấu ngăn thư mục, nên Flowie chưa làm gì. Hãy làm việc này trong terminal ${distro}.`, `The file name ${file} has a \\, which Windows takes for a folder, so nothing was done. Do this in the ${distro} terminal.`);
+   }
    const full = resolve(root, file);
    const away = relative(root, full);
    if (!file || away.startsWith('..') || isAbsolute(away)) {

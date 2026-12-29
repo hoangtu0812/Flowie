@@ -20,7 +20,10 @@ const { isFile, modesOf, setMode } = load('../dist/ai/disk.js');
 const { switchBranch } = load('../dist/ai/history.js');
 const { pullEvents, pullNumberOf } = load('../dist/ai/hosting.js');
 const { applyRows, openDiff } = load('../dist/ai/patch.js');
-const { commit, discard, push, stage } = load('../dist/ai/source.js');
+const { openFile, saveFile } = load('../dist/ai/file-edit.js');
+const { conflictOf } = load('../dist/ai/merge.js');
+const { commit, discard, push, stage, unstage } = load('../dist/ai/source.js');
+const { undoable, undoOf } = load('../dist/ai/undo.js');
 const { linuxPath, windowsPath } = load('../dist/ai/wsl.js');
 const { isRunning } = load('../dist/ai/wsl-program.js');
 const { Workspaces } = load('../dist/ai/workspaces.js');
@@ -162,6 +165,35 @@ test('discarding, switching branch and pulling go through the git in Linux, and 
    assert.equal(inside('log', '-1', '--format=%s'), 'from elsewhere', 'the main branch at its newest');
    inside('branch', '-q', '--unset-upstream');
    inside('remote', 'remove', 'origin');
+});
+
+test('a name with a backslash is one file in Linux: it is refused, and the file Windows would take it for is left alone', async () => {
+   mkdirSync(join(real, 'a'));
+   writeFileSync(join(real, 'a', 'b'), 'kept\n');
+   inside('add', 'a/b');
+   inside('commit', '-qm', 'a/b');
+   writeFileSync(join(real, 'a', 'b'), 'work\n');
+   writeFileSync(join(real, 'one.txt'), 'work\n');
+   if (process.platform !== 'win32') writeFileSync(join(real, 'a\\b'), 'new\n');
+   const before = inside('status', '--porcelain');
+   forget();
+   const refused = (cause) => /a\\b/.test(cause.vi) && /terminal Test/.test(cause.vi) && /nothing was done.*Test terminal/.test(cause.en);
+   const at = { kind: 'discard', what: 'x' };
+   // The good name comes first: nothing is done by halves. VI: Tên hợp lệ đứng trước: không làm nửa chừng.
+   for (const act of [discard, stage, unstage]) await assert.rejects(async () => act(ROOT, ['one.txt', 'a\\b']), refused);
+   for (const act of [() => openDiff(ROOT, 'a\\b', false), () => applyRows(ROOT, 'a\\b', 'discard', '', [0]), () => conflictOf(ROOT, 'a\\b'), () => openFile(ROOT, 'a\\b'), () => saveFile(ROOT, 'a\\b', 'x', '')]) await assert.rejects(async () => act(), refused);
+   assert.deepEqual(calls(), [], 'refused before Linux is asked for anything');
+   await assert.rejects(undoable(ROOT, at, ['a\\b'], () => discard(ROOT, ['a\\b'])), refused);
+   assert.equal(inside('status', '--porcelain'), before);
+   assert.equal(readFileSync(join(real, 'a', 'b'), 'utf8'), 'work\n');
+   if (process.platform !== 'win32') {
+      assert.equal(readFileSync(join(real, 'a\\b'), 'utf8'), 'new\n');
+      unlinkSync(join(real, 'a\\b'));
+      writeFileSync(join(real, 'q?x:y'), 'new\n');
+      await undoable(ROOT, at, ['q?x:y'], () => discard(ROOT, ['q?x:y']));
+      assert.equal(await undoOf(ROOT), undefined, 'Windows could not write it back');
+   }
+   inside('checkout', '-q', '--', '.');
 });
 
 test('a file of a project inside WSL is inside it, by the letters Linux goes by', () => {

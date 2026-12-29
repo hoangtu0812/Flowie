@@ -34,7 +34,7 @@ export async function modesOf(root: string, files: string[]) {
    }
    const base = linuxPath(root).replace(/\/+$/, '');
    for (let at = 0; at < files.length; at += AT_ONCE) {
-      const names = new Map(files.slice(at, at + AT_ONCE).map((file) => [`${base}/${file.replaceAll('\\', '/')}`, file]));
+      const names = new Map(files.slice(at, at + AT_ONCE).map((file) => [`${base}/${file}`, file]));
       for (const line of (await linux(root, 'stat', ['-c', '%f %n', '--', ...names.keys()], [0, 1])).split('\n')) {
          const file = names.get(line.slice(line.indexOf(' ') + 1));
          if (file !== undefined) modes.set(file, parseInt(line, 16));
