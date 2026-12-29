@@ -1,6 +1,6 @@
 // "Give a task to a flow" (DTD-2281): which task, through which flow, and where. From a chat, that chat becomes the lead.
 // VI: "Giao task cho quy trình" (DTD-2281): task nào, theo quy trình nào, và làm ở đâu. Mở từ một chat thì chat đó làm trưởng nhóm.
-import { FolderGit2, FolderPlus, SlidersHorizontal, Star, TriangleAlert, X } from 'lucide-react';
+import { SlidersHorizontal, Star, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { nameOf, type Flow } from '../ai/flow';
 import { isCustom } from '../ai/custom-agent';
@@ -8,8 +8,9 @@ import { DESK, type AgentId, type ChatPermissionMode } from '../ai/types';
 import { api, RequestFailed } from './api';
 import type { Pm } from '../ai/flow-saved';
 import { modesOf } from './chat/Composer';
-import { setUpFlows, startRun, useFlows, useRoom, type Giving } from './flows';
-import { addRepo, AGENT_NAMES, allWorktrees, isGit, useApp, useChats, useSay, useUsableAgents, usualPm, worktreeById } from './store';
+import { addGitProject, gitProjects, setUpFlows, startRun, useFlows, useRoom, type Giving } from './flows';
+import { PickProject } from './PickProject';
+import { AGENT_NAMES, isGit, useApp, useChats, useSay, useUsableAgents, usualPm, worktreeById } from './store';
 import { useTabTitle } from './Tile';
 import { Held, QueueList, useTurn } from './TeamQueue';
 import { AgentLogo, Button, cn, Dialog, IconButton } from './ui';
@@ -19,7 +20,6 @@ const REACH = ['read', 'ask', 'edit', 'auto', 'full'];
 const REACH_OF: Record<ChatPermissionMode, string> = { plan: 'read', default: 'ask', acceptEdits: 'edit', auto: 'auto', bypassPermissions: 'full' };
 
 const FIELD = 'h-9 w-full min-w-0 rounded-[9px] border border-border bg-background px-2.5 outline-none focus-visible:border-ring disabled:opacity-50';
-const ROW = 'flex h-8 shrink-0 items-center gap-2 rounded-md px-1.5 text-left text-[13px] hover:bg-foreground/6 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50';
 const TASK = /^\s*([A-Za-z][A-Za-z0-9]*(?:-[A-Za-z]+)*-\d+)\s*:?\s*/;
 const close = () => useFlows.setState({ giving: undefined });
 // Escape in the question over this dialog, which Flowie project a folder is, answers that question only. VI: Phím Escape ở câu hỏi nằm trên hộp thoại này, thư mục ứng với dự án Flowie nào, chỉ trả lời câu hỏi đó.
@@ -57,7 +57,7 @@ function Form({ giving }: { giving: Giving }) {
    const mode = wanted === 'auto' && agent !== 'claude' ? 'default' : wanted;
    const model = agent === pm.agent ? pm.model : undefined;
    const here = isGit(giving.place) ? worktreeById(giving.place) : undefined;
-   const projects = here ? [here] : allWorktrees().filter(({ id, isMainWorktree }) => isMainWorktree && isGit(id));
+   const projects = here ? [here] : gitProjects();
    const places = projects.flatMap(({ id, displayName, name }) => [
       { value: `new:${id}`, label: say({ vi: `Worktree mới, tách từ ${displayName || name}`, en: `A new worktree of ${displayName || name}` }) },
       { value: `in:${id}`, label: here ? say({ vi: `Ngay trong ${displayName || name}`, en: `Here in ${displayName || name}` }) : say({ vi: `Trong ${displayName || name}`, en: `In ${displayName || name}` }) },
@@ -110,10 +110,8 @@ function Form({ giving }: { giving: Giving }) {
       setAdding(true);
       setProblem('');
       try {
-         const repo = await addRepo(undefined, true);
-         const main = repo && allWorktrees().find(({ repoId, isMainWorktree }) => repoId === repo.id && isMainWorktree);
-         if (main) workIn(main.id);
-         else if (repo) setProblem(say({ vi: `Không thấy thư mục làm việc của ${repo.displayName}.`, en: `No working folder of ${repo.displayName} was found.` }));
+         const added = await addGitProject();
+         if (added) workIn(added);
       } catch (cause) {
          fail(cause);
       } finally {
@@ -209,11 +207,7 @@ function Form({ giving }: { giving: Giving }) {
                      ? say({ vi: 'Quy trình chạy trong một dự án Git, mà bàn này chưa có. Chọn một dự án trên máy này, hoặc thêm dự án.', en: 'A flow runs in a Git project, and this desk has none. Choose one on this computer, or add one.' })
                      : say({ vi: 'Quy trình chạy trong một dự án Git, mà ở đây chưa có dự án nào. Thêm một dự án trên máy này.', en: 'A flow runs in a Git project, and there is none here yet. Add one from this computer.' })}
                </p>
-               <div className="-mx-1.5 flex max-h-40 flex-col overflow-y-auto [scrollbar-width:thin]">
-                  {projects.map(({ id, displayName, name, path }) => <button key={id} type="button" title={path} disabled={adding} onClick={() => workIn(id)} className={ROW}><FolderGit2 className="size-4 shrink-0 text-muted-foreground" /><span className="truncate">{displayName || name}</span></button>)}
-               </div>
-               {/* Not `disabled` while adding, which would drop the keys from it. VI: Không dùng `disabled` khi đang thêm, vì như vậy nút sẽ mất bàn phím. */}
-               <button type="button" aria-disabled={adding} onClick={() => void add()} className={cn(ROW, '-mx-1.5 aria-disabled:opacity-50')}><FolderPlus className="size-4 shrink-0 text-muted-foreground" />{adding ? say({ vi: 'Đang thêm…', en: 'Adding…' }) : say({ vi: 'Thêm dự án trên máy…', en: 'Add a project from this computer…' })}</button>
+               <PickProject projects={projects} adding={adding} onPick={workIn} onAdd={() => void add()} />
                {alert}
             </section>
          )}

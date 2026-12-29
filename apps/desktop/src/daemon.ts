@@ -436,8 +436,8 @@ function serve(home: string, appKey: string, pipe: string) {
       },
       (agent) => chatStart(agentsSettings(), agent),
       () => agentsSettings().custom,
-      ({ chatId, worktreeId }, text): string | undefined =>
-         speaksOfFlow(text) && !text.trimStart().startsWith('/') && inWorktree(worktreeId) && !flows.leadBy(chatId) && !orchestration.workers().some((worker) => worker.chatId === chatId) ? FLOW_HINT : undefined
+      ({ chatId }, text): string | undefined =>
+         speaksOfFlow(text) && !text.trimStart().startsWith('/') && !flows.leadBy(chatId) && !orchestration.workers().some((worker) => worker.chatId === chatId) ? FLOW_HINT : undefined
    );
    // Agents a crashed or killed daemon left running are reported in this daemon's log, and this daemon's agents are
    // written down for the next one (process-tree.ts). Ending any other way than leave() still stops the agents this
@@ -754,14 +754,19 @@ function serve(home: string, appKey: string, pipe: string) {
          return state && { worktreeId: state.worktreeId, worker: orchestration.workers().some((worker) => worker.chatId === chatId) };
       },
       leads: (chatId) => !!flows.leadBy(chatId),
+      hasGit: (place) => (savedWorkspace().repos ?? []).some(({ id, kind }) => kind !== 'folder' && place.startsWith(`${id}::`)),
       flows: async (desk, lang) => (await shelf.of(projectOf(desk), lang, await flowAgents())).flows,
       title: async (desk, identifier) => ((await ask('task.read', [identifier, desk, true])) as TaskFacts | undefined)?.title,
       ask: async (chatId, { task, title, flow, desk }) => {
+         const what = `for ${task}${title ? `: ${title}` : taskIdIn(task) ? ' (Flowie could not read its title)' : ''}`;
+         // The words are all a phone shows, and it cannot choose. VI: Điện thoại chỉ hiện phần chữ này, và không chọn được.
+         if (!desk) return chats.askPerson(chatId, { toolName: FLOW_TOOL, input: { task, title, flow }, title: `Run ${flow ? `the flow “${flow}”` : 'a flow'} ${what}? Choose its project in Flowie on the computer.` });
          const { name } = (await ask('worktree.show', [desk])) as { name: string };
-         return chats.askPerson(chatId, { toolName: FLOW_TOOL, input: { task, title, flow, desk: name }, title: `Run the flow “${flow}” in ${name} for ${task}${title ? `: ${title}` : taskIdIn(task) ? ' (Flowie could not read its title)' : ''}?` });
+         return chats.askPerson(chatId, { toolName: FLOW_TOOL, input: { task, title, flow, desk: name }, title: `Run the flow “${flow}” in ${name} ${what}?` });
       },
-      give: async (desk, given) => {
-         const done = await giveTask(desk, given);
+      give: async (desk, { place, chatId, ...given }) => {
+         const like = place ? chats.stateOf(chatId) : undefined;
+         const done = await giveTask(desk, place ? { ...given, worktreeId: place, fresh: true, ...(like && { agent: like.agent, permissionMode: like.permissionMode, model: like.model, effort: like.effort }) } : { ...given, chatId });
          event('ai:flow:given', { desk, runId: done.run?.id });
          return done;
       },

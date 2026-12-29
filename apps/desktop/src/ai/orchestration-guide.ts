@@ -381,7 +381,7 @@ The app itself:
 
 // Goes with a message that speaks of a flow, to any agent (flow-ask.ts). VI: Đi kèm tin có nhắc tới quy trình, với mọi agent (flow-ask.ts).
 export const FLOW_HINT =
-   '(From Flowie: if the user asks here to run the flow of this project ("quy trình") for a task, run `flowie run start --task "<the task id, or the task in their own words>"` alone on one line, with `--flow "<name>"` only if they named one, and then end your turn. Do not begin the task yourself. If they ask for something else, ignore this.)';
+   '(From Flowie: if the user asks here to run the flow of this project ("quy trình") for a task, run `flowie run start --task "<the task id, or the task in their own words>"` alone on one line, with `--flow "<name>"` only if they named one, and then end your turn. If this chat is in no project, run it just the same: Flowie asks them which one. Do not begin the task yourself. If they ask for something else, ignore this.)';
 
 // What `flowie skills list` lists and `flowie skills get <name>` prints. VI: Những gì `flowie skills list` liệt kê và `flowie skills get <tên>` in ra.
 export const BROWSER_HINT =

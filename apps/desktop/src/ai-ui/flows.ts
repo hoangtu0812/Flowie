@@ -6,10 +6,10 @@ import type { FlowEntry } from '../ai/flow-log';
 import type { RoomView } from '../ai/flow-rooms';
 import type { RunView } from '../ai/flow-runs';
 import { DESK, type AgentId, type Tab } from '../ai/types';
-import { api } from './api';
+import { api, RequestFailed } from './api';
 import { deskOf } from './desk-of';
 
-import { draftFiles, drafts, frontTab, allWorktrees, newChatTab, newTab, openContentTab, refresh, selectWorktree, showFailure, showProblem, useApp, useChats, withFiles, workOf, worktreeById } from './store';
+import { addRepo, draftFiles, drafts, frontTab, allWorktrees, isGit, newChatTab, newTab, openContentTab, refresh, selectWorktree, showFailure, showProblem, useApp, useChats, withFiles, workOf, worktreeById } from './store';
 import type { HandedTask } from './task-hands';
 import { showBeside, showInPlaceOf } from './tile-actions';
 import { leaves, MOST_TILES } from './tiles';
@@ -92,6 +92,16 @@ export function openFlow(place: string, show?: string) {
       openContentTab(desk, { contentType: 'flow' });
    }
    useFlows.setState({ show });
+}
+
+// The projects a flow can run in, and one more that the person picks a folder for; undefined when they cancel, and a folder no flow can run in is refused.
+// VI: Các dự án mà quy trình chạy được, và thêm một dự án do người dùng chọn thư mục; undefined khi họ huỷ, còn thư mục mà quy trình không chạy được thì bị từ chối.
+export const gitProjects = () => allWorktrees().filter(({ id, isMainWorktree }) => isMainWorktree && isGit(id));
+export async function addGitProject() {
+   const repo = await addRepo(undefined, true);
+   const main = repo && gitProjects().find(({ repoId }) => repoId === repo.id);
+   if (repo && !main) throw new RequestFailed({ vi: `Không thấy thư mục làm việc của ${repo.displayName}.`, en: `No working folder of ${repo.displayName} was found.` });
+   return main?.id;
 }
 
 export const giveTask = (giving: Giving) => useFlows.setState({ giving });

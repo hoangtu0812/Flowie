@@ -11,6 +11,9 @@ import { BROWSER_TOOL, hostOf } from '../../ai/local-page';
 import type { ChatAnswer, ChatRecord } from '../../ai/types';
 import { showProblem, useSay } from '../store';
 import { api } from '../api';
+import { reasonOf } from '../CodeView';
+import { addGitProject, gitProjects } from '../flows';
+import { PickProject } from '../PickProject';
 import { Button, cn, Light } from '../ui';
 import { Markdown } from './Markdown';
 import { describeTool, ToolDetail } from './tools';
@@ -70,6 +73,22 @@ export function ApprovalCard({
       } catch (cause) {
          showProblem(cause);
          setBusy(false);
+      }
+   };
+   const [adding, setAdding] = useState(false);
+   const [problem, setProblem] = useState('');
+   // To choose the project is to say yes: the run begins there at once. VI: Chọn dự án là đồng ý: lần chạy bắt đầu ngay ở đó.
+   const add = async () => {
+      if (adding) return;
+      setAdding(true);
+      setProblem('');
+      try {
+         const place = await addGitProject();
+         if (place) await answer('allow', { place });
+      } catch (cause) {
+         setProblem(reasonOf(cause));
+      } finally {
+         setAdding(false);
       }
    };
    const { toolName, input } = approval;
@@ -288,10 +307,13 @@ export function ApprovalCard({
 
    // An agent asks to start a run the person's words did not plainly ask for (DTD-2326). VI: Agent xin bắt đầu một lần chạy mà lời người dùng chưa yêu cầu rõ (DTD-2326).
    if (toolName === FLOW_TOOL) {
+      // Asked from a chat that is in no Git project (DTD-2357). VI: Hỏi từ một chat không nằm trong dự án Git nào (DTD-2357).
+      const picks = !input.desk;
+      const projects = picks ? gitProjects() : [];
       const rows = [
          [say({ vi: 'Task', en: 'Task' }), [input.task, input.title].filter(Boolean).join(': ')],
-         [say({ vi: 'Quy trình', en: 'Flow' }), String(input.flow)],
-         [say({ vi: 'Nơi chạy', en: 'Where' }), String(input.desk)],
+         [say({ vi: 'Quy trình', en: 'Flow' }), String(input.flow ?? say({ vi: 'Mặc định của dự án', en: 'The default of the project' }))],
+         ...(picks ? [] : [[say({ vi: 'Nơi chạy', en: 'Where' }), String(input.desk)]]),
       ];
       return (
          <div className={frame} data-approval={approval.id} data-ask={!floating || undefined}>
@@ -312,12 +334,18 @@ export function ApprovalCard({
                <div className="text-[13px] text-muted-foreground">{say({ vi: 'Flowie không đọc được tên task này. Hãy kiểm tra mã trước khi chạy.', en: 'Flowie could not read the title of this task. Check its number before you run it.' })}</div>
             )}
             <div className="text-[13px] text-muted-foreground">
-               {say({ vi: `${agentName} sẽ dẫn lần chạy trong chat này, với quyền của chat.`, en: `${agentName} will lead the run in this chat, with the access of the chat.` })}
+               {picks
+                  ? say({ vi: `Quy trình chạy trong một dự án Git, mà chat này không thuộc dự án nào. Chọn dự án thì chạy ngay: ${agentName} dẫn trong một chat mới ở đó, với quyền của chat này.`, en: `A flow runs in a Git project, and this chat is in none. Choose one and it runs at once: ${agentName} leads it in a new chat there, with the access of this chat.` })
+                  : say({ vi: `${agentName} sẽ dẫn lần chạy trong chat này, với quyền của chat.`, en: `${agentName} will lead the run in this chat, with the access of the chat.` })}
             </div>
+            {picks && <PickProject projects={projects} adding={adding} disabled={busy} onPick={(place) => void answer('allow', { place })} onAdd={() => void add()} />}
+            {problem && <p role="alert" className="m-0 text-[13px] text-destructive">{problem}</p>}
             <div className="flex flex-wrap gap-2">
-               <Button primary disabled={busy} onClick={() => void answer('allow')}>
-                  {say({ vi: 'Chạy', en: 'Run' })}
-               </Button>
+               {!picks && (
+                  <Button primary disabled={busy} onClick={() => void answer('allow')}>
+                     {say({ vi: 'Chạy', en: 'Run' })}
+                  </Button>
+               )}
                <Button disabled={busy} onClick={() => void answer('deny')}>
                   {say({ vi: 'Không chạy', en: 'Do not run' })}
                </Button>
