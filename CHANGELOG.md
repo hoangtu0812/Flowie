@@ -29,6 +29,8 @@ pull request and commit references, which are for us.
   VI: Chuẩn bị cho Flowie AI trên iPhone và iPad: một workflow chạy bằng tay dựng app cho iOS, và ký rồi đưa lên TestFlight bằng khoá Apple cất ở GitHub. Chỉ người được mời thử mới cài được. Bản thử tách khỏi bản chính: "Flowie AI Beta", `app.flowie.mobile.beta`. Android không đổi.
 - On an iPhone and an iPad (trial version): pages make room for the keyboard, an iPad shows a desk as tiles like an Android tablet, new versions come through TestFlight only, and an app that cannot reach the computer also says where to allow the local network. iOS asks about notifications once a computer is paired, not at the first opening. Android does not change. (DTD-2310) (#735)
   VI: Trên iPhone và iPad (bản thử): các màn chừa chỗ cho bàn phím, iPad hiện bàn làm việc thành nhiều ô như máy tính bảng Android, bản mới chỉ đến qua TestFlight, và khi không tới được máy tính, app chỉ thêm chỗ bật quyền mạng nội bộ. iOS hỏi quyền thông báo khi đã ghép máy, không phải lúc mở app lần đầu. Android không đổi.
+- On a tablet and an iPad, pages of one column no longer stretch over the whole screen: pairing a computer, Settings, Appearance, credits, Usage, Automations, a task, an old session and the flow stand in the middle, 700 wide at most. A phone keeps its width. (DTD-2310) (#738)
+  VI: Trên máy tính bảng và iPad, các trang một cột không còn kéo hết chiều ngang: ghép máy, Cài đặt, Giao diện, ghi công, Usage, Lịch tự động, một task, một phiên cũ và quy trình nằm giữa màn hình, rộng nhất 700. Điện thoại giữ bề ngang như cũ.
 
 ### Changed
 
