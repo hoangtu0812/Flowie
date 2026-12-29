@@ -19,6 +19,12 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+
+### Fixed
+
+- Flowie Desktop on macOS: a terminal keeps every printed line when its tile gets narrower and then wider on a busy computer. With a prompt longer than the narrow tile, the shell could clear the last lines above it. Update Flowie Desktop; a terminal that still runs from before the update behaves as before until it is closed. (#757)
+  VI: Flowie Desktop trên macOS: terminal giữ đủ mọi dòng đã in khi ô hẹp lại rồi rộng ra lúc máy bận. Trước đây, nếu dấu nhắc dài hơn bề rộng của ô lúc hẹp thì shell có thể xóa mất vài dòng cuối ở trên nó. Cần cập nhật Flowie Desktop; terminal còn chạy từ trước khi cập nhật vẫn như cũ cho tới khi đóng.
+
 ## [0.42.0] — 2026-12-29 20:36 +07
 
 ### Added
