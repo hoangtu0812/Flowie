@@ -67,6 +67,13 @@ export const removeEmpty = (folder: string) => linux(folder, 'rmdir', ['--', lin
 // With its permission: a copy made from Windows can be read by everyone. VI: Kèm quyền của file: bản chép từ Windows thì ai cũng đọc được.
 export const copyInLinux = (from: string, to: string) => linux(to, 'cp', ['-p', '--', linuxPath(from), linuxPath(to)]);
 
+// Ends every program in Linux that was started with `name=value` in its environment, and what it started. Ending wsl.exe only closes
+// their terminal, which `nohup` and the like live through. No other program has that value, unlike a pid that is used again.
+// VI: Dừng mọi chương trình trong Linux được mở với `name=value` trong môi trường, và những gì nó mở. Dừng wsl.exe chỉ đóng terminal của
+// VI: chúng, mà `nohup` và các lệnh tương tự vẫn sống qua được. Không chương trình nào khác có giá trị đó, khác với pid có thể được dùng lại.
+const END = 'for i in {1..20}; do found=$(grep -lzxF -- "$1" /proc/[0-9]*/environ 2>/dev/null); [ "$found" ] || break; kill -9 $(tr -dc "0-9\\n" <<< "$found") 2>/dev/null; sleep 0.05; done';
+export const endMarked = (folder: string, mark: string) => linux(folder, 'bash', ['-c', END, 'bash', mark]);
+
 // A link goes, not what it points to. VI: Symlink bị xoá, không phải thứ nó trỏ tới.
 export const remove = async (root: string, file: string) =>
    linuxOf(root) ? void (await linux(root, 'rm', ['-rf', '--', linuxPath(join(root, file))])) : rm(join(root, file), { force: true, recursive: true });

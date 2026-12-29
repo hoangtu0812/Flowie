@@ -355,6 +355,55 @@ export class Workspaces {
    // VI: dấu do app này tạo.
    async create(request: CreateWorktreeRequest): Promise<Worktree> {
       const repo = this.repo(request.repoId);
+      const { path, base } = await this.inTurn(repo.id, () => this.add(repo, request));
+      const created = (await listWorktrees(repo.path)).find((one) => samePath(one.path, path));
+      if (!created) throw new Error(`git did not list ${path}`);
+      const id = worktreeId(repo.id, created.path);
+      const now = Date.now();
+      const flowieMark = randomUUID();
+      await writeFile(join(await recordOf(created.path), 'flowie-mark'), flowieMark);
+      this.store.update((state) => {
+         state.worktreeMeta[id] = {
+            flowieMark,
+            flowieCreatedAt: now,
+            createdAt: now,
+            lastActivityAt: now,
+            baseRef: base,
+            createdWithAgent: request.agent ?? undefined,
+         };
+         if (request.parentWorktreeId) {
+            state.worktreeLineageById[id] = {
+               worktreeId: id,
+               parentWorktreeId: request.parentWorktreeId,
+               origin: 'manual',
+               createdAt: now,
+            };
+         }
+      });
+      if (repo.prepare) await this.preparing.start(id, repo, created.path, request.agent ? { agent: request.agent, prompt: request.prompt } : undefined);
+      return {
+         ...this.meta(id),
+         ...created,
+         id,
+         repoId: repo.id,
+         name: basename(created.path),
+      };
+   }
+
+   // One at a time for a project: two that choose at the same moment would take the same folder, name or branch, and `tidy` could remove
+   // a folder just chosen. One that failed holds up no other.
+   // VI: Mỗi dự án làm từng việc một: hai việc chọn cùng lúc sẽ lấy trùng thư mục, tên hoặc nhánh, và `tidy` có thể xoá thư mục vừa được
+   // VI: chọn. Việc hỏng không giữ chân việc sau.
+   private readonly turns = new Map<string, Promise<unknown>>();
+   private inTurn<T>(repoId: string, work: () => Promise<T>): Promise<T> {
+      const now = (this.turns.get(repoId) ?? Promise.resolve()).then(work);
+      this.turns.set(repoId, now.catch(() => {}));
+      return now;
+   }
+
+   // Everything about a new worktree that depends on what is there already, up to git making it.
+   // VI: Mọi phần của một worktree mới phụ thuộc vào những gì đã có, cho tới khi git tạo xong nó.
+   private async add(repo: Repo, request: CreateWorktreeRequest) {
       if (repo.kind !== 'git') {
          throw new Problem(
             'Thư mục không phải git thì không tạo được worktree.',
@@ -429,38 +478,7 @@ export class Workspaces {
          throw cause;
       });
 
-      const created = (await listWorktrees(repo.path)).find((one) => samePath(one.path, path));
-      if (!created) throw new Error(`git did not list ${path}`);
-      const id = worktreeId(repo.id, created.path);
-      const now = Date.now();
-      const flowieMark = randomUUID();
-      await writeFile(join(await recordOf(created.path), 'flowie-mark'), flowieMark);
-      this.store.update((state) => {
-         state.worktreeMeta[id] = {
-            flowieMark,
-            flowieCreatedAt: now,
-            createdAt: now,
-            lastActivityAt: now,
-            baseRef: base,
-            createdWithAgent: request.agent ?? undefined,
-         };
-         if (request.parentWorktreeId) {
-            state.worktreeLineageById[id] = {
-               worktreeId: id,
-               parentWorktreeId: request.parentWorktreeId,
-               origin: 'manual',
-               createdAt: now,
-            };
-         }
-      });
-      if (repo.prepare) await this.preparing.start(id, repo, created.path, request.agent ? { agent: request.agent, prompt: request.prompt } : undefined);
-      return {
-         ...this.meta(id),
-         ...created,
-         id,
-         repoId: repo.id,
-         name: basename(created.path),
-      };
+      return { path, base };
    }
 
    // The folder Flowie made beside a project inside WSL goes with the last thing in it, and is then no longer remembered as Flowie's.
@@ -679,7 +697,7 @@ export class Workspaces {
             );
          }
       }
-      await this.tidy(repo);
+      await this.inTurn(repo.id, () => this.tidy(repo));
       const branchKept = found?.branch
          ? !(await deleteBranchIfMerged(repo.path, found.branch))
          : false;

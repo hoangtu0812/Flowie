@@ -138,6 +138,17 @@ test('the clean-up takes only a merged worktree Flowie made, and its folder once
    assert.deepEqual([inHome(), saved.settings.projectFolders], [['dự án'], {}]);
 });
 
+test('worktrees asked for at the same moment go in one folder, also while the last one before them is removed', async () => {
+   const { saved, workspaces, make } = project();
+   const first = await Promise.all([make('one'), make('two'), make('one')]);
+   assert.deepEqual(first.map(({ path }) => path).sort(), [`${BESIDE}/one`, `${BESIDE}/one-2`, `${BESIDE}/two`]);
+   const [next] = await Promise.all([make('three'), ...first.map(({ id }) => workspaces.remove(id, false))]);
+   assert.equal(next.path, `${BESIDE}/three`);
+   assert.deepEqual([inHome(), saved.settings.projectFolders], [['dự án', 'dự án-worktrees'], { r: BESIDE }]);
+   await assert.rejects(make('four', { branch: 'main', branchMode: 'existing' }));
+   assert.equal((await make('five')).path, `${BESIDE}/five`, 'one that failed holds up no other');
+});
+
 test('letter case tells two projects in Linux apart, and both ways to write the host are one', async () => {
    const { workspaces, saved } = project();
    saved.repos[0].path = `${HOST}/nhà của tôi/DỰ ÁN`;
@@ -159,4 +170,18 @@ test('files are copied and the setup command is run in Linux, in the new worktre
    const run = calls().find((args) => args.includes('bash'));
    assert.deepEqual([run[3], run.at(-1)], ['/nhà của tôi/dự án-worktrees/one', 'npm ci && echo "$HOME"']);
    assert.equal(linuxOf(path), 'Test');
+});
+
+test('a setup command that is stopped is ended in Linux as well, by a mark only it has', { skip: process.platform !== 'win32' && 'WSL is only on Windows' }, async () => {
+   const { saved, workspaces, make } = project();
+   saved.repos[0].prepare = { files: [], command: 'nohup npm ci' };
+   state({ stays: true });
+   const { id } = await make('one');
+   const runs = () => readFileSync(join(linux, 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter(({ args }) => args.includes('bash'));
+   for (let tries = 0; !runs().length && tries < 400; tries++) await new Promise((done) => setTimeout(done, 25));
+   await workspaces.preparing.stop(id);
+   assert.equal(saved.worktreeMeta[id].prepared.state, 'stopped');
+   const [started, ended] = runs();
+   assert.match(started.env.FLOWIE_SETUP, /^[0-9a-f-]{36}$/);
+   assert.equal(ended.args.at(-1), `FLOWIE_SETUP=${started.env.FLOWIE_SETUP}`);
 });

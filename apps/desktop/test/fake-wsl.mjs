@@ -48,7 +48,10 @@ else {
       }
    } else if (program === 'cp') copyFileSync(join(root, files[0]), join(root, files[1]));
    // The shell of a setup command is only written down, with the folder it starts in. VI: Shell của lệnh chuẩn bị chỉ được ghi lại, cùng thư mục nó bắt đầu.
-   else if (program === 'bash') process.stdout.write('ran in Linux\n');
+   else if (program === 'bash') {
+      process.stdout.write('ran in Linux\n');
+      if (state.stays && rest[0] === '-lc') setInterval(() => {}, 1000);
+   }
    else if (program === 'find' || program === 'grep') process.stdout.write(state[program] ?? '');
    else if (program === 'rm') for (const file of files) rmSync(join(root, file), { recursive: true, force: true });
    else {

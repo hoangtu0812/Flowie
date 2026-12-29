@@ -5,12 +5,13 @@
 // VI: đúng một lệnh họ đã nhập. Cả hai được gõ trong cửa sổ Flowie và lưu trên máy này; không có gì ở đây được đọc từ kho mã, thứ có
 // VI: thể đến từ người khác, và không lệnh `flowie` nào chạm tới chúng.
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, lstat, mkdir, readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { pathOfPerson } from './agents';
-import { copyInLinux } from './disk';
+import { copyInLinux, endMarked } from './disk';
 import { Problem } from './git';
 import { ownEnv } from './node-path';
 import { stopTree } from './process-tree';
@@ -178,7 +179,8 @@ export class Preparations {
       // VI: cmd.exe không bắt đầu được ở thư mục trong WSL và sẽ chạy lệnh ngay trong thư mục của Windows. Shell ở đó đọc những gì
       // VI: terminal của người dùng đọc, nếu không sẽ thiếu các công cụ như nvm.
       const [program, args] = distro ? inLinux(distro, 'bash', ['-lc', 'exec bash -ic "$1"', 'bash', command], linuxPath(cwd)) : [command, []];
-      const child = spawn(program, args, { cwd: distro ? undefined : cwd, shell: !distro, windowsHide: true, detached: !WINDOWS, env: distro ? linuxEnv(ownEnv(), {}) : { ...ownEnv(), PATH }, stdio: ['ignore', 'pipe', 'pipe'] });
+      const mark = randomUUID();
+      const child = spawn(program, args, { cwd: distro ? undefined : cwd, shell: !distro, windowsHide: true, detached: !WINDOWS, env: distro ? linuxEnv(ownEnv(), { FLOWIE_SETUP: mark }) : { ...ownEnv(), PATH }, stdio: ['ignore', 'pipe', 'pipe'] });
       run.child = child;
       const add = (text: string) => this.printed.set(id, `${this.printed.get(id) ?? ''}${text}`.slice(-KEPT));
       for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', add);
@@ -189,6 +191,7 @@ export class Preparations {
          child.once('error', (error) => (add(error.message), resolve(undefined)));
       });
       clearTimeout(timer);
+      if (distro && run.end) await endMarked(cwd, `FLOWIE_SETUP=${mark}`).catch((error) => console.error('[prepare]', error));
       // Its last words may still be on the way; a program it left running would hold the pipe for ever. VI: Những chữ cuối có thể còn đang tới; chương trình nó để chạy lại thì giữ pipe mãi.
       await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 500))]);
       return code;
