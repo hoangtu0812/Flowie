@@ -160,6 +160,17 @@ test('a bot has its own chat and terminal in the column, and that chat keeps its
    assert.equal(await tabs(), before, 'no tile was opened for it');
    const [chat, column] = await Promise.all([pane.locator('[data-chat]:visible').boundingBox(), bot.boundingBox()]);
    assert.ok(chat.x >= column.x - 1 && chat.x + chat.width <= column.x + column.width + 1, 'the chat lies in the column');
+   // The column is narrow: the task's title and the words still waiting are whole there, beside a 12-hour time too, whatever this computer writes.
+   // VI: Cột hẹp: tên task và lời đang chờ vẫn hiện đủ ở đó, kể cả cạnh giờ kiểu 12 tiếng, bất kể máy này ghi giờ kiểu nào.
+   const whole = (row, words) => pane.locator(`[data-chat]:visible ${row}`).filter({ hasText: words }).first().evaluate((node, words) => {
+      for (const one of node.querySelectorAll('span')) if (/^\d{1,2}:\d{2}/.test(one.textContent)) one.firstChild.data = '11:48 AM';
+      const text = [...node.querySelectorAll('b, span')].find((one) => one.textContent === words);
+      const [outer, inner] = [node, text].map((one) => one.getBoundingClientRect());
+      return { cut: text.scrollWidth - text.clientWidth, width: inner.width > 60, inside: inner.right <= outer.right && inner.bottom <= outer.bottom, spill: node.scrollWidth - node.clientWidth };
+   }, words);
+   assert.deepEqual(await whole('[data-orchestration=task]', 'Do the part c1'), { cut: 0, width: true, inside: true, spill: 0 });
+   assert.deepEqual(await whole('[data-waiting-message]', 'mind the packed orders'), { cut: 0, width: true, inside: true, spill: 0 });
+   if (process.env.FLOWIE_SHOTS) await pane.screenshot({ path: join(process.env.FLOWIE_SHOTS, 'room-bot-chat.png') });
    await button('Terminal').click();
    await pane.locator('.xterm:visible').waitFor();
    await button('Back to the details').click();

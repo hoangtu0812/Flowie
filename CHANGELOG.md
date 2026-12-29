@@ -37,6 +37,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- In a narrow chat of Flowie Desktop, the name of a task or a worker on its card and the words of a message that waits can be read: they have a line of their own, where the time and the buttons left them no room. A wide chat does not change. (DTD-2329) (#751)
+  VI: Trong chat hẹp của Flowie Desktop, tên task hay worker trên thẻ và lời của tin đang chờ gửi đã đọc được: chúng có dòng riêng, trước đây giờ và các nút chiếm hết chỗ. Chat rộng không đổi.
 - Tests of Flowie Desktop only: the one about reading a long answer quickly compares a long answer with a short one instead of the clock, so a busy computer no longer fails it. The app does not change. (DTD-2329) (#751)
   VI: Chỉ test của Flowie Desktop: test về việc đọc nhanh một câu trả lời dài nay so câu dài với câu ngắn thay vì so với đồng hồ, nên máy đang bận không còn làm nó hỏng. App không đổi.
 - On an iPhone and an iPad (trial version), a command keeps what was typed: `--` no longer turns into a long dash, nor straight quotes into curly ones. (DTD-2313, #748)
