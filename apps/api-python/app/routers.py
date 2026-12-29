@@ -33,6 +33,7 @@ from .modules.cycles.api import router as native_cycles_router
 from .modules.data_exchange.api import router as data_exchange_router
 from .modules.developer_machines.api import router as developer_machines_router
 from .modules.emojis.api import router as emojis_router
+from .modules.flow_teams.api import router as flow_teams_router
 from .modules.identity.admin_api import router as admin_router
 from .modules.identity.api import router as password_reset_router
 from .modules.identity.auth import router as auth_router
@@ -141,6 +142,7 @@ ROUTERS: list[APIRouter] = [
     api_keys_router,
     developer_machines_router,
     agent_jobs_router,
+    flow_teams_router,
     customer_requests_router,
     asks_router,
     intake_manage_router,
