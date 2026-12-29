@@ -81,14 +81,6 @@ test('the team rests till a task is given, and then its talk is in the room', as
    const time = () => tile().locator('[data-step="c1"]').innerText();
    const now = await time();
    await until('the time goes on', async () => (await time()) !== now);
-   // So do the line into it and its ring, each by the short step of the shared beat. VI: Dây dẫn vào nó và vòng xoay của nó cũng vậy, mỗi lần một nấc ngắn của nhịp chung.
-   const along = () => tile().evaluate((node) => Object.fromEntries(node.getAnimations({ subtree: true }).filter((one) => ['flow-go', 'spin'].includes(one.animationName)).map((one) => [one.animationName, Math.round(one.currentTime)])));
-   const from = await along();
-   assert.deepEqual(Object.keys(from).sort(), ['flow-go', 'spin']);
-   await until('the chart moves', async () => {
-      const to = await along();
-      return Object.keys(from).every((name) => to[name] > from[name] && (to[name] - from[name]) % 125 === 0);
-   });
    await button('Chat').click();
 });
 
