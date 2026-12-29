@@ -289,6 +289,7 @@ assert.equal(new Set(treeLines(held, ['src', 'docs']).map(({ key }) => key)).siz
    const home = { ...view, worktrees: [tree], projects: [], changes: true, git: { push: true } };
    const keys = (query, of = home) => commandsFor(query, 'h', of).map(({ key }) => key);
    assert.deepEqual([keys('giao dien'), keys('THEME'), keys('muc dung')], [['look'], ['look'], ['usage']]);
+   assert.deepEqual([keys('giay phep'), keys('licences')], [['notices'], ['notices']]);
    assert.deepEqual(keys('push'), ['git:r::/a']);
    assert.deepEqual(commandsFor('merge cart', 'h', home)[0].go, { name: 'changes', hostId: 'h', worktreeId: 'r::/a' });
    assert.deepEqual([keys('worktree'), keys('worktree', { ...home, git: undefined }), commandsFor('push', 'h')], [['tree'], [], []]);

@@ -94,7 +94,7 @@ export function overKeyboard(boxes: Box[], at: number, room: Room, covered: numb
 
 // Pages that are no tile of a desk take all the room of the tiles; so does Git when it was opened over something else.
 // VI: Các trang không phải ô của bàn thì dùng hết chỗ của các ô; Git cũng vậy khi được mở từ trên một thứ khác.
-const PAGES = new Set<Route['name']>(['sessions', 'read', 'usage', 'automations', 'tasks', 'task', 'flow', 'files', 'commit', 'settings', 'look', 'pair']);
+const PAGES = new Set<Route['name']>(['sessions', 'read', 'usage', 'automations', 'tasks', 'task', 'flow', 'files', 'commit', 'settings', 'look', 'notices', 'pair']);
 const isPage = (route: Route, index: number) => PAGES.has(route.name) || (route.name === 'changes' && index > 1);
 export const fills = (stack: Route[]) => stack.some(isPage);
 // The stack without them, for a tile that is left. VI: Chồng trang bỏ các trang đó, cho ô mà người dùng rời đi.
@@ -107,7 +107,7 @@ export const settled = (stack: Route[]) => {
 export const BESIDE_FROM = 760;
 const LISTS = new Set<Route['name']>(['changes', 'files', 'sessions', 'tasks']);
 // These were not opened from a list, whatever lies under them. VI: Các trang này không mở từ danh sách nào, dù bên dưới có gì.
-const ALONE = new Set<Route['name']>(['settings', 'look', 'usage', 'automations', 'pair']);
+const ALONE = new Set<Route['name']>(['settings', 'look', 'notices', 'usage', 'automations', 'pair']);
 export const listIn = (stack: Route[]) => (ALONE.has(stack[stack.length - 1].name) ? -1 : stack.findLastIndex(({ name }) => LISTS.has(name)));
 
 // Whether two routes show the same thing, whatever they were opened with. VI: Hai route có cho xem cùng một thứ không, bất kể được mở kèm gì.

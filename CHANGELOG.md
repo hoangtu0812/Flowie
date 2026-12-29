@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- The phone app has a page of credits and licences, the last row of Settings: the designs it follows (Orca and Tern), its letters, icons and logos, and every library inside it, each with its full licence, or a button to it where Google keeps the terms on the web only. It is read without a network and before any computer is paired. The licences stay in English. (DTD-2288) (#726)
+  VI: App điện thoại có trang ghi công và giấy phép, ở dòng cuối của Cài đặt: các thiết kế app làm theo (Orca và Tern), phông chữ, icon và logo, và mọi thư viện nằm trong app, mỗi thứ kèm toàn văn giấy phép, hoặc nút mở điều khoản khi Google chỉ để trên web. Đọc được khi không có mạng và khi chưa ghép máy tính nào. Văn bản giấy phép giữ nguyên tiếng Anh.
+
 ### Fixed
 
 - Tests of Flowie Desktop only: those of the phone's terminal images, of a task given from the phone and of drawing a flow no longer fail when the computer is quick. The app does not change. (DTD-2272, DTD-2282) (#724)
