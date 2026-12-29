@@ -36,16 +36,18 @@ final class Touch: XCTestCase {
       let again = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Tap to retry'")).firstMatch
       if again.exists { again.tap() }
     }
-    if !one(plus).waitForExistence(timeout: 15) {
-      let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Claude Code'")).firstMatch
-      if row.exists { row.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap() }
-    }
+    let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Claude Code'")).firstMatch
+    if row.waitForExistence(timeout: 15) { row.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap(); sleep(2) }
     let isThere = one(plus).waitForExistence(timeout: 30)
     sleep(4)
     if !isThere { shot("no-chat"); tree("no-chat") }
     return isThere
   }
-  func openLibrary() { tap(plus); sleep(1); tap("Photo library") }
+  func openLibrary() {
+    tap(plus); sleep(1); tap("Photo library")
+    let began = Date(); var seen = ""
+    while Date().timeIntervalSince(began) < 6 { let now = library; if String(now) != seen { seen = String(now); say(String(format: "  %.1f s: library %@", Date().timeIntervalSince(began), seen)) } }
+  }
   // The app takes a touch: the sheet comes when its button is pressed, and goes. A press that nothing answers is a hang.
   func answers(_ after: String) {
     tap(plus, wait: 4)
@@ -62,7 +64,7 @@ final class Touch: XCTestCase {
     shot("chat"); tree("chat")
 
     openLibrary()
-    for second in 1...5 { usleep(700_000); say("library after ~\(second) x 0.7 s: \(library)"); if second == 1 || second == 5 { shot("library-\(second)") } }
+    shot("library"); say("library after 6 s: \(library)")
     tree("library")
     if library {
       if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() } else { tap("Close", wait: 2) }
@@ -100,7 +102,10 @@ final class Touch: XCTestCase {
     // A panel asked for from outside while the library is there.
     if start() {
       openLibrary(); sleep(4)
-      FileManager.default.createFile(atPath: folder + "ask-now", contents: Data()); sleep(6); shot("asked-over-library"); say("library after the link: \(library)")
+      FileManager.default.createFile(atPath: folder + "ask-now", contents: Data()); sleep(4)
+      let asks = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+      if asks.waitForExistence(timeout: 5) { asks.tap() }
+      sleep(3); shot("asked-over-library"); say("library after the link: \(library)")
       if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() }
       sleep(5); shot("asked"); say("the sheet Needs you: \(one("Needs you").exists)")
       app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap(); sleep(2)
@@ -111,7 +116,6 @@ final class Touch: XCTestCase {
       tap(plus); sleep(1); tap("Camera"); sleep(5); shot("camera"); tree("camera")
       let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
       for words in ["Allow", "OK"] where board.buttons[words].exists { board.buttons[words].tap(); sleep(4); shot("camera-allowed"); break }
-      if one("OK").exists { tap("OK") }
       if one("Cancel").exists { tap("Cancel") }
       sleep(2)
       answers("after-camera")
@@ -139,7 +143,7 @@ final class Touch: XCTestCase {
     guard start() else { say("keys: no chat"); return }
     let box = app.textViews.firstMatch
     guard box.waitForExistence(timeout: 10) else { tree("no-box"); say("keys: no box"); return }
-    box.tap(); sleep(2)
+    box.tap(); sleep(2); shot("keys-box")
     box.typeText("first"); box.typeKey(XCUIKeyboardKey.return, modifierFlags: .shift); sleep(1); box.typeText("second"); sleep(1)
     shot("keys-shift-enter"); say("keys: after Shift+Enter the box has \(String(describing: box.value))")
     box.typeKey(XCUIKeyboardKey.return, modifierFlags: []); sleep(4)

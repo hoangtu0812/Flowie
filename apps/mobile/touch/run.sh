@@ -6,7 +6,7 @@ for try in 1 2 3; do
   grep -q '^ready' /tmp/host.log && break; echo "== try $try"; tail -n 40 /tmp/host.log
 done
 grep -q '^ready' /tmp/host.log || { echo '::error::the test computer did not start'; exit 1; }
-defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool true
+defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
 (cd apps/mobile/touch && xcodegen generate > /dev/null)
 id=$(xcrun simctl list devices available -j | jq -r --arg kind "$1" '[.devices | to_entries[] | select(.key | contains(".iOS-")) | .value[] | select(.name | startswith($kind))][-1].udid')
 xcrun simctl list devices | grep "$id"
@@ -19,10 +19,12 @@ for code in before after; do
   cp apps/mobile/touch/$code/* apps/mobile/src/
   (cd apps/mobile && xcodebuild build -quiet -workspace ios/FlowieAI.xcworkspace -scheme FlowieAI -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/built" ARCHS=arm64 2>&1 | grep -E "error|FAILED" | head -n 20)
   echo "::endgroup::"
-  xcrun simctl install "$id" "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator/FlowieAI.app"
+  xcrun simctl uninstall "$id" "$bundle"; xcrun simctl install "$id" "$RUNNER_TEMP/built/Build/Products/Release-iphonesimulator/FlowieAI.app"
   echo "== $code $(date +%T)"
+  xcrun simctl io "$id" recordVideo --codec=h264 --force /tmp/shots/video.mp4 > /dev/null 2>&1 & film=$!
   timeout=1500; xcodebuild test -project apps/mobile/touch/Touch.xcodeproj -scheme Touch -destination "id=$id" -derivedDataPath /tmp/touch > /tmp/test.log 2>&1 & test=$!
   for i in $(seq $timeout); do kill -0 $test 2>/dev/null || break; sleep 1; done; kill $test 2>/dev/null
+  kill -INT $film; wait $film 2>/dev/null
   grep -E "TOUCH|error:|Test Case|Unable|not received" /tmp/test.log | cut -c1-300 | tail -n 120
   xcrun simctl spawn "$id" log show --last 25m --predicate 'process == "FlowieAI" AND (eventMessage CONTAINS "Attempt to present" OR eventMessage CONTAINS "Picking operation")' --style compact 2>/dev/null | cut -c1-400 | tail -n 20
   xcrun simctl spawn "$id" launchctl list | grep "$bundle" || head -n 60 ~/Library/Logs/DiagnosticReports/FlowieAI* 2>/dev/null
