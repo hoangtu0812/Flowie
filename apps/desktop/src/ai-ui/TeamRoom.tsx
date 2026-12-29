@@ -135,9 +135,9 @@ export function TeamRoom({ tab, visible, onSetup }: { tab: Tab; visible: boolean
    useEffect(() => setOpen(undefined), [one]);
 
    // The effects that go on for ever (the dots, the live line and the ring of the chart) take one step each beat instead of 60 frames a
-   // second, which cost a quarter of a core; out of sight they take none.
+   // second, which cost a third of a core; out of sight they take none.
    // VI: Các hiệu ứng lặp mãi (ba chấm, dây đang chạy và vòng xoay của sơ đồ) đi một nấc mỗi nhịp thay vì 60 khung hình một giây, vốn tốn một
-   // VI: phần tư nhân CPU; khi không được thấy thì chúng đứng yên.
+   // VI: phần ba nhân CPU; khi không được thấy thì chúng đứng yên.
    const shown = useApp((state) => state.shown !== false);
    useEffect(() => {
       if (!visible || !shown) return;
@@ -746,12 +746,15 @@ function Broken({ run }: { run: RunView }) {
    const say = useSay();
    const step = run.steps.findLast(({ state }) => state === 'fail') ?? run.steps[0]!;
    const lead = run.steps.find(({ kind }) => kind === 'in')!;
-   const [asked, setAsked] = useState(false);
+   // It can be asked again once the PM has answered. VI: Nhờ lại được khi PM đã trả lời.
+   const answers = useLogs((logs) => logs[run.id]?.filter((one) => one.kind === 'said' && !one.step).length ?? 0);
+   const [askedAt, setAskedAt] = useState(-1);
+   const asked = askedAt === answers;
    const name = teamName(step);
    const again = () => {
-      setAsked(true);
+      setAskedAt(answers);
       const words = say({ vi: `Chạy lại bước “${say(step.name)}” (${step.id}).`, en: `Run the step “${say(step.name)}” (${step.id}) again.` });
-      api.chat.send(run.lead, words).catch((cause) => (setAsked(false), showProblem(cause)));
+      api.chat.send(run.lead, words).catch((cause) => (setAskedAt(-1), showProblem(cause)));
    };
    return (
       <Pin steps={run.steps} id={lead.id} why="broken" title={say({ vi: `${name.vi} dừng vì lỗi. Chạy lại không?`, en: `${name.en} stopped by an error. Run it again?` })}>

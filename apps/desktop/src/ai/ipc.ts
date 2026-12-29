@@ -685,7 +685,7 @@ export function answerPane(
       );
    });
    handle('chat:send', (chatId, message, attachments, now, task) =>
-      chats.message(text(chatId, 64), text(message, 100_000), kept.check(attachments), now === true, text(task, 40) || undefined)
+      chats.message(text(chatId, 64), text(message, 100_000), kept.check(attachments, text(chatId, 64)), now === true, text(task, 40) || undefined)
    );
    handle('chat:tasks', (chatIds) => chats.tasks(Array.isArray(chatIds) ? chatIds.map((id) => text(id, 64)) : []));
    handle('chat:drop-task', (chatId, worktreeId, agent, task) => chats.dropTask(text(chatId, 64), text(worktreeId, 4000), text(agent, 64) as AgentId, text(task, 40)));

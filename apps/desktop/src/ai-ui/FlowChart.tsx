@@ -15,7 +15,7 @@ import { Chip, Glyph, STATES } from './flow-parts';
 import { act, showStep } from './flows';
 import { showProblem, useApp, useSay } from './store';
 import { isEmpty, leaves } from './tiles';
-import { AgentLogo, Button, cn, Light } from './ui';
+import { AgentLogo, Button, cn, Light, useTicking } from './ui';
 
 type Step = RunView['steps'][number];
 type Ask = RunView['asks'][number];
@@ -23,7 +23,11 @@ type Say = ReturnType<typeof useSay>;
 
 const WAY: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
-const lasted = ({ startedAt, endedAt }: Step) => (startedAt ? took((endedAt ?? Date.now()) - startedAt) : '');
+// Only these few letters are drawn again each second, not the chart. VI: Mỗi giây chỉ vẽ lại mấy chữ này, không vẽ lại cả sơ đồ.
+function Lasted({ step: { state, startedAt, endedAt }, moving }: { step: Step; moving: boolean }) {
+   useTicking(moving && state === 'run');
+   return <span className="shrink-0 tabular-nums">{startedAt ? took((endedAt ?? Date.now()) - startedAt) : ''}</span>;
+}
 // The step a run is about now: one that needs the person, one at work, or the last that ended. VI: Bước mà lần chạy đang ở: bước cần người dùng, bước đang làm, hoặc bước kết thúc sau cùng.
 const busyOf = ({ steps, asks }: RunView) => steps.find(({ id }) => id === asks[0]?.step) ?? steps.find(({ state }) => state === 'ask') ?? steps.findLast(({ state }) => state === 'run') ?? steps.toSorted((one, other) => (other.endedAt ?? 0) - (one.endedAt ?? 0))[0]!;
 const doing = (step: Step, say: Say) => (step.note ? say(step.note) : say(STATES[step.state]));
@@ -132,7 +136,7 @@ function Node({ step, box, flat, pressed, moving, onPress }: { step: Step; box: 
          <span className="flex min-w-0 items-center gap-[7px] text-xs text-muted-foreground">
             {step.agent && !narrow && <AgentLogo agent={step.agent} className={cn('size-3', state === 'skip' && 'opacity-45')} />}
             <span className="min-w-0 flex-1 truncate">{step.note ? say(step.note) : state === 'idle' ? say({ vi: 'Chưa tới lượt', en: 'Not its turn yet' }) : say(STATES[state])}</span>
-            {(state === 'run' || step.endedAt) && state !== 'skip' && state !== 'idle' && <span className="shrink-0 tabular-nums">{lasted(step)}</span>}
+            {(state === 'run' || step.endedAt) && state !== 'skip' && state !== 'idle' && <Lasted step={step} moving={moving} />}
          </span>
       </button>
    );

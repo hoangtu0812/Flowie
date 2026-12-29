@@ -5,7 +5,7 @@
 // VI: riêng của một bot mở ở cột bên phải, task kế nằm trong hàng chờ và bị giữ sau khi dừng, cả trong hộp thoại khi phòng đang đóng, và khi có
 // VI: hai task thì mỗi task có tab riêng cùng chữ chưa gửi của riêng nó.
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -76,6 +76,12 @@ test('the team rests till a task is given, and then its talk is in the room', as
    await pane.waitForTimeout(700);
    assert.equal(await lit(), rest);
    await pane.emulateMedia({ reducedMotion: null });
+   // On the chart the time of the step at work goes on by itself. VI: Trên sơ đồ, thời gian của bước đang làm tự chạy.
+   await button('Chart').click();
+   const time = () => tile().locator('[data-step="c1"]').innerText();
+   const now = await time();
+   await until('the time goes on', async () => (await time()) !== now);
+   await button('Chat').click();
 });
 
 test('the talk stays at its end when a question goes and more is said at once, and lets go when scrolled up', async () => {
@@ -118,6 +124,17 @@ test('a message goes to the PM, and with @ to the bot it names', async () => {
    assert.equal(await to(), 'To Coder · KV-1');
    await pane.keyboard.press('Enter');
    await feed().locator('[data-talk="waiting"]').getByText('mind the packed orders').waitFor({ timeout: 5000 }).catch(async () => { throw new Error(JSON.stringify([await tile().innerText(), await input().inputValue()])); });
+   await until('the box is empty again', async () => (await input().inputValue()) === '');
+   // A file picked while the words still went to the PM is the other bot's own once sent. VI: File chọn lúc tin còn gửi cho PM thì khi gửi đi là của chính bot kia.
+   await tile().locator('[data-team-composer]:visible input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('packed on Monday') });
+   await tile().locator('[data-team-composer]:visible').getByText('notes.txt').waitFor();
+   await pane.keyboard.type('@coder read this');
+   assert.equal(await to(), 'To Coder · KV-1');
+   await pane.keyboard.press('Enter');
+   const coder = (await running('Cancel an order')).steps.find(({ id }) => id === 'c1').chatId;
+   const folder = join(work.profile, 'ai-attachments', coder);
+   const [file] = await until('the file is with the coder', async () => { const all = await readdir(folder).catch(() => []); return all.length && all; });
+   assert.equal(await readFile(join(folder, file), 'utf8'), 'packed on Monday');
    await until('the box is empty again', async () => (await input().inputValue()) === '');
    await pane.keyboard.type('what is left?');
    await pane.keyboard.press('Shift+Enter');
@@ -216,6 +233,7 @@ test('a step that fails is said in the room, which stays on the task, and the PM
    await call('chat.close', chatId);
    await tile().locator('[data-flow-ask="broken"]').getByRole('button', { name: 'Run again' }).click({ timeout: 40_000 });
    await feed().locator('[data-talk="me"], [data-talk="waiting"]').getByText('Run the step “Code”').waitFor();
+   await tile().locator('[data-flow-ask="broken"]').getByRole('button', { name: 'Run again', disabled: false }).waitFor();
    assert.equal(await tile().getByRole('tab').count(), 2, 'its tab stays');
 });
 
