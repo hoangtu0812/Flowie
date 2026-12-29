@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- Flowie Desktop: in a chat, each thing the agent does stays one line, also while it works. Press the line to see the command's result or the edited lines; it stays open until you press it again. (DTD-2295) (#729)
-  VI: Flowie Desktop: trong chat, mỗi việc agent làm chỉ hiện một dòng, kể cả khi agent đang làm. Bấm vào dòng để xem kết quả lệnh hoặc các dòng đã sửa; nó mở cho tới khi bạn bấm lại.
+- Flowie Desktop: in a chat, each thing the agent does stays one line, also while it works. Press the line to see the command's result or the edited lines; it stays open while the agent goes on. (DTD-2295) (#729)
+  VI: Flowie Desktop: trong chat, mỗi việc agent làm chỉ hiện một dòng, kể cả khi agent đang làm. Bấm vào dòng để xem kết quả lệnh hoặc các dòng đã sửa; nó vẫn mở khi agent làm tiếp.
 
 ### Fixed
 
