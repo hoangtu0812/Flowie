@@ -69,7 +69,8 @@ class Root: UIViewController, UITextFieldDelegate, UITextViewDelegate {
     field.accessibilityIdentifier = "field"
     text.accessibilityIdentifier = "text"
     field.borderStyle = .roundedRect
-    field.autocorrectionType = .no
+    field.autocorrectionType = mode == "auto" ? .yes : .no
+    text.autocorrectionType = mode == "auto" ? .default : .no
     field.autocapitalizationType = .none
     if mode == "take" { field.smartDashesType = .no; field.smartQuotesType = .no }
     if mode == "noinput" { field.inputView = UIView() }
@@ -85,7 +86,11 @@ class Root: UIViewController, UITextFieldDelegate, UITextViewDelegate {
     none.addTarget(self, action: #selector(nobody), for: .touchUpInside)
     [field, text, none].forEach(view.addSubview)
     for name in [UITextField.textDidBeginEditingNotification, UITextField.textDidEndEditingNotification, UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification, .GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
-      NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { say("note \($0.name.rawValue) keyboard=\(GCKeyboard.coalesced != nil)") }
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+        say("note \(note.name.rawValue) keyboard=\(GCKeyboard.coalesced != nil) mode=\((note.object as? UIResponder)?.textInputMode?.primaryLanguage ?? "-")")
+        DispatchQueue.main.async { say("then keyboard=\(GCKeyboard.coalesced != nil)") }
+        if mode == "late", let box = note.object as? UITextField, box.isEditing, box.smartDashesType != .no { box.smartDashesType = .no; box.smartQuotesType = .no; box.reloadInputViews() }
+      }
     }
   }
   override func viewDidAppear(_ animated: Bool) {
@@ -95,7 +100,7 @@ class Root: UIViewController, UITextFieldDelegate, UITextViewDelegate {
   }
   @objc func nobody() { view.becomeFirstResponder(); say("nobody, keys first=\(view.isFirstResponder)") }
   @objc func changed() {
-    say("field=\(shown(field.text ?? "")) marked=\(field.markedTextRange != nil)")
+    say("field=\(shown(field.text ?? "")) lang=\(field.textInputMode?.primaryLanguage ?? "-") marked=\(field.markedTextRange != nil)")
     // A busy app: what is typed meanwhile piles up.
     if mode == "typebusy", field.text?.hasSuffix("a") == true { Thread.sleep(forTimeInterval: 2); say("awake") }
   }
