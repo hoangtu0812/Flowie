@@ -5,7 +5,7 @@
 // VI: (phần đã stage, hoặc mọi thay đổi khi chưa stage gì). Diff có thể chứa chữ của người khác, nên agent chỉ trả lời được (ask-once.ts),
 // VI: và lời commit chỉ được điền vào ô để người dùng đọc.
 import { answerOnce } from './ask-once';
-import { git, looking, Problem } from './git';
+import { git, LOOKING, Problem } from './git';
 
 const MOST_DIFF = 30_000;
 const ASK =
@@ -17,7 +17,7 @@ const ASK =
 // The changes the commit would take. VI: Những thay đổi mà commit sẽ lấy.
 export async function diffToCommit(root: string) {
    const staged = await git(root, 'diff', '--cached', '--stat', '--patch');
-   const diff = staged.trim() ? staged : await git(root, ...looking(root), 'diff', '--stat', '--patch');
+   const diff = staged.trim() ? staged : await git(root, ...LOOKING, 'diff', '--stat', '--patch');
    const untracked = (await git(root, 'ls-files', '--others', '--exclude-standard')).trim();
    const text = `${diff}${untracked && !staged.trim() ? `\nNew files:\n${untracked}` : ''}`.trim();
    if (!text) throw new Problem('Không có thay đổi nào để viết commit.', 'There are no changes to describe.');

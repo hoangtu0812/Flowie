@@ -11,7 +11,7 @@ import { changesOf, readGit } from './git-status';
 import { graphOf, type GraphRow } from './graph';
 import { once } from './once';
 import { UndoButton } from './RightPanels';
-import { openContentTab, patchTab, showProblem, useApp, useSay, worktreeById } from './store';
+import { openContentTab, patchTab, showProblem, unseen, useApp, useSay, worktreeById } from './store';
 import { PaneBar } from './Tile';
 import { cn, IconButton, shortTimeAgo } from './ui';
 
@@ -172,7 +172,7 @@ export function GitView({ tab, visible }: { tab: Tab; visible: boolean }) {
    useEffect(() => {
       if (!visible) return;
       void load();
-      const timer = setInterval(() => void load(), 5000);
+      const timer = setInterval(() => unseen(worktreeId) || void load(), 5000);
       return () => clearInterval(timer);
    }, [visible, load]);
 

@@ -1,7 +1,7 @@
 // Search in files (DTD-2013): `git grep` over the worktree, tracked and new files, without what git ignores and binary files.
 // VI: Tìm trong file (DTD-2013): `git grep` trong worktree, cả file đã theo dõi và file mới, bỏ file git ignore và file nhị phân.
 import { spawn } from 'node:child_process';
-import { git, gitOptions, Problem } from './git';
+import { git, gitCommand, Problem } from './git';
 import type { FoundLines } from './types';
 
 const MOST_LINES = 1000;
@@ -13,9 +13,9 @@ export async function searchFiles(root: string, query: string, most = MOST_LINES
    if (!query.trim()) return { lines: [], more: false };
    const inGit = await git(root, 'rev-parse', '--is-inside-work-tree').then((answer) => answer === 'true', () => false);
    const where = inGit ? ['--untracked'] : ['--no-index', '--exclude-standard'];
-   const args = ['-C', root, '--no-pager', 'grep', ...where, '-n', '-I', '-i', '-F', '-z', '--no-color', '-e', query];
+   const { program, args, options } = gitCommand(root, ['--no-pager', 'grep', ...where, '-n', '-I', '-i', '-F', '-z', '--no-color', '-e', query]);
    return new Promise((done, fail) => {
-      const child = spawn('git', args, { ...gitOptions(), stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(program, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
       const lines: FoundLines['lines'] = [];
       let rest = '';
       let errors = '';

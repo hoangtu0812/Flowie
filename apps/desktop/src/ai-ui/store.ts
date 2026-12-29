@@ -36,6 +36,7 @@ import { CUT } from '../ai/turn';
 import { forgetResults, needsYou, noteStatus } from './inbox';
 import { heldBy } from '../ai/chat-tasks';
 import { readSession } from './old-session';
+import { linuxOf } from '../ai/wsl';
 import { deskOf, landing, shownAt, stillShown, tabsByDesk } from './desk-of';
 import { across, GAPS, isEmpty, leaves, readTree, TILE, type Layout, type LayoutNode, type Tiles } from './tiles';
 
@@ -969,6 +970,12 @@ export const patchTab = (worktreeId: string, id: string, change: Partial<Tab>) =
 // VI: Lần chạy mà người dùng đã mở hay viết vào thì từ đó là chat thường của họ, không gì đóng hộ nữa (runs.ts).
 export const ownRun = (tab: Tab) => tab.automation && patchTab(tab.worktreeId, tab.id, { automation: undefined });
 
+// Whether a repeated read may be skipped. The pane is never throttled, so `document.hidden` stays false for a window that is put away. For a
+// project inside WSL such reads would keep its Linux running with nobody looking.
+// VI: Lần đọc lặp lại có được bỏ qua không. Pane không bao giờ bị giảm tốc nên `document.hidden` vẫn là false khi cửa sổ đã được cất đi. Với dự
+// VI: án trong WSL, đọc như vậy sẽ giữ bản Linux của nó chạy mãi dù không ai xem.
+export const unseen = (worktreeId: string) =>
+   document.hidden || (get().shown === false && !!linuxOf(get().listings.find(({ worktrees }) => worktrees.some(({ id }) => id === worktreeId))?.repo.path ?? ''));
 export const isGit = (worktreeId: string) => {
    const repoId = worktreeById(worktreeId)?.repoId;
    return get().listings.some(({ repo }) => repo.id === repoId && repo.kind === 'git');

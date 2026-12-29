@@ -32,7 +32,6 @@ import {
 } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Change, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable } from '../ai/types';
-import { linuxOf } from '../ai/wsl';
 import { api } from './api';
 import { reasonOf } from './CodeView';
 import { readGit } from './git-status';
@@ -43,7 +42,7 @@ import { MAC } from './keys';
 import { isViewed, useReview } from './review';
 import { took } from './chat/activity';
 import { checkWords, commentWords } from './pr-words';
-import { confirmIn, loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, useApp, useSay, worktreeById } from './store';
+import { confirmIn, loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, unseen, useApp, useSay } from './store';
 import { InTile, PaneBar, Where } from './Tile';
 import { Button, cn, Dialog, IconButton, Popover } from './ui';
 
@@ -75,14 +74,13 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
    const [busy, setBusy] = useState(false);
    const load = (fresh = false) => void readGit(worktreeId, fresh).then(setStatus, showProblem);
    const pull = useApp((state) => state.pullRequests[worktreeId]);
-   const linux = linuxOf(worktreeById(worktreeId)?.path ?? '');
    const [creating, setCreating] = useState(false);
    const [writing, setWriting] = useState(false);
    useEffect(() => {
       load();
       void loadPullRequest(worktreeId).catch(() => {});
-      const timer = setInterval(() => load(), 5000);
-      const slow = setInterval(() => void loadPullRequest(worktreeId).catch(() => {}), 30_000);
+      const timer = setInterval(() => unseen(worktreeId) || load(), 5000);
+      const slow = setInterval(() => unseen(worktreeId) || void loadPullRequest(worktreeId).catch(() => {}), 30_000);
       return () => {
          clearInterval(timer);
          clearInterval(slow);
@@ -182,14 +180,6 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                   {writing ? say({ vi: 'Đang viết…', en: 'Writing…' }) : 'Generate'}
                </Button>
             </div>
-            {linux && (
-               <p data-wsl className="m-0 text-xs text-muted-foreground">
-                  {say({
-                     vi: `Dự án trong WSL: script mới commit từ đây chưa có quyền chạy, hook chạy bằng Git Bash của Windows, và symlink đã đổi không hiện. Cần những thứ đó thì commit trong terminal ${linux}.`,
-                     en: `Project inside WSL: a new script committed here has no run permission, hooks run in Windows’ Git Bash, and changed symbolic links are not listed. For any of these, commit in the ${linux} terminal.`,
-                  })}
-               </p>
-            )}
             </>}
             {pull && pull.hosting !== 'none' && (!pull.pr || pull.pr.state === 'closed' || pull.pr.state === 'merged') ? (
                <Button disabled={busy || !status.commits.length} onClick={() => setCreating(true)}>
@@ -952,7 +942,7 @@ export function Checks({ worktreeId, inTab }: { worktreeId: string; inTab?: bool
    };
    useEffect(() => {
       reload();
-      const timer = setInterval(() => void loadPullRequest(worktreeId).catch(() => {}), 30_000);
+      const timer = setInterval(() => unseen(worktreeId) || void loadPullRequest(worktreeId).catch(() => {}), 30_000);
       return () => clearInterval(timer);
    }, [worktreeId]);
    const again = (
@@ -1064,7 +1054,7 @@ function ReviewNotes({ worktreeId, pr, asked }: { worktreeId: string; pr: number
             (cause) => !gone && setProblem(reasonOf(cause))
          );
       load();
-      const timer = setInterval(load, 120_000);
+      const timer = setInterval(() => unseen(worktreeId) || load(), 120_000);
       return () => {
          gone = true;
          clearInterval(timer);

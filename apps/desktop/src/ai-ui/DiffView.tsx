@@ -10,7 +10,7 @@ import { api } from './api';
 import { once } from './once';
 import { CodeRows, QuoteButton, reasonOf } from './CodeView';
 import { dropNotes, isAt, isViewed, notesText, rowOf, saveNote, setViewed, useReview, type Note } from './review';
-import { chatFor, confirmIn, quoteInChat, receiver, showFailure, useApp, useSay } from './store';
+import { chatFor, confirmIn, quoteInChat, receiver, showFailure, unseen, useApp, useSay } from './store';
 import { UndoButton } from './RightPanels';
 import { PaneBar, Views } from './Tile';
 import { Button, cn, IconButton } from './ui';
@@ -53,7 +53,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
       void load();
       if (commit) return;
       // An agent may be changing the file meanwhile. VI: Agent có thể đang sửa file trong lúc này.
-      const timer = setInterval(() => void load(), 5000);
+      const timer = setInterval(() => unseen(worktreeId) || void load(), 5000);
       return () => clearInterval(timer);
    }, [visible, tab.id]);
 

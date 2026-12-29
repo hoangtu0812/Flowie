@@ -7,7 +7,7 @@ import { create } from 'zustand';
 import type { GitHead, SourceStatus } from '../ai/types';
 import { api } from './api';
 import { isReading, once } from './once';
-import { isGit, refresh, useApp, worktreeById } from './store';
+import { isGit, refresh, unseen, useApp, worktreeById } from './store';
 
 const plain = (path: string) => `${path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()}/`;
 // The worktree a folder is in: the deepest one that holds it. VI: Worktree chứa một thư mục: cái nằm sâu nhất chứa nó.
@@ -69,7 +69,7 @@ export function useHead(worktreeId: string | undefined, on: boolean, news: unkno
    const git = !!worktreeId && isGit(worktreeId);
    useEffect(() => {
       if (!git || !on) return;
-      const read = (fresh = false) => void (document.hidden || readHead(worktreeId, fresh).catch(() => {}));
+      const read = (fresh = false) => void (unseen(worktreeId) || readHead(worktreeId, fresh).catch(() => {}));
       const stale = () => Date.now() - (asked.get(worktreeId) ?? 0) >= every && !isReading(`full:${worktreeId}`) && read();
       if (news && news !== told.current) read(true);
       else stale();
@@ -89,7 +89,7 @@ export function useChanged(worktreeId: string, on: boolean) {
       if (!git || !on) return;
       const stale = () => {
          const last = full.get(worktreeId);
-         if (!document.hidden && (!last || (last.done && Date.now() - last.at >= STALE))) void readGit(worktreeId).catch(() => {});
+         if (!unseen(worktreeId) && (!last || (last.done && Date.now() - last.at >= STALE))) void readGit(worktreeId).catch(() => {});
       };
       stale();
       const timer = setInterval(stale, 1000);
