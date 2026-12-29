@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { git, gitBytes, Problem } from './git';
+import { git, gitBytes, looking, Problem } from './git';
 import { fileMark, inside, markOf, MOST_BYTES, workMark } from './source';
 import type { FileDiff, FileLook, LinesAction } from './types';
 
@@ -22,7 +22,7 @@ async function rawDiff(root: string, file: string, staged: boolean) {
          return gitBytes(root, ['diff', '--no-index', ...PLAIN, '--', '/dev/null', file], undefined, [0, 1]);
       }
    }
-   return gitBytes(root, ['--literal-pathspecs', 'diff', ...(staged ? ['--cached'] : []), ...PLAIN, '--', file]);
+   return gitBytes(root, [...looking(root), '--literal-pathspecs', 'diff', ...(staged ? ['--cached'] : []), ...PLAIN, '--', file]);
 }
 
 const versionOf = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -50,7 +50,7 @@ export async function lookAt(root: string, file: string, known?: string): Promis
    const index = indexes.get(root)!;
    const mark = [await workMark(root, file), index && (await fileMark(index))].join('|');
    if (mark === known) return undefined;
-   const bytes = index ? await gitBytes(root, ['--literal-pathspecs', 'diff', ...PLAIN, '-U0', '--ignore-cr-at-eol', '--', file]).catch(() => undefined) : undefined;
+   const bytes = index ? await gitBytes(root, [...looking(root), '--literal-pathspecs', 'diff', ...PLAIN, '-U0', '--ignore-cr-at-eol', '--', file]).catch(() => undefined) : undefined;
    return { mark, diff: bytes && bytes.length <= MOST_BYTES * 2 ? bytes.toString('utf8') : '' };
 }
 

@@ -60,7 +60,7 @@ import type {
    OpenedFile,
    WorkspaceSession,
 } from './types';
-import type { Workspaces } from './workspaces';
+import { worktreeId, type Workspaces } from './workspaces';
 
 const AGENT_IDS = new Set(['claude', 'codex', 'antigravity', 'opencode']);
 
@@ -276,9 +276,11 @@ export function answerPane(
    // Source control and files of a worktree, named by its id; the folder comes from the list.
    // VI: Quản lý mã nguồn và file của một worktree, gọi theo id; thư mục lấy từ danh sách.
    const worktreeOf = async (id: unknown) => {
-      const listing = (await workspaces.list()).find(({ worktrees }) =>
-         worktrees.some((one) => one.id === text(id))
-      );
+      const listings = await workspaces.list();
+      const listing = listings.find(({ worktrees }) => worktrees.some((one) => one.id === text(id)));
+      // A project git could not list has no worktrees here, though they are still there. VI: Dự án mà git không liệt kê được thì ở đây không có worktree nào, dù chúng vẫn còn.
+      const failed = listings.find(({ repo, error }) => error && text(id).startsWith(worktreeId(repo.id, '')));
+      if (failed) throw new Problem(failed.errorVi ?? failed.error!, failed.error!);
       const worktree = listing?.worktrees.find((one) => one.id === text(id));
       if (!listing || !worktree)
          throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');

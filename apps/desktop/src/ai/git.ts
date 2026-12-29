@@ -40,6 +40,40 @@ export function silent(name: string, cause: unknown) {
    return Object.assign(problem, { cause });
 }
 
+// Git refuses a folder that belongs to another account, as one inside WSL does, until the person says it may be opened. Git's own
+// words end with the command for exactly this folder; it is shown and never run here, since it takes a protection away.
+// VI: Git từ chối thư mục thuộc tài khoản khác, như thư mục trong WSL, cho tới khi người dùng cho phép mở. Lời của git kết thúc bằng lệnh
+// VI: cho đúng thư mục này; lệnh chỉ được hiện ra chứ không bao giờ chạy ở đây, vì nó gỡ bỏ một lớp bảo vệ.
+export class NotOwned extends Problem {
+   constructor(command: string) {
+      super(
+         `Git không mở thư mục này vì nó thuộc về một tài khoản khác. Nếu bạn tin thư mục này, hãy chạy lệnh sau trong terminal rồi thử lại: ${command}`,
+         `Git does not open this folder because it belongs to another account. If you trust it, run this in a terminal and try again: ${command}`
+      );
+   }
+}
+// `safe.directory` is the setting's name, so it is there in every language git speaks. VI: `safe.directory` là tên thiết lập, nên git nói tiếng nào cũng có.
+const failure = (said: string, cause: unknown) => {
+   const command = /^\s*(git config --global --add safe\.directory .+?)\s*$/m.exec(said)?.[1];
+   return Object.assign(command ? new NotOwned(command) : new Error(said), { cause });
+};
+
+// Options for a command that only looks. `git diff` writes the index again where files only have a new time, and holds index.lock
+// meanwhile, so a commit made at that moment is refused; GIT_OPTIONAL_LOCKS stops this for `git status` alone.
+// Inside WSL the index was written by git in Linux, whose inode, owner and ctime never match what Windows sees, and git then reads
+// every file again: only the size and the time in whole seconds are compared there. That can miss an edit which keeps both, so
+// nothing that writes, or that decides whether a worktree may go, uses this.
+// VI: Tuỳ chọn cho lệnh chỉ xem. `git diff` ghi lại index khi có file chỉ đổi giờ sửa, và giữ index.lock trong lúc đó, nên commit đúng lúc
+// VI: ấy bị từ chối; GIT_OPTIONAL_LOCKS chỉ ngăn được việc này với `git status`.
+// VI: Trong WSL, index do git ở Linux ghi, có inode, chủ file và ctime không bao giờ khớp với những gì Windows thấy, nên git đọc lại mọi
+// VI: file: ở đó chỉ so cỡ và giờ sửa tính theo giây. Cách so này có thể bỏ sót một lần sửa giữ nguyên cả hai, nên lệnh ghi hay bước quyết
+// VI: định một worktree có được xoá không thì không dùng.
+const WSL = /^[\\/]{2}(?:wsl\.localhost|wsl\$)[\\/]/i;
+export const looking = (folder: string) => [
+   '-c', 'diff.autoRefreshIndex=false',
+   ...(WSL.test(folder) ? ['-c', 'core.checkStat=minimal', '-c', 'core.trustctime=false'] : []),
+];
+
 // The GitHub login owning a remote address, over https or ssh; undefined anywhere else.
 // VI: Login GitHub sở hữu một địa chỉ remote, qua https hay ssh; nơi khác thì undefined.
 export function githubOwner(url: string) {
@@ -102,7 +136,7 @@ export async function gitBytes(folder: string, args: string[], input?: Buffer, f
             if (!error || fine.includes(error.code as number)) return done(stdout);
             if ((error as NodeJS.ErrnoException).code === 'ENOENT') return fail(new Problem('Máy này chưa cài Git.', 'Git is not installed on this computer.'));
             const said = stderr.toString('utf8').trim();
-            fail(said ? new Error(said, { cause: error }) : silent('Git', error));
+            fail(said ? failure(said, error) : silent('Git', error));
          }
       );
       child.stdin?.on('error', () => {});
@@ -129,7 +163,7 @@ async function runGit(folder: string, args: string[], ignoreInput?: string, extr
       }
       // "nothing to commit" and a merge's conflicts come as ordinary output. VI: "nothing to commit" và xung đột khi merge được in như output thường.
       const said = stderr?.trim() || (typeof code === 'number' && stdout?.trim().split('\n').slice(-3).join('\n'));
-      throw said ? new Error(said, { cause: error }) : silent('Git', error);
+      throw said ? failure(said, error) : silent('Git', error);
    }
 }
 

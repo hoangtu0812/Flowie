@@ -19,6 +19,7 @@ import {
    keptContent,
    listWorktrees,
    mergedHead,
+   NotOwned,
    Problem,
    reflogInside,
    removeWorktree,
@@ -115,7 +116,10 @@ export class Workspaces {
          const common = await commonDir(folder);
          path = basename(common) === '.git' ? dirname(common) : await repoRoot(folder);
          kind = 'git';
-      } catch {
+      } catch (cause) {
+         // A repository git will not open yet: as a plain folder it would silently have no git at all.
+         // VI: Một repository mà git chưa chịu mở: thêm như thư mục thường thì nó lặng lẽ mất hết phần git.
+         if (cause instanceof NotOwned) throw cause;
          // Not git: a plain folder may be a project too. VI: Không phải git: thư mục
          // VI: thường cũng làm dự án được.
       }
@@ -211,7 +215,7 @@ export class Workspaces {
                   githubOwner: githubOwner(origin),
                };
             } catch (error) {
-               return { repo, worktrees: [], error: (error as Error).message };
+               return { repo, worktrees: [], error: (error as Error).message, errorVi: (error as Problem).vi };
             }
          })
       );

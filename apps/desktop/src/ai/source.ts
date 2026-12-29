@@ -6,7 +6,7 @@
 // VI: worktree.
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { git, gitDiffWithText, Problem } from './git';
+import { git, gitDiffWithText, looking, Problem } from './git';
 import type { Change, GitHead, SourceStatus } from './types';
 
 const MOST_FILES = 2000;
@@ -60,7 +60,7 @@ function numstat(text: string) {
 // VI: Chỉ nhánh và các con số, trong một lần chạy git, cho thứ luôn hiện trên màn hình; đọc cả trạng thái phải chạy hơn mười lần.
 export async function headOf(root: string): Promise<GitHead> {
    const head: GitHead = { branch: '', ahead: 0, behind: 0, changed: 0 };
-   const entries = (await git(root, 'status', '--porcelain=v2', '--branch', '--untracked-files=all', '-z')).split('\0');
+   const entries = (await git(root, ...looking(root), 'status', '--porcelain=v2', '--branch', '--untracked-files=all', '-z')).split('\0');
    for (let index = 0; index < entries.length; index++) {
       const entry = entries[index];
       const [, branch] = /^# branch\.head (.*)$/.exec(entry) ?? [];
@@ -82,9 +82,9 @@ export async function changesOf(root: string, counted = false): Promise<Pick<Sou
    const staged: Change[] = [];
    const unstaged: Change[] = [];
    const [porcelain, cachedStat, workStat, marks] = await Promise.all([
-      git(root, 'status', '--porcelain=v1', '-z', '--untracked-files=all'),
+      git(root, ...looking(root), 'status', '--porcelain=v1', '-z', '--untracked-files=all'),
       git(root, 'diff', '--cached', '--numstat').catch(() => ''),
-      git(root, 'diff', '--numstat').catch(() => ''),
+      git(root, ...looking(root), 'diff', '--numstat').catch(() => ''),
       stagedMarks(root),
    ]);
    const entries = porcelain.split('\0').filter(Boolean);
@@ -139,7 +139,7 @@ export async function sourceStatus(root: string, base: string): Promise<SourceSt
    let branchRemoved = 0;
    let commits: SourceStatus['commits'] = [];
    if (mergeBase) {
-      for (const [, [added, removed]] of numstat(await git(root, 'diff', '--numstat', mergeBase))) {
+      for (const [, [added, removed]] of numstat(await git(root, ...looking(root), 'diff', '--numstat', mergeBase))) {
          branchAdded += added;
          branchRemoved += removed;
       }
