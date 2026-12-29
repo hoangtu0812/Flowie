@@ -6,8 +6,9 @@
 // VI: như merge bắt đầu ở đây.
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { chmod, lstat, readFile } from 'node:fs/promises';
-import { git, gitPaths, isValidBranchName, Problem, refuseInWsl } from './git';
+import { lstat, readFile } from 'node:fs/promises';
+import { modesOf, setMode } from './disk';
+import { git, gitPaths, isValidBranchName, Problem } from './git';
 import { inside, MOST_BYTES, workMark } from './source';
 import type { ConflictSide, ConflictView, MergeState } from './types';
 import { writeWhole } from './whole-file';
@@ -102,7 +103,7 @@ async function readConflict(root: string, file: string) {
       : bytes?.subarray(0, 8000).includes(0) ? 'binary'
       : undefined;
    const rows = !why && bytes ? clashesIn(bytes.toString('latin1')) : undefined;
-   return { full, entry, version, mode: about?.mode, rows, why: why ?? (rows ? undefined : ('marks' as const)) };
+   return { full, entry, version, rows, why: why ?? (rows ? undefined : ('marks' as const)) };
 }
 
 const MOST_SHOWN = 8000;
@@ -124,7 +125,6 @@ export async function conflictOf(root: string, file: string): Promise<ConflictVi
 // VI: Chọn bên: cho một chỗ (`part`), hoặc cho cả file. `version` là bản file người dùng đang xem; bản khác thì để nguyên. `done` nghĩa
 // VI: là người dùng đã tự sửa xong. File được stage khi không còn chỗ xung đột nào.
 export async function resolveConflict(root: string, file: string, side: ConflictSide, version: string, part?: number) {
-   refuseInWsl(root);
    if ((await kindOf(root)) !== 'merge') throw new Problem('Ở đây chỉ chọn bên được khi đang merge.', 'A side can be chosen here only during a merge.');
    const now = await readConflict(root, file);
    if (now.version !== version) throw new Problem('File đã đổi từ lúc hiện ra. Chưa ghi gì: xem lại rồi chọn.', 'The file has changed since it was shown. Nothing was written: look again, then choose.');
@@ -140,8 +140,9 @@ export async function resolveConflict(root: string, file: string, side: Conflict
       const chosen = clashes[part];
       if (!chosen) throw new Problem('Không có chỗ xung đột này.', 'There is no such conflict.');
       const text = rows!.map((row) => (typeof row === 'string' ? row : row !== chosen ? row.whole : side === 'both' ? row.ours + row.theirs : row[side])).join('');
+      const mode = (await modesOf(root, [file])).get(file);
       writeWhole(full, Buffer.from(text, 'latin1'));
-      await chmod(full, now.mode!);
+      if (mode !== undefined) await setMode(root, file, mode);
       if (clashes.length === 1) await stage();
       return;
    }
@@ -155,8 +156,7 @@ export async function resolveConflict(root: string, file: string, side: Conflict
 // Merges the newest `branch` of origin into the branch open here. Conflicts are no failure: they are what `mergeOf` then tells.
 // VI: Merge bản mới nhất của `branch` trên origin vào nhánh đang mở. Xung đột không phải là lỗi: `mergeOf` sẽ cho biết chúng.
 export async function bringIn(root: string, branch: string) {
-   refuseInWsl(root);
-   if (!(await isValidBranchName(branch))) throw new Problem(`Tên nhánh không hợp lệ: ${branch}`, `Not a valid branch name: ${branch}`);
+   if (!(await isValidBranchName(branch, root))) throw new Problem(`Tên nhánh không hợp lệ: ${branch}`, `Not a valid branch name: ${branch}`);
    const state = await mergeOf(root);
    if (state) {
       throw state.kind === 'other'
@@ -207,7 +207,6 @@ export async function finishMerge(root: string) {
 // as the person was told. VI: Trở về trước khi merge. Git từ chối khi file đã stage còn thay đổi mới hơn trong thư mục, nên chúng được
 // VI: stage trước: chúng cũng mất, đúng như đã báo người dùng.
 export async function abortMerge(root: string) {
-   refuseInWsl(root);
    await merging(root);
    const listed = async (...more: string[]) => (await git(root, 'diff', '--name-only', '--no-renames', '--diff-filter=u', '-z', ...more)).split('\0').filter(Boolean);
    const [work, staged] = await Promise.all([listed(), listed('--cached', 'HEAD')]);

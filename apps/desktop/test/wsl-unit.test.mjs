@@ -2,7 +2,7 @@
 // VI: Dự án trong WSL chạy git của bản Linux chứa nó (DTD-2301), ở đây qua một wsl.exe giả.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +15,15 @@ process.env.FLOWIE_WSL_PATH = fileURLToPath(new URL('./fake-wsl.mjs', import.met
 process.env.FAKE_LINUX = linux;
 const { commonDir, git, gitBytes, gitPaths, listWorktrees, mergedHead, NoLinux, removeWorktree, unsavedWork } = load('../dist/ai/git.js');
 const { searchFiles } = load('../dist/ai/search.js');
-const { commit, push, stage } = load('../dist/ai/source.js');
+const { fileInChatRoot } = load('../dist/ai/chat-file.js');
+const { isFile, modesOf, setMode } = load('../dist/ai/disk.js');
+const { switchBranch } = load('../dist/ai/history.js');
+const { pullEvents, pullNumberOf } = load('../dist/ai/hosting.js');
+const { applyRows, openDiff } = load('../dist/ai/patch.js');
+const { openFile, saveFile } = load('../dist/ai/file-edit.js');
+const { conflictOf } = load('../dist/ai/merge.js');
+const { commit, discard, push, stage, unstage } = load('../dist/ai/source.js');
+const { undoable, undoOf } = load('../dist/ai/undo.js');
 const { linuxPath, windowsPath } = load('../dist/ai/wsl.js');
 const { isRunning } = load('../dist/ai/wsl-program.js');
 const { Workspaces } = load('../dist/ai/workspaces.js');
@@ -127,6 +135,94 @@ test('a worktree is removed by the git in Linux, without forcing it', async () =
    assert.ok(!(await listWorktrees(ROOT)).some((one) => one.path === path));
 });
 
+test('discarding, switching branch and pulling go through the git in Linux, and new files are removed there', async (t) => {
+   const upstream = join(linux, 'upstream.git');
+   execFileSync('git', ['clone', '-q', '--bare', real, upstream]);
+   inside('remote', 'add', 'origin', upstream);
+   t.after(() => inside('remote', 'remove', 'origin'));
+   inside('fetch', '-q');
+   inside('branch', '-q', '-u', 'origin/main');
+   writeFileSync(join(real, 'one.txt'), 'changed\n');
+   mkdirSync(join(real, 'thư mục', 'con'), { recursive: true });
+   writeFileSync(join(real, 'thư mục', 'con', '-x'), '');
+   assert.deepEqual([...(await modesOf(ROOT, ['one.txt', 'thư mục', 'none']))].map(([file, mode]) => [file, isFile(mode)]), [['one.txt', true], ['thư mục', false]]);
+   await discard(ROOT, ['one.txt', 'thư mục/con/-x', 'thư mục']);
+   assert.equal(inside('status', '--porcelain'), '');
+   assert.equal(existsSync(join(real, 'thư mục')), false);
+
+   writeFileSync(join(real, 'one.txt'), 'zero\none\n');
+   const { text, version } = await openDiff(ROOT, 'one.txt', false);
+   await applyRows(ROOT, 'one.txt', 'discard', version, [text.split('\n').indexOf('+zero')]);
+   assert.equal(inside('status', '--porcelain'), '');
+   await setMode(ROOT, 'one.txt', 0o444);
+   assert.equal(statSync(join(real, 'one.txt')).mode & 0o222, 0);
+   await setMode(ROOT, 'one.txt', 0o644);
+
+   await switchBranch(ROOT, 'việc', 'origin/main', true);
+   assert.equal(inside('branch', '--show-current'), 'việc');
+   inside('commit', '-q', '--allow-empty', '-m', 'from elsewhere');
+   inside('push', '-q', 'origin', 'HEAD:main');
+   await switchBranch(ROOT, 'main', 'origin/main', false);
+   assert.equal(inside('log', '-1', '--format=%s'), 'from elsewhere', 'the main branch at its newest');
+   inside('branch', '-q', '--unset-upstream');
+});
+
+test('a name with a backslash is one file in Linux: it is refused, and the file Windows would take it for is left alone', async () => {
+   mkdirSync(join(real, 'a'));
+   writeFileSync(join(real, 'a', 'b'), 'kept\n');
+   inside('add', 'a/b');
+   inside('commit', '-qm', 'a/b');
+   writeFileSync(join(real, 'a', 'b'), 'work\n');
+   writeFileSync(join(real, 'one.txt'), 'work\n');
+   if (process.platform !== 'win32') writeFileSync(join(real, 'a\\b'), 'new\n');
+   const before = inside('status', '--porcelain');
+   forget();
+   const refused = (cause) => /a\\b/.test(cause.vi) && /terminal Test/.test(cause.vi) && /nothing was done.*Test terminal/.test(cause.en);
+   const at = { kind: 'discard', what: 'x' };
+   // The good name comes first: nothing is done by halves. VI: Tên hợp lệ đứng trước: không làm nửa chừng.
+   for (const act of [discard, stage, unstage]) await assert.rejects(async () => act(ROOT, ['one.txt', 'a\\b']), refused);
+   for (const act of [() => openDiff(ROOT, 'a\\b', false), () => applyRows(ROOT, 'a\\b', 'discard', '', [0]), () => conflictOf(ROOT, 'a\\b'), () => openFile(ROOT, 'a\\b'), () => saveFile(ROOT, 'a\\b', 'x', '')]) await assert.rejects(async () => act(), refused);
+   assert.deepEqual(calls(), [], 'refused before Linux is asked for anything');
+   await assert.rejects(undoable(ROOT, at, ['a\\b'], () => discard(ROOT, ['a\\b'])), refused);
+   assert.equal(inside('status', '--porcelain'), before);
+   assert.equal(readFileSync(join(real, 'a', 'b'), 'utf8'), 'work\n');
+   if (process.platform !== 'win32') {
+      assert.equal(readFileSync(join(real, 'a\\b'), 'utf8'), 'new\n');
+      unlinkSync(join(real, 'a\\b'));
+      writeFileSync(join(real, 'q?x:y'), 'new\n');
+      await undoable(ROOT, at, ['q?x:y'], () => discard(ROOT, ['q?x:y']));
+      assert.equal(await undoOf(ROOT), undefined, 'Windows could not write it back');
+   }
+   inside('checkout', '-q', '--', '.');
+});
+
+test('a file of a project inside WSL is inside it, by the letters Linux goes by', () => {
+   const root = '\\\\wsl.localhost\\Test\\home\\app';
+   assert.equal(fileInChatRoot(root, `${root}\\src\\Một.ts`), 'src/Một.ts');
+   for (const file of [root, `${root}-other\\x`, root.replace('app', 'APP') + '\\x']) assert.equal(fileInChatRoot(root, file), undefined);
+});
+
+test('gh is asked from a folder that holds the remotes alone, without the sign-in in an address', async () => {
+   const gh = join(linux, 'gh.mjs');
+   writeFileSync(gh, `import { execFileSync } from 'node:child_process'; import { appendFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(join(linux, 'gh.log'))}, JSON.stringify([process.cwd(), execFileSync('git', ['config', '--get-regexp', '^remote']).toString().trim()]) + '\\n');
+console.log(JSON.stringify([{ number: 7, state: 'OPEN', isDraft: false }]));`);
+   process.env.FLOWIE_GH_PATH = gh;
+   inside('remote', 'add', 'origin', 'https://me:s3cret@github.com/our/app.git');
+   try {
+      const found = await Promise.all([pullNumberOf(ROOT, 'main'), pullNumberOf(ROOT, 'main')]);
+      assert.deepEqual(found.map((one) => one?.number), [7, 7]);
+      for (const line of readFileSync(join(linux, 'gh.log'), 'utf8').trim().split('\n')) {
+         const [folder, remotes] = JSON.parse(line);
+         assert.ok(!folder.includes('wsl.localhost'));
+         assert.equal(remotes, 'remote.origin.url https://github.com/our/app.git');
+      }
+   } finally {
+      delete process.env.FLOWIE_GH_PATH;
+      inside('remote', 'remove', 'origin');
+   }
+});
+
 test('reading for something else never starts a Linux that is off, nor keeps one running', async () => {
    const repo = { id: 'linux', path: ROOT, displayName: 'app', kind: 'git' };
    const folder = { id: 'windows', path: linux, displayName: 'other', kind: 'folder' };
@@ -140,6 +236,7 @@ test('reading for something else never starts a Linux that is off, nor keeps one
    forget();
    assert.deepEqual(await paths(), all, 'the window came to the front');
    assert.deepEqual(await workspaces.merged(), []);
+   await assert.rejects(pullEvents(ROOT, 'pr'), /that Linux is off/);
    assert.deepEqual(reads(), []);
    state({ on: true });
    forget();

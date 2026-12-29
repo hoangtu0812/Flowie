@@ -75,17 +75,6 @@ const failure = (said: string, distro?: string) => {
 // VI: Tuỳ chọn cho lệnh chỉ xem. `git diff` ghi lại index khi có file chỉ đổi giờ sửa, và giữ index.lock trong lúc đó, nên commit đúng lúc
 // VI: ấy bị từ chối; GIT_OPTIONAL_LOCKS chỉ ngăn được việc này với `git status`.
 export const LOOKING = ['-c', 'diff.autoRefreshIndex=false'];
-// Called first by what is not done inside WSL yet: the steps around git still write files or make a worktree from Windows (DTD-2301).
-// VI: Được gọi trước tiên bởi những việc chưa làm được trong WSL: các bước quanh git vẫn ghi file hoặc tạo worktree từ Windows (DTD-2301).
-export function refuseInWsl(folder: string) {
-   const distro = linuxOf(folder);
-   if (!distro) return;
-   throw new Problem(
-      `Dự án này nằm trong WSL. Làm việc này từ Flowie có thể khiến script mất quyền chạy, đổi kiểu xuống dòng hoặc hỏng worktree, nên Flowie chưa làm gì. Hãy làm trong terminal ${distro}.`,
-      `This project is inside WSL. Doing this from Flowie can take the run permission off scripts, change line endings or break the worktree, so nothing was done. Do it in the ${distro} terminal.`
-   );
-}
-
 // The GitHub login owning a remote address, over https or ssh; undefined anywhere else.
 // VI: Login GitHub sở hữu một địa chỉ remote, qua https hay ssh; nơi khác thì undefined.
 export function githubOwner(url: string) {
@@ -253,8 +242,9 @@ export const repoRoot = async (folder: string) => windowsPath(folder, await git(
 export const commonDir = async (folder: string) =>
    windowsPath(folder, await git(folder, 'rev-parse', '--path-format=absolute', '--git-common-dir'));
 
-export async function isValidBranchName(name: string) {
-   return git('.', 'check-ref-format', '--branch', name).then(
+// `folder` only says whose git is asked. VI: `folder` chỉ cho biết hỏi git nào.
+export async function isValidBranchName(name: string, folder = '.') {
+   return git(folder, 'check-ref-format', '--branch', name).then(
       () => true,
       () => false
    );

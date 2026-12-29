@@ -15,11 +15,9 @@ import { build } from 'esbuild';
 
 const load = createRequire(import.meta.url);
 const { NotOwned } = load('../dist/ai/git.js');
-const { pull, switchBranch } = load('../dist/ai/history.js');
-const { abortMerge, bringIn, resolveConflict } = load('../dist/ai/merge.js');
-const { applyRows, openDiff } = load('../dist/ai/patch.js');
+const { openDiff } = load('../dist/ai/patch.js');
 const { diffToCommit } = load('../dist/ai/commit-message.js');
-const { discard, headOf, sourceStatus } = load('../dist/ai/source.js');
+const { headOf, sourceStatus } = load('../dist/ai/source.js');
 const { Workspaces } = load('../dist/ai/workspaces.js');
 const { linuxOf } = load('../dist/ai/wsl.js');
 const folder = mkdtempSync(join(tmpdir(), 'flowie-git-reads-'));
@@ -89,23 +87,10 @@ test('a folder inside WSL is known by its path alone, and nothing else is taken 
    for (const [path, distro] of [['\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\app', 'Ubuntu-24.04'], ['//wsl.localhost/Ubuntu/home/me/app', 'Ubuntu'], ['\\\\wsl$\\Debian\\srv', 'Debian'], ['//WSL.LOCALHOST/Ubuntu', 'Ubuntu']]) assert.equal(linuxOf(path), distro, path);
    for (const path of ['C:/work/app', '\\\\server\\wsl$\\app', '//wsl.localhost.example.com/share/app', '/home/me/wsl.localhost/app']) assert.equal(linuxOf(path), undefined, path);
 });
-test('inside WSL what is not done there yet is refused, and it says where to do it', async () => {
-   const inside = '//wsl.localhost/Ubuntu-26.04/home/me/app';
-   const state = { repos: [{ id: 'w', path: inside, kind: 'git', displayName: 'app' }], settings: {} };
-   const refused = (cause) => [cause.vi, cause.en].every((said) => /WSL.*Ubuntu-26\.04/.test(said ?? ''));
-   for (const [what, act] of Object.entries({
-      'discard': () => discard(inside, ['a.txt']),
-      'discard of lines': () => applyRows(inside, 'a.txt', 'discard', '', [1]),
-      'switch': () => switchBranch(inside, 'main', 'origin/main', false),
-      'pull': () => pull(inside),
-      'merge': () => bringIn(inside, 'main'),
-      'a side of a conflict': () => resolveConflict(inside, 'a.txt', 'ours', ''),
-      'giving up a merge': () => abortMerge(inside),
-      'a new worktree': () => new Workspaces({ get: () => state, update: (change) => change(state) }).create({ repoId: 'w', name: 'x' }),
-   }))
-      await assert.rejects(act, refused, what);
+test('no worktree is made for a project inside WSL yet, and it says where to do it', async () => {
+   const state = { repos: [{ id: 'w', path: '//wsl.localhost/Ubuntu-26.04/home/me/app', kind: 'git', displayName: 'app' }], settings: {} };
+   await assert.rejects(new Workspaces({ get: () => state, update: (change) => change(state) }).create({ repoId: 'w', name: 'x' }), (cause) => [cause.vi, cause.en].every((said) => /WSL.*Ubuntu-26\.04/.test(said ?? '')));
 });
-
 test('a folder of another account says which command opens it, and is not added as one without git', async () => {
    const state = { repos: [], settings: {} };
    const workspaces = new Workspaces({ get: () => state, update: (change) => change(state) });
