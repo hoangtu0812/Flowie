@@ -24,6 +24,11 @@ pull request and commit references, which are for us.
 - The phone app has a page of credits and licences, the last row of Settings: the designs it follows (Orca and Tern), its letters, icons and logos, and every library inside it, each with its full licence, or a button to it where Google keeps the terms on the web only. It is read without a network and before any computer is paired. The licences stay in English. (DTD-2288) (#726)
   VI: App điện thoại có trang ghi công và giấy phép, ở dòng cuối của Cài đặt: các thiết kế app làm theo (Orca và Tern), phông chữ, icon và logo, và mọi thư viện nằm trong app, mỗi thứ kèm toàn văn giấy phép, hoặc nút mở điều khoản khi Google chỉ để trên web. Đọc được khi không có mạng và khi chưa ghép máy tính nào. Văn bản giấy phép giữ nguyên tiếng Anh.
 
+### Changed
+
+- A request portal has an Overview tab for its description. Whoever runs the portal writes it in the same editor as a task's description, up to 300,000 characters, with pictures where the cursor is and files beside it. Someone who opens the link for the first time starts there, later visits start at the list, and a portal without a description has no such tab. Three headings or more make a table of contents. Closing the settings with unsaved changes asks first. Descriptions written before look as they did. Typing Markdown in a very long description no longer lags, in tasks too. Contains a migration: rebuild `migrate`, `api` and `web`, and run `migrate` before `api`. (DTD-2298)
+  VI: Cổng nhận yêu cầu có tab Tổng quan dành cho mô tả. Người quản lý cổng viết bằng đúng ô soạn như mô tả task, tối đa 300.000 ký tự, ảnh nằm ngay chỗ con trỏ và có tệp đính kèm. Người mở link lần đầu sẽ vào tab này, các lần sau vào thẳng danh sách, và cổng không có mô tả thì không có tab. Từ ba tiêu đề trở lên thì có mục lục. Đóng phần cài đặt khi chưa lưu sẽ được hỏi trước. Mô tả viết từ trước vẫn hiện như cũ. Gõ Markdown trong mô tả rất dài không còn giật, ở task cũng vậy. Có migration: build lại `migrate`, `api` và `web`, chạy `migrate` trước `api`.
+
 ### Fixed
 
 - Tests of Flowie Desktop only: those of the phone's terminal images, of a task given from the phone and of drawing a flow no longer fail when the computer is quick. The app does not change. (DTD-2272, DTD-2282) (#724)

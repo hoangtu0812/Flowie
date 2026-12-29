@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .files import excerpt
 from .queries import (
     FILES_SELECT_ATTACHMENTS,
+    INTRO_FILES_SELECT_ATTACHMENTS,
+    INTRO_SELECT_INTAKE_PORTALS,
     ITEM_FILES_SELECT_INTAKE_ITEM_FILES,
     MESSAGES_SELECT_INTAKE_MESSAGES,
     RESULTS_SELECT_INTAKE_RESULTS,
@@ -27,6 +29,17 @@ async def results_of(db: AsyncSession, submission_ids: Iterable[str]) -> dict[st
     for row in (await db.execute(RESULTS_SELECT_INTAKE_RESULTS, {"submission_ids": list(found)})).mappings():
         found[row["submission_id"]].append(row)
     return found
+
+
+def _file(row: Any) -> dict[str, Any]:
+    return {"id": row["id"], "filename": row["filename"], "mimeType": row["mime_type"], "size": row["size"]}
+
+
+async def portal_intro(db: AsyncSession, portal_id: str) -> dict[str, Any]:
+    key = {"portal_id": portal_id}
+    row = (await db.execute(INTRO_SELECT_INTAKE_PORTALS, key)).mappings().one()
+    files = (await db.execute(INTRO_FILES_SELECT_ATTACHMENTS, key)).mappings()
+    return {"content": row["intro"] or "", "format": row["intro_format"], "files": [_file(item) for item in files]}
 
 
 def mine_row(row: Any, results: list[Any]) -> dict[str, Any]:
@@ -74,7 +87,7 @@ def item_fields(row: Any) -> dict[str, Any]:
 async def item_files(db: AsyncSession, item_ids: Iterable[str]) -> dict[str, list[dict[str, Any]]]:
     found: dict[str, list[dict[str, Any]]] = {item: [] for item in item_ids}
     for row in (await db.execute(ITEM_FILES_SELECT_INTAKE_ITEM_FILES, {"item_ids": list(found)})).mappings():
-        found[row["item_id"]].append({"id": row["id"], "filename": row["filename"], "mimeType": row["mime_type"], "size": row["size"]})
+        found[row["item_id"]].append(_file(row))
     return found
 
 
@@ -86,7 +99,7 @@ async def conversation(db: AsyncSession, submission_id: str, reader_id: str, *, 
     """
     key = {"submission_id": submission_id}
     files = {
-        row["id"]: {"id": row["id"], "filename": row["filename"], "mimeType": row["mime_type"], "size": row["size"]}
+        row["id"]: _file(row)
         for row in (await db.execute(FILES_SELECT_ATTACHMENTS, key)).mappings()
     }
     messages = []

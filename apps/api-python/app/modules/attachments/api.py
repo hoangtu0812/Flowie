@@ -50,6 +50,9 @@ router = APIRouter(prefix='/api/v1/_native/attachments', tags=['native-attachmen
 # contract ahead of the attachment panel adapter without changing its UI.
 public_router = APIRouter(prefix='/api/v1/attachments', tags=['attachments'])
 EntityType = Literal['issue', 'comment', 'project', 'project-update', 'document', 'document-folder', 'ticket']
+# Files of a request portal; the portal's own module decides who opens them.
+# VI: Tệp của cổng nhận yêu cầu; module của cổng tự quyết ai mở được.
+INTAKE_TYPES = ('intake-submission', 'intake-portal')
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 INLINE_IMAGE_MIME_TYPES = frozenset({'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'})
 DOCUMENT_FILE_EXTENSIONS = ('.docx', '.pdf', '.md')
@@ -108,15 +111,15 @@ async def _entity_team_id(db: AsyncSession, workspace_id: str, entity_type: Enti
     return row['team_id']
 
 
-async def _authorize_entity(db: AsyncSession, workspace_id: str, entity_type: EntityType | Literal['intake-submission'], entity_id: str, user_id: str, *, writing: bool = False) -> None:
+async def _authorize_entity(db: AsyncSession, workspace_id: str, entity_type: EntityType | Literal['intake-submission', 'intake-portal'], entity_id: str, user_id: str, *, writing: bool = False) -> None:
     # Whoever sent a request through a portal is not a workspace member, so the module decides alone.
-    # The type is absent from EntityType: the public upload and list routes never take it.
-    # VI: Người gửi yêu cầu qua cổng không phải thành viên workspace, nên module đó tự quyết. Loại này
-    # VI: không có trong EntityType: route tải lên và liệt kê chung không bao giờ nhận nó.
-    if entity_type == 'intake-submission':
+    # These types are absent from EntityType: the public upload and list routes never take them.
+    # VI: Người gửi yêu cầu qua cổng không phải thành viên workspace, nên module đó tự quyết. Các loại này
+    # VI: không có trong EntityType: route tải lên và liệt kê chung không bao giờ nhận chúng.
+    if entity_type == 'intake-submission' or entity_type == 'intake-portal':
         from ..intake.access import authorize_file
 
-        await authorize_file(db, entity_id, user_id)
+        await authorize_file(db, entity_type, entity_id, user_id)
         return
     await workspace_access(db, workspace_id, user_id)
     # Requesters sit outside the ticket's team, so the team rule below would lock them out of their own files.
@@ -217,7 +220,7 @@ async def get_attachment(attachment_id: str, user: Any = Depends(current_user), 
     row = (await db.execute(GET_ATTACHMENT_SELECT_ATTACHMENTS, {'attachment_id': attachment_id})).mappings().first()
     # Metadata names the workspace and the object key, which people outside the team must not see.
     # VI: Metadata có tên workspace và khoá object, những thứ người ngoài team không được thấy.
-    if not row or row['entity_type'] == 'intake-submission':
+    if not row or row['entity_type'] in INTAKE_TYPES:
         raise ApiError(404, 'Attachment not found.', 'Not Found')
     await _authorize_entity(db, row['workspace_id'], row['entity_type'], row['entity_id'], user['id'])
     return {'data': {**_present(row), 'uploadedByName': row['uploader_name']}}
@@ -240,9 +243,10 @@ async def delete_attachment(attachment_id: str, request: Request, user: Any = De
     if not row:
         raise ApiError(404, 'Attachment not found.', 'Not Found')
     await _authorize_entity(db, row['workspace_id'], row['entity_type'], row['entity_id'], user['id'])
-    # What was sent through a portal stays as it was sent. VI: Nội dung gửi qua cổng giữ nguyên như lúc gửi.
-    if row['entity_type'] == 'intake-submission':
-        raise ApiError(403, 'Files of a request cannot be deleted.', 'Forbidden')
+    # A file of a request stays for good, and one of a portal's description goes when that is saved
+    # without it. VI: Tệp của yêu cầu được giữ lại, còn tệp trong mô tả cổng mất khi lưu mô tả không có nó.
+    if row['entity_type'] in INTAKE_TYPES:
+        raise ApiError(403, 'Files of a request portal cannot be deleted here.', 'Forbidden')
     await delete_attachment_row(db, request.app.state.settings, row, user['id'])
     await db.commit()
     return {'data': {'id': attachment_id, 'deleted': True}}
@@ -296,7 +300,7 @@ async def preview_attachment(attachment_id: str, request: Request, user: Any = D
     await _authorize_entity(db, row['workspace_id'], row['entity_type'], row['entity_id'], user['id'])
     # A file from outside the team is shown in the browser only when it is a picture.
     # VI: Tệp từ ngoài team chỉ được hiện trong trình duyệt khi là ảnh.
-    if row['entity_type'] == 'intake-submission' and row['mime_type'] not in INLINE_IMAGE_MIME_TYPES:
+    if row['entity_type'] in INTAKE_TYPES and row['mime_type'] not in INLINE_IMAGE_MIME_TYPES:
         raise ApiError(415, 'This file can only be downloaded.', 'Unsupported Media Type')
     body = await MinioStorage(request.app.state.settings).get(row['object_key'])
     filename = row['filename']

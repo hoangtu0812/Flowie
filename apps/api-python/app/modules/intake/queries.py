@@ -27,7 +27,20 @@ JOIN_SELECT_INTAKE_PORTALS = text(
 )
 
 
-OPEN_PORTAL_SELECT_INTAKE_PORTALS = text(f"SELECT p.* FROM intake_portals p WHERE p.id = :portal_id AND {_OPEN_TO_USER}")
+# A portal without its description, which may be as long as a book and is read on one page only.
+# VI: Một cổng không kèm mô tả, vì mô tả có thể dài như một cuốn sách và chỉ một trang đọc tới.
+_HAS_INTRO = """(p.intro IS NOT NULL OR EXISTS(SELECT 1 FROM attachments a WHERE a.entity_type = 'intake-portal' AND a.entity_id = p.id)) AS has_intro"""
+_PORTAL = f"p.id, p.workspace_id, p.team_id, p.name, p.status, p.share_token, p.archived_at, p.created_at, {_HAS_INTRO}"
+
+
+OPEN_PORTAL_SELECT_INTAKE_PORTALS = text(f"SELECT {_PORTAL} FROM intake_portals p WHERE p.id = :portal_id AND {_OPEN_TO_USER}")
+
+
+INTRO_SELECT_INTAKE_PORTALS = text("SELECT intro, intro_format FROM intake_portals WHERE id = :portal_id")
+
+
+INTRO_FILES_SELECT_ATTACHMENTS = text("""SELECT id, filename, mime_type, size FROM attachments
+    WHERE entity_type = 'intake-portal' AND entity_id = :portal_id ORDER BY created_at, id""")
 
 
 LIST_PORTALS_SELECT_INTAKE_PORTALS = text(
@@ -79,15 +92,24 @@ FILES_SELECT_ATTACHMENTS = text("""SELECT id, filename, mime_type, size FROM att
     WHERE entity_type = 'intake-submission' AND entity_id = :submission_id ORDER BY created_at, id""")
 
 
+_TEAM_READS = """p.archived_at IS NULL AND EXISTS(SELECT 1 FROM workspace_members wm LEFT JOIN team_members tm ON tm.user_id = wm.user_id AND tm.team_id = p.team_id
+            WHERE wm.workspace_id = p.workspace_id AND wm.user_id = :user_id AND wm.status = 'ACTIVE'
+            AND (tm.user_id IS NOT NULL OR wm.role IN ('OWNER','ADMIN','ADMIN_VIEWER')))"""
+
+
 # A file of a submission opens for its submitter while the portal is open to them, and for the
 # receiving team and workspace administrators whatever the portal's state.
 # VI: Tệp của bài gửi mở được cho người gửi khi cổng còn mở với họ, và cho team tiếp nhận cùng quản
 # VI: trị workspace dù cổng ở trạng thái nào.
 FILE_ACCESS_SELECT_INTAKE_SUBMISSIONS = text(f"""SELECT 1 FROM intake_submissions s JOIN intake_portals p ON p.id = s.portal_id
     WHERE s.id = :submission_id AND ((s.submitter_id = :user_id AND {_OPEN_TO_USER})
-        OR (p.archived_at IS NULL AND EXISTS(SELECT 1 FROM workspace_members wm LEFT JOIN team_members tm ON tm.user_id = wm.user_id AND tm.team_id = p.team_id
-            WHERE wm.workspace_id = p.workspace_id AND wm.user_id = :user_id AND wm.status = 'ACTIVE'
-            AND (tm.user_id IS NOT NULL OR wm.role IN ('OWNER','ADMIN','ADMIN_VIEWER')))))""")
+        OR ({_TEAM_READS}))""")
+
+
+# A file of a portal's description opens for whoever opens the portal, and for its team also while
+# the portal is closed.
+# VI: Tệp trong mô tả cổng mở được cho ai mở được cổng, và cho team của cổng cả khi cổng đã đóng.
+INTRO_FILE_ACCESS_SELECT_INTAKE_PORTALS = text(f"""SELECT 1 FROM intake_portals p WHERE p.id = :portal_id AND (({_OPEN_TO_USER}) OR ({_TEAM_READS}))""")
 
 
 RECENT_NOTICE_SELECT_NOTIFICATIONS = text("""SELECT 1 FROM notifications
@@ -102,11 +124,11 @@ _MANAGED_PORTAL = """FROM intake_portals p JOIN teams t ON t.id = p.team_id
 
 
 MANAGED_PORTAL_SELECT_INTAKE_PORTALS = text(
-    f"SELECT p.*, t.name AS team_name, wm.role AS workspace_role, tm.role AS team_role {_MANAGED_PORTAL} AND p.id = :portal_id"
+    f"SELECT {_PORTAL}, t.name AS team_name, wm.role AS workspace_role, tm.role AS team_role {_MANAGED_PORTAL} AND p.id = :portal_id"
 )
 
 
-LIST_MANAGED_SELECT_INTAKE_PORTALS = text(f"""SELECT p.*, t.name AS team_name, wm.role AS workspace_role, tm.role AS team_role,
+LIST_MANAGED_SELECT_INTAKE_PORTALS = text(f"""SELECT {_PORTAL}, t.name AS team_name, wm.role AS workspace_role, tm.role AS team_role,
     (SELECT count(*) FROM intake_submissions s WHERE s.portal_id = p.id) AS submissions,
     (SELECT count(*) FROM intake_submissions s WHERE s.portal_id = p.id AND s.state = 'new') AS waiting,
     (SELECT count(*) FROM intake_participants ip WHERE ip.portal_id = p.id AND ip.removed_at IS NULL) AS participants

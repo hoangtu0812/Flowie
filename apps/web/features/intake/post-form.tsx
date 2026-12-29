@@ -3,6 +3,7 @@
 import { Paperclip, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
+import type { InsertImages } from '@/features/issues/description-editor';
 import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
@@ -19,12 +20,14 @@ import {
    altText,
    draftToSend,
    isAccepted,
+   MAX_INTRO,
    MAX_TEXT,
    pastedContent,
    restoredText,
    shrinkPicture,
    sizeProblem,
    type StagedFile,
+   type StoredDraft,
 } from './draft-files';
 import { messages } from './messages.vi';
 
@@ -53,6 +56,11 @@ function saveDraft(key: string, draft?: Saved) {
    }
 }
 
+const TOO_LONG = {
+   [MAX_TEXT]: 'The text may be at most 20,000 characters.',
+   [MAX_INTRO]: 'The text may be at most 300,000 characters.',
+} as const;
+
 /** Server messages name a file first; the rest of the sentence is the same for every file. VI: Thông báo của server nêu tên tệp trước; phần còn lại giống nhau với mọi tệp. */
 const FILE_REASON = /^(.+) ((?:cannot be sent|is empty|is over 10 MB)\..*)$/;
 
@@ -67,41 +75,64 @@ const FILE_REASON = /^(.+) ((?:cannot be sent|is empty|is over 10 MB)\..*)$/;
  */
 export function PostForm({
    draftKey,
+   stored,
    department: initialDepartment,
    label,
+   sendLabel,
+   maxText = MAX_TEXT,
+   mayBeEmpty = false,
+   isDisabled = false,
+   editorClassName,
+   onEdit,
    onSend,
 }: {
-   draftKey: string;
+   /** Left out when changing something stored: an old draft must not hide what is stored now. VI: Bỏ trống khi sửa bài đã lưu: bản nháp cũ không được che nội dung đang lưu. */
+   draftKey?: string;
+   stored?: StoredDraft;
    /** Given on a new request, which asks for the department. VI: Có khi gửi bài mới, lúc cần hỏi phòng ban. */
    department?: string;
    label: string;
+   sendLabel?: string;
+   maxText?: keyof typeof TOO_LONG;
+   mayBeEmpty?: boolean;
+   isDisabled?: boolean;
+   editorClassName?: string;
+   /** Called on every change a person makes. VI: Gọi mỗi khi người dùng thay đổi gì đó. */
+   onEdit?: () => void;
    onSend: (form: FormData) => Promise<void>;
 }) {
    const tx = useMessages(messages);
    const [department, setDepartment] = useState(initialDepartment ?? '');
-   const [content, setContent] = useState('');
-   const [attached, setAttached] = useState<StagedFile[]>([]);
+   const [content, setContent] = useState(stored?.content ?? '');
+   const [attached, setAttached] = useState<StagedFile[]>(stored?.attached ?? []);
    const [problem, setProblem] = useState<{ title: string; description?: string; signIn?: true }>();
    const [sending, setSending] = useState(false);
    const [dragging, setDragging] = useState(false);
-   const pictures = useRef<StagedFile[]>([]);
+   const pictures = useRef<StagedFile[]>(stored ? [...stored.pictures] : []);
+   const insert = useRef<InsertImages>(null);
    const picker = useRef<HTMLInputElement>(null);
    const attempt = useRef({ draft: '', key: '' });
    const asksDepartment = initialDepartment !== undefined;
 
    useEffect(() => {
-      const saved = readDraft(draftKey);
+      const saved = draftKey ? readDraft(draftKey) : {};
       if (saved.content) setContent(restoredText(saved.content));
       if (saved.department) setDepartment(saved.department);
       const staged = pictures;
-      return () => staged.current.forEach((item) => item.url && URL.revokeObjectURL(item.url));
+      // Pictures of `stored` belong to whoever loaded them and may be opened by a second form.
+      // VI: Ảnh của `stored` thuộc về nơi đã tải chúng và có thể được một form khác mở lại.
+      return () =>
+         staged.current.forEach(
+            (item) => item.url && !item.stored && URL.revokeObjectURL(item.url)
+         );
    }, [draftKey]);
 
    const write = (next: Saved) => {
       const draft = { department, content, ...next };
       setDepartment(draft.department);
       setContent(draft.content);
-      saveDraft(draftKey, draft.content || attached.length ? draft : undefined);
+      if (draftKey) saveDraft(draftKey, draft.content || attached.length ? draft : undefined);
+      onEdit?.();
    };
 
    /** Keeps pictures for the text, puts other files in the list, and names what is refused. VI: Giữ ảnh cho phần chữ, đưa tệp khác vào danh sách, và nêu tên tệp bị từ chối. */
@@ -126,19 +157,19 @@ export function PostForm({
       const shown = taken.filter((item) => item.url);
       pictures.current.push(...shown);
       setAttached((current) => [...current, ...taken.filter((item) => !item.url)]);
+      onEdit?.();
       return shown.map((item) => ({ url: item.url!, name: altText(item.file.name) }));
    };
 
    const add = (files: File[]) => {
-      const added = stage(files).map((item) => `![${item.name}](${item.url})`);
-      if (added.length)
-         write({ content: [content.trimEnd(), ...added].filter(Boolean).join('\n\n') });
+      const added = stage(files);
+      if (added.length) insert.current?.(added);
    };
 
    const reason = (caught: unknown): NonNullable<typeof problem> => {
       if (!(caught instanceof ApiRequestError))
          return {
-            title: tx('Not sent'),
+            title: tx(sendLabel ? 'Not saved' : 'Not sent'),
             description: tx(
                'Your text and pictures are still here. Check your connection and send again.'
             ),
@@ -163,17 +194,16 @@ export function PostForm({
       const draft = draftToSend(content, pictures.current, attached);
       if (draft.missing)
          return setProblem({
-            title: tx('{count} pictures did not come with the paste', { count: draft.missing }),
+            title: tx('{count} pictures are missing', { count: draft.missing }),
             description: tx(
                'Take a screenshot and paste it in place of the red frame, or attach the original file. Delete the frame to send without the picture.'
             ),
          });
       if (asksDepartment && !department.trim())
          return setProblem({ title: tx('Enter your department, at most 120 characters.') });
-      if (!draft.text && !draft.files.length)
+      if (!mayBeEmpty && !draft.text && !draft.files.length && !draft.kept.length)
          return setProblem({ title: tx('Write something or add a file.') });
-      if (draft.text.length > MAX_TEXT)
-         return setProblem({ title: tx('The text may be at most 20,000 characters.') });
+      if (draft.text.length > maxText) return setProblem({ title: tx(TOO_LONG[maxText]) });
       setSending(true);
       setProblem(undefined);
       try {
@@ -191,7 +221,9 @@ export function PostForm({
             form.append('fileKeys', item.key);
             form.append('files', item.file, item.file.name);
          }
+         for (const id of draft.kept) form.append('keepFiles', id);
          await onSend(form);
+         if (!draftKey) return;
          saveDraft(draftKey);
          setContent('');
          setAttached([]);
@@ -249,6 +281,8 @@ export function PostForm({
                label={label}
                isPage
                onPasteContent={(data) => pastedContent(data, stage)}
+               insertRef={insert}
+               textClassName={editorClassName}
             />
          </VStack>
          <VStack gap={2}>
@@ -283,7 +317,7 @@ export function PostForm({
                <HStack key={item.key} gap={2} className="min-w-0 items-center">
                   <Paperclip className="size-4 shrink-0 text-muted-foreground" />
                   <Text className="min-w-0 truncate">{item.file.name}</Text>
-                  <Text type="supporting">{fileSize(item.file.size)}</Text>
+                  <Text type="supporting">{fileSize(item.stored?.size ?? item.file.size)}</Text>
                   <Button
                      size="sm"
                      variant="ghost"
@@ -291,9 +325,10 @@ export function PostForm({
                      icon={<X />}
                      label={tx('Remove {file}', { file: item.file.name })}
                      isDisabled={sending}
-                     onClick={() =>
-                        setAttached((current) => current.filter((other) => other !== item))
-                     }
+                     onClick={() => {
+                        setAttached((current) => current.filter((other) => other !== item));
+                        onEdit?.();
+                     }}
                   />
                </HStack>
             ))}
@@ -318,8 +353,9 @@ export function PostForm({
          <HStack justify="end">
             <Button
                variant="primary"
-               label={tx('Send')}
+               label={sendLabel ?? tx('Send')}
                isLoading={sending}
+               isDisabled={isDisabled}
                onClick={() => void submit()}
             />
          </HStack>

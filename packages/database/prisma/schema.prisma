@@ -1979,6 +1979,9 @@ model IntakePortal {
   teamId        String    @map("team_id")
   name          String
   intro         String?
+  /// text (written before the editor existed, shown as typed) or markdown.
+  /// VI: text (viết trước khi có trình soạn, hiện đúng như đã gõ) hoặc markdown.
+  introFormat   String    @default("text") @map("intro_format")
   /// Secret part of the share link; replacing it ends the old link without removing anyone.
   /// VI: Phần bí mật của link chia sẻ; thay nó thì link cũ hết hiệu lực mà không gỡ ai.
   shareToken    String    @unique @map("share_token")

@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import re
 import unicodedata
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -35,10 +35,12 @@ from ..attachments.commands import STORE_ATTACHMENT_INSERT_ATTACHMENTS
 from ..identity.users_api import _avatar_content_type
 
 MAX_CONTENT = 20_000
+MAX_INTRO = 300_000
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_FILES = 20
 MAX_REQUEST_BYTES = 45 * 1024 * 1024
 IMAGE = re.compile(r"!\[([^\]]*)\]\(\s*<?([^)\s>]*)>?[^)]*\)")
+STORED_IMAGE = re.compile(r"/api/v1/attachments/([A-Za-z0-9_-]+)/preview")
 UPLOAD_KEY = re.compile(r"[A-Za-z0-9-]{1,64}")
 OFFICE = {
     "docx": ("word/document.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
@@ -60,6 +62,9 @@ class Upload:
 class Draft:
     text: dict[str, str]
     uploads: list[Upload]
+    # Files stored before that the new text or its list still uses.
+    # VI: Các tệp đã lưu từ trước mà chữ hoặc danh sách tệp mới còn dùng.
+    kept: set[str]
 
 
 def _bad(message: str) -> ApiError:
@@ -102,19 +107,22 @@ def safe_filename(name: str, extension: str) -> str:
     return f"{stem}.{extension}"
 
 
-async def read_draft(request: Request, workspace_id: str, user_id: str) -> Draft:
+async def read_draft(request: Request, workspace_id: str, user_id: str, *, max_content: int = MAX_CONTENT, stored: Collection[str] = (), may_be_empty: bool = False) -> Draft:
     """Reads the multipart body by hand, so callers can refuse a person before their files arrive.
-    VI: Đọc body multipart thủ công, để nơi gọi từ chối được người gửi trước khi tệp của họ tới.
+    `stored` are the files a text being changed already has; it may keep only those.
+    VI: Đọc body multipart thủ công, để nơi gọi từ chối được người gửi trước khi tệp của họ tới. `stored`
+    VI: là các tệp mà bài đang sửa đã có; chỉ được giữ lại những tệp đó.
     """
     # A chunked body carries no length; reading stops at the per-file and per-post checks below.
     # VI: Body dạng chunk không có độ dài; việc đọc dừng ở các kiểm tra từng tệp và cả bài bên dưới.
     length = request.headers.get("content-length", "")
     if length.isdigit() and int(length) > MAX_REQUEST_BYTES + 1024 * 1024:
         raise ApiError(413, "A post may hold at most 45 MB of files.", "Payload Too Large")
-    async with request.form(max_files=MAX_FILES + 1, max_fields=MAX_FILES + 10) as form:
+    async with request.form(max_files=MAX_FILES + 1, max_fields=MAX_FILES + len(stored) + 10) as form:
         text = {name: value for name in ("department", "content", "clientKey", "kind") if isinstance(value := form.get(name), str)}
         files = [item for item in form.getlist("files") if isinstance(item, UploadFile)]
         keys = form.getlist("fileKeys")
+        kept = {str(item) for item in form.getlist("keepFiles")} & set(stored)
         if len(files) > MAX_FILES:
             raise _bad("A post may hold at most 20 files.")
         if len(keys) != len(files) or len({str(key) for key in keys}) != len(files):
@@ -138,16 +146,20 @@ async def read_draft(request: Request, workspace_id: str, user_id: str) -> Draft
                 raise _bad(f"{name} cannot be sent. Use PNG, JPEG, GIF, WebP, AVIF, PDF, DOCX, XLSX or TXT.")
             filename = safe_filename(name, kind[1])
             uploads.append(Upload(key, filename, kind[0], body, f"{workspace_id}/{user_id}/{token_urlsafe(18)}-{filename}"))
-    content = text.get("content", "").strip()
-    if len(content) > MAX_CONTENT:
-        raise _bad("The text may be at most 20,000 characters.")
-    if not content and not uploads:
+    # A browser sends every line break as CRLF. VI: Trình duyệt gửi mỗi lần xuống dòng dưới dạng CRLF.
+    content = text.get("content", "").replace("\r\n", "\n").strip()
+    if not content and not uploads and not kept and not may_be_empty:
         raise _bad("Write something or add a file.")
-    text["content"] = place_images(content, uploads)
-    return Draft(text, uploads)
+    content = place_images(content, uploads, stored)
+    # Counted with the final addresses, so what was accepted once is accepted when it is edited.
+    # VI: Đếm theo địa chỉ cuối cùng, nên bài đã nhận một lần thì lúc sửa vẫn được nhận.
+    if len(content) > max_content:
+        raise _bad(f"The text may be at most {max_content:,} characters.")
+    text["content"] = content
+    return Draft(text, uploads, kept | (set(STORED_IMAGE.findall(content)) & set(stored)))
 
 
-def place_images(content: str, uploads: list[Upload]) -> str:
+def place_images(content: str, uploads: list[Upload], stored: Collection[str] = ()) -> str:
     """Points every picture in the text at its stored file. A picture that came with no file, or
     that lives on another site, is refused: it would be lost or would load from outside.
     VI: Trỏ mọi ảnh trong chữ tới tệp đã lưu. Ảnh không kèm tệp, hoặc nằm ở trang khác, bị từ chối:
@@ -155,13 +167,16 @@ def place_images(content: str, uploads: list[Upload]) -> str:
     """
     images = {f"upload:{upload.key}": upload for upload in uploads if upload.mime_type.startswith("image/")}
 
-    def stored(found: re.Match[str]) -> str:
+    def placed(found: re.Match[str]) -> str:
+        known = STORED_IMAGE.fullmatch(found.group(2))
+        if known and known.group(1) in stored:
+            return found.group(0)
         upload = images.get(found.group(2))
         if upload is None:
             raise _bad("A picture in the text has no file with it. Paste it again or attach it.")
         return f"![{found.group(1)}](/api/v1/attachments/{upload.id}/preview)"
 
-    return IMAGE.sub(stored, content)
+    return IMAGE.sub(placed, content)
 
 
 @asynccontextmanager
@@ -202,8 +217,15 @@ async def store_files(db: AsyncSession, settings: Any, uploads: list[Upload]) ->
 async def discard_files(db: AsyncSession, settings: Any) -> None:
     keys = db.info.pop("stored_files", [])
     if keys:
-        storage = MinioStorage(settings)
-        await asyncio.gather(*(storage.delete(key) for key in keys), return_exceptions=True)
+        await remove_files(settings, keys)
+
+
+async def remove_files(settings: Any, keys: Iterable[str]) -> None:
+    """Deletes files whose rows are already gone; one that cannot be deleted now is only wasted space.
+    VI: Xoá các tệp đã mất dòng trong database; tệp chưa xoá được lúc này chỉ tốn chỗ lưu.
+    """
+    storage = MinioStorage(settings)
+    await asyncio.gather(*(storage.delete(key) for key in keys), return_exceptions=True)
 
 
 async def load_file(settings: Any, object_key: str) -> bytes:

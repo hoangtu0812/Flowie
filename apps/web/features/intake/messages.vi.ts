@@ -16,6 +16,8 @@ export const messages = {
    'Copy share link': 'Chép link chia sẻ',
    'Share link copied': 'Đã chép link chia sẻ',
    'Could not copy the link': 'Không chép được link',
+   'Overview': 'Tổng quan',
+   'Contents': 'Mục lục',
    'Requests': 'Danh sách yêu cầu',
    'My requests': 'Bài của tôi',
    'Send a request': 'Gửi yêu cầu',
@@ -46,16 +48,17 @@ export const messages = {
    'Send': 'Gửi',
    'Add to this request': 'Bổ sung cho yêu cầu này',
    'Write on this request again to reopen it.': 'Yêu cầu đã đóng. Viết thêm tại đây để mở lại.',
-   '{count} pictures did not come with the paste': '{count} ảnh chưa dán được',
+   '{count} pictures are missing': 'Thiếu {count} ảnh',
    'Take a screenshot and paste it in place of the red frame, or attach the original file. Delete the frame to send without the picture.':
       'Hãy chụp màn hình rồi dán thay vào khung đỏ, hoặc đính kèm tệp gốc. Xoá khung nếu muốn gửi mà không cần ảnh đó.',
    'Your session has ended': 'Phiên đăng nhập đã hết hạn',
    'Your text and pictures are still here. Sign in on the new tab, come back and send again.':
-      'Chữ và ảnh vẫn còn trên trang này. Hãy đăng nhập ở tab mới, quay lại đây rồi bấm gửi lại.',
+      'Chữ và ảnh vẫn còn trên trang này. Hãy đăng nhập ở tab mới, quay lại đây rồi thử lại.',
    'Sign in on a new tab': 'Đăng nhập ở tab mới',
    'Not sent': 'Chưa gửi được',
+   'Not saved': 'Chưa lưu được',
    'Your text and pictures are still here. Check your connection and send again.':
-      'Chữ và ảnh vẫn còn trên trang này. Hãy kiểm tra mạng rồi bấm gửi lại.',
+      'Chữ và ảnh vẫn còn trên trang này. Hãy kiểm tra mạng rồi thử lại.',
    '{file} cannot be sent. Use PNG, JPEG, GIF, WebP, AVIF, PDF, DOCX, XLSX or TXT.':
       'Không gửi được {file}. Hãy dùng PNG, JPEG, GIF, WebP, AVIF, PDF, DOCX, XLSX hoặc TXT.',
    '{file} is empty.': '{file} là tệp rỗng.',
@@ -65,6 +68,7 @@ export const messages = {
    'A post may hold at most 20 files.': 'Mỗi lần gửi tối đa 20 tệp.',
    'A post may hold at most 45 MB of files.': 'Mỗi lần gửi tối đa 45 MB tệp.',
    'The text may be at most 20,000 characters.': 'Nội dung tối đa 20.000 ký tự.',
+   'The text may be at most 300,000 characters.': 'Nội dung tối đa 300.000 ký tự.',
    'Write something or add a file.': 'Hãy viết nội dung hoặc thêm tệp.',
    'Enter your department, at most 120 characters.': 'Hãy nhập phòng ban, tối đa 120 ký tự.',
    'A picture in the text has no file with it. Paste it again or attach it.':
@@ -122,7 +126,15 @@ export const messages = {
       'Cổng sẽ biến mất với người tham gia và với team. Các yêu cầu vẫn được giữ trong database.',
    'Portal settings': 'Cài đặt cổng',
    'Name': 'Tên cổng',
-   'Introduction': 'Lời giới thiệu',
+   'Description': 'Mô tả',
+   'People read this on the Overview tab of the portal.':
+      'Người vào cổng đọc phần này ở tab Tổng quan.',
+   'Close without saving?': 'Đóng mà không lưu?',
+   'What you changed here will be lost.': 'Những gì bạn vừa sửa ở đây sẽ mất.',
+   'Close': 'Đóng',
+   'Keep editing': 'Soạn tiếp',
+   'Someone changed this portal. Copy your text, reload and try again.':
+      'Có người vừa sửa cổng này. Hãy chép lại nội dung của bạn, tải lại trang rồi thử lại.',
    'Receiving team': 'Team tiếp nhận',
    'Projects': 'Dự án',
    'Requests become issues in these projects.': 'Yêu cầu sẽ thành issue trong các dự án này.',

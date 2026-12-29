@@ -111,7 +111,7 @@ export function usePages<T extends { id: string }>(
    };
 }
 
-function Files({ files }: { files: IntakeFile[] }) {
+export function Files({ files }: { files: IntakeFile[] }) {
    if (!files.length) return null;
    return (
       <VStack gap={1}>
@@ -132,7 +132,7 @@ function Files({ files }: { files: IntakeFile[] }) {
 }
 
 /** Text of a post with the files its text does not show. VI: Chữ của bài kèm các tệp chưa hiện trong chữ. */
-function Post({ content, files }: { content: string; files: IntakeFile[] }) {
+export function Post({ content, files }: { content: string; files: IntakeFile[] }) {
    return (
       <VStack gap={3} className="min-w-0">
          {content && <MarkdownPreview content={content} appearance="issue" attachmentsOnly />}

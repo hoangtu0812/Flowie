@@ -1,10 +1,9 @@
 'use client';
 
 import { Archive, Link2, RefreshCw, Settings, Users } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertDialog } from '@astryxdesign/core/AlertDialog';
-import { Banner } from '@astryxdesign/core/Banner';
 import { Button } from '@astryxdesign/core/Button';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { EmptyState } from '@astryxdesign/core/EmptyState';
@@ -13,17 +12,18 @@ import { List, ListItem } from '@astryxdesign/core/List';
 import { MultiSelector } from '@astryxdesign/core/MultiSelector';
 import { Selector } from '@astryxdesign/core/Selector';
 import { Heading, Text } from '@astryxdesign/core/Text';
-import { TextArea } from '@astryxdesign/core/TextArea';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Token } from '@astryxdesign/core/Token';
 import { LoadingState } from '@/components/common/loading-state';
 import { QueryState } from '@/components/common/query-state';
 import { useDateFormatter } from '@/features/shared/account-time';
 import { useMessages } from '@/features/shared/use-messages';
+import { MAX_INTRO, plainToMarkdown, storedDraft } from './draft-files';
 import type { ManageApi, ManagedPortal, PortalState, PortalTeam } from './intake-api';
 import { messages } from './messages.vi';
 import { useRemote } from './parts';
 import { copyShareLink } from './portal-pages';
+import { PostForm } from './post-form';
 
 const STATES = {
    open: 'Open to everyone with the link',
@@ -199,12 +199,37 @@ export function PortalDialog({
 }) {
    const tx = useMessages(messages);
    const [name, setName] = useState(portal?.name ?? '');
-   const [intro, setIntro] = useState(portal?.intro ?? '');
    const [teamId, setTeamId] = useState(portal?.team.id ?? teams[0]?.id ?? '');
    const [projectIds, setProjectIds] = useState(portal?.projects.map((item) => item.id) ?? []);
    const [status, setStatus] = useState<PortalState>(portal?.status ?? 'open');
-   const [saving, setSaving] = useState(false);
-   const [error, setError] = useState<string>();
+   const [asking, setAsking] = useState(false);
+   const isEdited = useRef(false);
+   const isIntroEdited = useRef(false);
+   // A new portal whose description could not be saved: the next try changes it instead of opening another.
+   // VI: Cổng mới tạo nhưng chưa lưu được mô tả: lần thử sau sửa chính cổng đó thay vì tạo thêm cổng.
+   const createdId = useRef<string>(undefined);
+   const portalId = portal?.id;
+   const intro = useRemote(
+      useCallback(async () => {
+         if (!portalId) return storedDraft('', []);
+         const { content, format, files } = await api.intro(portalId);
+         return storedDraft(format === 'text' ? plainToMarkdown(content) : content, files);
+      }, [api, portalId])
+   );
+   /** Marks what a person changes, so that closing asks first. VI: Đánh dấu thay đổi của người dùng, để lúc đóng thì hỏi trước. */
+   const edit =
+      <T,>(set: (value: T) => void) =>
+      (value: T) => {
+         isEdited.current = true;
+         set(value);
+      };
+   const close = createdId.current ? onSaved : onClose;
+   const requestClose = () => (isEdited.current ? setAsking(true) : onClose());
+   useEffect(() => {
+      const warn = (event: BeforeUnloadEvent) => isEdited.current && event.preventDefault();
+      window.addEventListener('beforeunload', warn);
+      return () => window.removeEventListener('beforeunload', warn);
+   }, []);
    // A project linked before may no longer be offered; it stays until it is taken out by hand.
    // VI: Dự án đã gắn từ trước có thể không còn trong danh sách; nó ở lại tới khi được bỏ ra bằng tay.
    const projects = new Map(
@@ -213,48 +238,37 @@ export function PortalDialog({
          ...(teams.find((team) => team.id === teamId)?.projects ?? []),
       ].map((item) => [item.id, item])
    );
-   const save = async () => {
-      setSaving(true);
-      setError(undefined);
-      const fields = { name: name.trim(), intro: intro.trim() || null, projectIds };
-      try {
-         if (portal) await api.update(portal.id, { ...fields, status });
-         else await api.create(teamId, fields);
-         onSaved();
-      } catch (caught) {
-         setError((caught as Error).message);
-         setSaving(false);
-      }
+   const save = async (form: FormData) => {
+      const fields = { name: name.trim(), projectIds };
+      let id = portalId ?? createdId.current;
+      if (id) await api.update(id, portal ? { ...fields, status } : fields);
+      else id = createdId.current = (await api.create(teamId, fields)).id;
+      if (isIntroEdited.current) await api.saveIntro(id, form);
+      onSaved();
    };
    return (
-      <Dialog isOpen onOpenChange={onClose} purpose="form" width={520}>
+      <Dialog isOpen onOpenChange={requestClose} purpose="form" width={960} maxHeight="94dvh">
          <DialogHeader
             title={tx(portal ? 'Portal settings' : 'New portal')}
-            onOpenChange={onClose}
+            onOpenChange={requestClose}
          />
          <VStack gap={4} className="p-4">
             <TextInput
                label={tx('Name')}
                value={name}
-               onChange={(value) => setName(value.slice(0, 120))}
+               onChange={edit((value: string) => setName(value.slice(0, 120)))}
                isRequired
-            />
-            <TextArea
-               label={tx('Introduction')}
-               value={intro}
-               onChange={setIntro}
-               maxLength={2000}
-               isOptional
             />
             {!portal && (
                <Selector
                   label={tx('Receiving team')}
                   value={teamId}
                   options={teams.map((team) => ({ value: team.id, label: team.name }))}
-                  onChange={(value) => {
+                  isDisabled={Boolean(createdId.current)}
+                  onChange={edit((value: string) => {
                      setTeamId(value);
                      setProjectIds([]);
-                  }}
+                  })}
                />
             )}
             <MultiSelector
@@ -265,7 +279,7 @@ export function PortalDialog({
                   label: item.name,
                }))}
                value={projectIds}
-               onChange={setProjectIds}
+               onChange={edit(setProjectIds)}
                triggerDisplay="labels"
                hasSearch={projects.size > 8}
                isRequired
@@ -278,21 +292,43 @@ export function PortalDialog({
                      value,
                      label: tx(label),
                   }))}
-                  onChange={(value) => setStatus(value as PortalState)}
+                  onChange={edit((value: string) => setStatus(value as PortalState))}
                />
             )}
-            {error && <Banner status="error" title={error} />}
-            <HStack gap={2} justify="end">
-               <Button label={tx('Cancel')} variant="ghost" onClick={onClose} />
-               <Button
-                  variant="primary"
-                  label={tx(portal ? 'Save' : 'Create portal')}
-                  isLoading={saving}
-                  isDisabled={name.trim().length < 2 || !projectIds.length}
-                  onClick={() => void save()}
-               />
-            </HStack>
+            {intro.data ? (
+               <VStack gap={1} className="min-w-0">
+                  <Text type="supporting">
+                     {tx('People read this on the Overview tab of the portal.')}
+                  </Text>
+                  <PostForm
+                     stored={intro.data}
+                     label={tx('Description')}
+                     sendLabel={tx(portal ? 'Save' : 'Create portal')}
+                     maxText={MAX_INTRO}
+                     mayBeEmpty
+                     isDisabled={name.trim().length < 2 || !projectIds.length}
+                     editorClassName="min-h-64 max-h-[50dvh]"
+                     onEdit={() => {
+                        isEdited.current = isIntroEdited.current = true;
+                     }}
+                     onSend={save}
+                  />
+               </VStack>
+            ) : intro.error ? (
+               <QueryState message={intro.error.message} onRetry={intro.reload} />
+            ) : (
+               <LoadingState />
+            )}
          </VStack>
+         <AlertDialog
+            isOpen={asking}
+            onOpenChange={setAsking}
+            title={tx('Close without saving?')}
+            description={tx('What you changed here will be lost.')}
+            cancelLabel={tx('Keep editing')}
+            actionLabel={tx('Close')}
+            onAction={close}
+         />
       </Dialog>
    );
 }

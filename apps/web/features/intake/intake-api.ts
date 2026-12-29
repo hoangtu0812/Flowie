@@ -1,5 +1,6 @@
 import { responseData, responseEnvelope } from '@/lib/http';
 import { authenticatedFetch } from '@/lib/workspaces';
+import type { IntakeFile } from './draft-files';
 import type { CloseReason, PartDecision, PublicText } from './triage-draft';
 
 const root = `${process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1'}/intake`;
@@ -15,7 +16,7 @@ export type RequestStatus =
    | 'duplicate'
    | CloseReason
    | 'closed';
-export type IntakeFile = { id: string; filename: string; mimeType: string; size: number };
+export type { IntakeFile };
 export type IntakeMessage = {
    id: string;
    kind: 'reply' | 'question' | 'explanation' | 'event';
@@ -34,12 +35,14 @@ export type IntakeMessage = {
 };
 export type PortalSummary = { id: string; name: string; accepting: boolean };
 export type Portal = PortalSummary & {
-   intro: string | null;
+   hasIntro: boolean;
    sharePath: string;
    department: string | null;
    /** Null when this person gets no email from the portal. VI: Null khi cổng không gửi email cho người này. */
    emailEnabled: boolean | null;
 };
+/** Description of a portal; `text` was typed before the editor existed. VI: Mô tả của cổng; `text` là bản gõ từ trước khi có trình soạn. */
+export type Intro = { content: string; format: 'text' | 'markdown'; files: IntakeFile[] };
 export type PendingRow = {
    number: number;
    department: string;
@@ -104,12 +107,14 @@ export const issueOfItem = (portalId: string, number: string) =>
    );
 export const setPortalEmail = (portalId: string, emailEnabled: boolean) =>
    send<unknown>(`/portals/${portalId}/me`, 'PATCH', { emailEnabled });
-const post = async <T>(path: string, form: FormData) =>
-   responseData<T>(await authenticatedFetch(`${root}${path}`, { method: 'POST', body: form }));
+const post = async <T>(path: string, form: FormData, method = 'POST') =>
+   responseData<T>(await authenticatedFetch(`${root}${path}`, { method, body: form }));
 
-export const joinPortal = (token: string) => send<{ portalId: string }>('/join', 'POST', { token });
+export const joinPortal = (token: string) =>
+   send<{ portalId: string; showIntro: boolean }>('/join', 'POST', { token });
 export const listMyPortals = () => read<PortalSummary[]>('/portals');
 export const loadPortal = (id: string) => read<Portal>(`/portals/${id}`);
+export const loadIntro = (id: string) => read<Intro>(`/portals/${id}/intro`);
 export const listItems = (id: string, before?: number) =>
    read<{ items: PublicItemRow[]; pending: PendingRow[]; before: number | null }>(
       `/portals/${id}/items${before ? `?before=${before}` : ''}`
@@ -131,7 +136,6 @@ export const withdrawMine = (id: string, number: string) =>
 type Named = { id: string; name: string };
 export type PortalState = 'open' | 'paused' | 'closed';
 export type ManagedPortal = Named & {
-   intro: string | null;
    status: PortalState;
    sharePath: string;
    team: Named;
@@ -213,7 +217,6 @@ export type TeamItemDetail = TeamItem & {
 };
 export type PortalFields = {
    name: string;
-   intro: string | null;
    projectIds: string[];
    status?: PortalState;
 };
@@ -231,6 +234,9 @@ export const manageApi = (workspaceId: string) => {
          send<ManagedPortal>(at('/portals'), 'POST', { teamId, ...fields }),
       update: (id: string, fields: Partial<PortalFields> & { archived?: true }) =>
          send<unknown>(at(`/portals/${id}`), 'PATCH', fields),
+      intro: (id: string) => read<Intro>(at(`/portals/${id}/intro`)),
+      saveIntro: (id: string, form: FormData) =>
+         post<Intro>(at(`/portals/${id}/intro`), form, 'PUT'),
       rotate: (id: string) => send<ManagedPortal>(at(`/portals/${id}/rotate-link`), 'POST'),
       participants: (id: string) => read<Participant[]>(at(`/portals/${id}/participants`)),
       setRemoved: (id: string, userId: string, removed: boolean) =>

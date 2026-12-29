@@ -32,12 +32,19 @@ SET_STATE_UPDATE_INTAKE_SUBMISSIONS = text("""UPDATE intake_submissions SET stat
     reopened_at = COALESCE(CAST(:reopened_at AS timestamp), reopened_at), version = version + 1, updated_at = :now WHERE id = :id""")
 
 
-CREATE_PORTAL_INSERT_INTAKE_PORTALS = text("""INSERT INTO intake_portals(id, workspace_id, team_id, name, intro, share_token, created_by, created_at, updated_at)
-    VALUES (:id, :workspace_id, :team_id, :name, :intro, :share_token, :user_id, :now, :now)""")
+CREATE_PORTAL_INSERT_INTAKE_PORTALS = text("""INSERT INTO intake_portals(id, workspace_id, team_id, name, share_token, created_by, created_at, updated_at)
+    VALUES (:id, :workspace_id, :team_id, :name, :share_token, :user_id, :now, :now)""")
 
 
-UPDATE_PORTAL_UPDATE_INTAKE_PORTALS = text("""UPDATE intake_portals SET name = :name, intro = :intro, status = :status, share_token = :share_token,
+UPDATE_PORTAL_UPDATE_INTAKE_PORTALS = text("""UPDATE intake_portals SET name = :name, status = :status, share_token = :share_token,
     archived_at = :archived_at, updated_at = :now WHERE id = :id""")
+
+
+SAVE_INTRO_UPDATE_INTAKE_PORTALS = text("UPDATE intake_portals SET intro = :intro, intro_format = 'markdown', updated_at = :now WHERE id = :id")
+
+
+DROP_FILES_DELETE_ATTACHMENTS = text("""DELETE FROM attachments WHERE entity_type = 'intake-portal' AND entity_id = :portal_id
+    AND NOT id = ANY(CAST(:kept AS text[])) RETURNING object_key""")
 
 
 SET_PROJECTS_DELETE_INTAKE_PORTAL_PROJECTS = text("DELETE FROM intake_portal_projects WHERE portal_id = :portal_id")

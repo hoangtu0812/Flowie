@@ -49,6 +49,7 @@ from .present import (
     item_files,
     mine_row,
     own_part,
+    portal_intro,
     results_of,
 )
 from .queries import (
@@ -101,14 +102,14 @@ async def join(payload: JoinInput, user: Any = Depends(current_user), db: AsyncS
     portal = (await db.execute(JOIN_SELECT_INTAKE_PORTALS, {"token": payload.token})).mappings().first()
     if not portal:
         raise not_found()
-    joined = await db.execute(JOIN_INSERT_INTAKE_PARTICIPANTS, {"portal_id": portal["id"], "user_id": user["id"], "now": utcnow()})
-    if joined.first():
+    is_new = (await db.execute(JOIN_INSERT_INTAKE_PARTICIPANTS, {"portal_id": portal["id"], "user_id": user["id"], "now": utcnow()})).first() is not None
+    if is_new:
         await record_change(db, portal["workspace_id"], user["id"], "intake_portal.joined", "intake_portal", portal["id"])
     # Someone the team removed keeps their row, so the link does not let them back in.
     # VI: Người bị team gỡ vẫn còn dòng của mình, nên link không cho họ vào lại.
-    await open_portal(db, portal["id"], user["id"])
+    opened = await open_portal(db, portal["id"], user["id"])
     await db.commit()
-    return {"data": {"portalId": portal["id"]}}
+    return {"data": {"portalId": portal["id"], "showIntro": is_new and opened["has_intro"]}}
 
 
 @router.get("/portals")
@@ -122,10 +123,16 @@ async def get_portal(portal_id: str, request: Request, user: Any = Depends(curre
     portal = await open_portal(db, portal_id, user["id"])
     department = (await db.execute(LAST_DEPARTMENT_SELECT_INTAKE_SUBMISSIONS, {"user_id": user["id"]})).scalar_one_or_none()
     return {
-        "data": {"id": portal["id"], "name": portal["name"], "intro": portal["intro"], "accepting": portal["status"] == "open",
+        "data": {"id": portal["id"], "name": portal["name"], "hasIntro": portal["has_intro"], "accepting": portal["status"] == "open",
                  "sharePath": f"/intake/join/{portal['share_token']}", "department": department,
                  "emailEnabled": await _email_enabled(db, request, portal_id, user["id"])}
     }
+
+
+@router.get("/portals/{portal_id}/intro")
+async def get_intro(portal_id: str, user: Any = Depends(current_user), db: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    await open_portal(db, portal_id, user["id"])
+    return {"data": await portal_intro(db, portal_id)}
 
 
 async def _email_enabled(db: AsyncSession, request: Request, portal_id: str, user_id: str) -> bool | None:
