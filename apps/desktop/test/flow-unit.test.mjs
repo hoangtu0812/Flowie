@@ -415,7 +415,10 @@ test('a step that may only read has no result once files changed under it', asyn
 
 test('an agent out of usage stops its step and asks who goes on', async () => {
    const { go, view, state, ask, say, it, id, host, nudged } = await begin(samples()[1]);
-   host.at = new Date(2026, 11, 29, 23, 10).getTime();
+   // Always tomorrow: a time that has passed gives nothing to wait for, so a fixed day would fail once it is over.
+   // VI: Luôn là ngày mai: giờ đã qua thì không còn gì để chờ, nên một ngày cố định sẽ hỏng khi ngày đó qua đi.
+   const now = new Date();
+   host.at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 23, 10).getTime();
    const c1 = await go('c1');
    it.broke(c1.id, "You've hit your limit · resets 11pm");
    await it.command('run.show', {}, 'lead');

@@ -26,6 +26,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Desktop checks: the flow test of an agent out of usage no longer fails since 30 December 2026; it had a fixed day in it. The app itself was right. (#772)
+  VI: Kiểm tra Desktop: bài thử quy trình khi agent hết hạn mức không còn hỏng từ ngày 30/12/2026; bài đó ghi cứng một ngày. Bản thân app vẫn đúng.
 - Messages in the corner of the web app are no longer lost: one that arrived just as an earlier message went away was never shown, for example the answer of "Test webhook" in News. Rebuild `web`. (DTD-2360, #771)
   VI: Thông báo ở góc màn hình của web không còn bị mất: trước đây thông báo tới đúng lúc thông báo cũ vừa biến mất thì không bao giờ hiện, ví dụ câu trả lời của nút "Test webhook" ở trang Tin tức. Cần dựng lại `web`. (DTD-2360, #771)
 
