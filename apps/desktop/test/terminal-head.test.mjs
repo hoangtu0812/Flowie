@@ -203,20 +203,35 @@ test('a narrow tile leaves the parts out one by one, by its own width, and keeps
    const long = `echo '${'a long command '.repeat(12).trim()}'`;
    await type('tab-0', long);
    await until('its name', async () => (await name('tab-0').innerText()) === long);
-   for (const [width, shown] of [[700, 'size,changed,branch,folder'], [641, 'size,changed,branch,folder'], [639, 'changed,branch,folder'], [546, 'changed,branch,folder'], [544, 'branch,folder'], [451, 'branch,folder'], [449, 'folder'], [351, 'folder'], [349, ''], [200, '']]) {
-      await wide('tab-0', width);
-      const seen = async () => (await Promise.all(parts.map(async (one) => (await part('tab-0', one).isVisible()) && one))).filter(Boolean).join();
-      await until(`${width} px: ${shown || 'the name only'}`, async () => (await seen()) === shown, 3_000);
-      const bar = await tile('tab-0').locator('[data-tile-bar]').evaluate((node) => {
-         const box = node.getBoundingClientRect();
-         const strong = node.querySelector('strong');
-         return { name: strong.getBoundingClientRect().width, cut: strong.scrollWidth > strong.clientWidth, title: strong.title, out: [...node.querySelectorAll('strong, button, [role=img]')].filter((one) => one.checkVisibility({ opacityProperty: true }) && one.getBoundingClientRect().right > box.right + 1).length };
-      });
-      if (width > 350) assert.equal(await part('tab-0', 'folder').evaluate((node) => node.scrollWidth <= node.clientWidth), true, `${width} px: a short folder is whole`);
-      assert.ok(bar.name >= 40 && bar.cut && bar.title === long && !bar.out, `${width} px: ${JSON.stringify(bar)}`);
-      await shot(tile('tab-0'), `width-${width}`);
+   const sizes = () => tile('tab-0').locator('[data-tile-bar]').evaluate((bar) => Object.fromEntries(['state', 'name', 'folder', 'branch'].map((name) => {
+      const one = bar.querySelector(name === 'name' ? 'strong' : `[data-head-${name}]`);
+      const { left, width } = one.getBoundingClientRect();
+      return [name, { left, width, scroll: one.scrollWidth, client: one.clientWidth, ...(name === 'state' && { is: one.dataset.headState }) }];
+   })));
+   try {
+      for (const [width, shown] of [[700, 'size,changed,branch,folder'], [641, 'size,changed,branch,folder'], [639, 'changed,branch,folder'], [546, 'changed,branch,folder'], [544, 'branch,folder'], [451, 'branch,folder'], [449, 'folder'], [351, 'folder'], [349, ''], [200, '']]) {
+         await wide('tab-0', width);
+         const seen = async () => (await Promise.all(parts.map(async (one) => (await part('tab-0', one).isVisible()) && one))).filter(Boolean).join();
+         await until(`${width} px: ${shown || 'the name only'}`, async () => (await seen()) === shown, 3_000);
+         const bar = await tile('tab-0').locator('[data-tile-bar]').evaluate((node) => {
+            const box = node.getBoundingClientRect();
+            const strong = node.querySelector('strong');
+            return { name: strong.getBoundingClientRect().width, cut: strong.scrollWidth > strong.clientWidth, title: strong.title, out: [...node.querySelectorAll('strong, button, [role=img]')].filter((one) => one.checkVisibility({ opacityProperty: true }) && one.getBoundingClientRect().right > box.right + 1).length };
+         });
+         if (width > 350) {
+            const now = await sizes();
+            if (now.folder.scroll > now.folder.client) {
+               await pane.waitForTimeout(1000);
+               assert.fail(`${width} px: a short folder is cut: ${JSON.stringify(now)}, and a second later ${JSON.stringify(await sizes())}`);
+            }
+         }
+         assert.ok(bar.name >= 40 && bar.cut && bar.title === long && !bar.out, `${width} px: ${JSON.stringify(bar)}`);
+         await shot(tile('tab-0'), `width-${width}`);
+      }
+   } finally {
+      // The tests after this one need its own width again. VI: Các test sau cần ô trở lại đúng bề rộng của nó.
+      await wide('tab-0');
    }
-   await wide('tab-0');
 });
 
 test('the branch opens Git and the number of files opens Diff, at the desk of the worktree the terminal is in', async () => {
