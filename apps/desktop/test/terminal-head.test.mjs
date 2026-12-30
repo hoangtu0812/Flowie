@@ -203,6 +203,12 @@ test('a narrow tile leaves the parts out one by one, by its own width, and keeps
    const long = `echo '${'a long command '.repeat(12).trim()}'`;
    await type('tab-0', long);
    await until('its name', async () => (await name('tab-0').innerText()) === long);
+   // Under the pointer the bar also has the tile's buttons, and then the folder gives way too. The tile shrinks away from the pointer only at
+   // some width, and a slow computer hears of that late: so the pointer goes first.
+   // VI: Khi con trỏ ở trên ô, thanh có thêm các nút của ô, và khi đó thư mục cũng co lại. Ô chỉ thu ra khỏi con trỏ ở một bề rộng nào đó, và
+   // VI: máy chậm biết việc ấy trễ: nên cho con trỏ rời đi trước.
+   await pane.mouse.move(2, 2);
+   await until('the buttons are away', () => tile('tab-0').evaluate((node) => !node.hasAttribute('data-pointed') && node.querySelector('[data-tile-buttons]').getBoundingClientRect().width === 0));
    const sizes = () => tile('tab-0').locator('[data-tile-bar]').evaluate((bar) => Object.fromEntries(['state', 'name', 'folder', 'branch'].map((name) => {
       const one = bar.querySelector(name === 'name' ? 'strong' : `[data-head-${name}]`);
       const { left, width } = one.getBoundingClientRect();
