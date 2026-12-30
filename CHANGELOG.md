@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Chat on the web in dark themes: your own messages are a soft tint of the theme colour instead of a solid white or bright blue block, message bubbles stay rounded in the Technical themes too, and @mentions no longer sit on a white patch. (DTD-2334) (#767)
+  VI: Chat trên web ở giao diện tối: tin của bạn có nền nhạt theo màu của giao diện thay cho khối trắng hoặc xanh chói, bong bóng tin vẫn bo tròn ở cả theme Kỹ thuật, và nhãn @nhắc không còn nằm trên mảng trắng. (DTD-2334) (#767)
+
 ## [0.45.1] — 2026-12-30 06:39 +07
 
 ### Fixed
