@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Fixed
+
+- Messages in the corner of the web app are no longer lost: one that arrived just as an earlier message went away was never shown, for example the answer of "Test webhook" in News. Rebuild `web`. (DTD-2360)
+  VI: Thông báo ở góc màn hình của web không còn bị mất: trước đây thông báo tới đúng lúc thông báo cũ vừa biến mất thì không bao giờ hiện, ví dụ câu trả lời của nút "Test webhook" ở trang Tin tức. Cần dựng lại `web`. (DTD-2360)
+
 ## [0.45.3] — 2026-12-30 09:06 +07
 
 ### Fixed
