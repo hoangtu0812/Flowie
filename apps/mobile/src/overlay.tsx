@@ -5,6 +5,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, StyleSheet, useWindowDimensions, type GestureResponderHandlers } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Cover } from './cover';
 import { mayMove, run } from './motion';
 import { settle } from './places';
 import { clearToast, useSide, useStore } from './store';
@@ -193,6 +194,7 @@ export function Overlay({
             </Animated.View>
          </KeyboardAvoidingView>
          <Toast />
+         <Cover />
       </Modal>
    );
 }
