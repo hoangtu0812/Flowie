@@ -77,8 +77,17 @@ test('an endless movement is held and moved on; one with an end, and the light o
    begin(ring, once, light);
    beats(3);
    assert.equal(ring.pauses, 1);
-   assert.ok(ring.currentTime >= 40, 'it goes on from where it was');
+   assert.equal(ring.currentTime, 40 + 3 * 125, 'it goes on from where it was');
    assert.deepEqual([once, light].map(({ playState, currentTime }) => [playState, currentTime]), [['running', 40], ['running', 40]]);
+});
+
+test('a beat that comes late is one step all the same, so no dot of a running mark is passed over', () => {
+   const ring = new CSSAnimation(Infinity);
+   begin(ring);
+   for (const at of [165, 290, 415]) {
+      beats(1);
+      assert.equal(ring.currentTime, at);
+   }
 });
 
 test('one that comes later is taken too, one that has gone is left alone', () => {

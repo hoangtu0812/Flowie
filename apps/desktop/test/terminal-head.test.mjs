@@ -118,12 +118,28 @@ test('the icon says that a command runs, that it failed, or neither', async () =
    await type('tab-0', script('waits.mjs'));
    await until('it runs', async () => (await icon.getAttribute('data-head-state')) === 'working');
    assert.match(await name('tab-0').innerText(), /waits\.mjs/);
-   const turning = await css(icon.locator('span'), 'width', 'height', 'borderTopWidth', 'borderTopColor', 'animationName', 'animationDuration', 'animationIterationCount');
-   assert.deepEqual(turning, { width: '12px', height: '12px', borderTopWidth: '2px', borderTopColor: await colour('--agent-working'), animationName: 'spin', animationDuration: '1s', animationIterationCount: 'infinite' });
+   const dots = icon.locator('svg[data-running]');
+   const turning = await css(dots, 'width', 'height', 'color', 'animationName', 'animationDuration', 'animationIterationCount');
+   assert.deepEqual(turning, { width: '14px', height: '14px', color: await colour('--agent-working'), animationName: 'spin', animationDuration: '1s', animationIterationCount: 'infinite' });
+   // Every step ends where a dot was, on the very next one: none is passed over and nothing stands between two of them (DTD-2363).
+   // VI: Mỗi nấc dừng đúng chỗ của một chấm, và là chấm kế tiếp: không bỏ qua chấm nào và không gì nằm giữa hai chấm (DTD-2363).
+   assert.equal(await dots.locator('circle').count(), 8);
+   const angles = await dots.evaluate(async (one) => {
+      const seen = [];
+      for (const end = performance.now() + 2500; performance.now() < end; await new Promise(requestAnimationFrame)) {
+         const { a, b } = new DOMMatrix(getComputedStyle(one).transform);
+         const angle = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
+         if (seen.at(-1) !== angle) seen.push(angle);
+      }
+      return seen;
+   });
+   assert.ok(angles.length > 4, `${angles.length} steps`);
+   assert.ok(angles.every((angle) => Math.abs(angle / 45 - Math.round(angle / 45)) < 0.001), angles.join());
+   assert.deepEqual(angles.slice(1).filter((angle, at) => (Math.round(angle / 45) - Math.round(angles[at] / 45) + 8) % 8 !== 1), [], angles.join());
    // The same mark in the list. VI: Cùng dấu đó ở danh sách.
    const row = tabRows(pane, 'terminal').first();
    assert.match(await row.innerText(), /waits\.mjs/);
-   assert.deepEqual(await css(row.locator('.border-agent-working'), 'width', 'borderTopColor', 'animationDuration'), { width: '12px', borderTopColor: turning.borderTopColor, animationDuration: '1s' });
+   assert.deepEqual(await css(row.locator('svg[data-running]'), 'width', 'color', 'animationDuration'), { width: '14px', color: turning.color, animationDuration: '1s' });
    await shot(pane, 'running');
    await until('its program is there', async () => /waiting/.test(await screen('tab-0')));
    await pane.keyboard.press('Control+C');

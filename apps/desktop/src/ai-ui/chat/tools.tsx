@@ -35,7 +35,7 @@ import { changedWords } from '../../ai/words';
 import { useColours } from '../colours';
 import { CodeText } from '../highlight';
 import { say, useApp, useSay } from '../store';
-import { cn } from '../ui';
+import { cn, Running } from '../ui';
 import { isCommand, pageStep, took } from './activity';
 import { AttachmentChip } from './Attachment';
 
@@ -409,7 +409,7 @@ export const ToolCard = memo(function ToolCard({ tool, root, fresh, denied }: { 
                <span className="shrink-0 font-mono text-[12px]" data-took>{shortly(tool.endedAt - tool.startedAt, lang)}</span>
             )}
             {!done ? (
-               <span role="img" aria-label={say({ vi: 'Đang chạy', en: 'Running' })} className="mx-1 size-3 shrink-0 animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
+               <Running label={say({ vi: 'Đang chạy', en: 'Running' })} className="mx-[3px] size-3.5 text-agent-working" />
             ) : denied ? (
                <Tag>{say({ vi: 'Đã từ chối', en: 'Denied' })}</Tag>
             ) : isError ? (
