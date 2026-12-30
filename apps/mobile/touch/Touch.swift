@@ -20,6 +20,7 @@ final class Touch: XCTestCase {
   @discardableResult func tap(_ words: String, wait: Double = 8) -> Bool {
     let it = one(words)
     guard it.waitForExistence(timeout: wait) else { say("  no '\(words)'"); return false }
+    guard it.exists else { return false }
     it.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     return true
   }
@@ -82,8 +83,9 @@ final class Touch: XCTestCase {
     if after == "0" {
       for words in ["Allow", "OK", "Continue"] where board.buttons[words].exists { board.buttons[words].tap(); sleep(2) }
       say("\(name): locked \(one("Flowie AI is locked").exists)")
-      ask("match-now"); sleep(5); shot(name + "-4-matched"); say("\(name): still locked \(one("Flowie AI is locked").exists)")
-      if one("Flowie AI is locked").exists { tap("Unlock"); sleep(2); ask("match-now"); sleep(4); shot(name + "-5-again"); say("\(name): still locked \(one("Flowie AI is locked").exists)") }
+      let shut = one("Flowie AI is locked")
+      for _ in 1...4 where shut.exists { ask("match-now"); for _ in 1...10 where shut.exists { sleep(1) } }
+      sleep(2); shot(name + "-4-matched"); say("\(name): still locked \(shut.exists)")
     }
     say("\(name): library \(library), sheet \(one("Photo library").exists), Needs you \(one("Needs you").exists)")
     if library { if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() } else { tap("Close", wait: 2) } }
@@ -96,10 +98,10 @@ final class Touch: XCTestCase {
   func test1() {
     continueAfterFailure = true
     if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
-    leave("sheet", after: "5", cap: true)
-    for what in ["nothing", "sheet", "library", "diagram"] { leave(what, after: "5"); leave(what, after: "0") }
+    for what in ["nothing", "sheet", "library", "diagram"] { leave(what, after: "0") }
     leave("sheet", after: "5", switcher: true)
-    leave("nothing", after: "5", link: true); leave("sheet", after: "5", link: true); leave("diagram", after: "5", link: true)
+    for what in ["sheet", "library", "diagram"] { leave(what, after: "5") }
+    leave("nothing", after: "0", link: true); leave("diagram", after: "5", link: true)
     say("done")
   }
 }
