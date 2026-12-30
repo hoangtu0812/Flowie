@@ -6,6 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Modal, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView as NativeWebView, type WebViewProps } from 'react-native-webview';
+import { Cover } from './cover';
 import { MERMAID_SCRIPT } from './diagram-engine.generated';
 import { Pressable } from './press';
 import { Text } from './text';
@@ -109,6 +110,7 @@ export function Diagram({ code, source }: { code: string; source: ReactNode }) {
                </View>
                <WebView {...page} javaScriptEnabled={false} scalesPageToFit setBuiltInZoomControls setDisplayZoomControls={false} source={{ html: picture(done, true) }} />
             </View>
+            <Cover />
          </Modal>
       </>
    );
