@@ -98,10 +98,16 @@ final class Touch: XCTestCase {
   func test1() {
     continueAfterFailure = true
     if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
-    for what in ["nothing", "sheet", "library", "diagram"] { leave(what, after: "0") }
-    leave("sheet", after: "5", switcher: true)
-    for what in ["sheet", "library", "diagram"] { leave(what, after: "5") }
-    leave("nothing", after: "0", link: true); leave("diagram", after: "5", link: true)
+    // Opened large and closed again, on its side and upright.
+    for way in [UIDeviceOrientation.landscapeLeft, .portrait] {
+      XCUIDevice.shared.orientation = way
+      app.launchArguments = []
+      guard start() else { say("no chat"); continue }
+      let name = way == .portrait ? "upright" : "side"
+      tap("Diagram", wait: 40); sleep(3); shot(name + "-large"); tree(name + "-large"); tap("Close"); sleep(3); answers(name + "-diagram")
+    }
+    XCUIDevice.shared.orientation = .landscapeLeft
+    leave("diagram", after: "0"); leave("diagram", after: "5", link: true); leave("sheet", after: "0")
     say("done")
   }
 }
