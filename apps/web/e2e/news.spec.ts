@@ -71,10 +71,10 @@ test('owners manage news groups and allowlisted sources', async ({ page, context
    );
    expect(webhook.status()).toBe(400);
 
-   // A saved webhook gets a Test webhook button; the fake workflow URL cannot accept the card,
-   // so the toast carries Teams' answer or the unreachable reason.
-   // VI: Webhook đã lưu có nút Test webhook; URL workflow giả không nhận thẻ được, nên toast hiện
-   // VI: phản hồi của Teams hoặc lý do không kết nối được.
+   // A saved webhook gets a Test webhook button; the test API answers for Teams with a refusal
+   // (scripts/ui_regression_api.py), and the toast carries that answer.
+   // VI: Webhook đã lưu có nút Test webhook; API của bài kiểm trả lời thay Teams bằng một lời từ chối
+   // VI: (scripts/ui_regression_api.py), và toast hiện đúng câu trả lời đó.
    await section
       .getByLabel('Teams webhook URL')
       .fill(
@@ -82,9 +82,9 @@ test('owners manage news groups and allowlisted sources', async ({ page, context
       );
    await section.getByRole('button', { name: 'Save webhook' }).click();
    await section.getByRole('button', { name: 'Test webhook' }).click();
-   await expect(page.getByText(/Microsoft Teams (answered|is unreachable)/)).toBeVisible({
-      timeout: 20000,
-   });
+   await expect(
+      page.getByText('Microsoft Teams answered 400: refused by the UI test')
+   ).toBeVisible();
 
    page.once('dialog', (confirm) => void confirm.accept());
    await section.getByRole('button', { name: 'Delete group' }).click();
