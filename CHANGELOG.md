@@ -19,15 +19,17 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+## [0.46.0] — 2026-12-30 11:36 +07
+
 ### Changed
 
-- Flowie Desktop: the mark of something that is running is now a ring of eight dots whose light moves from one to the next, instead of a ring that was seen to jump. It is the same everywhere: steps in a chat, the list, the Dock, terminals, flows and checks. It still moves eight times a second and stands still when it cannot be seen or when the system asks for less motion. (DTD-2363) (#770)
+- Flowie Desktop: the mark of something that is running is now a ring of eight dots whose light moves from one to the next, instead of a ring that was seen to jump. It is the same everywhere: steps in a chat, the list, the Dock, terminals, flows and checks. It still moves eight times a second and stands still when it cannot be seen or when the system asks for less motion. (DTD-2363) (#770, 39f58683)
   VI: Flowie Desktop: dấu báo có thứ đang chạy giờ là vòng tám chấm với điểm sáng chuyển lần lượt, thay cho vòng xoay nhìn bị giật. Mọi nơi đều giống nhau: bước trong chat, danh sách, Dock, terminal, quy trình và checks. Dấu vẫn đổi tám lần mỗi giây, và đứng yên khi không nhìn thấy hoặc khi hệ thống yêu cầu giảm chuyển động.
 
 ### Fixed
 
-- Messages in the corner of the web app are no longer lost: one that arrived just as an earlier message went away was never shown, for example the answer of "Test webhook" in News. Rebuild `web`. (DTD-2360, #771)
-  VI: Thông báo ở góc màn hình của web không còn bị mất: trước đây thông báo tới đúng lúc thông báo cũ vừa biến mất thì không bao giờ hiện, ví dụ câu trả lời của nút "Test webhook" ở trang Tin tức. Cần dựng lại `web`. (DTD-2360, #771)
+- Messages in the corner of the web app are no longer lost: one that arrived just as an earlier message went away was never shown, for example the answer of "Test webhook" in News. Rebuild `web`. (DTD-2360, #771, ef2cce32)
+  VI: Thông báo ở góc màn hình của web không còn bị mất: trước đây thông báo tới đúng lúc thông báo cũ vừa biến mất thì không bao giờ hiện, ví dụ câu trả lời của nút "Test webhook" ở trang Tin tức. Cần dựng lại `web`.
 
 ## [0.45.3] — 2026-12-30 09:06 +07
 
