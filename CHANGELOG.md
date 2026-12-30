@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie AI on iPad and iPhone, with the app lock on: coming back while a panel, the photo library or a large diagram was open no longer shows your chats before the lock does; with a panel they stood there for about a second. (DTD-2365)
+- Flowie AI on iPad and iPhone, with the app lock on: coming back while a panel, the photo library or a large diagram was open no longer shows your chats before the lock does; with a panel they stood there for about a second. (DTD-2365, #768)
   VI: Flowie AI trên iPad và iPhone, khi bật khoá app: quay lại lúc đang mở một bảng, thư viện ảnh hay sơ đồ lớn thì chat không còn hiện ra trước màn khoá; với bảng thì trước đây chat hiện khoảng một giây.
 
 ## [0.45.2] — 2026-12-30 08:10 +07
