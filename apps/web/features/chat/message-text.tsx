@@ -33,7 +33,7 @@ export function MessageText({ content, names }: { content: string; names: string
                   return (
                      <span
                         key={index}
-                        className="rounded-[5px] bg-indigo-50 px-1 font-medium text-indigo-600"
+                        className="rounded-[5px] bg-indigo-50 px-1 font-medium text-indigo-600 dark:bg-background/50 dark:text-primary"
                      >
                         {text}
                      </span>

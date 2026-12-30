@@ -169,7 +169,7 @@ function OfflineBanner() {
    return (
       <p
          role="status"
-         className="shrink-0 bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-900"
+         className="shrink-0 bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-900 dark:bg-amber-500/15 dark:text-amber-200"
       >
          {tx('Reconnecting… Messages will send when you are back online.')}
       </p>
