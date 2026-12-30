@@ -86,13 +86,15 @@ function Row({
    );
 }
 
+// Radii are written out: the "Kỹ thuật" themes square every rounded-2xl, and a bubble keeps its shape.
+// VI: Ghi bo góc bằng số: theme "Kỹ thuật" làm vuông mọi rounded-2xl, còn bong bóng phải giữ hình dạng.
 const bubble = (own: boolean, narrow: boolean) =>
    cn(
       'w-fit max-w-full leading-normal',
       narrow ? 'px-3 py-2 text-sm' : 'px-3.5 py-2',
       own
-         ? 'rounded-2xl rounded-tr-sm bg-primary text-primary-foreground'
-         : 'rounded-2xl rounded-tl-sm bg-muted'
+         ? 'rounded-[16px] rounded-tr-[4px] bg-primary text-primary-foreground dark:bg-primary/20 dark:text-foreground'
+         : 'rounded-[16px] rounded-tl-[4px] bg-muted'
    );
 
 function QuoteBlock({ quote, onClick }: { quote: Quote; onClick?: () => void }) {
@@ -235,7 +237,7 @@ export function Message({
          }
       >
          {deleted ? (
-            <div className="rounded-2xl rounded-tl-sm border border-dashed px-3.5 py-2 text-muted-foreground italic">
+            <div className="rounded-[16px] rounded-tl-[4px] border border-dashed px-3.5 py-2 text-muted-foreground italic">
                {tx('Message deleted.')}
             </div>
          ) : editing ? (

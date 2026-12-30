@@ -24,6 +24,13 @@ pull request and commit references, which are for us.
 - Flowie AI on iPad and iPhone, with the app lock on: coming back while a panel, the photo library or a large diagram was open no longer shows your chats before the lock does; with a panel they stood there for about a second. (DTD-2365)
   VI: Flowie AI trên iPad và iPhone, khi bật khoá app: quay lại lúc đang mở một bảng, thư viện ảnh hay sơ đồ lớn thì chat không còn hiện ra trước màn khoá; với bảng thì trước đây chat hiện khoảng một giây.
 
+## [0.45.2] — 2026-12-30 08:10 +07
+
+### Fixed
+
+- Chat on the web in dark themes: your own messages are a soft tint of the theme colour instead of a solid white or bright blue block, message bubbles stay rounded in the Technical themes too, and @mentions no longer sit on a white patch. (DTD-2334) (#767, e4445725)
+  VI: Chat trên web ở giao diện tối: tin của bạn có nền nhạt theo màu của giao diện thay cho khối trắng hoặc xanh chói, bong bóng tin vẫn bo tròn ở cả theme Kỹ thuật, và nhãn @nhắc không còn nằm trên mảng trắng. (DTD-2334) (#767, e4445725)
+
 ## [0.45.1] — 2026-12-30 06:39 +07
 
 ### Fixed
