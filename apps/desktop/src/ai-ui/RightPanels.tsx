@@ -7,7 +7,6 @@ import {
    CircleCheck,
    Circle,
    CircleDashed,
-   LoaderCircle,
    CircleX,
    ExternalLink,
    GitPullRequest,
@@ -44,7 +43,7 @@ import { took } from './chat/activity';
 import { checkWords, commentWords } from './pr-words';
 import { confirmIn, loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, unseen, useApp, useSay } from './store';
 import { InTile, PaneBar, Where } from './Tile';
-import { Button, cn, Dialog, IconButton, Popover } from './ui';
+import { Button, cn, Dialog, IconButton, Popover, Running } from './ui';
 
 const STATUS_COLOUR: Record<string, string> = {
    'M': 'text-agent-working',
@@ -678,14 +677,14 @@ export function CheckGlyph({ state }: { state: 'success' | 'failure' | 'pending'
    if (useContext(InTile)) {
       if (state === 'success') return <Check className="size-4 shrink-0 text-added" />;
       if (state === 'failure') return <X className="size-4 shrink-0 text-removed" />;
-      if (state === 'pending') return <LoaderCircle className="size-4 shrink-0 text-agent-working motion-safe:animate-spin" />;
+      if (state === 'pending') return <Running className="size-4 text-agent-working" />;
       if (state === 'waiting') return <Circle className="size-4 shrink-0 p-px text-muted-foreground" />;
       return <CircleDashed className="size-4 shrink-0 p-px text-muted-foreground" />;
    }
    if (state === 'waiting') return <Circle className="size-[14px] shrink-0 text-muted-foreground" />;
    if (state === 'success') return <CircleCheck className="size-[14px] shrink-0 text-agent-done" />;
    if (state === 'failure') return <CircleX className="size-[14px] shrink-0 text-destructive" />;
-   if (state === 'pending') return <CircleDashed className="size-[14px] shrink-0 text-agent-working motion-safe:animate-spin" />;
+   if (state === 'pending') return <Running className="size-3.5 text-agent-working" />;
    return <CircleDashed className="size-[14px] shrink-0 text-muted-foreground" />;
 }
 

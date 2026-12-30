@@ -67,7 +67,7 @@ import { openWorkers, showWorkerChat, startWorker, useWorkers } from '../workers
 import { giveTask } from '../flows';
 import { reasonOf } from '../CodeView';
 import { PaneBar, TileName } from '../Tile';
-import { AgentLogo, Button, cn, IconButton, Leave, MenuItem, Popover, StatusGlyph, useTicking } from '../ui';
+import { AgentLogo, Button, cn, IconButton, Leave, MenuItem, Popover, Running, StatusGlyph, useTicking } from '../ui';
 import { create } from 'zustand';
 import { shallow } from 'zustand/shallow';
 import { useShallow } from 'zustand/react/shallow';
@@ -886,9 +886,7 @@ function WorkPiece({ item, ...how }: { item: WorkItem } & Shown) {
                className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-left text-[13px] text-muted-foreground"
             >
                {running ? (
-                  <span className="inline-flex size-[15px] shrink-0 items-center justify-center">
-                     <span className="size-[10px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
-                  </span>
+                  <Running className="size-[15px] text-agent-working" />
                ) : (
                   <SquareTerminal className={cn('size-[15px] shrink-0', failed && 'text-destructive')} />
                )}
@@ -1228,7 +1226,7 @@ function RunningWorkers({ records, tab }: { records: ChatRecord[]; tab: Tab }) {
             onClick={() => setOpen(!open)}
             className="inline-flex h-7 items-center gap-2 rounded-full border border-border bg-background px-3 text-[13px] shadow-sm hover:bg-foreground/4"
          >
-            <span className="size-[9px] animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
+            <Running />
             {rows.length} running
             {open ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
          </button>

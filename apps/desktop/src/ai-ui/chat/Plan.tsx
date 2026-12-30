@@ -5,12 +5,8 @@
 import { Check, ChevronDown, ChevronUp, CircleCheck, ListChecks } from 'lucide-react';
 import { useState } from 'react';
 import { useSay } from '../store';
-import { cn } from '../ui';
+import { cn, Running } from '../ui';
 import type { Step } from './activity';
-
-const Spinner = () => (
-   <span className="size-[10px] shrink-0 animate-[spin_1s_linear_infinite] rounded-full border-2 border-agent-working border-r-transparent" />
-);
 
 export function Plan({ steps, working, asking }: { steps: Step[]; working: boolean; asking: boolean }) {
    const say = useSay();
@@ -38,7 +34,7 @@ export function Plan({ steps, working, asking }: { steps: Step[]; working: boole
                {finished ? (
                   <CircleCheck className="size-[15px] shrink-0 text-agent-done" />
                ) : working ? (
-                  <Spinner />
+                  <Running />
                ) : (
                   <ListChecks className="size-[15px] shrink-0 text-muted-foreground" />
                )}
@@ -59,7 +55,7 @@ export function Plan({ steps, working, asking }: { steps: Step[]; working: boole
                            {status === 'done' ? (
                               <Check className="size-3.5 text-agent-done" />
                            ) : status === 'now' && working ? (
-                              <Spinner />
+                              <Running />
                            ) : (
                               <span className={cn('size-[9px] rounded-full border-[1.5px]', status === 'now' ? 'border-agent-working' : 'border-muted-foreground/70')} />
                            )}
