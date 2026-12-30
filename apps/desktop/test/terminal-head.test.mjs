@@ -121,21 +121,27 @@ test('the icon says that a command runs, that it failed, or neither', async () =
    const dots = icon.locator('svg[data-running]');
    const turning = await css(dots, 'width', 'height', 'color', 'animationName', 'animationDuration', 'animationIterationCount');
    assert.deepEqual(turning, { width: '14px', height: '14px', color: await colour('--agent-working'), animationName: 'spin', animationDuration: '1s', animationIterationCount: 'infinite' });
-   // Every step ends where a dot was, on the very next one: none is passed over and nothing stands between two of them (DTD-2363).
-   // VI: Mỗi nấc dừng đúng chỗ của một chấm, và là chấm kế tiếp: không bỏ qua chấm nào và không gì nằm giữa hai chấm (DTD-2363).
+   // The light goes from dot to dot: every angle is that of a dot, and between two looks it moved by whole steps, no more than the time
+   // allows (DTD-2363). A slow computer draws so seldom that several steps lie between two looks, so the looks are not counted.
+   // VI: Điểm sáng đi từ chấm này sang chấm kia: góc nào cũng là góc của một chấm, và giữa hai lần xem nó đi trọn số nấc, không nhiều hơn
+   // VI: thời gian cho phép (DTD-2363). Máy chậm vẽ thưa tới mức giữa hai lần xem có nhiều nấc, nên không đếm số lần xem.
    assert.equal(await dots.locator('circle').count(), 8);
-   const angles = await dots.evaluate(async (one) => {
+   const looks = await dots.evaluate(async (one) => {
+      const [turn] = one.getAnimations();
       const seen = [];
       for (const end = performance.now() + 2500; performance.now() < end; await new Promise(requestAnimationFrame)) {
          const { a, b } = new DOMMatrix(getComputedStyle(one).transform);
-         const angle = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
-         if (seen.at(-1) !== angle) seen.push(angle);
+         if (turn.playState === 'paused') seen.push({ at: performance.now(), time: turn.currentTime, angle: (Math.atan2(b, a) * 180) / Math.PI });
       }
       return seen;
    });
-   assert.ok(angles.length > 4, `${angles.length} steps`);
-   assert.ok(angles.every((angle) => Math.abs(angle / 45 - Math.round(angle / 45)) < 0.001), angles.join());
-   assert.deepEqual(angles.slice(1).filter((angle, at) => (Math.round(angle / 45) - Math.round(angles[at] / 45) + 8) % 8 !== 1), [], angles.join());
+   const whole = (steps) => Math.abs(steps - Math.round(steps)) < 0.001;
+   const moves = looks.slice(1).map(({ at, time, angle }, n) => ({ took: at - looks[n].at, steps: (time - looks[n].time) / 125, angle })).filter(({ steps }) => steps);
+   const told = JSON.stringify(moves);
+   console.log(`looks ${looks.length}, moves ${moves.length}, most steps between two looks ${Math.max(...moves.map(({ steps }) => steps))}`);
+   assert.ok(moves.length > 2, told);
+   assert.ok(looks.every(({ angle }) => whole(angle / 45)), told);
+   assert.ok(moves.every(({ steps, took }) => whole(steps) && steps > 0 && steps <= took / 125 + 2), told);
    // The same mark in the list. VI: Cùng dấu đó ở danh sách.
    const row = tabRows(pane, 'terminal').first();
    assert.match(await row.innerText(), /waits\.mjs/);
