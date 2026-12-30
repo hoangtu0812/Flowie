@@ -21,6 +21,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie AI on iPad: a diagram opened large can be closed again. Its close button lay under the status bar, where no touch reached it. On Android tablets its title and button no longer lie under the clock either. (DTD-2366)
+  VI: Flowie AI trên iPad: sơ đồ mở lớn nay đóng lại được. Nút đóng trước đây nằm dưới thanh trạng thái, chạm không tới. Trên máy tính bảng Android, tiêu đề và nút đóng cũng không còn nằm dưới đồng hồ.
 - Flowie AI on iPad and iPhone, with the app lock on: coming back while a panel, the photo library or a large diagram was open no longer shows your chats before the lock does; with a panel they stood there for about a second. (DTD-2365, #768)
   VI: Flowie AI trên iPad và iPhone, khi bật khoá app: quay lại lúc đang mở một bảng, thư viện ảnh hay sơ đồ lớn thì chat không còn hiện ra trước màn khoá; với bảng thì trước đây chat hiện khoảng một giây.
 
