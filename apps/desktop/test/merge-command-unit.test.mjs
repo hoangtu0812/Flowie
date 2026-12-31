@@ -22,6 +22,15 @@ test('a merge and a push into the main branch are known in the ways a bot writes
    ]) assert.equal(merges(command), true, command);
 });
 
+test('PowerShell is read as well, with its quotes, its call sign and its broken lines, and so is what a shell is given to run', () => {
+   for (const command of [
+      'gh pr merge 5', "& 'C:\\Program Files\\GitHub CLI\\gh.exe' pr merge 5 --squash", '& "gh" pr merge 5', 'cd web; gh pr merge 5 --body "all good"', 'gh pr `\r\n  merge 5', "git push origin 'HEAD:main'", '$x = 1; git push origin HEAD:"develop"',
+      'powershell.exe -NoProfile -Command "gh pr merge 5"', "pwsh -c 'git push origin main'", 'cmd /c "gh pr merge 5"',
+   ]) assert.equal(mergesItself('PowerShell', { command }, 'develop'), true, command);
+   for (const command of ['bash -c "gh pr merge 5"', '"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command \'gh pr merge 5\'', 'gh pr \\\n merge 5']) assert.equal(merges(command), true, command);
+   for (const command of ["git commit -m 'gh pr merge 5 later'", 'Write-Output "git push origin main"', 'Get-Content "docs/how to merge.md"', 'powershell -Command "git status"', 'git push']) assert.equal(mergesItself('PowerShell', { command }, 'develop'), false, command);
+});
+
 test('ordinary work goes on, also when its words speak of a merge', () => {
    for (const command of [
       'git push', 'git push -u origin HEAD', 'git push origin kv-7', 'git push origin main:kv-7', 'git merge origin/main', 'git fetch origin main', 'git commit -m "gh pr merge comes later"', 'gh pr view 7', 'gh pr create --base main',

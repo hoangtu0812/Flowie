@@ -276,7 +276,12 @@ test('a job’s merge: that very commit is pushed and never into the main branch
    const { created } = await read();
    await github({ checks: [check()], created: [{ ...created[0], mergeable: 'CONFLICTING' }] });
    assert.equal((await land()).state, 'conflict');
-   await github({ created });
+   // A service that wants an approval first: nothing is merged, and pressing again opens no second pull request.
+   // VI: Dịch vụ đòi có người duyệt trước: không gì được gộp, và bấm lại không mở pull request thứ hai.
+   await github({ created, refuses: 'At least 1 approving review is required.' });
+   for (let press = 0; press < 2; press += 1) await assert.rejects(land(), /At least 1 approving review is required/);
+   assert.deepEqual([(await read()).created.length, (await read()).merged], [1, undefined]);
+   await github({ refuses: undefined });
    assert.equal((await land()).state, 'merged');
    assert.deepEqual((await read()).merged, ['pr', 'merge', '7', '--squash', '--match-head-commit', commit]);
    await github({ merged: undefined });

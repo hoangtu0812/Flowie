@@ -83,10 +83,19 @@ export const NO_MERGE = 'Only the person merges a job, with the Merge button in 
 // layer and no fence: a script, a variable or `eval` gets past it, so the branch has to be protected on GitHub or Azure DevOps.
 // VI: Lệnh của bot trong một việc mà sẽ gộp, hoặc đẩy vào nhánh chính, điều chỉ nút bấm của người dùng được làm (DTD-2430). Đây là một lớp
 // VI: thêm chứ không phải hàng rào: script, biến hay `eval` lách được, nên nhánh cần được khoá trên GitHub hoặc Azure DevOps.
-export function mergesItself(toolName: string, input: Record<string, unknown>, main?: string) {
-   if (toolName !== 'Bash') return false;
-   // Quoted text with a space is a message, not a word of the command. VI: Đoạn trong nháy có dấu cách là lời nhắn, không phải từ của lệnh.
-   const command = unwrapped(String(input.command ?? '').trim()).replace(/"[^"]*\s[^"]*"|'[^']*\s[^']*'/g, '_');
+// A plain `git push` is let through: the worktrees Flowie makes follow no branch (`--no-track` in git.ts), so it cannot lead to the main one
+// unless the bot has set that itself.
+// VI: `git push` trơn được cho qua: worktree do Flowie tạo không theo nhánh nào (`--no-track` trong git.ts), nên nó không thể dẫn vào nhánh
+// VI: chính trừ khi bot tự đặt như vậy.
+export function mergesItself(toolName: string, input: Record<string, unknown>, main?: string): boolean {
+   if (toolName !== 'Bash' && toolName !== 'PowerShell') return false;
+   // A line broken with `\` or a backtick is one line. VI: Dòng ngắt bằng `\` hay dấu huyền vẫn là một dòng.
+   const whole = String(input.command ?? '').trim().replace(/[\\`]\r?\n/g, ' ');
+   // What a shell is given to run, as in `bash -lc '…'` or `powershell -Command "…"`. VI: Thứ được đưa cho một shell chạy, như `bash -lc '…'` hay `powershell -Command "…"`.
+   const inner = /(?:^|[\s\\/])(?:bash|zsh|sh|pwsh|powershell|cmd)(?:\.exe)?["']?\s[^"']*?(?:-l?c|-command|\/c)\s+(["'])([\s\S]*)\1/i.exec(whole)?.[2];
+   if (inner && mergesItself(toolName, { command: inner }, main)) return true;
+   // Quoted text with a space is a message, not a word of the command, unless it is the path of the program. VI: Đoạn trong nháy có dấu cách là lời nhắn, không phải từ của lệnh, trừ khi đó là đường dẫn của chương trình.
+   const command = whole.replace(/"[^"]*\s[^"]*"|'[^']*\s[^']*'/g, (said) => /[\\/](gh|az|git)(?:\.\w+)?.$/i.exec(said)?.[1] ?? '_');
    return command.split(/[;&|\r\n()]+/).some((part) => {
       const words = wordsOf(part);
       const at = words.findIndex((word) => /^(.*[\\/])?(gh|az|git)(\.exe|\.cmd)?$/i.test(word));

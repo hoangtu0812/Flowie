@@ -460,13 +460,13 @@ export class FlowRuns {
       if (this.runs.some((run) => !run.endedAt && (run.lead === chatId || Object.values(run.steps).some(({ workerId }) => workerId && this.host.worker(workerId)?.chatId === chatId)))) this.host.changed();
    }
    has = (workerId: string) => !!this.byWorker(workerId);
-   // Whether this worker does a step that may only read. VI: Worker này có đang làm bước chỉ được đọc không.
    // The main branch a step of a job must not write to itself; a deploy, which the person approved by itself, may.
    // VI: Nhánh chính mà một bước của việc không được tự ghi vào; bước deploy thì được, vì người dùng đã duyệt riêng.
    keptFrom = (workerId: string) => {
       const { run, step } = this.byWorker(workerId) ?? {};
       return run?.led && step!.kind !== 'dep' ? { main: run.led.merge?.into } : undefined;
    };
+   // Whether this worker does a step that may only read. VI: Worker này có đang làm bước chỉ được đọc không.
    readsOnly = (workerId: string) => this.byWorker(workerId)?.step.access === 'read';
 
    /* ---- git ---- */
@@ -1759,7 +1759,8 @@ export class FlowRuns {
    /* ---- the merge (DTD-2430) ---- */
    private readonly landing = new Set<string>();
    private readonly looked = new Map<string, number>();
-   private merging = (run: Run) => this.runs.find((one) => one !== run && !one.endedAt && one.led?.merge?.commit && projectOf(one) === projectOf(run));
+   // One that was stopped counts until its last call to the service is back, as that may still merge it. VI: Việc đã dừng vẫn tính cho tới khi lần gọi dịch vụ cuối trả về, vì lần đó vẫn có thể gộp nó.
+   private merging = (run: Run) => this.runs.find((one) => one !== run && (this.landing.has(one.id) || (!one.endedAt && one.led?.merge?.commit)) && projectOf(one) === projectOf(run));
 
    // Looks at the main branch before the person is asked. A change that conflicts with it goes back to the bot that wrote it; when another job of
    // the project was merged meanwhile, the main branch is brought in, so every check reads the commit that has both. True once it may be asked.

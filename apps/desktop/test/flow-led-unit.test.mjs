@@ -657,6 +657,33 @@ test('a merge that does not go through brings the card back with the reason; Flo
    assert.equal(all.landings.length, 3);
 });
 
+test('stopped while it was being merged: what went in is written down as merged, and the other job is brought up to date', async () => {
+   const one = await begin(plain(), { hosted: true });
+   const two = await begin(plain(), { hosted: true, beside: one });
+   await work(one, 'a.ts');
+   await work(two, 'b.ts');
+   await card(one);
+   const old = await card(two);
+   let let_;
+   one.lands = () => new Promise((done) => (let_ = done));
+   await press(one);
+   await until(() => let_, 'it is on its way');
+   await one.it.stop(one.id);
+   assert.equal(one.view().state, 'stopped');
+   await refused(one.it.merge(two.id, old.id, old.commit), /one job at a time/);
+   one.lands = undefined;
+   one.onMain(one.landings[0].commit);
+   let_({ state: 'merged', pull: { number: 7, url: 'https://github.com/acme/web/pull/7' } });
+   await until(() => one.at(M).state === 'done', 'it is written down');
+   assert.deepEqual([one.view().state, one.view().pull.state], ['stopped', 'merged']);
+   assert.equal(one.notes.filter(({ what, job }) => what === 'merged' && job === one.id).length, 1);
+   assert.equal(one.view().asks.length, 0);
+   await one.it.tick();
+   await one.it.finished((await two.bot('rc', 2)).id, { summary: 'fine', verdict: 'pass' });
+   const now = await card(two, old.commit);
+   assert.equal(git(two.root, 'show', `${now.commit}:a.ts`), 'one');
+});
+
 test('two jobs that change the same lines are told of once, and nobody is stopped', async () => {
    const one = await begin(plain(), { hosted: true });
    const two = await begin(plain(), { hosted: true, beside: one });

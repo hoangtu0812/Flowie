@@ -64,6 +64,9 @@ if (args[0] === 'pr' && args[1] === 'list' && !args.includes('--head')) {
    console.log(`https://github.com/acme/web/pull/${pr.number}`);
 } else if (args[0] === 'repo' && args[1] === 'view') {
    console.log(JSON.stringify({ mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false, viewerDefaultMergeMethod: 'SQUASH' }));
+} else if (args[0] === 'pr' && args[1] === 'merge' && state.refuses) {
+   console.error(state.refuses);
+   process.exit(1);
 } else if (args[0] === 'pr' && args[1] === 'merge') {
    state.merged = args;
    state.created.find((one) => String(one.number) === args[2]).state = 'MERGED';

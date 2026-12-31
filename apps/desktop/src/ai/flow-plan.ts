@@ -116,8 +116,8 @@ export function roleOf(flow: { steps: Pick<FlowStep, 'id' | 'kind'>[] }, step: P
 }
 
 /* ---- the room as it is shown ---- */
-// Two jobs that change the same files (DTD-2430). VI: Hai việc cùng sửa một số file (DTD-2430).
 export type Pull = { number: number; url: string; state: 'open' | 'merged' };
+// Two jobs that change the same files (DTD-2430). VI: Hai việc cùng sửa một số file (DTD-2430).
 // Files that would conflict if both branches were joined now, not every file both changed. VI: Các file sẽ xung đột nếu gộp hai nhánh lúc này, không phải mọi file cả hai cùng đổi.
 export type Overlap = { job: string; task: RoomTask; files: string[] };
 export type Job = {
