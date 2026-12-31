@@ -5,11 +5,12 @@ on:
     inputs:
       upload: { description: 'unused', type: boolean, default: false }
       mac: { description: 'Run the simulators', type: boolean, default: true }
+      skip_host: { description: 'The test computer was checked by an earlier run', type: boolean, default: false }
       app_run: { description: 'Run that already built the app', type: string, default: '' }
 permissions: { contents: read, actions: read }
 jobs:
   host:
-    if: ${{ !inputs.upload }}
+    if: ${{ !inputs.upload && !inputs.skip_host }}
     runs-on: windows-2025
     timeout-minutes: 25
     defaults: { run: { shell: bash } }
@@ -24,9 +25,18 @@ jobs:
           pnpm install --frozen-lockfile --filter @flowie/desktop...
           cd apps/desktop && pnpm build && pnpm exec install-electron
       - run: cd apps/desktop && timeout 600 node test/tmp-host.mjs check
+  # Free machines: a slip of the pen in Swift shows here, before a Mac is taken.
+  parse:
+    if: ${{ !inputs.upload }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: swiftc --version && swiftc -frontend -parse apps/mobile/touch/Touch.swift
   touch:
-    if: ${{ !inputs.upload && inputs.mac }}
-    needs: host
+    if: ${{ !cancelled() && !inputs.upload && inputs.mac && needs.parse.result == 'success' && (inputs.skip_host || needs.host.result == 'success') }}
+    needs: [host, parse]
     runs-on: macos-26
     timeout-minutes: 110
     steps:
@@ -59,6 +69,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: app, path: /tmp/app, retention-days: 3 }
       - run: bash apps/mobile/touch/run.sh
+        timeout-minutes: 65
+      - if: always()
+        run: mkdir -p /tmp/out && cp -R /tmp/shots /tmp/out/unfinished 2>/dev/null || true
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: touch, path: /tmp/out, if-no-files-found: ignore, retention-days: 5 }

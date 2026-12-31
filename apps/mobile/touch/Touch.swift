@@ -48,8 +48,8 @@ final class Touch: XCTestCase {
   }
   func desk(_ name: String = "acme-web") -> Bool { tap(name, "==", scroll: true) }
   func write(_ words: String, send: String = "Send") {
-    let box = app.textViews.allElementsBoundByIndex.last { $0.isHittable } ?? app.textFields.allElementsBoundByIndex.last { $0.isHittable }
-    guard let box else { say("NO box"); shot("NO-box"); tree("no-box"); return }
+    let boxes = app.textViews.allElementsBoundByIndex + app.textFields.allElementsBoundByIndex
+    guard let box = boxes.last(where: { $0.isHittable }) else { say("NO box"); shot("NO-box"); tree("no-box"); return }
     box.tap(); sleep(1); box.typeText(words); sleep(1); shot("typed"); tap(send)
   }
 
@@ -69,6 +69,11 @@ final class Touch: XCTestCase {
     tap("Every branch"); app.swipeUp(); sleep(1); shot("end")
     if tap("finished chat", "CONTAINS") { sleep(1); app.swipeUp(); shot("finished"); check("the old chats are there", has("Nâng typescript-eslint")) }
     tap("More for", "BEGINSWITH"); shot("more")
+    guard isPad else { return }
+    turn(.portrait); guard start("project-portrait") else { return }
+    tap("Show the list", wait: 3); shot("list"); if desk() { shot("page"); tap("fix/login", "CONTAINS"); shot("branch-long") }
+    if tap("Thanh toán bằng mã QR", "CONTAINS", wait: 3) || (tap("Every branch", wait: 3) && tap("Thanh toán bằng mã QR", "CONTAINS", scroll: true)) { shot("chat") }
+    turn(.landscapeLeft)
   }
   func test3newMain() {
     guard start("new-main"), desk(), tap("New chat") else { return }
@@ -109,24 +114,30 @@ final class Touch: XCTestCase {
     guard start("links"), desk(), tap("Chỗ nào làm mất trang?", "CONTAINS", scroll: true) else { return }
     sleep(4); shot("chat"); tree("chat")
     let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-    for (words, format, expect) in [("src/server/routes/sign-in.ts:12", "==", "step"), ("src/server/routes/sign-in.ts:40:3", "==", "step"), ("bước đăng nhập", "==", "step"), ("/acme-web/src/server/routes/sign-in.ts:5", "ENDSWITH", "step"),
-        ("main.ts:7", "ENDSWITH", ""), ("src/server/none.ts:4", "==", ""), ("config/secrets.json", "==", ""), ("http://localhost:3000/login", "==", "lives on the computer"), ("tài liệu", "==", "example.com/other"), ("https://example.com/docs", "==", "")] {
-      let link = all(format, words).allElementsBoundByIndex.last
-      say("\(words): \(link.map { "there, type \($0.elementType.rawValue), frame \($0.frame), pressable \($0.isHittable)" } ?? "not in the tree")")
-      guard let link, link.isHittable else { continue }
-      link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(3)
+    let links: [(String, String, String)] = [("src/server/routes/sign-in.ts:12", "==", "step"), ("src/server/routes/sign-in.ts:40:3", "==", "step"), ("bước đăng nhập", "==", "step"), ("/acme-web/src/server/routes/sign-in.ts:5", "ENDSWITH", "step"),
+        ("main.ts:7", "ENDSWITH", ""), ("src/server/none.ts:4", "==", ""), ("config/secrets.json", "==", ""), ("http://localhost:3000/login", "==", "lives on the computer"), ("tài liệu", "==", "example.com/other"), ("https://example.com/docs", "==", "")]
+    for (words, format, expect) in links {
+      // VoiceOver needs the link itself; a finger needs only its place, the first words of its line.
+      let own = seen(all(format, words)); let line = seen(all("BEGINSWITH", words)) ?? seen(all("CONTAINS", words))
+      say("\(words): a link of its own \(own != nil && own!.elementType == .link), line \(line != nil)")
+      guard let at = own ?? line else { shot("NO-link"); continue }
+      at.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 30, dy: 11)).tap(); sleep(3)
       let left = safari.state == .runningForeground
-      shot(String(words.suffix(14)).replacingOccurrences(of: "/", with: "_")); say("  \(left ? "opened the browser" : "stayed"), \(expect.isEmpty ? "see picture" : has(expect, wait: 3) ? "ok shows \(expect)" : "BAD no \(expect)")")
+      shot(String(words.suffix(14)).replacingOccurrences(of: "/", with: "_"))
+      let result = expect.isEmpty ? "see picture" : (has(expect, wait: 3) ? "ok shows " : "BAD no ") + expect
+      say("  " + (left ? "opened the browser, " : "stayed, ") + result)
       if left { app.activate(); sleep(2) }
       for button in ["Close", "Cancel", "OK"] where app.alerts.buttons[button].exists { app.alerts.buttons[button].tap(); sleep(1); break }
       if !has("Chỗ mất trang nằm", wait: 1) { tap("Back", "BEGINSWITH", wait: 3) }
     }
-    check("words that are no path are no link", ["a/b", "npm run build", "24/7"].allSatisfy { all("==", $0).allElementsBoundByIndex.allSatisfy { $0.elementType != .link } })
+    for words in ["a/b", "npm run build", "24/7"] { check("no link: " + words, app.links.matching(NSPredicate(format: "label == %@", words)).count == 0) }
     if let words = seen(all("CONTAINS", "Chỗ mất trang nằm")) { words.press(forDuration: 1); sleep(1); shot("held") }
   }
   func test9looks() {
-    for (name, theme, dark, size, vi) in [("dark", "phone", true, "UICTContentSizeCategoryL", false), ("big", "phone", false, "UICTContentSizeCategoryXXXL", false), ("biggest-vi", "phone", true, "UICTContentSizeCategoryAccessibilityL", true), ("desk", "desk", false, "UICTContentSizeCategoryL", false)] {
-      for way in isPad ? ["landscape", "portrait"] : name == "dark" ? ["portrait", "landscape"] : ["portrait"] {
+    let looks: [(String, String, Bool, String, Bool)] = [("dark", "phone", true, "UICTContentSizeCategoryL", false), ("big", "phone", false, "UICTContentSizeCategoryXXXL", false), ("biggest-vi", "phone", true, "UICTContentSizeCategoryAccessibilityL", true), ("desk", "desk", false, "UICTContentSizeCategoryL", false)]
+    for (name, theme, dark, size, vi) in looks {
+      let ways: [String] = isPad ? ["landscape", "portrait"] : (name == "dark" ? ["portrait", "landscape"] : ["portrait"])
+      for way in ways {
         turn(way == "portrait" ? .portrait : .landscapeLeft)
         guard start("look-\(name)-\(way)", theme: theme, dark: dark, size: size, vi: vi) else { continue }
         if isPad && way == "portrait" { tap(vi ? "Hiện danh sách" : "Show the list", wait: 3) }
