@@ -55,7 +55,7 @@ function begin() {
          if (all.fails) throw new Error('the branch is there already');
          all.jobs.push({ id: agreed.plan.job, task: agreed.plan.task, state: 'run', flow: 'x', steps: [], asks: [] });
       },
-      flows: async () => ({ flows: flow.sampleFlows('en', ['claude', 'codex']), rev: 0 }),
+      flows: async () => ({ flows: all.flows ?? flow.sampleFlows('en', ['claude', 'codex']), rev: 0 }),
       task: async (_desk, id) => all.tasks[id],
       agents: async () => all.agents,
       resets: async () => all.resetsAt,
@@ -212,6 +212,41 @@ test('a change of the team or of how commands run makes every open card a new ve
    assert.equal(room.begun[0].flow.steps.find(({ id }) => id === 'c1').access, 'auto');
 });
 
+test('until the project chose how commands run, “làm đi” begins no plan that changes code, and one without code needs no choice', async () => {
+   const room = begin();
+   room.commands = undefined;
+   await room.start();
+   const shown = room.shown();
+   await room.says('làm đi', shown);
+   assert.deepEqual([room.begun.length, room.shown()], [0, shown], 'the card stays as it was');
+   assert.match(room.sent.at(-1).text, /two buttons[^]*recommend neither/);
+   await refused(room.it.agree(DESK, shown), /Choose whether/);
+   assert.deepEqual(room.shown(), shown);
+   room.blind = true;
+   await room.ends();
+   await room.says('làm đi', shown);
+   await assert.rejects(room.it.agree(DESK, shown), /not yet/);
+   assert.equal(room.begun.length, 0, 'what cannot be read is no yes');
+   room.blind = false;
+   await room.it.agree(DESK, shown, 'ask');
+   await soon();
+   assert.deepEqual([room.begun.length, room.commands, room.begun[0].plan.steps[0].access], [1, 'ask', 'edit']);
+   // Chosen once: words are enough now. VI: Đã chọn một lần: giờ nhắn là đủ.
+   await room.ends();
+   await room.propose({ task: 'KV-7' });
+   await room.says('làm đi', room.shown());
+   assert.equal(room.begun.length, 2);
+
+   const review = begin();
+   review.commands = undefined;
+   const read = flow.sampleFlows('en', ['claude', 'codex']).find(({ steps }) => steps.some(({ kind }) => kind === 'ba'));
+   const [lead, ba] = ['in', 'ba'].map((kind) => read.steps.find((step) => step.kind === kind));
+   review.flows = [{ ...read, name: 'Read', main: true, steps: [lead, ba], links: read.links.filter(({ from, to }) => from === lead.id && to === ba.id) }];
+   await review.start({ flow: 'Read', brief: [`${ba.id}: Read the task`] });
+   await review.says('làm đi', review.shown());
+   assert.equal(review.begun.length, 1);
+});
+
 test('a press may bring the choice of how commands run, and agrees to nothing else that is not on the card', async () => {
    const room = begin();
    room.commands = undefined;
@@ -343,8 +378,12 @@ test('a start that failed but made its job is begun, and one that cannot be look
    const room = begin();
    await room.start();
    room.fails = true;
-   room.blind = true;
+   let fail;
+   room.wait = new Promise((done) => (fail = done));
    await room.says('làm đi', room.shown());
+   room.blind = true;
+   fail();
+   await soon();
    room.it.tick();
    await soon();
    assert.deepEqual([room.plans(), room.begun.length], [[], 1], 'neither open again nor begun again');

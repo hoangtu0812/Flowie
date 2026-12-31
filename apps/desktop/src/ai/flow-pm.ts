@@ -58,6 +58,8 @@ const matches = (plan: Plan, shown: unknown) => {
    const { id, rev, hash } = (shown ?? {}) as Partial<PlanShown>;
    return plan.id === id && plan.rev === rev && plan.hash === hash;
 };
+// A plan that changes code waits for the choice of how commands run, as FlowRuns holds it too. VI: Kế hoạch có sửa code thì đợi lựa chọn cách chạy lệnh, đúng như FlowRuns cũng xét.
+const needsChoice = ({ steps }: Plan) => steps.some(({ kind, skip }) => kind === 'code' && !skip);
 // The plan and its flow but for the access of the steps that run commands. VI: Kế hoạch cùng quy trình của nó, trừ quyền của các bước chạy lệnh.
 const butCommands = (plan: Plan, flow: Flow) => {
    const free = <Step extends PlanStep | FlowStep>(steps: Step[]) => steps.map((step): Step => (step.kind === 'code' || step.kind === 'test' ? { ...step, access: 'read' } : step));
@@ -114,7 +116,7 @@ export function statusOf(room: Pick<PmRoom, 'plans'> & Partial<Facts>, now = Dat
          ? [`Jobs (at most ${most} at once): ${going.length ? '' : 'none'}`.trimEnd(), ...going.map((job) => jobLine(job, now)), ...(over.length ? [`Ended last: ${over.map(({ task, state }) => `${taskName(task)} ${state}`).join('; ')}`] : [])]
          : ['Jobs, queue and team: could not be read just now. Say so when asked; do not guess.']),
       ...(team?.length ? [`Bots: ${team.map(({ id, agent, access }) => `${id} ${agent ?? '-'} (${access})`).join(', ')}`] : []),
-      ...(jobs && !commands ? ['How the bots that write code run commands: the person has not chosen yet. They choose it on the card of the plan or in the panel of the team, and no job that changes code begins before that.'] : []),
+      ...(jobs && !commands ? ['How the bots that write code run commands: the person has not chosen yet. They choose it with one of the two buttons on the card or in the panel of the team, and until then "làm đi" does not begin a plan that changes code. Never choose or recommend one for them.'] : []),
       `Plans that wait for the person's yes: ${plans.length ? '' : 'none'}`.trimEnd(),
       ...plans.map((plan) => `- ${plan.id}, version ${plan.rev}: ${taskName(plan.task)}; ${quoted(plan.goal, 300)}`),
    ].join('\n');
@@ -298,14 +300,17 @@ export class FlowPm implements PmSide {
    async send(desk: string, text: string, files: ChatAttachment[] = [], shown?: unknown, by = 'desktop') {
       const book = await this.opening(desk);
       const asks = !files.length && saysDoIt(text);
-      const deploy = asks && (await this.maybeDeploy(desk, text));
+      const { jobs, commands } = asks ? await this.factsOf(desk) : {};
       // Nothing waits from here on. VI: Từ đây không chờ gì nữa.
       if (!text.trim() && !files.length) return;
       if (book.waiting.length >= MOST_WAITING) throw new Problem('PM còn quá nhiều tin chưa trả lời. Hãy chờ hoặc đổi agent cho PM.', 'Too many messages still wait for the PM. Wait, or give the PM another agent.');
       const open = this.opened(book);
-      const yes = asks && !deploy && open.length === 1 && matches(open[0]!.plan, shown) ? open[0] : undefined;
+      // "Triển khai" is also the word for a deploy: while one waits for the person, it may mean that. VI: "Triển khai" cũng là chữ để nói deploy: khi có lần deploy đang chờ người dùng thì câu đó có thể nói về nó.
+      const deploy = bare(text).includes('trien khai') && !!jobs?.some((job) => job.asks.some((one) => one.deploy));
+      const unchosen = !!jobs && !commands && open.length === 1 && needsChoice(open[0]!.plan);
+      const yes = asks && jobs && !deploy && !unchosen && open.length === 1 && matches(open[0]!.plan, shown) ? open[0] : undefined;
       const n = this.line(book, { kind: 'say', text, ...(files.length && { files: files.length }), by });
-      const about = !asks || yes ? undefined : open.length > 1 ? 'Flowie did not take this as a yes, as more than one plan waits. The person has to press the button on the card they mean.' : open.length ? 'Flowie did not take this as a yes, as the plan had changed, was not on the screen with it, or the words may be about a deploy. The card is still open: the person can press its button.' : 'No plan waits, so this started nothing.';
+      const about = !asks || yes ? undefined : open.length > 1 ? 'Flowie did not take this as a yes, as more than one plan waits. The person has to press the button on the card they mean.' : unchosen ? 'Flowie did not take this as a yes, as the person has not chosen yet how the bots that write code run commands in this project. The card has two buttons, and either one chooses and agrees at once. Point to them and recommend neither.' : open.length ? 'Flowie did not take this as a yes, as the plan had changed, was not on the screen with it, the room could not be read, or the words may be about a deploy. The card is still open: the person can press its button.' : 'No plan waits, so this started nothing.';
       delete book.failed;
       // When it is not known until when, the person's message is the time to try. VI: Không biết hết hạn mức tới khi nào thì tin của người dùng là lúc để thử lại.
       if (!book.limit?.resetsAt) delete book.limit;
@@ -314,16 +319,6 @@ export class FlowPm implements PmSide {
       this.save();
       if (begun) this.apart(this.begin(desk, book, yes!).then(() => this.wakeUp(desk)));
       else this.apart(this.wakeUp(desk));
-   }
-
-   // "Triển khai" is also the word for a deploy: while one waits for the person, it may mean that. VI: "Triển khai" cũng là chữ để nói deploy: khi có lần deploy đang chờ người dùng thì câu đó có thể nói về nó.
-   private async maybeDeploy(desk: string, text: string) {
-      if (!bare(text).includes('trien khai')) return false;
-      try {
-         return (await this.host.facts(desk)).jobs.some(({ asks }) => asks.some(({ deploy }) => deploy));
-      } catch {
-         return true;
-      }
    }
 
    // `commands`: the choice made on the card with this press. It makes the plan anew, which is agreed to only when nothing else in it differs from the card.
@@ -339,6 +334,10 @@ export class FlowPm implements PmSide {
          await this.host.commands(desk, commands as Commands);
          await this.fitAgain(desk);
          if (kept.plan.state !== 'open' || butCommands(kept.plan, kept.flow) !== seen) throw changed();
+      }
+      else if (needsChoice(kept.plan)) {
+         if (!(await this.host.facts(desk)).commands) throw new Problem('Hãy chọn bot tự chạy lệnh hay hỏi từng lệnh, bằng một trong hai nút trên thẻ.', 'Choose whether the bots run commands by themselves or ask before each, with one of the two buttons on the card.');
+         if (kept.plan.state !== 'open' || !matches(kept.plan, shown)) throw changed();
       }
       this.agreed(book, kept, { how: 'button', by });
       this.apart(this.begin(desk, book, kept));
