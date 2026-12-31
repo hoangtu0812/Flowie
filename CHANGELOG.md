@@ -19,6 +19,16 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- The desktop test of a long chat scrolls as fast as the machine allows, and its time limit is for each turn of the wheel instead of the whole way. On a slow Windows machine it ran out of time halfway and took two later tests with it. Nothing changes in the app. (DTD-2410)
+  VI: Bài thử desktop cho chat dài cuộn nhanh theo sức của máy, và giới hạn thời gian tính cho từng lần lăn chuột thay vì cả đoạn đường. Trên máy Windows chậm, bài thử từng hết giờ giữa chừng và kéo hai bài sau hỏng theo. App không đổi gì.
+
+### Fixed
+
+- Flowie on the phone: a terminal with a long history opens at its last screen on a slow phone too. When reading the history took more than a second, older output used to flash by first. Needs the new phone app; nothing changes on the server. (DTD-2410)
+  VI: Flowie trên điện thoại: terminal có lịch sử dài mở ra ngay ở màn hình cuối, kể cả trên điện thoại chậm. Trước đây, khi đọc lịch sử mất hơn một giây, nội dung cũ chớp qua trước. Cần bản app điện thoại mới; máy chủ không đổi gì.
+
 ## [0.48.1] — 2026-12-31 17:58 +07
 
 ### Security

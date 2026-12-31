@@ -476,9 +476,12 @@ test('a terminal opened again shows its last screen at once, never the pieces be
       await settled();
       const seen = await screen.evaluate((all) => new Promise((done) => {
          const { active } = term.buffer, shown = [];
+         // As slow as a slow phone: xterm by itself stops holding its drawing back after a second.
+         // VI: Chậm như một điện thoại chậm: xterm tự thôi hoãn vẽ sau một giây.
+         const slow = term.onLineFeed(() => { for (const end = performance.now() + 0.4; performance.now() < end; ); });
          const draws = term.onRender(() => shown.push(term.buffer.active.getLine(term.buffer.active.viewportY).translateToString(true)));
          window.replay(...all);
-         term.write('', () => setTimeout(() => (draws.dispose(), done([...new Set(shown)])), 200));
+         term.write('', () => setTimeout(() => (slow.dispose(), draws.dispose(), done([...new Set(shown)])), 200));
       }), [parts, phone.cols, phone.rows, true, windows]);
       // What was on the screen may stay there until all is read. VI: Thứ đang có trên màn hình được ở lại tới khi đọc hết.
       assert.deepEqual(seen.filter((one) => one !== last && one !== 'before'), [], windows ? 'Windows' : 'elsewhere');
