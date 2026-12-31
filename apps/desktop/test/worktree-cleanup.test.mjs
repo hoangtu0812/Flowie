@@ -120,9 +120,12 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
 
    await projectMenu(pane, 'acme-web');
    await pane.getByRole('button', { name: /^Tidy merged branches/ }).click();
-   const list = pane.locator('[data-clean-list] li');
+   const list = pane.locator('[data-clean-list] li:not([data-kept])');
    await until('the listed worktrees', async () => (await list.count()) === 2);
-   assert.deepEqual((await list.allTextContents()).sort(), ['dtd-1790-done0 chat', 'dtd-1791-done0 chat']);
+   assert.deepEqual((await list.allTextContents()).sort(), ['dtd-1790-doneMerged in #468 · 0 chats', 'dtd-1791-done0 chats']);
+   // What stays is listed too, with the reason. VI: Nhánh được giữ cũng có trong danh sách, kèm lý do.
+   const kept = pane.locator('[data-clean-list] [data-kept]');
+   assert.deepEqual(await kept.allTextContents(), ['dtd-1792-wipKept: not seen as merged']);
    if (shots) await pane.screenshot({ path: join(shots, 'dtd-1792-confirm.png') });
 
    // A slow fetch holds the first check, so Cancel comes before git: nothing goes. VI: Fetch chậm giữ lần kiểm tra đầu, nên Huỷ đến trước git: không gì bị xoá.
@@ -133,11 +136,13 @@ test('the sidebar marks merged worktrees and "Clean up merged worktrees" deletes
    await pane.getByRole('button', { name: 'Cancel', exact: true }).click();
    await pane.getByRole('dialog').waitFor({ state: 'detached', timeout: 10_000 });
    git(repository, 'config', '--unset', 'remote.origin.uploadpack');
+   await writeFile(join(workspaces, 'dtd-1792-wip', 'note.txt'), 'not committed\n');
    assert.ok(existsSync(join(workspaces, 'dtd-1790-done')) && existsSync(join(workspaces, 'dtd-1791-done')));
 
    await projectMenu(pane, 'acme-web');
    await pane.getByRole('button', { name: /^Tidy merged branches/ }).click();
    await until('both are still listed', async () => (await list.count()) === 2);
+   await until('why the third stays', async () => (await kept.textContent()) === 'dtd-1792-wipKept: 1 file not committed');
    await pane.evaluate(() => {
       window.cleanSteps = new Set();
       new MutationObserver(() => {

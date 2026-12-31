@@ -6,6 +6,7 @@ import {
    Files,
    FileSearch,
    GitBranch,
+   GitMerge,
    History,
    ListChecks,
    PanelRight,
@@ -484,7 +485,39 @@ function CleanUpMerged() {
    const [busy, setBusy] = useState(false);
    const [stopping, setStopping] = useState(false);
    const stopped = useRef(false);
-   const chosen = (project?.repos ?? []).flatMap(({ worktrees }) => worktrees).filter(({ id }) => merged.includes(id));
+   const pulls = useApp((state) => state.pullRequests);
+   const all = (project?.repos ?? []).flatMap(({ worktrees }) => worktrees).filter(({ isMainWorktree }) => !isMainWorktree);
+   const chosen = all.filter(({ id }) => merged.includes(id));
+   const staying = all.filter(({ id }) => !merged.includes(id));
+   // Why the others stay, read one after another so that many branches do not start many gits at once.
+   // VI: Vì sao các nhánh khác được giữ, đọc lần lượt từng nhánh để dự án nhiều nhánh không chạy nhiều git cùng lúc.
+   const [checks, setChecks] = useState<Record<string, RemoveCheck>>({});
+   const asked = project ? staying.map(({ id }) => id).join('\n') : '';
+   useEffect(() => {
+      let over = false;
+      setChecks({});
+      void (async () => {
+         for (const one of asked.split('\n').filter(Boolean)) {
+            if (over) return;
+            const check = await api.worktrees.checkRemoval(one).catch(() => undefined);
+            if (check && !over) setChecks((now) => ({ ...now, [one]: check }));
+         }
+      })();
+      return () => void (over = true);
+   }, [asked]);
+   const nameOf = (one: (typeof all)[number]) => one.branch || one.displayName || one.name;
+   const repoOf = (one: (typeof all)[number]) => project!.repos.length > 1 && project!.repos.find(({ repo }) => repo.id === one.repoId)?.repo.displayName;
+   const chatsOf = (id: string) => (tabs[id] ?? []).filter(({ chatId }) => chatId).length;
+   const mergedIn = (id: string) => {
+      const pull = pulls[id]?.pr;
+      return pull?.state === 'merged' && say({ vi: `Đã gộp ở #${pull.number}`, en: `Merged in #${pull.number}` });
+   };
+   const keptFor = (id: string) => {
+      const files = checks[id]?.dirtyFiles;
+      if (files) return say({ vi: `Giữ lại: còn ${files} file chưa commit`, en: `Kept: ${files} file${files === 1 ? '' : 's'} not committed` });
+      if (checks[id]?.locked) return say({ vi: 'Giữ lại: worktree đang bị khoá', en: 'Kept: the worktree is locked' });
+      return say({ vi: 'Giữ lại: chưa thấy là đã gộp', en: 'Kept: not seen as merged' });
+   };
    const close = () => useApp.setState({ cleaning: undefined });
    // While it runs, Cancel and Escape stop it; the dialog closes once it has. VI: Khi đang chạy, Huỷ và Escape dừng nó; hộp thoại đóng khi đã dừng.
    const cancel = () => {
@@ -536,13 +569,21 @@ function CleanUpMerged() {
                en: 'This deletes the worktree folder and the branch on this computer; the remote branch is kept. Everything there is committed, pushed and merged; besides that there is only rebuildable output (such as node_modules, dist). The chats stay and can be read.',
             })}
          </p>
-         <ul data-clean-list className="m-0 flex max-h-64 flex-col gap-1 overflow-auto p-0">
-            {chosen.map((one) => (
-               <li key={one.id} className="list-none">
-                  <span className="font-mono text-[12.5px]">{one.branch || one.displayName || one.name}</span>
-                  <span className="block text-xs text-muted-foreground">{[project!.repos.length > 1 && project!.repos.find(({ repo }) => repo.id === one.repoId)?.repo.displayName, `${(tabs[one.id] ?? []).filter(({ chatId }) => chatId).length} chat`].filter(Boolean).join(' · ')}</span>
-               </li>
-            ))}
+         <ul data-clean-list className="m-0 flex max-h-64 flex-col gap-1 overflow-auto rounded-lg border border-border px-2.5 py-1.5">
+            {[...chosen, ...staying].map((one) => {
+               const goes = chosen.includes(one);
+               const Mark = goes ? GitMerge : GitBranch;
+               const about = goes ? [repoOf(one), mergedIn(one.id), say({ vi: `${chatsOf(one.id)} chat`, en: `${chatsOf(one.id)} chat${chatsOf(one.id) === 1 ? '' : 's'}` })] : [repoOf(one), keptFor(one.id)];
+               return (
+                  <li key={one.id} data-kept={!goes || undefined} className={cn('flex list-none items-center gap-2', !goes && 'text-muted-foreground')}>
+                     <Mark aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                     <span className="min-w-0">
+                        <span className={cn('block truncate font-mono text-[12.5px]', goes && 'font-medium')} title={nameOf(one)}>{nameOf(one)}</span>
+                        <span className="block text-xs text-muted-foreground">{about.filter(Boolean).join(' · ')}</span>
+                     </span>
+                  </li>
+               );
+            })}
          </ul>
          <div className="flex justify-end gap-2">
             {busy && (

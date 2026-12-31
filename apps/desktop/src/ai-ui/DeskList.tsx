@@ -196,6 +196,15 @@ function FilterBox({ found }: { found?: number }) {
    const say = useSay();
    const words = useFilter((state) => state.words);
    const [inside, setInside] = useState(false);
+   // A press on a line below takes the focus first. The branches offered go only once it is let go: the list would otherwise move up under the
+   // pointer, and the press would land on nothing.
+   // VI: Bấm vào một dòng bên dưới thì ô lọc mất focus trước. Các nhánh gợi ý chỉ ẩn khi đã nhả chuột: nếu không, danh sách sẽ dời lên dưới con
+   // VI: trỏ và cú bấm rơi vào chỗ trống.
+   const leave = () => {
+      if (!document.querySelector(':active')) return setInside(false);
+      const done = new AbortController();
+      for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => (done.abort(), setTimeout(() => setInside(false))), { signal: done.signal });
+   };
    const { tasks } = useContext(Facts);
    const wanted = words.trim().toLowerCase();
    const offered = useApp((state) => inside || wanted ? JSON.stringify([...new Set(Object.values(state.tabsByWorktree).flat().flatMap((tab) => {
@@ -205,7 +214,7 @@ function FilterBox({ found }: { found?: number }) {
    const ids = [...new Set(Object.values(tasks).flat())];
    const chips = [...(JSON.parse(offered) as string[]).map((word) => ({ word, task: false })), ...ids.map((word) => ({ word, task: true }))].filter(({ word }) => word.toLowerCase().includes(wanted)).slice(0, 9);
    return (
-      <div role="search" className="shrink-0 pt-2 pb-0.5" onFocus={() => setInside(true)} onBlur={({ currentTarget, relatedTarget }) => currentTarget.contains(relatedTarget as Node) || setInside(false)}>
+      <div role="search" className="shrink-0 pt-2 pb-0.5" onFocus={() => setInside(true)} onBlur={({ currentTarget, relatedTarget }) => currentTarget.contains(relatedTarget as Node) || leave()}>
          <div className="mx-2 mt-0.5 flex h-[30px] items-center gap-1.5 rounded-lg border border-border bg-background/60 pr-1 pl-[9px] focus-within:border-ring">
             <ListFilter aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
             <input

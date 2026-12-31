@@ -145,6 +145,12 @@ test('the filter finds chats by branch and by name, finished ones too, and Escap
    await pane().keyboard.press('Escape');
    await until('all of them', async () => (await list().locator('[data-tab-row]').count()) === 5);
    assert.equal(await filter().inputValue(), '');
+   // The branches offered are still under the box: the press that takes the focus away must reach its row.
+   // VI: Các nhánh gợi ý còn ở dưới ô: cú bấm làm ô mất focus vẫn phải tới được dòng của nó.
+   await chips.first().waitFor();
+   await row('Fee by region').click();
+   await until('the row pressed is the one in sight', async () => (await row('Fee by region').getAttribute('data-row-on')) === 'true');
+   await chips.first().waitFor({ state: 'detached' });
 });
 
 test('Ctrl N asks for the project, Enter takes the one in sight, and the first message makes a branch of its own', async () => {
