@@ -21,7 +21,7 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
-- Flowie AI on iPad and iPhone, with the app lock on: once the app locks, the photo library, the camera, the share sheet or a question that was still open is closed, so the lock screen shows at once. Needs a new build of the phone app; no server change. (DTD-2392)
+- Flowie AI on iPad and iPhone, with the app lock on: once the app locks, the photo library, the camera, the share sheet or a question that was still open is closed, so the lock screen shows at once. Needs a new build of the phone app; no server change. (DTD-2392, #776)
   VI: Flowie AI trên iPad và iPhone, khi bật khoá app: lúc app khoá, thư viện ảnh, camera, bảng chia sẻ hay hộp thoại hỏi còn mở được đóng lại, nên màn khoá hiện ra ngay. Cần bản dựng mới của app điện thoại; máy chủ không đổi.
 - Flowie AI on tablets: a short message such as "Copied" no longer covers the clock and the battery sign when a panel of a tile is open. Phones are unchanged. Needs a new build of the phone app; no server change. (DTD-2393, #774)
   VI: Flowie AI trên máy tính bảng: thông báo ngắn như "Copied" không còn đè lên đồng hồ và biểu tượng pin khi một bảng của ô đang mở. Điện thoại không đổi. Cần bản dựng mới của app điện thoại; máy chủ không đổi.
