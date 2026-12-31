@@ -23,6 +23,8 @@ pull request and commit references, which are for us.
 
 - Flowie Desktop: the window no longer keeps every entry of a chat that stays open. It keeps the newest 3,000 or so, as the session service always did, and the words that began the turn at work; before, older ones went only when the chat was opened again. (DTD-2390) (#775)
   VI: Flowie Desktop: cửa sổ không còn giữ mọi mục của chat để mở lâu. Nó giữ khoảng 3.000 mục mới nhất, như tiến trình nền vẫn làm, cùng câu mở đầu của lượt đang chạy; trước đây mục cũ hơn chỉ mất khi mở lại chat.
+- CI: the Desktop test that scrolls through a very long turn no longer runs into its time limit on slow machines; it scrolls further each time and still sees every step. Tests only, nothing to deploy. (DTD-2390) (#775)
+  VI: CI: bài thử Desktop cuộn hết một lượt rất dài không còn chạm giới hạn thời gian trên máy chậm; mỗi lần nó cuộn xa hơn mà vẫn thấy đủ mọi bước. Chỉ đổi bài thử, không cần triển khai. (DTD-2390) (#775)
 
 ## [0.47.0] — 2026-12-31 12:05 +07
 

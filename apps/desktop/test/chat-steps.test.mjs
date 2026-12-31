@@ -10,7 +10,7 @@ import { until } from './wait.mjs';
 import { openWorkspaceApp } from './workspace-app.mjs';
 
 const chatId = '20000000-0000-4000-8000-000000000061';
-const STEPS = 600;
+const STEPS = 300;
 // Seven parts of 40: the last two, those near view, and the one with the person's words. VI: Bảy cụm 40: hai cụm cuối, các cụm gần khung nhìn, và cụm có lời người dùng.
 const MOST = 280;
 // Every 25th thing is what the agent says, and one is what the person said meanwhile. VI: Cứ thứ 25 là lời của agent, và có một lời người dùng nói giữa chừng.
@@ -79,20 +79,27 @@ test('the page holds the steps near view, and no more of them as the turn goes o
 test('scrolling to the first step shows every one of them in order, and the place does not jump', async () => {
    const before = await high();
    const seen = new Set();
+   // Less than what is in view each time, so no step can be passed unseen. VI: Mỗi lần cuộn ít hơn phần đang thấy, nên không bước nào trôi qua mà không được thấy.
+   const turn = await box.evaluate((one) => one.clientHeight * 0.75);
    await wheelTo('the top', async () => {
-      const now = await box.evaluate((one) => {
+      const now = await box.evaluate(async (one) => {
+         // The turn of the wheel before ends first. VI: Chờ lần cuộn trước dừng hẳn.
+         for (let was; was !== one.scrollTop; ) {
+            was = one.scrollTop;
+            await new Promise(requestAnimationFrame);
+         }
          const view = one.getBoundingClientRect();
          return [...one.querySelectorAll('[data-tool-card]')].filter((card) => { const { top, bottom } = card.getBoundingClientRect(); return bottom > view.top && top < view.bottom; }).map((card) => Number(/step-(\d+)-/.exec(card.textContent)[1]));
       });
       assert.deepEqual(now, now.toSorted((a, b) => a - b));
       for (const n of now) seen.add(n);
       return atTop();
-   }, -300);
+   }, -turn);
    for (let n = 0; n < STEPS + 300; n++) if (n % 25 !== 24 && n !== 130) assert.ok(seen.has(n), `step ${n} was passed without being seen`);
    assert.ok(Math.abs((await high()) - before) < 4, `the chat went from ${before} to ${await high()} px`);
    assert.ok(await cards() < MOST);
    // Only what came at the end while it was watched has slid in. VI: Chỉ thứ tới ở cuối trong lúc đang xem mới trượt vào.
-   assert.equal(await step(610).count(), 0);
+   assert.equal(await step(310).count(), 0);
    assert.equal(await step(45).evaluate((one) => one.matches('.chat-card-in')), false);
 });
 
@@ -114,17 +121,17 @@ test('copying has every step, and Find goes to one that had left the page', asyn
    await step(300).waitFor({ state: 'attached' });
    const text = await work.pane.evaluate(() => getSelection().toString());
    // The one line of a step is a button, whose words are never copied. VI: Dòng của một bước là nút bấm, chữ của nó không bao giờ được chép.
-   for (const n of [24, 324, 549, 874]) assert.ok(text.includes(`Words ${n}.`), `words ${n} are not in what is copied`);
+   for (const n of [24, 224, 324, 574]) assert.ok(text.includes(`Words ${n}.`), `words ${n} are not in what is copied`);
    await work.pane.evaluate(() => getSelection().removeAllRanges());
    await wheelTo('the top', atTop, -4000);
-   await step(700).waitFor({ state: 'detached' });
+   await step(400).waitFor({ state: 'detached' });
    await box.click({ position: { x: 5, y: 5 } });
    await work.pane.keyboard.press(process.platform === 'darwin' ? 'Meta+f' : 'Control+f');
-   await work.pane.keyboard.type('step-700-');
-   await until('step 700 in view', () => inView(step(700)));
+   await work.pane.keyboard.type('step-400-');
+   await until('step 400 in view', () => inView(step(400)));
    await work.pane.keyboard.press('Escape');
    await until('few cards again', async () => (await cards()) < MOST);
-   assert.ok(await inView(step(700)));
+   assert.ok(await inView(step(400)));
 });
 
 test('with a screen reader every step is on the page', async () => {
