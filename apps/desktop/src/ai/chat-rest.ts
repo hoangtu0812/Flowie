@@ -2,7 +2,7 @@
 // right after the app starts. A chat that was cut off, still has a message waiting or never had a turn is not at rest and is left out.
 // VI: Các chat chưa mở đã nghỉ từ lúc nào, đọc từ journal mà không mở chat, để danh sách cất được chat đã xong ngay khi app khởi động. Chat bị
 // VI: ngắt giữa chừng, còn tin đang chờ hoặc chưa có lượt nào thì không tính là nghỉ và bị bỏ qua.
-import { open } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 
 // The two ends of a journal as chat.ts writes it: what the chat waits for stands before its records, and the last turn near its end. The
 // middle can be tens of megabytes and is not read. `head` and `tail` may be the same text. An end that does not show what is asked for tells
@@ -38,13 +38,25 @@ async function endsOf(file: string) {
    }
 }
 
-export async function restsOf(files: { id: string; file: string }[]): Promise<Record<string, number>> {
+// A move to another branch that is still to be put back (chat-move.ts), so the chat takes no message; only the note about that move says it.
+// A note that cannot be read is taken for one. VI: Một lần chuyển nhánh còn phải trả lại (chat-move.ts), nên chat chưa nhận tin; chỉ ghi chép về
+// VI: lần chuyển đó cho biết. Ghi chép không đọc được cũng tính là vậy.
+async function isHeld(move: string) {
+   try {
+      return (JSON.parse(await readFile(move, 'utf8')) as { step?: string }).step !== 'done';
+   } catch (cause) {
+      return (cause as NodeJS.ErrnoException).code !== 'ENOENT';
+   }
+}
+
+// `move`: where the note about the chat's last move is, if it ever moved. VI: `move`: nơi để ghi chép về lần chuyển gần nhất của chat, nếu nó từng chuyển.
+export async function restsOf(files: { id: string; file: string; move?: string }[]): Promise<Record<string, number>> {
    const rests: Record<string, number> = {};
-   for (const { id, file } of files) {
+   for (const { id, file, move } of files) {
       try {
          const { head, tail, mtimeMs } = await endsOf(file);
          // It is last written as its turn ends. VI: Nó được ghi lần cuối khi lượt kết thúc.
-         if (isAtRest(head, tail)) rests[id] = Math.round(mtimeMs);
+         if (isAtRest(head, tail) && !(move && (await isHeld(move)))) rests[id] = Math.round(mtimeMs);
       } catch {
          // Nothing kept of it, so nothing is known. VI: Không lưu gì về nó, nên không biết gì.
       }

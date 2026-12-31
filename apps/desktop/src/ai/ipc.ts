@@ -724,7 +724,7 @@ export function answerPane(
    // Read here and not by the daemon, so it opens no chat and one still running from an older version need not know it.
    // VI: Đọc ở đây chứ không qua daemon, nên không mở chat nào và daemon của bản cũ còn chạy cũng không cần biết tới.
    const journals = (chatIds: unknown) => (Array.isArray(chatIds) ? chatIds : []).map((one) => text(one, 64)).filter((id) => /^[0-9a-f-]{36}$/i.test(id)).map((id) => ({ id, file: nodeJoin(chatFolder, `${id}.json`) }));
-   handle('chat:rests', (chatIds) => restsOf(journals(chatIds)));
+   handle('chat:rests', (chatIds) => restsOf(journals(chatIds).map((one) => ({ ...one, move: nodeJoin(electronApp.getPath('userData'), 'ai-moves', `${one.id}.json`) }))));
    handle('chat:places', (chatIds) => placesOf(journals(chatIds)));
    handle('chat:tasks', (chatIds) => chats.tasks(Array.isArray(chatIds) ? chatIds.map((id) => text(id, 64)) : []));
    // Moving a chat needs a daemon of this version. VI: Chuyển chat cần daemon của bản này.
