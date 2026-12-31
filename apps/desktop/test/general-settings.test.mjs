@@ -29,7 +29,11 @@ const settings = () => pane.locator('[data-settings]');
 const general = () => settings().locator('[data-settings-page="general"]');
 const saved = async () => JSON.parse(await readFile(join(profile, 'ai-workspace.json'), 'utf8')).settings;
 const openGeneral = async () => {
-   await pane.getByRole('button', { name: 'Settings menu' }).click();
+   // The chats of two branches stand side by side in this narrow window, and the list with the gear is a drawer then.
+   // VI: Chat của hai nhánh đứng cạnh nhau trong cửa sổ hẹp này, nên danh sách cùng bánh răng là một ngăn kéo.
+   const gear = pane.getByRole('button', { name: 'Settings menu' });
+   if (!(await gear.count())) await pane.keyboard.press('Control+b');
+   await gear.click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
    await general().waitFor();
 };

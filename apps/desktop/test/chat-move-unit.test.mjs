@@ -17,7 +17,7 @@ const APP = fileURLToPath(new URL('..', import.meta.url));
 const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'flowie-chat-move-')));
 const bundled = join(APP, 'node_modules', '.flowie-test', `chat-move-${process.pid}.cjs`);
 const [claudeLog, codexLog, lost] = ['claude.log', 'codex.log', 'lost'].map((name) => join(folder, name));
-let Chats, ChatMoves, writtenBy;
+let Chats, ChatMoves, writtenBy, restsOf;
 const open = [];
 
 before(async () => {
@@ -31,7 +31,7 @@ before(async () => {
    const electron = join(folder, 'electron.cjs');
    writeFileSync(electron, "exports.app = { getVersion: () => '0.0.0-test' };");
    await build({
-      stdin: { contents: "export { Chats } from './chat'; export { ChatMoves, writtenBy } from './chat-move';", resolveDir: join(APP, 'src', 'ai'), loader: 'ts' },
+      stdin: { contents: "export { Chats } from './chat'; export { ChatMoves, writtenBy } from './chat-move'; export { restsOf } from './chat-rest';", resolveDir: join(APP, 'src', 'ai'), loader: 'ts' },
       bundle: true,
       format: 'cjs',
       platform: 'node',
@@ -41,7 +41,7 @@ before(async () => {
       logLevel: 'silent',
    });
    process.env.FLOWIE_MOVE_AGAIN_MS = '1500';
-   ({ Chats, ChatMoves, writtenBy } = createRequire(import.meta.url)(bundled));
+   ({ Chats, ChatMoves, writtenBy, restsOf } = createRequire(import.meta.url)(bundled));
 });
 after(async () => {
    for (const chats of open) for (const id of chats.openIds()) chats.close(id);
@@ -152,6 +152,39 @@ test('a move waits for the turn, goes before the queue, and is still there after
    const later = start();
    later.chats.open(id, side, 'claude');
    await until('it went', async () => later.chats.stateOf(id).worktreeId === main && !later.chats.stateOf(id).moving);
+});
+
+// The list reads only the start and the end of the journal (chat-rest.ts), so it depends on the order `Chats` writes the fields in: this goes
+// by journals `Chats` itself wrote, each too long to be read whole.
+// VI: Danh sách chỉ đọc đầu và cuối journal (chat-rest.ts), nên phụ thuộc thứ tự mà `Chats` ghi các trường: bài này dùng journal do chính `Chats`
+// VI: ghi ra, cái nào cũng dài hơn phần được đọc.
+test('a journal as it is written says whether the chat is at rest', async () => {
+   const { chats, main, side } = app();
+   const id = crypto.randomUUID();
+   const file = join(chats.folder, `${id}.json`);
+   const atRest = async () => {
+      assert.ok(readFileSync(file).length > 128 * 1024, 'the middle is not read');
+      return Object.keys(await restsOf([{ id, file }])).length === 1;
+   };
+   chats.open(id, main, 'claude');
+   await chats.configure(id, { permissionMode: 'acceptEdits' });
+   await chats.message(id, `hello ${'long '.repeat(40_000)}`);
+   await rests(chats, id);
+   chats.planMove(id);
+   assert.equal(await atRest(), true);
+   chats.planMove(id, { to: side, keep: 'leave', files: [] });
+   assert.equal(await atRest(), false, 'it waits to change its branch');
+   chats.planMove(id);
+   assert.equal(await atRest(), true);
+   const slow = chats.message(id, 'work through a list');
+   await until('a turn runs', () => chats.stateOf(id).turnStartedAt);
+   await chats.message(id, 'and then this');
+   chats.planMove(id);
+   assert.equal(await atRest(), false, 'a turn runs and a message waits');
+   await slow;
+   await until('both are done', async () => chats.stateOf(id).status === 'idle' && !chats.stateOf(id).queued.length && !chats.stateOf(id).turnStartedAt);
+   chats.planMove(id);
+   assert.equal(await atRest(), true);
 });
 
 test('what the chat writes while its move waits goes along; what someone else writes stays and is named', async () => {
