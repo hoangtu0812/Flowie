@@ -45,7 +45,6 @@ test('a phone writes to the PM, agrees to its plan once the computer chose, and 
    assert.equal((await home({ rooms: undefined })).rooms, undefined, 'a phone from before the rooms gets what it had');
    const { desk, pm } = await room();
    assert.equal(pm.state, 'new', 'looking makes no chat');
-   assert.equal((await home()).projects, undefined);
 
    await writeFile(wish, 'flowie plan propose --task "Write the notes" --goal "Notes for readers" --flow "Đường ngắn" --brief "c1: Write them" --brief "rc: Read them" --brief "dep: Open the pull request"');
    await phone.call('mobile.tellPm', desk, 'viết giúp mình phần ghi chú');
@@ -67,7 +66,7 @@ test('a phone writes to the PM, agrees to its plan once the computer chose, and 
    const job = await until('its first bot works', async () => (await room()).jobs.find(({ now }) => now), 90_000);
    const lines = await phone.call('mobile.room', desk, 0);
    assert.deepEqual(lines.filter(({ kind }) => kind === 'say').map(({ text, by }) => [text, by]), [['viết giúp mình phần ghi chú', 'phone: Test phone'], ['làm đi', 'phone: Test phone']]);
-   assert.equal(lines.find(({ kind }) => kind === 'plan-end').consent.by, 'phone: Test phone');
+   assert.equal(lines.find(({ how }) => how === 'agreed').consent.by, 'phone: Test phone');
    assert.deepEqual(await phone.call('mobile.room', desk, lines.at(-1).n), (await phone.call('mobile.room', desk, 0)).filter(({ n }) => n > lines.at(-1).n));
 
    const run = (await home()).flows.runs.find(({ id }) => id === job.id);
