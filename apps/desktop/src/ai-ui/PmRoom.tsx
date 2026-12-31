@@ -347,10 +347,11 @@ function Row({ item, room, steps, goes, onOpen }: { item: Item; room: PmRoom; st
       );
    }
    const asks = item.kind === 'ask' && item.open;
-   // Flowie led it and merged nothing, as in a project that is on neither GitHub nor Azure DevOps: the work is on its branch.
-   // VI: Flowie dẫn việc này và không gộp gì, như ở dự án không có GitHub hay Azure DevOps: phần việc nằm trên nhánh của nó.
+   // Flowie led it and merged nothing, as in a project that is on neither GitHub nor Azure DevOps: the work is on its branch. Every job has a branch, so it is named only when a commit was made there.
+   // VI: Flowie dẫn việc này và không gộp gì, như ở dự án không có GitHub hay Azure DevOps: phần việc nằm trên nhánh của nó. Việc nào cũng có nhánh, nên chỉ nêu tên khi trên đó đã có commit.
    const ended = item.kind === 'job' && item.line.what === 'done' ? room.jobs.find(({ id }) => id === item.line.job) : undefined;
-   const onBranch = ended && !ended.lead && !ended.pull ? ended.branch : undefined;
+   const committed = useFlows(({ runs }) => !!ended && !!runs.find(({ id }) => id === ended.id)?.commit);
+   const onBranch = ended && committed && !ended.lead && !ended.pull ? ended.branch : undefined;
    const task = item.kind === 'ask' ? room.jobs.find(({ id }) => id === item.job)?.task : undefined;
    const done = item.kind === 'job' && (item.line.what === 'done' || item.line.what === 'merged');
    // The PM is drawn once for what it says in a row; a question has it again. VI: PM được vẽ một lần cho các tin liền nhau; câu hỏi thì vẽ lại.

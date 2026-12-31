@@ -576,6 +576,21 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
    }
 });
 
+// Every job has a branch, also one that only analysed. VI: Việc nào cũng có nhánh, kể cả việc chỉ phân tích.
+test('a job that is over names its branch only when a commit was made there', async () => {
+   const [job] = ROOMS.working.jobs;
+   const over = { ...job, state: 'done', now: undefined, endedAt: job.startedAt + 1, steps: job.steps.map((step) => ({ ...step, state: 'done' })) };
+   const at = { ...ROOMS.working, jobs: [over] };
+   const lines = [...JOURNAL, { n: JOURNAL.at(-1).n + 1, at: Date.now(), kind: 'job', job: job.id, task: job.task, what: 'done' }];
+   const line = room().locator('[data-pm-feed] [data-line="job"]').last();
+   const run = { ...runOf(over), state: 'done', endedAt: over.endedAt };
+   await put(at, lines, { runs: [run] });
+   await line.getByText('KV-140').waitFor();
+   assert.doesNotMatch(await line.innerText(), new RegExp(job.branch));
+   await put(at, lines, { runs: [{ ...run, commit: '4f1c2aa0b7d94c1e8a35f0d2c6b7e8f901234567' }] });
+   await line.getByText(job.branch).waitFor();
+});
+
 // Last, as it puts another tile beside the room. VI: Đứng cuối vì nó đặt thêm một ô cạnh phòng.
 test('a press on a step that has begun opens its session beside the room', async () => {
    await put(...branching());
