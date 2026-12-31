@@ -4,6 +4,7 @@
 // VI: sẵn và nhúng vào (scripts/build-ui.mjs).
 import css from 'ai-ui.css';
 import bots from './bots.svg';
+import { listenToPeople } from './people';
 import { listenToAutomations, openPlace, refreshAutomations } from './automation-store';
 import { createRoot } from 'react-dom/client';
 import { api } from './api';
@@ -71,6 +72,7 @@ listenToChats();
 listenToAutomations();
 listenToWorkers();
 listenToBrowser();
+listenToPeople();
 listenForQuit();
 let pendingPlace: unknown;
 api.app.on('app:open-place', (place) => {

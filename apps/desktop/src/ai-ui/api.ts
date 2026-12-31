@@ -67,6 +67,7 @@ import type {
    AgentStatus,
    ChatModel,
    Undoable,
+   PeopleState,
 } from '../ai/types';
 
 import type { AutomationRun, AutomationView } from '../ai/schedule';
@@ -373,6 +374,16 @@ export const api = {
       onShow: (listen: (worktreeId: string) => void) => ipcRenderer.on('ai:browser:show', (_event, id) => listen(id)),
       onStep: (listen: (step: BrowserStep) => void) => ipcRenderer.on('ai:browser:step', (_event, step) => listen(step)),
       onNoDownload: (listen: () => void) => ipcRenderer.on('ai:browser:no-download', () => listen()),
+   },
+   // Chat between people (src/people.ts). VI: Chat giữa người với người (src/people.ts).
+   people: {
+      state: () => call<PeopleState>('people:state'),
+      keep: (guest: string) => call<void>('people:keep', guest),
+      connect: (address: string) => call<void>('people:connect', address),
+      reopen: () => call<void>('people:reopen'),
+      signOut: () => call<void>('people:sign-out'),
+      onState: (listen: (state: PeopleState) => void) => ipcRenderer.on('ai:people:state', (_event, state) => listen(state)),
+      onShow: (listen: () => void) => ipcRenderer.on('ai:people:show', () => listen()),
    },
    chat: {
       open: (chatId: string, worktreeId: string, agent?: AgentId) =>

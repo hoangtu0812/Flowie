@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- Chat with your colleagues inside Flowie Desktop. A Chat button beside Activity, Automations and Mobile opens the chat of Flowie web and shows how many messages are unread. The first time you enter your server's address and sign in, with Microsoft too; after that the app connects by itself when it opens. Nothing connects before you sign in, and Sign out of Chat in the gear menu ends it and clears the session from the computer. The computer tells you of a direct message or a mention, never with the message's words; a switch in Settings › Notifications turns that off. Until the server has DTD-2395, browser notifications must also be on in your Flowie account. Needs a new Desktop version; no server change. (DTD-2335)
+  VI: Nhắn tin với đồng nghiệp ngay trong Flowie Desktop. Nút Chat cạnh Activity, Automations và Mobile mở trang chat của Flowie web và hiện số tin chưa đọc. Lần đầu bạn nhập địa chỉ máy chủ rồi đăng nhập, kể cả bằng Microsoft; các lần sau app tự kết nối khi mở. Chưa đăng nhập thì không có kết nối nào; mục Đăng xuất Chat trong menu bánh răng sẽ ngắt kết nối và xoá phiên khỏi máy. Máy tính báo khi có tin riêng hoặc tin nhắc tên bạn, không kèm nội dung tin; tắt được ở Settings › Thông báo. Khi máy chủ chưa có DTD-2395, tài khoản Flowie còn phải bật thông báo trình duyệt. Cần bản Desktop mới; máy chủ không đổi.
+
 ### Fixed
 
 - Flowie AI on tablets: a short message such as "Copied" no longer covers the clock and the battery sign when a panel of a tile is open. Phones are unchanged. Needs a new build of the phone app; no server change. (DTD-2393, #774)

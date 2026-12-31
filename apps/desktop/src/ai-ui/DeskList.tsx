@@ -6,7 +6,7 @@
 // VI: và từng worktree với các tab đang mở, rồi các dự án với những worktree chưa mở gì. Được ghim thì đứng cạnh các ô, không thì là
 // VI: ngăn kéo nổi trên các ô. Thứ tự là do người dùng chọn và không chạy theo việc của agent, còn việc cần người dùng có chỗ riêng
 // VI: ở phía trên, nên không gì tự dời dưới con trỏ.
-import { Bell, CalendarClock, ChevronRight, FolderGit2, FolderPlus, GitFork, LayoutGrid, Pencil, Pin, Plus, Smartphone, Workflow, X } from 'lucide-react';
+import { Bell, CalendarClock, ChevronRight, FolderGit2, FolderPlus, GitFork, LayoutGrid, MessagesSquare, Pencil, Pin, Plus, Smartphone, Workflow, X } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CUT } from '../ai/turn';
 import { cleanTitle, DESK, SETUP, type RepoListing, type Tab, type Worktree } from '../ai/types';
@@ -26,6 +26,7 @@ import { AgentLogo, cn, IconButton, shortTimeAgo, StatusGlyph, useTicking } from
 import { UsageBar } from './UsageBar';
 import { SETUP_WORDS, stuckOn, waitsFor, waitsUnder, type nestedTabs } from './worker-tree';
 import { useFlowAsks } from './flows';
+import { usePeople } from './people';
 import { useNest, useReports, useWorkers } from './workers';
 
 const NO_TABS: Tab[] = [];
@@ -102,10 +103,12 @@ export function DeskList({ floating }: { floating: boolean }) {
       (list.current!.querySelector('[data-row-on]') ?? list.current!.querySelector('[aria-current]'))?.scrollIntoView({ block: 'nearest' });
       pill.current = glide(list.current!, pill.current);
    }, [front, place, view]);
-   const page = (label: string, icon: ReactNode, name: 'activity' | 'automations' | 'mobile', badge = 0) => (
+   const unread = usePeople((state) => state.unread);
+   // What waits on the person is told apart from messages by the colour. VI: Việc đang chờ người dùng khác tin nhắn ở màu.
+   const page = (label: string, icon: ReactNode, name: 'activity' | 'automations' | 'mobile' | 'people', badge = 0) => (
       <span className="relative">
          <IconButton label={label} active={view === name} onClick={() => (name === 'activity' ? openActivity() : useApp.setState({ view: name }))}>{icon}</IconButton>
-         {!!badge && <span aria-hidden className="pointer-events-none absolute -top-0.5 -right-0.5 min-w-3.5 rounded-full bg-agent-question px-1 text-center text-[10px] leading-3.5 font-semibold text-background">{badge}</span>}
+         {!!badge && <span aria-hidden className={cn('pointer-events-none absolute rounded-full text-center font-semibold', name === 'people' ? '-top-1 -right-1 min-w-4 bg-primary px-[5px] text-[10.5px] leading-4 text-primary-foreground' : '-top-0.5 -right-0.5 min-w-3.5 bg-agent-question px-1 text-[10px] leading-3.5 text-background')}>{badge > 99 ? '99+' : badge}</span>}
       </span>
    );
    return (
@@ -143,6 +146,7 @@ export function DeskList({ floating }: { floating: boolean }) {
          {!usageInBar && <div className="shrink-0 px-3 pb-1 text-xs text-muted-foreground"><UsageBar /></div>}
          <div className="flex h-10 shrink-0 items-center gap-1 px-2.5 pb-2">
             {page('Activity', <Bell />, 'activity', needs)}
+            {page(unread ? say({ vi: `Chat, ${unread} tin chưa đọc`, en: `Chat, ${unread} unread` }) : 'Chat', <MessagesSquare />, 'people', unread)}
             {page('Automations', <CalendarClock />, 'automations')}
             {page('Mobile', <Smartphone />, 'mobile')}
             <span className="flex-1" />

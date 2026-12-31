@@ -146,11 +146,13 @@ const TEXT = {
       aChatTurnEnded: { vi: 'Một lượt chat kết thúc.', en: 'A chat turn ended.' },
       aTurnFailed: { vi: 'Lượt bị lỗi', en: 'A turn failed' },
       aChatTurnStopped: { vi: 'Một lượt chat dừng vì lỗi.', en: 'A chat turn stopped with an error.' },
+      aMessage: { vi: 'Tin nhắn trong Chat', en: 'A message in Chat' },
+      directOrMention: { vi: 'Tin riêng, hoặc tin nhắc tên bạn. Cần bật cả thông báo trình duyệt trong tài khoản Flowie.', en: 'A direct message, or one that mentions you. Browser notifications must also be on in your Flowie account.' },
       quietHours: { vi: 'Giờ yên lặng', en: 'Quiet hours' },
       noNotificationsInThis: { vi: 'Không hiện thông báo trong khoảng này. Để trống để luôn báo.', en: 'No notifications in this window. Leave empty to always notify.' },
       from: { vi: 'Từ', en: 'From' },
       to: { vi: 'Đến', en: 'To' },
-      notificationsShowOnlyWhile: { vi: 'Thông báo chỉ hiện khi cửa sổ Flowie không ở phía trước, và vẫn có khi đã đóng app. Bấm vào thì mở đúng chat.', en: 'Notifications show only while no Flowie window is in front, and even after the app is closed. Clicking one opens its chat.' },
+      notificationsShowOnlyWhile: { vi: 'Thông báo về agent chỉ hiện khi cửa sổ Flowie không ở phía trước, và vẫn có khi đã đóng app. Bấm vào thì mở đúng chat.', en: 'Notifications about agents show only while no Flowie window is in front, and even after the app is closed. Clicking one opens its chat.' },
    },
 } satisfies Record<SectionId, Record<string, Words>>;
 
@@ -935,9 +937,10 @@ const effectNames = (effects?: ThemeEffects) =>
 // VI: Những thông báo máy tính hiện khi Flowie không ở phía trước, và giờ yên lặng.
 function NoticeSettingsRows() {
    const say = useSay();
-   const current = useApp((state) => state.settings?.notifications) ?? NOTICE_DEFAULTS;
+   const saved = useApp((state) => state.settings?.notifications);
+   const current = { ...NOTICE_DEFAULTS, ...saved };
    const change = (value: Parameters<typeof setNoticeSettings>[0]) => void setNoticeSettings(value).catch(showProblem);
-   const rows: { key: 'needs' | 'done' | 'failed'; title: { vi: string; en: string }; detail: { vi: string; en: string } }[] = [
+   const rows: { key: 'needs' | 'done' | 'failed' | 'people'; title: { vi: string; en: string }; detail: { vi: string; en: string } }[] = [
       {
          key: 'needs',
          title: TEXT.notifications.anAgentNeedsYou,
@@ -952,6 +955,11 @@ function NoticeSettingsRows() {
          key: 'failed',
          title: TEXT.notifications.aTurnFailed,
          detail: TEXT.notifications.aChatTurnStopped,
+      },
+      {
+         key: 'people',
+         title: TEXT.notifications.aMessage,
+         detail: TEXT.notifications.directOrMention,
       },
    ];
    return (

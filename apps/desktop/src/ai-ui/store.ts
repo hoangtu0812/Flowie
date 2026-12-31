@@ -54,7 +54,7 @@ export const AGENT_NAMES = new Proxy<Record<AgentId, string>>(
 export const agentWord = (agent: AgentId) => (agent === 'claude' ? 'Claude' : AGENT_NAMES[agent]);
 
 type Side = 'left' | 'right';
-type View = 'workspace' | 'settings' | 'activity' | 'automations' | 'mobile';
+type View = 'workspace' | 'settings' | 'activity' | 'automations' | 'mobile' | 'people';
 
 type State = WorkspaceSession & {
    loaded: boolean;
@@ -579,7 +579,7 @@ export async function setOrchestrationSettings(change: Partial<Settings['orchest
 
 // Changes which notifications the computer shows; the daemon reads them for the next one.
 // VI: Đổi những thông báo máy tính hiện; daemon đọc chúng cho thông báo kế tiếp.
-export const NOTICE_DEFAULTS = { needs: true, done: true, failed: true, quietFrom: '', quietTo: '' };
+export const NOTICE_DEFAULTS = { needs: true, done: true, failed: true, people: true, quietFrom: '', quietTo: '' };
 export async function setNoticeSettings(change: Partial<NonNullable<Settings['notifications']>>) {
    const settings = get().settings ?? (await api.settings.get());
    const notifications = { ...NOTICE_DEFAULTS, ...settings.notifications, ...get().settings?.notifications, ...change };
