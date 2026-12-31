@@ -24,6 +24,8 @@ pull request and commit references, which are for us.
 - Chat inside Flowie Desktop notifies about direct messages and mentions even when the account's browser notification switch is off (DTD-2395).
 - Flowie AI on tablets: a short message such as "Copied" no longer covers the clock and the battery sign when a panel of a tile is open. Phones are unchanged. Needs a new build of the phone app; no server change. (DTD-2393, #774)
   VI: Flowie AI trên máy tính bảng: thông báo ngắn như "Copied" không còn đè lên đồng hồ và biểu tượng pin khi một bảng của ô đang mở. Điện thoại không đổi. Cần bản dựng mới của app điện thoại; máy chủ không đổi.
+- Flowie AI on a phone or tablet: opening a very long chat no longer makes the connection to the computer drop and reconnect over and over. The phone now gets the newest part of such a chat; the whole of it stays on the computer. Needs a new Flowie Desktop; the phone app stays as it is. (DTD-2396)
+  VI: Flowie AI trên điện thoại hay máy tính bảng: mở một đoạn chat rất dài không còn làm kết nối tới máy tính rớt rồi nối lại liên tục. Điện thoại nay nhận phần mới nhất của đoạn chat đó; toàn bộ vẫn nằm trên máy tính. Cần bản Flowie Desktop mới; app điện thoại giữ nguyên. (DTD-2396)
 - CI: browser tests no longer fail by chance on WebKit when a page starts a request while it is already being left, and two of them notice a real CORS failure again. Tests only, nothing to deploy. (DTD-2391, #773)
   VI: CI: các bài thử trình duyệt không còn hỏng ngẫu nhiên trên WebKit khi trang bắt đầu gọi một yêu cầu trong lúc đang bị rời đi, và hai bài trong số đó lại phát hiện được lỗi CORS thật. Chỉ đổi bài thử, không cần triển khai. (DTD-2391, #773)
 
