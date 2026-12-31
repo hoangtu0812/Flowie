@@ -1,12 +1,13 @@
 // The PM's room on the real daemon (DTD-2429), nothing answered by the test: the person writes, presses the plan's button, and the job runs to the
-// deploy that waits for them. Only the agent is played.
-// VI: Phòng PM trên daemon thật (DTD-2429), bài test không tự trả lời gì: người dùng viết, bấm nút trên kế hoạch, và việc chạy tới chỗ deploy chờ
-// VI: họ. Chỉ có agent là đóng giả.
+// merge that waits for them. Only the agent and GitHub are played.
+// VI: Phòng PM trên daemon thật (DTD-2429), bài test không tự trả lời gì: người dùng viết, bấm nút trên kế hoạch, và việc chạy tới chỗ chờ họ
+// VI: gộp. Chỉ có agent và GitHub là đóng giả.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { callDaemon, contentSize, openMenu, until } from './wait.mjs';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 
@@ -18,13 +19,20 @@ before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-pm-live-'));
    wish = join(bin, 'wish');
    await writeFile(wish, '');
+   const pulls = join(bin, 'gh.json');
+   await writeFile(pulls, JSON.stringify({ created: [], real: true, checks: [] }));
    work = await openWorkspaceApp({
-      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FLOWIE_FLOW_TICK_MS: '1000' },
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FLOWIE_FLOW_TICK_MS: '1000', FLOWIE_GIT_HOSTING: 'github', FLOWIE_GH_PATH: fileURLToPath(new URL('fixtures/fake-gh.mjs', import.meta.url)), FAKE_GH_STATE: pulls },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       make: async (repository, git) => {
          await writeFile(join(repository, 'readme.md'), '# Read me\n');
          git('add', '-A');
          git('commit', '-q', '-m', 'first');
+         git('init', '-q', '--bare', '-b', 'main', join(bin, 'origin.git'));
+         git('remote', 'add', 'origin', join(bin, 'origin.git'));
+         git('push', '-q', 'origin', 'HEAD:main');
+         git('fetch', '-q', 'origin');
+         git('remote', 'set-head', 'origin', 'main');
       },
    });
    work.pane.setDefaultTimeout(30_000);
@@ -35,22 +43,60 @@ after(async () => {
    await rm(bin, { recursive: true, force: true });
 });
 
-test('a message, a plan, one press, and a job that runs until the deploy waits for the person', async () => {
-   const { pane } = work;
+// From words to the PM to the press that begins the job. VI: Từ lời nhắn PM tới lần bấm cho việc bắt đầu.
+const give = async (app) => {
+   const { pane } = app;
+   const here = pane.locator('[data-pm-room]:visible');
    await openMenu(pane, 'Team');
    await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
    await writeFile(wish, 'flowie plan propose --task "Write the notes" --goal "Notes for readers" --flow "Đường ngắn" --brief "c1: Write them" --brief "rc: Read them" --brief "dep: Open the pull request"');
-   await room().locator('[data-pm-input]').click();
+   await here.locator('[data-pm-input]').click();
    await pane.keyboard.type('Please write the notes');
    await pane.keyboard.press('Enter');
-   const yes = room().getByRole('button', { name: 'Go, run commands alone in its own branch' });
+   const yes = here.getByRole('button', { name: 'Go, run commands alone in its own branch' });
    await yes.waitFor();
-   await room().getByText('Please write the notes', { exact: true }).first().waitFor();
-   assert.deepEqual(await callDaemon(work.profile, work.app, 'flow.runs'), [], 'nothing runs before the press');
+   // The PM is woken when a job ends and would propose it again. VI: PM được đánh thức khi việc kết thúc và sẽ đề nghị lại.
+   await writeFile(wish, '');
+   await here.getByText('Please write the notes', { exact: true }).first().waitFor();
+   assert.deepEqual(await callDaemon(app.profile, app.app, 'flow.runs'), [], 'nothing runs before the press');
    await yes.click();
+   return yes;
+};
+
+test('a message, a plan, one press, and a job that runs until the merge waits for the person', async () => {
+   const yes = await give(work);
    await jobs().first().waitFor();
-   await until('the deploy waits for the person', async () => (await room().locator('[data-pm-counts]').innerText()) === '1 job, 1 for you', 90_000);
+   await until('it waits for the person', async () => (await room().locator('[data-pm-counts]').innerText()) === '1 job, 1 for you', 90_000);
    assert.equal(await yes.count(), 0, 'the plan is not asked twice');
+   const [run] = await callDaemon(work.profile, work.app, 'flow.runs');
+   assert.deepEqual(run.asks.map(({ merge }) => merge?.into), ['main']);
+});
+
+test('in a project on neither GitHub nor Azure DevOps the job ends with its branch, and the room says so', async () => {
+   const alone = await openWorkspaceApp({
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FLOWIE_FLOW_TICK_MS: '1000' },
+      settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
+      make: async (repository, git) => {
+         await writeFile(join(repository, 'readme.md'), '# Read me\n');
+         git('add', '-A');
+         git('commit', '-q', '-m', 'first');
+      },
+   });
+   try {
+      alone.pane.setDefaultTimeout(30_000);
+      await contentSize(alone.app, alone.pane, 1440, 900);
+      await give(alone);
+      const here = alone.pane.locator('[data-pm-room]:visible');
+      const run = await until('it is over', async () => (await callDaemon(alone.profile, alone.app, 'flow.runs')).find(({ endedAt }) => endedAt), 90_000);
+      assert.deepEqual([run.state, run.asks], ['done', []]);
+      await here.getByText(`Write the notes is done on the branch ${run.branch}`).click();
+      assert.equal(await here.locator('[data-pm-counts]').innerText(), 'free');
+      const side = alone.pane.locator('[data-pm-side]:visible');
+      await side.getByRole('tab', { name: 'Chart' }).click();
+      await side.locator('[data-step][data-state="skip"]').getByText('The project is on neither GitHub nor Azure DevOps, so the job ends with its branch').waitFor();
+   } finally {
+      await alone.end();
+   }
 });
 
 test('an access the person chose for a bot stays when the project lets commands run alone', async () => {

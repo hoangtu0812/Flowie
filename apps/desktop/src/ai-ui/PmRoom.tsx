@@ -347,6 +347,10 @@ function Row({ item, room, steps, goes, onOpen }: { item: Item; room: PmRoom; st
       );
    }
    const asks = item.kind === 'ask' && item.open;
+   // Flowie led it and merged nothing, as in a project that is on neither GitHub nor Azure DevOps: the work is on its branch.
+   // VI: Flowie dẫn việc này và không gộp gì, như ở dự án không có GitHub hay Azure DevOps: phần việc nằm trên nhánh của nó.
+   const ended = item.kind === 'job' && item.line.what === 'done' ? room.jobs.find(({ id }) => id === item.line.job) : undefined;
+   const onBranch = ended && !ended.lead && !ended.pull ? ended.branch : undefined;
    const task = item.kind === 'ask' ? room.jobs.find(({ id }) => id === item.job)?.task : undefined;
    const done = item.kind === 'job' && (item.line.what === 'done' || item.line.what === 'merged');
    // The PM is drawn once for what it says in a row; a question has it again. VI: PM được vẽ một lần cho các tin liền nhau; câu hỏi thì vẽ lại.
@@ -363,7 +367,7 @@ function Row({ item, room, steps, goes, onOpen }: { item: Item; room: PmRoom; st
                      <AskCard item={item} name={task && nameOfTask(task)} onOpen={() => onOpen(item.job)} />
                   </>
                )
-               : item.kind === 'job' ? <ToThread ok={done} icon={item.line.what === 'paused' ? <Pause /> : item.line.what === 'merged' ? <GitMerge /> : undefined} onOpen={() => onOpen(item.line.job)}>{nameOfTask(item.line.task)} {say(JOB_WORDS[item.line.what])} · {say({ vi: 'xem luồng việc', en: 'see the thread' })}</ToThread>
+               : item.kind === 'job' ? <ToThread ok={done} icon={item.line.what === 'paused' ? <Pause /> : item.line.what === 'merged' ? <GitMerge /> : undefined} onOpen={() => onOpen(item.line.job)}>{nameOfTask(item.line.task)} {say(JOB_WORDS[item.line.what])}{onBranch && ` ${say({ vi: 'trên nhánh', en: 'on the branch' })} ${onBranch}`} · {say({ vi: 'xem luồng việc', en: 'see the thread' })}</ToThread>
                : <Hint icon={<Info aria-hidden />}>{say(item.words)}</Hint>}
          </div>
          {time}
