@@ -237,7 +237,7 @@ test('a move that cannot be put back yet is said in the chat, which sends nothin
       assert.deepEqual([state().status, state().queued.map(({ text }) => text), said(chats, id)], ['idle', ['where are you', 'second'], []]);
       if (!itself) await assert.rejects(moves.retry(id), /index\.lock/);
       rmSync(lock);
-      if (itself) await until('it was tried again', async () => !state().stuck);
+      if (itself) await until('it was tried again', async () => !state().stuck && !moves.movingIn(main));
       else await moves.retry(id);
       assert.deepEqual([state().stuck, state().worktreeId, both(), moves.movingIn(main)], [undefined, main, ['changed\n|new\n', 'first\n|'], false]);
       assert.equal(git('status', '--porcelain'), ' M a.txt\n?? new.txt\n');

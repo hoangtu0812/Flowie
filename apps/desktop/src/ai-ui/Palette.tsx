@@ -38,14 +38,16 @@ export function Palette() {
 }
 
 // The files of a worktree as entries to open. VI: Các file của một worktree thành mục để mở.
-function useFiles(worktreeId: string | null): Entry[] {
-   const [files, setFiles] = useState<string[]>([]);
+// Undefined until they are read. VI: Chưa đọc xong thì là undefined.
+function useFiles(worktreeId: string | null): Entry[] | undefined {
+   const [files, setFiles] = useState<string[]>();
    useEffect(() => {
-      if (worktreeId) void api.files.list(worktreeId).then(setFiles, () => {});
+      if (worktreeId) void api.files.list(worktreeId).then(setFiles, () => setFiles([]));
+      else setFiles([]);
    }, [worktreeId]);
    return useMemo(
       () =>
-         files.map((path) => ({
+         files?.map((path) => ({
             id: `file:${path}`,
             name: path.split('/').pop()!,
             more: path,
@@ -78,11 +80,13 @@ function Launcher({ open }: { open: 'tile' | 'block' | 'file' | { ask: string; i
    const ask = blocks.find(({ id }) => id === step)?.ask;
    const typed = query.trim();
    const shownCards: (Choice & Partial<Block>)[] = open === 'file' ? [] : matching(ask ? ask.choices() : typed ? named(blocks).map((block) => ({ ...block, more: block.what })) : blocks.filter(({ card }) => card), typed);
-   // What is open on another branch comes after the files of the one in front, and says which it is: one name can stand for a file of each.
-   // VI: Thứ đang mở ở nhánh khác đứng sau các file của nhánh đang xem và ghi rõ nhánh nào: một tên có thể là file của từng nhánh.
+   // What is open on another branch comes after the files of the one in front, not before those are read, and says which it is: one name can
+   // stand for a file of each, and Enter would open the wrong one.
+   // VI: Thứ đang mở ở nhánh khác đứng sau các file của nhánh đang xem, không hiện trước khi đọc xong các file đó, và ghi rõ nhánh nào: một tên
+   // VI: có thể là file của từng nhánh, và Enter sẽ mở nhầm.
    const elsewhere = ({ worktreeId, contentType }: Tab) => worktreeId !== work && worktreeId !== DESK && contentType !== 'agent-session';
    const openTabs = (some: (tab: Tab) => boolean) => typed && !ask && open !== 'file' ? matching((tabs ?? []).filter(some).map((tab) => ({ id: tab.id, name: tab.customLabel ?? tab.label, more: tab.path, hint: elsewhere(tab) ? labelOf(useApp.getState().listings, tab.worktreeId)?.text : 'tab', icon: <TabIcon tab={tab} />, run: () => activateTab(desk, tab.id) })), typed) : [];
-   const rows: Entry[] = [...openTabs((tab) => !elsewhere(tab)), ...((typed && !ask) || open === 'file' ? matching(files, typed, MOST_FILES) : []), ...openTabs(elsewhere)];
+   const rows: Entry[] = [...openTabs((tab) => !elsewhere(tab)), ...((typed && !ask) || open === 'file' ? matching(files ?? [], typed, MOST_FILES) : []), ...(files ? openTabs(elsewhere) : [])];
    const all = [...shownCards, ...rows];
    const at = Math.min(picked, all.length - 1);
    const close = (back = true) => {
@@ -260,6 +264,8 @@ export function Opened({ docked }: { docked?: boolean }) {
          id: tab.id,
          name: tab.customLabel ?? tab.label,
          more: tab.path,
+         // On another branch than the tile in front. VI: Ở nhánh khác với ô đang ở trước.
+         note: tab.worktreeId !== work ? labelOf(state.listings, tab.worktreeId)?.text : undefined,
          hint: kinds[tab.contentType],
          icon: <TabIcon tab={tab} />,
          run: () => activateTab(desk!, tab.id),
@@ -315,7 +321,7 @@ export function Opened({ docked }: { docked?: boolean }) {
    }, [blocks, state.closedTabs.length, state.corner, state.shownOn, state.layout, state.listings, state.activeWorktreeId, worktreeId, state.lang]);
 
    const typed = query.trim();
-   const found = [...matching(places, typed), ...(typed ? matching(fileEntries, typed, MOST_FILES) : [])];
+   const found = [...matching(places, typed), ...(typed ? matching(fileEntries ?? [], typed, MOST_FILES) : [])];
    const runs = matching(commands, typed);
    const lists = [
       { title: say({ vi: 'Đi tới', en: 'Go to' }), entries: found },

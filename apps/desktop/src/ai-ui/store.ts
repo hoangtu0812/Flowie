@@ -579,7 +579,8 @@ export async function load() {
       // As it is now: a listener called before this one may have changed it further. VI: Đúng như lúc này: listener được gọi trước có thể đã đổi thêm.
       const now = get();
       const tabs = tabsByDesk(now);
-      const desks = Object.fromEntries([...new Set([...Object.keys(tabs), ...Object.keys(now.tiles)])].map((id) => [id, { tiles: now.tiles[id] ? leaves(now.tiles[id].root).filter((one) => !isEmpty(one)) : [], front: now.tiles[id]?.active ?? '', tabs: (tabs[id] ?? []).map((tab) => tab.id) }]));
+      // Desks only: a worktree that shares one would say it has no tiles. VI: Chỉ các bàn: worktree dùng chung bàn sẽ bị hiểu là không có ô nào.
+      const desks = Object.fromEntries([...new Set([...Object.keys(tabs), ...Object.keys(now.tiles)])].filter((id) => deskFor(now, id) === id).map((id) => [id, { tiles: now.tiles[id] ? leaves(now.tiles[id].root).filter((one) => !isEmpty(one)) : [], front: now.tiles[id]?.active ?? '', tabs: (tabs[id] ?? []).map((tab) => tab.id) }]));
       api.session.set({ ...(Object.fromEntries(keys.map((key) => [key, now[key]])) as WorkspaceSession), desks });
    };
    useApp.subscribe((state, before) => {

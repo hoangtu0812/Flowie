@@ -313,6 +313,9 @@ test('a site that opens without asking can be taken off the list (DTD-1794)', as
 test('in a 760×600 window General stays on screen and still saves', async () => {
    await resize(760, 600);
    await until('the pane narrows', () => pane.evaluate(() => innerWidth <= 760));
+   // The list folds away as the window narrows. VI: Danh sách tự gấp lại khi cửa sổ hẹp đi.
+   await pane.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+   await until('the list folded away', async () => (await pane.getByRole('button', { name: 'Settings menu' }).count()) === 0);
    await openGeneral();
    assert.equal(
       await pane.evaluate(() => {
