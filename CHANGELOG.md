@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Added
+
+- The upgrade of Flowie Desktop from a released version to any branch can be tried on macOS and Windows by hand: start the `desktop-installers` workflow with `upgrade_from`, for example `v0.48.1`. It checks that tabs, running terminals, a chat that waits for approval and the queue of tasks survive the update and going back, on made-up data only. Nothing in the app changes. (DTD-2411, #788)
+  VI: Có thể thử bằng tay việc nâng cấp Flowie Desktop từ một bản đã phát hành lên nhánh bất kỳ, trên macOS và Windows: chạy workflow `desktop-installers` với `upgrade_from`, ví dụ `v0.48.1`. Lượt thử kiểm tra tab, terminal đang chạy, chat chờ duyệt và hàng chờ task còn nguyên sau khi cập nhật và khi quay về bản cũ, chỉ dùng dữ liệu giả. App không đổi gì. (DTD-2411, #788)
+
 ### Changed
 
 - Flowie Desktop: every chat and terminal shows its branch in its tile, and a chat can be moved to another branch from there: to one that exists or a new one of its own. Files that are not committed go along, are committed first or stay, each with the name of the chat that changed it; a move can be undone, and one asked for during a turn happens when it ends, and when work the agent left running in the background has ended. What the turn still commits then reaches a branch made for that move, unless somebody already works there: the chat says so. Deleting a worktree asks again when more would be lost than it said. The right column always names the branch it is about, follows the tile in front, and can be kept where it is. Two agents at work in one worktree are pointed out before they overwrite each other, and again when they changed the same file. A chat whose worktree is gone can be read and goes on in another. A terminal stays in the folder it began in, and a branch pressed in its menu opens a new one there. Moving needs the session daemon of this version: while agents or terminals of the version before still run, the menu says so and how to go on. (#783)
