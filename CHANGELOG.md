@@ -19,6 +19,11 @@ pull request and commit references, which are for us.
 
 ## Unreleased
 
+### Changed
+
+- Flowie Desktop: the desk a tab shows at and the worktree it works in are now told apart everywhere in the app, so that a later version can give a project one desk for all its worktrees. Nothing looks or works differently yet, and nothing saved changes. (DTD-2400, #NNN)
+  VI: Flowie Desktop: desk mà một tab đang hiện và worktree mà nó làm việc nay được phân biệt ở mọi nơi trong app, để một bản sau cho mỗi dự án một desk chung cho mọi worktree. Hiện chưa có gì khác về hình thức hay cách dùng, và dữ liệu đã lưu không đổi. (DTD-2400, #NNN)
+
 ### Fixed
 
 - Flowie AI with the app lock on: a question that was still open, such as "Turn on Full access?" or "Paste 3 lines?", is now closed as cancelled when the app locks, and none of its buttons do anything while the app is locked. Applies to Android, iPhone and iPad. Needs a new build of the phone app; no server change. (DTD-2394, #777)

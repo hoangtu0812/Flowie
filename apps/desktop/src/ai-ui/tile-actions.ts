@@ -5,7 +5,7 @@
 // VI: thay đổi theo khi tab được mở, chọn hay đóng, và tab của ô đang ở trước là tab đang ở trước của bàn đó.
 import { DESK, type Tab } from '../ai/types';
 import { api } from './api';
-import { deskOf, shownAt, tabsByDesk } from './desk-of';
+import { deskFor, deskOf, isAway, shownAt, tabsByDesk } from './desk-of';
 import { closeTab, cornered, frontTab, inSight, isGit, moveTab, newTab, openAgent, openContentTab, opensIn, placeOf, preferredAgent, saveLayout, showProblem, twoIn, useApp } from './store';
 import { beside, dropLeaf, grid, isEmpty, leaves, MOST_TILES, moveLeaf, placed, renameLeaves, replaceLeaf, show, showNear, splitLeaf, twoRows, without, withRatio, type Direction, type Rect, type Side, type Tiles } from './tiles';
 
@@ -250,7 +250,8 @@ export async function moveTerminal(tab: Tab, place: string) {
    const { ptyIdByTabId, tiles } = useApp.getState();
    const desks = tabsByDesk(useApp.getState());
    const from = deskOf(useApp.getState(), tab);
-   const [before, beside, bare] = [tiles[from], desks[from] ?? [], !desks[place]?.length];
+   const to = deskFor(useApp.getState(), place);
+   const [before, beside, bare] = [tiles[from], desks[from] ?? [], !desks[to]?.length];
    await api.pty.move(ptyIdByTabId[tab.id]!, place);
    moveTab(tab, place);
    if (!before || !bare) return;
@@ -263,7 +264,7 @@ export async function moveTerminal(tab: Tab, place: string) {
       if (![...names.values()].includes(opened)) names.set(id, opened);
    }
    const root = renameLeaves(before.root, (id) => names.get(id));
-   if (root) useApp.setState((state) => put(state, place, { root, active: tab.id }));
+   if (root) useApp.setState((state) => put(state, to, { root, active: tab.id }));
 }
 
 // Shows a worker's tab beside the tab that gave it work, on that tab's desk (DTD-2195).
@@ -275,7 +276,7 @@ export function showBeside(tab: Tab, lead: Tab, behind = false) {
       const moved = { ...state, ...shownAt(state, [tab], desk) };
       const tabs = (tabsByDesk(moved)[desk] ?? []).filter(({ id }) => id !== tab.id);
       const now = state.tiles[desk] && without(state.tiles[desk], new Set([tab.id, ...tabs.map(({ id }) => id)]));
-      const guests = Object.keys(moved.shownOn).filter((id) => tabs.some((one) => one.id === id && one.worktreeId !== desk));
+      const guests = Object.keys(moved.shownOn).filter((id) => tabs.some((one) => one.id === id && isAway(moved, one)));
       const { shownOn } = moved;
       const next = showNear(now ?? first(lead.id, tabs), tab.id, lead.id, guests, room.box);
       if (behind && now && leaves(next.root).includes(now.active)) return { shownOn, ...put(moved, desk, { ...next, active: now.active }) };
@@ -306,9 +307,10 @@ export function openOwnDesk({ id, worktreeId }: Tab) {
       const all = state.tabsByWorktree[worktreeId] ?? [];
       const here = all.find((tab) => tab.id === id);
       if (!here) return {};
-      const moved = { ...state, ...shownAt(state, all.filter((tab) => deskOf(state, tab) === deskOf(state, here)), worktreeId, true) };
+      const desk = deskFor(state, worktreeId);
+      const moved = { ...state, ...shownAt(state, all.filter((tab) => deskOf(state, tab) === deskOf(state, here)), desk, true) };
       const { shownOn, tiles, activeTabByWorktree } = moved;
-      return { shownOn, tiles, activeTabByWorktree: { ...activeTabByWorktree, [worktreeId]: id }, activeWorktreeId: worktreeId, view: 'workspace' };
+      return { shownOn, tiles, activeTabByWorktree: { ...activeTabByWorktree, [desk]: id }, activeWorktreeId: desk, view: 'workspace' };
    });
 }
 

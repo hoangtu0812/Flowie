@@ -8,7 +8,7 @@ import type { Shown } from '../ai/orchestration';
 import { DESK, type AgentId, type Tab } from '../ai/types';
 import { useAutomations } from './automation-store';
 import { api } from './api';
-import { deskOf } from './desk-of';
+import { deskFor, deskOf } from './desk-of';
 import { forgetResults } from './inbox';
 import { activateTab, frontTab, inSight, newChatTab, openContentTab, ownRun, patchTab, refresh, selectWorktree, showFailure, showProblem, useApp, worktreeById } from './store';
 import { showBeside } from './tile-actions';
@@ -88,8 +88,9 @@ export function showTab(tab: Tab) {
    const state = useApp.getState();
    const { chatId } = tab;
    const beside = () => {
-      const { shownOn, tabsByWorktree, ptyIdByTabId } = useApp.getState();
-      const lead = chatId && shownOn[tab.id] !== tab.worktreeId ? leadOf(chatId, Object.values(tabsByWorktree).flat(), useWorkers.getState().workers, ptyIdByTabId) : undefined;
+      const now = useApp.getState();
+      const { shownOn, tabsByWorktree, ptyIdByTabId } = now;
+      const lead = chatId && shownOn[tab.id] !== deskFor(now, tab.worktreeId) ? leadOf(chatId, Object.values(tabsByWorktree).flat(), useWorkers.getState().workers, ptyIdByTabId) : undefined;
       if (lead) showBeside(tab, lead);
       return !!lead;
    };
