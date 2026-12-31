@@ -58,6 +58,8 @@ pull request and commit references, which are for us.
 
 ### Fixed
 
+- Flowie Desktop: a test covers the request of a PM's bot while the page of Chat lies over the PM's room: it is answered from the card in the corner. Nothing changes in the app. (#816)
+  VI: Flowie Desktop: có bài thử cho yêu cầu của bot do PM dẫn khi trang Chat nằm trên phòng PM: người dùng trả lời từ thẻ ở góc. App không đổi gì.
 - Flowie Desktop: after Flowie or the computer was closed while a job was running, each of its bots goes on, or the person is asked. Before, the words that tell a bot to go on were given once; when they were lost, as while the app could not open its chat yet, the step stayed “Interrupted” and nobody was told. They are now given again until the bot begins a turn, and after two and a half minutes the job asks what to do. (#816)
   VI: Flowie Desktop: sau khi Flowie hay máy tính bị đóng lúc một việc đang chạy, mỗi bot của việc đó sẽ làm tiếp, hoặc người dùng được hỏi. Trước đây lời nhắn bot làm tiếp chỉ được gửi một lần; nếu lời đó bị mất, như khi app chưa mở được chat của bot, thì bước nằm yên ở “Bị ngắt” mà không ai được báo. Nay lời nhắn được gửi lại tới khi bot bắt đầu một lượt, và sau hai phút rưỡi thì việc hỏi người dùng nên làm gì.
 - Flowie Desktop: “Give to an agent…” on a colleague's message no longer offers the chats of a project's PM or of the bots it leads. A colleague's words never count as the person's yes to a plan. (#816)

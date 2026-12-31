@@ -110,6 +110,63 @@ test('both are where they were after the app opens again', async () => {
    await tabRows(work.pane, 'people', 'Trần Bình').waitFor();
 });
 
+// The room shows what its bots ask; while the page of Chat lies over it, the card in the corner has to (ReplyCard.tsx).
+// VI: Phòng hiện điều các bot của nó hỏi; khi trang Chat nằm trên phòng thì thẻ ở góc phải làm việc đó (ReplyCard.tsx).
+test('a request of a bot is in the room, and in the corner while the page of Chat covers the room', async () => {
+   const { pane } = work;
+   const card = () => pane.locator('[data-reply-card]');
+   const [job] = ROOMS.working.jobs;
+   const steps = job.steps.map((step, at) => (at ? step : { ...step, state: 'ask', chatId: 'code-chat', worktreeId: work.worktreeId }));
+   const request = (id, command) => ({ kind: 'approval', id, toolName: 'Bash', input: { command }, state: 'pending' });
+   const chatNow = { chatId: 'code-chat', worktreeId: work.worktreeId, agent: 'claude', status: 'waiting', model: '', permissionMode: 'default', effort: 'default', models: [], others: [], canFork: false, commands: [], queued: [] };
+   const tell = (...events) => work.app.evaluate(({ webContents }, events) => {
+      const window = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html'));
+      for (const event of events) window.send(...event);
+   }, events);
+   await work.app.evaluate(({ webContents }, { room, run, chat, request }) => {
+      globalThis.answers = [];
+      const handlers = webContents.getAllWebContents().find((one) => one.getURL().endsWith('ai.html')).ipc._invokeHandlers;
+      const instead = (channel, answer) => {
+         const own = handlers.get(channel);
+         handlers.set(channel, (event, first, ...rest) => answer(first, rest) ?? own(event, first, ...rest));
+      };
+      instead('daemon:call', (method) => (method === 'pm.rooms' ? { value: [room] } : method === 'flow.runs' ? { value: [run] } : undefined));
+      instead('chat:open', (chatId) => (chatId === 'code-chat' ? { value: { ...chat, records: [request] } } : undefined));
+      instead('chat:answer', (chatId, rest) => (chatId === 'code-chat' ? (globalThis.answers.push(rest), { value: null }) : undefined));
+   }, JSON.parse(JSON.stringify({
+      room: { ...ROOMS.working, desk: work.worktreeId, jobs: [{ ...job, steps }] },
+      run: { id: job.id, rev: 1, flow: { name: job.flow }, task: job.task, worktreeId: work.worktreeId, desk: work.worktreeId, lead: '', agent: 'claude', state: 'run', round: 1, startedAt: job.startedAt, asks: [], links: [], steps: steps.map(({ role: _role, ...step }) => ({ ...step, icon: 'code', agent: 'claude', access: 'edit', what: '' })) },
+      chat: chatNow,
+      request: request('run-1', 'npm test -- orders'),
+   })));
+   // Its tab is on the shelf, as every bot's is. VI: Tab của nó nằm trên khay, như tab của mọi bot.
+   await tell(['ai:orch:open', { worktreeId: work.worktreeId, chatId: 'code-chat', agent: 'claude', worker: 'Code' }], ['flow:changed']);
+   await tabRows(pane, 'agent-session', 'Code').waitFor();
+   await room().getByText(/asks to run: npm test -- orders/).waitFor();
+   assert.equal(await card().count(), 0, 'the room shows it');
+
+   await chatButton().click();
+   await page().waitFor();
+   await card().getByText('npm test -- orders').waitFor();
+   assert.equal(await room().count(), 0);
+   const [over, box] = [await card().boundingBox(), await page().boundingBox()];
+   assert.ok(over.y + 1 >= box.y + box.height || over.x >= box.x + box.width || over.x + over.width <= box.x, `the card covers the page of Chat: ${JSON.stringify([over, box])}`);
+
+   // Back at the desk the room has it again, and only the room. VI: Về lại bàn thì phòng lại hiện nó, và chỉ phòng hiện.
+   await pane.locator('[data-people-list]').getByRole('button').first().click();
+   await room().getByText(/asks to run: npm test -- orders/).waitFor();
+   await card().waitFor({ state: 'detached' });
+
+   await chatButton().click();
+   await card().getByRole('button', { name: 'Allow', exact: true }).click();
+   const answers = await until('it is answered', () => work.app.evaluate(() => globalThis.answers.length && globalThis.answers));
+   assert.deepEqual(answers.map(([id, { decision }]) => [id, decision]), [['run-1', 'allow']]);
+   await tell(['ai:chat:record', 'code-chat', { ...request('run-1', 'npm test -- orders'), state: 'allowed' }], ['ai:chat:state', 'code-chat', { ...chatNow, status: 'working' }]);
+   await card().waitFor({ state: 'detached' });
+   await pane.locator('[data-people-list]').getByRole('button').first().click();
+   await room().waitFor();
+});
+
 const EVIDENCE = process.env.FLOWIE_TEST_EVIDENCE && join(process.env.FLOWIE_TEST_EVIDENCE, 'pm-beside-chat');
 test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () => {
    mkdirSync(EVIDENCE, { recursive: true });
