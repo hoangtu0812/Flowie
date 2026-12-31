@@ -12,7 +12,7 @@ import { ACCESS, checkFlow, into, KINDS, nameOf, type Flow, type FlowStep, type 
 import { bare, ID, IDS, plain, QUOTED } from './flow-ask';
 import { hashOf } from './flow-hash';
 import type { FlowLogs } from './flow-log';
-import { accessFor, needsChoice, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSide, type PmState, type RoomLine, type Commands, type Team } from './flow-plan';
+import { accessFor, asksStill, needsChoice, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSide, type PmState, type RoomLine, type Commands, type Team } from './flow-plan';
 import { LIMIT } from './flow-runs';
 import type { SavedFlows } from './flow-saved';
 import { Problem } from './git';
@@ -60,7 +60,7 @@ const matches = (plan: Plan, shown: unknown) => {
 };
 // The plan and its flow but for the access of the steps that run commands. VI: Kế hoạch cùng quy trình của nó, trừ quyền của các bước chạy lệnh.
 const butCommands = (plan: Plan, flow: Flow) => {
-   const free = <Step extends PlanStep | FlowStep>(steps: Step[]) => steps.map((step): Step => (step.kind === 'code' || step.kind === 'test' ? { ...step, access: 'read', alone: undefined } : step));
+   const free = <Step extends PlanStep | FlowStep>(steps: Step[]) => steps.map((step): Step => (step.kind === 'code' || step.kind === 'test' ? { ...step, access: 'read', alone: undefined, asks: undefined } : step));
    return hashOf({ ...plan, rev: 0, steps: free(plan.steps) }, { ...flow, steps: free(flow.steps) });
 };
 const lower = (one: StepAccess, most: StepAccess) => ACCESS[Math.min(ACCESS.indexOf(one), ACCESS.indexOf(most))]!;
@@ -86,10 +86,12 @@ function withTeam(flow: Flow, { team, commands }: Set): Flow {
 // Who does each step and with what access, as the card shows it. VI: Ai làm từng bước và với quyền nào, như thẻ sẽ hiện.
 function rightsIn(base: Flow, flow: Flow, set: Set) {
    const other = set.commands ? undefined : withTeam(base, { ...set, commands: 'alone' });
-   return (id: string, skip?: string): Pick<PlanStep, 'agent' | 'access' | 'alone'> => {
-      const { agent, access } = flow.steps.find((step) => step.id === id)!;
+   return (id: string, skip?: string): Pick<PlanStep, 'agent' | 'access' | 'alone' | 'asks'> => {
+      const { kind, agent, access } = flow.steps.find((step) => step.id === id)!;
+      const role = roleOf(flow, { id, kind });
+      const asks = !set.commands && !skip && asksStill(kind, agent, Object.hasOwn(set.team, role) ? set.team[role] : undefined, 'alone');
       const alone = other?.steps.find((step) => step.id === id)?.access;
-      return { ...(agent && { agent }), access, ...(alone && alone !== access && !skip && { alone }) };
+      return { ...(agent && { agent }), access, ...(alone && alone !== access && !skip && { alone }), ...(asks && { asks }) };
    };
 }
 
@@ -456,7 +458,7 @@ export class FlowPm implements PmSide {
          const checked = checkFlow(withTeam(kept.base, set));
          if ('problem' in checked) continue;
          const rights = rightsIn(kept.base, checked.flow, set);
-         const steps = kept.plan.steps.map(({ alone: _, ...step }): PlanStep => ({ ...step, ...rights(step.id, step.skip) }));
+         const steps = kept.plan.steps.map(({ alone: _, asks: __, ...step }): PlanStep => ({ ...step, ...rights(step.id, step.skip) }));
          if (hashOf({ ...kept.plan, steps }, checked.flow) === kept.plan.hash) continue;
          this.put(kept, { ...kept.plan, steps }, checked.flow);
          fitted = true;

@@ -253,7 +253,7 @@ test('until the project chose how commands run, “làm đi” begins no plan th
 
 test('while nothing is chosen the card has the access of both choices, as it will really run', async () => {
    const room = begin();
-   const rights = () => Object.fromEntries(room.plans()[0].steps.map(({ id, agent, access, alone }) => [id, [agent, access, alone]]));
+   const rights = () => Object.fromEntries(room.plans()[0].steps.map(({ id, agent, access, alone, asks }) => [id, [agent, access, alone, ...(asks ? ['asks'] : [])]]));
    const seen = async (team, change) => {
       Object.assign(room, { team, commands: undefined, flows: flow.sampleFlows('en', ['claude', 'codex']).filter(({ name }) => name === 'Short').map((one) => ({ ...one, steps: one.steps.map((step) => (step.id === 'c1' ? { ...step, ...change } : step)) })) });
       await room.propose();
@@ -264,8 +264,13 @@ test('while nothing is chosen the card has the access of both choices, as it wil
    assert.deepEqual(rights().rc[2], undefined, 'a review runs the same either way');
    assert.deepEqual(await seen({ code: { access: 'edit' } }, {}), ['claude', 'edit', undefined], 'what the person set for this bot goes first');
    assert.deepEqual(await seen({}, { access: 'ask' }), ['claude', 'ask', undefined], 'a step the flow holds low stays low');
-   assert.deepEqual(await seen({ code: { agent: 'antigravity' } }, {}), ['antigravity', 'edit', undefined], 'an agent that has no such access');
-   assert.deepEqual(await seen({}, { agent: 'codex' }), ['codex', 'edit', undefined], 'the agent is the one of this flow');
+   assert.deepEqual(await seen({ code: { agent: 'antigravity' } }, {}), ['antigravity', 'edit', undefined, 'asks'], 'an agent that has no such access');
+   assert.deepEqual(await seen({ code: { agent: 'antigravity', access: 'ask' } }, {}), ['antigravity', 'ask', undefined], 'nor is that said of one the person set');
+   await room.it.agree(DESK, (await seen({ code: { agent: 'antigravity' } }, {}), room.shown()), 'alone');
+   await soon();
+   assert.deepEqual([room.begun[0].plan.steps[0].access, 'asks' in room.begun[0].plan.steps[0]], ['edit', false]);
+   Object.assign(room, { begun: [], jobs: [] });
+   assert.deepEqual(await seen({}, { agent: 'codex' }), ['codex', 'ask', 'edit'], 'the agent is the one of this flow, and Codex asks only when it asks for files too');
    // What the card said is what runs, and the choice is no part of the plan after that. VI: Thẻ ghi sao thì chạy vậy, và sau đó lựa chọn không còn là phần của kế hoạch.
    assert.equal((await seen({}, {}))[2], 'auto');
    await room.it.agree(DESK, room.shown(), 'alone');
