@@ -525,7 +525,10 @@ async function turn(prompt) {
          } else if (line.startsWith('Read ')) log(`read ${JSON.stringify([line.slice(5), (await useTool('Read', { file_path: line.slice(5) }))?.behavior])}`);
          else await ranFlowie(line);
       }
-      await say(`PM: ${['You are the PM', 'the conversation so far'].filter((part) => prompt.includes(part)).concat('state given').join('; ')}.`);
+      const reply = `PM: ${['You are the PM', 'the conversation so far'].filter((part) => prompt.includes(part)).concat('state given').join('; ')}.`;
+      // Which messages this turn answers: none when Flowie woke the PM by itself. VI: Lượt này trả lời những tin nào: không có tin nào khi chính Flowie gọi PM.
+      log(`pm ${JSON.stringify({ wrote: [...prompt.matchAll(/^The person wrote:\n(.*)/gm)].map(([, words]) => words), reply })}`);
+      await say(reply);
    } else if (process.env.FAKE_FLOW_ASK && prompt.includes('(From Flowie: if the user asks here to run the flow')) {
       // Told of `flowie run start` with a message about a flow (DTD-2326): it runs what the test wrote for it, asked for or not.
       // VI: Được cho biết lệnh `flowie run start` kèm tin nhắc tới quy trình (DTD-2326): nó chạy điều test đã viết sẵn, dù có được yêu cầu hay không.
