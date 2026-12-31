@@ -21,8 +21,8 @@ pull request and commit references, which are for us.
 
 ### Changed
 
-- Flowie Desktop: the desk a tab shows at and the worktree it works in are now told apart everywhere in the app, so that a later version can give a project one desk for all its worktrees. Nothing looks or works differently yet, and nothing saved changes. (DTD-2400, #NNN)
-  VI: Flowie Desktop: desk mà một tab đang hiện và worktree mà nó làm việc nay được phân biệt ở mọi nơi trong app, để một bản sau cho mỗi dự án một desk chung cho mọi worktree. Hiện chưa có gì khác về hình thức hay cách dùng, và dữ liệu đã lưu không đổi. (DTD-2400, #NNN)
+- Flowie Desktop: the desk a tab shows at and the worktree it works in are now told apart everywhere in the app, so that a later version can give a project one desk for all its worktrees. Nothing looks or works differently yet, and nothing saved changes. (DTD-2400, #780)
+  VI: Flowie Desktop: desk mà một tab đang hiện và worktree mà nó làm việc nay được phân biệt ở mọi nơi trong app, để một bản sau cho mỗi dự án một desk chung cho mọi worktree. Hiện chưa có gì khác về hình thức hay cách dùng, và dữ liệu đã lưu không đổi. (DTD-2400, #780)
 
 ### Fixed
 
