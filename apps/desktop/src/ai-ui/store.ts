@@ -130,6 +130,8 @@ type State = WorkspaceSession & {
    removing?: string;
    // The worktree whose branch is being chosen (SwitchBranch.tsx). VI: Worktree đang được chọn nhánh (SwitchBranch.tsx).
    switching?: string;
+   // The worktree the right column is kept at, by desk; without one it follows the tile in front. VI: Worktree mà cột phải được ghim, theo bàn; không có thì cột theo ô đang ở trước.
+   held: Record<string, string | undefined>;
    // The project whose Flowie project is being chosen (LinkProject.tsx); `added` when it was just added.
    // VI: Dự án đang được chọn dự án Flowie (LinkProject.tsx); `added` khi vừa được thêm.
    linking?: { repoId: string; added?: boolean };
@@ -306,6 +308,7 @@ export const useApp = create<State>(() => ({
    rightOpen: keptLayout.columns.right.pinned && keptLayout.columns.right.open,
    usageInBar: true,
    rightPanel: 'scm',
+   held: {},
    fileSearch: { query: '', asked: 0 },
    create: { open: false },
 }));
@@ -320,12 +323,12 @@ export function toggleRight() {
    // Until the session is read no worktree is known, which is not the shared desk. VI: Phiên chưa đọc xong thì chưa biết worktree nào, đó không phải là Bàn chung.
    if (view !== 'workspace' || !loaded) return;
    if (rightShows(get())) showColumn('right', false);
-   else if (workOf(get()) !== DESK) showColumn('right', true);
+   else if (lookOf(get()) !== DESK) showColumn('right', true);
    else openHistory();
 }
 // The right column is about one worktree; the shared desk, which has none, shows only the history of sessions there.
 // VI: Cột phải nói về một worktree; Bàn chung không có worktree nên ở đó chỉ hiện lịch sử phiên.
-export const rightShows = (state: State) => state.rightOpen && (state.rightPanel === 'agents' || workOf(state) !== DESK);
+export const rightShows = (state: State) => state.rightOpen && (state.rightPanel === 'agents' || lookOf(state) !== DESK);
 // The sessions agents had on this computer, from any page. VI: Các phiên agent từng có trên máy này, mở được từ mọi trang.
 export function openHistory() {
    set({ view: 'workspace', rightPanel: 'agents' });
@@ -447,6 +450,8 @@ export function frontTab(state = get()) {
 // VI: Worktree mà cột phải, việc tìm trong file và các phím mở Git, thay đổi hay terminal nói tới: worktree của ô đang ở trước, có thể
 // VI: không phải của bàn khi bàn đang hiện worker của worktree khác (DTD-2195).
 export const workOf = (state: State) => frontTab(state)?.worktreeId ?? placeOf(state);
+// The one the right column shows: where it is kept, else that of the tile in front. VI: Worktree mà cột phải hiện: nơi nó được ghim, không thì của ô đang ở trước.
+export const lookOf = (state: State) => state.held[placeOf(state)] ?? workOf(state);
 
 // What a worktree is called and its branch, to say which one is meant; its project too when that is not the one of the desk in sight.
 // VI: Tên của một worktree và nhánh của nó, để nói rõ đang nhắc tới worktree nào; kèm dự án khi đó không phải dự án của bàn đang xem.
@@ -465,7 +470,7 @@ export const confirmIn = (worktreeId: string, question: string) => {
 
 export function searchInFiles(query?: string) {
    const { view, fileSearch } = get();
-   if (view !== 'workspace' || workOf(get()) === DESK) return;
+   if (view !== 'workspace' || lookOf(get()) === DESK) return;
    set({ rightOpen: true, rightPanel: 'search', fileSearch: { query: query ?? fileSearch.query, asked: fileSearch.asked + 1 } });
 }
 
@@ -980,7 +985,8 @@ export function forgetWorktree(worktreeId: string) {
          const { [worktreeId]: _gone, ...rest } = record;
          return rest;
       };
-      const said = (state.tabsByWorktree[worktreeId] ?? []).filter(({ chatId }) => chatId && (!chats[chatId] || chats[chatId].partial || chats[chatId].records.length));
+      // Settings › Agents may have them deleted with their worktree. VI: Settings › Agent có thể cho xoá chúng cùng worktree.
+      const said = (agentSettings().deleteChats ? [] : (state.tabsByWorktree[worktreeId] ?? [])).filter(({ chatId }) => chatId && (!chats[chatId] || chats[chatId].partial || chats[chatId].records.length));
       const tabsByWorktree = { ...without(state.tabsByWorktree), ...(said.length && { [worktreeId]: said }) };
       return {
          tabsByWorktree,

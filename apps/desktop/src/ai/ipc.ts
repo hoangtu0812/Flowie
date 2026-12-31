@@ -7,6 +7,7 @@ import { SessionReader } from './session-reader';
 import { commitMessage } from './commit-message';
 import { checkFailure, createPullRequest, mergePullRequest, mergeWays, pipelineLog, pipelinePlan, pipelinesOf, pipelineSteps, pullRequestOf, pullRowsOf, rerunFailed, reviewNotes } from './hosting';
 import { Attachments } from './attachments';
+import { placesOf } from './chat-place';
 import { restsOf } from './chat-rest';
 import { app as electronApp } from 'electron';
 import { readdir, stat } from 'node:fs/promises';
@@ -307,6 +308,12 @@ export function answerPane(
       if (!listing || !worktree)
          throw new Problem('Worktree này không còn nữa.', 'This worktree is gone.');
       return { repo: listing.repo, worktree };
+   };
+   // Where the folder of a worktree was that git lists no more; none when its project is unknown or could not be read.
+   // VI: Thư mục trước đây của một worktree mà git không còn liệt kê; không có khi không biết dự án của nó hoặc dự án không đọc được.
+   const goneFolder = async (id: unknown) => {
+      const one = (await workspaces.list(text(id))).find(({ repo }) => text(id).startsWith(worktreeId(repo.id, '')));
+      return one && !one.error && !one.worktrees.some((worktree) => worktree.id === text(id)) ? text(id).slice(worktreeId(one.repo.id, '').length) : undefined;
    };
    const files = (value: unknown) =>
       (Array.isArray(value) ? value : [])
@@ -657,8 +664,8 @@ export function answerPane(
       asked.catch((cause: Error) => {
          if (!/Unknown method/.test(cause.message)) throw cause;
          throw new Problem(
-            `Các phiên đang chạy còn thuộc bản Flowie trước. Đóng chúng hoặc khởi động lại Flowie để ${vi}.`,
-            `The running sessions still belong to the previous Flowie version. Close them or restart Flowie to ${en}.`
+            `Chưa ${vi} được: agent hoặc terminal của bản Flowie trước vẫn đang chạy. Khi chúng đã xong thì thoát Flowie, hoặc chọn dừng hết khi thoát, rồi mở lại.`,
+            `Flowie cannot ${en} yet: agents or terminals of the previous version still run. Quit Flowie once they have ended, or choose to stop them as you quit, then open it again.`
          );
       });
    const sessions = () => orOlder(ptys.processes(), 'xem tiến trình', 'see processes');
@@ -692,7 +699,17 @@ export function answerPane(
    handle('chat:open', async (chatId, worktreeId, agent) => {
       // One on the shared desk runs in the home folder. VI: Chat ở Bàn chung chạy trong thư mục nhà.
       if (worktreeId === DESK) return chats.open(text(chatId, 64), DESK, isChatAgent(agent) ? agent : 'claude', homedir());
-      const { worktree } = await worktreeOf(worktreeId);
+      // One whose worktree is gone can still be read, and be moved to go on; nothing starts in the missing folder.
+      // VI: Chat có worktree không còn thì vẫn đọc được, và chuyển đi để làm tiếp được; không gì chạy trong thư mục đã mất.
+      // Asked only when it is not found: each look runs git for every project, and the app opens many chats as it starts.
+      // VI: Chỉ hỏi khi không tìm thấy: mỗi lần xem là chạy git cho mọi dự án, mà app mở nhiều chat lúc khởi động.
+      const found = await worktreeOf(worktreeId).catch(async (cause) => {
+         const gone = await goneFolder(worktreeId);
+         if (!gone) throw cause;
+         return gone;
+      });
+      if (typeof found === 'string') return chats.open(text(chatId, 64), text(worktreeId), isChatAgent(agent) ? agent : 'claude', found);
+      const { worktree } = found;
       workspaces.updateMeta(worktree.id, { lastActivityAt: Date.now() });
       return chats.open(
          text(chatId, 64),
@@ -706,15 +723,19 @@ export function answerPane(
    );
    // Read here and not by the daemon, so it opens no chat and one still running from an older version need not know it.
    // VI: Đọc ở đây chứ không qua daemon, nên không mở chat nào và daemon của bản cũ còn chạy cũng không cần biết tới.
-   handle('chat:rests', (chatIds) => restsOf((Array.isArray(chatIds) ? chatIds : []).map((one) => text(one, 64)).filter((id) => /^[0-9a-f-]{36}$/i.test(id)).map((id) => ({ id, file: nodeJoin(chatFolder, `${id}.json`), move: nodeJoin(electronApp.getPath('userData'), 'ai-moves', `${id}.json`) }))));
+   const journals = (chatIds: unknown) => (Array.isArray(chatIds) ? chatIds : []).map((one) => text(one, 64)).filter((id) => /^[0-9a-f-]{36}$/i.test(id)).map((id) => ({ id, file: nodeJoin(chatFolder, `${id}.json`) }));
+   handle('chat:rests', (chatIds) => restsOf(journals(chatIds).map((one) => ({ ...one, move: nodeJoin(electronApp.getPath('userData'), 'ai-moves', `${one.id}.json`) }))));
+   handle('chat:places', (chatIds) => placesOf(journals(chatIds)));
    handle('chat:tasks', (chatIds) => chats.tasks(Array.isArray(chatIds) ? chatIds.map((id) => text(id, 64)) : []));
-   handle('chat:move-look', (chatId) => chats.moveLook(text(chatId, 64)));
+   // Moving a chat needs a daemon of this version. VI: Chuyển chat cần daemon của bản này.
+   const moving = <T,>(asked: Promise<T>) => orOlder(asked, 'chuyển chat sang nhánh khác', 'move a chat to another branch');
+   handle('chat:move-look', (chatId) => moving(chats.moveLook(text(chatId, 64))));
    handle('chat:move', (chatId, move: ChatMove, now) =>
-      chats.move(text(chatId, 64), { to: text(move?.to, 4000), keep: move?.keep, files: Array.isArray(move?.files) ? move.files.map((file) => text(file, 4096)) : [], ...(Array.isArray(move?.seen) && { seen: move.seen.map((file) => text(file, 4096)) }), message: text(move?.message, 5000) }, now === true)
+      moving(chats.move(text(chatId, 64), { to: text(move?.to, 4000), keep: move?.keep, files: Array.isArray(move?.files) ? move.files.map((file) => text(file, 4096)) : [], ...(Array.isArray(move?.seen) && { seen: move.seen.map((file) => text(file, 4096)) }), message: text(move?.message, 5000), ...(move?.made && { made: { branch: text(move.made.branch, 4000), at: text(move.made.at, 64), from: text(move.made.from, 4000) } }) }, now === true))
    );
-   handle('chat:move-cancel', (chatId) => chats.moveCancel(text(chatId, 64)));
-   handle('chat:move-undo', (chatId) => chats.moveUndo(text(chatId, 64)));
-   handle('chat:move-retry', (chatId) => chats.moveRetry(text(chatId, 64)));
+   handle('chat:move-cancel', (chatId) => moving(chats.moveCancel(text(chatId, 64))));
+   handle('chat:move-undo', (chatId) => moving(chats.moveUndo(text(chatId, 64))));
+   handle('chat:move-retry', (chatId) => moving(chats.moveRetry(text(chatId, 64))));
    handle('chat:drop-task', (chatId, worktreeId, agent, task) => chats.dropTask(text(chatId, 64), text(worktreeId, 4000), text(agent, 64) as AgentId, text(task, 40)));
    // A picked, dropped or pasted file, kept for the chat. VI: File đã chọn, kéo thả hay dán, được giữ cho chat.
    handle('chat:attach', (chatId, name, mime, base64) =>

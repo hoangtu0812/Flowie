@@ -366,6 +366,21 @@ test('the right column stands beside the tiles, and leaves the corner to the win
       assert.ok((await pane.evaluate(() => innerWidth)) - last >= 146, `its buttons end at ${last}`);
    }
    await work.shot('dock-right');
+   // The line of the branch has room for its buttons beside a long name; the column is as wide in every window. VI: Dòng ghi nhánh đủ chỗ cho các nút cạnh một tên dài; cột rộng như nhau ở mọi cỡ cửa sổ.
+   const where = right.locator('[data-column-where]');
+   await where.getByRole('button', { name: /^New terminal on / }).waitFor();
+   const [name, ...buttons] = await where.evaluate((one) => {
+      const name = one.querySelector('[data-where]');
+      const was = name.textContent;
+      name.textContent = 'feat/a-branch-with-a-name-that-is-longer-than-the-column-is-wide';
+      const edges = [name, ...one.querySelectorAll('button')].map((each) => each.getBoundingClientRect()).map(({ left, right }) => ({ left, right }));
+      name.textContent = was;
+      return edges;
+   });
+   const told = JSON.stringify([name, ...buttons]);
+   assert.equal(buttons.length, 2);
+   assert.ok(name.right - name.left > 150 && name.right <= buttons[0].left && buttons[0].right <= buttons[1].left && buttons[1].right <= (await box(right)).right, told);
+   assert.ok(buttons.every((one) => one.right - one.left >= 24), told);
    await button(/^Files, search/).click();
    await until('it closed', async () => (await right.count()) === 0);
 });

@@ -86,6 +86,20 @@ test('every kind of change arrives as it was, and what was not chosen stays', as
    assert.equal(from.read('gone.txt'), 'to delete\n');
 });
 
+test('a new file of which only the name was staged arrives with its contents, and is as it was after an undo', async () => {
+   const { from, to } = pair();
+   from.put('named.txt', 'words\n');
+   from.put('empty.txt', '');
+   from.git('add', '-N', 'named.txt', 'empty.txt');
+   const before = from.git('status', '--porcelain');
+   const taken = await carry(from, to, ['named.txt', 'empty.txt']);
+   await carryOut(taken);
+   assert.deepEqual([from.git('status', '--porcelain'), to.git('status', '--porcelain')], ['', '?? empty.txt\n?? named.txt\n']);
+   assert.deepEqual([to.read('named.txt'), to.read('empty.txt')], ['words\n', '']);
+   assert.deepEqual(await takeBack(taken, () => {}), []);
+   assert.deepEqual([from.git('status', '--porcelain'), to.git('status', '--porcelain'), from.read('named.txt')], [before, '', 'words\n']);
+});
+
 test('a branch that went on keeps its own work, and both changes stand in the file', async () => {
    const { from, to } = pair({ side: ({ put }) => put('a.txt', 'ONE\ntwo\nthree\nfour\nfive\nsix\nseven\n') });
    change(from);

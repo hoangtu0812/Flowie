@@ -1,10 +1,11 @@
 // The bar of a terminal's tile (DTD-2151): what it runs and how that ended, where it stands, the branch there, what changed, and its size.
 // VI: Thanh của ô terminal (DTD-2151): nó chạy gì và kết thúc ra sao, đang đứng ở đâu, nhánh ở đó, những gì đã đổi, và cỡ của nó.
 import type { Terminal } from '@xterm/xterm';
-import { GitBranch, SquareTerminal } from 'lucide-react';
+import { SquareTerminal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Tab } from '../ai/types';
 import { openChange } from './Blocks';
+import { BranchTag } from './ChatMove';
 import { useShells } from './commands';
 import { useStates } from './Desks';
 import { useHead, worktreeOf } from './git-status';
@@ -59,12 +60,7 @@ export function TerminalHead({ tab, visible, folder, screen }: { tab: Tab; visib
                   {path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path}
                </span>
             )}
-            {label && (
-               <button type="button" data-head-branch title={say({ vi: `${label}\nMở Git`, en: `${label}\nOpen Git` })} onClick={there((id) => openContentTab(id, { contentType: 'git' }))} className="inline-flex h-[22px] min-w-9 items-center gap-[5px] rounded-[7px] bg-[color-mix(in_srgb,var(--c)_11%,transparent)] px-2 text-xs text-(--c) [--c:var(--terminal-green,var(--added))] hover:bg-[color-mix(in_srgb,var(--c)_20%,transparent)] focus-visible:outline-2 focus-visible:outline-ring @max-[450px]/tile:hidden">
-                  <GitBranch aria-label={say({ vi: 'Nhánh', en: 'Branch' })} className="size-[13px] shrink-0" />
-                  <span className="max-w-[150px] min-w-0 truncate">{label}</span>
-               </button>
-            )}
+            {label && worktree && <BranchTag tab={tab} worktreeId={worktree.id} branch={label} />}
             {!!changed && (
                <button type="button" data-head-changed aria-label={say({ vi: `${changed} file đã đổi. Mở Diff`, en: `${changed} changed ${changed === 1 ? 'file' : 'files'}. Open Diff` })} title={say({ vi: 'File đã đổi. Bấm để mở Diff', en: 'Changed files. Press to open Diff' })} onClick={there((id) => void openChange(id).catch(showProblem))} className={cn(count, 'rounded text-agent-working hover:underline focus-visible:outline-2 focus-visible:outline-ring')}>
                   ±{changed}

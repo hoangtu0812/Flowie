@@ -158,8 +158,11 @@ export interface Engine {
 const commandsOf = (agent: ChatAgent) => (agent === 'claude' ? claudeCommands : []);
 
 const resting = ({ state }: Chat) => state.status === 'idle' || state.status === 'failed';
-// A chat on its way to another worktree takes no message until it is there. VI: Chat đang sang worktree khác chưa nhận tin cho tới khi đã sang.
-const takes = (chat: Chat) => resting(chat) && !chat.state.moving && !chat.state.stuck?.held;
+// A chat on its way to another worktree takes no message until it is there, also while the move waits for background work to end.
+// VI: Chat đang sang worktree khác chưa nhận tin cho tới khi đã sang, kể cả lúc lần chuyển còn chờ việc nền kết thúc.
+const takes = (chat: Chat) => resting(chat) && !chat.state.next && !chat.state.moving && !chat.state.stuck?.held;
+// How long an agent gets to go on by itself once its background work ended, as in orchestration.ts. VI: Agent có bao lâu để tự làm tiếp khi việc nền đã xong, như trong orchestration.ts.
+const WAKE = Number(process.env.FLOWIE_WORKER_WAKE_MS) || 30_000;
 // What Claude Code, Codex and the agents over ACP say of a session they do not have. VI: Lời Claude Code, Codex và các agent qua ACP nói về phiên mà chúng không có.
 const NO_SESSION = /No conversation found|no rollout found|\b(session|thread|conversation)\b[^\n]{0,80}\bnot found|unknown session/i;
 // The person ended the last turn. VI: Người dùng đã dừng lượt gần nhất.
@@ -175,6 +178,8 @@ type Chat = {
    engine?: Engine;
    room: Room;
    stopTimer?: NodeJS.Timeout;
+   // Until a move that waits goes, with nothing left running. VI: Tới lúc lần chuyển đang chờ được thực hiện, khi không còn gì chạy.
+   moveTimer?: NodeJS.Timeout;
    // The message whose brief is being read: the agent does not have it yet, so Stop, a close or a failure takes it back.
    // VI: Tin đang chờ đọc tóm tắt: agent chưa nhận nó, nên Stop, đóng chat hay lỗi sẽ thu lại tin đó.
    preparing?: string;
@@ -218,6 +223,9 @@ type Saved = Pick<
    left?: string[];
    owes?: string;
    next?: ChatState['next'];
+   // Why the last move did not go. One still being put back is not kept here: chat-move.ts has its own journal of it.
+   // VI: Vì sao lần chuyển gần nhất không đi được. Lần chuyển còn đang trả lại không ghi ở đây: chat-move.ts có nhật ký riêng của nó.
+   stuck?: ChatState['stuck'];
    records: ChatRecord[];
 };
 
@@ -343,6 +351,7 @@ export class Chats {
                queued: [],
                spent: saved.spent,
                next: saved.next,
+               stuck: saved.stuck,
             },
             records,
             // A journal from before agents could change used the chat id as Claude's session id.
@@ -877,6 +886,13 @@ export class Chats {
       chat.state.stuck = stuck ?? this.heldBy?.(chatId);
       this.flush(chat);
       this.publish(chat);
+   }
+
+   // What waited for a move that is called off goes to the agent where it is, as it would have after the turn.
+   // VI: Tin đã chờ một lần chuyển nay bị huỷ thì tới agent ở chỗ hiện tại, như sau khi hết lượt.
+   goAhead(chatId: string) {
+      const chat = this.chat(chatId);
+      if (takes(chat) && !stoppedLast(chat)) this.goOn(chat);
    }
 
    // The chat takes no message until `planMove` clears this; the words stand in the chat once. VI: Chat chưa nhận tin cho tới khi `planMove` bỏ điều này; lời báo hiện một lần trong chat.
@@ -1499,6 +1515,23 @@ export class Chats {
       this.refresh(chat);
       if (chat.state.status !== 'idle') chat.state.suggestion = undefined;
       this.send('ai:chat:state', chat.state.chatId, chat.state);
+      this.goesSoon(chat);
+   }
+
+   // A move that waited for background work goes once that has ended and the agent opened no turn of its own about it.
+   // VI: Lần chuyển chờ việc nền sẽ đi khi việc đó đã xong và agent không tự mở lượt nào về nó.
+   private goesSoon(chat: Chat) {
+      const { next, moving, background } = chat.state;
+      if (!next || moving || background?.length || !resting(chat)) {
+         clearTimeout(chat.moveTimer);
+         chat.moveTimer = undefined;
+         return;
+      }
+      chat.moveTimer ??= setTimeout(() => {
+         chat.moveTimer = undefined;
+         if (this.all.get(chat.state.chatId) === chat) this.atRest?.(chat.state.chatId, !stoppedLast(chat));
+      }, WAKE);
+      chat.moveTimer.unref();
    }
 
    private save(chat: Chat) {
@@ -1540,6 +1573,7 @@ export class Chats {
          left: chat.left.length ? chat.left : undefined,
          owes: chat.owes,
          next: chat.state.next,
+         stuck: chat.state.stuck?.held ? undefined : chat.state.stuck,
          records: chat.records,
       };
       const file = this.file(chatId);
