@@ -94,6 +94,8 @@ test('a job that waits in the queue begins after Flowie and its daemon were clos
       await write('làm đi', [], { id, rev, hash });
       return until(`the job ${title}`, () => jobOf(title));
    };
+   // Its deploy still waits for a yes, and only one deploy of a project may wait at a time. VI: Deploy của nó còn đợi đồng ý, mà mỗi dự án chỉ một deploy được đợi cùng lúc.
+   await call('flow.stop', (await jobOf('Write the notes')).id);
    await writeFile(hold, '');
    await call('flow.most', work.worktreeId, 1);
    const first = await agreed('Task A');
@@ -116,6 +118,8 @@ test('a job that waits in the queue begins after Flowie and its daemon were clos
    });
    assert.equal((await until('the queue is read', () => jobOf('Task B').catch(() => undefined))).state, 'queue');
    await rm(hold);
-   for (const title of ['Task A', 'Task B']) await until(`${title} waits for its deploy`, async () => (await jobOf(title))?.asks.some(({ deploy }) => deploy), 90_000).catch(async (cause) => assert.fail(`${cause.message}\n${JSON.stringify({ jobs: (await room()).jobs, workers: await call('orch.workers') }, null, 1)}\n${(await readFile(log, 'utf8')).slice(-6000)}`));
+   await until('the first job waits for its deploy', async () => (await jobOf('Task A')).asks.some(({ deploy }) => deploy), 90_000);
+   // That job takes no place now. The next one works up to its deploy, and one deploy waits for the other. VI: Việc đó giờ không chiếm chỗ. Việc kế làm tới bước deploy của nó, và deploy này đợi deploy kia.
+   await until('the next job is reviewed', async () => (await jobOf('Task B')).steps.find(({ id }) => id === 'rc').state === 'done', 90_000);
    assert.equal((await call('flow.runs')).length, 3, 'none was begun twice');
 });
