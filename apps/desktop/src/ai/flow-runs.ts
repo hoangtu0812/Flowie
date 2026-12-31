@@ -254,6 +254,9 @@ function changedIn(told: string): Changed | undefined {
    return files.length ? { files: files.slice(0, MOST_FILES), ...(files.length > MOST_FILES && { more: files.length - MOST_FILES }) } : undefined;
 }
 
+// How long a bot may stay still after Flowie was opened again: two askings of the app, which may each take a minute (ASK_MS). VI: Bot được đứng yên bao lâu sau khi Flowie mở lại: hai lần hỏi app, mỗi lần có thể mất một phút (ASK_MS).
+const STILL = 150_000;
+
 export class FlowRuns {
    private runs: Run[] = [];
    private readonly busy = new Map<string, Promise<unknown>>();
@@ -281,7 +284,7 @@ export class FlowRuns {
          // As the version before this one left it, kept once: that one cannot lead what is begun from here on. VI: Đúng như bản trước để lại, giữ một lần: bản đó không dẫn được những gì bắt đầu từ đây.
          if (!saved.v && !existsSync(`${file}.before-pm`)) copyFileSync(file, `${file}.before-pm`);
          // Their agents went with the daemon that ran them (`takeUp`). VI: Agent của chúng đã mất theo daemon chạy chúng (`takeUp`).
-         for (const { led, endedAt, steps } of this.runs) if (led && !endedAt) for (const { state, workerId } of Object.values(steps)) if (state === 'run' && workerId) this.cut.add(workerId);
+         for (const { led, endedAt, steps } of this.runs) if (led && !endedAt) for (const { state, workerId } of Object.values(steps)) if (state === 'run' && workerId) this.cut.set(workerId, undefined);
       } catch {
          // No run yet, or a damaged file. VI: Chưa có lần chạy nào, hoặc file hỏng.
       }
@@ -1097,6 +1100,7 @@ export class FlowRuns {
 
    // A step's agent is at work again, as after a message to it. VI: Agent của một bước làm việc trở lại, như sau khi được nhắn.
    resumed(workerId: string) {
+      this.cut.delete(workerId);
       const found = this.byWorker(workerId);
       if (!found || found.at.verdict || !(['fail', 'limit'].includes(found.at.state) || this.stuckAt(found.run, found.step.id))) return;
       const { run, step, at } = found;
@@ -1597,7 +1601,6 @@ export class FlowRuns {
             run.led.paused = undefined;
             for (const { state, workerId } of Object.values(run.steps)) {
                if (state !== 'run' || !workerId) continue;
-               this.cut.delete(workerId);
                this.host.goOn?.(workerId, 'This job was paused and goes on now. See what is done already, then carry on from there.');
             }
             this.host.note?.(run.desk ?? run.worktreeId, { kind: 'job', job: run.id, task: run.task, what: 'on' });
@@ -1610,7 +1613,8 @@ export class FlowRuns {
    // Starts every step that may start, one after the other, for as long as there is one. One such loop for each run: what changes meanwhile
    // makes it look once more. VI: Mở mọi bước được phép mở, lần lượt, chừng nào còn. Mỗi lần chạy một vòng như vậy: có gì đổi trong lúc đó thì nó xem lại lần nữa.
    private readonly driving = new Map<string, boolean>();
-   private readonly cut = new Set<string>();
+   // The bots at work when Flowie was closed that have begun no turn since, and when each was first told to go on. VI: Các bot đang làm lúc Flowie bị đóng mà từ đó chưa bắt đầu lượt nào, và lúc mỗi bot được nhắn làm tiếp lần đầu.
+   private readonly cut = new Map<string, number | undefined>();
    private drive(run: Run) {
       if (!run.led || run.endedAt || !this.host.open) return;
       this.carry(run);
@@ -1637,7 +1641,12 @@ export class FlowRuns {
    }
 
    private async pick(run: Run): Promise<{ prepared: Prepared; brief: string; at: StepRun } | undefined> {
-      if (run.endedAt || run.led!.paused || !this.host.window?.()) return undefined;
+      if (run.endedAt || run.led!.paused) return undefined;
+      if (!this.host.window?.()) {
+         // Their chats open only with the app, so its absence is not theirs. VI: Chat của chúng chỉ mở được khi có app, nên lúc app vắng không tính cho chúng.
+         for (const { workerId } of Object.values(run.steps)) if (workerId && this.cut.has(workerId)) this.cut.set(workerId, undefined);
+         return undefined;
+      }
       const state = () => JSON.stringify([run.steps, run.asks, run.led]);
       const was = state();
       const next = await this.nextStep(run);
@@ -1682,12 +1691,22 @@ export class FlowRuns {
 
    // After Flowie was closed: a bot goes on in the session it had, so no step is done twice. A deploy needs a new yes.
    // VI: Sau khi Flowie bị đóng: bot làm tiếp trong đúng phiên cũ, nên không bước nào làm hai lần. Deploy thì cần đồng ý lại.
+   // The words can be lost, as when the app cannot open the chat yet: each look says them again until a turn begins (`resumed`), and one that
+   // stays still for STILL becomes a question to the person. VI: Lời nhắn có thể bị mất, như khi app chưa mở được chat: mỗi lần xem lại đều nhắn lại tới khi có
+   // VI: một lượt bắt đầu (`resumed`), và bot đứng yên quá STILL thì thành câu hỏi cho người dùng.
    private takeUp(run: Run) {
       for (const step of run.flow.steps) {
          const { state, workerId } = run.steps[step.id]!;
-         if (!workerId || !this.cut.delete(workerId) || state !== 'run') continue;
+         if (!workerId || !this.cut.has(workerId)) continue;
+         const since = this.cut.get(workerId) ?? Date.now();
+         this.cut.delete(workerId);
+         if (state !== 'run') continue;
          if (step.kind === 'dep') this.clear(run, step.id, { vi: 'Flowie đóng lúc đang deploy, cần duyệt lại', en: 'Flowie was closed during the deploy, it needs your yes again' });
-         else if (this.host.worker(workerId)) this.host.goOn?.(workerId, 'Flowie was closed while you worked on this. See what is done already, then carry on from there.', true);
+         else if (this.host.worker(workerId) && Date.now() - since > STILL) this.stuck(run, step, { vi: 'Chưa chạy tiếp được sau khi Flowie mở lại', en: 'It did not go on after Flowie was opened again' });
+         else if (this.host.worker(workerId)) {
+            this.cut.set(workerId, since);
+            this.host.goOn?.(workerId, 'Flowie was closed while you worked on this. See what is done already, then carry on from there.', true);
+         }
          else this.again(run, step, { vi: 'Phiên cũ không còn', en: 'Its session is gone' }, 'Another agent began this and stopped. See what is in the worktree (`git status`, `git log`) before you go on.');
       }
    }

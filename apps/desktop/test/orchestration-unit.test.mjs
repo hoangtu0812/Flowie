@@ -143,7 +143,7 @@ function setup(modes = {}, pace = {}, seed) {
    const file = join(folder, `orchestration-${Math.random().toString(36).slice(2)}.json`);
    if (seed) writeFileSync(file, JSON.stringify(seed));
    run = new orchestration.Orchestration(file, host, 60_000, pace);
-   return { file, run, opened, closed, emitted, asked, open, notified, said, noted, turns, changes, live, removed, hooks, requests, answers, failing: (on) => (failNotify = on) };
+   return { file, run, known, opened, closed, emitted, asked, open, notified, said, noted, turns, changes, live, removed, hooks, requests, answers, failing: (on) => (failNotify = on) };
 }
 
 test('a worker takes its coordinator chat mode, plan included, and --permission may narrow it', async () => {
@@ -1183,6 +1183,39 @@ test('after a restart a bot goes on in one turn: mail that did not reach it come
       await new Promise((next) => setTimeout(next, 50));
       assert.deepEqual(open.said.map(({ text }) => /Flowie was closed/.test(text)), [false], `queued: ${queued}`);
       open.run.chatChanged(chatId, { status: 'idle' });
+   }
+});
+
+test('words after a restart that did not arrive are kept once and arrive when they are given again (DTD-2423)', async () => {
+   for (const held of [true, false]) {
+      const env = setup();
+      const { worker } = await env.run.run('worker.start', { task: 'a part', name: 'part', worktree: 'current' }, { chatId: 'lead', worktreeId: 'r::/idle' });
+      const chatId = env.run.workers().find(({ id }) => id === worker.id).chatId;
+      if (held) {
+         env.hooks.queue = new Set([chatId]);
+         await env.run.run('send', { to: worker.id, type: 'status', text: 'It is port 8080.' }, { chatId: 'lead' });
+      }
+      const { run, said, known, asked, hooks } = setup({}, {}, JSON.parse(readFileSync(env.file, 'utf8')));
+      const again = () => run.goOn(worker.id, 'Flowie was closed.', true);
+      // The app cannot tell the worktrees yet, and its window opens the chat while that is asked. VI: App chưa cho biết được các worktree, và cửa sổ mở chat trong lúc đang hỏi.
+      known.delete('r::/idle');
+      let answer;
+      hooks.beforeShow = () => new Promise((next) => (answer = next));
+      again();
+      await until('the app is asked', () => answer);
+      again();
+      await new Promise((next) => setTimeout(next, 20));
+      assert.equal(asked.length, 1, 'one asking at a time');
+      answer();
+      await new Promise((next) => setTimeout(next, 20));
+      assert.equal(said.length, 0);
+      known.add('r::/idle');
+      hooks.beforeShow = undefined;
+      again();
+      await until('it is told', () => said.length);
+      await new Promise((next) => setTimeout(next, 20));
+      assert.deepEqual(said.map(({ text }) => text.split('Flowie was closed.').length), [2], `held: ${held}`);
+      assert.match(said[0].text, /Your task was:/);
    }
 });
 

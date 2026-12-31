@@ -186,9 +186,14 @@ test('no agent gets past the gate of the deploy, and it still waits after the ap
    // VI: mở đầu tiên; daemon bị tắt cưỡng bức trước lúc đó thì không mở lại được khoá của nó.
    if (process.platform === 'win32') await until('the system key is on the disk', async () => /os_crypt/.test(await readFile(join(work.profile, 'daemon', 'Local State'), 'utf8').catch(() => '')), 60_000);
    // The daemon goes too, so the next one reads the run from its file. VI: Daemon cũng tắt, nên daemon sau đọc lần chạy từ file.
+   // With the run waiting for the person it may leave by itself once the app is gone. VI: Khi lần chạy đang chờ người dùng, nó có thể tự nghỉ ngay khi app đã tắt.
+   const { pid } = await daemonInfo(work.profile);
    await work.reopen(async () => {
-      const { pid } = await daemonInfo(work.profile);
-      process.kill(pid);
+      try {
+         process.kill(pid);
+      } catch (cause) {
+         assert.equal(cause.code, 'ESRCH');
+      }
       await until('the daemon is gone', () => {
          try {
             return !process.kill(pid, 0);

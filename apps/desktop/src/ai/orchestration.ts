@@ -243,6 +243,9 @@ const questionsOf = ({ toolName, input }: Approval) =>
 const keyOf = ({ chatId, ptyId }: Caller) =>
    chatId ? `chat:${chatId}` : ptyId ? `pty:${ptyId}` : 'cli';
 
+// Kept, unread, for the chat's next turn. VI: Đã giữ, chưa đọc, cho lượt kế tiếp của chat.
+const waits = (cause: unknown) => console.error('[daemon] words of Flowie wait for the next turn of their chat:', cause);
+
 export class Orchestration {
    private saved: Saved = { workers: [], mail: [], requests: {} };
    private readonly waiting = new Map<string, Set<(mail: Mail[]) => void>>();
@@ -877,20 +880,24 @@ export class Orchestration {
    // says that Flowie was opened again, so a worker already in a turn, or about to be given one, goes on without these words.
    // VI: Chỉ một lượt, không bao giờ hai: lượt thứ hai có thể chạy sau khi nó đã báo xong. Thư chưa tới được nó đi chung tin này, và `restarted`
    // VI: cho biết Flowie vừa mở lại, nên worker đang trong lượt, hoặc sắp được giao một lượt, thì làm tiếp mà không cần lời này.
+   // Called again while no turn began (`takeUp` in flow-runs.ts): the same words, kept unread since the last try, are given then, not written twice.
+   // VI: Được gọi lại chừng nào chưa có lượt nào bắt đầu (`takeUp` trong flow-runs.ts): khi đó giao chính lời còn chưa đọc của lần trước, không viết hai lần.
+   private readonly goingOn = new Set<string>();
    goOn(id: string, words: string, restarted = false) {
       const worker = this.saved.workers.find((one) => one.id === id);
       if (!worker) return;
       const { chatId } = worker;
       const unread = this.saved.mail.filter(({ to, wakes, read, hold }) => to === `chat:${chatId}` && wakes && !read && !hold);
-      if (restarted && (this.turning.has(chatId) || unread.some((mail) => this.sending.has(mail.id)))) return;
+      if (restarted && (this.turning.has(chatId) || this.goingOn.has(id) || unread.some((mail) => this.sending.has(mail.id)))) return;
+      const kept = restarted ? unread.find((mail) => mail.from === 'flowie' && mail.text === words) : undefined;
       const more = `Your task was:\n\n${this.firstWords(worker)}`;
-      if (worker.after || worker.setup || !unread.some((mail) => !this.sending.has(mail.id))) return void this.tell(chatId, words, more);
-      void this.post({}, `chat:${chatId}`, 'flow', words, { must: true, wake: false, wakes: true, extra: { from: 'flowie', fromName: 'Flowie', more } })
+      if (worker.after || worker.setup || !unread.some((mail) => mail !== kept && !this.sending.has(mail.id))) return void (kept ? this.wake(kept, undefined).catch(waits) : this.tell(chatId, words, more));
+      this.goingOn.add(id);
+      void (kept ? Promise.resolve() : this.post({}, `chat:${chatId}`, 'flow', words, { must: true, wake: false, wakes: true, extra: { from: 'flowie', fromName: 'Flowie', more } }))
          .then(() => (worker.status === 'ended' || !this.host.chatAgent(chatId) ? this.reopen(worker) : undefined))
          .then(() => this.handHeld(chatId))
-         .catch(() => {
-            // Kept, unread, for the chat's next turn. VI: Đã giữ, chưa đọc, cho lượt kế tiếp của chat.
-         });
+         .catch(waits)
+         .finally(() => this.goingOn.delete(id));
    }
 
    // Ends a worker as the person stopped its flow. VI: Kết thúc một worker khi người dùng dừng quy trình của nó.
@@ -902,9 +909,7 @@ export class Orchestration {
    // Words from Flowie itself to a chat, as its next turn: `text` is what the person sees, `more` is for the agent.
    // VI: Lời của chính Flowie tới một chat, thành lượt kế tiếp của nó: `text` là phần người dùng thấy, `more` dành cho agent.
    async tell(chatId: string, body: string, more?: string) {
-      await this.post({}, `chat:${chatId}`, 'flow', body, { must: true, extra: { from: 'flowie', fromName: 'Flowie', ...(more ? { more } : {}) } }).catch(() => {
-         // Kept, unread, for the chat's next turn. VI: Đã giữ, chưa đọc, cho lượt kế tiếp của chat.
-      });
+      await this.post({}, `chat:${chatId}`, 'flow', body, { must: true, extra: { from: 'flowie', fromName: 'Flowie', ...(more ? { more } : {}) } }).catch(waits);
    }
 
    // `--after <id|name>`, given once or more: workers of the same coordinator that this one starts after. One that

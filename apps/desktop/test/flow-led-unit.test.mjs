@@ -93,7 +93,8 @@ async function begin(flow, { hosted = false, shared = hosted, beside, set = { te
          await all.it.began(prepared, id, brief);
          all.opened.push({ run: prepared.runId, step: prepared.step.id, id, where, brief, words: prepared.words, ...prepared.options });
       },
-      goOn: (id, text) => all.wentOn.push([id, text]),
+      // The bot is in a turn from then on, as chatChanged tells (orchestration.ts). VI: Từ lúc đó bot ở trong lượt, như chatChanged báo (orchestration.ts).
+      goOn: (id, text) => (all.wentOn.push([id, text]), all.deaf || all.it.resumed(id)),
       lower: async (id, mode) => (all.lowered.push([id, mode]), !!all.keeps),
       team: () => all.set,
       note: (desk, line_) => all.notes.push(line_),
@@ -501,6 +502,46 @@ test('paused, words of the person, and a question of a bot', async () => {
    await all.it.tell(all.id, 'c1', 'Pounds after all.', 'pm');
    assert.match((await all.bot('c1', 2)).words, /passes this on[\s\S]*Pounds after all/);
    assert.equal(all.at('rc').state, 'idle');
+});
+
+test('after a restart a bot whose words are lost is given them again, and the person is asked when it stays still (DTD-2423)', async (t) => {
+   const all = await begin(small());
+   await all.bot('c1');
+   all.deaf = true;
+   all.open();
+   await all.it.ready;
+   for (const times of [1, 2]) {
+      await all.it.tick();
+      await until(() => all.wentOn.length >= times, `told ${times} times`);
+   }
+   // Heard: nobody tells it again. VI: Đã nghe: không ai nhắc lại nữa.
+   all.it.resumed('w1');
+   const heard = all.wentOn.length;
+   await all.it.tick();
+   await new Promise((next) => setTimeout(next, 50));
+   assert.deepEqual([all.wentOn.length, all.at('c1').state], [heard, 'run']);
+
+   all.open();
+   await all.it.ready;
+   await all.it.tick();
+   await until(() => all.wentOn.length > heard, 'told after the second restart');
+   const now = Date.now();
+   t.mock.method(Date, 'now', () => now + 5 * 60_000);
+   // Time without the window does not count: only the app can open its chat. VI: Lúc không có cửa sổ thì không tính: chỉ app mới mở được chat của nó.
+   all.window = false;
+   await all.it.tick();
+   await new Promise((next) => setTimeout(next, 50));
+   all.window = true;
+   await all.it.tick();
+   await new Promise((next) => setTimeout(next, 50));
+   assert.equal(all.at('c1').state, 'run');
+   t.mock.method(Date, 'now', () => now + 10 * 60_000);
+   await all.it.tick();
+   await until(() => all.ask(), 'the person is asked');
+   assert.deepEqual([all.ask().why, all.at('c1').state, all.opened.length], ['stuck', 'ask', 1]);
+   // It goes on late after all: the question goes. VI: Rốt cuộc nó chạy tiếp: câu hỏi biến mất.
+   all.it.resumed('w1');
+   assert.deepEqual([all.view().asks, all.at('c1').state], [[], 'run']);
 });
 
 test('a run of 0.59.0 with a lead of its own goes on as it was, and its file is kept once before it is written', async () => {

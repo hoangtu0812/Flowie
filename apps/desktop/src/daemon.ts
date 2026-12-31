@@ -576,6 +576,9 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: mất bàn.
    // Before the first reading, which the automations do as they load. VI: Đặt trước lần đọc đầu tiên, do automation thực hiện khi nạp.
    let deskOfRepo: Record<string, string> = {};
+   // What was read last, kept while a read fails (as orchestrationSettings does), and why it failed, told once. VI: Lần đọc gần nhất, giữ khi đọc bị lỗi (như orchestrationSettings), và lý do lỗi, chỉ ghi một lần.
+   let lastSaved: Saved = {};
+   let unread = '';
    const automations: Automations = new Automations(
       join(home, 'automations.json'),
       {
@@ -1340,10 +1343,13 @@ function serve(home: string, appKey: string, pipe: string) {
       try {
          const saved = JSON.parse(readFileSync(join(home, 'ai-workspace.json'), 'utf8')) as Saved;
          deskOfRepo = desksOfRepos(saved.repos ?? []);
-         return { ...saved, session: saved.session && withoutBots(home, saved.session) };
-      } catch {
-         return {};
+         lastSaved = { ...saved, session: saved.session && withoutBots(home, saved.session) };
+         unread = '';
+      } catch (cause) {
+         if (unread !== String(cause) && existsSync(join(home, 'ai-workspace.json'))) console.error('[daemon] the saved workspace cannot be read:', cause);
+         unread = String(cause);
       }
+      return lastSaved;
    };
    // One reading serves every phone that asks meanwhile, as it takes Windows a second or two. Without a window there is no row for the app.
    // VI: Một lần đọc phục vụ mọi điện thoại hỏi trong lúc đó, vì Windows mất một hai giây. Không có cửa sổ thì không có dòng của app.
