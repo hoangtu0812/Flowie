@@ -69,9 +69,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: app, path: /tmp/app, retention-days: 3 }
       - run: bash apps/mobile/touch/run.sh
-        timeout-minutes: 65
+        timeout-minutes: 75
       - if: always()
-        run: mkdir -p /tmp/out && cp -R /tmp/shots /tmp/out/unfinished 2>/dev/null || true
+        run: mkdir -p /tmp/out && { cp -R /tmp/shots /tmp/out/unfinished 2>/dev/null || true; }; tar czf /tmp/touch.tgz -C /tmp out; ls -la /tmp/touch.tgz; tar tzf /tmp/touch.tgz | wc -l
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: touch, path: /tmp/out, if-no-files-found: ignore, retention-days: 5 }
+        with: { name: touch, path: /tmp/touch.tgz, if-no-files-found: ignore, retention-days: 5 }

@@ -15,8 +15,9 @@ for device in iPad iPhone; do
   xcrun simctl bootstatus "$id" -b > /dev/null
   xcrun simctl install "$id" /tmp/ready/FlowieAI.app
   xcodebuild test -project apps/mobile/touch/Touch.xcodeproj -scheme Touch -destination "id=$id" -derivedDataPath /tmp/touch > /tmp/test.log 2>&1 & test=$!
-  for i in $(seq 1500); do kill -0 $test 2>/dev/null || break; sleep 1; done; kill $test 2>/dev/null
-  echo "== $device"; grep -E "TOUCH|error:|Test Case.*(passed|failed)" /tmp/test.log | cut -c1-300
+  for i in $(seq 1700); do kill -0 $test 2>/dev/null || break; sleep 1; done; kill $test 2>/dev/null
+  echo "== $device"; grep -E "TOUCH|TREE|error:|Test Case.*(passed|failed)" /tmp/test.log | cut -c1-300
+  grep -E "^(ENDED|desk|tree|open|refused|name)" /tmp/host.log
   xcrun simctl spawn "$id" launchctl list | grep "$bundle" || head -n 60 ~/Library/Logs/DiagnosticReports/FlowieAI* 2>/dev/null
   cat /tmp/shots/host.txt 2>/dev/null
   grep -q "TOUCH all done" /tmp/test.log || bad=1

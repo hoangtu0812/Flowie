@@ -44,6 +44,7 @@ for (const [id, folder, , , branches] of REPOS) {
    const main = join(home, 'code', folder);
    await mkdir(join(main, 'src', 'server', 'routes'), { recursive: true });
    git(main, 'init', '-q', '-b', 'main');
+   git(main, 'config', 'user.name', 'T'); git(main, 'config', 'user.email', 't@e.com');
    await writeFile(join(main, 'src/server/routes/sign-in.ts'), Array.from({ length: 60 }, (_, i) => `export const step${i} = (session: Session) => session.user?.name ?? 'nobody ${i}';`).join('\n') + '\n');
    await writeFile(join(main, 'readme.md'), `# ${folder}\n`);
    git(main, 'add', '.'); git(main, 'commit', '-q', '-m', 'first');
