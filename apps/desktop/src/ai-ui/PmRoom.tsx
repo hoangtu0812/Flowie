@@ -8,7 +8,7 @@ import { ArrowUp, Check, CircleCheck, GitMerge, History, Info, Lock, MessageCirc
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { KINDS, type Words } from '../ai/flow';
 import { needsChoice, roleOf, type Commands, type Job, type PmRoom, type RoomLine } from '../ai/flow-plan';
-import type { Tab } from '../ai/types';
+import type { AgentId, Tab } from '../ai/types';
 import { api } from './api';
 import { ApprovalCard } from './chat/Approval';
 import { AttachmentChip, useAttached } from './chat/Attachment';
@@ -20,7 +20,7 @@ import { still } from './motion';
 import { useBots } from './pm-bots';
 import { PmSide, type Open } from './PmSide';
 import { cardInSight, countsOf, enter, itemsOf, linkJobs, liveIn, nameOfTask, needsYou, opened, readLines, roleIn, setWords, shownFor, standingOf, usePm, type BotAsk, type Item, type JobNow, type RoomNow } from './pm-room';
-import { agentWord, showProblem, useApp, useSay, worktreeById } from './store';
+import { agentWord, openSettings, showProblem, useApp, useSay, useUsableAgents, worktreeById } from './store';
 import { Bot, Dots } from './TeamBot';
 import { Held } from './TeamQueue';
 import { dayOf, dayWords, timeOf } from './TeamRoom';
@@ -96,6 +96,15 @@ export function useFlash(box: RefObject<HTMLElement | null>, stuck: RefObject<bo
    });
 }
 
+// Only Claude and Codex can be the PM. Where the one it runs on is not on this computer or is turned off: the other when that one is there. Nothing while the agents are not listed yet.
+// VI: Chỉ Claude và Codex làm PM được. Khi agent PM đang dùng không có trên máy này hoặc đã bị tắt: trả agent còn lại nếu có. Chưa liệt kê xong agent thì không trả gì.
+function useMissing(agent: AgentId): { other?: AgentId } | undefined {
+   const listed = useApp((state) => state.agents.length > 0);
+   const usable = useUsableAgents();
+   const has = (id: AgentId) => usable.some((one) => one.id === id && one.installed);
+   return listed && !has(agent) ? { other: (['claude', 'codex'] as const).find(has) } : undefined;
+}
+
 export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: PmRoom[]; visible: boolean; onSetup: () => void }) {
    const say = useSay();
    const call = usePm((state) => state.call);
@@ -106,6 +115,8 @@ export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: 
    const at = rooms.find(({ desk }) => desk === chosen) ?? rooms[0]!;
    const room = useBots(useMemo(() => [at], [at]))[0]!;
    const { desk } = room;
+   const listed = useApp((state) => state.agents.length > 0);
+   const able = !useMissing(room.pm.agent) && listed;
    const asking = room.jobs.flatMap(({ waits = [] }) => waits.map(({ chatId }) => chatId)).join(' ');
    useEffect(() => {
       if (!visible || !asking) return;
@@ -151,8 +162,8 @@ export function PmRoomView({ tab, rooms, visible, onSetup }: { tab: Tab; rooms: 
    useEffect(() => {
       // Each visit, and again under another daemon. When it failed the next visit or what is sent asks again; the room shows its journal
       // without it. VI: Mỗi lần vào phòng, và lần nữa khi có daemon khác. Lỗi thì lần vào sau hoặc lần gửi sau hỏi lại; không có nó phòng vẫn hiện nhật ký.
-      if (visible) void enter(desk).catch(showProblem);
-   }, [visible, desk, link]);
+      if (visible && able) void enter(desk).catch(showProblem);
+   }, [visible, desk, link, able]);
    const openJob = (job: string) => (setFlash(undefined), setOpen({ job }));
    // A card that is gone once answered leaves the keyboard in the room. VI: Thẻ biến mất sau khi trả lời thì bàn phím vẫn ở lại trong phòng.
    const last = useRef<Element>(undefined);
@@ -470,6 +481,7 @@ function Hello({ room, steps }: { room: PmRoom; steps: Member[] }) {
    const say = useSay();
    const name = useApp((state) => state.listings.find(({ repo }) => repo.id === room.desk.split('::')[0])?.repo.displayName ?? '');
    const { busy, run } = useBusy();
+   const missing = useMissing(room.pm.agent);
    const rules: [ReactNode, Words, Words][] = [
       [<Check key="1" />, { vi: 'Mình tự làm', en: 'I just do' }, { vi: 'Trả lời, đọc code, nhờ BA phân tích', en: 'Answer, read code, have things analysed' }],
       [<MessageCircle key="2" />, { vi: 'Mình hỏi trước', en: 'I ask first' }, { vi: 'Mọi việc sửa code', en: 'Anything that changes code' }],
@@ -484,7 +496,7 @@ function Hello({ room, steps }: { room: PmRoom; steps: Member[] }) {
             {rules.map(([icon, title, what]) => <div key={title.en} className="bg-background px-3.5 py-3 text-[13px] leading-normal"><b className="mb-[3px] flex items-center gap-[7px] font-semibold [&_svg]:size-3.5">{icon}{say(title)}</b><span className="text-muted-foreground">{say(what)}</span></div>)}
          </div>
          <div className="mt-4 flex flex-wrap justify-center gap-[7px]">
-            {[{ vi: 'Hôm nay có gì cần làm?', en: 'What is there to do today?' }, { vi: 'Đội có những ai?', en: 'Who is on the team?' }].map((words) => <button key={words.en} type="button" aria-disabled={busy} onClick={() => !busy && run(opened(room.desk).then(() => api.pm.send(room.desk, say(words), [])))} className="h-8 rounded-full border border-border px-[13px] text-[13.5px] hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring aria-disabled:opacity-50">{say(words)}</button>)}
+            {[{ vi: 'Hôm nay có gì cần làm?', en: 'What is there to do today?' }, { vi: 'Đội có những ai?', en: 'Who is on the team?' }].map((words) => <button key={words.en} type="button" aria-disabled={busy || !!missing} onClick={() => !busy && !missing && run(opened(room.desk).then(() => api.pm.send(room.desk, say(words), [])))} className="h-8 rounded-full border border-border px-[13px] text-[13.5px] hover:bg-foreground/8 focus-visible:outline-2 focus-visible:outline-ring aria-disabled:opacity-50">{say(words)}</button>)}
          </div>
       </div>
    );
@@ -494,14 +506,19 @@ function Hello({ room, steps }: { room: PmRoom; steps: Member[] }) {
 function PmBar({ room: { desk, pm } }: { room: PmRoom }) {
    const say = useSay();
    const { busy, run } = useBusy();
-   if (pm.state !== 'limit' && pm.state !== 'failed') return null;
+   const missing = useMissing(pm.agent);
+   if (!missing && pm.state !== 'limit' && pm.state !== 'failed') return null;
    const name = agentWord(pm.agent);
+   const other = missing ? missing.other : pm.other;
    const till = pm.resetsAt ? timeOf(pm.resetsAt) : '';
    return (
-      <div role="status" data-pm-bar={pm.state} className="mx-auto mb-2 flex min-h-9 w-[calc(100%-32px)] max-w-[752px] shrink-0 items-center gap-[9px] rounded-xl bg-agent-question/11 py-[7px] pr-2 pl-[13px] text-[13px]">
+      <div role="status" data-pm-bar={missing ? 'missing' : pm.state} className="mx-auto mb-2 flex min-h-9 w-[calc(100%-32px)] max-w-[752px] shrink-0 items-center gap-[9px] rounded-xl bg-agent-question/11 py-[7px] pr-2 pl-[13px] text-[13px]">
          <TriangleAlert aria-hidden className="size-[15px] shrink-0 text-agent-question" />
-         <span className="min-w-0 flex-1">{pm.state === 'limit' ? say({ vi: `PM hết hạn mức ${name}${till && ` tới ${till}`}. Việc đang chạy vẫn tiếp tục.`, en: `The PM has no ${name} usage left${till && ` till ${till}`}. Running jobs go on.` }) : say({ vi: 'Lượt vừa rồi của PM bị lỗi. Việc đang chạy vẫn tiếp tục. Nhắn lại để PM thử lại.', en: 'The PM’s last turn failed. Running jobs go on. Write again to have it try once more.' })}</span>
-         {pm.other && <Press look="main" small disabled={busy} onClick={() => run(opened(desk).then(() => api.pm.choose(desk, pm.other!)))}>{say({ vi: `Đổi PM sang ${agentWord(pm.other)}`, en: `Run the PM on ${agentWord(pm.other)}` })}</Press>}
+         <span className="min-w-0 flex-1">{missing ? (other
+            ? say({ vi: `PM đang dùng ${name}, nhưng máy này chưa cài hoặc đã tắt nó.`, en: `The PM runs on ${name}, which is not installed here or is turned off.` })
+            : say({ vi: 'PM cần Claude Code hoặc Codex. Hãy cài hoặc bật một trong hai. Các việc đang có vẫn xem, trả lời và dừng được.', en: 'The PM needs Claude Code or Codex. Install or turn on one of them. Jobs already here can still be read, answered and stopped.' })) : pm.state === 'limit' ? say({ vi: `PM hết hạn mức ${name}${till && ` tới ${till}`}. Việc đang chạy vẫn tiếp tục.`, en: `The PM has no ${name} usage left${till && ` till ${till}`}. Running jobs go on.` }) : say({ vi: 'Lượt vừa rồi của PM bị lỗi. Việc đang chạy vẫn tiếp tục. Nhắn lại để PM thử lại.', en: 'The PM’s last turn failed. Running jobs go on. Write again to have it try once more.' })}</span>
+         {other && <Press look="main" small disabled={busy} onClick={() => run(opened(desk).then(() => api.pm.choose(desk, other)))}>{say({ vi: `Đổi PM sang ${agentWord(other)}`, en: `Run the PM on ${agentWord(other)}` })}</Press>}
+         {missing && !other && <Press small onClick={() => openSettings('agents')}>{say({ vi: 'Mở Cài đặt', en: 'Open Settings' })}</Press>}
       </div>
    );
 }
@@ -517,7 +534,9 @@ function Box({ room, input, inSight }: { room: PmRoom; input: React.RefObject<HT
    // VI: Thẻ nằm trong tầm mắt lúc bắt đầu gõ những chữ này. Chữ được đặt từ nơi khác, hoặc còn lại từ lần vào trước, thì không có.
    const begun = useRef<ReturnType<typeof cardInSight>>(undefined);
    const words = text.trim();
-   const ready = !busy && (!!words || !!attached.length);
+   // Without an agent to read it nothing is sent, and the words stay. VI: Không có agent để đọc thì không gửi gì, và chữ vẫn còn.
+   const missing = useMissing(pm.agent);
+   const ready = !busy && !missing && (!!words || !!attached.length);
    const files = (list: FileList) => (pm.chatId ? void attach([...list]) : undefined);
    const send = async () => {
       if (!ready) return;

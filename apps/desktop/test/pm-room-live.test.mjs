@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test';
 import { callDaemon, contentSize, openMenu, until } from './wait.mjs';
 import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
 
-let work, bin, wish;
+let work, bin, wish, full;
 const room = () => work.pane.locator('[data-pm-room]:visible');
 const jobs = () => room().locator('[data-pm-jobs] [data-job]');
 
@@ -81,4 +81,64 @@ test('an access the person chose for a bot stays when the project lets commands 
    await code.getByLabel('Access').selectOption('ask');
    await now('ask', true);
    assert.equal((await chosen()).model, 'opus');
+});
+
+// As a job looks that was begun before there was a PM: a chat of its own leads it. VI: Đúng như một việc bắt đầu từ trước khi có PM: chat riêng dẫn nó.
+const ledByChat = async (app, title) => {
+   const run = await callDaemon(app.profile, app.app, 'flow.start', { flow: full, task: { title }, worktreeId: app.worktreeId, desk: app.worktreeId, fresh: true, agent: 'claude', permissionMode: 'acceptEdits' });
+   return run.id;
+};
+const runOf = async (app, id) => (await callDaemon(app.profile, app.app, 'flow.runs')).find((run) => run.id === id);
+
+test('a job a chat led before there was a PM is answered in the room, and stays among the past ones', async () => {
+   const { pane } = work;
+   full = (await callDaemon(work.profile, work.app, 'flow.list', 'en', work.worktreeId)).find(({ steps }) => steps.some(({ kind }) => kind === 'gate'));
+   const id = await ledByChat(work, 'Cancel an order');
+   const line = room().locator(`[data-pm-jobs] [data-job="${id}"]`);
+   await line.getByText('own chat leads').waitFor();
+   const asked = await until('it asks', async () => (await runOf(work, id)).asks[0], 60_000);
+   await room().locator('[data-pm-feed]').locator(`[data-card="${asked.id}"]`).getByRole('button', { name: 'Approve and go on' }).click();
+   await until('the answer reached it', async () => !(await runOf(work, id)).asks.some((ask) => ask.id === asked.id));
+   await line.getByRole('button').first().click();
+   const side = pane.locator('[data-pm-side]:visible');
+   await side.getByText('Do the part ba').first().waitFor();
+   await side.locator('[data-team-composer]').waitFor();
+   await side.getByRole('button', { name: 'Stop', exact: true }).click();
+   await pane.getByRole('alertdialog').getByRole('button', { name: 'Give up' }).click();
+   await until('it is over', async () => (await runOf(work, id)).endedAt);
+   await room().getByRole('button', { name: 'Past jobs' }).click();
+   await side.locator(`[data-past="${id}"]`).click();
+   await side.getByText('Do the part ba').first().waitFor();
+});
+
+test('without Claude Code and Codex the room says so, sends nothing, and a job already here can be stopped', async () => {
+   const other = await openWorkspaceApp({
+      env: { ...(await claudeOnPath(bin)), FLOWIE_FLOW_TICK_MS: '1000' },
+      settings: { agents: { each: { claude: { off: true }, codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
+      make: async (repository, git) => {
+         await writeFile(join(repository, 'readme.md'), '# Read me\n');
+         git('add', '-A');
+         git('commit', '-q', '-m', 'first');
+      },
+   });
+   try {
+      other.pane.setDefaultTimeout(30_000);
+      await contentSize(other.app, other.pane, 1440, 900);
+      const here = other.pane.locator('[data-pm-room]:visible');
+      await openMenu(other.pane, 'Team');
+      await other.pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+      await here.locator('[data-pm-bar="missing"]').getByText(/The PM needs Claude Code or Codex/).waitFor();
+      await here.locator('[data-pm-input]').fill('Anyone there?');
+      await here.locator('[data-pm-input]').press('Enter');
+      assert.equal(await here.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled'), 'true');
+      assert.equal(await here.locator('[data-pm-input]').inputValue(), 'Anyone there?');
+      assert.deepEqual(await callDaemon(other.profile, other.app, 'pm.log', other.worktreeId, 0), []);
+      const id = await ledByChat(other, 'Round the tax');
+      await here.locator(`[data-pm-jobs] [data-job="${id}"]`).getByRole('button').first().click();
+      await here.locator('[data-pm-side]').getByRole('button', { name: 'Stop', exact: true }).click();
+      await other.pane.getByRole('alertdialog').getByRole('button', { name: 'Give up' }).click();
+      await until('it is over', async () => (await runOf(other, id)).endedAt);
+   } finally {
+      await other.end();
+   }
 });
