@@ -86,6 +86,6 @@ DELIVER_ONE_SELECT_NOTIFICATIONS = text("""SELECT u.email,u.status,u.email_verif
             LEFT JOIN workspace_members wm ON wm.user_id=n.user_id AND wm.workspace_id=n.workspace_id
             LEFT JOIN notification_preferences p ON p.user_id=n.user_id AND p.workspace_id=n.workspace_id
             LEFT JOIN asks a ON n.entity_type='ticket' AND a.id=n.entity_id
-            LEFT JOIN intake_submissions s ON n.entity_type='intake-submission' AND s.id=n.entity_id AND s.submitter_id=n.user_id
+            LEFT JOIN intake_submissions s ON n.entity_type='intake-submission' AND s.id=n.entity_id AND n.user_id IN (s.submitter_id,s.on_behalf_id)
             LEFT JOIN intake_portals ip ON ip.id=s.portal_id LEFT JOIN intake_participants part ON part.portal_id=ip.id AND part.user_id=n.user_id
             WHERE n.id=:id""")

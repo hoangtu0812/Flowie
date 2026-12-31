@@ -16,8 +16,27 @@ https://<public-api-host>/api/v1/auth/microsoft/callback
 
 Create a client secret with an operational expiry and record its expiry in the
 deployment secret-management process. Under Microsoft Graph delegated
-permissions, grant `User.Read`; no application permission is required. Flowie
-uses it to read `/me` and the signed-in user's 240 px profile photo.
+permissions, grant `User.Read`. Flowie uses it to read `/me` and the signed-in
+user's 240 px profile photo. Signing in needs no application permission.
+
+### Company directory search (optional)
+
+On a request portal, people can send a request for a colleague chosen from the
+company directory. Flowie searches as the application, with a token that stays
+on the server, so this needs one more Microsoft Graph permission:
+
+- Type: **Application**, not delegated.
+- Name: `User.Read.All`. This is the least privileged application permission
+  Microsoft lists for [`GET /users`](https://learn.microsoft.com/en-us/graph/api/user-list);
+  `User.ReadBasic.All` is listed only as a delegated permission.
+- An administrator must select **Grant admin consent**.
+
+It uses the same app registration and client secret; there is nothing to set in
+the environment. The permission lets the application read every user profile in
+the tenant. Flowie requests only the ID, display name, email, login name,
+account state and account type, and shows only the names and emails of active
+internal accounts. Without the permission the portal says that the directory
+cannot be searched, and people can still send requests for themselves.
 
 Microsoft documents the underlying security requirements in its
 [authorization-code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow),
@@ -69,9 +88,12 @@ change the environment value to transfer platform administration.
   and email are refreshed from Microsoft Graph on every Entra login. Email
   collisions with another Flowie user are rejected rather than merging users.
 - Synchronization occurs when each person signs in. This does not import the
-  entire Entra directory: `User.Read` only reads the signed-in user's profile.
+  entire Entra directory. A request sent for a colleague who never signed in
+  creates an account for that one person, under the same tenant ID and object
+  ID key, so their first sign-in opens it. Until then it can open nothing but
+  that portal.
   Invitation search lists existing active Flowie users, so a new Entra user
-  must sign in once before appearing in that list. Only workspace owners and
+  must sign in once, or have been sent a request for, before appearing in that list. Only workspace owners and
   admins can search it; current members and pending invitations are excluded.
 - The Microsoft profile photo is copied into Flowie's object storage. A
   temporary photo download/storage failure keeps the last successful photo;

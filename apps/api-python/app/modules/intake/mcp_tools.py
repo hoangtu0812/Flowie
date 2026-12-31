@@ -150,7 +150,7 @@ async def submission(policy: AccessPolicy, payload: IntakeSubmissionInput, setti
     result = {
         "id": row["id"], "code": f"YC-{row['number']}", "version": row["version"], "state": row["state"], "status": request_status(row["state"], results),
         "portal": {"id": row["portal_id"], "name": row["portal_name"], "teamId": row["team_id"]},
-        "sender": row["submitter_name"], "department": row["department"], "createdAt": row["created_at"], "reopenedAt": row["reopened_at"], "waitingSince": row["waiting_since"],
+        "sender": row["submitter_name"], "onBehalfOf": row["on_behalf_name"], "department": row["department"], "createdAt": row["created_at"], "reopenedAt": row["reopened_at"], "waitingSince": row["waiting_since"],
         "content": row["content"], "files": thread["files"],
         "messages": [{key: value for key, value in message.items() if key not in ("id", "mine") and value not in (None, [], "")} for message in thread["messages"]],
         "parts": await _parts(policy, results),

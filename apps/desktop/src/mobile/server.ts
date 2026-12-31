@@ -52,6 +52,19 @@ const TAIL_MS = 1500;
 // VI: Bao lâu thì hỏi một lần xem điện thoại đang giữ cỡ terminal còn đó không: máy mất mạng không bao giờ chào tạm biệt.
 const PING_MS = Number(process.env.FLOWIE_MOBILE_PING_MS) || 10_000;
 
+// A frame is the sealed message in base64, a third larger than the message. A phone drops the connection on a frame over
+// MOST_FRAME, then asks for the same again, so an answer never gets that large. A long chat is sent with its newest records.
+// VI: Khung là tin đã niêm viết bằng base64, lớn hơn tin một phần ba. Điện thoại cắt kết nối khi khung vượt MOST_FRAME rồi
+// VI: hỏi lại đúng câu đó, nên câu trả lời không bao giờ được lớn tới vậy. Chat dài thì gửi các bản ghi mới nhất.
+const MOST_ANSWER = (MOST_FRAME / 4) * 3 - 64 * 1024;
+const MOST_RECORDS = 3 * 1024 * 1024;
+const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value) ?? '');
+export function newest<T>(records: T[], room = MOST_RECORDS) {
+   let from = records.length;
+   while (from > 0 && (room -= bytes(records[from - 1]) + 1) >= 0) from -= 1;
+   return records.slice(from);
+}
+
 export type Device = { id: string; name: string; key: string; pairedAt: number; lastSeen?: number };
 // `sealed` is the desktop's private key sealed with safeStorage; `secret` is the plain key an older version
 // wrote. VI: `sealed` là khoá riêng của desktop đã niêm bằng safeStorage; `secret` là khoá dạng rõ do bản cũ ghi.
@@ -730,7 +743,10 @@ export class MobileServer {
       const { id, method, args, once } = message;
       const { channel, socket, device } = session;
       const reply = (body: object) => {
-         if (socket.readyState === socket.OPEN) socket.send(channel.seal({ id, ...body }));
+         if (socket.readyState !== socket.OPEN) return;
+         const vi = 'Nội dung này quá lớn để gửi sang điện thoại. Hãy xem trên máy tính.';
+         const en = 'This is too large to send to the phone. Open it on the computer.';
+         socket.send(channel.seal({ id, ...(bytes(body) > MOST_ANSWER ? { type: 'error', error: { vi, en, message: en } } : body) }));
       };
       if (message.type !== 'call' || typeof method !== 'string' || !ALLOWED.has(method) || !Array.isArray(args)) {
          return reply({ type: 'error', error: { message: 'Not allowed.' } });
@@ -777,8 +793,10 @@ export class MobileServer {
       const settled = (failed?: string) => SETTLED.has(method) && this.audit(device, 'result', { method, args: logged(method, args), ...(failed ? { failed: UNSAID.has(method) ? 'not done' : failed.slice(0, 500) } : { done: true }) });
       try {
          const run = () => this.host.call(method, args, { id: device.id, name: device.name, paired: () => this.saved.devices.some((one) => one.id === device.id), mayDeploy: () => this.mayDeploy });
-         const value = await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, BOUND.has(method) ? createHash('sha256').update(JSON.stringify([method, args])).digest('base64') : undefined, run) : run());
+         let value = await (typeof once === 'string' && once.length <= 64 ? this.doOnce(`${device.id}:${once}`, BOUND.has(method) ? createHash('sha256').update(JSON.stringify([method, args])).digest('base64') : undefined, run) : run());
          settled();
+         const records = method === 'chat.open' ? (value as { records?: unknown[] } | undefined)?.records : undefined;
+         if (records) value = { ...(value as object), records: newest(records) };
          reply({ type: 'result', value: value ?? null });
       } catch (cause) {
          const error = cause as { vi?: string; en?: string; message?: string; code?: string; syscall?: string };

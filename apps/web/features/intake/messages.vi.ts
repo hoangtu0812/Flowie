@@ -16,6 +16,8 @@ export const messages = {
    'Copy share link': 'Chép link chia sẻ',
    'Share link copied': 'Đã chép link chia sẻ',
    'Could not copy the link': 'Không chép được link',
+   'Overview': 'Tổng quan',
+   'Contents': 'Mục lục',
    'Requests': 'Danh sách yêu cầu',
    'My requests': 'Bài của tôi',
    'Send a request': 'Gửi yêu cầu',
@@ -46,16 +48,17 @@ export const messages = {
    'Send': 'Gửi',
    'Add to this request': 'Bổ sung cho yêu cầu này',
    'Write on this request again to reopen it.': 'Yêu cầu đã đóng. Viết thêm tại đây để mở lại.',
-   '{count} pictures did not come with the paste': '{count} ảnh chưa dán được',
+   '{count} pictures are missing': 'Thiếu {count} ảnh',
    'Take a screenshot and paste it in place of the red frame, or attach the original file. Delete the frame to send without the picture.':
       'Hãy chụp màn hình rồi dán thay vào khung đỏ, hoặc đính kèm tệp gốc. Xoá khung nếu muốn gửi mà không cần ảnh đó.',
    'Your session has ended': 'Phiên đăng nhập đã hết hạn',
    'Your text and pictures are still here. Sign in on the new tab, come back and send again.':
-      'Chữ và ảnh vẫn còn trên trang này. Hãy đăng nhập ở tab mới, quay lại đây rồi bấm gửi lại.',
+      'Chữ và ảnh vẫn còn trên trang này. Hãy đăng nhập ở tab mới, quay lại đây rồi thử lại.',
    'Sign in on a new tab': 'Đăng nhập ở tab mới',
    'Not sent': 'Chưa gửi được',
+   'Not saved': 'Chưa lưu được',
    'Your text and pictures are still here. Check your connection and send again.':
-      'Chữ và ảnh vẫn còn trên trang này. Hãy kiểm tra mạng rồi bấm gửi lại.',
+      'Chữ và ảnh vẫn còn trên trang này. Hãy kiểm tra mạng rồi thử lại.',
    '{file} cannot be sent. Use PNG, JPEG, GIF, WebP, AVIF, PDF, DOCX, XLSX or TXT.':
       'Không gửi được {file}. Hãy dùng PNG, JPEG, GIF, WebP, AVIF, PDF, DOCX, XLSX hoặc TXT.',
    '{file} is empty.': '{file} là tệp rỗng.',
@@ -65,8 +68,12 @@ export const messages = {
    'A post may hold at most 20 files.': 'Mỗi lần gửi tối đa 20 tệp.',
    'A post may hold at most 45 MB of files.': 'Mỗi lần gửi tối đa 45 MB tệp.',
    'The text may be at most 20,000 characters.': 'Nội dung tối đa 20.000 ký tự.',
+   'The text may be at most 300,000 characters.': 'Nội dung tối đa 300.000 ký tự.',
    'Write something or add a file.': 'Hãy viết nội dung hoặc thêm tệp.',
-   'Enter your department, at most 120 characters.': 'Hãy nhập phòng ban, tối đa 120 ký tự.',
+   'The department may be at most 120 characters.': 'Phòng ban tối đa 120 ký tự.',
+   'Default department': 'Phòng ban mặc định',
+   'Filled in on the request form. People can change or clear it.':
+      'Điền sẵn trong form gửi. Người gửi sửa hoặc xoá được.',
    'A picture in the text has no file with it. Paste it again or attach it.':
       'Có ảnh trong bài chưa kèm tệp. Hãy dán lại hoặc đính kèm ảnh đó.',
    'This portal is not taking new requests.': 'Cổng đang ngừng nhận bài mới.',
@@ -122,7 +129,26 @@ export const messages = {
       'Cổng sẽ biến mất với người tham gia và với team. Các yêu cầu vẫn được giữ trong database.',
    'Portal settings': 'Cài đặt cổng',
    'Name': 'Tên cổng',
-   'Introduction': 'Lời giới thiệu',
+   'Description': 'Mô tả',
+   'People read this on the Overview tab of the portal.':
+      'Người vào cổng đọc phần này ở tab Tổng quan.',
+   'Close without saving?': 'Đóng mà không lưu?',
+   'What you changed here will be lost.': 'Những gì bạn vừa sửa ở đây sẽ mất.',
+   'Close': 'Đóng',
+   'Keep editing': 'Soạn tiếp',
+   'Someone else changed this. Copy your text, reload the page and try again.':
+      'Có người khác vừa sửa nội dung này. Hãy chép lại chữ của bạn, tải lại trang rồi thử lại.',
+   'Edit': 'Sửa',
+   'Edited': 'Đã chỉnh sửa',
+   'Edited after it was decided': 'Đã sửa sau khi phân loại',
+   'Edit history': 'Lịch sử chỉnh sửa',
+   'Version {number}': 'Bản {number}',
+   'Original': 'Bản gốc',
+   'The sender': 'Người gửi',
+   'Show this whole version': 'Xem cả bản này',
+   'Files added': 'Tệp thêm vào',
+   'Files removed': 'Tệp bỏ ra',
+   'edited this request': 'đã sửa yêu cầu này',
    'Receiving team': 'Team tiếp nhận',
    'Projects': 'Dự án',
    'Requests become issues in these projects.': 'Yêu cầu sẽ thành issue trong các dự án này.',
@@ -296,4 +322,21 @@ export const messages = {
    'Email me about my requests': 'Gửi email cho tôi về yêu cầu của tôi',
    'the issue was canceled; write the reason for the sender':
       'issue đã bị huỷ; hãy viết lý do cho người gửi',
+   'Send for someone else': 'Gửi hộ người khác',
+   'Who is it for?': 'Gửi hộ ai?',
+   'Name or email, from 2 characters': 'Tên hoặc email, từ 2 ký tự',
+   'They get the emails too, and can read, answer and withdraw this request.':
+      'Người này cũng nhận email, và đọc, trả lời, rút được yêu cầu.',
+   'Nobody found': 'Không tìm thấy ai',
+   '{sender} for {person}': '{sender} gửi hộ {person}',
+   'Flowie cannot search the company directory yet. You can still send a request for yourself.':
+      'Flowie chưa tìm được trong danh bạ công ty. Bạn vẫn gửi được yêu cầu cho chính mình.',
+   'The company directory does not answer right now. You can still send a request for yourself.':
+      'Danh bạ công ty hiện không phản hồi. Bạn vẫn gửi được yêu cầu cho chính mình.',
+   'Choose an active colleague from the list.':
+      'Hãy chọn một đồng nghiệp đang hoạt động trong danh sách.',
+   'The team removed this person from the portal. Choose someone else.':
+      'Team đã gỡ người này khỏi cổng. Hãy chọn người khác.',
+   "This person's email belongs to another Flowie account. Contact your administrator.":
+      'Email của người này thuộc về một tài khoản Flowie khác. Hãy liên hệ quản trị viên.',
 } as const;
