@@ -82,10 +82,38 @@ test('names, titles and times read as on the web', () => {
 });
 
 test('messages keep their order, are replaced and not doubled, and a quote follows what it quotes', () => {
-   const one = (seq, more = {}) => ({ id: `m${seq}`, seq, content: `c${seq}`, attachments: [], replyTo: null, deletedAt: null, ...more });
+   const one = (seq, more = {}) => ({ id: `m${seq}`, seq, author: { id: 'a', name: 'An' }, content: `c${seq}`, attachments: [], replyTo: null, deletedAt: null, ...more });
    const merged = text.mergeMessages([one(3, { replyTo: { id: 'm1', excerpt: 'old', filename: null, deleted: false } }), one(1)], [one(2), one(1, { content: '', deletedAt: 'now' })]);
    assert.deepEqual(merged.map(({ id }) => id), ['m1', 'm2', 'm3']);
-   assert.deepEqual(merged[2].replyTo, { id: 'm1', excerpt: '', filename: null, deleted: true });
+   assert.deepEqual(merged[2].replyTo, { id: 'm1', authorId: 'a', authorName: 'An', excerpt: '', filename: null, deleted: true });
    const same = [one(1)];
    assert.equal(text.mergeMessages(same, []), same);
+});
+
+test('a mention is told to who was picked and is still named, or to the only one of a name typed in full', () => {
+   const members = [{ id: '1', name: 'Trần Bình' }, { id: '2', name: 'Phạm Chi' }, { id: '3', name: 'Phạm Chi' }];
+   assert.deepEqual(text.mentionsIn('@Trần Bình xem nhé', members, []), ['1']);
+   assert.deepEqual(text.mentionsIn('@Trần Bình, @Phạm Chi', members, ['3']), ['1', '3'], 'of two with one name, the one picked');
+   assert.deepEqual(text.mentionsIn('@Phạm Chi', members, []), [], 'nobody can say which of the two');
+   assert.deepEqual(text.mentionsIn('Bình, a@Trần Bình, @Trần Bìnhh', members, ['2']), [], 'taken out of the text again');
+});
+
+test('a file name of the server is one plain name in the folder', () => {
+   const names = {
+      'report.pdf': 'report.pdf',
+      '../../Startup/run.bat': 'run.bat',
+      'C:\\Windows\\x.dll': 'x.dll',
+      'photo\u202egnp.exe': 'photo_gnp.exe',
+      'a.txt:hidden.exe': 'a.txt_hidden.exe',
+      'setup.exe. . ': 'setup.exe',
+      'nul.txt': '_nul.txt',
+      COM1: '_COM1',
+      '..': 'file',
+      '': 'file',
+      'a\r\nb': 'a__b',
+   };
+   assert.deepEqual(Object.fromEntries(Object.keys(names).map((name) => [name, text.safeFileName(name)])), names);
+   assert.equal(text.safeFileName(`${'x'.repeat(300)}.exe`).length, 180);
+   assert.ok(text.safeFileName(`${'x'.repeat(300)}.exe`).endsWith('.exe'), 'the ending is what tells');
+   assert.equal(text.dayMonth('2027-01-05T00:00:00'), '5/1');
 });

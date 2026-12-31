@@ -7,11 +7,13 @@
 // VI: Cookie refresh máy chủ cấp chỉ dùng được một lần, nên mỗi lúc chỉ làm mới một lần và cookie mới nằm trên đĩa rồi mọi việc mới đi tiếp. Không
 // VI: bao giờ ghi địa chỉ, tên hay tin nhắn vào log.
 import { appendFileSync } from 'node:fs';
-import { net, Notification, powerMonitor, session, type BaseWindow } from 'electron';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { app, clipboard, dialog, net, Notification, powerMonitor, session, shell, type BaseWindow } from 'electron';
 import { flowieAddress } from './ai/flowie';
 import { Problem } from './ai/git';
 import { NOTICES, quiet } from './ai/notices';
-import { titleOf, type Conversation, type PeopleAnswer, type PeopleEvent, type Person } from './ai/people-text';
+import { PICTURE, safeFileName, titleOf, type ChatFile, type Conversation, type PeopleAnswer, type PeopleEvent, type Person } from './ai/people-text';
 import type { Store } from './ai/store';
 import type { PeopleState } from './ai/types';
 import { sameServer } from './people-pages';
@@ -20,6 +22,9 @@ import { cancelSignIn, showSignIn, signIn, signingIn, signInLoads } from './peop
 const PARTITION = 'persist:flowie-people';
 const RETRY_MS = Number(process.env.FLOWIE_PEOPLE_RETRY_MS) || 1000;
 const PATIENCE = 30_000;
+// For a file of up to 10 MB on a slow line. VI: Cho một tệp tới 10 MB trên đường truyền chậm.
+const FILE_PATIENCE = 300_000;
+const FILE_MOST = 10 * 1024 * 1024;
 const BEAT = Number(process.env.FLOWIE_PEOPLE_BEAT_MS) || 25_000;
 // How long a sign-out or a quit waits for a refresh under way. VI: Đăng xuất hoặc thoát app chờ một lần làm mới đang chạy trong bao lâu.
 const FAREWELL = 3000;
@@ -140,7 +145,14 @@ const renew = (one: Life) =>
       await pages().cookies.flushStore();
    })().finally(() => (one.renewing = undefined)));
 
-async function ask<T>(one: Life, path: string, { method = 'GET', body }: { method?: string; body?: unknown } = {}): Promise<{ data: T; meta?: unknown }> {
+// shortcut: Chromium sends a request a second time by itself when a connection it used before dies without an answer, and has no switch for it. So what
+// the server did just before it died may be done twice; use a key of the request once the server takes one for more than messages.
+// VI: shortcut: Chromium tự gửi lại yêu cầu khi một kết nối dùng lại đứt mà chưa có câu trả lời, và không có công tắc tắt. Nên việc máy chủ vừa làm xong
+// VI: ngay trước lúc đứt có thể bị làm hai lần; dùng khoá của yêu cầu khi máy chủ nhận khoá cho cả việc khác ngoài gửi tin.
+// `file`: the answer is a file and comes back as one. VI: `file`: câu trả lời là một tệp và được trả về như tệp.
+type Given = { method?: string; body?: unknown; form?: FormData; file?: boolean };
+type Fetched = { bytes: Uint8Array; type: string; name: string };
+async function ask<T>(one: Life, path: string, { method = 'GET', body, form, file }: Given = {}): Promise<{ data: T; meta?: unknown }> {
    const here = () => {
       if (life !== one) throw new Failed(CLOSED);
    };
@@ -150,7 +162,8 @@ async function ask<T>(one: Life, path: string, { method = 'GET', body }: { metho
       const { renewed } = one;
       const answer = await fetchFrom(path, {
          method,
-         signal: AbortSignal.any([one.stop.signal, AbortSignal.timeout(PATIENCE)]),
+         signal: AbortSignal.any([one.stop.signal, AbortSignal.timeout(form || file ? FILE_PATIENCE : PATIENCE)]),
+         ...(form && { body: form }),
          ...(body !== undefined && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
       }).catch(() => (here(), undefined));
       if (!answer) throw new Failed(0);
@@ -158,6 +171,14 @@ async function ask<T>(one: Life, path: string, { method = 'GET', body }: { metho
          // Another request may have renewed it meanwhile. VI: Trong lúc đó có thể yêu cầu khác đã làm mới phiên.
          if (renewed === one.renewed) await renew(one);
          continue;
+      }
+      if (file && answer.ok) {
+         const bytes = await answer.arrayBuffer().catch(() => undefined);
+         here();
+         if (!bytes) throw new Failed(0);
+         const { headers } = answer;
+         const fetched: Fetched = { bytes: new Uint8Array(bytes), type: headers.get('content-type')?.split(';')[0]!.trim().toLowerCase() ?? '', name: /filename="([^"]*)"/.exec(headers.get('content-disposition') ?? '')?.[1] ?? '' };
+         return { data: fetched as T };
       }
       const text = await answer.text().catch(() => undefined);
       here();
@@ -372,6 +393,11 @@ const place = (value: unknown) => {
 };
 const at = (conversation: unknown, more = '') => `/chat/conversations/${place(conversation)}${more}`;
 const text = (value: unknown, most: number) => (typeof value === 'string' ? value.slice(0, most) : '');
+const places = (values: unknown, most: number) => (Array.isArray(values) ? values.slice(0, most).map(place) : []);
+const message = (id: unknown, more = '') => `/chat/messages/${place(id)}${more}`;
+const written = (given: { content?: unknown; mentionIds?: unknown } | undefined) => ({ content: text(given?.content, 10_000), mentionIds: places(given?.mentionIds, 100) });
+// A page of Flowie web. VI: Một trang của Flowie web.
+const onWeb = (one: Life, path: string) => `${server}/${encodeURIComponent(one.workspace!.slug)}/${path}`;
 // Everything the window may ask for. VI: Mọi thứ cửa sổ được phép xin.
 const DOES: Record<string, (one: Life, ...given: any[]) => Promise<{ data: unknown; meta?: unknown }>> = {
    list: async (one) => {
@@ -383,11 +409,56 @@ const DOES: Record<string, (one: Life, ...given: any[]) => Promise<{ data: unkno
    conversation: (one, id) => ask(one, at(id)),
    messages: (one, id, from: Record<string, unknown> = {}) =>
       ask(one, at(id, `/messages?${new URLSearchParams(['before', 'after', 'around', 'limit'].flatMap((key) => (Number.isInteger(from[key]) ? [[key, String(from[key])]] : [])))}`)),
-   message: (one, id) => ask(one, `/chat/messages/${place(id)}`),
-   send: (one, id, message) => ask(one, at(id, '/messages'), { method: 'POST', body: { content: text(message?.content, 10_000), mentionIds: [], attachmentIds: [], clientKey: place(message?.clientKey) } }),
+   message: (one, id) => ask(one, message(id)),
+   send: (one, id, given) =>
+      ask(one, at(id, '/messages'), { method: 'POST', body: { ...written(given), ...(given?.replyToId && { replyToId: place(given.replyToId) }), attachmentIds: places(given?.attachmentIds, 10), clientKey: place(given?.clientKey) } }),
+   edit: (one, id, given) => ask(one, message(id), { method: 'PATCH', body: written(given) }),
+   remove: (one, id) => ask(one, message(id), { method: 'DELETE' }),
+   react: (one, id, emoji) => ask(one, message(id, '/reactions/toggle'), { method: 'POST', body: { emoji: text(emoji, 32) } }),
+   // What the file is and what is in it, never where it lies: this process reads no file for the window. VI: Tệp là gì và có gì trong đó, không bao giờ là nó nằm đâu: tiến trình này không đọc tệp nào hộ cửa sổ.
+   upload: (one, id, file) => {
+      if (!(file?.bytes instanceof Uint8Array) || !file.bytes.length || file.bytes.length > FILE_MOST) throw new Error('Not a file that can be sent');
+      const form = new FormData();
+      form.append('file', new Blob([file.bytes], { type: text(file.type, 100) }), text(file.name, 200) || 'file');
+      return ask<ChatFile>(one, at(id, '/files'), { method: 'POST', form });
+   },
+   takeBack: (one, id) => ask(one, `/attachments/${place(id)}`, { method: 'DELETE' }),
+   picture: async (one, id) => {
+      const { data } = await ask<Fetched>(one, `/attachments/${place(id)}/preview`, { file: true });
+      if (!PICTURE.test(data.type)) throw new Failed(415);
+      return { data: { bytes: data.bytes, type: data.type } };
+   },
+   // The person says where it goes; it is never opened from here. VI: Người dùng chọn chỗ lưu; tệp không bao giờ được mở từ đây.
+   save: async (one, id) => {
+      const { data } = await ask<Fetched>(one, `/attachments/${place(id)}/download`, { file: true });
+      const { filePath } = await dialog.showSaveDialog(host.window(), { defaultPath: join(app.getPath('downloads'), safeFileName(data.name)) });
+      if (!filePath || life !== one) return { data: false };
+      await writeFile(filePath, data.bytes).catch(() => {
+         throw new Problem('Không ghi được tệp vào chỗ đã chọn.', 'The file could not be written there.');
+      });
+      // So Windows asks before it runs what came from somebody else, as with a browser's downloads. Some disks cannot keep the mark.
+      // VI: Để Windows hỏi trước khi chạy thứ người khác gửi, như với tệp trình duyệt tải về. Có ổ đĩa không giữ được dấu này.
+      if (process.platform === 'win32') await writeFile(`${filePath}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n').catch(() => {});
+      return { data: true };
+   },
+   // The search gives the newest, so a whole code is looked up as well. VI: Tìm kiếm trả kết quả mới nhất, nên mã đầy đủ còn được tra riêng.
+   tasks: async (one, words) => {
+      type Hit = { id: string; identifier: string; title: string };
+      const query = text(words, 200).trim();
+      if (!query) return { data: [] };
+      const workspaceId = one.workspace!.id;
+      const [exact, found] = await Promise.all([
+         /^[a-z0-9][a-z0-9_-]*-\d+$/i.test(query) ? ask<Hit>(one, `/issues/lookup/${encodeURIComponent(query.toUpperCase())}?${new URLSearchParams({ workspaceId })}`).then(({ data }) => [data], () => []) : [],
+         ask<{ id: string; title: string; subtitle: string }[]>(one, `/search?${new URLSearchParams({ workspaceId, query, kind: 'issue', limit: '6' })}`),
+      ]);
+      const all = [...exact, ...found.data.map(({ id, title, subtitle }) => ({ id, title, identifier: subtitle }))];
+      return { data: [...new Map(all.map(({ id, identifier, title }) => [id, { id, identifier, title }])).values()] };
+   },
+   openTask: async (one, identifier) => ({ data: await shell.openExternal(onWeb(one, `issue/${place(identifier)}`)) }),
+   copyLink: async (one, id, messageId) => ({ data: clipboard.writeText(onWeb(one, `chat/${place(id)}?message=${place(messageId)}`)) }),
    read: (one, id, seq) => ask(one, at(id, '/read'), { method: 'POST', body: { seq: Number(seq) } }),
    typing: (one, id) => ask(one, at(id, '/typing'), { method: 'POST' }),
-   create: (one, ids, name) => ask(one, '/chat/conversations', { method: 'POST', body: { workspaceId: one.workspace!.id, userIds: (ids as unknown[]).slice(0, 100).map(place), name: text(name, 80).trim() || null } }),
+   create: (one, ids, name) => ask(one, '/chat/conversations', { method: 'POST', body: { workspaceId: one.workspace!.id, userIds: places(ids, 100), name: text(name, 80).trim() || null } }),
    // Names only: the server's list has addresses and roles as well. VI: Chỉ lấy tên: danh sách của máy chủ còn có email và vai trò.
    people: async (one) => {
       const { data } = await ask<(Person & { teams?: { role: string }[] })[]>(one, `/users?workspaceId=${one.workspace!.id}`);

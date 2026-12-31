@@ -9,7 +9,7 @@ import { canCorner, canTogether, closeTile, cornerTab, focusTile, getsTyped, ope
 import { MAC } from './keys';
 import { glide } from './motion';
 import { peopleTitle, usePeople } from './people';
-import { PeopleIcon } from './PeopleThread';
+import { PeopleIcon } from './PeopleFace';
 import { renameTab, useApp, useSay, whereOf } from './store';
 import { leftOut, runsAgent, useLines, usePrompts, useShells } from './commands';
 import { isEmpty } from './tiles';

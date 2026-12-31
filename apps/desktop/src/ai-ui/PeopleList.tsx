@@ -4,8 +4,9 @@ import { ArrowLeft, BellOff, Check, Plus, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { listTime, plain, shortName, titleOf, type Conversation, type Person } from '../ai/people-text';
 import { api } from './api';
-import { choose, loadList, Refused, usePeople } from './people';
-import { Bone, briefOf, ConversationFace, Face, Middle } from './PeopleThread';
+import { briefOf, choose, loadList, Refused, usePeople } from './people';
+import { ConversationFace, Face } from './PeopleFace';
+import { Bone, Middle } from './PeopleThread';
 import { useApp, useSay } from './store';
 import { Button, cn, Dialog, IconButton } from './ui';
 
@@ -61,7 +62,7 @@ function Row({ conversation, me }: { conversation: Conversation; me?: string }) 
    const { id, kind, lastMessage: last, unread, muted, mentioned } = conversation;
    const on = usePeople(({ chosen }) => chosen === id);
    const typing = usePeople((state) => !!state.typing[id]?.length);
-   const draft = usePeople(({ drafts }) => drafts[id]?.trim());
+   const draft = usePeople(({ drafts }) => drafts[id]?.text.trim() || drafts[id]?.files[0]?.file.name);
    const loud = !!unread && !muted;
    return (
       <button type="button" data-conversation={id} aria-current={on || undefined} onClick={() => choose(id)} className={cn('flex min-h-[54px] w-full min-w-0 shrink-0 items-center gap-2.5 rounded-lg pr-[9px] pl-2 text-left', on ? 'bg-foreground/11' : 'hover:bg-foreground/5')}>

@@ -2,13 +2,14 @@
 // nothing in it becomes HTML, and a link opens in the browser.
 // VI: Một cuộc trò chuyện giữa người với người (DTD-2419), ở trang Chat hoặc trong một ô, theo bản mẫu đã duyệt (DTD-2418). Tin nhắn chỉ được vẽ như
 // VI: chữ: không gì trong đó thành HTML, và liên kết mở bằng trình duyệt.
-import { ArrowDown, ArrowLeft, ArrowUp, BellOff, CircleAlert, Clock, Columns2, File, MessagesSquare, RefreshCw, ShieldAlert, WifiOff } from 'lucide-react';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { clock, dayLabel, oneLine, othersIn, partsOf, titleOf, type Conversation, type Message, type Quote } from '../ai/people-text';
+import { ArrowDown, ArrowLeft, BellOff, Columns2, ShieldAlert, WifiOff } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { dayLabel, othersIn, titleOf, type Conversation } from '../ai/people-text';
 import type { Tab } from '../ai/types';
-import { api } from './api';
-import { faceOf, initials } from './GitView';
-import { dropMessage, loadNewer, loadOlder, looking, markRead, openBeside, openThread, retryMessage, seeThread, sendMessage, setDraft, usePeople, type Outgoing } from './people';
+import { attachFiles, loadNewer, loadOlder, looking, markRead, openBeside, openThread, seeThread, usePeople, type Outgoing } from './people';
+import { Composer } from './PeopleComposer';
+import { ConversationFace, Face } from './PeopleFace';
+import { Bubble, Unsent } from './PeopleMessage';
 import { useSay } from './store';
 import { PaneBar } from './Tile';
 import { Button, cn, IconButton } from './ui';
@@ -16,35 +17,6 @@ import { Button, cn, IconButton } from './ui';
 // Closer to the end than this counts as reading the newest message. VI: Cách cuối ít hơn mức này được coi là đang đọc tin mới nhất.
 const NEAR_END = 60;
 const NOBODY: string[] = [];
-
-export function Face({ name, size = 32, online }: { name: string; size?: number; online?: boolean }) {
-   const colour = faceOf(name);
-   return (
-      <span aria-hidden className="relative grid shrink-0 place-items-center rounded-full font-semibold" style={{ width: size, height: size, fontSize: size * 0.38, background: `color-mix(in oklab, ${colour} 26%, var(--card))`, color: `color-mix(in oklab, ${colour} 45%, var(--foreground))` }}>
-         {initials(name.replace(/\s*[([].*$/, ''))}
-         {online && <i className="absolute -right-px -bottom-px size-[9px] rounded-full border-2 border-background bg-agent-done" />}
-      </span>
-   );
-}
-export function ConversationFace({ conversation, me, size = 32, dot = true }: { conversation: Conversation; me?: string; size?: number; dot?: boolean }) {
-   const others = othersIn(conversation, me);
-   if (conversation.kind === 'direct') return <Face name={others[0]?.name ?? '?'} size={size} online={dot && others[0]?.isOnline} />;
-   const [one, other] = others;
-   const small = Math.round(size * 0.66);
-   return (
-      <span aria-hidden className="relative block shrink-0" style={{ width: size, height: size }}>
-         <span className="absolute top-0 left-0"><Face name={one?.name ?? '?'} size={small} /></span>
-         <span className="absolute right-0 bottom-0 rounded-full ring-2 ring-background"><Face name={other?.name ?? conversation.name ?? '?'} size={small} /></span>
-      </span>
-   );
-}
-
-// In the lists of tiles, where an agent has its mark. VI: Trong các danh sách ô, ở chỗ agent có dấu của nó.
-export function PeopleIcon({ id }: { id?: string }) {
-   const conversation = usePeople(({ threads, conversations }) => (id ? (threads[id]?.conversation ?? conversations?.find((one) => one.id === id)) : undefined));
-   const me = usePeople(({ state }) => state.me?.id);
-   return conversation ? <ConversationFace conversation={conversation} me={me} size={20} dot={false} /> : <MessagesSquare className="size-[15px] shrink-0" />;
-}
 
 // `onBack`: the page shows the list and this one after the other. VI: `onBack`: trang hiện danh sách rồi mới tới phần này, lần lượt.
 export function PeopleThread({ id, tab, seen, onBack }: { id: string; tab?: Tab; seen: boolean; onBack?: () => void }) {
@@ -163,6 +135,7 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
    const [away, setAway] = useState(false);
    const [left, setLeft] = useState(0);
    const [flash, setFlash] = useState<string>();
+   const [over, setOver] = useState(false);
 
    const read = useCallback(() => {
       if (stick.current && seen && looking() && !usePeople.getState().threads[id]?.hasNewer) void markRead(id);
@@ -237,13 +210,28 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
    const firstNew = newAfter === undefined ? undefined : messages.find(({ seq, author }) => seq > newAfter && author.id !== me)?.id;
    const fresh = messages.filter(({ seq, author }) => seq > left && author.id !== me).length;
    const typists = typing.flatMap((person) => members.find((member) => member.id === person)?.name ?? []);
-   const names = members.map(({ name }) => name).join('\n');
+   // One to a line, so an unchanged list does not draw the message again. VI: Mỗi dòng một tên, để danh sách không đổi thì không phải vẽ lại tin.
+   const namesOf = (ids: string[]) => members.filter((member) => ids.includes(member.id)).map(({ name }) => name).join('\n');
    const title = titleOf(conversation, me);
    const gone = conversation.kind === 'direct' && othersIn(conversation, me)[0]?.active === false;
    let day = '';
    let author: string | undefined;
    return (
-      <>
+      <div
+         className="flex min-h-0 flex-1 flex-col"
+         onDragOver={(event) => {
+            if (gone || !event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault();
+            setOver(true);
+         }}
+         onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setOver(false)}
+         onDrop={(event) => {
+            setOver(false);
+            if (gone || !event.dataTransfer.files.length) return;
+            event.preventDefault();
+            attachFiles(id, [...event.dataTransfer.files]);
+         }}
+      >
          <div className="relative flex min-h-0 flex-1 flex-col">
             {/* The box keeps its own place when older messages come in above. VI: Khung tự giữ vị trí khi tin cũ được thêm phía trên. */}
             <div ref={box} data-people-stream onScroll={onScroll} tabIndex={0} className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain px-[18px] outline-offset-[-2px] [overflow-anchor:none] [scrollbar-width:thin] @max-[470px]/tile:px-3">
@@ -269,7 +257,7 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
                         <div key={one.clientKey ?? sent!.id} data-message={sent?.id} className={cn('flex flex-col', (!sent || sent.seq > settled.current) && 'people-fresh')}>
                            {newDay && <Rule>{label}</Rule>}
                            {isNew && <Rule hot>{say({ vi: 'Tin mới', en: 'New messages' })}</Rule>}
-                           {sent ? <Bubble message={sent} mine={by === me} me={me} called={`@${myName}`} first={first} names={names} flash={flash === sent.id} /> : <Unsent message={one as Outgoing} first={first} online={online} />}
+                           {sent ? <Bubble message={sent} mine={by === me} me={me} called={`@${myName}`} first={first} names={namesOf(sent.mentionIds)} flash={flash === sent.id} /> : <Unsent message={one as Outgoing} me={me} names={namesOf((one as Outgoing).mentionIds)} first={first} online={online} />}
                         </div>
                      );
                   })}
@@ -306,127 +294,11 @@ function Stream({ conversation, seen }: { conversation: Conversation; seen: bool
                </>
             )}
          </div>
-         {gone ? <p className="m-0 px-3.5 pb-[18px] text-center text-[12.5px] text-muted-foreground">{say({ vi: `${title} không còn trong workspace, nên không nhắn thêm được.`, en: `${title} is no longer in the workspace, so you cannot write here.` })}</p> : <Composer id={id} to={title} onSend={() => (stick.current = true)} />}
-      </>
+         {gone ? <p className="m-0 px-3.5 pb-[18px] text-center text-[12.5px] text-muted-foreground">{say({ vi: `${title} không còn trong workspace, nên không nhắn thêm được.`, en: `${title} is no longer in the workspace, so you cannot write here.` })}</p> : <Composer id={id} to={title} over={over} onSend={() => (stick.current = true)} />}
+      </div>
    );
 }
 
 const Rule = ({ children, hot }: { children: ReactNode; hot?: boolean }) => (
    <div data-new-messages={hot || undefined} className={cn('mt-4 mb-2 flex items-center gap-2.5 text-xs before:h-px before:flex-1 after:h-px after:flex-1', hot ? 'font-medium text-hot before:bg-hot/40 after:bg-hot/40' : 'text-muted-foreground before:bg-border after:bg-border')}>{children}</div>
 );
-const ROW = 'relative flex gap-2.5 py-px';
-const OWN_WORDS = 'rounded-[14px] bg-foreground/8 px-[13px] py-[7px]';
-const WORDS = 'm-0 [overflow-wrap:anywhere] whitespace-pre-wrap select-text';
-const excerpt = (quote: Quote, say: ReturnType<typeof useSay>) => (quote.deleted ? say({ vi: 'Tin nhắn đã bị xoá.', en: 'Message deleted.' }) : oneLine(quote.excerpt) || quote.filename || '');
-export const briefOf = excerpt as (quote: Pick<Quote, 'deleted' | 'excerpt' | 'filename'>, say: ReturnType<typeof useSay>) => string;
-
-// `names`, one to a line, so an unchanged list of members does not draw every message again. VI: `names`, mỗi dòng một tên, để danh sách thành viên không đổi thì không phải vẽ lại mọi tin.
-const Bubble = memo(function Bubble({ message, mine, me, called, first, names, flash }: { message: Message; mine: boolean; me?: string; called: string; first: boolean; names: string; flash: boolean }) {
-   const say = useSay();
-   const { author, content, replyTo, reactions, attachments, issues, createdAt, editedAt, deletedAt } = message;
-   const at = clock(createdAt);
-   return (
-      <div title={at} className={cn(ROW, first ? 'mt-3.5' : 'mt-0.5', mine ? 'justify-end' : !first && 'pl-[38px]', flash && 'people-flash')}>
-         {!mine && first && <span className="mt-0.5"><Face name={author.name} size={28} /></span>}
-         <div className={cn('flex min-w-0 flex-col gap-[5px]', mine ? 'max-w-[80%] items-end' : 'max-w-[min(88%,620px)] items-start @max-[470px]/tile:max-w-[94%]')}>
-            {!mine && first && <div className="flex items-baseline gap-2 leading-5"><b className="text-[13px] font-semibold">{author.name}</b><time dateTime={createdAt} className="text-[11.5px] text-muted-foreground">{at}</time></div>}
-            {deletedAt ? <p className="m-0 text-muted-foreground italic">{say({ vi: 'Tin nhắn đã bị xoá.', en: 'Message deleted.' })}</p> : (
-               <>
-                  {replyTo && (
-                     <div className="w-full border-l-2 border-hot/55 py-px pl-[9px] text-[12.5px] leading-[18px] text-muted-foreground">
-                        <b className="font-medium text-foreground">{replyTo.authorId === me ? say({ vi: 'Bạn', en: 'You' }) : replyTo.authorName}</b>
-                        <span className="block truncate">{excerpt(replyTo, say)}</span>
-                     </div>
-                  )}
-                  {content && (
-                     <p className={cn(WORDS, mine && OWN_WORDS)}>
-                        {partsOf(content, names.split('\n')).map(({ kind, text }, at) =>
-                           kind === 'text' ? text
-                           : kind === 'bold' ? <strong key={at} className="font-semibold">{text}</strong>
-                           : kind === 'code' ? <code key={at} className="rounded-[5px] bg-foreground/8 px-[5px] py-px font-mono text-[12.5px]">{text}</code>
-                           : kind === 'mention' ? <span key={at} className={cn('font-medium text-[color-mix(in_srgb,var(--hot)_78%,var(--foreground))]', text === called && 'rounded-[5px] bg-hot/16 px-1')}>{text}</span>
-                           : <a key={at} href={text} title={text} onClick={(event) => (event.preventDefault(), api.app.openLink(text))} onAuxClick={(event) => event.preventDefault()} className="text-hot underline underline-offset-2">{text}</a>
-                        )}
-                        {editedAt && <span className="ml-1.5 text-[11.5px] text-muted-foreground">{say({ vi: 'đã sửa', en: 'edited' })}</span>}
-                     </p>
-                  )}
-                  {/* shortcut: files, reactions and tasks can be seen, not yet acted on; DTD-2420 makes them so. VI: tệp, cảm xúc và task mới chỉ xem được; DTD-2420 cho thao tác. */}
-                  {attachments.map((file) => (
-                     <span key={file.id} className="flex h-[42px] max-w-[270px] items-center gap-[9px] rounded-[10px] border border-border pr-3 pl-2.5 text-[13px] leading-[17px]">
-                        <File aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                        <span className="min-w-0"><span className="block truncate">{file.filename}</span><small className="block text-[11.5px] text-muted-foreground">{file.size < 1024 * 1024 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / 1024 / 1024).toFixed(1)} MB`}</small></span>
-                     </span>
-                  ))}
-                  {issues.map((issue) => (
-                     <span key={issue.identifier} className="flex max-w-full min-w-0 items-center gap-2 rounded-[10px] border border-border px-2.5 py-1.5 text-[12.5px] leading-[18px]">
-                        {issue.status && <i aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: issue.status.color }} />}
-                        <span className="shrink-0 font-mono text-xs text-muted-foreground">{issue.identifier}</span>
-                        <span className={cn('truncate', !issue.accessible && 'text-muted-foreground')}>{issue.accessible ? issue.title : say({ vi: 'Bạn không có quyền xem task này', en: 'You cannot see this task' })}</span>
-                     </span>
-                  ))}
-                  {!!reactions.length && <div className="flex flex-wrap gap-1">{reactions.map(({ emoji, count, reacted }) => <span key={emoji} className={cn('rounded-full border px-2 text-xs leading-[22px]', reacted ? 'border-hot/50 bg-hot/10' : 'border-border')}>{emoji} {count}</span>)}</div>}
-               </>
-            )}
-            {mine && first && <span className="text-[11.5px] leading-4 text-muted-foreground">{at}</span>}
-         </div>
-      </div>
-   );
-});
-
-function Unsent({ message, first, online }: { message: Outgoing; first: boolean; online: boolean }) {
-   const say = useSay();
-   const { clientKey, content, error } = message;
-   const small = 'inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-foreground hover:bg-foreground/8 [&_svg]:size-3';
-   return (
-      <div data-unsent={error === undefined ? 'waiting' : 'refused'} className={cn(ROW, 'justify-end', first ? 'mt-3.5' : 'mt-0.5')}>
-         <div className="flex max-w-[80%] min-w-0 flex-col items-end gap-[5px]">
-            <p className={cn(WORDS, OWN_WORDS, error === undefined && 'opacity-55')}>{content}</p>
-            {error === undefined ? (
-               <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Clock aria-hidden className="size-[13px]" />{online ? say({ vi: 'Đang gửi…', en: 'Sending…' }) : say({ vi: 'Chờ gửi', en: 'Waiting to send' })}</span>
-            ) : (
-               <span role="alert" className="flex flex-wrap items-center justify-end gap-1.5 text-xs text-removed">
-                  <CircleAlert aria-hidden className="size-[13px]" />
-                  <span title={error}>{say({ vi: 'Chưa gửi được.', en: 'Not sent.' })}</span>
-                  <button type="button" className={small} onClick={() => retryMessage(clientKey)}><RefreshCw aria-hidden />{say({ vi: 'Gửi lại', en: 'Retry' })}</button>
-                  <button type="button" className={small} onClick={() => dropMessage(clientKey)}>{say({ vi: 'Xoá', en: 'Delete' })}</button>
-               </span>
-            )}
-         </div>
-      </div>
-   );
-}
-
-function Composer({ id, to, onSend }: { id: string; to: string; onSend: () => void }) {
-   const say = useSay();
-   const text = usePeople(({ drafts }) => drafts[id]) ?? '';
-   const send = () => {
-      const words = text.trim();
-      if (!words) return;
-      onSend();
-      sendMessage(id, words);
-   };
-   const label = say({ vi: `Nhắn tới ${to}`, en: `Message ${to}` });
-   return (
-      <div className="composer mx-auto mb-3 w-[calc(100%-24px)] max-w-[740px] shrink-0 rounded-xl border border-border bg-foreground/3 px-3 pt-2.5 pb-2 focus-within:border-ring">
-         <textarea
-            rows={1}
-            value={text}
-            maxLength={10_000}
-            placeholder={label}
-            aria-label={label}
-            onChange={({ target }) => setDraft(id, target.value)}
-            onKeyDown={(event) => {
-               if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-               event.preventDefault();
-               send();
-            }}
-            className="block max-h-40 min-h-6 w-full resize-none border-0 bg-transparent text-[14px] leading-6 [field-sizing:content] outline-none placeholder:text-muted-foreground"
-         />
-         <div className="flex justify-end pt-1">
-            <button type="button" disabled={!text.trim()} title={say({ vi: 'Gửi (Enter)', en: 'Send (Enter)' })} aria-label={say({ vi: 'Gửi', en: 'Send' })} onClick={send} className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground transition-opacity active:scale-[0.97] disabled:opacity-40 [&_svg]:size-4">
-               <ArrowUp aria-hidden />
-            </button>
-         </div>
-      </div>
-   );
-}
