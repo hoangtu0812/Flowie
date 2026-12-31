@@ -333,6 +333,8 @@ function MoveSheet({ hostId, chatId, title, at, here, pr, isMain, gone, next, as
          close();
          if (done.waits) toast(found.behind ? t('The chat moves to {0} when the work in the background ends.', place.branch) : t('The chat moves to {0} when this turn ends.', place.branch));
       } catch (cause) {
+         // The branch is there by now, so the next press goes on to it and makes no other. VI: Lúc này nhánh đã có, nên lần bấm sau chuyển thẳng tới đó, không tạo nữa.
+         if (!target.id && place.id) setTo(place);
          setProblem(cause instanceof LostAnswer ? t('The connection dropped. See which branch is under the chat’s name before you try again.') : problemText(cause));
       } finally {
          setBusy(false);

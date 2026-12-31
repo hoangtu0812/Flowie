@@ -371,6 +371,9 @@ function serve(home: string, appKey: string, pipe: string) {
       join(home, 'terminal-history')
    );
    const terminalImages = new TerminalImages(join(home, 'terminal-images'), ptys, (ptyId) => agents.hears(ptyId) !== 'none');
+   // Where chats that are not open here work, for `tabsOf`. A chat moves only while it is open here, so its journal is read once and again only after it was. VI: Nơi làm việc của các chat chưa mở
+   // VI: ở đây, cho `tabsOf`. Chat chỉ chuyển chỗ khi đang mở ở đây, nên journal của nó được đọc một lần, và chỉ đọc lại sau khi chat đã được mở.
+   const resting: Record<string, string> = {};
    const chats = new Chats(
       join(home, 'ai-chats'),
       (channel, ...values) => {
@@ -397,6 +400,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (record?.kind === 'user') flows.heard(String(values[0]), 'say', record.text);
          else if (record?.kind === 'turn' && !record.isError) flows.heard(String(values[0]), 'said', turnOf(String(values[0])).last);
          if (channel === 'ai:chat:state') {
+            delete resting[String(values[0])];
             changed();
             automations.chatChanged(String(values[0]));
             turnWatch(String(values[0]), (values[1] as { status?: string })?.status);
@@ -1199,7 +1203,6 @@ function serve(home: string, appKey: string, pipe: string) {
    // A chat that moved stands where it works now, though the window has not said so yet or is closed (DTD-2403). Of one not open here only its
    // journal knows; those are read before a phone gets its home. VI: Chat đã chuyển thì đứng ở nơi nó đang làm, dù cửa sổ chưa kịp báo hoặc đang đóng
    // VI: (DTD-2403). Chat chưa mở ở đây thì chỉ journal của nó biết; các journal đó được đọc trước khi điện thoại nhận trang chính.
-   let resting: Record<string, string> = {};
    const tabsOf = ({ repos = [], session }: Saved) => {
       const placed: WorkspaceSession['tabsByWorktree'] = {};
       for (const [saved, tabs] of Object.entries(session?.tabsByWorktree ?? {})) {
@@ -1214,8 +1217,8 @@ function serve(home: string, appKey: string, pipe: string) {
    const placesOf = (saved: Saved) => [...new Set([...Object.keys(tabsOf(saved)), ...(saved.repos ?? []).map(({ id, path }) => `${id}::${path}`)])];
    const lookAtPlaces = async () => {
       const saved = savedWorkspace();
-      const closed = Object.values(saved.session?.tabsByWorktree ?? {}).flatMap((tabs) => tabs.flatMap(({ chatId }) => (chatId && !chats.stateOf(chatId) ? [chatId] : [])));
-      resting = await placesOfChats(closed.map((id) => ({ id, file: join(home, 'ai-chats', `${id}.json`) })));
+      const closed = Object.values(saved.session?.tabsByWorktree ?? {}).flatMap((tabs) => tabs.flatMap(({ chatId }) => (chatId && !(chatId in resting) && !chats.stateOf(chatId) ? [chatId] : [])));
+      Object.assign(resting, await placesOfChats(closed.map((id) => ({ id, file: join(home, 'ai-chats', `${id}.json`) }))));
       await gone.look(placesOf(saved).filter((id) => id !== DESK).map(pathOf));
    };
    const overview = (desks = false, projects = false): OverviewWorktree[] => {
