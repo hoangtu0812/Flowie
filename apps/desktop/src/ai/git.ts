@@ -241,10 +241,12 @@ export function parseWorktrees(text: string): GitWorktree[] {
 const pathKey = (path: string) => (linuxOf(path) ? `${linuxOf(path)!.toLowerCase()}:${linuxPath(path).replace(/(?!^)\/+$/, '')}` : resolve(path).toLowerCase());
 export const samePath = (one: string, other: string) => pathKey(one) === pathKey(other);
 
-// Of a submodule, and of a repository made with `--separate-git-dir`, git names the folder of its own files as the main worktree. The one
-// asked about is where the work is, so that takes its place.
-// VI: Với submodule, và với repository tạo bằng `--separate-git-dir`, git nêu thư mục chứa file riêng của nó làm worktree chính. Thư mục đang
-// VI: được hỏi mới là nơi làm việc, nên nó thế vào chỗ đó.
+// Of a submodule, and of a repository made with `--separate-git-dir`, git names the folder of its own files as the main worktree. The main
+// worktree takes that place when it is the one asked about; from another worktree git has no word on where it is, so nothing changes. Only a
+// folder with `HEAD` and no `.git` in it is taken for git's own: a main worktree that is gone or was moved stays as git names it.
+// VI: Với submodule, và với repository tạo bằng `--separate-git-dir`, git nêu thư mục chứa file riêng của nó làm worktree chính. Worktree chính
+// VI: thế vào chỗ đó khi chính nó đang được hỏi; hỏi từ worktree khác thì git không cho biết nó ở đâu, nên không đổi gì. Chỉ thư mục có `HEAD`
+// VI: mà không có `.git` mới bị coi là của git: worktree chính đã mất hoặc đã dời thì giữ như git nêu.
 export async function listWorktrees(repoPath: string) {
    const all = parseWorktrees(await git(repoPath, 'worktree', 'list', '--porcelain')).map((one) => {
       const path = windowsPath(repoPath, one.path);
@@ -252,7 +254,10 @@ export async function listWorktrees(repoPath: string) {
       return { ...one, path, prunable: one.prunable && !(linuxOf(repoPath) && existsSync(path)) };
    });
    const [main] = all;
-   if (main && !main.isBare && !all.some(({ path }) => samePath(path, repoPath))) main.path = repoPath;
+   if (main && !main.isBare && existsSync(join(main.path, 'HEAD')) && !existsSync(join(main.path, '.git'))) {
+      const [files = '', folder = ''] = (await git(repoPath, 'rev-parse', '--path-format=absolute', '--git-dir', '--show-toplevel').catch(() => '')).split(/\r?\n/);
+      if (samePath(windowsPath(repoPath, files), main.path)) main.path = windowsPath(repoPath, folder);
+   }
    return all;
 }
 

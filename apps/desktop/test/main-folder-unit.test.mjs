@@ -4,13 +4,15 @@
 // VI: terminal của nó mở ra, và mã của nó được tạo từ đường dẫn này.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 
-const { Workspaces } = createRequire(import.meta.url)('../dist/ai/workspaces.js');
+const load = createRequire(import.meta.url);
+const { Workspaces } = load('../dist/ai/workspaces.js');
+const { listWorktrees } = load('../dist/ai/git.js');
 const home = realpathSync.native(mkdtempSync(join(tmpdir(), 'flowie main-')));
 after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
 const git = (folder, ...args) => execFileSync('git', ['-C', join(home, folder), '-c', 'user.name=M', '-c', 'user.email=m@example.com', '-c', 'commit.gpgsign=false', '-c', 'protocol.file.allow=always', '-c', 'init.defaultBranch=main', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -46,6 +48,28 @@ test('a submodule and a repository whose own files are elsewhere work in their f
       assert.equal(resolve(repo.path), join(home, folder));
       assert.equal(main?.isMainWorktree, true, folder);
    }
+});
+
+test('asked through a link to another worktree, the main one is still there', async () => {
+   symlinkSync(join(home, 'app side'), join(home, 'link to side'), 'junction');
+   const listed = async (folder) => (await listWorktrees(join(home, folder))).map(({ path }) => resolve(path));
+   assert.deepEqual(await listed('link to side'), [join(home, 'app'), join(home, 'app side')]);
+   // Where the main one is cannot be told from here, and this folder is not it. VI: Từ đây không biết được worktree chính ở đâu, và thư mục này không phải nó.
+   git('apart', 'worktree', 'add', '-q', '../apart side', '-b', 'side');
+   symlinkSync(join(home, 'apart side'), join(home, 'link to apart side'), 'junction');
+   for (const folder of ['apart side', 'link to apart side']) assert.deepEqual(await listed(folder), [join(home, 'files of git'), join(home, 'apart side')]);
+   symlinkSync(join(home, 'apart'), join(home, 'link to apart'), 'junction');
+   for (const folder of ['apart', 'link to apart']) assert.deepEqual(await listed(folder), [join(home, 'apart'), join(home, 'apart side')]);
+});
+
+test('a main worktree that was moved, and has a file called HEAD, is not taken for git’s own folder', async () => {
+   git('.', 'init', '-q', 'moved');
+   commit('moved');
+   git('moved', 'worktree', 'add', '-q', '../left behind', '-b', 'side');
+   renameSync(join(home, 'moved'), join(home, 'elsewhere'));
+   git('elsewhere', 'worktree', 'repair', join(home, 'left behind'));
+   writeFileSync(join(home, 'elsewhere', 'HEAD'), 'a file of the project');
+   assert.deepEqual((await listWorktrees(join(home, 'left behind'))).map(({ path }) => resolve(path)), [join(home, 'elsewhere'), join(home, 'left behind')]);
 });
 
 test('a worktree of a bare repository is a project of its own folder', async () => {
