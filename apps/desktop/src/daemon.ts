@@ -806,6 +806,7 @@ function serve(home: string, appKey: string, pipe: string) {
    // VI: Một việc do Flowie dẫn: trong worktree riêng, và chat mà các bot hỏi là PM của phòng. Không mở chat nào cho nó.
    const startJob = async ({ agreed, flow, desk, queued }: { agreed: Pick<Agreed, 'plan' | 'consent'>; flow: Agreed['flow']; desk: string; queued: string }) => {
       await flows.ready;
+      // The last chat of the PM, open or not: a job needs no PM at work. VI: Chat gần nhất của PM, đang mở hay không: việc không cần PM đang làm.
       const lead = pm.part(desk).pm.chatId;
       if (!lead) throw new Problem('Phòng này chưa có PM.', 'This room has no PM yet.');
       const { task } = agreed.plan;
