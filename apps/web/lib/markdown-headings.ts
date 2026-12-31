@@ -25,9 +25,11 @@ export function createSlugger() {
 
 /**
  * Level 1–3 ATX headings of a Markdown source with their anchor ids, skipping fenced code,
- * for a table of contents. Inline emphasis and code marks are dropped from the text.
+ * for a table of contents. Inline emphasis and code marks are dropped from the text, and a
+ * character escaped by the visual editor reads as itself.
  * VI: Các heading ATX cấp 1–3 của nguồn Markdown kèm id neo, bỏ qua code block, dùng cho
- * VI: mục lục. Ký hiệu nhấn mạnh và code trong dòng được bỏ khỏi văn bản.
+ * VI: mục lục. Ký hiệu nhấn mạnh và code trong dòng được bỏ khỏi văn bản, và ký tự được trình
+ * VI: soạn trực quan thêm dấu \ thì đọc như chính nó.
  */
 export function markdownHeadings(source: string) {
    const slug = createSlugger();
@@ -41,7 +43,10 @@ export function markdownHeadings(source: string) {
       }
       const match = fence ? null : /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
       if (!match) continue;
-      const text = match[2].replace(/[*_`]/g, '').trim();
+      const text = match[2]
+         .replace(/(?<!\\)[*_`]/g, '')
+         .replace(/\\([!-/:-@[-`{-~])/g, '$1')
+         .trim();
       const id = slug(text);
       if (match[1].length <= 3) headings.push({ level: match[1].length, text, id });
    }

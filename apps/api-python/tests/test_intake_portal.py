@@ -248,7 +248,7 @@ def test_the_link_lets_people_in_and_the_team_can_take_it_back(monkeypatch):
 
         for _ in range(2):
             joined = await join(world.ann, first)
-            assert joined.json() == {"data": {"portalId": first["id"]}}
+            assert joined.json() == {"data": {"portalId": first["id"], "showIntro": False}}
         assert len(await world.sql("SELECT 1 FROM intake_participants WHERE portal_id=:id", id=first["id"])) == 1
         assert len(await world.sql("SELECT 1 FROM audit_logs WHERE entity_id=:id AND action='intake_portal.joined'", id=first["id"])) == 1
         assert [row["id"] for row in (await world.ann.get("/api/v1/intake/portals")).json()["data"]] == [first["id"]]
@@ -315,7 +315,7 @@ def test_a_post_keeps_its_text_and_pictures_and_only_its_sender_and_the_team_rea
         assert sent.status_code == 201, sent.text
         assert sent.json() == {"data": {"number": 1}}
         mine = (await world.ann.get(f"{base}/mine/1")).json()["data"]
-        assert set(mine) == {"number", "department", "content", "status", "createdAt", "canWithdraw", "parts", "files", "messages"}
+        assert set(mine) == {"number", "department", "content", "status", "createdAt", "revision", "canEdit", "canWithdraw", "people", "parts", "files", "messages"}
         assert mine["status"] == "pending"
         ids = [part.split("/preview")[0] for part in mine["content"].split("/api/v1/attachments/")[1:]]
         assert len(ids) == 5
@@ -385,7 +385,7 @@ def test_a_post_is_stored_once_or_not_at_all(monkeypatch):
             "empty": post("  "),
             "too long": post("a" * 20_001),
             "too many": post(files=[(f"k{index}", "a.png", PNG) for index in range(21)]),
-            "no department": post(department=" "),
+            "a department too long": post(department="x" * 121),
             "bad key": post(key="không"),
             "one key for two": post(files=[("k", "a.png", PNG), ("k", "b.png", PNG)]),
         }
@@ -488,10 +488,90 @@ def test_only_leads_and_administrators_run_a_portal(monkeypatch):
         assert (await world.viewer.patch(world.manage(f"/portals/{portal['id']}", workspace="other"), json={"name": "Đổi tên"})).status_code in (403, 404)
 
         assert (await world.owner.post(world.manage("/portals"), json={**body, "projectIds": ["unknown"]})).status_code == 400
-        changed = await world.owner.patch(world.manage(f"/portals/{portal['id']}"), json={"intro": "Mời gửi"})
-        assert (changed.json()["data"]["intro"], changed.json()["data"]["name"], changed.json()["data"]["sharePath"]) == ("Mời gửi", portal["name"], portal["sharePath"])
+        changed = await world.owner.patch(world.manage(f"/portals/{portal['id']}"), json={"name": "Tên mới"})
+        assert (changed.json()["data"]["name"], changed.json()["data"]["sharePath"]) == ("Tên mới", portal["sharePath"])
         world.app.state.settings = world.plain
         assert (await world.owner.post(world.manage("/portals"), json=body)).status_code == 409
+
+    run(monkeypatch, scenario)
+
+
+@needs_database
+def test_the_department_is_optional_and_a_portal_may_fill_it_in(monkeypatch):
+    async def scenario(world):
+        portal = await world.portal()
+        base, manage = f"/api/v1/intake/portals/{portal['id']}", world.manage(f"/portals/{portal['id']}")
+        await join(world.ann, portal)
+
+        async def filled():
+            return (await world.ann.get(base)).json()["data"]["department"]
+
+        async def change(value):
+            return (await world.lead.patch(manage, json={"defaultDepartment": value})).json()["data"]["defaultDepartment"]
+
+        assert await filled() is None
+        await world.ann.post(f"{base}/submissions", **post(department="Nhân sự"))
+        assert await filled() == "Nhân sự"
+        assert await change("  KTTB ") == "KTTB" and await filled() == "KTTB"
+        # Another change leaves it alone. VI: Thay đổi khác không đụng tới nó.
+        assert (await world.lead.patch(manage, json={"name": "Tên mới"})).json()["data"]["defaultDepartment"] == "KTTB"
+        cleared = await world.ann.post(f"{base}/submissions", **post(department=" "))
+        assert cleared.status_code == 201, cleared.text
+        assert await change("") is None and await filled() is None
+        mine = (await world.ann.get(f"{base}/mine")).json()["data"]
+        details = [(await world.ann.get(f"{base}/mine/{row['number']}")).json()["data"]["department"] for row in mine]
+        assert len(details) == 2 and set(details) == {None, "Nhân sự"}
+        assert (await world.lead.patch(manage, json={"defaultDepartment": "x" * 121})).status_code == 400
+
+    run(monkeypatch, scenario)
+
+
+@needs_database
+def test_a_description_keeps_its_files_for_people_of_the_portal_only(monkeypatch):
+    async def scenario(world):
+        portal = await world.portal()
+        base = f"/api/v1/intake/portals/{portal['id']}"
+        intro = world.manage(f"/portals/{portal['id']}/intro")
+        # No description: nothing to show first. VI: Chưa có mô tả: không có gì để hiện trước.
+        assert (await join(world.ben, portal)).json()["data"]["showIntro"] is False
+        await world.sql("UPDATE intake_portals SET intro=E'# Dòng 1\n* Dòng 2' WHERE id=:id", id=portal["id"])
+        assert (await join(world.ann, portal)).json()["data"]["showIntro"] is True
+        assert (await join(world.ann, portal)).json()["data"]["showIntro"] is False
+        assert (await world.ann.get(f"{base}/intro")).json()["data"] == {"content": "# Dòng 1\n* Dòng 2", "format": "text", "files": []}
+
+        for client in (world.member, world.viewer, world.ann):
+            assert (await client.put(intro, **post("x"))).status_code in (403, 404)
+        saved = await world.lead.put(intro, **post("# Mục\r\n![a](upload:k1)", files=[("k1", "a.png", PNG), ("k2", "b.pdf", b"%PDF-1.7")]))
+        assert saved.status_code == 200, saved.text
+        data = saved.json()["data"]
+        picture, document = data["files"]
+        link = f"/api/v1/attachments/{picture['id']}/preview"
+        assert (data["format"], data["content"]) == ("markdown", f"# Mục\n![a]({link})")
+        assert (await world.ann.get(f"{base}/intro")).json()["data"] == data
+        assert (await world.ann.get(link)).content == PNG
+        assert (await world.colleague.get(link)).status_code == 404
+        assert (await world.lead.delete(f"/api/v1/attachments/{picture['id']}")).status_code == 403
+
+        # Someone else's file cannot be borrowed, and a text too long changes nothing.
+        # VI: Không mượn được tệp của nơi khác, và chữ quá dài thì không đổi gì.
+        assert (await world.lead.put(intro, **post("![a](/api/v1/attachments/other/preview)"))).status_code == 400
+        assert (await world.lead.put(intro, **post("ộ" * 300_001))).status_code == 400
+        assert (await world.lead.get(intro)).json()["data"] == data
+        longest = await world.lead.put(intro, **post("ộ" * (300_000 - len(f"![a]({link})")) + f"![a]({link})"))
+        assert longest.status_code == 200 and len(longest.json()["data"]["content"]) == 300_000
+        # The file left out is gone for good, the picture the text still shows is not.
+        # VI: Tệp bị bỏ ra đã mất hẳn, ảnh còn hiện trong chữ thì không.
+        assert (await world.ann.get(f"/api/v1/attachments/{document['id']}/download")).status_code == 404
+        assert list(Storage.objects.values()) == [PNG]
+
+        await world.sql("UPDATE intake_participants SET removed_at=now() WHERE portal_id=:id AND user_id=:user", id=portal["id"], user=world.people["ben"]["id"])
+        assert (await world.ben.get(link)).status_code == 404 and (await world.ben.get(f"{base}/intro")).status_code == 404
+        await world.lead.patch(world.manage(f"/portals/{portal['id']}"), json={"status": "closed"})
+        assert (await world.ann.get(link)).status_code == 404 and (await world.lead.get(link)).status_code == 200
+        emptied = await world.lead.put(intro, **post(""))
+        assert emptied.json()["data"]["content"] == "" and Storage.objects == {}
+        await world.lead.patch(world.manage(f"/portals/{portal['id']}"), json={"status": "open"})
+        assert (await world.ann.get(base)).json()["data"]["hasIntro"] is False
 
     run(monkeypatch, scenario)
 

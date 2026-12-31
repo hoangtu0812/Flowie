@@ -73,6 +73,7 @@ from .queries import (
     REQUEST_REGISTRATION_VERIFICATION_SELECT_REGISTRATION_VERIFICATION_TOKENS,
     REQUEST_REGISTRATION_VERIFICATION_SELECT_REGISTRATION_VERIFICATION_TOKENS_2,
     UNIQUE_WORKSPACE_SLUG_SELECT_WORKSPACES,
+    UPSERT_MICROSOFT_USER_SELECT_FIRST_SIGN_IN,
     UPSERT_MICROSOFT_USER_SELECT_USER_IDENTITIES,
     UPSERT_MICROSOFT_USER_SELECT_USER_IDENTITIES_2,
     UPSERT_MICROSOFT_USER_SELECT_USERS,
@@ -584,6 +585,22 @@ async def _join_tenant_workspaces(db: AsyncSession, user_id: str, tenant_id: str
     return joined
 
 
+async def _first_workspaces(db: AsyncSession, user_id: str, profile: MicrosoftProfile, next_path: str | None, now: Any) -> None:
+    joined = await _join_tenant_workspaces(db, user_id, profile.tenant_id, now)
+    # A personal workspace would make this person an owner and hide Service Desk from them.
+    # VI: Workspace cá nhân sẽ biến người này thành owner và che mất Service Desk.
+    # Someone who came for a request portal needs no workspace at all.
+    # VI: Người đến vì một cổng nhận yêu cầu thì không cần workspace nào.
+    if not joined and not (next_path or '').startswith('/intake/'):
+        await create_workspace_bootstrap(
+            db,
+            user_id=user_id,
+            organization_name=f"{profile.name}'s organization",
+            workspace_name=f"{profile.name}'s workspace",
+            now=now,
+        )
+
+
 async def _upsert_microsoft_user(
     db: AsyncSession,
     profile: MicrosoftProfile,
@@ -651,19 +668,7 @@ async def _upsert_microsoft_user(
                         'now': now,
                     },
                 )
-                # A personal workspace would make this person an owner and hide Service Desk from them.
-                # VI: Workspace cá nhân sẽ biến người này thành owner và che mất Service Desk.
-                # Someone who came for a request portal needs no workspace at all.
-                # VI: Người đến vì một cổng nhận yêu cầu thì không cần workspace nào.
-                joined = await _join_tenant_workspaces(db, user_id, profile.tenant_id, now)
-                if not joined and not (next_path or '').startswith('/intake/'):
-                    await create_workspace_bootstrap(
-                        db,
-                        user_id=user_id,
-                        organization_name=f"{profile.name}'s organization",
-                        workspace_name=f"{profile.name}'s workspace",
-                        now=now,
-                    )
+                await _first_workspaces(db, user_id, profile, next_path, now)
                 return user_id
 
         if user['status'] != 'ACTIVE':
@@ -674,6 +679,7 @@ async def _upsert_microsoft_user(
         )).first()
         if collision:
             raise ApiError(409, 'This Microsoft email belongs to another Flowie account.', 'Conflict')
+        is_first = (await db.execute(UPSERT_MICROSOFT_USER_SELECT_FIRST_SIGN_IN, {'id': user['id']})).scalar_one()
         if user['password_hash']:
             await db.execute(
                 UPSERT_MICROSOFT_USER_UPDATE_SESSIONS,
@@ -703,7 +709,10 @@ async def _upsert_microsoft_user(
                 'now': now,
             },
         )
-        await _join_tenant_workspaces(db, user['id'], profile.tenant_id, now)
+        if is_first:
+            await _first_workspaces(db, user['id'], profile, next_path, now)
+        else:
+            await _join_tenant_workspaces(db, user['id'], profile.tenant_id, now)
         return str(user['id'])
 
 

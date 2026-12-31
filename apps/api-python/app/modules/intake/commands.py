@@ -17,8 +17,8 @@ NEXT_NUMBER_UPDATE_INTAKE_PORTALS = text("""UPDATE intake_portals SET submission
     WHERE id = :portal_id AND status = 'open' AND archived_at IS NULL RETURNING submission_seq""")
 
 
-SUBMIT_INSERT_INTAKE_SUBMISSIONS = text("""INSERT INTO intake_submissions(id, portal_id, number, submitter_id, department, content, client_key, created_at, updated_at)
-    VALUES (:id, :portal_id, :number, :user_id, :department, :content, :client_key, :now, :now)""")
+SUBMIT_INSERT_INTAKE_SUBMISSIONS = text("""INSERT INTO intake_submissions(id, portal_id, number, submitter_id, on_behalf_id, department, content, client_key, created_at, updated_at)
+    VALUES (:id, :portal_id, :number, :user_id, :on_behalf_id, :department, :content, :client_key, :now, :now)""")
 
 
 ADD_MESSAGE_INSERT_INTAKE_MESSAGES = text("""INSERT INTO intake_messages(id, submission_id, result_id, author_id, via_mcp, kind, content, data, created_at)
@@ -32,12 +32,37 @@ SET_STATE_UPDATE_INTAKE_SUBMISSIONS = text("""UPDATE intake_submissions SET stat
     reopened_at = COALESCE(CAST(:reopened_at AS timestamp), reopened_at), version = version + 1, updated_at = :now WHERE id = :id""")
 
 
-CREATE_PORTAL_INSERT_INTAKE_PORTALS = text("""INSERT INTO intake_portals(id, workspace_id, team_id, name, intro, share_token, created_by, created_at, updated_at)
-    VALUES (:id, :workspace_id, :team_id, :name, :intro, :share_token, :user_id, :now, :now)""")
+# Somebody a colleague sent a request for before they ever signed in. The company directory vouches for
+# the address; the time of the last sign-in stays empty.
+# VI: Người được đồng nghiệp gửi hộ yêu cầu khi chưa từng đăng nhập. Danh bạ công ty xác nhận địa chỉ này;
+# VI: mốc đăng nhập gần nhất để trống.
+NEW_PERSON_INSERT_USERS = text("""INSERT INTO users(id, email, name, timezone, is_platform_admin, email_verified_at, status, created_at, updated_at)
+    VALUES (:id, :email, :name, 'Asia/Ho_Chi_Minh', false, :now, 'ACTIVE', :now, :now)""")
 
 
-UPDATE_PORTAL_UPDATE_INTAKE_PORTALS = text("""UPDATE intake_portals SET name = :name, intro = :intro, status = :status, share_token = :share_token,
+ADD_REVISION_INSERT_INTAKE_REVISIONS = text("""INSERT INTO intake_revisions(id, submission_id, number, author_id, by_team, department, content, file_ids, created_at)
+    VALUES (:id, :submission_id, :number, :author_id, :by_team, :department, :content, CAST(:file_ids AS text[]), :now)""")
+
+
+# A new version number makes everyone who read the old text, an agent too, read it again.
+# VI: Tăng version để ai đã đọc bản cũ, kể cả agent, phải đọc lại.
+EDIT_UPDATE_INTAKE_SUBMISSIONS = text("""UPDATE intake_submissions SET department = :department, content = :content, version = version + 1, updated_at = :now
+    WHERE id = :id""")
+
+
+CREATE_PORTAL_INSERT_INTAKE_PORTALS = text("""INSERT INTO intake_portals(id, workspace_id, team_id, name, default_department, share_token, created_by, created_at, updated_at)
+    VALUES (:id, :workspace_id, :team_id, :name, :default_department, :share_token, :user_id, :now, :now)""")
+
+
+UPDATE_PORTAL_UPDATE_INTAKE_PORTALS = text("""UPDATE intake_portals SET name = :name, default_department = :default_department, status = :status, share_token = :share_token,
     archived_at = :archived_at, updated_at = :now WHERE id = :id""")
+
+
+SAVE_INTRO_UPDATE_INTAKE_PORTALS = text("UPDATE intake_portals SET intro = :intro, intro_format = 'markdown', updated_at = :now WHERE id = :id")
+
+
+DROP_FILES_DELETE_ATTACHMENTS = text("""DELETE FROM attachments WHERE entity_type = 'intake-portal' AND entity_id = :portal_id
+    AND NOT id = ANY(CAST(:kept AS text[])) RETURNING object_key""")
 
 
 SET_PROJECTS_DELETE_INTAKE_PORTAL_PROJECTS = text("DELETE FROM intake_portal_projects WHERE portal_id = :portal_id")
@@ -106,3 +131,8 @@ QUEUE_EMAIL_INSERT_NOTIFICATIONS = text("""WITH made AS (
         INSERT INTO notifications(id, workspace_id, user_id, type, entity_type, entity_id, data, created_at)
         VALUES (:id, :workspace_id, :user_id, 'intake.email', 'intake-submission', :submission_id, CAST(:data AS jsonb), :now) RETURNING id)
     INSERT INTO notification_email_deliveries(notification_id) SELECT id FROM made ON CONFLICT DO NOTHING""")
+
+
+# One person signing in and one being picked from the directory must not both create the account.
+# VI: Một người đang đăng nhập và đang được chọn từ danh bạ không được tạo hai tài khoản.
+ACCOUNT_LOCK = text("SELECT pg_advisory_xact_lock(hashtextextended('microsoft-account:' || :account, 0))")

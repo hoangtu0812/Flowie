@@ -69,7 +69,7 @@ async def _email_senders(db: AsyncSession) -> int:
             continue
         await db.execute(
             QUEUE_EMAIL_INSERT_NOTIFICATIONS,
-            {"id": cuid(), "workspace_id": row["workspace_id"], "user_id": row["submitter_id"], "submission_id": row["id"], "data": json.dumps({"milestone": reached.split(":")[0]}), "now": now},
+            {"id": cuid(), "workspace_id": row["workspace_id"], "user_id": row["user_id"], "submission_id": row["id"], "data": json.dumps({"milestone": reached.split(":")[0]}), "now": now},
         )
         sent += 1
     return sent

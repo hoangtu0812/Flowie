@@ -344,3 +344,74 @@ test('a direct message notifies a person who is elsewhere, without its text', as
       await Promise.all([owner, requester, member].map((page) => page.context().close()));
    }
 });
+
+for (const { title, path, permission, notified } of [
+   { title: 'embedded notifies', path: 'chat?embed=1', permission: 'granted', notified: true },
+   { title: 'in a browser stays quiet', path: 'chat', permission: 'granted', notified: false },
+   { title: 'embedded and denied stays quiet', path: 'chat?embed=1', permission: 'denied' },
+]) {
+   test(`with the browser switch off, chat ${title}`, async ({ browser }) => {
+      const stamp = Date.now();
+      const [owner, requester, member] = await Promise.all([
+         person(browser, fixture.email),
+         person(browser, fixture.deskRequesterEmail),
+         person(browser, fixture.chatMemberEmail),
+      ]);
+      try {
+         await owner.addInitScript((permission) => {
+            const shown: string[] = [];
+            class FakeNotification {
+               static permission = permission;
+               constructor(_title: string, options?: NotificationOptions) {
+                  shown.push(options?.body ?? '');
+               }
+               close() {}
+            }
+            class CountedSocket extends WebSocket {
+               constructor(...parts: ConstructorParameters<typeof WebSocket>) {
+                  super(...parts);
+                  this.addEventListener('open', () => Object.assign(window, { listening: true }));
+               }
+            }
+            Object.assign(window, {
+               shown,
+               Notification: FakeNotification,
+               WebSocket: CountedSocket,
+            });
+            Object.defineProperty(document, 'visibilityState', { get: () => 'hidden' });
+         }, permission);
+         let asked = 0;
+         await owner.route('**/api/v1/notifications/channels?*', (route) => {
+            asked += 1;
+            return route.fulfill({ json: { data: { desktopEnabled: false } } });
+         });
+         const self = await me(owner);
+         const others = await Promise.all([me(requester), me(member)]);
+         const direct = await conversation(requester, [self.id]);
+         const group = await conversation(
+            owner,
+            others.map((one) => one.id),
+            `Switch ${stamp}`
+         );
+         await owner.goto(`/${fixture.slug}/${path}`);
+         await owner.waitForFunction(() => 'listening' in window);
+         const shown = () =>
+            owner.evaluate(() => (window as unknown as { shown: string[] }).shown.sort());
+         await say(requester, group, `Ordinary ${stamp}`);
+         await say(requester, direct, `Secret ${stamp}`);
+         await say(requester, group, `Last ${stamp}`, [self.id]);
+         await expect(owner.getByRole('region', { name: 'Chats' })).toContainText(`Last ${stamp}`);
+         if (notified) {
+            await expect
+               .poll(shown)
+               .toEqual(['Regression Requester mentioned you', 'Sent you a message']);
+         } else {
+            // Both the direct message and the mention asked first. VI: Tin riêng và @nhắc đều đã hỏi công tắc.
+            if (permission === 'granted') await expect.poll(() => asked).toBe(2);
+            expect(await shown()).toEqual([]);
+         }
+      } finally {
+         await Promise.all([owner, requester, member].map((page) => page.context().close()));
+      }
+   });
+}
