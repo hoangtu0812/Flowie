@@ -116,10 +116,10 @@ const SLOW_ASK_MS = 10 * 60_000;
 
 // The app sees events and answers the daemon's questions; the `flowie` CLI may only run commands.
 // VI: App nhận sự kiện và trả lời câu hỏi của daemon; CLI `flowie` chỉ được chạy lệnh.
-// What an agent calls the tools that write files. VI: Tên các công cụ ghi file của agent.
-const WRITERS = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Patch'];
 // `behind`: events were left out because it reads too slowly. VI: `behind`: đã bỏ bớt sự kiện vì nó đọc quá chậm.
 type Client = { socket: Socket; ok: boolean; role: 'app' | 'cli'; behind?: boolean };
+// What an agent calls the tools that write files. VI: Tên các công cụ ghi file của agent.
+const WRITERS = ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Patch'];
 
 const ORCHESTRATION: Settings['orchestration'] = {
    enabled: true,

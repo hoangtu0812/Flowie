@@ -58,8 +58,8 @@ const matches = (plan: Plan, shown: unknown) => {
    const { id, rev, hash } = (shown ?? {}) as Partial<PlanShown>;
    return plan.id === id && plan.rev === rev && plan.hash === hash;
 };
-// A plan that changes code waits for the choice of how commands run, as FlowRuns holds it too. VI: Kế hoạch có sửa code thì đợi lựa chọn cách chạy lệnh, đúng như FlowRuns cũng xét.
-const needsChoice = ({ steps }: Plan) => steps.some(({ kind, skip }) => kind === 'code' && !skip);
+// A plan that writes or tests code waits for the choice of how commands run. VI: Kế hoạch có viết hay thử code thì đợi lựa chọn cách chạy lệnh.
+const needsChoice = ({ steps }: Plan) => steps.some(({ kind, skip }) => (kind === 'code' || kind === 'test') && !skip);
 // The plan and its flow but for the access of the steps that run commands. VI: Kế hoạch cùng quy trình của nó, trừ quyền của các bước chạy lệnh.
 const butCommands = (plan: Plan, flow: Flow) => {
    const free = <Step extends PlanStep | FlowStep>(steps: Step[]) => steps.map((step): Step => (step.kind === 'code' || step.kind === 'test' ? { ...step, access: 'read' } : step));
@@ -145,8 +145,10 @@ const pmWords = (flows: Flow[] | undefined) =>
 // `flow`: as it will run; `base`: as the project has it, to fit again when the team changes.
 // VI: `flow`: đúng như sẽ chạy; `base`: như dự án đang có, để khớp lại khi đội thay đổi.
 // `begins`: agreed to and not known to have begun yet; its job has the id in the plan, so a start cut off is neither lost nor done twice.
+// `why`: what its start failed with, until the room says whether the job is there.
 // VI: `begins`: đã được đồng ý mà chưa biết đã bắt đầu; việc mang mã ghi trong kế hoạch, nên lần mở bị cắt ngang không mất và không chạy hai lần.
-type Kept = { plan: Plan; flow: Flow; base: Flow; consent?: Consent; begins?: true };
+// VI: `why`: lần bắt đầu đã hỏng vì sao, giữ cho tới khi phòng cho biết việc có ở đó không.
+type Kept = { plan: Plan; flow: Flow; base: Flow; consent?: Consent; begins?: true; why?: Words };
 // What wakes the PM beside a message of the person; nothing else does. VI: Những gì gọi PM ngoài tin của người dùng; không gì khác gọi được.
 type Why = Parameters<PmSide['wake']>[1];
 const WHY: Record<Why, string> = { question: 'A bot asks something, or the person sent work back', rounds: 'The rounds of a job are used up', overlap: 'Two jobs change the same files', ended: 'A job ended' };
@@ -154,9 +156,9 @@ const WHY: Record<Why, string> = { question: 'A bot asks something, or the perso
 type Waiting = { n: number; text: string; files?: ChatAttachment[]; why?: Why; about?: string };
 // `log`: the name of its journal. `told`: the last line the chat was told of. VI: `log`: tên nhật ký của nó. `told`: dòng cuối mà chat đã được kể.
 type Book = { log: string; agent: AgentId; model?: string; chatId?: string; plans: Kept[]; waiting: Waiting[]; told: number; limit?: { resetsAt?: number }; failed?: true };
-// A chat this process opened. `began`: it has the words of the PM. `sent`: how many waiting messages its turn answers.
-// VI: Chat do tiến trình này mở. `began`: đã nhận lời dặn PM. `sent`: lượt đang chạy trả lời bao nhiêu tin đang chờ.
-type Live = { chatId: string; lastAt: number; began?: true; stale?: true; busy?: true; sent: number; upTo: number; context: number };
+// A chat this process opened. `began`: it has the words of the PM. `sent`: the waiting messages its turn answers.
+// VI: Chat do tiến trình này mở. `began`: đã nhận lời dặn PM. `sent`: các tin đang chờ mà lượt đang chạy trả lời.
+type Live = { chatId: string; lastAt: number; began?: true; stale?: true; busy?: true; sent: Waiting[]; upTo: number; context: number };
 export type TurnResult = { reply: string; failed: boolean; stopped: boolean; error?: string; context?: number };
 export interface PmHost extends JobSide {
    flows(desk: string): Promise<SavedFlows>;
@@ -303,7 +305,7 @@ export class FlowPm implements PmSide {
       const { jobs, commands } = asks ? await this.factsOf(desk) : {};
       // Nothing waits from here on. VI: Từ đây không chờ gì nữa.
       if (!text.trim() && !files.length) return;
-      if (book.waiting.length >= MOST_WAITING) throw new Problem('PM còn quá nhiều tin chưa trả lời. Hãy chờ hoặc đổi agent cho PM.', 'Too many messages still wait for the PM. Wait, or give the PM another agent.');
+      if (book.waiting.filter(({ why }) => !why).length >= MOST_WAITING) throw new Problem('PM còn quá nhiều tin chưa trả lời. Hãy chờ hoặc đổi agent cho PM.', 'Too many messages still wait for the PM. Wait, or give the PM another agent.');
       const open = this.opened(book);
       // "Triển khai" is also the word for a deploy: while one waits for the person, it may mean that. VI: "Triển khai" cũng là chữ để nói deploy: khi có lần deploy đang chờ người dùng thì câu đó có thể nói về nó.
       const deploy = bare(text).includes('trien khai') && !!jobs?.some((job) => job.asks.some((one) => one.deploy));
@@ -392,14 +394,16 @@ export class FlowPm implements PmSide {
          this.save();
       } catch (cause) {
          console.error('[daemon] flow pm:', cause);
-         await this.settleOne(desk, book, kept, wordsOf(cause));
+         kept.why = wordsOf(cause);
+         this.save();
+         await this.settleOne(desk, book, kept);
       } finally {
          this.beginning.delete(job);
       }
    }
    // A start whose end was not seen: the room says whether the job is there. If not, the yes is spent and the plan asks for a new one.
    // VI: Lần bắt đầu không rõ kết cục: phòng cho biết việc có ở đó không. Không có thì lời đồng ý đã dùng rồi, và kế hoạch xin đồng ý lại.
-   private async settleOne(desk: string, book: Book, kept: Kept, why: Words) {
+   private async settleOne(desk: string, book: Book, kept: Kept) {
       let jobs: Job[];
       try {
          ({ jobs } = await this.host.facts(desk));
@@ -408,7 +412,9 @@ export class FlowPm implements PmSide {
       }
       // Settled meanwhile. VI: Đã xét xong trong lúc chờ.
       if (!kept.begins) return;
+      const why = kept.why ?? CUT_OFF;
       delete kept.begins;
+      delete kept.why;
       if (!jobs.some(({ id }) => id === kept.plan.job)) {
          const { job: _, ...plan } = kept.plan;
          delete kept.consent;
@@ -419,7 +425,7 @@ export class FlowPm implements PmSide {
       this.save();
    }
    private async settle(desk: string, book: Book) {
-      for (const kept of book.plans.filter(({ plan, begins }) => begins && !this.beginning.has(plan.job!))) await this.settleOne(desk, book, kept, CUT_OFF);
+      for (const kept of book.plans.filter(({ plan, begins }) => begins && !this.beginning.has(plan.job!))) await this.settleOne(desk, book, kept);
    }
    private put(kept: Kept, plan: Omit<Plan, 'hash'> & { hash?: string }, flow: Flow) {
       const next = { ...plan, rev: plan.rev + 1, at: Date.now() };
@@ -435,6 +441,7 @@ export class FlowPm implements PmSide {
       const book = this.bookOf(desk);
       if (!book || !this.opened(book).length) return;
       const facts = await this.host.facts(desk);
+      let fitted = false;
       for (const kept of this.opened(book)) {
          const checked = checkFlow(withTeam(kept.base, facts));
          if ('problem' in checked || hashOf(kept.plan, checked.flow) === kept.plan.hash) continue;
@@ -443,10 +450,11 @@ export class FlowPm implements PmSide {
             return { ...step, ...(agent && { agent }), access };
          });
          this.put(kept, { ...kept.plan, steps }, checked.flow);
+         fitted = true;
          this.line(book, { kind: 'plan-end', plan: kept.plan.id, how: 'changed' });
          this.line(book, { kind: 'plan', plan: kept.plan });
       }
-      this.save();
+      if (fitted) this.save();
       return facts.commands;
    }
 
@@ -548,7 +556,10 @@ export class FlowPm implements PmSide {
    wake(desk: string, why: Why, text: string, job?: string) {
       const book = this.key ? this.bookOf(desk) : undefined;
       if (!book || !Object.hasOwn(WHY, why)) return;
-      book.waiting = [...book.waiting, { n: 0, text: `${job ? `Job ${job}: ` : ''}${cut(text, 6000)}`, why }].slice(-MOST_WAITING);
+      book.waiting.push({ n: 0, text: `${job ? `Job ${job}: ` : ''}${cut(text, 6000)}`, why });
+      // Only the oldest wake makes room, never a message of the person; the state of the room still tells of its job. VI: Chỉ lần gọi cũ nhất nhường chỗ, không bao giờ là tin của người dùng; tình trạng phòng vẫn nói tới việc đó.
+      const wakes = book.waiting.filter((one) => one.why);
+      if (wakes.length > MOST_WAITING) book.waiting.splice(book.waiting.indexOf(wakes[0]!), 1);
       this.save();
       this.apart(this.wakeUp(desk));
    }
@@ -556,7 +567,7 @@ export class FlowPm implements PmSide {
 
    private renew(desk: string, book: Book): Live {
       const old = this.live.get(desk);
-      const live: Live = { chatId: randomUUID(), lastAt: Date.now(), sent: 0, upTo: 0, context: 0 };
+      const live: Live = { chatId: randomUUID(), lastAt: Date.now(), sent: [], upTo: 0, context: 0 };
       this.host.open(live.chatId, desk, book.agent, book.model);
       this.live.set(desk, live);
       book.chatId = live.chatId;
@@ -593,7 +604,7 @@ export class FlowPm implements PmSide {
          const said = items.filter(({ why }) => !why).map((one) => one.text);
          const at = Date.now();
          const card: ChatRecord = said.length ? { kind: 'user', id: randomUUID(), text: said.join('\n\n'), at, ...(files.length && { attachments: files }) } : { kind: 'note', id: randomUUID(), event: 'flowie', text: WHY[items[0]!.why!], at };
-         Object.assign(live, { busy: true, began: true, sent: items.length, upTo: lines.at(-1)?.n ?? 0 });
+         Object.assign(live, { busy: true, began: true, sent: items, upTo: lines.at(-1)?.n ?? 0 });
          delete book.limit;
          await this.host.send(live.chatId, card, text, files);
          this.host.changed();
@@ -637,7 +648,7 @@ export class FlowPm implements PmSide {
          }).catch(() => {});
          return;
       }
-      book.waiting.splice(0, live.sent);
+      book.waiting = book.waiting.filter((one) => !live.sent.includes(one));
       book.told = live.upTo;
       if (reply.trim()) this.line(book, { kind: 'said', text: reply.trim() });
       this.save();
@@ -660,12 +671,12 @@ export class FlowPm implements PmSide {
       this.save();
    }
 
-   // With each tick of the daemon: starts cut off are settled, and a PM whose usage is back goes on. VI: Mỗi nhịp của daemon: xét các lần bắt đầu bị cắt ngang, và PM đã có lại hạn mức thì đi tiếp.
+   // With each tick of the daemon: starts cut off are settled, and what still waits goes to the PM: its usage is back, Flowie was closed, or its chat was. VI: Mỗi nhịp của daemon: xét các lần bắt đầu bị cắt ngang, và đưa những gì còn chờ cho PM: đã có lại hạn mức, Flowie vừa mở lại, hoặc chat của nó đã bị đóng.
    tick() {
       if (!this.key) return;
       for (const [desk, book] of Object.entries(this.books)) {
          this.apart(this.settle(desk, book));
-         if (book.limit && !this.limited(book)) this.apart(this.wakeUp(desk));
+         this.apart(this.wakeUp(desk));
       }
    }
 }

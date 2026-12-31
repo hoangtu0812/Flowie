@@ -3,7 +3,7 @@
 // VI: PM cố định của một dự án (DTD-2428): những chữ nào là lời đồng ý của người dùng, cho kế hoạch nào, và chat của PM bỏ đi rồi mở lại được
 // VI: từ sổ. Agent và các lần chạy được đóng giả ở đây.
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -399,6 +399,86 @@ test('a start that failed but made its job is begun, and one that cannot be look
    await soon();
    assert.deepEqual([room.plans(), room.begun.length], [[], 1], 'found once, so it began');
    assert.ok(!(await room.lines()).some(({ kind }) => kind === 'note'));
+});
+
+test('a full book drops only wakes, and a turn that ends takes away just what it answered', async () => {
+   const room = begin();
+   await room.it.open(DESK);
+   await room.says('một');
+   for (let at = 1; at < 50; at += 1) await room.it.send(DESK, `tin ${at}`);
+   await refused(room.it.send(DESK, 'thừa'), /Too many/);
+   for (let at = 0; at < 60; at += 1) room.it.wake(DESK, 'ended', `wake-${at}.`);
+   await room.ends();
+   const { text } = room.sent[1];
+   for (let at = 1; at < 50; at += 1) assert.ok(text.includes(`The person wrote:\ntin ${at}\n`) || text.endsWith(`tin ${at}`), `tin ${at}`);
+   assert.deepEqual([text.includes('wake-9.'), text.includes('wake-10.'), text.includes('wake-59.')], [false, true, true]);
+   // Wakes dropped while a turn answers them take no message with them. VI: Lần gọi bị bỏ giữa lượt đang trả lời nó không kéo theo tin nào.
+   await room.says('cuối');
+   for (let at = 60; at < 80; at += 1) room.it.wake(DESK, 'ended', `wake-${at}.`);
+   await room.ends();
+   assert.match(room.sent[2].text, /The person wrote:\ncuối/);
+   assert.deepEqual([room.sent[2].text.includes('wake-59.'), room.sent[2].text.includes('wake-60.')], [false, true]);
+   await room.ends();
+   assert.equal(room.sent.length, 3);
+});
+
+test('what waits goes to the PM with the next tick, after a restart and after its chat was closed in the middle of a turn', async () => {
+   const room = begin();
+   await room.says('chào');
+   room.again();
+   await room.lines();
+   room.it.tick();
+   await soon();
+   assert.deepEqual([room.sent.length, room.sent[1].card.text], [2, 'chào']);
+   const old = room.chat();
+   room.chats.delete(old);
+   room.it.closed(old);
+   room.it.tick();
+   await soon();
+   assert.deepEqual([room.sent.length, room.sent[2].card.text, room.sent[2].chatId === old], [3, 'chào', false]);
+   room.it.tick();
+   await soon();
+   assert.equal(room.sent.length, 3, 'a PM at work is left alone');
+   await room.ends('', { failed: true, error: 'The process died.' });
+   room.it.tick();
+   await soon();
+   assert.equal(room.sent.length, 3, 'one that failed waits for the person');
+});
+
+test('a yes that cannot be written is none, also when it brought a choice', async () => {
+   const room = begin();
+   room.commands = undefined;
+   await room.start();
+   const shown = room.shown();
+   renameSync(room.file, `${room.file}.kept`);
+   mkdirSync(room.file);
+   await assert.rejects(room.it.agree(DESK, shown, 'ask'));
+   rmdirSync(room.file);
+   room.it.tick();
+   await soon();
+   assert.deepEqual([room.commands, room.begun.length, room.shown()], ['ask', 0, shown]);
+   await room.it.agree(DESK, shown);
+   await soon();
+   assert.equal(room.begun.length, 1);
+});
+
+test('a start that failed while the room could not be read keeps its own reason', async () => {
+   const room = begin();
+   await room.start();
+   room.fails = true;
+   let fail;
+   room.wait = new Promise((done) => (fail = done));
+   await room.it.agree(DESK, room.shown());
+   room.blind = true;
+   fail();
+   await soon();
+   room.blind = false;
+   room.again();
+   await room.lines();
+   room.it.tick();
+   await soon();
+   assert.deepEqual((await room.lines()).filter(({ kind }) => kind === 'note').map(({ words }) => words.en), ['the branch is there already']);
+   assert.equal(room.plans().length, 1);
 });
 
 test('many wakes at once are one turn, each fenced', async () => {
