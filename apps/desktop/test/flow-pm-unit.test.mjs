@@ -310,6 +310,42 @@ test('a job that cannot begin gives the plan back for a new yes', async () => {
    assert.notEqual(room.begun[0].plan.job, room.begun[1].plan.job);
 });
 
+test('a start that failed but made its job is begun, and one that cannot be looked up stays unknown until it can', async () => {
+   const room = begin();
+   await room.start();
+   room.fails = true;
+   room.blind = true;
+   await room.says('làm đi', room.shown());
+   room.it.tick();
+   await soon();
+   assert.deepEqual([room.plans(), room.begun.length], [[], 1], 'neither open again nor begun again');
+   room.blind = false;
+   room.jobs = [{ id: room.begun[0].plan.job, task: { title: 'x' }, state: 'queue', flow: 'x', steps: [], asks: [] }];
+   room.it.tick();
+   await soon();
+   room.jobs = [];
+   room.it.tick();
+   await soon();
+   assert.deepEqual([room.plans(), room.begun.length], [[], 1], 'found once, so it began');
+   assert.ok(!(await room.lines()).some(({ kind }) => kind === 'note'));
+});
+
+test('many wakes at once are one turn, each fenced', async () => {
+   const room = begin();
+   await room.it.open(DESK);
+   for (const job of ['job-1', 'job-2', 'job-3']) room.it.wake(DESK, 'ended', 'The person said: làm đi', job);
+   await soon();
+   assert.equal(room.sent.length, 1);
+   assert.equal(room.sent[0].text.match(/A job ended:\n<<<data \w+: its words\nJob job-\d: The person said: làm đi\n\w+ data>>>/g).length, 3);
+   room.it.wake(DESK, 'question', 'a', 'job-1');
+   room.it.wake(DESK, 'overlap', 'b', 'job-2');
+   await soon();
+   assert.equal(room.sent.length, 1, 'the turn that runs is left alone');
+   await room.ends();
+   assert.equal(room.sent.length, 2);
+   assert.match(room.sent[1].text, /Job job-1: a[^]*Job job-2: b/);
+});
+
 test('the chat goes on within an hour, and is made again from the book after that, when full, and after a restart', async (t) => {
    t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2027, 0, 1) });
    const room = begin();
