@@ -16,6 +16,7 @@ import { useContext, useEffect, useRef, useState, type ComponentRef } from 'reac
 import { PanResponder, PixelRatio, Platform, ScrollView, StyleSheet, View, type TextInput as PlainInput } from 'react-native';
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { LEAST_TILE } from './board';
+import { useRemade } from './remade';
 import { canRunAgain, forAgent, type Ran } from './commands';
 import { LostAnswer } from './link';
 import { follow, press, retyped, typedChar, type Held } from './keys';
@@ -240,13 +241,15 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       if (whole) setRoom(undefined);
    }, [whole, bigger]);
    const [app, setApp] = useState(false);
-   const [text, setText] = useState('');
    const [more, setMore] = useState(false);
    const box = useRef<ComponentRef<typeof PlainInput>>(null);
    const atOnce = useStore((state) => state.settings.terminalLive);
    const live = atOnce || bare;
    // What the box last held, which two quick changes may both need before the next drawing. VI: Nội dung gần nhất của ô; hai thay đổi nhanh liền nhau có thể cùng cần nó trước lần vẽ sau.
-   const was = useRef('');
+   // Words not sent yet outlive the making anew of a screen that folds; those sent at once do not come back. VI: Chữ chưa gửi còn nguyên khi màn hình được tạo lại lúc gập máy; chữ đã gửi ngay thì không hiện lại.
+   const kept: string = useRemade(`terminal:${hostId}:${ptyId}`, () => (live ? undefined : was.current)) ?? '';
+   const was = useRef(kept);
+   const [text, setText] = useState(kept);
    const fill = (words: string) => setText((was.current = words));
 
    const later = (script: string) => void (ready.current ? run(script) : waiting.current.push(script));
@@ -411,7 +414,10 @@ export function Terminal({ hostId, ptyId, worktreeId, finding, closeFind, asComp
       if (next.send && open) typed(next.send);
    };
    // What waits in the box as a keyboard is connected goes along, as with Live. VI: Chữ đang chờ trong ô lúc bàn phím được nối thì gửi theo, như khi bật Trực tiếp.
+   const wasBare = useRef(false);
    useEffect(() => {
+      if (bare === wasBare.current) return;
+      wasBare.current = bare;
       if (bare && !atOnce && was.current) typed(was.current);
       fill('');
    }, [bare]);
