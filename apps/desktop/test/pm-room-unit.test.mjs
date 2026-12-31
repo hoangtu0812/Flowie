@@ -61,6 +61,19 @@ test('a card has its buttons only while the room still has that very plan or que
    assert.deepEqual(forged.map(({ open }) => open), [false, true], 'the same number with another content is not the same card');
 });
 
+test('a card written anew by the first yes itself is shown once, as given out; one that changed otherwise says so', () => {
+   const { itemsOf } = room;
+   const [older] = ROOMS.choose.plans;
+   const chosen = { ...older, rev: 2, hash: 'hash-152-2', steps: older.steps.map(({ alone, ...step }) => ({ ...step, access: alone ?? step.access })) };
+   const kindsOf = (from, to, how) => itemsOf(ROOMS.first, [
+      { n: 1, at: 1, kind: 'plan', plan: from }, { n: 2, at: 2, kind: 'plan-end', plan: older.id, how: 'changed' }, { n: 3, at: 2, kind: 'plan', plan: to }, { n: 4, at: 2, kind: 'plan-end', plan: older.id, how },
+   ]).map((item) => item.how);
+   assert.deepEqual(kindsOf(older, chosen, 'agreed'), ['agreed']);
+   assert.deepEqual(kindsOf(older, { ...chosen, goal: 'Another goal' }, 'agreed'), ['changed', 'agreed']);
+   assert.deepEqual(kindsOf(older, { ...chosen, steps: chosen.steps.map((step) => (step.kind === 'code' ? { ...step, access: 'full' } : step)) }, 'agreed'), ['changed', 'agreed'], 'an access the card did not name');
+   assert.deepEqual(kindsOf(older, chosen, 'dropped'), ['changed', 'dropped']);
+});
+
 test('a job whose bot waits for the person comes first and is not counted as running', () => {
    const { withBots, countsOf, standingOf, roleIn } = room;
    const ask = { job: 'job-131', step: 'rc', chatId: 'c', agent: 'claude', approval: { id: 'a' }, words: { vi: 'xin chạy lệnh: npm test', en: 'asks to run: npm test' } };

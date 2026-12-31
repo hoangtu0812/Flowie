@@ -69,6 +69,8 @@ test('a message, a plan, one press, and a job that runs until the merge waits fo
    await jobs().first().waitFor();
    await until('it waits for the person', async () => (await room().locator('[data-pm-counts]').innerText()) === '1 job, 1 for you', 90_000);
    assert.equal(await yes.count(), 0, 'the plan is not asked twice');
+   await room().getByText('Given out · Write the notes').waitFor();
+   assert.equal(await room().getByText('no longer holds').count(), 0, 'the choice of how commands run came with the yes');
    const [run] = await callDaemon(work.profile, work.app, 'flow.runs');
    assert.deepEqual(run.asks.map(({ merge }) => merge?.into), ['main']);
 });

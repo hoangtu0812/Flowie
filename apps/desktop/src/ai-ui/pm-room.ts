@@ -139,6 +139,15 @@ export type Item = { key: string; at?: number } & (
 );
 export const sameCard = (one: PlanShown, other: PlanShown) => one.id === other.id && one.rev === other.rev && one.hash === other.hash;
 
+// The first yes of a project also says how commands run, and the plan is written down anew with that choice: the same plan, each bot with the
+// access the card had named for it. VI: Lần đồng ý đầu tiên của dự án cũng chọn cách chạy lệnh, và kế hoạch được ghi lại theo lựa chọn đó: vẫn
+// VI: là kế hoạch ấy, mỗi bot có đúng một trong hai mức quyền mà thẻ đã nêu.
+function onlyChose(old: Plan, next: Plan) {
+   const rest = ({ goal, flow, files, after, steps }: Plan) => JSON.stringify([goal, flow, files, after, steps.map(({ id, agent, brief, skip }) => [id, agent, brief, skip])]);
+   return old.steps.some(({ alone, asks }) => alone || asks) && rest(old) === rest(next)
+      && next.steps.every(({ access, alone, asks }, at) => !alone && !asks && [old.steps[at]!.access, old.steps[at]!.alone].includes(access));
+}
+
 export function itemsOf(room: PmRoom, lines: RoomLine[]): Item[] {
    const openPlan = (plan: PlanShown) => room.plans.find((one) => one.state === 'open' && sameCard(one, plan));
    const openAsk = (job: string, ask: string) => room.jobs.find(({ id }) => id === job)?.asks.find(({ id }) => id === ask);
@@ -157,7 +166,9 @@ export function itemsOf(room: PmRoom, lines: RoomLine[]): Item[] {
          const again = later.some((one) => one.kind === 'plan' && sameCard(one.plan, line.plan));
          if (again) continue;
          const open = openPlan(line.plan);
-         const newer = later.some((one) => one.kind === 'plan' && one.plan.id === line.plan.id);
+         const newer = later.find((one): one is Line<'plan'> => one.kind === 'plan' && one.plan.id === line.plan.id);
+         const then = newer && later.find((one) => one.kind === 'plan-end' && one.plan === line.plan.id && one.n > newer.n);
+         if (!open && newer && then?.kind === 'plan-end' && then.how === 'agreed' && onlyChose(line.plan, newer.plan)) continue;
          const end = later.find((one) => one.kind === 'plan-end' && one.plan === line.plan.id);
          const how = open ? undefined : newer ? 'changed' as const : end?.kind === 'plan-end' ? end.how : undefined;
          const began = how === 'agreed' && end ? lines.find((one): one is Line<'job'> => one.kind === 'job' && one.n > end.n && (one.what === 'began' || one.what === 'waits') && one.task.identifier === line.plan.task.identifier && one.task.title === line.plan.task.title) : undefined;
