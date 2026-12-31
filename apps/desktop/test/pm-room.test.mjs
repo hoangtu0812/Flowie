@@ -193,6 +193,10 @@ test('the first yes of a project also says how commands run, by one of two butto
    await each.click();
    assert.equal((await told('pm.agree', 3))[2], 'ask');
    assert.equal((await asked('pm.commands')).length, 0, 'one press, one call');
+   const [open] = ROOMS.choose.plans;
+   assert.equal(await card('plan-152').getByText(/still asks before each command/).count(), 0);
+   await put({ ...ROOMS.choose, plans: [{ ...open, steps: open.steps.map((step) => (step.kind === 'code' ? { ...step, agent: 'opencode' } : step)) }] }, JOURNAL.slice(0, 3));
+   await card('plan-152').getByText(/^OpenCode still asks before each command/).waitFor();
    await put(ROOMS.plan, JOURNAL.slice(0, 3));
    await button('Go ahead', card('plan-152')).waitFor();
    assert.equal(await alone.count(), 0, 'it is asked once only');

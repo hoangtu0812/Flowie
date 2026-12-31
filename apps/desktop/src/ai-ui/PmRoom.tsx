@@ -8,7 +8,7 @@ import { ArrowUp, Check, CircleCheck, GitMerge, History, Info, Lock, MessageCirc
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { KINDS, type Words } from '../ai/flow';
-import type { Commands, Job, PmRoom, RoomLine } from '../ai/flow-plan';
+import { accessFor, asksStill, type Commands, type Job, type PmRoom, type RoomLine } from '../ai/flow-plan';
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { ApprovalCard, askWords } from './chat/Approval';
@@ -408,6 +408,9 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
    // No job that changes code begins before that is chosen, so the first yes has two buttons and neither stands out.
    // VI: Chưa chọn thì không việc nào có sửa code được bắt đầu, nên lời đồng ý đầu tiên có hai nút và không nút nào nổi hơn.
    const choose = !room.commands && plan.steps.some(({ kind, skip }) => (kind === 'code' || kind === 'test') && !skip);
+   // Agents that would ask before each command even so; a bot with an access of its own is not one of them.
+   // VI: Các agent dù vậy vẫn hỏi trước từng lệnh; bot có mức quyền đặt riêng thì không tính.
+   const asksOn = choose ? [...new Set(plan.steps.filter(({ kind, agent, access, skip }) => !skip && access === accessFor(kind, agent) && asksStill(kind, agent, undefined, 'alone')).map(({ agent }) => agentWord(agent!)))].join(', ') : '';
    const first = plan.after && room.jobs.find(({ id }) => id === plan.after);
    // The bot of a step: the first of a kind and the second are two bots, as in the team. VI: Bot của một bước: bước đầu và bước thứ hai cùng loại là hai bot, như trong đội.
    const roles = plan.steps.map(({ kind, id }) => {
@@ -436,6 +439,7 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
             {!!plan.files.length && <details className="mt-0.5"><summary className="w-max cursor-pointer hover:text-foreground">{say({ vi: `Dự kiến sửa ${plan.files.length} file`, en: `Expects to change ${plan.files.length} ${plan.files.length === 1 ? 'file' : 'files'}` })}</summary>{plan.files.map((path) => <code key={path} className="block truncate font-mono text-xs" title={path}>{path}</code>)}</details>}
          </div>
          {choose && <Hint icon={<TriangleAlert aria-hidden />}>{say({ vi: 'Tự chạy thì bot có thể chạy cả lệnh ngoài ý muốn, nên khoá nhánh chính trên GitHub hoặc Azure DevOps. Chọn một lần cho dự án, đổi lại ở bảng Đội.', en: 'Alone, a bot may also run commands you did not want, so protect the main branch on GitHub or Azure DevOps. Chosen once for the project; the team panel changes it.' })}</Hint>}
+         {asksOn && <Hint icon={<Info aria-hidden />}>{say({ vi: `${asksOn} vẫn hỏi từng lệnh dù bạn chọn tự chạy.`, en: `${asksOn} still asks before each command, even if you let the bots run them alone.` })}</Hint>}
          <div className="mt-0.5 flex flex-wrap items-center gap-[7px]">
             {choose ? FIRST_YES.map(([one, words]) => <Press key={one} look="main" disabled={busy} onClick={() => run(api.pm.agree(room.desk, shown, one))}>{say(words)}</Press>)
                : <Press look="main" disabled={busy} onClick={() => run(api.pm.agree(room.desk, shown))}>{say({ vi: 'Làm đi', en: 'Go ahead' })}</Press>}
