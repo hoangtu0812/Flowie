@@ -2,6 +2,7 @@ package vn.com.bsr.flowie.keys
 
 import android.content.ComponentCallbacks
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Handler
@@ -135,7 +136,9 @@ class FlowieKeysModule : Module() {
     val isApart = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && InputDevice.getDeviceIds().any { id ->
       InputDevice.getDevice(id)?.let { it.isExternal && !it.isVirtual && it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC } == true
     }
-    return if (isApart) "apart" else "own"
+    if (isApart) return "apart"
+    // A phone that folds is as wide as a tablet when open, and its own keyboard is no more real for that. VI: Điện thoại gập khi mở rộng bằng máy tính bảng, nhưng bàn phím tự khai của nó vẫn không có thật.
+    return if (appContext.reactContext?.packageManager?.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE) == true) "" else "own"
   }
 
   private fun keyboardNow() = (appContext.currentActivity ?: appContext.reactContext)?.resources?.configuration?.let(::keyboardOf) ?: ""

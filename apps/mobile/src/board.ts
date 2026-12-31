@@ -23,7 +23,12 @@ const MOST_KEPT = 30;
 // A phone on its side is wide enough but too low; a tablet keeps about 550 beside its system bars.
 // VI: Điện thoại nằm ngang đủ rộng nhưng quá thấp; máy tính bảng vẫn còn chừng 550 sau khi trừ các thanh hệ thống.
 export const isTablet = ({ width, height }: { width: number; height: number }) => width >= 600 && height >= 540;
-export const hasBeside = (size: { width: number; height: number }) => isTablet(size) && size.width >= 840;
+// The inner screen of a phone that folds, on its side, is about 780 to 970 wide and less high; a tablet upright may be as wide, and keeps its drawer.
+// VI: Màn trong của điện thoại gập, khi nằm ngang, rộng chừng 780 tới 970 và thấp hơn thế; máy tính bảng dựng dọc có thể rộng bằng, và vẫn dùng ngăn kéo.
+const isBook = ({ width, height }: { width: number; height: number }) => width >= 780 && width < 1000 && width > height;
+// Whether the first screen stands beside the tiles. There it makes way for a page with a list of its own, as not both have room.
+// VI: Màn đầu tiên có đứng cạnh các ô không. Ở màn đó nó nhường chỗ cho trang có danh sách riêng, vì không đủ chỗ cho cả hai.
+export const hasBeside = (size: { width: number; height: number }, stack: Route[]) => isTablet(size) && (isBook(size) ? listIn(stack) < 0 : size.width >= 840);
 
 type Room = { width: number; height: number };
 const upright = ({ width, height }: Room) => height > width;

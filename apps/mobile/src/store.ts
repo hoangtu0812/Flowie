@@ -316,8 +316,10 @@ export const useTablet = () => isTablet(useWindowDimensions());
 // The list stands beside the tiles now. VI: Danh sách đang nằm cạnh các ô.
 export function useListed() {
    const away = useStore((now) => !!now.settings.noList);
-   return hasBeside(useWindowDimensions()) && !away;
+   const size = useWindowDimensions();
+   return useStore(({ stack }) => hasBeside(size, stack)) && !away;
 }
+const besideNow = () => hasBeside(Dimensions.get('window'), state.stack);
 const onTablet = () => isTablet(Dimensions.get('window'));
 
 // ---- The tiles of a tablet. VI: Các ô của máy tính bảng.
@@ -429,11 +431,11 @@ export function swapTiles(one: number, other: number) {
 }
 export const zoomTile = () => set(({ board }) => ({ board: { ...board, zoom: !board.zoom && board.panes.length > 1 } }));
 export const setSplit = (split: Split) => set(({ board }) => ({ board: { ...board, split } }));
-export const toggleList = () => (hasBeside(Dimensions.get('window')) ? void setSettings({ noList: !state.settings.noList }) : set({ drawer: !state.drawer }));
+export const toggleList = () => (besideNow() ? void setSettings({ noList: !state.settings.noList }) : set({ drawer: !state.drawer }));
 export const closeDrawer = () => set({ drawer: undefined });
 // Brings the list and its search. VI: Mở danh sách cùng ô tìm của nó.
 export function find() {
-   if (hasBeside(Dimensions.get('window'))) void setSettings({ noList: false });
+   if (besideNow()) void setSettings({ noList: false });
    else set({ drawer: true });
    set({ finding: true });
 }

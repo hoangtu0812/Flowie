@@ -41,6 +41,7 @@
       "plugins": [
          "./plugins/with-cleartext-traffic",
          "./plugins/with-shared-images",
+         "./plugins/with-two-screens",
          [
             "expo-splash-screen",
             {
