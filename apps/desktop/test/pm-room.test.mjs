@@ -180,19 +180,22 @@ test('a plan is agreed to by its button, or by words written while its card is i
    assert.equal((await told('pm.send', 6))[3], null);
 });
 
-test('the first plan asks how commands run, and the choice goes with the yes in one press', async () => {
+test('the first yes of a project also says how commands run, by one of two buttons', async () => {
    await put(ROOMS.choose, JOURNAL.slice(0, 3));
-   const go = button('Go ahead', card('plan-152'));
-   await until('it cannot be given out yet', () => go.isDisabled());
-   await card('plan-152').getByRole('button', { name: 'Ask me before each command' }).click();
-   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Edit files/);
-   await card('plan-152').getByRole('button', { name: 'Run them alone in the job’s branch' }).click();
-   assert.doesNotMatch(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Edit files/, 'the step says what it may do with that choice');
-   await go.click();
+   const alone = button('Go, run commands alone in its own branch', card('plan-152'));
+   const each = button('Go, ask before each command', card('plan-152'));
+   await alone.waitFor();
+   assert.equal(await button('Go ahead', card('plan-152')).count(), 0);
+   assert.equal(await alone.getAttribute('class'), await each.getAttribute('class'), 'neither is chosen for the person');
+   await card('plan-152').getByText(/protect the main branch on GitHub or Azure DevOps/).waitFor();
+   await alone.click();
    assert.deepEqual(await told('pm.agree', 2), [work.worktreeId, { id: 'plan-152', rev: 1, hash: 'hash-152-1' }, 'alone']);
+   await each.click();
+   assert.equal((await told('pm.agree', 3))[2], 'ask');
    assert.equal((await asked('pm.commands')).length, 0, 'one press, one call');
    await put(ROOMS.plan, JOURNAL.slice(0, 3));
-   await until('it is asked once only', async () => (await card('plan-152').locator('[data-pm-commands]').count()) === 0);
+   await button('Go ahead', card('plan-152')).waitFor();
+   assert.equal(await alone.count(), 0, 'it is asked once only');
 });
 
 test('a deploy is let go by its button only, with the commit that was shown', async () => {

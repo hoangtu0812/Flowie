@@ -8,7 +8,7 @@ import { ArrowUp, Check, CircleCheck, GitMerge, History, Info, Lock, MessageCirc
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { KINDS, type Words } from '../ai/flow';
-import { accessFor, type Commands, type Job, type Plan, type PmRoom, type RoomLine } from '../ai/flow-plan';
+import type { Commands, Job, PmRoom, RoomLine } from '../ai/flow-plan';
 import type { Tab } from '../ai/types';
 import { api } from './api';
 import { ApprovalCard, askWords } from './chat/Approval';
@@ -380,9 +380,10 @@ export function useBusy() {
    return { busy, run: (what: Promise<unknown>) => (setBusy(true), void act(what).finally(() => setBusy(false))) };
 }
 
-// How the bots that write and test code run commands, chosen once for the project: on the card of the first plan, where it goes along
-// with the yes, or in the team's panel. VI: Các bot viết và thử code chạy lệnh thế nào, chọn một lần cho cả dự án: trên thẻ kế hoạch đầu tiên, gửi
-// VI: cùng lời đồng ý, hoặc ở bảng Đội.
+// How the bots that write and test code run commands, chosen once for the project with the yes to its first plan (FIRST_YES), and changed
+// in the team's panel. VI: Các bot viết và thử code chạy lệnh thế nào, chọn một lần cho cả dự án cùng lời đồng ý kế hoạch đầu tiên (FIRST_YES), và đổi
+// VI: lại ở bảng Đội.
+const FIRST_YES: [Commands, Words][] = [['alone', { vi: 'Làm, tự chạy lệnh trong nhánh riêng', en: 'Go, run commands alone in its own branch' }], ['ask', { vi: 'Làm, hỏi từng lệnh', en: 'Go, ask before each command' }]];
 const COMMANDS: [Commands, Words][] = [['ask', { vi: 'Hỏi tôi trước mỗi lệnh', en: 'Ask me before each command' }], ['alone', { vi: 'Tự chạy trong nhánh của việc', en: 'Run them alone in the job’s branch' }]];
 export function CommandsChoice({ value, busy, onChoose }: { value?: Commands; busy: boolean; onChoose: (choice: Commands) => void }) {
    const say = useSay();
@@ -404,10 +405,8 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
       return <Hint icon={how === 'dropped' ? undefined : <Undo2 aria-hidden />}>{how === 'dropped' ? say({ vi: `Đã bỏ kế hoạch cho ${name}.`, en: `The plan for ${name} was dropped.` }) : say({ vi: `Kế hoạch này cho ${name} không còn hiệu lực vì đã đổi.`, en: `This plan for ${name} no longer holds, as it changed.` })}</Hint>;
    }
    const shown = { id: plan.id, rev: plan.rev, hash: plan.hash };
-   // No job that changes code begins before that is chosen; what is chosen goes with the yes, and each step says at once what it may do then.
-   // VI: Chưa chọn thì không việc nào có sửa code được bắt đầu; lựa chọn đi cùng lời đồng ý, và từng bước nói ngay lúc đó nó được làm gì.
-   const [choice, setChoice] = useState<Commands>();
-   const accessOf = ({ kind, agent, access }: Plan['steps'][number]) => (choose && choice && access === accessFor(kind, agent) ? accessFor(kind, agent, undefined, choice) : access);
+   // No job that changes code begins before that is chosen, so the first yes has two buttons and neither stands out.
+   // VI: Chưa chọn thì không việc nào có sửa code được bắt đầu, nên lời đồng ý đầu tiên có hai nút và không nút nào nổi hơn.
    const choose = !room.commands && plan.steps.some(({ kind, skip }) => (kind === 'code' || kind === 'test') && !skip);
    const first = plan.after && room.jobs.find(({ id }) => id === plan.after);
    // The bot of a step: the first of a kind and the second are two bots, as in the team. VI: Bot của một bước: bước đầu và bước thứ hai cùng loại là hai bot, như trong đội.
@@ -427,7 +426,7 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
                   {step.kind === 'gate' ? <span aria-hidden className="grid size-[26px] shrink-0 place-items-center rounded-lg bg-agent-question/14 text-agent-question"><UserRound className="size-3.5" /></span> : <Bot steps={steps} id={roles[index]!} pose={step.skip ? 'sleep' : 'wait'} className={cn('size-[26px]', step.skip && 'opacity-45')} />}
                   <span className={cn('min-w-0 flex-1 pt-[3px] [overflow-wrap:anywhere]', step.skip && 'text-muted-foreground')}>
                      <b className="font-semibold">{say(step.name)}</b> {step.skip ? say({ vi: `bỏ qua: ${step.skip}`, en: `left out: ${step.skip}` }) : step.kind === 'gate' ? say({ vi: 'trước khi đi tiếp', en: 'before it goes on' }) : step.brief}
-                     {step.agent && !step.skip && <small className="block text-xs text-muted-foreground">{agentWord(step.agent)} · {say(ACCESS_WORDS[accessOf(step)][0])}</small>}
+                     {step.agent && !step.skip && <small className="block text-xs text-muted-foreground">{agentWord(step.agent)} · {say(ACCESS_WORDS[step.access][0])}</small>}
                   </span>
                </li>
             ))}
@@ -436,9 +435,10 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
             {say({ vi: `Quy trình ${plan.flow}`, en: `Flow: ${plan.flow}` })}{plan.after && ` · ${say({ vi: `bắt đầu sau ${first ? nameOfTask(first.task) : 'việc khác'}`, en: `begins after ${first ? nameOfTask(first.task) : 'another job'}` })}`}
             {!!plan.files.length && <details className="mt-0.5"><summary className="w-max cursor-pointer hover:text-foreground">{say({ vi: `Dự kiến sửa ${plan.files.length} file`, en: `Expects to change ${plan.files.length} ${plan.files.length === 1 ? 'file' : 'files'}` })}</summary>{plan.files.map((path) => <code key={path} className="block truncate font-mono text-xs" title={path}>{path}</code>)}</details>}
          </div>
-         {choose && <div className="rounded-[10px] bg-agent-question/8 px-3 py-2.5"><CommandsChoice value={choice} busy={busy} onChoose={setChoice} /><p className="m-0 mt-1.5 text-[12.5px] text-muted-foreground">{say({ vi: 'Chọn một lần cho cả dự án rồi mới giao được. Đổi lại ở bảng Đội.', en: 'Choose once for the project before giving it out. The team panel changes it.' })}</p></div>}
+         {choose && <Hint icon={<TriangleAlert aria-hidden />}>{say({ vi: 'Tự chạy thì bot có thể chạy cả lệnh ngoài ý muốn, nên khoá nhánh chính trên GitHub hoặc Azure DevOps. Chọn một lần cho dự án, đổi lại ở bảng Đội.', en: 'Alone, a bot may also run commands you did not want, so protect the main branch on GitHub or Azure DevOps. Chosen once for the project; the team panel changes it.' })}</Hint>}
          <div className="mt-0.5 flex flex-wrap items-center gap-[7px]">
-            <Press look="main" disabled={busy || (choose && !choice)} onClick={() => run(api.pm.agree(room.desk, shown, choose ? choice : undefined))}>{say({ vi: 'Làm đi', en: 'Go ahead' })}</Press>
+            {choose ? FIRST_YES.map(([one, words]) => <Press key={one} look="main" disabled={busy} onClick={() => run(api.pm.agree(room.desk, shown, one))}>{say(words)}</Press>)
+               : <Press look="main" disabled={busy} onClick={() => run(api.pm.agree(room.desk, shown))}>{say({ vi: 'Làm đi', en: 'Go ahead' })}</Press>}
             <Press disabled={busy} onClick={() => run(api.pm.drop(room.desk, plan.id))}>{say({ vi: 'Thôi', en: 'Drop it' })}</Press>
             <span className="text-[12.5px] text-muted-foreground">{say({ vi: 'hoặc nhắn để đổi', en: 'or write to change it' })}</span>
          </div>
