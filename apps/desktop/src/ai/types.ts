@@ -681,13 +681,17 @@ export type ChatState = {
    // message sent meanwhile waits. VI: Worktree mà chat sẽ sang khi hết lượt, và vì sao chưa sang được (chat-move.ts). `moving` là
    // VI: đang chuyển: tin gửi lúc này sẽ chờ.
    next?: ChatMove;
-   stuck?: { to: string; files?: MoveMisfit[]; said?: string };
+   // `held`: a move is still being put back, and no message goes to the agent until it is. VI: `held`: lần chuyển còn đang được trả lại, và chưa
+   // VI: tin nào tới agent cho tới khi xong.
+   stuck?: { to: string; files?: MoveMisfit[]; said?: string; held?: true };
    moving?: true;
 };
 
 // What happens to the files that are not committed: they go along, are committed first, or all stay. `message` is the commit's.
-// VI: Số phận các file chưa commit: đi theo, được commit trước, hoặc ở lại hết. `message` là tin của commit.
-export type ChatMove = { to: string; keep: 'take' | 'commit' | 'leave'; files: string[]; message?: string };
+// `seen` is every file the person was shown: what the chat writes after that, while its turn goes on, was left out by nobody.
+// VI: Số phận các file chưa commit: đi theo, được commit trước, hoặc ở lại hết. `message` là tin của commit. `seen` là mọi file người dùng đã
+// VI: được xem: thứ chat ghi sau đó, khi lượt còn chạy, chưa được ai bỏ chọn.
+export type ChatMove = { to: string; keep: 'take' | 'commit' | 'leave'; files: string[]; seen?: string[]; message?: string };
 // Why a file cannot go: both sides changed the same place, it has changes there that are not committed, something else has its name there,
 // it is no plain file, or it is over 64 MB.
 // VI: Vì sao file không đi được: hai bên sửa cùng chỗ, ở đó file đang có thay đổi chưa commit, ở đó thứ khác giữ tên này, nó không phải file

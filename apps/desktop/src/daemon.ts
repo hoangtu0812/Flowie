@@ -980,12 +980,13 @@ function serve(home: string, appKey: string, pipe: string) {
       // A chat goes on in another worktree (chat-move.ts). VI: Chat làm tiếp ở worktree khác (chat-move.ts).
       'chat.moveLook': (chatId) => moves.look(String(chatId)),
       'chat.move': (chatId, given, now) => {
-         const { to, keep, files, message } = (given ?? {}) as Record<string, unknown>;
+         const { to, keep, files, seen, message } = (given ?? {}) as Record<string, unknown>;
          if (typeof to !== 'string' || (keep !== 'take' && keep !== 'commit' && keep !== 'leave')) throw new Problem('Yêu cầu chuyển chat không hợp lệ.', 'This request to move the chat is not valid.');
-         return moves.move(String(chatId), { to, keep, files: Array.isArray(files) ? files.map(String) : [], ...(typeof message === 'string' && { message: message.slice(0, 5000) }) }, now === true);
+         return moves.move(String(chatId), { to, keep, files: Array.isArray(files) ? files.map(String) : [], ...(Array.isArray(seen) && { seen: seen.map(String) }), ...(typeof message === 'string' && { message: message.slice(0, 5000) }) }, now === true);
       },
       'chat.moveCancel': (chatId) => moves.cancel(String(chatId)),
       'chat.moveUndo': (chatId) => moves.undo(String(chatId)),
+      'chat.moveRetry': (chatId) => moves.retry(String(chatId)),
       'chat.tasks': (chatIds) => chats.tasksOf(chatIds),
       'chat.dropTask': (chatId, worktreeId, agent, task) => {
          openTab(chatId, worktreeId, agent);
@@ -1165,6 +1166,7 @@ function serve(home: string, appKey: string, pipe: string) {
          return path;
       },
       holds: (chatId) => {
+         if (removing.has(chats.stateOf(chatId)?.worktreeId ?? '')) return new Problem('Worktree của chat này đang được xoá.', 'This chat’s worktree is being deleted.');
          const worker = orchestration.workers().find((one) => one.chatId === chatId);
          if (worker && (worker.status === 'running' || flows.has(worker.id))) return new Problem('Chat này là worker đang làm việc cho chat khác, nên chưa chuyển được.', 'This chat is a worker at work for another chat, so it cannot move now.');
          if (flows.leadBy(chatId)) return new Problem('Chat này đang dẫn một quy trình, nên chưa chuyển được. Hãy chờ quy trình xong hoặc dừng nó.', 'This chat leads a flow, so it cannot move now. Wait for the flow to end, or stop it.');

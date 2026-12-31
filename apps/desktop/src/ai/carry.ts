@@ -93,22 +93,24 @@ async function look(root: string, files: string[]): Promise<Map<string, Seen>> {
    const odd = (file: string) => file.endsWith('/') || /[\n\r]/.test(file) || (!!linuxOf(root) && /[\\:*?"<>|\x00-\x1f]/.test(file));
    for (const [file, one] of seen) if (odd(file)) one.why = 'kind';
    const fine = files.filter((file) => !odd(file));
-   if (await headOf(root)) {
-      for (const line of await named(root, ['ls-tree', '-z', 'HEAD'], fine)) {
-         const [, mode, blob, file] = /^(\d+) \w+ (\w+)\t([^]*)$/.exec(line) ?? [];
-         if (seen.has(file)) seen.get(file)!.head = { mode, blob };
-      }
+   // A folder on the way that is a link would take the write somewhere else. VI: Thư mục trên đường đi mà là liên kết sẽ đưa việc ghi sang nơi khác.
+   const above = new Set(fine.flatMap((file) => file.split('/').slice(0, -1).map((_, at, parts) => parts.slice(0, at + 1).join('/'))));
+   const [heads, indexed, modes] = await Promise.all([
+      headOf(root).then((head) => (head ? named(root, ['ls-tree', '-z', 'HEAD'], fine) : [])),
+      named(root, ['ls-files', '-s', '-z'], fine),
+      modesOf(root, [...new Set([...fine, ...above])]),
+   ]);
+   for (const line of heads) {
+      const [, mode, blob, file] = /^(\d+) \w+ (\w+)\t([^]*)$/.exec(line) ?? [];
+      if (seen.has(file)) seen.get(file)!.head = { mode, blob };
    }
-   for (const line of await named(root, ['ls-files', '-s', '-z'], fine)) {
+   for (const line of indexed) {
       const [, mode, blob, stage, file] = /^(\d+) (\w+) (\d)\t([^]*)$/.exec(line) ?? [];
       const one = seen.get(file);
       if (!one) continue;
       if (stage === '0') one.index = { mode, blob };
       else one.why = 'kind';
    }
-   // A folder on the way that is a link would take the write somewhere else. VI: Thư mục trên đường đi mà là liên kết sẽ đưa việc ghi sang nơi khác.
-   const above = new Set(fine.flatMap((file) => file.split('/').slice(0, -1).map((_, at, parts) => parts.slice(0, at + 1).join('/'))));
-   const modes = await modesOf(root, [...new Set([...fine, ...above])]);
    const there: string[] = [];
    for (const file of fine) {
       const one = seen.get(file)!;
@@ -309,14 +311,14 @@ export async function carryOut({ from, to, fromHead, toHead, files }: Carry) {
    }
 }
 
-const wordsOf = (cause: unknown) => (cause instanceof Problem ? [cause.vi, cause.en] : [String((cause as Error)?.message ?? cause), String((cause as Error)?.message ?? cause)]);
-// Putting back failed too, as on a full disk: the journal stays, and it is tried again when the app opens.
-// VI: Việc trả lại cũng hỏng, như khi đĩa đầy: nhật ký được giữ và app thử lại khi mở.
+export const wordsOf = (cause: unknown): [string, string] => (cause instanceof Problem ? [cause.vi, cause.en] : [String((cause as Error)?.message ?? cause), String((cause as Error)?.message ?? cause)]);
+// Putting back failed too, as on a full disk: the journal stays, and it is tried again (chat-move.ts).
+// VI: Việc trả lại cũng hỏng, như khi đĩa đầy: nhật ký được giữ và việc đó được thử lại (chat-move.ts).
 export class Unfinished extends Problem {
    constructor(cause: unknown, worse: unknown) {
       super(
-         `${wordsOf(cause)[0]}\nFlowie chưa trả lại hết file (${wordsOf(worse)[0]}). Chưa mất gì; Flowie sẽ làm tiếp khi mở lại app.`,
-         `${wordsOf(cause)[1]}\nFlowie has not put every file back yet (${wordsOf(worse)[1]}). Nothing is lost; Flowie goes on with it when the app opens again.`
+         `${wordsOf(cause)[0]}\nFlowie chưa trả lại hết file (${wordsOf(worse)[0]}).`,
+         `${wordsOf(cause)[1]}\nFlowie has not put every file back yet (${wordsOf(worse)[1]}).`
       );
    }
 }

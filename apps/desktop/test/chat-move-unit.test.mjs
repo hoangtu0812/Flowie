@@ -40,6 +40,7 @@ before(async () => {
       external: ['@anthropic-ai/claude-agent-sdk'],
       logLevel: 'silent',
    });
+   process.env.FLOWIE_MOVE_AGAIN_MS = '1500';
    ({ Chats, ChatMoves, writtenBy } = createRequire(import.meta.url)(bundled));
 });
 after(async () => {
@@ -151,6 +152,60 @@ test('a move waits for the turn, goes before the queue, and is still there after
    const later = start();
    later.chats.open(id, side, 'claude');
    await until('it went', async () => later.chats.stateOf(id).worktreeId === main && !later.chats.stateOf(id).moving);
+});
+
+test('what the chat writes while its move waits goes along; what someone else writes stays and is named', async () => {
+   for (const keep of ['take', 'commit']) {
+      const { chats, moves, main, side, one, two, git, change } = app();
+      const id = crypto.randomUUID();
+      chats.open(id, main, 'claude');
+      await chats.configure(id, { permissionMode: 'acceptEdits' });
+      change();
+      const first = chats.message(id, 'work through a list');
+      // `new.txt` was seen and left out. VI: `new.txt` đã được xem và bị bỏ chọn.
+      assert.deepEqual(await moves.move(id, { to: side, keep, files: ['a.txt'], message: 'Mine' }), { waits: true });
+      writeFileSync(join(one, 'whose.txt'), 'someone\n');
+      await first;
+      await until('it went', async () => chats.stateOf(id).worktreeId === side && !chats.stateOf(id).moving);
+      assert.equal(git('status', '--porcelain'), '?? new.txt\n?? whose.txt\n');
+      if (keep === 'take') assert.deepEqual(['a.txt', 'note.md'].map((file) => readFileSync(join(two, file), 'utf8')), ['changed\n', 'noted']);
+      else assert.deepEqual(git('show', '--name-only', '--format=%s').trim().split(/\n+/), ['Mine', 'a.txt', 'note.md']);
+      const words = chats.recordsOf(id).filter(({ kind }) => kind === 'notice').map(({ text }) => text).join();
+      assert.match(words, /stay in the old worktree: whose\.txt$/);
+   }
+});
+
+test('a move that cannot be put back yet is said in the chat, which sends nothing until it is done', async () => {
+   for (const itself of [false, true]) {
+      const { home, one, main, side, git, change, both, start } = app();
+      const id = crypto.randomUUID();
+      change();
+      await new Promise((done) => execFile(process.execPath, [join(APP, 'test', 'fixtures', 'move-dies.cjs'), bundled, home, id, main, side, 'move', 'before'], done));
+      assert.deepEqual(both(), ['first\n|', 'changed\n|new\n']);
+      // Another git holds the index. VI: Một git khác đang giữ index.
+      const lock = join(one, '.git', 'index.lock');
+      writeFileSync(lock, '');
+      const { chats, moves } = start();
+      const recovered = moves.recover();
+      chats.open(id, main, 'claude');
+      await chats.message(id, 'where are you');
+      await recovered;
+      const state = () => chats.stateOf(id);
+      assert.ok(state().stuck.held && moves.movingIn(main) && moves.movingIn(side));
+      assert.match(state().stuck.said, /^[^\n]*đang thử lại[^\n]*\n[^\n]*index\.lock[^\n]*keeps trying[^\n]*$/);
+      assert.deepEqual([state().queued.length, said(chats, id)], [1, []]);
+      assert.equal(chats.recordsOf(id).filter(({ kind, text }) => kind === 'notice' && text === state().stuck.said).length, 1);
+      await assert.rejects(moves.move(id, { to: side, keep: 'leave', files: [] }), /keeps trying/);
+      if (!itself) await assert.rejects(moves.retry(id), /index\.lock/);
+      rmSync(lock);
+      if (itself) await until('it was tried again', async () => !state().stuck);
+      else await moves.retry(id);
+      assert.deepEqual([state().stuck, state().worktreeId, both(), moves.movingIn(main)], [undefined, main, ['changed\n|new\n', 'first\n|'], false]);
+      assert.equal(git('status', '--porcelain'), ' M a.txt\n?? new.txt\n');
+      // What was typed meanwhile is still there to send. VI: Tin gõ trong lúc đó vẫn còn để gửi.
+      await chats.unqueue(id, state().queued[0].id, true);
+      await until('the answer', async () => said(chats, id).length === 1);
+   }
 });
 
 test('a file that does not fit stops the move: nothing changes and what waits stays waiting', async () => {

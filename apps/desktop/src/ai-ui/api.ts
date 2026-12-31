@@ -391,6 +391,7 @@ export const api = {
       move: (chatId: string, move: ChatMove, now = false) => call<MoveDone>('chat:move', chatId, move, now),
       moveCancel: (chatId: string) => call<void>('chat:move-cancel', chatId),
       moveUndo: (chatId: string) => call<void>('chat:move-undo', chatId),
+      moveRetry: (chatId: string) => call<void>('chat:move-retry', chatId),
       dropTask: (chatId: string, worktreeId: string, agent: AgentId, task: string) => call<void>('chat:drop-task', chatId, worktreeId, agent, task),
       attach: (chatId: string, name: string, mime: string, base64: string) =>
          call<ChatAttachment>('chat:attach', chatId, name, mime, base64),

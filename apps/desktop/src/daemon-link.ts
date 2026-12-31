@@ -611,6 +611,7 @@ export function chatsOf(daemon: Daemon) {
       move: (chatId: string, move: ChatMove, now: boolean) => daemon.call<MoveDone>('chat.move', chatId, move, now),
       moveCancel: (chatId: string) => daemon.call<void>('chat.moveCancel', chatId),
       moveUndo: (chatId: string) => daemon.call<void>('chat.moveUndo', chatId),
+      moveRetry: (chatId: string) => daemon.call<void>('chat.moveRetry', chatId),
       dropTask: (chatId: string, worktreeId: string, agent: AgentId, task: string) => daemon.call<void>('chat.dropTask', chatId, worktreeId, agent, task),
       unqueue: (chatId: string, id: string, sendNow: boolean) =>
          daemon.call<boolean | undefined>('chat.unqueue', chatId, id, sendNow),

@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { type Carry, carryOut, commitOnly, plan, putBack, Stuck, takeBack, uncommitted, Unfinished } from './carry';
+import { type Carry, carryOut, commitOnly, plan, putBack, Stuck, takeBack, uncommitted, Unfinished, wordsOf } from './carry';
 import type { Chats } from './chat';
 import { git, Problem } from './git';
 import type { ChatMove, ChatRecord, MoveDone, MoveLook, Undoable } from './types';
@@ -16,6 +16,8 @@ import { setAside, writeWhole } from './whole-file';
 import { linuxOf, linuxPath, windowsPath } from './wsl';
 
 type Journal = { step: 'moving' | 'done' | 'undoing'; chatId: string; from: string; to: string; carry?: Carry; commit?: Undoable; root?: string };
+// How long until a move that could not be put back is tried again by itself. VI: Bao lâu thì tự thử lại một lần chuyển chưa trả lại được.
+const AGAIN = Number(process.env.FLOWIE_MOVE_AGAIN_MS) || 30_000;
 type Host = {
    chats: Chats;
    // The folder of a worktree by its id; none for a chat that stands on no worktree. VI: Thư mục của worktree theo id; không có với chat không ở worktree nào.
@@ -64,6 +66,9 @@ export const newPlace = (root: string, branch: string, left: string[], same: boo
 export class ChatMoves {
    private line: Promise<unknown> = Promise.resolve();
    private readonly busy = new Map<string, number>();
+   // Moves that are still to be put back, by chat, and why that failed. Their chats take no message.
+   // VI: Các lần chuyển còn phải trả lại, theo chat, và vì sao chưa được. Các chat đó chưa nhận tin.
+   private readonly unfinished = new Map<string, { journal: Journal; said?: string; timer?: NodeJS.Timeout }>();
 
    constructor(
       private readonly folder: string,
@@ -71,10 +76,51 @@ export class ChatMoves {
    ) {
       mkdirSync(folder, { recursive: true });
       host.chats.atRest = (chatId, on) => void this.settle(chatId, on);
+      host.chats.heldBy = (chatId) => this.heldBy(chatId);
    }
 
    // Whether files are on their way in or out of a worktree, which then must not be deleted. VI: Có file đang vào hay ra khỏi worktree này không; nếu có thì không được xoá nó.
-   movingIn = (worktreeId: string) => this.busy.has(worktreeId);
+   movingIn = (worktreeId: string) => this.busy.has(worktreeId) || [...this.unfinished.values()].some(({ journal: { from, to } }) => from === worktreeId || to === worktreeId);
+
+   private heldBy(chatId: string) {
+      const one = this.unfinished.get(chatId);
+      return one && { to: one.journal.to, said: one.said, held: true as const };
+   }
+
+   // The chat waits until its files are together again; that is tried again by itself, and at once when asked (`retry`).
+   // VI: Chat chờ tới khi các file của nó đã về lại đủ; việc đó tự được thử lại, và thử ngay khi được yêu cầu (`retry`).
+   private wait(journal: Journal, cause: unknown) {
+      const { chatId } = journal;
+      console.error('[chat-move]', cause);
+      const [vi, en] = (cause instanceof Unfinished ? [cause.vi, cause.en] : [`Lần chuyển chat này chưa xong và chưa trả lại hết file được (${wordsOf(cause)[0]}).`, `This chat's move did not finish, and not every file is back yet (${wordsOf(cause)[1]}).`]).map((words) => words.replaceAll('\n', ' '));
+      clearTimeout(this.unfinished.get(chatId)?.timer);
+      const timer = setTimeout(() => void this.retry(chatId).catch(() => {}), AGAIN);
+      timer.unref();
+      this.unfinished.set(chatId, { journal, timer, said: `${vi} Chưa mất gì. Flowie đang thử lại, và chat chưa gửi tin cho tới khi xong.\n${en} Nothing is lost. Flowie keeps trying, and the chat sends no message until it is done.` });
+      if (this.host.chats.stateOf(chatId)) this.host.chats.hold(chatId, this.heldBy(chatId)!);
+   }
+
+   async retry(chatId: string) {
+      const one = this.unfinished.get(chatId);
+      if (one) await this.inLine([one.journal.from, one.journal.to], () => this.tidy(this.read(chatId)));
+   }
+
+   // Puts a move that was left halfway in order, or has its chat wait. VI: Dọn một lần chuyển còn dở, không được thì cho chat của nó chờ.
+   private async tidy(journal: Journal | undefined) {
+      try {
+         await this.finish(journal);
+      } catch (cause) {
+         this.wait(journal!, cause);
+         throw cause;
+      }
+      if (!journal) return;
+      clearTimeout(this.unfinished.get(journal.chatId)?.timer);
+      this.unfinished.delete(journal.chatId);
+      const state = this.host.chats.stateOf(journal.chatId);
+      if (!state?.stuck?.held) return;
+      this.host.chats.planMove(journal.chatId, state.next);
+      if (state.next) void this.settle(journal.chatId, false);
+   }
 
    private file = (chatId: string) => join(this.folder, `${chatId}.json`);
    private note = (journal: Journal) => writeWhole(this.file(journal.chatId), JSON.stringify(journal), { flush: true });
@@ -142,7 +188,11 @@ export class ChatMoves {
          chats.planMove(chatId);
          return {};
       }
+      const { stuck } = this.stateOf(chatId);
+      if (stuck?.held) throw new Problem(...(stuck.said?.split('\n') ?? ['Lần chuyển trước còn đang được trả lại.', 'The last move is still being put back.']) as [string, string]);
       await this.host.placeFor(next.to);
+      const root = this.home(chatId);
+      next = { ...next, seen: next.seen ?? (root ? (await uncommitted(root)).map(({ path }) => path) : []) };
       if (!chats.free(chatId)) {
          if (this.stateOf(chatId).moving) throw new Problem('Chat này đang chuyển rồi.', 'This chat is already on its way.');
          chats.planMove(chatId, next);
@@ -158,16 +208,16 @@ export class ChatMoves {
    // VI: Lượt mà lần chuyển đang chờ đã xong. Điều cản việc chuyển được hiện trong chat, và hàng chờ của nó tiếp tục chờ.
    private async settle(chatId: string, on: boolean) {
       const { chats, holds } = this.host;
-      const next = chats.stateOf(chatId)?.next;
-      if (!next) return;
+      const state = chats.stateOf(chatId);
+      const next = state?.next;
+      if (!next || state.stuck?.held) return;
       try {
          const no = holds(chatId);
          if (no) throw no;
          const { misfits } = await this.go(chatId, next, on);
          if (misfits) chats.planMove(chatId, undefined, { to: next.to, files: misfits });
       } catch (cause) {
-         const said = cause instanceof Problem ? `${cause.vi}\n${cause.en}` : String((cause as Error)?.message ?? cause);
-         if (chats.stateOf(chatId)) chats.planMove(chatId, undefined, { to: next.to, said });
+         if (chats.stateOf(chatId)) chats.planMove(chatId, undefined, this.heldBy(chatId) ?? { to: next.to, said: wordsOf(cause).join('\n') });
       }
    }
 
@@ -186,10 +236,18 @@ export class ChatMoves {
       return result;
    }
 
-   private async through(chatId: string, { to, keep, files, message }: ChatMove): Promise<MoveDone> {
-      await this.finish(this.read(chatId));
+   private async through(chatId: string, { to, keep, files: chosen, seen, message }: ChatMove): Promise<MoveDone> {
+      const { chats } = this.host;
+      await this.tidy(this.read(chatId));
       const { worktreeId: from } = this.stateOf(chatId);
       const [here, there] = [this.home(chatId), await this.host.placeFor(to)];
+      // Written since the person chose: the chat's own go the way of those chosen; the rest stay and are named.
+      // VI: Được ghi sau lúc người dùng chọn: file của chính chat đi theo cách đã chọn; phần còn lại ở nguyên và được nêu tên.
+      const known = new Set(seen);
+      const fresh = here && seen ? (await uncommitted(here)).map(({ path }) => path).filter((path) => !known.has(path)) : [];
+      const own = here && keep !== 'leave' ? writtenBy(chats.recordsOf(chatId), here, from) : new Set<string>();
+      const files = [...new Set([...chosen, ...fresh.filter((path) => own.has(path))])];
+      const stayed = fresh.filter((path) => !own.has(path));
       const journal: Journal = { step: 'moving', chatId, from, to };
       if (files.length && keep !== 'leave') {
          if (!here) throw new Problem('Thư mục cũ không còn, nên không mang file nào theo được.', 'The old folder is gone, so no file can be taken along.');
@@ -201,7 +259,8 @@ export class ChatMoves {
             journal.carry = carry;
             this.note(journal);
             await carryOut(carry).catch((cause) => {
-               if (!(cause instanceof Unfinished)) this.drop(chatId);
+               if (cause instanceof Unfinished) this.wait(journal, cause);
+               else this.drop(chatId);
                throw cause;
             });
          }
@@ -209,8 +268,12 @@ export class ChatMoves {
       try {
          await this.place(chatId, to, here, there, { keep, count: journal.carry?.files.length ?? (keep === 'commit' ? files.length : 0), files: journal.carry?.files.map(({ path }) => path) });
       } catch (cause) {
-         await this.finish(journal);
+         await this.tidy(journal);
          throw cause;
+      }
+      if (stayed.length) {
+         const names = stayed.slice(0, 20).join(', ') + (stayed.length > 20 ? ` (+${stayed.length - 20})` : '');
+         chats.tell(chatId, `Các file này có thêm sau lúc bấm chuyển và vẫn ở worktree cũ: ${names}\nThese files came after the move was asked for and stay in the old worktree: ${names}`);
       }
       // The chat's own file already says where it is; this only serves undo. VI: File của chat đã cho biết nó ở đâu; dòng này chỉ phục vụ hoàn tác.
       this.note({ ...journal, step: 'done' });
@@ -280,7 +343,12 @@ export class ChatMoves {
          () => this.inLine([from, to], async () => {
             const [here, there] = [this.home(chatId), await this.host.placeFor(from)];
             if (commit && root) await undoLast(root, commit);
-            const stuck = carry ? await takeBack(carry, () => this.note({ ...journal, step: 'undoing' })) : [];
+            const back: Journal = { ...journal, step: 'undoing' };
+            let begun = false;
+            const stuck = !carry ? [] : await takeBack(carry, () => (this.note(back), (begun = true))).catch((cause) => {
+               if (begun) this.wait(back, cause);
+               throw cause;
+            });
             await this.place(chatId, from, here, there, { keep: 'leave', count: carry?.files.length ?? 0, files: carry?.files.map(({ path }) => path), back: true });
             this.drop(chatId);
             if (stuck.length) throw new Stuck(stuck, new Problem('Đã đưa chat về chỗ cũ.', 'The chat is back where it was.'));
@@ -298,7 +366,11 @@ export class ChatMoves {
          try {
             const one = this.read(name.slice(0, -5));
             if (one?.step === 'done') this.drop(one.chatId);
-            else if (one) void this.inLine([one.from, one.to], () => this.finish(one)).catch((cause) => console.error('[chat-move]', cause));
+            else if (one) {
+               // Its chat waits from now on, also when it opens before this is done. VI: Từ giờ chat của nó chờ, kể cả khi được mở trước lúc xong.
+               this.unfinished.set(one.chatId, { journal: one });
+               void this.inLine([one.from, one.to], () => this.tidy(one)).catch(() => {});
+            }
          } catch (cause) {
             console.error('[chat-move]', cause);
          }

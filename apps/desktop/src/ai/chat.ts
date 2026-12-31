@@ -159,7 +159,7 @@ const commandsOf = (agent: ChatAgent) => (agent === 'claude' ? claudeCommands : 
 
 const resting = ({ state }: Chat) => state.status === 'idle' || state.status === 'failed';
 // A chat on its way to another worktree takes no message until it is there. VI: Chat đang sang worktree khác chưa nhận tin cho tới khi đã sang.
-const takes = (chat: Chat) => resting(chat) && !chat.state.moving;
+const takes = (chat: Chat) => resting(chat) && !chat.state.moving && !chat.state.stuck?.held;
 // What Claude Code, Codex and the agents over ACP say of a session they do not have. VI: Lời Claude Code, Codex và các agent qua ACP nói về phiên mà chúng không có.
 const NO_SESSION = /No conversation found|no rollout found|\b(session|thread|conversation)\b[^\n]{0,80}\bnot found|unknown session/i;
 // The person ended the last turn. VI: Người dùng đã dừng lượt gần nhất.
@@ -252,6 +252,8 @@ export class Chats {
    // Called when a turn ends in a chat that is to move then (chat-move.ts); `on` when its queue goes on afterwards.
    // VI: Được gọi khi hết lượt ở một chat sẽ chuyển lúc đó (chat-move.ts); `on` khi hàng chờ của nó làm tiếp sau đó.
    atRest?: (chatId: string, on: boolean) => void;
+   // A move of this chat the app has yet to put back. VI: Lần chuyển của chat này mà app chưa trả lại xong.
+   heldBy?: (chatId: string) => ChatState['stuck'];
 
    constructor(
       private readonly folder: string,
@@ -389,6 +391,8 @@ export class Chats {
             records.push({ kind: 'turn', id: randomUUID(), ms: Math.max(0, at - saved.turnStartedAt), isError: true, error: CUT.en, at });
          }
          this.all.set(chatId, chat);
+         const held = this.heldBy?.(chatId);
+         if (held) this.hold(chatId, held);
          // The app ended before the turn did. VI: App đã tắt trước khi hết lượt.
          if (chat.state.next) queueMicrotask(() => this.atRest?.(chatId, false));
       }
@@ -870,6 +874,14 @@ export class Chats {
       chat.state.next = next;
       chat.state.stuck = stuck;
       this.flush(chat);
+      this.publish(chat);
+   }
+
+   // The chat takes no message until `planMove` clears this; the words stand in the chat once. VI: Chat chưa nhận tin cho tới khi `planMove` bỏ điều này; lời báo hiện một lần trong chat.
+   hold(chatId: string, stuck: NonNullable<ChatState['stuck']>) {
+      const chat = this.chat(chatId);
+      chat.state.stuck = stuck;
+      if (stuck.said && !chat.records.some((record) => record.kind === 'notice' && record.text === stuck.said)) this.tell(chatId, stuck.said, 'error');
       this.publish(chat);
    }
 
