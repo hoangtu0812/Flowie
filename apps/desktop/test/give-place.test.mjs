@@ -52,6 +52,7 @@ before(async () => {
    await writeFile(hold, '');
    // Connected to a Flowie that does not answer: each project added is asked about. VI: Đang kết nối một Flowie không trả lời: mỗi dự án thêm vào đều bị hỏi.
    work = await openWorkspaceApp({
+      teamRoom: true,
       env: { ...(await claudeOnPath(bin)), FAKE_FLOW_HOLD: hold, FLOWIE_FLOW_TICK_MS: '1000' },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' }, flowie: { address: 'http://127.0.0.1:9/flowie', workspace: { id: 'w1', name: 'Team one', slug: 'team-one' } } },
       make: async (repository, git) => {

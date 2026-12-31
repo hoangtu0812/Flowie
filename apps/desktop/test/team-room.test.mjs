@@ -35,6 +35,7 @@ before(async () => {
    hold = join(bin, 'hold');
    await writeFile(hold, '');
    work = await openWorkspaceApp({
+      teamRoom: true,
       env: { ...(await claudeOnPath(bin)), FAKE_FLOW_HOLD: hold, FLOWIE_FLOW_TICK_MS: '1000' },
       settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
       make: async (repository, git) => {

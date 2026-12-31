@@ -1,0 +1,54 @@
+// The PM's room on the real daemon (DTD-2429), nothing answered by the test: the person writes, presses the plan's button, and the job runs to the
+// deploy that waits for them. Only the agent is played.
+// VI: Phòng PM trên daemon thật (DTD-2429), bài test không tự trả lời gì: người dùng viết, bấm nút trên kế hoạch, và việc chạy tới chỗ deploy chờ
+// VI: họ. Chỉ có agent là đóng giả.
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { callDaemon, contentSize, openMenu, until } from './wait.mjs';
+import { claudeOnPath, openWorkspaceApp } from './workspace-app.mjs';
+
+let work, bin, wish;
+const room = () => work.pane.locator('[data-pm-room]:visible');
+const jobs = () => room().locator('[data-pm-jobs] [data-job]');
+
+before(async () => {
+   bin = await mkdtemp(join(tmpdir(), 'flowie-pm-live-'));
+   wish = join(bin, 'wish');
+   await writeFile(wish, '');
+   work = await openWorkspaceApp({
+      env: { ...(await claudeOnPath(bin)), FAKE_FLOW_PM: wish, FLOWIE_FLOW_TICK_MS: '1000' },
+      settings: { defaultAgent: 'claude', agents: { each: { codex: { off: true }, antigravity: { off: true }, opencode: { off: true } } }, usage: { claude: false, codex: false, antigravity: false, show: 'used' } },
+      make: async (repository, git) => {
+         await writeFile(join(repository, 'readme.md'), '# Read me\n');
+         git('add', '-A');
+         git('commit', '-q', '-m', 'first');
+      },
+   });
+   work.pane.setDefaultTimeout(30_000);
+   await contentSize(work.app, work.pane, 1440, 900);
+});
+after(async () => {
+   await work?.end();
+   await rm(bin, { recursive: true, force: true });
+});
+
+test('a message, a plan, one press, and a job that runs until the deploy waits for the person', async () => {
+   const { pane } = work;
+   await openMenu(pane, 'Team');
+   await pane.locator('[data-launcher]').getByText('Team', { exact: true }).first().click();
+   await writeFile(wish, 'flowie plan propose --task "Write the notes" --goal "Notes for readers" --flow "Đường ngắn" --brief "c1: Write them" --brief "rc: Read them" --brief "dep: Open the pull request"');
+   await room().locator('[data-pm-input]').click();
+   await pane.keyboard.type('Please write the notes');
+   await pane.keyboard.press('Enter');
+   const yes = room().getByRole('button', { name: 'Go, run commands alone in its own branch' });
+   await yes.waitFor();
+   await room().getByText('Please write the notes', { exact: true }).first().waitFor();
+   assert.deepEqual(await callDaemon(work.profile, work.app, 'flow.runs'), [], 'nothing runs before the press');
+   await yes.click();
+   await jobs().first().waitFor();
+   await until('the deploy waits for the person', async () => (await room().locator('[data-pm-counts]').innerText()) === '1 job, 1 waiting for you', 90_000);
+   assert.equal(await yes.count(), 0, 'the plan is not asked twice');
+});
