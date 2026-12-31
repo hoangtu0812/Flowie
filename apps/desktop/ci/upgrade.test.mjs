@@ -45,6 +45,9 @@ const APPS = {
    old: { path: OLD, version: await versionOf(OLD), ...(await import(pathToFileURL(join(OLD, 'test', 'wait.mjs')).href)) },
    new: { path: APP, version: await versionOf(APP), ...here },
 };
+// From 0.59.0 on a project is one desk in the old version too, so its tasks wait in one queue from the start.
+// VI: Từ bản 0.59.0, ở bản cũ mỗi dự án cũng đã là một bàn, nên các task của nó chờ trong một hàng ngay từ đầu.
+const BY_PROJECT = existsSync(join(OLD, 'src', 'ai-ui', 'upgrade.ts'));
 assert.notEqual(APPS.old.version, APPS.new.version, 'the two apps carry different version numbers');
 
 const folder = await realpath(await mkdtemp(join(tmpdir(), 'flowie-tools-')));
@@ -213,21 +216,32 @@ async function onDesksOfProjects(stage) {
    assert.ok(tiles[MAIN], `${stage}: the project has its desk`);
 }
 
-// The daemon of the old version cannot move a chat to another branch; the menu says so before anything is pressed. The menu came with
-// DTD-2402, so a version without it has nothing to check. Its source file tells, not the page: a menu that is gone by mistake then fails.
-// VI: Daemon của bản cũ không chuyển được chat sang nhánh khác; menu nói rõ điều đó trước khi bấm gì. Menu này có từ DTD-2402, nên bản chưa có
-// VI: thì không có gì để kiểm. Căn cứ vào file nguồn chứ không vào trang: menu lỡ bị mất thì bài thử sẽ hỏng.
+// A daemon from before DTD-2402 cannot move a chat to another branch; the menu says so before anything is pressed. A later one can, and
+// nothing holds the move back. The menu came with DTD-2402, so a version without it has nothing to check. The source files tell, not the
+// page: a menu that is gone by mistake then fails.
+// VI: Daemon từ trước DTD-2402 không chuyển được chat sang nhánh khác; menu nói rõ điều đó trước khi bấm gì. Daemon sau đó thì chuyển được, và
+// VI: không có gì cản. Menu này có từ DTD-2402, nên bản chưa có thì không có gì để kiểm. Căn cứ vào file nguồn chứ không vào trang: menu lỡ bị
+// VI: mất thì bài thử sẽ hỏng.
 async function branchMenuSaysWhy() {
    if (!existsSync(join(APP, 'src', 'ai-ui', 'ChatMove.tsx'))) return console.log('SKIPPED: why a chat cannot change branch beside the old daemon. This version has no branch menu yet (DTD-2402).');
    await show('t4');
    await tile('t4').locator('[data-branch-tag]').click();
    const menu = pane.locator('[data-branch-menu]');
-   const why = await menu.getByRole('status').innerText();
-   assert.match(why, /agents or terminals of the previous version still run/);
-   assert.ok(await menu.getByRole('button', { name: 'Move', exact: true }).isDisabled(), 'nothing can be moved from the menu');
+   const move = menu.getByRole('button', { name: 'Move', exact: true });
+   let why = 'the chat can move';
+   if (existsSync(join(OLD, 'src', 'ai-ui', 'ChatMove.tsx'))) {
+      // Time for the answer that would hold it back. VI: Đủ thời gian cho câu trả lời có thể cản việc chuyển.
+      await pane.waitForTimeout(3000);
+      assert.equal(await menu.getByRole('status').count(), 0, 'nothing holds the move back');
+      assert.ok(await move.isEnabled(), 'the chat can be moved');
+   } else {
+      why = await menu.getByRole('status').innerText();
+      assert.match(why, /agents or terminals of the previous version still run/);
+      assert.ok(await move.isDisabled(), 'nothing can be moved from the menu');
+   }
    await pane.keyboard.press('Escape');
    await menu.waitFor({ state: 'detached' });
-   console.log(`ok: the branch menu says why: ${why}`);
+   console.log(`ok: the branch menu: ${why}`);
 }
 
 async function peopleStaySignedIn() {
@@ -289,7 +303,8 @@ async function queueGoesOn() {
       const { run } = await call('flow.give', desk, { flow, task: { title }, agent: 'claude', permissionMode: 'acceptEdits' });
       if (run) began.push(title);
    }
-   assert.deepEqual(began, ['a1', 'b1'], 'one task of each old desk runs, the others wait');
+   assert.deepEqual(began, BY_PROJECT ? ['a1'] : ['a1', 'b1'], 'one task of each old desk runs, the others wait');
+   const WAITING = [...(BY_PROJECT ? ['b1'] : []), 'b2', 'a2', 'b3', 'a3'];
    const daemon = await daemonInfo(profile);
 
    // The update while tasks run: the new app beside the daemon of the old one, which takes one more task.
@@ -332,11 +347,11 @@ async function queueGoesOn() {
    assert.equal((await daemonInfo(profile)).version, APPS.new.version);
    assert.equal(others.length, 0);
    assert.equal(room.desk, MAIN);
-   assert.deepEqual(titles(room.queue).filter((title) => title !== 'n1'), ['b2', 'a2', 'b3', 'a3'], 'in the order they were given');
+   assert.deepEqual(titles(room.queue).filter((title) => title !== 'n1'), WAITING, 'in the order they were given');
    // Time for one to begin by mistake. VI: Đủ thời gian để một task lỡ tự bắt đầu.
    await pane.waitForTimeout(5000);
    assert.deepEqual((await runs()).map(({ id }) => id).toSorted(), before.map(({ id }) => id).toSorted(), 'nothing began by itself');
-   assert.equal(await readFile(join(profile, 'flow-rooms.json.before-projects'), 'utf8'), saved, 'the copy of the old queues is the same');
+   if (!BY_PROJECT) assert.equal(await readFile(join(profile, 'flow-rooms.json.before-projects'), 'utf8'), saved, 'the copy of the old queues is the same');
    console.log(`ok: after the restart. Waiting: ${titles(room.queue)}`);
 
    // The restart cut these off in a step; the person stops them, and lets the queue go on whenever it is held.
@@ -359,11 +374,12 @@ async function queueGoesOn() {
    const all = await runs();
    const known = new Set(before.map(({ id }) => id));
    const later = all.filter(({ id }) => !known.has(id)).toSorted((one, other) => one.startedAt - other.startedAt);
-   assert.deepEqual(titles(later).filter((title) => title !== 'n1'), ['b2', 'a2', 'b3', 'a3'], 'they began in the order they were given');
+   assert.deepEqual(titles(later).filter((title) => title !== 'n1'), WAITING, 'they began in the order they were given');
    assert.deepEqual(titles(all).toSorted(), ['a1', 'a2', 'a3', 'b1', 'b2', 'b3', 'n1'], 'each ran once');
    for (const [index, { startedAt, task }] of later.entries()) if (index) assert.ok(startedAt >= later[index - 1].endedAt, `${task.title} began after the one before it ended`);
    if (FINISH) {
-      for (const [title, place] of [['b2', FIX], ['a2', MAIN], ['b3', FIX], ['a3', MAIN]]) {
+      for (const title of WAITING) {
+         const place = title[0] === 'a' ? MAIN : FIX;
          const one = later.find(({ task }) => task.title === title);
          assert.deepEqual([one.state, one.worktreeId], ['done', place], title);
       }
