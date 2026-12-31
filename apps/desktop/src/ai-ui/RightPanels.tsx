@@ -29,6 +29,7 @@ import {
    Send,
    Wrench,
    X,
+   Share2,
 } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Change, PullRequestView, ReviewNote, SourceStatus, Tab, Undoable } from '../ai/types';
@@ -45,6 +46,7 @@ import { checkWords, commentWords } from './pr-words';
 import { useSharing } from './ChatMove';
 import { confirmIn, loadPullRequest, openContentTab, quoteInChat, receiver, showProblem, unseen, useApp, useSay } from './store';
 import { InTile, PaneBar, Where } from './Tile';
+import { shareDiff, shareFile, useCanShare } from './share';
 import { Button, cn, Dialog, IconButton, Popover, Running } from './ui';
 
 const STATUS_COLOUR: Record<string, string> = {
@@ -85,6 +87,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
    };
    const load = (fresh = false) => void readGit(worktreeId, fresh).then(setStatus, failed);
    const pull = useApp((state) => state.pullRequests[worktreeId]);
+   const canShare = useCanShare();
    const [creating, setCreating] = useState(false);
    const [writing, setWriting] = useState(false);
    useEffect(() => {
@@ -144,6 +147,7 @@ export function SourceControl({ worktreeId }: { worktreeId: string }) {
                <span className="truncate text-muted-foreground">→ {status.base}</span>
                <span className="ml-auto" />
                {status.undo && <UndoButton worktreeId={worktreeId} undo={status.undo} disabled={busy} onUndo={() => void act(() => api.git.undo(worktreeId, status.undo!))} />}
+               {canShare && !!(staged.length || unstaged.length) && <IconButton label={say({ vi: 'Gửi diff cho đồng nghiệp…', en: 'Send the diff to a colleague…' })} onClick={() => void shareDiff(worktreeId)} className="size-6"><Share2 /></IconButton>}
                <IconButton label={say({ vi: 'Mở tab Git', en: 'Open the Git tab' })} onClick={() => openContentTab(worktreeId, { contentType: 'git' })} className="size-6">
                   <GitGraph />
                </IconButton>
@@ -465,6 +469,7 @@ function Section({
    const [shown, setShown] = useState(true);
    const say = useSay();
    const review = useReview();
+   const canShare = useCanShare();
    if (!changes.length) return null;
    const seen = (change: Change) => isViewed(review, { worktreeId, path: change.path, staged }, change.mark);
    const viewed = changes.filter(seen).length;
@@ -512,6 +517,7 @@ function Section({
                            className="hidden group-hover/row:flex"
                            onClick={(event) => event.stopPropagation()}
                         >
+                           {canShare && <IconButton label={say({ vi: `Gửi diff của ${change.path.slice(slash + 1)}…`, en: `Send the diff of ${change.path.slice(slash + 1)}…` })} className="size-5" onClick={() => void shareDiff(worktreeId, { path: change.path, staged })}><Share2 /></IconButton>}
                            {row(change)}
                         </span>
                         {!!change.added && (
@@ -669,16 +675,23 @@ function FileRow({
    depth: number;
    worktreeId: string;
 } & Beside) {
+   const say = useSay();
+   const canShare = useCanShare();
    return (
       <div
          aria-current={path === current || undefined}
-         className={cn('flex h-6 items-center gap-1 pr-2 hover:bg-foreground/5', path === current && 'rounded-md bg-hot/20')}
+         className={cn('group/row flex h-6 items-center gap-1 pr-2 hover:bg-foreground/5', path === current && 'rounded-md bg-hot/20')}
          style={{ paddingLeft: 22 + depth * 12 }}
          onClick={() => (onOpen ? onOpen(path) : openContentTab(worktreeId, { contentType: 'file', path }))}
          title={path}
       >
          <File className="size-[14px] shrink-0 text-muted-foreground" />
          <span className="min-w-0 flex-1 truncate">{label}</span>
+         {canShare && (
+            <span className="hidden group-hover/row:flex" onClick={(event) => event.stopPropagation()}>
+               <IconButton label={say({ vi: `Gửi ${label}…`, en: `Send ${label}…` })} className="size-5" onClick={() => void shareFile(worktreeId, path)}><Share2 /></IconButton>
+            </span>
+         )}
          {marks?.has(path) && <span className="shrink-0 font-medium text-agent-question" title="Modified">M</span>}
       </div>
    );

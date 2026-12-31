@@ -2,7 +2,7 @@
 // discarded by block or by the lines picked; notes on lines gather here until they go into a chat's box together.
 // VI: Tab diff (DTD-2012): thay đổi của một file, hoặc một commit đã làm gì với nó. Thay đổi chưa commit được stage, bỏ stage
 // VI: hay huỷ theo khối hoặc theo dòng đang chọn; ghi chú trên dòng gom ở đây tới khi cùng đưa vào ô nhập của một chat.
-import { FileDiff as FileDiffIcon, MessageSquareShare, RefreshCw } from 'lucide-react';
+import { FileDiff as FileDiffIcon, MessageSquareShare, RefreshCw, Share2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { diffLines, type CodeLine } from '../ai/quote';
 import type { FileDiff, LinesAction, Tab } from '../ai/types';
@@ -12,6 +12,7 @@ import { CodeRows, QuoteButton, reasonOf } from './CodeView';
 import { dropNotes, isAt, isViewed, notesText, rowOf, saveNote, setViewed, useReview, type Note } from './review';
 import { chatFor, confirmIn, quoteInChat, receiver, showFailure, unseen, useApp, useSay } from './store';
 import { UndoButton } from './RightPanels';
+import { placeName, shareText, useCanShare } from './share';
 import { PaneBar, Views } from './Tile';
 import { Button, cn, IconButton, useSteady } from './ui';
 
@@ -41,6 +42,7 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    const notes = useMemo(() => allNotes.filter((note) => isAt(note, place)), [allNotes, tab.id]);
    const viewed = useReview((review) => isViewed(review, place, diff?.mark ?? ''));
 
+   const canShare = useCanShare();
    const load = useCallback((fresh = false) => {
       const read = (): Promise<FileDiff | { text: string }> => (commit ? api.git.commitDiff(worktreeId, commit, path, tab.from).then((text) => ({ text })) : api.git.diff(worktreeId, path, staged));
       return once(`diff:${tab.id}`, fresh, read).then(
@@ -184,6 +186,11 @@ export function DiffView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
             {(staged || commit) && <span className="min-w-0 shrink-9 truncate font-mono">{commit ? commit.slice(0, 9) : 'staged'}</span>}
             <span className="flex-1" />
             <span className="contents @max-[330px]/tile:hidden">{undo}</span>
+            {canShare && !!lines?.length && (
+               <span className="contents @max-[380px]/tile:hidden">
+                  <IconButton label={say({ vi: 'Gửi diff này cho đồng nghiệp…', en: 'Send this diff to a colleague…' })} className="size-6" onClick={() => shareText({ kind: 'diff', name: path.split('/').at(-1)!, head: [placeName(worktreeId), commit?.slice(0, 9)].filter(Boolean).join(' · '), text: diff!.text.trimEnd() })}><Share2 /></IconButton>
+               </span>
+            )}
             <span className="contents @max-[300px]/tile:hidden">
                <Views value={shows} options={[['unified', 'Unified'], ['new', say({ vi: 'File mới', en: 'New file' })]]} onChange={setShows} />
             </span>

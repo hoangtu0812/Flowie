@@ -87,6 +87,7 @@ import { move } from './motion';
 import { TabIcon, tabTitle, Where } from './Tile';
 import { labelOf } from './branch-label';
 import { MovedNotice, MoveDialog } from './ChatMove';
+import { ShareDialog } from './ShareDialog';
 import { ChatFeeds } from './chat/ChatFeeds';
 
 // Under SLIM (a phone's remote desktop, a window at the side) the middle takes the whole width: the list and the right column are
@@ -289,6 +290,7 @@ export function App() {
          <NewPeopleChat />
          <ChatFeeds />
          <MoveDialog />
+         <ShareDialog />
          <MovedNotice />
          <UnsavedChanges />
          <Problem />

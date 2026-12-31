@@ -440,7 +440,7 @@ test('a reply quotes, and the quote leads to its message; what a person wrote th
    await bubble(first).hover();
    await act(first, 'More');
    await pane.getByRole('menuitem').first().waitFor();
-   assert.deepEqual(await pane.getByRole('menuitem').allInnerTexts(), ['Reply', 'Copy text', 'Copy link to message', 'Create task…'], 'nothing to change in the words of others');
+   assert.deepEqual(await pane.getByRole('menuitem').allInnerTexts(), ['Reply', 'Give to an agent…', 'Copy text', 'Copy link to message', 'Create task…'], 'nothing to change in the words of others');
    await pane.keyboard.press('Escape');
 });
 

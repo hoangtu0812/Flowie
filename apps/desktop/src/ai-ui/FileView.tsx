@@ -4,7 +4,7 @@
 // VI: Tab file (DTD-2015, DTD-2157): code tô màu kèm những gì đã đổi so với index và sửa nhanh, Markdown dạng trang có việc tích
 // VI: được, ảnh, và PDF trong một trang riêng. Lưu không bao giờ đè lên file đã đổi trong lúc đó, ví dụ do agent; file đổi trong lúc
 // VI: đang xem thì được hiện lại mà giữ nguyên chỗ đang đọc.
-import { ChevronLeft, ChevronRight, Code, ExternalLink, Eye, FileCode2, FileText, Pencil, Save, Scan, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Code, ExternalLink, Eye, FileCode2, FileText, Pencil, Save, Scan, Search, Share2 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { changedPlaces, fileRows, movedBy, tickAt } from '../ai/file-rows';
 import { diffLines, type CodeLine } from '../ai/quote';
@@ -21,6 +21,7 @@ import { TURN_KEYS, turnOf } from './keys';
 import { move } from './motion';
 import { Explorer } from './RightPanels';
 import { findInTab, frontTab, showProblem, unseen, useSay } from './store';
+import { shareFile, useCanShare } from './share';
 import { PaneBar, Views } from './Tile';
 import { cn, IconButton } from './ui';
 import { goBack, goTo, trailOf, useVisits, type Stop } from './visits';
@@ -354,6 +355,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
    );
    const dirty = isDirty(edit);
    const marks = useChanged(worktreeId, visible);
+   const canShare = useCanShare();
    const icon = 'size-7 [&_svg]:size-[17px]';
    const turnButton = 'h-[26px] w-6 rounded-md [&_svg]:size-[15px] disabled:opacity-30!';
    const name = path.split('/').pop()!;
@@ -427,6 +429,7 @@ export function FileView({ tab, visible, onQuote }: { tab: Tab; visible: boolean
                   </span>
                   {file?.kind === 'text' && outline.headings.length > 0 && <FileOutline headings={outline.headings} view={scroller} here={headingHere} onPick={goToHeading} className={cn(icon, '@max-[240px]/tile:hidden')} />}
                   {file?.kind === 'text' && <IconButton label={say({ vi: 'Tìm trong file này', en: 'Find in this file' })} className={cn(icon, !outline.headings.length ? '@max-[330px]/tile:hidden' : preview ? '@max-[400px]/tile:hidden' : '@max-[560px]/tile:hidden')} onClick={findInTab}><Search /></IconButton>}
+                  {canShare && file?.kind === 'text' && <IconButton label={say({ vi: `Gửi ${name} cho đồng nghiệp…`, en: `Send ${name} to a colleague…` })} className={cn(icon, '@max-[560px]/tile:hidden')} onClick={() => void shareFile(worktreeId, path)}><Share2 /></IconButton>}
                   {editable && <IconButton label={say({ vi: 'Sửa', en: 'Edit' })} className={icon} onClick={beginHere}><Pencil /></IconButton>}
                </>
             )}

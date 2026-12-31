@@ -31,6 +31,7 @@ import {
    Copy,
    Send,
    Workflow,
+   Share2,
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isCustom } from '../../ai/custom-agent';
@@ -68,12 +69,14 @@ import { stuckOn, waitsFor, workerState } from '../worker-tree';
 import { openWorkers, showWorkerChat, startWorker, useWorkers } from '../workers';
 import { giveTask } from '../flows';
 import { reasonOf } from '../CodeView';
+import { shareChat, useCanShare } from '../share';
 import { PaneBar, TileName } from '../Tile';
 import { AgentLogo, Button, cn, IconButton, Leave, MenuItem, Popover, Running, StatusGlyph, useTicking } from '../ui';
 import { create } from 'zustand';
 import { shallow } from 'zustand/shallow';
 import { useShallow } from 'zustand/react/shallow';
 import { ApprovalCard } from './Approval';
+import { splitGiven } from '../../ai/given';
 import { splitNotes } from '../../ai/page-notes';
 import { AttachmentChip, SentNotes } from './Attachment';
 import { SeasonalDecorations, seasonalInsets } from '@flowie/themes/seasonal';
@@ -752,9 +755,20 @@ function DrawTurn({
    );
 }
 
+// A colleague's message that went with it (DTD-2422). VI: Tin của đồng nghiệp đi cùng (DTD-2422).
+function GivenQuote({ who, at, content }: { who: string; at: string; content: string }) {
+   const say = useSay();
+   return (
+      <details data-sent-given className="mb-1.5 border-l-2 border-hot/55 pl-[9px] text-[12.5px] leading-[18px] whitespace-normal text-muted-foreground">
+         <summary className="cursor-pointer list-none"><b className="font-medium text-foreground">{say({ vi: `Tin của ${who}`, en: `From ${who}` })}</b> · {at}<span className="block max-w-[420px] truncate">{content.slice(0, 200)}</span></summary>
+         <pre className="m-0 mt-1 max-h-72 overflow-auto font-mono text-xs wrap-anywhere whitespace-pre-wrap">{content}</pre>
+      </details>
+   );
+}
 // What the person sent. VI: Những gì người dùng đã gửi.
 function Said({ user }: { user: NonNullable<Turn['user']> }) {
    const sent = user.text ? splitNotes(user.text) : undefined;
+   const given = splitGiven(sent?.words ?? user.text);
    return (
       <div data-said={user.id} className="flex max-w-[80%] flex-col items-end gap-1.5 self-end">
          {!!user.attachments?.length && (
@@ -766,7 +780,8 @@ function Said({ user }: { user: NonNullable<Turn['user']> }) {
          )}
          {!!user.text && (
             <div className="rounded-[14px] bg-foreground/8 px-[13px] py-[7px] whitespace-pre-wrap select-text">
-               {sent?.words ?? user.text}
+               {given && <GivenQuote {...given} />}
+               {given?.words ?? sent?.words ?? user.text}
                {sent && <SentNotes {...sent} />}
             </div>
          )}
@@ -946,6 +961,8 @@ function WorkPiece({ item, ...how }: { item: WorkItem } & Shown) {
 // Under a finished answer: Copy and when it was said, then what the turn used; a stopped or failed turn keeps the last two.
 // VI: Dưới câu trả lời đã xong: Copy và giờ nói, rồi lượt đã dùng bao nhiêu; lượt bị dừng hoặc lỗi giữ hai mục sau.
 function TurnActions({ turn, chatId }: { turn: Turn; chatId: string }) {
+   const say = useSay();
+   const canShare = useCanShare();
    const [copied, setCopied] = useState(false);
    const answer = turn.work
       .filter((record) => record.kind === 'text' && !record.parent)
@@ -969,6 +986,14 @@ function TurnActions({ turn, chatId }: { turn: Turn; chatId: string }) {
             >
                {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
             </button>
+         )}
+         {canShare && answer && !turn.end.isError && (
+            <IconButton label={say({ vi: 'Gửi cho đồng nghiệp…', en: 'Send to a colleague…' })} className="size-6 [&_svg]:size-3.5" onClick={() => {
+               const tab = Object.values(useApp.getState().tabsByWorktree).flat().find((one) => one.chatId === chatId);
+               if (tab) shareChat(tab, { turn: turn.end!.id });
+            }}>
+               <Share2 />
+            </IconButton>
          )}
          <span>{new Date(turn.end.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
          <TurnUse end={turn.end} chatId={chatId} />
@@ -1286,6 +1311,7 @@ function ChatToolbar({ chatId, state, tab }: { chatId: string; state: ChatState;
          .fork(chatId)
          .then(({ agent, command }) => newTab(tab.worktreeId, { agent, command }))
          .catch(showProblem);
+   const canShare = useCanShare();
    const shortcut = (keys: string) => <span className="ml-auto pl-3 text-2xs text-muted-foreground">{keys}</span>;
    return (
       <div className="z-10 flex items-center gap-0.5" data-chat-toolbar>
@@ -1333,6 +1359,7 @@ function ChatToolbar({ chatId, state, tab }: { chatId: string; state: ChatState;
                </MenuItem>
             </Popover>
          </span>
+         {canShare && <IconButton label={say({ vi: 'Gửi đoạn chat này cho đồng nghiệp…', en: 'Send part of this chat to a colleague…' })} className="size-7" onClick={() => shareChat(tab)}><Share2 /></IconButton>}
          <IconButton label="Continue in terminal" className="size-7" disabled={!state.canFork} onClick={fork}>
             <SquareTerminal />
          </IconButton>
