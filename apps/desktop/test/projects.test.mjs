@@ -40,7 +40,7 @@ async function layout(words) {
    await pane().getByRole('combobox', { name: 'Command palette' }).fill(`layout ${words}`);
    await pane().keyboard.press('Enter');
 }
-const journal = (id, worktreeId, text) => JSON.stringify({ chatId: id, worktreeId, agent: 'claude', started: true, queued: [], records: [{ kind: 'user', id: 'u', text, at: 1 }, { kind: 'text', id: 'a', text: `About ${text}`, at: 2 }, { kind: 'turn', id: 't', at: 3 }] });
+const journal = (id, worktreeId, text, task) => JSON.stringify({ chatId: id, worktreeId, agent: 'claude', started: true, queued: [], records: [{ kind: 'user', id: 'u', text, at: 1, task }, { kind: 'text', id: 'a', text: `About ${text}`, at: 2 }, { kind: 'turn', id: 't', at: 3 }] });
 
 before(async () => {
    bin = await mkdtemp(join(tmpdir(), 'flowie-projects-'));
@@ -67,7 +67,7 @@ before(async () => {
          const chats = join(profile, 'ai-chats');
          await mkdir(chats, { recursive: true });
          const file = join(chats, `${chatId(3)}.json`);
-         await writeFile(file, journal(chatId(3), banner, 'the notes'));
+         await writeFile(file, journal(chatId(3), banner, 'the notes', 'KV-7'));
          await utimes(file, (Date.now() - 2 * DAY) / 1000, (Date.now() - 2 * DAY) / 1000);
       },
    });
@@ -133,7 +133,11 @@ test('with the tabs at the side the name leads to a project with nothing open an
 test('the filter finds chats by branch and by name, finished ones too, and Escape clears it', async () => {
    await filter().click();
    const chips = list().locator('[data-filter-chips] button');
-   await until('the branches offered', async () => (await chips.allInnerTexts()).join() === 'banner,KV-140-region');
+   await until('the branches and the task offered', async () => (await chips.allInnerTexts()).join() === 'banner,KV-140-region,KV-7');
+   await chips.last().click();
+   await until('the one chat that has the task', async () => (await list().locator('[data-tab-row]').count()) === 1 && (await row('Old banner notes').count()) === 1);
+   await chips.last().click();
+   await until('all of them again', async () => (await list().locator('[data-tab-row]').count()) === 5);
    await chips.first().click();
    assert.equal(await filter().inputValue(), 'banner');
    await until('the two of that branch', async () => (await list().locator('[data-tab-row]').count()) === 2);

@@ -134,7 +134,7 @@ export function DeskList({ floating }: { floating: boolean }) {
          {/* Room for the window's own buttons, which lie here on macOS. VI: Chỗ cho các nút cửa sổ, trên macOS chúng nằm ở đây. */}
          {layout === 'dock' && MAC && <div data-drag className="h-11 shrink-0" />}
          {!looking && <NeedsYou still={pointed} />}
-         <FilterBox found={facts.hits?.size} />
+         <FilterBox found={facts.hits?.size} tasks={facts.tasks} />
          <div ref={list} className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
             <Facts.Provider value={facts}>
                <Section id={DESK} />
@@ -192,7 +192,7 @@ function useFacts(): Facts {
 
 // What the list is narrowed to. While the box has the keys it offers the branches and tasks that are open, so none has to be typed.
 // VI: Danh sách đang được lọc theo gì. Khi ô nhập đang nhận phím, nó đưa ra các nhánh và task đang mở để không phải gõ.
-function FilterBox({ found }: { found?: number }) {
+function FilterBox({ found, tasks }: { found?: number; tasks: Record<string, string[]> }) {
    const say = useSay();
    const words = useFilter((state) => state.words);
    const [inside, setInside] = useState(false);
@@ -205,7 +205,6 @@ function FilterBox({ found }: { found?: number }) {
       const done = new AbortController();
       for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => (done.abort(), setTimeout(() => setInside(false))), { signal: done.signal });
    };
-   const { tasks } = useContext(Facts);
    const wanted = words.trim().toLowerCase();
    const offered = useApp((state) => inside || wanted ? JSON.stringify([...new Set(Object.values(state.tabsByWorktree).flat().flatMap((tab) => {
       const label = tab.chatId && labelOf(state.listings, tab.worktreeId);

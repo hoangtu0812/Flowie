@@ -262,7 +262,7 @@ function Desk({ id, name, about, here, index }: { id: string; name: string; abou
          </button>
          <div ref={board} className={cn('relative w-full overflow-hidden rounded-xl bg-shell-frame', here ? 'shadow-[0_0_0_2px_var(--hot)]' : 'shadow-[0_0_0_1px_var(--border)]')} style={{ aspectRatio: `${room.box.width} / ${room.box.height}` }}>
             {/* A desk not opened since the app started has no tiles laid out yet. VI: Bàn chưa mở từ lúc app chạy thì chưa có ô nào được xếp. */}
-            {!rects.length && !!tabs.length && <span className="absolute inset-0 grid place-items-center text-[13px] text-muted-foreground">{say({ vi: `${tabs.length} tab, chưa mở lần này`, en: `${tabs.length} tabs, not opened yet` })}</span>}
+            {!rects.length && !!tabs.length && <span className="absolute inset-0 grid place-items-center text-[13px] text-muted-foreground">{say({ vi: `${tabs.length} tab, chưa mở lần này`, en: `${tabs.length} tab${tabs.length === 1 ? '' : 's'}, not opened yet` })}</span>}
             {!!scale && rects.map(([tile, rect]) => <Small key={tile} rect={rect} scale={scale} tab={tabs.find((tab) => tab.id === tile)} front={tile === tiles!.active} empty={isEmpty(tile)} onOpen={go} />)}
          </div>
          {!!shelved.length && (
