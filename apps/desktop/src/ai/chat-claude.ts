@@ -21,7 +21,7 @@ import type { ChatChange, ChatRules, Engine, Room } from './chat';
 import { BROWSER_HINT, ORCHESTRATION_HINT, THEME_HINT, TODO_HINT } from './orchestration-guide';
 import { patchText } from './diff';
 import { Problem } from './git';
-import { REFUSED } from './read-only';
+import { refused } from './read-only';
 import { inWorktree, tokensOf, type ChatAnswer, type ChatModel, type ChatRecord, type TokenUse } from './types';
 
 const MOST_RESULT = 20_000;
@@ -126,7 +126,7 @@ const textOf = (content: unknown): string =>
         : '';
 
 // Claude Code asks this before every tool, ahead of any rule of its own. VI: Claude Code hỏi hàm này trước mọi công cụ, trước mọi luật của chính nó.
-export const holdTo = ({ allow }: ChatRules): HookCallback => async (asked) => {
+export const holdTo = ({ allow, reader }: ChatRules): HookCallback => async (asked) => {
    const { tool_name, tool_input } = asked as PreToolUseHookInput;
    const may = (() => {
       try {
@@ -135,7 +135,7 @@ export const holdTo = ({ allow }: ChatRules): HookCallback => async (asked) => {
          return false;
       }
    })();
-   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: may ? 'allow' : 'deny', ...(!may && { permissionDecisionReason: REFUSED }) } };
+   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: may ? 'allow' : 'deny', ...(!may && { permissionDecisionReason: refused(reader) }) } };
 };
 
 export class ClaudeEngine implements Engine {
@@ -207,7 +207,7 @@ export class ClaudeEngine implements Engine {
       const inbox = new Inbox();
       const { session, state } = room;
       const rules = room.rules();
-      const append = (rules.readOnly ? [REFUSED, 'Read CLAUDE.md and AGENTS.md in this folder first, when they are there.'] : [env.FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '', THEME_HINT, TODO_HINT, inWorktree(room.state.worktreeId) ? BROWSER_HINT : ''])
+      const append = (rules.readOnly ? [refused(rules.reader), 'Read CLAUDE.md and AGENTS.md in this folder first, when they are there.'] : [env.FLOWIE_ORCHESTRATION === '1' ? ORCHESTRATION_HINT : '', THEME_HINT, TODO_HINT, inWorktree(room.state.worktreeId) ? BROWSER_HINT : ''])
          .filter(Boolean)
          .join('\n\n');
       session.id ??= randomUUID();

@@ -18,7 +18,7 @@ import { delimiter, dirname, join, relative } from 'node:path';
 const require = createRequire(import.meta.url);
 require('electron');
 require.cache[require.resolve('electron')].exports = { app: { getVersion: () => '0.0.0-test' } };
-const { onlyReads, REFUSED } = require('../dist/ai/read-only.js');
+const { onlyReads, refused } = require('../dist/ai/read-only.js');
 const windows = process.platform === 'win32';
 const slash = (path) => path.replaceAll('\\', '/');
 const toml = JSON.stringify;
@@ -234,7 +234,7 @@ async function run(name, held) {
             if (record.kind !== 'approval') return;
             asked += 1;
             // Without the guard the person is taken to allow what is asked. VI: Khi không bị giữ thì coi như người dùng đồng ý với mọi điều được hỏi.
-            setImmediate(() => { try { engine.answer(record.id, held && allow(record.toolName, record.input) === 'never' ? { decision: 'deny', message: REFUSED } : { decision: 'allow' }); } catch (cause) { seen.odd.push(cause.message); } });
+            setImmediate(() => { try { engine.answer(record.id, held && allow(record.toolName, record.input) === 'never' ? { decision: 'deny', message: refused() } : { decision: 'allow' }); } catch (cause) { seen.odd.push(cause.message); } });
          },
          find: (id) => records.find((one) => one.id === id),
          status: (status) => (state.status = status),

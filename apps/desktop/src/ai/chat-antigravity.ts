@@ -15,6 +15,7 @@ import { app } from 'electron';
 import { findAntigravity } from './agent-path';
 import { noteAccount, pathOfPerson, withFlowie } from './agents';
 import type { ChatChange, Engine, Room } from './chat';
+import type { Reader } from './read-only';
 import { editPatch } from './edit-patch';
 import { Problem } from './git';
 import { Connection } from './jsonrpc';
@@ -262,7 +263,7 @@ export type AcpMode = ChatPermissionMode | 'read';
 export type AcpDialect = {
    name: string;
    signIn: string;
-   launch: (cwd: string, mode: AcpMode, extra: Record<string, string>) => ReturnType<typeof acpCommand>;
+   launch: (cwd: string, mode: AcpMode, extra: Record<string, string>, reader?: Reader) => ReturnType<typeof acpCommand>;
    launchKey: (mode: AcpMode) => string;
    modes: Record<AcpMode, string>;
    // What the agent says about the account beside a new session. VI: Những gì agent cho biết về tài khoản kèm phiên mới.
@@ -392,7 +393,7 @@ export class AntigravityEngine implements Engine {
       this.closing = false;
       const mode = this.wanted;
       this.launchedFor = this.dialect.launchKey(mode);
-      const { file, args, env, detached } = await this.dialect.launch(cwd, mode, room.env());
+      const { file, args, env, detached } = await this.dialect.launch(cwd, mode, room.env(), room.rules().reader);
       // Closed while starting (a worker stopped, its worktree removed): nothing may start after that.
       // VI: Bị đóng khi đang khởi động (worker bị dừng, worktree bị xoá): sau đó không được khởi động gì nữa.
       if (this.closed) throw new Error('Closed.');
@@ -498,7 +499,7 @@ export class AntigravityEngine implements Engine {
       this.sayRuns();
       // The agent's own mode is what holds it, so nothing is said to it in another. VI: Chính mode của agent giữ nó, nên không nói gì với nó khi đang ở mode khác.
       const mode = this.wanted === 'read' && this.dialect.modes.read;
-      if (mode && this.applied.get('mode') !== mode) throw new Problem(`${this.dialect.name} không vào được chế độ chỉ đọc, nên bước này không bắt đầu.`, `${this.dialect.name} did not take its read-only mode, so this step was not started.`);
+      if (mode && this.applied.get('mode') !== mode) throw new Problem(`${this.dialect.name} không vào được chế độ chỉ đọc, nên không bắt đầu.`, `${this.dialect.name} did not take its read-only mode, so nothing was started.`);
    }
 
    private sayRuns() {

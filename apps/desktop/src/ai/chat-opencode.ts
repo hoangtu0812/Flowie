@@ -13,7 +13,7 @@ import { promisify } from 'node:util';
 import { findOpenCode } from './agent-path';
 import { acpCommand, AntigravityEngine, fullAccess, type AcpDialect, type AcpMode } from './chat-antigravity';
 import type { Room } from './chat';
-import { REFUSED } from './read-only';
+import { refused, type Reader } from './read-only';
 import type { ChatModel } from './types';
 
 const run = promisify(execFile);
@@ -32,23 +32,24 @@ export function openCodePermission(mode: AcpMode): Record<string, 'ask' | 'allow
 // VI: còn đọc và lệnh thì phải hỏi, để read-only.ts trả lời. Config của chính dự án là một phần của thứ được đọc, nên không được nạp.
 const READER = 'flowie-read';
 const ASKS = { '*': 'deny', read: 'ask', grep: 'ask', glob: 'ask', list: 'ask', bash: 'ask' };
-const READS = {
-   env: { OPENCODE_DISABLE_PROJECT_CONFIG: 'true' },
+const readerConfig = (reader?: Reader) => ({
    // A refused tool tells the agent so and it goes on, where OpenCode would otherwise end the turn. VI: Công cụ bị từ chối thì agent được báo và làm tiếp, nếu không thì OpenCode sẽ kết thúc lượt.
-   config: { default_agent: READER, experimental: { continue_loop_on_deny: true }, agent: { [READER]: { mode: 'primary', description: 'Reads and reports; changes nothing.', prompt: REFUSED, permission: ASKS } } },
-};
+   default_agent: READER,
+   experimental: { continue_loop_on_deny: true },
+   agent: { [READER]: { mode: 'primary', description: 'Reads and reports; changes nothing.', prompt: refused(reader), permission: ASKS } },
+});
 
-const launch = (mode: AcpMode, args: string[], extra: Record<string, string> = {}) =>
+const launch = (mode: AcpMode, args: string[], extra: Record<string, string> = {}, reader?: Reader) =>
    acpCommand(findOpenCode, args, extra, {
       OPENCODE_DISABLE_AUTOUPDATE: 'true',
-      ...(mode === 'read' && READS.env),
-      OPENCODE_CONFIG_CONTENT: JSON.stringify(mode === 'read' ? READS.config : { permission: openCodePermission(mode) }),
+      ...(mode === 'read' && { OPENCODE_DISABLE_PROJECT_CONFIG: 'true' }),
+      OPENCODE_CONFIG_CONTENT: JSON.stringify(mode === 'read' ? readerConfig(reader) : { permission: openCodePermission(mode) }),
    });
 
 const OPENCODE: AcpDialect = {
    name: 'OpenCode',
    signIn: 'opencode auth login',
-   launch: (_cwd, mode, extra) => launch(mode, ['acp'], extra),
+   launch: (_cwd, mode, extra, reader) => launch(mode, ['acp'], extra, reader),
    launchKey: (mode) => (mode === 'read' ? READER : JSON.stringify(openCodePermission(mode))),
    modes: {
       read: READER,

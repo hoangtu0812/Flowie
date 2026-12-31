@@ -22,10 +22,15 @@ import type { AgentId } from './types';
 // VI: chỉ đọc mới được chạy mà không cần người dùng đồng ý trước. OpenCode và Antigravity bị từ chối cùng những thứ đó, nhưng chưa chứng minh được cho mọi phiên bản của chúng.
 export const HELD_TO_READING: readonly AgentId[] = ['claude', 'codex'];
 
-export const REFUSED = [
-   'This step may only read, and Flowie refuses everything else.',
+// Who reads, by the `flowie` commands they have (flowie-command.ts): the words here are what the agent is told of them.
+// VI: Ai đang đọc, xét theo các lệnh `flowie` họ có (flowie-command.ts): lời ở đây là điều agent được cho biết về chúng.
+const COMMANDS = { worker: '`flowie worker done`, `flowie send --to coordinator`, `flowie check` and `flowie skills get`' };
+export type Reader = keyof typeof COMMANDS;
+
+export const refused = (reader: Reader = 'worker') => [
+   'You may only read here, and Flowie refuses everything else.',
    'Allowed: reading and searching files of this folder; `git diff`, `git log`, `git show`, `git grep -e <text>` and `git ls-tree -r --name-only`, each at a commit, such as `git diff <commit> <commit> -- <path>` or `git show <commit>:<path>`;',
-   '`flowie worker done`, `flowie send --to coordinator`, `flowie check` and `flowie skills get`.',
+   `${COMMANDS[reader]}.`,
    'One plain command at a time: no pipes, no redirection and no variables. Inside quotes, leave out backticks, `$` and a backslash before a quote.',
 ].join(' ');
 
@@ -65,15 +70,15 @@ function gitReads([command = '', ...rest]: string[]) {
 }
 
 // Whether one command, as the words a shell would hand to the program, only reads. VI: Một lệnh, dưới dạng các từ mà shell trao cho chương trình, có chỉ đọc không.
-export function commandReads([program, ...args]: string[], folder: string) {
+export function commandReads([program, ...args]: string[], folder: string, reader: Reader = 'worker') {
    if (program === 'git') return gitReads(args);
    if (program !== 'flowie') return false;
    const asked = parse(args);
    // A file it sends on must be one it could read. VI: File nó gửi đi phải là file nó đọc được.
-   return flowieMay(asked, 'worker') && Object.entries(asked.options).every(([key, value]) => !key.endsWith('-file') || within(folder, value));
+   return flowieMay(asked, reader) && Object.entries(asked.options).every(([key, value]) => !key.endsWith('-file') || within(folder, value));
 }
 
-export function onlyReads(toolName: string, input: Record<string, unknown>, folder: string) {
+export function onlyReads(toolName: string, input: Record<string, unknown>, folder: string, reader?: Reader) {
    switch (toolName) {
       case 'Read':
          return within(folder, input.file_path);
@@ -86,7 +91,7 @@ export function onlyReads(toolName: string, input: Record<string, unknown>, fold
          // Only from the folder itself: one below may be a bare repository someone committed, with settings that run programs.
          // VI: Chỉ từ chính thư mục đó: một thư mục con có thể là bare repository ai đó đã commit, với cài đặt chạy chương trình.
          const words = !input.cwd || isRoot(folder, input.cwd) ? plainWords(String(input.command ?? '')) : undefined;
-         return !!words && commandReads(words, folder);
+         return !!words && commandReads(words, folder, reader);
       }
       default:
          return false;
@@ -95,10 +100,11 @@ export function onlyReads(toolName: string, input: Record<string, unknown>, fold
 
 // The one tool of an agent that has no other (chat-codex.ts): Flowie runs the command itself, with no shell between.
 // VI: Công cụ duy nhất của agent không có công cụ nào khác (chat-codex.ts): Flowie tự chạy lệnh, không qua shell.
-export const READ_TOOL = {
+export const READ_TOOL = 'read_only_command';
+export const readTool = (reader?: Reader) => ({
    type: 'function',
-   name: 'read_only_command',
-   description: `Runs one command in the project folder and returns what it prints. ${REFUSED}`,
+   name: READ_TOOL,
+   description: `Runs one command in the project folder and returns what it prints. ${refused(reader)}`,
    inputSchema: {
       type: 'object',
       properties: {
@@ -108,12 +114,12 @@ export const READ_TOOL = {
       required: ['command'],
       additionalProperties: false,
    },
-};
+});
 const MOST_OUTPUT = 60_000;
 
-export async function runReading(asked: unknown, folder: string, env: Record<string, string | undefined>): Promise<{ ok: boolean; text: string }> {
+export async function runReading(asked: unknown, folder: string, env: Record<string, string | undefined>, reader?: Reader): Promise<{ ok: boolean; text: string }> {
    const { command, from } = (asked ?? {}) as { command?: unknown; from?: unknown };
-   if (!Array.isArray(command) || !command.every((word): word is string => typeof word === 'string') || !commandReads(command, folder)) return { ok: false, text: REFUSED };
+   if (!Array.isArray(command) || !command.every((word): word is string => typeof word === 'string') || !commandReads(command, folder, reader)) return { ok: false, text: refused(reader) };
    try {
       const out = command[0] === 'git' ? await git(folder, ...command.slice(1)) : await runFlowie(command.slice(1), folder, env);
       const lines = out.split('\n').slice(Math.max(0, (Number(from) || 1) - 1));
