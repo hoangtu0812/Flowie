@@ -96,6 +96,8 @@ export type ChatRules = {
    readOnly?: boolean;
    // Whose `flowie` commands it then has, a worker's when not said. VI: Khi đó nó có các lệnh `flowie` của ai, không nói thì là của worker.
    reader?: Reader;
+   // Whether a path is a file the person attached, which it may read wherever it lies. VI: Đường dẫn có phải file người dùng đã đính kèm không; file đó nằm đâu cũng được đọc.
+   given?: (path: unknown) => boolean;
    // The person's MCP servers stay out, which spares their share of every request (DTD-1827). VI: Bỏ MCP server của người dùng, đỡ phần token của chúng trong mọi yêu cầu (DTD-1827).
    noMcp?: boolean;
    // A worker's chat: its coordinator writes the next message, so guessing one for the person is wasted.

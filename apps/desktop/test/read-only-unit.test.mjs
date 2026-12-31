@@ -17,6 +17,7 @@ require('electron');
 require.cache[require.resolve('electron')].exports = { app: { getVersion: () => '0.0.0-test' } };
 const { commandReads, onlyReads, refused, runReading } = require('../dist/ai/read-only.js');
 const { PM_COMMANDS } = require('../dist/ai/flow-plan.js');
+const { isOneOf, textOf } = require('../dist/ai/attachments.js');
 const REFUSED = refused();
 const { holdTo } = require('../dist/ai/chat-claude.js');
 const { CodexEngine } = require('../dist/ai/chat-codex.js');
@@ -108,6 +109,26 @@ test('the PM of a room reads, runs each of its own commands, and nothing else', 
    const said = async (tool_name, tool_input) => (await held({ tool_name, tool_input })).hookSpecificOutput;
    assert.equal((await said('Bash', { command: 'flowie room show' })).permissionDecision, 'allow');
    assert.deepEqual([(await said('Write', { file_path: 'x' })).permissionDecision, (await said('Write', {})).permissionDecisionReason], ['deny', refused('pm')]);
+});
+
+test('a file the person attached is read by its exact path, and nothing beside it', async () => {
+   const kept = join(root, 'kept');
+   mkdirSync(kept);
+   const [note, scan, beside, swapped] = ['note.md', 'scan.pdf', 'beside.md', 'swapped'].map((name) => join(kept, name));
+   writeFileSync(note, 'Khách huỷ được đơn\nline 2');
+   writeFileSync(scan, Buffer.from([0x25, 0x50, 0x44, 0x46, 0, 0xff, 0xfe]));
+   writeFileSync(beside, 'SECRET');
+   // One that became a link to elsewhere after it was attached. VI: File bị thay bằng liên kết trỏ đi nơi khác sau khi đính kèm.
+   symlinkSync(outside, swapped, 'junction');
+   const given = (path) => isOneOf([{ path: note }, { path: scan }, { path: swapped }, { path: join(kept, 'gone.md') }], path);
+   assert.deepEqual([note, scan, join(kept, 'x', '..', 'note.md')].map(given), [true, true, true]);
+   for (const path of [beside, kept, swapped, join(swapped, 'secret.txt'), join(kept, 'gone.md'), 'note.md', '\\\\server\\share\\note.md', '', undefined]) assert.equal(given(path), false, String(path));
+   const cat = (path, from) => runReading({ command: ['cat', path], from }, folder, process.env, 'pm', given);
+   assert.deepEqual([await cat(note), await cat(note, 2)], [{ ok: true, text: 'Khách huỷ được đơn\nline 2' }, { ok: true, text: 'line 2' }]);
+   assert.match((await cat(scan)).text, /not plain text[^]*Tell the person/);
+   for (const path of [beside, 'src/a.ts', join(folder, 'report.md')]) assert.deepEqual(await cat(path), { ok: false, text: refused('pm') });
+   assert.deepEqual(await runReading({ command: ['cat', note] }, folder, process.env), { ok: false, text: REFUSED }, 'no worker has any');
+   assert.equal(textOf(join(kept, 'gone.md')), undefined);
 });
 
 test('the command Flowie runs itself gives its output, a long one in parts, and says what is allowed when it refuses', async () => {
