@@ -664,8 +664,8 @@ export function answerPane(
       asked.catch((cause: Error) => {
          if (!/Unknown method/.test(cause.message)) throw cause;
          throw new Problem(
-            `Các phiên đang chạy còn thuộc bản Flowie trước. Đóng chúng hoặc khởi động lại Flowie để ${vi}.`,
-            `The running sessions still belong to the previous Flowie version. Close them or restart Flowie to ${en}.`
+            `Chưa ${vi} được: agent hoặc terminal của bản Flowie trước vẫn đang chạy. Khi chúng đã xong thì thoát Flowie, hoặc chọn dừng hết khi thoát, rồi mở lại.`,
+            `Flowie cannot ${en} yet: agents or terminals of the previous version still run. Quit Flowie once they have ended, or choose to stop them as you quit, then open it again.`
          );
       });
    const sessions = () => orOlder(ptys.processes(), 'xem tiến trình', 'see processes');

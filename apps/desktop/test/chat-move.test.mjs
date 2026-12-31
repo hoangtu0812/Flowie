@@ -102,6 +102,55 @@ test('a chat with nothing left behind moves at once, its tab goes along, and und
    await until('no notice', async () => !(await notice.count()));
 });
 
+// An app updated while agents or terminals run keeps the daemon of the version before, which knows no `chat.move*`. The calls are renamed on
+// their way out, so it is the daemon itself that answers it does not know them.
+// VI: App cập nhật khi agent hoặc terminal đang chạy thì giữ daemon của bản trước, vốn không có `chat.move*`. Lời gọi được đổi tên trên đường
+// VI: gửi đi, nên chính daemon trả lời là nó không biết.
+const olderDaemon = (older) =>
+   work.app.evaluate((_electron, older) => {
+      const { Socket } = process.getBuiltinModule('net');
+      if (!older) return void delete Socket.prototype.write;
+      const { write } = Socket.prototype;
+      Socket.prototype.write = function (data, ...rest) {
+         return write.call(this, typeof data === 'string' ? data.replace('"method":"chat.move', '"method":"none.move') : data, ...rest);
+      };
+   }, older);
+
+test('with the session daemon of the version before, the menu says why no chat can move, and nothing is made or moved', async () => {
+   const why = /^Flowie cannot move a chat to another branch yet: agents or terminals of the previous version still run\. Quit Flowie once they have ended/;
+   const before = git('for-each-ref', '--format=%(refname) %(objectname)');
+   const problem = pane().locator('[data-problem]');
+   const side = () => menu().getByRole('button', { name: /^side\b/ });
+   const own = () => menu().getByRole('button', { name: 'Move', exact: true });
+   try {
+      await olderDaemon(true);
+      await tag(ONE).click();
+      await menu().getByRole('status').filter({ hasText: why }).waitFor();
+      assert.deepEqual([await side().isDisabled(), await own().isDisabled()], [true, true]);
+      assert.equal(await menu().getByRole('button', { name: 'New terminal here' }).isEnabled(), true);
+      await shot('older-daemon');
+      await tag(ONE).click();
+      // Pressed in a menu that could still move when it opened: no branch is made for a move that cannot be. VI: Bấm trong menu mà lúc mở còn chuyển được: không tạo nhánh cho lần chuyển không làm được.
+      for (const press of [side, own]) {
+         await olderDaemon(false);
+         await tag(ONE).click();
+         await until('a choice', () => press().isEnabled());
+         await olderDaemon(true);
+         await press().click();
+         await problem.filter({ hasText: why }).waitFor();
+         assert.equal(await dialog().count(), 0);
+         await problem.getByRole('button', { name: 'Close' }).click();
+         await problem.waitFor({ state: 'detached' });
+      }
+      assert.equal(git('for-each-ref', '--format=%(refname) %(objectname)'), before);
+      assert.equal(await tag(ONE).getAttribute('data-branch-tag'), 'main');
+      await say(ONE, 'still here');
+      await chat(ONE).getByText(/Echo: still here/).first().waitFor();
+   } finally {
+      await olderDaemon(false);
+   }
+});
+
 test('files not committed: leave out what does not fit, then bring the rest', async () => {
    await writeFile(join(work.repository, 'a.txt'), 'mine\n');
    await writeFile(join(work.repository, 'b.txt'), 'mine too\n');
@@ -197,7 +246,7 @@ test('commit, discard, push and delete act on the worktree they were pressed for
 
 test('a chat at work moves when its turn ends, and can be told not to', async () => {
    await go('Two');
-   await say(TWO, 'write the notes');
+   await say(TWO, 'write the notes and go on');
    await chat(TWO).getByRole('button', { name: /^Allow/ }).first().waitFor();
    await pick(TWO, 'side');
    assert.equal(await dialog().getByRole('radio', { name: /^Move when this turn ends/ }).getAttribute('aria-checked'), 'true');
@@ -234,11 +283,18 @@ test('two agents at work in one worktree are told, and one goes to a branch of i
    // The column would lie over the chat. VI: Cột phải sẽ nằm đè lên chat.
    await right().getByRole('button', { name: /^Hide right sidebar/ }).click();
    await go('Three');
-   await say(THREE, 'write the notes');
+   await say(THREE, 'write the notes and go on');
    await chat(THREE).getByRole('button', { name: /^Allow/ }).first().waitFor();
    const strip = chat(THREE).locator('[data-chat-strip]');
    await strip.getByText(/is also at work on main/).waitFor();
    await shot('beside');
+   // Both have changed one file: each is told, also the one that wrote first. VI: Cả hai đã sửa chung một file: bên nào cũng được báo, kể cả bên ghi trước.
+   for (const id of [THREE, TWO]) {
+      await chat(id).getByRole('button', { name: /^Allow$/ }).click();
+      await chat(id).getByText('Done writing.').waitFor();
+   }
+   for (const id of [THREE, TWO]) await chat(id).locator('[data-chat-strip]').getByText('Both agents changed notes.md.').waitFor();
+   await shot('both');
    await strip.getByRole('button', { name: 'Move this chat to its own branch' }).click();
    await dialog().getByRole('radio', { name: /^Stop this turn and move now/ }).click();
    await dialog().getByRole('button', { name: 'Move', exact: true }).click();
@@ -282,4 +338,33 @@ test('after a restart the tabs are where their chats are, and one whose worktree
    await onBranch(ONE, 'main');
    await say(ONE, 'again');
    await until('it goes on', async () => (await chat(ONE).getByText(/Echo: .*again[^]*resumed/).count()) >= 1);
+});
+
+test('a terminal stays in its folder: a branch pressed in its menu opens a new terminal there, and so does the right column where it is kept', async () => {
+   const terminals = () => pane().locator('[data-tile][data-tab-kind="terminal"]:visible');
+   const labels = () => terminals().locator('[data-branch-tag]').evaluateAll((all) => all.map((one) => one.dataset.branchTag).sort());
+   await right().getByRole('button', { name: /^Hide right sidebar/ }).click();
+   await tag(ONE).click();
+   await menu().getByRole('button', { name: 'New terminal here' }).click();
+   await until('a terminal on main', async () => (await labels()).join() === 'main');
+   // Beside three chats the tile is too narrow for the label. VI: Cạnh ba chat thì ô quá hẹp nên không có nhãn.
+   const first = await terminals().elementHandle();
+   const width = await first.evaluate((node) => node.style.width);
+   await first.evaluate((node) => (node.style.width = '520px'));
+   await terminals().locator('[data-branch-tag]').click();
+   await menu().getByText('A terminal stays in the folder it began in. Open a new one on').waitFor();
+   await shot('terminal-menu');
+   await menu().getByRole('button', { name: /^three\b/ }).click();
+   await first.evaluate((node, width) => (node.style.width = width), width);
+   await until('a second one on three', async () => (await labels()).join() === 'main,three');
+   await until('its folder', async () => /[\\/]three$/.test((await pane().locator('[data-tile][data-front]:visible [data-head-folder]').getAttribute('title')) ?? ''));
+   await openRight(pane());
+   assert.equal(await where().innerText(), 'three');
+   await shot('terminal-new');
+   // Kept at a branch, the column opens a terminal there, whatever tile is in front. VI: Cột đang ghim ở một nhánh thì mở terminal ở nhánh đó, dù ô nào đang ở trước.
+   await right().getByRole('button', { name: 'Keep this branch' }).click();
+   await go('One');
+   await until('the chat in front', async () => (await pane().locator('[data-tile][data-front]:visible').locator(`[data-chat="${ONE}"]`).count()) === 1);
+   await right().getByRole('button', { name: 'New terminal on three' }).click();
+   await until('one more on three', async () => (await tabRows(pane(), 'terminal').count()) === 3 && /[\\/]three$/.test((await pane().locator('[data-tile][data-front]:visible [data-head-folder]').getAttribute('title').catch(() => '')) ?? ''));
 });

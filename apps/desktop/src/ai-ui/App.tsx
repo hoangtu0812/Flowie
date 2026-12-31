@@ -11,6 +11,7 @@ import {
    ListChecks,
    PanelRight,
    Pin,
+   SquareTerminal,
    TriangleAlert,
    X,
 } from 'lucide-react';
@@ -53,6 +54,7 @@ import {
    rightShows,
    searchInFiles,
    showColumn,
+   newTab,
    placeOf,
    showProblem,
    SLIM,
@@ -339,6 +341,7 @@ function RightSidebar({ follows, floating }: { follows: string; floating: boolea
                   {icon}
                </IconButton>
             ))}
+            {worktree && label && <IconButton label={say({ vi: `Terminal mới ở ${label.text}`, en: `New terminal on ${label.text}` })} onClick={() => void newTab(worktreeId).catch(showProblem)}><SquareTerminal /></IconButton>}
             {/* In the Dock look the window's own buttons lie here, and the button that hides the column is in the Dock. VI: Ở kiểu Dock, nút cửa sổ nằm ở đây, còn nút ẩn cột nằm trong thanh Dock. */}
             {!docked && <span className="flex-1" />}
             <PinButton side="right" pinned={pinned} floating={floating} />

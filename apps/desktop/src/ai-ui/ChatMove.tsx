@@ -11,6 +11,7 @@ import { api } from './api';
 import { labelOf } from './branch-label';
 import { branchName } from './chat/Start';
 import { describeTool } from './chat/tools';
+import { reasonOf } from './CodeView';
 import { deskFor } from './desk-of';
 import { useFinished } from './finished';
 import { useHead } from './git-status';
@@ -114,7 +115,7 @@ function BranchMenu({ tab, worktreeId, onPick }: { tab: Tab; worktreeId: string;
    const [name, setName] = useState(() => (chatId ? branchName(tabTitle(tab)) : ''));
    // Why it cannot move now, said before anything is pressed. VI: Vì sao chưa chuyển được, nói trước khi bấm.
    useEffect(() => {
-      if (chatId && !label?.gone) void api.chat.moveLook(chatId).then(({ no }) => no && setHeld(say(no)), () => {});
+      if (chatId && !label?.gone) void api.chat.moveLook(chatId).then(({ no }) => no && setHeld(say(no)), (cause) => setHeld(reasonOf(cause)));
    }, []);
    const act = (then: () => void) => () => {
       onPick();
@@ -402,21 +403,23 @@ function GoneStrip({ tab }: { tab: Tab }) {
    );
 }
 
+const editsIn = (records: ChatRecord[] = []) => records.filter((one) => one.kind === 'tool' && one.done && ['Edited', 'Wrote'].includes(describeTool(one.name, one.input ?? {}).verb)).length;
 function BesideStrip({ tab, records }: { tab: Tab; records: ChatRecord[] }) {
    const say = useSay();
    const near = useBeside(tab);
    const allowed = useMoves(({ beside }) => beside[tab.id] === tab.worktreeId);
    const [both, setBoth] = useState<MoveLook['files']>([]);
-   // Who wrote what is read again after each edit of this chat, and only while two agents share the files.
-   // VI: Ai ghi file nào được đọc lại sau mỗi lần chat này sửa, và chỉ khi hai agent đang chung file.
-   const edits = near ? records.filter((one) => one.kind === 'tool' && one.done && ['Edited', 'Wrote'].includes(describeTool(one.name, one.input ?? {}).verb)).length : 0;
+   // Who wrote what is read again after each edit of either chat, and only while two agents share the files.
+   // VI: Ai ghi file nào được đọc lại sau mỗi lần một trong hai chat sửa, và chỉ khi hai agent đang chung file.
    const nearId = near?.chatId;
+   const edits = near ? editsIn(records) : 0;
+   const theirs = useChats((chats) => (nearId ? editsIn(chats[nearId]?.records) : 0));
    useEffect(() => {
       if (!nearId || allowed) return setBoth([]);
       let current = true;
       void api.chat.moveLook(tab.chatId!).then(({ files }) => current && setBoth(files.filter(({ mine, others }) => mine && others.includes(nearId))), () => {});
       return () => void (current = false);
-   }, [nearId, edits, allowed]);
+   }, [nearId, edits, theirs, allowed]);
    if (!near || allowed) return null;
    const branch = branchOfTarget(tab.worktreeId);
    const own = <Button primary className={SMALL} onClick={() => void askMove(tab, { branch: branchName(tabTitle(tab)) || `chat-${tab.chatId!.slice(0, 6)}` })}>{say({ vi: 'Chuyển chat này sang nhánh riêng', en: 'Move this chat to its own branch' })}</Button>;

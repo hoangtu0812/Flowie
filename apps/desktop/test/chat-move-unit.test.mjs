@@ -75,6 +75,13 @@ function app(holds = () => undefined) {
    return { home, git, one, two, main: `r::${one}`, side: `r::${two}`, start, change, both, ...start() };
 }
 const rests = (chats, id) => until('the turn is over', async () => ['idle', 'failed'].includes(chats.stateOf(id)?.status) && !chats.stateOf(id).moving);
+// `work through a list` stops to ask for a file: its turn ends only once this allows it, so a slow computer has asked for the move by then.
+// VI: `work through a list` dừng lại để xin ghi một file: lượt chỉ kết thúc khi hàm này cho phép, nên máy chậm cũng đã kịp yêu cầu chuyển.
+const allow = async (chats, id) => {
+   const asked = () => chats.recordsOf(id).find(({ kind, state }) => kind === 'approval' && state === 'pending');
+   await until('it asks', async () => asked());
+   chats.answer(id, asked().id, { decision: 'allow' });
+};
 const said = (chats, id) => chats.recordsOf(id).filter(({ kind }) => kind === 'text').map(({ text }) => text);
 const linesOf = (file, start) => readFileSync(file, 'utf8').split('\n').filter((line) => line.startsWith(start));
 
@@ -137,14 +144,15 @@ test('a move waits for the turn, goes before the queue, and is still there after
    const { chats, moves, main, side, start } = app();
    const id = crypto.randomUUID();
    chats.open(id, main, 'claude');
-   const first = chats.message(id, 'hello');
+   const first = chats.message(id, 'work through a list');
    assert.deepEqual(await moves.move(id, { to: side, keep: 'leave', files: [] }), { waits: true });
    await chats.message(id, 'where are you');
    assert.equal(chats.stateOf(id).worktreeId, main);
+   await allow(chats, id);
    await first;
    await until('both turns', async () => said(chats, id).length === 2);
    await rests(chats, id);
-   assert.deepEqual(chats.recordsOf(id).filter(({ kind }) => kind === 'user' || kind === 'note').map(({ text }) => text), ['hello', 'main → side', 'where are you']);
+   assert.deepEqual(chats.recordsOf(id).filter(({ kind }) => kind === 'user' || kind === 'note').map(({ text }) => text), ['work through a list', 'main → side', 'where are you']);
    assert.equal(chats.stateOf(id).next, undefined);
    // The app ends while a move waits. VI: App tắt khi lần chuyển còn chờ.
    chats.planMove(id, { to: main, keep: 'leave', files: [] });
@@ -192,12 +200,12 @@ test('what the chat writes while its move waits goes along; what someone else wr
       const { chats, moves, main, side, one, two, git, change } = app();
       const id = crypto.randomUUID();
       chats.open(id, main, 'claude');
-      await chats.configure(id, { permissionMode: 'acceptEdits' });
       change();
       const first = chats.message(id, 'work through a list');
       // `new.txt` was seen and left out. VI: `new.txt` đã được xem và bị bỏ chọn.
       assert.deepEqual(await moves.move(id, { to: side, keep, files: ['a.txt'], message: 'Mine' }), { waits: true });
       writeFileSync(join(one, 'whose.txt'), 'someone\n');
+      await allow(chats, id);
       await first;
       await until('it went', async () => chats.stateOf(id).worktreeId === side && !chats.stateOf(id).moving);
       assert.equal(git('status', '--porcelain'), '?? new.txt\n?? whose.txt\n');
@@ -261,9 +269,10 @@ test('a file that does not fit stops the move: nothing changes and what waits st
    const misfits = [{ path: 'new.txt', why: 'taken' }];
    assert.deepEqual(await moves.move(id, { to: side, keep: 'take', files: ['a.txt', 'new.txt'] }), { misfits });
    assert.deepEqual([chats.stateOf(id).worktreeId, both()], [main, ['changed\n|new\n', 'first\n|mine\n']]);
-   const first = chats.message(id, 'hello');
-   await moves.move(id, { to: side, keep: 'take', files: ['a.txt', 'new.txt'] });
+   const first = chats.message(id, 'work through a list');
+   assert.deepEqual(await moves.move(id, { to: side, keep: 'take', files: ['a.txt', 'new.txt'] }), { waits: true });
    await chats.message(id, 'for the other branch');
+   await allow(chats, id);
    await first;
    await until('it was tried', async () => chats.stateOf(id).stuck);
    await rests(chats, id);
@@ -339,6 +348,8 @@ test('from a worktree that is gone a chat still moves, and a session that is los
    await new Promise((resolve) => setTimeout(resolve, 500));
    await chats.message(id, 'third');
    await until('the answer', async () => said(chats, id).length === 2);
+   // Read once it is whole: it comes in pieces. VI: Đọc khi đã đủ: câu trả lời tới từng đoạn.
+   await rests(chats, id);
    assert.match(said(chats, id).at(-1), /Echo: \[Flowie: this chat now works[^]*remember the word plum[^]*third[^]*\| new /);
 });
 

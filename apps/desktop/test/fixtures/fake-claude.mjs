@@ -641,6 +641,7 @@ async function turn(prompt) {
          content: 'notes from the agent\n',
       });
       await say(answer.behavior === 'allow' ? 'Done writing.' : `Not written: ${answer.message}`);
+      if (/and go on/.test(prompt)) await wait(120_000);
    } else if (/plan/i.test(prompt)) {
       const answer = await useTool('ExitPlanMode', { plan: '1. Read the code\n2. Change it' });
       await say(
