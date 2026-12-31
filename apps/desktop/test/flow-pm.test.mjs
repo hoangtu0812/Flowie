@@ -15,16 +15,20 @@ let work, bin, log, wish, hold;
 const call = (method, ...args) => callDaemon(work.profile, work.app, method, ...args);
 const lines = (kind) => call('pm.log', work.worktreeId, 0).then((all) => all.filter((line) => line.kind === kind));
 const ran = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter((line) => line.startsWith('ran ')).map((line) => JSON.parse(line.slice(4)));
-let turns = 0;
-// The person writes `words`; the played PM then does each line of `does` and answers. VI: Người dùng viết `words`; PM đóng giả làm từng dòng của `does` rồi trả lời.
+// The turns of the played PM that came to their end, with the messages each was given. VI: Các lượt đã xong của PM đóng giả, kèm những tin mỗi lượt nhận.
+const answers = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter((line) => line.startsWith('pm ')).map((line) => JSON.parse(line.slice(3)));
+// Every answer stands in the room and no turn runs. VI: Mọi câu trả lời đã có trong phòng và không lượt nào đang chạy.
+const rests = () => until('the PM rests', async () => (await call('pm.rooms')).find(({ pm }) => pm.chatId).pm.state === 'rest' && JSON.stringify((await lines('said')).map(({ text }) => text)) === JSON.stringify((await answers()).map(({ reply }) => reply)), 60_000);
+// The person writes `words`; the played PM then does each line of `does` and answers. The answer is that of the turn that was given these words:
+// the PM may say something of its own in between. VI: Người dùng viết `words`; PM đóng giả làm từng dòng của `does` rồi trả lời. Câu trả lời là của đúng lượt đã nhận
+// VI: tin này: PM có thể tự nói thêm điều khác xen vào.
 const write = async (words, does = [], shown, files = []) => {
    await writeFile(wish, does.join('\n'));
+   const earlier = (await answers()).length;
    await call('pm.send', work.worktreeId, words, files, shown);
-   const { n } = (await lines('say')).at(-1);
-   turns += 1;
-   const said = await until(`answer ${turns} of the PM`, async () => (await lines('said'))[turns - 1], 60_000);
-   assert.ok(said.n > n, `the PM said this before it was asked "${words}": ${said.text}`);
-   return said.text;
+   const { reply } = await until(`the PM answers "${words}"`, async () => (await answers()).slice(earlier).find(({ wrote }) => wrote.includes(words)), 60_000);
+   await rests();
+   return reply;
 };
 
 before(async () => {
@@ -78,9 +82,9 @@ test('a plan the person agrees to runs step by step to its end, without its PM',
    assert.deepEqual(job.steps.filter(({ kind }) => kind === 'code' || kind === 'rc').map(({ state }) => state), ['done', 'done']);
    assert.deepEqual([(await room()).commands, (await room()).plans, (await call('flow.runs')).length], ['alone', [], 1]);
    assert.equal((await lines('plan-end')).at(-1).how, 'agreed');
-   // The end of a job wakes the PM, which answers in a turn of its own: no answer to the next message. VI: Việc kết thúc thì PM được gọi và trả lời trong một lượt riêng: đó không phải câu trả lời cho tin kế tiếp.
-   assert.equal(await until('the PM tells of the end', async () => (await lines('said'))[turns]?.text, 60_000), 'PM: You are the PM; the conversation so far; state given.');
-   turns += 1;
+   // The end of a job wakes the PM, in a chat made anew as the other was closed. VI: Việc kết thúc thì PM được gọi, trong chat mở mới vì chat kia đã đóng.
+   assert.equal((await until('the PM is told of the end', async () => (await answers()).find(({ wrote }) => !wrote.length), 60_000)).reply, 'PM: You are the PM; the conversation so far; state given.');
+   await rests();
 });
 
 test('the chat of the PM only reads, and one that was closed is made again from the book', async () => {
