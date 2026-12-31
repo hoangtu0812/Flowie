@@ -2,12 +2,13 @@
 // nothing in it becomes HTML, and a link opens in the browser.
 // VI: Một cuộc trò chuyện giữa người với người (DTD-2419), ở trang Chat hoặc trong một ô, theo bản mẫu đã duyệt (DTD-2418). Tin nhắn chỉ được vẽ như
 // VI: chữ: không gì trong đó thành HTML, và liên kết mở bằng trình duyệt.
-import { ArrowDown, ArrowLeft, BellOff, Columns2, ShieldAlert, WifiOff } from 'lucide-react';
+import { ArrowDown, ArrowLeft, BellOff, ChevronDown, ChevronUp, Columns2, PanelRight, Search, ShieldAlert, WifiOff, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { dayLabel, othersIn, titleOf, type Conversation } from '../ai/people-text';
+import { dayLabel, othersIn, titleOf, type Conversation, type Message } from '../ai/people-text';
 import type { Tab } from '../ai/types';
-import { attachFiles, loadNewer, loadOlder, looking, markRead, openBeside, openThread, seeThread, usePeople, type Outgoing } from './people';
+import { attachFiles, findChat, jumpTo, loadNewer, loadOlder, looking, markRead, openBeside, openThread, seeThread, toggleFind, usePeople, type Outgoing } from './people';
 import { Composer } from './PeopleComposer';
+import { places } from './Find';
 import { ConversationFace, Face } from './PeopleFace';
 import { Bubble, Unsent } from './PeopleMessage';
 import { useSay } from './store';
@@ -24,6 +25,8 @@ export function PeopleThread({ id, tab, seen, onBack }: { id: string; tab?: Tab;
    const thread = usePeople(({ threads }) => threads[id]);
    const me = usePeople(({ state }) => state.me?.id);
    const open = usePeople(({ state }) => state.stage === 'open');
+   const finding = usePeople((state) => !tab && state.finding === id);
+   const details = usePeople((state) => !!state.details);
    const conversation = thread?.conversation;
    useEffect(() => {
       if (open && (tab || !usePeople.getState().threads[id])) void openThread(id);
@@ -51,10 +54,17 @@ export function PeopleThread({ id, tab, seen, onBack }: { id: string; tab?: Tab;
             <div className="flex h-[46px] shrink-0 items-center gap-2 border-b border-border pr-2 pl-3.5">
                {onBack && <IconButton label={say({ vi: 'Về danh sách', en: 'Back to chats' })} className="-ml-2" onClick={onBack}><ArrowLeft /></IconButton>}
                {head}
-               {conversation && <IconButton label={say({ vi: 'Mở cạnh chat agent', en: 'Open beside an agent chat' })} onClick={() => openBeside(id)}><Columns2 /></IconButton>}
+               {conversation && (
+                  <>
+                     <IconButton label={say({ vi: 'Tìm trong cuộc trò chuyện', en: 'Search in this chat' })} active={finding} onClick={toggleFind}><Search /></IconButton>
+                     <IconButton label={say({ vi: 'Mở cạnh chat agent', en: 'Open beside an agent chat' })} onClick={() => openBeside(id)}><Columns2 /></IconButton>
+                     <IconButton label={say({ vi: 'Thông tin', en: 'Details' })} active={details} expanded={details} onClick={() => usePeople.setState({ details: !details })}><PanelRight /></IconButton>
+                  </>
+               )}
             </div>
          )}
          <Offline />
+         {finding && <Finder id={id} />}
          {thread?.status === 'missing' || thread?.status === 'failed' ? (
             <Middle role="alert">
                <ShieldAlert aria-hidden className="size-4" />
@@ -65,6 +75,70 @@ export function PeopleThread({ id, tab, seen, onBack }: { id: string; tab?: Tab;
             <Stream key={id} conversation={conversation} seen={seen} />
          ) : <Loading />}
       </section>
+   );
+}
+
+// The newest first, as the server gives them. VI: Mới nhất trước, đúng như máy chủ trả.
+function Finder({ id }: { id: string }) {
+   const say = useSay();
+   const [words, setWords] = useState('');
+   const [found, setFound] = useState<{ words: string; messages?: Message[]; more?: boolean }>();
+   const [at, setAt] = useState(0);
+   const wanted = words.trim();
+   useEffect(() => {
+      if (!wanted) return;
+      let current = true;
+      const timer = setTimeout(() => void findChat(wanted, id).then((answer) => {
+         if (!current) return;
+         setFound({ words: wanted, ...answer });
+         setAt(0);
+         if (answer.messages[0]) jumpTo(id, answer.messages[0].id);
+      }, () => current && setFound({ words: wanted })), 250);
+      return () => {
+         current = false;
+         clearTimeout(timer);
+      };
+   }, [wanted]);
+   const now = found?.words === wanted ? found : undefined;
+   const bar = useRef<HTMLDivElement>(null);
+   const messages = usePeople(({ threads }) => threads[id]?.messages);
+   useEffect(() => {
+      const stream = bar.current?.parentElement?.querySelector('[data-people-stream]');
+      if (!stream || !now) return;
+      CSS.highlights.set('find', new Highlight(...places(stream, wanted, true).filter(({ startContainer }) => startContainer.parentElement?.closest('[data-words]'))));
+      return () => void CSS.highlights.delete('find');
+   }, [now, messages]);
+   const hits = now?.messages ?? [];
+   const go = (step: number) => {
+      if (!hits.length) return;
+      const next = (at + step + hits.length) % hits.length;
+      setAt(next);
+      jumpTo(id, hits[next]!.id);
+   };
+   const label = say({ vi: 'Tìm trong cuộc trò chuyện này', en: 'Search in this chat' });
+   return (
+      <div ref={bar} role="search" className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border pr-2 pl-3.5 text-[13px]">
+         <Search aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+         <input
+            autoFocus
+            value={words}
+            onChange={({ target }) => setWords(target.value)}
+            onKeyDown={(event) => {
+               if (event.nativeEvent.isComposing) return;
+               if (event.key === 'Enter') go(event.shiftKey ? -1 : 1);
+               else if (event.key === 'Escape') (event.stopPropagation(), toggleFind());
+               else return;
+               event.preventDefault();
+            }}
+            placeholder={label}
+            aria-label={label}
+            className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
+         />
+         <span role="status" className="text-xs text-muted-foreground tabular-nums">{!wanted ? '' : !now ? say({ vi: 'Đang tìm…', en: 'Searching…' }) : !now.messages ? say({ vi: 'Không tìm được', en: 'Search failed' }) : hits.length ? `${at + 1}/${hits.length}${now.more ? '+' : ''}` : say({ vi: 'Không thấy', en: 'None' })}</span>
+         <IconButton label={say({ vi: 'Kết quả cũ hơn', en: 'Older result' })} className="size-6 [&_svg]:size-3.5" onClick={() => go(1)}><ChevronUp /></IconButton>
+         <IconButton label={say({ vi: 'Kết quả mới hơn', en: 'Newer result' })} className="size-6 [&_svg]:size-3.5" onClick={() => go(-1)}><ChevronDown /></IconButton>
+         <IconButton label={say({ vi: 'Đóng tìm kiếm', en: 'Close search' })} className="size-6 [&_svg]:size-3.5" onClick={toggleFind}><X /></IconButton>
+      </div>
    );
 }
 

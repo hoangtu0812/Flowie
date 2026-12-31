@@ -5,7 +5,7 @@
 // VI: chưa nhận. Nó không giữ phiên và chỉ xin qua các việc có tên (src/people.ts). Quy tắc theo Flowie web (apps/web/features/chat/chat-store.ts),
 // VI: nên hai nơi đọc và gửi như nhau.
 import { create } from 'zustand';
-import { mentionsIn, mergeMessages, oneLine, titleOf, type ChatFile, type Conversation, type Message, type MessagePage, type PeopleEvent, type Quote } from '../ai/people-text';
+import { mentionsIn, mergeMessages, oneLine, titleOf, type ChatFile, type Conversation, type Known, type Message, type MessagePage, type PeopleEvent, type Quote, type SentFile, type TaskPlace, type IssueCard } from '../ai/people-text';
 import type { PeopleState } from '../ai/types';
 import { api } from './api';
 import { closeTab, openContentTab, placeOf, say as sayNow, showFailure, showProblem, useApp } from './store';
@@ -42,6 +42,9 @@ type Kept = {
    // The conversation the Chat page shows. VI: Cuộc trò chuyện trang Chat đang hiện.
    chosen?: string;
    creating?: boolean;
+   // The conversation that is searched, and whether the column with its details stands open. VI: Cuộc trò chuyện đang được tìm trong đó, và cột thông tin có đang mở không.
+   finding?: string;
+   details?: boolean;
 };
 export const usePeople = create<Kept>(() => ({ state: { stage: 'off', address: '', online: false }, outgoing: [], drafts: {}, ...FRESH }));
 const get = usePeople.getState;
@@ -320,6 +323,46 @@ export function editMessage(message: Message, content: string, picked: string[])
 export const openTask = (identifier: string) => void ask('openTask', identifier).catch(whyNot);
 export const copyLink = ({ conversationId, id }: Message) => void ask('copyLink', conversationId, id).catch(whyNot);
 
+export const findChat = (words: string, id?: string) => ask<{ conversations: Conversation[]; messages: Message[] }>('search', words, id).then(({ data, meta }) => ({ messages: data.messages, more: !!(meta as { hasMore?: boolean } | undefined)?.hasMore }));
+export const knownPeople = () => ask<Known[]>('people').then(({ data }) => data.sort((one, other) => one.name.localeCompare(other.name, 'vi')));
+export const sentFiles = (id: string, before?: string) => ask<SentFile[]>('files', id, before).then(({ data, meta }) => ({ files: data, more: !!(meta as { hasMore?: boolean } | undefined)?.hasMore }));
+export const linkedTasks = (id: string) => ask<IssueCard[]>('linked', id).then(({ data }) => data);
+export const inCommon = (person: string) => ask<Conversation[]>('common', person).then(({ data }) => data);
+export const openProfile = (person: string) => void ask('openProfile', person).catch(whyNot);
+export const taskPlaces = () => ask<TaskPlace[]>('taskPlaces').then(({ data }) => data);
+export const createTask = (given: { projectId: string; teamId: string; title: string; description: string; assigneeId?: string; dueDate?: string }) => ask<{ id: string; identifier: string }>('createTask', given).then(({ data }) => data);
+export const linkTask = (message: Message, task: string) => change(message, 'link', task);
+export function toggleFind() {
+   const { chosen, finding } = get();
+   set({ finding: finding === chosen ? undefined : chosen });
+}
+// A change of the conversation itself: its name, its people, its notices. It is read again after, also when no answer came. VI: Thay đổi của chính cuộc trò chuyện: tên, người, thông báo. Sau đó luôn đọc lại, kể cả khi không có câu trả lời.
+export async function manage(id: string, name: 'rename' | 'mute' | 'add' | 'takeOut', given: unknown) {
+   try {
+      await ask(name, id, given);
+   } finally {
+      void loadConversation(id);
+      void loadList();
+   }
+}
+export async function leaveGroup(id: string) {
+   await ask('takeOut', id, get().state.me!.id);
+   missing(id);
+   set({ chosen: undefined, details: false });
+   void loadList();
+}
+// The server gives the conversation of two back when there is one already. VI: Đã có cuộc trò chuyện riêng thì máy chủ trả lại cuộc đó.
+export async function writeTo(person: string) {
+   const known = get().conversations?.find(({ kind, members }) => kind === 'direct' && members.some(({ id }) => id === person));
+   if (known) return choose(known.id);
+   try {
+      choose((await ask<Conversation>('create', [person], '')).data.id);
+      void loadList();
+   } catch (cause) {
+      whyNot(cause);
+   }
+}
+
 const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 function stopTyping(id: string, person: string) {
    clearTimeout(typingTimers.get(`${id}/${person}`));
@@ -428,7 +471,9 @@ export const briefOf = (quote: Pick<Quote, 'deleted' | 'excerpt' | 'filename'>, 
 export const openPeople = () => useApp.setState({ view: 'people' });
 export function choose(id: string | undefined, messageId?: string) {
    set({ chosen: id });
-   if (id && (messageId || get().threads[id]?.status !== 'ready')) void openThread(id, messageId);
+   const thread = id ? get().threads[id] : undefined;
+   // Left at an old message that was looked for, it opens at its newest again. VI: Đã rời đi khi đang ở một tin cũ tìm được thì mở lại ở tin mới nhất.
+   if (id && (messageId || thread?.status !== 'ready' || thread.hasNewer)) void openThread(id, messageId);
 }
 // Beside an agent's chat or a terminal, at the desk in front. VI: Nằm cạnh chat của agent hoặc terminal, ở bàn đang mở.
 export function openBeside(id: string) {
