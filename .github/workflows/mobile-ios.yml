@@ -9,7 +9,7 @@ jobs:
     if: ${{ !inputs.upload }}
     name: before and after
     runs-on: macos-26
-    timeout-minutes: 150
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }

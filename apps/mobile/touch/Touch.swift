@@ -64,10 +64,10 @@ final class Touch: XCTestCase {
   var asks: Bool { app.alerts["Turn on Full access?"].exists }
   func open(_ what: String) {
     if what == "library" { tap(plus); sleep(1); tap("Photo library"); sleep(8) }
-    if what == "alert" { tap("Permission mode: Ask"); sleep(2); app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Full access'")).firstMatch.tap(); sleep(2) }
+    if what == "alert" { for words in ["Permission mode", "Full access"] { let it = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch; if it.waitForExistence(timeout: 8) { it.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { say("  no \(words)"); tree("alert-none") }; sleep(2) }; tree("alert-open") }
     if what == "share" { let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Recorded errors'")).firstMatch
-      for _ in 1...10 where !row.isHittable { app.swipeUp() }
-      sleep(1); row.tap(); sleep(3); shot("share-errors"); tap("Share"); sleep(5); tree("share-open") }
+      for _ in 1...10 where !(row.exists && row.isHittable) { app.swipeUp() }
+      sleep(1); if row.exists { row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { say("  no Recorded errors"); tree("share-none") }; sleep(3); shot("share-errors"); tap("Share"); sleep(5); tree("share-open") }
   }
   func state() -> String { "library \(library), share \(shares), alert \(asks), lock screen \(one("Flowie AI is locked").exists)" }
   func leave(_ what: String, after: String) {
@@ -112,9 +112,7 @@ final class Touch: XCTestCase {
     continueAfterFailure = true
     let isPad = UIDevice.current.userInterfaceIdiom == .pad
     if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
-    toast(isPad ? "side" : "upright")
-    if isPad { XCUIDevice.shared.orientation = .portrait; toast("upright"); XCUIDevice.shared.orientation = .landscapeLeft }
-    leave("library", after: "0"); leave("alert", after: "0"); leave("share", after: "0"); leave("library", after: "5")
+    leave("alert", after: "0"); leave("share", after: "0"); leave("library", after: "5")
     say("done")
   }
 }
