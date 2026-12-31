@@ -223,7 +223,9 @@ test('with reduced motion nothing lights up or blinks', async () => {
    await until('it is shown', async () => (await line('long.ts', 401).count()) === 1);
    await pane.waitForTimeout(100);
    assert.equal(await pane.evaluate(() => window.__lit.size), 0);
-   assert.equal(await css(file('long.ts').locator('[data-caret]'), 'animationName'), 'none');
+   // The line of the caret can be drawn anew while it is read, and what has left the page has no style: then again.
+   // VI: Dòng của con trỏ có thể được vẽ lại đúng lúc đang đọc, và thứ đã rời trang thì không có style: khi đó đọc lại.
+   await until('the caret does not blink', async () => (await css(file('long.ts').locator('[data-caret]'), 'animationName')) === 'none');
    await pane.emulateMedia({ reducedMotion: 'no-preference' });
 });
 

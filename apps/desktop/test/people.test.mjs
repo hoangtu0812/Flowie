@@ -504,6 +504,7 @@ test('people, groups and messages are found, accents aside, and the message foun
 test('inside a conversation the results are gone through one by one', async () => {
    await row('group').click();
    for (const n of [1, 2]) fake.say('group', 'chi', `Kiểm thử lần ${n}`);
+   // On macOS Ctrl F edits text in any box, and ⌘F finds. VI: Trên macOS Ctrl F là phím soạn chữ, còn ⌘F mới là tìm.
    await pane.keyboard.press('ControlOrMeta+f');
    const find = page().getByRole('textbox', { name: 'Search in this chat' });
    await find.fill('kiem thu');
@@ -658,7 +659,7 @@ test('a line that died without a word is noticed and made again', async () => {
 test('what was not sent is asked about before the app quits or the person signs out', async () => {
    const stay = async (leave) => {
       await leave();
-      // The question itself: the picture of the one just closed, fading out, has its words but is no dialog. VI: Chính câu hỏi: hình đang mờ đi của câu vừa đóng có cùng chữ nhưng không phải hộp thoại.
+      // In the dialog: on a busy machine the one before can still be fading out. VI: Trong hộp thoại: trên máy bận, hộp trước đó có thể còn đang mờ dần.
       await pane.getByRole('dialog').getByText('Chat has 1 message still being written or not sent.').waitFor();
       await pane.getByRole('button', { name: 'Stay', exact: true }).click();
       await settled();

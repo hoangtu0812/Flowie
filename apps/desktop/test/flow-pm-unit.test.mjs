@@ -624,6 +624,31 @@ test('out of usage: nothing is lost, another agent goes on from the book, and jo
    assert.match(room.sent[3].text, /một[^]*hai$/);
 });
 
+test('the person writes just as Flowie wakes the PM: nothing is lost, and their message is answered', async () => {
+   const room = begin();
+   const said = async () => (await room.lines()).filter(({ kind }) => kind === 'said').map(({ text }) => text);
+   await room.it.open(DESK);
+   // While the woken turn runs: the message is the next turn. VI: Lượt được gọi đang chạy: tin là lượt kế tiếp.
+   room.it.wake(DESK, 'ended', 'KV-1 is done', 'job-1');
+   await soon();
+   await room.says('còn gì nữa không?');
+   assert.equal(room.sent.length, 1);
+   await room.ends('KV-1 is done.');
+   assert.deepEqual([room.sent.length, room.sent[1].card.text], [2, 'còn gì nữa không?']);
+   assert.doesNotMatch(room.sent[1].text, /KV-1 is done\n\w+ data>>>$/);
+   await room.ends('No.');
+   assert.deepEqual(await said(), ['KV-1 is done.', 'No.']);
+   // Both while a turn runs: the next one is given both. VI: Cả hai đến khi một lượt đang chạy: lượt sau nhận cả hai.
+   await room.says('một');
+   await room.says('thế KV-2 sao rồi?');
+   room.it.wake(DESK, 'ended', 'KV-2 is done', 'job-2');
+   await room.ends('One.');
+   assert.equal(room.sent.length, 4);
+   assert.match(room.sent[3].text, /The person wrote:\nthế KV-2 sao rồi\?[^]*KV-2 is done/);
+   await room.ends('Done as well.');
+   assert.deepEqual([room.sent.length, await said()], [4, ['KV-1 is done.', 'No.', 'One.', 'Done as well.']]);
+});
+
 test('a room never opened is new and has no chat, and only opening it makes one', async () => {
    const room = begin();
    assert.deepEqual(room.it.part(DESK), { pm: { agent: 'claude', state: 'new' }, plans: [] });
