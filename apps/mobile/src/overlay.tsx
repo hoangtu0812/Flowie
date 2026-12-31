@@ -3,7 +3,7 @@
 // VI: Những gì trượt trong app: một kiểu chuyển động cho màn hình và bảng, bảng trượt từ dưới lên nền tối và kéo đi được,
 // VI: và dòng thông báo ngắn ở trên cùng.
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, StyleSheet, useWindowDimensions, type GestureResponderHandlers } from 'react-native';
+import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, StyleSheet, useWindowDimensions, View, type GestureResponderHandlers, type ViewProps } from 'react-native';
 import { useSafeAreaInsets, type EdgeInsets } from 'react-native-safe-area-context';
 import { Cover } from './cover';
 import { mayMove, run } from './motion';
@@ -187,12 +187,12 @@ export function Overlay({
          <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#0008', opacity: at.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}>
             <Pressable accessibilityRole="button" accessibilityLabel={t('Close')} onPress={close} style={{ flex: 1 }} />
          </Animated.View>
-         <KeyboardAvoidingView behavior="padding" pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
+         <OverKeyboard pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
             {/* A second tap while the panel leaves reaches nothing on it. VI: Chạm lần nữa khi bảng đang rời đi thì không trúng gì trên bảng. */}
             <Animated.View onStartShouldSetResponderCapture={() => !now.current.open} onLayout={({ nativeEvent }) => void (height.current = nativeEvent.layout.height)} style={{ alignSelf: 'center', width: '100%', maxWidth: WIDEST, [long ? 'height' : 'maxHeight']: `${TALL * 100}%`, transform: [{ translateY: at.interpolate({ inputRange: [0, 1], outputRange: [0, size] }) }] }}>
                <Inside.Provider value={[...inside, me]}>{kept.current({ grip: pan.panHandlers, hidden: Math.round(place * size), turn: stops ? () => setTall(!tall) : undefined, tall })}</Inside.Provider>
             </Animated.View>
-         </KeyboardAvoidingView>
+         </OverKeyboard>
          <Toast />
          <Cover />
       </Modal>
@@ -202,6 +202,26 @@ export function Overlay({
 // The edges of the window for a panel opened from a tile, which is told of none, since a tile stands clear of them and a panel does not.
 // VI: Lề của cửa sổ cho bảng mở từ một ô: ô được báo là không có lề, vì nó nằm cách mép, còn bảng thì không.
 export const WindowInsets = createContext<EdgeInsets | undefined>(undefined);
+
+// How much of the app's window the keyboard covers, from its bottom edge; Android only. React Native also tells where the keyboard begins, but on the
+// screen: in the lower half of a split screen that is off by the whole upper half. Its `height` is of the window, without the system's bar.
+// VI: Bàn phím che bao nhiêu cửa sổ của app, tính từ mép dưới; chỉ dùng cho Android. React Native cũng báo bàn phím bắt đầu từ đâu, nhưng tính theo màn
+// VI: hình: ở nửa dưới của màn hình chia đôi, số đó lệch đi cả nửa trên. Còn `height` thì tính theo cửa sổ, chưa gồm thanh của hệ thống.
+export function useCovered() {
+   const own = useSafeAreaInsets();
+   const { bottom } = useContext(WindowInsets) ?? own;
+   const [height, setHeight] = useState<number>();
+   useEffect(() => {
+      const on = [Keyboard.addListener('keyboardDidShow', ({ endCoordinates }) => setHeight(endCoordinates.height)), Keyboard.addListener('keyboardDidHide', () => setHeight(undefined))];
+      return () => on.forEach((one) => one.remove());
+   }, []);
+   return height === undefined ? 0 : Math.max(0, height + bottom);
+}
+// A view down to the bottom edge of the window whose content stays above the keyboard. VI: View chạm mép dưới cửa sổ, có nội dung luôn nằm trên bàn phím.
+export function OverKeyboard({ enabled = true, ...props }: ViewProps & { enabled?: boolean }) {
+   const covered = useCovered();
+   return Platform.OS === 'ios' ? <KeyboardAvoidingView {...props} enabled={enabled} behavior="padding" /> : <View {...props} style={[props.style, { paddingBottom: enabled ? covered : 0 }]} />;
+}
 
 // The short message `toast()` shows, over everything, also drawn in an open panel, which is a window above the app's; a tap or a
 // few seconds end it.

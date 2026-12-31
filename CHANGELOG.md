@@ -34,6 +34,10 @@ pull request and commit references, which are for us.
   VI: Chỉ test của Flowie Desktop: bài thử cuộn hết một lượt rất dài không còn chạm giới hạn thời gian trên máy chậm; mỗi lần nó cuộn xa hơn mà vẫn thấy đủ mọi bước. App không đổi.
 - Tests of Flowie Desktop only: the test that moves a Claude chat to Codex waits until the message is on the page before it counts the chats that show it. The app does not change. (DTD-2390, #775)
   VI: Chỉ test của Flowie Desktop: bài thử chuyển chat Claude sang Codex chờ tin hiện trên trang rồi mới đếm các chat có tin đó. App không đổi.
+- Phone app on Android: with the screen split top and bottom and Flowie in the lower half, the keyboard no longer covers what you type in. This goes for chats, terminals, search and every panel with a box. (DTD-2425, #820)
+  VI: App điện thoại trên Android: khi chia đôi màn hình trên dưới và Flowie ở nửa dưới, bàn phím không còn che chỗ đang gõ. Áp dụng cho chat, terminal, ô tìm và mọi bảng có ô nhập.
+- Phone app: in a project with several repositories, the button under a chat's name shows the branch. Before, the repository's name took its place. (DTD-2425, #820)
+  VI: App điện thoại: với dự án có nhiều repo, nút dưới tên chat hiện tên nhánh. Trước đây tên repo chiếm chỗ của tên nhánh.
 
 ## [0.50.0] — 2026-12-31 23:49 +07
 

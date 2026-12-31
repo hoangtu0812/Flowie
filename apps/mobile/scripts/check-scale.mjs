@@ -18,6 +18,9 @@ export const strays = (text) =>
 assert.deepEqual(strays("{ fontSize: a > 3 ? 13 : 14, borderRadius: 12 }"), []);
 assert.deepEqual(strays("{ fontSize: a ? 13 : 15 }\n{ borderRadius: 10 }").length, 2);
 for (const file of readdirSync(src).filter((name) => name.endsWith('.tsx'))) {
+   // React Native's own measures the keyboard on the whole screen, which is wrong in half of one: `OverKeyboard` (overlay.tsx) is used instead.
+   // VI: Bản có sẵn của React Native đo bàn phím theo cả màn hình, sai khi app chỉ có nửa màn hình: dùng `OverKeyboard` (overlay.tsx) thay cho nó.
+   assert.ok(file === 'overlay.tsx' || !readFileSync(new URL(file, src), 'utf8').includes('KeyboardAvoidingView'), `${file} uses KeyboardAvoidingView; use OverKeyboard`);
    assert.deepEqual(strays(readFileSync(new URL(file, src), 'utf8')), [], `${file} has sizes or corners outside the scale in theme.ts`);
 }
 console.log('ok check-scale');
