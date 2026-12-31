@@ -406,6 +406,8 @@ export const api = {
       moveCancel: (chatId: string) => call<void>('chat:move-cancel', chatId),
       moveUndo: (chatId: string) => call<void>('chat:move-undo', chatId),
       moveRetry: (chatId: string) => call<void>('chat:move-retry', chatId),
+      // Which worktree each chat works in (chat-place.ts). VI: Mỗi chat đang làm việc ở worktree nào (chat-place.ts).
+      places: (chatIds: string[]) => call<Record<string, string>>('chat:places', chatIds),
       dropTask: (chatId: string, worktreeId: string, agent: AgentId, task: string) => call<void>('chat:drop-task', chatId, worktreeId, agent, task),
       attach: (chatId: string, name: string, mime: string, base64: string) =>
          call<ChatAttachment>('chat:attach', chatId, name, mime, base64),

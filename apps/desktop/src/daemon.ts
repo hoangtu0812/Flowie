@@ -983,9 +983,10 @@ function serve(home: string, appKey: string, pipe: string) {
       // A chat goes on in another worktree (chat-move.ts). VI: Chat làm tiếp ở worktree khác (chat-move.ts).
       'chat.moveLook': (chatId) => moves.look(String(chatId)),
       'chat.move': (chatId, given, now) => {
-         const { to, keep, files, seen, message } = (given ?? {}) as Record<string, unknown>;
+         const { to, keep, files, seen, message, made } = (given ?? {}) as Record<string, unknown>;
+         const { branch, at, from } = (made ?? {}) as Record<string, unknown>;
          if (typeof to !== 'string' || (keep !== 'take' && keep !== 'commit' && keep !== 'leave')) throw new Problem('Yêu cầu chuyển chat không hợp lệ.', 'This request to move the chat is not valid.');
-         return moves.move(String(chatId), { to, keep, files: Array.isArray(files) ? files.map(String) : [], ...(Array.isArray(seen) && { seen: seen.map(String) }), ...(typeof message === 'string' && { message: message.slice(0, 5000) }) }, now === true);
+         return moves.move(String(chatId), { to, keep, files: Array.isArray(files) ? files.map(String) : [], ...(Array.isArray(seen) && { seen: seen.map(String) }), ...(typeof message === 'string' && { message: message.slice(0, 5000) }), ...(typeof branch === 'string' && typeof at === 'string' && typeof from === 'string' && { made: { branch, at, from } }) }, now === true);
       },
       'chat.moveCancel': (chatId) => moves.cancel(String(chatId)),
       'chat.moveUndo': (chatId) => moves.undo(String(chatId)),
@@ -1163,7 +1164,7 @@ function serve(home: string, appKey: string, pipe: string) {
       placeFor: async (worktreeId) => {
          notRemoving(worktreeId);
          const path = worktreePath(worktreeId);
-         needFolder(path);
+         await needFolder(path);
          if (!(await listWorktrees(path)).some((one) => samePath(one.path, path))) throw new Problem('Không có worktree này.', 'There is no such worktree.');
          folders.set(worktreeId, path);
          return path;
@@ -1176,6 +1177,7 @@ function serve(home: string, appKey: string, pipe: string) {
          if (orchestration.awaits(chatId)) return new Problem('Chat này có worker đang chạy, nên chưa chuyển được. Hãy chờ worker xong hoặc dừng worker.', 'This chat has workers running, so it cannot move now. Wait for them to finish, or stop them.');
          return undefined;
       },
+      placed: (chatId, worktreeId) => orchestration.placed(chatId, worktreeId),
       moved: (worktreeIds) => {
          for (const worktreeId of worktreeIds) void pulls.again(worktreeId);
          changed();

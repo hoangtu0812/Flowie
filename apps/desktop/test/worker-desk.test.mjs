@@ -140,10 +140,10 @@ test('the right column follows the tile in front, and what it asks about stays w
    const right = pane().locator('[data-right-sidebar]');
    const where = right.locator('[data-column-where] [data-where]');
    const message = right.locator('textarea');
-   const at = async (name) => (await go(name), await hidden(), await until(`the column at ${name}`, async () => (await right.getByText(name === 'Lead' ? 'own.md' : 'part.md').count()) === 1 && (await where.count()) === (name === 'Lead' ? 0 : 1)));
+   const at = async (name) => (await go(name), await hidden(), await until(`the column at ${name}`, async () => (await right.getByText(name === 'Lead' ? 'own.md' : 'part.md').count()) === 1 && (await where.getAttribute('data-where')) === (name === 'Lead' ? work.worktreeId : worktreeId)));
    await at('first-part');
    assert.equal(await where.getAttribute('data-where'), worktreeId);
-   assert.match(await where.innerText(), /first-part\s+\S*first-part/);
+   assert.equal(await where.innerText(), 'test/first-part');
    // What is typed is kept for each. VI: Chữ đang gõ được giữ riêng cho từng worktree.
    await message.fill('Add the first part');
    await at('Lead');
@@ -160,7 +160,7 @@ test('the right column follows the tile in front, and what it asks about stays w
    assert.equal(last(work.repository), 'first');
    assert.equal(await message.inputValue(), 'Half a message');
    await go('first-part');
-   await until('its box is empty', async () => (await where.count()) === 1 && (await message.inputValue()) === '');
+   await until('its box is empty', async () => (await where.getAttribute('data-where')) === worktreeId && (await message.inputValue()) === '');
    // A question that is open names its worktree, and stays with it while another tile comes to the front.
    // VI: Câu hỏi đang mở ghi tên worktree của nó, và ở lại với worktree đó khi ô khác lên trước.
    await right.getByRole('button', { name: /^Undo the commit/ }).click();
@@ -171,7 +171,7 @@ test('the right column follows the tile in front, and what it asks about stays w
    assert.equal(await where.getAttribute('data-where'), worktreeId, 'the column waits for the answer');
    await asks.getByRole('button', { name: 'Undo', exact: true }).click();
    await until('undone there', async () => last(folder) === 'first');
-   await until('and then the column follows', async () => (await where.count()) === 0);
+   await until('and then the column follows', async () => (await where.getAttribute('data-where')) === work.worktreeId);
    assert.equal(await message.inputValue(), 'Half a message');
    // So does a push, though the person has left before it ends. VI: Push cũng vậy, dù người dùng đã rời đi trước khi nó xong.
    const remote = join(work.folder, 'remote.git');

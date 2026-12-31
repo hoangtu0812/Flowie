@@ -201,8 +201,26 @@ test('a branch is deleted from the branches of its project after the usual quest
    assert.ok(existsSync(join(work.folder, 'banner', 'draft.txt')));
    await branchMenu(pane(), 'banner');
    await pane().getByRole('button', { name: 'Delete worktree…' }).click();
+   await dialog().getByText('1 uncommitted file(s) will be lost.').waitFor();
+   // Written while the question is open: said, and asked about again. VI: Được ghi trong lúc đang hỏi: phải nói ra và hỏi lại.
+   await writeFile(join(work.folder, 'banner', 'late.txt'), 'not committed');
+   await dialog().getByRole('button', { name: 'Delete', exact: true }).click();
+   await dialog().getByRole('alert').getByText(/^Not deleted/).waitFor();
+   await dialog().getByText('2 uncommitted file(s) will be lost.').waitFor();
+   assert.ok(existsSync(join(work.folder, 'banner', 'late.txt')));
+   // Deleting may take a second or a minute, so what the dialog says meanwhile is noted as it changes. VI: Việc xoá có thể mất một giây hay một phút,
+   // VI: nên ghi lại những gì hộp thoại nói trong lúc đó mỗi khi nó đổi.
+   await pane().evaluate(() => {
+      window.saidDeleting = new Set();
+      new MutationObserver(() => {
+         for (const one of document.querySelectorAll('[role=dialog] [role=status], [role=dialog] [role=alert], [role=dialog] button:disabled')) window.saidDeleting.add(one.textContent);
+      }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+   });
    await dialog().getByRole('button', { name: 'Delete', exact: true }).click();
    await until('the folder gone', () => !existsSync(join(work.folder, 'banner')), 30_000);
+   const saidDeleting = await pane().evaluate(() => [...window.saidDeleting]);
+   assert.ok(saidDeleting.includes('Deleting the worktree…') && saidDeleting.includes('Deleting…'), saidDeleting.join(' | '));
+   assert.ok(!saidDeleting.some((words) => words.startsWith('Not deleted')), 'not said while it is being deleted');
    await until('it left the branches', async () => (await branchRow(pane(), 'banner').count()) === 0);
    await pane().getByRole('button', { name: 'Done' }).click();
    await row('Old banner notes').getByText('worktree gone').waitFor();

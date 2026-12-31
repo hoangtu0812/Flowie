@@ -14,6 +14,7 @@ import type { ChatRecord, Tab } from '../../ai/types';
 import { ownRun, setAgentStatus, useApp, useChats, worktreeById } from '../store';
 import { firstAsk, runningStep } from './activity';
 import { chatTitle, statusOf } from './ChatPane';
+import { followChat, tellMoved } from '../moves';
 import { describeTool, DOING } from './tools';
 
 export function ChatFeeds() {
@@ -31,6 +32,16 @@ function Feed({ tab }: { tab: Tab }) {
    const chatId = tab.chatId!;
    const chat = useChats((chats) => chats[chatId]);
    const last = useRef('');
+   // It moved here or from anywhere else: the tab goes along (moves.ts). Only a move seen as it happens is told.
+   // VI: Chat đã chuyển, từ đây hay từ nơi khác: tab đi theo (moves.ts). Chỉ báo khi thấy nó chuyển ngay lúc đó.
+   const at = chat && !chat.partial ? chat.state.worktreeId : undefined;
+   const was = useRef<string>(undefined);
+   useEffect(() => {
+      if (!at) return;
+      followChat(tab, at);
+      if (was.current && was.current !== at) tellMoved(tab, at);
+      was.current = at;
+   }, [at, tab.worktreeId]);
    useEffect(() => {
       if (!chat) return;
       const { state, records } = chat;
@@ -54,7 +65,7 @@ function Feed({ tab }: { tab: Tab }) {
       // Working counts from the turn's start; otherwise from when the last turn ended.
       // VI: Đang làm thì tính từ lúc lượt bắt đầu; không thì từ lúc lượt cuối kết thúc.
       const startedAt = status.state === 'working' ? ((runsBehind(state) ? end?.at : state.turnStartedAt) ?? Date.now()) : (end?.at ?? Date.now());
-      const key = JSON.stringify([now, detail, since, title, state.agent, startedAt]);
+      const key = JSON.stringify([now, detail, since, title, state.agent, startedAt, tab.worktreeId]);
       if (key === last.current) return;
       last.current = key;
       setAgentStatus({
@@ -69,6 +80,6 @@ function Feed({ tab }: { tab: Tab }) {
          stateStartedAt: startedAt,
          updatedAt: Date.now(),
       });
-   }, [chat, tab.customLabel]);
+   }, [chat, tab.customLabel, tab.worktreeId]);
    return null;
 }

@@ -6,7 +6,7 @@ const { join } = require('node:path');
 const { Chats, ChatMoves } = require(bundle);
 const root = (id) => id.slice(id.indexOf('::') + 2);
 const chats = new Chats(join(home, 'chats'), () => {}, async (id) => root(id));
-const moves = new ChatMoves(join(home, 'moves'), { chats, folderOf: root, placeFor: async (id) => root(id), holds: () => undefined, moved: () => {} });
+const moves = new ChatMoves(join(home, 'moves'), { chats, folderOf: root, placeFor: async (id) => root(id), holds: () => undefined, moved: () => {}, placed: () => {} });
 chats.open(chatId, from, 'claude');
 // Saves the chat, as anything said in it would have. VI: Lưu chat, như khi trong đó đã nói gì.
 chats.planMove(chatId);
