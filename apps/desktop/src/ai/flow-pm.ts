@@ -332,10 +332,9 @@ export class FlowPm implements PmSide {
       if (commands) {
          const seen = butCommands(kept.plan, kept.flow);
          await this.host.commands(desk, commands as Commands);
-         await this.fitAgain(desk);
-         if (kept.plan.state !== 'open' || butCommands(kept.plan, kept.flow) !== seen) throw changed();
-      }
-      else if (needsChoice(kept.plan)) {
+         // The choice it was made anew with has to be the one pressed. VI: Lựa chọn dùng để tính lại phải đúng là lựa chọn vừa bấm.
+         if ((await this.fitAgain(desk)) !== commands || kept.plan.state !== 'open' || butCommands(kept.plan, kept.flow) !== seen) throw changed();
+      } else if (needsChoice(kept.plan)) {
          if (!(await this.host.facts(desk)).commands) throw new Problem('Hãy chọn bot tự chạy lệnh hay hỏi từng lệnh, bằng một trong hai nút trên thẻ.', 'Choose whether the bots run commands by themselves or ask before each, with one of the two buttons on the card.');
          if (kept.plan.state !== 'open' || !matches(kept.plan, shown)) throw changed();
       }
@@ -448,6 +447,7 @@ export class FlowPm implements PmSide {
          this.line(book, { kind: 'plan', plan: kept.plan });
       }
       this.save();
+      return facts.commands;
    }
 
    /* ---- the PM's commands ---- */

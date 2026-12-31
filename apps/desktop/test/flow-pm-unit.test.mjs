@@ -260,6 +260,9 @@ test('a press may bring the choice of how commands run, and agrees to nothing el
    await refused(room.it.agree(DESK, shown, 'alone'), /just changed/);
    room.meanwhile = () => void (room.team = [{ id: 'code', kind: 'code', agent: 'codex', access: 'edit', jobs: [] }]);
    await refused(room.it.agree(DESK, room.shown(), 'alone'), /just changed/);
+   room.team = [];
+   room.meanwhile = () => void (room.commands = 'ask');
+   await refused(room.it.agree(DESK, room.shown(), 'alone'), /just changed/);
    assert.equal(room.begun.length, 0);
    Object.assign(room, { meanwhile: undefined, team: [], commands: 'ask' });
    room.it.refit(DESK);
