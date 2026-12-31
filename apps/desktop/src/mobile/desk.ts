@@ -82,6 +82,11 @@ export class GoneFolders {
       return this.known.get(path)?.gone ?? false;
    }
 
+   // A folder just made again is not gone, whatever the last look said. VI: Thư mục vừa được tạo lại thì không còn là đã mất, dù lần xem trước nói gì.
+   back(path: string) {
+      this.known.delete(path);
+   }
+
    look(paths: string[]) {
       return Promise.race([this.ask(paths), new Promise<void>((done) => setTimeout(done, WAIT))]);
    }

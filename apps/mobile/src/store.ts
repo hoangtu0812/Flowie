@@ -10,13 +10,13 @@ import { useSyncExternalStore } from 'react';
 import { addNetworkStateListener, getNetworkStateAsync, type NetworkState } from 'expo-network';
 import { AppState, Dimensions, Linking, Platform, useWindowDimensions } from 'react-native';
 import { Link, pairingFrom, type LinkStatus, type Outcome, type Pairing, LostAnswer } from './link';
-import { DESK, desksOf, draftsToKeep, isTooOld, leadOf, parsed, rowsOf, sharedImages, spotOf, tabOf } from './places';
+import { DESK, deskAt, desksOf, draftsToKeep, isTooOld, leadOf, parsed, rowsOf, sharedImages, spotOf, tabOf } from './places';
 import { flowNeeds } from './flows';
 import { needKey, randomBytes, toBase64, type HomeView, type NeedItem, type PhoneChange, type PhoneRun, type OverviewTab, type PhoneSession, type PhoneTask, type PhoneTaskColumn, type PhoneUsage, type ResultItem } from './protocol';
 import { checkTheme, type Theme } from './theme-format.generated';
 import { findUpdate, github, isDue, isNewer, type UpdateCheck } from './updates';
 import { expo } from '../app.json';
-import { EVEN, fills, hasBeside, holds, isTablet, keptFrom, MOST_TILES, newestKept, sameTab, settled, unshown, type Board, type Kept, type Pane, type Split } from './board';
+import { EVEN, fills, hasBeside, holds, isTablet, keptFrom, keptOf, MOST_TILES, newestKept, sameTab, settled, unshown, type Board, type Kept, type Pane, type Split } from './board';
 import { setLanguage, t, type Language } from './words';
 
 // The first of the stack is a computer's first screen, `home`, or pairing before there is one. What is opened lies over it: a `Tab` is
@@ -42,6 +42,10 @@ export type RunAt = { hostId: string; worktreeId: string; repo: { id: string; na
 export type Route =
    | Tab
    | { name: 'home'; hostId: string }
+   // Everything open on a desk, by branch, and a chat to begin there (project.tsx, new-chat.tsx). A tablet shows the first in its list instead.
+   // VI: Mọi thứ đang mở trên một bàn, theo nhánh, và một chat sẽ bắt đầu ở đó (project.tsx, new-chat.tsx). Máy tính bảng thì hiện trang đầu trong danh sách.
+   | { name: 'project'; hostId: string; desk: string }
+   | { name: 'new'; hostId: string; desk: string; tree?: string }
    | { name: 'sessions'; hostId: string }
    | { name: 'read'; hostId: string; session: PhoneSession }
    | { name: 'usage'; hostId: string }
@@ -82,6 +86,9 @@ export type Settings = {
    notify: { live: boolean; needs: boolean; done: boolean; failed: boolean; quiet: boolean };
    // `after` is in minutes away from the app. VI: `after` là số phút đã rời app.
    lock: { on: boolean; after: number };
+   // The card about desks by project was read, or there was no computer yet when this version came (DTD-2403). VI: Đã đọc thẻ nói về bàn theo dự án,
+   // VI: hoặc chưa có máy tính nào khi bản này tới (DTD-2403).
+   toldProjects?: boolean;
    // On a tablet, the list beside the tiles is put away. VI: Trên máy tính bảng, danh sách cạnh các ô đang được cất đi.
    noList?: boolean;
    // Commands sent from a terminal's command box, newest first; only on this phone. VI: Lệnh đã gửi từ ô lệnh của terminal,
@@ -143,6 +150,8 @@ export type State = {
    // VI: Danh sách được kéo ra trên các ô khi máy tính bảng dựng dọc, và bảng phím tắt.
    drawer?: boolean;
    finding?: boolean;
+   // The desk whose page a tablet shows in place of its list. VI: Bàn có trang đang được máy tính bảng hiện thay cho danh sách.
+   project?: string;
    keys?: boolean;
    // What the finger carries: a tile, by its place, or a tab from the list; `over` is the tile under it.
    // VI: Thứ ngón tay đang mang: một ô, theo chỗ của nó, hoặc một tab từ danh sách; `over` là ô bên dưới.
@@ -271,7 +280,7 @@ const homeOf = (hostId: string) => {
 export const showHost = (hostId: string) => {
    leaveDesk();
    const stack = [homeOf(hostId)];
-   set({ stack, board: { panes: [{ id: ++paneIds, stack }], at: 0, split: EVEN, zoom: false }, turn: undefined });
+   set({ stack, board: { panes: [{ id: ++paneIds, stack }], at: 0, split: EVEN, zoom: false }, turn: undefined, project: undefined });
    void SecureStore.setItemAsync(LAST_KEY, JSON.stringify({ hostId })).catch(() => {});
 };
 // Shows a tab over its computer's first screen, and a worker over the chat it works for. A page already there stays as it is.
@@ -295,8 +304,18 @@ const stackOf = (tab: Tab, now: Route[] = [homeOf(tab.hostId)]): Route[] => {
    const { hostId } = tab;
    const lead = tab.name === 'session' ? leadOf(state.homes[hostId], tab.tabId) : undefined;
    const pages: Route[] = [...(lead ? [{ name: 'session' as const, hostId, ...lead }] : []), tab];
-   return [now[0], ...pages.map((page) => now.find((one) => JSON.stringify(one) === JSON.stringify(page)) ?? page)];
+   // Opened from the page of its desk, it stays over that page, and Back goes there. VI: Được mở từ trang của bàn chứa nó thì nằm trên trang đó, và Back về đó.
+   const from = now.find((one) => one.name === 'project' && one.desk === deskOf(tab));
+   return [now[0], ...(from && !onTablet() ? [from] : []), ...pages.map((page) => now.find((one) => JSON.stringify(one) === JSON.stringify(page) || (page.name === 'session' && sameTab(one, page))) ?? page)];
 };
+// The page of a desk, which a tablet shows in the place of its list, with the tiles of that desk beside it. VI: Trang của một bàn; máy tính bảng hiện
+// VI: nó ở chỗ của danh sách, cạnh các ô của bàn đó.
+export function openProject(hostId: string, desk: string) {
+   if (!onTablet()) return navigate({ name: 'project', hostId, desk });
+   if (desk !== state.board.desk || hostId !== hostOf(state)) openDesk(hostId, desk);
+   set({ project: desk });
+}
+export const closeProject = () => set({ project: undefined });
 // The tile beside takes the place of the one on top. VI: Ô bên cạnh thay chỗ ô trên cùng.
 export const turnTo = (tab: Tab, turn: 1 | -1) => set(({ stack }) => ({ stack: [...stack.slice(0, -1), tab], turn }));
 // Puts a page over the one it was opened from: the page touched last, which on a tablet may be a list with something open beside it.
@@ -331,7 +350,7 @@ let keepingBoards: ReturnType<typeof setTimeout> | undefined;
 const deskKey = (hostId: string, desk: string) => `${hostId}:${desk}`;
 const deskOf = (tab: Route) => {
    const view = 'hostId' in tab ? state.homes[tab.hostId] : undefined;
-   return (view && 'hostId' in tab && spotOf(desksOf(tab.hostId, view), tab, view)?.desk.id) ?? tabOf(tab, view)?.tree.id ?? ('worktreeId' in tab ? tab.worktreeId : undefined);
+   return (view && 'hostId' in tab && spotOf(desksOf(tab.hostId, view), tab, view)?.desk.id) ?? ('worktreeId' in tab && tab.worktreeId ? deskAt(view, tab.worktreeId) : tabOf(tab, view)?.tree.id);
 };
 const leaveDesk = () => {
    const { board } = state;
@@ -371,7 +390,7 @@ export function openDesk(hostId: string, id: string, most = 3) {
    const key = deskKey(hostId, id);
    const pane = (stack: Route[]): Pane => ({ id: ++paneIds, stack });
    const old = left.get(key);
-   const saved = boards[key];
+   const saved = keptOf(boards, hostId, (one) => deskAt(view, one) === id);
    let next: Pick<Board, 'panes' | 'at' | 'split'> | undefined;
    // A tab closed meanwhile leaves its tile empty. VI: Tab đã đóng trong lúc đó để lại ô trống.
    if (old) next = { ...old, panes: old.panes.map(({ id: own, stack }) => ({ id: own, stack: stack[1] && !tabOf(stack[1], view) && stack[1].name !== 'changes' ? [root] : stack })) };
@@ -383,17 +402,22 @@ export function openDesk(hostId: string, id: string, most = 3) {
       const first = unshown((desk?.cards ?? []).map(({ route }) => route), []).slice(0, most).map((route) => pane(stackOf(route)));
       next = { panes: first.length ? first : [pane([root])], at: 0, split: EVEN };
    }
-   set({ board: { ...next, desk: id, zoom: false }, stack: next.panes[next.at].stack, turn: undefined });
+   set({ board: { ...next, desk: id, zoom: false }, stack: next.panes[next.at].stack, turn: undefined, ...(state.project && { project: id }) });
 }
 
 // The first desk of a visit. What was opened before, as from a notification, is shown on its own desk instead.
 // VI: Bàn đầu tiên của lần mở app. Thứ đã mở từ trước, như từ thông báo, thì được hiện trên bàn của chính nó.
 export function startDesk(hostId: string, shown: string) {
-   const open = state.stack;
+   // From a window that was as small as a phone: the page of a desk has its place beside the tiles. VI: Từ cửa sổ vốn nhỏ như điện thoại: trang của
+   // VI: một bàn có chỗ riêng cạnh các ô.
+   const page = state.stack.find(({ name }) => name === 'project') as { desk: string } | undefined;
+   const open = state.stack.filter(({ name }) => name !== 'project');
    const at = open.findIndex((route) => tabOf(route, state.homes[hostId]));
    const last = Object.entries(boards).filter(([key]) => key.startsWith(`${hostId}:`)).sort(([, one], [, other]) => other.used - one.used)[0]?.[0].slice(hostId.length + 1);
-   const there = desksOf(hostId, state.homes[hostId]!).some(({ id }) => id === last);
-   openDesk(hostId, (at > 0 && deskOf(open[at])) || (there && last) || shown);
+   const lastDesk = last && deskAt(state.homes[hostId], last);
+   const there = desksOf(hostId, state.homes[hostId]!).some(({ id }) => id === lastDesk);
+   openDesk(hostId, (at > 0 && deskOf(open[at])) || page?.desk || (there && lastDesk) || shown);
+   if (page) set({ project: page.desk });
    if (at > 0) show(open[at] as Tab);
    else if (open.length > 1) set({ stack: open });
 }
@@ -470,11 +494,13 @@ export const back = () => {
    if (state.locked) return false;
    if (onTablet()) {
       const { board, stack } = state;
-      if (state.drawer) return set({ drawer: undefined }), true;
+      if (state.drawer) return set(state.project ? { project: undefined } : { drawer: undefined }), true;
       // The tab of a tile stays in it. VI: Tab của một ô thì ở lại trong ô.
       if (!fills(stack) && stack.length < 3) {
-         if (!board.zoom) return false;
-         return set({ board: { ...board, zoom: false } }), true;
+         if (board.zoom) return set({ board: { ...board, zoom: false } }), true;
+         // The page beside goes back to the list. VI: Trang nằm bên cạnh quay về danh sách.
+         if (!state.project || state.settings.noList || !hasBeside(Dimensions.get('window'))) return false;
+         return closeProject(), true;
       }
    }
    if (state.stack.length === 1) return false;
@@ -649,6 +675,7 @@ export async function load() {
       settings: { ...state.settings, ...kept, notify: { ...state.settings.notify, ...kept.notify } },
    });
    for (const host of hosts) void connect(host);
+   if (!hosts.length && !kept.toldProjects) void setSettings({ toldProjects: true });
    // Installed or gone: its APK only takes room now. VI: Đã cài hoặc không còn: APK của nó giờ chỉ chiếm chỗ.
    if (!state.update.found) dropApk();
    void checkUpdate();
@@ -900,15 +927,16 @@ export function refresh(hostId: string, wait = 400) {
 
 // Everything of a computer again, for a person who pulled a list down; one that is not connected is tried again first.
 // VI: Lấy lại mọi thứ của một máy, khi người dùng kéo danh sách xuống; máy chưa kết nối thì được thử lại trước.
-export const reload = (hostId: string) => (state.status[hostId] === 'online' ? loadHome(hostId) : Promise.resolve(reconnect(hostId)));
+export const reload = (hostId: string) => (state.status[hostId] === 'online' ? loadHome(hostId, true) : Promise.resolve(reconnect(hostId)));
 
 // One at a time per computer; a change meanwhile loads it once more. VI: Mỗi máy một lần tải; có thay đổi trong lúc đó thì tải thêm một lần.
 const loading = new Map<string, boolean>();
-async function loadHome(hostId: string): Promise<void> {
+// `fresh` has the computer read every branch again, and tell when one differs. VI: `fresh` để máy tính đọc lại mọi nhánh, và báo khi có nhánh khác đi.
+async function loadHome(hostId: string, fresh?: boolean): Promise<void> {
    if (loading.has(hostId)) return void loading.set(hostId, true);
    loading.set(hostId, false);
    try {
-      const view = await call<HomeView>(hostId, 'mobile.home', undefined, { desks: true, flows: true });
+      const view = await call<HomeView>(hostId, 'mobile.home', undefined, { desks: true, projects: true, flows: true, ...(fresh && { fresh }) });
       const tooOld = isTooOld(view);
       if (tooOld !== !!state.tooOld[hostId]) set((now) => ({ tooOld: { ...now.tooOld, [hostId]: tooOld }, ...(tooOld && { homes: { ...now.homes, [hostId]: undefined } }) }));
       if (!tooOld) {

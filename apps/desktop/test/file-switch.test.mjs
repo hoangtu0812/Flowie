@@ -137,12 +137,15 @@ test('a double press and then the tab closed: it comes back unedited', async () 
 
 test('a tick that waits its turn does not reach the next file', async () => {
    await open(4, 'tasks4.md');
-   await hold('files:save', 'tasks4.md', { wait: 1500 });
+   // The first save ends only once the file is left: on a slow computer the second tick would else be saved before that, as it should.
+   // VI: Lần lưu đầu chỉ xong khi đã rời file: trên máy chậm, nếu không thì tick thứ hai được lưu trước lúc đó, và như vậy là đúng.
+   await hold('files:save', 'tasks4.md', { kept: true });
    await ticks('tasks4.md').nth(0).click();
    await ticks('tasks4.md').nth(1).click();
    await back();
    await ticks('home4.md').first().waitFor();
-   await later(3500);
+   await hold('files:save', 'tasks4.md', {});
+   await later(2000);
    await untouched(4);
    assert.equal(await onDisk('tasks4.md'), TASKS.replace('[ ] One', '[x] One'));
 });

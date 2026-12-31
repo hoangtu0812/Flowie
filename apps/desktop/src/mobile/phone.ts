@@ -13,6 +13,7 @@ import { placeName, type AutomationView } from '../ai/schedule';
 import { branchesOf, commitDetails, commitDiff, history, pull } from '../ai/history';
 import { inThread } from '../ai/colours';
 import { commitMessage } from '../ai/commit-message';
+import { nameOfTask } from '../ai/naming';
 import { hostingOf, mergePullRequest, pipelineLog, pipelinesOf, pipelineSteps, pullRequestOf, rerunFailed } from '../ai/hosting';
 import { openDiff } from '../ai/patch';
 import { searchFiles } from '../ai/search';
@@ -21,7 +22,7 @@ import { desksOfRepos } from '../ai-ui/project-desks';
 import { commit, push, readWorktreeFile, sourceStatus, stage, unstage } from '../ai/source';
 import { unplaced } from './server';
 import type { ChatTask, ProcessList, ProcessRow, Repo } from '../ai/types';
-import type { AutomationSummary, PhoneAutomation, OverviewTab, OverviewWorktree, PhoneBranches, PhoneChanges, PhoneCode, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneFoundLines, PhoneNewWorktree, PhoneOpenOptions, PhonePull, PhoneTaskSession, PhoneProcesses, PhoneRunLog, PhoneRuns, PhoneRunStep } from './protocol';
+import type { AutomationSummary, PhoneAutomation, OverviewTab, OverviewWorktree, PhoneBranches, PhoneChanges, PhoneCode, PhoneCommitDetails, PhoneCommits, PhoneFolder, PhoneFoundLines, PhoneMovePlace, PhoneNewWorktree, PhoneOpenOptions, PhonePull, PhoneTaskSession, PhoneProcesses, PhoneRunLog, PhoneRuns, PhoneRunStep } from './protocol';
 
 // Without accents or case, so "soat" finds "Soát". VI: Bỏ dấu và hoa thường, để "soat" tìm ra "Soát".
 export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
@@ -553,20 +554,82 @@ export async function phoneBranches(root: string, base: string): Promise<PhoneBr
 // one that Git reads as an option or a place in its history is refused here, and `base` must be a branch the computer offered.
 // VI: Một worktree của cùng dự án với nhánh riêng, và một agent hoặc terminal được mở trong đó (DTD-2168). Tên này được đưa cho Git, nên
 // VI: tên mà Git hiểu là tuỳ chọn hay một chỗ trong lịch sử bị từ chối ngay ở đây, và `base` phải là nhánh mà máy tính đã đưa ra.
+// With `here` the branch starts where the worktree is now and nothing opens in it, for a chat that is to move there. With a `name` instead of a
+// branch the computer names it, starts it at the newest of the usual branch, and sends `message` once the folder is ready, so the message still
+// goes when the phone is put away meanwhile (DTD-2403). A message that could not go is given back, as the chat is open by then. With `again` a branch
+// there is gets a folder once more, for a chat whose folder is gone.
+// VI: Có `here` thì nhánh tách từ chỗ worktree đang đứng và không mở gì trong đó, cho chat sắp chuyển sang. Có `name` thay cho tên nhánh thì máy
+// VI: tính tự đặt tên, tách từ bản mới nhất của nhánh thường dùng, và gửi `message` khi thư mục đã sẵn sàng, nên tin vẫn đi khi điện thoại bị cất
+// VI: đi giữa chừng (DTD-2403). Tin không gửi được thì trả lại, vì lúc đó chat đã mở. Có `again` thì một
+// VI: nhánh đang có được tạo lại thư mục, cho chat bị mất thư mục.
+type Made = { id: string; path: string; branch: string; setup?: string; behind?: string };
 export async function phoneNewWorktree(
-   host: TabHost & { bases(): Promise<PhoneBranches>; create(request: { name: string; branch: string; base: string }): Promise<{ id: string; path: string; branch: string }> },
+   host: TabHost & {
+      bases(): Promise<PhoneBranches>;
+      create(request: { name: string; branch?: string; base?: string; start?: string; fresh?: boolean; again?: boolean }): Promise<Made>;
+      head(): Promise<string>;
+      branch(): Promise<string>;
+      ready(made: Made): Promise<void>;
+      message(chatId: string, text: string): Promise<unknown>;
+   },
    options: unknown
 ): Promise<PhoneNewWorktree> {
    needApp(host);
-   const { branch: given, base, kind } = (options ?? {}) as Record<string, unknown>;
+   const { branch: given, base, kind, here, again, name, message } = (options ?? {}) as Record<string, unknown>;
+   const knowsAgent = async () => {
+      if (!(await host.agents()).some(({ id }) => id === kind)) throw new Problem('Agent này chưa dùng được trên máy tính.', 'This agent is not available on the computer.');
+   };
+   if (given === undefined && typeof name === 'string' && name.trim()) {
+      await knowsAgent();
+      // In the words a new chat on the computer gets its branch by. VI: Theo cách đặt tên nhánh của chat mới trên máy tính.
+      const made = await host.create({ name: nameOfTask(name.slice(0, 200)).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, ''), fresh: true });
+      await host.ready(made);
+      const opened = await phoneOpenTab({ ...host, folder: () => made.path }, made.id, kind);
+      const done: PhoneNewWorktree = { worktreeId: made.id, branch: made.branch, ...(made.behind && { behind: made.behind }), ...opened };
+      if (typeof message === 'string' && message.trim() && opened.chatId) {
+         try {
+            await host.message(opened.chatId, message);
+         } catch (cause) {
+            const en = cause instanceof Error ? cause.message : String(cause);
+            done.unsent = { en, vi: (cause as { vi?: string }).vi ?? en };
+         }
+      }
+      return done;
+   }
    const branch = String(given ?? '').trim();
    if (!branch || branch.length > 200 || /^-|@\{|\/-/.test(branch) || !(await isValidBranchName(branch))) {
       throw new Problem(`Tên nhánh không hợp lệ: ${branch.slice(0, 80)}`, `Not a valid branch name: ${branch.slice(0, 80)}`);
    }
+   if (here === true) {
+      const [at, from] = await Promise.all([host.head(), host.branch()]);
+      const made = await host.create({ name: branch, branch, start: at });
+      await host.ready(made);
+      return { worktreeId: made.id, branch: made.branch, made: { branch: made.branch, at, from } };
+   }
+   if (again === true) {
+      if (!(await host.bases()).names.includes(branch)) throw new Problem(`Không còn nhánh ${branch}.`, `The branch ${branch} is gone.`);
+      const made = await host.create({ name: branch.split('/').at(-1)!, branch, again });
+      await host.ready(made);
+      return { worktreeId: made.id, branch: made.branch };
+   }
    if (typeof base !== 'string' || !(await host.bases()).names.includes(base)) throw new Problem('Không có nhánh gốc này.', 'There is no such branch to start from.');
-   if (kind !== 'terminal' && !(await host.agents()).some(({ id }) => id === kind)) throw new Problem('Agent này chưa dùng được trên máy tính.', 'This agent is not available on the computer.');
+   if (kind !== 'terminal') await knowsAgent();
    const made = await host.create({ name: branch.split('/').at(-1)!, branch, base });
    return { worktreeId: made.id, branch: made.branch, ...(await phoneOpenTab({ ...host, folder: () => made.path }, made.id, kind)) };
+}
+
+// Where a chat may go: the branch it is on, and of the others those this app made or that are the project's own folder, unless their work is
+// done, as the branch menu of the computer shows them. VI: Chat có thể sang đâu: nhánh nó đang ở, và trong các nhánh khác là những nhánh app này tạo
+// VI: hoặc thư mục chính của dự án, trừ nhánh đã xong việc, đúng như menu nhánh trên máy tính.
+export function phonePlaces(
+   listed: { id: string; name: string; branch?: string; main?: true; discovered?: true }[],
+   merged: { id: string }[],
+   { now, repos, pr }: { now: string; repos: { id: string; displayName: string }[]; pr(id: string): string | undefined }
+): PhoneMovePlace[] {
+   const over = new Set(merged.map(({ id }) => id));
+   return listed
+      .filter(({ id, main, discovered }) => id === now || main || !(discovered || over.has(id) || pr(id) === 'merged'))
+      .map(({ id, name, branch, main }) => ({ id, repo: repos.find((repo) => repo.id === id.split('::')[0])?.displayName ?? '', branch: branch || name, ...(main && { main }) }));
 }
 
 // Brings a tab to the front on the computer, for someone who walks back to it. VI: Đưa một tab lên trước trên máy tính, cho người đang quay lại máy.

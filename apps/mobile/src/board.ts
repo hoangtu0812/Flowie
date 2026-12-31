@@ -8,8 +8,8 @@ export type Box = { left: number; top: number; width: number; height: number };
 // How much of the width and of the height the first column and the first row take. VI: Cột đầu và hàng đầu chiếm bao nhiêu phần bề rộng và chiều cao.
 export type Split = { x: number; y: number };
 export type Pane = { id: number; stack: Route[] };
-// `panes` in the order of their places, `at` the one that is chosen. `desk` is the worktree whose tiles these are.
-// VI: `panes` theo thứ tự chỗ đứng, `at` là ô đang chọn. `desk` là worktree chứa các ô này.
+// `panes` in the order of their places, `at` the one that is chosen. `desk` is the desk whose tiles these are (places.ts).
+// VI: `panes` theo thứ tự chỗ đứng, `at` là ô đang chọn. `desk` là bàn chứa các ô này (places.ts).
 export type Board = { desk?: string; panes: Pane[]; at: number; split: Split; zoom: boolean };
 // What is kept on the device: the tabs by their id on the computer. VI: Phần được giữ trên thiết bị: các tab theo id của chúng trên máy tính.
 export type Kept = { tabs: (string | null)[]; at: number; split: Split; used: number };
@@ -94,7 +94,7 @@ export function overKeyboard(boxes: Box[], at: number, room: Room, covered: numb
 
 // Pages that are no tile of a desk take all the room of the tiles; so does Git when it was opened over something else.
 // VI: Các trang không phải ô của bàn thì dùng hết chỗ của các ô; Git cũng vậy khi được mở từ trên một thứ khác.
-const PAGES = new Set<Route['name']>(['sessions', 'read', 'usage', 'automations', 'tasks', 'task', 'flow', 'files', 'commit', 'run', 'log', 'settings', 'look', 'notices', 'pair']);
+const PAGES = new Set<Route['name']>(['project', 'new', 'sessions', 'read', 'usage', 'automations', 'tasks', 'task', 'flow', 'files', 'commit', 'run', 'log', 'settings', 'look', 'notices', 'pair']);
 const isPage = (route: Route, index: number) => PAGES.has(route.name) || (route.name === 'changes' && index > 1);
 export const fills = (stack: Route[]) => stack.some(isPage);
 // The stack without them, for a tile that is left. VI: Chồng trang bỏ các trang đó, cho ô mà người dùng rời đi.
@@ -107,7 +107,7 @@ export const settled = (stack: Route[]) => {
 export const BESIDE_FROM = 760;
 const LISTS = new Set<Route['name']>(['changes', 'files', 'sessions', 'tasks']);
 // These were not opened from a list, whatever lies under them. VI: Các trang này không mở từ danh sách nào, dù bên dưới có gì.
-const ALONE = new Set<Route['name']>(['settings', 'look', 'notices', 'usage', 'automations', 'pair']);
+const ALONE = new Set<Route['name']>(['new', 'settings', 'look', 'notices', 'usage', 'automations', 'pair']);
 // A run of CI stands beside the Checks it was opened from, and a log beside its run. VI: Lượt chạy CI đứng cạnh trang Checks đã mở nó, và log đứng cạnh lượt của nó.
 const OPENED = new Set<Route['name'] | undefined>(['run', 'log']);
 export const listIn = (stack: Route[]) => (ALONE.has(stack[stack.length - 1].name) ? -1 : stack.findLastIndex(({ name }, index) => LISTS.has(name) || OPENED.has(stack[index + 1]?.name)));
@@ -119,7 +119,7 @@ export const isColumn = ({ name }: Route) => ALONE.has(name) || name === 'read' 
 
 // Whether two routes show the same thing, whatever they were opened with. VI: Hai route có cho xem cùng một thứ không, bất kể được mở kèm gì.
 export const sameTab = (one: Route | undefined, other: Route) => {
-   const plain = (route: Route) => JSON.stringify({ ...route, title: undefined, line: undefined, files: undefined, tab: undefined, ...(route.name === 'session' ? {} : { chatId: undefined }) });
+   const plain = (route: Route) => JSON.stringify({ ...route, title: undefined, line: undefined, files: undefined, tab: undefined, ...(route.name === 'session' ? route.tabId && { worktreeId: undefined } : { chatId: undefined }) });
    return !!one && plain(one) === plain(other);
 };
 export const holds = (stack: Route[], tab: Tab) => stack.some((route) => sameTab(route, tab));
@@ -138,4 +138,9 @@ export function keptFrom(given: unknown): Record<string, Kept> {
       })
    );
 }
+// How a desk was left, by the id of any of its worktrees: from before there was a desk for each project, each worktree had its own, and the one
+// used last stands for all. VI: Bàn được để lại ra sao, theo id của bất kỳ worktree nào thuộc nó: trước khi mỗi dự án có một bàn thì mỗi worktree có
+// VI: một bàn riêng, và bàn dùng gần nhất đại diện cho tất cả.
+export const keptOf = (all: Record<string, Kept>, hostId: string, isOwn: (id: string) => boolean): Kept | undefined =>
+   Object.entries(all).filter(([key]) => key.startsWith(`${hostId}:`) && isOwn(key.slice(hostId.length + 1))).sort(([, one], [, other]) => other.used - one.used)[0]?.[1];
 export const newestKept = (all: Record<string, Kept>) => Object.fromEntries(Object.entries(all).sort(([, one], [, other]) => other.used - one.used).slice(0, MOST_KEPT));

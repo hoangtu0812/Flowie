@@ -13,7 +13,7 @@ import { useProcessesLine } from './processes';
 import type { PhoneChanges, PhoneFlowRun } from './protocol';
 import { Rows } from './rows';
 import { call, listen, navigate, show, useStore, watch } from './store';
-import { ListRow, TabRow } from './tab-row';
+import { BranchLine, ListRow, TabRow } from './tab-row';
 import { Text } from './text';
 import { STATE, useColors } from './theme';
 import { Icon } from './ui';
@@ -27,7 +27,7 @@ type Shown = { hostId: string; row: Row; live: boolean; front?: boolean; here?: 
 // phone is turned. VI: Những gì Git liệt kê, thỉnh thoảng hỏi lại trong lúc danh sách đang được xem. Câu trả lời cuối được giữ cho dòng được
 // VI: tạo lại, như khi xoay máy.
 const lists = new Map<string, string>();
-function useGit(hostId: string, tree: string | undefined, live: boolean) {
+export function useGit(hostId: string, tree: string | undefined, live: boolean) {
    const online = useStore((state) => state.status[hostId] === 'online');
    const [say, setSay] = useState(lists.get(`${hostId} ${tree}`) ?? '');
    useEffect(() => {
@@ -82,7 +82,9 @@ function useTail(hostId: string, ptyId: string | undefined, live: boolean) {
 
 // The flow of a desk with tasks running through it, first of its rows: the step at work, or what it waits for. VI: Quy trình của bàn đang có task
 // VI: chạy qua, đứng đầu các dòng của bàn: bước đang làm, hoặc điều nó đang chờ.
-export function FlowRow({ hostId, runs }: { hostId: string; runs: PhoneFlowRun[] }) {
+// `byBranch` on the desk of a project: it says where the task is done, unless the run broke, which its step explains. VI: `byBranch` trên bàn của một dự
+// VI: án: nêu task đang làm ở đâu, trừ khi lần chạy bị hỏng, khi đó bước của nó giải thích.
+export function FlowRow({ hostId, runs, byBranch }: { hostId: string; runs: PhoneFlowRun[]; byBranch?: boolean }) {
    const { colors } = useColors();
    const [first] = runs;
    const { state } = first;
@@ -98,7 +100,7 @@ export function FlowRow({ hostId, runs }: { hostId: string; runs: PhoneFlowRun[]
             </View>
          }
          title={t('Flow')}
-         about={[runs.length > 1 ? t('{0} tasks', runs.length) : first.task.identifier, nowOf(first)].filter(Boolean).join(' · ')}
+         about={byBranch && !broken ? <BranchLine before={runs.length > 1 ? t('{0} tasks', runs.length) : (first.task.identifier ?? first.task.title)} branch={runs.length > 1 ? undefined : first.branch} /> : [runs.length > 1 ? t('{0} tasks', runs.length) : first.task.identifier, nowOf(first)].filter(Boolean).join(' · ')}
          attention={waits}
          right={<Text style={{ fontSize: 13, lineHeight: 17, color: waits ? colors.attention : broken ? colors.error : first.waiting ? colors.muted : state === 'run' ? colors.caution : state === 'done' ? colors.added : colors.muted }}>{word}</Text>}
          onPress={() => navigate({ name: 'flow', hostId, worktreeId: first.worktreeId, runId: first.id })}
