@@ -244,7 +244,7 @@ test('two tasks have a tab each, with words not sent of their own, and what was 
    assert.equal(await input().inputValue(), 'for three');
    await feed().locator('[data-task]').getByText('Cancel an order').waitFor();
    // Narrow, the details take the place of the room. VI: Khi hẹp, phần chi tiết thế chỗ phòng.
-   await contentSize(work.app, pane, 820, 800);
+   await contentSize(work.app, pane, 764, 800);
    await side().waitFor({ state: 'detached' });
    await button('Members and details').click();
    await side().waitFor();

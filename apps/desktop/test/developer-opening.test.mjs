@@ -290,13 +290,15 @@ test('six opening tiles stay smooth, and a landscape out of sight is not drawn',
 
    // The same landscapes move in sight and stand still while another desk is in front.
    // VI: Cùng những phong cảnh đó chuyển động khi đang thấy, và đứng yên khi một bàn khác ở phía trước.
-   const pictures = () => pane.evaluate(() => [...document.querySelectorAll('[data-opening] [data-landscape]')].map((one) => one.toDataURL()));
-   const was = await pictures();
-   await until('they move', async () => (await pictures())[0] !== was[0]);
+   // `inSight`: of the desk that shows. The project has an opening tile too. VI: `inSight`: của bàn đang hiện. Dự án cũng có một ô mở đầu.
+   const pictures = (inSight) => pane.evaluate((inSight) => [...document.querySelectorAll('[data-opening] [data-landscape]')].filter((one) => one.checkVisibility({ visibilityProperty: true }) === inSight).map((one) => one.toDataURL()), inSight);
+   const was = await pictures(true);
+   await until('they move', async () => (await pictures(true))[0] !== was[0]);
    await pane.locator('[data-worktree-tab]').first().click();
    await chats().first().waitFor();
    await pane.waitForTimeout(300);
-   const hidden = await pictures();
+   const hidden = await pictures(false);
+   assert.equal(hidden.length, was.length);
    await pane.waitForTimeout(2500);
-   assert.deepEqual(await pictures(), hidden);
+   assert.ok((await pictures(false)).every((one, index) => one === hidden[index]));
 });

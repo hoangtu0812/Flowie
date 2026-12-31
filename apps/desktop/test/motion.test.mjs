@@ -148,6 +148,8 @@ test('a tile put on the shelf flies to its chip, and the others wait for it', as
 });
 
 test('it grows back out of its chip', async () => {
+   // Pointed at, it grows by its close button. VI: Khi được trỏ vào, thẻ rộng thêm bằng nút đóng.
+   await pane.locator('[data-shelved]').getByRole('button').first().hover();
    const chip = await pane.locator('[data-shelved]').boundingBox();
    await watch();
    await pane.locator('[data-shelved]').getByRole('button').first().click();

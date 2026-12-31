@@ -113,7 +113,8 @@ test('a second one shares the side of the first, and a full desk keeps the chat'
    }
    await until('six tiles', async () => (await tiles().count()) === 6);
    await start('third-part');
-   await row('third-part').waitFor();
+   // Under the chat: known as a worker. VI: Đã nằm dưới chat: app đã biết nó là worker.
+   await pane().locator('[data-worker-row]', { hasText: 'third-part' }).waitFor();
    await go('third-part');
    await until('the third', () => shows('third-part'));
    assert.equal(await tiles().count(), 6);

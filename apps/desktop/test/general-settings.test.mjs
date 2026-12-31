@@ -32,7 +32,11 @@ const openGeneral = async () => {
    // The chats of two branches stand side by side in this narrow window, and the list with the gear is a drawer then.
    // VI: Chat của hai nhánh đứng cạnh nhau trong cửa sổ hẹp này, nên danh sách cùng bánh răng là một ngăn kéo.
    const gear = pane.getByRole('button', { name: 'Settings menu' });
-   if (!(await gear.count())) await pane.keyboard.press('Control+b');
+   if (!(await gear.count())) {
+      // In a terminal the key belongs to the shell. VI: Trong terminal, phím này thuộc về shell.
+      await pane.evaluate(() => document.activeElement?.blur());
+      await pane.keyboard.press('Control+b');
+   }
    await gear.click();
    await pane.locator('[data-gear-menu]').getByRole('menuitem', { name: 'Settings', exact: true }).click();
    await general().waitFor();

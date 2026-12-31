@@ -250,6 +250,6 @@ test('after the upgrade each old desk is named once, "Show me" finds its chat, a
    await pane().waitForTimeout(500);
    assert.equal(await told().count(), 0, 'only once');
    await list().getByRole('button', { name: 'Settings' }).click();
-   await pane().getByRole('button', { name: 'Where are my old desks?' }).click();
+   await pane().getByRole('menuitem', { name: 'Where are my old desks?' }).click();
    await told().waitFor();
 });

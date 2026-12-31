@@ -24,7 +24,7 @@ import { createRequire } from 'node:module';
 import { endApp } from './stop-daemon.mjs';
 import { freePort } from './free-port.mjs';
 import { P, phone as connect } from './phone.mjs';
-import { callDaemon, goToDesk, newWorktree, showTab, until } from './wait.mjs';
+import { callDaemon, goToDesk, newWorktree, until } from './wait.mjs';
 
 const APP = fileURLToPath(new URL('..', import.meta.url)).slice(0, -1);
 let PORT;
@@ -631,7 +631,7 @@ test('the phone sees the desk on the computer with its tiles, the last lines of 
    assert.equal(older.worktrees.some((one) => 'tiles' in one), false, 'an older phone gets what it always got');
    const shellPlace = (await homeOf()).worktrees.find(({ name }) => name === 'Shell-work').id;
    const shell = async () => (await homeOf()).worktrees.find(({ id }) => id === shellPlace);
-   await showTab(pane, 'terminal', 'Shell-work');
+   await pane.locator(`[data-tab-row="${paired.shell.id}"]`).getByRole('button').first().click();
    await until('its tiles', async () => (await shell()).tiles?.includes(paired.shell.id));
    assert.equal((await shell()).front, paired.shell.id);
    const chat = (await homeOf()).worktrees.find(({ id }) => id === paired.worktree).tabs.find(({ chatId }) => chatId === paired.chat.chatId);
