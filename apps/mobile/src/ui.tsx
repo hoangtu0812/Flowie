@@ -31,7 +31,6 @@ import { Overlay, uncoveredSince } from './overlay';
 import { veil } from './palette';
 import { DESK, deskAt, groupOf, ranFor, routeName, whereAt, type Mood, type Row } from './places';
 import { Pressable } from './press';
-import { useRemade } from './remade';
 import { askAll, askName, back, call, closeTab, hostName, localNetworkHint, navigate, openNew, reconnect, setDrag, drop, swapTiles, toast, turnTo, useNeeds, useSide, useStore, useTablet, zoomTile, type Closing, type Route } from './store';
 import { TextInput, Text } from './text';
 import { BranchLine, standing } from './tab-row';
@@ -244,7 +243,6 @@ export function Badge({ count }: { count: number }) {
 // VI: Ô nhập: một hàng khi nghỉ, khi chạm vào thì chữ nằm trên hàng nút cùng model và chế độ quyền (`tools`).
 // VI: `hold` giữ ô đang mở khi một bảng của chúng mở. Ô chữ không đổi chỗ trong cây nên khi bung vẫn giữ focus.
 export function Composer({
-   id,
    value,
    onChange,
    send,
@@ -260,8 +258,6 @@ export function Composer({
    tools,
    hold,
 }: {
-   // Of the chat it writes to. VI: Của chat mà ô này viết tới.
-   id: string;
    value: string;
    onChange: (value: string) => void;
    send: () => void;
@@ -284,7 +280,6 @@ export function Composer({
    const { colors, frost, seasonal } = useColors();
    const box = useRef<ComponentRef<typeof NativeInput>>(null);
    const { hard, focused, box: keys } = useEnter(send);
-   const wasTyping = useRemade(`box:${id}`, () => focused);
    // A keyboard put away with nothing written folds the box. Beside a real one it comes and goes by itself. VI: Cất bàn phím khi chưa viết gì thì ô gọn lại. Khi có bàn phím thật, nó tự hiện tự ẩn.
    useEffect(() => {
       if (hard) return;
@@ -322,7 +317,6 @@ export function Composer({
             <TextInput
                prose
                ref={box}
-               autoFocus={wasTyping}
                accessibilityLabel={t('Message')}
                accessibilityHint={guess ?? placeholder}
                multiline
@@ -653,7 +647,7 @@ export function Screen({
                {title}
             </Text>
             {/* The bar over the tiles names the place, so a tile says only how its tab stands. VI: Thanh phía trên các ô đã nêu nơi chốn, nên ô chỉ nói tab của nó ra sao. */}
-            {inTile && isTab ? !!spot && !!standing(spot.row) && <Text numberOfLines={1} style={{ fontSize: 13, lineHeight: 18, color: { waiting: colors.attention, working: colors.caution, failed: colors.error, done: colors.added, idle: colors.muted }[state!] }}>{worksFor ? t('Worker of {0}', worksFor) : standing(spot.row)}</Text> : !!about && (
+            {inTile && isTab ? !!spot && !!standing(spot.row) && <Text numberOfLines={1} style={{ flexShrink: 4, fontSize: 13, lineHeight: 18, color: { waiting: colors.attention, working: colors.caution, failed: colors.error, done: colors.added, idle: colors.muted }[state!] }}>{worksFor ? t('Worker of {0}', worksFor) : standing(spot.row)}</Text> : !!about && (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                        {state && state !== 'idle' && <Dot color={stateColor(spot.row.state)} live={state === 'working'} />}
                        {typeof about === 'string' ? (
@@ -665,8 +659,8 @@ export function Screen({
                        )}
                     </View>
                  )}
-            {/* In a narrow tile the branch gives way before the name does. VI: Ở ô hẹp thì nhãn nhánh co lại trước, tên giữ chỗ. */}
-            {inTile && (!!subtitle || !!branch) && <View style={{ flexShrink: 8, minWidth: 76 }}>{subtitle ?? <BranchLine branch={branch} />}</View>}
+            {/* In a narrow tile the branch gives way before the name does; where it is no button, down to its icon. VI: Ở ô hẹp thì nhãn nhánh co lại trước, tên giữ chỗ; khi nó không phải nút thì co tới còn icon. */}
+            {inTile && (!!subtitle || !!branch) && <View style={{ flexShrink: 8, minWidth: subtitle ? 52 : 14 }}>{subtitle ?? <BranchLine branch={branch} />}</View>}
          </View>
       </>
    );

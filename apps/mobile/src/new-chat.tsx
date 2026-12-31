@@ -128,7 +128,7 @@ export function NewChat({ hostId, desk, tree: given }: { hostId: string; desk: s
             <View style={{ gap: 8, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8 }}>
                {!!problem && <Text accessibilityLiveRegion="polite" style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 20, color: colors.error }}>{problem}</Text>}
                {busy && <Text accessibilityLiveRegion="polite" style={{ paddingHorizontal: 4, fontSize: 14, lineHeight: 20, color: colors.muted }}>{way === 'own' ? t('Making the branch and its folder. This can take a while.') : t('Opening…')}</Text>}
-               <Composer id={`${hostId}:${box}`} value={text} onChange={setText} send={() => void send()} ready={!!text.trim() && !!kind && !busy && online} placeholder={t('Message {0}, @ to mention files', AGENT_NAMES[kind ?? ''] ?? t('the agent'))} {...mentions} hold={!!picking} />
+               <Composer value={text} onChange={setText} send={() => void send()} ready={!!text.trim() && !!kind && !busy && online} placeholder={t('Message {0}, @ to mention files', AGENT_NAMES[kind ?? ''] ?? t('the agent'))} {...mentions} hold={!!picking} />
             </View>
          }
       >

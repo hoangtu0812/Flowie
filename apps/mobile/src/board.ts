@@ -29,6 +29,8 @@ const isBook = ({ width, height }: { width: number; height: number }) => width >
 // Whether the first screen stands beside the tiles. There it makes way for a page with a list of its own, as not both have room.
 // VI: Màn đầu tiên có đứng cạnh các ô không. Ở màn đó nó nhường chỗ cho trang có danh sách riêng, vì không đủ chỗ cho cả hai.
 export const hasBeside = (size: { width: number; height: number }, stack: Route[]) => isTablet(size) && (isBook(size) ? listIn(stack) < 0 : size.width >= 840);
+// How wide it is there: a little less where the tiles have little room. VI: Chiều rộng của nó ở đó: hẹp hơn một chút khi các ô có ít chỗ.
+export const listWidth = (size: { width: number; height: number }) => (isBook(size) ? 340 : 360);
 
 type Room = { width: number; height: number };
 const upright = ({ width, height }: Room) => height > width;

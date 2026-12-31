@@ -867,7 +867,10 @@ export function Chat({
       if (spot.current?.row.offsetHeight && performance.now() < turning.current) {
          const { row, part } = spot.current;
          follow.current = false;
-         list.current?.getNativeScrollRef()?.scrollTo({ y: row.offsetTop + part * row.offsetHeight, animated: false });
+         const to = row.offsetTop + part * row.offsetHeight;
+         list.current?.getNativeScrollRef()?.scrollTo({ y: to, animated: false });
+         // Ignored too while the rows are not laid out yet. VI: Lệnh này cũng bị bỏ qua khi các dòng chưa dàn xong.
+         if (tries && Math.abs(place.current.y - to) > 1) frame.current = requestAnimationFrame(() => stick(tries - 1));
          return setAway(true);
       }
       const { y, view, content } = place.current;
@@ -1000,7 +1003,10 @@ export function Chat({
                   else if (up) follow.current = false;
                   setAway(!follow.current);
                }}
-               onScrollBeginDrag={() => (again.current = undefined)}
+               onScrollBeginDrag={() => {
+                  again.current = undefined;
+                  cancelAnimationFrame(frame.current);
+               }}
                onScrollEndDrag={mark}
                onMomentumScrollEnd={mark}
                contentContainerStyle={{ ...column, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, gap: 12 }}
@@ -1212,7 +1218,6 @@ export function Chat({
                {state && <SwitchNote state={state} configure={configure} />}
                {strip}
                {(!closed || working) && <Composer
-                  id={`${hostId}:${chatId}`}
                   value={text}
                   onChange={setText}
                   send={send}

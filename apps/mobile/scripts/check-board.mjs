@@ -3,7 +3,7 @@
 // VI: Kiểm tra src/board.ts bằng chế độ bỏ kiểu TypeScript của Node (Node 22.18+): các ô của bàn nằm ở đâu trên máy tính bảng, ô nào nhường chỗ cho
 // VI: bàn phím, trang nào dùng hết chỗ và những gì được đọc lại từ thiết bị.
 import assert from 'node:assert/strict';
-import { barsOf, BESIDE_FROM, boxesOf, EVEN, fills, GAP, hasBeside, isColumn, isTablet, keptFrom, keptOf, listIn, newestKept, overKeyboard, sameTab, settled, sized, splitBy, tileAt, unshown } from '../src/board.ts';
+import { barsOf, BESIDE_FROM, boxesOf, EVEN, fills, GAP, hasBeside, isColumn, isTablet, keptFrom, keptOf, listIn, listWidth, newestKept, overKeyboard, sameTab, settled, sized, splitBy, tileAt, unshown } from '../src/board.ts';
 
 assert.equal(isTablet({ width: 900, height: 411 }), false, 'a phone on its side is no tablet');
 const tiles = [{ name: 'home' }, { name: 'session' }];
@@ -17,6 +17,8 @@ for (const [width, height] of [[932, 696], [816, 609], [832, 750], [970, 875]]) 
    assert.ok(width - 16 >= BESIDE_FROM, 'which then has room');
    assert.equal(hasBeside({ width: height, height: width }, tiles), height >= 840, `${height} upright: a drawer unless as wide as before`);
 }
+// Two tiles beside the list leave each room for a command. VI: Hai ô cạnh danh sách, ô nào cũng còn chỗ cho một lệnh.
+assert.deepEqual([[816, 609], [932, 696], [1024, 768], [820, 1180]].map(([width, height]) => listWidth({ width, height })), [340, 340, 360, 360]);
 for (const size of [{ width: 416, height: 657 }, { width: 475, height: 751 }]) assert.equal(isTablet(size), false, 'the outer screen is a phone');
 assert.equal(isTablet({ width: 725, height: 542 }) && !hasBeside({ width: 725, height: 542 }, tiles), true, 'with everything drawn larger the list has no room beside');
 // Part of an iPad on its side, as wide but higher, and one that is wider: as before. VI: Một phần của iPad nằm ngang, rộng bằng nhưng cao hơn, và máy rộng hơn: như trước.
