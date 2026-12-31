@@ -629,6 +629,10 @@ export type ChatRecord =
         event: string;
         text: string;
         at: number;
+        // The chat went to another worktree here (`moved`); `text` says it in short for a phone that does not know this. `files` are
+        // those that went along, 200 at most. VI: Chat sang worktree khác tại đây (`moved`); `text` nói ngắn gọn cho điện thoại chưa
+        // VI: biết điều này. `files` là các file đi theo, tối đa 200.
+        moved?: { from: string; to: string; keep: ChatMove['keep']; count: number; files?: string[]; back?: true };
      };
 
 export type ChatState = {
@@ -673,7 +677,32 @@ export type ChatState = {
    suggestion?: string;
    // What this chat's turns used together. VI: Các lượt của chat này cộng lại đã dùng bao nhiêu.
    spent?: Spent;
+   // The worktree this chat goes to when its turn ends, and why it could not go there (chat-move.ts). `moving` while it goes: a
+   // message sent meanwhile waits. VI: Worktree mà chat sẽ sang khi hết lượt, và vì sao chưa sang được (chat-move.ts). `moving` là
+   // VI: đang chuyển: tin gửi lúc này sẽ chờ.
+   next?: ChatMove;
+   // `held`: a move is still being put back, and no message goes to the agent until it is. VI: `held`: lần chuyển còn đang được trả lại, và chưa
+   // VI: tin nào tới agent cho tới khi xong.
+   stuck?: { to: string; files?: MoveMisfit[]; said?: string; held?: true };
+   moving?: true;
 };
+
+// What happens to the files that are not committed: they go along, are committed first, or all stay. `message` is the commit's.
+// `seen` is every file the person was shown: what the chat writes after that, while its turn goes on, was left out by nobody.
+// VI: Số phận các file chưa commit: đi theo, được commit trước, hoặc ở lại hết. `message` là tin của commit. `seen` là mọi file người dùng đã
+// VI: được xem: thứ chat ghi sau đó, khi lượt còn chạy, chưa được ai bỏ chọn.
+export type ChatMove = { to: string; keep: 'take' | 'commit' | 'leave'; files: string[]; seen?: string[]; message?: string };
+// Why a file cannot go: both sides changed the same place, it has changes there that are not committed, something else has its name there,
+// it is no plain file, or it is over 64 MB.
+// VI: Vì sao file không đi được: hai bên sửa cùng chỗ, ở đó file đang có thay đổi chưa commit, ở đó thứ khác giữ tên này, nó không phải file
+// VI: thường, hoặc trên 64 MB.
+export type MoveMisfit = { path: string; why: 'conflict' | 'dirty' | 'taken' | 'kind' | 'big' };
+// `mine`: a tool of this chat wrote it, as far as its records say; `others` are the open chats of the same worktree that did.
+// VI: `mine`: một công cụ của chat này đã ghi nó, theo những gì chat còn lưu; `others` là các chat đang mở ở cùng worktree đã ghi nó.
+export type MoveFile = { path: string; status: string; was?: string; mine: boolean; others: string[] };
+export type MoveLook = { files: MoveFile[]; busy: boolean; no?: { vi: string; en: string } };
+// `waits`: it goes when the turn ends. `misfits`: nothing changed, on either side. VI: `waits`: sẽ sang khi hết lượt. `misfits`: chưa đổi gì ở cả hai bên.
+export type MoveDone = { waits?: true; misfits?: MoveMisfit[] };
 
 // `at`: since when it runs, or when its turn ended. VI: `at`: chạy từ lúc nào, hoặc lượt của nó kết thúc lúc nào.
 export type ChatTask = { id: string; state: 'queued' | 'working' | 'asks' | 'done' | 'failed' | 'stopped'; at?: number };
