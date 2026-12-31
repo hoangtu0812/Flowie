@@ -13,11 +13,13 @@ permissions:
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         api: [30, 36]
+    env:
+      ANDROID_AVD_HOME: ${{ github.workspace }}/avd
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,10 +36,11 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           image='system-images;android-${{ matrix.api }};google_apis;x86_64'
           (yes || true) | "$sdk/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$sdk/avdmanager" create avd -n trial -k "$image" -d pixel_5
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd trial -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
-          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done' || { cat emulator.log; exit 1; }
+          sleep 5; kill -0 $! || { cat emulator.log; exit 1; }
       - run: bash trial/android/run.sh
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

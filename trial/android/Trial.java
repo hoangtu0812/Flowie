@@ -71,7 +71,7 @@ public class Trial extends Activity {
       begin(check, families);
       heard.clear();
       show("http://" + host + ":3123/page?case=" + URLEncoder.encode(name, "UTF-8") + "&token=" + token, "http://" + host + ":3123");
-      JSONObject end = heard.poll(100, TimeUnit.SECONDS);
+      JSONObject end = heard.poll(45, TimeUnit.SECONDS);
       log(name, new JSONObject(counts).put("finished", end != null));
    }
 

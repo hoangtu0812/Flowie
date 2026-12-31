@@ -23,9 +23,10 @@ keytool -genkeypair -keystore "$out/key" -storepass trial-only -alias a -keyalg 
 results=$PWD/../results.jsonl
 (cd .. && exec node server.mjs "$results") &
 trap 'kill %1' EXIT
+timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 1; done'
 adb install -r "$out/trial.apk"
 adb shell am start -n trial.page/.Trial
-for _ in $(seq 150); do grep -q 'open for outsiders' "$results" 2> /dev/null && break; sleep 4; done
+for _ in $(seq 75); do grep -q 'open for outsiders' "$results" 2> /dev/null && break; sleep 4; done
 token=$(jq -r 'select(.app == "open for outsiders") | .value' "$results" | tail -1)
 [ -n "$token" ] || { adb logcat -d | grep -iE 'trial|chromium|AndroidRuntime' | tail -80; exit 1; }
 # `adb shell` is another user than the app, as another app on the phone is. VI: `adb shell` là người dùng khác với app, như một app khác trên điện thoại.
