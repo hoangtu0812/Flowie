@@ -873,9 +873,24 @@ export class Orchestration {
    }
 
    // Gives a worker that was cut off its task once more, in the session it had. VI: Giao lại việc cho một worker vừa bị cắt ngang, trong đúng phiên cũ của nó.
-   goOn(id: string, words: string) {
+   // One turn, never two: a second one could run after it said it was done. Mail that did not reach it goes in the same message, and `restarted`
+   // says that Flowie was opened again, so a worker already in a turn, or about to be given one, goes on without these words.
+   // VI: Chỉ một lượt, không bao giờ hai: lượt thứ hai có thể chạy sau khi nó đã báo xong. Thư chưa tới được nó đi chung tin này, và `restarted`
+   // VI: cho biết Flowie vừa mở lại, nên worker đang trong lượt, hoặc sắp được giao một lượt, thì làm tiếp mà không cần lời này.
+   goOn(id: string, words: string, restarted = false) {
       const worker = this.saved.workers.find((one) => one.id === id);
-      if (worker) void this.tell(worker.chatId, words, `Your task was:\n\n${this.firstWords(worker)}`);
+      if (!worker) return;
+      const { chatId } = worker;
+      const unread = this.saved.mail.filter(({ to, wakes, read, hold }) => to === `chat:${chatId}` && wakes && !read && !hold);
+      if (restarted && (this.turning.has(chatId) || unread.some((mail) => this.sending.has(mail.id)))) return;
+      const more = `Your task was:\n\n${this.firstWords(worker)}`;
+      if (worker.after || worker.setup || !unread.some((mail) => !this.sending.has(mail.id))) return void this.tell(chatId, words, more);
+      void this.post({}, `chat:${chatId}`, 'flow', words, { must: true, wake: false, wakes: true, extra: { from: 'flowie', fromName: 'Flowie', more } })
+         .then(() => (worker.status === 'ended' || !this.host.chatAgent(chatId) ? this.reopen(worker) : undefined))
+         .then(() => this.handHeld(chatId))
+         .catch(() => {
+            // Kept, unread, for the chat's next turn. VI: Đã giữ, chưa đọc, cho lượt kế tiếp của chat.
+         });
    }
 
    // Ends a worker as the person stopped its flow. VI: Kết thúc một worker khi người dùng dừng quy trình của nó.

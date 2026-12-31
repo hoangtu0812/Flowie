@@ -201,7 +201,7 @@ export interface FlowHost {
    // Starts the worker of a step, with its brief. VI: Mở worker của một bước, kèm đề bài.
    open?(prepared: Prepared, brief: string, lead: string): Promise<void>;
    // Words to a worker that was cut off, with its task once more. VI: Lời tới một worker vừa bị cắt ngang, kèm lại việc của nó.
-   goOn?(workerId: string, text: string): void;
+   goOn?(workerId: string, text: string, restarted?: boolean): void;
    // A commit or a merge with the hooks of the project, for a limited time (`gitWork`). VI: Một commit hoặc merge kèm hook của dự án, trong thời gian có hạn (`gitWork`).
    work?(folder: string, ...args: string[]): Promise<GitWork>;
    // Whether a file's name says it may hold secrets. VI: Tên file có cho thấy nó chứa bí mật không.
@@ -1687,7 +1687,7 @@ export class FlowRuns {
          const { state, workerId } = run.steps[step.id]!;
          if (!workerId || !this.cut.delete(workerId) || state !== 'run') continue;
          if (step.kind === 'dep') this.clear(run, step.id, { vi: 'Flowie đóng lúc đang deploy, cần duyệt lại', en: 'Flowie was closed during the deploy, it needs your yes again' });
-         else if (this.host.worker(workerId)) this.host.goOn?.(workerId, 'Flowie was closed while you worked on this. See what is done already, then carry on from there.');
+         else if (this.host.worker(workerId)) this.host.goOn?.(workerId, 'Flowie was closed while you worked on this. See what is done already, then carry on from there.', true);
          else this.again(run, step, { vi: 'Phiên cũ không còn', en: 'Its session is gone' }, 'Another agent began this and stopped. See what is in the worktree (`git status`, `git log`) before you go on.');
       }
    }

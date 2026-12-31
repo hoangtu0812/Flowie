@@ -85,6 +85,7 @@ test('a bot asks, the PM answers it, and a job closed in the middle goes on with
    // As in flow.test.mjs: a daemon ended by force before this file is there cannot open its key again. VI: Như trong flow.test.mjs: daemon bị tắt cưỡng bức trước khi có file này thì không mở lại được khoá của nó.
    if (process.platform === 'win32') await until('the system key is on the disk', async () => /os_crypt/.test(await readFile(join(work.profile, 'daemon', 'Local State'), 'utf8').catch(() => '')), 60_000);
    const { pid } = await daemonInfo(work.profile);
+   const closed = Date.now();
    await work.reopen(async () => {
       process.kill(pid);
       await until('the daemon is gone', () => {
@@ -101,8 +102,10 @@ test('a bot asks, the PM answers it, and a job closed in the middle goes on with
    assert.deepEqual([(await room()).pm.state === 'new', (await room()).jobs.map((one) => one.id)], [false, [id]]);
    // Paused only once it goes on again. VI: Chỉ tạm dừng khi nó đã làm tiếp.
    const bot = async () => (await call('orch.workers'))[0];
-   await until('the bot goes on', async () => (await call('chat.open', (await bot()).chatId, worktreeId, 'claude')).records.some(({ text }) => /Flowie was closed while you worked/.test(text ?? '')), 60_000);
-   assert.deepEqual([(await job()).id, await step('c1'), await workers()], [id, 'run', 1]);
+   // By Flowie's words, by the answer that the restart cut off, or by both in one message. VI: Nhờ lời của Flowie, nhờ câu trả lời bị lần tắt cắt ngang, hoặc cả hai trong một tin.
+   const given = async () => (await call('chat.open', (await bot()).chatId, worktreeId, 'claude')).records.filter(({ kind, at }) => kind === 'orchestration' && at > closed);
+   await until('the bot goes on', async () => (await given()).length, 60_000);
+   assert.deepEqual([(await job()).id, await step('c1'), await workers(), (await given()).length], [id, 'run', 1, 1]);
 
    await call('pm.pause', work.worktreeId, id);
    assert.deepEqual([(await job()).state, (await job()).paused], ['paused', 'person']);
@@ -160,6 +163,10 @@ test('a Codex bot that runs commands by itself is made to ask at once, in the mi
    await call('pm.commands', work.worktreeId, 'ask');
    await until('it goes on with less', async () => (await turns()).length === 2, 30_000);
    assert.deepEqual(await turns(), ['workspaceWrite', 'readOnly']);
-   await until('its step is done', async () => (await now()).steps.find(({ id }) => id === 'c1').state === 'done', 60_000);
+   await until('its step is done', async () => (await now()).steps.find(({ id }) => id === 'c1').state === 'done', 60_000).catch(async (cause) => {
+      const { chatId, worktreeId } = (await call('orch.workers')).find(({ agent }) => agent === 'codex');
+      const { records } = await call('chat.open', chatId, worktreeId, 'codex');
+      throw new Error(JSON.stringify({ step: (await now()).steps[1], asks: (await now()).asks, turns: await turns(), records: records.slice(-8) }).slice(0, 6000), { cause });
+   });
    assert.equal((await call('orch.workers')).filter(({ agent }) => agent === 'codex').length, 1, 'the same bot');
 });

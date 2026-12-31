@@ -1137,6 +1137,38 @@ test('mail taken is on disk as read at once, so a restart never hands it again; 
    assert.doesNotMatch(handed, /Taken\./);
 });
 
+test('after a restart a bot goes on in one turn: mail that did not reach it comes with those words, and one already in a turn is left alone', async () => {
+   const env = setup();
+   const { worker } = await env.run.run('worker.start', { task: 'a part', name: 'part', worktree: 'current' }, { chatId: 'lead', worktreeId: 'r::/idle' });
+   const chatId = env.run.workers().find(({ id }) => id === worker.id).chatId;
+   env.hooks.queue = new Set([chatId]);
+   await env.run.run('send', { to: worker.id, type: 'status', text: 'It is port 8080.' }, { chatId: 'lead' });
+   const saved = readFileSync(env.file, 'utf8');
+   const words = 'Flowie was closed.';
+
+   // Its chat is not open yet. VI: Chat của nó chưa mở.
+   const shut = setup({}, {}, JSON.parse(saved));
+   shut.run.goOn(worker.id, words, true);
+   await until('it is told', () => shut.said.length);
+   await new Promise((next) => setTimeout(next, 50));
+   assert.equal(shut.said.length, 1);
+   assert.match(shut.said[0].text, /It is port 8080\.[\s\S]*Flowie was closed\.[\s\S]*Your task was:/);
+   assert.deepEqual(shut.opened.map((one) => one.chatId), [chatId]);
+
+   // The window opened it first, so its mail is on the way or being read. VI: Cửa sổ đã mở nó trước, nên thư đang trên đường hoặc đang được đọc.
+   for (const queued of [true, false]) {
+      const open = setup({}, {}, JSON.parse(saved));
+      open.open.add(chatId);
+      if (queued) open.hooks.queue = new Set([chatId]);
+      open.run.chatOpened(chatId);
+      if (!queued) open.run.chatChanged(chatId, { status: 'working' });
+      open.run.goOn(worker.id, words, true);
+      await new Promise((next) => setTimeout(next, 50));
+      assert.deepEqual(open.said.map(({ text }) => /Flowie was closed/.test(text)), [false], `queued: ${queued}`);
+      open.run.chatChanged(chatId, { status: 'idle' });
+   }
+});
+
 test('mail that Stop gives back is not handed over again by the state Stop publishes, only by the next turn', async () => {
    const env = setup();
    const { run, said, hooks } = env;

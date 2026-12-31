@@ -711,7 +711,7 @@ function serve(home: string, appKey: string, pipe: string) {
          folders.set(place, worktreePath(place));
          await orchestration.openStep(prepared, brief, lead, place);
       },
-      goOn: (id, text) => orchestration.goOn(id, text),
+      goOn: (id, text, restarted) => orchestration.goOn(id, text, restarted),
       lower: (id, mode) => {
          const chatId = orchestration.workers().find((worker) => worker.id === id)?.chatId;
          if (!chatId) return;
