@@ -139,6 +139,7 @@ let effort = flag('--effort') ?? 'high';
 const log = (line) =>
    process.env.FAKE_CLAUDE_LOG && appendFileSync(process.env.FAKE_CLAUDE_LOG, `${line}\n`);
 log(`argv ${JSON.stringify(argv)}`);
+log(`cwd ${process.cwd().replaceAll('\\', '/')}`);
 
 const out = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -684,6 +685,12 @@ for await (const line of createInterface({ input: process.stdin })) {
    if (!line.trim()) continue;
    const message = JSON.parse(line);
    log(`in ${message.type} ${message.request?.subtype ?? message.response?.subtype ?? ''}`);
+   // Claude Code 2.1.355 with a session it does not have; the file named here stands for that. VI: Claude Code 2.1.355 khi không có phiên đó; file
+   // VI: có tên này đại diện cho trường hợp ấy.
+   if (message.type === 'user' && resumed && existsSync(process.env.FAKE_CLAUDE_LOST ?? '')) {
+      out({ type: 'result', subtype: 'error_during_execution', ...base(), duration_ms: 0, duration_api_ms: 0, is_error: true, num_turns: 0, total_cost_usd: 0, usage: {}, modelUsage: {}, permission_denials: [], errors: [`No conversation found with session ID: ${session}`] });
+      process.exit(1);
+   }
    if (message.type === 'control_request') {
       const { subtype } = message.request;
       if (subtype === 'initialize') {

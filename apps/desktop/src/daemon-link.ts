@@ -17,7 +17,7 @@ import type { BrowserAccess } from './ai/local-page';
 import { currentEvent, currentRecord, keepsAutomations, OLD_METHODS, oldTalk } from './ai/old-bots';
 import type { Spawned, SpawnOptions } from './ai/pty';
 import type { Sessions } from './ai/processes';
-import type { AgentId, ChatAnswer, ChatAttachment, ChatOrder, ChatSnapshot, ChatTask, MobileStatus, AgentStatus, OpenedChat, Spent } from './ai/types';
+import type { AgentId, ChatAnswer, ChatAttachment, ChatMove, ChatOrder, ChatSnapshot, ChatTask, MobileStatus, MoveDone, MoveLook, AgentStatus, OpenedChat, Spent } from './ai/types';
 import { recordCrash } from './crash-log';
 import { daemonFile, gone, holderOf, PROTOCOL, type DaemonFile, type DaemonState } from './daemon-file';
 
@@ -607,6 +607,10 @@ export function chatsOf(daemon: Daemon) {
       message: (chatId: string, text: string, attachments: ChatAttachment[] = [], now = false, task?: string) =>
          daemon.call('chat.message', chatId, text, attachments, [], now, task),
       tasks: (chatIds: string[]) => daemon.call<Record<string, ChatTask[]>>('chat.tasks', chatIds),
+      moveLook: (chatId: string) => daemon.call<MoveLook>('chat.moveLook', chatId),
+      move: (chatId: string, move: ChatMove, now: boolean) => daemon.call<MoveDone>('chat.move', chatId, move, now),
+      moveCancel: (chatId: string) => daemon.call<void>('chat.moveCancel', chatId),
+      moveUndo: (chatId: string) => daemon.call<void>('chat.moveUndo', chatId),
       dropTask: (chatId: string, worktreeId: string, agent: AgentId, task: string) => daemon.call<void>('chat.dropTask', chatId, worktreeId, agent, task),
       unqueue: (chatId: string, id: string, sendNow: boolean) =>
          daemon.call<boolean | undefined>('chat.unqueue', chatId, id, sendNow),
