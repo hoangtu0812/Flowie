@@ -384,6 +384,8 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
    // Agents that would ask before each command even so; a bot with an access of its own is not one of them.
    // VI: Các agent dù vậy vẫn hỏi trước từng lệnh; bot có mức quyền đặt riêng thì không tính.
    const asksOn = choose ? [...new Set(plan.steps.filter(({ kind, agent, access, skip }) => !skip && access === accessFor(kind, agent) && asksStill(kind, agent, undefined, 'alone')).map(({ agent }) => agentWord(agent!)))].join(', ') : '';
+   // Codex has one access that asks, for files and commands alike. VI: Codex chỉ có một mức quyền biết hỏi, chung cho cả file và lệnh.
+   const codexAsks = choose && plan.steps.some(({ kind, agent, access, skip }) => !skip && (kind === 'code' || kind === 'test') && agent === 'codex' && access === 'ask');
    const first = plan.after && room.jobs.find(({ id }) => id === plan.after);
    // The bot of a step: the first of a kind and the second are two bots, as in the team. VI: Bot của một bước: bước đầu và bước thứ hai cùng loại là hai bot, như trong đội.
    const roles = plan.steps.map((step) => roleOf(plan, step));
@@ -411,6 +413,7 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
             {!!plan.files.length && <details className="mt-0.5"><summary className="w-max cursor-pointer hover:text-foreground">{say({ vi: `Dự kiến sửa ${plan.files.length} file`, en: `Expects to change ${plan.files.length} ${plan.files.length === 1 ? 'file' : 'files'}` })}</summary>{plan.files.map((path) => <code key={path} className="block truncate font-mono text-xs" title={path}>{path}</code>)}</details>}
          </div>
          {choose && <Hint icon={<TriangleAlert aria-hidden />}>{say({ vi: 'Tự chạy thì bot có thể chạy cả lệnh ngoài ý muốn, nên khoá nhánh chính trên GitHub hoặc Azure DevOps. Chọn một lần cho dự án, đổi lại ở bảng Đội.', en: 'Alone, a bot may also run commands you did not want, so protect the main branch on GitHub or Azure DevOps. Chosen once for the project; the team panel changes it.' })}</Hint>}
+         {codexAsks && <Hint icon={<Info aria-hidden />}>{say({ vi: 'Nếu chọn hỏi từng lệnh, Codex hỏi cả khi sửa file.', en: 'If each command is asked, Codex also asks before it changes files.' })}</Hint>}
          {asksOn && <Hint icon={<Info aria-hidden />}>{say({ vi: `${asksOn} vẫn hỏi từng lệnh dù bạn chọn tự chạy.`, en: `${asksOn} still asks before each command, even if you let the bots run them alone.` })}</Hint>}
          <div className="mt-0.5 flex flex-wrap items-center gap-[7px]">
             {choose ? FIRST_YES.map(([one, words]) => <Press key={one} look="main" disabled={busy} onClick={() => run(opened(room.desk).then(() => api.pm.agree(room.desk, shown, one)))}>{say(words)}</Press>)

@@ -197,6 +197,11 @@ test('the first yes of a project also says how commands run, by one of two butto
    assert.equal((await told('pm.agree', 3))[2], 'ask');
    assert.equal((await asked('pm.commands')).length, 0, 'one press, one call');
    assert.equal(await card('plan-152').getByText(/still asks before each command/).count(), 0);
+   assert.equal(await card('plan-152').getByText(/Codex also asks/).count(), 0);
+   await put(codex(), JOURNAL.slice(0, 3));
+   await card('plan-152').getByText('If each command is asked, Codex also asks before it changes files.').waitFor();
+   assert.match(await card('plan-152').locator('[data-plan-step="c1"]').innerText(), /Codex · commands alone: Edit files, asking each: Ask first/);
+   assert.equal(await card('plan-152').getByText(/still asks before each command/).count(), 0);
    await put(asksOn(), JOURNAL.slice(0, 3));
    await card('plan-152').getByText(/^OpenCode still asks before each command/).waitFor();
    await put(ROOMS.plan, JOURNAL.slice(0, 3));
@@ -311,7 +316,9 @@ test('a bot that asks to run a command waits in the strip and is answered in its
 // VI: Một bước dừng hai lần, và một kế hoạch đầu tiên có agent hỏi trước từng lệnh dù chọn gì.
 const STUCK = { id: 'ask-9', at: 1, step: 'c1', why: 'stuck', title: w('Code dừng hai lần. Làm gì tiếp?', 'Code stopped twice. What next?'), text: w('Phần đã làm còn nguyên.', 'What was done is still there.'), facts: [], options: [{ id: 'again', main: true, label: w('Chạy lại', 'Run it again') }, { id: 'agent:codex', label: w('Codex làm tiếp', 'Codex goes on') }, { id: 'me', label: w('Tôi tự xử lý', 'I will deal with it') }, { id: 'stop', label: w('Dừng', 'Stop it') }] };
 const stopped = () => { const [job, ...rest] = ROOMS.working.jobs; return { ...ROOMS.working, jobs: [{ ...job, state: 'broken', now: undefined, asks: [STUCK], steps: job.steps.map((step, at) => (at ? step : { ...step, state: 'fail' })) }, ...rest] }; };
-const asksOn = () => { const [open] = ROOMS.choose.plans; return { ...ROOMS.choose, plans: [{ ...open, steps: open.steps.map((step) => (step.kind === 'code' ? { ...step, agent: 'opencode', alone: undefined } : step)) }] }; };
+const coder = (more) => { const [open] = ROOMS.choose.plans; return { ...ROOMS.choose, plans: [{ ...open, steps: open.steps.map((step) => (step.kind === 'code' ? { ...step, ...more } : step)) }] }; };
+const asksOn = () => coder({ agent: 'opencode', alone: undefined });
+const codex = () => coder({ agent: 'codex', access: 'ask', alone: 'edit' });
 
 test('a step that stopped twice asks with the choices of the app', async () => {
    const answers = (await asked('flow.answer')).length;
@@ -475,7 +482,7 @@ test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () 
       };
       for (const [name, at, lines, more] of [
          ['1-vao-phong', ROOMS.first, []], ['8-loi', ROOMS.trouble, JOURNAL.slice(0, 2)], ['8-pm-het', ROOMS.pmLimit, JOURNAL.slice(0, 2)],
-         ['8-dung-hai-lan', stopped(), JOURNAL.slice(0, 2)], ['4-chon-lenh', ROOMS.choose, JOURNAL.slice(0, 3)], ['4-chon-lenh-van-hoi', asksOn(), JOURNAL.slice(0, 3)], ['4-ke-hoach', ROOMS.plan, JOURNAL.slice(0, 3)], ['5-ba-task', ROOMS.working, JOURNAL.slice(0, 7)], ['9-viec-nho', ROOMS.paused, JOURNAL.slice(0, 7)], ['10-doi', ROOMS.mixed, JOURNAL.slice(0, 7), run(second)],
+         ['8-dung-hai-lan', stopped(), JOURNAL.slice(0, 2)], ['4-chon-lenh', ROOMS.choose, JOURNAL.slice(0, 3)], ['4-chon-lenh-van-hoi', asksOn(), JOURNAL.slice(0, 3)], ['4-chon-lenh-codex', codex(), JOURNAL.slice(0, 3)], ['4-ke-hoach', ROOMS.plan, JOURNAL.slice(0, 3)], ['5-ba-task', ROOMS.working, JOURNAL.slice(0, 7)], ['9-viec-nho', ROOMS.paused, JOURNAL.slice(0, 7)], ['10-doi', ROOMS.mixed, JOURNAL.slice(0, 7), run(second)],
       ]) {
          await put(at, lines, more);
          if (name === '10-doi') await room().locator('[data-pm-team]').click();
