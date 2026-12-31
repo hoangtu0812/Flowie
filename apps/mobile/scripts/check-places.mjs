@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { setLanguage } from '../src/words.ts';
-import { chatName, deskAt, isBranchName, movedWords, pageRows, whereAt, whereWords, wordsBranch, branchesOf, firstRows, isOver, unopened, isTooOld, onePerProject, taskBranch, taskColumns, taskDraft, taskIn, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords, merge, flowChoice, unlessLocked } from '../src/places.ts';
+import { chatName, deskAt, isBranchName, movedWords, pageRows, whereAt, whereWords, wordsBranch, branchesOf, firstRows, isOver, unopened, isTooOld, onePerProject, taskBranch, taskColumns, taskDraft, taskIn, askParts, askTitle, canAnswerFromNotification, canResend, draftsToKeep, parsed, safeLink, isLocalAddress, TERM_LINK, chatState, doingLine, mergeChanges, needLine, newestOnly, stepsLabel, tokenAt, toTell, toolChanges, ranFor, routeName, tabOf, settle, sharedImages, filePlace, matches, treeLines, underRoot, tabName, desksOf, leadOf, plainWords, problemText, projectsOf, rowsOf, sayOf, sessionRoute, spotOf, canAnswerInList, runningOf, unasked, worksOf, projectWords, noteWords, commandsFor, spentWords, merge, flowChoice, unlessLocked, fileAt, linkPieces } from '../src/places.ts';
 
 // The desks: the one on the computer's screen, the shared desk, then the others with something open, and never a worktree with nothing
 // open. Workers stand under the chat that gave them work, wherever they are, and a tab outside the tiles is kept apart.
@@ -346,6 +346,7 @@ const found = (line) => line.match(new RegExp(TERM_LINK, 'g')) ?? [];
 assert.deepEqual(found('  at src/cart/total.ts:42 (1 failed)'), ['src/cart/total.ts:42']);
 assert.deepEqual(found('Local: http://localhost:5173/, docs https://vite.dev/guide.'), ['http://localhost:5173/', 'https://vite.dev/guide']);
 assert.deepEqual(found(String.raw`see C:\work\acme\a.ts:3:9 and ./b/c.json)`), [String.raw`C:\work\acme\a.ts:3:9`, './b/c.json']);
+assert.deepEqual(found('C:/work/acme/a.ts:3 and src/a.ts:42-50.'), ['C:/work/acme/a.ts:3', 'src/a.ts:42-50']);
 assert.deepEqual(found('15 passed, 1/2.5 done, file:// and javascript:alert(1)'), []);
 assert.equal(isLocalAddress('http://localhost:5173/'), true);
 assert.equal(isLocalAddress('http://127.0.0.1'), true);
@@ -366,6 +367,31 @@ assert.equal(filePlace(undefined, []), undefined);
 assert.equal(underRoot('r::C:/work/app', 'c:\\Work\\app\\src\\a.ts'), 'src/a.ts');
 assert.equal(underRoot('r::/work/app', '/work/application/a.ts'), '/work/application/a.ts');
 assert.equal(underRoot('r::/work/app', 'src/a.ts'), 'src/a.ts');
+
+// The file and line an agent names, in the forms agents write. VI: File và dòng mà agent nêu, theo các dạng agent hay viết.
+const spaced = 'r::C:/My Work/app';
+for (const [link, path, line] of [
+   ['src/a.ts', 'src/a.ts', undefined],
+   ['src/a.ts:42', 'src/a.ts', 42],
+   ['a.ts:42:7', 'a.ts', 42],
+   ['src/a.ts:42-50', 'src/a.ts', 42],
+   ['src/a.ts#L42-L50', 'src/a.ts', 42],
+   [String.raw`c:\my work\APP\src\a.ts:3:9`, 'src/a.ts', 3],
+   ['C:/My%20Work/app/a.ts', 'a.ts', undefined],
+   ['C:/other/a.ts:1', 'C:/other/a.ts', 1],
+]) assert.deepEqual(fileAt(spaced, link), { path, line }, link);
+for (const link of ['https://a.vn/b.ts', 'mailto:a@b.vn', 'mailto:1@b.vn', 'file:///x/a.ts', 'javascript:x', 'intent://x', '#top']) assert.equal(fileAt(spaced, link), undefined, link);
+
+// What prose holds to press. Without a worktree, only addresses. VI: Những gì chạm được trong văn xuôi. Không có worktree thì chỉ có địa chỉ.
+const pressed = (words, tree = spaced) => linkPieces(words, tree).filter(({ isLink }) => isLink).map(({ text }) => text);
+assert.deepEqual(pressed('Sửa src/a.ts:42:7, (./b/c.json) và https://a.vn/x.'), ['src/a.ts:42:7', './b/c.json', 'https://a.vn/x']);
+assert.deepEqual(pressed(String.raw`C:\My Work\app\a.ts:3, C:/My Work/app/src/b.ts; D:\x\c.ts`), [String.raw`C:\My Work\app\a.ts:3`, 'C:/My Work/app/src/b.ts', String.raw`D:\x\c.ts`]);
+for (const words of ['a/b', 'npm run build', 'and/or', '31/12/2026', '1/2.5', 'km/h.', 'v1.2', 'a.ts', '~/a/b.ts', 'application/vnd.ms-excel', 'origin/main...HEAD', 'thư/mục/a.md', 'app/[id]/x/page.tsx', 'file:///C:/x/a.ts']) assert.deepEqual(pressed(words), [], words);
+assert.deepEqual(linkPieces('src/a.ts and https://a.vn').filter(({ isLink }) => isLink).map(({ text }) => text), ['https://a.vn']);
+// Without the limit this ends as a path, after seconds of search. VI: Không có giới hạn thì chuỗi này thành đường dẫn, sau nhiều giây tìm.
+const data = `${'ab/cd/ef'.repeat(5000)}.ts`;
+assert.deepEqual(linkPieces(data, spaced), [{ text: data, isLink: false }]);
+assert.equal(linkPieces('x src/a.ts, ~/b/c.ts y', spaced).map(({ text }) => text).join(''), 'x src/a.ts, ~/b/c.ts y');
 
 // The file tree. VI: Cây file.
 const held = { '': { entries: [{ name: 'src', folder: true }, { name: 'docs', folder: true }, { name: 'a.md' }], more: true }, src: { entries: [] }, docs: 'Gone' };
