@@ -12,7 +12,7 @@ import { ACCESS, checkFlow, into, KINDS, nameOf, type Flow, type FlowStep, type 
 import { bare, ID, IDS, plain, QUOTED } from './flow-ask';
 import { hashOf } from './flow-hash';
 import type { FlowLogs } from './flow-log';
-import { accessFor, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSide, type PmState, type RoomLine, type Commands } from './flow-plan';
+import { accessFor, needsChoice, PM_COMMANDS, roleOf, type Consent, type Job, type JobSide, type NewLine, type Plan, type PlanShown, type PlanStep, type PmRoom, type PmSide, type PmState, type RoomLine, type Commands } from './flow-plan';
 import { LIMIT } from './flow-runs';
 import type { SavedFlows } from './flow-saved';
 import { Problem } from './git';
@@ -58,8 +58,6 @@ const matches = (plan: Plan, shown: unknown) => {
    const { id, rev, hash } = (shown ?? {}) as Partial<PlanShown>;
    return plan.id === id && plan.rev === rev && plan.hash === hash;
 };
-// A plan that writes or tests code waits for the choice of how commands run. VI: Kế hoạch có viết hay thử code thì đợi lựa chọn cách chạy lệnh.
-const needsChoice = ({ steps }: Plan) => steps.some(({ kind, skip }) => (kind === 'code' || kind === 'test') && !skip);
 // The plan and its flow but for the access of the steps that run commands. VI: Kế hoạch cùng quy trình của nó, trừ quyền của các bước chạy lệnh.
 const butCommands = (plan: Plan, flow: Flow) => {
    const free = <Step extends PlanStep | FlowStep>(steps: Step[]) => steps.map((step): Step => (step.kind === 'code' || step.kind === 'test' ? { ...step, access: 'read' } : step));
@@ -116,7 +114,7 @@ export function statusOf(room: Pick<PmRoom, 'plans'> & Partial<Facts>, now = Dat
          ? [`Jobs (at most ${most} at once): ${going.length ? '' : 'none'}`.trimEnd(), ...going.map((job) => jobLine(job, now)), ...(over.length ? [`Ended last: ${over.map(({ task, state }) => `${taskName(task)} ${state}`).join('; ')}`] : [])]
          : ['Jobs, queue and team: could not be read just now. Say so when asked; do not guess.']),
       ...(team?.length ? [`Bots: ${team.map(({ id, agent, access }) => `${id} ${agent ?? '-'} (${access})`).join(', ')}`] : []),
-      ...(jobs && !commands ? ['How the bots that write code run commands: the person has not chosen yet. They choose it with one of the two buttons on the card or in the panel of the team, and until then "làm đi" does not begin a plan that changes code. Never choose or recommend one for them.'] : []),
+      ...(jobs && !commands ? ['How the bots that write code run commands: the person has not chosen yet. They choose it with one of the two buttons on the card or in the panel of the team, and until then "làm đi" does not begin a plan that writes or tests code. Never choose or recommend one for them.'] : []),
       `Plans that wait for the person's yes: ${plans.length ? '' : 'none'}`.trimEnd(),
       ...plans.map((plan) => `- ${plan.id}, version ${plan.rev}: ${taskName(plan.task)}; ${quoted(plan.goal, 300)}`),
    ].join('\n');
@@ -309,7 +307,7 @@ export class FlowPm implements PmSide {
       const open = this.opened(book);
       // "Triển khai" is also the word for a deploy: while one waits for the person, it may mean that. VI: "Triển khai" cũng là chữ để nói deploy: khi có lần deploy đang chờ người dùng thì câu đó có thể nói về nó.
       const deploy = bare(text).includes('trien khai') && !!jobs?.some((job) => job.asks.some((one) => one.deploy));
-      const unchosen = !!jobs && !commands && open.length === 1 && needsChoice(open[0]!.plan);
+      const unchosen = !!jobs && open.length === 1 && needsChoice(open[0]!.plan.steps, commands);
       const yes = asks && jobs && !deploy && !unchosen && open.length === 1 && matches(open[0]!.plan, shown) ? open[0] : undefined;
       const n = this.line(book, { kind: 'say', text, ...(files.length && { files: files.length }), by });
       const about = !asks || yes ? undefined : open.length > 1 ? 'Flowie did not take this as a yes, as more than one plan waits. The person has to press the button on the card they mean.' : unchosen ? 'Flowie did not take this as a yes, as the person has not chosen yet how the bots that write code run commands in this project. The card has two buttons, and either one chooses and agrees at once. Point to them and recommend neither.' : open.length ? 'Flowie did not take this as a yes, as the plan had changed, was not on the screen with it, the room could not be read, or the words may be about a deploy. The card is still open: the person can press its button.' : 'No plan waits, so this started nothing.';
@@ -336,7 +334,7 @@ export class FlowPm implements PmSide {
          await this.host.commands(desk, commands as Commands);
          // The choice it was made anew with has to be the one pressed. VI: Lựa chọn dùng để tính lại phải đúng là lựa chọn vừa bấm.
          if ((await this.fitAgain(desk)) !== commands || kept.plan.state !== 'open' || butCommands(kept.plan, kept.flow) !== seen) throw changed();
-      } else if (needsChoice(kept.plan)) {
+      } else if (needsChoice(kept.plan.steps)) {
          if (!(await this.host.facts(desk)).commands) throw new Problem('Hãy chọn bot tự chạy lệnh hay hỏi từng lệnh, bằng một trong hai nút trên thẻ.', 'Choose whether the bots run commands by themselves or ask before each, with one of the two buttons on the card.');
          if (kept.plan.state !== 'open' || !matches(kept.plan, shown)) throw changed();
       }
