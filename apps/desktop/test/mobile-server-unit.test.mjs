@@ -392,3 +392,21 @@ test('a phone cannot push while the computer does not let it, even by calling it
    ]);
    await rm(folder, { recursive: true, force: true });
 });
+
+// A frame over the phone's limit cut the connection, and the phone asked for the same chat again, for ever (DTD-2396).
+// VI: Khung vượt giới hạn của điện thoại làm đứt kết nối, rồi điện thoại lại mở đúng chat đó, lặp mãi (DTD-2396).
+test('a long chat arrives with its newest records, and no answer is too large for the phone', async (t) => {
+   const records = Array.from({ length: 3000 }, (_, id) => ({ id, kind: 'tool', output: 'ệ'.repeat(1500) }));
+   const host = { call: async (method) => (method === 'chat.open' ? { model: 'm', records } : 'x'.repeat(P.MOST_FRAME)) };
+   const server = new MobileServer(await mkdtemp(join(tmpdir(), 'flowie-large-')), host, keys);
+   t.after(() => server.close());
+   const offer = P.decodeOffer((await server.offer()).url);
+   const client = await phone(Number(process.env.FLOWIE_MOBILE_PORT), offer);
+   const chat = await client.call('chat.open', 'c', 'w', 'claude');
+   assert.equal(chat.model, 'm');
+   assert.ok(chat.records.length > 100 && chat.records.length < records.length);
+   assert.deepEqual(chat.records.at(-1), records.at(-1));
+   assert.equal(chat.records[0].id, records.length - chat.records.length);
+   await assert.rejects(client.call('mobile.readFile', 'w', 'big'), /too large to send to the phone/);
+   assert.equal((await client.call('chat.open', 'c', 'w', 'claude')).model, 'm', 'the connection goes on');
+});

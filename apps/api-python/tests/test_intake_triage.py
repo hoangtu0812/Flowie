@@ -62,6 +62,11 @@ def test_one_status_from_state_results_and_issues(state, results, expected):
     assert request_status(state, results) == expected
 
 
+def test_an_issue_names_a_request_without_a_department():
+    assert triage_service._origin({"number": 3, "submitter_name": "Ann", "on_behalf_name": None, "department": None}) == "YC-3 · Ann"
+    assert triage_service._origin({"number": 3, "submitter_name": "Ann", "on_behalf_name": "B*n", "department": "KT"}) == "YC-3 · Ann gửi hộ B\\*n · KT"
+
+
 def test_public_text_carries_no_pictures():
     assert PublicText(title="Xuất Excel", body="Trước\n\n![a](/api/v1/attachments/x/preview)\n\nsau ![b](https://elsewhere.test/x.png)").body == "Trước\n\nsau"
 

@@ -7,7 +7,7 @@ VI: nội bộ, issue, project hay tên người khác.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .files import excerpt
 from .queries import (
     FILES_SELECT_ATTACHMENTS,
+    INTRO_FILES_SELECT_ATTACHMENTS,
+    INTRO_SELECT_INTAKE_PORTALS,
     ITEM_FILES_SELECT_INTAKE_ITEM_FILES,
     MESSAGES_SELECT_INTAKE_MESSAGES,
     RESULTS_SELECT_INTAKE_RESULTS,
@@ -27,6 +29,17 @@ async def results_of(db: AsyncSession, submission_ids: Iterable[str]) -> dict[st
     for row in (await db.execute(RESULTS_SELECT_INTAKE_RESULTS, {"submission_ids": list(found)})).mappings():
         found[row["submission_id"]].append(row)
     return found
+
+
+def file_fields(row: Any) -> dict[str, Any]:
+    return {"id": row["id"], "filename": row["filename"], "mimeType": row["mime_type"], "size": row["size"]}
+
+
+async def portal_intro(db: AsyncSession, portal_id: str) -> dict[str, Any]:
+    key = {"portal_id": portal_id}
+    row = (await db.execute(INTRO_SELECT_INTAKE_PORTALS, key)).mappings().one()
+    files = (await db.execute(INTRO_FILES_SELECT_ATTACHMENTS, key)).mappings()
+    return {"content": row["intro"] or "", "format": row["intro_format"], "files": [file_fields(item) for item in files]}
 
 
 def mine_row(row: Any, results: list[Any]) -> dict[str, Any]:
@@ -74,19 +87,19 @@ def item_fields(row: Any) -> dict[str, Any]:
 async def item_files(db: AsyncSession, item_ids: Iterable[str]) -> dict[str, list[dict[str, Any]]]:
     found: dict[str, list[dict[str, Any]]] = {item: [] for item in item_ids}
     for row in (await db.execute(ITEM_FILES_SELECT_INTAKE_ITEM_FILES, {"item_ids": list(found)})).mappings():
-        found[row["item_id"]].append({"id": row["id"], "filename": row["filename"], "mimeType": row["mime_type"], "size": row["size"]})
+        found[row["item_id"]].append(file_fields(row))
     return found
 
 
-async def conversation(db: AsyncSession, submission_id: str, reader_id: str, *, team: bool = False) -> dict[str, Any]:
+async def conversation(db: AsyncSession, submission_id: str, reader_id: str, *, team: bool = False, senders: Collection[str] = ()) -> dict[str, Any]:
     """Files and messages of a submission; files sent with a message are listed under it. Only the
-    team is told who wrote.
+    team is told who wrote. When a request was sent for somebody, its two `senders` see each other.
     VI: Tệp và tin nhắn của bài gửi; tệp gửi kèm tin nhắn được liệt kê dưới tin đó. Chỉ team được biết
-    VI: ai viết.
+    VI: ai viết. Với bài gửi hộ, hai người trong `senders` thấy tên nhau.
     """
     key = {"submission_id": submission_id}
     files = {
-        row["id"]: {"id": row["id"], "filename": row["filename"], "mimeType": row["mime_type"], "size": row["size"]}
+        row["id"]: file_fields(row)
         for row in (await db.execute(FILES_SELECT_ATTACHMENTS, key)).mappings()
     }
     messages = []
@@ -101,6 +114,6 @@ async def conversation(db: AsyncSession, submission_id: str, reader_id: str, *, 
         messages.append(
             {"id": row["id"], "kind": row["kind"], "content": row["content"], "event": data.get("event"), "files": sent,
              "part": data.get("part"), "outcome": data.get("outcome"), "item": data.get("item"),
-             "author": row["author_name"] if team else None, "viaMcp": row["via_mcp"] if team else False, "mine": row["author_id"] == reader_id, "createdAt": row["created_at"]}
+             "author": row["author_name"] if team or (row["author_id"] in senders and row["author_id"] != reader_id) else None, "viaMcp": row["via_mcp"] if team else False, "mine": row["author_id"] == reader_id, "createdAt": row["created_at"]}
         )
     return {"files": list(files.values()), "messages": messages}

@@ -1,16 +1,27 @@
 import { fileSize } from '../service-desk/ticket-files';
-import { isEmbeddableImage } from '../../lib/attachments';
+import { attachmentIdFromUrl } from '../../lib/attachment-url';
+import { attachmentPreviewUrl, isEmbeddableImage } from '../../lib/attachments';
 import { withBasePath } from '../../lib/base-path';
 import { imageReferences } from '../../lib/markdown-images';
+import { authenticatedFetch } from '../../lib/workspaces';
 
-/** A file waiting in the form. `url` shows a picture until it is stored. VI: Tệp đang chờ trong form. `url` để hiện ảnh trước khi được lưu. */
-export type StagedFile = { key: string; file: File; url?: string };
+export type IntakeFile = { id: string; filename: string; mimeType: string; size: number };
+/**
+ * A file of the form. `url` shows a picture in the text; `stored` marks one the server already has,
+ * which is named again instead of sent again.
+ * VI: Một tệp trong form. `url` để hiện ảnh trong chữ; `stored` đánh dấu tệp server đã có, khi lưu chỉ
+ * VI: nêu lại chứ không gửi lại.
+ */
+export type StagedFile = { key: string; file: File; url?: string; stored?: IntakeFile };
+/** What the form opens with when it changes something stored. VI: Nội dung ban đầu khi form sửa một bài đã lưu. */
+export type StoredDraft = { content: string; pictures: StagedFile[]; attached: StagedFile[] };
 
 const MB = 1024 * 1024;
 const MAX_FILE = 10 * MB;
 const MAX_TOTAL = 45 * MB;
 export const MAX_FILES = 20;
 export const MAX_TEXT = 20_000;
+export const MAX_INTRO = 300_000;
 const DOCUMENTS = /\.(pdf|docx|xlsx|txt)$/i;
 export const ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,image/avif,.pdf,.docx,.xlsx,.txt';
 
@@ -102,10 +113,81 @@ export const restoredText = (content: string) =>
    content.replace(/(!\[[^\]]*\]\()blob:[^)\s]+(\))/g, `$1${NOT_PASTED.url}$2`);
 
 /**
- * What a draft sends: the text naming each picture by its key, and only the files it still uses.
- * `missing` counts pictures with no file behind them, which must stop the send.
- * VI: Những gì bản nháp gửi đi: chữ gọi mỗi ảnh bằng khoá, và chỉ các tệp còn dùng. `missing` đếm ảnh
- * VI: không có tệp, trường hợp này phải chặn việc gửi.
+ * Opens a stored text for editing. Its pictures are private, so each is read once and shown from
+ * memory; `draftToSend` turns them back into the addresses they had. One that cannot be read becomes
+ * the frame, so the rest of the text can still be changed.
+ * VI: Mở một bài đã lưu để sửa. Ảnh của bài là riêng tư nên mỗi ảnh được đọc một lần và hiện từ bộ
+ * VI: nhớ; `draftToSend` đổi chúng về đúng địa chỉ cũ. Ảnh không đọc được thành khung báo, để phần
+ * VI: còn lại vẫn sửa được.
+ */
+export async function storedDraft(
+   content: string,
+   files: IntakeFile[],
+   load = async (id: string) => {
+      const response = await authenticatedFetch(attachmentPreviewUrl(id));
+      return response.ok ? response.blob() : undefined;
+   }
+): Promise<StoredDraft> {
+   const byId = new Map(files.map((item) => [item.id, item]));
+   const shown = imageReferences(content).flatMap((reference) => {
+      const stored = byId.get(attachmentIdFromUrl(reference.src) ?? '');
+      return stored ? [{ reference, stored }] : [];
+   });
+   const pictures = new Map<string, StagedFile>();
+   await Promise.all(
+      [...new Set(shown.map((item) => item.stored))].map(async (stored) => {
+         const body = await load(stored.id);
+         if (!body) return;
+         const file = new File([body], stored.filename, { type: stored.mimeType });
+         pictures.set(stored.id, {
+            key: stored.id,
+            file,
+            url: URL.createObjectURL(file),
+            stored,
+         });
+      })
+   );
+   let text = content;
+   for (const { reference, stored } of [...shown].reverse()) {
+      const { url } = pictures.get(stored.id) ?? NOT_PASTED;
+      text = `${text.slice(0, reference.start)}![${reference.alt}](${url})${text.slice(reference.end)}`;
+   }
+   return {
+      content: text,
+      pictures: [...pictures.values()],
+      attached: files
+         .filter((item) => !shown.some(({ stored }) => stored === item))
+         .map((stored) => ({ key: stored.id, file: new File([], stored.filename), stored })),
+   };
+}
+
+/**
+ * Writes plain text as Markdown that reads the same: line breaks and leading spaces stay, and no
+ * character turns into formatting.
+ * VI: Viết chữ thường thành Markdown đọc vẫn y như cũ: giữ chỗ xuống dòng và khoảng trắng đầu dòng,
+ * VI: không ký tự nào biến thành định dạng.
+ */
+export function plainToMarkdown(text: string): string {
+   const lines = text.replace(/\r\n?/g, '\n').split('\n');
+   return lines
+      .map((line, index) => {
+         if (!line.trim()) return '';
+         const escaped = line
+            .trimEnd()
+            .replace(/[\\`*[\]<>~$|]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|&(?=#?\w+;)/gu, '\\$&')
+            .replace(/^(\s*)([#+=-])/, '$1\\$2')
+            .replace(/^(\s*\d+)([.)])/, '$1\\$2')
+            .replace(/^\s+/, (spaces) => '\u00a0'.repeat(spaces.length));
+         return lines[index + 1]?.trim() ? `${escaped}  ` : escaped;
+      })
+      .join('\n');
+}
+
+/**
+ * What a draft sends: the text naming each picture by its key, and only the files it still uses;
+ * `kept` are the stored ones among them. `missing` counts pictures with no file behind them, which must stop the send.
+ * VI: Những gì bản nháp gửi đi: chữ gọi mỗi ảnh bằng khoá, và chỉ các tệp còn dùng; `kept`
+ * VI: là các tệp đã lưu trong số đó. `missing` đếm ảnh không có tệp, trường hợp này phải chặn việc gửi.
  */
 export function draftToSend(content: string, pictures: StagedFile[], attached: StagedFile[]) {
    const byUrl = new Map(pictures.map((item) => [item.url, item]));
@@ -119,9 +201,18 @@ export function draftToSend(content: string, pictures: StagedFile[], attached: S
          continue;
       }
       used.set(staged.key, staged);
-      text = `${text.slice(0, reference.start)}![${reference.alt}](upload:${staged.key})${text.slice(reference.end)}`;
+      const address = staged.stored
+         ? `/api/v1/attachments/${staged.stored.id}/preview`
+         : `upload:${staged.key}`;
+      text = `${text.slice(0, reference.start)}![${reference.alt}](${address})${text.slice(reference.end)}`;
    }
-   return { text: text.trim(), files: [...[...used.values()].reverse(), ...attached], missing };
+   const files = [...[...used.values()].reverse(), ...attached];
+   return {
+      text: text.trim(),
+      files: files.filter((item) => !item.stored),
+      kept: files.flatMap((item) => item.stored?.id ?? []),
+      missing,
+   };
 }
 
 /** Why these files cannot go, as a message key with its values. VI: Lý do các tệp này không gửi được, là khoá thông báo kèm giá trị. */

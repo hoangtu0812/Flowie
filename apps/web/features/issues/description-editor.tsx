@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { generateJSON } from '@tiptap/core';
+import { Selection } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { HStack, VStack } from '@astryxdesign/core/Layout';
 import { Button } from '@astryxdesign/core/Button';
@@ -44,6 +45,7 @@ const messages = {
 } as const;
 
 type StagedImage = { url: string; name: string };
+export type InsertImages = (images: StagedImage[]) => void;
 
 // New descriptions are composed by the signed-in author, so their secret blocks stay editable.
 // VI: Mô tả mới do tác giả đã đăng nhập soạn nên khối bí mật của nó vẫn sửa được.
@@ -59,6 +61,8 @@ export function DescriptionEditor({
    label,
    isPage = false,
    onPasteContent,
+   insertRef,
+   textClassName,
 }: {
    value: string;
    onChange: (value: string) => void;
@@ -89,6 +93,15 @@ export function DescriptionEditor({
     * VI: `onImages`.
     */
    onPasteContent?: (data: DataTransfer) => string | undefined;
+   /**
+    * Puts pictures chosen outside the text where the cursor was, or at the end when the text has not
+    * been entered yet.
+    * VI: Đặt ảnh được chọn bên ngoài phần chữ vào chỗ con trỏ vừa đứng, hoặc cuối bài khi chưa ai đặt
+    * VI: con trỏ vào chữ.
+    */
+   insertRef?: Ref<InsertImages>;
+   /** Overrides the size of the text area. VI: Ghi đè kích thước vùng chữ. */
+   textClassName?: string;
 }) {
    const tx = useMessages(messages);
    const [mode, setMode] = useState<'rich' | 'markdown'>('rich');
@@ -96,6 +109,8 @@ export function DescriptionEditor({
    const [linkOpen, setLinkOpen] = useState(false);
    const [url, setUrl] = useState('');
    const [linkError, setLinkError] = useState(false);
+   const textarea = useRef<HTMLTextAreaElement>(null);
+   const wasEntered = useRef(false);
    const lastValue = useRef<string | undefined>(undefined);
    const callbacks = useRef({ onChange, onImages, onPasteContent, isDisabled });
    callbacks.current = { onChange, onImages, onPasteContent, isDisabled };
@@ -119,7 +134,8 @@ export function DescriptionEditor({
             'aria-label': label ?? tx('Issue description'),
             'class': cn(
                'min-h-28 max-h-64 overflow-y-auto outline-none p-2 text-sm leading-relaxed break-words [&_p]:my-2 [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-6 [&_ol]:pl-6 [&_pre]:whitespace-pre-wrap [&_pre]:bg-muted [&_pre]:p-2 [&_table]:w-full [&_td]:border [&_th]:border [&_td]:p-1 [&_th]:p-1 [&_img]:max-h-32 [&_img]:max-w-full [&_a]:text-primary [&_a]:underline',
-               isPage && 'min-h-64 max-h-none [&_img]:max-h-96'
+               isPage && 'min-h-64 max-h-none [&_img]:max-h-96',
+               textClassName
             ),
          },
          handleDrop(view, event, _slice, moved) {
@@ -171,15 +187,42 @@ export function DescriptionEditor({
       },
    });
    useEffect(() => {
-      if (!editor || value === lastValue.current) return;
+      // Converting a long text takes a while, so typing Markdown leaves it for the switch back.
+      // VI: Chuyển đổi bài dài mất thời gian, nên khi gõ Markdown thì để tới lúc quay lại mới làm.
+      if (!editor || mode !== 'rich' || value === lastValue.current) return;
       editor.commands.setContent(descriptionDocument(value, editor.markdown!), {
          emitUpdate: false,
       });
       lastValue.current = value;
-   }, [editor, value]);
+   }, [editor, mode, value]);
    useEffect(() => {
       editor?.setEditable(!isDisabled, false);
    }, [editor, isDisabled]);
+
+   const insertText = (images: StagedImage[], start: number, end: number) => {
+      let current = value;
+      for (const image of images) {
+         const next = insertAtCursor(current, start, end, `![${image.name}](${image.url})`);
+         current = next.value;
+         start = end = next.caret;
+      }
+      onChange(current);
+   };
+   useImperativeHandle(insertRef, () => (images) => {
+      if (mode === 'rich') {
+         if (!editor) return;
+         const { selection, doc } = editor.state;
+         const at = (wasEntered.current ? selection : Selection.atEnd(doc)).to;
+         const nodes = images.map((image) => ({
+            type: 'image',
+            attrs: { src: image.url, alt: image.name },
+         }));
+         editor.chain().insertContentAt(at, nodes).focus().run();
+      } else {
+         const caret = wasEntered.current ? textarea.current!.selectionEnd : value.length;
+         insertText(images, caret, caret);
+      }
+   });
 
    const chooseMode = (next: typeof mode) => {
       setMode(next);
@@ -359,7 +402,11 @@ export function DescriptionEditor({
                         {tx('Some blocks keep their original source. Edit them in Markdown.')}
                      </Text>
                   )}
-                  <EditorContent editor={editor} className="min-w-0" />
+                  <EditorContent
+                     editor={editor}
+                     className="min-w-0"
+                     onFocus={() => (wasEntered.current = true)}
+                  />
                </>
             ) : preview ? (
                <VStack
@@ -370,11 +417,14 @@ export function DescriptionEditor({
                </VStack>
             ) : (
                <Textarea
+                  ref={textarea}
+                  onFocus={() => (wasEntered.current = true)}
                   aria-label={label ?? tx('Issue description')}
                   placeholder={isPage ? undefined : tx('Add description...')}
                   className={cn(
                      'min-h-28 max-h-64 border-none shadow-none resize-y font-mono text-sm',
-                     isPage && 'min-h-64 max-h-none'
+                     isPage && 'min-h-64 max-h-none',
+                     textClassName
                   )}
                   value={value}
                   disabled={isDisabled}
@@ -398,20 +448,8 @@ export function DescriptionEditor({
                      if (isDisabled) return;
                      const staged = onImages(files);
                      if (!staged.length) return;
-                     let current = value;
-                     let start = event.currentTarget.selectionStart;
-                     let end = event.currentTarget.selectionEnd;
-                     for (const image of staged) {
-                        const next = insertAtCursor(
-                           current,
-                           start,
-                           end,
-                           `![${image.name}](${image.url})`
-                        );
-                        current = next.value;
-                        start = end = next.caret;
-                     }
-                     onChange(current);
+                     const { selectionStart, selectionEnd } = event.currentTarget;
+                     insertText(staged, selectionStart, selectionEnd);
                   }}
                />
             )}
