@@ -5,10 +5,10 @@
 // VI: chưa nhận. Nó không giữ phiên và chỉ xin qua các việc có tên (src/people.ts). Quy tắc theo Flowie web (apps/web/features/chat/chat-store.ts),
 // VI: nên hai nơi đọc và gửi như nhau.
 import { create } from 'zustand';
-import { mergeMessages, titleOf, type Conversation, type Message, type MessagePage, type PeopleEvent } from '../ai/people-text';
+import { mentionsIn, mergeMessages, oneLine, titleOf, type ChatFile, type Conversation, type Message, type MessagePage, type PeopleEvent, type Quote } from '../ai/people-text';
 import type { PeopleState } from '../ai/types';
 import { api } from './api';
-import { closeTab, openContentTab, placeOf, useApp } from './store';
+import { closeTab, openContentTab, placeOf, say as sayNow, showFailure, showProblem, useApp } from './store';
 
 export type Thread = {
    status: 'loading' | 'ready' | 'missing' | 'failed';
@@ -18,13 +18,16 @@ export type Thread = {
    hasNewer: boolean;
    // Messages of others after this one get the "New messages" line. VI: Tin của người khác sau số này nằm dưới vạch "Tin mới".
    newAfter?: number;
-   // The message a notice points at. VI: Tin mà thông báo trỏ tới.
+   // The message a notice or a quote points at. VI: Tin mà thông báo hoặc phần trích dẫn trỏ tới.
    target?: string;
    // Changes each time the conversation is opened, so the page finds its place once. VI: Đổi mỗi lần mở, để trang chỉ tìm chỗ bắt đầu một lần.
    opened: number;
 };
 // A message the server has not confirmed; `error` once it refused. VI: Tin máy chủ chưa xác nhận; có `error` khi máy chủ đã từ chối.
-export type Outgoing = { clientKey: string; conversationId: string; content: string; createdAt: string; error?: string };
+export type Outgoing = { clientKey: string; conversationId: string; content: string; mentionIds: string[]; replyTo?: Message; files: ChatFile[]; createdAt: string; error?: string };
+// `picked`: who was chosen from the list of names. A file is on its way to the server until it is `done`. VI: `picked`: những người được chọn từ danh sách tên. Tệp đang trên đường lên máy chủ cho tới khi có `done`.
+export type Draft = { text: string; picked: string[]; replyTo?: Message; files: { key: string; file: File; done?: ChatFile }[] };
+export const BLANK: Draft = { text: '', picked: [], files: [] };
 
 const FRESH = { conversations: undefined, listFailed: false, unread: 0, threads: {}, typing: {} };
 type Kept = {
@@ -35,7 +38,7 @@ type Kept = {
    threads: Record<string, Thread | undefined>;
    typing: Record<string, string[] | undefined>;
    outgoing: Outgoing[];
-   drafts: Record<string, string | undefined>;
+   drafts: Record<string, Draft | undefined>;
    // The conversation the Chat page shows. VI: Cuộc trò chuyện trang Chat đang hiện.
    chosen?: string;
    creating?: boolean;
@@ -45,7 +48,7 @@ const get = usePeople.getState;
 const set = usePeople.setState;
 
 // Messages that would be lost with this window: those that wait or were refused, and those half written. VI: Tin sẽ mất cùng cửa sổ này: tin đang chờ hoặc bị từ chối, và tin viết dở.
-export const unsentIn = ({ outgoing, drafts }: Kept) => outgoing.length + Object.values(drafts).filter((text) => text?.trim()).length;
+export const unsentIn = ({ outgoing, drafts }: Kept) => outgoing.length + Object.values(drafts).filter((draft) => draft && (draft.text.trim() || draft.files.length)).length;
 
 const TYPING_MS = 5_000;
 // From here on opening at the last message read beats the newest page. VI: Từ mức này, mở ở tin đã đọc cuối tốt hơn mở trang mới nhất.
@@ -70,6 +73,14 @@ async function ask<T>(name: string, ...given: unknown[]): Promise<{ data: T; met
    if (asked !== era) throw new Refused(-1);
    if ('status' in answer) throw new Refused(answer.status, answer.message);
    return answer;
+}
+
+// Says why something did not work; nothing when the account has gone since. VI: Nói vì sao một việc không xong; không nói gì khi tài khoản đã đăng xuất từ lúc đó.
+export function whyNot(cause: unknown) {
+   if (!(cause instanceof Refused)) return showProblem(cause);
+   const { status, message } = cause;
+   if (status === 0) showFailure({ vi: 'Máy chủ không trả lời. Thử lại sau.', en: 'The server did not answer. Try again later.' });
+   else if (status > 0) showFailure({ vi: message || 'Máy chủ không nhận việc này.', en: message || 'The server did not take it.' });
 }
 
 // One run at a time for each key. A call meanwhile asks for one more, so a burst of events costs two requests and every caller has seen the
@@ -151,6 +162,10 @@ export async function openThread(id: string, messageId?: string) {
       patch(id, { ...NONE, status: status === 403 || status === 404 ? 'missing' : 'failed' });
    }
 }
+export function jumpTo(id: string, messageId: string) {
+   if (get().threads[id]?.messages.some((message) => message.id === messageId)) patch(id, { target: messageId, opened: ++runs });
+   else void openThread(id, messageId);
+}
 export async function loadOlder(id: string) {
    const first = get().threads[id]?.messages[0]?.seq;
    if (!first) return;
@@ -191,9 +206,9 @@ async function flush() {
    clearTimeout(again);
    try {
       for (let next; (next = get().outgoing.find(({ error }) => error === undefined)); ) {
-         const { clientKey, conversationId, content } = next;
+         const { clientKey, conversationId, content, mentionIds, replyTo, files } = next;
          try {
-            const { data } = await ask<Message>('send', conversationId, { content, clientKey });
+            const { data } = await ask<Message>('send', conversationId, { content, clientKey, mentionIds, replyToId: replyTo?.id, attachmentIds: files.map(({ id }) => id) });
             // On an older page the new message would leave a gap; the newest page is opened instead. VI: Đang ở trang cũ thì tin mới sẽ tạo khoảng trống; mở trang mới nhất thay vào đó.
             if (get().threads[conversationId]?.hasNewer) void openThread(conversationId);
             else {
@@ -215,23 +230,95 @@ async function flush() {
       flushing = false;
    }
 }
-export function sendMessage(conversationId: string, content: string) {
-   set(({ outgoing, drafts }) => ({ outgoing: [...outgoing, { clientKey: crypto.randomUUID(), conversationId, content, createdAt: new Date().toISOString() }], drafts: { ...drafts, [conversationId]: undefined } }));
+const membersOf = (id: string) => get().threads[id]?.conversation?.members ?? [];
+export const toMention = (id: string) => membersOf(id).filter((one) => one.active && one.id !== get().state.me?.id);
+export function sendMessage(conversationId: string) {
+   const { text, picked, replyTo, files } = get().drafts[conversationId] ?? BLANK;
+   const one: Outgoing = {
+      clientKey: crypto.randomUUID(), conversationId, content: text.trim(), mentionIds: mentionsIn(text, toMention(conversationId), picked), replyTo,
+      files: files.flatMap(({ done }) => done ?? []), createdAt: new Date().toISOString(),
+   };
+   set(({ outgoing, drafts }) => ({ outgoing: [...outgoing, one], drafts: { ...drafts, [conversationId]: undefined } }));
    void flush();
 }
 export function retryMessage(clientKey: string) {
-   set(({ outgoing }) => ({ outgoing: outgoing.map((one) => (one.clientKey === clientKey ? { ...one, error: undefined } : one)) }));
+   // Somebody named in it may have left since, which the server refuses. VI: Người được nhắc có thể đã rời đi từ đó, và máy chủ sẽ từ chối.
+   set(({ outgoing }) => ({ outgoing: outgoing.map((one) => (one.clientKey === clientKey ? { ...one, error: undefined, mentionIds: one.mentionIds.filter((id) => membersOf(one.conversationId).some((member) => member.id === id)) } : one)) }));
    void flush();
 }
 export const dropMessage = (clientKey: string) => set(({ outgoing }) => ({ outgoing: outgoing.filter((one) => one.clientKey !== clientKey) }));
 
 let typedAt = 0;
-export function setDraft(id: string, text: string) {
-   set(({ drafts }) => ({ drafts: { ...drafts, [id]: text } }));
-   if (!text.trim() || Date.now() - typedAt < 3000) return;
+export function setDraft(id: string, change: Partial<Draft>) {
+   set(({ drafts }) => ({ drafts: { ...drafts, [id]: { ...(drafts[id] ?? BLANK), ...change } } }));
+   if (!change.text?.trim() || Date.now() - typedAt < 3000) return;
    typedAt = Date.now();
    void ask('typing', id).catch(() => {});
 }
+
+// What the server allows. VI: Mức máy chủ cho phép.
+const MOST_FILES = 10;
+const FILE_MOST = 10 * 1024 * 1024;
+// Files the person chose, dropped or pasted. Each goes to the server at once, where only this person can open it until a message carries it.
+// VI: Các tệp người dùng chọn, kéo thả hoặc dán. Mỗi tệp lên máy chủ ngay, nơi chỉ người này mở được cho tới khi có tin nhắn mang nó.
+export function attachFiles(id: string, chosen: File[]) {
+   const files = () => get().drafts[id]?.files ?? [];
+   const room = MOST_FILES - files().length;
+   if (chosen.length > room) showFailure({ vi: `Mỗi tin mang tối đa ${MOST_FILES} tệp.`, en: `A message can carry up to ${MOST_FILES} files.` });
+   for (const file of chosen.slice(0, room)) {
+      if (!file.size || file.size > FILE_MOST) {
+         showFailure(file.size ? { vi: `${file.name} lớn hơn 10 MB.`, en: `${file.name} is over 10 MB.` } : { vi: `${file.name} trống, hoặc là một thư mục.`, en: `${file.name} is empty, or is a folder.` });
+         continue;
+      }
+      const key = crypto.randomUUID();
+      setDraft(id, { files: [...files(), { key, file }] });
+      const waiting = () => files().some((one) => one.key === key);
+      void file.arrayBuffer()
+         .then((bytes) => ask<ChatFile>('upload', id, { name: file.name, type: file.type, bytes: new Uint8Array(bytes) }))
+         .then(
+            // Taken out of the message meanwhile. VI: Trong lúc đó đã bị bỏ khỏi tin.
+            ({ data }) => (waiting() ? setDraft(id, { files: files().map((one) => (one.key === key ? { ...one, done: data } : one)) }) : void ask('takeBack', data.id).catch(() => {})),
+            (cause) => {
+               if (!waiting()) return;
+               setDraft(id, { files: files().filter((one) => one.key !== key) });
+               const message = cause instanceof Refused ? cause.message : '';
+               showFailure({ vi: `Chưa tải lên được ${file.name}. ${message}`, en: `${file.name} was not uploaded. ${message}` });
+            }
+         );
+   }
+}
+export function detachFile(id: string, key: string) {
+   const files = get().drafts[id]?.files ?? [];
+   const done = files.find((one) => one.key === key)?.done;
+   setDraft(id, { files: files.filter((one) => one.key !== key) });
+   if (done) void ask('takeBack', done.id).catch(() => {});
+}
+export const readPicture = (id: string) => ask<{ bytes: Uint8Array<ArrayBuffer>; type: string }>('picture', id).then(({ data }) => new Blob([data.bytes], { type: data.type }));
+export const saveFile = (id: string) => void ask('save', id).catch(whyNot);
+export const findTasks = (words: string) => ask<{ id: string; identifier: string; title: string }[]>('tasks', words).then(({ data }) => data);
+
+// Changes a message that is there. When no answer comes nobody knows whether it was done, and doing a reaction twice undoes it: so the message is
+// read again and never changed a second time by itself. VI: Đổi một tin đã có. Không nhận được câu trả lời thì không biết việc đã xong chưa, và thả
+// VI: cảm xúc hai lần là bỏ đi: nên đọc lại tin chứ không bao giờ tự làm lần thứ hai.
+async function change({ id, conversationId }: Message, name: string, ...given: unknown[]) {
+   try {
+      merge(conversationId, [(await ask<Message>(name, id, ...given)).data]);
+   } catch (cause) {
+      if ((cause as Refused).status === 0) void ask<Message>('message', id).then(({ data }) => merge(conversationId, [data])).catch(() => {});
+      throw cause;
+   }
+}
+export const react = (message: Message, emoji: string) => void change(message, 'react', emoji).catch(whyNot);
+export const removeMessage = (message: Message) => change(message, 'remove');
+export function editMessage(message: Message, content: string, picked: string[]) {
+   const { conversationId, mentionIds } = message;
+   const members = membersOf(conversationId);
+   // Those who have left since stay named. VI: Người đã rời đi từ đó vẫn được giữ tên.
+   const left = mentionIds.filter((id) => !members.some((one) => one.id === id));
+   return change(message, 'edit', { content: content.trim(), mentionIds: [...left, ...mentionsIn(content, toMention(conversationId), [...mentionIds, ...picked])] });
+}
+export const openTask = (identifier: string) => void ask('openTask', identifier).catch(whyNot);
+export const copyLink = ({ conversationId, id }: Message) => void ask('copyLink', conversationId, id).catch(whyNot);
 
 const typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 function stopTyping(id: string, person: string) {
@@ -334,6 +421,9 @@ function onState(state: PeopleState) {
    // Tiles kept from before open now that there is someone to open them for. VI: Các ô còn từ trước mở ra khi đã có người để mở cho.
    if (state.stage === 'open' && before.stage !== 'open') Object.keys(get().threads).forEach((id) => void openThread(id));
 }
+
+// A message on one line. VI: Một tin trên một dòng.
+export const briefOf = (quote: Pick<Quote, 'deleted' | 'excerpt' | 'filename'>, say = sayNow) => (quote.deleted ? say({ vi: 'Tin nhắn đã bị xoá.', en: 'Message deleted.' }) : oneLine(quote.excerpt) || quote.filename || '');
 
 export const openPeople = () => useApp.setState({ view: 'people' });
 export function choose(id: string | undefined, messageId?: string) {

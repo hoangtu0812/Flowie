@@ -5,8 +5,9 @@
 // VI: sổ đăng nhập; đọc, gửi và được báo; phiên hết hạn, được làm mới, hoặc kết thúc; đường truyền đứt. Máy chủ thật, tài khoản Microsoft thật, https
 // VI: và macOS để người dùng thử.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fakePeople } from './fixtures/fake-people.mjs';
@@ -172,11 +173,12 @@ test('the interface has no way to the session: no cookie, no page on it, no addr
       page.remove();
       const { ipcRenderer } = require('electron');
       const ask = (channel, ...given) => ipcRenderer.invoke(channel, ...given).then((answer) => JSON.stringify(answer), (error) => String(error));
-      return Promise.all([ask('ai:people:state'), ask('ai:people:do', 'get', '/users/me'), ask('ai:people:do', 'conversation', '../../users/me'), ask('ai:people:do', 'constructor')]);
+      return Promise.all([ask('ai:people:state'), ask('ai:people:do', 'get', '/users/me'), ask('ai:people:do', 'conversation', '../../users/me'), ask('ai:people:do', 'constructor'), ask('ai:people:do', 'upload', 'group', { name: 'x', path: '/etc/hosts' }), ask('ai:people:do', 'save', '../../users/me')]);
    }, PARTITION).catch((error) => [String(error)]);
    assert.equal(await work.app.evaluate(({ webContents }) => webContents.getAllWebContents().length), before);
    assert.ok(!/flowie_|@example/.test(said.join()), said.join('\n'));
    assert.equal(count('GET /api/v1/users/me'), 1, 'nothing but the app’s own question');
+   assert.ok(!fake.asked.some((line) => /files|attachments/.test(line)), 'no file is read for a path, and none is fetched by one');
 });
 
 test('a conversation opens at its end, loads older ones above, and is read only while it is in sight', async () => {
@@ -246,6 +248,201 @@ test('an answer that refuses a message is shown, and the person sends it again o
    await until('sent', () => fake.conversations.get('direct').messages.at(-1).content === 'first try');
    await refused.first().getByRole('button', { name: 'Delete' }).click();
    await until('gone', async () => (await page().locator('[data-unsent]').count()) === 0);
+});
+
+const sent = (id = 'group') => fake.conversations.get(id).messages.at(-1);
+const bubble = (id) => page().locator(`[data-message="${id}"]`);
+const act = async (id, name) => {
+   await bubble(id).hover();
+   await bubble(id).getByRole('button', { name, exact: true }).click();
+};
+const more = async (id, name) => {
+   await act(id, 'More');
+   await pane.getByRole('menuitem', { name, exact: true }).click();
+};
+const files = (state) => page().locator(`[data-people-file="${state}"]`);
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+
+test('a person picked after “@” is told, and only who was told has a colour', async () => {
+   await row('group').click();
+   await box().fill('');
+   await box().pressSequentially('Xin @ch');
+   const list = pane.getByRole('listbox', { name: 'Mention' });
+   await list.getByRole('option', { name: 'Phạm Chi' }).waitFor();
+   assert.equal(await list.getByRole('option').count(), 1);
+   await box().press('Enter');
+   assert.equal(await box().inputValue(), 'Xin @Phạm Chi ');
+   await box().pressSequentially('va @');
+   assert.deepEqual(await list.getByRole('option').allInnerTexts().then((all) => all.map((one) => one.split('\n').at(-1))), ['Trần Bình', 'Phạm Chi'], 'everyone but the person');
+   // Sent away, the list stays away for this “@”. VI: Đã đóng thì danh sách không hiện lại cho dấu “@” này.
+   await box().press('Escape');
+   await list.waitFor({ state: 'detached' });
+   await box().pressSequentially('Trần Bình');
+   await box().press('Enter');
+   await until('the message', () => sent().content === 'Xin @Phạm Chi va @Trần Bình');
+   assert.deepEqual([...sent().mentionIds].sort(), ['binh', 'chi']);
+   await bubble(sent().id).waitFor();
+   assert.deepEqual(await bubble(sent().id).locator('[data-mention]').allInnerTexts(), ['@Phạm Chi', '@Trần Bình']);
+   const plain = fake.say('group', 'chi', 'hỏi @Trần Bình xem');
+   await bubble(plain.id).getByText('hỏi @Trần Bình xem', { exact: true }).waitFor();
+   assert.equal(await bubble(plain.id).locator('[data-mention]').count(), 0, 'nobody was told of this one');
+});
+
+test('files are chosen, dropped or pasted, wait until they are up, and go with the message', async () => {
+   const chooser = page().locator('[data-people-chooser]');
+   let open;
+   fake.site.gate = Object.assign(/files$/, { open: new Promise((done) => (open = done)) });
+   await chooser.setInputFiles([{ name: 'báo cáo.txt', mimeType: 'text/plain', buffer: Buffer.from('xin chào') }]);
+   await files('uploading').waitFor();
+   assert.ok(await page().getByRole('button', { name: 'Send', exact: true }).isDisabled(), 'not before it is up');
+   await box().press('Enter');
+   fake.site.gate = undefined;
+   open();
+   await files('ready').waitFor();
+   const give = (how) => box().evaluate((element, { how, bytes }) => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array(bytes)], `${how}.png`, { type: 'image/png' }));
+      element.dispatchEvent(how === 'paste' ? new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }) : new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+   }, { how, bytes: [...PIXEL] });
+   await give('paste');
+   await give('drop');
+   await until('three files', async () => (await files('ready').count()) === 3);
+   await page().getByRole('button', { name: 'Remove drop.png' }).click();
+   await until('taken back', () => fake.files.size === 2);
+   const before = sent().id;
+   await page().getByRole('button', { name: 'Send', exact: true }).click();
+   await until('the message', () => sent().id !== before);
+   assert.deepEqual(sent().attachments.map(({ filename, mimeType }) => [filename, mimeType]), [['b_o_c_o.txt', 'text/plain'], ['paste.png', 'image/png']]);
+   assert.equal(fake.files.get(sent().attachments[0].id).bytes.toString(), 'xin chào');
+   const picture = bubble(sent().id).getByRole('button', { name: 'View picture paste.png' });
+   await until('the picture', () => picture.locator('img').evaluate((one) => one.naturalWidth === 1).catch(() => false));
+   await picture.click();
+   await pane.getByRole('dialog').getByRole('img', { name: 'paste.png' }).waitFor();
+   await pane.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+});
+
+test('a file that is too large, or that the server refuses, is said and does not hold up the message', async () => {
+   const chooser = page().locator('[data-people-chooser]');
+   const posts = () => fake.asked.filter((line) => /^POST .*files$/.test(line)).length;
+   const before = posts();
+   await chooser.setInputFiles([{ name: 'large.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(10 * 1024 * 1024 + 1) }]);
+   await pane.getByText('large.bin is over 10 MB.').waitFor();
+   assert.equal(posts(), before);
+   fake.site.refuse = 'Not this kind.';
+   await chooser.setInputFiles([{ name: 'odd.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('x') }]);
+   await pane.getByText('odd.bin was not uploaded. Not this kind.').waitFor();
+   fake.site.refuse = undefined;
+   assert.equal(await page().locator('[data-people-file]').count(), 0);
+});
+
+test('a download goes where the person says, under a name that is only a name, and is not opened', async () => {
+   const folder = mkdtempSync(join(tmpdir(), 'people-save-'));
+   const file = { id: 'evil', filename: '../../Startup/run.bat', mimeType: 'application/octet-stream', size: 4 };
+   fake.files.set('evil', { ...file, bytes: Buffer.from('echo') });
+   const { id } = fake.say('group', 'chi', '', { attachments: [file] });
+   await work.app.evaluate(({ dialog, shell }, folder) => {
+      const { basename, join } = process.getBuiltinModule('node:path');
+      globalThis.asked = [];
+      globalThis.ran = [];
+      dialog.showSaveDialog = async (_window, { defaultPath }) => (globalThis.asked.push(defaultPath), globalThis.asked.length === 1 ? { canceled: true, filePath: '' } : { canceled: false, filePath: join(folder, basename(defaultPath)) });
+      shell.openPath = async (path) => (globalThis.ran.push(path), '');
+   }, folder);
+   const download = bubble(id).getByRole('button', { name: /^Download/ });
+   const asked = () => work.app.evaluate(() => globalThis.asked);
+   await download.click();
+   await until('the question', async () => (await asked()).length === 1);
+   assert.equal(join((await asked())[0], '..'), await work.app.evaluate(({ app }) => app.getPath('downloads')));
+   await download.click();
+   const saved = join(folder, 'run.bat');
+   await until('the file', () => existsSync(saved) && readFileSync(saved, 'utf8') === 'echo');
+   if (process.platform === 'win32') await until('the mark of a download', () => existsSync(`${saved}:Zone.Identifier`) && /ZoneId=3/.test(readFileSync(`${saved}:Zone.Identifier`, 'utf8')));
+   assert.deepEqual(await work.app.evaluate(() => globalThis.ran), []);
+   rmSync(folder, { recursive: true, force: true });
+});
+
+test('a reaction whose answer is lost is read again, never sent twice', async () => {
+   const { id } = fake.say('group', 'chi', 'Xong rồi');
+   const toggles = () => fake.asked.filter((line) => line === `POST /api/v1/chat/messages/${id}/reactions/toggle`).length;
+   fake.site.lose = /toggle$/;
+   await act(id, 'React with 👍');
+   const thumb = bubble(id).getByRole('button', { name: '👍 1' });
+   await thumb.waitFor();
+   fake.site.lose = undefined;
+   assert.equal(toggles(), 1);
+   assert.equal(await thumb.getAttribute('aria-pressed'), 'true');
+   assert.equal(await thumb.getAttribute('title'), 'Lê An');
+   await act(id, 'More reactions');
+   await pane.getByRole('button', { name: 'React with 🚀' }).click();
+   await bubble(id).getByRole('button', { name: '🚀 1' }).waitFor();
+   await thumb.click();
+   await thumb.waitFor({ state: 'detached' });
+   assert.equal(toggles(), 3);
+});
+
+test('a reply quotes, and the quote leads to its message; what a person wrote they change and delete', async () => {
+   const { id: first } = fake.say('group', 'binh', 'Câu hỏi đầu');
+   await act(first, 'Reply');
+   await until('the keys in the box', () => box().evaluate((one) => one === document.activeElement));
+   await page().getByText('Replying to').waitFor();
+   await box().press('Escape');
+   await page().getByText('Replying to').waitFor({ state: 'detached' });
+   await act(first, 'Reply');
+   await box().fill('Trả lời @Phạm Chi');
+   await box().press('Enter');
+   await until('the reply', () => sent().replyTo?.id === first);
+   const { id } = sent();
+   await bubble(id).getByText('Trả lời').waitFor();
+   await bubble(id).getByRole('button', { name: 'Trần Bình Câu hỏi đầu' }).click();
+   await page().locator(`[data-message="${first}"] .people-flash`).waitFor();
+
+   await more(id, 'Edit');
+   const edit = page().getByRole('textbox', { name: 'Edit message' });
+   assert.equal(await edit.inputValue(), 'Trả lời @Phạm Chi');
+   await edit.fill('Đã đổi');
+   // Refused, the words stay in the box. VI: Bị từ chối thì chữ còn nguyên trong ô.
+   fake.site.refuse = 'Not now.';
+   await edit.press('Enter');
+   await bubble(id).getByText('Not now.').waitFor();
+   assert.equal(await edit.inputValue(), 'Đã đổi');
+   fake.site.refuse = undefined;
+   await edit.press('Enter');
+   await bubble(id).getByText('edited').waitFor();
+   assert.deepEqual([sent().content, sent().mentionIds], ['Đã đổi', []], 'who is no longer named is no longer told');
+
+   await more(id, 'Delete…');
+   await pane.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+   assert.equal(sent().deletedAt, null);
+   await more(id, 'Delete…');
+   await pane.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
+   await bubble(id).getByText('Message deleted.').waitFor();
+   await bubble(first).hover();
+   await act(first, 'More');
+   await pane.getByRole('menuitem').first().waitFor();
+   assert.deepEqual(await pane.getByRole('menuitem').allInnerTexts(), ['Reply', 'Copy text', 'Copy link to message'], 'nothing to change in the words of others');
+   await pane.keyboard.press('Escape');
+});
+
+test('a task is found and linked, its card opens in the browser, and one out of reach shows its code only', async () => {
+   await page().getByRole('button', { name: 'Link a task' }).click();
+   const find = pane.getByRole('textbox', { name: 'Search tasks by code or title' });
+   await find.fill('release');
+   await pane.getByRole('button', { name: 'KV-1 Check the release' }).click();
+   assert.equal(await box().inputValue(), 'KV-1 ');
+   await box().pressSequentially('va KV-9');
+   await box().press('Enter');
+   await until('the message', () => sent().content === 'KV-1 va KV-9');
+   const card = bubble(sent().id).locator('[data-task-card="KV-1"]');
+   assert.match(await card.innerText(), /Check the release\s+Todo · Phạm Chi · Due 5\/1/);
+   await bubble(sent().id).getByText('You cannot see this task').waitFor();
+   await card.click();
+   await until('the browser', async () => (await opened()).includes(`${fake.url}/w1/issue/KV-1`));
+   await work.app.evaluate(({ clipboard }) => {
+      globalThis.copied = [];
+      clipboard.writeText = (text) => void globalThis.copied.push(text);
+   });
+   await more(sent().id, 'Copy link to message');
+   await until('the link', async () => (await work.app.evaluate(() => globalThis.copied))[0] === `${fake.url}/w1/chat/group?message=${sent().id}`);
+   await row('direct').click();
 });
 
 test('many answers of a session that ran out ask for one new one, and it is on the disk first', async () => {

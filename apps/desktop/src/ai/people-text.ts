@@ -21,16 +21,19 @@ export type Conversation = {
    lastMessage: { id: string; authorId: string; authorName: string; excerpt: string; filename: string | null; deleted: boolean; createdAt: string } | null;
 };
 export type Quote = { id: string; authorId: string; authorName: string; excerpt: string; filename: string | null; deleted: boolean };
-export type IssueCard = { identifier: string; accessible: boolean; title?: string; status?: { name: string; color: string }; assignee?: Person | null };
+export const quoteOf = ({ id, author, content, attachments, deletedAt }: Message): Quote => ({ id, authorId: author.id, authorName: author.name, excerpt: content.slice(0, 200), filename: attachments[0]?.filename ?? null, deleted: !!deletedAt });
+export type IssueCard = { identifier: string; accessible: boolean; title?: string; dueDate?: string | null; status?: { name: string; color: string }; assignee?: Person | null };
+export type ChatFile = { id: string; filename: string; mimeType: string; size: number };
 export type Message = {
    id: string;
    conversationId: string;
    seq: number;
    author: Person;
    content: string;
+   mentionIds: string[];
    replyTo: Quote | null;
-   reactions: { emoji: string; count: number; reacted: boolean }[];
-   attachments: { id: string; filename: string; mimeType: string; size: number }[];
+   reactions: { emoji: string; count: number; reacted: boolean; userIds: string[] }[];
+   attachments: ChatFile[];
    issues: IssueCard[];
    clientKey: string | null;
    createdAt: string;
@@ -95,6 +98,29 @@ export function partsOf(content: string, names: string[]): Part[] {
    words(content.slice(last));
    return parts;
 }
+// Who a message is told to: those picked from the list and still named in it, and those whose full name was typed when nobody else has it.
+// VI: Tin được báo cho ai: người đã chọn trong danh sách mà tên còn trong tin, và người có họ tên được gõ đủ khi không ai khác trùng tên.
+export function mentionsIn(content: string, members: Person[], picked: string[]) {
+   const named = new Set(partsOf(content, members.map(({ name }) => name)).flatMap(({ kind, text }) => (kind === 'mention' ? text.slice(1) : [])));
+   return members
+      .filter(({ id, name }) => (picked.includes(id) ? content.includes(`@${name}`) : named.has(name) && members.filter((one) => one.name === name).length === 1))
+      .map(({ id }) => id);
+}
+
+export const fileSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+// The kinds the server shows as pictures. SVG is not one: it can carry a script. VI: Các loại máy chủ cho hiện như ảnh. Không có SVG vì nó mang được mã lệnh.
+export const PICTURE = /^image\/(?:png|jpeg|gif|webp|avif)$/;
+// A name from the server that can stand for one new file in a folder, and nothing else: no path, no mark that hides the real ending (the ones that
+// turn the writing round), nothing Windows reads as a device or a stream. The end is kept when it is too long, since it says what the file is.
+// VI: Tên từ máy chủ, làm thành tên của đúng một tệp mới trong thư mục và không gì khác: không đường dẫn, không ký tự che đuôi thật (loại đảo chiều
+// VI: chữ), không gì Windows hiểu là thiết bị hay luồng phụ. Quá dài thì giữ phần cuối, vì nó cho biết tệp là gì.
+export function safeFileName(name: string) {
+   const clean = name.split(/[\\/]/).pop()!.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>:"|?*]/gu, '_').slice(-180).replace(/^[. ]+|[. ]+$/g, '');
+   return !clean ? 'file' : /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(clean) ? `_${clean}` : clean;
+}
+// The day of a date without an hour, which no time zone may move. VI: Ngày của một mốc không có giờ, múi giờ nào cũng không được làm lệch.
+export const dayMonth = (date: string) => date.slice(5, 10).split('-').reverse().map(Number).join('/');
+
 export const oneLine = (content: string) => content.replace(/\*\*([^*\n]+)\*\*|`([^`\n]+)`/g, '$1$2').replace(/\s+/g, ' ').trim();
 
 // The server writes UTC, with or without its mark. VI: Máy chủ ghi giờ UTC, có hoặc không có ký hiệu.
@@ -123,7 +149,7 @@ export function mergeMessages(current: Message[], incoming: Message[]) {
    return [...new Map([...current, ...incoming].map((message) => [message.id, message])).values()]
       .map((message) => {
          const quoted = message.replyTo && changed.get(message.replyTo.id);
-         return quoted ? { ...message, replyTo: { ...message.replyTo!, excerpt: quoted.content.slice(0, 200), filename: quoted.attachments[0]?.filename ?? null, deleted: !!quoted.deletedAt } } : message;
+         return quoted ? { ...message, replyTo: quoteOf(quoted) } : message;
       })
       .sort((one, other) => one.seq - other.seq);
 }
