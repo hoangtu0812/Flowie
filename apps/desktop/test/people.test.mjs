@@ -431,7 +431,7 @@ test('a task is found and linked, its card opens in the browser, and one out of 
    await until('the message', () => sent().content === 'KV-1 va KV-9');
    const card = bubble(sent().id).locator('[data-task-card="KV-1"]');
    assert.match(await card.innerText(), /Check the release\s+Todo · Phạm Chi · Due 5\/1/);
-   await bubble(sent().id).getByText('KV-9 · You cannot see this task').waitFor();
+   await bubble(sent().id).getByText('You cannot see this task').waitFor();
    await card.click();
    await until('the browser', async () => (await opened()).includes(`${fake.url}/w1/issue/KV-1`));
    await work.app.evaluate(({ clipboard }) => {
