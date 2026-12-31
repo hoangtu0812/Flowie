@@ -4,7 +4,7 @@
 // VI: và dòng thông báo ngắn ở trên cùng.
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, StyleSheet, useWindowDimensions, type GestureResponderHandlers } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets, type EdgeInsets } from 'react-native-safe-area-context';
 import { Cover } from './cover';
 import { mayMove, run } from './motion';
 import { settle } from './places';
@@ -199,13 +199,18 @@ export function Overlay({
    );
 }
 
+// The edges of the window for a panel opened from a tile, which is told of none, since a tile stands clear of them and a panel does not.
+// VI: Lề của cửa sổ cho bảng mở từ một ô: ô được báo là không có lề, vì nó nằm cách mép, còn bảng thì không.
+export const WindowInsets = createContext<EdgeInsets | undefined>(undefined);
+
 // The short message `toast()` shows, over everything, also drawn in an open panel, which is a window above the app's; a tap or a
 // few seconds end it.
 // VI: Dòng ngắn do `toast()` hiện, nằm trên mọi thứ, và được vẽ cả trong bảng đang mở, vì bảng là một cửa sổ nằm trên cửa sổ của app;
 // VI: chạm vào hoặc sau vài giây thì mất.
 export function Toast() {
    const { colors } = useColors();
-   const insets = useSafeAreaInsets();
+   const own = useSafeAreaInsets();
+   const insets = useContext(WindowInsets) ?? own;
    const message = useStore((state) => state.toast);
    const side = Math.max(16, (useWindowDimensions().width - WIDEST) / 2);
    const [at] = useState(() => new Animated.Value(1));
