@@ -38,9 +38,11 @@ export function whereIs(server: string, url: string): Where {
    return URL.canParse(url) && new URL(url).protocol === 'https:' && MICROSOFT.has(new URL(url).host) ? 'microsoft' : 'outside';
 }
 
+// The server's own rule for a workspace's address; anything else, broken encoding included, is no workspace.
+// VI: Đúng quy tắc của máy chủ cho địa chỉ workspace; mọi thứ khác, kể cả mã hoá hỏng, không phải workspace.
 export function workspaceIn(server: string, url: string) {
    const first = partsOf(server, url)?.[0];
-   return first && !NO_WORKSPACE.has(first) ? decodeURIComponent(first) : undefined;
+   return first && /^[a-z\d-]+$/.test(first) && !NO_WORKSPACE.has(first) ? first : undefined;
 }
 
 export const startsMicrosoft = (server: string, url: string) => partsOf(server, url)?.join('/') === 'api/v1/auth/microsoft/start';

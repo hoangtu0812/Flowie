@@ -36,7 +36,8 @@ test('an address is told apart as chat, sign-in, another page, the API, Microsof
    };
    for (const [url, where] of Object.entries(places)) assert.equal(pages.whereIs(SERVER, url), where, url);
    assert.equal(pages.whereIs('https://server.example', 'https://server.example/team-a/chat'), 'chat', 'a server at the root of its host');
-   assert.equal(pages.workspaceIn(SERVER, at('/phong-%C4%91/inbox')), 'phong-đ');
+   assert.equal(pages.workspaceIn(SERVER, at('/team-a/inbox')), 'team-a');
+   for (const path of ['/%zz/chat', '/%E0%A4/chat', '/favicon.ico', '/_next/x']) assert.equal(pages.whereIs(SERVER, at(path)), 'page', `${path} is no workspace, and breaks nothing`);
    for (const path of ['/', '/admin', '/auth/login', '/invitations', '/servicedesk']) assert.equal(pages.workspaceIn(SERVER, at(path)), undefined, path);
 });
 

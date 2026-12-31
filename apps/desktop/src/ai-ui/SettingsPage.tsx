@@ -147,7 +147,7 @@ const TEXT = {
       aTurnFailed: { vi: 'Lượt bị lỗi', en: 'A turn failed' },
       aChatTurnStopped: { vi: 'Một lượt chat dừng vì lỗi.', en: 'A chat turn stopped with an error.' },
       aMessage: { vi: 'Tin nhắn trong Chat', en: 'A message in Chat' },
-      directOrMention: { vi: 'Tin riêng, hoặc tin nhắc tên bạn. Cần bật cả thông báo trình duyệt trong tài khoản Flowie.', en: 'A direct message, or one that mentions you. Browser notifications must also be on in your Flowie account.' },
+      directOrMention: { vi: 'Tin riêng, hoặc tin nhắc tên bạn.', en: 'A direct message, or one that mentions you.' },
       quietHours: { vi: 'Giờ yên lặng', en: 'Quiet hours' },
       noNotificationsInThis: { vi: 'Không hiện thông báo trong khoảng này. Để trống để luôn báo.', en: 'No notifications in this window. Leave empty to always notify.' },
       from: { vi: 'Từ', en: 'From' },

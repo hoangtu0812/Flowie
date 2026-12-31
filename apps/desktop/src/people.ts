@@ -91,7 +91,8 @@ export function startPeople(given: Host) {
 function home() {
    clearTimeout(retry);
    const place = saved();
-   if (!server || !guest || !place) return;
+   // The pane may be loading again, its page gone. VI: Pane có thể đang tải lại, trang của nó không còn.
+   if (!server || !guest || guest.isDestroyed() || !place) return;
    landing = !place.workspace;
    microsoft = false;
    set({ stage: 'opening', host: undefined });
