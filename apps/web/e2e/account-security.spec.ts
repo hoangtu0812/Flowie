@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { pageErrors } from './page-errors';
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    slug: string;
    workspace_id: string;
@@ -18,8 +19,7 @@ test('account security revokes one live device and an owned AI credential with m
 }) => {
    test.setTimeout(90000);
    page.setDefaultTimeout(10000);
-   const errors: string[] = [];
-   page.on('pageerror', (error) => errors.push(error.message));
+   const errors = pageErrors(page);
    await page.goto('/auth/login');
    await page.getByLabel('Email', { exact: true }).fill(fixture.email);
    await page.getByLabel('Password', { exact: true }).fill(fixture.password);

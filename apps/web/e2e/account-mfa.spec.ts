@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
+import { pageErrors } from './page-errors';
 
 const fixture = JSON.parse(readFileSync('.e2e-fixture.json', 'utf8')) as {
    email: string;
@@ -26,8 +27,7 @@ test('authenticator enrollment, challenge replay rejection, recovery sign-in and
    browserName,
 }) => {
    test.setTimeout(90000);
-   const errors: string[] = [];
-   page.on('pageerror', (value) => errors.push(value.message));
+   const errors = pageErrors(page);
    let codes: string[] = [],
       enabled = false;
    try {
