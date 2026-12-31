@@ -281,6 +281,7 @@ test('a person picked after “@” is told, and only who was told has a colour'
    await box().press('Enter');
    await until('the message', () => sent().content === 'Xin @Phạm Chi va @Trần Bình');
    assert.deepEqual([...sent().mentionIds].sort(), ['binh', 'chi']);
+   await bubble(sent().id).waitFor();
    assert.deepEqual(await bubble(sent().id).locator('[data-mention]').allInnerTexts(), ['@Phạm Chi', '@Trần Bình']);
    const plain = fake.say('group', 'chi', 'hỏi @Trần Bình xem');
    await bubble(plain.id).getByText('hỏi @Trần Bình xem', { exact: true }).waitFor();
@@ -416,6 +417,7 @@ test('a reply quotes, and the quote leads to its message; what a person wrote th
    await bubble(id).getByText('Message deleted.').waitFor();
    await bubble(first).hover();
    await act(first, 'More');
+   await pane.getByRole('menuitem').first().waitFor();
    assert.deepEqual(await pane.getByRole('menuitem').allInnerTexts(), ['Reply', 'Copy text', 'Copy link to message'], 'nothing to change in the words of others');
    await pane.keyboard.press('Escape');
 });
