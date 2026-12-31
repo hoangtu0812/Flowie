@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
 import { build } from 'esbuild';
 
-let folder, room, ROOMS, JOURNAL, plan;
+let folder, room, ROOMS, JOURNAL, plan, merge;
 before(async () => {
    folder = await mkdtemp(join(tmpdir(), 'flowie-pm-room-'));
    // The page's bridge to the app, which these rules never call. VI: Cầu nối từ trang tới app, mà các luật này không bao giờ gọi.
@@ -19,7 +19,7 @@ before(async () => {
       await build({ entryPoints: [path], bundle: true, format: 'esm', platform: 'node', alias: { electron }, outfile, logLevel: 'silent' });
       return import(pathToFileURL(outfile).href);
    };
-   [room, { ROOMS, JOURNAL, plan }] = await Promise.all([load('src/ai-ui/pm-room.ts', 'room'), load('test/pm-room-sample.ts', 'sample')]);
+   [room, { ROOMS, JOURNAL, plan, merge }] = await Promise.all([load('src/ai-ui/pm-room.ts', 'room'), load('test/pm-room-sample.ts', 'sample')]);
 });
 after(() => rm(folder, { recursive: true, force: true }));
 const kinds = (items) => items.map(({ kind, open }) => (open === undefined ? kind : `${kind}${open ? '+' : '-'}`));
@@ -40,6 +40,10 @@ test('where each job stands', () => {
    assert.deepEqual(words('approve'), ['chờ bạn cho deploy', 'Code đang sửa file']);
    assert.deepEqual(words('paused'), ['Code đang thêm bộ lọc', 'tạm nhường chỗ, sẽ tự chạy tiếp', 'đang dừng']);
    assert.equal(words('mixed').at(-1), 'bắt đầu sau KV-131');
+   const [job] = ROOMS.working.jobs;
+   const at = (more) => room.standingOf({ ...job, ...more }, ROOMS.working).vi;
+   assert.equal(at({ state: 'ask', asks: [merge] }), 'chờ bạn cho gộp');
+   assert.equal(at({ now: { step: 'flowie:merge', role: 'gate', words: { vi: 'Đang đẩy nhánh và mở pull request', en: '' }, since: 1 } }), 'đang gộp · đang đẩy nhánh và mở pull request', 'the app merges, not the PM');
    assert.equal(words('trouble')[0], 'Code hết hạn mức. Ai làm tiếp?');
 });
 

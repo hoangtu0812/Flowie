@@ -25,7 +25,7 @@ const deploy: Ask = {
    options: [{ id: 'yes', main: true, label: w('Cho deploy', 'Deploy') }, { id: 'pr', label: w('Chỉ mở pull request', 'Only open the pull request') }, { id: 'stop', label: w('Dừng quy trình', 'Stop the flow') }],
 };
 // Only `pm.merge` answers it with a yes. VI: Chỉ `pm.merge` trả lời đồng ý được.
-const merge: Ask = {
+export const merge: Ask = {
    id: 'ask-3', at: ago(2), step: 'merge', why: 'gate', commit: '9b2d7c1e04a65f38bb21c0d9e7a4f6512c3d8e90', merge: { into: 'main' },
    title: w('Gộp KV-140 vào main?', 'Merge KV-140 into main?'),
    text: w('Commit 9b2d7c1. Chỉ nút Gộp trong Flowie trên máy tính này gộp được.', 'Commit 9b2d7c1. Only the Merge button in Flowie on this computer merges it.'),

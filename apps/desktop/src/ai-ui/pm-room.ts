@@ -3,7 +3,7 @@
 // VI: Phòng PM của các dự án (DTD-2429) theo lời daemon, và những gì cửa sổ dựng từ đó: dòng nhật ký nào được vẽ, thẻ nào còn mở, một việc đang
 // VI: ở đâu. Mọi con số và trạng thái lấy từ dữ liệu của chính app, không bao giờ từ lời agent viết.
 import { create } from 'zustand';
-import type { Words } from '../ai/flow';
+import { MERGE, type Words } from '../ai/flow';
 import type { Job, Plan, PlanShown, PmRoom, RoomLine } from '../ai/flow-plan';
 import type { AgentId, ChatRecord } from '../ai/types';
 import { api } from './api';
@@ -108,6 +108,7 @@ export function standingOf(job: JobNow, room: RoomNow): Words {
    const by = room.team.find(({ id }) => id === roleIn(job))?.name;
    const [ask] = job.asks;
    if (ask?.deploy) return { vi: 'chờ bạn cho deploy', en: 'waits for your deploy' };
+   if (ask?.merge) return { vi: 'chờ bạn cho gộp', en: 'waits for your merge' };
    if (ask) return ask.title;
    if (job.waits && job.state !== 'broken') return { vi: `${by?.vi ?? 'PM'} ${job.waits[0]!.words.vi}`, en: `${by?.en ?? 'PM'} ${job.waits[0]!.words.en}` };
    switch (job.state) {
@@ -121,9 +122,15 @@ export function standingOf(job: JobNow, room: RoomNow): Words {
       }
       case 'done': return { vi: 'xong', en: 'done' };
       case 'stopped': return { vi: 'đã bỏ', en: 'given up' };
+      // The app merges, no bot does. VI: App gộp, không phải bot nào.
+      case 'run': if (job.now?.step === MERGE) return { vi: `đang gộp · ${low(job.now.words.vi)}`, en: `merging · ${low(job.now.words.en)}` };
+      // falls through
       default: return job.now ? { vi: `${by?.vi ?? 'PM'} ${low(job.now.words.vi)}`, en: `${by?.en ?? 'PM'}: ${low(job.now.words.en)}` } : { vi: 'đang chạy', en: 'running' };
    }
 }
+
+// Files that would conflict when both branches are joined. VI: Các file sẽ xung đột khi gộp hai nhánh.
+export const meetsOf = (job: Job): Words[] => (job.overlaps ?? []).map(({ task, files }) => ({ vi: `đụng ${nameOfTask(task)} ở ${files.length} file`, en: `meets ${nameOfTask(task)} in ${files.length} ${files.length === 1 ? 'file' : 'files'}` }));
 
 type Line<K extends RoomLine['kind']> = Extract<RoomLine, { kind: K }>;
 // `plan`: open with its buttons only when it is the very plan the room still has open; a card of an older `rev` says that it changed.
