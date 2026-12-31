@@ -601,6 +601,75 @@ test('after the daemon started again nothing is sent before the PM is open, and 
    await until('the box is empty', async () => (await input().inputValue()) === '');
 });
 
+// Two jobs at work, one of them merging, with its thread open: everything in the room that ever repeats is in sight.
+// VI: Hai việc đang chạy, một việc đang gộp, với luồng của nó mở: mọi thứ có thể lặp lại trong phòng đều đang hiện.
+const busy = async () => {
+   await put(...onItsWay());
+   await until('two at work', async () => (await room().locator('[data-pm-counts]').innerText()) === '2 jobs, 2 running');
+   if (!(await side().count())) await jobs().first().getByRole('button').first().click();
+   await side().locator('[data-pm-now] .team-dots').waitFor();
+};
+
+test('with less motion nothing moves, and where each job stands can still be seen', async () => {
+   const { pane } = work;
+   await pane.emulateMedia({ reducedMotion: 'reduce' });
+   try {
+      await busy();
+      const still = async (what) => assert.deepEqual(await pane.evaluate(() => document.getAnimations().filter(({ playState }) => playState !== 'finished').map((one) => `${one.animationName ?? one.transitionProperty} ${one.effect.target.className}`)), [], what);
+      const seen = () => room().evaluate((node) => [...node.querySelectorAll('.team-dots i, [data-bot-picture] i')].map((one) => getComputedStyle(one).opacity + getComputedStyle(one).backgroundPosition).join());
+      await until('what came in has settled', () => pane.evaluate(() => document.getAnimations().every(({ playState }) => playState === 'finished')));
+      const was = await seen();
+      await pane.waitForTimeout(700);
+      assert.equal(await seen(), was);
+      await still('two jobs at work');
+      assert.deepEqual(await jobs().evaluateAll((all) => all.map(({ dataset }) => dataset.state)), ['run', 'run']);
+      assert.equal(await jobs().locator('[data-bot-picture="work"]').count(), 2);
+      assert.equal(await jobs().first().locator('.team-dots').isVisible(), true, 'the dots stand still, they do not go');
+      assert.match(await jobs().first().innerText(), /merging · pull request #12: waits for “build”/);
+      if (EVIDENCE) await shot('giam-chuyen-dong');
+      await button('Close', side()).click();
+      // The card a button leads to is marked by a line that does not move. VI: Thẻ mà nút dẫn tới được đánh dấu bằng một đường viền đứng yên.
+      await put(...merging('ask'));
+      await button('Look at KV-140').click();
+      await until('the card is marked', () => card(merge.id).evaluate((node) => node === document.activeElement));
+      await still('a card that waits');
+      assert.match(await jobs().first().innerText(), /waits for your merge/);
+      assert.equal(await jobs().first().locator('[data-bot-picture="ask"]').count(), 1);
+   } finally {
+      await pane.emulateMedia({ reducedMotion: null });
+   }
+});
+
+// The same room with and without its motion, by the processor time of all processes of the app, so an idle app and a slow machine count for
+// nothing. The quietest of three rounds each way, as other work can only add to them. VI: Cùng một phòng khi có và không có chuyển động, đo bằng thời gian xử lý của
+// VI: mọi tiến trình của app, nên phần app chạy không và máy chậm không bị tính. Mỗi bên lấy lượt thấp nhất trong ba lượt, vì việc khác chỉ có thể cộng thêm.
+test('what moves in the room takes less than 3% of one core', async () => {
+   const { pane } = work;
+   const used = () => work.app.evaluate(({ app }) => app.getAppMetrics().reduce((all, { cpu }) => all + cpu.cumulativeCPUUsage, 0));
+   const share = async () => {
+      await pane.waitForTimeout(1000);
+      const [from, since] = [await used(), performance.now()];
+      await pane.waitForTimeout(8000);
+      return ((await used()) - from) / (performance.now() - since) * 100_000;
+   };
+   await busy();
+   const [moving, still] = [[], []];
+   for (let round = 0; round < 3; round += 1) {
+      await pane.emulateMedia({ reducedMotion: null });
+      const lit = () => room().locator('.team-dots i').evaluateAll((all) => all.map((one) => getComputedStyle(one).opacity).join());
+      const was = await lit();
+      await until('the dots step', async () => (await lit()) !== was);
+      moving.push(await share());
+      await pane.emulateMedia({ reducedMotion: 'reduce' });
+      still.push(await share());
+   }
+   await pane.emulateMedia({ reducedMotion: null });
+   await button('Close', side()).click();
+   const words = `motion ${(Math.min(...moving) - Math.min(...still)).toFixed(2)}% of one core (moving ${moving.map((one) => one.toFixed(2)).join(', ')}; still ${still.map((one) => one.toFixed(2)).join(', ')})`;
+   console.log(`[pm room cpu] ${words}`);
+   assert.ok(Math.min(...moving) - Math.min(...still) < 3, words);
+});
+
 test('pictures, to lay beside the approved ones', { skip: !EVIDENCE }, async () => {
    const { pane } = work;
    const run = (job) => ({ runs: [runOf(job)], logs: { [job.id]: logOf(job) } });
