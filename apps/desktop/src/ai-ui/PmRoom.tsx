@@ -444,7 +444,7 @@ function PlanCard({ item: { plan, open, how, job }, room, steps, onOpen }: { ite
                <li key={step.id} data-plan-step={step.id} className="flex min-h-7 items-start gap-2.5">
                   {step.kind === 'gate' ? <span aria-hidden className="grid size-[26px] shrink-0 place-items-center rounded-lg bg-agent-question/14 text-agent-question"><UserRound className="size-3.5" /></span> : <Bot steps={steps} id={roles[index]!} pose={step.skip ? 'sleep' : 'wait'} className={cn('size-[26px]', step.skip && 'opacity-45')} />}
                   <span className={cn('min-w-0 flex-1 pt-[3px] [overflow-wrap:anywhere]', step.skip && 'text-muted-foreground')}>
-                     <b className="font-semibold">{say(step.name)}</b> {step.skip ? say({ vi: `bỏ qua: ${step.skip}`, en: `left out: ${step.skip}` }) : step.kind === 'gate' ? say({ vi: 'trước khi đi tiếp', en: 'before it goes on' }) : step.brief}
+                     <b className="font-semibold">{say(step.name)}</b> {step.skip ? say({ vi: `bỏ qua: ${typeof step.skip === 'string' ? step.skip : step.skip.vi}`, en: `left out: ${typeof step.skip === 'string' ? step.skip : step.skip.en}` }) : step.kind === 'gate' ? say({ vi: 'trước khi đi tiếp', en: 'before it goes on' }) : step.brief}
                      {step.agent && !step.skip && <small className="block text-xs text-muted-foreground">{agentWord(step.agent)} · {say(choose && (step.kind === 'code' || step.kind === 'test') ? rightsOf(step) : ACCESS_WORDS[step.access][0])}</small>}
                   </span>
                </li>

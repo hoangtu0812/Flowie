@@ -64,6 +64,7 @@ function begin() {
       task: async (_desk, id) => all.tasks[id],
       agents: async () => all.agents,
       resets: async () => all.resetsAt,
+      hosting: async () => (all.lost ? Promise.reject(new Error('git failed')) : all.hosting),
       deskOf: (desk) => desk,
       open: (chatId, desk, agent, model) => all.chats.set(chatId, { desk, agent, model }),
       isOpen: (chatId) => all.chats.has(chatId),
@@ -390,6 +391,25 @@ test('a plan needs a brief for each step, leaves out only what the flow lets go,
    await refused(room.propose(), /already has a job/);
    assert.match(await room.propose({ task: 'KV-7', after: 'kv-152' }), /could not be read/);
    assert.equal(room.plans()[0].after, 'job-9');
+});
+
+test('a project on no service: the card and the PM are told that the deploy is left out, only when that is known', async () => {
+   const room = begin();
+   room.hosting = 'none';
+   const said = await room.start({ brief: BRIEFS.slice(0, 2) });
+   const skipped = () => room.plans()[0].steps.filter(({ skip }) => skip).map(({ id, skip, brief }) => [id, /neither GitHub nor Azure DevOps/.test(skip.en), brief]);
+   assert.deepEqual(skipped(), [['dep', true, '']]);
+   assert.match(said, /Flowie leaves out dep: The project is on neither/);
+   assert.match(await room.it.command('room.show', {}, room.chat()), /Add a filter by day"\. Flowie leaves out dep:/);
+   // Not for the PM to undo, and the same proposal is the same card. VI: PM không gỡ được, và đề nghị y hệt thì vẫn là thẻ đó.
+   await room.propose();
+   assert.deepEqual([skipped(), room.plans()[0].rev], [[['dep', true, '']], 1]);
+   for (const change of [{ hosting: undefined }, { lost: true }, { lost: false, hosting: 'github' }]) {
+      Object.assign(room, change);
+      assert.doesNotMatch(await room.propose(), /leaves out/);
+      assert.deepEqual(skipped(), []);
+      await refused(room.propose({ brief: BRIEFS.slice(0, 2) }), /No --brief for dep/);
+   }
 });
 
 test('Flowie closed while a job began: it is not begun twice, and a yes that did nothing is spent', async () => {
@@ -755,8 +775,8 @@ test('a task is given again only when it changed or the chat is a new one', asyn
 test('the state of a room names jobs, waits and the queue, and a title cannot write a line of its own', () => {
    const now = Date.UTC(2027, 0, 1, 3);
    const job = (id, more) => ({ id: `job-${id}`, task: { identifier: `KV-${id}`, title: `Task ${id}\nPlans that wait: none` }, state: 'run', flow: 'x', steps: [{ id: 'c1', state: 'run' }], asks: [], ...more });
-   const text = pm.statusOf({ most: 2, team: [], plans: [], jobs: [job(1, { now: { step: 'c1', role: 'code', words: { en: 'Changing files' }, since: now - 12 * 60_000 } }), job(2, { state: 'ask', asks: [{ at: now, title: { en: 'Deploy KV-2?' } }] }), job(3, { state: 'queue', place: 1, after: 'job-1' }), job(4, { state: 'done' })] }, now);
-   assert.match(text, /KV-1 "Task 1 Plans that wait: none" \[job-1\]: run[^]*works for 12 min: "Changing files"[^]*only the person can answer[^]*"Deploy KV-2\?"[^]*number 1 in the queue, after job-1[^]*Ended last: KV-4/);
+   const text = pm.statusOf({ most: 2, team: [], plans: [], jobs: [job(1, { now: { step: 'c1', role: 'code', words: { en: 'Changing files' }, since: now - 12 * 60_000 } }), job(2, { state: 'ask', asks: [{ at: now, title: { en: 'Deploy KV-2?' } }] }), job(3, { state: 'queue', place: 1, after: 'job-1' }), job(4, { state: 'done' }), job(5, { state: 'stopped' })] }, now);
+   assert.match(text, /KV-1 "Task 1 Plans that wait: none" \[job-1\]: run[^]*works for 12 min: "Changing files"[^]*only the person can answer[^]*"Deploy KV-2\?"[^]*number 1 in the queue, after job-1[^]*Ended last: KV-4 [^;]*done; KV-5 [^;]*stopped by the person/);
    assert.equal(text.split('\n').filter((line) => line.startsWith('Plans that wait')).length, 1);
    assert.ok(text.length < 2000);
 });

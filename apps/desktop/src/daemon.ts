@@ -88,7 +88,7 @@ import { mergesItself, readsGuide, runsFlow, unwrapped } from './ai/flowie-comma
 import { onlyReads, type Reader } from './ai/read-only';
 import { isChatAgent, isCustom } from './ai/custom-agent';
 import { automationsOfBots, botsRoot, botsWereOff, currentPlace, forOldPhones, oldTalk, withoutBots } from './ai/old-bots';
-import { checkFailure, hostingOf, landBranch, mergeWays, pullEvents, reviewNotes } from './ai/hosting';
+import { checkFailure, hostingKnown, hostingOf, landBranch, mergeWays, pullEvents, reviewNotes } from './ai/hosting';
 import { BrowserGate } from './ai/browser-access';
 import { BROWSER_TOOL, browserStep, hostOf } from './ai/local-page';
 import { cliRuntime, cmdShim } from './ai/node-path';
@@ -867,6 +867,7 @@ function serve(home: string, appKey: string, pipe: string) {
       // VI: shortcut: quy trình có sẵn của Flowie mang tên tiếng Việt, vì daemon không biết ngôn ngữ của cửa sổ; khi cần thì lấy nó từ `pm.open`.
       flows: async (desk) => shelf.of(projectOf(desk), 'vi', await flowAgents()),
       task: async (desk, identifier) => (await ask('task.read', [identifier, desk, true])) as TaskFacts | undefined,
+      hosting: (desk) => hostingKnown(worktreePath(desk)),
       agents: () => flowAgents(),
       resets: (agent) => resetsOf(agent),
       deskOf: (place) => deskAt(place),

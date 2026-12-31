@@ -29,9 +29,11 @@ export type PlanStep = {
    asks?: true;
    // What the PM asks of this bot; Flowie adds the rules of the step to it. Empty for a gate. VI: PM giao gì cho bot này; Flowie thêm các luật của bước. Chốt thì để trống.
    brief: string;
-   // Why this job goes without the step; only one the flow marks as optional. VI: Vì sao việc này không cần bước đó; chỉ với bước quy trình cho phép bỏ.
-   skip?: string;
+   // Why this job goes without the step. The PM's own words, only for one the flow marks as optional; or Flowie's (`UNHOSTED`), for a deploy the project has no place for.
+   // VI: Vì sao việc này không cần bước đó. Là lời của PM, chỉ với bước quy trình cho phép bỏ; hoặc của Flowie (`UNHOSTED`), với bước deploy mà dự án không có chỗ để làm.
+   skip?: string | Words;
 };
+export const UNHOSTED: Words = { vi: 'Dự án không có GitHub hay Azure DevOps, nên việc dừng ở nhánh đã xong', en: 'The project is on neither GitHub nor Azure DevOps, so the job ends with its branch' };
 // Kept by the app and drawn by it, so what the person agrees to is this and not how the PM tells it. Any change makes a new `rev` and a
 // new `hash`, and a yes to an older one is worth nothing.
 // VI: Do app giữ và app vẽ, nên người dùng đồng ý với đúng thứ này chứ không phải với lời PM kể. Đổi bất cứ gì cũng tạo `rev` và `hash` mới,
